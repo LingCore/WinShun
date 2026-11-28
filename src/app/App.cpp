@@ -10108,6 +10108,12 @@ void App::createPluginHost()
             }
             m_messages->showNotification(title, text, std::move(onClick), id);
         });
+    // A button on its card that shows its list (云备份's 查看备份): the
+    // launcher with those words, over the settings window it was clicked in.
+    connect(m_pluginHost.get(), &plugin::Host::statusQuery, this, [this](const QString& id, const QString& text) {
+        if (m_pluginHost && m_pluginHost->catalog().enabled(id))
+            showLauncher(text);
+    });
     // Its winshun/tool calls: the plugins' own tools, made when first asked.
     plugin::ToolBridge bridge;
     bridge.call = [this](std::uint64_t callId, const QString& client, const QString& tool, const QJsonObject& arguments,

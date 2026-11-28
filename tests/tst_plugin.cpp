@@ -3527,12 +3527,18 @@ private slots:
         QVERIFY(!notices.contains(u"status resume"_s));
 
         // A button's link (a key's page, 0.54.0): an http(s) page is opened; a
-        // file or Win顺's own address is not a card button's to open.
+        // file or Win顺's own address is not a card button's to open. Its
+        // setQuery (查看备份, GitHub #502) shows the launcher; one of blanks, not.
         QStringList links;
+        QStringList queries;
         QObject::connect(f.host.get(), &Host::statusLink, f.host.get(), [&](const QString&, const QString& url) { links.append(url); });
+        QObject::connect(f.host.get(), &Host::statusQuery, f.host.get(), [&](const QString& id, const QString& text) {
+            queries.append(id + u'|' + text);
+        });
         f.host->statusAction(spec.id, u"page"_s);
         QVERIFY(QTest::qWaitFor([&] { return notices.contains(u"status page"_s); }, 5000));
         QCOMPARE(links, QStringList {u"https://example.invalid/key"_s});
+        QCOMPARE(queries, QStringList {spec.id + u"|fake "_s});
         QCOMPARE(changes, 2); // the same report still
 
         f.host->statusAction(spec.id, u"clear"_s); // an empty text: nothing to show

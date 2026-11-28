@@ -1326,6 +1326,8 @@ void Host::statusAction(const QString& pluginId, const QString& actionId)
                 if (url.isValid() && (url.scheme() == u"https" || url.scheme() == u"http") && !url.host().isEmpty())
                     emit statusLink(pluginId, url.toString());
             }
+            if (effect.kind == Effect::Kind::SetQuery && !effect.text.trimmed().isEmpty())
+                emit statusQuery(pluginId, effect.text);
         }
     });
 }

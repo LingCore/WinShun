@@ -216,7 +216,8 @@ public:
     // the report on show offers, and only while the process runs; a `notify`
     // among the effects is the footer's (notice()), an `open` of an http or
     // https address is statusLink()'s (a key's page: capability statusLinks,
-    // 0.54.0), the rest are dropped.
+    // 0.54.0), a `setQuery` statusQuery()'s (查看备份, GitHub #502: the
+    // same capability), the rest are dropped.
     void statusAction(const QString& pluginId, const QString& actionId);
     Runner::TokenSource tokenSource() const { return m_runner ? m_runner->tokenSource() : Runner::TokenSource::None; }
     QJsonObject runnerFacts() const { return m_runner ? m_runner->facts() : QJsonObject(); }
@@ -280,6 +281,9 @@ signals:
     // A status button's `open` of an http or https address (statusAction):
     // the user clicked it, so it is opened as a row's link would be.
     void statusLink(const QString& pluginId, const QString& url);
+    // A status button's `setQuery`: the launcher shown with those words (its
+    // own list, the plugin's keyword first), as a notification's click shows it.
+    void statusQuery(const QString& pluginId, const QString& text);
     // winshun/hotkeys: the shortcuts a plugin registers itself; empty when it
     // says so, or its process ended.
     void hotkeysChanged(const QString& pluginId, const QStringList& keys);
