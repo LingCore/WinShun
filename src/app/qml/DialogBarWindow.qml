@@ -150,12 +150,16 @@ Window {
         mode: window.bar.numberHints
         key: window.numberKey
         listening: window.active && !window.menuOpen
-        jumpEnabled: window.bar.letterJump && list.visible
+        // Letters only on the list as it shows (a tap with it closed would
+        // take the next letter from the box); an opening waits for it.
+        jumpEnabled: window.bar.letterJump && (list.visible || numberHints.openPending)
         // 打开即直达 (Settings::letterJumpDialogBarOnOpen): the bar comes with every
         // dialog, so it opens as the keyboard goes into it (DialogBar::enteredByKey,
         // double Ctrl), with the box empty; a click into the box is for typing.
         startOnOpen: window.bar.letterJumpOnOpen && input.text.length === 0
-        hasRows: list.count > 0
+        // The list opens a moment after the bar takes the keys (DialogBar
+        // holds it for a click that may come): the rows are there once it shows.
+        hasRows: list.visible
         trigger: window.bar.letterJumpKey
         letters: window.bar.letterJumpKeys
     }

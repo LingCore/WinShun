@@ -3394,7 +3394,22 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             check(!flag(barHints, "openPending"), u"dialog bar: words typed meanwhile, no letters"_s);
             emit bar.enteredByKey();
             check(!flag(barHints, "openPending"), u"dialog bar: gone into with words in its box, they stay words"_s);
+            // In front as double Ctrl brings it (offscreen it never is): it
+            // takes the keys a moment before its list opens (DialogBar holds
+            // the list for a click that may come), and the letters wait for the list.
             bar.setQuery({});
+            settle(barWindow);
+            auto* list = item(barWindow->contentItem(), u"dialogResults"_s);
+            check(list && !list->isVisible(), u"dialog bar: its list closed before it is in front"_s);
+            emit bar.enteredByKey();
+            if (list && barHints) {
+                barHints->setProperty("listening", true); // the window active, the list not open yet
+                check(flag(barHints, "openPending") && !flag(barHints, "jumping"),
+                    u"dialog bar: in front before its list opens, the letters wait for the list"_s);
+                list->setProperty("visible", true); // the list opened
+                check(flag(barHints, "jumping") && flag(barHints, "jumpedOnOpen"),
+                    u"dialog bar: its list open, the letters are on it (GitHub #508)"_s);
+            }
             bar.setLetterJumpOnOpen(false);
             settle(barWindow);
             emit bar.enteredByKey();
