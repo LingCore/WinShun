@@ -6426,8 +6426,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show footer key hints</translation>
     </message>
     <message>
-        <source>显示 Enter、Ctrl+Enter、Tab 等操作提示；未输入时隐藏 Tab 切换范围提示</source>
-        <translation>Show key hints such as Enter, Ctrl+Enter and Tab. The Tab scope hint appears once you type a query.</translation>
+        <source>显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示</source>
+        <translation>Show key hints such as Enter, Ctrl+Enter, and Tab to complete a name or open a folder</translation>
     </message>
     <message>
         <source>快捷键;底栏;提示;隐藏;Tab;极简</source>

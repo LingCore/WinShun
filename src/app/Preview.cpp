@@ -5884,9 +5884,12 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             launcher.results()->assign({}, {});
             launcher.setCurrentRow(-1);
             settle(window);
+            // The scope buttons beside the box carry Tab's 切换范围 (their tip
+            // names the key, GitHub #244): the footer leaves it out, typed or
+            // not, no results included; its other Tab hints stay (补全 …).
             QQuickItem* tab = hints ? visualNamed(hints, u"footerTabHint"_s) : nullptr;
-            check(tab && tab->isVisible() == !query.trimmed().isEmpty(),
-                u"launcher: scope hint follows nonblank input, including no results"_s);
+            check(tab && !tab->isVisible(),
+                u"launcher: the footer leaves 切换范围 to the scope buttons, including no results"_s);
         }
         struct AdminCase {
             QString name;
@@ -6090,16 +6093,24 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
                 QMetaObject::invokeMethod(window, "closeContextMenu");
                 settle(window);
             }
-            // Footer's clear-history button uses Phosphor's broom at the same 16 px icon size
-            // as the neighbouring ShortcutsButton (info) and other footer icons.
+            // Footer's clear-history button uses Phosphor's broom at the same icon size
+            // as the neighbouring ShortcutsButton (info): both containers are 18 px.
             history.record(fileA, u"alpha"_s, QDateTime::currentMSecsSinceEpoch());
             emit launcher.historyChanged();
             settle(window);
             if (QQuickItem* clearBtn = visualNamed(window->contentItem(), u"clearHistoryButton"_s)) {
                 check(clearBtn->isVisible(), u"footer: clearHistory shows when history is non-empty"_s);
                 check(clearBtn->property("iconName").toString() == u"broom"_s, u"footer: clearHistory uses broom icon"_s);
-                check(qFuzzyCompare(clearBtn->property("iconSize").toReal(), 16.0),
-                    u"footer: clearHistory iconSize matches info button (16 px)"_s);
+                const QQuickItem* info = visualNamed(window->contentItem(), u"shortcutsButton"_s);
+                const QQuickItem* infoGlyph = nullptr;
+                if (info)
+                    for (QQuickItem* child : info->childItems())
+                        if (QString::fromLatin1(child->metaObject()->className()).startsWith(u"Glyph"_s)) {
+                            infoGlyph = child;
+                            break;
+                        }
+                check(infoGlyph && qFuzzyCompare(clearBtn->property("iconSize").toReal(), infoGlyph->property("size").toReal()),
+                    u"footer: clearHistory iconSize matches the info button's glyph"_s);
                 saveGrab(window, output.filePath(u"footer-clear-history.png"_s));
             }
             QStringList recycledBatch;

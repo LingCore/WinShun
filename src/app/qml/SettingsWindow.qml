@@ -5537,7 +5537,7 @@ Window {
 
                 SettingRow {
                     title: qsTr("显示底栏按键提示")
-                    description: qsTr("显示 Enter、Ctrl+Enter、Tab 等操作提示；未输入时隐藏 Tab 切换范围提示")
+                    description: qsTr("显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示")
                     keywords: qsTr("快捷键;底栏;提示;隐藏;Tab;极简").split(";")
 
                     ToggleSwitch {
