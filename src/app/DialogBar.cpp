@@ -576,6 +576,7 @@ void DialogBar::toggleFocus()
     }
     win::bringToFront(m_window);
     m_window->requestActivate();
+    emit enteredByKey();
 }
 
 void DialogBar::back()

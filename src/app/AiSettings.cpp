@@ -877,6 +877,18 @@ std::vector<Entry> buildCatalog()
         &Settings::letterJumpKey,
         {{u"auto"_s, u"same as the number keys"_s, QT_TRANSLATE_NOOP("AiSettings", "跟数字键一样")},
             {u"ctrl"_s, u"Ctrl"_s, "Ctrl"}, {u"alt"_s, u"Alt"_s, "Alt"}, {u"shift"_s, u"Shift"_s, "Shift"}}));
+    add(boolean({"Results/LetterJumpLauncherOnOpen", QT_TRANSLATE_NOOP("AiSettings", "启动器打开即直达"), "results", 2,
+                    "With 字母直达 on: the search box, opened with nothing typed, shows the letters at once, as if the key "
+                    "had been tapped; a letter opens its row and Esc closes. To type words, tap the key first."},
+        &Settings::letterJumpLauncherOnOpen));
+    add(boolean({"Results/LetterJumpClipboardOnOpen", QT_TRANSLATE_NOOP("AiSettings", "剪贴板打开即直达"), "results", 2,
+                    "With 字母直达 on: the clipboard opens with the letters showing; a letter pastes its entry and Esc "
+                    "closes. To search, tap the key first."},
+        &Settings::letterJumpClipboardOnOpen));
+    add(boolean({"Results/LetterJumpDialogBarOnOpen", QT_TRANSLATE_NOOP("AiSettings", "对话框搜索栏进入即直达"), "results", 2,
+                    "With 字母直达 on: going into the search bar under an Open or Save dialog with the double tap shows the "
+                    "letters at once; a letter takes the dialog to its row. A click into the bar types as ever."},
+        &Settings::letterJumpDialogBarOnOpen));
 
     // ---- 搜索范围 › 文件内容 ----
     add(recording({"Content/Enabled", QT_TRANSLATE_NOOP("AiSettings", "文件内容搜索"), "content", 4,

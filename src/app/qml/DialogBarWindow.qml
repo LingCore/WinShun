@@ -42,10 +42,7 @@ Window {
     }
     // Hidden: also free the menu window until it is needed again.
     onVisibleChanged: {
-        if (visible) {
-            numberHints.opened()
-        } else {
-            numberHints.closed()
+        if (!visible) {
             closeMenu()
             menuLoader.active = false
             nameTip.dismiss()
@@ -151,10 +148,14 @@ Window {
         id: numberHints
         objectName: "dialogNumberHints"
         mode: window.bar.numberHints
-        startOnOpen: window.bar.letterJump && window.bar.letterJumpOnOpen
         key: window.numberKey
         listening: window.active && !window.menuOpen
-        jumpEnabled: window.bar.letterJump && window.bar.rows > 0
+        jumpEnabled: window.bar.letterJump && list.visible
+        // 打开即直达 (Settings::letterJumpDialogBarOnOpen): the bar comes with every
+        // dialog, so it opens as the keyboard goes into it (DialogBar::enteredByKey,
+        // double Ctrl), with the box empty; a click into the box is for typing.
+        startOnOpen: window.bar.letterJumpOnOpen && input.text.length === 0
+        hasRows: list.count > 0
         trigger: window.bar.letterJumpKey
         letters: window.bar.letterJumpKeys
     }
@@ -165,13 +166,15 @@ Window {
     // A key while the letters show: a letter takes the dialog to its row, as
     // Enter does; Shift+letter only makes it the current row (for Tab,
     // Ctrl+Enter, the menu). The letter is taken; anything else puts the
-    // numbers back and is that key as ever (Esc only puts them back).
+    // numbers back and is that key as ever (Esc only puts them back, unless
+    // they came as the keyboard went in: then Esc goes back, as it would have).
     function letterKey(event) {
         if (!numberHints.jumping || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
             return false
         const plain = (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
         const offset = plain ? numberHints.offsetOf(event) : -1
         const row = firstShownRow + offset
+        const escTaken = !numberHints.jumpedOnOpen
         numberHints.leave()
         if (offset >= 0) {
             if (row <= lastLetterRow && !event.isAutoRepeat) {
@@ -181,7 +184,7 @@ Window {
             }
             return true
         }
-        return event.key === Qt.Key_Escape
+        return event.key === Qt.Key_Escape && escTaken
     }
     // As the launcher's (Main.qml): a chord that is one of Win顺's own
     // shortcuts stays that, its row's chord struck through.
@@ -301,6 +304,7 @@ Window {
 
     Connections {
         target: window.bar
+        function onEnteredByKey() { numberHints.opened() } // 打开即直达: the letters once it is in front
         function onNumberPressed(number) { window.openNumber(number) }
         function onHeldKey(number, open) {
             if (number > 0)

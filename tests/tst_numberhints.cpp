@@ -3,9 +3,6 @@
 
 #include <QGuiApplication>
 #include <QElapsedTimer>
-#include <QFile>
-#include <QQmlExpression>
-#include <QRegularExpression>
 #include <QKeyEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -430,46 +427,11 @@ private slots:
         QCOMPARE(letter(0), u"A"_s);
     }
 
-    void panelOpenPreference_data()
-    {
-        QTest::addColumn<QString>("file");
-        QTest::newRow("launcher") << u"Main.qml"_s;
-        QTest::newRow("dialog") << u"DialogBarWindow.qml"_s;
-        QTest::newRow("clipboard") << u"ClipboardPage.qml"_s;
-    }
-
-    void panelOpenPreference()
-    {
-        QFETCH(QString, file);
-        QFile source(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/../src/app/qml/"_s + file);
-        QVERIFY(source.open(QIODevice::ReadOnly));
-        // Evaluate the real panel's binding against the properties its model exposes.
-        const QRegularExpression binding(u"startOnOpen: ([^\r\n]*(?:\r?\n[ \t]*&&[^\r\n]*)*)"_s);
-        const auto match = binding.match(QString::fromUtf8(source.readAll()));
-        QVERIFY(match.hasMatch());
-
-        QQmlEngine engine;
-        QQmlComponent component(&engine);
-        component.setData(
-            "import QtQml\n"
-            "QtObject { id: model; property bool letterJump: true; property bool letterJumpOnOpen: true;"
-            " property QtObject window: QtObject { property QtObject launcher: model; property QtObject bar: model;"
-            " property int gridColumns: 1; property bool panel: false }"
-            " property QtObject page: QtObject { property QtObject clipboard: model;"
-            " property bool findingGroup: false; property int editingId: 0 } }", QUrl());
-        std::unique_ptr<QObject> model(component.create());
-        QVERIFY2(model, qPrintable(component.errorString()));
-        QQmlExpression expression(engine.rootContext(), model.get(), match.captured(1));
-        QCOMPARE(expression.evaluate().toBool(), true);
-        QVERIFY2(!expression.hasError(), qPrintable(expression.error().toString()));
-        model->setProperty("letterJumpOnOpen", false);
-        QCOMPARE(expression.evaluate().toBool(), false);
-        model->setProperty("letterJumpOnOpen", true);
-        model->setProperty("letterJump", false);
-        QCOMPARE(expression.evaluate().toBool(), false);
-    }
-
-    void directModeOnOpen()
+    // 打开即直达 (GitHub #494, #508): opened() brings the letters once the panel
+    // takes keys with rows to put them on; words typed first, a list without
+    // letters, the setting off or the keys gone before the rows came: not.
+    // The panels' own wiring is tst_letterjumpopen's.
+    void letterJumpOnOpen()
     {
         QQmlEngine engine;
         QQmlComponent component(&engine);
@@ -477,59 +439,128 @@ private slots:
             import QtQuick
             import "../src/app/qml"
             Item {
+                width: 200; height: 60
                 property alias hints: hints
-                NumberHints {
-                    id: hints
-                    listening: false
-                    jumpEnabled: true
-                    startOnOpen: true
+                property alias field: field
+                NumberHints { id: hints; key: Qt.Key_Control; jumpEnabled: true; startOnOpen: true }
+                TextInput {
+                    id: field
+                    anchors.fill: parent
+                    focus: true
+                    Keys.onPressed: event => hints.press(event)
+                    Keys.onReleased: event => hints.release(event)
                 }
             }
         )", QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/hints-open.qml"_s));
         std::unique_ptr<QObject> root(component.create());
         QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        qobject_cast<QQuickItem*>(root.get())->setParentItem(window.contentItem());
         auto* hints = root->property("hints").value<QObject*>();
-        QVERIFY(hints);
-        const auto jumping = [&] { return hints->property("jumping").toBool(); };
+        auto* field = root->property("field").value<QObject*>();
+        const auto send = [&](QEvent::Type type, int code, Qt::KeyboardModifiers modifiers = {}) {
+            QKeyEvent event(type, code, modifiers);
+            QCoreApplication::sendEvent(field, &event);
+        };
+        const auto tap = [&] {
+            send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
+            send(QEvent::KeyRelease, Qt::Key_Control);
+        };
+        const auto set = [&](const char* name, bool value) { hints->setProperty(name, value); };
+        const auto is = [&](const char* name) { return hints->property(name).toBool(); };
+        const auto open = [&] { return QMetaObject::invokeMethod(hints, "opened"); };
 
-        QVERIFY(QMetaObject::invokeMethod(hints, "opened"));
-        QVERIFY(!jumping()); // wait until the panel can receive keys
-        hints->setProperty("listening", true);
-        QVERIFY(jumping());
-        hints->setProperty("listening", false);
-        QVERIFY(!jumping());
-        hints->setProperty("listening", true);
-        QVERIFY(!jumping()); // regaining focus does not repeat the open default
+        // Shown before it takes keys (the launcher comes up cloaked, then active).
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(is("openPending"));
+        set("listening", true);
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen")); // Esc closes the panel
+        QVERIFY(!is("openPending"));
+        // A tap puts them away, and one more brings them back as a tap's: Esc only leaves.
+        tap();
+        QVERIFY(!is("jumping"));
+        QVERIFY(!is("jumpedOnOpen"));
+        tap();
+        QVERIFY(is("jumping"));
+        QVERIFY(!is("jumpedOnOpen"));
+        // Keys lost and back (a menu, another window): not again until the next opening.
+        set("listening", false);
+        QVERIFY(!is("jumping"));
+        set("listening", true);
+        QVERIFY(!is("jumping"));
+        // Opened again while taking keys: at once, whatever the last opening became.
+        QVERIFY(open());
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen"));
 
-        QVERIFY(QMetaObject::invokeMethod(hints, "closed"));
-        hints->setProperty("startOnOpen", false);
-        QVERIFY(QMetaObject::invokeMethod(hints, "opened"));
-        QVERIFY(!jumping());
-        QVERIFY(QMetaObject::invokeMethod(hints, "closed"));
+        // The rows still to come: they bring the letters.
+        set("hasRows", false);
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(is("openPending"));
+        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier); // a modifier alone is no word
+        send(QEvent::KeyRelease, Qt::Key_Shift);
+        QVERIFY(is("openPending"));
+        set("hasRows", true);
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen"));
 
-        hints->setProperty("startOnOpen", true);
-        hints->setProperty("jumpEnabled", false);
-        QVERIFY(QMetaObject::invokeMethod(hints, "opened"));
-        QVERIFY(!jumping()); // the existing master switch still controls availability
-        QVERIFY(QMetaObject::invokeMethod(hints, "closed"));
+        // A key typed before they come is a word: the panel opens as ever.
+        set("hasRows", false);
+        QVERIFY(open());
+        send(QEvent::KeyPress, Qt::Key_A);
+        send(QEvent::KeyRelease, Qt::Key_A);
+        QVERIFY(!is("openPending"));
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
 
-        hints->setProperty("jumpEnabled", false);
-        hints->setProperty("startOnOpen", true);
-        QVERIFY(QMetaObject::invokeMethod(hints, "opened"));
-        QVERIFY(hints->property("openPending").toBool()); // wait for results
-        hints->setProperty("jumpEnabled", true);
-        QVERIFY(jumping()); // results arriving first honor the open preference
-        QVERIFY(QMetaObject::invokeMethod(hints, "closed"));
+        // Words in the box meanwhile (startOnOpen bound to an empty box), even
+        // ones an input method put there without a key event.
+        set("hasRows", false);
+        QVERIFY(open());
+        set("startOnOpen", false);
+        set("startOnOpen", true);
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
 
-        hints->setProperty("jumpEnabled", false);
-        QVERIFY(QMetaObject::invokeMethod(hints, "opened"));
-        QVERIFY(hints->property("openPending").toBool());
-        const QVariantMap typed {{u"key"_s, int(Qt::Key_A)}, {u"modifiers"_s, int(Qt::NoModifier)},
-            {u"isAutoRepeat"_s, false}};
-        QVERIFY(QMetaObject::invokeMethod(hints, "press", Q_ARG(QVariant, QVariant(typed))));
-        QVERIFY(!hints->property("openPending").toBool());
-        hints->setProperty("jumpEnabled", true);
-        QVERIFY(!jumping()); // arriving search results do not switch after typing started
+        // Gone from the front before the rows came (a click elsewhere): not at the next focus.
+        set("hasRows", false);
+        QVERIFY(open());
+        set("listening", false);
+        QVERIFY(!is("openPending"));
+        set("listening", true);
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
+        // ... while the wait for the front itself goes on until it is there.
+        set("listening", false);
+        set("hasRows", false);
+        QVERIFY(open());
+        set("listening", true);
+        QVERIFY(is("openPending"));
+        set("hasRows", true);
+        QVERIFY(is("jumping"));
+
+        // A list without letters (the grid, the panel, a group looked for): as ever, also once it has them.
+        set("jumpEnabled", false);
+        QVERIFY(open());
+        QVERIFY(!is("openPending"));
+        set("jumpEnabled", true);
+        QVERIFY(!is("jumping"));
+        set("listening", false);
+        set("jumpEnabled", false);
+        QVERIFY(open());
+        set("listening", true);
+        QVERIFY(!is("openPending"));
+        set("jumpEnabled", true);
+        QVERIFY(!is("jumping"));
+
+        // Off: nothing.
+        set("startOnOpen", false);
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(!is("openPending"));
     }
 
     void letterJumpSetting()

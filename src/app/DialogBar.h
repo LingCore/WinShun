@@ -308,6 +308,9 @@ signals:
     void autoJumpAnswered(const QString& when); // see answerAutoJump()
     void numberPressed(int number); // 1…9, counted from the first row shown
     void heldKey(int number, bool open); // see holdUntilShown()
+    // toggleFocus() into the box: the bar's opening for 打开即直达
+    // (Settings::letterJumpDialogBarOnOpen); a click into it is not one.
+    void enteredByKey();
 
 private:
     static inline uisize::Metrics s_metrics = uisize::metrics(uisize::Size::Standard);

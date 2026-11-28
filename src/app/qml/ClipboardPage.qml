@@ -137,11 +137,11 @@ Item {
         list.positionViewAtIndex(row, ListView.Contain)
     }
     function windowHidden() {
-        numberHints.closed()
         findingGroup = false
         pictureViewOpen = false
         closePreview(clipboard.previewRestore) // kept for next time, if asked to (Settings::clipboardPreviewRestore)
         list.stopScrolling()
+        numberHints.reset()
         closeContextMenu()
         menuLoader.active = false
         tabs.stopNaming()
@@ -182,13 +182,15 @@ Item {
         id: numberHints
         objectName: "clipboardNumberHints"
         mode: page.clipboard.numberHints
-        startOnOpen: page.clipboard.letterJump && page.clipboard.letterJumpOnOpen
-                      && !page.findingGroup && page.editingId === 0
         key: page.numberKey
         // Over another app the existing KeyRouter delivers modifier keys too.
         listening: page.visible && (page.Window.active || page.clipboard.keysRouted) && !page.menuOpen
         // 字母直达 (GitHub #175); not while a group is looked for or an entry's words are changed.
-        jumpEnabled: page.clipboard.letterJump && !page.findingGroup && page.editingId === 0 && list.count > 0
+        jumpEnabled: page.clipboard.letterJump && !page.findingGroup && page.editingId === 0
+        // 打开即直达 (Settings::letterJumpClipboardOnOpen): it opens emptied (onShown);
+        // anything typed before the letters come is a search.
+        startOnOpen: page.clipboard.letterJumpOnOpen && page.clipboard.query.length === 0
+        hasRows: list.count > 0
         trigger: page.clipboard.letterJumpKey
         letters: page.clipboard.letterJumpKeys
     }
@@ -203,7 +205,8 @@ Item {
     // Shift+letter picks its row or lets it go, as Ctrl+click, and the
     // letters stay for the next one: rows put together with the keyboard
     // alone (GitHub #357), then pasted with Enter. Anything else puts the
-    // numbers back and is that key as ever (Esc only puts them back).
+    // numbers back and is that key as ever (Esc only puts them back, unless
+    // they came with the opening: then Esc closes, as it would have).
     function letterKey(event) {
         if (!numberHints.jumping || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
             return false
@@ -215,6 +218,7 @@ Item {
                 toggleRow(row)
             return true
         }
+        const escTaken = !numberHints.jumpedOnOpen
         numberHints.leave()
         if (offset >= 0) {
             if (row >= 0 && !event.isAutoRepeat) {
@@ -229,7 +233,7 @@ Item {
             }
             return true
         }
-        return event.key === Qt.Key_Escape
+        return event.key === Qt.Key_Escape && escTaken
     }
     // A chord that is one of Win顺's own shortcuts stays that (Clipboard.numberKeysLeft):
     // the row still shows it, struck through (ClipRow.hintTaken).
@@ -791,7 +795,6 @@ Item {
         target: page.clipboard
         enabled: page.controllerEventsEnabled
         function onShown() {
-            numberHints.opened()
             page.closePreview(page.clipboard.previewRestore)
             page.findingGroup = false
             input.text = ""
@@ -803,6 +806,7 @@ Item {
             page.previewOpen = false // the list alone as it is put in place ...
             page.selectFirst()
             page.focusSearch()
+            numberHints.opened() // each showing, also a pinned window called again: the search emptied above
         }
         function onPlaced() { // ... then the preview, if it was left open and is to come back
             // Placed only now (over the caret, maybe upside down, its rows):

@@ -2,6 +2,7 @@
 
 #include "AppCatalog.h"
 #include "Clipboard.h"
+#include "DialogBar.h"
 #include "DialogRuleStore.h"
 #include "ClipboardDisplay.h"
 #include "Favorites.h"
@@ -62,6 +63,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -3249,6 +3251,221 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
     QFile file(output.filePath(u"navigation-settings.json"_s));
     if (!file.open(QIODevice::WriteOnly)) return false;
     file.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
+    return check.passed;
+}
+
+// 打开即直达 (GitHub #494, #508; --letter-jump-open): the production windows on
+// throwaway data, keys sent to their own fields. Nothing is pasted, opened or
+// activated: the controllers' keysRouted stands in for the focus the
+// off-screen windows never get. Off by default; on, the letters come with each
+// opening and Esc closes as ever; a tap puts them away and then Esc only does
+// that; words in the box open as words, and the bar under a dialog only takes
+// the letters from the keyboard's way in.
+bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    QObject context;
+    int warnings = 0;
+    QObject::connect(engine, &QQmlEngine::warnings, &context, [&](const QList<QQmlError>& errors) { warnings += errors.size(); });
+    const auto flag = [](QQuickItem* hints, const char* name) { return hints && hints->property(name).toBool(); };
+    const auto send = [](QQuickItem* field, QEvent::Type type, int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent event(type, code, modifiers);
+        QCoreApplication::sendEvent(field, &event);
+    };
+    const auto tap = [&](QQuickItem* field, int code, Qt::KeyboardModifier modifier) {
+        send(field, QEvent::KeyPress, code, modifier);
+        send(field, QEvent::KeyRelease, code);
+    };
+
+    {
+        QTemporaryDir profile;
+        ClipStore store(profile.filePath(u"clipboard"_s));
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        check(store.open(now), u"clipboard: an isolated database"_s);
+        for (int i = 0; i < 3; ++i)
+            store.add(ClipCapture {.kind = ClipKind::Text, .text = u"letter jump %1"_s.arg(i)}, now + i);
+        ClipboardWatcher watcher({.record = false}, {});
+        Clipboard clipboard(&store, &watcher);
+        clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setState(true, false, u"Win+V"_s);
+        clipboard.setActive(true);
+        clipboard.setLetterJump(true, u"alt"_s, Settings::defaultJumpKeys());
+        clipboard.setKeysRouted(true);
+        Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
+        WindowFrame frame(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({
+            {u"clipboard"_s, QVariant::fromValue(&clipboard)}, {u"placement"_s, QVariant::fromValue(&placement)},
+            {u"frame"_s, QVariant::fromValue(&frame)}}));
+        auto* window = qobject_cast<QQuickWindow*>(root.get());
+        check(window != nullptr, u"clipboard: the production window loads: "_s + component.errorString());
+        QQuickItem* hints = nullptr;
+        QQuickItem* field = nullptr;
+        if (window) {
+            window->create();
+            frame.setWindow(window);
+            clipboard.handleShown();
+            showOffscreen(window);
+            hints = item(window->contentItem(), u"clipboardNumberHints"_s);
+            field = item(window->contentItem(), u"clipboardSearchField"_s);
+        }
+        check(hints && field, u"clipboard: its letters and its search field"_s);
+        if (hints && field) {
+            int dismissed = 0;
+            QObject::connect(&clipboard, &Clipboard::dismissRequested, &context, [&] { ++dismissed; });
+            const auto show = [&] {
+                clipboard.handleShown();
+                settle(window);
+            };
+            show();
+            check(!flag(hints, "jumping") && !flag(hints, "openPending"), u"clipboard: off (the default), it opens for a search"_s);
+            clipboard.setLetterJumpOnOpen(true);
+            show();
+            check(flag(hints, "jumping") && flag(hints, "jumpedOnOpen"), u"clipboard: on, it opens with the letters"_s);
+            send(field, QEvent::KeyPress, Qt::Key_Escape);
+            check(dismissed == 1 && !flag(hints, "jumping"), u"clipboard: Esc closes it, as without the letters"_s);
+            show();
+            tap(field, Qt::Key_Alt, Qt::AltModifier);
+            check(!flag(hints, "jumping") && !field->property("readOnly").toBool(),
+                u"clipboard: a tap of the key puts the letters away, the box takes words"_s);
+            tap(field, Qt::Key_Alt, Qt::AltModifier);
+            check(flag(hints, "jumping") && !flag(hints, "jumpedOnOpen"), u"clipboard: tapped back into the letters"_s);
+            send(field, QEvent::KeyPress, Qt::Key_Escape);
+            check(dismissed == 1 && !flag(hints, "jumping"), u"clipboard: after a tap, Esc only puts the letters away"_s);
+            show();
+            show();
+            check(flag(hints, "jumping"), u"clipboard: each showing has them, a pinned one called again too"_s);
+            clipboard.setLetterJump(false, u"alt"_s, Settings::defaultJumpKeys());
+            show();
+            check(!flag(hints, "jumping"), u"clipboard: 字母直达 itself off, no letters"_s);
+        }
+    }
+
+    DemoSearch demo(engine, false);
+    check(demo.window != nullptr, u"launcher: the production window loads: "_s + demo.error);
+    if (demo.window) {
+        QQuickWindow* window = demo.window;
+        Launcher& launcher = demo.launcher;
+        launcher.setLetterJump(true, u"ctrl"_s, Settings::defaultJumpKeys());
+        launcher.setLetterJumpOnOpen(true);
+        launcher.setKeysRouted(true);
+        auto* hints = item(window->contentItem(), u"launcherNumberHints"_s);
+        auto* field = item(window->contentItem(), u"searchField"_s);
+        check(hints && field, u"launcher: its letters and its search box"_s);
+        int dismissed = 0;
+        QObject::connect(&launcher, &Launcher::dismissRequested, &context, [&] { ++dismissed; });
+        if (hints && field) {
+            launcher.handleShown();
+            settle(window);
+            check(launcher.results()->count() > 0 && !flag(hints, "jumping") && !flag(hints, "openPending"),
+                u"launcher: opened with words in the box, the next keys are more words"_s);
+            launcher.setScope(Launcher::All);
+            launcher.setStartList(Launcher::RecentlyModified);
+            launcher.setQuery({});
+            launcher.handleShown();
+            settle(window);
+            check(launcher.results()->count() > 0, u"launcher: the start list has rows (%1)"_s.arg(launcher.results()->count()));
+            check(flag(hints, "jumping") && flag(hints, "jumpedOnOpen"), u"launcher: opened empty, the letters"_s);
+            send(field, QEvent::KeyPress, Qt::Key_Escape);
+            check(dismissed == 1 && !flag(hints, "jumping"), u"launcher: Esc closes it"_s);
+        }
+
+        QTemporaryDir profile;
+        Favorites favorites(profile.filePath(u"favorites.json"_s));
+        DialogBar bar(&demo.search, &demo.history, &favorites, {});
+        bar.results()->setThumbnails(false); // synthetic paths, as the launcher's above
+        bar.setLetterJump(true, u"ctrl"_s, Settings::defaultJumpKeys());
+        bar.setLetterJumpOnOpen(true);
+        QQmlComponent component(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+        auto* barWindow = qobject_cast<QQuickWindow*>(root.get());
+        check(barWindow != nullptr, u"dialog bar: the production window loads: "_s + component.errorString());
+        if (barWindow) {
+            bar.setWindow(barWindow);
+            barWindow->resize(760, 360);
+            showOffscreen(barWindow);
+            auto* barHints = item(barWindow->contentItem(), u"dialogNumberHints"_s);
+            check(barHints != nullptr, u"dialog bar: its letters"_s);
+            emit bar.enteredByKey();
+            check(flag(barHints, "openPending") && !flag(barHints, "jumping"),
+                u"dialog bar: gone into with the keyboard, the letters wait for it to be in front"_s);
+            bar.setQuery(u"报告"_s);
+            settle(barWindow);
+            check(!flag(barHints, "openPending"), u"dialog bar: words typed meanwhile, no letters"_s);
+            emit bar.enteredByKey();
+            check(!flag(barHints, "openPending"), u"dialog bar: gone into with words in its box, they stay words"_s);
+            bar.setQuery({});
+            bar.setLetterJumpOnOpen(false);
+            settle(barWindow);
+            emit bar.enteredByKey();
+            check(!flag(barHints, "openPending"), u"dialog bar: off, nothing waits"_s);
+        }
+    }
+    check(warnings == 0, u"production QML emits no warnings (%1)"_s.arg(warnings));
+    return writeChecks(check, output, u"letter-jump-open.json"_s);
+}
+
+// 打开即直达's three rows (--letter-jump-open-settings): under 字母直达, shown
+// only while it is on, each switch saved on its own, the switch inside its
+// row; pictures for the scales the probe is run at.
+bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output)
+{
+    Checks check;
+    const QList<std::pair<QString, QString>> rows {
+        {u"letterJumpLauncherOnOpenRow"_s, u"letterJumpLauncherOnOpenSwitch"_s},
+        {u"letterJumpClipboardOnOpenRow"_s, u"letterJumpClipboardOnOpenSwitch"_s},
+        {u"letterJumpDialogBarOnOpenRow"_s, u"letterJumpDialogBarOnOpenSwitch"_s}};
+    const auto saved = [] {
+        Settings settings;
+        settings.load();
+        return std::array {settings.letterJumpLauncherOnOpen, settings.letterJumpClipboardOnOpen, settings.letterJumpDialogBarOnOpen};
+    };
+    check(!editor->letterJump() && saved() == std::array {false, false, false}, u"字母直达 and all three are off by default"_s);
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"results"_s), Q_ARG(QVariant, 2), // 结果列表 › 操作习惯
+        Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "字母直达")));
+    settle(window);
+    for (const auto& [row, toggle] : rows) {
+        auto* found = item(window->contentItem(), row);
+        check(found && !found->isVisible(), row + u": put away while 字母直达 is off"_s);
+    }
+    editor->setLetterJump(true);
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"results"_s), Q_ARG(QVariant, 2),
+        Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "剪贴板打开即直达")));
+    settle(window);
+    for (int i = 0; i < rows.size(); ++i) {
+        auto* row = item(window->contentItem(), rows[i].first);
+        auto* toggle = item(window->contentItem(), rows[i].second);
+        check(row && toggle && row->isVisible() && toggle->isVisible(), rows[i].first + u": shown under 字母直达"_s);
+        if (!row || !toggle)
+            continue;
+        const QPointF start = toggle->mapToItem(row, QPointF());
+        check(start.x() > 0 && start.x() + toggle->width() <= row->width() + 1 && start.y() >= 0
+                && start.y() + toggle->height() <= row->height() + 1,
+            rows[i].first + u": the switch sits inside its row"_s);
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
+        settle(window);
+        auto expected = std::array {false, false, false};
+        expected[i] = true;
+        check(saved() == expected && toggle->property("checked").toBool(), rows[i].first + u": on is saved, alone"_s);
+        if (i == 1)
+            check(window->grabWindow().save(output.filePath(u"letter-jump-open-settings.png"_s)), u"capture the rows"_s);
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+        settle(window);
+        check(saved() == std::array {false, false, false} && !toggle->property("checked").toBool(), rows[i].first + u": off again"_s);
+    }
+    auto* bar = item(window->contentItem(), rows[2].first);
+    const QString withTap = bar ? bar->property("description").toString() : QString();
+    editor->setDoubleCtrl(false);
+    settle(window);
+    const QString withoutTap = bar ? bar->property("description").toString() : QString();
+    check(withTap.contains(u"Ctrl"_s) && withoutTap != withTap, u"the dialog bar's row says when the double tap is off"_s);
+    editor->setDoubleCtrl(true);
+    editor->setLetterJump(false);
+    settle(window);
+    check(!window->isActive(), u"the probe leaves the desktop's focus alone"_s);
+    QFile report(output.filePath(u"letter-jump-open-settings.json"_s));
+    if (!report.open(QIODevice::WriteOnly)) return false;
+    report.write(QJsonDocument(QJsonObject {{u"passed"_s, check.passed}, {u"checks"_s, check.rows}}).toJson());
     return check.passed;
 }
 }

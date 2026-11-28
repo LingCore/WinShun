@@ -637,14 +637,17 @@ Window {
         id: numberHints
         objectName: "launcherNumberHints"
         mode: window.launcher.numberHints
-        startOnOpen: window.launcher.letterJump && window.launcher.letterJumpOnOpen
-                      && window.gridColumns === 1 && !window.panel
         key: window.numberKey
         // Refused the front over the folder typed in, its keys come through
         // its KeyRouter, Ctrl, Alt and Shift too (as the clipboard's do).
         listening: window.visible && (window.active || window.launcher.keysRouted) && !window.menuOpen && !window.clipboardBelow
         // 字母直达 (GitHub #175): the plain list only (its rows have the room for a letter).
-        jumpEnabled: window.launcher.letterJump && window.gridColumns === 1 && !window.panel && view.count > 0
+        jumpEnabled: window.launcher.letterJump && window.gridColumns === 1 && !window.panel
+        // 打开即直达 (Settings::letterJumpLauncherOnOpen): only on an empty box. Opened
+        // with words in it (typed in a folder, what was just copied, --query, left
+        // as it was) the next keys are more words; so is anything typed meanwhile.
+        startOnOpen: window.launcher.letterJumpOnOpen && window.launcher.query.length === 0
+        hasRows: view.count > window.tileRows // rows of the list, not only the favorites' tiles
         trigger: window.launcher.letterJumpKey
         letters: window.launcher.letterJumpKeys
     }
@@ -659,7 +662,8 @@ Window {
     // picks the row and puts the letters on its buttons (GitHub #357), where
     // a letter is that button's click (delete: twice, as with the mouse).
     // The letter is taken; anything else puts the numbers back and is that
-    // key as ever (Esc only puts them back).
+    // key as ever (Esc only puts them back, unless they came with the
+    // opening: then Esc closes, as it would have).
     function letterKey(event) {
         if ((!numberHints.jumping && !numberHints.picking)
                 || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
@@ -678,6 +682,7 @@ Window {
         }
         const row = firstShownRow + offset
         const last = lastLetterRow
+        const escTaken = !numberHints.jumpedOnOpen
         numberHints.leave()
         if (offset >= 0) {
             if (row <= last && !event.isAutoRepeat) {
@@ -695,7 +700,7 @@ Window {
             }
             return true
         }
-        return event.key === Qt.Key_Escape
+        return event.key === Qt.Key_Escape && escTaken
     }
     Connections { // the row picked for its buttons' letters is no longer the one under the keyboard
         target: view
@@ -847,10 +852,7 @@ Window {
 
     // Hidden: also free the menu window until it is needed again.
     onVisibleChanged: {
-        if (visible) {
-            numberHints.opened()
-        } else {
-            numberHints.closed()
+        if (!visible) {
             arriving = false
             leftPath = launcher.results.pathAt(view.currentIndex)
             leftRowY = view.currentItem ? view.currentItem.y - view.contentY : 0
@@ -1274,6 +1276,9 @@ Window {
             window.homeIndex = -1
             window.selectFirst()
             searchBar.focusAndSelect()
+            // Each opening, also one that comes back from on its way out or a
+            // pinned window brought forward empty: none of them changes `visible`.
+            numberHints.opened()
         }
         function onBroughtForward() { // pinned, back in front: the rows and the row as left
             nameTip.dismiss()

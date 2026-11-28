@@ -18,6 +18,12 @@ bool checkPluginGallerySettings(QQuickWindow* window, SettingsEditor* editor, co
 // Production QML/controller checks on isolated data and non-activating,
 // offscreen windows. No global key injection or clipboard writes.
 bool checkNavigationWorkflows(QQmlEngine* engine, const QDir& output, bool flipped);
+// 打开即直达 (--letter-jump-open, GitHub #494/#508): the clipboard, the launcher
+// and the dialog bar opening with the letters, on the same terms; writes
+// letter-jump-open.json.
+bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output);
+// Its three rows in the settings window (--letter-jump-open-settings).
+bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 // The panel's 名称 filter on a believable folder of office files, for the
 // release poster (--name-filter-poster); writes name-filter-poster.png.
 bool checkNameFilterPoster(QQmlEngine* engine, const QDir& output);

@@ -356,7 +356,10 @@ struct Settings {
     // every row in view of the search box and the clipboard; the letter
     // opens or pastes its row. Off: a tap of Ctrl or Alt means nothing.
     bool letterJump = false;
-    // Which panel starts in letter-jump mode; all off keeps existing installs unchanged.
+    // 打开即直达 (GitHub #494, #508), each window on its own, all off by
+    // default: the launcher opened with an empty box, the clipboard, and the
+    // dialog bar gone into with the double tap show the letters at once, as
+    // if the key had been tapped (NumberHints.startOnOpen).
     bool letterJumpLauncherOnOpen = false;
     bool letterJumpDialogBarOnOpen = false;
     bool letterJumpClipboardOnOpen = false;
