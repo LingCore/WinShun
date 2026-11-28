@@ -230,6 +230,26 @@ Response post(const std::string& url, const std::string& body, const std::string
     return r;
 }
 
+Response postRetrying(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
+    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData, int retryMs)
+{
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(0, budgetMs));
+    Response r = post(url, body, authorization, budgetMs, canceled, extraHeaders, onData);
+    if (r.error || r.status != 429)
+        return r;
+    const auto again = Clock::now() + std::chrono::milliseconds(std::max(0, retryMs));
+    if (deadline - again < std::chrono::seconds(2)) // no time for an answer after the pause
+        return r;
+    while (Clock::now() < again) {
+        if (canceled && canceled->load())
+            return r;
+        ::Sleep(25);
+    }
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    return post(url, body, authorization, static_cast<int>(left), canceled, extraHeaders, onData);
+}
+
 bool notConnected(const Response& r)
 {
     return r.error == ERROR_WINHTTP_CANNOT_CONNECT || r.error == ERROR_WINHTTP_CONNECTION_ERROR;

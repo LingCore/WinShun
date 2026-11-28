@@ -1,6 +1,7 @@
 #include "Translate.h"
 
 #include <algorithm>
+#include <cctype>
 
 using winshun::Item;
 using winshun::Items;
@@ -133,10 +134,77 @@ unsigned nextCodePoint(const std::string& s, std::size_t i, std::size_t& length)
 
 std::string keyField(const std::string& provider)
 {
-    for (const char* known : {"deepl", "microsoft", "deepseek", "doubao", "hunyuan"})
+    for (const char* known : {"zhipu", "siliconflow", "deepl", "microsoft", "deepseek", "doubao", "hunyuan"})
         if (provider == known)
             return provider + "Key";
     return "openaiKey"; // openai, and anything else spoken to the same way
+}
+
+std::string serviceName(const std::string& provider, bool chinese)
+{
+    if (provider == "zhipu")
+        return chinese ? "智谱 GLM" : "Zhipu GLM";
+    if (provider == "siliconflow")
+        return chinese ? "硅基流动" : "SiliconFlow";
+    if (provider == "deepl")
+        return "DeepL";
+    if (provider == "microsoft")
+        return chinese ? "微软翻译" : "Microsoft Translator";
+    if (provider == "deepseek")
+        return "DeepSeek";
+    if (provider == "doubao")
+        return chinese ? "豆包 / 火山方舟" : "Doubao / Volcengine Ark";
+    if (provider == "hunyuan")
+        return chinese ? "腾讯混元" : "Tencent Hunyuan";
+    if (provider == "local")
+        return chinese ? "本地模型" : "Local model";
+    return chinese ? "OpenAI 兼容服务" : "OpenAI-compatible service";
+}
+
+std::string keyPage(const Settings& settings)
+{
+    static const std::pair<const char*, const char*> kPages[] = {
+        {"zhipu", "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"},
+        {"siliconflow", "https://cloud.siliconflow.cn/account/ak"},
+        {"deepl", "https://www.deepl.com/your-account/keys"},
+        {"microsoft", "https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation"},
+        {"deepseek", "https://platform.deepseek.com/api_keys"},
+        {"doubao", "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey"},
+        {"hunyuan", "https://console.cloud.tencent.com/hunyuan/api-key"},
+    };
+    for (const auto& [provider, page] : kPages) {
+        if (settings.provider == provider)
+            return page;
+    }
+    // OpenAI-compatible: OpenAI's own page only when it is OpenAI's address.
+    if (settings.provider == "openai" && (settings.endpoint.empty() || lower(settings.endpoint).find("api.openai.com") != std::string::npos))
+        return "https://platform.openai.com/api-keys";
+    return {};
+}
+
+bool freeService(const std::string& provider) { return provider == "zhipu" || provider == "siliconflow"; }
+
+namespace {
+
+// A service's name inside a Chinese sentence: a space between it and the
+// Chinese on a side where it has a Latin letter or digit ("还差 DeepL 的密钥",
+// "还差智谱 GLM 的密钥", "还差豆包 / 火山方舟的密钥").
+std::string amidChinese(const std::string& name)
+{
+    const auto latin = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 && static_cast<unsigned char>(c) < 0x80; };
+    if (name.empty())
+        return name;
+    return (latin(name.front()) ? " " : "") + name + (latin(name.back()) ? " " : "");
+}
+
+} // namespace
+
+bool translationModel(const Settings& settings)
+{
+    if (settings.provider == "local")
+        return true;
+    const std::string model = lower(settings.model);
+    return model.find("hunyuan-mt") != std::string::npos || model.find("hy-mt") != std::string::npos;
 }
 
 Settings settingsFrom(const Json& json)
@@ -157,9 +225,10 @@ Settings settingsFrom(const Json& json)
     if (s.provider != "local") {
         // Each service keeps its own key (#10), so switching services and back
         // does not send one service's key to another. apiKey is the one shared
-        // key of 2.1.1 and earlier: still used by a service with none of its own.
+        // key of 2.1.1 and earlier: still used by a service of those versions
+        // with none of its own, never by a later one (it was another's key).
         s.key = field(keyField(s.provider));
-        if (s.key.empty())
+        if (s.key.empty() && !freeService(s.provider))
             s.key = field("apiKey");
     }
     if (s.provider == "deepl") {
@@ -176,7 +245,17 @@ Settings settingsFrom(const Json& json)
         s.model = "local";
     } else {
         s.model = field("model");
-        if (s.provider == "deepseek") {
+        if (s.provider == "zhipu") {
+            // GLM-4.7-Flash costs nothing (BigModel's price list); its thinking is turned off (buildRequest).
+            s.endpoint = "https://open.bigmodel.cn/api/paas/v4";
+            if (s.model.empty())
+                s.model = "glm-4.7-flash";
+        } else if (s.provider == "siliconflow") {
+            // Tencent's translation model, free on SiliconFlow; asked as HY-MT is (translationModel).
+            s.endpoint = "https://api.siliconflow.cn/v1";
+            if (s.model.empty())
+                s.model = "tencent/Hunyuan-MT-7B";
+        } else if (s.provider == "deepseek") {
             s.endpoint = "https://api.deepseek.com";
             if (s.model.empty())
                 s.model = "deepseek-flash";
@@ -339,6 +418,25 @@ Request buildRequest(const Settings& settings, const std::string& text, const st
         r.body = Json(std::move(body)).dump();
         return r; // no key: the address is this computer's
     }
+    if (translationModel(settings) && !dictionary) {
+        // A translation model at a service (Hunyuan-MT on SiliconFlow): one
+        // user message in its own words, no system prompt, as it was trained;
+        // several lines numbered (answerFromText takes the numbers off).
+        Json::Object body {
+            {"model", settings.model},
+            {"temperature", 0.2},
+            {"top_p", 0.6},
+            {"top_k", 20},
+            {"max_tokens", tokenLimit(text)},
+            {"messages", Json::Array {Json::Object {{"role", "user"}, {"content", localPrompt(text, lines, target)}}}},
+        };
+        if (stream)
+            body["stream"] = true;
+        r.body = Json(std::move(body)).dump();
+        if (!settings.key.empty())
+            r.authorization = "Bearer " + settings.key;
+        return r;
+    }
     // The language is named in English: the prompt is English whatever the UI says.
     const std::string prompt = dictionary
         ? "Act as a bilingual dictionary. Explain the user's word in " + englishName(target)
@@ -364,6 +462,8 @@ Request buildRequest(const Settings& settings, const std::string& text, const st
         {"messages",
             Json::Array {Json::Object {{"role", "system"}, {"content", prompt}}, Json::Object {{"role", "user"}, {"content", content}}}},
     };
+    if (settings.provider == "zhipu")
+        body["thinking"] = Json::Object {{"type", "disabled"}}; // GLM-4.5 and later think first by default: seconds more
     if (stream)
         body["stream"] = true;
     r.body = Json(std::move(body)).dump();
@@ -407,9 +507,10 @@ Answer answerFromText(const Settings& settings, const std::string& content, std:
             return a;
         }
     }
-    // The local models' numbered lines ("1. …"): the numbers off, when each
-    // came back in its place. Otherwise the reply is kept as it is.
-    if (settings.provider == "local" && sentLines > 1) {
+    // A translation model's numbered lines ("1. …": the local models,
+    // Hunyuan-MT): the numbers off, when each came back in its place.
+    // Otherwise the reply is kept as it is.
+    if (translationModel(settings) && sentLines > 1) {
         const std::vector<std::string> lines = linesOf(a.text);
         std::string joined;
         bool numbered = lines.size() == sentLines;
@@ -545,15 +646,48 @@ winshun::Item hintRow(bool chinese)
         .invalid();
 }
 
-winshun::Item setupRow(bool chinese)
+winshun::Items setupRows(const Settings& settings, bool chinese)
 {
-    // Enter opens Win顺's settings at this plugin's card ("winshun:settings"
-    // is Win顺's own, never handed to the browser).
-    return Item("setup", chinese ? "还没有设置翻译服务" : "No translation service set up",
-        chinese ? "Enter 打开设置 → 插件 → 翻译：选服务，填这个服务的密钥；没填之前不联网"
-                : "Enter opens Settings → Plugins → Translate: pick a service and enter its key; nothing is sent until then")
-        .withIcon(kIcon)
-        .withUrl("winshun:settings");
+    if (settings.provider == "none") {
+        return {Item("setup", chinese ? "还没有选翻译服务" : "No translation service chosen",
+            chinese ? "Enter 打开设置：免费的选“智谱 GLM”或“硅基流动”，注册后填上密钥；不想注册可用本地模型离线翻译"
+                    : "Enter opens the settings: Zhipu GLM and SiliconFlow are free (sign up for a key); or the local model, offline")
+                .withIcon(kIcon)
+                .withUrl("winshun:settings")};
+    }
+    const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
+    const bool free = freeService(settings.provider);
+    winshun::Items rows {Item("setup", chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") : name + " needs its key" + (free ? " (free)" : ""),
+        chinese ? "Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网"
+                : "Enter opens Settings → Plugins → Translate to paste it; nothing is sent until then")
+            .withIcon(kIcon)
+            .withUrl("winshun:settings")};
+    if (const std::string page = keyPage(settings); !page.empty()) {
+        rows.push_back(Item("key", chinese ? (free ? "去" + name + "免费注册，拿一个密钥" : "去" + name + "拿密钥")
+                                           : (free ? "Get a free " + name + " key" : "Get a " + name + " key"),
+            (chinese ? "Enter 在浏览器打开 " : "Enter opens ") + page)
+                .withIcon(kIcon)
+                .withUrl(page));
+    }
+    return rows;
+}
+
+std::string setupStatus(const Settings& settings, bool chinese, bool linkButton)
+{
+    if (settings.provider == "none")
+        return chinese ? "还没有选翻译服务：免费的有智谱 GLM 和硅基流动（注册拿密钥），离线的有本地模型"
+                       : "No service chosen: Zhipu GLM and SiliconFlow are free (sign up for a key); the local model works offline";
+    const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
+    const bool free = freeService(settings.provider);
+    std::string line = chinese ? "还差" + name + "的密钥" + (free ? "：免费注册后复制过来，粘贴到下面" : "：粘贴到下面")
+                               : name + " needs its key" + (free ? ": sign up for free, then paste it below" : ": paste it below");
+    const std::string page = keyPage(settings);
+    if (!linkButton && !page.empty()) {
+        std::string host = page.substr(page.find("://") + 3);
+        host = host.substr(0, host.find('/'));
+        line += chinese ? "（" + host + "）" : " (" + host + ")";
+    }
+    return line;
 }
 
 winshun::Item workingRow(const std::string& text, bool chinese)

@@ -236,15 +236,30 @@ private slots:
                     plugin.statuses.end(), [&](const Json& s) { return s["tone"].toString() == tone; });
             }, 10000);
         };
-        // No service chosen: nothing to test, no line.
+        // No service chosen: what there is to choose, nothing to test, no page.
         plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
-            {"settings", Json::Object {{"provider", "none"}}}}, 1);
+            {"capabilities", Json::Object {{"statusLinks", true}}}, {"settings", Json::Object {{"provider", "none"}}}}, 1);
         QVERIFY(plugin.answered(1));
-        QTest::qWait(200);
-        QVERIFY(std::none_of(plugin.statuses.cbegin(), plugin.statuses.cend(), [](const Json& s) { return !s["text"].toString().empty(); }));
+        QVERIFY(toneCame("idle", 0));
+        QVERIFY2(plugin.statuses.back()["text"].toString().find("免费的有智谱 GLM") != std::string::npos, plugin.statuses.back().dump().c_str());
+        QVERIFY(plugin.statuses.back()["actions"].toArray().empty());
+
+        // Nothing set (the free default), no key yet: the line says so, and its
+        // button opens the page where the key is got (Win顺 0.54.0: statusLinks).
+        std::size_t seen = plugin.statuses.size();
+        plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {}}});
+        QVERIFY(toneCame("idle", seen));
+        QVERIFY2(plugin.statuses.back()["text"].toString().find("还差智谱 GLM 的密钥") != std::string::npos, plugin.statuses.back().dump().c_str());
+        QCOMPARE(plugin.statuses.back()["actions"].toArray()[0]["id"].toString(), std::string("key"));
+        QCOMPARE(plugin.statuses.back()["actions"].toArray()[0]["title"].toString(), std::string("获取密钥"));
+        plugin.send("action", Json::Object {{"command", ""}, {"action", "key"}, {"trigger", "status"}}, 5);
+        QVERIFY(plugin.answered(5));
+        const Json opened = plugin.replies[5]["result"]["effects"].toArray()[0];
+        QCOMPARE(opened["type"].toString(), std::string("open"));
+        QCOMPARE(opened["url"].toString(), std::string("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"));
 
         // A service with a wrong key: untried with the button, then what the service said.
-        std::size_t seen = plugin.statuses.size();
+        seen = plugin.statuses.size();
         plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "openai"}, {"apiKey", "bad"}, {"endpoint", endpoint}}}});
         QVERIFY(toneCame("idle", seen));
         QCOMPARE(plugin.statuses.back()["actions"].toArray()[0]["id"].toString(), std::string("test"));
@@ -264,6 +279,32 @@ private slots:
         QVERIFY(plugin.answered(3));
         QVERIFY2(toneCame("ok", seen), plugin.statuses.back().dump().c_str());
         QVERIFY2(plugin.statuses.back()["text"].toString().find("连接正常") != std::string::npos, plugin.statuses.back()["text"].toString().c_str());
+        plugin.send("shutdown", Json::Object {}, 4);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
+    }
+
+    // Typed with nothing set up: no request goes out, and the rows say what
+    // is missing and where the key is got. The dictionary of a model that
+    // only translates (Hunyuan-MT) says to take a general one.
+    void protocolSaysWhatIsMissing()
+    {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted());
+        plugin.send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()}, {"settings", Json::Object {}}}, 1);
+        QVERIFY(plugin.answered(1));
+        plugin.send("query", Json::Object {{"queryId", 1}, {"command", "tr"}, {"text", "hello"}}, 2);
+        QVERIFY(plugin.answered(2));
+        QCOMPARE(plugin.item(2)["id"].toString(), std::string("setup"));
+        QCOMPARE(plugin.item(2)["title"].toString(), std::string("还差智谱 GLM 的密钥（免费）"));
+        QCOMPARE(plugin.item(2, 1)["open"]["url"].toString(), std::string("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"));
+
+        plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "siliconflow"}, {"siliconflowKey", "k"}}}});
+        plugin.send("query", Json::Object {{"queryId", 2}, {"command", "dict"}, {"text", "hello"}}, 3);
+        QVERIFY(plugin.answered(3));
+        QCOMPARE(plugin.item(3)["id"].toString(), std::string("setup"));
+        QVERIFY2(plugin.item(3)["title"].toString().find("只会翻译") != std::string::npos, plugin.item(3).dump().c_str());
         plugin.send("shutdown", Json::Object {}, 4);
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
@@ -710,6 +751,64 @@ private slots:
         }
     }
 
+    // A free plan takes one request at a time (Zhipu's 1302): the one just
+    // dropped for newer words may still count, so a 429 is asked once more
+    // after a pause; a second 429 is the answer, and a pause is cut short
+    // when the words change again.
+    void httpAsksAgainAfter429()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        int requests = 0;
+        int busy = 1; // how many requests get 429 first
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                auto input = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, input]() {
+                    input->append(socket->readAll());
+                    if (!input->contains("\r\n\r\n") || !input->endsWith('}'))
+                        return;
+                    input->clear();
+                    const bool refused = ++requests <= busy;
+                    const QByteArray body = refused ? QByteArray(R"({"error":{"code":"1302","message":"too many at once"}})") : QByteArray(R"({"ok":1})");
+                    socket->write((refused ? QByteArray("HTTP/1.1 429 Too Many Requests") : QByteArray("HTTP/1.1 200 OK"))
+                        + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                });
+            }
+        });
+        const std::string url = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
+        const auto ask = [&](int budgetMs, const std::atomic_bool* canceled = nullptr) {
+            auto result = std::async(std::launch::async, [&, budgetMs, canceled] {
+                return tr::postRetrying(url, "{}", {}, budgetMs, canceled, {}, {}, 300);
+            });
+            if (!QTest::qWaitFor([&] { return result.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 8000))
+                return tr::Response {};
+            return result.get();
+        };
+        tr::Response r = ask(5000);
+        QCOMPARE(r.status, DWORD(200)); // asked again, and answered
+        QCOMPARE(requests, 2);
+
+        requests = 0;
+        busy = 5;
+        r = ask(5000);
+        QCOMPARE(r.status, DWORD(429)); // once more only
+        QCOMPARE(requests, 2);
+
+        requests = 0;
+        r = ask(1500); // no time for an answer after the pause: not asked again
+        QCOMPARE(r.status, DWORD(429));
+        QCOMPARE(requests, 1);
+
+        requests = 0;
+        std::atomic_bool canceled = false;
+        QTimer::singleShot(100, &server, [&] { canceled = true; }); // during the pause
+        r = ask(5000, &canceled);
+        QCOMPARE(r.status, DWORD(429));
+        QCOMPARE(requests, 1);
+    }
+
     void httpBodyLimit()
     {
         QTcpServer server;
@@ -776,10 +875,109 @@ private slots:
         QCOMPARE(QString::fromStdString(openai.endpoint), QString::fromUtf8("https://x/v1/"));
         QCOMPARE(QString::fromStdString(openai.model), QString::fromUtf8("m"));
 
-        const tr::Settings none = tr::settingsFrom(parse("{}"));
+        // Nothing chosen: the free default, which needs its (free) key before anything is sent.
+        const tr::Settings fresh = tr::settingsFrom(parse("{}"));
+        QCOMPARE(QString::fromStdString(fresh.provider), QString::fromUtf8("zhipu"));
+        QCOMPARE(QString::fromStdString(fresh.target), QString::fromUtf8("auto"));
+        QVERIFY(fresh.key.empty());
+        QVERIFY(tr::needsKey(fresh));
+        const tr::Settings none = tr::settingsFrom(parse("{\"provider\":\"none\"}"));
         QCOMPARE(QString::fromStdString(none.provider), QString::fromUtf8("none"));
-        QCOMPARE(QString::fromStdString(none.target), QString::fromUtf8("auto"));
-        QVERIFY(none.key.empty());
+    }
+
+    // The free services (feedback 2026-11-28 "最好把免费的都配置好"): their
+    // official addresses and free models, filled in; only the key is the user's.
+    void freeServices()
+    {
+        tr::Settings zhipu = tr::settingsFrom(Json::Object {{"provider", "zhipu"}, {"zhipuKey", "zk"}});
+        QCOMPARE(zhipu.endpoint, std::string("https://open.bigmodel.cn/api/paas/v4"));
+        QCOMPARE(zhipu.model, std::string("glm-4.7-flash"));
+        QVERIFY(tr::chatService(zhipu) && !tr::translationModel(zhipu));
+        auto request = tr::buildRequest(zhipu, "hello", "zh", false, true);
+        QCOMPARE(request.url, std::string("https://open.bigmodel.cn/api/paas/v4/chat/completions"));
+        QCOMPARE(request.authorization, std::string("Bearer zk"));
+        Json body = parse(request.body);
+        QCOMPARE(body["thinking"]["type"].toString(), std::string("disabled")); // no seconds of thinking first
+        QCOMPARE(body["model"].toString(), std::string("glm-4.7-flash"));
+        QVERIFY(body["stream"].toBool());
+        QCOMPARE(body["messages"].toArray()[0]["role"].toString(), std::string("system"));
+        QVERIFY(parse(tr::buildRequest(zhipu, "hello", "zh", true).body)["messages"].toArray()[0]["content"].toString().find("bilingual dictionary")
+            != std::string::npos); // a general model: the dictionary too
+
+        tr::Settings sf = tr::settingsFrom(Json::Object {{"provider", "siliconflow"}, {"siliconflowKey", "sk"}});
+        QCOMPARE(sf.endpoint, std::string("https://api.siliconflow.cn/v1"));
+        QCOMPARE(sf.model, std::string("tencent/Hunyuan-MT-7B"));
+        QVERIFY(tr::translationModel(sf));
+        request = tr::buildRequest(sf, "hello", "zh");
+        QCOMPARE(request.url, std::string("https://api.siliconflow.cn/v1/chat/completions"));
+        QCOMPARE(request.authorization, std::string("Bearer sk"));
+        body = parse(request.body);
+        // One user message in the words Hunyuan-MT was trained on, no system prompt.
+        QCOMPARE(body["messages"].toArray().size(), std::size_t(1));
+        QCOMPARE(body["messages"].toArray()[0]["role"].toString(), std::string("user"));
+        QVERIFY(body["messages"].toArray()[0]["content"].toString().find("翻译为中文") != std::string::npos);
+        QVERIFY(!body.toObject().contains("thinking"));
+        // Several lines numbered, and the numbers taken off the answer.
+        body = parse(tr::buildRequest(sf, "Hello\nGood night", "zh").body);
+        QVERIFY(body["messages"].toArray()[0]["content"].toString().find("1. Hello\n2. Good night") != std::string::npos);
+        const auto answer = tr::answerFromText(sf, "1. 你好\n2. 晚安", 2);
+        QCOMPARE(answer.text, std::string("你好\n晚安"));
+        // Another model of the user's there: an ordinary chat model.
+        QVERIFY(!tr::translationModel(tr::settingsFrom(Json::Object {{"provider", "siliconflow"}, {"model", "Qwen/Qwen3-8B"}})));
+
+        // The shared key of 2.1.1 was another service's: never sent to these.
+        QVERIFY(tr::settingsFrom(Json::Object {{"provider", "zhipu"}, {"apiKey", "old"}}).key.empty());
+        QVERIFY(tr::settingsFrom(Json::Object {{"provider", "siliconflow"}, {"apiKey", "old"}}).key.empty());
+        QVERIFY(tr::freeService("zhipu") && tr::freeService("siliconflow") && !tr::freeService("deepseek"));
+    }
+
+    // Where each key is got: the service's own console page.
+    void keyPages()
+    {
+        const auto page = [](Json::Object settings) { return tr::keyPage(tr::settingsFrom(Json(std::move(settings)))); };
+        QCOMPARE(page({{"provider", "zhipu"}}), std::string("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"));
+        QCOMPARE(page({{"provider", "siliconflow"}}), std::string("https://cloud.siliconflow.cn/account/ak"));
+        QCOMPARE(page({{"provider", "deepseek"}}), std::string("https://platform.deepseek.com/api_keys"));
+        QCOMPARE(page({{"provider", "openai"}}), std::string("https://platform.openai.com/api-keys"));
+        QVERIFY(page({{"provider", "openai"}, {"endpoint", "https://example.com/v1"}}).empty()); // someone else's: no one page
+        QVERIFY(page({{"provider", "local"}}).empty());
+        QVERIFY(page({{"provider", "none"}}).empty());
+        for (const char* p : {"zhipu", "siliconflow", "deepl", "microsoft", "deepseek", "doubao", "hunyuan"})
+            QVERIFY2(page({{"provider", p}}).starts_with("https://"), p);
+    }
+
+    // Nothing can be sent yet: the rows say what is missing, and where to get it.
+    void setupRowsSayWhatIsMissing()
+    {
+        tr::Settings s = tr::settingsFrom(Json::Object {});
+        winshun::Items rows = tr::setupRows(s, true);
+        QCOMPARE(rows.size(), std::size_t(2));
+        QCOMPARE(rows[0].id, std::string("setup")); // translate_text: tries the next translate plugin (#444)
+        QCOMPARE(rows[0].title, std::string("还差智谱 GLM 的密钥（免费）"));
+        QCOMPARE(rows[0].open["url"].toString(), std::string("winshun:settings"));
+        QCOMPARE(rows[1].id, std::string("key"));
+        QCOMPARE(rows[1].title, std::string("去智谱 GLM 免费注册，拿一个密钥"));
+        QCOMPARE(rows[1].open["url"].toString(), std::string("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"));
+        QVERIFY(rows[0].valid && rows[1].valid);
+        rows = tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "deepl"}}), true);
+        QCOMPARE(rows[0].title, std::string("还差 DeepL 的密钥")); // a space between the Latin and the Chinese
+        QCOMPARE(rows[1].title, std::string("去 DeepL 拿密钥"));
+        QCOMPARE(tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "doubao"}}), true)[0].title, std::string("还差豆包 / 火山方舟的密钥"));
+        rows = tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "deepl"}}), false);
+        QCOMPARE(rows[0].title, std::string("DeepL needs its key"));
+        QCOMPARE(rows[1].title, std::string("Get a DeepL key"));
+        rows = tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "none"}}), true);
+        QCOMPARE(rows.size(), std::size_t(1));
+        QCOMPARE(rows[0].title, std::string("还没有选翻译服务"));
+        QVERIFY(rows[0].subtitle.find("智谱 GLM") != std::string::npos);
+        rows = tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "https://example.com/v1"}}), true);
+        QCOMPARE(rows.size(), std::size_t(1)); // no one page to send the user to
+
+        // The card's line: with the button, or the address in words for an older Win顺.
+        QCOMPARE(tr::setupStatus(s, true, true), std::string("还差智谱 GLM 的密钥：免费注册后复制过来，粘贴到下面"));
+        QCOMPARE(tr::setupStatus(s, true, false), std::string("还差智谱 GLM 的密钥：免费注册后复制过来，粘贴到下面（open.bigmodel.cn）"));
+        QCOMPARE(tr::setupStatus(tr::settingsFrom(Json::Object {{"provider", "deepseek"}}), false, false),
+            std::string("DeepSeek needs its key: paste it below (platform.deepseek.com)"));
     }
 
     // #10: each service its own key; switching back and forth keeps them apart,
@@ -797,7 +995,7 @@ private slots:
         QCOMPARE(keyFor("deepseek"), QString::fromUtf8("shared")); // none of its own yet
         QCOMPARE(keyFor("something-else"), QString::fromUtf8("o")); // spoken to as OpenAI
 
-        for (const char* p : {"deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
+        for (const char* p : {"zhipu", "siliconflow", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
             QCOMPARE(QString::fromStdString(tr::keyField(p)),
                 QString::fromUtf8(std::string(p) == "openai" ? "openaiKey" : (std::string(p) + "Key").c_str()));
 
@@ -808,7 +1006,7 @@ private slots:
         for (const QJsonValue& v : QJsonDocument::fromJson(file.readAll()).object().value(u"settings").toArray())
             if (v.toObject().value(u"type").toString() == u"password")
                 declared << v.toObject().value(u"key").toString();
-        for (const char* p : {"deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
+        for (const char* p : {"zhipu", "siliconflow", "deepl", "microsoft", "openai", "deepseek", "doubao", "hunyuan"})
             QVERIFY2(declared.contains(QString::fromStdString(tr::keyField(p))), p);
         QVERIFY(declared.contains(QStringLiteral("apiKey")));
     }
@@ -1075,11 +1273,6 @@ private slots:
 
     void otherRows()
     {
-        const winshun::Item setup = tr::setupRow(true);
-        QCOMPARE(QString::fromStdString(setup.id), QString::fromUtf8("setup"));
-        QCOMPARE(setup.open["url"].toString(), std::string("winshun:settings"));
-        QVERIFY(setup.valid);
-        QCOMPARE(QString::fromStdString(tr::setupRow(false).title), QString::fromUtf8("No translation service set up"));
         QCOMPARE(QString::fromStdString(tr::hintRow(true).title), QString::fromUtf8("输入要翻译的句子"));
         QCOMPARE(QString::fromStdString(tr::hintRow(false).title), QString::fromUtf8("Type a sentence to translate"));
         QVERIFY(!tr::hintRow(true).valid);

@@ -2,8 +2,8 @@
   "manifest": 1,
   "id": "winshun.translate",
   "name": {"zh": "翻译", "en": "Translate"},
-  "version": "2.4.1",
-  "description": {"zh": "tr 翻译、dict AI 词典：用本机的本地模型离线翻译，或用自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务", "en": "tr translation and dict AI dictionary: offline with a local model on this computer, or with your own DeepL, Microsoft Translator or OpenAI-compatible service key"},
+  "version": "2.5.0",
+  "description": {"zh": "tr 翻译、dict AI 词典：默认用智谱 GLM 的免费模型（注册拿个密钥就能用），也可用硅基流动的免费翻译模型、本机的本地模型离线翻译，或自己密钥的 DeepL、微软翻译及 OpenAI 兼容模型服务", "en": "tr translation and dict AI dictionary: Zhipu GLM's free model by default (sign up for a free key), or SiliconFlow's free translation model, a local model on this computer, or your own DeepL, Microsoft Translator or OpenAI-compatible service key"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "description": {"zh": "中文译成英文，其他译成中文", "en": "Chinese to English, anything else to Chinese"},
     "icon": "glyph:U+E8C1",
     "hint": {"zh": "要翻译的句子", "en": "a sentence to translate"},
-    "ai": {"description": "Translate a sentence with the user's configured translation service (an online API or the local model on this computer): Chinese to English, other languages to Chinese. The first item's title is the translation; when no service is set up the item says so."}
+    "ai": {"description": "Translate a sentence with the user's configured translation service (an online API or the local model on this computer): Chinese to English, other languages to Chinese. The first item's title is the translation; when no service or key is set up the item says so."}
   }, {
     "id": "dict",
     "keyword": ["dict", "词典"],
@@ -29,15 +29,19 @@
   }],
   "settings": [
     {"key": "provider", "type": "choice", "title": {"zh": "翻译服务", "en": "Service"}, "options": [
-      {"value": "none", "title": {"zh": "未设置", "en": "Not set"}},
-      {"value": "local", "title": {"zh": "本地模型（离线，用“本地模型”插件）", "en": "Local model (offline, with the Local models plugin)"}},
+      {"value": "zhipu", "title": {"zh": "智谱 GLM（免费模型，注册拿密钥）", "en": "Zhipu GLM (free model, sign up for a key)"}},
+      {"value": "siliconflow", "title": {"zh": "硅基流动（免费的混元翻译模型，注册拿密钥）", "en": "SiliconFlow (free Hunyuan-MT model, sign up for a key)"}},
+      {"value": "local", "title": {"zh": "本地模型（离线免费，用“本地模型”插件）", "en": "Local model (offline and free, with the Local models plugin)"}},
       {"value": "deepl", "title": "DeepL"},
       {"value": "openai", "title": {"zh": "OpenAI 兼容", "en": "OpenAI-compatible"}},
       {"value": "deepseek", "title": "DeepSeek"},
       {"value": "doubao", "title": {"zh": "豆包 / 火山方舟", "en": "Doubao / Volcengine Ark"}},
       {"value": "hunyuan", "title": {"zh": "腾讯混元", "en": "Tencent Hunyuan"}},
-      {"value": "microsoft", "title": {"zh": "微软翻译", "en": "Microsoft Translator"}}
-    ], "default": "none"},
+      {"value": "microsoft", "title": {"zh": "微软翻译", "en": "Microsoft Translator"}},
+      {"value": "none", "title": {"zh": "不用（不联网）", "en": "None (nothing goes online)"}}
+    ], "default": "zhipu"},
+    {"key": "zhipuKey", "type": "password", "showWhen": {"provider": ["zhipu"]}, "title": {"zh": "智谱 API 密钥", "en": "Zhipu API key"}, "hint": {"zh": "在 open.bigmodel.cn 免费注册，到“API Keys”里新建一个复制过来；存在 Windows 凭据管理器里，不进设置文件", "en": "Sign up free at open.bigmodel.cn and create one under API Keys; kept in Windows Credential Manager, not in the settings file"}},
+    {"key": "siliconflowKey", "type": "password", "showWhen": {"provider": ["siliconflow"]}, "title": {"zh": "硅基流动 API 密钥", "en": "SiliconFlow API key"}, "hint": {"zh": "在 cloud.siliconflow.cn 免费注册，到“API 密钥”里新建一个复制过来；存在 Windows 凭据管理器里，不进设置文件", "en": "Sign up free at cloud.siliconflow.cn and create one under API keys; kept in Windows Credential Manager, not in the settings file"}},
     {"key": "deeplKey", "type": "password", "showWhen": {"provider": ["deepl"]}, "title": {"zh": "DeepL 密钥", "en": "DeepL key"}, "hint": {"zh": "存在 Windows 凭据管理器里，不进设置文件", "en": "Kept in Windows Credential Manager, not in the settings file"}},
     {"key": "microsoftKey", "type": "password", "showWhen": {"provider": ["microsoft"]}, "title": {"zh": "微软翻译密钥", "en": "Microsoft Translator key"}, "hint": {"zh": "存在 Windows 凭据管理器里，不进设置文件", "en": "Kept in Windows Credential Manager, not in the settings file"}},
     {"key": "openaiKey", "type": "password", "showWhen": {"provider": ["openai"]}, "title": {"zh": "OpenAI 兼容服务密钥", "en": "OpenAI-compatible key"}, "hint": {"zh": "存在 Windows 凭据管理器里，不进设置文件", "en": "Kept in Windows Credential Manager, not in the settings file"}},
@@ -45,7 +49,7 @@
     {"key": "doubaoKey", "type": "password", "showWhen": {"provider": ["doubao"]}, "title": {"zh": "豆包 / 方舟密钥", "en": "Doubao / Ark key"}, "hint": {"zh": "存在 Windows 凭据管理器里，不进设置文件", "en": "Kept in Windows Credential Manager, not in the settings file"}},
     {"key": "hunyuanKey", "type": "password", "showWhen": {"provider": ["hunyuan"]}, "title": {"zh": "混元密钥", "en": "Hunyuan key"}, "hint": {"zh": "存在 Windows 凭据管理器里，不进设置文件", "en": "Kept in Windows Credential Manager, not in the settings file"}},
     {"key": "endpoint", "type": "text", "showWhen": {"provider": ["openai"]}, "title": {"zh": "接口地址", "en": "Endpoint"}, "hint": {"zh": "留空用 OpenAI 官方地址；其他接口填到 /v1 等路径为止。Ollama、LM Studio 等本机服务填 http://127.0.0.1:端口/v1，不用密钥", "en": "Empty for OpenAI's own; another API up to its /v1 (or similar) path. Ollama, LM Studio and other services on this computer: http://127.0.0.1:port/v1, no key needed"}, "default": ""},
-    {"key": "model", "type": "text", "showWhen": {"provider": ["openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "留空用服务的默认模型；方舟须填已开通的模型或推理接入点 ID。几个服务共用这一项，换服务时看一眼", "en": "Empty for the service's default; Ark needs an enabled model or endpoint ID. Several services share it: check it when changing service"}, "default": ""},
+    {"key": "model", "type": "text", "showWhen": {"provider": ["zhipu", "siliconflow", "openai", "deepseek", "doubao", "hunyuan"]}, "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "留空用服务的默认模型（智谱 glm-4.7-flash、硅基流动 tencent/Hunyuan-MT-7B，都免费）；方舟须填已开通的模型或推理接入点 ID。几个服务共用这一项，换服务时看一眼", "en": "Empty for the service's default (Zhipu glm-4.7-flash, SiliconFlow tencent/Hunyuan-MT-7B, both free); Ark needs an enabled model or endpoint ID. Several services share it: check it when changing service"}, "default": ""},
     {"key": "region", "type": "text", "showWhen": {"provider": ["microsoft"]}, "title": {"zh": "微软资源区域", "en": "Microsoft resource region"}, "hint": {"zh": "资源需要时填写，如 eastasia", "en": "When the resource requires one, e.g. eastasia"}, "default": ""},
     {"key": "target", "type": "choice", "title": {"zh": "译成", "en": "Target"}, "options": [
       {"value": "auto", "title": {"zh": "自动（中⇄英）", "en": "Auto (zh ⇄ en)"}},

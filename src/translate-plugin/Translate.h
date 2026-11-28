@@ -17,9 +17,11 @@ namespace tr {
 inline constexpr const char* kLocalEndpoint = "http://127.0.0.1:39281/v1";
 
 struct Settings {
-    // none | deepl | microsoft | local (Win顺's local models) | openai (and
-    // anything else: spoken to as OpenAI-compatible, as are deepseek, doubao, hunyuan)
-    std::string provider = "none";
+    // zhipu (the default: its free model) | siliconflow (its free translation
+    // model) | none | deepl | microsoft | local (Win顺's local models) | openai
+    // (and anything else: spoken to as OpenAI-compatible, as are zhipu,
+    // siliconflow, deepseek, doubao, hunyuan)
+    std::string provider = "zhipu";
     std::string key;
     std::string endpoint; // OpenAI-compatible base, e.g. https://api.openai.com/v1
     std::string model;
@@ -27,16 +29,31 @@ struct Settings {
     std::string target = "auto"; // auto | zh | en | ja (or any code the service knows)
 };
 
-// The setting that holds this service's own key: deeplKey, microsoftKey,
-// deepseekKey, doubaoKey, hunyuanKey, or openaiKey for any other.
+// The setting that holds this service's own key: zhipuKey, siliconflowKey,
+// deeplKey, microsoftKey, deepseekKey, doubaoKey, hunyuanKey, or openaiKey
+// for any other.
 std::string keyField(const std::string& provider);
+
+// The service's name in a row ("智谱 GLM", "DeepL"…).
+std::string serviceName(const std::string& provider, bool chinese);
+// Where the user gets this service's key (its console's key page), for a
+// "获取密钥" button and row; empty when there is no one page (an OpenAI-
+// compatible service elsewhere than OpenAI's, the local models).
+std::string keyPage(const Settings& settings);
+// A service whose models cost nothing (Zhipu's GLM flash, SiliconFlow's
+// Hunyuan-MT): it still needs a key, which is free to get.
+bool freeService(const std::string& provider);
+// A model made for translating alone (Hunyuan-MT, HY-MT, the local
+// models): asked in its own words, one user message; not a dictionary.
+bool translationModel(const Settings& settings);
 
 // From the settings Win顺 hands over at initialize (the keys come from the
 // Credential Manager). A service reads only the fields its card shows: its
 // key, Microsoft's region, the model of a chat service but the local one,
 // the endpoint of OpenAI-compatible alone (the presets have their own).
-// Missing or blank values get their defaults; a service without a key of its
-// own uses the shared apiKey of 2.1.1 and earlier.
+// Missing or blank values get their defaults; a service of 2.1.1 and earlier
+// without a key of its own uses the shared apiKey of those versions (a
+// later one never: that key was for another service).
 Settings settingsFrom(const winshun::Json& json);
 
 // Whether a URL names this computer (127.0.0.1, localhost, [::1]): Win顺's
@@ -122,7 +139,14 @@ std::string cut(const std::string& utf8, std::size_t limit = 200);
 // ---- the rows ---------------------------------------------------------------
 
 winshun::Item hintRow(bool chinese);
-winshun::Item setupRow(bool chinese);
+// What to do before anything can be sent: no service chosen (setupRow), or
+// its key not given yet: Enter opens the card to paste it, and a second row
+// opens the page where the key is got (keyPage), free for a free service.
+winshun::Items setupRows(const Settings& settings, bool chinese);
+// The card's line for the same (winshun/status): what is missing, in a few
+// words; with `linkButton` the page is a button of the card (Win顺 0.54.0
+// opens it), else its address is named in the line.
+std::string setupStatus(const Settings& settings, bool chinese, bool linkButton);
 winshun::Item workingRow(const std::string& text, bool chinese);
 // A non-2xx answer, said plainly with the status after it. 401 and 403 (a key
 // wrong, expired or not allowed this model) are a "setup" row whose Enter

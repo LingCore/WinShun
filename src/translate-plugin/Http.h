@@ -35,6 +35,13 @@ Response post(const std::string& url, const std::string& body, const std::string
     const std::atomic_bool* canceled = nullptr, const std::map<std::string, std::string>& extraHeaders = {},
     const OnData& onData = {});
 
+// As post, but a 429 answer is asked once more after `retryMs`, when the
+// budget leaves room for it: a free plan takes one request at a time
+// (Zhipu's), and the one just dropped for newer words may still count there.
+Response postRetrying(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
+    const std::atomic_bool* canceled = nullptr, const std::map<std::string, std::string>& extraHeaders = {},
+    const OnData& onData = {}, int retryMs = 1000);
+
 // A readable reason for a failed request.
 std::string networkError(const Response& response, bool chinese);
 
