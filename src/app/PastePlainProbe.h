@@ -71,6 +71,20 @@ bool liveKeysChordsFree();
 bool seedLiveKeys(Settings& settings, const QString& dataDir); // before the App starts
 bool checkLiveKeys(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --dialog-live-check --file-dialog-window <hwnd>
+// --file-dialog-pid <pid> --dialog-files <dir>: the bar under a real Open
+// dialog by real keys: its three 搜索的范围 (GitHub #507), and 打开即直达
+// by double Ctrl (GitHub #508), a letter and Esc. See the .cpp.
+bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringList& args); // before the App starts
+bool checkDialogLive(App& app, const QStringList& args, const QDir& output);
+
+// --probe-runtime <folder> --drop-pie-live-check --explorer-window <hwnd>
+// --drag-file <path> --pie-folders <a;b>: a file dragged for real in File
+// Explorer, the key under Esc, let go on 收藏 (GitHub #505), and again to
+// take it out. See the .cpp.
+bool seedDropPieLive(const QString& dataDir, const QStringList& args); // before the App starts
+bool checkDropPieLive(App& app, const QStringList& args, const QDir& output);
+
 // --probe-runtime <folder> --field-focus-check: the clipboard opened by its
 // own hotkey over a text box of another process (no focus taken, the keys
 // routed), its search field clicked for real: the window takes the focus,

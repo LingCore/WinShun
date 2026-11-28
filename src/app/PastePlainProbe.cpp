@@ -5,11 +5,14 @@
 #include "ClipStore.h"
 #include "Clipboard.h"
 #include "DiagnosticLog.h"
+#include "DialogBar.h"
+#include "DropPie.h"
 #include "Favorites.h"
 #include "FolderMenu.h"
 #include "KeyChord.h"
 #include "Launcher.h"
 #include "Settings.h"
+#include "platform/FileDialog.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -17,7 +20,9 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
+#include <QPainter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,14 +35,18 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 #include <windows.h>
 #include <imm.h>
 #include <shellapi.h>
+#include <uiautomation.h>
+#include <wrl/client.h>
 
 using namespace Qt::StringLiterals;
 
@@ -736,6 +745,25 @@ struct CommandHotkeyProbe {
     static QQuickWindow* window(App& app) { return app.m_window.data(); }
     static FolderMenu* folderMenu(App& app) { return app.m_folderMenu.get(); }
     static QQuickWindow* folderMenuWindow(App& app) { return app.m_folderMenuWindow.data(); }
+    static DialogBar* dialogBar(App& app) { return app.m_dialogBar.get(); }
+    static QQuickWindow* dialogBarWindow(App& app) { return app.m_barWindow.data(); }
+    static DropPie* dropPie(App& app) { return app.m_dropPie.get(); }
+    static QQuickWindow* dropPieWindow(App& app) { return app.m_dropPieWindow.data(); }
+    static const Favorites& favorites(App& app) { return *app.m_favorites; }
+    // 搜索的范围 chosen as the settings page chooses it (SettingsEditor):
+    // "all", "first" or "only"; "only" keeps the way back as it was.
+    static void setDialogScope(App& app, const QString& scope)
+    {
+        app.m_settings.dialogBarFolderOnly = scope == u"only";
+        if (!app.m_settings.dialogBarFolderOnly)
+            app.m_settings.dialogBarFolderFirst = scope == u"first";
+        app.applyDialogs();
+    }
+    static void setDialogLettersOnOpen(App& app, bool on)
+    {
+        app.m_settings.letterJumpDialogBarOnOpen = on;
+        app.applyDialogs();
+    }
     static QString typed(App& app) { return app.m_launcher->query(); }
     static Launcher& launcher(App& app) { return *app.m_launcher; }
     static qsizetype registered(App& app) { return app.m_commandHotkeys.size(); }
@@ -2015,6 +2043,585 @@ bool checkLiveKeys(App& app, const QStringList& args, const QDir& output)
     QFile file(output.filePath(u"live-keys.json"_s));
     const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
     std::fprintf(stderr, "live keys: %s\n", ok ? "passed" : "FAILED");
+    return ok && saved;
+}
+
+namespace {
+const QString kScopeWord = u"scopeprobe"_s;
+const QString kHereFile = u"here/scopeprobe-notes.txt"_s; // where the dialog shows
+const QString kElsewhereFile = u"elsewhere/scopeprobe.txt"_s; // the better match by its name alone
+
+bool samePath(const QString& a, const QString& b)
+{
+    return QDir::cleanPath(QDir::fromNativeSeparators(a)).compare(QDir::cleanPath(QDir::fromNativeSeparators(b)), Qt::CaseInsensitive)
+        == 0;
+}
+
+bool writeFavorites(const QString& dataDir, const FavoriteList& favorites)
+{
+    QFile file(dataDir + u"/favorites.json"_s);
+    const QByteArray json = writeFavoritesFile(favorites);
+    return QDir().mkpath(dataDir) && file.open(QIODevice::WriteOnly) && file.write(json) == json.size();
+}
+
+Favorite folderFavorite(const QString& path)
+{
+    Favorite folder;
+    folder.kind = Favorite::Kind::Folder;
+    folder.path = QDir::toNativeSeparators(QDir::cleanPath(path));
+    folder.name = QFileInfo(path).fileName();
+    return folder;
+}
+
+// Double Ctrl as a hand taps it: left Ctrl twice, each press short, the
+// gap between them as a finger leaves it.
+void tapCtrlTwice()
+{
+    const auto key = [](bool up) {
+        INPUT input {};
+        input.type = INPUT_KEYBOARD;
+        input.ki.wVk = VK_CONTROL;
+        input.ki.wScan = 0x1D;
+        input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+        ::SendInput(1, &input, sizeof input);
+    };
+    key(false);
+    pump(50);
+    key(true);
+    pump(130);
+    key(false);
+    pump(50);
+    key(true);
+}
+
+// The text of an Open dialog's file name box (cmb13).
+QString fileNameBox(HWND dialog)
+{
+    wchar_t text[MAX_PATH] {};
+    ::GetDlgItemTextW(dialog, 0x47C, text, MAX_PATH);
+    return QString::fromWCharArray(text);
+}
+
+bool keysOrButtonsDown()
+{
+    for (const int vk : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_ESCAPE, VK_OEM_3, int('A'), VK_LBUTTON, VK_RBUTTON})
+        if (::GetAsyncKeyState(vk) & 0x8000)
+            return true;
+    return false;
+}
+
+// `window` as it draws itself (no screen around it: nothing of the user's),
+// see-through parts over a plain light desktop; `crop` in its own pixels.
+bool saveDrawn(QQuickWindow* window, const QString& path, const QRect& crop = {})
+{
+    const QImage shot = window->grabWindow();
+    const QRect area = crop.isNull() ? shot.rect() : crop & shot.rect();
+    if (area.isEmpty())
+        return false;
+    QImage canvas(area.size(), QImage::Format_RGB32);
+    canvas.fill(QColor(0xF3, 0xF3, 0xF3));
+    QPainter painter(&canvas);
+    painter.drawImage(QPoint(), shot.copy(area));
+    painter.end();
+    return canvas.save(path);
+}
+} // namespace
+
+bool seedDialogLive(Settings& settings, const QString& dataDir, const QStringList& args)
+{
+    settings.doubleCtrl = true; // into the bar as the hand goes: double Ctrl
+    settings.doubleTapKey = u"ctrl"_s;
+    settings.doubleTapAction = u"launcher"_s;
+    settings.letterJump = true;
+    settings.letterJumpDialogBarOnOpen = true; // 打开即直达 (GitHub #508), the bar's
+    settings.dialogBarFolderOnly = false; // 整个电脑, as it comes (GitHub #507)
+    settings.dialogBarFolderFirst = false;
+    settings.dialogBarSuggestions = true;
+    // Only the favorites below as its rows: not the user's File Explorer
+    // windows, clipboard or recent folders (they would be in its pictures).
+    settings.dialogBarSuggestOpen = false;
+    settings.dialogBarSuggestClipboard = false;
+    settings.dialogBarSuggestRecent = false;
+    settings.dialogBarSuggestFavorites = true;
+    const QDir files(argAfter(args, u"--dialog-files"_s));
+    if (!files.exists(u"elsewhere"_s) || !files.exists(u"here"_s))
+        return false;
+    return writeFavorites(dataDir, {folderFavorite(files.filePath(u"elsewhere"_s)), folderFavorite(files.absolutePath())});
+}
+
+// --probe-runtime <folder> --dialog-live-check --file-dialog-window <hwnd>
+//     --file-dialog-pid <pid> --dialog-files <dir>
+// The search bar under a real Open dialog of another process (<dir>\here
+// shown in it; <dir>\elsewhere beside it; favorites seedDialogLive's):
+// 1. 搜索的范围 (GitHub #507) as the settings page sets it: 整个电脑 (as it
+//    comes) finds elsewhere's better-named file first; 当前文件夹优先 puts
+//    the dialog's folder's first, the other still there; 只搜当前文件夹
+//    finds only that one, and the bar names the folder.
+// 2. 打开即直达 (GitHub #508): a real double Ctrl over the dialog goes into
+//    the bar with the letters on its rows at once; a real A takes the dialog
+//    to the first row's folder, the A in no box.
+// 3. In so again, Esc goes back to the dialog, which stays open.
+// Into dialog-live.json, with a picture of each.
+bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "dialog live: FAILED: %s\n", what);
+        }
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(20);
+        return done();
+    };
+    const auto dialog = reinterpret_cast<HWND>(argAfter(args, u"--file-dialog-window"_s).toULongLong());
+    const DWORD expected = argAfter(args, u"--file-dialog-pid"_s).toULong();
+    const QDir files(argAfter(args, u"--dialog-files"_s));
+    const QString here = files.filePath(u"here"_s);
+    const QString hereFile = files.filePath(kHereFile);
+    const QString elsewhereFile = files.filePath(kElsewhereFile);
+    DWORD pid = 0;
+    if (dialog)
+        ::GetWindowThreadProcessId(dialog, &pid);
+    check(dialog && expected && pid == expected && filedialog::kind(dialog) == filedialog::Kind::Open,
+        "no Open dialog of the given process");
+    check(QFileInfo::exists(hereFile) && QFileInfo::exists(elsewhereFile), "the harness's two files are not there");
+    check(samePath(QString::fromStdWString(filedialog::currentFolder(dialog)), here), "the dialog does not show here\\");
+    DialogBar* bar = CommandHotkeyProbe::dialogBar(app);
+    check(bar, "the dialog bar was not made");
+    QQuickWindow* window = nullptr;
+    HWND barWindow = nullptr;
+    QQuickItem* hints = nullptr;
+    if (ok) {
+        waitForQuietInput();
+        INPUT nothing {};
+        nothing.type = INPUT_MOUSE; // the foreground handoff production makes; no move, no button
+        ::SendInput(1, &nothing, sizeof nothing);
+        bringToFront(dialog);
+        const bool shown = waitFor([&] {
+            window = CommandHotkeyProbe::dialogBarWindow(app);
+            return inFront(dialog) && bar->isShown() && window && window->isVisible();
+        }, 8000);
+        check(shown, "the bar did not come under the dialog in front");
+        if (shown) {
+            barWindow = reinterpret_cast<HWND>(window->winId());
+            hints = window->findChild<QQuickItem*>(u"dialogNumberHints"_s);
+            check(hints, "the bar's letters not found");
+        }
+    }
+    const auto inBar = [&] { return window->isActive() && ::GetForegroundWindow() == barWindow; };
+    const auto grab = [&](const QString& name) {
+        pump(250);
+        saveDrawn(window, output.filePath(name));
+    };
+
+    // 1. The three scopes, the bar in use (its list shows); the letters not
+    // come with it, for the pictures' numbers.
+    if (ok) {
+        QJsonObject part;
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, false);
+        bar->toggleFocus(); // as double Ctrl does
+        check(waitFor(inBar, 3000), "the bar did not take the keyboard for the scopes");
+        const auto order = [&] {
+            QStringList found;
+            for (int at = 0; at < bar->results()->rowCount(); ++at) {
+                const QString path = bar->results()->pathAt(at);
+                if (samePath(path, hereFile))
+                    found.append(u"here"_s);
+                else if (samePath(path, elsewhereFile))
+                    found.append(u"elsewhere"_s);
+            }
+            return found;
+        };
+        struct Scope {
+            QString setting;
+            QStringList wanted;
+            bool named; // the bar names the folder it searches
+        };
+        const Scope scopes[] {{u"all"_s, {u"elsewhere"_s, u"here"_s}, false}, {u"first"_s, {u"here"_s, u"elsewhere"_s}, false},
+            {u"only"_s, {u"here"_s}, true}};
+        for (const Scope& scope : scopes) {
+            if (!ok)
+                break;
+            if (scope.setting != u"all") // all: as it comes, nothing set
+                CommandHotkeyProbe::setDialogScope(app, scope.setting);
+            QElapsedTimer asked;
+            // Asked again now and then: the index may still be on its first walk.
+            const bool found = waitFor([&] {
+                if (!asked.isValid() || asked.elapsed() > 1500) {
+                    bar->setQuery({});
+                    pump(50);
+                    bar->setQuery(kScopeWord);
+                    asked.start();
+                }
+                return order() == scope.wanted;
+            }, 15'000);
+            QJsonObject seen {{u"order"_s, QJsonArray::fromStringList(order())}, {u"scope_name"_s, bar->scopeName()},
+                {u"folder_first"_s, bar->folderFirst()}, {u"rows"_s, bar->rows()}};
+            part.insert(scope.setting, seen);
+            check(found, "a scope did not give its order (see dialog-live.json)");
+            check(bar->scopeName().isEmpty() != scope.named, "the bar's folder name is wrong for a scope");
+            if (found)
+                grab(u"dialog-scope-%1.png"_s.arg(scope.setting));
+        }
+        CommandHotkeyProbe::setDialogScope(app, u"all"_s);
+        bar->setQuery({});
+        pump(200);
+        bar->back();
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, true);
+        part.insert(u"dialog_in_front_after"_s, waitFor([&] { return inFront(dialog); }, 3000));
+        report.insert(u"scopes"_s, part);
+    }
+
+    // Double Ctrl over the dialog: the bar with its letters at once.
+    const auto inWithLetters = [&](QJsonObject& part) {
+        waitForQuietInput();
+        if (!inFront(dialog))
+            bringToFront(dialog);
+        const bool front = waitFor([&] { return inFront(dialog) && !window->isActive(); }, 3000);
+        part.insert(u"dialog_in_front"_s, front);
+        if (front && !keysOrButtonsDown() && inFront(dialog)) // only over the dialog, nothing held
+            tapCtrlTwice();
+        const bool up = waitFor([&] { return inBar() && hints->property("jumping").toBool() && bar->rows() > 0; }, 4000);
+        part.insert(u"in_bar_with_letters"_s, up);
+        part.insert(u"jumped_on_open"_s, hints->property("jumpedOnOpen").toBool());
+        part.insert(u"rows"_s, bar->rows());
+        part.insert(u"input_method"_s, inputMethodOf(barWindow));
+        return up;
+    };
+
+    // 2. A letter.
+    if (ok) {
+        QJsonObject part;
+        const bool up = inWithLetters(part);
+        check(up, "double Ctrl did not bring the bar with its letters");
+        const QString first = up ? bar->results()->pathAt(0) : QString();
+        part.insert(u"first_row"_s, QDir::toNativeSeparators(first));
+        check(!first.isEmpty() && !samePath(first, here), "the first row is not a folder elsewhere");
+        if (ok) {
+            grab(u"dialog-letters-open.png"_s);
+            if (inBar()) // checked again just before the key: only into our own window
+                pressKey('A');
+            const bool went = waitFor([&] {
+                return !window->isActive() && inFront(dialog) && samePath(QString::fromStdWString(filedialog::currentFolder(dialog)), first);
+            }, 6000);
+            part.insert(u"dialog_went_there"_s, went);
+            part.insert(u"dialog_folder"_s, QString::fromStdWString(filedialog::currentFolder(dialog)));
+            const QString name = fileNameBox(dialog);
+            part.insert(u"file_name_box"_s, name);
+            check(went, "A did not take the dialog to the first row's folder");
+            check(name.compare(u"a"_s, Qt::CaseInsensitive) != 0, "the A went into the dialog's file name box");
+        }
+        part.insert(u"key_left_down"_s, keysOrButtonsDown());
+        check(!keysOrButtonsDown(), "a key is left down after the letter");
+        report.insert(u"letter"_s, part);
+    }
+
+    // 3. Esc.
+    if (ok) {
+        QJsonObject part;
+        const QString before = QString::fromStdWString(filedialog::currentFolder(dialog));
+        check(inWithLetters(part), "in again, no letters");
+        if (ok && inBar())
+            pressKey(VK_ESCAPE);
+        part.insert(u"dialog_in_front"_s, waitFor([&] { return inFront(dialog) && !window->isActive(); }, 3000));
+        pump(600); // an Esc that went on would close it now
+        part.insert(u"dialog_still_open"_s, ::IsWindow(dialog) && ::IsWindowVisible(dialog));
+        part.insert(u"folder_kept"_s, samePath(QString::fromStdWString(filedialog::currentFolder(dialog)), before));
+        check(part.value(u"dialog_in_front"_s).toBool(), "Esc did not give the dialog the keyboard back");
+        check(part.value(u"dialog_still_open"_s).toBool(), "Esc closed the dialog");
+        check(part.value(u"folder_kept"_s).toBool(), "Esc took the dialog elsewhere");
+        check(!keysOrButtonsDown(), "a key is left down after Esc");
+        report.insert(u"escape"_s, part);
+    }
+
+    report.insert(u"passed"_s, ok);
+    QFile file(output.filePath(u"dialog-live.json"_s));
+    const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+    std::fprintf(stderr, "dialog live: %s\n", ok ? "passed" : "FAILED");
+    return ok && saved;
+}
+
+namespace {
+// Where a hand presses `path`'s item in File Explorer's window `explorer`
+// to drag it (physical pixels), by UI Automation: the item's clickable
+// point, else the middle of its name.
+std::optional<POINT> itemPoint(HWND explorer, const QString& path)
+{
+    using Microsoft::WRL::ComPtr;
+    SHFILEINFOW info {};
+    if (!::SHGetFileInfoW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()), 0, &info, sizeof info,
+            SHGFI_DISPLAYNAME))
+        return std::nullopt;
+    ComPtr<IUIAutomation> automation;
+    ComPtr<IUIAutomationElement> root;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))
+        || FAILED(automation->ElementFromHandle(explorer, &root)) || !root)
+        return std::nullopt;
+    VARIANT name {};
+    name.vt = VT_BSTR;
+    name.bstrVal = ::SysAllocString(info.szDisplayName);
+    VARIANT type {};
+    type.vt = VT_I4;
+    type.lVal = UIA_ListItemControlTypeId;
+    ComPtr<IUIAutomationCondition> named, listItem, both;
+    ComPtr<IUIAutomationElement> item;
+    const bool found = SUCCEEDED(automation->CreatePropertyCondition(UIA_NamePropertyId, name, &named))
+        && SUCCEEDED(automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, &listItem))
+        && SUCCEEDED(automation->CreateAndCondition(named.Get(), listItem.Get(), &both))
+        && SUCCEEDED(root->FindFirst(TreeScope_Descendants, both.Get(), &item)) && item;
+    ::VariantClear(&name);
+    if (!found)
+        return std::nullopt;
+    POINT at {};
+    BOOL clickable = FALSE;
+    if (SUCCEEDED(item->GetClickablePoint(&at, &clickable)) && clickable)
+        return at;
+    RECT box {};
+    if (FAILED(item->get_CurrentBoundingRectangle(&box)) || box.right <= box.left)
+        return std::nullopt;
+    return POINT {(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+}
+
+// The pointer to `pt` (physical) as a mouse moves it: SendInput, absolute
+// over the whole desktop.
+void moveTo(POINT pt)
+{
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = std::max(2, ::GetSystemMetrics(SM_CXVIRTUALSCREEN));
+    const int height = std::max(2, ::GetSystemMetrics(SM_CYVIRTUALSCREEN));
+    INPUT input {};
+    input.type = INPUT_MOUSE;
+    input.mi.dx = ::MulDiv(pt.x - left, 65535, width - 1);
+    input.mi.dy = ::MulDiv(pt.y - top, 65535, height - 1);
+    input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    ::SendInput(1, &input, sizeof input);
+}
+
+void leftButton(bool down)
+{
+    INPUT input {};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+    ::SendInput(1, &input, sizeof input);
+}
+
+POINT cursor()
+{
+    POINT pt {};
+    ::GetPhysicalCursorPos(&pt);
+    return pt;
+}
+
+bool closeTo(POINT a, POINT b, int pixels)
+{
+    return std::abs(a.x - b.x) <= pixels && std::abs(a.y - b.y) <= pixels;
+}
+
+// The key under Esc (scan code 0x29) as a keyboard sends it, by the layout of
+// the program in front.
+void pressDragKey()
+{
+    const HKL layout = ::GetKeyboardLayout(::GetWindowThreadProcessId(::GetForegroundWindow(), nullptr));
+    INPUT keys[2] {};
+    for (int i = 0; i < 2; ++i) {
+        keys[i].type = INPUT_KEYBOARD;
+        keys[i].ki.wVk = static_cast<WORD>(::MapVirtualKeyExW(0x29, MAPVK_VSC_TO_VK, layout));
+        keys[i].ki.wScan = 0x29;
+    }
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    ::SendInput(2, keys, sizeof(INPUT));
+}
+
+// An OLE drag under way in `window`'s thread: it holds the mouse with OLE's window.
+bool oleDragIn(HWND window)
+{
+    GUITHREADINFO info {sizeof info};
+    if (!window || !::GetGUIThreadInfo(::GetWindowThreadProcessId(window, nullptr), &info) || !info.hwndCapture)
+        return false;
+    wchar_t name[32] {};
+    ::GetClassNameW(info.hwndCapture, name, 32);
+    return std::wcscmp(name, L"CLIPBRDWNDCLASS") == 0;
+}
+} // namespace
+
+bool seedDropPieLive(const QString& dataDir, const QStringList& args)
+{
+    FavoriteList folders;
+    for (const QString& folder : argAfter(args, u"--pie-folders"_s).split(u';', Qt::SkipEmptyParts)) {
+        if (!QFileInfo(folder).isDir())
+            return false;
+        folders.push_back(folderFavorite(folder));
+    }
+    return !folders.empty() && writeFavorites(dataDir, folders);
+}
+
+// --probe-runtime <folder> --drop-pie-live-check --explorer-window <hwnd>
+//     --drag-file <path> --pie-folders <a;b>
+// 拖放圆盘's 收藏 (GitHub #505) by a real drag: <path>, alone in its folder,
+// pressed in File Explorer's window <hwnd> (of that folder) and dragged as a
+// mouse drags (SendInput), the key under Esc pressed, the pointer taken to
+// 收藏 and let go: it is a favorite, the file where it was. Dragged so
+// again, 收藏 is filled: let go, it is taken out. Whatever fails while the
+// button is down, Esc ends the drag before the button goes up: nothing is
+// ever dropped anywhere else. Into drop-pie-live.json, with a picture.
+bool checkDropPieLive(App& app, const QStringList& args, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "drop pie live: FAILED: %s\n", what);
+        }
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(20);
+        return done();
+    };
+    const auto explorer = reinterpret_cast<HWND>(argAfter(args, u"--explorer-window"_s).toULongLong());
+    const QString file = QDir::toNativeSeparators(QDir::cleanPath(argAfter(args, u"--drag-file"_s)));
+    const QDir folder = QFileInfo(file).absoluteDir();
+    const QStringList held = folder.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    check(explorer && ::IsWindow(explorer), "no File Explorer window given");
+    check(QFileInfo(file).isFile() && held == QStringList {QFileInfo(file).fileName()}, "the file is not alone in its folder");
+    check(!::GetSystemMetrics(SM_SWAPBUTTON), "the mouse's buttons are swapped: not tried");
+    DropPie* pie = CommandHotkeyProbe::dropPie(app);
+    QQuickWindow* pieWindow = CommandHotkeyProbe::dropPieWindow(app);
+    check(pie && pieWindow, "the drop pie was not made");
+    if (ok)
+        check(waitFor([&] { return pie->dropReady(); }, 5000), "the drop pie took no drop site");
+    const Favorites& favorites = CommandHotkeyProbe::favorites(app);
+
+    // One drag to 收藏 and let go there; `filled`: whether it should show the
+    // file as a favorite already.
+    const auto dragToStar = [&](QJsonObject& part, bool filled, const QString& picture) {
+        waitForQuietInput();
+        bringToFront(explorer);
+        const bool front = waitFor([&] { return inFront(explorer); }, 3000);
+        part.insert(u"explorer_in_front"_s, front);
+        check(front, "File Explorer did not come to the front");
+        const std::optional<POINT> at = front ? itemPoint(explorer, file) : std::nullopt;
+        check(at.has_value(), "the file's item not found in File Explorer");
+        if (!ok)
+            return;
+        const POINT from = *at;
+        const HWND view = ::WindowFromPoint(from);
+        check(::GetAncestor(view, GA_ROOT) == explorer, "something covers the file's item");
+        if (!ok)
+            return;
+        moveTo(from);
+        pump(120);
+        check(closeTo(cursor(), from, 2) && inFront(explorer) && !keysOrButtonsDown(), "the pointer did not stay on the item");
+        if (!ok)
+            return;
+        leftButton(true);
+        bool down = true;
+        // However this goes: Esc ends a drag still under way, then the button goes up.
+        const auto letGo = qScopeGuard([&] {
+            if (!down)
+                return;
+            if (oleDragIn(view))
+                pressKey(VK_ESCAPE);
+            pump(200);
+            leftButton(false);
+            pump(300);
+        });
+        for (int step = 1; step <= 10; ++step) { // past the drag rectangle, as a hand starts a drag
+            moveTo({from.x + step * 4, from.y + step * 2});
+            pump(25);
+        }
+        const bool dragging = waitFor([&] { return oleDragIn(view); }, 2000);
+        part.insert(u"drag_under_way"_s, dragging);
+        check(dragging, "File Explorer did not start dragging the file");
+        if (!ok)
+            return;
+        pump(150);
+        pressDragKey();
+        const POINT rest = cursor();
+        int wiggle = 0;
+        // OLE asks the window under the pointer as it moves: the pie's, now there.
+        const bool revealed = waitFor([&] {
+            if (++wiggle % 3 == 0)
+                moveTo({rest.x + (wiggle / 3 % 2), rest.y});
+            return pie->revealed();
+        }, 3000);
+        part.insert(u"pie_revealed"_s, revealed);
+        check(revealed, "the key under Esc brought no pie");
+        if (!ok)
+            return;
+        part.insert(u"chips"_s, pie->property("sectors").toList().size());
+        RECT placed {};
+        ::GetWindowRect(reinterpret_cast<HWND>(pieWindow->winId()), &placed);
+        const qreal dpr = pieWindow->devicePixelRatio();
+        const QPointF star = pie->starRect().center();
+        const POINT to {placed.left + static_cast<LONG>(std::lround(star.x() * dpr)),
+            placed.top + static_cast<LONG>(std::lround(star.y() * dpr))};
+        const POINT start = cursor();
+        for (int step = 1; step <= 8; ++step) {
+            moveTo({start.x + (to.x - start.x) * step / 8, start.y + (to.y - start.y) * step / 8});
+            pump(30);
+        }
+        wiggle = 0;
+        const bool onStar = waitFor([&] {
+            if (++wiggle % 3 == 0)
+                moveTo({to.x + (wiggle / 3 % 2), to.y});
+            return pie->onStar();
+        }, 2000);
+        part.insert(u"on_star"_s, onStar);
+        part.insert(u"star_text"_s, pie->starText());
+        part.insert(u"star_filled"_s, pie->starFilled());
+        part.insert(u"status"_s, pie->statusVerb());
+        check(onStar, "the pointer is not on 收藏");
+        check(pie->starFilled() == filled, "收藏 does not show whether the file is a favorite");
+        check(!pie->starDisabled(), "收藏 refuses the file");
+        if (!picture.isEmpty() && onStar) {
+            pump(250); // its look on the pointer settled
+            const QPointF centre = pie->centre();
+            const QRectF area(QPointF(centre.x() - 300, centre.y() - 250), QPointF(centre.x() + 300, pie->starRect().bottom() + 24));
+            saveDrawn(pieWindow, output.filePath(picture),
+                QRect(QPointF(area.topLeft() * dpr).toPoint(), QPointF(area.bottomRight() * dpr).toPoint()));
+        }
+        if (!ok || !closeTo(cursor(), to, 3) || !pie->onStar())
+            return; // the guard ends the drag
+        leftButton(false);
+        down = false;
+        const bool changed = waitFor([&] { return favorites.contains(file) != filled; }, 4000);
+        part.insert(u"favorites_changed"_s, changed);
+        part.insert(u"confirming"_s, pie->confirming());
+        check(changed, filled ? "let go on 收藏, the file is still a favorite" : "let go on 收藏, the file is not a favorite");
+        part.insert(u"pie_gone"_s, waitFor([&] { return !pie->revealed(); }, 3000));
+    };
+
+    if (ok) {
+        QJsonObject part;
+        check(!favorites.contains(file), "the file is a favorite before the drag");
+        dragToStar(part, false, u"drop-pie-star.png"_s);
+        report.insert(u"add"_s, part);
+    }
+    if (ok) {
+        QJsonObject part;
+        dragToStar(part, true, QString());
+        report.insert(u"remove"_s, part);
+    }
+    const QStringList after = folder.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    report.insert(u"folder_after"_s, QJsonArray::fromStringList(after));
+    check(after == held && QFileInfo(file).isFile(), "the file's folder changed");
+    report.insert(u"key_left_down"_s, keysOrButtonsDown());
+    check(!keysOrButtonsDown(), "a key or a button is left down");
+    report.insert(u"passed"_s, ok);
+    QFile json(output.filePath(u"drop-pie-live.json"_s));
+    const bool saved = json.open(QIODevice::WriteOnly) && json.write(QJsonDocument(report).toJson()) > 0;
+    std::fprintf(stderr, "drop pie live: %s\n", ok ? "passed" : "FAILED");
     return ok && saved;
 }
 

@@ -18074,12 +18074,16 @@ int runRuntime(const QStringList& args)
     const bool typingProbe = args.contains(u"--folder-typing"_s);
     if (settings.dialogBar || typingProbe) {
         // App's data directory is always excluded. Keep the searchable
-        // fixture in a separate owned folder, outside the private profile.
-        dialogFiles = std::make_unique<QTemporaryDir>(QDir::temp().filePath(u"WinShun-dialog-files-XXXXXX"_s));
-        if (!dialogFiles->isValid())
-            return 4;
-        settings.indexFolders = {dialogFiles->path()};
-        settings.selectedDrives = QStringList {QDir::toNativeSeparators(QStorageInfo(dialogFiles->path()).rootPath())};
+        // fixture in a separate owned folder, outside the private profile:
+        // the caller's (--dialog-files, where its dialog shows already), or one made here.
+        const QString givenFiles = valueAfter(args, u"--dialog-files");
+        if (givenFiles.isEmpty()) {
+            dialogFiles = std::make_unique<QTemporaryDir>(QDir::temp().filePath(u"WinShun-dialog-files-XXXXXX"_s));
+            if (!dialogFiles->isValid())
+                return 4;
+        }
+        settings.indexFolders = {givenFiles.isEmpty() ? dialogFiles->path() : QDir::cleanPath(QDir::fromNativeSeparators(givenFiles))};
+        settings.selectedDrives = QStringList {QDir::toNativeSeparators(QStorageInfo(settings.indexFolders.front()).rootPath())};
         settings.excludedPaths = {Settings::profile() + u"/excluded"_s}; // an empty list reloads the TEMP-excluding defaults
     }
     // --idle-open-index: folders with enough in them for an index of a real size.
@@ -18129,7 +18133,7 @@ int runRuntime(const QStringList& args)
     const bool dialogFolder = settings.dialogBar && !args.contains(u"--file-dialog-sample"_s);
     const QString dialogSample = QDir(settings.indexFolders.front()).filePath(
         dialogFolder ? u"WinShun-dialog-验证 文件夹"_s : u"WinShun-dialog-验证.blend"_s);
-    if (settings.dialogBar
+    if (settings.dialogBar && !args.contains(u"--dialog-live-check"_s) // that one's files are the caller's
         && !(dialogFolder ? QDir().mkpath(dialogSample) : QFile::copy(valueAfter(args, u"--file-dialog-sample"), dialogSample)))
         return 4;
     if (args.contains(u"--file-dialog-typing"_s)) { // something to search through
@@ -18250,6 +18254,12 @@ int runRuntime(const QStringList& args)
         if (!seedLiveKeys(settings, Settings::dataDir()))
             return 4;
     }
+    const bool dialogLive = args.contains(u"--dialog-live-check"_s);
+    if (dialogLive && !seedDialogLive(settings, Settings::dataDir(), args))
+        return 4;
+    const bool dropPieLive = args.contains(u"--drop-pie-live-check"_s);
+    if (dropPieLive && !seedDropPieLive(Settings::dataDir(), args))
+        return 4;
     settings.save(); // prepared profiles normally skip onboarding
     if (entryHotkey && !seedEntryHotkey(Settings::dataDir() + u"/clipboard"_s))
         return 4;
@@ -18363,6 +18373,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
+                    || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
@@ -18456,6 +18467,10 @@ int runRuntime(const QStringList& args)
             return checkFavoriteTiles(app, args, out) ? 0 : 4; // its profile likewise
         if (liveKeys)
             return checkLiveKeys(app, args, out) ? 0 : 4; // its profile likewise
+        if (dialogLive)
+            return checkDialogLive(app, args, out) ? 0 : 4; // its profile likewise
+        if (dropPieLive)
+            return checkDropPieLive(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--duplicates-check"_s))
             return checkDuplicates(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--settings-reopen-check"_s))
