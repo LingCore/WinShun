@@ -7,16 +7,19 @@ set(ORT_VERSION 1.30.0)
 set(ORT_SHA256 30df119bd9164eaa187666d93147448fdd4a9a1a3caf83f1505daf7af2d1c5d2)
 set(ORT_DIR "${CMAKE_BINARY_DIR}/_deps/onnxruntime-win-x64-${ORT_VERSION}" CACHE INTERNAL "")
 if(NOT EXISTS "${ORT_DIR}/lib/onnxruntime.dll")
-    # GitHub release archives are unavailable; use Microsoft's same-version NuGet package.
+    # Microsoft's NuGet package of that version (the GitHub release's zip is
+    # gone): its win-x64 onnxruntime.dll is byte for byte the one the zip had.
+    # Only what is used is taken out, laid out as the zip was (include\, lib\).
     set(archive "${CMAKE_BINARY_DIR}/_deps/microsoft.ml.onnxruntime.${ORT_VERSION}.nupkg")
     winshun_download(
         "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ORT_VERSION}/microsoft.ml.onnxruntime.${ORT_VERSION}.nupkg"
         "${archive}" "${ORT_SHA256}")
     file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${ORT_DIR}"
         PATTERNS "build/native/include/*" "runtimes/win-x64/native/onnxruntime.dll" "LICENSE" "ThirdPartyNotices.txt")
-    file(COPY "${ORT_DIR}/build/native/include" DESTINATION "${ORT_DIR}")
     file(MAKE_DIRECTORY "${ORT_DIR}/lib")
+    file(RENAME "${ORT_DIR}/build/native/include" "${ORT_DIR}/include")
     file(RENAME "${ORT_DIR}/runtimes/win-x64/native/onnxruntime.dll" "${ORT_DIR}/lib/onnxruntime.dll")
+    file(REMOVE_RECURSE "${ORT_DIR}/build" "${ORT_DIR}/runtimes") # empty folders left by the two moves
     file(REMOVE "${archive}")
 endif()
 add_library(onnxruntime_headers INTERFACE IMPORTED GLOBAL)

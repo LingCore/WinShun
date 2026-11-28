@@ -49,4 +49,11 @@ endforeach()
 # A configured build must continue to work without another package download.
 file(REMOVE "${CMAKE_BINARY_DIR}/fixture.nupkg")
 include("${CMAKE_BINARY_DIR}/setup.cmake")
+foreach(left build runtimes)
+    if(EXISTS "${ORT_DIR}/${left}")
+        message(FATAL_ERROR "The package's own folders were left in ${ORT_DIR}: ${left}")
+    endif()
+endforeach()
 message(STATUS "ONNX Runtime NuGet layout, licenses and cache reuse passed")
+# This run's own folder (TEST_DIR/<run id>), plain files only; kept when a check above failed.
+file(REMOVE_RECURSE "${CMAKE_BINARY_DIR}")
