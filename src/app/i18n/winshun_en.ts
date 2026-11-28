@@ -1423,6 +1423,18 @@
         <translation>Same as number keys</translation>
     </message>
     <message>
+        <source>启动器打开即直达</source>
+        <translation>Open the launcher in letter jump</translation>
+    </message>
+    <message>
+        <source>剪贴板打开即直达</source>
+        <translation>Open the clipboard in letter jump</translation>
+    </message>
+    <message>
+        <source>对话框搜索栏进入即直达</source>
+        <translation>Enter the dialog search bar in letter jump</translation>
+    </message>
+    <message>
         <source>输入光标旁</source>
         <translation>Beside the caret</translation>
     </message>
@@ -8948,6 +8960,46 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>字母直达</source>
         <translation>Letter jump</translation>
+    </message>
+    <message>
+        <source>启动器打开即直达</source>
+        <translation>Open the launcher in letter jump</translation>
+    </message>
+    <message>
+        <source>搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键</source>
+        <translation>Opened with an empty box, the letters are already there: a letter opens its row, Esc closes. To type, tap the jump key first</translation>
+    </message>
+    <message>
+        <source>字母直达;打开;默认;直接;启动器;搜索框</source>
+        <translation>letter jump;open;default;directly;launcher;search box</translation>
+    </message>
+    <message>
+        <source>剪贴板打开即直达</source>
+        <translation>Open the clipboard in letter jump</translation>
+    </message>
+    <message>
+        <source>打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键</source>
+        <translation>The letters are there as it opens: a letter pastes its entry, Esc closes. To search, tap the jump key first</translation>
+    </message>
+    <message>
+        <source>字母直达;打开;默认;直接;剪贴板;粘贴</source>
+        <translation>letter jump;open;default;directly;clipboard;paste</translation>
+    </message>
+    <message>
+        <source>对话框搜索栏进入即直达</source>
+        <translation>Enter the dialog search bar in letter jump</translation>
+    </message>
+    <message>
+        <source>双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字</source>
+        <translation>Going into the search bar under Open and Save dialogs with %1 twice brings the letters: a letter goes to its row. Clicked into, the box takes typing as usual</translation>
+    </message>
+    <message>
+        <source>用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着</source>
+        <translation>Only when the search bar under Open and Save dialogs is entered with a double tap, which is off now</translation>
+    </message>
+    <message>
+        <source>字母直达;打开;默认;直接;对话框;另存为;双击</source>
+        <translation>letter jump;open;default;directly;dialog;save as;double tap</translation>
     </message>
     <message>
         <source>快捷键;字母;单手;vim;vi;提示;跳转;直达;hint</source>

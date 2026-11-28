@@ -9,6 +9,13 @@ import QtQuick
 // any other key puts the numbers back. Which key (`trigger`) and which
 // letters (`letters`, digits allowed) are the user's (GitHub #357); a key
 // counts by its place on the keyboard (the virtual key), so Shift+1 is 1.
+//
+// 打开即直达 (GitHub #494, #508; `startOnOpen`, off unless set per panel):
+// the panel calls opened() as it comes up, and the letters are there as if
+// the key had been tapped, once it takes keys (`listening`) with rows to put
+// them on (`hasRows`). A key pressed before that means words: the panel opens
+// as ever. Esc then closes the panel (`jumpedOnOpen`), the letters being how
+// it opened, where after a tap it only puts the numbers back.
 Item {
     id: hints
 
@@ -34,6 +41,11 @@ Item {
     readonly property string jumpKeyName: jumpKey === Qt.Key_Alt ? "Alt"
                                         : jumpKey === Qt.Key_Shift ? "Shift" : "Ctrl"
     property bool jumping: false
+    property bool startOnOpen: false
+    property bool hasRows: true
+    property bool openPending: false // opened, the letters still to come
+    property bool openWaited: false // ... and taking keys already: only the rows are awaited
+    property bool jumpedOnOpen: false // jumping since the panel opened, not since a tap
     // Shift+letter in the search box (GitHub #357): the letters are on the
     // buttons of the row it picked (the current one), not on the rows.
     property bool picking: false
@@ -52,6 +64,29 @@ Item {
         delay.stop()
         held = false
         ready = false
+    }
+    // The panel came up (its shown): the letters, if it is to open with them.
+    function opened() {
+        reset()
+        leave()
+        openPending = startOnOpen
+        openWaited = false
+        startOpened()
+    }
+    function startOpened() {
+        if (!openPending || !listening)
+            return
+        if (!jumpEnabled) { // a list without letters (the grid, the panel, a group looked for): as ever
+            openPending = false
+            return
+        }
+        if (!hasRows) {
+            openWaited = true // until they come, or a key or losing the keys says otherwise
+            return
+        }
+        openPending = false
+        jumping = true
+        jumpedOnOpen = true
     }
     // The letter of the row that many rows after the first in view; "" for none.
     function letterOf(offset: int): string {
@@ -75,6 +110,8 @@ Item {
         return c.length > 0 ? letters.indexOf(c) : -1
     }
     function press(event) {
+        if (openPending && ![Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
+            openPending = false // typed before the rows came: words, not letters
         if (!event.isAutoRepeat) {
             const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
                               : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
@@ -102,10 +139,12 @@ Item {
             return
         if (event.key === jumpKey) {
             if (tapArmed && jumpEnabled && listening && Date.now() - tapAt <= tapMs) {
-                if (picking)
+                if (picking) {
                     leave()
-                else
+                } else {
                     jumping = !jumping
+                    jumpedOnOpen = false // tapped into (or out of): Esc only puts the numbers back
+                }
             }
             tapArmed = false
         }
@@ -116,18 +155,27 @@ Item {
         jumping = false
         picking = false
         tapArmed = false
+        jumpedOnOpen = false
     }
     function pick() {
         jumping = false
         picking = true
     }
 
-    onListeningChanged: { reset(); leave() }
+    onListeningChanged: {
+        reset()
+        leave()
+        if (!listening && openWaited)
+            openPending = false // gone (a click elsewhere) before the rows came: not at the next focus
+        startOpened()
+    }
+    onStartOnOpenChanged: if (!startOnOpen) openPending = false // words typed, or the setting off
+    onHasRowsChanged: startOpened()
     onModeChanged: reset()
     onKeyChanged: { reset(); leave() }
     onTriggerChanged: { reset(); leave() }
     onLettersChanged: leave()
-    onJumpEnabledChanged: { reset(); leave() }
+    onJumpEnabledChanged: { reset(); leave(); startOpened() }
 
     Timer {
         id: delay

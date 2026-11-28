@@ -427,6 +427,142 @@ private slots:
         QCOMPARE(letter(0), u"A"_s);
     }
 
+    // 打开即直达 (GitHub #494, #508): opened() brings the letters once the panel
+    // takes keys with rows to put them on; words typed first, a list without
+    // letters, the setting off or the keys gone before the rows came: not.
+    // The panels' own wiring is tst_letterjumpopen's.
+    void letterJumpOnOpen()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import "../src/app/qml"
+            Item {
+                width: 200; height: 60
+                property alias hints: hints
+                property alias field: field
+                NumberHints { id: hints; key: Qt.Key_Control; jumpEnabled: true; startOnOpen: true }
+                TextInput {
+                    id: field
+                    anchors.fill: parent
+                    focus: true
+                    Keys.onPressed: event => hints.press(event)
+                    Keys.onReleased: event => hints.release(event)
+                }
+            }
+        )", QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/hints-open.qml"_s));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        qobject_cast<QQuickItem*>(root.get())->setParentItem(window.contentItem());
+        auto* hints = root->property("hints").value<QObject*>();
+        auto* field = root->property("field").value<QObject*>();
+        const auto send = [&](QEvent::Type type, int code, Qt::KeyboardModifiers modifiers = {}) {
+            QKeyEvent event(type, code, modifiers);
+            QCoreApplication::sendEvent(field, &event);
+        };
+        const auto tap = [&] {
+            send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
+            send(QEvent::KeyRelease, Qt::Key_Control);
+        };
+        const auto set = [&](const char* name, bool value) { hints->setProperty(name, value); };
+        const auto is = [&](const char* name) { return hints->property(name).toBool(); };
+        const auto open = [&] { return QMetaObject::invokeMethod(hints, "opened"); };
+
+        // Shown before it takes keys (the launcher comes up cloaked, then active).
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(is("openPending"));
+        set("listening", true);
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen")); // Esc closes the panel
+        QVERIFY(!is("openPending"));
+        // A tap puts them away, and one more brings them back as a tap's: Esc only leaves.
+        tap();
+        QVERIFY(!is("jumping"));
+        QVERIFY(!is("jumpedOnOpen"));
+        tap();
+        QVERIFY(is("jumping"));
+        QVERIFY(!is("jumpedOnOpen"));
+        // Keys lost and back (a menu, another window): not again until the next opening.
+        set("listening", false);
+        QVERIFY(!is("jumping"));
+        set("listening", true);
+        QVERIFY(!is("jumping"));
+        // Opened again while taking keys: at once, whatever the last opening became.
+        QVERIFY(open());
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen"));
+
+        // The rows still to come: they bring the letters.
+        set("hasRows", false);
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(is("openPending"));
+        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier); // a modifier alone is no word
+        send(QEvent::KeyRelease, Qt::Key_Shift);
+        QVERIFY(is("openPending"));
+        set("hasRows", true);
+        QVERIFY(is("jumping"));
+        QVERIFY(is("jumpedOnOpen"));
+
+        // A key typed before they come is a word: the panel opens as ever.
+        set("hasRows", false);
+        QVERIFY(open());
+        send(QEvent::KeyPress, Qt::Key_A);
+        send(QEvent::KeyRelease, Qt::Key_A);
+        QVERIFY(!is("openPending"));
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
+
+        // Words in the box meanwhile (startOnOpen bound to an empty box), even
+        // ones an input method put there without a key event.
+        set("hasRows", false);
+        QVERIFY(open());
+        set("startOnOpen", false);
+        set("startOnOpen", true);
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
+
+        // Gone from the front before the rows came (a click elsewhere): not at the next focus.
+        set("hasRows", false);
+        QVERIFY(open());
+        set("listening", false);
+        QVERIFY(!is("openPending"));
+        set("listening", true);
+        set("hasRows", true);
+        QVERIFY(!is("jumping"));
+        // ... while the wait for the front itself goes on until it is there.
+        set("listening", false);
+        set("hasRows", false);
+        QVERIFY(open());
+        set("listening", true);
+        QVERIFY(is("openPending"));
+        set("hasRows", true);
+        QVERIFY(is("jumping"));
+
+        // A list without letters (the grid, the panel, a group looked for): as ever, also once it has them.
+        set("jumpEnabled", false);
+        QVERIFY(open());
+        QVERIFY(!is("openPending"));
+        set("jumpEnabled", true);
+        QVERIFY(!is("jumping"));
+        set("listening", false);
+        set("jumpEnabled", false);
+        QVERIFY(open());
+        set("listening", true);
+        QVERIFY(!is("openPending"));
+        set("jumpEnabled", true);
+        QVERIFY(!is("jumping"));
+
+        // Off: nothing.
+        set("startOnOpen", false);
+        QVERIFY(open());
+        QVERIFY(!is("jumping"));
+        QVERIFY(!is("openPending"));
+    }
+
     void letterJumpSetting()
     {
         QTemporaryDir profile;
@@ -435,11 +571,20 @@ private slots:
         ws::Settings settings;
         settings.load();
         QVERIFY(!settings.letterJump); // a tap of Ctrl means nothing until asked for
+        QVERIFY(!settings.letterJumpLauncherOnOpen);
+        QVERIFY(!settings.letterJumpDialogBarOnOpen);
+        QVERIFY(!settings.letterJumpClipboardOnOpen);
         settings.letterJump = true;
+        settings.letterJumpLauncherOnOpen = true;
+        settings.letterJumpDialogBarOnOpen = false;
+        settings.letterJumpClipboardOnOpen = true;
         settings.save();
         ws::Settings read;
         read.load();
         QVERIFY(read.letterJump);
+        QVERIFY(read.letterJumpLauncherOnOpen);
+        QVERIFY(!read.letterJumpDialogBarOnOpen);
+        QVERIFY(read.letterJumpClipboardOnOpen);
         QCOMPARE(read.numberHints, u"always"_s);
         QCOMPARE(read.letterJumpKey, u"auto"_s);
         QCOMPARE(read.letterJumpKeys, ws::Settings::defaultJumpKeys());
@@ -464,6 +609,18 @@ private slots:
         odd.load();
         QCOMPARE(odd.letterJumpKey, u"auto"_s);
         QCOMPARE(odd.letterJumpKeys, u"AB3"_s);
+        {
+            QSettings raw(ws::Settings::filePath(), QSettings::IniFormat);
+            raw.remove(u"Results/LetterJumpLauncherOnOpen"_s);
+            raw.remove(u"Results/LetterJumpDialogBarOnOpen"_s);
+            raw.remove(u"Results/LetterJumpClipboardOnOpen"_s);
+            raw.sync();
+        }
+        ws::Settings oldProfile;
+        oldProfile.load();
+        QVERIFY(!oldProfile.letterJumpLauncherOnOpen);
+        QVERIFY(!oldProfile.letterJumpDialogBarOnOpen);
+        QVERIFY(!oldProfile.letterJumpClipboardOnOpen);
     }
 
     void settings()

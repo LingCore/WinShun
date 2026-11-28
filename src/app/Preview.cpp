@@ -2844,6 +2844,8 @@ int runSettings(const QStringList& args)
         return finish(window, checkPluginReadmeReading(window, editor, out, valueAfter(args, u"--readme")));
     if (args.contains(u"--logo-position-settings"_s))
         return finish(window, checkLogoPositionSettings(window, editor, out));
+    if (args.contains(u"--letter-jump-open-settings"_s))
+        return finish(window, checkLetterJumpOnOpenSettings(window, editor, out));
     if (args.contains(u"--dialog-rule-settings"_s)) // + --fixture tests\fixtures\wpf-file-window.ps1
         return finish(window, checkDialogRuleSettings(window, editor, out, valueAfter(args, u"--fixture")));
     if (args.contains(u"--optimization-settings"_s))
@@ -14510,6 +14512,8 @@ int runResults(const QStringList& args)
     }
     if (args.contains(u"--navigation-workflows"_s))
         return checkNavigationWorkflows(&engine, out, args.contains(u"--flipped"_s)) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--letter-jump-open"_s))
+        return checkLetterJumpOnOpen(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--name-filter-poster"_s))
         return checkNameFilterPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--row-states"_s))

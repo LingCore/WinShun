@@ -5989,7 +5989,8 @@ Window {
                 SettingRow {
                     id: letterJumpRow
                     title: qsTr("字母直达")
-                    unlocks: [letterJumpKeyRow, letterJumpKeysRow, resultNumberHintsRow]
+                    unlocks: [letterJumpKeyRow, letterJumpKeysRow, letterJumpLauncherOnOpenRow, letterJumpClipboardOnOpenRow,
+                        letterJumpDialogBarOnOpenRow, resultNumberHintsRow]
                     description: qsTr("轻按一下下面选的键再松开，每一行前面出现一个字母，按字母直接打开这一行（剪贴板里是粘贴），第九行以后也有。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
                     keywords: qsTr("快捷键;字母;单手;vim;vi;提示;跳转;直达;hint").split(";")
 
@@ -6060,6 +6061,61 @@ Window {
                                 letterJumpKeysBox.showStart()
                             }
                         }
+                    }
+                }
+
+                // 打开即直达 (GitHub #494, #508): per window, all off by default.
+                SettingRow {
+                    id: letterJumpLauncherOnOpenRow
+                    objectName: "letterJumpLauncherOnOpenRow"
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("启动器打开即直达")
+                    description: qsTr("搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键")
+                    keywords: qsTr("字母直达;打开;默认;直接;启动器;搜索框").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpLauncherOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpLauncherOnOpen
+                        onToggled: (on) => window.editor.letterJumpLauncherOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpClipboardOnOpenRow
+                    objectName: "letterJumpClipboardOnOpenRow"
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("剪贴板打开即直达")
+                    description: qsTr("打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键")
+                    keywords: qsTr("字母直达;打开;默认;直接;剪贴板;粘贴").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpClipboardOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpClipboardOnOpen
+                        onToggled: (on) => window.editor.letterJumpClipboardOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpDialogBarOnOpenRow
+                    objectName: "letterJumpDialogBarOnOpenRow"
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("对话框搜索栏进入即直达")
+                    // Only the keyboard's way in (DialogBar::enteredByKey): the bar comes with each dialog.
+                    description: window.editor.doubleCtrl
+                                 ? qsTr("双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字").arg(window.tapKey)
+                                 : qsTr("用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着")
+                    keywords: qsTr("字母直达;打开;默认;直接;对话框;另存为;双击").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpDialogBarOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpDialogBarOnOpen
+                        onToggled: (on) => window.editor.letterJumpDialogBarOnOpen = on
                     }
                 }
 
