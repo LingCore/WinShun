@@ -397,8 +397,7 @@ private slots:
             }, reinterpret_cast<LPARAM>(&found));
             return found;
         };
-        HWND view = nullptr;
-        QTRY_VERIFY2_WITH_TIMEOUT((view = findView()) != nullptr, "the dialog's list of files was not found", 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(findView() != nullptr, "the dialog's list of files was not found", 5000);
         const QString again = target + u"\\..\\"_s + QFileInfo(start).fileName();
         std::atomic<bool> going {true};
         auto moved = std::async(std::launch::async, [&] {
@@ -415,10 +414,19 @@ private slots:
             while (going.load() && addressBoxHasFocus() && typed.elapsed() < 400) // Enter taken, the box closed
                 ::Sleep(1);
             ::Sleep(150);
-            if (!going.load())
+            // The list as it is now: going there (the same folder too), the
+            // dialog builds its list window anew (Windows 11 26200: the one
+            // found before was gone, and the focus sent there went nowhere).
+            HWND list = nullptr;
+            QElapsedTimer listed;
+            listed.start();
+            while (going.load() && !(list = findView()) && listed.elapsed() < 800)
+                ::Sleep(5);
+            if (!going.load() || !list)
                 return false;
-            ::SendMessageTimeoutW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(view), TRUE, SMTO_ABORTIFHUNG, 1000, nullptr);
-            return true;
+            ::SendMessageTimeoutW(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(list), TRUE, SMTO_ABORTIFHUNG, 1000, nullptr);
+            const HWND at = focused();
+            return at == list || ::IsChild(list, at); // in the list for real, or the case is not made here
         });
         QElapsedTimer took;
         took.start();
