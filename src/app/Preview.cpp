@@ -2262,6 +2262,7 @@ int runSettings(const QStringList& args)
     settings.pasteFileEnabled = true; // its card's two ways in
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
     settings.folderMenu = u"auto"_s;
+    settings.favoriteTiles = true; // 收藏图标最多显示行数 shows only for the icons
     settings.pluginBuiltinsExpanded = args.contains(u"--builtins"_s); // 内置功能's cards on show
     const QString shareOnline = u"\\\\192.168.1.10\\资料"_s;
     const QString shareSignIn = u"\\\\nas\\photos"_s;
@@ -4444,6 +4445,7 @@ int runSettings(const QStringList& args)
         {QCoreApplication::translate("SettingsWindow", "显示修改日期"), resultsPage, 1},
         {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},
         {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
         {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
         // "File types" also matches preferred types in English; its visible prefix is unambiguous.
         {args.contains(u"--english"_s) ? u":folder"_s : u"文件类型"_s, resultsPage, 3},
@@ -18110,6 +18112,8 @@ int runRuntime(const QStringList& args)
         settings.clipboard = true;
         settings.clipboardHotkey = QString(kActivationPasteProbeChord);
     }
+    if (args.contains(u"--favorite-tiles-check"_s) && !seedFavoriteTiles(settings, Settings::dataDir(), out))
+        return 4;
     settings.save(); // prepared profiles normally skip onboarding
     if (entryHotkey && !seedEntryHotkey(Settings::dataDir() + u"/clipboard"_s))
         return 4;
@@ -18222,6 +18226,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
+                    || args.contains(u"--favorite-tiles-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
@@ -18311,6 +18316,8 @@ int runRuntime(const QStringList& args)
             return checkCommandHotkey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--favorite-keys-check"_s))
             return checkFavoriteKeys(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--favorite-tiles-check"_s))
+            return checkFavoriteTiles(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--duplicates-check"_s))
             return checkDuplicates(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--settings-reopen-check"_s))

@@ -387,6 +387,11 @@ private slots:
         QTest::newRow("items text") << u"Clipboard/MaxItems"_s << QJsonValue(u"many"_s) << u"whole number"_s;
         QTest::newRow("days negative") << u"Clipboard/MaxDays"_s << QJsonValue(-1) << u"1 to 3650"_s;
         QTest::newRow("days too many") << u"Clipboard/MaxDays"_s << QJsonValue(4000) << u"1 to 3650"_s;
+        // No "0 (rows)": a row count has no zero (it once took the unit for a zero label).
+        QTest::newRow("rows zero") << u"Appearance/MaxRows"_s << QJsonValue(0) << u"must be a whole number from 4 to 20"_s;
+        QTest::newRow("recent zero") << u"Results/RecentItems"_s << QJsonValue(0) << u"must be a whole number from 1 to 200"_s;
+        QTest::newRow("tile lines zero") << u"Results/FavoriteTileLines"_s << QJsonValue(0) << u"must be a whole number from 1 to 10"_s;
+        QTest::newRow("tile lines too many") << u"Results/FavoriteTileLines"_s << QJsonValue(11) << u"1 to 10"_s;
         QTest::newRow("size too big") << u"Content/MaxFileSizeMB"_s << QJsonValue(5000) << u"4096"_s;
         QTest::newRow("size zero") << u"Content/MaxFileSizeMB"_s << QJsonValue(0) << u"4096"_s;
         QTest::newRow("size text") << u"Content/MaxFileSizeMB"_s << QJsonValue(u"big"_s) << u"4096"_s;

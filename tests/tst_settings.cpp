@@ -986,6 +986,13 @@ private slots:
             restored.load();
             QCOMPARE(restored.maxRows, std::clamp(invalid, 4, 20));
         }
+        // The favorites' lines as icons (feedback 2026-11-28): 1..10.
+        for (const int invalid : {-1, 0, 11, 10000}) {
+            ini.setValue(u"Results/FavoriteTileLines"_s, invalid);
+            ini.sync();
+            restored.load();
+            QCOMPARE(restored.favoriteTileLines, std::clamp(invalid, 1, 10));
+        }
     }
 
     void clipboardOpeningPosition()
@@ -2273,6 +2280,7 @@ private slots:
         QVERIFY(!fresh.clickPreviews);
         QVERIFY(!fresh.defaultSystemMenu);
         QVERIFY(!fresh.favoriteTiles);
+        QCOMPARE(fresh.favoriteTileLines, 3);
         QVERIFY(fresh.pinnedOnTop);
         QVERIFY(!fresh.keepPinned);
         QVERIFY(!fresh.clipboardKeepPinned);
@@ -2289,6 +2297,7 @@ private slots:
             s.clickPreviews = true;
             s.defaultSystemMenu = true;
             s.favoriteTiles = true;
+            s.favoriteTileLines = 6;
             s.pinnedOnTop = false;
             s.keepPinned = true;
             s.clipboardKeepPinned = true;
@@ -2304,6 +2313,7 @@ private slots:
             QVERIFY(back.clickPreviews);
             QVERIFY(back.defaultSystemMenu);
             QVERIFY(back.favoriteTiles);
+            QCOMPARE(back.favoriteTileLines, 6);
             QVERIFY(!back.pinnedOnTop);
             QVERIFY(back.keepPinned);
             QVERIFY(back.clipboardKeepPinned);

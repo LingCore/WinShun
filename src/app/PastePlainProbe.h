@@ -57,6 +57,12 @@ bool favoriteKeysChordFree();
 bool seedFavoriteKeys(const QString& dataDir); // before the App starts: the one favorite, the shortcut
 bool checkFavoriteKeys(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --favorite-tiles-check: 30 favorites as icons
+// in the launcher, with 3, 10 and 1 lines of them shown at once
+// (Settings::favoriteTileLines). See the .cpp.
+bool seedFavoriteTiles(Settings& settings, const QString& dataDir, const QDir& output); // before the App starts
+bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output);
+
 // --probe-runtime <folder> --field-focus-check: the clipboard opened by its
 // own hotkey over a text box of another process (no focus taken, the keys
 // routed), its search field clicked for real: the window takes the focus,

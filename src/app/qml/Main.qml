@@ -60,9 +60,14 @@ Window {
     // the list's margins, footer. Budget the full strip in every scope so
     // opening it does not change the row count. At the taskbar the list
     // gives the strip its room instead.
-    readonly property int chromeHeight: searchBar.implicitHeight + (fullHeight || folderMode ? 0 : typeStrip.fullHeight) + 1 + 8
-                                        + footer.implicitHeight + (showScopeBar ? scopeBar.implicitHeight : 0)
-                                        + favoriteTiles.height // the favorites as icons, over the rows
+    readonly property int chromeHeight: chromeBesideTiles + favoriteTiles.height // the favorites as icons, over the rows
+    readonly property int chromeBesideTiles: searchBar.implicitHeight + (fullHeight || folderMode ? 0 : typeStrip.fullHeight) + 1 + 8
+                                             + footer.implicitHeight + (showScopeBar ? scopeBar.implicitHeight : 0)
+    // The favorites' lines as icons: the user's number (Settings::favoriteTileLines),
+    // fewer where the screen would not leave the fewest rows under them.
+    readonly property int favoriteTileLines: placement.room <= 0 ? launcher.favoriteTileLines
+        : Math.max(1, Math.min(launcher.favoriteTileLines, Math.floor((placement.room - chromeBesideTiles - minRows * rowHeight
+                                                                       - Theme.labelRowHeight - 4) / favoriteTiles.tileHeight)))
     // TypeStrip's animated height sizes this window through the column, so
     // its outer edge, rows and footer follow the same animation. At the
     // taskbar the list gives the strip its room and the window stays full height.
@@ -1580,6 +1585,7 @@ Window {
             visible: shown
             launcher: window.launcher
             dpr: window.dpr
+            maxLines: window.favoriteTileLines
             viewY: layout.y + y
             currentRow: window.isTileRow(view.currentIndex) ? view.currentIndex : -1
             selectedCount: window.selectedCount

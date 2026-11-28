@@ -1083,6 +1083,10 @@
         <translation>Show favorites as icons</translation>
     </message>
     <message>
+        <source>收藏图标最多显示行数</source>
+        <translation>Most lines of favorite icons</translation>
+    </message>
+    <message>
         <source>双击打开结果</source>
         <translation>Double-click to open results</translation>
     </message>
@@ -2824,6 +2828,10 @@
     <message>
         <source>收藏</source>
         <translation>Favorites</translation>
+    </message>
+    <message>
+        <source>另有 %1 个，滚轮翻看</source>
+        <translation>%1 more: scroll with the wheel</translation>
     </message>
 </context>
 <context>
@@ -9415,6 +9423,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>不输入时，收藏和最近打开的一样一行一个</source>
         <translation>With nothing typed, favorites are one per row, like the recently opened ones</translation>
+    </message>
+    <message>
+        <source>收藏图标最多显示行数</source>
+        <translation>Most lines of favorite icons</translation>
+    </message>
+    <message>
+        <source>收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows</source>
+        <translation>favorites;icons;lines;rows;more lines;show more;wheel</translation>
+    </message>
+    <message>
+        <source>超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少</source>
+        <translation>The rest scroll with the wheel. 1–10, 3 by default; fewer where the screen has no room.</translation>
     </message>
     <message>
         <source>列表</source>

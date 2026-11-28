@@ -707,13 +707,16 @@ std::vector<Entry> buildCatalog()
                 QT_TRANSLATE_NOOP("AiSettings", "不显示最近项目")}}));
     add(integer({"Results/RecentItems", QT_TRANSLATE_NOOP("AiSettings", "最近打开的数量"), "results", 1,
                     "How many recently opened items are listed before typing."},
-        &Settings::recentItems, 1, 200, QT_TRANSLATE_NOOP("AiSettings", "项"), "items"));
+        &Settings::recentItems, 1, 200));
     add(boolean({"Results/FavoritesOnStart", QT_TRANSLATE_NOOP("AiSettings", "不输入时显示收藏"), "results", 1,
                     "Show favorites before typing. Turning this off keeps their names and keywords searchable."},
         &Settings::favoritesOnStart));
     add(boolean({"Results/FavoriteTiles", QT_TRANSLATE_NOOP("AiSettings", "收藏显示为图标"), "results", 1,
                     "With nothing typed, the favorites are a grid of icons with their names under them, over the recent items, instead of rows. Held a moment and dragged, a tile moves to another place in the favorites' order."},
         &Settings::favoriteTiles));
+    add(integer({"Results/FavoriteTileLines", QT_TRANSLATE_NOOP("AiSettings", "收藏图标最多显示行数"), "results", 1,
+                    "With the favorites as icons, how many lines of them show at once; the rest scroll by the wheel. Fewer where the screen has no room."},
+        &Settings::favoriteTileLines, 1, 10));
     add(boolean({"Results/DoubleClickToOpen", QT_TRANSLATE_NOOP("AiSettings", "双击打开结果"), "results", 1,
                     "A click on a result only selects it; a double click (or Enter) opens it. Off: a click opens it."},
         &Settings::doubleClickToOpen));
@@ -959,7 +962,7 @@ std::vector<Entry> buildCatalog()
         &Settings::clipboardPreviewRestore));
     add(integer({"Appearance/MaxRows", QT_TRANSLATE_NOOP("AiSettings", "搜索框显示行数"), "appearance", -1,
                     "The most result rows the search box shows before its list scrolls; fewer where the screen has no room below it."},
-        &Settings::maxRows, 4, 20, QT_TRANSLATE_NOOP("AiSettings", "行"), "rows"));
+        &Settings::maxRows, 4, 20));
     add(choice({"Clipboard/UiSize", QT_TRANSLATE_NOOP("AiSettings", "剪贴板大小"), "clipboard", 0,
                    "Type and row heights of the clipboard window alone: follows the interface size, or its own (dense: one line per entry)."},
         &Settings::clipboardUiSize,

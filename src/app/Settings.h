@@ -321,6 +321,9 @@ struct Settings {
     // Those favorites as a grid of icons over the rows, their names under
     // them (feedback 2026-11-12/15); off: rows like the rest.
     bool favoriteTiles = false;
+    // How many lines of those icons show at once, 1..10 (feedback 2026-11-28);
+    // more by the wheel, fewer where the screen has no room.
+    int favoriteTileLines = 3;
     // Each time the launcher opens, nothing is typed and the scope is 全部, as
     // at its first opening (GitHub #24); else it keeps the words, selected.
     bool clearOnOpen = false;

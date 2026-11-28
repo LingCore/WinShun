@@ -2330,6 +2330,15 @@ void Launcher::setStartList(StartList list)
         search();
 }
 
+void Launcher::setFavoriteTileLines(int lines)
+{
+    lines = std::clamp(lines, 1, 10);
+    if (m_favoriteTileLines == lines)
+        return;
+    m_favoriteTileLines = lines;
+    emit resultOptionsChanged();
+}
+
 void Launcher::setFavoriteTiles(bool on)
 {
     if (m_favoriteTilesOn == on)

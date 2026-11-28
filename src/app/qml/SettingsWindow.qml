@@ -5247,6 +5247,31 @@ Window {
                         onActivated: (index) => window.editor.favoriteTiles = index === 1
                     }
                 }
+
+                SettingRow { // feedback 2026-11-28: more than three lines of icons
+                    visible: window.editor.favoriteTiles // only the icons have lines
+                    title: qsTr("收藏图标最多显示行数")
+                    keywords: qsTr("收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows").split(";")
+                    description: qsTr("超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少")
+
+                    InputBox {
+                        objectName: "favoriteTileLinesInput"
+                        dpr: window.dpr
+                        enabled: window.editor.favoritesOnStart
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.favoriteTileLines)
+                        Accessible.name: qsTr("收藏图标最多显示行数")
+                        validator: IntValidator { bottom: 1; top: 10 }
+                        onEditingFinished: {
+                            const lines = parseInt(text, 10)
+                            if (lines > 0)
+                                window.editor.favoriteTileLines = lines
+                            text = Qt.binding(() => String(window.editor.favoriteTileLines))
+                        }
+                    }
+                }
             }
 
             SettingsSection {

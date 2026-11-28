@@ -257,6 +257,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool searchLogo READ searchLogo WRITE setSearchLogo NOTIFY changed FINAL)
     Q_PROPERTY(bool favoritesOnStart READ favoritesOnStart WRITE setFavoritesOnStart NOTIFY changed FINAL)
     Q_PROPERTY(bool favoriteTiles READ favoriteTiles WRITE setFavoriteTiles NOTIFY changed FINAL)
+    Q_PROPERTY(int favoriteTileLines READ favoriteTileLines WRITE setFavoriteTileLines NOTIFY changed FINAL) // 1..10
     Q_PROPERTY(bool clearOnOpen READ clearOnOpen WRITE setClearOnOpen NOTIFY changed FINAL)
     Q_PROPERTY(bool reopenWhereLeft READ reopenWhereLeft WRITE setReopenWhereLeft NOTIFY changed FINAL)
     Q_PROPERTY(bool pinnedOnTop READ pinnedOnTop WRITE setPinnedOnTop NOTIFY changed FINAL)
@@ -975,6 +976,8 @@ public:
     void setFavoritesOnStart(bool on);
     bool favoriteTiles() const { return m_settings.favoriteTiles; }
     void setFavoriteTiles(bool on);
+    int favoriteTileLines() const { return m_settings.favoriteTileLines; }
+    void setFavoriteTileLines(int lines);
     bool clearOnOpen() const { return m_settings.clearOnOpen; }
     void setClearOnOpen(bool on);
     bool reopenWhereLeft() const { return m_settings.reopenWhereLeft; }

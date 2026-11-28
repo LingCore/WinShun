@@ -11,8 +11,9 @@ import WinShun
 // rest), the keyboard's current row and the picked ones show on them, and
 // ← → ↑ ↓ go along the grid (Main.qml). Held a moment, a tile comes off and
 // goes where it is dragged, the others making room; let go there, the
-// favorites keep that order (Favorites::move). More than three lines: the
-// wheel moves them by whole lines.
+// favorites keep that order (Favorites::move). More lines than maxLines (the
+// user's 收藏图标最多显示行数, fewer where the screen has no room: Main.qml): the
+// wheel moves them by whole lines, and the caption says how many are out of view.
 Item {
     id: block
 
@@ -22,6 +23,7 @@ Item {
     property real viewY: 0
     property int currentRow: -1 // the list's current row: a tile when one of them
     property int selectedCount: 0 // changes as rows are picked: the tiles ask again
+    property int maxLines: 3 // the most lines shown at once; the rest by the wheel
 
     signal clicked(int index, int modifiers)
     signal doubleClicked(int index, int modifiers)
@@ -33,13 +35,15 @@ Item {
     // pixels at 125-200 % (as the 应用 grid's).
     readonly property int tileHeight: 76
     readonly property int iconSize: 32
-    readonly property int maxLines: 3
     readonly property int count: tiles.count
     readonly property int columns: Math.max(1, Math.floor((width - 32) / 88))
     readonly property int tileWidth: Math.max(8, Math.floor((width - 32) / columns / 8) * 8)
     readonly property int sideMargin: Math.max(0, Math.floor((width - columns * tileWidth) / 8) * 4)
     readonly property int lines: Math.ceil(count / columns)
-    readonly property int shownLines: Math.min(lines, maxLines)
+    readonly property int shownLines: Math.min(lines, Math.max(1, maxLines))
+    // Tiles on the lines out of view, above and below.
+    readonly property int outOfView: lines > shownLines
+                                     ? count - Math.min(count, (firstLine + shownLines) * columns) + firstLine * columns : 0
 
     implicitHeight: count > 0 ? Theme.labelRowHeight + shownLines * tileHeight + 4 : 0
 
@@ -86,18 +90,30 @@ Item {
         color: Theme.subtext
         font.pixelSize: Theme.uiCaption
     }
+    Text { // some on lines out of view: how many, and how to get to them
+        objectName: "favoriteTilesMore"
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        height: Theme.labelRowHeight
+        verticalAlignment: Text.AlignVCenter
+        visible: block.outOfView > 0
+        text: qsTr("另有 %1 个，滚轮翻看").arg(block.outOfView)
+        textFormat: Text.PlainText
+        color: Theme.faint
+        font.pixelSize: Theme.uiCaption
+    }
 
     Item {
         id: area
         y: Theme.labelRowHeight
         width: parent.width
         height: block.shownLines * block.tileHeight
-        clip: block.lines > block.maxLines
+        clip: block.lines > block.shownLines
 
         property real wheelRest: 0
         WheelHandler {
             target: null
-            enabled: block.lines > block.maxLines
+            enabled: block.lines > block.shownLines
             acceptedModifiers: Qt.NoModifier
             onWheel: (event) => {
                 area.wheelRest += event.angleDelta.y

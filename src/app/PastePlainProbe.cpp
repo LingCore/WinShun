@@ -24,9 +24,12 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QScreen>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -729,6 +732,7 @@ const QString kCommandPlugin = u"test.keys"_s;
 struct CommandHotkeyProbe {
     static QQuickWindow* window(App& app) { return app.m_window.data(); }
     static QString typed(App& app) { return app.m_launcher->query(); }
+    static Launcher& launcher(App& app) { return *app.m_launcher; }
     static qsizetype registered(App& app) { return app.m_commandHotkeys.size(); }
     static QString error(App& app, const QString& command) { return app.m_commandHotkeyErrors.value(kCommandPlugin + u'/' + command); }
 };
@@ -1511,6 +1515,157 @@ bool checkFavoriteKeys(App& app, const QStringList&, const QDir& output)
         app.hideLauncher();
     QFile::remove(scriptPath);
     return finish();
+}
+
+namespace {
+constexpr int kTileFavorites = 30;
+} // namespace
+
+bool seedFavoriteTiles(Settings& settings, const QString& dataDir, const QDir& output)
+{
+    settings.favoritesOnStart = true;
+    settings.favoriteTiles = true;
+    settings.favoriteTileLines = 3; // the default, as most have it
+    // Files of the probe's own, in its output folder: none of the user's.
+    const QString folder = output.filePath(u"tile-files"_s);
+    if (!QDir().mkpath(folder))
+        return false;
+    FavoriteList favorites;
+    for (int i = 1; i <= kTileFavorites; ++i) {
+        Favorite f;
+        f.kind = Favorite::Kind::File;
+        f.path = QDir::toNativeSeparators(folder + u"/收藏 %1.txt"_s.arg(i, 2, 10, u'0'));
+        f.name = u"收藏 %1"_s.arg(i, 2, 10, u'0');
+        QFile file(f.path);
+        if (!file.open(QIODevice::WriteOnly) || file.write("tile\n") != 5)
+            return false;
+        favorites.append(f);
+    }
+    QFile file(dataDir + u"/favorites.json"_s);
+    const QByteArray json = writeFavoritesFile(favorites);
+    return QDir().mkpath(dataDir) && file.open(QIODevice::WriteOnly) && file.write(json) == json.size();
+}
+
+// --probe-runtime <folder> --favorite-tiles-check
+// The production App with 30 favorites as icons (seedFavoriteTiles) and
+// the launcher opened with nothing typed (feedback 2026-11-28: "only three
+// lines"). With the default 3 lines, those three show and the caption says
+// how many are out of view; with 10, every line shows (as many as the
+// screen leaves room for, the window inside the work area) and there is no
+// caption; with 1, one line. Scrolled one line down, the caption counts the
+// first line's. Pictures of 3 and 10 lines; into favorite-tiles.json.
+bool checkFavoriteTiles(App& app, const QStringList&, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "favorite tiles: FAILED: %s\n", what);
+        }
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(50);
+        return done();
+    };
+    QQuickWindow* window = CommandHotkeyProbe::window(app);
+    Launcher& launcher = CommandHotkeyProbe::launcher(app);
+    pump(1500); // started, the favorites read
+    app.showLauncher(QString());
+    QQuickItem* tiles = nullptr;
+    QQuickItem* more = nullptr;
+    const bool up = waitFor([&] {
+        tiles = window ? window->findChild<QQuickItem*>(u"favoriteTiles"_s) : nullptr; // a Window root: its items are its children
+        more = tiles ? tiles->findChild<QQuickItem*>(u"favoriteTilesMore"_s) : nullptr;
+        return window && window->isVisible() && tiles && more && tiles->property("count").toInt() == kTileFavorites;
+    }, 8000);
+    report.insert(u"window_shown"_s, window && window->isVisible());
+    report.insert(u"tiles_found"_s, tiles != nullptr);
+    report.insert(u"caption_found"_s, more != nullptr);
+    report.insert(u"tile_rows"_s, launcher.tileRows());
+    report.insert(u"tiles_count"_s, tiles ? tiles->property("count").toInt() : -1);
+    check(up, "the launcher did not show the favorites as tiles");
+    const auto state = [&](const QString& name) {
+        pump(400); // the window settles at its new height
+        const QRect work = window->screen() ? window->screen()->availableGeometry() : QRect();
+        QJsonObject s {
+            {u"count"_s, tiles->property("count").toInt()},
+            {u"columns"_s, tiles->property("columns").toInt()},
+            {u"lines"_s, tiles->property("lines").toInt()},
+            {u"max_lines"_s, tiles->property("maxLines").toInt()},
+            {u"shown_lines"_s, tiles->property("shownLines").toInt()},
+            {u"height"_s, tiles->height()},
+            {u"more_shown"_s, more->isVisible()},
+            {u"more_text"_s, more->property("text").toString()},
+            {u"out_of_view"_s, tiles->property("outOfView").toInt()},
+            {u"window_bottom"_s, window->geometry().bottom()},
+            {u"work_bottom"_s, work.bottom()},
+        };
+        report.insert(name, s);
+        window->grabWindow().save(output.filePath(u"favorite-tiles-%1.png"_s.arg(name)));
+        return s;
+    };
+    if (ok) {
+        const QJsonObject three = state(u"lines3"_s);
+        const int columns = three[u"columns"_s].toInt();
+        const int lines = three[u"lines"_s].toInt();
+        check(columns > 0 && lines == (kTileFavorites + columns - 1) / columns, "the lines do not follow the columns");
+        check(lines > 3, "30 favorites fit in three lines: the window is too wide for this check");
+        check(three[u"max_lines"_s].toInt() == 3 && three[u"shown_lines"_s].toInt() == 3, "the default is not three lines");
+        const int hidden = kTileFavorites - 3 * columns;
+        check(three[u"more_shown"_s].toBool() && three[u"out_of_view"_s].toInt() == hidden
+                && three[u"more_text"_s].toString().contains(QString::number(hidden)),
+            "the caption does not say how many are out of view");
+
+        // The wheel over the tiles, through the window as a turned wheel comes:
+        // a notch down shows the next line, more stop at the last, up goes back.
+        const auto wheel = [&](int notches) {
+            const QPointF over = tiles->mapToScene(QPointF(tiles->width() / 2, tiles->height() / 2));
+            for (int i = 0; i < std::abs(notches); ++i) {
+                QWheelEvent event(over, window->mapToGlobal(over), {}, QPoint(0, notches > 0 ? -120 : 120), Qt::NoButton,
+                    Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(window, &event);
+                pump(30);
+            }
+            pump(100);
+            return tiles->property("firstLine").toInt();
+        };
+        const int downOne = wheel(1);
+        const int downOneHidden = tiles->property("outOfView").toInt();
+        const int downMany = wheel(8);
+        const int backUp = wheel(-9);
+        report.insert(u"wheel"_s, QJsonObject {{u"down_1"_s, downOne}, {u"down_1_out_of_view"_s, downOneHidden},
+                                     {u"down_9"_s, downMany}, {u"up_9"_s, backUp}});
+        check(downOne == 1, "a notch of the wheel did not show the next line");
+        check(downOneHidden == kTileFavorites - std::min(kTileFavorites, 4 * columns) + columns,
+            "scrolled a line, the caption does not count the first line's");
+        check(downMany == lines - 3, "the wheel does not stop at the last line");
+        check(backUp == 0, "the wheel up does not go back to the first line");
+
+        launcher.setFavoriteTileLines(10);
+        const QJsonObject ten = state(u"lines10"_s);
+        check(ten[u"max_lines"_s].toInt() >= 1 && ten[u"max_lines"_s].toInt() <= 10, "the lines are out of 1..10");
+        check(ten[u"shown_lines"_s].toInt() == std::min(lines, ten[u"max_lines"_s].toInt()), "not as many lines as allowed");
+        check(ten[u"shown_lines"_s].toInt() > 3 || ten[u"max_lines"_s].toInt() < 4, "more lines were allowed but three show");
+        check(ten[u"more_shown"_s].toBool() == (ten[u"shown_lines"_s].toInt() < lines), "the caption is shown with nothing out of view");
+        check(ten[u"height"_s].toDouble() > three[u"height"_s].toDouble() || ten[u"shown_lines"_s].toInt() == 3, "the tiles did not grow");
+        check(ten[u"work_bottom"_s].toInt() <= 0 || ten[u"window_bottom"_s].toInt() <= ten[u"work_bottom"_s].toInt(),
+            "the window runs past the bottom of the screen");
+
+        launcher.setFavoriteTileLines(1);
+        const QJsonObject one = state(u"lines1"_s);
+        check(one[u"shown_lines"_s].toInt() == 1 && one[u"more_shown"_s].toBool(), "one line is not one line");
+    }
+    if (window && window->isVisible())
+        app.hideLauncher();
+    report.insert(u"passed"_s, ok);
+    QFile file(output.filePath(u"favorite-tiles.json"_s));
+    const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+    std::fprintf(stderr, "favorite tiles: %s\n", ok ? "passed" : "FAILED");
+    return ok && saved;
 }
 
 } // namespace ws::preview

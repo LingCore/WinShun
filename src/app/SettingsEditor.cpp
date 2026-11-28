@@ -540,6 +540,15 @@ void SettingsEditor::setFavoriteTiles(bool on)
     commit();
 }
 
+void SettingsEditor::setFavoriteTileLines(int lines)
+{
+    lines = std::clamp(lines, 1, 10);
+    if (m_settings.favoriteTileLines == lines)
+        return;
+    m_settings.favoriteTileLines = lines;
+    commit();
+}
+
 void SettingsEditor::setClearOnOpen(bool on)
 {
     if (m_settings.clearOnOpen == on)

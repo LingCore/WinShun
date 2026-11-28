@@ -81,6 +81,8 @@ class Launcher : public QObject {
     // (Main.qml), which leaves them out; favoriteTiles holds their copies.
     Q_PROPERTY(ws::ResultModel* favoriteTiles READ favoriteTiles CONSTANT FINAL)
     Q_PROPERTY(int tileRows READ tileRows NOTIFY tileRowsChanged FINAL)
+    // How many lines of those tiles show at once (Settings::favoriteTileLines).
+    Q_PROPERTY(int favoriteTileLines READ favoriteTileLines NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
@@ -470,6 +472,8 @@ public:
     ResultModel* results() { return &m_results; }
     ResultModel* favoriteTiles() { return &m_tiles; }
     void setFavoriteTiles(bool on);
+    int favoriteTileLines() const { return m_favoriteTileLines; }
+    void setFavoriteTileLines(int lines);
     int tileRows() const { return m_tileRows; }
     // A tile held and dropped on another's place: the favorites' order
     // changed so (Favorites::move).
@@ -1405,6 +1409,7 @@ private:
     ResultModel m_results;
     ResultModel m_tiles; // the favorites as tiles (setFavoriteTiles); empty otherwise
     bool m_favoriteTilesOn = false;
+    int m_favoriteTileLines = 3;
     int m_tileRows = 0;
     std::unique_ptr<ContentPane> m_contentPane;
     QPointer<QWindow> m_window;
