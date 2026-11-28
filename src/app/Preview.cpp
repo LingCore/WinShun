@@ -18233,6 +18233,23 @@ int runRuntime(const QStringList& args)
     }
     if (args.contains(u"--favorite-tiles-check"_s) && !seedFavoriteTiles(settings, Settings::dataDir(), out))
         return 4;
+    if (args.contains(u"--tiles-low"_s)) { // the launcher's spot low on the screen: little room under it
+        QSettings state(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat);
+        state.setValue(u"Launcher/CenterX"_s, 0.5);
+        bool given = false;
+        const double top = valueAfter(args, u"--tiles-low").toDouble(&given); // a fraction of the work area's height
+        state.setValue(u"Launcher/Top"_s, given ? std::clamp(top, 0.3, 0.9) : 0.55);
+        state.sync();
+    }
+    const bool liveKeys = args.contains(u"--live-keys-check"_s);
+    if (liveKeys) {
+        if (!liveKeysChordsFree()) {
+            qWarning("live keys: Ctrl+Alt+Shift+F17 or F16 is someone else's already");
+            return 4;
+        }
+        if (!seedLiveKeys(settings, Settings::dataDir()))
+            return 4;
+    }
     settings.save(); // prepared profiles normally skip onboarding
     if (entryHotkey && !seedEntryHotkey(Settings::dataDir() + u"/clipboard"_s))
         return 4;
@@ -18345,7 +18362,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
                     || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
                     || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
-                    || args.contains(u"--favorite-tiles-check"_s)
+                    || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
                     || args.contains(u"--full-screen-game-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
@@ -18437,6 +18454,8 @@ int runRuntime(const QStringList& args)
             return checkFavoriteKeys(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--favorite-tiles-check"_s))
             return checkFavoriteTiles(app, args, out) ? 0 : 4; // its profile likewise
+        if (liveKeys)
+            return checkLiveKeys(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--duplicates-check"_s))
             return checkDuplicates(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--settings-reopen-check"_s))

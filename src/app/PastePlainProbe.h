@@ -63,6 +63,14 @@ bool checkFavoriteKeys(App& app, const QStringList& args, const QDir& output);
 bool seedFavoriteTiles(Settings& settings, const QString& dataDir, const QDir& output); // before the App starts
 bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output);
 
+// --probe-runtime <folder> --live-keys-check: by real keys, 打开即直达 in
+// the launcher (a letter, then Esc), a favorite shortcut from the folder
+// menu into File Explorer, and one refused over an administrator's window.
+// The favorite's chord Ctrl+Alt+Shift+F17 and the menu's F16. See the .cpp.
+bool liveKeysChordsFree();
+bool seedLiveKeys(Settings& settings, const QString& dataDir); // before the App starts
+bool checkLiveKeys(App& app, const QStringList& args, const QDir& output);
+
 // --probe-runtime <folder> --field-focus-check: the clipboard opened by its
 // own hotkey over a text box of another process (no focus taken, the keys
 // routed), its search field clicked for real: the window takes the focus,

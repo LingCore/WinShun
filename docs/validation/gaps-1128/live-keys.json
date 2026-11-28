@@ -1,0 +1,47 @@
+{
+    "elevated": {
+        "elevated_in_front": true,
+        "journal_says_elevated": true,
+        "key_left_down": false,
+        "launcher_hidden": true,
+        "launcher_in_front": true
+    },
+    "escape": {
+        "in_front_with_letters": true,
+        "input_method": {
+            "ime_open": false,
+            "layout": "804"
+        },
+        "jumped_on_open": true,
+        "key_left_down": false,
+        "launcher_hidden": true,
+        "target_back_in_front": true
+    },
+    "folder_menu": {
+        "explorer_in_front": true,
+        "explorer_in_front_after": true,
+        "key_left_down": false,
+        "menu_open": true,
+        "new_folders": [
+            "新建文件夹"
+        ]
+    },
+    "letter": {
+        "in_front_with_letters": true,
+        "input_method": {
+            "ime_open": false,
+            "layout": "804"
+        },
+        "jumped_on_open": true,
+        "key_left_down": false,
+        "launcher_hidden": true,
+        "target_back_in_front": true,
+        "target_keys": [
+            "ControlKey, Control",
+            "Menu, Control, Alt",
+            "ShiftKey, Shift, Control, Alt",
+            "F17, Shift, Control, Alt"
+        ]
+    },
+    "passed": true
+}

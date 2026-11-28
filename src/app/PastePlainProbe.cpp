@@ -4,7 +4,9 @@
 #include "ClipImage.h"
 #include "ClipStore.h"
 #include "Clipboard.h"
+#include "DiagnosticLog.h"
 #include "Favorites.h"
+#include "FolderMenu.h"
 #include "KeyChord.h"
 #include "Launcher.h"
 #include "Settings.h"
@@ -34,6 +36,7 @@
 #include <vector>
 
 #include <windows.h>
+#include <imm.h>
 #include <shellapi.h>
 
 using namespace Qt::StringLiterals;
@@ -731,6 +734,8 @@ const QString kCommandPlugin = u"test.keys"_s;
 
 struct CommandHotkeyProbe {
     static QQuickWindow* window(App& app) { return app.m_window.data(); }
+    static FolderMenu* folderMenu(App& app) { return app.m_folderMenu.get(); }
+    static QQuickWindow* folderMenuWindow(App& app) { return app.m_folderMenuWindow.data(); }
     static QString typed(App& app) { return app.m_launcher->query(); }
     static Launcher& launcher(App& app) { return *app.m_launcher; }
     static qsizetype registered(App& app) { return app.m_commandHotkeys.size(); }
@@ -1554,8 +1559,12 @@ bool seedFavoriteTiles(Settings& settings, const QString& dataDir, const QDir& o
 // screen leaves room for, the window inside the work area) and there is no
 // caption; with 1, one line. Scrolled one line down, the caption counts the
 // first line's. Pictures of 3 and 10 lines; into favorite-tiles.json.
-bool checkFavoriteTiles(App& app, const QStringList&, const QDir& output)
+// --tiles-low: the launcher's spot low on the screen (state.ini, written
+// before the App starts): with 10 lines allowed, fewer show, so that the
+// fewest rows still fit below them, the window inside the work area.
+bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output)
 {
+    const bool low = args.contains(u"--tiles-low"_s);
     QJsonObject report;
     bool ok = true;
     const auto check = [&](bool condition, const char* what) {
@@ -1608,7 +1617,25 @@ bool checkFavoriteTiles(App& app, const QStringList&, const QDir& output)
         window->grabWindow().save(output.filePath(u"favorite-tiles-%1.png"_s.arg(name)));
         return s;
     };
-    if (ok) {
+    if (ok && low) {
+        launcher.setFavoriteTileLines(10);
+        const QJsonObject ten = state(u"low10"_s);
+        const int lines = (kTileFavorites + ten[u"columns"_s].toInt() - 1) / std::max(1, ten[u"columns"_s].toInt());
+        const int room = ten[u"work_bottom"_s].toInt() - window->geometry().top();
+        report.insert(u"low_room"_s, room);
+        check(ten[u"columns"_s].toInt() > 0 && lines > 1, "the tiles have no columns");
+        check(ten[u"max_lines"_s].toInt() >= 1 && ten[u"max_lines"_s].toInt() < std::min(10, lines),
+            "low on the screen, the lines were not cut to the room left");
+        check(ten[u"shown_lines"_s].toInt() == ten[u"max_lines"_s].toInt(), "not as many lines as the room allows");
+        check(ten[u"more_shown"_s].toBool() && ten[u"out_of_view"_s].toInt() > 0, "lines cut, the caption does not say so");
+        check(ten[u"work_bottom"_s].toInt() > 0 && ten[u"window_bottom"_s].toInt() <= ten[u"work_bottom"_s].toInt(),
+            "the window runs past the bottom of the screen");
+        launcher.setFavoriteTileLines(3);
+        const QJsonObject three = state(u"low3"_s);
+        check(three[u"shown_lines"_s].toInt() == std::min(3, ten[u"max_lines"_s].toInt()),
+            "three lines asked for: not the fewer of three and the room's");
+    }
+    if (ok && !low) {
         const QJsonObject three = state(u"lines3"_s);
         const int columns = three[u"columns"_s].toInt();
         const int lines = three[u"lines"_s].toInt();
@@ -1661,10 +1688,333 @@ bool checkFavoriteTiles(App& app, const QStringList&, const QDir& output)
     }
     if (window && window->isVisible())
         app.hideLauncher();
+    if (low)
+        report.insert(u"low"_s, true);
     report.insert(u"passed"_s, ok);
     QFile file(output.filePath(u"favorite-tiles.json"_s));
     const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
     std::fprintf(stderr, "favorite tiles: %s\n", ok ? "passed" : "FAILED");
+    return ok && saved;
+}
+
+namespace {
+constexpr UINT kFolderMenuKey = VK_F16; // the folder menu's hotkey: so that it is made; never pressed
+const QString kNewFolderName = u"Win顺 probe new folder"_s;
+
+QString argAfter(const QStringList& args, const QString& name)
+{
+    const qsizetype at = args.indexOf(name);
+    return at >= 0 && at + 1 < args.size() ? args.at(at + 1) : QString();
+}
+
+// The folder menu's row for a favorite named `name`: its action's index.
+int menuAction(const QVariantList& entries, const QString& name)
+{
+    for (const QVariant& value : entries) {
+        const QVariantMap row = value.toMap();
+        if (row.value(u"text"_s).toString() == name && row.contains(u"action"_s))
+            return row.value(u"action"_s).toInt();
+        if (const int inside = menuAction(row.value(u"children"_s).toList(), name); inside >= 0)
+            return inside;
+    }
+    return -1;
+}
+
+// The input method of `window`'s thread as the keys reach it: its keyboard
+// layout (0804: Chinese) and whether its IME is open (Chinese mode).
+QJsonObject inputMethodOf(HWND window)
+{
+    const HKL layout = ::GetKeyboardLayout(::GetWindowThreadProcessId(window, nullptr));
+    const HWND ime = ::ImmGetDefaultIMEWnd(window);
+    const LRESULT open = ime ? ::SendMessageW(ime, WM_IME_CONTROL, 0x0005 /* IMC_GETOPENSTATUS */, 0) : 0;
+    return {{u"layout"_s, QString::number(reinterpret_cast<quintptr>(layout) & 0xFFFF, 16)}, {u"ime_open"_s, open != 0}};
+}
+
+// The keys a target of kKeysTargetScript wrote down, once it has (or after `ms`).
+QStringList targetKeys(const QString& resultPath, int ms)
+{
+    QElapsedTimer waited;
+    waited.start();
+    while (!QFile::exists(resultPath) && waited.elapsed() < ms)
+        pump(50);
+    pump(200);
+    QFile result(resultPath);
+    const QJsonObject got = result.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(result.readAll()).object() : QJsonObject();
+    QStringList keys;
+    for (const QJsonValue& key : got.value(u"keys"_s).isArray() ? got.value(u"keys"_s).toArray() : QJsonArray {got.value(u"keys"_s)})
+        if (!key.toString().isEmpty())
+            keys.append(key.toString());
+    return keys;
+}
+
+void endProcess(qint64 pid)
+{
+    if (pid <= 0)
+        return;
+    if (const HANDLE process = ::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid))) {
+        if (::WaitForSingleObject(process, 3000) == WAIT_TIMEOUT)
+            ::TerminateProcess(process, 1);
+        ::CloseHandle(process);
+    }
+}
+} // namespace
+
+bool liveKeysChordsFree()
+{
+    return chordFree(kFavoriteKey) && chordFree(kFolderMenuKey);
+}
+
+bool seedLiveKeys(Settings& settings, const QString& dataDir)
+{
+    settings.letterJump = true;
+    settings.letterJumpLauncherOnOpen = true; // 打开即直达 (GitHub #508), the launcher's
+    settings.favoritesOnStart = true;
+    settings.favoriteTiles = false; // rows, which the letters go on
+    settings.folderMenu = u"off"_s; // no double click taken: File Explorer's own clicks go by
+    settings.folderMenuHotkey = u"Ctrl+Alt+Shift+F16"_s; // so that the menu is made (the probe asks it itself)
+    Favorite keys;
+    keys.kind = Favorite::Kind::Command;
+    keys.path = u"winshun-command:favorite-keys-probe"_s;
+    keys.name = u"Favorite keys probe"_s;
+    keys.keyword = kKeysKeyword;
+    keys.command = keychord::command(*keychord::parse(kFavoriteKeysProbeChord));
+    Favorite newFolder;
+    newFolder.kind = Favorite::Kind::Command;
+    newFolder.path = u"winshun-command:new-folder-probe"_s;
+    newFolder.name = kNewFolderName;
+    newFolder.keyword = u"wsnewfolder"_s;
+    newFolder.command = keychord::command(*keychord::parse(u"Ctrl+Shift+N"_s)); // File Explorer: a new folder
+    QFile file(dataDir + u"/favorites.json"_s);
+    const QByteArray json = writeFavoritesFile({keys, newFolder});
+    return QDir().mkpath(dataDir) && file.open(QIODevice::WriteOnly) && file.write(json) == json.size();
+}
+
+// --probe-runtime <folder> --live-keys-check [--explorer-window <hwnd> --explorer-folder <path>]
+//     [--elevated-window <hwnd>]
+// Today's features by real keys (SendInput), beside the Win顺 that runs:
+// 1. 打开即直达 (#508): the launcher opened (as its hotkey opens it) over a
+//    window of another process: the letters are on the rows at once, and a
+//    real A opens the first row, the favorite Ctrl+Alt+Shift+F17, which that
+//    window gets; the A does not reach it.
+// 2. Opened so again, Esc closes it (the letters came with the opening).
+// 3. A favorite shortcut from the folder menu (收藏夹 › 添加快捷键) over a
+//    File Explorer window of a folder of the caller's: Ctrl+Shift+N makes a
+//    new folder there.
+// 4. Over a window that runs as administrator: refused (journal
+//    "favorite-keys", reason "elevated"), no key reaches it.
+// Into live-keys.json. 3 and 4 only with their windows given.
+bool checkLiveKeys(App& app, const QStringList& args, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "live keys: FAILED: %s\n", what);
+        }
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(20);
+        return done();
+    };
+    QQuickWindow* launcher = CommandHotkeyProbe::window(app);
+    const auto launcherWindow = launcher ? reinterpret_cast<HWND>(launcher->winId()) : nullptr;
+    QQuickItem* hints = launcher ? launcher->findChild<QQuickItem*>(u"launcherNumberHints"_s) : nullptr;
+    check(launcher && hints, "the launcher or its letters not found");
+    pump(1500); // started, the favorites read
+    {
+        QFile script(output.filePath(u"keys-target.ps1"_s));
+        check(script.open(QIODevice::WriteOnly) && script.write(kKeysTargetScript) > 0, "the target's script not written");
+    }
+    const auto startTarget = [&](const QString& name, qint64& pid) -> HWND {
+        const QString result = output.filePath(name + u".json"_s);
+        QFile::remove(result);
+        if (!QProcess::startDetached(u"powershell.exe"_s,
+                {u"-NoProfile"_s, u"-STA"_s, u"-ExecutionPolicy"_s, u"Bypass"_s, u"-File"_s,
+                    QDir::toNativeSeparators(output.filePath(u"keys-target.ps1"_s)), QDir::toNativeSeparators(result)},
+                {}, &pid))
+            return nullptr;
+        HWND target = nullptr;
+        waitFor([&] { return (target = findTarget(pid, kKeysTargetTitle)) != nullptr; }, 20'000);
+        if (target) {
+            waitForQuietInput();
+            bringToFront(target);
+            pump(600);
+        }
+        return target && inFront(target) ? target : nullptr;
+    };
+    const auto keysLeftDown = [] {
+        for (const int vk : {VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_F17, VK_RETURN, VK_ESCAPE, int('A')})
+            if (::GetAsyncKeyState(vk) & 0x8000)
+                return true;
+        return false;
+    };
+    // Opened as its hotkey opens it, with nothing typed: in front, the letters up.
+    const auto openWithLetters = [&](QJsonObject& part) {
+        app.showLauncher(QString());
+        const bool up = waitFor([&] {
+            return launcher->isVisible() && ::GetForegroundWindow() == launcherWindow && hints->property("jumping").toBool();
+        }, 5000);
+        part.insert(u"in_front_with_letters"_s, up);
+        part.insert(u"jumped_on_open"_s, hints->property("jumpedOnOpen").toBool());
+        part.insert(u"input_method"_s, inputMethodOf(launcherWindow));
+        return up;
+    };
+
+    // 1. A real letter.
+    if (ok) {
+        QJsonObject part;
+        qint64 pid = 0;
+        const HWND target = startTarget(u"letter-target"_s, pid);
+        check(target, "the letter's target did not come to the front");
+        if (target && openWithLetters(part)) {
+            pump(300); // its rows painted: the picture shows the letters
+            launcher->grabWindow().save(output.filePath(u"letter-jump-open.png"_s));
+            if (::GetForegroundWindow() == launcherWindow) // checked again just before the key: only into our own window
+                pressKey('A');
+            part.insert(u"launcher_hidden"_s, waitFor([&] { return !launcher->isVisible(); }, 3000));
+            part.insert(u"target_back_in_front"_s, waitFor([&] { return inFront(target); }, 3000));
+        }
+        const QStringList keys = targetKeys(output.filePath(u"letter-target.json"_s), target ? 5000 : 0);
+        part.insert(u"target_keys"_s, QJsonArray::fromStringList(keys));
+        part.insert(u"key_left_down"_s, keysLeftDown());
+        report.insert(u"letter"_s, part);
+        check(part.value(u"in_front_with_letters"_s).toBool(), "opened, the launcher did not show its letters in front");
+        check(part.value(u"jumped_on_open"_s).toBool(), "the letters are not counted as come with the opening");
+        check(part.value(u"launcher_hidden"_s).toBool(), "A did not open the row: the launcher stayed");
+        check(part.value(u"target_back_in_front"_s).toBool(), "the window under it did not get the front back");
+        check(keys.contains(u"F17, Shift, Control, Alt"_s), "A did not press the first row's favorite shortcut");
+        check(!std::ranges::any_of(keys, [](const QString& k) { return k == u"A"_s || k.startsWith(u"A,"_s); }), "the A reached the window");
+        check(!part.value(u"key_left_down"_s).toBool(), "a key is left down");
+        endProcess(pid);
+    }
+
+    // 2. Esc closes what opened with its letters.
+    if (ok) {
+        QJsonObject part;
+        qint64 pid = 0;
+        const HWND target = startTarget(u"esc-target"_s, pid);
+        check(target, "Esc's target did not come to the front");
+        if (target && openWithLetters(part)) {
+            if (::GetForegroundWindow() == launcherWindow)
+                pressKey(VK_ESCAPE);
+            part.insert(u"launcher_hidden"_s, waitFor([&] { return !launcher->isVisible(); }, 2000));
+            part.insert(u"target_back_in_front"_s, waitFor([&] { return inFront(target); }, 2000));
+        }
+        part.insert(u"key_left_down"_s, keysLeftDown());
+        report.insert(u"escape"_s, part);
+        check(part.value(u"in_front_with_letters"_s).toBool(), "opened again, no letters in front");
+        check(part.value(u"launcher_hidden"_s).toBool(), "Esc did not close the launcher opened with letters");
+        check(part.value(u"target_back_in_front"_s).toBool(), "after Esc the window under it is not in front");
+        endProcess(pid);
+    }
+
+    // 3. The folder menu over File Explorer: a favorite shortcut.
+    const auto explorer = reinterpret_cast<HWND>(argAfter(args, u"--explorer-window"_s).toULongLong());
+    const QString folder = argAfter(args, u"--explorer-folder"_s);
+    if (ok && explorer && !folder.isEmpty()) {
+        QJsonObject part;
+        FolderMenu* menu = CommandHotkeyProbe::folderMenu(app);
+        const auto subfolders = [&] { return QDir(folder).entryList(QDir::Dirs | QDir::NoDotAndDotDot); };
+        const QStringList before = subfolders();
+        waitForQuietInput();
+        bringToFront(explorer);
+        const bool front = waitFor([&] { return inFront(explorer); }, 3000);
+        part.insert(u"explorer_in_front"_s, front);
+        check(menu, "the folder menu was not made");
+        check(front, "File Explorer did not come to the front");
+        int action = -1;
+        if (ok) {
+            menu->hotkeyPressed(); // as its hotkey asks: for the window in front
+            const bool open = waitFor([&] { return menu->isOpen() && menuAction(menu->entries(), kNewFolderName) >= 0; }, 5000);
+            action = menuAction(menu->entries(), kNewFolderName);
+            part.insert(u"menu_open"_s, open);
+            if (QQuickWindow* shown = CommandHotkeyProbe::folderMenuWindow(app); shown && shown->isVisible()) {
+                pump(200);
+                shown->grabWindow().save(output.filePath(u"folder-menu-keys.png"_s));
+            }
+            check(open && action >= 0, "the menu did not open with the shortcut favorite in it");
+        }
+        if (ok) {
+            menu->trigger(action); // as its row's click does
+            const bool made = waitFor([&] { return subfolders().size() > before.size(); }, 4000);
+            QStringList added = subfolders();
+            for (const QString& old : before)
+                added.removeAll(old);
+            part.insert(u"new_folders"_s, QJsonArray::fromStringList(added));
+            part.insert(u"explorer_in_front_after"_s, inFront(explorer));
+            check(made, "Ctrl+Shift+N from the folder menu made no folder in File Explorer");
+            if (made && inFront(explorer)) {
+                pump(500);
+                if (inFront(explorer)) // only into File Explorer: out of the new name's box
+                    pressKey(VK_ESCAPE);
+            }
+        }
+        part.insert(u"key_left_down"_s, keysLeftDown());
+        check(!part.value(u"key_left_down"_s).toBool(), "a key is left down after the folder menu");
+        report.insert(u"folder_menu"_s, part);
+    } else {
+        report.insert(u"folder_menu"_s, u"not run: no --explorer-window and --explorer-folder"_s);
+    }
+
+    // 4. A window that runs as administrator: refused, said so.
+    const auto elevated = reinterpret_cast<HWND>(argAfter(args, u"--elevated-window"_s).toULongLong());
+    if (ok && elevated && ::IsWindow(elevated)) {
+        QJsonObject part;
+        const QString journal = output.filePath(u"journal"_s);
+        diagnostics::initialize(journal);
+        // Ours in front first (the right to give the front away), then that window's.
+        app.showLauncher(QString());
+        waitFor([&] { return launcher->isVisible() && ::GetForegroundWindow() == launcherWindow; }, 5000);
+        bringToFront(elevated);
+        waitFor([&] { return inFront(elevated); }, 2000);
+        if (launcher->isVisible())
+            app.hideLauncher();
+        pump(300);
+        if (!inFront(elevated))
+            bringToFront(elevated);
+        const bool front = waitFor([&] { return inFront(elevated); }, 2000);
+        part.insert(u"elevated_in_front"_s, front);
+        check(front, "the administrator's window did not come to the front");
+        if (ok) {
+            app.showLauncher(kKeysKeyword);
+            const bool up = waitFor([&] { return launcher->isVisible() && ::GetForegroundWindow() == launcherWindow; }, 5000);
+            pump(800); // the keyword's row first
+            part.insert(u"launcher_in_front"_s, up);
+            if (up && ::GetForegroundWindow() == launcherWindow)
+                pressKey(VK_RETURN);
+            part.insert(u"launcher_hidden"_s, waitFor([&] { return !launcher->isVisible(); }, 3000));
+            QByteArray written;
+            waitFor([&] {
+                written.clear();
+                if (const auto log = diagnostics::current())
+                    for (const auto& file : log->snapshot())
+                        written += file.bytes;
+                return written.contains("\"favorite-keys\"");
+            }, 4000);
+            const bool refused = written.contains("\"favorite-keys\"") && written.contains("\"elevated\"");
+            part.insert(u"journal_says_elevated"_s, refused);
+            check(up, "the launcher did not come over the administrator's window");
+            check(refused, "no refusal for the administrator's window in the journal");
+        }
+        part.insert(u"key_left_down"_s, keysLeftDown());
+        check(!part.value(u"key_left_down"_s).toBool(), "a key is left down after the refusal");
+        report.insert(u"elevated"_s, part);
+        diagnostics::initialize(QString());
+    } else {
+        report.insert(u"elevated"_s, u"not run: no --elevated-window"_s);
+    }
+
+    if (launcher && launcher->isVisible())
+        app.hideLauncher();
+    QFile::remove(output.filePath(u"keys-target.ps1"_s));
+    report.insert(u"passed"_s, ok);
+    QFile file(output.filePath(u"live-keys.json"_s));
+    const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+    std::fprintf(stderr, "live keys: %s\n", ok ? "passed" : "FAILED");
     return ok && saved;
 }
 
