@@ -22,6 +22,8 @@
 #include "ContentPaneProbe.h"
 
 #include "Backup.h"
+#include "BackupFiles.h"
+#include "BackupSecrets.h"
 #include "AiSettings.h"
 #include "App.h"
 #include "Clipboard.h"
@@ -2425,6 +2427,9 @@ int runSettings(const QStringList& args)
         qWarning("preview: custom command was not saved");
     say(u"loading SettingsWindow.qml"_s);
 
+    // The Credential Manager entries of a preview (--backup-settings sets a
+    // backup password) are its own, never the user's.
+    backupsecrets::useRoot(u"WinShunPreview-%1/"_s.arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
     Backup backup; // no folder: never backs anything up
     QQmlComponent component(&engine, u"WinShun"_s, u"SettingsWindow"_s);
     QObject* object = component.createWithInitialProperties({
@@ -3357,9 +3362,108 @@ int runSettings(const QStringList& args)
             "failure was hidden with automatic backups off");
         check(button->isEnabled(), "export did not become available after failure");
         saved = saveGrab(window, out.filePath(u"backup-failure.png"_s)) && saved;
+
+        // GitHub #502. A backup password (this preview's entry), then a backup
+        // whose keys are sealed with another one offered: what it is, a switch
+        // for each part, the box for that password; a wrong one and nothing
+        // chosen said on the row, nothing changed; cancelled, nothing left.
+        auto* seal = window->findChild<QQuickItem*>(u"backupSealRow"_s);
+        auto* newRow = window->findChild<QQuickItem*>(u"backupNewPasswordRow"_s);
+        auto* newPassword = window->findChild<QQuickItem*>(u"backupNewPassword"_s);
+        auto* againPassword = window->findChild<QQuickItem*>(u"backupAgainPassword"_s);
+        auto* restoreRow = window->findChild<QQuickItem*>(u"backupRestoreRow"_s);
+        auto* ask = window->findChild<QQuickItem*>(u"backupRestoreAsk"_s);
+        auto* confirm = window->findChild<QQuickItem*>(u"backupRestoreConfirm"_s);
+        auto* typed = window->findChild<QQuickItem*>(u"backupRestorePassword"_s);
+        auto* secretsRow = window->findChild<QQuickItem*>(u"backupRestorePart-secrets"_s);
+        auto* placesRow = window->findChild<QQuickItem*>(u"backupRestorePart-places"_s);
+        if (!seal || !newRow || !newPassword || !againPassword || !restoreRow || !ask || !confirm || !typed || !secretsRow
+            || !placesRow)
+            return finish(window, false);
+        const auto forget = qScopeGuard([&] { backup.setPassword({}); });
+        window->resize(920, 960); // the question and its five parts at once
+        check(!backup.setPassword(u"short"_s).isEmpty() && !backup.sealing(), "a short backup password was taken");
+        check(backup.setPassword(u"preview-password"_s).isEmpty() && backup.sealing(), "the backup password was not kept");
+        const QByteArray sealed = backupsecrets::seal({{u"winshun.translate/deeplKey"_s, u"preview-key"_s}},
+            u"password-of-that-pc"_s, QByteArray(16, '\x5a'));
+        const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(Settings::filePath(), Settings::dataDir()),
+            u"0.53.0"_s, QDateTime(QDate(2026, 11, 20), QTime(9, 30)), true, sealed);
+        const QString offered = Settings::dataDir() + u"/offered.zip"_s;
+        const QString waiting = QDir(Settings::dataDir()).filePath(u"restore.pending"_s); // Backup's
+        QFile zip(offered);
+        check(!sealed.isEmpty() && !packed.zip.isEmpty() && zip.open(QIODevice::WriteOnly) && zip.write(packed.zip) == packed.zip.size(),
+            "cannot write the backup to offer");
+        zip.close();
+        std::optional<QString> answer;
+        check(backup.offer(offered, u"WinShun-2026-11-20-093000.zip"_s, [&](const QString& why) { answer = why; }),
+            "the backup was not offered");
+        const auto waitFor = [&](const std::function<bool()>& done) {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (!done() && timeout.elapsed() < 15000)
+                pump(20);
+            settle(window, 3);
+            return done();
+        };
+        check(waitFor([&] { return answer.has_value(); }) && answer->isEmpty(), "the offer was not answered, or refused");
+        const QVariantMap pending = backup.pending();
+        check(pending.value(u"parts"_s).toStringList().contains(u"secrets"_s) && !pending.value(u"unlocked"_s).toBool(),
+            "the keys sealed with another password were not shown as locked");
+        // What App does for a backup a plugin offers (Backup::restoreOffered):
+        // from anywhere, to the row asking, not to 恢复默认设置.
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("scopePage")), Q_ARG(QVariant, QVariant()));
+        settle(window, 3);
+        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, window->property("generalPage")), Q_ARG(QVariant, QVariant(0)),
+            Q_ARG(QVariant, QVariant(QCoreApplication::translate("SettingsWindow", "恢复设置"))));
+        settle(window, 5);
+        {
+            auto* viewport = qobject_cast<QQuickItem*>(flick);
+            const QPointF top = restoreRow->mapToItem(viewport, QPointF());
+            check(!window->property("searching").toBool() && window->property("currentPage") == window->property("generalPage")
+                    && top.y() >= 0 && top.y() + restoreRow->height() <= viewport->height(),
+                "a backup offered did not bring 恢复设置 into view");
+        }
+        QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(secretsRow)));
+        settle(window, 3);
+        check(ask->isVisible() && secretsRow->isVisible() && typed->isVisible(), "the question, its parts or the password box is hidden");
+        check(!confirm->isEnabled(), "restoring was possible without the backup's password");
+        saved = saveGrab(window, out.filePath(u"backup-restore-ask.png"_s)) && saved;
+
+        typed->setProperty("text", u"wrong-password"_s);
+        settle(window);
+        check(confirm->isEnabled(), "a password typed did not allow restoring");
+        QMetaObject::invokeMethod(confirm, "clicked");
+        check(waitFor([&] { return !backup.busy(); }), "the restore did not finish");
+        check(backup.pending().value(u"problem"_s).toString().contains(u"备份密码不对"_s) && QFileInfo(waiting).isDir(),
+            "a wrong password was not said, or the backup was let go");
+        check(!QFileInfo::exists(Settings::dataDir() + u"/restore"_s), "a wrong password staged the restore");
+        saved = saveGrab(window, out.filePath(u"backup-restore-wrong.png"_s)) && saved;
+
+        restoreRow->setProperty("chosen", QVariantList {});
+        settle(window);
+        check(!confirm->isEnabled() && !typed->isVisible(), "nothing chosen still allowed restoring, or asked for the password");
+        backup.confirmRestore({}, {});
+        settle(window, 3);
+        check(backup.pending().value(u"problem"_s).toString().contains(u"至少选一项"_s), "nothing chosen was not said");
+        backup.cancelRestore();
+        settle(window, 3);
+        check(backup.pending().isEmpty() && !ask->isVisible() && !placesRow->isVisible() && !QFileInfo::exists(waiting),
+            "cancelling left the question or the unpacked backup");
+
+        QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(seal)));
+        seal->setProperty("editing", true);
+        newPassword->setProperty("text", u"new-password-1"_s);
+        againPassword->setProperty("text", u"new-password-2"_s);
+        settle(window, 3);
+        check(newRow->isVisible() && newRow->property("description").toString().contains(u"不一样"_s), "two passwords that differ were not said");
+        saved = saveGrab(window, out.filePath(u"backup-password-edit.png"_s)) && saved;
+        QMetaObject::invokeMethod(seal, "stop");
+        settle(window);
+        check(!newRow->isVisible(), "cancelling the new password left its row");
+
         if (tree)
             writeTree(window, out.filePath(u"backup.tree.txt"_s));
-        say(u"backup worker, success/error feedback and disabled controls checked on an isolated profile"_s);
+        say(u"backup worker, success/error feedback, disabled controls, the restore question with its parts and passwords checked on an isolated profile"_s);
         return finish(window, ok && saved);
     }
 

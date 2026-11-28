@@ -1214,6 +1214,13 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_index.get(), &IndexService::activityChanged, m_health.get(), &HealthMonitor::poke);
     m_backup = std::make_unique<Backup>();
     connect(m_backup.get(), &Backup::restartRequested, this, [this] { restart({u"--settings"_s}); });
+    // A plugin's backup (the cloud's) waits for the user's choice under 恢复设置.
+    connect(m_backup.get(), &Backup::restoreOffered, this, [this] {
+        showSettings([](QQuickWindow* window) {
+            QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, window->property("generalPage")),
+                Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QCoreApplication::translate("SettingsWindow", "恢复设置"))));
+        });
+    });
     m_updater->setChinese(m_language == u"zh");
     connect(m_updater.get(), &Updater::found, this, [this](bool manual) {
         // Asked for, or the settings window is open: show it there. Otherwise
@@ -3081,8 +3088,9 @@ void App::setUpAppTools()
     // The cloud backup plugin (GitHub #276; winshun:backup): a backup of the
     // settings as 导出备份 makes it, into the plugin's data folder ({hash,
     // when, written}; nothing written when it is what the plugin has, `unless`);
-    // and the backup in a file there checked, what there is now saved to this
-    // computer's "backups", and Win顺 restarted with it, as 从备份恢复 does.
+    // and the backup in a file there checked and shown on the settings page,
+    // as 从备份恢复 shows one, for the user to choose what of it to restore
+    // (GitHub #502; Backup::restoreOffered).
     const auto backupTool = [](std::function<void(mcp::ToolResult)> done) {
         return [done = std::move(done)](const QJsonObject& result, const QString& error) {
             done(error.isEmpty() ? mcp::ToolResult {result} : toolError(error));
@@ -3093,8 +3101,11 @@ void App::setUpAppTools()
             m_backup->exportTool(dataDir, arguments, backupTool(std::move(done)));
         }});
     tools.push_back({u"backup_restore"_s, plugin::Permission::WinshunBackup,
-        [this, backupTool](const QString&, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
-            m_backup->restoreTool(dataDir, arguments, backupTool(std::move(done)));
+        [this, backupTool](const QString& pluginId, const QString& dataDir, const QJsonObject& arguments,
+            std::function<void(mcp::ToolResult)> done) {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(pluginId) : nullptr;
+            const QString from = e && e->manifest ? e->manifest->name.pick(m_language) : pluginId;
+            m_backup->restoreTool(dataDir, arguments, from, backupTool(std::move(done)));
         }});
     // UIAccess Band-2 DWM mirror surface for winshun.capture over full-screen
     // Band-8 Store apps (e.g. Media Player): the plugin stays ordinary

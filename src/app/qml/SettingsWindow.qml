@@ -2423,7 +2423,7 @@ Window {
                     objectName: "backupExportRow"
                     title: qsTr("导出设置")
                     keywords: qsTr("备份;导出;迁移;换电脑;ZIP;backup;export;transfer").split(";")
-                    description: qsTr("导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。文件夹路径按原样保留，插件密码需重新填写。")
+                    description: qsTr("导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。")
                     bodyShown: window.backup.busy || window.backup.problem.length > 0 || window.backup.message.length > 0
 
                     FlatButton {
@@ -2486,9 +2486,34 @@ Window {
                 }
 
                 SettingRow {
+                    id: restoreRow
+                    objectName: "backupRestoreRow"
+
+                    // The backup chosen to restore, waiting for the word
+                    // (Backup.pending: a file picked here, or one the cloud
+                    // backup plugin fetched), and the parts of it ticked.
+                    readonly property var pending: window.backup.pending
+                    readonly property bool asking: pending.parts !== undefined
+                    readonly property string pendingKey: asking ? pending.from + "|" + pending.when : ""
+                    property var chosen: []
+                    readonly property bool needsPassword: chosen.indexOf("secrets") >= 0 && !pending.unlocked
+
+                    function has(part: string): bool { return asking && pending.parts.indexOf(part) >= 0 }
+                    function choose(part: string, on: bool) {
+                        chosen = on ? chosen.concat(part) : chosen.filter(p => p !== part)
+                    }
+                    // Everything it has, but where another computer searched:
+                    // its drives and folders are seldom this one's.
+                    function reset() {
+                        chosen = asking ? pending.parts.filter(p => p !== "places" || pending.thisComputer) : []
+                        restorePassword.clear()
+                    }
+                    onPendingKeyChanged: reset()
+                    Component.onCompleted: reset()
+
                     title: qsTr("恢复设置")
                     keywords: qsTr("恢复;还原;导入;换电脑;restore;import").split(";")
-                    description: qsTr("选择 ZIP 备份，校验通过后恢复并重启；当前设置先存到本机数据文件夹的 backups 中。换机导出的备份保留本机的备份和索引位置。")
+                    description: qsTr("选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。")
 
                     FlatButton {
                         dpr: window.dpr
@@ -2502,6 +2527,222 @@ Window {
                         enabled: !window.backup.busy
                         text: qsTr("从备份恢复…")
                         onClicked: window.backup.restore(window)
+                    }
+                }
+
+                SettingRow {
+                    objectName: "backupRestoreAsk"
+                    sub: true
+                    shown: restoreRow.asking
+                    title: qsTr("恢复这份备份？")
+                    description: {
+                        const p = restoreRow.pending
+                        if (!restoreRow.asking)
+                            return ""
+                        return [qsTr("%1 的备份").arg(Qt.formatDateTime(p.when, "yyyy-MM-dd HH:mm")),
+                                p.computer.length === 0 ? "" : p.thisComputer ? qsTr("来自这台电脑") : qsTr("来自 %1").arg(p.computer),
+                                p.version.length > 0 ? qsTr("Win顺 %1").arg(p.version) : "",
+                                p.from].filter(s => s.length > 0).join(" · ")
+                    }
+                    bodyShown: (restoreRow.pending.problem ?? "").length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        enabled: !window.backup.busy
+                        text: qsTr("取消")
+                        onClicked: window.backup.cancelRestore()
+                    }
+                    FlatButton {
+                        objectName: "backupRestoreConfirm"
+                        dpr: window.dpr
+                        highlighted: true
+                        enabled: !window.backup.busy && restoreRow.chosen.length > 0
+                                 && (!restoreRow.needsPassword || restorePassword.text.length > 0)
+                        text: window.backup.busy ? qsTr("正在恢复…") : qsTr("恢复并重启")
+                        onClicked: window.backup.confirmRestore(restoreRow.chosen, restoreRow.needsPassword ? restorePassword.text : "")
+                    }
+                    body: Text {
+                        width: parent.width
+                        text: restoreRow.pending.problem ?? ""
+                        textFormat: Text.PlainText
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                // One part of the backup waiting: taken or left.
+                component RestorePart: SettingRow {
+                    id: partRow
+
+                    required property string part
+
+                    objectName: "backupRestorePart-" + part
+                    sub: true
+                    shown: restoreRow.has(part)
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: restoreRow.chosen.indexOf(partRow.part) >= 0
+                        onToggled: (on) => restoreRow.choose(partRow.part, on)
+                    }
+                }
+
+                RestorePart {
+                    part: "settings"
+                    title: qsTr("设置")
+                    description: qsTr("外观、快捷键、搜索和剪贴板等选项，还有网页快捷方式")
+                }
+                RestorePart {
+                    part: "places"
+                    title: qsTr("搜索的位置")
+                    description: restoreRow.pending.thisComputer !== false
+                                 ? qsTr("要搜的盘、文件夹和网络共享，排除的文件夹")
+                                 : qsTr("要搜的盘、文件夹和网络共享，排除的文件夹。这份备份来自另一台电脑，路径可能对不上，默认不恢复")
+                }
+                RestorePart {
+                    part: "favorites"
+                    title: qsTr("收藏")
+                    description: qsTr("收藏夹，和“打开/另存为”对话框里固定的文件夹")
+                }
+                RestorePart {
+                    part: "plugins"
+                    title: qsTr("插件")
+                    description: qsTr("添加的插件，和各插件、内置功能的关键字与设置")
+                }
+                RestorePart {
+                    part: "secrets"
+                    title: qsTr("密码和密钥")
+                    description: restoreRow.pending.unlocked
+                                 ? qsTr("插件里填的密码和 API 密钥，已用这台电脑的备份密码解开")
+                                 : qsTr("插件里填的密码和 API 密钥，用备份密码加密着：输入那个密码才能恢复")
+                    bodyShown: restoreRow.needsPassword
+
+                    body: InputBox {
+                        id: restorePassword
+                        objectName: "backupRestorePassword"
+                        dpr: window.dpr
+                        implicitWidth: 260
+                        echoMode: TextInput.Password
+                        placeholder: qsTr("这份备份的备份密码")
+                        onAccepted: if (text.length > 0) window.backup.confirmRestore(restoreRow.chosen, text)
+                    }
+                }
+
+                SettingRow {
+                    id: sealRow
+                    objectName: "backupSealRow"
+
+                    // A new backup password being typed (the row below), and why one was not taken.
+                    property bool editing: false
+                    property string problem
+
+                    function stop() {
+                        editing = false
+                        newPassword.clear()
+                        againPassword.clear()
+                    }
+
+                    title: qsTr("备份插件的密码和密钥")
+                    keywords: qsTr("备份密码;加密;API 密钥;令牌;password;key;token;secret;encrypt").split(";")
+                    description: window.backup.sealing
+                                 ? qsTr("插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复")
+                                 : qsTr("插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填")
+                    bodyShown: problem.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.backup.sealing && !sealRow.editing
+                        text: qsTr("更改密码")
+                        onClicked: {
+                            sealRow.problem = ""
+                            sealRow.editing = true
+                            newPassword.takeFocus()
+                        }
+                    }
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.backup.sealing || sealRow.editing
+                        onToggled: (on) => {
+                            sealRow.problem = ""
+                            if (on) {
+                                sealRow.editing = true
+                                newPassword.takeFocus()
+                            } else if (sealRow.editing) {
+                                sealRow.stop()
+                            } else {
+                                sealRow.problem = window.backup.setPassword("")
+                            }
+                        }
+                    }
+                    body: Text {
+                        width: parent.width
+                        text: sealRow.problem
+                        textFormat: Text.PlainText
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: newPasswordRow
+                    objectName: "backupNewPasswordRow"
+
+                    readonly property bool longEnough: newPassword.text.length >= 8 // backupsecrets::kShortest
+                    readonly property bool same: newPassword.text === againPassword.text
+
+                    function save() {
+                        if (!longEnough || !same)
+                            return
+                        sealRow.problem = window.backup.setPassword(newPassword.text)
+                        if (sealRow.problem.length === 0)
+                            sealRow.stop()
+                    }
+
+                    sub: true
+                    shown: sealRow.editing
+                    title: window.backup.sealing ? qsTr("新的备份密码") : qsTr("设置备份密码")
+                    description: againPassword.text.length > 0 && !same
+                                 ? qsTr("两次输入的不一样")
+                                 : qsTr("至少 8 个字符。只存在这台电脑的 Windows 凭据管理器里；在别的电脑上恢复时要输入它，请记好")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        text: qsTr("取消")
+                        onClicked: sealRow.stop()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        highlighted: true
+                        enabled: newPasswordRow.longEnough && newPasswordRow.same
+                        text: qsTr("保存")
+                        onClicked: newPasswordRow.save()
+                    }
+                    body: Row {
+                        spacing: 8
+
+                        InputBox {
+                            id: newPassword
+                            objectName: "backupNewPassword"
+                            dpr: window.dpr
+                            implicitWidth: 260
+                            echoMode: TextInput.Password
+                            placeholder: qsTr("备份密码")
+                            onAccepted: againPassword.takeFocus()
+                        }
+                        InputBox {
+                            id: againPassword
+                            objectName: "backupAgainPassword"
+                            dpr: window.dpr
+                            implicitWidth: 260
+                            error: text.length > 0 && !newPasswordRow.same
+                            echoMode: TextInput.Password
+                            placeholder: qsTr("再输入一次")
+                            onAccepted: newPasswordRow.save()
+                        }
                     }
                 }
             }

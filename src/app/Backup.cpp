@@ -1,12 +1,14 @@
 #include "Backup.h"
 
 #include "BackupFiles.h"
+#include "BackupSecrets.h"
 #include "Settings.h"
 #include "platform/Shell.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QDebug>
+#include <QFile>
 #include <QFileInfo>
 #include <QPointer>
 #include <QThreadPool>
@@ -27,6 +29,18 @@ constexpr auto kAfterEdit = 1min; // several changes in a row make one backup
 constexpr auto kEvery = 30min;
 QString restoreProblem;
 
+// Beside the data: a backup being unpacked, one waiting for the user's word,
+// and one confirmed, put in place by the next start.
+QString unpackingFolder()
+{
+    return QDir(Settings::dataDir()).filePath(u"restore.part"_s);
+}
+
+QString pendingFolder()
+{
+    return QDir(Settings::dataDir()).filePath(u"restore.pending"_s);
+}
+
 QString stagedFolder()
 {
     return QDir(Settings::dataDir()).filePath(u"restore"_s);
@@ -42,10 +56,47 @@ bool insideFolder(const QString& path, const QString& folder)
     return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
 }
 
+QString translated(const char* text)
+{
+    return QCoreApplication::translate("ws::Backup", text);
+}
+
+// The parts as the settings page names them.
+constexpr std::pair<const char16_t*, backupfiles::Part> kPartNames[] {{u"settings", backupfiles::Part::Settings},
+    {u"places", backupfiles::Part::Places}, {u"favorites", backupfiles::Part::Favorites},
+    {u"plugins", backupfiles::Part::Plugins}, {u"secrets", backupfiles::Part::Secrets}};
+
+QStringList partNames(backupfiles::Parts parts)
+{
+    QStringList names;
+    for (const auto& [name, part] : kPartNames) {
+        if (parts.testFlag(part))
+            names.append(QString::fromUtf16(name));
+    }
+    return names;
+}
+
+backupfiles::Parts partsNamed(const QStringList& names)
+{
+    backupfiles::Parts parts;
+    for (const auto& [name, part] : kPartNames) {
+        if (names.contains(QString::fromUtf16(name)))
+            parts |= part;
+    }
+    return parts;
+}
+
+QByteArray readAll(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 } // namespace
 
 Backup::Backup(QObject* parent)
     : QObject(parent)
+    , m_sealing(backupsecrets::hasPassword())
     , m_problem(restoreProblem)
 {
     m_timer.setSingleShot(true);
@@ -89,7 +140,7 @@ void Backup::exportBackup(QWindow* window)
     const QString path = shell::pickSaveFile(
         owner, tr("导出设置备份"), backupfiles::fileName(QDateTime::currentDateTime()), tr("Win顺 备份"), u"zip"_s);
     if (!path.isEmpty())
-        run({}, path);
+        run(path);
 }
 
 void Backup::openFolder()
@@ -106,7 +157,7 @@ void Backup::restore(QWindow* window)
     const QString file
         = shell::pickFile(owner, tr("选择要恢复的备份"), {{tr("Win顺 备份"), u"*.zip"_s}, {tr("所有文件"), u"*.*"_s}});
     if (!file.isEmpty())
-        run(file);
+        offer(file, QFileInfo(file).fileName(), {});
 }
 
 void Backup::exportFor(const QString& file, const QString& unlessHash, std::function<void(Exported)> done)
@@ -117,11 +168,11 @@ void Backup::exportFor(const QString& file, const QString& unlessHash, std::func
     QThreadPool::globalInstance()->start([file, unlessHash, settingsFile, dataFolder, version, done = std::move(done)]() mutable {
         Exported result;
         result.when = QDateTime::currentDateTime();
-        const backupfiles::Packed packed
-            = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, result.when, true);
+        const backupfiles::Packed packed = backupfiles::pack(
+            backupfiles::collect(settingsFile, dataFolder), version, result.when, true, backupsecrets::sealedNow());
         result.hash = packed.hash;
         if (packed.zip.isEmpty())
-            result.problem = QCoreApplication::translate("ws::Backup", "有文件读不出来");
+            result.problem = translated("有文件读不出来");
         else if (packed.hash != unlessHash) {
             result.problem = backupfiles::exportTo(file, packed);
             result.written = result.problem.isEmpty();
@@ -130,12 +181,88 @@ void Backup::exportFor(const QString& file, const QString& unlessHash, std::func
     });
 }
 
-bool Backup::restoreFrom(const QString& file, std::function<void(QString)> done)
+bool Backup::offer(const QString& file, const QString& from, std::function<void(QString)> done)
 {
     if (m_busy)
         return false;
-    run(file, {}, std::move(done));
+    m_busy = true;
+    m_problem.clear();
+    m_message.clear();
+    emit changed();
+    const QString part = unpackingFolder();
+    const QString pending = pendingFolder();
+    QThreadPool::globalInstance()->start([self = QPointer(this), file, from, part, pending, done = std::move(done)]() mutable {
+        QString problem = backupfiles::unpack(file, part);
+        if (problem.isEmpty()
+            && ((QFileInfo::exists(pending) && !QDir(pending).removeRecursively()) || !QDir().rename(part, pending)))
+            problem = translated("写不进 %1").arg(QDir::toNativeSeparators(QFileInfo(pending).path()));
+        QVariantMap offered;
+        if (problem.isEmpty()) {
+            const backupfiles::Summary summary = backupfiles::describe(pending);
+            const bool here = summary.computer.isEmpty()
+                ? !summary.portable
+                : summary.computer.compare(backupfiles::computerName(), Qt::CaseInsensitive) == 0;
+            // Sealed with the backup password this computer has (its own
+            // backup, or the same password typed here): nothing to ask.
+            bool unlocked = false;
+            if (summary.parts.testFlag(backupfiles::Part::Secrets)) {
+                if (const std::optional<QString> password = backupsecrets::password())
+                    unlocked = backupsecrets::open(readAll(QDir(pending).filePath(u"secrets.bin"_s)), *password).has_value();
+            }
+            offered = {{u"when"_s, summary.created}, {u"computer"_s, summary.computer}, {u"thisComputer"_s, here},
+                {u"version"_s, summary.version}, {u"from"_s, from}, {u"parts"_s, partNames(summary.parts)},
+                {u"unlocked"_s, unlocked}, {u"problem"_s, QString()}};
+        } else {
+            QDir(part).removeRecursively();
+        }
+        QMetaObject::invokeMethod(qApp, [self, problem, offered, done = std::move(done)] {
+            if (self) {
+                self->m_busy = false;
+                self->m_problem = problem;
+                emit self->changed();
+                if (!offered.isEmpty())
+                    self->setPending(offered);
+            }
+            if (done)
+                done(problem);
+        });
+    });
     return true;
+}
+
+void Backup::confirmRestore(const QStringList& parts, const QString& password)
+{
+    if (m_busy || m_pending.isEmpty())
+        return;
+    const backupfiles::Parts chosen = partsNamed(parts) & partsNamed(m_pending.value(u"parts"_s).toStringList());
+    if (!chosen) {
+        QVariantMap pending = m_pending;
+        pending.insert(u"problem"_s, tr("至少选一项要恢复的内容"));
+        setPending(pending);
+        return;
+    }
+    run({}, Restoring {static_cast<int>(chosen.toInt()), password});
+}
+
+void Backup::cancelRestore()
+{
+    if (m_busy || m_pending.isEmpty())
+        return;
+    setPending({});
+    QThreadPool::globalInstance()->start([pending = pendingFolder()] { QDir(pending).removeRecursively(); });
+}
+
+QString Backup::setPassword(const QString& password)
+{
+    const QString problem = backupsecrets::setPassword(password);
+    const bool sealing = backupsecrets::hasPassword();
+    if (sealing != m_sealing) {
+        m_sealing = sealing;
+        emit sealingChanged();
+    }
+    if (problem.isEmpty())
+        soon(); // the passwords go into the next backup, or leave it
+    return problem;
 }
 
 void Backup::exportTool(const QString& dataDir, const QJsonObject& arguments, ToolDone done)
@@ -153,22 +280,25 @@ void Backup::exportTool(const QString& dataDir, const QJsonObject& arguments, To
     });
 }
 
-void Backup::restoreTool(const QString& dataDir, const QJsonObject& arguments, ToolDone done)
+void Backup::restoreTool(const QString& dataDir, const QJsonObject& arguments, const QString& from, ToolDone done)
 {
     const QString file = arguments.value(u"file"_s).toString();
     if (!insideFolder(file, dataDir)) {
         done({}, u"file must be a file in the plugin's data folder"_s);
         return;
     }
-    // Answered once: by the restore, or here when another one is under way.
+    // Answered once: when it waits on the settings page, or here when
+    // another one is under way.
     const auto answer = std::make_shared<ToolDone>(std::move(done));
-    if (!restoreFrom(file, [answer](const QString& problem) {
-            (*answer)(problem.isEmpty() ? QJsonObject {{u"restarting"_s, true}} : QJsonObject(), problem);
+    if (!offer(file, from, [self = QPointer(this), answer](const QString& problem) {
+            (*answer)(problem.isEmpty() ? QJsonObject {{u"pending"_s, true}} : QJsonObject(), problem);
+            if (problem.isEmpty() && self)
+                emit self->restoreOffered();
         }))
         (*answer)({}, tr("另一个备份正在进行，稍后再试"));
 }
 
-void Backup::run(const QString& restoring, const QString& exporting, std::function<void(QString)> done)
+void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
 {
     if (m_busy)
         return;
@@ -177,63 +307,87 @@ void Backup::run(const QString& restoring, const QString& exporting, std::functi
     m_message.clear();
     emit changed();
     // A restore's safety copy is local: an offline sync drive must not
-    // prevent migration, and pruning must never delete the selected input.
-    const QString folder = m_folder.isEmpty() || !restoring.isEmpty() ? QDir(Settings::dataDir()).filePath(u"backups"_s)
-                                                                      : QDir::fromNativeSeparators(m_folder);
+    // prevent migration.
+    const QString folder = m_folder.isEmpty() || restoring ? QDir(Settings::dataDir()).filePath(u"backups"_s)
+                                                           : QDir::fromNativeSeparators(m_folder);
     const QString settingsFile = Settings::filePath();
     const QString dataFolder = Settings::dataDir();
     const QString version = QCoreApplication::applicationVersion();
+    const QString pending = pendingFolder();
     const QString staged = stagedFolder();
-    QThreadPool::globalInstance()->start([self = QPointer(this), folder, settingsFile, dataFolder, version, restoring,
-                                             exporting, staged, done = std::move(done)]() mutable {
-        const QString part = staged + u".part"_s;
+    QThreadPool::globalInstance()->start([self = QPointer(this), folder, settingsFile, dataFolder, version, exporting,
+                                             restoring, pending, staged]() mutable {
         QString problem;
         QString message;
-        // Read and validate the input before writing/pruning any backups.
-        if (!restoring.isEmpty())
-            problem = backupfiles::unpack(restoring, part);
+        // The passwords chosen, opened before anything is written: a wrong
+        // password changes nothing.
+        backupfiles::Parts parts;
+        std::optional<backupsecrets::Values> secrets;
+        if (restoring) {
+            parts = backupfiles::Parts::fromInt(static_cast<unsigned>(restoring->parts));
+            if (!QFileInfo(pending).isDir())
+                problem = translated("这份备份已经不在了，请重新选择");
+            else if (parts.testFlag(backupfiles::Part::Secrets)) {
+                const QByteArray sealed = readAll(QDir(pending).filePath(u"secrets.bin"_s));
+                const std::optional<QString> own = backupsecrets::password();
+                secrets = backupsecrets::open(sealed, restoring->password);
+                if (!secrets && own)
+                    secrets = backupsecrets::open(sealed, *own);
+                if (!secrets)
+                    problem = restoring->password.isEmpty() ? translated("请输入这份备份的备份密码")
+                                                           : translated("备份密码不对");
+            }
+        }
         // Nothing written when nothing changed since the newest backup.
         const QDateTime now = QDateTime::currentDateTime();
         if (problem.isEmpty()) {
-            const backupfiles::Packed packed
-                = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now, !exporting.isEmpty());
+            const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now,
+                !exporting.isEmpty(), backupsecrets::sealedNow());
             if (packed.zip.isEmpty())
-                problem = QCoreApplication::translate("ws::Backup", "有文件读不出来");
+                problem = translated("有文件读不出来");
             else if (!exporting.isEmpty()) {
                 problem = backupfiles::exportTo(exporting, packed);
-                message = QCoreApplication::translate("ws::Backup", "备份已导出：%1")
-                              .arg(QDir::toNativeSeparators(exporting));
+                message = translated("备份已导出：%1").arg(QDir::toNativeSeparators(exporting));
             } else {
                 const QList<backupfiles::Found> existing = backupfiles::list(folder);
                 if (existing.isEmpty() || backupfiles::hashOf(existing.first().path) != packed.hash)
                     problem = backupfiles::write(folder, packed, now);
-                message = QCoreApplication::translate("ws::Backup", "备份已保存到：%1")
-                              .arg(QDir::toNativeSeparators(folder));
+                message = translated("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
             }
         }
-        // A backup to restore: unpacked beside the data, in place once
-        // complete, applied by the next start.
+        // The backup to restore: staged with the parts chosen, applied by
+        // the next start; its passwords into the Credential Manager now
+        // (all or none; none, and the staging is undone).
         bool restart = false;
-        if (!restoring.isEmpty() && problem.isEmpty()) {
-            if ((QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) || !QDir().rename(part, staged))
-                problem
-                    = QCoreApplication::translate("ws::Backup", "写不进 %1").arg(QDir::toNativeSeparators(dataFolder));
+        if (restoring && problem.isEmpty()) {
+            problem = backupfiles::choose(pending, parts);
+            if (problem.isEmpty()
+                && ((QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) || !QDir().rename(pending, staged)))
+                problem = translated("写不进 %1").arg(QDir::toNativeSeparators(dataFolder));
+            if (problem.isEmpty() && secrets) {
+                problem = backupsecrets::write(*secrets);
+                if (!problem.isEmpty())
+                    QDir().rename(staged, pending);
+            }
             restart = problem.isEmpty();
         }
-        if (!restoring.isEmpty() && !problem.isEmpty())
-            QDir(part).removeRecursively();
         const QList<backupfiles::Found> found
             = exporting.isEmpty() ? backupfiles::list(folder) : QList<backupfiles::Found>();
         const QDateTime last = found.isEmpty() ? QDateTime() : found.first().when;
         QMetaObject::invokeMethod(
-            qApp, [self, folder, problem, message, restart, last, exported = !exporting.isEmpty(), done = std::move(done)] {
-                if (done)
-                    done(problem);
+            qApp, [self, folder, problem, message, restart, last, restoring = restoring.has_value(), exported = !exporting.isEmpty()] {
                 if (!self)
                     return;
                 self->m_busy = false;
-                self->m_problem = problem;
-                self->m_message = problem.isEmpty() ? message : QString();
+                if (restoring) {
+                    // Said beside the backup waiting, which stays until it is restored.
+                    QVariantMap pending = self->m_pending;
+                    pending.insert(u"problem"_s, problem);
+                    self->setPending(restart ? QVariantMap() : pending);
+                } else {
+                    self->m_problem = problem;
+                    self->m_message = problem.isEmpty() ? message : QString();
+                }
                 if (!exported && QDir::fromNativeSeparators(self->m_folder) == folder)
                     self->m_last = last;
                 emit self->changed();
@@ -241,6 +395,14 @@ void Backup::run(const QString& restoring, const QString& exporting, std::functi
                     emit self->restartRequested();
             });
     });
+}
+
+void Backup::setPending(QVariantMap pending)
+{
+    if (pending == m_pending)
+        return;
+    m_pending = std::move(pending);
+    emit pendingChanged();
 }
 
 // Off the GUI thread: the folder may be on a drive that answers slowly.
@@ -263,8 +425,9 @@ void Backup::readLast()
 
 void Backup::applyRestored()
 {
+    QDir(unpackingFolder()).removeRecursively(); // one cut short
+    QDir(pendingFolder()).removeRecursively(); // never confirmed
     const QString staged = stagedFolder();
-    QDir(staged + u".part"_s).removeRecursively(); // one cut short
     if (QFileInfo(staged).isDir()) {
         restoreProblem = backupfiles::apply(staged, Settings::filePath(), Settings::dataDir());
         if (!restoreProblem.isEmpty())

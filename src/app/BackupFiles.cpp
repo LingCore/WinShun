@@ -12,6 +12,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QSettings>
+#include <QSysInfo>
 #include <QTemporaryDir>
 
 #include <algorithm>
@@ -25,10 +26,18 @@ namespace ws::backupfiles {
 namespace {
 
 constexpr qint64 kMaxZipBytes = 512ll << 20;
+constexpr qint64 kMaxSecretsBytes = 1 << 20;
 const QString kPrefix = u"WinShun-"_s;
 const QString kTimeFormat = u"yyyy-MM-dd-HHmmss"_s;
 const QString kManifest = u"backup.json"_s;
 const QString kSettingsName = u"WinShun.ini"_s;
+const QString kSecretsName = u"secrets.bin"_s;
+const QString kChosen = u"restore"_s; // in the staged backup.json: the parts chosen (Parts as a number)
+// The keys of the settings that say where to search (Part::Places), besides
+// the [Shares] array. Of the computer more than of the person: a restore
+// from another computer leaves them as they are unless asked.
+constexpr const char16_t* kPlaceKeys[] {u"Index/Scope", u"Index/Folders", u"Index/Drives", u"Index/Folder",
+    u"Index/ExcludedPaths", u"Index/IncludeRemovableDrives", u"Apps/PortableFolders"};
 constexpr const char16_t* kLocalSettings[] {
     u"Backup/Folder", u"Index/Folder", u"Index/Drives", u"Launcher/FolderMenuOpusBefore",
     u"Launcher/FolderMenuOpusMiddleBefore", u"Launcher/FolderMenuOpusSingleMiddleBefore", u"Capture/PrintScreenBefore"};
@@ -100,7 +109,7 @@ QJsonObject manifestOf(Zip& zip)
 
 bool payloadName(const QString& name)
 {
-    if (name == kSettingsName)
+    if (name == kSettingsName || name == kSecretsName)
         return true;
     if (!name.startsWith(u"data/"_s))
         return false;
@@ -154,6 +163,40 @@ bool localSettings(const QString& path, const QString& current = {})
     return settings.status() == QSettings::NoError;
 }
 
+// The settings file at `backupIni` made into the one to put in place when
+// only some parts are restored: the keys of `parts` as the backup has them
+// (one it lacks is a default, as in a whole restore), the rest as `current`
+// has them.
+bool mergeSettings(const QString& backupIni, const QString& current, Parts parts)
+{
+    QSettings now(current, QSettings::IniFormat);
+    now.setFallbacksEnabled(false);
+    QSettings backup(backupIni, QSettings::IniFormat);
+    backup.setFallbacksEnabled(false);
+    QList<std::pair<QString, QVariant>> merged;
+    for (const QString& key : now.allKeys()) {
+        if (!parts.testFlag(partOfKey(key)))
+            merged.append({key, now.value(key)});
+    }
+    for (const QString& key : backup.allKeys()) {
+        if (parts.testFlag(partOfKey(key)))
+            merged.append({key, backup.value(key)});
+    }
+    if (now.status() != QSettings::NoError || backup.status() != QSettings::NoError)
+        return false;
+    backup.clear();
+    for (const auto& [key, value] : merged)
+        backup.setValue(key, value);
+    backup.sync();
+    return backup.status() == QSettings::NoError;
+}
+
+QJsonObject stagedManifest(const QString& staged)
+{
+    QFile file(QDir(staged).filePath(kManifest));
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+
 bool copyAtomic(const QString& from, const QString& to)
 {
     QFile input(from);
@@ -182,6 +225,36 @@ bool hasLinkedParent(const QString& root, const QString& relative)
 }
 
 } // namespace
+
+Part partOfKey(QStringView key)
+{
+    const QStringView group = key.left(key.indexOf(u'/'));
+    if (group.startsWith(u"Plugin.") || group == u"Plugins")
+        return Part::Plugins;
+    if (group == u"Shares")
+        return Part::Places;
+    for (const char16_t* place : kPlaceKeys) {
+        if (key == QStringView(place))
+            return Part::Places;
+    }
+    return Part::Settings;
+}
+
+Part partOfFile(QStringView name)
+{
+    if (name == kSecretsName)
+        return Part::Secrets;
+    if (name == u"data/favorites.json" || name == u"data/dialog-pins.txt")
+        return Part::Favorites;
+    if (name.startsWith(u"data/plugins/"))
+        return Part::Plugins;
+    return Part::Settings; // WinShun.ini, data/icons/web/custom/…
+}
+
+QString computerName()
+{
+    return QSysInfo::machineHostName();
+}
 
 QList<File> collect(const QString& settingsFile, const QString& dataFolder)
 {
@@ -212,7 +285,8 @@ QList<File> collect(const QString& settingsFile, const QString& dataFolder)
     return files;
 }
 
-Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer)
+Packed pack(const QList<File>& files, const QString& version, const QDateTime& when, bool forTransfer,
+    const QByteArray& sealedSecrets)
 {
     if (std::none_of(files.begin(), files.end(), [](const File& file) { return file.name == kSettingsName; }))
         return {};
@@ -257,13 +331,24 @@ Packed pack(const QList<File>& files, const QString& version, const QDateTime& w
             break;
         }
     }
+    // Sealed already: its bytes are the same for the same passwords
+    // (BackupSecrets.h), so an unchanged backup keeps its hash.
+    const bool secrets = !sealedSecrets.isEmpty();
+    if (ok && secrets) {
+        const QByteArray name = kSecretsName.toUtf8();
+        addHash(hash, kSecretsName, sealedSecrets);
+        ok = sealedSecrets.size() <= kMaxSecretsBytes
+            && mz_zip_writer_add_mem(&zip.archive, name.constData(), sealedSecrets.constData(),
+                static_cast<size_t>(sealedSecrets.size()), MZ_NO_COMPRESSION);
+    }
     Packed packed;
     packed.hash = QString::fromLatin1(hash.result().toHex());
     const QByteArray manifest = QJsonDocument(QJsonObject {
                                                   {u"app"_s, u"WinShun"_s},
-                                                  {u"format"_s, 1},
+                                                  {u"format"_s, secrets ? 2 : 1},
                                                   {u"version"_s, version},
                                                   {u"created"_s, when.toString(Qt::ISODate)},
+                                                  {u"computer"_s, computerName()},
                                                   {u"hash"_s, packed.hash},
                                                   {u"portable"_s, forTransfer},
                                               })
@@ -364,7 +449,8 @@ QString unpack(const QString& path, const QString& folder)
         return tr("这不是 Win顺 的备份");
     if (manifest.value(u"kind"_s).toString() == u"clipboard") // ClipBackupFiles.h
         return tr("这是剪贴板历史的备份，不是设置的；请到 设置 › 剪贴板 里还原");
-    if (manifest.value(u"format"_s) != QJsonValue(1))
+    // 2: with secrets.bin (0.54.0).
+    if (manifest.value(u"format"_s) != QJsonValue(1) && manifest.value(u"format"_s) != QJsonValue(2))
         return tr("不支持这个备份格式，请更新 Win顺 后再试");
     static const QRegularExpression digest(u"^[0-9a-f]{64}$"_s);
     const QString expected = manifest.value(u"hash"_s).toString();
@@ -391,7 +477,8 @@ QString unpack(const QString& path, const QString& folder)
         if (name == kManifest)
             continue;
         if (!payloadName(name) || stat.m_uncomp_size > static_cast<quint64>(kMaxZipBytes) - total
-            || (name.startsWith(u"data/plugins/"_s) && stat.m_uncomp_size > static_cast<quint64>(kMaxFileBytes)))
+            || (name.startsWith(u"data/plugins/"_s) && stat.m_uncomp_size > static_cast<quint64>(kMaxFileBytes))
+            || (name == kSecretsName && stat.m_uncomp_size > static_cast<quint64>(kMaxSecretsBytes)))
             return tr("备份文件已损坏");
         total += stat.m_uncomp_size;
         entries.append({i, name});
@@ -432,6 +519,41 @@ QString unpack(const QString& path, const QString& folder)
     return {};
 }
 
+Summary describe(const QString& staged)
+{
+    const QJsonObject manifest = stagedManifest(staged);
+    Summary summary;
+    summary.created = QDateTime::fromString(manifest.value(u"created"_s).toString(), Qt::ISODate);
+    summary.version = manifest.value(u"version"_s).toString();
+    summary.computer = manifest.value(u"computer"_s).toString();
+    summary.portable = manifest.value(u"portable"_s).toBool();
+    summary.parts = Part::Settings | Part::Places;
+    const QDir dir(staged);
+    for (const File& file : collect(dir.filePath(kSettingsName), dir.filePath(u"data"_s)))
+        summary.parts |= partOfFile(file.name);
+    if (QFileInfo(dir.filePath(kSecretsName)).isFile())
+        summary.parts |= Part::Secrets;
+    QSettings settings(dir.filePath(kSettingsName), QSettings::IniFormat);
+    settings.setFallbacksEnabled(false);
+    const QStringList groups = settings.childGroups();
+    if (std::ranges::any_of(groups, [](const QString& g) { return partOfKey(g + u"/x"_s) == Part::Plugins; }))
+        summary.parts |= Part::Plugins;
+    return summary;
+}
+
+QString choose(const QString& staged, Parts parts)
+{
+    QJsonObject manifest = stagedManifest(staged);
+    if (manifest.isEmpty())
+        return tr("备份文件已损坏");
+    manifest.insert(kChosen, static_cast<int>(parts.toInt()));
+    QSaveFile file(QDir(staged).filePath(kManifest));
+    const QByteArray json = QJsonDocument(manifest).toJson();
+    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
+        return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
+    return {};
+}
+
 QString apply(const QString& staged, const QString& settingsFile, const QString& dataFolder)
 {
     const QDir dir(staged);
@@ -439,9 +561,17 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
     if (!QFileInfo(ini).isFile())
         return tr("备份文件已损坏");
     QFile metadata(dir.filePath(kManifest));
-    if (metadata.open(QIODevice::ReadOnly)
-        && QJsonDocument::fromJson(metadata.readAll()).object().value(u"portable"_s).toBool()
-        && !localSettings(ini, settingsFile))
+    const QJsonObject manifest
+        = metadata.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(metadata.readAll()).object() : QJsonObject();
+    const QJsonValue chosen = manifest.value(kChosen);
+    const Parts parts = chosen.isDouble() ? Parts::fromInt(static_cast<unsigned>(chosen.toInt())) & kEveryPart : kEveryPart;
+    // The settings file: the backup's as it is when all its parts are
+    // taken, merged with the one there is otherwise, not touched when none.
+    const Parts inSettings = Part::Settings | Part::Places | Part::Plugins;
+    const bool settingsTaken = (parts & inSettings) != Parts();
+    if ((parts & inSettings) != inSettings && settingsTaken && !mergeSettings(ini, settingsFile, parts))
+        return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
+    if (settingsTaken && manifest.value(u"portable"_s).toBool() && !localSettings(ini, settingsFile))
         return tr("写不进 %1").arg(QDir::toNativeSeparators(staged));
 
     struct Change {
@@ -457,6 +587,8 @@ QString apply(const QString& staged, const QString& settingsFile, const QString&
     const QList<File> files = collect(ini, dir.filePath(u"data"_s));
     for (const File& file : files) {
         const bool isSettings = file.name == kSettingsName;
+        if (isSettings ? !settingsTaken : !parts.testFlag(partOfFile(file.name)))
+            continue;
         const QString relative = isSettings ? QFileInfo(settingsFile).fileName() : file.name.mid(5);
         const QString root = isSettings ? QFileInfo(settingsFile).absolutePath() : dataFolder;
         const QString target = QDir(root).filePath(relative);

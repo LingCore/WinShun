@@ -1414,10 +1414,13 @@ set_tests_properties(tst_recentfolders PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # Backups of the settings: what goes in, unchanged ones skipped, old ones
-# removed, and restoring (a path leaving the folder refused).
-qt_add_executable(tst_backup tst_backup.cpp ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp)
+# removed, and restoring (a path leaving the folder refused), some parts only
+# (GitHub #502); the plugins' passwords sealed with the backup password, in
+# credentials of the test's own.
+qt_add_executable(tst_backup tst_backup.cpp ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/BackupSecrets.cpp)
 target_include_directories(tst_backup PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-target_link_libraries(tst_backup PRIVATE winshun_options miniz Qt6::Core Qt6::Test)
+target_link_libraries(tst_backup PRIVATE winshun_options miniz Qt6::Core Qt6::Test advapi32 bcrypt)
 
 # Sites' icons as read from what a site sends (PNG, ICO), damaged ones too;
 # SVG icons (SvgIcon) drawn, and those naming anything outside turned away.
@@ -1772,15 +1775,17 @@ set_tests_properties(tst_localmodel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # The backup service (src/app/Backup) as Win顺's tools backup_export and
-# backup_restore use it for the cloud backup plugin (GitHub #276), on a
-# profile in a temporary folder.
+# backup_restore use it for the cloud backup plugin (GitHub #276), and the
+# restore that waits for the parts to be chosen (GitHub #502), on a profile
+# in a temporary folder and credentials of the test's own.
 qt_add_executable(tst_backupservice tst_backupservice.cpp ${PROJECT_SOURCE_DIR}/src/app/Backup.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp ${PROJECT_SOURCE_DIR}/src/app/BackupSecrets.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
 # Backup.h is a QML element: QtQml's headers for the macros, not the module
 # (linking it has CMake scan this target for QML imports, of which it has none).
 target_include_directories(tst_backupservice PRIVATE ${PROJECT_SOURCE_DIR}/src/app
     $<TARGET_PROPERTY:Qt6::Qml,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(tst_backupservice PRIVATE wscore miniz Qt6::Gui Qt6::Test)
+target_link_libraries(tst_backupservice PRIVATE wscore miniz Qt6::Gui Qt6::Test advapi32 bcrypt)
 set_target_properties(tst_backupservice PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_backupservice COMMAND tst_backupservice)
 set_tests_properties(tst_backupservice PROPERTIES

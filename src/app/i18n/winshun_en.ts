@@ -8499,10 +8499,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>backup;export;migrate;new computer;ZIP;transfer</translation>
     </message>
     <message>
-        <source>导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。文件夹路径按原样保留，插件密码需重新填写。</source>
-        <translation>Export a ZIP to restore on another PC, without enabling automatic backups. Folder paths are kept as entered; enter plugin passwords again.</translation>
-    </message>
-    <message>
         <source>导出备份…</source>
         <translation>Export backup…</translation>
     </message>
@@ -8517,10 +8513,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>恢复;还原;导入;换电脑;restore;import</source>
         <translation>restore;import;new computer;move settings</translation>
-    </message>
-    <message>
-        <source>选择 ZIP 备份，校验通过后恢复并重启；当前设置先存到本机数据文件夹的 backups 中。换机导出的备份保留本机的备份和索引位置。</source>
-        <translation>Choose a ZIP to check and restore, then restart. Current settings are saved in backups in the local data folder first. Transfer backups keep this PC&apos;s backup and index locations.</translation>
     </message>
     <message>
         <source>立即备份</source>
@@ -10588,6 +10580,126 @@ Double-click grip: expand/collapse search panel</translation>
         <source>Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal</source>
         <translation>logo;icon;plain;hide;search box;minimal</translation>
     </message>
+    <message>
+        <source>%1 的备份</source>
+        <translation>Backup of %1</translation>
+    </message>
+    <message>
+        <source>两次输入的不一样</source>
+        <translation>The two do not match</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>再输入一次</source>
+        <translation>Type it again</translation>
+    </message>
+    <message>
+        <source>备份插件的密码和密钥</source>
+        <translation>Back up the plugins&apos; passwords and keys</translation>
+    </message>
+    <message>
+        <source>备份密码</source>
+        <translation>Backup password</translation>
+    </message>
+    <message>
+        <source>备份密码;加密;API 密钥;令牌;password;key;token;secret;encrypt</source>
+        <translation>backup password;encrypt;API key;token;password;key;secret;备份密码;密钥</translation>
+    </message>
+    <message>
+        <source>外观、快捷键、搜索和剪贴板等选项，还有网页快捷方式</source>
+        <translation>Appearance, shortcuts, search, clipboard and the other options, and the web shortcuts</translation>
+    </message>
+    <message>
+        <source>密码和密钥</source>
+        <translation>Passwords and keys</translation>
+    </message>
+    <message>
+        <source>导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。</source>
+        <translation>Saves a ZIP to restore on a new PC; automatic backup need not be on. The plugins&apos; passwords and keys go with it once a backup password is set.</translation>
+    </message>
+    <message>
+        <source>恢复并重启</source>
+        <translation>Restore and restart</translation>
+    </message>
+    <message>
+        <source>恢复这份备份？</source>
+        <translation>Restore this backup?</translation>
+    </message>
+    <message>
+        <source>插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复</source>
+        <translation>The passwords and API keys typed into plugins go into every backup, encrypted with the backup password; type it when restoring to bring them back. Without it, everything else still restores</translation>
+    </message>
+    <message>
+        <source>插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填</source>
+        <translation>The passwords and API keys typed into plugins stay out of backups. Set a backup password and they are backed up too, encrypted, so a new PC does not need them typed in again</translation>
+    </message>
+    <message>
+        <source>插件里填的密码和 API 密钥，已用这台电脑的备份密码解开</source>
+        <translation>The passwords and API keys typed into plugins, opened with this PC&apos;s backup password</translation>
+    </message>
+    <message>
+        <source>插件里填的密码和 API 密钥，用备份密码加密着：输入那个密码才能恢复</source>
+        <translation>The passwords and API keys typed into plugins, encrypted with a backup password: type it to restore them</translation>
+    </message>
+    <message>
+        <source>搜索的位置</source>
+        <translation>Places searched</translation>
+    </message>
+    <message>
+        <source>收藏夹，和“打开/另存为”对话框里固定的文件夹</source>
+        <translation>The favorites, and the folders pinned in Open and Save As dialogs</translation>
+    </message>
+    <message>
+        <source>新的备份密码</source>
+        <translation>New backup password</translation>
+    </message>
+    <message>
+        <source>更改密码</source>
+        <translation>Change password</translation>
+    </message>
+    <message>
+        <source>来自 %1</source>
+        <translation>from %1</translation>
+    </message>
+    <message>
+        <source>正在恢复…</source>
+        <translation>Restoring…</translation>
+    </message>
+    <message>
+        <source>添加的插件，和各插件、内置功能的关键字与设置</source>
+        <translation>The plugins added, and the keywords and settings of each plugin and built-in feature</translation>
+    </message>
+    <message>
+        <source>至少 8 个字符。只存在这台电脑的 Windows 凭据管理器里；在别的电脑上恢复时要输入它，请记好</source>
+        <translation>At least 8 characters. Kept only in this PC&apos;s Windows Credential Manager; restoring on another PC asks for it, so keep it safe</translation>
+    </message>
+    <message>
+        <source>要搜的盘、文件夹和网络共享，排除的文件夹</source>
+        <translation>The drives, folders and network shares searched, and the folders left out</translation>
+    </message>
+    <message>
+        <source>要搜的盘、文件夹和网络共享，排除的文件夹。这份备份来自另一台电脑，路径可能对不上，默认不恢复</source>
+        <translation>The drives, folders and network shares searched, and the folders left out. This backup is from another computer whose paths may differ, so they are off unless you turn them on</translation>
+    </message>
+    <message>
+        <source>设置备份密码</source>
+        <translation>Set a backup password</translation>
+    </message>
+    <message>
+        <source>这份备份的备份密码</source>
+        <translation>The backup password of this backup</translation>
+    </message>
+    <message>
+        <source>来自这台电脑</source>
+        <translation>from this computer</translation>
+    </message>
+    <message>
+        <source>选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。</source>
+        <translation>Choose a ZIP backup, then what of it to restore; the present settings are saved to backups in this PC&apos;s data folder first, then WinShun restarts.</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -12562,6 +12674,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>写不进 %1</source>
         <translation>Cannot write to %1</translation>
+    </message>
+    <message>
+        <source>至少选一项要恢复的内容</source>
+        <translation>Choose at least one part to restore</translation>
+    </message>
+    <message>
+        <source>这份备份已经不在了，请重新选择</source>
+        <translation>This backup is gone; choose it again</translation>
+    </message>
+    <message>
+        <source>请输入这份备份的备份密码</source>
+        <translation>Type the backup password of this backup</translation>
+    </message>
+    <message>
+        <source>备份密码不对</source>
+        <translation>The backup password is wrong</translation>
     </message>
 </context>
 <context>
@@ -18669,6 +18797,29 @@ Content index: %5</translation>
     <message>
         <source>备份文件已损坏</source>
         <translation>The backup file is damaged</translation>
+    </message>
+</context>
+<context>
+    <name>ws::backupsecrets</name>
+    <message>
+        <source>备份里的密码和密钥不完整</source>
+        <translation>The passwords and keys in the backup are incomplete</translation>
+    </message>
+    <message>
+        <source>密码和密钥写不进 Windows 凭据管理器</source>
+        <translation>The passwords and keys could not be written to Windows Credential Manager</translation>
+    </message>
+    <message>
+        <source>备份密码删不掉</source>
+        <translation>The backup password could not be removed</translation>
+    </message>
+    <message>
+        <source>备份密码至少要 %1 个字符</source>
+        <translation>The backup password needs at least %1 characters</translation>
+    </message>
+    <message>
+        <source>备份密码存不进 Windows 凭据管理器</source>
+        <translation>The backup password could not be saved in Windows Credential Manager</translation>
     </message>
 </context>
 <context>

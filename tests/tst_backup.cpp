@@ -1,21 +1,44 @@
 #include "BackupFiles.h"
+#include "BackupSecrets.h"
 
 #include <QDir>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
 #include <miniz.h>
 #include <windows.h>
+#include <wincred.h>
 
 using namespace Qt::StringLiterals;
 using namespace ws::backupfiles;
+namespace secrets = ws::backupsecrets;
 
 namespace {
+
+// Every credential whose name starts with `root` (the test's own) removed.
+void removeCredentials(const QString& root)
+{
+    const std::wstring filter = (root + u'*').toStdWString();
+    DWORD count = 0;
+    PCREDENTIALW* credentials = nullptr;
+    if (!::CredEnumerateW(filter.c_str(), 0, &count, &credentials))
+        return;
+    QStringList names;
+    for (DWORD i = 0; i < count; ++i)
+        names.append(QString::fromWCharArray(credentials[i]->TargetName));
+    ::CredFree(credentials);
+    for (const QString& name : names) {
+        if (name.startsWith(root))
+            ::CredDeleteW(reinterpret_cast<LPCWSTR>(name.utf16()), CRED_TYPE_GENERIC, 0);
+    }
+}
 
 void writeFile(const QString& path, const QByteArray& bytes)
 {
@@ -292,7 +315,7 @@ private slots:
         const QString staged = m_tmp.filePath(u"invalid-stage"_s);
         const QByteArray original = readFile(m_ini);
         const QList<std::pair<QByteArray, QByteArray>> valid {{"WinShun.ini", original}};
-        writeZip(archive, {{"backup.json", manifestFor(valid, 2)}, valid.first()});
+        writeZip(archive, {{"backup.json", manifestFor(valid, 3)}, valid.first()});
         QVERIFY(unpack(archive, staged).contains(u"格式"_s));
         writeZip(archive, {{"backup.json", manifestFor(valid)}, {"WinShun.ini", "[Launcher]\nHotkey=Changed\n"}});
         QVERIFY(!unpack(archive, staged).isEmpty()); // valid ZIP CRC, wrong manifest hash
@@ -346,6 +369,210 @@ private slots:
         QVERIFY(QFileInfo(staged).isDir());
         QCOMPARE(apply(staged, m_ini, m_data), QString()); // retry succeeds once unlocked
         QCOMPARE(readFile(m_ini), QByteArray("[Launcher]\nHotkey=Alt+Space\n"));
+    }
+
+    // GitHub #502: every key of the settings and every file in one part.
+    void sortsIntoParts()
+    {
+        QCOMPARE(partOfKey(u"Launcher/Hotkey"), Part::Settings);
+        QCOMPARE(partOfKey(u"Index/ExcludedNames"), Part::Settings); // a liking, not a place
+        QCOMPARE(partOfKey(u"Version"), Part::Settings);
+        QCOMPARE(partOfKey(u"Index/Folders"), Part::Places);
+        QCOMPARE(partOfKey(u"Index/Drives"), Part::Places);
+        QCOMPARE(partOfKey(u"Apps/PortableFolders"), Part::Places);
+        QCOMPARE(partOfKey(u"Shares/1/Path"), Part::Places);
+        QCOMPARE(partOfKey(u"Shares/size"), Part::Places);
+        QCOMPARE(partOfKey(u"Plugin.me.notes/Setting.endpoint"), Part::Plugins);
+        QCOMPARE(partOfKey(u"Plugins/DeveloperMode"), Part::Plugins);
+        QCOMPARE(partOfFile(u"WinShun.ini"), Part::Settings);
+        QCOMPARE(partOfFile(u"data/icons/web/custom/mine.png"), Part::Settings);
+        QCOMPARE(partOfFile(u"data/favorites.json"), Part::Favorites);
+        QCOMPARE(partOfFile(u"data/dialog-pins.txt"), Part::Favorites);
+        QCOMPARE(partOfFile(u"data/plugins/me.notes/plugin.json"), Part::Plugins);
+        QCOMPARE(partOfFile(u"secrets.bin"), Part::Secrets);
+    }
+
+    // Some parts taken: their keys and files as the backup has them, the
+    // rest as they are now.
+    void restoresTheChosenParts()
+    {
+        {
+            QSettings source(m_ini, QSettings::IniFormat);
+            source.setValue(u"Appearance/UiSize"_s, u"roomy"_s);
+            source.setValue(u"Index/Folders"_s, QStringList {u"D:/Projects"_s});
+            source.setValue(u"Index/ExcludedPaths"_s, QStringList {u"D:/Projects/tmp"_s});
+            source.setValue(u"Plugin.me.notes/Setting.endpoint"_s, u"my-server"_s);
+            source.sync();
+        }
+        const QDateTime when(QDate(2026, 11, 28), QTime(10, 0));
+        const QString archive = m_tmp.filePath(u"parts.zip"_s);
+        QCOMPARE(exportTo(archive, pack(collect(m_ini, m_data), u"0.54.0"_s, when, true)), QString());
+        // Everything changed since, and things added.
+        writeFile(m_ini, "[Launcher]\nHotkey=Ctrl+Space\n");
+        {
+            QSettings now(m_ini, QSettings::IniFormat);
+            now.setValue(u"Appearance/UiSize"_s, u"compact"_s);
+            now.setValue(u"Index/Folders"_s, QStringList {u"E:/Work"_s});
+            now.setValue(u"Index/Drives"_s, QStringList {u"E:"_s});
+            now.setValue(u"Plugin.me.notes/Setting.endpoint"_s, u"other-server"_s);
+            now.setValue(u"Plugin.me.later/Enabled"_s, true);
+            now.sync();
+        }
+        writeFile(m_data + u"/favorites.json"_s, "{\"favorites\":[1]}");
+        writeFile(m_data + u"/icons/web/custom/mine.png"_s, "changed");
+        writeFile(m_data + u"/plugins/me.notes/plugin.json"_s, "{\"changed\":true}");
+
+        const QString staged = m_tmp.filePath(u"parts-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        QCOMPARE(choose(staged, Part::Places | Part::Favorites), QString());
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QSettings after(m_ini, QSettings::IniFormat);
+        // Taken: where to search (but this computer's drives: the backup was
+        // made to take elsewhere), and the favorites.
+        QCOMPARE(after.value(u"Index/Folders"_s).toStringList(), QStringList {u"D:/Projects"_s});
+        QCOMPARE(after.value(u"Index/ExcludedPaths"_s).toStringList(), QStringList {u"D:/Projects/tmp"_s});
+        QCOMPARE(after.value(u"Index/Drives"_s).toStringList(), QStringList {u"E:"_s});
+        QCOMPARE(readFile(m_data + u"/favorites.json"_s), QByteArray("{\"favorites\":[]}"));
+        // Left: the settings and the plugins as they are now.
+        QCOMPARE(after.value(u"Launcher/Hotkey"_s).toString(), u"Ctrl+Space"_s);
+        QCOMPARE(after.value(u"Appearance/UiSize"_s).toString(), u"compact"_s);
+        QCOMPARE(after.value(u"Plugin.me.notes/Setting.endpoint"_s).toString(), u"other-server"_s);
+        QCOMPARE(after.value(u"Plugin.me.later/Enabled"_s).toBool(), true);
+        QCOMPARE(readFile(m_data + u"/icons/web/custom/mine.png"_s), QByteArray("changed"));
+        QCOMPARE(readFile(m_data + u"/plugins/me.notes/plugin.json"_s), QByteArray("{\"changed\":true}"));
+        QVERIFY(!QFileInfo::exists(staged));
+
+        // The plugins alone: their sections and files, nothing else.
+        QCOMPARE(unpack(archive, staged), QString());
+        QCOMPARE(choose(staged, Part::Plugins), QString());
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QSettings plugins(m_ini, QSettings::IniFormat);
+        QCOMPARE(plugins.value(u"Plugin.me.notes/Setting.endpoint"_s).toString(), u"my-server"_s);
+        QVERIFY(!plugins.contains(u"Plugin.me.later/Enabled"_s)); // as a whole restore: the backup's sections
+        QCOMPARE(readFile(m_data + u"/plugins/me.notes/plugin.json"_s), QByteArray("{}"));
+        QCOMPARE(plugins.value(u"Appearance/UiSize"_s).toString(), u"compact"_s);
+        QCOMPARE(plugins.value(u"Index/Folders"_s).toStringList(), QStringList {u"D:/Projects"_s});
+    }
+
+    // Nothing of the settings file chosen: not even rewritten.
+    void leavesTheSettingsFileAlone()
+    {
+        const QString archive = m_tmp.filePath(u"favorites-only.zip"_s);
+        QCOMPARE(exportTo(archive, pack(collect(m_ini, m_data), u"0.54.0"_s, QDateTime::currentDateTime())), QString());
+        const QByteArray current = "[Launcher]\r\nHotkey = Ctrl+Space ; by hand\r\n";
+        writeFile(m_ini, current);
+        writeFile(m_data + u"/dialog-pins.txt"_s, "E:\\other\n");
+        const QString staged = m_tmp.filePath(u"favorites-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        QCOMPARE(choose(staged, Part::Favorites), QString());
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QCOMPARE(readFile(m_ini), current);
+        QCOMPARE(readFile(m_data + u"/dialog-pins.txt"_s), QByteArray("D:\\work\n"));
+    }
+
+    void describesABackup()
+    {
+        const QDateTime when(QDate(2026, 11, 28), QTime(9, 30));
+        const QString archive = m_tmp.filePath(u"described.zip"_s);
+        const QByteArray sealed = secrets::seal({{u"me.notes/token"_s, u"abc"_s}}, u"a long password"_s, QByteArray(16, 'x'));
+        QVERIFY(!sealed.isEmpty());
+        const Packed packed = pack(collect(m_ini, m_data), u"0.54.0"_s, when, true, sealed);
+        QCOMPARE(exportTo(archive, packed), QString());
+        const QString staged = m_tmp.filePath(u"described-staged"_s);
+        QCOMPARE(unpack(archive, staged), QString());
+        const Summary summary = describe(staged);
+        QCOMPARE(summary.created, when);
+        QCOMPARE(summary.version, u"0.54.0"_s);
+        QCOMPARE(summary.computer, computerName());
+        QVERIFY(!summary.computer.isEmpty());
+        QVERIFY(summary.portable);
+        QCOMPARE(summary.parts, kEveryPart);
+        QCOMPARE(readFile(staged + u"/secrets.bin"_s), sealed);
+        // A backup with passwords is of format 2: a Win顺 too old for it says so.
+        QCOMPARE(QJsonDocument::fromJson(readFile(staged + u"/backup.json"_s)).object().value(u"format"_s).toInt(), 2);
+        // Applying puts no secrets.bin among the data.
+        QCOMPARE(apply(staged, m_ini, m_data), QString());
+        QVERIFY(!QFileInfo::exists(m_data + u"/secrets.bin"_s));
+
+        // Without passwords or favorites: format 1, those parts not offered.
+        QVERIFY(QFile::remove(m_data + u"/favorites.json"_s));
+        QVERIFY(QFile::remove(m_data + u"/dialog-pins.txt"_s));
+        QCOMPARE(exportTo(archive, pack(collect(m_ini, m_data), u"0.54.0"_s, when)), QString());
+        QCOMPARE(unpack(archive, staged), QString());
+        const Summary plain = describe(staged);
+        QVERIFY(!plain.portable);
+        QVERIFY(!plain.parts.testFlag(Part::Secrets));
+        QVERIFY(!plain.parts.testFlag(Part::Favorites));
+        QVERIFY(plain.parts.testFlag(Part::Settings) && plain.parts.testFlag(Part::Places));
+        QCOMPARE(QJsonDocument::fromJson(readFile(staged + u"/backup.json"_s)).object().value(u"format"_s).toInt(), 1);
+    }
+
+    // Sealed: the same bytes for the same values, password and salt (so an
+    // unchanged backup keeps its hash); opened only with the password, and
+    // not once a byte changed.
+    void sealsThePasswords()
+    {
+        const secrets::Values values {{u"winshun.translate/deeplKey"_s, u"k-123"_s}, {u"winshun.cloudbackup/webdavPassword"_s, u"密码 ✓"_s}};
+        const QByteArray salt(16, '\x5a');
+        const QByteArray sealed = secrets::seal(values, u"correct horse"_s, salt);
+        QVERIFY(sealed.startsWith("WSB1"));
+        QVERIFY(!sealed.contains("k-123"));
+        QCOMPARE(secrets::seal(values, u"correct horse"_s, salt), sealed);
+        QVERIFY(secrets::seal(values, u"correct horse"_s, QByteArray(16, '\x01')) != sealed);
+        QCOMPARE(secrets::open(sealed, u"correct horse"_s), std::optional<secrets::Values>(values));
+        QVERIFY(!secrets::open(sealed, u"correct horsE"_s));
+        QVERIFY(!secrets::open(sealed, QString()));
+        QByteArray changed = sealed;
+        changed[changed.size() - 1] = static_cast<char>(changed.back() ^ 1);
+        QVERIFY(!secrets::open(changed, u"correct horse"_s));
+        changed = sealed;
+        changed[5] = static_cast<char>(changed[5] ^ 1); // the salt: another key
+        QVERIFY(!secrets::open(changed, u"correct horse"_s));
+        QVERIFY(!secrets::open(sealed.left(30), u"correct horse"_s));
+        QVERIFY(secrets::seal({}, u"correct horse"_s, salt).isEmpty());
+        QVERIFY(secrets::seal(values, QString(), salt).isEmpty());
+    }
+
+    // In the Credential Manager, under a name of the test's own: the backup
+    // password, the plugins' passwords read and written back all or none.
+    void keepsThemInTheCredentialManager()
+    {
+        const QString root = u"WinShunTest-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces) + u'/';
+        QVERIFY(root.startsWith(u"WinShunTest-"_s));
+        secrets::useRoot(root);
+        const auto cleanup = qScopeGuard([&] {
+            removeCredentials(root);
+            secrets::useRoot(u"WinShun/"_s);
+        });
+        QVERIFY(secrets::read().isEmpty());
+        QVERIFY(!secrets::hasPassword());
+        QVERIFY(secrets::sealedNow().isEmpty());
+
+        QVERIFY(!secrets::setPassword(u"short"_s).isEmpty());
+        QVERIFY(!secrets::hasPassword());
+        QCOMPARE(secrets::setPassword(u"correct horse"_s), QString());
+        QCOMPARE(secrets::password(), std::optional<QString>(u"correct horse"_s));
+        QVERIFY(secrets::sealedNow().isEmpty()); // nothing to keep yet
+
+        const secrets::Values values {{u"me.notes/token"_s, u"t-1"_s}, {u"me.mail/password"_s, u"p-2"_s}};
+        QCOMPARE(secrets::write(values), QString());
+        QCOMPARE(secrets::read(), values);
+        const QByteArray sealed = secrets::sealedNow();
+        QCOMPARE(secrets::sealedNow(), sealed);
+        QCOMPARE(secrets::open(sealed, u"correct horse"_s), std::optional<secrets::Values>(values));
+
+        // One that cannot be written: none is.
+        QVERIFY(!secrets::write({{u"me.notes/token"_s, u"t-9"_s}, {u"no-slash"_s, u"x"_s}}).isEmpty());
+        QVERIFY(!secrets::write({{u"me.notes/token"_s, u"t-9"_s}, {u"me.big/key"_s, QString(3000, u'x')}}).isEmpty());
+        QCOMPARE(secrets::read(), values);
+
+        // A new password, a new salt: sealed again, the old bytes open with the old one only.
+        QCOMPARE(secrets::setPassword(u"battery staple"_s), QString());
+        QVERIFY(secrets::sealedNow() != sealed);
+        QVERIFY(!secrets::open(secrets::sealedNow(), u"correct horse"_s));
+        QCOMPARE(secrets::setPassword(QString()), QString());
+        QVERIFY(!secrets::hasPassword());
+        QVERIFY(secrets::sealedNow().isEmpty());
     }
 
     void failedExportKeepsTheExistingFile()
