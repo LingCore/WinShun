@@ -11,5 +11,5 @@ add_executable(WinShunCloudBackup
     ${PROJECT_SOURCE_DIR}/resources/WinShunCloudBackup.rc
 )
 target_include_directories(WinShunCloudBackup PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(WinShunCloudBackup PRIVATE winshun_options winhttp)
+target_link_libraries(WinShunCloudBackup PRIVATE winshun_options winhttp shell32 ole32) # a backup saved: shown in File Explorer
 set_target_properties(WinShunCloudBackup PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

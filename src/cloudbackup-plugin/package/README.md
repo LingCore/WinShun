@@ -1,15 +1,17 @@
 # 云备份 · Cloud Backup
 
-在设置 → 插件 → 插件库安装（需要 Win顺 0.26.0 或更新）。它把 Win顺 的设置备份传到你自己的云端：WebDAV 服务器（坚果云、Nextcloud、群晖等 NAS、alist），或 GitHub 私有仓库，两种可以同时用。
+在设置 → 插件 → 插件库安装（1.2.0 需要 Win顺 0.54.0 或更新）。它把 Win顺 的设置备份传到你自己的云端：WebDAV 服务器（坚果云、Nextcloud、群晖等 NAS、alist），或 GitHub 私有仓库，两种可以同时用。
 
-备份的内容和“设置 › 常规 › 备份 › 导出备份”一样：设置、收藏、对话框固定项、网页图标和装的插件。索引、剪贴板和搜索历史不在里面；密码和 API 密钥留在 Windows 凭据管理器，不进备份。
+备份的内容和“设置 › 常规 › 备份 › 导出备份”一样：设置、收藏、对话框固定项、网页图标和装的插件。索引、剪贴板和搜索历史不在里面。插件的密码和 API 密钥平时留在 Windows 凭据管理器；在 **设置 › 常规 › 备份** 打开“备份插件的密码和密钥”、设一个备份密码后，它们用这个密码加密后一起进备份，这个插件拿到的只是密文。
 
 ## 怎么用
 
-1. 打开插件卡片，填 WebDAV 或 GitHub（见下），没填之前不联网。填好后卡片上有一行状态和“测试连接”按钮（1.1.0，需要 Win顺 0.46.0 或更新）：点一下只读取云端的备份列表、不上传，连上了显示“连接正常”，连不上直接写明原因（地址不对、密码错、仓库不是私有等）。
-2. 之后不用管：Win顺 启动两分钟后检查一次，以后每半小时一次，设置变了才上传。每个地方保留最近 10 份（可改），更旧的自动删掉。
-3. 在搜索框输入 `cloud`（或 `云备份`）加空格：最上面是每个云端的状态，Enter 立即备份；下面是云端已有的备份，写着时间和来自哪台电脑。
-4. 换电脑或重装后：装好 Win顺 和这个插件，填同样的账号，输入 `cloud`，在要的那份备份上按 Enter，再按一次确认。Win顺 会先把现在的设置在本机存一份（数据文件夹的 `backups`），然后重启换成那份备份。
+1. 打开插件卡片，填 WebDAV 或 GitHub（见下），没填之前不联网。卡片上有一行状态和两个按钮：“立即备份”，和“测试连接”（只读取云端的备份列表、不上传，连不上直接写明原因：地址不对、密码错、仓库不是私有等）。连上后状态写着每处有几份备份、最新的是什么时候，“测试连接”换成“查看备份”。
+2. 之后不用管：Win顺 启动两分钟后检查一次，以后每半小时一次，设置变了才上传。每个地方保留最近 10 份（可改），更旧的自动删掉。关掉“自动备份”就只在你点“立即备份”时备份。
+3. 在搜索框输入 `cloud`（或 `云备份`）加空格：最上面是每个云端的状态和备份份数，Enter 立即备份；下面是云端已有的备份，写着时间和来自哪台电脑：
+   - **Enter 恢复**：下载后打开 Win顺 的 **设置 › 常规 › 备份**，选恢复哪些内容——设置、搜索的位置、收藏、插件、密码和密钥（要输入备份密码）。别的电脑的备份默认不恢复“搜索的位置”，免得换上那台电脑的盘和文件夹。点“恢复并重启”，Win顺 先把现在的设置在本机存一份（数据文件夹的 `backups`），然后重启换上选中的部分。
+   - **Ctrl+Enter 存到本机**：存进「下载」文件夹并在资源管理器里选中，想长期留着或以后用“从备份恢复”都行。
+   - **Shift+Enter 删除**：再按一次 Enter 确认才从云端删掉，按到“不删除”就回到列表。
 
 自动备份失败时会弹一条通知，同一个原因只提醒一次。
 
@@ -28,11 +30,15 @@
 
 ## English
 
-Install from Settings → Plugins → Plugin library (Win顺 0.26.0 or later). It keeps Win顺's settings backup in your own cloud: a WebDAV server (Nextcloud, a NAS, alist, 坚果云) or a private GitHub repository, either or both.
+Install from Settings → Plugins → Plugin library (1.2.0 needs Win顺 0.54.0 or later). It keeps Win顺's settings backup in your own cloud: a WebDAV server (Nextcloud, a NAS, alist, 坚果云) or a private GitHub repository, either or both.
 
-A backup holds what Settings › General › Backup › Export holds: the settings, favorites, dialog pins, web shortcut pictures and the plugins you added. No indexes, no clipboard or search history; passwords and API keys stay in Windows Credential Manager.
+A backup holds what Settings › General › Backup › Export holds: the settings, favorites, dialog pins, web shortcut pictures and the plugins you added. No indexes, no clipboard or search history. The plugins' passwords and API keys stay in Windows Credential Manager, unless you switch on "Back up the plugins' passwords and keys" under Settings › General › Backup and set a backup password: then they go into the backup encrypted with it, and this plugin only ever sees the encrypted bytes.
 
-Fill in the plugin's card; nothing is sent before that. Win顺 then checks two minutes after start and every half hour, and uploads only when the settings changed. The newest 10 backups are kept at each place. Type `cloud` and a space: the first rows show each place (Enter backs up now), the rows below are the backups there with their time and computer. Enter on one, and Enter again to confirm, restores it: the present settings are saved on this computer first (`backups` in the data folder), then Win顺 restarts with that backup.
+Fill in the plugin's card; nothing is sent before that. Its card has a status line with Back up now and Test connection (which only reads the list); once reached, it says how many backups each place has and the newest, and Test connection turns into Show backups. Win顺 then checks two minutes after start and every half hour, and uploads only when the settings changed. The newest 10 backups are kept at each place. Type `cloud` and a space: the first rows show each place and how many backups it has (Enter backs up now), the rows below are the backups there with their time and computer:
+
+- Enter restores: the backup is downloaded and Settings › General › Backup asks what of it to restore (the settings, the places searched, favorites, plugins, passwords and keys with the backup password; the places are off for a backup of another computer). "Restore and restart" saves the present settings on this computer first (`backups` in the data folder).
+- Ctrl+Enter saves it into Downloads and selects it in File Explorer.
+- Shift+Enter removes it from the cloud, once Enter confirms.
 
 - WebDAV: the address of the folder (made when missing), a user name and a password; some services want an app password. Prefer `https://`.
 - GitHub: `owner/name` of a **private** repository (nothing is uploaded to a public one) and a fine-grained token for that repository with Contents: read and write. Backups go to the `WinShun` folder, one commit each, 50 MB at most; removed backups stay in the history.

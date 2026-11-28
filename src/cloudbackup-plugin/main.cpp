@@ -2,23 +2,28 @@
 // #276) in the plugin library. Win顺's settings backup kept on a WebDAV server
 // or in a private GitHub repository, either or both: uploaded by itself when
 // the settings changed (a while after start, then every half hour), listed
-// and restored from the launcher ("cloud").
+// in the launcher ("cloud"), where each one is restored, saved to this
+// computer or removed (GitHub #502).
 //
 // Win顺 makes the backup and restores it (the tools backup_export and
-// backup_restore, the winshun:backup permission); this plugin only carries
-// the file. Where it goes and how is in Cloud.cpp, the requests in Http.cpp.
-// All of the network runs on one worker thread; the protocol thread answers
-// queries from what the worker last learned.
+// backup_restore, the winshun:backup permission: since 0.54.0 the restore
+// waits on Win顺's settings page, where the user chooses what of it to take);
+// this plugin only carries the file. Where it goes and how is in Cloud.cpp,
+// the requests in Http.cpp. All of the network runs on one worker thread; the
+// protocol thread answers queries from what the worker last learned.
 
 #include "winshun.h"
 
 #include "Cloud.h"
+
+#include <shlobj.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -36,7 +41,7 @@ constexpr auto kFirst = 2min; // after start: login settles, Win顺's own backup
 constexpr auto kEvery = 30min;
 constexpr auto kAfterSettings = 8s; // an address or a password being typed makes one try
 constexpr auto kListingFor = 60s; // how long a listing answers the launcher
-constexpr auto kAskingFor = 45s; // how long "restore this one?" stays in place of the list
+constexpr auto kAskingFor = 45s; // how long "remove this one?" stays in place of the list
 constexpr std::size_t kMaxRows = 40;
 
 // What is known of one place ("webdav", "github").
@@ -98,6 +103,48 @@ std::string sizeText(long long bytes)
     else
         std::snprintf(text, sizeof text, "%lld KB", std::max(1ll, bytes / 1024));
     return text;
+}
+
+// tests/tst_cloudbackup: a folder of the test's own, and no File Explorer window.
+std::wstring testDownloads()
+{
+    wchar_t folder[MAX_PATH] {};
+    const DWORD length = ::GetEnvironmentVariableW(L"WINSHUN_TEST_DOWNLOADS", folder, MAX_PATH);
+    return length > 0 && length < MAX_PATH ? std::wstring(folder, length) : std::wstring();
+}
+
+std::wstring downloadsFolder()
+{
+    if (std::wstring test = testDownloads(); !test.empty())
+        return test;
+    PWSTR path = nullptr;
+    std::wstring folder;
+    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_CREATE, nullptr, &path)))
+        folder = path;
+    ::CoTaskMemFree(path);
+    return folder;
+}
+
+// `name` in `folder`, or "name (2).zip" and on when that is taken.
+std::filesystem::path freePath(const std::filesystem::path& folder, const std::string& name)
+{
+    const std::filesystem::path wanted = folder / winshun::wide(name);
+    std::error_code error;
+    std::filesystem::path path = wanted;
+    for (int n = 2; std::filesystem::exists(path, error) && n < 1000; ++n)
+        path = folder / (wanted.stem().wstring() + L" (" + std::to_wstring(n) + L")" + wanted.extension().wstring());
+    return path;
+}
+
+// Selected in File Explorer (the shell does it: no program started here).
+void showInFolder(const std::filesystem::path& file)
+{
+    if (!testDownloads().empty())
+        return;
+    if (PIDLIST_ABSOLUTE item = ::ILCreateFromPathW(file.c_str())) {
+        ::SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
+        ::ILFree(item);
+    }
 }
 
 class CloudBackup : public winshun::Plugin {
@@ -175,27 +222,37 @@ protected:
     {
         const std::lock_guard lock(m_mutex);
         const bool zh = m_zh;
-        // 测试连接 on the card (GitHub #495): the places are read, nothing is
-        // uploaded; the card's line says what came of it (publishStatus).
+        // The card's buttons (publishStatus): 立即备份; 测试连接 (GitHub
+        // #495), which reads the places and uploads nothing; 查看备份 (GitHub
+        // #502), which shows the list in the launcher (Win顺 0.54.0).
         if (a.trigger == "status") {
-            if (a.action == "test") {
+            if (a.action == "backup") {
+                m_wantNow = true;
+                m_cv.notify_all();
+                return {winshun::effect::notify(zh ? "正在备份到云端…" : "Backing up to the cloud…")};
+            }
+            if (a.action == "test" || a.action == "list") {
                 m_wantList = true;
                 m_cv.notify_all();
             }
+            if (a.action == "list")
+                return {winshun::effect::setQuery("cloud ")};
             return {};
         }
-        const std::string what = a.item["data"]["do"].toString();
+        // Which of a row's actions (a backup's row has three), else what its data says.
+        const Json& data = a.item["data"];
+        const std::string what = a.action.empty() || a.action == "default" ? data["do"].toString() : a.action;
+        const Wanted wanted {data["place"].toString(), data["name"].toString(), data["sha"].toString()};
         if (what == "backup") {
             m_wantNow = true;
             m_cv.notify_all();
             return {winshun::effect::notify(zh ? "正在备份到云端…" : "Backing up to the cloud…"), winshun::effect::keep()};
         }
         if (what == "ask") {
-            const Json& data = a.item["data"];
             // Kept while the launcher asks again (a rerun, the worker's
             // refresh): the two rows must not turn back into the list under
             // the keyboard.
-            m_asking = Wanted {data["place"].toString(), data["name"].toString(), data["sha"].toString()};
+            m_asking = wanted;
             m_askedAt = Clock::now();
             return {winshun::effect::replace(rows(m_queryText)), winshun::effect::keep()};
         }
@@ -203,12 +260,24 @@ protected:
             m_asking.reset();
             return {winshun::effect::replace(rows(m_queryText)), winshun::effect::keep()};
         }
-        if (what == "restore") {
+        if (what == "remove") {
             m_asking.reset();
-            const Json& data = a.item["data"];
-            m_restore = Wanted {data["place"].toString(), data["name"].toString(), data["sha"].toString()};
+            m_remove = wanted;
             m_cv.notify_all();
-            return {winshun::effect::notify(zh ? "正在下载备份，完成后 Win顺 会重启" : "Downloading the backup; Win顺 restarts when it is here"),
+            return {winshun::effect::notify(zh ? "正在删除这份备份…" : "Removing the backup…"),
+                winshun::effect::replace(rows(m_queryText)), winshun::effect::keep()};
+        }
+        if (what == "save") {
+            m_save = wanted;
+            m_cv.notify_all();
+            return {winshun::effect::notify(zh ? "正在下载到「下载」文件夹…" : "Downloading into Downloads…"), winshun::effect::keep()};
+        }
+        if (what == "restore") {
+            // Win顺 asks what of it to take (its settings page): the question is its.
+            m_restore = wanted;
+            m_cv.notify_all();
+            return {winshun::effect::notify(zh ? "正在下载备份，下载完在设置里选要恢复的内容"
+                                               : "Downloading the backup; then choose in the settings what of it to restore"),
                 winshun::effect::hide()};
         }
         return {winshun::effect::keep()};
@@ -234,22 +303,23 @@ private:
 
     bool configured(const std::string& key) const { return key == "webdav" ? m_config.webdav() : m_config.github(); }
 
-    // "Restore this one?": the backup asked about and the way back. The way
+    // "Remove this one?": the backup asked about and the way back. The way
     // back is where the keyboard lands (the row it was on is gone), so a
-    // second Enter by habit restores nothing.
+    // second Enter by habit removes nothing.
     Items askingRows() const
     {
         const bool zh = m_zh;
         const auto parsed = cb::parseName(m_asking->name);
         const std::string when = parsed ? parsed->when : m_asking->name;
+        const std::string label = m_asking->place == "webdav" ? "WebDAV" : "GitHub";
         Items confirm;
-        confirm.push_back(Item("confirm", zh ? "恢复 " + when + " 的备份？" : "Restore the backup of " + when + "?",
-            zh ? "Enter 确认：现在的设置先在这台电脑上存一份，然后 Win顺 重启，换成这份备份"
-               : "Enter confirms: the settings of now are saved on this computer first, then Win顺 restarts with this backup")
-            .withIcon("ph:clock-counter-clockwise")
-            .withData(Json::Object {{"do", "restore"}, {"place", m_asking->place}, {"name", m_asking->name}, {"sha", m_asking->sha}})
-            .withActions({{"restore", zh ? "确认恢复" : "Restore", "Enter"}}));
-        confirm.push_back(Item("back", zh ? "不恢复" : "Do not restore", zh ? "Enter 回到列表" : "Enter goes back to the list")
+        confirm.push_back(Item("confirm", zh ? "删除 " + when + " 的备份？" : "Remove the backup of " + when + "?",
+            zh ? "Enter 确认：从 " + label + " 删掉这份备份，删了找不回来"
+               : "Enter confirms: the backup is removed from " + label + " for good")
+            .withIcon("ph:trash")
+            .withData(Json::Object {{"do", "remove"}, {"place", m_asking->place}, {"name", m_asking->name}, {"sha", m_asking->sha}})
+            .withActions({{"remove", zh ? "确认删除" : "Remove", "Enter"}}));
+        confirm.push_back(Item("back", zh ? "不删除" : "Do not remove", zh ? "Enter 回到列表" : "Enter goes back to the list")
             .withIcon("ph:arrow-u-up-left").withData(Json::Object {{"do", "back"}})
             .withActions({{"back", zh ? "返回" : "Back", "Enter"}}));
         return confirm;
@@ -286,6 +356,10 @@ private:
             const std::string label = std::string(key) == "webdav" ? "WebDAV" : "GitHub";
             const Json data = Json::Object {{"do", "backup"}};
             const std::string again = zh ? "Enter 立即备份" : "Enter backs up now";
+            // How many there are (GitHub #502), once they were read.
+            const std::string count = !place.listed ? std::string()
+                : zh ? " · 云端 " + std::to_string(place.backups.size()) + " 份"
+                     : " · " + std::to_string(place.backups.size()) + (place.backups.size() == 1 ? " backup" : " backups") + " there";
             if (m_working && m_busyPlace == key) {
                 items.push_back(Item(std::string("status:") + key, label + " · " + m_busyText).withIcon("ph:cloud-arrow-up").invalid());
             } else if (!place.error.empty()) {
@@ -293,12 +367,14 @@ private:
                     place.error + (zh ? " · Enter 再试一次" : " · Enter tries again")).withIcon("ph:cloud-warning").withData(data)
                     .withActions({{"backup", zh ? "再试一次" : "Try again", "Enter"}}));
             } else if (const auto last = cb::parseName(place.name)) {
-                items.push_back(Item(std::string("status:") + key, label + (zh ? " · 已备份（" + last->when + "）" : " · backed up (" + last->when + ")"),
+                items.push_back(Item(std::string("status:") + key,
+                    label + (zh ? " · 已备份（" + last->when + "）" : " · backed up (" + last->when + ")") + count,
                     again + (m_config.automatic ? (zh ? " · 设置变了会自动备份" : " · changed settings are backed up by themselves")
                                                 : (zh ? " · 自动备份关着" : " · automatic backup is off")))
                     .withIcon("ph:cloud-check").withData(data).withActions({{"backup", zh ? "立即备份" : "Back up now", "Enter"}}));
             } else {
-                items.push_back(Item(std::string("status:") + key, label + (zh ? " · 还没有备份过" : " · no backup yet"), again)
+                items.push_back(Item(std::string("status:") + key,
+                    label + (place.listed && !place.backups.empty() ? count : zh ? " · 还没有备份过" : " · no backup yet"), again)
                     .withIcon("ph:cloud").withData(data).withActions({{"backup", zh ? "立即备份" : "Back up now", "Enter"}}));
             }
             reading = reading || (!place.listed && place.error.empty());
@@ -325,13 +401,17 @@ private:
             std::string subtitle = row.label;
             if (row.backup.size >= 0)
                 subtitle += " · " + sizeText(row.backup.size);
-            subtitle += zh ? " · Enter 恢复这份备份" : " · Enter restores this backup";
+            subtitle += zh ? " · Enter 恢复 · Ctrl+Enter 存到本机 · Shift+Enter 删除"
+                           : " · Enter restores · Ctrl+Enter saves to this PC · Shift+Enter removes";
             if (!text.empty() && title.find(text) == std::string::npos && subtitle.find(text) == std::string::npos)
                 continue;
+            // The order makes the keys (Enter, Ctrl+Enter, Shift+Enter: the
+            // action's id says which); the data is the backup.
             items.push_back(Item("backup:" + row.place + ":" + row.backup.name, title, subtitle)
                 .withIcon("ph:clock-counter-clockwise")
-                .withData(Json::Object {{"do", "ask"}, {"place", row.place}, {"name", row.backup.name}, {"sha", row.backup.sha}})
-                .withActions({{"ask", zh ? "恢复" : "Restore", "Enter"}}));
+                .withData(Json::Object {{"do", "restore"}, {"place", row.place}, {"name", row.backup.name}, {"sha", row.backup.sha}})
+                .withActions({{"restore", zh ? "恢复" : "Restore", "Enter"}, {"save", zh ? "存到本机" : "Save to this PC", "Ctrl+Enter"},
+                    {"ask", zh ? "删除" : "Remove", "Shift+Enter"}}));
         }
         if (reading && backups.empty())
             items.push_back(Item("reading", zh ? "正在读取云端的备份…" : "Reading the backups in the cloud…").withIcon("ph:cloud").invalid());
@@ -342,11 +422,15 @@ private:
 
     void work()
     {
+        // The shell selects a saved backup in File Explorer from here.
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         std::unique_lock lock(m_mutex);
         for (;;) {
-            m_cv.wait_until(lock, m_nextAuto, [this] { return m_stop || m_restore || m_wantNow || m_wantList || Clock::now() >= m_nextAuto; });
+            m_cv.wait_until(lock, m_nextAuto, [this] {
+                return m_stop || m_restore || m_save || m_remove || m_wantNow || m_wantList || Clock::now() >= m_nextAuto;
+            });
             if (m_stop)
-                return;
+                break;
             const cb::Settings config = m_config;
             const bool zh = m_zh;
             if (m_restore) {
@@ -355,6 +439,18 @@ private:
                 m_working = true;
                 lock.unlock();
                 restore(config, zh, wanted);
+            } else if (m_save) {
+                const Wanted wanted = *m_save;
+                m_save.reset();
+                m_working = true;
+                lock.unlock();
+                save(config, zh, wanted);
+            } else if (m_remove) {
+                const Wanted wanted = *m_remove;
+                m_remove.reset();
+                m_working = true;
+                lock.unlock();
+                remove(config, zh, wanted);
             } else if (m_wantNow || Clock::now() >= m_nextAuto) {
                 const bool manual = m_wantNow;
                 m_wantNow = false;
@@ -383,6 +479,9 @@ private:
             publishStatus();
             lock.lock();
         }
+        lock.unlock();
+        if (SUCCEEDED(com))
+            ::CoUninitialize();
     }
 
     std::vector<std::unique_ptr<cb::Target>> targets(const cb::Settings& config, bool zh) const
@@ -406,15 +505,19 @@ private:
         publishStatus();
     }
 
-    // The line on the plugin's card in the settings (winshun/status), with
-    // 测试连接 (GitHub #495: an address or a password typed in, and nothing
-    // said whether it works until a backup was due): each place set up, and
-    // whether it was reached the last time it was tried. Said when it changed.
+    // The line on the plugin's card in the settings (winshun/status): each
+    // place set up, whether it was reached the last time it was tried, and
+    // how many backups it has, the newest when (GitHub #502). Its buttons:
+    // 立即备份, and 测试连接 (GitHub #495: an address or a password typed
+    // in, and nothing said whether it works until a backup was due) until
+    // every place was reached, then 查看备份: the list in the launcher (a
+    // button's setQuery, Win顺 0.54.0's statusLinks). Said when it changed.
     void publishStatus()
     {
         std::string text;
         std::string tone = "idle";
         std::vector<std::pair<std::string, std::string>> buttons;
+        const bool showsList = capabilities()["statusLinks"].toBool();
         const std::lock_guard said(m_statusMutex);
         {
             const std::lock_guard lock(m_mutex);
@@ -437,6 +540,13 @@ private:
                         failed = true;
                     } else if (place.listed) {
                         text += label(key) + (zh ? " 连接正常" : " reached");
+                        const auto newest = place.backups.empty() ? std::nullopt : cb::parseName(place.backups.front().name);
+                        const std::string count = std::to_string(place.backups.size());
+                        if (place.backups.empty())
+                            text += zh ? " · 还没有备份" : " · no backup yet";
+                        else if (newest)
+                            text += zh ? " · " + count + " 份备份，最新 " + newest->when
+                                       : " · " + count + (place.backups.size() == 1 ? " backup" : " backups") + ", the newest " + newest->when;
                     } else {
                         text += label(key) + (zh ? " 还没有连接过" : " not tried yet");
                         reached = false;
@@ -444,7 +554,11 @@ private:
                 }
                 if (!text.empty()) {
                     tone = failed ? "error" : reached ? "ok" : "idle";
-                    buttons.push_back({"test", zh ? "测试连接" : "Test connection"});
+                    buttons.push_back({"backup", zh ? "立即备份" : "Back up now"});
+                    if (reached && !failed && showsList)
+                        buttons.push_back({"list", zh ? "查看备份" : "Show backups"});
+                    else
+                        buttons.push_back({"test", zh ? "测试连接" : "Test connection"});
                 }
             }
         }
@@ -639,7 +753,9 @@ private:
                 return tell(outcome.error);
             if (!writeFile(restoreFile(), bytes))
                 return tell(zh ? "备份存不到这台电脑上" : "The backup could not be saved on this computer");
-            // Win顺 checks it, keeps what there is now and restarts with it.
+            // Win顺 checks it and shows it on its settings page, where the
+            // user chooses what of it to take (0.54.0; before, it restarted
+            // with all of it). It has its own copy by the time it answers.
             const Json answer = tool("backup_restore", Json::Object {{"file", restoreFile()}}, &m_stop);
             removeFile(restoreFile());
             if (answer.has("error") && !m_stop)
@@ -647,6 +763,61 @@ private:
             return;
         }
         tell(zh ? "这个备份所在的地方已经不在设置里了" : "The place of this backup is no longer in the settings");
+    }
+
+    // A backup copied into Downloads, as it is in the cloud (GitHub #502): to
+    // keep one the cloud's limit would remove, or to restore it from the
+    // settings page later.
+    void save(const cb::Settings& config, bool zh, const Wanted& wanted)
+    {
+        const auto tell = [&](const std::string& why) {
+            notifyUser(why);
+            toast(zh ? "备份没能存到本机" : "The backup was not saved", why, {winshun::effect::setQuery("cloud ")});
+        };
+        // The file is named after it: only a name of a backup's (the item's
+        // data comes back through Win顺), never a path.
+        if (!cb::parseName(wanted.name))
+            return tell(zh ? "这不是云端的备份" : "This is not a backup in the cloud");
+        for (const auto& target : targets(config, zh)) {
+            if (target->key() != wanted.place)
+                continue;
+            busy(target->key(), zh ? "正在下载备份…" : "Downloading the backup…");
+            std::string bytes;
+            const cb::Outcome outcome = target->download({wanted.name, -1, wanted.sha}, bytes);
+            if (m_stop)
+                return;
+            if (!outcome.ok())
+                return tell(outcome.error);
+            const std::wstring downloads = downloadsFolder();
+            const std::filesystem::path file = freePath(downloads, wanted.name);
+            if (downloads.empty() || !writeFile(winshun::utf8(file.wstring()), bytes))
+                return tell(zh ? "写不进「下载」文件夹" : "Downloads could not be written to");
+            showInFolder(file);
+            notifyUser((zh ? "已存到「下载」：" : "Saved to Downloads: ") + winshun::utf8(file.filename().wstring()));
+            return;
+        }
+        tell(zh ? "这个备份所在的地方已经不在设置里了" : "The place of this backup is no longer in the settings");
+    }
+
+    // One backup removed from the cloud, asked and confirmed in the launcher
+    // (GitHub #502); the list read again after.
+    void remove(const cb::Settings& config, bool zh, const Wanted& wanted)
+    {
+        for (const auto& target : targets(config, zh)) {
+            if (target->key() != wanted.place)
+                continue;
+            busy(target->key(), zh ? "正在删除…" : "Removing…");
+            const cb::Outcome outcome = target->remove({wanted.name, -1, wanted.sha});
+            if (m_stop)
+                return;
+            std::vector<cb::Remote> backups;
+            listed(*target, target->list(backups), backups);
+            if (!outcome.ok())
+                return notifyUser((zh ? "没删掉：" : "Not removed: ") + outcome.error);
+            notifyUser(zh ? "已从 " + target->label() + " 删除这份备份" : "Removed from " + target->label());
+            return;
+        }
+        notifyUser(zh ? "这个备份所在的地方已经不在设置里了" : "The place of this backup is no longer in the settings");
     }
 
     // ---- what was uploaded, kept between runs (m_mutex held) ---------------------------
@@ -686,7 +857,9 @@ private:
     bool m_wantNow = false; // the user asked for a backup
     bool m_wantList = false; // the launcher shows a listing that is old
     std::optional<Wanted> m_restore;
-    std::optional<Wanted> m_asking; // "restore this one?" is shown instead of the list
+    std::optional<Wanted> m_save; // into Downloads
+    std::optional<Wanted> m_remove;
+    std::optional<Wanted> m_asking; // "remove this one?" is shown instead of the list
     Clock::time_point m_askedAt;
     std::string m_queryText; // the words of the last query
     bool m_working = false;

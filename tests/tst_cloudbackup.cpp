@@ -195,7 +195,7 @@ struct Process {
     std::vector<Json> statuses; // winshun/status: the card's line, as it changed
     long long nextId = 1;
 
-    bool start(const QString& dataDir, Json settings)
+    bool start(const QString& dataDir, Json settings, Json capabilities = Json::Object {})
     {
         QObject::connect(&process, &QProcess::readyReadStandardOutput, &process, [this] {
             output += process.readAllStandardOutput();
@@ -220,7 +220,7 @@ struct Process {
         if (!process.waitForStarted())
             return false;
         const long long id = request("initialize", Json::Object {{"locale", "zh"}, {"dataDir", QDir::toNativeSeparators(dataDir).toStdString()},
-            {"settings", std::move(settings)}});
+            {"settings", std::move(settings)}, {"capabilities", std::move(capabilities)}});
         return QTest::qWaitFor([&] { return replies.contains(id); });
     }
 
@@ -240,7 +240,11 @@ struct Process {
         return replies[id]["result"];
     }
     Json rows() { return call("query", Json::Object {{"queryId", nextId}, {"command", "cloud"}, {"text", ""}})["items"]; }
-    Json act(const Json& item) { return call("action", Json::Object {{"command", "cloud"}, {"action", "default"}, {"item", item}}); }
+    // Enter on a row; `action` is one of its other keys' (Ctrl+Enter, Shift+Enter).
+    Json act(const Json& item, const char* action = "default")
+    {
+        return call("action", Json::Object {{"command", "cloud"}, {"action", action}, {"item", item}});
+    }
     // The next tool call of the plugin's, answered with `result` by `answer`.
     bool tool(const std::string& name, const std::function<Json(const Json& arguments)>& answer)
     {
@@ -450,7 +454,12 @@ private slots:
         QVERIFY(cloud.ok());
         QTemporaryDir data;
         QVERIFY(data.isValid());
+        QTemporaryDir downloads; // what 存到本机 writes, instead of the user's Downloads
+        QVERIFY(downloads.isValid());
         Process p;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"WINSHUN_TEST_DOWNLOADS"_s, QDir::toNativeSeparators(downloads.path()));
+        p.process.setProcessEnvironment(environment);
         QVERIFY(p.start(data.path(), Json::Object {{"webdavUrl", cloud.base() + "/dav/WinShun"}, {"webdavUser", "user"},
             {"webdavPassword", "secret"}, {"githubRepo", "me/backups"}, {"githubToken", "token"}, {"githubApi", cloud.base()},
             {"automatic", true}, {"keep", 2}}));
@@ -516,26 +525,18 @@ private slots:
         QCOMPARE(cloud.dav.values(), (QList<QByteArray> {"third"}));
         QCOMPARE(cloud.hub.size(), 2);
 
-        // The rows of the backups; Enter asks first, and only then restores.
+        // GitHub #502: the rows say how many each place has; a backup's row
+        // has three keys. Enter hands it to Win顺 straight away: Win顺 asks
+        // what of it to restore (its settings page), the question is not here.
         QVERIFY(idleRow(p, "status:github").isObject());
         const Json rows = p.rows();
+        QVERIFY2(QString::fromStdString(rowOf(rows, "status:github")["title"].toString()).contains(u"云端 2 份"_s),
+            rowOf(rows, "status:github")["title"].toString().c_str());
+        QVERIFY(QString::fromStdString(rowOf(rows, "status:webdav")["title"].toString()).contains(u"云端 1 份"_s));
         const Json newest = rowOf(rows, "backup:github:");
         QVERIFY(newest.isObject());
-        const Json asked = p.act(newest);
-        const Json confirm = rowOf(asked["effects"].toArray().at(0)["items"], "confirm");
-        QVERIFY(confirm.isObject());
-        QVERIFY(p.tools.empty());
-        // The launcher asking again meanwhile (a rerun) gets the same two
-        // rows, not the list back under the keyboard; "不恢复" brings the list
-        // back, and nothing was restored.
-        QCOMPARE(p.rows().toArray().size(), std::size_t(2));
-        QVERIFY(rowOf(p.rows(), "confirm").isObject());
-        const Json back = p.act(rowOf(p.rows(), "back"));
-        QVERIFY(rowOf(back["effects"].toArray().at(0)["items"], "status:github").isObject());
-        QVERIFY(rowOf(p.rows(), "backup:github:").isObject());
-        QVERIFY(p.tools.empty());
+        QCOMPARE(newest["actions"].toArray().size(), std::size_t(3));
         QVERIFY(p.act(newest).has("effects"));
-        QVERIFY(p.act(confirm).has("effects"));
         QByteArray handed;
         QVERIFY(p.tool("backup_restore", [&](const Json& arguments) {
             QFile file(QString::fromStdString(arguments["file"].toString()));
@@ -546,6 +547,57 @@ private slots:
         QCOMPARE(handed, cloud.hub.value(QByteArray::fromStdString(newest["data"]["name"].toString())));
         QVERIFY(told(u"这不是 Win顺 的备份"_s));
         QTRY_VERIFY(!QFile::exists(data.filePath(u"restore.zip"_s)));
+
+        // Ctrl+Enter: into Downloads (the test's folder) under its own name,
+        // and beside it the second time; nothing restored.
+        const QString newestName = QString::fromStdString(newest["data"]["name"].toString());
+        p.notices.clear();
+        QVERIFY(p.act(newest, "save").has("effects"));
+        QVERIFY(told(u"已存到「下载」"_s));
+        QFile saved(QDir(downloads.path()).filePath(newestName));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), cloud.hub.value(newestName.toUtf8()));
+        saved.close();
+        p.notices.clear();
+        QVERIFY(p.act(newest, "save").has("effects"));
+        QVERIFY(told(newestName.chopped(4) + u" (2).zip"_s));
+        QCOMPARE(QDir(downloads.path()).entryList(QDir::Files).size(), 2);
+        // A name that is not a backup's (the item's data comes back through Win顺).
+        Json stranger = newest;
+        stranger.set("data", Json::Object {{"do", "restore"}, {"place", "github"}, {"name", "..\\..\\evil.zip"}, {"sha", ""}});
+        p.notices.clear();
+        QVERIFY(p.act(stranger, "save").has("effects"));
+        QVERIFY(QTest::qWaitFor([&] { return !p.notices.empty(); }, 15000));
+        QCOMPARE(QDir(downloads.path()).entryList(QDir::Files).size(), 2);
+        QVERIFY(!QFile::exists(QDir(downloads.path()).filePath(u"../../evil.zip"_s)));
+        QVERIFY(p.tools.empty());
+
+        // Shift+Enter asks first. The launcher asking again meanwhile (a rerun)
+        // gets the same two rows, not the list back under the keyboard;
+        // "不删除" brings the list back, and nothing was removed.
+        Json oldest;
+        for (const Json& row : p.rows().toArray()) {
+            if (row["id"].toString().rfind("backup:github:", 0) == 0)
+                oldest = row;
+        }
+        QVERIFY(oldest.isObject() && oldest["id"].toString() != newest["id"].toString());
+        const Json asked = p.act(oldest, "ask");
+        const Json confirm = rowOf(asked["effects"].toArray().at(0)["items"], "confirm");
+        QCOMPARE(confirm["data"]["do"].toString(), std::string("remove"));
+        QCOMPARE(p.rows().toArray().size(), std::size_t(2));
+        const Json back = p.act(rowOf(p.rows(), "back"));
+        QVERIFY(rowOf(back["effects"].toArray().at(0)["items"], "status:github").isObject());
+        QVERIFY(rowOf(p.rows(), "backup:github:").isObject());
+        QCOMPARE(cloud.hub.size(), 2);
+        // Asked again and confirmed: that one is gone, the newest stays, the count follows.
+        QVERIFY(p.act(oldest, "ask").has("effects"));
+        p.notices.clear();
+        QVERIFY(p.act(rowOf(p.rows(), "confirm")).has("effects"));
+        QVERIFY(told(u"已从 GitHub 删除"_s));
+        QCOMPARE(cloud.hub.keys(), (QList<QByteArray> {newestName.toUtf8()}));
+        QCOMPARE(cloud.dav.size(), 1);
+        QVERIFY(QString::fromStdString(idleRow(p, "status:github")["title"].toString()).contains(u"云端 1 份"_s));
+        QVERIFY(p.tools.empty());
 
         // What was uploaded is known after a restart: nothing is sent again.
         QVERIFY(p.call("shutdown", Json::Object {}).isObject());
@@ -559,7 +611,7 @@ private slots:
         }));
         QVERIFY(QTest::qWaitFor([&] { return !again.notices.empty(); }, 15000));
         QVERIFY2(QString::fromStdString(again.notices.back()).contains(u"已经是最新"_s), again.notices.back().c_str());
-        QCOMPARE(cloud.hub.size(), 2);
+        QCOMPARE(cloud.hub.size(), 1);
 
         // A public repository: told, and nothing uploaded.
         cloud.hubPrivate = false;
@@ -614,18 +666,24 @@ private slots:
         const auto press = [&p] {
             return p.call("action", Json::Object {{"command", ""}, {"action", "test"}, {"trigger", "status"}}).isObject();
         };
-        // Set up, not tried: said so, with the button.
+        const auto buttons = [](const Json& status) {
+            std::vector<std::string> ids;
+            for (const Json& button : status["actions"].toArray())
+                ids.push_back(button["id"].toString());
+            return ids;
+        };
+        const std::vector<std::string> backupAndTest {"backup", "test"};
+        // Set up, not tried: said so, with the buttons (GitHub #502: 立即备份 too).
         QVERIFY(toneCame("idle", 0));
-        QCOMPARE(p.statuses.back()["actions"].toArray().size(), std::size_t(1));
-        QCOMPARE(p.statuses.back()["actions"].toArray().at(0)["id"].toString(), std::string("test"));
+        QCOMPARE(buttons(p.statuses.back()), backupAndTest);
         QVERIFY(p.statuses.back()["text"].toString().find("WebDAV") != std::string::npos);
 
-        // A wrong password: the line turns to the error, the button stays.
+        // A wrong password: the line turns to the error, the buttons stay.
         std::size_t seen = p.statuses.size();
         QVERIFY(press());
         QVERIFY(toneCame("error", seen));
         QCOMPARE(p.statuses.back()["tone"].toString(), std::string("error"));
-        QCOMPARE(p.statuses.back()["actions"].toArray().size(), std::size_t(1));
+        QCOMPARE(buttons(p.statuses.back()), backupAndTest);
 
         // The right one typed in: untried again, then reached.
         seen = p.statuses.size();
@@ -637,11 +695,38 @@ private slots:
         QVERIFY(toneCame("ok", seen));
         QCOMPARE(p.statuses.back()["tone"].toString(), std::string("ok"));
         QVERIFY(p.statuses.back()["text"].toString().find("WebDAV") != std::string::npos);
+        // How many are there (none), and still 测试连接: this Win顺 opens no launcher from the card.
+        QVERIFY(QString::fromStdString(p.statuses.back()["text"].toString()).contains(u"还没有备份"_s));
+        QCOMPARE(buttons(p.statuses.back()), backupAndTest);
         // Read only: nothing was put there, and Win顺 was not asked for a backup.
         QVERIFY(std::none_of(cloud.requests.cbegin(), cloud.requests.cend(), [](const QByteArray& r) { return r.startsWith("PUT"); }));
         QVERIFY(p.tools.empty());
         QVERIFY(p.call("shutdown", Json::Object {}).isObject());
         QTRY_COMPARE(p.process.state(), QProcess::NotRunning);
+
+        // A Win顺 whose card buttons can open the launcher (statusLinks): once
+        // reached, 查看备份 instead, which shows the list there.
+        cloud.dav.insert("WinShun-2026-11-12-194703-PC.zip", "first");
+        Process links;
+        QVERIFY(links.start(data.path(), settings("secret"), Json::Object {{"statusLinks", true}}));
+        const auto linksTone = [&links](const std::string& tone) {
+            return QTest::qWaitFor([&] {
+                return std::any_of(links.statuses.begin(), links.statuses.end(), [&](const Json& s) { return s["tone"].toString() == tone; });
+            }, 15000);
+        };
+        QVERIFY(linksTone("idle"));
+        QCOMPARE(buttons(links.statuses.back()), backupAndTest);
+        const Json shown = links.call("action", Json::Object {{"command", ""}, {"action", "test"}, {"trigger", "status"}});
+        QVERIFY(shown.isObject());
+        QVERIFY(linksTone("ok"));
+        QVERIFY2(QString::fromStdString(links.statuses.back()["text"].toString()).contains(u"1 份备份，最新 2026-11-12 19:47"_s),
+            links.statuses.back()["text"].toString().c_str());
+        QCOMPARE(buttons(links.statuses.back()), (std::vector<std::string> {"backup", "list"}));
+        const Json list = links.call("action", Json::Object {{"command", ""}, {"action", "list"}, {"trigger", "status"}});
+        QCOMPARE(list["effects"].toArray().at(0)["type"].toString(), std::string("setQuery"));
+        QCOMPARE(list["effects"].toArray().at(0)["text"].toString(), std::string("cloud "));
+        QVERIFY(links.call("shutdown", Json::Object {}).isObject());
+        QTRY_COMPARE(links.process.state(), QProcess::NotRunning);
     }
 };
 
