@@ -743,6 +743,8 @@ void Launcher::setPluginHost(plugin::Host* host)
     connect(host, &plugin::Host::queryFailed, this, &Launcher::onPluginFailed);
     connect(host, &plugin::Host::progress, this, &Launcher::onPluginProgress);
     connect(host, &plugin::Host::notice, this, [this](const QString&, const QString& text) { flash(text); });
+    // A card's button (获取密钥): an http(s) page, opened as a row's link is.
+    connect(host, &plugin::Host::statusLink, this, [](const QString&, const QString& url) { shell::openUrl(url); });
     connect(host, &plugin::Host::actionDone, this, &Launcher::onPluginActionDone);
 }
 

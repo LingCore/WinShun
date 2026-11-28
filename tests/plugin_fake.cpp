@@ -29,7 +29,8 @@
 //       notify), settingsChanged (remembered), appearance (remembered and
 //       counted: data.appearance, data.looks), shutdown; with --status a
 //       winshun/status after initialize, another after its button's action
-//       ("clear" takes it away). As a translate
+//       ("clear" takes it away, "page" opens an https page, a file and
+//       winshun:settings). As a translate
 //       plugin: "T:<text>" as its copy text with --translate, a row "setup"
 //       with --needs-setup.
 //   --probe
@@ -413,13 +414,22 @@ struct Server {
                 const std::string action = params["action"].toString();
                 const std::string title = params["item"]["title"].toString();
                 std::string said = "did " + action + " on " + title;
+                if (params["trigger"].toString() == "status" && action == "page") { // a key's page (statusLinks)
+                    respond(id, json::Value::Object {{"effects", json::Value::Array {
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "https://example.invalid/key"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "file:///C:/Windows/System32/notepad.exe"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "winshun:settings"}}),
+                        json::Value(json::Value::Object {{"type", "notify"}, {"text", "status page"}})}}});
+                    continue;
+                }
                 if (params["trigger"].toString() == "status") { // a button of its winshun/status
                     said = "status " + action;
                     if (action == "clear")
                         notify("winshun/status", {{"text", ""}});
                     else
                         notify("winshun/status", {{"text", "paused 3 / 12"}, {"tone", "idle"}, {"progress", 7}, // out of range: held to 1
-                            {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "clear"}, {"title", "Clear"}})}}});
+                            {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "clear"}, {"title", "Clear"}}),
+                                            json::Value(json::Value::Object {{"id", "page"}, {"title", "Page"}})}}});
                 }
                 if (params.has("files")) {
                     said = "files " + params["trigger"].toString() + ":";

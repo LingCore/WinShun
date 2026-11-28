@@ -3526,6 +3526,15 @@ private slots:
         QCOMPARE(report.progress, 1.0);
         QVERIFY(!notices.contains(u"status resume"_s));
 
+        // A button's link (a key's page, 0.54.0): an http(s) page is opened; a
+        // file or Win顺's own address is not a card button's to open.
+        QStringList links;
+        QObject::connect(f.host.get(), &Host::statusLink, f.host.get(), [&](const QString&, const QString& url) { links.append(url); });
+        f.host->statusAction(spec.id, u"page"_s);
+        QVERIFY(QTest::qWaitFor([&] { return notices.contains(u"status page"_s); }, 5000));
+        QCOMPARE(links, QStringList {u"https://example.invalid/key"_s});
+        QCOMPARE(changes, 2); // the same report still
+
         f.host->statusAction(spec.id, u"clear"_s); // an empty text: nothing to show
         QVERIFY(QTest::qWaitFor([&] { return changes == 3; }, 5000));
         QVERIFY(!f.host->state(spec.id).report);
