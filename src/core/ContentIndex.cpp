@@ -10,7 +10,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 
 #include <windows.h>
 
@@ -401,6 +400,13 @@ public:
         m_ok = m_file.open(QIODevice::WriteOnly) && put(&placeholder, sizeof placeholder)
             && put(prints.data(), prints.size() * sizeof(Print)) && put(listed.data(), listed.size_bytes());
     }
+    ~SegmentWriter()
+    {
+        if (!m_finished)
+            m_file.remove(); // no part of a segment under a segment's name (but after a crash)
+    }
+    SegmentWriter(const SegmentWriter&) = delete;
+    SegmentWriter& operator=(const SegmentWriter&) = delete;
 
     // Keys ascending; contents ascending (others are dropped). For a segment
     // whose table lists contents themselves.
@@ -467,9 +473,11 @@ public:
         const std::uint64_t end
             = sizeof header + m_printCount * sizeof(Print) + m_listedCount * sizeof(std::uint32_t) + postingBytes;
         constexpr char zeros[8] = {};
-        return put(zeros, static_cast<std::size_t>(aligned8(end) - end))
+        m_finished = put(zeros, static_cast<std::size_t>(aligned8(end) - end))
             && put(m_blocks.data(), m_blocks.size() * sizeof(SegmentBlock)) && put(&sentinel, sizeof sentinel)
-            && put(m_table.data(), m_table.size()) && m_file.seek(0) && put(&header, sizeof header) && m_file.commit();
+            && put(m_table.data(), m_table.size()) && m_file.seek(0) && put(&header, sizeof header) && m_file.flush();
+        m_file.close();
+        return m_finished;
     }
 
 private:
@@ -487,7 +495,13 @@ private:
         m_buffer.clear();
     }
 
-    QSaveFile m_file;
+    // A new file of its own, which nothing refers to until it is whole; not
+    // a QSaveFile, which waits for the disk to have it. Most segments are
+    // merged away before a snapshot names any; serialize() sees to the ones
+    // it names (Segment::makeDurable). Waiting for each held a first build's
+    // reads back: about 20 ms a segment, one segment at a time.
+    QFile m_file;
+    bool m_finished = false;
     std::uint32_t m_contentBegin;
     std::uint32_t m_contentEnd;
     std::uint32_t m_level;
@@ -1341,7 +1355,8 @@ bool ExtensionFilter::matches(std::string_view name, std::size_t extLength) cons
 
 class ContentIndex::Segment {
 public:
-    static std::shared_ptr<const Segment> open(const QString& path, std::uint64_t number);
+    // `written`: just now (SegmentWriter), so maybe in the system's cache alone.
+    static std::shared_ptr<const Segment> open(const QString& path, std::uint64_t number, bool written = false);
     ~Segment()
     {
         if (m_view)
@@ -1352,6 +1367,10 @@ public:
 
     std::uint64_t number() const noexcept { return m_number; }
     std::uint64_t bytes() const noexcept { return m_size; }
+    // On the disk, as a segment a snapshot names must be: one written is
+    // flushed to it, once. Called by the one thread that saves snapshots.
+    bool durable() const noexcept { return m_durable.load(std::memory_order_acquire); }
+    void makeDurable() const;
     std::uint64_t grams() const noexcept { return m_header.keyCount; }
     std::uint64_t postingBytes() const noexcept { return m_header.postingBytes; }
     ContentId contentBegin() const noexcept { return m_header.contentBegin; }
@@ -1452,6 +1471,8 @@ private:
     static void readEntry(NumberReader& r, Entry& e, std::uint64_t& posting) noexcept;
 
     std::uint64_t m_number;
+    std::wstring m_path; // to flush it, while it is not durable
+    mutable std::atomic<bool> m_durable {true};
     win32::UniqueHandle m_file;
     win32::UniqueHandle m_mapping;
     void* m_view = nullptr;
@@ -1464,12 +1485,18 @@ private:
     const std::uint8_t* m_table = nullptr;
 };
 
-std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(const QString& path, std::uint64_t number)
+std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(
+    const QString& path, std::uint64_t number, bool written)
 {
     std::shared_ptr<Segment> s(new Segment(number));
-    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
-    s->m_file.reset(::CreateFileW(win32::longPath(native).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+    const std::wstring native = win32::longPath(QDir::toNativeSeparators(path).toStdWString());
+    // Shared for writing too: makeDurable() opens it so, for a moment.
+    s->m_file.reset(::CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (written) {
+        s->m_path = native;
+        s->m_durable.store(false, std::memory_order_relaxed);
+    }
     LARGE_INTEGER size {};
     if (!s->m_file.valid() || !::GetFileSizeEx(s->m_file.get(), &size)
         || size.QuadPart < static_cast<LONGLONG>(sizeof(SegmentHeader)))
@@ -1504,6 +1531,20 @@ std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(const Q
     if (!s->validate())
         return nullptr;
     return s;
+}
+
+void ContentIndex::Segment::makeDurable() const
+{
+    if (durable())
+        return;
+    // FlushFileBuffers wants a handle that may write. A disk that cannot
+    // flush is not asked again (QSaveFile did not mind either).
+    const win32::UniqueHandle file(::CreateFileW(m_path.c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file.valid() || !::FlushFileBuffers(file.get()))
+        qWarning("WinShun: segment %llu of the content index could not be flushed to the disk (error %lu)",
+            static_cast<unsigned long long>(m_number), ::GetLastError());
+    m_durable.store(true, std::memory_order_release);
 }
 
 // Every lookup stays inside the file, whatever it holds: the table is read
@@ -2531,7 +2572,7 @@ bool ContentIndex::flush(std::unique_lock<std::shared_mutex>& lock)
     SegmentWriter writer(path, begin, end, 0, prints);
     for (const EncodedKeys& e : encoded)
         writer.add(e);
-    auto segment = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto segment = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     lock.lock();
     m_flushing = false;
@@ -2719,7 +2760,7 @@ bool ContentIndex::mergeTail(std::size_t count)
     SegmentWriter writer(path, segments.front()->contentBegin(), segments.back()->contentEnd(), level, prints);
     forEachKey(segments, {}, 0, std::numeric_limits<grams::Key>::max(),
         [&](grams::Key key, const std::vector<ContentId>& contents) { writer.add(key, contents); });
-    auto merged = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     // The same segments must still be there, side by side: clear() may have
@@ -3012,7 +3053,7 @@ bool ContentIndex::merge(int threads)
             readyChanged.notify_all();
         }
     } // joins
-    auto merged = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     const std::size_t inMemory = m_memory.size() + (m_writing ? m_writing->size() : 0); // what it took, unless more came
@@ -3208,6 +3249,18 @@ private:
 //   printCount:u32 (offset:u64 high:u64 low:u32)[]   the texts' fingerprints (textWithPrint)
 std::vector<char> ContentIndex::serialize(const std::vector<EntryId>& newIds, std::vector<std::uint64_t>& segments) const
 {
+    // The segments it names on the disk first (SegmentWriter does not wait
+    // for that): outside the lock, but for one written meanwhile.
+    std::vector<std::shared_ptr<const Segment>> written;
+    {
+        std::shared_lock lock(m_mutex);
+        for (const auto& s : m_segments) {
+            if (!s->durable())
+                written.push_back(s);
+        }
+    }
+    for (const auto& s : written)
+        s->makeDurable();
     std::shared_lock lock(m_mutex);
     Blob b;
     b.put(kStateVersion);
@@ -3216,6 +3269,7 @@ std::vector<char> ContentIndex::serialize(const std::vector<EntryId>& newIds, st
     b.put(static_cast<std::uint32_t>(m_segments.size()));
     segments.clear();
     for (const auto& s : m_segments) {
+        s->makeDurable();
         b.put(s->number());
         segments.push_back(s->number());
     }
@@ -3416,7 +3470,7 @@ bool ContentIndex::relocate(QString directory)
     std::vector<std::shared_ptr<const Segment>> reopened;
     reopened.reserve(m_segments.size());
     for (const auto& s : m_segments) {
-        auto segment = Segment::open(segmentPath(directory, s->number()), s->number());
+        auto segment = Segment::open(segmentPath(directory, s->number()), s->number(), !s->durable());
         if (!segment)
             return false;
         reopened.push_back(std::move(segment));
