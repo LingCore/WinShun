@@ -69,7 +69,7 @@
 | 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览和单条快捷键 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框；`Ctrl+G` 转到文件管理器正开着的文件夹 |
 | 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹，可一层层走进子文件夹；在文件列表里直接打字就搜 |
-| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键 |
+| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
 | 🔎 | [任务栏搜索框](docs/使用说明.md#任务栏搜索框) ² | 在 Windows 11 任务栏上放一个 Win顺 的搜索框 |
 | 🤖 | [AI 助手和命令行](docs/使用说明.md#给-ai-助手用mcp) ² | 让 Claude、Cursor 等 AI 搜你的文件（默认只读）；终端里用 `ws` 命令搜 |
 | 🎨 | [外观和备份](docs/使用说明.md#外观设置和备份) | 四种界面风格（含液态玻璃），自选字体与界面大小；设置自动备份，换电脑一键迁移，也可以用云备份插件传到 WebDAV 或 GitHub 私有仓库 |
@@ -202,6 +202,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.55.0**
+
+- ⭐ 插件里常用的功能（截图翻译、贴图、现在小休、全部取消置顶……）可以**像应用一样收藏**，点一下就用，不用记快捷键。
+- 📄 **刚保存的文件按内容几秒就能搜到**，Word 那样改名保存的也一样；🚀 第一次**建索引更快、更省内存**，闲着时少写盘；⏱️ “打开即直达”可以**设延迟**（感谢 hhuimie 的 PR #511）。
+- 🛠️ **修复** 粘贴某些程序复制的文字时 Win顺 闪退（#513）；窗口置顶的列表只剩一个窗口。
+
+详见 [0.55.0 发布说明](docs/release-notes/v0.55.0.md)。
+
 **0.54.0**
 
 - 🔤 字母直达可以设成**一打开就有字母**：搜索框、剪贴板、对话框旁的搜索栏分别打开（感谢 hhuimie 的 PR #508）；⭐ 收藏显示成图标时**最多显示几行**可以自己定。
@@ -224,15 +232,7 @@ winget install LingCore.WinShun
 - 🧠 **设置窗口少占内存**，关掉后内存真的还回去；Windows 内存紧张时闲着的 Win顺 也让出内存（#500）。
 - 🛠️ **改进** 索引服务装不上时给的修复命令改对了（#504）；品牌色彩、轻拟物质感在 125% 下光标不见了（#501）；模糊匹配时猜中的收藏不再排最前；在文件夹里搜到 `pwsh.exe` 按 `Enter` 也开在这个文件夹（#430）。
 
-详见 [0.52.0 发布说明](docs/release-notes/v0.52.0.md)。
-
-**0.51.0**
-
-- 📌 剪贴板可以设成**打开时就钉住**，连着粘贴好几条；💻 在文件夹里打 `cmd`、`wt` 这类终端，按 `Enter` 就**开在这个文件夹里**（#430）。
-- 🔍 **预览里搜的词垫上底色**，第一处所在的行整行衬出（#482）；🖼️ 面板**大图模式可以排序**（#483）；🔌 翻译、按意思找、云备份的卡片上有**“测试连接”**（#495）。
-- 🛠️ **改进** 模糊匹配打 `tim` 先出 TIM；截图打码点一行字更准（#499）；演示时黑板不再变白（#485）；便携版的 Total Commander 关着也能用。
-
-详见 [0.51.0 发布说明](docs/release-notes/v0.51.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.52.0 发布说明](docs/release-notes/v0.52.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -353,7 +353,7 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews and per-entry shortcuts |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog; `Ctrl+G` jumps to the folder open in your file manager |
 | 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders and the folders inside them; type in a file list to search |
-| ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; sort them by name, date, type or size with a click; your own commands too, also in the right-click menu of files, and key combinations pressed by a keyword |
+| ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; sort them by name, date, type or size with a click; your own commands too, also in the right-click menu of files, key combinations pressed by a keyword, and plugins' functions |
 | 🔎 | [Taskbar search box](docs/features.en.md#taskbar-search-box) ² | A WinShun search box on the Windows 11 taskbar |
 | 🤖 | [AI assistants and the command line](docs/features.en.md#ai-assistants-mcp) ² | Let Claude, Cursor and others search your files (read-only by default); `ws` searches from a terminal |
 | 🎨 | [Looks and backup](docs/features.en.md#looks-and-settings) | Four interface styles (including Liquid Glass), your font and interface size; settings backups and migration, to WebDAV or a private GitHub repository with the Cloud Backup plugin |
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.55.0**
+
+- ⭐ A plugin's everyday functions (translate a screenshot, pin, take a short break now, clear always-on-top…) can be **kept as favorites like apps**, a click away with no hotkey to remember.
+- 📄 **Just-saved files are found by their text within seconds**, saved Word's way by a rename too; 🚀 the **first index builds faster with less memory**, and an idle PC writes less; ⏱️ letters on open can **wait a moment** (thanks to hhuimie's PR #511).
+- 🛠️ **Fixed** a crash when pasting text some programs copy (#513); Always on top listing just one window.
+
+See the [0.55.0 release notes](docs/release-notes/v0.55.0.md).
+
 **0.54.0**
 
 - 🔤 Letter jump can **show the letters as a window opens**: the search box, the clipboard and the bar beside file dialogs, each on its own (thanks to hhuimie's PR #508); ⭐ choose **how many lines of favorite icons** show.
@@ -508,15 +516,7 @@ See the [0.53.0 release notes](docs/release-notes/v0.53.0.md).
 - 🧠 **The settings window takes less memory** and really gives it back when closed; an idle WinShun gives memory back while Windows is short of it (#500).
 - 🛠️ **Improved** the commands offered when the index service cannot be installed now fix it (#504); the caret shows again in Brand colours and Soft tactile at 125 % (#501); a favorite only guessed by fuzzy matching is not put first; `Enter` on `pwsh.exe` found while typing in a folder opens it there (#430).
 
-See the [0.52.0 release notes](docs/release-notes/v0.52.0.md).
-
-**0.51.0**
-
-- 📌 The clipboard can **open pinned**, for pasting several entries in a row; 💻 typing `cmd`, `wt` and the like in a folder, `Enter` **opens the terminal in that folder** (#430).
-- 🔍 **Searched words get a fill in the preview**, the first one's line a band (#482); 🖼️ the panel's **large icons can be ordered** (#483); 🔌 Translate, Search by meaning and Cloud backup have **Test connection** on their cards (#495).
-- 🛠️ **Improved** `tim` with fuzzy matching finds TIM first; a click to hide a line of text in a capture is surer (#499); the presenter's black board stays black (#485); a portable Total Commander works while closed.
-
-See the [0.51.0 release notes](docs/release-notes/v0.51.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.52.0 release notes](docs/release-notes/v0.52.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
