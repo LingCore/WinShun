@@ -555,9 +555,10 @@ void UsnApplier::apply(std::span<const ntfs::UsnRecord> records, std::stop_token
         // (seconds, from a hard disk), and name searches would wait for this
         // lock all that time. The caller's journal lock keeps the ids as they
         // are meanwhile (no compaction).
-        if (!m_written.empty()) {
-            m_onWritten(m_written);
+        if (!m_written.empty() || !m_closed.empty()) {
+            m_onWritten(m_written, m_closed);
             m_written.clear();
+            m_closed.clear();
         }
         if (!m_toRead.empty())
             readTimes();
@@ -647,17 +648,28 @@ void UsnApplier::applyOne(const ntfs::UsnRecord& r, std::vector<Crawler::Root>& 
         m_oldNames.erase(old);
 }
 
+// A record's reasons are those of the file's whole open session so far: a
+// close after a write, or after the file got its name here, is the record
+// that ends one. Many programs save by writing another file and renaming it
+// over this one: no write is ever recorded under this name.
 void UsnApplier::noteWritten(const ntfs::UsnRecord& r)
 {
-    if (!m_onWritten || !(r.reason & kDataReasons) || (r.reason & USN_REASON_FILE_DELETE)
+    constexpr std::uint32_t kNamed = USN_REASON_FILE_CREATE | USN_REASON_RENAME_NEW_NAME;
+    const bool written = r.reason & kDataReasons;
+    const bool closed = (r.reason & USN_REASON_CLOSE) && (r.reason & (kDataReasons | kNamed));
+    if (!m_onWritten || !(written || closed) || (r.reason & USN_REASON_FILE_DELETE)
         || (r.attributes & FILE_ATTRIBUTE_DIRECTORY))
         return;
     const EntryId parent = m_index.folderByRecord(m_root, ntfs::recordOf(r.parent));
     if (parent == kNoEntry)
         return; // outside the index
     const EntryId id = find(parent, wtf8::fromUtf16(r.name));
-    if (id != kNoEntry && !m_index.scan(id).isDir())
+    if (id == kNoEntry || m_index.scan(id).isDir())
+        return;
+    if (written)
         m_written.push_back(id);
+    if (closed)
+        m_closed.push_back(id);
 }
 
 // The journal says when each change was made: when the file was written,

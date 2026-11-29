@@ -2177,31 +2177,39 @@ ContentIndex::Lookup ContentIndex::lookup(const ContentPattern& pattern) const
     return out;
 }
 
-void ContentIndex::markChanged(std::span<const EntryId> entries)
+void ContentIndex::markChanged(std::span<const EntryId> written, std::span<const EntryId> closed)
 {
-    if (entries.empty())
+    if (written.empty() && closed.empty())
         return;
-    std::function<void()> listener;
+    ChangeListener listener;
+    std::vector<EntryId> toRead;
     {
         std::unique_lock lock(m_mutex);
-        const std::uint64_t sequence = m_changeSequence.fetch_add(1) + 1;
-        bool any = false;
-        for (const EntryId e : entries) {
-            if (m_reads > 0)
-                m_changedWhileReading[e] = sequence;
+        if (!written.empty()) {
+            const std::uint64_t sequence = m_changeSequence.fetch_add(1) + 1;
+            for (const EntryId e : written) {
+                if (m_reads > 0)
+                    m_changedWhileReading[e] = sequence;
+                const DocId d = findDoc(e);
+                if (d == kNoDoc || (m_docState[d] & kDirty))
+                    continue;
+                m_docState[d] |= kDirty;
+                m_changed = true;
+            }
+        }
+        // A file renamed with its content as it was keeps its document, and
+        // is not read again.
+        for (const EntryId e : closed) {
             const DocId d = findDoc(e);
             if (d == kNoDoc || (m_docState[d] & kDirty))
-                continue;
-            m_docState[d] |= kDirty;
-            any = true;
+                toRead.push_back(e);
         }
-        if (!any)
+        if (toRead.empty())
             return;
-        m_changed = true;
         listener = m_listener;
     }
     if (listener)
-        listener();
+        listener(toRead);
 }
 
 void ContentIndex::markUnsure(const std::function<bool(EntryId)>& which)
@@ -2287,7 +2295,7 @@ void ContentIndex::clear()
     m_changed = true;
 }
 
-void ContentIndex::setChangeListener(std::function<void()> listener)
+void ContentIndex::setChangeListener(ChangeListener listener)
 {
     std::unique_lock lock(m_mutex);
     m_listener = std::move(listener);

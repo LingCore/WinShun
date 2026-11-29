@@ -402,6 +402,13 @@ private:
     std::array<Slot, 4096> m_cache {};
 };
 
+// The files a pass reads, as far as their names and flags tell (plan(), readsAny()).
+ContentFilter filterOf(const ContentIndexer::Options& options)
+{
+    return {ExtensionFilter(options.documents ? options.extensions + documentExtensions() : options.extensions),
+        options.includeLowPriority};
+}
+
 } // namespace
 
 ContentIndexer::ContentIndexer(std::shared_ptr<ContentIndex> content, Source source, Options options, Timing timing)
@@ -409,8 +416,12 @@ ContentIndexer::ContentIndexer(std::shared_ptr<ContentIndex> content, Source sou
     , m_source(std::move(source))
     , m_timing(timing)
     , m_options(std::move(options))
+    , m_filter(std::make_shared<const ContentFilter>(filterOf(m_options)))
 {
-    m_content->setChangeListener([this] { wake(); });
+    m_content->setChangeListener([this](std::span<const EntryId> toRead) {
+        if (readsAny(toRead))
+            wake();
+    });
     m_thread = std::jthread([this](std::stop_token stop) { run(stop); });
 }
 
@@ -454,6 +465,7 @@ void ContentIndexer::setOptions(Options options)
         if (!options.enabled)
             m_content->clear();
         m_options = std::move(options);
+        m_filter = std::make_shared<const ContentFilter>(filterOf(m_options));
         m_optionsChanged = true;
     }
     m_cv.notify_all();
@@ -500,6 +512,24 @@ void ContentIndexer::wake()
         m_woken = true;
     }
     m_cv.notify_all();
+}
+
+bool ContentIndexer::readsAny(std::span<const EntryId> files)
+{
+    std::shared_ptr<const ContentFilter> filter;
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_options.enabled)
+            return false;
+        filter = m_filter;
+    }
+    const std::shared_ptr<FileIndex> index = m_source.index ? m_source.index() : nullptr;
+    if (!index)
+        return false;
+    const auto lock = index->readLock();
+    return std::ranges::any_of(files, [&](EntryId id) {
+        return id < index->slotCount() && filter->accepts(*index, index->scan(id));
+    });
 }
 
 void ContentIndexer::volumesChanged()
@@ -625,6 +655,8 @@ void ContentIndexer::run(std::stop_token stop)
     }
     if (stop.stop_requested())
         return;
+    // When the last pass woken by files to read started (Timing::gather).
+    std::optional<std::chrono::steady_clock::time_point> lastWoken;
     for (;;) {
         Options options;
         {
@@ -657,10 +689,26 @@ void ContentIndexer::run(std::stop_token stop)
             continue;
         }
         m_cv.wait_for(lock, stop, m_timing.interval, [this] { return m_woken || m_optionsChanged; });
-        if (m_woken && !m_optionsChanged) // let more changes gather
-            m_cv.wait_for(lock, stop, m_timing.gather, [this] { return m_optionsChanged; });
+        const bool woken = m_woken && !m_optionsChanged;
+        if (woken) {
+            // Until no more files to read have come for a while (Timing).
+            const auto now = std::chrono::steady_clock::now();
+            const auto most = now + m_timing.gather;
+            const auto earliest = lastWoken ? *lastWoken + m_timing.gather : now;
+            for (;;) {
+                m_woken = false;
+                const auto until = std::min(most, std::max(std::chrono::steady_clock::now() + m_timing.settle, earliest));
+                if (!m_cv.wait_until(lock, stop, until, [this] { return m_woken || m_optionsChanged; })
+                    || m_optionsChanged)
+                    break;
+            }
+        }
         if (stop.stop_requested())
             return;
+        if (woken)
+            lastWoken = std::chrono::steady_clock::now();
+        else
+            lastWoken.reset();
     }
 }
 
@@ -684,9 +732,7 @@ std::vector<ContentIndexer::Work> ContentIndexer::findWork(
 ContentIndexer::Plan ContentIndexer::plan(const FileIndex& index, const ContentIndex& content, const Options& options,
     const std::vector<Volume>& volumes, const std::function<bool(EntryId)>& readLately, const std::vector<EntryId>* only)
 {
-    const ContentFilter filter {
-        ExtensionFilter(options.documents ? options.extensions + documentExtensions() : options.extensions),
-        options.includeLowPriority};
+    const ContentFilter filter = filterOf(options);
     const ExtensionFilter documents(documentExtensions()); // read as readFile() reads them
     struct Root {
         EntryId entry;

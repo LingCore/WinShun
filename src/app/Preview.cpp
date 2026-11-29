@@ -13359,6 +13359,18 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     const EntryId uncachedDoc = write(u"pending-match.docx"_s, matchingDoc);
     const EntryId dirtyDoc = write(u"changed.docx"_s, matchingDoc);
     const EntryId missingText = write(u"missing-cache.docx"_s, docx);
+    // Written just now: plain text the indexer has not come to is read by the
+    // automatic search all the same (SearchEngine's kFresh*), a document not.
+    const EntryId freshText = write(u"fresh-note.txt"_s, text);
+    const EntryId freshDoc = write(u"fresh-match.docx"_s, matchingDoc);
+    {
+        const auto lock = files->writeLock();
+        const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+        for (const EntryId id : {freshText, freshDoc}) {
+            files->setModified(id, now);
+            files->setCreated(id, now);
+        }
+    }
     auto content = std::const_pointer_cast<ContentIndex>(index.contentIndex());
     const auto read = ContentIndexer::readFile(QDir::toNativeSeparators(temporary.filePath(u"indexed.txt"_s)).toStdWString(), 0, {}, nullptr);
     doctext::DocText cached;
@@ -13422,6 +13434,8 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     check(u"automatic_defers_uncached_text"_s, !contains(uncachedText));
     check(u"automatic_defers_uncached_document"_s, !contains(uncachedDoc));
     check(u"automatic_defers_changed_document"_s, !contains(dirtyDoc));
+    check(u"automatic_reads_fresh_text"_s, contains(freshText));
+    check(u"automatic_defers_fresh_document"_s, !contains(freshDoc));
     QVariantMap deferred;
     int deferredIndex = -1;
     const QVariantList hints = launcher.leftOutHints();
@@ -13432,7 +13446,7 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
         }
     }
     check(u"offers_content_search"_s, !deferred.isEmpty());
-    check(u"counts_unindexed_changed_and_missing_cache"_s, deferred.value(u"text"_s).toString().contains(u"68"));
+    check(u"counts_unindexed_changed_and_missing_cache"_s, deferred.value(u"text"_s).toString().contains(u"69"));
     const int settled = starts;
     const double idleBefore = cpuMs(GetCurrentProcess());
     wait(2000);
@@ -13448,6 +13462,7 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     check(u"explicit_reads_uncached_text"_s, contains(uncachedText));
     check(u"explicit_reads_uncached_document"_s, contains(uncachedDoc));
     check(u"explicit_reads_changed_document"_s, contains(dirtyDoc));
+    check(u"explicit_reads_fresh_document"_s, contains(freshDoc));
     check(u"explicit_keeps_cached_document"_s, contains(cachedDoc));
     settle(window);
     check(u"explicit_screenshot"_s, saveGrab(window, output.filePath(u"search-workload-content.png"_s)));

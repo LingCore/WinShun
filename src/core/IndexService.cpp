@@ -2372,7 +2372,9 @@ std::unique_ptr<IndexService::Followed> IndexService::follow(std::size_t volume)
     f->crawler = crawler();
     f->reader = m_access.load()->openJournal(v.root, v.serial, position.journalId);
     f->applier = std::make_unique<UsnApplier>(*f->index, *f->crawler, toUtf8(v.root),
-        [content = m_content](std::span<const EntryId> written) { content->markChanged(written); });
+        [content = m_content](std::span<const EntryId> written, std::span<const EntryId> closed) {
+            content->markChanged(written, closed);
+        });
     return f->reader && f->reader->valid() ? std::move(f) : nullptr;
 }
 

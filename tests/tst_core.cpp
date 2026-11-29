@@ -3709,6 +3709,74 @@ private slots:
         }
     }
 
+    // A file saved while Win顺 runs, as the volume's change journal tells of
+    // it: in place, or by writing another file and renaming it over this one
+    // (as Word and many editors save). Its text is in the content index within
+    // seconds (ContentIndexer::Timing::settle), not at the indexer's next look
+    // at every file (Timing::interval). Reads the volume of %TEMP%: opt in,
+    // elevated.
+    void contentFollowsSavesWithLiveJournal_data()
+    {
+        QTest::addColumn<bool>("byRename");
+        QTest::newRow("in place") << false;
+        QTest::newRow("by a rename") << true;
+    }
+
+    void contentFollowsSavesWithLiveJournal()
+    {
+        if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
+            QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
+        QFETCH(bool, byRename);
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+        const auto access = std::make_shared<ntfs::DirectVolumeAccess>();
+        const auto volumes = listLocalVolumes(false, {}, std::vector<std::wstring> {root});
+        QVERIFY(!volumes.empty() && volumes.front().ntfs);
+        if (!access->queryJournal(root, volumes.front().serial))
+            QSKIP("Direct NTFS journal access requires an elevated test process");
+        auto options = walkedOptions(std::nullopt, branchRules(t)); // the test's folder only: no links of the disk to walk
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.volumeAccess = access;
+        options.content.enabled = true;
+        options.content.extensions = {u"wsfresh"_s}; // these files only: no first build of the whole disk
+        options.content.documents = false;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 180'000);
+        const QString path = t + u"\\note.wsfresh"_s;
+        const auto found = [&](const QString& word) {
+            const auto index = service.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*service.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+        const auto write = [](const QString& file, const QByteArray& bytes) {
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QElapsedTimer timer;
+        timer.start();
+        if (byRename) {
+            const QString saved = path + u".tmp"_s;
+            QVERIFY(write(saved, "预算 by a rename"));
+            QVERIFY(::MoveFileExW(reinterpret_cast<LPCWSTR>(saved.utf16()), reinterpret_cast<LPCWSTR>(path.utf16()),
+                MOVEFILE_REPLACE_EXISTING));
+        } else {
+            QVERIFY(write(path, "预算 in place"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(found(u"预算"_s), 30'000);
+        qInfo("saved %s: its text in the content index after %lld ms", byRename ? "by a rename" : "in place",
+            static_cast<long long>(timer.elapsed()));
+        service.shutdown();
+    }
+
     void explicitDirectoryLinksWithLiveMft()
     {
         if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
@@ -7593,17 +7661,31 @@ private slots:
             rec(1007, 100, USN_REASON_FILE_CREATE | USN_REASON_CLOSE, 0x40000 | FILE_ATTRIBUTE_ARCHIVE, u"signed.dll"),
         };
         std::vector<EntryId> written;
-        UsnApplier applier(index, crawler, rootName, [&](std::span<const EntryId> ids) {
+        std::vector<EntryId> closed;
+        UsnApplier applier(index, crawler, rootName, [&](std::span<const EntryId> ids, std::span<const EntryId> done) {
             written.insert(written.end(), ids.begin(), ids.end());
+            closed.insert(closed.end(), done.begin(), done.end());
         });
+        const auto namesOf = [&](const std::vector<EntryId>& ids) {
+            std::vector<std::string> names;
+            for (const EntryId id : ids)
+                names.emplace_back(index.name(id));
+            return names;
+        };
         applier.apply(batch, {});
         QVERIFY(!written.empty());
         QVERIFY(std::all_of(written.begin(), written.end(), [&](EntryId id) { return index.name(id) == "new.txt"; }));
+        // Closed after a write or getting the name: made (empty too), moved
+        // here; not the folders, nor what the index leaves out.
+        QCOMPARE(namesOf(closed), (std::vector<std::string> {"new.txt", "inner.txt", "b.txt", "signed.dll"}));
         written.clear();
+        closed.clear();
         applier.apply(std::vector {rec(1007, 100, USN_REASON_DATA_OVERWRITE | USN_REASON_CLOSE, 0, u"signed.dll"),
-                          rec(1008, 100, USN_REASON_DATA_EXTEND, 0, u"unknown.txt")}, {});
+                          rec(1008, 100, USN_REASON_DATA_EXTEND, 0, u"unknown.txt"),
+                          rec(1007, 100, USN_REASON_CLOSE, 0, u"signed.dll")}, {}); // opened, nothing changed
         QCOMPARE(written.size(), std::size_t {1}); // not the file the index does not have
         QCOMPARE(index.name(written[0]), std::string_view("signed.dll"));
+        QCOMPARE(namesOf(closed), std::vector<std::string> {"signed.dll"});
         const EntryId sub = index.folderByRecord(root, 300);
         QVERIFY(sub != kNoEntry);
         QCOMPARE(index.path(sub), QString::fromStdWString(rootPath + L"\\dst\\Sub2"));
@@ -14975,9 +15057,10 @@ private slots:
         QCOMPARE(knownOf(*content, u"报告"_s), (std::vector<EntryId> {a, b, c}));
         QCOMPARE(matchesOf(*content, u"english"_s), std::vector<EntryId> {b});
 
-        // Written to (the journal says so): read again.
+        // Written to and closed (the journal says so): read again.
         QVERIFY(write(u"a.txt"_s, u"新的内容"_s));
-        content->markChanged(std::vector<EntryId> {a});
+        const EntryId wrote[] {a};
+        content->markChanged(wrote, wrote);
         QVERIFY(waitFor([&] { return matchesOf(*content, u"内容"_s) == std::vector<EntryId> {a}; }));
         QVERIFY(matchesOf(*content, u"合同"_s).empty());
 
@@ -15011,6 +15094,159 @@ private slots:
         options.enabled = false;
         indexer.setOptions(options);
         QCOMPARE(content->stats().documents, std::size_t {0});
+    }
+
+    // A file made and closed (the journal tells of it: ContentIndex::markChanged)
+    // is read once no other has come for Timing::settle, not when the indexer
+    // next looks at every file (Timing::interval); one of a type not read
+    // wakes nothing. Passes woken one after another start Timing::gather apart.
+    void contentIndexerReadsNewFiles()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(QDir::toNativeSeparators(tmp.path())));
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->addRoot(rootName);
+        }
+        const auto make = [&](const QString& name, const QString& text) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0)
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        const EntryId first = make(u"first.txt"_s, u"旧的笔记"_s);
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [] { return true; };
+        ContentIndexer::Options options;
+        options.extensions = {u"txt"_s};
+        using namespace std::chrono_literals;
+        ContentIndexer::Timing timing {0ms, 3s, 1h, 0ms};
+        timing.settle = 50ms;
+        ContentIndexer indexer(content, source, options, timing);
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+        QVERIFY(waitFor([&] { return content->knows(first) && !indexer.reading(); }));
+        const auto closedNow = [&](EntryId id) {
+            const EntryId ids[] {id};
+            content->markChanged(ids, ids);
+        };
+
+        // Not told of: what shows that a pass ran (it reads what changed).
+        const EntryId untold = make(u"untold.txt"_s, u"没人提起"_s);
+        closedNow(make(u"data.bin"_s, u"不读的类型"_s));
+        std::this_thread::sleep_for(400ms);
+        QVERIFY(!content->knows(untold)); // no pass
+
+        const EntryId note = make(u"note.txt"_s, u"新建的会议纪要"_s);
+        closedNow(note);
+        QVERIFY(waitFor([&] { return matchesOf(*content, u"纪要"_s) == std::vector<EntryId> {note}; }));
+        QVERIFY(content->knows(untold));
+
+        const EntryId next = make(u"next.txt"_s, u"第二份纪要"_s);
+        closedNow(next);
+        std::this_thread::sleep_for(1s);
+        QVERIFY(!content->knows(next)); // gather after the pass before
+        QVERIFY(waitFor([&] { return content->knows(next); }));
+    }
+
+    // The automatic content search (全部: Request::contentIndexedOnly) answers
+    // from the content index, but reads the plain-text files written lately
+    // that the indexer has not come to (someone searches right after saving
+    // one; the indexer waits while the search box is open): the newest few. A
+    // copy counts by when it was made. Documents never: an automatic search
+    // starts no WinShunExtract.exe (#153). The rest are counted as left for later.
+    void contentAutoSearchReadsFreshText()
+    {
+        QTemporaryDir tmp;
+        QTemporaryDir store;
+        QVERIFY(tmp.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tmp.path());
+        const QByteArray docx = makeZip({{"[Content_Types].xml", "<Types/>"},
+            {"word/document.xml",
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r>"
+                "<w:t>needle</w:t></w:r></w:p></w:body></w:document>"}});
+        IndexService::Options options;
+        options.content.enabled = false; // no indexer: nothing is handed over, each search reads anew
+        IndexService service(store.path() + u"/index"_s, options);
+        const auto index = service.index();
+        EntryId folder = kNoEntry;
+        {
+            const auto lock = index->writeLock();
+            folder = index->addRoot(top.left(2).toStdString());
+            for (const QString& name : top.mid(3).split(u'\\', Qt::SkipEmptyParts))
+                folder = index->add(folder, name.toStdString(), EntryFlag::Directory);
+        }
+        const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+        const FileTime daysAgo = now - 2 * 24 * 3600;
+        const auto make = [&](const QString& name, const QByteArray& bytes, FileTime modified, FileTime created) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+                return false;
+            const auto lock = index->writeLock();
+            const EntryId id = index->add(folder, name.toStdString(), 0);
+            index->setModified(id, modified);
+            index->setCreated(id, created);
+            return true;
+        };
+        QVERIFY(make(u"fresh.txt"_s, "needle\n", now, now));
+        QVERIFY(make(u"copied.txt"_s, "needle\n", daysAgo, now - 60));
+        QVERIFY(make(u"old.txt"_s, "needle\n", daysAgo, daysAgo));
+        QVERIFY(make(u"fresh.docx"_s, docx, now, now));
+
+        SearchEngine engine(&service);
+        quint64 asked = 0;
+        QStringList found;
+        ContentLeftOut leftOut;
+        bool done = false;
+        QObject::connect(&engine, &SearchEngine::contentResults, this, [&](quint64 id, const SearchResults& rows) {
+            if (id == asked)
+                for (const SearchResult& r : rows)
+                    found.append(r.name);
+        });
+        QObject::connect(&engine, &SearchEngine::contentLeftOut, this, [&](quint64 id, const ContentLeftOut& value) {
+            if (id == asked)
+                leftOut = value;
+        });
+        QObject::connect(&engine, &SearchEngine::contentProgress, this, [&](quint64 id, int, int, bool finished) {
+            if (id == asked && finished)
+                done = true;
+        });
+        const auto search = [&] {
+            SearchEngine::Request request;
+            request.scope = Scope::Content;
+            request.text = u"needle"_s;
+            request.contentExtensions = {u"txt"_s};
+            request.contentIndexedOnly = true;
+            request.contentThreads = 1;
+            found.clear();
+            leftOut = {};
+            done = false;
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 15'000); }();
+            found.sort();
+            return found;
+        };
+        QCOMPARE(search(), (QStringList {u"copied.txt"_s, u"fresh.txt"_s}));
+        QCOMPARE(leftOut.deferred, 2); // old.txt, fresh.docx
+
+        // More than kFreshFiles: the newest are read.
+        for (int i = 0; i < 16; ++i)
+            QVERIFY(make(u"more%1.txt"_s.arg(i, 2, 10, QChar(u'0')), "needle\n", now - 1 - i, now - 1 - i));
+        const QStringList many = search();
+        QCOMPARE(many.size(), qsizetype(16));
+        QVERIFY(many.contains(u"fresh.txt"_s) && many.contains(u"more14.txt"_s));
+        QVERIFY(!many.contains(u"more15.txt"_s) && !many.contains(u"copied.txt"_s));
+        QCOMPARE(leftOut.deferred, 4);
     }
 
     // GitHub #36: after a lost journal every document is to be checked; with

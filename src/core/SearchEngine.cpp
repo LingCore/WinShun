@@ -298,6 +298,13 @@ constexpr int kTypedKeywordScore = 1000; // a web keyword's row: above every app
 constexpr std::size_t kPathsSearched = 200;
 constexpr std::size_t kPathsLed = 3;
 constexpr std::size_t kFirstContentBatch = 8; // the most rows the launcher shows (maxRows in Main.qml)
+// The automatic content search (Request::contentIndexedOnly) reads what the
+// content index has, and of the plain-text files it does not have yet those
+// written in the last kFreshSeconds: kFreshFiles of them at most, the newest
+// first. On a volume the indexer follows, each is handed to the index
+// (ContentIndexer::Intake): the next search knows it.
+constexpr std::int64_t kFreshSeconds = 15 * 60;
+constexpr std::size_t kFreshFiles = 16;
 
 // Request::extensions, as ParsedQuery has them: folded, without the dot.
 std::vector<std::string> foldedExtensions(const QStringList& extensions)
@@ -2854,6 +2861,7 @@ void SearchEngine::runContentSearch(const Job& job)
         bool indexed; // the content index knows it
         FileTime modified; // knownTime: 0 when not known
         bool remote = false; // on a share or in WSL: its text as indexed, the file never opened (GitHub #114)
+        bool fresh = false; // Request::contentIndexedOnly, and read all the same: written lately (kFresh*)
     };
     using ContentSet = SearchEngine::ContentSet;
     const ContentSet set = request.contentSet;
@@ -2941,6 +2949,10 @@ void SearchEngine::runContentSearch(const Job& job)
         std::vector<int> lowPriorityOf(index->chunkCount(), 0);
         std::vector<int> remoteOf(index->chunkCount(), 0);
         std::vector<int> deferredOf(index->chunkCount(), 0);
+        // contentIndexedOnly: those written lately, by when (kFresh*).
+        std::vector<std::vector<std::pair<FileTime, Candidate>>> freshOf(index->chunkCount());
+        const auto freshSince = static_cast<std::int64_t>(QDateTime::currentSecsSinceEpoch()) - kFreshSeconds;
+        const ExtensionFilter documentTypes(documentExtensions());
         std::vector<std::vector<int>> otherTypesOf(index->chunkCount()); // per kind (otherTypes.count()), made when first met
         const bool bounded = request.filter.byTime() || request.filter.bySize(); // the panel's: when written, how large
         scanPool().parallelFor(index->chunkCount(), [&](std::size_t c) {
@@ -3050,6 +3062,22 @@ void SearchEngine::runContentSearch(const Job& job)
                     continue;
                 }
                 if (request.contentIndexedOnly && (!indexed || !lookup.usable)) {
+                    // Written (or made: a copy keeps its time) lately, and not
+                    // read by the indexer yet: it waits while the search box is
+                    // open, and someone may search right after saving. Plain
+                    // text within its size limit only: documents never, as an
+                    // automatic search starts no WinShunExtract.exe (#153).
+                    const FileTime written = std::max(knownTime(index->modified(id)), knownTime(index->created(id)));
+                    const FileSize size = index->size(id);
+                    const std::int64_t most
+                        = request.contentSizeLimits.bytes[ContentSizeLimits::kindOf(name.substr(name.size() - extLength))];
+                    if (lookup.usable && written >= freshSince && written <= until && !documentTypes.matches(name, extLength)
+                        && (size == kUnknownSize || most <= 0 || unpackSize(size) <= static_cast<std::uint64_t>(most))) {
+                        freshOf[c].push_back({written,
+                            {id, static_cast<std::uint8_t>(4 + priorityOf(e, id, inProfile)), false,
+                                byTime ? sortTime(index->modified(id), until) : FileTime {0}, false, true}});
+                        continue;
+                    }
                     ++deferredOf[c];
                     continue;
                 }
@@ -3076,6 +3104,17 @@ void SearchEngine::runContentSearch(const Job& job)
             for (std::size_t t = 0; t < otherTypesOf[c].size(); ++t)
                 otherCounts[t] += otherTypesOf[c][t];
         }
+        // Of the files written lately, the newest: the rest wait for the indexer.
+        std::vector<std::pair<FileTime, Candidate>> fresh;
+        for (const auto& f : freshOf)
+            fresh.insert(fresh.end(), f.begin(), f.end());
+        std::ranges::sort(fresh, [](const auto& a, const auto& b) {
+            return a.first != b.first ? a.first > b.first : a.second.id < b.second.id;
+        });
+        const std::size_t freshRead = std::min(fresh.size(), kFreshFiles);
+        for (std::size_t i = 0; i < freshRead; ++i)
+            candidates.push_back(fresh[i].second);
+        leftOut.deferred += static_cast<int>(fresh.size() - freshRead);
         // The kinds not listed, the most numerous first; the hint names a few.
         std::vector<std::size_t> kinds;
         for (std::size_t t = 0; t < otherCounts.size(); ++t) {
@@ -3268,7 +3307,11 @@ void SearchEngine::runContentSearch(const Job& job)
                     } else {
                         match = scanner.scanFile(path, maxBytes, stale, &overLimit, &unreadable);
                     }
-                    if (unreadable) {
+                    if (unreadable && candidate.fresh) {
+                        // Still held by its writer, most likely: the indexer reads it later.
+                        std::lock_guard lock(largeMutex);
+                        ++leftOut.deferred;
+                    } else if (unreadable) {
                         std::lock_guard lock(largeMutex);
                         ++leftOut.unreadable;
                         if (leftOut.unreadableSamples.size() < 50) leftOut.unreadableSamples.append(QString::fromStdWString(path));

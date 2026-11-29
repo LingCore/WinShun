@@ -127,10 +127,18 @@ public:
         // nothing has been read yet (the first run), no wait. Either way the
         // first pass waits for the file index to be complete (Source::ready).
         std::chrono::milliseconds start {std::chrono::seconds(30)};
-        std::chrono::milliseconds gather {std::chrono::minutes(2)}; // after a change, wait for more
-        std::chrono::milliseconds interval {std::chrono::minutes(15)}; // new files come without a change of an indexed one
+        // Woken by a file to read (wake()): the pass waits until none has come
+        // for `settle` (a program saves several files, a build writes many),
+        // `gather` at most; and passes woken one after another start `gather`
+        // apart, so that files written every few seconds are not read for each.
+        std::chrono::milliseconds gather {std::chrono::minutes(2)};
+        // What no file closed tells (one kept open while written, a folder
+        // moved in from outside the index): looked for this often.
+        std::chrono::milliseconds interval {std::chrono::minutes(15)};
         std::chrono::milliseconds cooldown {std::chrono::minutes(10)}; // a file is read at most this often
         std::chrono::milliseconds report {std::chrono::seconds(30)}; // diagnostics heartbeat; tests shorten it
+        // (gather at most) The files are closed by then: done with by their writers.
+        std::chrono::milliseconds settle {std::chrono::seconds(2)};
     };
 
     ContentIndexer(std::shared_ptr<ContentIndex> content, Source source, Options options, Timing timing = {});
@@ -139,7 +147,7 @@ public:
     ContentIndexer& operator=(const ContentIndexer&) = delete;
 
     void setOptions(Options options);
-    void wake(); // documents turned dirty: read them again a little later
+    void wake(); // files to read (new, or written since read): a pass soon (Timing)
     // What Source::volumes gives changed so that a pass should look now, not
     // after the wait for more changes: a share's contents turned on or off
     // (its documents read, or let go at once; GitHub #114).
@@ -369,6 +377,9 @@ private:
     std::vector<Work> findWork(const FileIndex& index, const Options& options, const std::vector<Volume>& volumes,
         const std::vector<EntryId>* only);
     bool interrupted(std::stop_token stop);
+    // Whether a pass would read any of these files (ContentIndex's listener):
+    // of a type read, as far as their names tell. Takes a read lock of the index.
+    bool readsAny(std::span<const EntryId> files);
     static int documentProcesses() noexcept; // documents read at once, at most
     static std::uint64_t largeDocumentBytes() noexcept; // documents this large are read one at a time
     void tidy(std::size_t added); // merges after `added` files were read (by passes or searches)
@@ -383,6 +394,7 @@ private:
     std::mutex m_mutex;
     std::condition_variable_any m_cv;
     Options m_options;
+    std::shared_ptr<const ContentFilter> m_filter; // the files m_options has read (readsAny)
     bool m_optionsChanged = false;
     bool m_woken = false;
     bool m_passRunning = false;

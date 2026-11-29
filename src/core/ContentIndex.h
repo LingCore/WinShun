@@ -319,16 +319,23 @@ public:
     bool searching() const noexcept { return m_searches.load(std::memory_order_relaxed) > 0; }
 
     // ---- keeping up with the files ---------------------------------------------
-    // These are called with the FileIndex write lock (or read lock) held, so
-    // the ids are current.
-    void markChanged(std::span<const EntryId> entries); // written to (the change journal says so)
+    // The callers keep the ids current (the FileIndex locked, or not compacted).
+    // `written`: their content changed (the change journal says so); their
+    // documents turn dirty. `closed`: done with by their writer after a write
+    // or getting their name (UsnApplier::Written); those with no document or
+    // a dirty one are told to the listener. Not with the FileIndex write lock
+    // held: the listener reads it.
+    void markChanged(std::span<const EntryId> written, std::span<const EntryId> closed = {});
     // Changes went unseen (a journal was lost): check these documents again
     // (cheaply: a file whose size and time are the same is taken as unchanged).
     void markUnsure(const std::function<bool(EntryId)>& which);
     void markEmptyChanged(); // the size limit went up: files that were too large may fit now
     void remap(const FileIndex::Renumber& renumber); // FileIndex::compact
     void clear();
-    void setChangeListener(std::function<void()> listener); // a document turned dirty (journal thread)
+    // Told (on the journal thread, no lock held) of the files markChanged was
+    // told were closed that have no document or a dirty one: to be read.
+    using ChangeListener = std::function<void(std::span<const EntryId> toRead)>;
+    void setChangeListener(ChangeListener listener);
 
     // ---- the indexer ------------------------------------------------------------
     enum class Need : std::uint8_t { None, Check, Read };
@@ -532,7 +539,7 @@ private:
     std::atomic<std::uint64_t> m_epoch {0}; // epoch()
     int m_reads = 0;
     std::unordered_map<EntryId, std::uint64_t> m_changedWhileReading;
-    std::function<void()> m_listener;
+    ChangeListener m_listener;
 
     mutable std::atomic<int> m_searches {0};
     std::atomic<bool> m_changed {false};

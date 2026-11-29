@@ -86,9 +86,11 @@ bool readMftInto(ntfs::RecordSource& source, FileIndex& index, const Crawler& cr
 // a restart, or a read of the MFT) does no harm.
 class UsnApplier {
 public:
-    // Files written to (their content changed) are reported to `written`,
-    // with the write lock held.
-    using Written = std::function<void(std::span<const EntryId>)>;
+    // Told of the files of each batch once its write lock is let go:
+    // `written`, those whose content changed (at the first record that says
+    // so); `closed`, those their writer closed after writing them or giving
+    // them their name (made, renamed or moved here): done with, to be read.
+    using Written = std::function<void(std::span<const EntryId> written, std::span<const EntryId> closed)>;
     UsnApplier(FileIndex& index, const Crawler& crawler, std::string rootName, Written written = {}); // "C:"
 
     // Takes the index's write lock in small batches. Folders moved in from
@@ -137,6 +139,7 @@ private:
     Written m_onWritten;
     std::vector<std::wstring> m_links; // takeLinks()
     std::vector<EntryId> m_written; // of the current batch
+    std::vector<EntryId> m_closed; // the same
     // Of the current batch: items whose times were set (copied or unpacked
     // files keep the original's), and files closed after being written (the
     // journal says nothing about sizes), to be read from the disk.
