@@ -2452,6 +2452,7 @@ ContentIndex::DocId ContentIndex::addDocLocked(
     m_docStamp.push_back(stamp);
     m_docContent.push_back(content);
     m_changed = true;
+    m_added.fetch_add(1, std::memory_order_relaxed);
     return doc;
 }
 

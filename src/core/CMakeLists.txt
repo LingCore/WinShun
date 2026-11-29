@@ -71,6 +71,7 @@ qt_add_library(wscore STATIC
     HotkeySteps.h
     PasteKeys.h
     ShortcutAgain.h
+    SaveDue.h
     Snapshot.cpp Snapshot.h
     RenameCheck.h
     SearchTyping.h

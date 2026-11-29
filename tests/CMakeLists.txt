@@ -1377,6 +1377,12 @@ qt_add_executable(tst_elide tst_elide.cpp ${PROJECT_SOURCE_DIR}/src/app/Elide.cp
 target_include_directories(tst_elide PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_elide PRIVATE Qt6::Gui Qt6::Test)
 
+# When the index is written to its file again: what only a walk brings back
+# within half an hour, what the change journals keep once it is a lot.
+qt_add_executable(tst_savedue tst_savedue.cpp)
+target_include_directories(tst_savedue PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_savedue PRIVATE Qt6::Core Qt6::Test)
+
 # What a click on the "截图已保存" notification shows: file, folder or nothing.
 qt_add_executable(tst_savedfile tst_savedfile.cpp)
 target_include_directories(tst_savedfile PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
@@ -1884,6 +1890,7 @@ set_tests_properties(tst_winshunuri PROPERTIES
 add_test(NAME tst_color COMMAND tst_color)
 add_test(NAME tst_elide COMMAND tst_elide)
 add_test(NAME tst_savedfile COMMAND tst_savedfile)
+add_test(NAME tst_savedue COMMAND tst_savedue)
 add_test(NAME tst_placement COMMAND tst_placement)
 add_test(NAME tst_dragout COMMAND tst_dragout)
 add_test(NAME tst_siteicon COMMAND tst_siteicon)
@@ -1947,7 +1954,7 @@ add_test(NAME tst_clipselect COMMAND tst_clipselect)
 set_tests_properties(tst_clipselect PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # Let ctest find the Qt DLLs without a deploy step.
-set_tests_properties(tst_core tst_service tst_keylistener tst_clipboard tst_favorites tst_backup tst_color tst_elide tst_savedfile tst_placement tst_dragout tst_siteicon tst_ocr tst_tools tst_semantic tst_mcp tst_cli tst_plugin PROPERTIES
+set_tests_properties(tst_core tst_service tst_keylistener tst_clipboard tst_favorites tst_backup tst_color tst_elide tst_savedfile tst_savedue tst_placement tst_dragout tst_siteicon tst_ocr tst_tools tst_semantic tst_mcp tst_cli tst_plugin PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # The in-app update (Updater): the update service's answer, downloads from

@@ -86,6 +86,7 @@ Win顺 在读取任何设置之前按以下优先级确定目录：
 | `app-start` / `app-crash` | `main.cpp` / `CrashRecord` | 启动环境与权限；上次闪退原因/线程/`activity`/调用栈 |
 | `update-check` | `Updater::finishCheck` | 更新服务的回答（版本或失败码）、本机版本、正在安装与否、界面上显示的版本、已跳过的版本；手动检查每次都记，自动检查只在回答变了时记 |
 | `app-message-repeated` | `RepeatFilter` | 10 秒内重复超 3 次的 `WinShun.log` 折叠计数 |
+| `index-save` | `IndexService::saveInBackground` | 运行中每次整份保存索引：原因 `why`（`walked`/`garbage`/`journal`/`documents`，见 `core/SaveDue.h`）、是否写成 `written`、距上次保存 `minutes_since`、期间 USN 日志量 `journal_kb` 与新读文档数 `documents`、耗时 `took_ms`；最多每 30 分钟一条 |
 | `content-*` | `ContentIndexer` | 轮次起止、限速、直读/回退、30 秒吞吐、最久 8 项活动槽、>3 秒慢读（每轮前 8 次） |
 | `ui-font` / `screens` / `graphics` / `graphics-error` / `power` / `fonts-changed` / `font-database-changed` / `text-check` | `DisplayDiagnostics` / `TextCheck` | 字体、屏幕参数、显卡驱动、场景图错误、睡眠与字形自检 |
 | `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
@@ -151,7 +152,7 @@ build\asan\wsfuzz.exe -max_total_time=300
 | 指标 | 参考基线 | 关键条件 |
 |---|---|---|
 | 首次全盘建索引 | **~2.6 s**（4 盘并行 MFT） | 含 4.4 GB C 盘 MFT，不含落盘 |
-| 启动加载 / 保存快照 | 加载 **~0.15 s** + USN 数十 ms；保存 **~0.26 s** | ~329 万项，快照 ~27 MB，30 分钟定期保存 |
+| 启动加载 / 保存快照 | 加载 **~0.15 s** + USN 数十 ms；保存 **~0.26 s** | ~329 万项，快照 ~27 MB，运行中按改动量保存（`core/SaveDue.h`） |
 | 文件名搜索 | 常规 **2–7 ms**；单字母 **11–14 ms**；5 万项大列表 **~43 ms** | 400 万项快照，16 线程；已取消路径排序 <0.01 ms |
 | 内容搜索 / 内容索引 | 命中索引 **1–10 ms**；直读建索引（开 Defender）**27–34 s** | ~34 万文本 + ~5,800 文档；索引段 75 MB + 文本 17 MB |
 | 文档文本提取 | 8 进程 **12–16 s**（5,800+ 份）；PDF 均 ~45 ms | 含副本去重与 `WinShunExtract` 段堆优化 |

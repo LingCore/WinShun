@@ -17,7 +17,7 @@
 ### 1.2 `Snapshot` 持久化与索引位置
 
 - **分列压缩格式**：`ws::snapshot::save` / `load` 当前版本 `kVersion = 10`（兼容读 v2–v10，缺时间列的旧快照立即可搜并后台补读 MFT）。先序遍历写出：去重名表 → 按 `kGroup = 65536` 分列存放父偏移、标志、名字号、修改时间差、大小、创建时间差 → zigzag 差分 `RecordTable` → 扫描规则（v10 含 `keptPaths`）→ 内容索引文档表附件。
-- **并行压缩与保存节律**：主体按 1 MB 块用 Windows Compression API（XPRESS + Huffman）并行压／解压并附字节校验和（魔数 `QFINDEZX`），经 `QSaveFile` 原子替换 `index.bin`。有改动时最多每 30 分钟保存一次（间隔变动下次启动靠 USN 补齐；内容索引滞留旧段达 32 MB 提前保存）。普通用户遍历模式的范围与核对状态独立存于 `scope.json`。
+- **并行压缩与保存节律**：主体按 1 MB 块用 Windows Compression API（XPRESS + Huffman）并行压／解压并附字节校验和（魔数 `QFINDEZX`），经 `QSaveFile` 原子替换 `index.bin`。退出时有改动必存；运行中的保存只为意外结束（闪退、断电）准备，按“丢了这次保存、下次启动要补多少”决定（`core/SaveDue.h` 的 `savedue::reason`，最多每 30 分钟一次）：只有重新遍历才补得回的改动（遍历、网络共享、文件夹监视、规则与范围）到 30 分钟就存；USN 日志能补回的改动攒到日志累计 8 MB 或新读文档满 100 份才存，否则一直等；内容索引滞留旧段达 32 MB 立即保存，有滞留即到 30 分钟保存。每次后台保存记一条 `index-save`。普通用户遍历模式的范围与核对状态独立存于 `scope.json`。
 - **自定义索引位置与 HDD 预热**：`[Index] Folder` 经 `indexfolder::onExternalDisk` 仅接受内置盘（拒绝可移动盘、USB/SD/MMC/1394 总线及控制器可热拔的外置盒）。`IndexService::moveTo` 后台复制刷盘并切换段文件，失败自动回退。机械硬盘上的内容索引段文件由 `IndexService::prewarmSoon` 在启动 90 秒、搬迁后、休眠唤醒 30 秒或单次查询超 50 ms 后以 `IoPriorityHintLow` 分片预读（不进 `THREAD_MODE_BACKGROUND_BEGIN` 避免内存页被优先回收）。
 
 ### 1.3 `Pinyin`、`AppCatalog` 与 `SystemCatalog`

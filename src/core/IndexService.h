@@ -34,6 +34,10 @@
 
 namespace ws {
 
+namespace savedue {
+struct Unsaved; // SaveDue.h
+}
+
 // Owns the file index and keeps it current:
 //   1. startup: load the snapshot (searchable within a second), keeping the
 //      volumes that are still there and reading the new ones
@@ -418,8 +422,12 @@ private:
     static std::shared_ptr<const std::vector<std::wstring>> contentSharesOf(const ShareIndexer::Options& shares);
     void compactIfWasteful(bool always = false); // drops removed items once they add up
     // Without `wait`, a save that would have to wait for the files (being
-    // moved, or saved by another thread) is left to the next one.
-    void saveSnapshot(bool wait = true);
+    // moved, or saved by another thread) is left to the next one. True when
+    // the file was written.
+    bool saveSnapshot(bool wait = true);
+    // What the index holds that its file does not (SaveDue.h), the content
+    // index's part taken from it now. GUI thread, or the last one at shutdown.
+    savedue::Unsaved unsaved();
     enum class Save { Written, Skipped, Failed };
     // m_filesMutex held. `segments`: the content index's files it refers to.
     Save writeSnapshot(const QString& path, std::vector<std::uint64_t>& segments);
@@ -457,7 +465,14 @@ private:
     // Which volumes are followed is known (contentVolumes): from a little
     // after a snapshot is loaded, when the index is Ready already.
     std::atomic<bool> m_volumesKnown {false};
+    // What the index's file lacks (savedue::Unsaved, see unsaved()). m_dirty:
+    // what only a walk brings back, saved within savedue::kInterval; the
+    // others: what the change journals keep for the next start (the last two
+    // written under m_journalMutex, with the positions they go with).
     std::atomic<bool> m_dirty {false};
+    std::atomic<std::uint32_t> m_unsavedDocuments {0};
+    std::atomic<bool> m_replayed {false};
+    std::atomic<std::uint64_t> m_unsavedJournal {0};
     // Worker thread only: the chosen folders whose entries prepareScope() made
     // (or found) this pass. One of them walkFolders() cannot find is not
     // looked for again (GitHub #52 review).

@@ -4,6 +4,7 @@
 #include "IndexFolder.h"
 #include "Ntfs.h"
 #include "NtfsIndexer.h"
+#include "SaveDue.h"
 #include "Snapshot.h"
 #include "Unc.h"
 #include "Win32Util.h"
@@ -39,15 +40,7 @@ namespace {
 constexpr auto kJournalPause = 500ms;
 constexpr std::size_t kMaxJournal = 200'000; // beyond this, just sync again
 constexpr std::size_t kMinCompactSlots = 65'536; // removed items (~40 bytes each) before compacting
-// A save writes the whole index (some 30 MB packed for 3 million names), and
-// what changed after it is replayed from the change journals at the next
-// start anyway. Longer than the 20 idle minutes after which Windows turns a
-// hard disk off (by default), which saves more often would never let it be.
-constexpr auto kSaveInterval = 30min;
-// Sooner when merges left this much of the content index's old segment files,
-// which only go once a snapshot no longer refers to them.
-constexpr std::uint64_t kGarbageBytes = 32 << 20;
-constexpr auto kSaveCheck = 1min;
+constexpr auto kSaveCheck = 1min; // whether a save is due (SaveDue.h says when one is)
 constexpr auto kPrewarmAfterStart = 90s; // once logging on has settled
 // GitHub #52: a chosen folder whose watcher lost events (or a folder above it
 // came back) is walked again this much later, all such at once.
@@ -1220,10 +1213,8 @@ void IndexService::shutdown()
     m_watcher.reset();
     if (m_pendingSave.valid())
         m_pendingSave.wait();
-    if (m_content->takeChanged())
-        m_dirty = true;
-    if (m_dirty)
-        saveSnapshot();
+    if (unsaved().any())
+        saveSnapshot(); // however little: the next start finds the index as it was left
     m_shareContent->stop();
     m_shares->stop();
 }
@@ -2324,10 +2315,14 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
         std::lock_guard lock(m_journalMutex); // keeps compaction out
         if (!f.records.empty()) {
             f.applier->apply(f.records, stop);
-            m_dirty = true;
+            m_replayed = true; // what the next start reads again by itself: saved once it is a lot (SaveDue.h)
             if (stop.stop_requested())
                 return true; // applied in part: the position stays, a replay redoes it
         }
+        // A position is how far into the journal it is, in bytes: what the
+        // file's positions are behind by, records left out counted.
+        if (next > f.usn)
+            m_unsavedJournal += static_cast<std::uint64_t>(next - f.usn);
         f.usn = next;
         if (f.volume < m_journals.size())
             m_journals[f.volume].usn = f.applier->safePosition(next);
@@ -2826,14 +2821,14 @@ void IndexService::takeLinksMade(std::stop_token stop)
         takeLinks(stop, {}, links, true);
 }
 
-void IndexService::saveSnapshot(bool wait)
+bool IndexService::saveSnapshot(bool wait)
 {
     std::unique_lock files(m_filesMutex, std::defer_lock);
     if (wait) {
         files.lock();
     } else if (!files.try_lock()) {
         m_dirty = true; // the next periodic save, or the one on exit
-        return;
+        return false;
     }
     std::vector<std::uint64_t> segments;
     m_saving = true;
@@ -2846,11 +2841,21 @@ void IndexService::saveSnapshot(bool wait)
         }
     } saving {this};
     QMetaObject::invokeMethod(this, [this] { emit activityChanged(); }, Qt::QueuedConnection);
-    if (writeSnapshot(indexfolder::snapshotPath(m_folder), segments) == Save::Written) {
+    const bool written = writeSnapshot(indexfolder::snapshotPath(m_folder), segments) == Save::Written;
+    if (written) {
         m_lastSave = std::chrono::steady_clock::now();
         m_content->saved(segments);
     }
     m_garbageAfterSave = m_content->obsoleteBytes(); // what could not be deleted (or came meanwhile)
+    return written;
+}
+
+savedue::Unsaved IndexService::unsaved()
+{
+    if (m_content->takeChanged())
+        m_replayed = true; // marks, and the documents counted below
+    m_unsavedDocuments += m_content->takeAdded();
+    return {m_dirty.load(), m_replayed.load(), m_unsavedJournal.load(), m_unsavedDocuments.load()};
 }
 
 IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<std::uint64_t>& segments)
@@ -2870,9 +2875,14 @@ IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<
         journals = m_journals;
         rules = m_rulesBefore ? *m_rulesBefore : crawler()->rules(); // what the index reflects
         scope.scoped = m_scopedVolumes;
+        // With the positions they are counted from (readJournal, under this lock).
+        m_unsavedJournal = 0;
+        m_replayed = false;
     }
     m_dirty = false;
     m_content->takeChanged();
+    m_content->takeAdded();
+    m_unsavedDocuments = 0;
     bool saved = false;
     {
         // Streams through a 1 MB buffer into the OS file cache; searches keep
@@ -3034,18 +3044,31 @@ void IndexService::prewarm(std::stop_token stop)
 
 void IndexService::saveInBackground()
 {
-    if (std::chrono::steady_clock::now() - m_lastSave.load() < kSaveInterval
-        && m_content->obsoleteBytes() < m_garbageAfterSave + kGarbageBytes)
-        return;
-    if (m_content->takeChanged())
-        m_dirty = true;
-    if (!m_dirty || state() != State::Ready)
+    if (state() != State::Ready)
         return;
     if (m_pendingSave.valid() && m_pendingSave.wait_for(0s) != std::future_status::ready)
         return;
-    m_pendingSave = std::async(std::launch::async, [this] {
+    const auto since = std::chrono::steady_clock::now() - m_lastSave.load();
+    const std::uint64_t obsolete = m_content->obsoleteBytes();
+    const std::uint64_t left = m_garbageAfterSave.load();
+    const savedue::Unsaved waiting = unsaved();
+    const savedue::Reason why = savedue::reason(waiting, since, obsolete > left ? obsolete - left : 0);
+    if (why == savedue::Reason::None)
+        return;
+    m_pendingSave = std::async(std::launch::async, [this, why, waiting, since] {
+        const auto started = std::chrono::steady_clock::now();
         compactIfWasteful();
-        saveSnapshot();
+        const bool written = saveSnapshot();
+        // How often the whole index is written, and for what: each one brings
+        // back the memory given to Windows (see SaveDue.h).
+        using std::chrono::duration_cast;
+        diagnostics::record(u"index-save"_s,
+            {{u"why"_s, QLatin1StringView(savedue::name(why))}, {u"written"_s, written},
+                {u"minutes_since"_s, static_cast<qint64>(duration_cast<std::chrono::minutes>(since).count())},
+                {u"journal_kb"_s, static_cast<qint64>(waiting.journalBytes >> 10)},
+                {u"documents"_s, static_cast<qint64>(waiting.documents)},
+                {u"took_ms"_s,
+                    static_cast<qint64>(duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count())}});
     });
 }
 

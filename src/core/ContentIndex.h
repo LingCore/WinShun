@@ -400,6 +400,9 @@ public:
     void saved(const std::vector<std::uint64_t>& saved);
     std::uint64_t obsoleteBytes() const; // of the files waiting for that
     bool takeChanged() noexcept { return m_changed.exchange(false); } // anything to save since the last call
+    // Documents that came in since the last call, each read from its file:
+    // what would be read again were it not saved (savedue::Unsaved).
+    std::uint32_t takeAdded() noexcept { return m_added.exchange(0); }
     // The segment and text files have been copied to `directory`
     // (IndexService::moveTo): they are used from there on, and nothing has
     // the old ones open once this returns (and the last search reading a
@@ -533,6 +536,7 @@ private:
 
     mutable std::atomic<int> m_searches {0};
     std::atomic<bool> m_changed {false};
+    std::atomic<std::uint32_t> m_added {0}; // takeAdded()
 };
 
 } // namespace ws
