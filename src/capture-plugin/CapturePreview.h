@@ -23,9 +23,10 @@
 //     --pick-windows: Tab's 只检测窗口 (#360) in the real overlay over a made-up desktop
 //     (pick-*.png): control / whole window with the pointer still, the size label's mark,
 //     the notice and hint row, the taskbar, Tab to the toolbar with a selection, 识别屏幕文字.
-//     --overlay-pixels (#510, on the screen for a few seconds): the real overlay over a monitor
-//     of random pixels, read back off the screen; it must show the frozen picture pixel for
-//     pixel up to the monitor's last column and row. The monitor's own scale unless --scale.
+//     --overlay-pixels (#510, on the screen for a few seconds): the real overlays over monitors
+//     of random pixels, a selection on each in turn, read back off the screen; each must show
+//     its frozen picture pixel for pixel up to its last column and row, and an overlay made a
+//     pixel larger must not cover the monitor next to it. Each monitor's own scale unless --scale.
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.

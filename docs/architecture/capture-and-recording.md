@@ -148,5 +148,5 @@
 | 编辑、贴图与 UIA | `tst_editor`、`tst_pinwindow`、`tst_pinclipboard`、`tst_stage7` |
 | 长截图与录屏 | `tst_stitch`、`tst_scrollalignment`、`tst_recording`、`tst_keycaps` |
 | OCR、公式与演示 | `tst_ocr`、`tst_formula`、`tst_formulareader`、`tst_presenter`、`tst_lasertrail`、`tst_displaypulse`、`tst_graphicsloss` |
-| 独立离屏预览 | `WinShunCapture.exe --app-dir <Win顺目录>` 配 `--preview-capture-tools` / `--preview-capture-settings` / `--preview-recording` / `--preview-long-capture` / `--preview-ocr` / `--preview-formula` / `--preview-presenter`（退出码为 QML 警告数，校验失败返 4）；`--preview-capture-tools <目录> --overlay-pixels --renderer d3d11 [--scale 1.5]` 在屏幕上用随机像素铺满主显示器、起真实遮罩并回读屏幕，逐像素核对冻结图（选区内完全一致、四边压暗后一致，#510），不带 `--scale` 时用显示器自己的缩放 |
+| 独立离屏预览 | `WinShunCapture.exe --app-dir <Win顺目录>` 配 `--preview-capture-tools` / `--preview-capture-settings` / `--preview-recording` / `--preview-long-capture` / `--preview-ocr` / `--preview-formula` / `--preview-presenter`（退出码为 QML 警告数，校验失败返 4）；`--preview-capture-tools <目录> --overlay-pixels --renderer d3d11 [--scale 1.5]` 在屏幕上用随机像素铺满每块显示器、起真实遮罩、轮流在各屏框选并回读屏幕，逐像素核对冻结图（选区内完全一致、其余部分与其他屏压暗后一致，并查遮罩多出的像素不盖相邻屏、不接它的点击，#510），不带 `--scale` 时用各显示器自己的缩放 |
 | 专用探针 | `recording-probe`、`wsbench --scroll-replay <目录>` |

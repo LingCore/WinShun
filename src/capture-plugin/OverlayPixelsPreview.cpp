@@ -1,11 +1,13 @@
 // --preview-capture-tools <folder> --overlay-pixels [--scale 1.5] (GitHub
-// #510): the real overlay over a monitor of random pixels, read back off the
-// screen. The picture it shows must be the frozen one pixel for pixel, inside
-// the selection exactly and outside it dimmed, up to the monitor's last
-// column and row. A window whose buffer is not its size (Qt's 2561 px for a
-// 2560 px monitor at 150 %) is stretched onto it when presented by copy:
-// three quarters of the pixels one off, the screen gone soft the moment the
-// capture starts. Without --scale the monitor's own scale is used.
+// #510): the real overlays over monitors of random pixels, read back off the
+// screen. The picture each shows must be its frozen one pixel for pixel:
+// inside the selection exactly, outside it and on the other monitors dimmed,
+// up to every monitor's first and last column and row. A window whose buffer
+// is not its size (Qt's 2561 px for a 2560 px monitor at 150 %) is stretched
+// onto it when presented by copy: three quarters of the pixels one off, the
+// screen gone soft the moment the capture starts. One made a pixel larger
+// must not show on, or take the clicks of, the monitor next to it. Without
+// --scale each monitor's own scale is used.
 #include "CapturePreview.h"
 #include "Capture.h"
 #include "Geometry.h"
@@ -27,7 +29,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cwchar>
 #include <functional>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -38,10 +42,10 @@ constexpr wchar_t kNoiseClass[] = L"WinShunPreviewNoise";
 
 // Random pixels: unlike a desktop, every pixel differs from its neighbours,
 // so a picture shifted or resampled by one pixel differs nearly everywhere.
-QImage noisePicture(QSize size)
+QImage noisePicture(QSize size, std::uint32_t seed)
 {
     QImage image(size, QImage::Format_RGB32);
-    std::uint32_t state = 0x9e3779b9u;
+    std::uint32_t state = 0x9e3779b9u ^ (seed * 0x85ebca6bu);
     for (int y = 0; y < size.height(); ++y) {
         auto* row = reinterpret_cast<QRgb*>(image.scanLine(y));
         for (int x = 0; x < size.width(); ++x) {
@@ -97,6 +101,27 @@ QImage grabScreen(const QRect& rect)
     ::DeleteDC(memory);
     ::ReleaseDC(nullptr, screen);
     return result;
+}
+
+// Windows' text cursor indicator (CursorVisualClass: topmost, layered, over
+// a caret in another program) on `monitor`, relative to it: on the screen
+// above the noise, so in the frozen picture too.
+QRect cursorIndicator(const QRect& monitor)
+{
+    struct Search {
+        QRect monitor;
+        QRect found;
+    } search {monitor, {}};
+    ::EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(data);
+        wchar_t name[64] {};
+        RECT r {};
+        if (::IsWindowVisible(window) && ::GetClassNameW(window, name, 64) && ::wcscmp(name, L"CursorVisualClass") == 0
+            && ::GetWindowRect(window, &r))
+            s->found |= QRect(r.left, r.top, r.right - r.left, r.bottom - r.top).intersected(s->monitor);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.found.translated(-monitor.topLeft());
 }
 
 struct Difference {
@@ -156,32 +181,60 @@ int runOverlayPixels(const QStringList& args)
         ok = passed && ok;
     };
 
-    QScreen* target = QGuiApplication::primaryScreen();
-    const auto* native = target->nativeInterface<QNativeInterface::QWindowsScreen>();
-    MONITORINFO monitor {sizeof monitor};
-    if (!native || !::GetMonitorInfoW(native->handle(), &monitor)) {
-        check(false, u"the primary monitor's rectangle"_s);
+    // Every monitor under noise of its own, each its overlay; a selection
+    // made on each in turn, the others dimmed all over.
+    struct Monitor {
+        QRect rect; // physical, the virtual desktop's
+        QImage noise;
+        HWND fixture = nullptr;
+        QQuickWindow* overlay = nullptr;
+        CaptureScreen* model = nullptr;
+    };
+    std::vector<Monitor> monitors;
+    for (QScreen* screen : QGuiApplication::screens()) {
+        const auto* native = screen->nativeInterface<QNativeInterface::QWindowsScreen>();
+        MONITORINFO info {sizeof info};
+        if (!native || !::GetMonitorInfoW(native->handle(), &info))
+            continue;
+        const RECT& r = info.rcMonitor;
+        Monitor monitor;
+        monitor.rect = QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        monitor.noise = noisePicture(monitor.rect.size(), static_cast<std::uint32_t>(monitors.size()));
+        note(u"monitor %1: %2x%3 at %4,%5, DPR %6"_s.arg(monitors.size()).arg(monitor.rect.width()).arg(monitor.rect.height())
+                .arg(monitor.rect.x()).arg(monitor.rect.y()).arg(screen->devicePixelRatio()));
+        monitors.push_back(std::move(monitor));
+    }
+    if (monitors.empty()) {
+        check(false, u"the monitors' rectangles"_s);
         return 4;
     }
-    const QRect rect(monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right - monitor.rcMonitor.left,
-        monitor.rcMonitor.bottom - monitor.rcMonitor.top);
-    const QImage noise = noisePicture(rect.size());
-    note(u"monitor %1x%2 at %3,%4, DPR %5"_s.arg(rect.width()).arg(rect.height()).arg(rect.x()).arg(rect.y()).arg(target->devicePixelRatio()));
 
     WNDCLASSEXW windowClass {sizeof windowClass};
     windowClass.lpfnWndProc = noiseProc;
     windowClass.hInstance = ::GetModuleHandleW(nullptr);
     windowClass.lpszClassName = kNoiseClass;
     ::RegisterClassExW(&windowClass);
-    const HWND fixture = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kNoiseClass, L"", WS_POPUP,
-        rect.x(), rect.y(), rect.width(), rect.height(), nullptr, nullptr, windowClass.hInstance, nullptr);
-    if (!fixture) {
-        check(false, u"the noise window"_s);
+    for (Monitor& monitor : monitors) {
+        const QRect& r = monitor.rect;
+        monitor.fixture = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kNoiseClass, L"", WS_POPUP,
+            r.x(), r.y(), r.width(), r.height(), nullptr, nullptr, windowClass.hInstance, nullptr);
+        if (!monitor.fixture)
+            continue;
+        ::SetWindowLongPtrW(monitor.fixture, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&monitor.noise));
+        ::ShowWindow(monitor.fixture, SW_SHOWNOACTIVATE);
+        ::UpdateWindow(monitor.fixture);
+    }
+    const auto closeFixtures = [&] {
+        for (const Monitor& monitor : monitors)
+            if (monitor.fixture)
+                ::DestroyWindow(monitor.fixture);
+        ::UnregisterClassW(kNoiseClass, windowClass.hInstance);
+    };
+    if (std::ranges::any_of(monitors, [](const Monitor& m) { return !m.fixture; })) {
+        check(false, u"a noise window on every monitor"_s);
+        closeFixtures();
         return 4;
     }
-    ::SetWindowLongPtrW(fixture, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&noise));
-    ::ShowWindow(fixture, SW_SHOWNOACTIVATE);
-    ::UpdateWindow(fixture);
     pump(300);
     ::DwmFlush();
 
@@ -189,112 +242,144 @@ int runOverlayPixels(const QStringList& args)
     Capture::Callbacks callbacks;
     callbacks.copy = [](const QImage&, const QByteArray&, const QString&, const Capture::Callbacks::Read&) {};
     Capture capture(&engine, std::move(callbacks));
-    QQuickWindow* overlay = nullptr;
     CaptureSession* session = nullptr;
-    CaptureScreen* screen = nullptr;
     const auto begin = [&] {
         capture.trigger();
-        return waitFor([&] {
+        const bool up = waitFor([&] {
+            for (Monitor& monitor : monitors) {
+                monitor.overlay = nullptr;
+                monitor.model = nullptr;
+            }
             for (QWindow* window : QGuiApplication::topLevelWindows()) {
                 auto* model = window->property("screenModel").value<CaptureScreen*>();
                 auto* state = window->property("session").value<CaptureSession*>();
-                if (model && state && model->hasImage() && state->active() && window->isVisible() && window->isActive()
-                    && model->rect() == rect) {
-                    overlay = qobject_cast<QQuickWindow*>(window);
-                    session = state;
-                    screen = model;
-                    return overlay != nullptr;
+                if (!model || !state || !model->hasImage() || !state->active() || !window->isVisible())
+                    continue;
+                session = state;
+                if (const auto at = std::ranges::find(monitors, model->rect(), &Monitor::rect); at != monitors.end()) {
+                    at->overlay = qobject_cast<QQuickWindow*>(window);
+                    at->model = model;
                 }
             }
-            return false;
+            return std::ranges::all_of(monitors, [](const Monitor& m) { return m.overlay != nullptr; });
         });
+        pump(400); // each uncloaked once drawn
+        return up;
     };
-    const auto mouse = [&](QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
-        const QPointF logical(at.x() / screen->dpr(), at.y() / screen->dpr());
-        QMouseEvent event(type, logical, overlay->mapToGlobal(logical.toPoint()), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(overlay, &event);
+    const auto mouse = [&](const Monitor& on, QEvent::Type type, QPoint at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        const QPointF logical(at.x() / on.model->dpr(), at.y() / on.model->dpr());
+        QMouseEvent event(type, logical, on.overlay->mapToGlobal(logical.toPoint()), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(on.overlay, &event);
         pump(20);
     };
 
-    const int w = rect.width();
-    const int h = rect.height();
-    // A selection in the middle, the toolbar and size label beside it, the
-    // pointer outside it (no magnifier): the middle shows the picture as it
-    // is, the monitor's edges dimmed. The middle crosses the half-way lines,
-    // where a buffer one pixel larger is squeezed onto the window.
-    const QRect selection = spanRect({w / 8, h / 8}, {w * 7 / 8 - 1, h * 7 / 8 - 1});
-    const QRect middle = spanRect({w / 4, h / 4}, {w * 3 / 4 - 1, h * 3 / 4 - 1});
-    const QRect lastColumn(w - 1, h / 8 + 8, 1, h * 3 / 8);
-    const QRect lastRow(w / 4, h - 1, w / 2, 1);
-    const QRect firstColumn(0, h / 8 + 8, 1, h * 3 / 8);
-    const QRect firstRow(w / 4, 0, w / 2, 1);
     const double keep = 1.0 - 115.0 / 255; // CaptureOverlay's shade: black at 0.45
-    for (int round = 1; round <= 2; ++round) { // the first show after the warm-up, and one after it
+    // Each monitor once, the first twice: its first show after the warm-up and one after it.
+    const int rounds = static_cast<int>(monitors.size()) + 1;
+    for (int round = 1; round <= rounds; ++round) {
+        // Back on top of the taskbars, which an overlay going may leave over them.
+        for (const Monitor& monitor : monitors)
+            ::SetWindowPos(monitor.fixture, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        pump(100);
+        ::DwmFlush();
         if (!begin()) {
-            check(false, u"round %1: the real overlay came up over the noise"_s.arg(round));
+            check(false, u"round %1: the real overlays came up over the noise"_s.arg(round));
             break;
         }
-        const QImage frozen = screen->image().convertToFormat(QImage::Format_RGB32);
-        check(frozen.size() == rect.size() && compare(frozen, noise, QRect(QPoint(), rect.size()), 1.0, 0).count == 0,
-            u"round %1: the frozen picture is the noise as shown"_s.arg(round));
-        if (frozen.size() != rect.size())
-            break;
-        mouse(QEvent::MouseButtonPress, selection.topLeft(), Qt::LeftButton, Qt::LeftButton);
-        mouse(QEvent::MouseMove, selection.bottomRight(), Qt::NoButton, Qt::LeftButton);
-        mouse(QEvent::MouseButtonRelease, selection.bottomRight(), Qt::LeftButton, Qt::NoButton);
-        mouse(QEvent::MouseMove, QPoint(w / 16, h / 16), Qt::NoButton, Qt::NoButton);
-        check(session->selectionRect() == selection, u"round %1: the selection made"_s.arg(round));
+        const Monitor& home = monitors[(round - 1) % monitors.size()];
+        const int w = home.rect.width();
+        const int h = home.rect.height();
+        // A selection in the middle, the toolbar and size label beside it,
+        // the pointer outside it (no magnifier): the middle shows the picture
+        // as it is, the monitor's edges dimmed. The middle crosses the
+        // half-way lines, where a buffer one pixel larger is squeezed.
+        const QRect selection = spanRect({w / 8, h / 8}, {w * 7 / 8 - 1, h * 7 / 8 - 1});
+        mouse(home, QEvent::MouseButtonPress, selection.topLeft(), Qt::LeftButton, Qt::LeftButton);
+        mouse(home, QEvent::MouseMove, selection.bottomRight(), Qt::NoButton, Qt::LeftButton);
+        mouse(home, QEvent::MouseButtonRelease, selection.bottomRight(), Qt::LeftButton, Qt::NoButton);
+        mouse(home, QEvent::MouseMove, QPoint(w / 16, h / 16), Qt::NoButton, Qt::NoButton);
+        check(session->selectionScreen() == home.model->index() && session->selectionRect() == selection,
+            u"round %1: the selection made on monitor %2"_s.arg(round).arg(home.model->index()));
         pump(300);
         ::DwmFlush();
         ::DwmFlush();
-        const QImage seen = grabScreen(rect);
-        RECT client {};
-        ::GetClientRect(reinterpret_cast<HWND>(overlay->winId()), &client);
-        const QSize buffer(qRound(overlay->width() * overlay->devicePixelRatio()), qRound(overlay->height() * overlay->devicePixelRatio()));
-        note(u"round %1: overlay %2x%3 logical, buffer %4x%5, window %6x%7"_s.arg(round)
-                .arg(overlay->width()).arg(overlay->height()).arg(buffer.width()).arg(buffer.height())
-                .arg(client.right).arg(client.bottom));
-        check(buffer == QSize(client.right, client.bottom), u"round %1: the window is its buffer's size (nothing stretched)"_s.arg(round));
-        // Larger than the monitor, it is cut back to it: nothing of it on the
-        // next monitor, none of that monitor's clicks.
-        RECT cut {};
-        const int region = ::GetWindowRgnBox(reinterpret_cast<HWND>(overlay->winId()), &cut);
-        check(buffer == rect.size() ? region == ERROR
-                                    : region == SIMPLEREGION && QRect(cut.left, cut.top, cut.right - cut.left, cut.bottom - cut.top)
-                                            == QRect(QPoint(), rect.size()),
-            u"round %1: the window's region is the monitor (%2)"_s.arg(round).arg(region == ERROR ? u"none"_s
-                    : u"%1,%2 %3x%4"_s.arg(cut.left).arg(cut.top).arg(cut.right - cut.left).arg(cut.bottom - cut.top)));
-        // The toolbar and its shadow, physical: inside the selection when the
-        // monitor has no room for it below (large scales).
-        QRect toolbar;
-        if (const auto* bar = overlay->findChild<QQuickItem*>(u"captureToolbar"_s); bar && bar->isVisible()) {
-            const QRectF r = bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height()));
-            toolbar = QRectF(r.x() / screen->scaleX(), r.y() / screen->scaleY(), r.width() / screen->scaleX(),
-                r.height() / screen->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32);
-            note(u"round %1: toolbar at %2,%3 %4x%5"_s.arg(round).arg(toolbar.x()).arg(toolbar.y()).arg(toolbar.width()).arg(toolbar.height()));
-        }
-        const auto report = [&](const QRect& area, double dim, int tolerance, const QString& what) {
-            const Difference d = compare(seen, frozen, area, dim, tolerance, toolbar);
-            check(d.count == 0, u"round %1: %2: %3 of %4 px differ%5"_s.arg(round).arg(what).arg(d.count)
-                    .arg(qint64(area.width()) * area.height())
-                    .arg(d.count ? u", at %1,%2 %3x%4"_s.arg(d.box.x()).arg(d.box.y()).arg(d.box.width()).arg(d.box.height()) : QString()));
-            return d.count == 0;
-        };
-        bool sharp = report(middle, 1.0, 0, u"the middle of the selection is the frozen picture exactly"_s);
-        sharp = report(lastColumn, keep, 2, u"the monitor's last column, dimmed"_s) && sharp;
-        sharp = report(lastRow, keep, 2, u"its last row, dimmed"_s) && sharp;
-        sharp = report(firstColumn, keep, 2, u"its first column, dimmed"_s) && sharp;
-        sharp = report(firstRow, keep, 2, u"its first row, dimmed"_s) && sharp;
-        if (!sharp && round == 1) {
-            seen.save(out.filePath(u"overlay-pixels-screen.png"_s));
-            frozen.save(out.filePath(u"overlay-pixels-frozen.png"_s));
+        for (std::size_t i = 0; i < monitors.size(); ++i) {
+            const Monitor& m = monitors[i];
+            const QString where = u"round %1, monitor %2"_s.arg(round).arg(i);
+            const QImage frozen = m.model->image().convertToFormat(QImage::Format_RGB32);
+            const QRect all(QPoint(), m.rect.size());
+            if (frozen.size() != m.rect.size()) {
+                check(false, u"%1: a frozen picture of the monitor's size"_s.arg(where));
+                continue;
+            }
+            const Difference covered = compare(frozen, m.noise, all, 1.0, 0, cursorIndicator(m.rect));
+            check(covered.count == 0, u"%1: the frozen picture is the noise as shown%2"_s.arg(where,
+                covered.count ? u" (%1 px not, at %2,%3 %4x%5)"_s.arg(covered.count).arg(covered.box.x()).arg(covered.box.y())
+                                    .arg(covered.box.width()).arg(covered.box.height())
+                              : QString()));
+            const HWND handle = reinterpret_cast<HWND>(m.overlay->winId());
+            RECT client {};
+            ::GetClientRect(handle, &client);
+            const QSize buffer = m.overlay->size() * m.overlay->devicePixelRatio();
+            note(u"%1: overlay %2x%3 logical, DPR %4, buffer %5x%6, window %7x%8"_s.arg(where)
+                    .arg(m.overlay->width()).arg(m.overlay->height()).arg(m.overlay->devicePixelRatio())
+                    .arg(buffer.width()).arg(buffer.height()).arg(client.right).arg(client.bottom));
+            check(buffer == QSize(client.right, client.bottom), u"%1: the window is its buffer's size (nothing stretched)"_s.arg(where));
+            // Larger than the monitor, it is cut back to it: nothing of it on
+            // the next monitor, none of that monitor's clicks.
+            RECT cut {};
+            const int region = ::GetWindowRgnBox(handle, &cut);
+            check(buffer == m.rect.size() ? region == ERROR
+                                          : region == SIMPLEREGION
+                        && QRect(cut.left, cut.top, cut.right - cut.left, cut.bottom - cut.top) == all,
+                u"%1: the window's region is the monitor (%2)"_s.arg(where).arg(region == ERROR ? u"none"_s
+                        : u"%1,%2 %3x%4"_s.arg(cut.left).arg(cut.top).arg(cut.right - cut.left).arg(cut.bottom - cut.top)));
+            for (const POINT past : {POINT {m.rect.x() + m.rect.width(), m.rect.y() + m.rect.height() / 2},
+                     POINT {m.rect.x() + m.rect.width() / 2, m.rect.y() + m.rect.height()}}) {
+                if (buffer == m.rect.size() || !::MonitorFromPoint(past, MONITOR_DEFAULTTONULL))
+                    continue; // nothing past this edge, or no monitor there
+                check(::GetAncestor(::WindowFromPoint(past), GA_ROOT) != handle,
+                    u"%1: %2,%3, on the next monitor, is not this overlay's"_s.arg(where).arg(past.x).arg(past.y));
+            }
+            const QImage seen = grabScreen(m.rect);
+            // The toolbar and its shadow, physical: inside the selection when
+            // the monitor has no room for it below (large scales).
+            QRect toolbar;
+            if (const auto* bar = m.overlay->findChild<QQuickItem*>(u"captureToolbar"_s); bar && bar->isVisible()) {
+                const QRectF r = bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height()));
+                toolbar = QRectF(r.x() / m.model->scaleX(), r.y() / m.model->scaleY(), r.width() / m.model->scaleX(),
+                    r.height() / m.model->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32);
+            }
+            const auto report = [&](const QRect& area, double dim, int tolerance, const QString& what) {
+                const Difference d = compare(seen, frozen, area, dim, tolerance, toolbar);
+                check(d.count == 0, u"%1: %2: %3 of %4 px differ%5"_s.arg(where, what).arg(d.count)
+                        .arg(qint64(area.width()) * area.height())
+                        .arg(d.count ? u", at %1,%2 %3x%4"_s.arg(d.box.x()).arg(d.box.y()).arg(d.box.width()).arg(d.box.height()) : QString()));
+                return d.count == 0;
+            };
+            const int mw = m.rect.width();
+            const int mh = m.rect.height();
+            bool sharp = true;
+            if (&m == &home) {
+                sharp = report(spanRect({mw / 4, mh / 4}, {mw * 3 / 4 - 1, mh * 3 / 4 - 1}), 1.0, 0,
+                    u"the middle of the selection is the frozen picture exactly"_s);
+                sharp = report(QRect(mw - 1, mh / 8 + 8, 1, mh * 3 / 8), keep, 2, u"the monitor's last column, dimmed"_s) && sharp;
+                sharp = report(QRect(mw / 4, mh - 1, mw / 2, 1), keep, 2, u"its last row, dimmed"_s) && sharp;
+                sharp = report(QRect(0, mh / 8 + 8, 1, mh * 3 / 8), keep, 2, u"its first column, dimmed"_s) && sharp;
+                sharp = report(QRect(mw / 4, 0, mw / 2, 1), keep, 2, u"its first row, dimmed"_s) && sharp;
+            } else {
+                sharp = report(all, keep, 2, u"all of it dimmed, edges included"_s);
+            }
+            if (!sharp) {
+                seen.save(out.filePath(u"overlay-pixels-%1-%2-screen.png"_s.arg(round).arg(i)));
+                frozen.save(out.filePath(u"overlay-pixels-%1-%2-frozen.png"_s.arg(round).arg(i)));
+            }
         }
         session->act(static_cast<int>(CaptureSession::Action::Cancel));
         waitFor([&] { return !capture.busy(); });
         pump(200);
     }
-    ::DestroyWindow(fixture);
-    ::UnregisterClassW(kNoiseClass, windowClass.hInstance);
+    closeFixtures();
     note(u"overlay pixel checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     return ok ? 0 : 4;
 }
