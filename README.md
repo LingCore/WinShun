@@ -90,7 +90,7 @@
 | [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、长截图、贴图（可分组）、截图翻译、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
 | 按意思找 | `? 去年报销的规定` | 插件库 |
-| 翻译 | `tr 句子` 翻译，`dict 单词` 查词典；截图翻译也用它 | 插件库 |
+| 翻译 | `tr 句子` 翻译，`dict 单词` 查词典；默认用智谱 GLM 的免费模型，注册拿个免费密钥就能用；截图翻译也用它 | 插件库 |
 | 本地模型 | 在这台电脑上跑 AI 模型，“翻译”和“按意思找”选它就能离线用，内容不出本机；`llm` 看状态 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
 | 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
@@ -202,6 +202,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.54.0**
+
+- 🔤 字母直达可以设成**一打开就有字母**：搜索框、剪贴板、对话框旁的搜索栏分别打开（感谢 hhuimie 的 PR #508）；⭐ 收藏显示成图标时**最多显示几行**可以自己定。
+- 🗄️ **恢复备份时选恢复哪些**，插件的**密码和密钥也能加密备份**；☁️ 云备份能在搜索框里查看、恢复、下载、删除云端的备份（#502）；🌐 翻译插件默认用**免费的智谱 GLM**，填个免费密钥就能用。
+- 🛠️ **修复** 150% 这类缩放下，按下截图的一瞬间画面变模糊（#510）。
+
+详见 [0.54.0 发布说明](docs/release-notes/v0.54.0.md)。
+
 **0.53.0**
 
 - ⌨️ 收藏夹能**收藏快捷键**，打关键词就按下一组键；📦 解压就用的**便携软件也能搜到**，应用可以**起别名**（#505）；⭐ 拖文件时的圆盘上拖到“收藏”就收藏（#505）。
@@ -224,15 +232,7 @@ winget install LingCore.WinShun
 - 🔍 **预览里搜的词垫上底色**，第一处所在的行整行衬出（#482）；🖼️ 面板**大图模式可以排序**（#483）；🔌 翻译、按意思找、云备份的卡片上有**“测试连接”**（#495）。
 - 🛠️ **改进** 模糊匹配打 `tim` 先出 TIM；截图打码点一行字更准（#499）；演示时黑板不再变白（#485）；便携版的 Total Commander 关着也能用。
 
-详见 [0.51.0 发布说明](docs/release-notes/v0.51.0.md)。
-
-**0.50.0**
-
-- 🧮 截图**公式识别**：框住公式按 `Shift+F`，转成 LaTeX，复制成 Word 公式、Markdown 或 Typst，模型在本机运行；⌨️ 鼠标手势可以**按住 Ctrl、Alt、Shift 画**出另外的手势（#472）。
-- 🗂️ 文件类型的扩展名填 `*`，就**只分文件和文件夹**；⏻ 关机、重启这些命令归到“系统开关”插件（#477）；🎨 四种外观里**选中的行更醒目**（#474）。
-- 🛠️ **改进** 内存紧张时呼出搜索框和第一次搜索不再卡几秒（#471）；反作弊保护的游戏里“不响应的程序”照常生效（#121）；Photoshop 里粘贴剪贴板选中的那张图（#432）。
-
-详见 [0.50.0 发布说明](docs/release-notes/v0.50.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.51.0 发布说明](docs/release-notes/v0.51.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -374,7 +374,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, scrolling screenshots, pins (in groups), translating a capture in place, MP4 and GIF recording, presenter and whiteboard | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
-| Translate | `tr sentence` to translate, `dict word` for a dictionary; screenshot translation uses it too | Plugin library |
+| Translate | `tr sentence` to translate, `dict word` for a dictionary; Zhipu GLM's free model by default, a free sign-up key away; screenshot translation uses it too | Plugin library |
 | Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
 | Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |
@@ -386,7 +386,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | Explorer tabs | New File Explorer windows open as tabs, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
 | Always on top | `Win+Ctrl+T` keeps the window in front above the others and takes it off again; `top` lists the open windows to pick one | Plugin library |
 | [Archive search](src/archive-plugin/package/README.md) | Finds files by name inside zip, 7z, rar, tar.gz and other archives: just search, or type `zip name` for archives only; only the lists of files are read, nothing is unpacked | Plugin library |
-| [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up or restores | Plugin library |
+| [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
 | Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 
 Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++. See [docs/plugins.en.md](docs/plugins.en.md).
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.54.0**
+
+- 🔤 Letter jump can **show the letters as a window opens**: the search box, the clipboard and the bar beside file dialogs, each on its own (thanks to hhuimie's PR #508); ⭐ choose **how many lines of favorite icons** show.
+- 🗄️ **Choose what to restore** from a backup, and **back up the plugins' passwords and keys**, encrypted; ☁️ Cloud backup lists, restores, saves and removes the cloud's backups from the search box (#502); 🌐 Translate starts with **Zhipu GLM's free model**, a free key away.
+- 🛠️ **Fixed** the screen going soft the moment a capture began at scales such as 150 % (#510).
+
+See the [0.54.0 release notes](docs/release-notes/v0.54.0.md).
+
 **0.53.0**
 
 - ⌨️ Favorites can hold **key combinations pressed by a keyword**; 📦 **portable programs** you only unzipped are found too, and apps take **aliases** (#505); ⭐ drop files on Favorite in the drop pie to add them (#505).
@@ -508,15 +516,7 @@ See the [0.52.0 release notes](docs/release-notes/v0.52.0.md).
 - 🔍 **Searched words get a fill in the preview**, the first one's line a band (#482); 🖼️ the panel's **large icons can be ordered** (#483); 🔌 Translate, Search by meaning and Cloud backup have **Test connection** on their cards (#495).
 - 🛠️ **Improved** `tim` with fuzzy matching finds TIM first; a click to hide a line of text in a capture is surer (#499); the presenter's black board stays black (#485); a portable Total Commander works while closed.
 
-See the [0.51.0 release notes](docs/release-notes/v0.51.0.md).
-
-**0.50.0**
-
-- 🧮 **Formula recognition** in captures: select a formula, press `Shift+F`, and copy it as LaTeX, a Word equation, Markdown or Typst, with the model running on your PC; ⌨️ mouse gestures **drawn with Ctrl, Alt or Shift held** can do something else (#472).
-- 🗂️ A file kind whose extension is `*` makes the strip **just files and folders**; ⏻ shut down, restart and the like come with the System switches plugin (#477); 🎨 **the chosen row stands out** in all four styles (#474).
-- 🛠️ **Improved** no seconds-long wait at the hotkey and the first search when memory is tight (#471); the programs to leave alone work in games guarded by anti-cheat (#121); Photoshop pastes the picture chosen in the clipboard (#432).
-
-See the [0.50.0 release notes](docs/release-notes/v0.50.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.51.0 release notes](docs/release-notes/v0.51.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
