@@ -15164,7 +15164,10 @@ private slots:
     // that the indexer has not come to (someone searches right after saving
     // one; the indexer waits while the search box is open): the newest few. A
     // copy counts by when it was made. Documents never: an automatic search
-    // starts no WinShunExtract.exe (#153). The rest are counted as left for later.
+    // starts no WinShunExtract.exe (#153). Nor files out of sight (hidden; in
+    // AppData, system and program folders, where apps rewrite settings and
+    // logs all the time), over 1 MB, or still open (no size known yet). The
+    // rest are counted as left for later.
     void contentAutoSearchReadsFreshText()
     {
         QTemporaryDir tmp;
@@ -15188,20 +15191,27 @@ private slots:
         }
         const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
         const FileTime daysAgo = now - 2 * 24 * 3600;
-        const auto make = [&](const QString& name, const QByteArray& bytes, FileTime modified, FileTime created) {
+        // sizeAs: what the index says (the journal's stat on close); 0 for the file's own.
+        const auto make = [&](const QString& name, const QByteArray& bytes, FileTime modified, FileTime created,
+                              std::uint8_t flags = 0, FileSize sizeAs = 0) {
             QFile f(tmp.filePath(name));
             if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
                 return false;
             const auto lock = index->writeLock();
-            const EntryId id = index->add(folder, name.toStdString(), 0);
+            const EntryId id = index->add(folder, name.toStdString(), flags);
             index->setModified(id, modified);
             index->setCreated(id, created);
+            index->setSize(id, sizeAs ? sizeAs : packSize(static_cast<std::uint64_t>(bytes.size())));
             return true;
         };
         QVERIFY(make(u"fresh.txt"_s, "needle\n", now, now));
         QVERIFY(make(u"copied.txt"_s, "needle\n", daysAgo, now - 60));
         QVERIFY(make(u"old.txt"_s, "needle\n", daysAgo, daysAgo));
         QVERIFY(make(u"fresh.docx"_s, docx, now, now));
+        QVERIFY(make(u"hidden.txt"_s, "needle\n", now, now, EntryFlag::Hidden));
+        QVERIFY(make(u"settings.txt"_s, "needle\n", now, now, EntryFlag::LowPriority));
+        QVERIFY(make(u"big.txt"_s, "needle\n", now, now, 0, packSize(1536 * 1024)));
+        QVERIFY(make(u"open.txt"_s, "needle\n", now, now, 0, kUnknownSize));
 
         SearchEngine engine(&service);
         quint64 asked = 0;
@@ -15237,7 +15247,8 @@ private slots:
             return found;
         };
         QCOMPARE(search(), (QStringList {u"copied.txt"_s, u"fresh.txt"_s}));
-        QCOMPARE(leftOut.deferred, 2); // old.txt, fresh.docx
+        QCOMPARE(leftOut.deferred, 5); // old.txt, fresh.docx, hidden.txt, big.txt, open.txt
+        QCOMPARE(leftOut.lowPriority, 1); // settings.txt
 
         // More than kFreshFiles: the newest are read.
         for (int i = 0; i < 16; ++i)
@@ -15246,7 +15257,7 @@ private slots:
         QCOMPARE(many.size(), qsizetype(16));
         QVERIFY(many.contains(u"fresh.txt"_s) && many.contains(u"more14.txt"_s));
         QVERIFY(!many.contains(u"more15.txt"_s) && !many.contains(u"copied.txt"_s));
-        QCOMPARE(leftOut.deferred, 4);
+        QCOMPARE(leftOut.deferred, 7);
     }
 
     // GitHub #36: after a lost journal every document is to be checked; with

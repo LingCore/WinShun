@@ -301,10 +301,14 @@ constexpr std::size_t kFirstContentBatch = 8; // the most rows the launcher show
 // The automatic content search (Request::contentIndexedOnly) reads what the
 // content index has, and of the plain-text files it does not have yet those
 // written in the last kFreshSeconds: kFreshFiles of them at most, the newest
-// first. On a volume the indexer follows, each is handed to the index
-// (ContentIndexer::Intake): the next search knows it.
+// first, each kFreshBytes at most and not in a hidden, system or program
+// folder (apps rewrite their settings and logs there all the time, and a
+// keystroke must not read them again and again). On a volume the indexer
+// follows, each is handed to the index (ContentIndexer::Intake): the next
+// search knows it.
 constexpr std::int64_t kFreshSeconds = 15 * 60;
 constexpr std::size_t kFreshFiles = 16;
+constexpr std::uint64_t kFreshBytes = 1024 * 1024;
 
 // Request::extensions, as ParsedQuery has them: folded, without the dot.
 std::vector<std::string> foldedExtensions(const QStringList& extensions)
@@ -3065,16 +3069,19 @@ void SearchEngine::runContentSearch(const Job& job)
                     // Written (or made: a copy keeps its time) lately, and not
                     // read by the indexer yet: it waits while the search box is
                     // open, and someone may search right after saving. Plain
-                    // text within its size limit only: documents never, as an
-                    // automatic search starts no WinShunExtract.exe (#153).
+                    // text, small, closed (its size known) and in sight only:
+                    // documents never, as an automatic search starts no
+                    // WinShunExtract.exe (#153); kFresh* for the rest.
                     const FileTime written = std::max(knownTime(index->modified(id)), knownTime(index->created(id)));
                     const FileSize size = index->size(id);
+                    const std::uint8_t priority = priorityOf(e, id, inProfile);
                     const std::int64_t most
                         = request.contentSizeLimits.bytes[ContentSizeLimits::kindOf(name.substr(name.size() - extLength))];
-                    if (lookup.usable && written >= freshSince && written <= until && !documentTypes.matches(name, extLength)
-                        && (size == kUnknownSize || most <= 0 || unpackSize(size) <= static_cast<std::uint64_t>(most))) {
+                    const std::uint64_t limit = most > 0 ? std::min(kFreshBytes, static_cast<std::uint64_t>(most)) : kFreshBytes;
+                    if (lookup.usable && priority <= 1 && written >= freshSince && written <= until
+                        && !documentTypes.matches(name, extLength) && size != kUnknownSize && unpackSize(size) <= limit) {
                         freshOf[c].push_back({written,
-                            {id, static_cast<std::uint8_t>(4 + priorityOf(e, id, inProfile)), false,
+                            {id, static_cast<std::uint8_t>(4 + priority), false,
                                 byTime ? sortTime(index->modified(id), until) : FileTime {0}, false, true}});
                         continue;
                     }

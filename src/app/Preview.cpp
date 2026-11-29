@@ -13366,9 +13366,10 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     {
         const auto lock = files->writeLock();
         const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
-        for (const EntryId id : {freshText, freshDoc}) {
+        for (const auto& [id, bytes] : {std::pair {freshText, text.size()}, std::pair {freshDoc, matchingDoc.size()}}) {
             files->setModified(id, now);
             files->setCreated(id, now);
+            files->setSize(id, packSize(static_cast<std::uint64_t>(bytes))); // closed: the journal's stat told it
         }
     }
     auto content = std::const_pointer_cast<ContentIndex>(index.contentIndex());
