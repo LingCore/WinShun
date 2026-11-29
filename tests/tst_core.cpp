@@ -5767,6 +5767,200 @@ private slots:
         QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof after));
         QVERIFY(after.PrivateUsage < before.PrivateUsage + (64u << 20));
         QCOMPARE(index.slotCount(), std::size_t(0));
+
+        FileIndex streamed;
+        const EntryId root = streamed.addRoot("C:");
+        std::vector<std::wstring> links;
+        QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof before));
+        QVERIFY(readMftInto(source, streamed, Crawler({}), root, L"C:", {}, links));
+        QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof after));
+        QVERIFY(after.PrivateUsage < before.PrivateUsage + (16u << 20));
+        QCOMPARE(streamed.liveCount(), std::size_t(1));
+    }
+
+    // A volume new to the index is built as its MFT is read (readMftInto):
+    // the same entries as a sync of the whole MFT's listings, though record
+    // numbers are given out again (a folder can come after what it holds),
+    // and nothing kept of what an excluded folder holds.
+    void mftReadIntoIndexMatchesTreeSync()
+    {
+        struct Rec {
+            std::uint32_t number;
+            std::vector<std::pair<std::uint32_t, std::u16string>> names; // parent record, name
+            bool folder = false;
+            std::uint32_t attributes = 0;
+            std::uint32_t base = 0; // an extension record of that one
+            bool link = false;
+            bool attributeList = false;
+            std::optional<std::uint64_t> size;
+        };
+        // Parsed records, four to a block, in record order; a read that fails at `failAt`.
+        class Mft final : public ntfs::RecordSource {
+        public:
+            explicit Mft(const std::vector<Rec>& records, std::uint64_t failAt = ~std::uint64_t {0})
+                : m_records(records)
+                , m_failAt(failAt)
+            {
+                for (const Rec& r : m_records)
+                    m_count = std::max<std::uint64_t>(m_count, r.number + 1);
+            }
+            bool valid() const noexcept override { return m_problem.empty(); }
+            const std::wstring& error() const noexcept override { return m_problem; }
+            std::uint64_t recordCount() const noexcept override { return m_count; }
+            std::uint64_t bytes() const noexcept override { return m_count * 1024; }
+            std::uint64_t bytesDone() const noexcept override { return std::min(m_first + m_block, m_count) * 1024; }
+            bool next() override
+            {
+                m_first = m_started ? m_first + m_block : 0;
+                m_started = true;
+                if (m_first >= m_failAt) {
+                    m_problem = L"read failed";
+                    return false;
+                }
+                return m_first < m_count;
+            }
+            std::uint32_t firstRecord() const noexcept override { return static_cast<std::uint32_t>(m_first); }
+            std::size_t blockRecords() const noexcept override { return static_cast<std::size_t>(std::min(m_block, m_count - m_first)); }
+            bool parse(std::size_t i, ntfs::FileRecord& out) override
+            {
+                out = {};
+                const auto it = std::ranges::find(m_records, m_first + i, &Rec::number);
+                if (it == m_records.end())
+                    return true; // not in use
+                out.inUse = true;
+                out.directory = it->folder;
+                out.baseRecord = it->base;
+                out.attributes = it->attributes | (it->link ? FILE_ATTRIBUTE_REPARSE_POINT : 0);
+                out.nameSurrogate = it->link;
+                out.hasAttributeList = it->attributeList;
+                out.modified = 133'000'000'000'000'000 + std::int64_t {it->number} * 10'000'000;
+                out.created = out.modified - 1'000'000'000;
+                out.sizeKnown = it->size.has_value();
+                out.size = it->size.value_or(0);
+                for (const auto& [parent, name] : it->names)
+                    out.names.push_back({parent | (std::uint64_t {1} << 48), name}); // sequence number 1
+                return true;
+            }
+
+        private:
+            std::uint64_t m_block = 4; // records
+            std::vector<Rec> m_records;
+            std::uint64_t m_failAt;
+            std::uint64_t m_count = 0;
+            std::uint64_t m_first = 0;
+            bool m_started = false;
+            std::wstring m_problem;
+        };
+        const std::vector<Rec> records {
+            {11, {{5, u"$Extend"}}, true},
+            {17, {{102, u"early.dll"}}}, // before the folder it is in, and that one's
+            {18, {{50, u"x.txt"}}}, // in an excluded folder read later
+            {19, {{50, u"sub"}}, true},
+            {20, {{40, u"late"}}, true},
+            {21, {{19, u"deep.txt"}}},
+            {25, {{20, u"deeper"}}, true},
+            {26, {{25, u"f.txt"}}, false, 0, 0, false, false, 26},
+            {30, {{11, u"$J"}}}, // NTFS's own
+            {40, {{5, u"Users"}}, true},
+            {41, {{5, u"hello.txt"}}, false, 0, 0, false, false, 41},
+            {50, {{40, u"skipme"}}, true},
+            {55, {{50, u"after.txt"}}},
+            {56, {{50, u"afterdir"}}, true},
+            {57, {{56, u"y.txt"}}},
+            {60, {{40, u"AppData"}}, true},
+            {61, {{60, u"cache.bin"}}},
+            {62, {{60, u"Local"}}, true},
+            {63, {{62, u"z.txt"}}},
+            {64, {{40, u"Secret"}}, true, FILE_ATTRIBUTE_HIDDEN},
+            {65, {{64, u"s.txt"}}},
+            {70, {{40, u"a.txt"}, {60, u"b.txt"}}, false, 0, 0, false, false, 70}, // two hard links
+            {71, {{40, u"many0"}}, false, 0, 0, false, true}, // its $DATA and a name in an extension record
+            {72, {{64, u"many1"}}, false, 0, 71, false, false, 1234},
+            {80, {{40, u"junction"}}, true, 0, 0, true},
+            {90, {{85, u"lost.txt"}}}, // its folder is not in use
+            {100, {{40, u"data"}}, true}, // excluded, but holds the way to a kept folder
+            {101, {{100, u"settings.ini"}}},
+            {102, {{100, u"plugins"}}, true},
+            {103, {{102, u"p.dll"}}},
+            {104, {{100, u"other"}}, true},
+            {105, {{104, u"o.txt"}}},
+        };
+        const Crawler crawler(CrawlRules {.excludedPaths = {L"C:\\Users\\data"}, .excludedNames = {L"skipme"},
+            .lowPriorityNames = {L"AppData"}, .keptPaths = {L"C:\\Users\\data\\plugins"}});
+        using Entry = std::tuple<std::uint8_t, FileSize, FileTime, FileTime>;
+        const auto entries = [](const FileIndex& index) {
+            std::map<std::u16string, Entry> out;
+            for (std::size_t i = 0; i < index.slotCount(); ++i) {
+                const auto id = static_cast<EntryId>(i);
+                if (!index.entry(id).isDeleted())
+                    out.emplace(index.path16(id), Entry {index.entry(id).flags, index.size(id), index.modified(id), index.created(id)});
+            }
+            return out;
+        };
+
+        FileIndex tree;
+        const EntryId treeRoot = tree.addRoot("C:");
+        tree.setFolderRecord(treeRoot, ntfs::kRootRecord, treeRoot);
+        tree.setInterning(true);
+        {
+            Mft source(records);
+            MftTree mft;
+            QVERIFY(mft.read(source, tree, {}));
+            QVERIFY(crawler.sync(tree, {{treeRoot, L"C:", 0, treeRoot, ntfs::kRootRecord}}, 1, false, {},
+                [&](const Crawler::Root& dir, DirListing& out) { return mft.list(tree, crawler, dir, out); }));
+        }
+
+        FileIndex streamed;
+        const EntryId root = streamed.addRoot("C:");
+        streamed.setInterning(true);
+        Mft source(records);
+        std::vector<std::wstring> links;
+        MftIntoStats stats;
+        std::wstring error;
+        QVERIFY(readMftInto(source, streamed, crawler, root, L"C:", {}, links, &error, {}, &stats));
+
+        const auto got = entries(streamed);
+        QCOMPARE(got, entries(tree));
+        const auto has = [&](std::u16string_view path) { return got.contains(std::u16string(path)); };
+        QVERIFY(has(u"C:\\Users\\late\\deeper\\f.txt"));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\late\\deeper\\f.txt")), packSize(26));
+        QVERIFY(has(u"C:\\hello.txt"));
+        QVERIFY(has(u"C:\\Users\\a.txt") && has(u"C:\\Users\\AppData\\b.txt"));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\many0")), packSize(1234));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\Secret\\many1")), packSize(1234));
+        QVERIFY(std::get<0>(got.at(u"C:\\Users\\AppData\\Local\\z.txt")) & EntryFlag::LowPriority);
+        QVERIFY(std::get<0>(got.at(u"C:\\Users\\Secret\\s.txt")) & EntryFlag::Hidden);
+        QVERIFY(has(u"C:\\Users\\data\\plugins\\early.dll") && has(u"C:\\Users\\data\\plugins\\p.dll"));
+        QVERIFY(!has(u"C:\\Users\\data\\settings.ini") && !has(u"C:\\Users\\data\\other"));
+        for (const auto& [path, entry] : got) {
+            QVERIFY2(!path.starts_with(u"C:\\Users\\skipme") && !path.starts_with(u"C:\\$Extend")
+                    && !path.ends_with(u"lost.txt"),
+                qPrintable(QString::fromStdU16String(path)));
+        }
+        QCOMPARE(links, std::vector<std::wstring> {L"C:\\Users\\junction"});
+        QCOMPARE(stats.added, streamed.liveCount() - 1);
+        QCOMPARE(stats.orphans, std::size_t(1));
+        QVERIFY(stats.mostWaiting >= 5); // early.dll, x.txt, sub, late, deep.txt...
+        const EntryId deeper = streamed.folderByRecord(root, 25);
+        QVERIFY(deeper != kNoEntry);
+        QCOMPARE(streamed.path16(deeper), std::u16string(u"C:\\Users\\late\\deeper"));
+        QCOMPARE(streamed.folderByRecord(root, 50), kNoEntry); // excluded
+
+        // A read that fails halfway, or is stopped: false, and why. What
+        // was read stays (a walk brings it in line); links come only whole.
+        FileIndex partial;
+        const EntryId partialRoot = partial.addRoot("C:");
+        Mft failing(records, 64);
+        links.clear();
+        QVERIFY(!readMftInto(failing, partial, crawler, partialRoot, L"C:", {}, links, &error));
+        QCOMPARE(error, std::wstring(L"read failed"));
+        QVERIFY(links.empty());
+        QVERIFY(partial.liveCount() > 5);
+        std::stop_source stopping;
+        stopping.request_stop();
+        Mft stopped(records);
+        QVERIFY(!readMftInto(stopped, partial, crawler, partialRoot, L"C:", stopping.get_token(), links, &error));
+        QCOMPARE(error, std::wstring(L"stopped"));
     }
 
     void indexSizesSurviveTreeChanges()

@@ -11,6 +11,7 @@
 #include "Wtf8.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -2119,37 +2120,64 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
             walks.push_back({roots[i], volumes[i].root, 0});
         }
     }
-    std::atomic<bool> readMft = false;
+    std::atomic<bool> treeRead = false; // the names of excluded folders were stored too
     std::mutex walksMutex;
     std::vector<std::wstring> linksRead; // the volumes read from their MFT, and the links on them
     std::vector<std::wstring> links;
     {
+        const auto done = [&](std::size_t i, bool read, std::vector<std::wstring> found) {
+            const VolumeInfo& v = volumes[i];
+            setReading(v.root, false);
+            std::lock_guard lock(walksMutex);
+            if (read) {
+                linksRead.push_back(v.root);
+                links.insert(links.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+            } else if (!stop.stop_requested()) {
+                // Walking works too, a few times slower (on a hard disk, far
+                // slower); it records the folder numbers as well.
+                walks.push_back({roots[i], v.root, 0, roots[i], ntfs::kRootRecord});
+            }
+        };
+        const auto build = [&](std::size_t i, std::unique_ptr<MftTree> tree) {
+            treeRead = true;
+            std::vector<std::wstring> found;
+            const bool built = buildFromTree(volumes[i], roots[i], *tree, *crawler, !firstBuild, stop, found);
+            tree.reset(); // its memory goes before the next volume's build begins
+            done(i, built, std::move(found));
+        };
+        // Each disk's volumes one after another: reading two of an SSD at
+        // once is no faster, and slows each one's start. A volume new to the
+        // index is built as its MFT is read; one to bring in line is read
+        // whole first, and built while the next one is read (two MFTs held
+        // at most).
         std::vector<std::jthread> readers;
         for (std::vector<std::size_t>& group : readingGroups(volumes, fromMft)) {
             readers.emplace_back([&, group = std::move(group)] {
+                std::jthread building; // the volume read before
                 for (const std::size_t i : group) {
                     if (stop.stop_requested())
-                        return;
+                        break;
                     const VolumeInfo& v = volumes[i];
+                    bool fresh = false;
                     {
                         auto lock = index->writeLock();
                         index->setFolderRecord(roots[i], ntfs::kRootRecord, roots[i]);
+                        fresh = index->entry(roots[i]).firstChild() == kNoEntry;
                     }
                     setReading(v.root, true);
-                    std::vector<std::wstring> found;
-                    const bool read = syncFromMft(v, roots[i], *crawler, !firstBuild, stop, found);
-                    setReading(v.root, false);
-                    if (read) {
-                        readMft = true;
-                        std::lock_guard lock(walksMutex);
-                        linksRead.push_back(v.root);
-                        links.insert(links.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
-                    } else if (!stop.stop_requested()) {
-                        // Walking works too, a few times slower (on a hard disk, far
-                        // slower); it records the folder numbers as well.
-                        std::lock_guard lock(walksMutex);
-                        walks.push_back({roots[i], v.root, 0, roots[i], ntfs::kRootRecord});
+                    if (fresh) {
+                        std::vector<std::wstring> found;
+                        const bool built = streamFromMft(v, roots[i], *crawler, !firstBuild, stop, found);
+                        done(i, built, std::move(found));
+                        continue;
                     }
+                    std::unique_ptr<MftTree> tree = readMft(v, !firstBuild, stop);
+                    if (building.joinable())
+                        building.join();
+                    if (tree)
+                        building = std::jthread(build, i, std::move(tree));
+                    else
+                        done(i, false, {});
                 }
             });
         }
@@ -2237,8 +2265,8 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
     if (!linksMade.empty() && !this->scope()->set())
         takeLinks(stop, {}, linksMade, true);
 
-    // Removed items, and names the MFT read stored for excluded folders.
-    compactIfWasteful(readMft.load());
+    // Removed items, and the names a whole MFT read stored for excluded folders.
+    compactIfWasteful(treeRead.load());
     ::HeapCompact(::GetProcessHeap(), 0); // hand scratch memory back to the OS
     m_dirty = true;
     setState(State::Ready);
@@ -2248,30 +2276,76 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
     return true;
 }
 
-bool IndexService::syncFromMft(const VolumeInfo& volume, EntryId root, const Crawler& crawler, bool lowPriority,
+bool IndexService::streamFromMft(const VolumeInfo& volume, EntryId root, const Crawler& crawler, bool lowPriority,
     std::stop_token stop, std::vector<std::wstring>& links)
 {
     const auto index = m_index.load();
     if (lowPriority)
         ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-    MftTree tree;
     std::wstring error = L"no way to the MFT";
+    MftIntoStats stats;
+    QElapsedTimer timer;
+    timer.start();
     const std::unique_ptr<ntfs::RecordSource> source = m_access.load()->openMft(volume.root, volume.serial, lowPriority);
     const bool read = source
-        && tree.read(*source, *index, stop, &error, [&](std::uint64_t done, std::uint64_t total) {
+        && readMftInto(*source, *index, crawler, root, volume.root, stop, links, &error,
+            [&](std::uint64_t done, std::uint64_t total) {
+                setReadingPercent(volume.root, total > 0 ? static_cast<int>(std::min(done, total) * 100 / total) : -1);
+            },
+            &stats);
+    setReadingPercent(volume.root, -1);
+    if (lowPriority)
+        ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+    if (!read) {
+        if (!stop.stop_requested())
+            qWarning("WinShun: cannot read the MFT of %ls: %ls", volume.root.c_str(), error.c_str());
+        return false;
+    }
+    qInfo("WinShun: %ls: index built from the MFT in %lld ms: %zu of %zu names in, %zu waited for their folder at most, %zu never found it",
+        volume.root.c_str(), static_cast<long long>(timer.elapsed()), stats.added, stats.names, stats.mostWaiting,
+        stats.orphans);
+    return true;
+}
+
+std::unique_ptr<MftTree> IndexService::readMft(const VolumeInfo& volume, bool lowPriority, std::stop_token stop)
+{
+    const auto index = m_index.load();
+    if (lowPriority)
+        ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    auto tree = std::make_unique<MftTree>();
+    std::wstring error = L"no way to the MFT";
+    QElapsedTimer timer;
+    timer.start();
+    const std::unique_ptr<ntfs::RecordSource> source = m_access.load()->openMft(volume.root, volume.serial, lowPriority);
+    const bool read = source
+        && tree->read(*source, *index, stop, &error, [&](std::uint64_t done, std::uint64_t total) {
                setReadingPercent(volume.root, total > 0 ? static_cast<int>(std::min(done, total) * 100 / total) : -1);
            });
     setReadingPercent(volume.root, -1); // the index is built from it now
     if (lowPriority)
         ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
     if (!read) {
-        qWarning("WinShun: cannot read the MFT of %ls: %ls", volume.root.c_str(), error.c_str());
-        return false;
+        if (!stop.stop_requested())
+            qWarning("WinShun: cannot read the MFT of %ls: %ls", volume.root.c_str(), error.c_str());
+        return nullptr;
     }
+    qInfo("WinShun: %ls: MFT read in %lld ms, %zu names", volume.root.c_str(), static_cast<long long>(timer.elapsed()),
+        tree->nameCount());
+    return tree;
+}
+
+bool IndexService::buildFromTree(const VolumeInfo& volume, EntryId root, const MftTree& tree, const Crawler& crawler,
+    bool lowPriority, std::stop_token stop, std::vector<std::wstring>& links)
+{
+    const auto index = m_index.load();
+    QElapsedTimer timer;
+    timer.start();
     // The listings are in memory: one thread does.
     if (!crawler.sync(*index, {{root, volume.root, 0, root, ntfs::kRootRecord}}, 1, lowPriority, stop,
             [&](const Crawler::Root& dir, DirListing& out) { return tree.list(*index, crawler, dir, out); }))
         return false;
+    qInfo("WinShun: %ls: index brought in line with the MFT in %lld ms", volume.root.c_str(),
+        static_cast<long long>(timer.elapsed()));
     const auto lock = index->readLock();
     for (const std::uint32_t record : tree.links()) {
         if (const EntryId id = index->folderByRecord(root, record); id != kNoEntry)

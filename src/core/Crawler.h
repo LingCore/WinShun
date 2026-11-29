@@ -81,9 +81,12 @@ struct VolumePlacement {
 VolumePlacement placementOf(std::wstring_view root); // "E:"
 
 // `which` of `volumes` (indexes into it) in groups that are read at the same
-// time: the volumes of one hard disk together, one after another (reading
-// two at once would make its heads seek back and forth between them), and
-// each volume of a disk that does not seek (an SSD) on its own.
+// time: the volumes of one disk together, one after another. On a hard disk,
+// reading two at once would make its heads seek back and forth between them;
+// on an SSD it is no faster (they share the disk's speed), and each volume
+// would wait longer for its first records. Volumes whose disk is not known
+// (one across several disks) are read in turn, but those known not to seek,
+// each on its own.
 std::vector<std::vector<std::size_t>> readingGroups(
     const std::vector<VolumeInfo>& volumes, const std::vector<std::size_t>& which);
 
@@ -95,6 +98,7 @@ std::size_t removeExcluded(FileIndex& index, const CrawlRules& rules);
 // The children of one folder, read from the disk or the MFT without holding
 // the index lock. Names live in two buffers reused for every folder.
 struct DirListing {
+    static constexpr std::uint32_t kNotStored = 0xFFFF'FFFF;
     struct Item {
         std::uint32_t offset;
         std::uint16_t length;
@@ -106,6 +110,9 @@ struct DirListing {
         FileTime modified;
         FileSize size; // packed; kUnknownSize for a folder, or when not read
         FileTime created = 0;
+        // Where the index's name storage has the name already (FileIndex::storeName),
+        // as a listing of the MFT: a new entry takes it without storing it again.
+        std::uint32_t stored = kNotStored;
     };
     std::string names;
     std::wstring wideNames;

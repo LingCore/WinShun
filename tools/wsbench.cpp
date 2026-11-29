@@ -8,9 +8,10 @@
 //                      every entry one by one (exit code: the queries that differ)
 //   wsbench --mft [--no-compare] [--depth N] [--no-skip] [D: ...]
 //                      (as administrator) reads every NTFS volume's MFT (or
-//                      those named), compares the result with a directory
-//                      walk, and tests following the change journal on the
-//                      build folder's volume
+//                      those named), builds the index from it both ways (as
+//                      it is read, and from the whole tree) and compares the
+//                      two, then the result with a directory walk, and tests
+//                      following the change journal on the build folder's volume
 //   wsbench --mft-time D: ...
 //                      (as administrator) times reading those MFTs with 2 or 4
 //                      reads in flight, leaving out free stretches or not
@@ -434,7 +435,26 @@ int crawlThreads()
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 2, 8);
 }
 
-// Builds one volume's index from its MFT, as the app does.
+// Builds one volume's index as the MFT is read, as the app does for a volume new to the index.
+bool streamFromMft(ws::FileIndex& index, const ws::Crawler& crawler, const std::wstring& root, double* ms,
+    ws::MftIntoStats* stats)
+{
+    const ws::EntryId r = index.addRoot(narrow(ws::wtf8::view(root)));
+    index.setInterning(true);
+    QElapsedTimer t;
+    t.start();
+    std::wstring error;
+    std::vector<std::wstring> links;
+    ws::ntfs::MftReader reader(root);
+    const bool read = ws::readMftInto(reader, index, crawler, r, root, {}, links, &error, {}, stats);
+    index.setInterning(false);
+    *ms = msSince(t);
+    if (!read)
+        std::printf("  MFT read failed: %s\n", narrow(ws::wtf8::view(error)).c_str());
+    return read;
+}
+
+// Builds one volume's index from the whole of its MFT, as the app does to bring one in line.
 bool buildFromMft(ws::FileIndex& index, const ws::Crawler& crawler, const std::wstring& root, double* readMs, double* syncMs)
 {
     const ws::EntryId r = index.addRoot(narrow(ws::wtf8::view(root)));
@@ -806,6 +826,21 @@ int runMftCheck(bool compare, const QStringList& only, ws::ntfs::ReadOptions opt
             mft.liveCount(), readMs, syncMs, privateMB() - before, peakCommitMB());
         const ws::RecordTable* records = mft.folderRecords(mft.roots().front());
         std::printf("  folder records %zu\n", records ? records->size() : 0);
+        {
+            const double streamBefore = privateMB();
+            ws::FileIndex streamed;
+            double streamMs = 0;
+            ws::MftIntoStats stats;
+            if (streamFromMft(streamed, crawler, v.root, &streamMs, &stats)) {
+                ::HeapCompact(::GetProcessHeap(), 0);
+                std::printf("  index built as the MFT is read: %zu items in %.0f ms, %.1f MB; of %zu names %zu in, "
+                            "at most %zu waiting for their folder, %zu never found it\n",
+                    streamed.liveCount(), streamMs, privateMB() - streamBefore, stats.names, stats.added,
+                    stats.mostWaiting, stats.orphans);
+                std::printf("  compared with the one from the tree (\"MFT\": built as read, \"walk\": from the tree)\n");
+                compareIndexes(streamed, mft);
+            }
+        }
         if (!compare)
             continue;
         ws::FileIndex walked;
@@ -917,7 +952,7 @@ int runService(const QStringList& paths)
             percents[r.root].insert(r.percent);
         }
         if (roots != shown) {
-            std::printf("  %7.0f ms  reading:", msSince(t));
+            std::printf("  %7.0f ms  %4.0f MB  reading:", msSince(t), privateMB());
             for (const auto& r : reading)
                 std::printf(r.percent >= 0 ? " %s %d%%" : " %s", narrow(ws::wtf8::view(r.root)).c_str(), r.percent);
             std::printf("\n");
@@ -928,8 +963,30 @@ int runService(const QStringList& paths)
     });
     service.start();
     poll.start();
+    const double privateBefore = privateMB();
+    std::atomic<double> peakMB = 0, peakAt = 0;
+    std::jthread sampler([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            if (const double mb = privateMB(); mb > peakMB) {
+                peakMB = mb;
+                peakAt = msSince(t);
+            }
+            ::Sleep(2);
+        }
+    });
     QCoreApplication::exec();
-    std::printf("index built in %.0f ms: %zu items\n", msSince(t), service.itemCount());
+    sampler.request_stop();
+    sampler.join();
+    std::printf("index built in %.0f ms: %zu items, %.0f MB private (peak commit %.0f MB at %.0f ms, %.0f MB at start)\n",
+        msSince(t), service.itemCount(), privateMB(), peakMB.load(), peakAt.load(), privateBefore);
+    {
+        const auto index = service.index();
+        const auto lock = index->readLock();
+        const ws::FileIndex::MemoryUse use = index->memoryUse();
+        const auto mb = [](std::size_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+        std::printf("index parts  entries %.1f, times %.1f, names %.1f (%.1f used), folder records %.1f, intern %.1f MB\n",
+            mb(use.entries), mb(use.times), mb(use.names), mb(use.nameBytes), mb(use.folderRecords), mb(use.intern));
+    }
     for (const auto& [root, seen] : percents)
         std::printf("  %s: %zu different percentages seen, %d to %d\n", narrow(ws::wtf8::view(root)).c_str(),
             seen.size(), *seen.begin(), *seen.rbegin());

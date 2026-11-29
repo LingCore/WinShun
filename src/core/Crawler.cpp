@@ -288,18 +288,18 @@ std::vector<std::vector<std::size_t>> readingGroups(
     const std::vector<VolumeInfo>& volumes, const std::vector<std::size_t>& which)
 {
     std::vector<std::vector<std::size_t>> groups;
-    std::vector<std::pair<std::uint32_t, std::size_t>> hardDisks; // disk, its group
+    std::vector<std::pair<std::uint32_t, std::size_t>> disks; // disk, its group
     for (const std::size_t i : which) {
         const VolumePlacement p = placementOf(volumes[i].root);
-        if (!p.seeks) {
+        if (!p.seeks && p.disk == ~0u) {
             groups.push_back({i});
             continue;
         }
-        const auto it = std::find_if(hardDisks.begin(), hardDisks.end(), [&](const auto& d) { return d.first == p.disk; });
-        if (it != hardDisks.end()) {
+        const auto it = std::find_if(disks.begin(), disks.end(), [&](const auto& d) { return d.first == p.disk; });
+        if (it != disks.end()) {
             groups[it->second].push_back(i);
         } else {
-            hardDisks.emplace_back(p.disk, groups.size());
+            disks.emplace_back(p.disk, groups.size());
             groups.push_back({i});
         }
     }
@@ -691,7 +691,8 @@ void reconcile(FileIndex& index, const Crawler::Root& dir, const DirListing& lis
             }
         }
         if (id == kNoEntry)
-            id = index.add(dir.id, name, item.flags);
+            id = item.stored != DirListing::kNotStored ? index.addStored(dir.id, item.stored, item.flags)
+                                                       : index.add(dir.id, name, item.flags);
         index.setModified(id, item.modified);
         index.setCreated(id, item.created);
         if (!isDir && item.size != kUnknownSize)

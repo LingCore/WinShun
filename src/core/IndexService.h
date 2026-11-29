@@ -37,6 +37,7 @@ namespace ws {
 namespace savedue {
 struct Unsaved; // SaveDue.h
 }
+class MftTree; // NtfsIndexer.h
 
 // Owns the file index and keeps it current:
 //   1. startup: load the snapshot (searchable within a second), keeping the
@@ -386,9 +387,19 @@ private:
         const std::vector<JournalPosition>& journals, const std::vector<bool>& known);
     void setReading(const std::wstring& root, bool reading);
     void setReadingPercent(const std::wstring& root, int percent);
-    // `links`: the paths of the directory links on it (GitHub #350).
-    bool syncFromMft(const VolumeInfo& volume, EntryId root, const Crawler& crawler, bool lowPriority,
+    // A volume the index has nothing of yet, built from its MFT as that is
+    // read (readMftInto). False when the MFT cannot be read whole (the
+    // volume is walked then) or the pass was stopped. `links`: the paths of
+    // the directory links on it (GitHub #350).
+    bool streamFromMft(const VolumeInfo& volume, EntryId root, const Crawler& crawler, bool lowPriority,
         std::stop_token stop, std::vector<std::wstring>& links);
+    // A volume's MFT, read into the index's name storage, to bring what the
+    // index has of it in line; null when it cannot be read (the volume is
+    // walked then) or the pass was stopped.
+    std::unique_ptr<MftTree> readMft(const VolumeInfo& volume, bool lowPriority, std::stop_token stop);
+    // Its part of the index, brought in line with that. False when stopped.
+    bool buildFromTree(const VolumeInfo& volume, EntryId root, const MftTree& tree, const Crawler& crawler,
+        bool lowPriority, std::stop_token stop, std::vector<std::wstring>& links);
     // GitHub #350: whether a directory link is walked under its own path
     // (m_autoLinks), as when its folder is added by hand: what it leads to on
     // a disk not indexed, a volume with no drive letter, a share not among the
