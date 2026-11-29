@@ -363,6 +363,8 @@ struct Settings {
     bool letterJumpLauncherOnOpen = false;
     bool letterJumpDialogBarOnOpen = false;
     bool letterJumpClipboardOnOpen = false;
+    // Shared delay after the panel becomes visible; 0 keeps immediate entry.
+    int letterJumpOnOpenDelayMs = 0;
     // The key tapped for the letters (GitHub #357): auto (the number keys'
     // modifier, Ctrl when they are off) | ctrl | alt | shift.
     QString letterJumpKey = QStringLiteral("auto");

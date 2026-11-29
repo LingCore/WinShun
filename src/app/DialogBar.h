@@ -119,6 +119,7 @@ class DialogBar : public QObject {
     Q_PROPERTY(QString numberHints READ numberHints NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool letterJump READ letterJump NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool letterJumpOnOpen READ letterJumpOnOpen NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKey READ letterJumpKey NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys NOTIFY resultOptionsChanged FINAL)
 
@@ -216,6 +217,8 @@ public:
     bool letterJump() const { return m_letterJump; }
     bool letterJumpOnOpen() const { return m_letterJumpOnOpen; }
     void setLetterJumpOnOpen(bool on);
+    int letterJumpOnOpenDelayMs() const { return m_letterJumpOnOpenDelayMs; }
+    void setLetterJumpOnOpenDelayMs(int delayMs);
     QString letterJumpKey() const { return m_letterJumpKey; }
     QString letterJumpKeys() const { return m_letterJumpKeys; }
     // Ctrl+n (or Alt+n): the nth row shown takes the dialog there
@@ -388,6 +391,7 @@ private:
     QString m_numberHints = QStringLiteral("always");
     bool m_letterJump = false;
     bool m_letterJumpOnOpen = false;
+    int m_letterJumpOnOpenDelayMs = 0;
     QString m_letterJumpKey = QStringLiteral("auto");
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     bool m_askAutoJump = false;

@@ -19,6 +19,8 @@ Window {
     id: window
 
     required property var clipboard
+    function presentNumberHints() { page.presentNumberHints() }
+    function cancelNumberHints() { page.cancelNumberHints() }
     property bool controllerEventsEnabled: true
     required property Placement placement
     required property WindowFrame frame

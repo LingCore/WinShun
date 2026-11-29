@@ -42,9 +42,13 @@ Item {
                                         : jumpKey === Qt.Key_Shift ? "Shift" : "Ctrl"
     property bool jumping: false
     property bool startOnOpen: false
+    property int openDelayMs: 0
+    property bool composing: false
+    property bool openPresented: false
+    property bool openDelayElapsed: true
     property bool hasRows: true
     property bool openPending: false // opened, the letters still to come
-    property bool openWaited: false // ... and taking keys already: only the rows are awaited
+    property bool openWaited: false // keys were available during this opening's wait
     property bool jumpedOnOpen: false // jumping since the panel opened, not since a tap
     // Shift+letter in the search box (GitHub #357): the letters are on the
     // buttons of the row it picked (the current one), not on the rows.
@@ -67,24 +71,48 @@ Item {
     }
     // The panel came up (its shown): the letters, if it is to open with them.
     function opened() {
+        cancelOpen()
         reset()
         leave()
-        openPending = startOnOpen
         openWaited = false
+        openPresented = false
+        openDelayElapsed = openDelayMs <= 0 // zero preserves the existing immediate-entry behavior
+        openPending = startOnOpen && !composing
         startOpened()
+    }
+    // The native window has been revealed, not merely shown while still cloaked.
+    function presented() {
+        if (!openPending || openPresented)
+            return
+        openPresented = true
+        if (openDelayMs > 0) {
+            openDelay.interval = openDelayMs
+            openDelay.start()
+        } else {
+            openDelayElapsed = true
+            startOpened()
+        }
+    }
+    function cancelOpen() {
+        openDelay.stop()
+        openPending = false
+    }
+    function closed() {
+        cancelOpen()
+        reset()
+        leave()
     }
     function startOpened() {
         if (!openPending || !listening)
             return
-        if (!jumpEnabled) { // a list without letters (the grid, the panel, a group looked for): as ever
-            openPending = false
+        openWaited = true
+        if (!jumpEnabled || composing) { // a list without letters, or words already being composed
+            cancelOpen()
             return
         }
-        if (!hasRows) {
-            openWaited = true // until they come, or a key or losing the keys says otherwise
+        if (!hasRows || !openDelayElapsed || tapArmed)
             return
-        }
-        openPending = false
+        cancelOpen()
         jumping = true
         jumpedOnOpen = true
     }
@@ -111,7 +139,7 @@ Item {
     }
     function press(event) {
         if (openPending && ![Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
-            openPending = false // typed before the rows came: words, not letters
+            cancelOpen() // typing chooses search for this opening; a later pause does not rearm it
         if (!event.isAutoRepeat) {
             const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
                               : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
@@ -139,7 +167,8 @@ Item {
             return
         if (event.key === jumpKey) {
             if (tapArmed && jumpEnabled && listening && Date.now() - tapAt <= tapMs) {
-                if (picking) {
+                cancelOpen() // an explicit tap takes precedence over the opening timer
+                if (!jumpEnabled || picking) {
                     leave()
                 } else {
                     jumping = !jumping
@@ -150,6 +179,7 @@ Item {
         }
         if (event.key === hintKey)
             reset()
+        startOpened()
     }
     function leave() {
         jumping = false
@@ -165,17 +195,26 @@ Item {
     onListeningChanged: {
         reset()
         leave()
-        if (!listening && openWaited)
-            openPending = false // gone (a click elsewhere) before the rows came: not at the next focus
+        if (!listening && openWaited && (openPresented || openDelayMs <= 0))
+            cancelOpen() // a presented panel lost the keys; pre-presentation routing may still change
         startOpened()
     }
-    onStartOnOpenChanged: if (!startOnOpen) openPending = false // words typed, or the setting off
+    onStartOnOpenChanged: if (!startOnOpen) cancelOpen()
+    onComposingChanged: if (composing) cancelOpen()
     onHasRowsChanged: startOpened()
     onModeChanged: reset()
     onKeyChanged: { reset(); leave() }
     onTriggerChanged: { reset(); leave() }
     onLettersChanged: leave()
     onJumpEnabledChanged: { reset(); leave(); startOpened() }
+
+    Timer {
+        id: openDelay
+        onTriggered: {
+            hints.openDelayElapsed = true
+            hints.startOpened()
+        }
+    }
 
     Timer {
         id: delay

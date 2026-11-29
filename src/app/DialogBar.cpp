@@ -577,6 +577,8 @@ void DialogBar::toggleFocus()
     win::bringToFront(m_window);
     m_window->requestActivate();
     emit enteredByKey();
+    if (m_visibility.isRevealed())
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
 }
 
 void DialogBar::back()
@@ -648,6 +650,14 @@ void DialogBar::setLetterJumpOnOpen(bool on)
     if (on == m_letterJumpOnOpen)
         return;
     m_letterJumpOnOpen = on;
+    emit resultOptionsChanged();
+}
+
+void DialogBar::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_letterJumpOnOpenDelayMs == delayMs)
+        return;
+    m_letterJumpOnOpenDelayMs = delayMs;
     emit resultOptionsChanged();
 }
 

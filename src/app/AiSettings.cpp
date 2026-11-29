@@ -889,6 +889,10 @@ std::vector<Entry> buildCatalog()
                     "With 字母直达 on: going into the search bar under an Open or Save dialog with the double tap shows the "
                     "letters at once; a letter takes the dialog to its row. A click into the bar types as ever."},
         &Settings::letterJumpDialogBarOnOpen));
+    add(integer({"Results/LetterJumpOnOpenDelayMs", QT_TRANSLATE_NOOP("AiSettings", "自动直达延迟（毫秒）"), "results", 2,
+                    "Milliseconds after the panel becomes visible before entering letter jump automatically. Shared by the "
+                    "launcher, clipboard and dialog bar. 0: immediate; 1000: one second. Range: 0..5000."},
+        &Settings::letterJumpOnOpenDelayMs, 0, 5000));
 
     // ---- 搜索范围 › 文件内容 ----
     add(recording({"Content/Enabled", QT_TRANSLATE_NOOP("AiSettings", "文件内容搜索"), "content", 4,

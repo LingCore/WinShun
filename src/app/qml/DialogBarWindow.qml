@@ -43,6 +43,7 @@ Window {
     // Hidden: also free the menu window until it is needed again.
     onVisibleChanged: {
         if (!visible) {
+            numberHints.closed()
             closeMenu()
             menuLoader.active = false
             nameTip.dismiss()
@@ -144,6 +145,8 @@ Window {
                                            ? (shownFrom === shownTo ? shownFrom + " / " + list.count
                                                                     : shownFrom + "–" + shownTo + " / " + list.count)
                                            : ""
+    function presentNumberHints() { numberHints.presented() }
+
     NumberHints {
         id: numberHints
         objectName: "dialogNumberHints"
@@ -157,6 +160,8 @@ Window {
         // dialog, so it opens as the keyboard goes into it (DialogBar::enteredByKey,
         // double Ctrl), with the box empty; a click into the box is for typing.
         startOnOpen: window.bar.letterJumpOnOpen && input.text.length === 0
+        openDelayMs: window.bar.letterJumpOnOpenDelayMs
+        composing: input.preeditText.length > 0
         // The list opens a moment after the bar takes the keys (DialogBar
         // holds it for a click that may come): the rows are there once it shows.
         hasRows: list.visible

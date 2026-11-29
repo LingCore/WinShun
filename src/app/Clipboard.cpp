@@ -546,6 +546,14 @@ void Clipboard::setLetterJumpOnOpen(bool on)
     emit numberKeysChanged();
 }
 
+void Clipboard::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_letterJumpOnOpenDelayMs == delayMs)
+        return;
+    m_letterJumpOnOpenDelayMs = delayMs;
+    emit numberKeysChanged();
+}
+
 void Clipboard::setNumberHints(const QString& hints)
 {
     if (m_numberHints == hints)

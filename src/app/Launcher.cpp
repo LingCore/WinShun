@@ -2190,6 +2190,14 @@ void Launcher::setLetterJumpOnOpen(bool on)
     emit resultOptionsChanged();
 }
 
+void Launcher::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_letterJumpOnOpenDelayMs == delayMs)
+        return;
+    m_letterJumpOnOpenDelayMs = delayMs;
+    emit resultOptionsChanged();
+}
+
 void Launcher::setNumberHints(const QString& hints)
 {
     if (m_numberHints == hints)

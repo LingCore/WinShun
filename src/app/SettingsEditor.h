@@ -270,6 +270,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool letterJumpLauncherOnOpen READ letterJumpLauncherOnOpen WRITE setLetterJumpLauncherOnOpen NOTIFY changed FINAL)
     Q_PROPERTY(bool letterJumpDialogBarOnOpen READ letterJumpDialogBarOnOpen WRITE setLetterJumpDialogBarOnOpen NOTIFY changed FINAL)
     Q_PROPERTY(bool letterJumpClipboardOnOpen READ letterJumpClipboardOnOpen WRITE setLetterJumpClipboardOnOpen NOTIFY changed FINAL)
+    Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs WRITE setLetterJumpOnOpenDelayMs NOTIFY changed FINAL)
     Q_PROPERTY(QString letterJumpKey READ letterJumpKey WRITE setLetterJumpKey NOTIFY changed FINAL) // auto | ctrl | alt | shift
     Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys WRITE setLetterJumpKeys NOTIFY changed FINAL)
     Q_PROPERTY(QString defaultLetterJumpKeys READ defaultLetterJumpKeys CONSTANT FINAL)
@@ -1005,6 +1006,8 @@ public:
     void setLetterJumpDialogBarOnOpen(bool on);
     bool letterJumpClipboardOnOpen() const { return m_settings.letterJumpClipboardOnOpen; }
     void setLetterJumpClipboardOnOpen(bool on);
+    int letterJumpOnOpenDelayMs() const { return m_settings.letterJumpOnOpenDelayMs; }
+    void setLetterJumpOnOpenDelayMs(int delayMs);
     QString letterJumpKey() const { return m_settings.letterJumpKey; }
     void setLetterJumpKey(const QString& key);
     QString letterJumpKeys() const { return m_settings.letterJumpKeys; }

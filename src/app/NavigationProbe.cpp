@@ -3277,6 +3277,22 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
         send(field, QEvent::KeyRelease, code);
     };
 
+    const auto delayed = [&](QQuickWindow* window, QQuickItem* hints, const QString& panel) {
+        check(hints->property("openDelayMs").toInt() == 120, panel + u": the controller delay reaches production QML"_s);
+        settle(window); // longer than 120 ms, without a native presentation notification
+        check(flag(hints, "openPending") && !flag(hints, "openPresented") && !flag(hints, "openDelayElapsed")
+                && !flag(hints, "jumping"),
+            panel + u": preparing an opening does not start its delay"_s);
+        check(QMetaObject::invokeMethod(window, "presentNumberHints"), panel + u": the root forwards presentation"_s);
+        check(flag(hints, "openPresented") && flag(hints, "openPending") && !flag(hints, "openDelayElapsed")
+                && !flag(hints, "jumping"),
+            panel + u": presentation starts a wait instead of entering immediately"_s);
+        settle(window);
+        check(flag(hints, "openDelayElapsed") && !flag(hints, "openPending")
+                && flag(hints, "jumping") && flag(hints, "jumpedOnOpen"),
+            panel + u": the letters enter after the presentation delay"_s);
+    };
+
     {
         QTemporaryDir profile;
         ClipStore store(profile.filePath(u"clipboard"_s));
@@ -3335,6 +3351,16 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             show();
             show();
             check(flag(hints, "jumping"), u"clipboard: each showing has them, a pinned one called again too"_s);
+            clipboard.setLetterJumpOnOpenDelayMs(120);
+            clipboard.handleShown();
+            delayed(window, hints, u"clipboard"_s);
+            clipboard.handleShown();
+            check(QMetaObject::invokeMethod(window, "cancelNumberHints"), u"clipboard: a display peer owns its opening"_s);
+            check(QMetaObject::invokeMethod(window, "presentNumberHints"), u"clipboard: a display fallback can reveal the source"_s);
+            settle(window);
+            check(!flag(hints, "openPending") && !flag(hints, "jumping"),
+                u"clipboard: a failed display peer falls back to input without rearming its cancelled intent"_s);
+            clipboard.setLetterJumpOnOpenDelayMs(0);
             clipboard.setLetterJump(false, u"alt"_s, Settings::defaultJumpKeys());
             show();
             check(!flag(hints, "jumping"), u"clipboard: 字母直达 itself off, no letters"_s);
@@ -3368,6 +3394,10 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             check(flag(hints, "jumping") && flag(hints, "jumpedOnOpen"), u"launcher: opened empty, the letters"_s);
             send(field, QEvent::KeyPress, Qt::Key_Escape);
             check(dismissed == 1 && !flag(hints, "jumping"), u"launcher: Esc closes it"_s);
+            launcher.setLetterJumpOnOpenDelayMs(120);
+            launcher.handleShown();
+            delayed(window, hints, u"launcher"_s);
+            launcher.setLetterJumpOnOpenDelayMs(0);
         }
 
         QTemporaryDir profile;
@@ -3409,6 +3439,10 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
                 list->setProperty("visible", true); // the list opened
                 check(flag(barHints, "jumping") && flag(barHints, "jumpedOnOpen"),
                     u"dialog bar: its list open, the letters are on it (GitHub #508)"_s);
+                bar.setLetterJumpOnOpenDelayMs(120);
+                emit bar.enteredByKey();
+                delayed(barWindow, barHints, u"dialog bar"_s);
+                bar.setLetterJumpOnOpenDelayMs(0);
             }
             bar.setLetterJumpOnOpen(false);
             settle(barWindow);
@@ -3443,6 +3477,10 @@ bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor,
         auto* found = item(window->contentItem(), row);
         check(found && !found->isVisible(), row + u": put away while 字母直达 is off"_s);
     }
+    auto* delayRow = item(window->contentItem(), u"letterJumpOnOpenDelayRow"_s);
+    auto* delayInput = item(window->contentItem(), u"letterJumpOnOpenDelayInput"_s);
+    check(delayRow && delayInput && !delayRow->isVisible() && delayInput->property("text").toString() == u"0",
+        u"the shared delay defaults to zero and is hidden with 字母直达 off"_s);
     editor->setLetterJump(true);
     QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"results"_s), Q_ARG(QVariant, 2),
         Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "剪贴板打开即直达")));
@@ -3462,11 +3500,25 @@ bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor,
         auto expected = std::array {false, false, false};
         expected[i] = true;
         check(saved() == expected && toggle->property("checked").toBool(), rows[i].first + u": on is saved, alone"_s);
+        check(delayRow && delayInput && delayRow->isVisible() && delayInput->isVisible(),
+            rows[i].first + u": enabling this switch reveals the shared delay"_s);
+        if (i == 0 && delayInput) {
+            delayInput->setProperty("text", u"1000"_s);
+            check(QMetaObject::invokeMethod(delayInput, "editingFinished"), u"the delay input accepts editing"_s);
+            Settings settings;
+            settings.load();
+            check(settings.letterJumpOnOpenDelayMs == 1000 && editor->property("letterJumpOnOpenDelayMs").toInt() == 1000,
+                u"1000 milliseconds from the shared input reaches the editor and saved settings"_s);
+            editor->setLetterJumpOnOpenDelayMs(120);
+            check(delayInput->property("text").toString() == u"120", u"editing restores the delay input binding"_s);
+            editor->setLetterJumpOnOpenDelayMs(1000);
+        }
         if (i == 1)
             check(window->grabWindow().save(output.filePath(u"letter-jump-open-settings.png"_s)), u"capture the rows"_s);
         QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
         settle(window);
         check(saved() == std::array {false, false, false} && !toggle->property("checked").toBool(), rows[i].first + u": off again"_s);
+        check(delayRow && !delayRow->isVisible(), u"the shared delay hides when all three opening switches are off"_s);
     }
     auto* bar = item(window->contentItem(), rows[2].first);
     const QString withTap = bar ? bar->property("description").toString() : QString();
@@ -3475,8 +3527,16 @@ bool checkLetterJumpOnOpenSettings(QQuickWindow* window, SettingsEditor* editor,
     const QString withoutTap = bar ? bar->property("description").toString() : QString();
     check(withTap.contains(u"Ctrl"_s) && withoutTap != withTap, u"the dialog bar's row says when the double tap is off"_s);
     editor->setDoubleCtrl(true);
+    if (auto* toggle = item(window->contentItem(), rows[0].second))
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
+    settle(window);
+    check(delayRow && delayRow->isVisible(), u"the shared delay shows with an opening switch enabled"_s);
     editor->setLetterJump(false);
     settle(window);
+    check(delayRow && !delayRow->isVisible(), u"字母直达 off hides the delay even with an opening switch enabled"_s);
+    if (auto* toggle = item(window->contentItem(), rows[0].second))
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+    editor->setLetterJumpOnOpenDelayMs(0);
     check(!window->isActive(), u"the probe leaves the desktop's focus alone"_s);
     QFile report(output.filePath(u"letter-jump-open-settings.json"_s));
     if (!report.open(QIODevice::WriteOnly)) return false;

@@ -1741,6 +1741,7 @@ bool App::createClipWindow()
         win::setCloaked(m_clipWindow, false);
         ::SetWindowPos(reinterpret_cast<HWND>(m_clipWindow->winId()), HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        QMetaObject::invokeMethod(m_clipWindow, "presentNumberHints");
     });
     m_clipDisplay->start();
     connect(window, &QWindow::activeChanged, this, [this] {
@@ -2365,6 +2366,7 @@ void App::applySettings(bool initial)
     m_launcher->setNumberHints(m_settings.numberHints);
     m_launcher->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
     m_launcher->setLetterJumpOnOpen(m_settings.letterJumpLauncherOnOpen);
+    m_launcher->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
     watchCopies();
     m_launcher->setRowActions(m_settings.rowActions);
     m_launcher->setScopeButton(m_settings.scopeButton);
@@ -2380,6 +2382,7 @@ void App::applySettings(bool initial)
     m_clipboard->setNumberHints(m_settings.numberHints);
     m_clipboard->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
     m_clipboard->setLetterJumpOnOpen(m_settings.letterJumpClipboardOnOpen);
+    m_clipboard->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
     const QString clipboardSize = m_settings.clipboardUiSize == u"follow" ? m_settings.uiSize : m_settings.clipboardUiSize;
     const bool clipboardResized = clipboardSize != m_clipboard->uiSize();
     m_clipboard->setRowOptions(m_settings.clipboardClickToPaste, m_settings.clipboardPictureSize, clipboardSize);
@@ -6008,6 +6011,7 @@ void App::applyDialogs()
         m_dialogBar->setNumberHints(m_settings.numberHints);
         m_dialogBar->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
         m_dialogBar->setLetterJumpOnOpen(m_settings.letterJumpDialogBarOnOpen);
+        m_dialogBar->setLetterJumpOnOpenDelayMs(m_settings.letterJumpOnOpenDelayMs);
         m_dialogBar->results()->setShowModifiedTime(m_settings.showModifiedTime);
         m_dialogBar->setAskAutoJump(!m_settings.dialogAutoJump && !m_settings.dialogAutoJumpAsked);
         m_dialogBar->setCopyOnlyHint(copyOnlyHint(m_serviceNav ? m_serviceNav->reach() : ServiceDialogNav::Reach::NoService));
@@ -6899,6 +6903,7 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
             m_launcher->handleBroughtForward();
         else
             m_launcher->handleShown();
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
         if (!query.isEmpty())
             emit m_launcher->caretRequested(static_cast<int>(query.size()), false);
         if (m_triggers)
@@ -6992,6 +6997,8 @@ void App::showLauncher(const QString& asked, const std::optional<taskbar::Spot>&
     else
         m_index->shares().lookedAt();
     m_launcher->handleShown(cloakedReveal); // selects all that is typed; defers cold background refresh while cloaked
+    if (!cloakedReveal)
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
     if (!query.isEmpty() && !filled) // typed for the user (a folder, --query): words go after it
         emit m_launcher->caretRequested(static_cast<int>(query.size()), false);
     if (m_triggers)
@@ -7870,6 +7877,8 @@ void App::uncloakClipboard()
     if (m_clipDisplayWanted && m_clipDisplay && m_clipDisplay->ready()) {
         m_clipWindow->setProperty("controllerEventsEnabled", false);
         if (m_clipDisplay->show()) {
+            // The peer owns this opening; a fallback must not rearm input it may have cancelled.
+            QMetaObject::invokeMethod(m_clipWindow, "cancelNumberHints");
             m_clipboard->setSeen(false); // this process's window stays cloaked: no file shown over it
             m_clipRevealedAt = ::GetTickCount64();
             openingSeen(TriggerWindow::Clipboard, false, m_clipReveal.timedOut());
@@ -7898,6 +7907,7 @@ void App::uncloakClipboard()
     if (m_clipWindow->isVisible() && !m_clipPrewarming.load()) {
         m_clipRevealedAt = ::GetTickCount64(); // there to be seen from now on (seenBy)
         m_clipboard->setSeen(true); // a copied file beside the list, a document's handler over it
+        QMetaObject::invokeMethod(m_clipWindow, "presentNumberHints");
         openingSeen(TriggerWindow::Clipboard, m_clipPlacement->sliding(), m_clipReveal.timedOut());
     }
 }
@@ -8125,6 +8135,7 @@ void App::revealLauncher()
     win::setCloaked(m_window, false);
     if (launcherShown()) {
         m_launcherRevealedAt = ::GetTickCount64(); // there to be seen from now on (seenBy)
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
         openingSeen(TriggerWindow::Launcher, m_placement->sliding(), m_launcherReveal.timedOut());
     }
     deliverTyping(); // asked for by typing elsewhere: the keys, if they waited for its first frame

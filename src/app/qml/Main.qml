@@ -633,6 +633,8 @@ Window {
         const total = launcher.moreAvailable && knownTotal <= listCount ? knownTotal + "+" : String(knownTotal)
         return from === to ? from + " / " + total : from + "–" + to + " / " + total
     }
+    function presentNumberHints() { numberHints.presented() }
+
     NumberHints {
         id: numberHints
         objectName: "launcherNumberHints"
@@ -647,6 +649,8 @@ Window {
         // with words in it (typed in a folder, what was just copied, --query, left
         // as it was) the next keys are more words; so is anything typed meanwhile.
         startOnOpen: window.launcher.letterJumpOnOpen && window.launcher.query.length === 0
+        openDelayMs: window.launcher.letterJumpOnOpenDelayMs
+        composing: searchBar.composition.length > 0
         hasRows: view.count > window.tileRows // rows of the list, not only the favorites' tiles
         trigger: window.launcher.letterJumpKey
         letters: window.launcher.letterJumpKeys
@@ -853,6 +857,7 @@ Window {
     // Hidden: also free the menu window until it is needed again.
     onVisibleChanged: {
         if (!visible) {
+            numberHints.closed()
             arriving = false
             leftPath = launcher.results.pathAt(view.currentIndex)
             leftRowY = view.currentItem ? view.currentItem.y - view.contentY : 0
