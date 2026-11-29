@@ -4483,6 +4483,52 @@ int runSettings(const QStringList& args)
             section->setProperty("editing", -1);
             favorites.remove(kept.path);
             favorites.remove(gone.path);
+
+            // The poster (docs/images/plugin-favorites.jpg): the list as someone
+            // keeps the official plugins' functions, with their own titles and
+            // icons; none of the fixture's (this PC's temporary and build
+            // folders). The fixture's favorites are put back after.
+            const FavoriteList fixture = favorites.items();
+            for (const Favorite& f : fixture)
+                favorites.remove(f.path);
+            editor->favorites()->setPluginNames([](const QString& id) {
+                return id == u"winshun.capture"_s ? u"截图与录屏"_s
+                    : id == u"winshun.break"_s    ? u"休息提醒"_s
+                    : id == u"winshun.topmost"_s  ? u"窗口置顶"_s
+                    : id == u"winshun.explorer-tabs"_s ? u"资源管理器标签页"_s
+                                                       : QString();
+            });
+            struct Kept {
+                const char16_t* path;
+                const char16_t* id;
+                const char16_t* title;
+                const char16_t* icon;
+                const char16_t* keyword;
+            };
+            QStringList posterPaths;
+            for (const Kept& k : {Kept {u"winshun-plugin:winshun.capture/capture/translate", u"translate", u"截图翻译", u"glyph:U+E8C1", u"fy"},
+                     Kept {u"winshun-plugin:winshun.capture/capture/ocr", u"ocr", u"识别屏幕文字", u"glyph:U+E8D2", u"wz"},
+                     Kept {u"winshun-plugin:winshun.capture/capture/last", u"last", u"贴图", u"glyph:U+E718", u"tt"},
+                     Kept {u"winshun-plugin:winshun.break/break/short", u"short", u"现在小休", u"glyph:U+E7B3", u"xx"},
+                     Kept {u"winshun-plugin:winshun.topmost/topmost/none", u"none", u"全部取消置顶", u"ph:push-pin-slash", u""},
+                     Kept {u"winshun-plugin:winshun.explorer-tabs/tabs/restore", u"restore", u"打开上次的标签页", u"glyph:U+E81C", u""}}) {
+                Favorite f {Favorite::Kind::Plugin, QString::fromUtf16(k.path), {}, QString::fromUtf16(k.keyword)};
+                f.pluginItem = {{u"id"_s, QString::fromUtf16(k.id)}, {u"title"_s, QString::fromUtf16(k.title)},
+                    {u"icon"_s, QString::fromUtf16(k.icon)}};
+                f.pluginAction = u"run"_s;
+                if (!favorites.add(f))
+                    qWarning("preview: a poster favorite was not added");
+                posterPaths.append(f.path);
+            }
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorites-poster.png"_s)) && saved;
+            for (const QString& path : posterPaths)
+                favorites.remove(path);
+            for (const Favorite& f : fixture)
+                favorites.add(f);
             editor->favorites()->setPluginNames({});
             return finish(window, saved);
         }
