@@ -337,9 +337,23 @@ When `initialize.capabilities.hostHotkeys` is true, a resident plugin with `ui` 
   "actions": [{"id": "kill", "title": "Kill", "key": "Enter"}],   // overrides the command's
   "valid": true,                     // false: Enter does nothing (a message row)
   "details": true,                   // a row that is no file: content details and the preview ask the plugin with `details` (resident plugins only; see "Content details and preview")
+  "favorite": true,                  // can be added to the favorites (see "Plugin functions as favorites"); needs an id that stays the same
   "data": {"pid": 1234}              // opaque; comes back with the action; never shown to the AI
 }
 ```
+
+### Plugin functions as favorites
+
+The user right-clicks a result row and picks "Add to favorites". The row then shows up with the apps and folders in the favorites: the favorite rows or icons in the empty launcher, its keyword, and the folder menu (double-click blank space in Explorer). Clicking it is Enter on the row. No new window, no new hotkey.
+
+- **Which rows can be kept**: an item with `"favorite": true`, an `id` that stays the same, and `valid` not false. Only for rows that do the same thing every time ("Translate a screen region", "Short break now", "Take every window off the top"). Rows that change with the input (a translation, a process, a window) should not carry it.
+- **What WinShun keeps**: the item as it came, with its icon and what Enter does (`open`, `search`, `setQuery`). Words that go stale (`subtitle`, `score`, dates, sizes) are not kept. It also keeps the id of the action Enter ran then (the first action; `default` when there are none). The user may rename it and give it a keyword.
+- **When chosen**: no query first. WinShun sends `action` with the kept action id, the kept `item` and an empty `text`. Act on `item.id` (and `data`). A plugin that is not running is started first. Rows with `open`, `search` or `setQuery` are still done by WinShun itself, without asking the plugin.
+- **How it shows**: the kept icon, the plugin's name as the second line. When the plugin is off or uninstalled, or its new version no longer has the command, the favorite is dimmed. Choosing it says why; right-click removes it.
+- **Commands too**: the "tr — Translate" row shown while a keyword is typed can always be kept; the plugin writes nothing for it. Choosing it opens the search box with the command's current keyword typed.
+- **From the folder menu**: the search box is not on screen, so `notify` effects and failures show as a system notification titled with the plugin's name.
+- SDK: C++ `Item::favoritable()`, Python `item(..., favorite=True)`, PowerShell `New-WinShunItem -Favorite`.
+- Compatibility: older WinShun does not know `favorite` and shows the row as before, without "Add to favorites". Plugin favorites need WinShun 0.55.0. A favorites.json holding them is written as version 5, which older WinShun opens read-only instead of dropping them.
 
 Effects (an action's answer, in order): `hide` (default), `keep`, `setQuery {text}`, `notify {text}`, `copy {text}`, `open {path, args, cwd | url}` (the same as an item's `open`, and held to the processes permission the same way; `url` takes `winshun:settings` too), `replace {items}` (a second-level list), `reveal {path}` (the file or folder selected in the file manager; a drive letter's path only; new in this version, older ones skip it).
 

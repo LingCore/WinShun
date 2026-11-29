@@ -162,6 +162,10 @@ struct PluginRow {
     };
     QList<Action> actions; // the item's, else the command's; may be empty (one unnamed default)
     bool valid = true; // false: Enter does nothing (a line of information)
+    // Can be kept in the favorites (Favorite::Kind::Plugin): an item that
+    // said so ("favorite", with its own id), or the row offering a command
+    // whose keyword was typed (Win顺's own).
+    bool favorite = false;
     int score = 50; // 0–100, as the plugin gave it (or 50)
     QJsonObject item; // the item as it came: goes back to the plugin with an action
     friend bool operator==(const PluginRow&, const PluginRow&) = default;

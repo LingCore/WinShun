@@ -73,7 +73,8 @@ function New-WinShunItem {
         $Created,
         [long] $Size = -1,
         [string] $AwaySubtitle, # subtitleAway: the second line while the keyboard is on another row (named so that -Sub… is still -Subtitle)
-        [switch] $Details # no file to show: the content pane and the preview ask OnDetails (resident plugins)
+        [switch] $Details, # no file to show: the content pane and the preview ask OnDetails (resident plugins)
+        [switch] $Favorite # can be kept in Win顺's favorites: the same action comes back with this item (an -Id that stays)
     )
     $row = [ordered]@{ id = $Id; title = $Title }
     if ($Subtitle) { $row.subtitle = $Subtitle }
@@ -92,6 +93,7 @@ function New-WinShunItem {
     if ($null -ne $Created) { $row.created = $Created }
     if ($Size -ge 0) { $row.size = $Size }
     if ($Details) { $row.details = $true }
+    if ($Favorite) { $row.favorite = $true }
     $row
 }
 

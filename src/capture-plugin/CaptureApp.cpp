@@ -366,8 +366,12 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
         const auto add = [&](const QString& itemId, const QString& title, const QString& subtitle, const QString& glyph, const QString& aliases = {}) {
             if (!text.isEmpty() && !title.contains(text, Qt::CaseInsensitive) && !aliases.contains(text, Qt::CaseInsensitive))
                 return;
-            items.append(QJsonObject {{u"id"_s, itemId}, {u"title"_s, title}, {u"subtitle"_s, subtitle},
-                {u"icon"_s, u"glyph:U+"_s + glyph}});
+            QJsonObject item {{u"id"_s, itemId}, {u"title"_s, title}, {u"subtitle"_s, subtitle}, {u"icon"_s, u"glyph:U+"_s + glyph}};
+            // Can be kept in Win顺's favorites (a click on its icon, no hotkey to
+            // remember): each a function that stays, not a pin group that may go.
+            if (!itemId.startsWith(u"pinGroup:") || itemId == u"pinGroup:*")
+                item.insert(u"favorite"_s, true);
+            items.append(item);
         };
         const QString key = !m_settings.options().hotkey.isEmpty() ? m_settings.options().hotkey
             : m_settings.options().printScreen                         ? u"PrtScn"_s

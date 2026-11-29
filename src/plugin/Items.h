@@ -62,6 +62,10 @@ struct Item {
     // GitHub #202: no file of its own to show, but the plugin tells what it
     // is when asked (`details`): the content pane and the preview ask.
     bool details = false;
+    // Can be kept in the favorites: Enter on the favorite sends the same
+    // action with this item again, no query first. Only with an `id` that
+    // stays the item's (PluginRow::favorite).
+    bool favorite = false;
     QJsonValue data; // opaque; goes back with the action
     // Zero-code: what the row does instead of opening something.
     QString searchQuery; // run a search in the launcher

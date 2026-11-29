@@ -94,7 +94,9 @@ protected:
             if (!topmost::matches(w, filter))
                 continue;
             const std::string program = winshun::utf8(w.program);
-            Item row("window", winshun::utf8(w.title));
+            // Each its own id: Win顺 lists one row per id (the first), so a
+            // shared "window" left a single window in the list.
+            Item row("window:" + std::to_string(reinterpret_cast<std::uintptr_t>(w.hwnd)), winshun::utf8(w.title));
             if (w.pinned)
                 row.subtitle = (zh ? "已置顶 · Enter 取消置顶" : "On top · Enter to take it off") + (program.empty() ? "" : " · " + program);
             else
@@ -108,6 +110,7 @@ protected:
             Item none("none", zh ? "全部取消置顶" : "Take every window off the top",
                 zh ? std::to_string(onTop) + " 个窗口置顶着" : std::to_string(onTop) + " windows are on top");
             none.icon = kOffIcon;
+            none.favorite = true; // the same each time: can be kept in Win顺's favorites
             items.push_back(none);
         }
         if (items.empty()) {
@@ -131,7 +134,7 @@ protected:
             if (m_borders)
                 m_borders->clear();
             say(nullptr, topmost::Tone::Off, chinese() ? L"已全部取消置顶" : L"No window is on top now");
-        } else if (id == "window") {
+        } else if (id.starts_with("window")) { // "window:<handle>"; "window" from 1.1.0's rows
             const Json& data = a.item["data"];
             const HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::strtoull(data["window"].toString().c_str(), nullptr, 10)));
             DWORD pid = 0;

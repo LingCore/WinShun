@@ -186,6 +186,7 @@ Item parseItem(const QJsonObject& o)
     item.actions = parseActions(o.value(u"actions"_s));
     item.valid = o.value(u"valid"_s).toBool(true);
     item.details = o.value(u"details"_s).toBool();
+    item.favorite = o.value(u"favorite"_s).toBool();
     item.data = o.value(u"data"_s);
     const QJsonValue search = o.value(u"search"_s);
     if (search.isString())

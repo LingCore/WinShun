@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -16,16 +17,19 @@
 namespace ws {
 
 // Something its user keeps at hand: a folder, a file, an app or a place in
-// Windows. Listed first in the launcher with nothing typed (in the dialog
+// Windows, a command, or what a plugin's row does (截图翻译, a command's
+// keyword). Listed first in the launcher with nothing typed (in the dialog
 // box's list after where its user is now: the folders open in file managers,
 // the path copied), first among the matches when typed; its keyword alone
 // ("gz") puts it on top, Enter opens it, Tab goes into a folder.
 struct Favorite {
-    enum class Kind : quint8 { Folder, File, App, Place, Command };
+    enum class Kind : quint8 { Folder, File, App, Place, Command, Plugin };
     Kind kind = Kind::Folder;
     // As SearchResult::path and History write it: a file's or folder's full
     // path ("D:\工作文档", "C:\"), an app's "shell:AppsFolder\<id>", a
-    // place's "winshun-place:<key>".
+    // place's "winshun-place:<key>", a plugin row's
+    // "winshun-plugin:<plugin>/<command>/<item>" (the row's own: the two are
+    // one in the list).
     QString path;
     // What it is shown as: its own name when added, or what its user renamed
     // it to. Also what it is shown as once it is gone (an app uninstalled).
@@ -48,6 +52,13 @@ struct Favorite {
     // Command only (GitHub #61): listed in Explorer's menu on a file or a
     // folder (Win顺 命令 ›), which hands that path to {query}.
     bool fileMenu = false;
+    // Plugin only: the item as its plugin gave it (its id, icon, what Enter
+    // does, its data; not the words under it, which go stale), sent back to
+    // it as it was with the action; and that action's id (empty: "default").
+    // Made by favoriteOf; the plugin module makes a row of it again
+    // (plugin::favoriteRow).
+    QJsonObject pluginItem;
+    QString pluginAction;
 
     bool isFileOrFolder() const noexcept { return kind == Kind::Folder || kind == Kind::File; }
     bool pressesKeys() const noexcept; // a command that is a shortcut to press
@@ -57,9 +68,26 @@ struct Favorite {
 using FavoriteList = QList<Favorite>; // in the order shown
 
 // The favorite a row stands for: a file's or folder's (a content match's:
-// its file), an app's or a place's; none for a web shortcut's or a
-// plugin's row.
+// its file), an app's or a place's, a plugin row's that can be kept
+// (PluginRow::favorite); none for a web shortcut's or any other plugin row.
 std::optional<Favorite> favoriteOf(const SearchResult& row);
+
+// "winshun-plugin:<plugin>/<command>/<item>", each part there and the
+// plugin's id one a plugin can have: a plugin favorite's path.
+bool isPluginFavoritePath(QStringView path) noexcept;
+// The parts of such a path; all empty for any other.
+struct PluginFavoritePath {
+    QString pluginId;
+    QString commandId;
+    QString itemId;
+};
+PluginFavoritePath pluginFavoritePath(QStringView path);
+inline constexpr qsizetype kMaxPluginItemBytes = 16 * 1024; // compact JSON, as kept
+// A plugin favorite's row as Win顺 keeps it (AppKind::Plugin, `favorite`):
+// its ids, item, icon and action, its name. Its plugin's name, what Enter
+// does and whether the plugin is there come from the plugin as it is now
+// (plugin::fillFavoriteRow).
+SearchResult pluginFavoriteRow(const Favorite& favorite);
 
 // A file or folder at `path` as a favorite: the path as the store keeps it
 // (backslashes, none at the end but a drive's), named after its last part.
@@ -127,7 +155,8 @@ FavoriteSort favoriteSortNamed(QStringView name); // None for any other
 
 // ---- the file ------------------------------------------------------------
 // favorites.json in the data folder, also used for export. Version 1 for
-// ordinary favorites, 2 for commands, 3 for commands with embedded icons.
+// ordinary favorites, 2 for commands, 3 for commands with embedded icons,
+// 4 for commands run silently or as administrator, 5 for plugin favorites.
 // Older builds keep newer files read-only rather than dropping their data.
 
 // How they were put in order (the store's own file only, never an export):

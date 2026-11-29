@@ -56,11 +56,6 @@ bool insideFolder(const QString& path, const QString& folder)
     return clean.startsWith(base, Qt::CaseInsensitive) && !QDir::fromNativeSeparators(path).contains(u"/../"_s);
 }
 
-QString translated(const char* text)
-{
-    return QCoreApplication::translate("ws::Backup", text);
-}
-
 // The parts as the settings page names them.
 constexpr std::pair<const char16_t*, backupfiles::Part> kPartNames[] {{u"settings", backupfiles::Part::Settings},
     {u"places", backupfiles::Part::Places}, {u"favorites", backupfiles::Part::Favorites},
@@ -172,7 +167,7 @@ void Backup::exportFor(const QString& file, const QString& unlessHash, std::func
             backupfiles::collect(settingsFile, dataFolder), version, result.when, true, backupsecrets::sealedNow());
         result.hash = packed.hash;
         if (packed.zip.isEmpty())
-            result.problem = translated("有文件读不出来");
+            result.problem = Backup::tr("有文件读不出来");
         else if (packed.hash != unlessHash) {
             result.problem = backupfiles::exportTo(file, packed);
             result.written = result.problem.isEmpty();
@@ -195,7 +190,7 @@ bool Backup::offer(const QString& file, const QString& from, std::function<void(
         QString problem = backupfiles::unpack(file, part);
         if (problem.isEmpty()
             && ((QFileInfo::exists(pending) && !QDir(pending).removeRecursively()) || !QDir().rename(part, pending)))
-            problem = translated("写不进 %1").arg(QDir::toNativeSeparators(QFileInfo(pending).path()));
+            problem = Backup::tr("写不进 %1").arg(QDir::toNativeSeparators(QFileInfo(pending).path()));
         QVariantMap offered;
         if (problem.isEmpty()) {
             const backupfiles::Summary summary = backupfiles::describe(pending);
@@ -326,7 +321,7 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
         if (restoring) {
             parts = backupfiles::Parts::fromInt(static_cast<unsigned>(restoring->parts));
             if (!QFileInfo(pending).isDir())
-                problem = translated("这份备份已经不在了，请重新选择");
+                problem = Backup::tr("这份备份已经不在了，请重新选择");
             else if (parts.testFlag(backupfiles::Part::Secrets)) {
                 const QByteArray sealed = readAll(QDir(pending).filePath(u"secrets.bin"_s));
                 const std::optional<QString> own = backupsecrets::password();
@@ -334,8 +329,8 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
                 if (!secrets && own)
                     secrets = backupsecrets::open(sealed, *own);
                 if (!secrets)
-                    problem = restoring->password.isEmpty() ? translated("请输入这份备份的备份密码")
-                                                           : translated("备份密码不对");
+                    problem = restoring->password.isEmpty() ? Backup::tr("请输入这份备份的备份密码")
+                                                           : Backup::tr("备份密码不对");
             }
         }
         // Nothing written when nothing changed since the newest backup.
@@ -344,15 +339,15 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
             const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(settingsFile, dataFolder), version, now,
                 !exporting.isEmpty(), backupsecrets::sealedNow());
             if (packed.zip.isEmpty())
-                problem = translated("有文件读不出来");
+                problem = Backup::tr("有文件读不出来");
             else if (!exporting.isEmpty()) {
                 problem = backupfiles::exportTo(exporting, packed);
-                message = translated("备份已导出：%1").arg(QDir::toNativeSeparators(exporting));
+                message = Backup::tr("备份已导出：%1").arg(QDir::toNativeSeparators(exporting));
             } else {
                 const QList<backupfiles::Found> existing = backupfiles::list(folder);
                 if (existing.isEmpty() || backupfiles::hashOf(existing.first().path) != packed.hash)
                     problem = backupfiles::write(folder, packed, now);
-                message = translated("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
+                message = Backup::tr("备份已保存到：%1").arg(QDir::toNativeSeparators(folder));
             }
         }
         // The backup to restore: staged with the parts chosen, applied by
@@ -363,7 +358,7 @@ void Backup::run(const QString& exporting, std::optional<Restoring> restoring)
             problem = backupfiles::choose(pending, parts);
             if (problem.isEmpty()
                 && ((QFileInfo::exists(staged) && !QDir(staged).removeRecursively()) || !QDir().rename(pending, staged)))
-                problem = translated("写不进 %1").arg(QDir::toNativeSeparators(dataFolder));
+                problem = Backup::tr("写不进 %1").arg(QDir::toNativeSeparators(dataFolder));
             if (problem.isEmpty() && secrets) {
                 problem = backupsecrets::write(*secrets);
                 if (!problem.isEmpty())

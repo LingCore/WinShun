@@ -305,6 +305,7 @@ bool includesKind(const FolderMenu::FavoriteKinds& kinds, Favorite::Kind kind) n
     case Favorite::Kind::Place:
         return kinds.places;
     case Favorite::Kind::Command:
+    case Favorite::Kind::Plugin: // a plugin's 截图翻译 is done as a command is
         return kinds.commands;
     }
     return false;
@@ -844,6 +845,10 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
                     tooltip = place->command;
                 }
                 break;
+            case Favorite::Kind::Plugin: // its icon as its plugin gave it, its name for the tip (the path says nothing)
+                icon = FileIconProvider::pluginIconUrl(pluginFavoritePath(f.path).pluginId, f.pluginItem.value(u"icon"_s).toString(), dark);
+                tooltip = f.name;
+                break;
             }
             QVariantMap row = action(Kind::Favorite, f.path, f.name.isEmpty() ? nameOf(f.path) : f.name, f.keyword,
                 glyph, icon, tooltip);
@@ -1086,6 +1091,9 @@ void FolderMenu::trigger(int index)
             }
             shell::runCustom(favorite.command, favorite.workingDirectory.isEmpty() ? m_folder : favorite.workingDirectory,
                 m_folder, done, {favorite.silent, favorite.runAsAdmin});
+            break;
+        case Favorite::Kind::Plugin: // by the plugin, as Enter on its row in the launcher
+            emit pluginFavoriteRequested(favorite.path);
             break;
         }
         break;

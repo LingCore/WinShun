@@ -3275,6 +3275,7 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
             }
         }
     }
+    fillPluginFavorites(rows);
     if (m_rememberAdmin && m_recordHistory) {
         for (SearchResult& r : rows) {
             if (adminRemembered(r))
@@ -5830,6 +5831,8 @@ std::optional<FilePreview::Item> Launcher::previewItem(const SearchResult* r, bo
 // command whose keyword was typed alone, else the text typed.
 QString Launcher::pluginWords(const SearchResult& row) const
 {
+    if (row.favorite)
+        return {}; // a favorite does what it did when kept, whatever is typed (its keyword)
     if (m_keyword)
         return m_keyword->words;
     return m_merge && m_merge->keywordAlone(row) ? QString() : searchText();
@@ -7656,6 +7659,7 @@ QVariantList Launcher::menuItems(int row) const
                 items.append(entry(CopyText, tr("复制文字"), QString(), u"\uE8D2"_s)); // Font: text-aa
         }
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems(); // one its plugin lets be kept (PluginRow::favorite), or kept already
         return items;
     }
     if (r->isWeb()) {
@@ -8672,9 +8676,53 @@ void Launcher::pluginSettled(const QString& pluginId)
 // setQuery, search: no round trip, and no process needed); every other
 // goes to the plugin, whose effects come back (onPluginActionDone). Never
 // as administrator: a plugin's rows open with the user's rights, always.
+void Launcher::fillPluginFavorites(SearchResults& rows) const
+{
+    std::optional<plugin::FavoriteTexts> texts; // made for the first such row
+    for (SearchResult& r : rows) {
+        if (!r.isPlugin() || !r.favorite || !r.plugin)
+            continue;
+        if (!m_plugins) {
+            r.missing = true;
+            continue;
+        }
+        if (!texts)
+            texts = plugin::FavoriteTexts {tr("打开"), tr("%1 · 关键词 %2")};
+        plugin::fillFavoriteRow(r, m_plugins->catalog(), uiLocale(), *texts);
+    }
+}
+
+QString Launcher::performPluginFavorite(const SearchResult& row)
+{
+    if (!row.isPlugin() || !row.plugin)
+        return {};
+    if (!row.plugin->setQuery.isEmpty())
+        return row.plugin->setQuery;
+    performPlugin(row, Open);
+    return {};
+}
+
+// Why a plugin favorite's row does nothing (`missing`): its plugin off, or
+// gone (uninstalled, its command dropped by an update).
+QString Launcher::pluginFavoriteMissing(const SearchResult& result) const
+{
+    const QString name = pluginName(result.plugin->pluginId);
+    if (m_plugins && m_plugins->catalog().find(result.plugin->pluginId) && !m_plugins->catalog().enabled(result.plugin->pluginId))
+        return tr("“%1”的插件“%2”没有启用，可在设置的“插件”里打开").arg(result.name, name);
+    return tr("“%1”的插件已不在（卸载了，或新版本没有这项）；右键可从收藏夹移除").arg(result.name);
+}
+
 void Launcher::performPlugin(const SearchResult& result, Action action)
 {
     const PluginRow& p = *result.plugin;
+    if (result.missing && result.favorite && (action == Open || action == Reveal || action == Alternate || action >= PluginAction)) {
+        const QString why = pluginFavoriteMissing(result);
+        if (m_window && m_window->isVisible())
+            flash(why);
+        else
+            emit unseenNotice(m_plugins && m_plugins->catalog().find(p.pluginId) ? pluginName(p.pluginId) : tr("收藏夹"), why);
+        return;
+    }
     const QString text = p.copy.isEmpty() ? result.name : p.copy;
     // A row that stands for a file (图片文字搜索's) is copied, its path copied
     // and its folder opened as the file's own row; its text is the menu's
@@ -8789,7 +8837,11 @@ void Launcher::onPluginActionDone(std::uint64_t requestId, const QString& plugin
 {
     (void)requestId;
     if (!ok) {
-        flash(error.isEmpty() ? tr("插件没有完成这个操作") : error);
+        const QString why = error.isEmpty() ? tr("插件没有完成这个操作") : error;
+        if (m_window && m_window->isVisible())
+            flash(why);
+        else
+            emit unseenNotice(pluginName(pluginId), why); // a favorite chosen in the folder menu, or the window closed meanwhile
         return;
     }
     applyEffects(pluginId, effects);
@@ -8890,7 +8942,10 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
             setQuery(e.text);
             break;
         case plugin::Effect::Kind::Notify:
-            flash(e.text);
+            if (m_window && m_window->isVisible())
+                flash(e.text);
+            else if (!e.text.isEmpty())
+                emit unseenNotice(pluginName(pluginId), e.text); // a favorite chosen in the folder menu
             break;
         case plugin::Effect::Kind::Copy:
             copyText(e.text);

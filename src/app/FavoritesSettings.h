@@ -8,6 +8,8 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include <functional>
+
 namespace ws {
 
 class AppCatalog;
@@ -23,7 +25,7 @@ class FavoritesSettings : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the settings editor")
-    // {path, name, keyword, kind ("folder", "file", "app", "place", "command"), icon,
+    // {path, name, keyword, kind ("folder", "file", "app", "place", "command", "plugin"), icon,
     // shownPath, missing, modifiedText, sizeText; a command's command, …, and
     // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
@@ -40,6 +42,9 @@ public:
 
     void setStore(Favorites* favorites); // the app's; outlives the settings window
     void setCatalogs(AppCatalog* apps, SystemCatalog* places); // names and icons of the apps and places
+    // A plugin's name in the interface's language, empty for one not
+    // installed: what a plugin favorite is listed under (gone: missing).
+    void setPluginNames(std::function<QString(const QString& pluginId)> names);
 
     QVariantList items() const { return m_items; }
     QString message() const { return m_message; }
@@ -108,6 +113,7 @@ private:
     QPointer<Favorites> m_store;
     AppCatalog* m_apps = nullptr;
     SystemCatalog* m_places = nullptr;
+    std::function<QString(const QString&)> m_pluginNames;
     QVariantList m_items;
     QSet<QString> m_missing; // case-folded paths known not to be there
     FavoriteFactsMap m_facts; // the others' dates and sizes, as the disk last said

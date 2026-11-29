@@ -237,7 +237,7 @@ Item {
                 width: 200
                 label: qsTr("关键词")
                 placeholder: form.pressesKeys ? qsTr("例如 xj") : form.command ? qsTr("例如 code") : qsTr("可选，例如 gz")
-                hint: form.pressesKeys ? qsTr("只输入它，按 Enter 执行")
+                hint: form.pressesKeys || form.favorite.kind === "plugin" ? qsTr("只输入它，按 Enter 执行")
                     : form.command ? qsTr("输入它，再按 Enter 运行") : qsTr("只输入它，按 Enter 就打开")
                 onTextChanged: form.changed()
                 onAccepted: form.save()

@@ -956,6 +956,9 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_launcher.get(), &Launcher::keysRequested, this, [this](const QString& command, const QString& name) {
         pressFavoriteKeys(command, name, m_launcherTarget); // asked for before the launcher goes: it has the front to give
     });
+    connect(m_launcher.get(), &Launcher::unseenNotice, this, [this](const QString& title, const QString& text) {
+        m_messages->showNotification(title, text);
+    });
     connect(m_launcher.get(), &Launcher::namesShown, this, [this] {
         if ((m_typedRows == TypedRows::FirstFrame || m_typedRows == TypedRows::Awaited) && !m_launcher->typingAwaited())
             typedRowsShown(); // the rows of the key typed in a folder: seen with the frame that has them
@@ -5109,6 +5112,10 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor->plugins(), &PluginSettings::elevatedRestartRequested, this,
             [this] { restart({u"--settings"_s}, Elevation::Elevated); });
         editor->favorites()->setCatalogs(m_apps.get(), m_places.get());
+        editor->favorites()->setPluginNames([this](const QString& id) {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;
+            return e && e->manifest ? e->manifest->name.pick(m_language) : QString();
+        });
         editor->userApps()->setCatalog(m_apps.get());
         editor->favorites()->setStore(m_favorites.get());
         m_settingsWindow = window;
@@ -5822,6 +5829,18 @@ void App::applyFolderMenu()
         });
         connect(menu.get(), &FolderMenu::keysRequested, this, [this](const QString& command, const QString& name, quintptr window) {
             pressFavoriteKeys(command, name, reinterpret_cast<HWND>(window));
+        });
+        connect(menu.get(), &FolderMenu::pluginFavoriteRequested, this, [this](const QString& path) {
+            const qsizetype at = m_favorites ? m_favorites->indexOf(path) : -1;
+            if (at < 0 || !m_launcher)
+                return;
+            SearchResults rows {pluginFavoriteRow(m_favorites->items()[at])};
+            m_launcher->fillPluginFavorites(rows);
+            // A command kept: the launcher with its keyword typed, as its row's Enter.
+            if (const QString words = m_launcher->performPluginFavorite(rows.first()); !words.isEmpty()) {
+                m_launcher->setScope(Launcher::All);
+                showLauncher(words);
+            }
         });
         connect(menu.get(), &FolderMenu::appsExpandedRequested, this, [this](bool expanded) {
             if (std::exchange(m_settings.folderMenuAppsExpanded, expanded) == expanded)

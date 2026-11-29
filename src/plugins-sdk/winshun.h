@@ -605,6 +605,9 @@ struct Item {
     std::vector<Action> actions;
     bool valid = true;
     bool details = false; // no file to show: the content pane and the preview ask details() (GitHub #202)
+    // Can be kept in Win顺's favorites: Enter on the favorite sends this
+    // action with this item again, no query first. Needs an id that stays.
+    bool favorite = false;
     Json data;
     Json modified; // ISO 8601 with time zone or Unix seconds; optional
     Json created;
@@ -630,6 +633,7 @@ struct Item {
     Item& withActions(std::vector<Action> a) { actions = std::move(a); return *this; }
     Item& invalid() { valid = false; return *this; }
     Item& withDetails() { details = true; return *this; }
+    Item& favoritable() { favorite = true; return *this; }
 
     Json toJson() const
     {
@@ -665,6 +669,8 @@ struct Item {
             o["valid"] = false;
         if (details)
             o["details"] = true;
+        if (favorite)
+            o["favorite"] = true;
         if (!data.isNull())
             o["data"] = data;
         return Json(std::move(o));

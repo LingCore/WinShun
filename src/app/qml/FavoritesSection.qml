@@ -139,7 +139,7 @@ SettingsSection {
             if (section.editor.folderMenuFavoriteFiles) kinds.push(qsTr("文件"))
             if (section.editor.folderMenuFavoriteApps) kinds.push(qsTr("应用"))
             if (section.editor.folderMenuFavoritePlaces) kinds.push(qsTr("系统设置"))
-            if (section.editor.folderMenuFavoriteCommands) kinds.push(qsTr("自定义命令"))
+            if (section.editor.folderMenuFavoriteCommands) kinds.push(qsTr("命令和插件功能"))
             const shown = kinds.length === 5 ? qsTr("全部类型") : kinds.join(qsTr("、"))
             return qsTr("%1 · 显示：%2").arg(mode).arg(shown)
         }
@@ -544,7 +544,8 @@ SettingsSection {
                             }
                             FlatButton {
                                 dpr: section.dpr
-                                visible: !favRow.modelData.missing && !favRow.modelData.pressesKeys // keys pressed here would go to this window
+                                // Keys pressed here would go to this window, a plugin's 截图翻译 be done over it.
+                                visible: !favRow.modelData.missing && !favRow.modelData.pressesKeys && favRow.modelData.kind !== "plugin"
                                 implicitHeight: 32
                                 flat: true
                                 text: qsTr("打开")

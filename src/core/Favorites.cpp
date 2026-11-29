@@ -26,8 +26,9 @@ namespace ws {
 namespace {
 
 constexpr auto kFileFormat = "winshun-favorites";
-constexpr int kFileVersion = 4;
+constexpr int kFileVersion = 5;
 constexpr qint64 kMaxFile = 16 << 20;
+constexpr QStringView kPluginPrefix = u"winshun-plugin:"; // plugin::pluginPath's
 
 QString kindName(Favorite::Kind kind)
 {
@@ -42,12 +43,16 @@ QString kindName(Favorite::Kind kind)
         return u"place"_s;
     case Favorite::Kind::Command:
         return u"command"_s;
+    case Favorite::Kind::Plugin:
+        return u"plugin"_s;
     }
     return {};
 }
 
 std::optional<Favorite::Kind> kindNamed(const QString& name)
 {
+    if (name == u"plugin")
+        return Favorite::Kind::Plugin;
     if (name == u"folder")
         return Favorite::Kind::Folder;
     if (name == u"file")
@@ -71,6 +76,8 @@ bool fits(Favorite::Kind kind, const QString& path)
         return isPlacePath(path);
     case Favorite::Kind::Command:
         return path.startsWith(u"winshun-command:") && path.size() > 16;
+    case Favorite::Kind::Plugin:
+        return isPluginFavoritePath(path);
     default:
         return !isAppLaunchPath(path) && !isPlacePath(path) && !isWebPath(path) && !path.startsWith(u"winshun-");
     }
@@ -82,7 +89,90 @@ QString lastName(const QString& path)
     return name.isEmpty() ? path : name; // "C:\"
 }
 
+qsizetype compactSize(const QJsonObject& object)
+{
+    return QJsonDocument(object).toJson(QJsonDocument::Compact).size();
+}
+
+// An action's id as a plugin names one: printable, short.
+bool isActionId(QStringView id) noexcept
+{
+    return id.size() <= 64 && std::ranges::all_of(id, [](QChar c) { return c.isPrint(); });
+}
+
+// What of a plugin row's item is kept with its favorite: the item as it came
+// (PluginRow::item: its id, title, open, copy, data) with its icon and what
+// Enter does that Win顺 does itself; not the words and facts shown under it
+// (a hotkey's name, a size, a score), which would only go stale.
+QJsonObject keptItem(const PluginRow& p)
+{
+    QJsonObject item = p.item;
+    for (const QStringView key : {u"subtitle", u"subtitleAway", u"score", u"match", u"modified", u"created", u"size", u"details"})
+        item.remove(key);
+    if (!p.icon.isEmpty())
+        item.insert(u"icon"_s, p.icon);
+    if (!p.setQuery.isEmpty())
+        item.insert(u"setQuery"_s, p.setQuery);
+    if (!p.searchQuery.isEmpty()) {
+        QJsonObject search {{u"query"_s, p.searchQuery}};
+        if (!p.searchScope.isEmpty())
+            search.insert(u"scope"_s, p.searchScope);
+        item.insert(u"search"_s, search);
+    }
+    return item;
+}
+
 } // namespace
+
+bool isPluginFavoritePath(QStringView path) noexcept
+{
+    if (!path.startsWith(kPluginPrefix) || path.size() > 1024)
+        return false;
+    const QStringView rest = path.sliced(kPluginPrefix.size());
+    const qsizetype first = rest.indexOf(u'/');
+    const qsizetype second = first > 0 ? rest.indexOf(u'/', first + 1) : -1;
+    if (second <= first + 1 || second + 1 >= rest.size())
+        return false; // a part missing
+    const QStringView id = rest.first(first);
+    if (!id.front().isLetterOrNumber() || !id.back().isLetterOrNumber() || id.contains(u".."))
+        return false;
+    const bool idChars = std::ranges::all_of(id, [](QChar c) { return c.isLetterOrNumber() || c == u'.' || c == u'-' || c == u'_'; });
+    return idChars && std::ranges::all_of(rest.sliced(first + 1), [](QChar c) { return c.isPrint(); });
+}
+
+PluginFavoritePath pluginFavoritePath(QStringView path)
+{
+    if (!isPluginFavoritePath(path))
+        return {};
+    const QStringView rest = path.sliced(kPluginPrefix.size());
+    const qsizetype first = rest.indexOf(u'/');
+    const qsizetype second = rest.indexOf(u'/', first + 1);
+    return {rest.first(first).toString(), rest.sliced(first + 1, second - first - 1).toString(), rest.sliced(second + 1).toString()};
+}
+
+SearchResult pluginFavoriteRow(const Favorite& favorite)
+{
+    const PluginFavoritePath parts = pluginFavoritePath(favorite.path);
+    auto p = std::make_shared<PluginRow>();
+    p->pluginId = parts.pluginId;
+    p->commandId = parts.commandId;
+    p->itemId = parts.itemId;
+    p->icon = favorite.pluginItem.value(u"icon"_s).toString();
+    p->copy = favorite.pluginItem.value(u"copy"_s).toString();
+    if (!favorite.pluginAction.isEmpty())
+        p->actions.push_back({favorite.pluginAction, {}, u"Enter"_s});
+    p->favorite = true;
+    p->score = 100;
+    p->item = favorite.pluginItem;
+    SearchResult r;
+    r.name = favorite.name;
+    r.path = favorite.path;
+    r.app = AppKind::Plugin;
+    r.score = 100;
+    r.missing = parts.pluginId.isEmpty();
+    r.plugin.row = std::move(p);
+    return r;
+}
 
 bool Favorite::pressesKeys() const noexcept
 {
@@ -135,7 +225,26 @@ FavoriteRequest readFavoriteRequest(QByteArrayView json)
 
 std::optional<Favorite> favoriteOf(const SearchResult& row)
 {
-    if (row.path.isEmpty() || row.isWeb() || row.isPlugin() || row.isWindow())
+    if (row.isPlugin()) {
+        // What the row does, kept: Enter on its favorite does it again.
+        if (!row.plugin || !row.plugin->favorite || !row.plugin->valid || row.clipId > 0 || !isPluginFavoritePath(row.path))
+            return std::nullopt;
+        const PluginRow& p = *row.plugin;
+        Favorite f;
+        f.kind = Favorite::Kind::Plugin;
+        f.path = row.path;
+        f.pluginItem = keptItem(p);
+        // The item's own title: the row's name may say more (a command's
+        // row is "cap — 截图").
+        f.name = p.item.value(u"title"_s).toString().trimmed();
+        if (f.name.isEmpty())
+            f.name = row.name;
+        f.pluginAction = p.actions.isEmpty() ? QString() : p.actions.first().id;
+        if (f.name.isEmpty() || !isActionId(f.pluginAction) || compactSize(f.pluginItem) > kMaxPluginItemBytes)
+            return std::nullopt;
+        return f;
+    }
+    if (row.path.isEmpty() || row.isWeb() || row.isWindow())
         return std::nullopt;
     Favorite f;
     f.path = row.path;
@@ -262,8 +371,10 @@ int kindRank(Favorite::Kind kind)
         return 3;
     case Favorite::Kind::Command:
         return 4;
+    case Favorite::Kind::Plugin:
+        return 5;
     }
-    return 5;
+    return 6;
 }
 
 // A file's extension, lower case ("pdf", "gitignore"); empty for none and
@@ -409,6 +520,12 @@ QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrde
                 entry.insert(u"icon"_s, f.icon);
             }
         }
+        if (f.kind == Favorite::Kind::Plugin) { // version 5: an older copy would drop it on its next save
+            version = kFileVersion;
+            entry.insert(u"item"_s, f.pluginItem);
+            if (!f.pluginAction.isEmpty())
+                entry.insert(u"action"_s, f.pluginAction);
+        }
         list.append(entry);
     }
     QJsonObject file {
@@ -473,6 +590,14 @@ std::optional<FavoritesFile> readFavoritesFile(QByteArrayView json, bool* newer)
             if (f.pressesKeys()) { // a shortcut: no program to run, nothing to hand over
                 f.workingDirectory.clear();
                 f.silent = f.runAsAdmin = f.searchFiles = f.fileMenu = false;
+            }
+        }
+        if (f.kind == Favorite::Kind::Plugin) {
+            f.pluginItem = entry.value(u"item"_s).toObject();
+            f.pluginAction = entry.value(u"action"_s).toString();
+            if (!isActionId(f.pluginAction) || compactSize(f.pluginItem) > kMaxPluginItemBytes) {
+                ++result.skipped;
+                continue;
             }
         }
         if (f.isFileOrFolder()) {
@@ -563,8 +688,14 @@ bool Favorites::insert(Favorite favorite, qsizetype at)
 {
     if (favorite.path.isEmpty() || contains(favorite.path))
         return false;
-    if (favorite.name.isEmpty())
-        favorite.name = favorite.isFileOrFolder() ? lastName(favorite.path) : favorite.path;
+    if (favorite.name.isEmpty()) {
+        if (favorite.isFileOrFolder())
+            favorite.name = lastName(favorite.path);
+        else if (favorite.kind == Favorite::Kind::Plugin) // its title as the plugin gave it: the path says nothing
+            favorite.name = favorite.pluginItem.value(u"title"_s).toString();
+        else
+            favorite.name = favorite.path;
+    }
     if (!favorite.keyword.isEmpty() && (!isValidFavoriteKeyword(favorite.keyword) || typedFavoriteKeyword(m_items, favorite.keyword) >= 0))
         favorite.keyword.clear();
     m_items.insert(at < 0 || at > m_items.size() ? m_items.size() : at, favorite);

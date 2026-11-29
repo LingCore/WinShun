@@ -456,6 +456,15 @@ public:
 
     QString query() const { return m_query; }
     void setQuery(const QString& query);
+    // A plugin favorite chosen outside the list (the folder menu), its row as
+    // plugin::fillFavoriteRow made it: done as Enter on that row, what goes
+    // wrong told by a notification (unseenNotice: the window is away). One
+    // that puts words in the box (a command kept): not done, the words
+    // returned for the window to be shown with.
+    QString performPluginFavorite(const SearchResult& row);
+    // The plugin favorites' rows made as their plugins make them now
+    // (plugin::fillFavoriteRow); `missing` with no plugins at all.
+    void fillPluginFavorites(SearchResults& rows) const;
     Scope scope() const { return m_scope; }
     void setScope(Scope scope);
     // The user's own choice of it (a tab of the strip or of the panel, Tab,
@@ -1029,6 +1038,9 @@ signals:
     // Not started: it would have needed administrator rights to start at all
     // (see shell::open). The launcher is closed by then.
     void openFailed(const QString& name);
+    // What the footer would say, the window being away (a plugin favorite
+    // chosen in the folder menu): for a notification, the plugin's name its title.
+    void unseenNotice(const QString& title, const QString& text);
     // A favorite shortcut chosen (Favorite::pressesKeys): `command` is its
     // "winshun:keys/…", to press where its user was before this window came.
     void keysRequested(const QString& command, const QString& name);
@@ -1163,6 +1175,7 @@ private:
     void pluginSettled(const QString& pluginId); // answered, or failed
     QString pluginName(const QString& pluginId) const;
     void performPlugin(const SearchResult& result, Action action);
+    QString pluginFavoriteMissing(const SearchResult& result) const;
     void applyEffects(const QString& pluginId, const QList<ws::plugin::Effect>& effects);
     // The files a plugin's `files` command gets from the menu of `row`: the
     // selection's when the row is in one, else the row's; false when any of

@@ -4430,6 +4430,62 @@ int runSettings(const QStringList& args)
             favorites.remove(added.path);
             return finish(window, saved);
         }
+        // 收藏夹 with a plugin's functions kept (--plugin-favorite): one whose plugin is installed,
+        // its row named after it and with no 打开 (keys it presses would go to this window); one
+        // whose plugin is gone, dimmed. Both taken away again.
+        if (args.contains(u"--plugin-favorite"_s)) {
+            QObject* section = partOf(window, favoritesPage, "favoritesSection");
+            if (!section) {
+                qWarning("preview: favorites section missing");
+                return finish(window, false);
+            }
+            section->setProperty("editing", -1);
+            editor->favorites()->setPluginNames([](const QString& id) { return id == u"winshun.capture"_s ? u"截图"_s : QString(); });
+            Favorite kept {Favorite::Kind::Plugin, u"winshun-plugin:winshun.capture/capture/translate"_s, {}, u"fy"_s};
+            kept.pluginItem = {{u"id"_s, u"translate"_s}, {u"title"_s, u"截图翻译"_s}};
+            kept.pluginAction = u"run"_s;
+            Favorite gone {Favorite::Kind::Plugin, u"winshun-plugin:example.cleaner/clean/temp"_s, {}, {}};
+            gone.pluginItem = {{u"id"_s, u"temp"_s}, {u"title"_s, u"清理临时文件"_s}};
+            if (!favorites.add(kept) || !favorites.add(gone)) {
+                qWarning("preview: the plugin favorites were not added");
+                return finish(window, false);
+            }
+            settle(window, 3);
+            const auto rowOf = [&](const QString& path) {
+                for (const QVariant& row : editor->favorites()->items()) {
+                    if (row.toMap().value(u"path"_s).toString() == path)
+                        return row.toMap();
+                }
+                return QVariantMap();
+            };
+            const QVariantMap shown = rowOf(kept.path);
+            const QVariantMap away = rowOf(gone.path);
+            say(u"plugin favorites: \"%1\" %2 missing %3; \"%4\" %5 missing %6"_s
+                    .arg(shown.value(u"name"_s).toString(), shown.value(u"shownPath"_s).toString())
+                    .arg(shown.value(u"missing"_s).toBool())
+                    .arg(away.value(u"name"_s).toString(), away.value(u"shownPath"_s).toString())
+                    .arg(away.value(u"missing"_s).toBool()));
+            if (shown.value(u"kind"_s).toString() != u"plugin"_s || shown.value(u"name"_s).toString() != u"截图翻译"_s
+                || shown.value(u"shownPath"_s).toString() != FavoritesSettings::tr("插件功能 · %1").arg(u"截图"_s)
+                || shown.value(u"missing"_s).toBool() || !away.value(u"missing"_s).toBool()
+                || away.value(u"shownPath"_s).toString() != FavoritesSettings::tr("插件功能"))
+                qWarning("preview: the plugin favorites' rows are not as kept");
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorites.png"_s)) && saved;
+            section->setProperty("editing", static_cast<int>(favorites.indexOf(kept.path))); // 编辑: its name and keyword
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorite-form.png"_s)) && saved;
+            section->setProperty("editing", -1);
+            favorites.remove(kept.path);
+            favorites.remove(gone.path);
+            editor->favorites()->setPluginNames({});
+            return finish(window, saved);
+        }
         if (args.contains(u"--command-form"_s)) {
             if (QObject* section = partOf(window, favoritesPage, "favoritesSection")) {
                 section->setProperty("editing", -1);

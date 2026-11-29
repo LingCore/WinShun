@@ -46,7 +46,8 @@
 
 ## 3. 收藏夹、自定义命令、网页搜索与设置
 
-- **收藏夹与列头排序（`Favorites`）**：独立存于 `favorites.json`（原子写盘，损坏留 `.bad`，高版本只读；v1 普通 / v2 含命令 / v3 含自定义图标），启动器、对话框与拖放圆盘共用。关键词优先级：**网页 > 收藏 > 插件**。设置页四列排序前自动保存 `manualOrder` 供恢复默认；向管理员设置窗拖入走 `WM_DROPFILES`（`FileDropTarget`）。
+- **收藏夹与列头排序（`Favorites`）**：独立存于 `favorites.json`（原子写盘，损坏留 `.bad`，高版本只读；v1 普通 / v2 含命令 / v3 含自定义图标 / v4 静默或管理员命令 / v5 插件功能），启动器、对话框与拖放圆盘共用。关键词优先级：**网页 > 收藏 > 插件**。设置页四列排序前自动保存 `manualOrder` 供恢复默认；向管理员设置窗拖入走 `WM_DROPFILES`（`FileDropTarget`）。
+- **插件功能收藏（`Favorite::Kind::Plugin`）**：路径与插件行相同（`winshun-plugin:<插件>/<命令>/<条目>`），所以列表里两者是同一行。插件在 item 上写 `favorite: true` 才可收藏；Win顺 自己的命令提示行（`#hint`）总是可收藏。`favoriteOf` 保存 item，连同图标、`open`/`search`/`setQuery` 和当时 Enter 的动作 id；`subtitle`、分数、日期这类会过时的字不保存，item ≤16 KB。行由核心的 `pluginFavoriteRow` 先粗建，`Launcher::showRows` 再用 `plugin::fillFavoriteRow` 按插件现状补齐：插件名、`toRow` 的打开方式和动作（记下的动作排第一）；命令收藏补上当前关键词作为 `setQuery`；插件停用、卸载或命令消失时标 `missing`。`Merge` 不更新、不删除收藏行，也不把同路径的回答再插一行，收藏行也不占推送配额。执行时 `pluginWords` 为空，`item` 原样回传。文件夹菜单把它归在“命令”一类，经 `FolderMenu::pluginFavoriteRequested` 交给 `Launcher::performPluginFavorite` 执行；命令收藏则打开搜索框并填好关键词。窗口不在屏幕上时，动作失败和 `notify` 走 `Launcher::unseenNotice`，以系统通知显示。设置页的收藏行不显示“打开”（按键类插件功能会作用在设置窗口上）；离屏检查用 `--preview-settings <dir> --plugin-favorite`（已装和已卸载的插件各一行，以及编辑表单）。
 - **自定义命令与图标**：`Favorite::Kind::Command` 先展开环境变量再将用户输入作为单一参数替换 `{query}`（不经 cmd/PowerShell，搜索与导入绝不执行）。图标存 ≤128×128 PNG data URL，解码与提取在 `QThreadPool` 异步执行。
 - **网页搜索（`winshun.web`）**：官方零代码宿主插件（`webSearch: true`，配置存 `[Plugin.winshun.web]`），拒绝 `file:` 协议。站点图标（`SiteIcons`）后台经 WinHTTP 拉取，严禁 WIC 解码（仅 Qt PNG、手写边界校验 ICO 与 `SvgIcon`——限 64 KB、拦外部引用、禁动画），按对比度自动加反色底板；搜索建议（`WebSuggester`）150 ms 防抖、1.5 s 超时、2 分钟缓存。
 - **首次引导（`OnboardingWindow`）**：`Settings::load` 先读 `Setup/Completed`，未完成时 `App::start` 仅创建两页纯草稿引导窗，**不初始化**索引/剪贴板/插件；`Settings::saveChecked` 落盘后才进入 `startRuntime`。

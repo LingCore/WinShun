@@ -2,6 +2,14 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="zh_CN">
 <context>
+    <name>InputBox</name>
+    <message>
+        <location filename="../../app/qml/InputBox.qml" line="122"/>
+        <source>清空</source>
+        <translation>Clear</translation>
+    </message>
+</context>
+<context>
     <name>OcrFolderRow</name>
     <message>
         <location filename="../qml/OcrFolderRow.qml" line="31"/>
@@ -550,17 +558,17 @@ Check your folders and unfinished files</translation>
 <context>
     <name>ToggleSwitch</name>
     <message>
-        <location filename="../../app/qml/ToggleSwitch.qml" line="80"/>
+        <location filename="../../app/qml/ToggleSwitch.qml" line="95"/>
         <source>开</source>
         <translation>On</translation>
     </message>
     <message>
-        <location filename="../../app/qml/ToggleSwitch.qml" line="81"/>
+        <location filename="../../app/qml/ToggleSwitch.qml" line="96"/>
         <source>关</source>
         <translation>Off</translation>
     </message>
     <message>
-        <location filename="../../app/qml/ToggleSwitch.qml" line="82"/>
+        <location filename="../../app/qml/ToggleSwitch.qml" line="97"/>
         <source>自定义</source>
         <translation>Custom</translation>
     </message>

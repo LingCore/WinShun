@@ -165,6 +165,7 @@ protected:
             restore.subtitle = zh ? "上次登录留下 " + windows + " 个窗口、" + count + " 个标签页 · 已经开着的不重复打开"
                                   : windows + " window(s), " + count + " tab(s) left by the last logon · those open already are skipped";
             restore.icon = kRestoreIcon;
+            restore.favorite = true; // the same each time: can be kept in Win顺's favorites
             items.push_back(restore);
         }
         return items;
@@ -174,6 +175,8 @@ protected:
     {
         winshun::Effects effects;
         if (a.item["id"].toString() == "restore" && a.action == "default" && m_keeper) {
+            if (m_keeper->left().tabs == 0) // chosen from the favorites, when nothing was left: said, the window kept to say it
+                return {winshun::effect::notify(chinese() ? "上次没有留下标签页" : "No tabs were left from last time"), winshun::effect::keep()};
             if (!m_keeper->restoring())
                 m_keeper->restore();
         } else if (a.item["id"].toString() == "status" && a.action == "default" && m_engine) {

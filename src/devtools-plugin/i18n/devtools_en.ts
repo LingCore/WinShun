@@ -4,12 +4,12 @@
 <context>
     <name>DevTools</name>
     <message>
-        <location filename="../DevMain.cpp" line="361"/>
+        <location filename="../DevMain.cpp" line="369"/>
         <source>JSON 有错误：%1（第 %2 行第 %3 列）</source>
         <translation>JSON error: %1 (line %2, column %3)</translation>
     </message>
     <message>
-        <location filename="../DevMain.cpp" line="396"/>
+        <location filename="../DevMain.cpp" line="404"/>
         <source>这段文字不是有效的 JSON</source>
         <translation>This text is not valid JSON</translation>
     </message>

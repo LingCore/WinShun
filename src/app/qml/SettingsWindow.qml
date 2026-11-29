@@ -4039,7 +4039,8 @@ Window {
                                 objectName: "indexFolderInput"
                                 dpr: window.dpr
                                 width: parent.width - addIndexFolderButton.width - 8
-                                placeholder: qsTr("输入或粘贴文件夹路径，例如 D:\\Work 或 %USERPROFILE%\\Documents")
+                                // The paths go in as %1 and %2: lupdate drops a backslash from a QML string, and the entry would never match.
+                                placeholder: qsTr("输入或粘贴文件夹路径，例如 %1 或 %2").arg("D:\\Work").arg("%USERPROFILE%\\Documents")
                                 onTextChanged: if (foldersRow.problem.length > 0) { foldersRow.problem = ""; foldersRow.networkPath = "" }
                                 onAccepted: if (foldersRow.add(text)) clear()
                             }
@@ -4206,7 +4207,7 @@ Window {
                                 objectName: "excludedFolderInput"
                                 dpr: window.dpr
                                 width: parent.width - addExcludedFolderButton.width - 8
-                                placeholder: qsTr("输入或粘贴文件夹路径，例如 D:\\Cache 或 %TEMP%")
+                                placeholder: qsTr("输入或粘贴文件夹路径，例如 %1 或 %2").arg("D:\\Cache").arg("%TEMP%")
                                 onTextChanged: if (excludedFoldersRow.problem.length > 0) excludedFoldersRow.problem = ""
                                 onAccepted: if (excludedFoldersRow.add(text)) clear()
                             }
@@ -6972,7 +6973,7 @@ Window {
                     shown: window.editor.folderMenu && window.editor.folderMenuFavorites
                     title: qsTr("收藏夹里显示的类型")
                     description: qsTr("至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠")
-                    keywords: qsTr("文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;折叠;展开;favorites;apps;hide;fold;collapse").split(";")
+                    keywords: qsTr("文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse").split(";")
 
                     FlatButton {
                         objectName: "folderMenuManageFavoritesButton"
@@ -6993,7 +6994,7 @@ Window {
                                 { title: qsTr("文件"), setting: "folderMenuFavoriteFiles" },
                                 { title: qsTr("应用"), setting: "folderMenuFavoriteApps" },
                                 { title: qsTr("系统设置"), setting: "folderMenuFavoritePlaces" },
-                                { title: qsTr("自定义命令"), setting: "folderMenuFavoriteCommands" }
+                                { title: qsTr("命令和插件功能"), setting: "folderMenuFavoriteCommands" }
                             ]
                             delegate: ScopeTabs {
                                 required property var modelData

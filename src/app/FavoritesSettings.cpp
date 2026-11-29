@@ -52,6 +52,8 @@ QString kindName(Favorite::Kind kind)
         return u"place"_s;
     case Favorite::Kind::Command:
         return u"command"_s;
+    case Favorite::Kind::Plugin:
+        return u"plugin"_s;
     }
     return {};
 }
@@ -60,6 +62,13 @@ QString lastName(const QString& path)
 {
     const QString name = path.mid(path.lastIndexOf(u'\\') + 1);
     return name.isEmpty() ? path : name;
+}
+
+// What a plugin favorite was called when kept: what an emptied name goes back to.
+QString keptTitle(const Favorite& f)
+{
+    const QString title = f.pluginItem.value(u"title"_s).toString().trimmed();
+    return title.isEmpty() ? f.name : title;
 }
 
 const AppInfo* findApp(const AppList& apps, const QString& path)
@@ -215,6 +224,12 @@ void FavoritesSettings::setCatalogs(AppCatalog* apps, SystemCatalog* places)
     refresh();
 }
 
+void FavoritesSettings::setPluginNames(std::function<QString(const QString& pluginId)> names)
+{
+    m_pluginNames = std::move(names);
+    refresh();
+}
+
 QString FavoritesSettings::ownName(const Favorite& f) const
 {
     if (f.kind == Favorite::Kind::App && m_apps) {
@@ -229,6 +244,8 @@ QString FavoritesSettings::ownName(const Favorite& f) const
                 return place->name;
         }
     }
+    if (f.kind == Favorite::Kind::Plugin)
+        return keptTitle(f);
     return f.isFileOrFolder() ? lastName(f.path) : f.name;
 }
 
@@ -259,6 +276,12 @@ void FavoritesSettings::refresh()
             icon = FileIconProvider::commandIconUrl(f.command, f.workingDirectory, f.icon, dark());
             shownPath = f.pressesKeys() ? tr("快捷键 %1").arg(f.command.mid(keychord::kCommandPrefix.size())) : f.command;
             missing = false;
+        } else if (f.kind == Favorite::Kind::Plugin) {
+            const QString pluginId = pluginFavoritePath(f.path).pluginId;
+            icon = FileIconProvider::pluginIconUrl(pluginId, f.pluginItem.value(u"icon"_s).toString(), dark());
+            const QString plugin = m_pluginNames ? m_pluginNames(pluginId) : QString();
+            shownPath = plugin.isEmpty() ? tr("插件功能") : tr("插件功能 · %1").arg(plugin);
+            missing = m_pluginNames && plugin.isEmpty(); // uninstalled
         } else {
             icon = FileIconProvider::iconUrl(f.path, f.kind == Favorite::Kind::Folder);
         }
@@ -644,8 +667,10 @@ void FavoritesSettings::open(int index)
     if (!m_store || index < 0 || index >= m_store->items().size())
         return;
     const Favorite& f = m_store->items()[index];
-    if (f.pressesKeys())
-        return; // pressed where one works, from the search box (its row has no 打开)
+    // A shortcut is pressed where one works, a plugin's 截图翻译 done over
+    // what one works on: from the search box (their rows have no 打开).
+    if (f.pressesKeys() || f.kind == Favorite::Kind::Plugin)
+        return;
     switch (f.kind) {
     case Favorite::Kind::Command:
         shell::runCustom(f.command, f.workingDirectory, {}, {}, {f.silent, f.runAsAdmin});

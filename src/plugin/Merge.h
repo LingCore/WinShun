@@ -57,8 +57,20 @@ SearchResult toRow(const Entry& entry, const Command& command, const Item& item,
 // (Catalog::hints): named "<keyword> — <title>", `subtitle` under it,
 // autocomplete and setQuery "<keyword> " (a keyword an instant command's
 // begins with: that keyword alone). A partial one scores low: it goes among
-// the rows, not first.
+// the rows, not first. It can be kept in the favorites, as the command.
 SearchResult hintRow(const Match& hint, const QString& subtitle, const QString& locale);
+
+// A plugin favorite's row (pluginFavoriteRow) made as its plugin would make
+// it now: its icon, what Enter does (open, a search, the action kept, which
+// goes first) and its plugin's name under it, from the item kept; for a
+// command kept (its keyword row), its keyword as it is now in the box. Its
+// name stays its user's. `missing` when the plugin or the command is gone,
+// or the plugin off: Enter says so (Launcher::performPlugin).
+struct FavoriteTexts {
+    QString open = QStringLiteral("打开"); // the action kept, when the command no longer names it
+    QString command = QStringLiteral("%1 · 关键词 %2"); // under a command kept: the plugin's name, its keyword
+};
+void fillFavoriteRow(SearchResult& row, const Catalog& catalog, const QString& locale, const FavoriteTexts& texts = {});
 
 // The list the rows go into: ResultModel in the app, a QList in tests.
 class RowSink {
@@ -155,6 +167,7 @@ private:
         bool complete = false;
     };
     SearchResults rowsOf(const Entry& entry, const Command& command, const Items& items, bool sortByScore, int offset = 0) const;
+    bool favoriteListed(const QString& path) const; // a favorite's row with this path is in the sink
     void apply(const Batch& batch);
     void applyAlone(const Batch& batch);
     void placeHint();

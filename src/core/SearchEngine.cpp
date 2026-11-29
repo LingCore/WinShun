@@ -1182,6 +1182,8 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
             r.runAsAdmin = f.runAsAdmin;
             r.icon = f.icon;
             r.words = commandWords(f, typed);
+        } else if (f.kind == Favorite::Kind::Plugin) {
+            r = pluginFavoriteRow(f);
         } else if (f.kind == Favorite::Kind::App) {
             if (const AppInfo* app = findApp(apps, f.path))
                 r = fromApp(*app, false);

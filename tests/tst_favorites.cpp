@@ -515,7 +515,7 @@ private slots:
         QVERIFY(!newer);
         QVERIFY(!readFavoritesFile("{\"format\": \"something\", \"version\": 1, \"favorites\": []}", &newer));
         QVERIFY(!newer);
-        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 5, \"favorites\": []}", &newer));
+        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 6, \"favorites\": []}", &newer));
         QVERIFY(newer);
     }
 
@@ -959,6 +959,133 @@ private slots:
             QVERIFY2(!rows[0].missing, qPrintable(u"round %1"_s.arg(round)));
             QTest::qWait(2000); // the answer in by now
         }
+    }
+
+    // A plugin's row kept (截图翻译 a click away): only one its plugin lets be
+    // kept; what Enter does kept with it, not the words under it; written as
+    // version 5, read back the same; listed with nothing typed and found by
+    // its keyword, as a plugin row of its own.
+    void pluginRowsKeptAsTheyAct()
+    {
+        auto p = std::make_shared<PluginRow>();
+        p->pluginId = u"winshun.capture"_s;
+        p->commandId = u"capture"_s;
+        p->itemId = u"translate"_s;
+        p->icon = u"glyph:U+E8C1"_s;
+        p->actions = {{u"run"_s, u"翻译"_s, u"Enter"_s}, {u"other"_s, u"别的"_s, u"Ctrl+Enter"_s}};
+        p->item = QJsonObject {{u"id"_s, u"translate"_s}, {u"title"_s, u"截图翻译"_s}, {u"subtitle"_s, u"快捷键 Ctrl+Alt+T"_s},
+            {u"score"_s, 80}, {u"data"_s, QJsonObject {{u"lang"_s, u"en"_s}}}};
+        SearchResult row;
+        row.name = u"截图翻译"_s;
+        row.path = u"winshun-plugin:winshun.capture/capture/translate"_s;
+        row.app = AppKind::Plugin;
+        row.plugin.row = p;
+        QVERIFY(!favoriteOf(row)); // not offered by its plugin
+        p->favorite = true;
+        const std::optional<Favorite> kept = favoriteOf(row);
+        QVERIFY(kept);
+        QCOMPARE(kept->kind, Favorite::Kind::Plugin);
+        QCOMPARE(kept->path, row.path);
+        QCOMPARE(kept->name, u"截图翻译"_s);
+        QCOMPARE(kept->pluginAction, u"run"_s);
+        QCOMPARE(kept->pluginItem.value(u"icon"_s).toString(), u"glyph:U+E8C1"_s);
+        QVERIFY(!kept->pluginItem.contains(u"subtitle"_s)); // a hotkey's name would go stale
+        QVERIFY(!kept->pluginItem.contains(u"score"_s));
+        QCOMPARE(kept->pluginItem.value(u"data"_s).toObject().value(u"lang"_s).toString(), u"en"_s);
+        // A command's keyword row: kept by the command's title, its words what Enter puts in the box.
+        auto hint = std::make_shared<PluginRow>(*p);
+        hint->itemId = u"#hint"_s;
+        hint->actions.clear();
+        hint->setQuery = u"cap "_s;
+        hint->item = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"截图"_s}};
+        SearchResult hintRow = row;
+        hintRow.name = u"cap — 截图"_s;
+        hintRow.path = u"winshun-plugin:winshun.capture/capture/#hint"_s;
+        hintRow.plugin.row = hint;
+        const std::optional<Favorite> command = favoriteOf(hintRow);
+        QVERIFY(command);
+        QCOMPARE(command->name, u"截图"_s);
+        QVERIFY(command->pluginAction.isEmpty());
+        QCOMPARE(command->pluginItem.value(u"setQuery"_s).toString(), u"cap "_s);
+        // Not kept: an invalid row, a screenshot of the history, an item too big to keep.
+        auto invalid = std::make_shared<PluginRow>(*p);
+        invalid->valid = false;
+        SearchResult other = row;
+        other.plugin.row = invalid;
+        QVERIFY(!favoriteOf(other));
+        other.plugin.row = p;
+        other.clipId = 7;
+        QVERIFY(!favoriteOf(other));
+        auto big = std::make_shared<PluginRow>(*p);
+        big->item.insert(u"data"_s, QString(kMaxPluginItemBytes, u'x'));
+        other.clipId = 0;
+        other.plugin.row = big;
+        QVERIFY(!favoriteOf(other));
+
+        QVERIFY(isPluginFavoritePath(u"winshun-plugin:a.b/c/d/e:f"));
+        QCOMPARE(pluginFavoritePath(u"winshun-plugin:a.b/c/d/e:f").itemId, u"d/e:f"_s);
+        for (const QStringView bad : {u"winshun-plugin:a.b/c/", u"winshun-plugin:a.b//d", u"winshun-plugin:/c/d", u"winshun-plugin:a..b/c/d",
+                 u"winshun-plugin:-a/c/d", u"winshun-plugin:a b/c/d", u"winshun-command:a/c/d"})
+            QVERIFY2(!isPluginFavoritePath(bad), qPrintable(bad.toString()));
+
+        Favorite keyed = *kept;
+        keyed.keyword = u"fy2"_s;
+        const QByteArray written = writeFavoritesFile({folder(u"D:\\工作"_s), keyed, *command});
+        QVERIFY(written.contains("\"version\": 5"));
+        QVERIFY(!writeFavoritesFile({folder(u"D:\\工作"_s)}).contains("\"version\": 5"));
+        const auto loaded = readFavoritesFile(written);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->favorites, (FavoriteList {folder(u"D:\\工作"_s, u"工作"_s), keyed, *command}));
+        QCOMPARE(loaded->skipped, 0);
+        // A plugin favorite with a path of another kind, an action no plugin names so, or a huge item: left out.
+        QByteArray bad = written;
+        bad.replace("winshun-plugin:winshun.capture/capture/translate", "winshun-plugin:/capture/translate");
+        QCOMPARE(readFavoritesFile(bad)->skipped, 1);
+        bad = written;
+        bad.replace("\"action\": \"run\"", "\"action\": \"run\\nx\"");
+        QCOMPARE(readFavoritesFile(bad)->skipped, 1);
+
+        const SearchResult made = pluginFavoriteRow(keyed);
+        QVERIFY(made.isPlugin() && made.plugin && made.plugin->favorite);
+        QCOMPARE(made.path, keyed.path);
+        QCOMPARE(made.name, u"截图翻译"_s);
+        QCOMPARE(made.plugin->pluginId, u"winshun.capture"_s);
+        QCOMPARE(made.plugin->commandId, u"capture"_s);
+        QCOMPARE(made.plugin->itemId, u"translate"_s);
+        QCOMPARE(made.plugin->icon, u"glyph:U+E8C1"_s);
+        QCOMPARE(made.plugin->actions.size(), 1);
+        QCOMPARE(made.plugin->actions.first().id, u"run"_s);
+        QCOMPARE(made.plugin->item, keyed.pluginItem);
+        QCOMPARE(favoriteOf(made)->path, keyed.path); // its menu finds it kept
+
+        QTemporaryDir dir;
+        IndexService service(dir.filePath(u"index"_s), {});
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](const QString& text) {
+            SearchEngine::Request request;
+            request.text = text;
+            request.favorites = {keyed, *command};
+            spy.clear();
+            engine.submit(request);
+            return spy.wait(5000) ? spy.first().at(1).value<SearchResults>() : SearchResults {};
+        };
+        const SearchResults start = search({});
+        QCOMPARE(start.size(), 2);
+        QVERIFY(start[0].isPlugin() && start[0].favorite && start[0].path == keyed.path);
+        QCOMPARE(start[1].path, command->path);
+        const SearchResults typed = search(u"fy2"_s);
+        QVERIFY(!typed.isEmpty());
+        QCOMPARE(typed.first().path, keyed.path);
+        QCOMPARE(typed.first().favoriteKeyword, u"fy2"_s);
+
+        // Kept with no name of its own: its title, never the path, names it.
+        Favorites store(dir.filePath(u"favorites.json"_s));
+        Favorite unnamed = keyed;
+        unnamed.name.clear();
+        unnamed.keyword.clear();
+        QVERIFY(store.add(unnamed));
+        QCOMPARE(store.items().constFirst().name, u"截图翻译"_s);
     }
 };
 

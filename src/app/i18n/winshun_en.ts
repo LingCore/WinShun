@@ -1678,16 +1678,8 @@
         <translation>Hide recent items</translation>
     </message>
     <message>
-        <source>项</source>
-        <translation>items</translation>
-    </message>
-    <message>
         <source>搜索框显示行数</source>
         <translation>Rows in the search box</translation>
-    </message>
-    <message>
-        <source>行</source>
-        <translation>rows</translation>
     </message>
     <message>
         <source>全屏时不响应剪贴板快捷键</source>
@@ -2901,10 +2893,6 @@
         <translation>System settings</translation>
     </message>
     <message>
-        <source>自定义命令</source>
-        <translation>Custom commands</translation>
-    </message>
-    <message>
         <source>全部类型</source>
         <translation>All types</translation>
     </message>
@@ -2991,6 +2979,10 @@
     <message>
         <source>%1。文件夹收藏每 8 个一页（现有 %2 个）：按 Tab 翻到下一页，Shift+Tab 翻回上一页</source>
         <translation>%1. Folder favorites go 8 to a page (you have %2): Tab turns to the next page, Shift+Tab back to the one before</translation>
+    </message>
+    <message>
+        <source>命令和插件功能</source>
+        <translation>Commands and plugin functions</translation>
     </message>
     <message numerus="yes">
         <source>%n 项，拖动把手或点列头排序</source>
@@ -6210,10 +6202,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Manage favorites</translation>
     </message>
     <message>
-        <source>自定义命令</source>
-        <translation>Custom commands</translation>
-    </message>
-    <message>
         <source>其他功能的快捷键</source>
         <translation>Other feature shortcuts</translation>
     </message>
@@ -6826,14 +6814,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>剪贴板 · 单条内容</source>
         <translation>Clipboard · Single entries</translation>
-    </message>
-    <message>
-        <source>输入或粘贴文件夹路径，例如 D:\Work 或 %USERPROFILE%\Documents</source>
-        <translation>Type or paste a folder path, e.g. D:\Work or %USERPROFILE%\Documents</translation>
-    </message>
-    <message>
-        <source>输入或粘贴文件夹路径，例如 D:\Cache 或 %TEMP%</source>
-        <translation>Type or paste a folder path, e.g. D:\Cache or %TEMP%</translation>
     </message>
     <message>
         <source>在终端中打开</source>
@@ -9485,6 +9465,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>List</translation>
     </message>
     <message>
+        <source>输入或粘贴文件夹路径，例如 %1 或 %2</source>
+        <translation>Type or paste a folder path, e.g. %1 or %2</translation>
+    </message>
+    <message>
         <source>图标</source>
         <translation>Icons</translation>
     </message>
@@ -9591,6 +9575,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>代替 OneCommander 自带的“按首字母筛选”；符号键、侧栏、重命名和地址栏输入不受影响</source>
         <translation>Replaces OneCommander&apos;s own filter by first letters; symbol keys, the sidebar, renaming and the address bar are not affected</translation>
+    </message>
+    <message>
+        <source>文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse</source>
+        <translation>folder menu;favorites;types;hide;filter;folders;files;apps;system settings;custom commands;plugin functions;plugins;collapse;expand;fold</translation>
+    </message>
+    <message>
+        <source>命令和插件功能</source>
+        <translation>Commands and plugin functions</translation>
     </message>
     <message>
         <source>在 Directory Opus 的空白处也弹出</source>
@@ -10375,10 +10367,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠</source>
         <translation>Keep at least one selected; unchecked types are hidden, and apps can also be expanded or collapsed right in the menu</translation>
-    </message>
-    <message>
-        <source>文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;折叠;展开;favorites;apps;hide;fold;collapse</source>
-        <translation>folder menu;favorites;types;hide;filter;folders;files;apps;system settings;custom commands;collapse;expand;fold</translation>
     </message>
     <message>
         <source>文件</source>
@@ -12700,14 +12688,6 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Export settings backup</translation>
     </message>
     <message>
-        <source>备份已导出：%1</source>
-        <translation>Backup exported: %1</translation>
-    </message>
-    <message>
-        <source>备份已保存到：%1</source>
-        <translation>Backup saved to: %1</translation>
-    </message>
-    <message>
         <source>选择要恢复的备份</source>
         <translation>Choose a backup to restore</translation>
     </message>
@@ -12742,6 +12722,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>备份密码不对</source>
         <translation>The backup password is wrong</translation>
+    </message>
+    <message>
+        <source>备份已导出：%1</source>
+        <translation>Backup exported: %1</translation>
+    </message>
+    <message>
+        <source>备份已保存到：%1</source>
+        <translation>Backup saved to: %1</translation>
     </message>
 </context>
 <context>
@@ -14198,6 +14186,14 @@ Content index: %5</translation>
         <translation>Can&apos;t read this file</translation>
     </message>
     <message>
+        <source>插件功能</source>
+        <translation>Plugin function</translation>
+    </message>
+    <message>
+        <source>插件功能 · %1</source>
+        <translation>Plugin function · %1</translation>
+    </message>
+    <message>
         <source>这个文件是更新版本的 Win顺 导出的，请先更新 Win顺</source>
         <translation>This file was exported by a newer WinShun. Update WinShun first</translation>
     </message>
@@ -15630,6 +15626,22 @@ Content index: %5</translation>
     <message>
         <source>%1：%2</source>
         <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>%1 · 关键词 %2</source>
+        <translation>%1 · keyword %2</translation>
+    </message>
+    <message>
+        <source>“%1”的插件“%2”没有启用，可在设置的“插件”里打开</source>
+        <translation>The plugin “%2” behind “%1” is off; turn it on in Settings › Plugins</translation>
+    </message>
+    <message>
+        <source>“%1”的插件已不在（卸载了，或新版本没有这项）；右键可从收藏夹移除</source>
+        <translation>The plugin behind “%1” is gone (uninstalled, or its new version has no such item); right-click it to remove it from favorites</translation>
+    </message>
+    <message>
+        <source>收藏夹</source>
+        <translation>Favorites</translation>
     </message>
     <message>
         <source>已复制</source>

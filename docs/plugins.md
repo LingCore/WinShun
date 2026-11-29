@@ -357,9 +357,23 @@ C++ SDK 的 `initialized()` 在回答完 `initialize` 后调一次：`eager` 插
   "actions": [{"id": "kill", "title": "结束", "key": "Enter"}],   // 覆盖命令级的
   "valid": true,                     // false：Enter 无效（提示行）
   "details": true,                   // 不是文件的行：内容详情和预览要看它时，Win顺 发 details 来问（只对常驻插件；见“内容详情与预览”）
+  "favorite": true,                  // 可以加入收藏夹（见“收藏插件功能”）；要有一直不变的 id
   "data": {"pid": 1234}              // 不透明，随 action 原样回来；AI 看不到它
 }
 ```
+
+### 收藏插件功能
+
+用户在结果行上右键“加入收藏夹”，这一项就和应用、文件夹一样出现在收藏夹里：启动器什么都没输入时的收藏行或收藏图标、它的关键词、资源管理器里双击空白处的文件夹菜单。点它等于在这一行按 Enter。不新增窗口，也不新增快捷键。
+
+- **哪些行能收藏**：item 写 `"favorite": true`，并且有一直不变的 `id`，`valid` 不是 false。只给每次做同一件事的行加，比如“截图翻译”“现在小休”“全部取消置顶”。随输入变化的行（翻译结果、某个进程、某个窗口）不要加。
+- **Win顺 记下什么**：item 原样保存，带上它的图标和 Enter 做的事（`open`、`search`、`setQuery`）。`subtitle`、`score`、日期和大小这类会过时的字不保存。另外记下当时 Enter 对应的动作 id（第一个动作；没有动作时为 `default`）。名称可以改成用户自己的，也能起关键词。
+- **执行时**：Win顺 不先发 query，直接发 `action`：`action` 是记下的动作 id，`item` 是保存的那份，`text` 为空。插件只按 `item.id`（和 `data`）办事即可；插件没在运行时会先启动它。行上有 `open`、`search`、`setQuery` 的，仍由 Win顺 自己做，不来问插件。
+- **显示**：图标取保存的那份，第二行是插件名称。插件被停用或卸载、或者新版本的命令里没有这个 id 时，这一项变灰；点它会提示原因，右键可从收藏夹移除。
+- **命令本身也能收藏**：输入关键词时出现的“tr — 翻译”这类行，Win顺 自己就允许收藏，插件不用写任何东西。点它会打开搜索框，并填好这个命令现在的关键词。
+- **从文件夹菜单执行时**：搜索框不在屏幕上，所以动作回答里的 `notify` 和失败原因改用系统通知显示，标题是插件名。
+- SDK：C++ `Item::favoritable()`，Python `item(..., favorite=True)`，PowerShell `New-WinShunItem -Favorite`。
+- 兼容：旧版 Win顺 不认识 `favorite`，照常显示这一行，只是右键没有“加入收藏夹”。收藏插件功能需要 Win顺 0.55.0；含这类收藏的 favorites.json 写成第 5 版，更旧的 Win顺 打开时只读，不会把它们丢掉。
 
 effects（动作的回答，按顺序执行）：`hide`（收起窗口，默认）、`keep`（留着）、`setQuery {text}`、`notify {text}`、`copy {text}`、`open {path, args, cwd | url}`（和 item 的 `open` 同款，同样受 processes 权限约束；`url` 同样认 `winshun:settings`）、`replace {items}`（原地换成这些结果，做二级列表）、`reveal {path}`（在文件管理器里选中这个文件或文件夹，只认盘符开头的路径；新版 Win顺 才有，旧版不认识会跳过）。
 
