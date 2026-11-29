@@ -50,3 +50,11 @@
 - 云备份 1.2.0 没有连真实的 WebDAV/GitHub 走一遍；插件与 Win顺 之间的协议由 `tst_cloudbackup` 用真进程和假服务器覆盖。
 - 翻译 2.5.0 没有用真实的智谱、硅基流动密钥试过；卡片上的“获取密钥”按钮没有在真实界面里点过（主程序这边是一个信号，由 `tst_plugin`、`tst_translate` 覆盖）。
 - #510 应用商店应用全屏那条路：旧版主程序配新插件仍会糊，要主程序也升到 0.54.0；发布说明里写明了。
+
+## 发布后核对
+
+- `-Publish` 从 cf05435f 重新构建打包：三个增量包与实测时逐字节相同；安装包、便携包重新生成（SHA256 变了），里面的 `WinShun.exe`（36a7aba8…）与实测装上的相同。之后用公开的安装包（60b60eba…）跑 `-Mode Setup`：9 秒，0.54.0，未提权，服务在运行，剪贴板历史不变，装好的 `WinShun.exe` 仍是 36a7aba8…。
+- GitHub Release 8 个附件，远端 SHA256 与 `SHA256SUMS.txt` 一致，标签指向 cf05435f，是最新正式版。lcstp.com 两个接口发布约 6 分钟后都是 v0.54.0，大小和 digest 一致，第一个镜像是 cnb.cool，说明里有增量行、没有立即推送行（正常推送）。CNB 上 8 个文件已同步核对。Scoop f8d6271a。
+- 插件库 013ad2f，线上 index 44 个插件，截图 1.1.44、翻译 2.5.0、云备份 1.2.0 都在，签名有效（ws-index-2026a）。
+- PR #508 推送后显示已合并，留言说明已随 0.54.0 发布；关闭并回复 #502、#510。
+- 回收：`dist\release053`、`dist\release053pub` 和这一版的临时目录 `build\poster054`、`build\release054-upgrade`、`build\release054-setup`（删前确认没有目录链接、没有 `data`、没有程序从里面运行）。保留 `build\release`、`build\recovery`、`dist\release054`、`dist\release054pub`。
