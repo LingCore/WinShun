@@ -9,8 +9,9 @@ import WinShun
 // these), or from the 更多 menu by name, folder, type or size (#44); in the
 // panel its columns' headers do this, and the big pictures, which have none,
 // get the same chips for the panel's order (#483). Beside it a word
-// when there is something to say ("已复制路径"); keyboard hints on the
-// right (the three used most; the info button after them lists the rest),
+// when there is something to read ("已复制路径", an error), never the work
+// going on, which the divider shows (Launcher::refreshStatus); keyboard
+// hints on the right (the three used most; the info button after them lists the rest),
 // then a button that clears the recent items (while there are some to clear),
 // and in the panel at the very right its 列表 / 大图 switch. The divider above
 // shows work going on. Window movement belongs to the visible header handles.
@@ -65,9 +66,9 @@ Item {
     }
 
     // The divider, and while work goes on (indexing, reading files for their
-    // contents) the bar along it: filled as far as a content scan has come,
-    // or a light running along it while how far is not known. Done, it fills
-    // up and fades.
+    // contents, a search or a plugin slow to answer) the bar along it: filled
+    // as far as a content scan has come, or a light running along it while
+    // how far is not known. Done, it fills up and fades.
     Item {
         id: progressLine
 

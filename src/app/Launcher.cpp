@@ -1054,7 +1054,10 @@ bool Launcher::busy() const
 {
     const auto state = m_index->state();
     return state == IndexService::State::Loading || state == IndexService::State::Building
-        || (m_contentRunning && !m_quiet) || m_walkRunning;
+        || (m_contentRunning && !m_quiet) || m_walkRunning
+        // Past a moment (m_slowSearch, m_pluginWait): the search, or the plugins
+        // still to answer it. The footer's words leave these to the divider.
+        || (m_searchSlow && m_replacePending) || (m_pluginSlow && !m_pluginPending.isEmpty());
 }
 
 qreal Launcher::progress() const
@@ -4691,29 +4694,23 @@ void Launcher::refreshStatus()
         // Nothing to say: the divider shows the scan, and more matches than
         // listed come as the list is scrolled (loadMore).
     } else if (m_keyword) {
-        // The command's list: nothing of the wait for the first 150 ms, then
-        // who is being waited for; its failure for a few seconds.
+        // The command's list: its failure for a few seconds, or what its
+        // plugin says it is doing (winshun/progress). Who is being waited for
+        // is the divider's (busy()), and the empty list's (pluginWaiting).
         if (!m_pluginError.isEmpty())
             s = m_pluginError;
         else if (!m_pluginPending.isEmpty() && m_pluginSlow)
-            s = pluginWaiting();
+            s = m_pluginProgress;
     } else {
+        // Not the work going on (a search slower than a moment, plugins yet
+        // to answer, 图片文字搜索 among them): that is the divider's. Words
+        // that came and went with each key typed pushed the key hints out
+        // and back.
         QStringList parts;
-        if (m_searchSlow && m_replacePending)
-            parts.append(tr("正在搜索…")); // the rows on screen are the last query's
         if (state == IndexService::State::Building)
             parts.append(tr("索引尚未建完"));
-        // Plugins pushing into the list: who is still being waited for
-        // (once it takes a while), who gave up.
-        if (!m_pluginPending.isEmpty() && m_pluginSlow) {
-            QStringList names;
-            for (const QString& id : m_pluginPending)
-                names.append(pluginName(id));
-            names.sort();
-            parts.append(tr("正在等 %1…").arg(names.join(tr("、"))));
-        }
         if (!m_pluginError.isEmpty())
-            parts.append(m_pluginError);
+            parts.append(m_pluginError); // a plugin that gave up
         s = parts.join(u" · "_s);
     }
     // The panel says how many there are in all (a browse of 3 million files

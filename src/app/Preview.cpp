@@ -13065,6 +13065,208 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     return ok;
 }
 
+// The footer while a plugin that joins ordinary searches is slow to answer
+// (图片文字搜索 does: a content provider): its wait shows on the divider; the
+// footer's words and key hints stay as they were. A "正在等 图片文字搜索…"
+// there pushed Ctrl+Enter's hint out and back with each key typed. Real
+// Main.qml, Launcher and plugin host, with a resident PowerShell plugin that
+// answers 1.5 s late; nothing of the user's is touched.
+bool checkFooterStatus(QQmlEngine* qmlEngine, const QDir& output, int width)
+{
+    bool ok = true;
+    QStringList failures;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition) {
+            failures.append(reason);
+            qWarning().noquote() << "footer status:" << reason;
+        }
+    };
+    QTemporaryDir temporary;
+    const QString pluginFolder = temporary.filePath(u"plugins/test.slow"_s);
+    QDir().mkpath(pluginFolder);
+    {
+        // Named as the one seen: the width of its name is what pushed the hints.
+        QFile manifest(QDir(pluginFolder).filePath(u"plugin.json"_s));
+        check(manifest.open(QIODevice::WriteOnly), u"could not write the fixture plugin"_s);
+        manifest.write(R"({"manifest":1,"id":"test.slow","name":{"zh":"图片文字搜索","en":"Image text search"},"version":"1.0.0",
+            "runtime":{"mode":"resident","program":"powershell","script":"main.ps1","timeoutMs":10000},
+            "commands":[{"id":"find","keyword":"slowfind","title":"Slow","triggers":[{"regex":".+"}]}]})");
+        QFile script(QDir(pluginFolder).filePath(u"main.ps1"_s));
+        check(script.open(QIODevice::WriteOnly), u"could not write the fixture script"_s);
+        script.write(R"([Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+$in = [Console]::In
+$out = [Console]::Out
+function Send($m) { $m.jsonrpc = '2.0'; $out.WriteLine(($m | ConvertTo-Json -Compress -Depth 8)); $out.Flush() }
+while ($null -ne ($line = $in.ReadLine())) {
+    if ($line.Trim() -eq '') { continue }
+    try { $m = $line | ConvertFrom-Json } catch { continue }
+    switch ($m.method) {
+        'initialize' { Send @{ id = $m.id; result = @{ protocolVersion = '1'; name = 'test.slow' } } }
+        'query' { Start-Sleep -Milliseconds 1500; Send @{ id = $m.id; result = @{ items = @() } } }
+        'shutdown' { Send @{ id = $m.id; result = @{} }; exit 0 }
+        default { if ($null -ne $m.id) { Send @{ id = $m.id; result = @{} } } }
+    }
+}
+)");
+    }
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(QDir::toNativeSeparators(temporary.path()).toStdString());
+        for (int i = 1; i <= 12; ++i) {
+            const QString name = u"编号_%1"_s.arg(i, 2, 10, QLatin1Char('0'));
+            check(QDir(temporary.path()).mkdir(name), u"could not create isolated folder"_s);
+            files->add(root, name.toStdString(), EntryFlag::Directory);
+        }
+    }
+    QStringList hostLog; // before the host: it logs as it stops
+    plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s),
+        .runnerExe = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s)});
+    QObject::connect(&host, &plugin::Host::logged, &host, [&](const QString& line) { hostLog.append(line); });
+    host.catalog().scan();
+    host.setEnabled(u"test.slow"_s, true);
+    launcher.setPluginHost(&host);
+    const auto detach = qScopeGuard([&] { launcher.setPluginHost(nullptr); });
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    window->resize(width, 620);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    launcher.setScope(Launcher::All);
+    auto* status = visualNamed(window->contentItem(), u"footerStatus"_s);
+    auto* hints = visualNamed(window->contentItem(), u"footerKeyHints"_s);
+    if (!status || !hints) {
+        check(false, u"footer status or key hints missing"_s);
+        return false;
+    }
+
+    // Typed as a person types, then left until the plugin has answered:
+    // every 20 ms what the footer says, how many hints gave way, and whether
+    // the divider shows the wait.
+    QJsonArray rounds;
+    QString grabbed;
+    const auto type = [&](const QString& name, const QStringList& keys) {
+        QSet<QString> said;
+        int mostGiven = 0, givenChanges = 0, lastGiven = hints->property("given").toInt();
+        bool busyWhileWaiting = false, waited = false;
+        const auto sample = [&] {
+            if (const QString text = status->property("text").toString(); !text.isEmpty())
+                said.insert(text);
+            const int given = hints->property("given").toInt();
+            mostGiven = std::max(mostGiven, given);
+            givenChanges += given != lastGiven;
+            lastGiven = given;
+        };
+        for (const QString& text : keys) {
+            launcher.setQuery(text);
+            QElapsedTimer between;
+            between.start();
+            while (between.elapsed() < 180) {
+                pump(20);
+                sample();
+            }
+        }
+        QElapsedTimer waiting;
+        waiting.start();
+        while (launcher.searching() && waiting.elapsed() < 8000) {
+            pump(20);
+            sample();
+            if (waiting.elapsed() > 450) { // past the plugin's 150 ms and the divider's 400 ms
+                waited = true;
+                busyWhileWaiting = busyWhileWaiting || launcher.busy();
+                if (grabbed.isEmpty()) {
+                    settle(window, 2);
+                    grabbed = u"footer-status-%1.png"_s.arg(name);
+                    check(saveGrab(window, output.filePath(grabbed)), u"%1: the window did not render"_s.arg(name));
+                }
+            }
+        }
+        check(!launcher.searching(), u"%1: the plugin never answered"_s.arg(name));
+        check(waited, u"%1: the plugin answered before it was slow (fixture too fast)"_s.arg(name));
+        pump(60);
+        sample();
+        QStringList saidList(said.begin(), said.end());
+        saidList.sort();
+        rounds.append(QJsonObject {{u"round"_s, name}, {u"said"_s, QJsonArray::fromStringList(saidList)},
+            {u"mostHintsGivenWay"_s, mostGiven}, {u"hintChanges"_s, givenChanges},
+            {u"dividerBusyWhileWaiting"_s, busyWhileWaiting}, {u"busyAfter"_s, launcher.busy()}});
+        return std::tuple {saidList, givenChanges, busyWhileWaiting};
+    };
+
+    // Once first, as in use: the index has listed something and the plugin's
+    // process is up (no 正在加载索引… of an index that is not loaded).
+    launcher.setQuery(u"编号"_s);
+    {
+        QElapsedTimer warming;
+        warming.start();
+        while ((launcher.searching() || launcher.results()->count() == 0) && warming.elapsed() < 15000)
+            pump(20);
+        check(!launcher.searching() && launcher.results()->count() > 0, u"warming up: the search or the plugin did not settle"_s);
+    }
+    // Ordinary search (the plugin pushes into 全部): the footer says nothing of the wait.
+    {
+        // The same kind of row all along: the hints have no reason to change
+        // (in a narrow window Ctrl+Enter's may be out from the start).
+        const auto [said, changes, busy] = type(u"typing"_s, {u"编号_"_s, u"编号_0"_s, u"编号_01"_s, u"编号_0"_s});
+        check(said.isEmpty(), u"typing: the footer spoke of the wait: %1"_s.arg(said.join(u" | "_s)));
+        check(changes == 0, u"typing: the key hints gave way and came back %1 time(s)"_s.arg(changes));
+        check(busy, u"typing: the divider did not show the plugin being waited for"_s);
+        check(!launcher.busy(), u"typing: the divider still showed work once the plugin answered"_s);
+    }
+    // The plugin's own list (its keyword): the list area says who is being
+    // waited for while it is empty; the footer does not.
+    {
+        QString waitingWords;
+        const auto watch = QObject::connect(&launcher, &Launcher::statusChanged, &launcher, [&] {
+            if (const QString w = launcher.pluginWaiting(); !w.isEmpty())
+                waitingWords = w;
+        });
+        // (Its rows have other key hints: what they change to is not looked at.)
+        const auto [said, changes, busy] = type(u"keyword"_s, {u"slowfind 编号"_s});
+        Q_UNUSED(changes);
+        QObject::disconnect(watch);
+        check(said.isEmpty(), u"keyword: the footer spoke of the wait: %1"_s.arg(said.join(u" | "_s)));
+        check(busy, u"keyword: the divider did not show the plugin being waited for"_s);
+        check(waitingWords.contains(u"图片文字搜索"_s) || waitingWords.contains(u"Slow"_s),
+            u"keyword: the empty list no longer said who is being waited for"_s);
+    }
+    launcher.setQuery({});
+    pump(50);
+    window->hide();
+
+    QFile report(output.filePath(u"footer-status.json"_s));
+    if (report.open(QIODevice::WriteOnly))
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, ok}, {u"width"_s, width}, {u"rounds"_s, rounds},
+            {u"failures"_s, QJsonArray::fromStringList(failures)}, {u"grab"_s, grabbed},
+            {u"hostLog"_s, QJsonArray::fromStringList(hostLog)}}).toJson());
+    say(ok ? u"footer status: a slow plugin's wait shows on the divider; the footer's words and key hints stay put (width %1)"_s.arg(width)
+           : u"footer status: FAILED (%1)"_s.arg(failures.join(u"; "_s)));
+    return ok;
+}
+
 // #153: exercise the production launcher and search workers over real files,
 // with no background indexing, hooks, clipboard capture or user data.
 bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
@@ -14743,6 +14945,8 @@ int runResults(const QStringList& args)
         return finish(window, checkPinHint(window, out) && saved);
     if (args.contains(u"--number-column"_s))
         return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+    if (args.contains(u"--footer-status"_s))
+        return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))
         return finish(window, checkClipboardInteractions(&engine, out, {}) && saved);
     if (args.contains(u"--shortcut-panel"_s))
