@@ -21,6 +21,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
@@ -69,6 +72,11 @@ namespace ws::preview {
 // `search_engine_ms` searching, with the page faults it took (GitHub #471:
 // the first search after the memory went back, while Windows was short).
 // `hard_faults`, `search_hard_faults`: of those, the ones read from the disk.
+// `touched_mb` (`first` and `idle` rows): what came into the working set
+// between the press and the window seen, by what it is (kinds() below): the
+// file index, program files (Win顺's own, Qt's, graphics, system), mapped
+// files, the rest of the private memory, and the largest of those by name or
+// by allocation size; what the hot pages (HotPages) left out, to keep next.
 // Into idle-open.json. Nothing is typed and no input is sent; each opening
 // waits until the keyboard and mouse were left alone for three seconds, as
 // the launcher takes the keyboard while it is up (about half a second).
@@ -158,11 +166,108 @@ struct IdleOpenProbe {
 
     static double megabytes(std::size_t bytes) { return std::round(static_cast<double>(bytes) / 1048576.0 * 10) / 10; }
 
+    // What these pages are, in MB: the file index's blocks, program files by
+    // whose they are (`own` Win顺's, `qt`, `graphics` Direct3D's and the
+    // driver's, `system` all others), files mapped, and the rest of the
+    // private memory (heaps: the windows' objects, QML's, the driver's own).
+    // `largest`: the program files and the private allocations with the most
+    // of them, an allocation by its size (a heap's segment is 1 or 16 MB).
+    // Only asks Windows what is where (VirtualQuery); reads no page.
+    static QJsonObject kinds(const App& app, const PageSet& pages)
+    {
+        PageSet rest = pages;
+        std::size_t fileIndex = 0;
+        if (const std::shared_ptr<FileIndex> index = app.m_index ? app.m_index->index() : nullptr) {
+            const auto lock = index->longReadLock();
+            const PageSet inIndex = pages.intersected(PageSet::within(index->memoryBlocks()));
+            fileIndex = inIndex.bytes();
+            rest = pages.without(inIndex);
+        }
+        const auto moduleName = [](void* base) {
+            wchar_t path[MAX_PATH] {};
+            const DWORD length = ::GetModuleFileNameW(static_cast<HMODULE>(base), path, MAX_PATH);
+            const QString name = QString::fromWCharArray(path, static_cast<qsizetype>(length));
+            return name.mid(name.lastIndexOf(u'\\') + 1).toLower();
+        };
+        const auto kindOf = [](const QString& name) {
+            static constexpr QLatin1StringView graphics[] {"d3d"_L1, "dxgi"_L1, "dcomp"_L1, "dwrite"_L1, "d2d"_L1, "dxcore"_L1,
+                "nv"_L1, "ig"_L1, "amd"_L1, "ati"_L1, "vulkan"_L1, "opengl"_L1};
+            if (name.startsWith("winshun"_L1))
+                return u"own"_s;
+            if (name.startsWith("qt6"_L1) || name.startsWith('q'_L1) && name.endsWith("plugin.dll"_L1))
+                return u"qt"_s;
+            for (const QLatin1StringView prefix : graphics) {
+                if (name.startsWith(prefix))
+                    return u"graphics"_s;
+            }
+            return u"system"_s;
+        };
+        std::map<QString, std::size_t> files; // program files, by name
+        std::map<std::uintptr_t, std::size_t> allocations; // private memory, by where its allocation starts
+        std::map<QString, std::size_t> sums;
+        for (const PageSet::Range& range : rest.ranges()) {
+            for (std::uintptr_t at = range.start; at < range.end();) {
+                MEMORY_BASIC_INFORMATION info {};
+                if (!::VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof info))
+                    break;
+                const std::uintptr_t end = std::min<std::uintptr_t>(range.end(), reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize);
+                if (end <= at)
+                    break;
+                const std::size_t bytes = end - at;
+                if (info.State == MEM_COMMIT && info.Type == MEM_IMAGE) {
+                    const QString name = moduleName(info.AllocationBase);
+                    files[name] += bytes;
+                    sums[kindOf(name)] += bytes;
+                } else if (info.State == MEM_COMMIT && info.Type == MEM_MAPPED) {
+                    sums[u"mapped"_s] += bytes;
+                } else if (info.State == MEM_COMMIT) {
+                    allocations[reinterpret_cast<std::uintptr_t>(info.AllocationBase)] += bytes;
+                    sums[u"private"_s] += bytes;
+                }
+                at = end;
+            }
+        }
+        QJsonObject out {{u"all"_s, megabytes(pages.bytes())}, {u"file_index"_s, megabytes(fileIndex)}};
+        for (const auto& [kind, bytes] : sums)
+            out.insert(kind, megabytes(bytes));
+        // The size of the allocation at `base`, reserved and committed alike.
+        const auto allocationBytes = [](std::uintptr_t base) {
+            std::size_t bytes = 0;
+            MEMORY_BASIC_INFORMATION info {};
+            for (std::uintptr_t at = base; ::VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof info)
+                 && reinterpret_cast<std::uintptr_t>(info.AllocationBase) == base;
+                 at += info.RegionSize)
+                bytes += info.RegionSize;
+            return bytes;
+        };
+        std::vector<std::pair<std::size_t, QString>> largest;
+        for (const auto& [name, bytes] : files)
+            largest.emplace_back(bytes, name);
+        std::map<std::size_t, std::pair<std::size_t, int>> bySize; // an allocation's size: bytes touched, how many such
+        for (const auto& [base, bytes] : allocations) {
+            auto& sum = bySize[allocationBytes(base)];
+            sum.first += bytes;
+            ++sum.second;
+        }
+        for (const auto& [size, sum] : bySize)
+            largest.emplace_back(sum.first, u"%1 x private %2 MB"_s.arg(sum.second).arg(megabytes(size)));
+        std::ranges::sort(largest, std::greater<>());
+        QJsonArray named;
+        for (std::size_t i = 0; i < largest.size() && i < 14; ++i)
+            named.append(u"%1 %2"_s.arg(megabytes(largest[i].first)).arg(largest[i].second));
+        out.insert(u"largest"_s, named);
+        return out;
+    }
+
     static QJsonObject open(App& app, bool clipboard, const char* kind, const QString& setQuery = {})
     {
         waitForQuietInput();
         const MachineTime machineBefore = machineTime();
         pump(1'000);
+        // What an opening after the memory went back brings into it again
+        // (`touched`): the working set before and once the window is seen.
+        const bool look = std::strcmp(kind, "idle") == 0 || std::strcmp(kind, "first") == 0;
+        const PageSet residentBefore = look ? PageSet::resident() : PageSet();
         const ULONG hardBefore = hardFaults();
         const PROCESS_MEMORY_COUNTERS_EX2 before = counters();
         LARGE_INTEGER frequency {}, from {}, to {};
@@ -189,6 +294,7 @@ struct IdleOpenProbe {
         const PROCESS_MEMORY_COUNTERS_EX2 after = counters();
         const ULONG hardSeen = hardFaults();
         const MachineTime machineAfter = machineTime();
+        const QJsonObject touched = look ? kinds(app, PageSet::resident().without(residentBefore)) : QJsonObject();
         // The search typed once it is up: from the words set until their rows
         // are there, and how much of that the engine spent searching. Words
         // still in the box from before are taken out first (the list of
@@ -245,6 +351,8 @@ struct IdleOpenProbe {
             {u"use_mb"_s, megabytes(app.m_usePages->bytes())}, // the launcher's use past its opening; stays while memory is short
             {u"cpu"_s, all ? std::round(100.0 * (1.0 - static_cast<double>(machineAfter.idle - machineBefore.idle) / static_cast<double>(all))) / 100 : 0.0},
         };
+        if (look)
+            row.insert(u"touched_mb"_s, touched);
         if (!clipboard && app.m_launcher && !app.m_launcher->query().isEmpty())
             row.insert(u"query"_s, app.m_launcher->query());
         for (auto it = search.constBegin(); it != search.constEnd(); ++it)
