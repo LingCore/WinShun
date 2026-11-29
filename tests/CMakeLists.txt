@@ -695,6 +695,17 @@ set_tests_properties(tst_windowvisibility PROPERTIES
 # The launcher pinned as a window of its own (GitHub #418): real windows.
 # Embeds app.rc (IDI_ICON1) so taskbar/frameless window icon wiring is tested
 # against the real executable resource, just like WinShun.exe and plugin hosts.
+# Text another program hands over in the wrong medium, read without Qt's
+# crash (GitHub #513): a data object of the test's own, no system clipboard.
+qt_add_executable(tst_clipboardtext tst_clipboardtext.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/ClipboardTextMime.cpp)
+target_include_directories(tst_clipboardtext PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_clipboardtext PRIVATE winshun_options Qt6::Gui Qt6::Test ole32 shell32)
+set_target_properties(tst_clipboardtext PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_clipboardtext COMMAND tst_clipboardtext -o -,txt)
+set_tests_properties(tst_clipboardtext PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=windows"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 qt_add_executable(tst_taskbarwindow tst_taskbarwindow.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp

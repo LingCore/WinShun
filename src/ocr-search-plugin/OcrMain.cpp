@@ -7,6 +7,7 @@
 #include "SavedWindowSize.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/IdleTrim.h"
 #include "platform/OcrFiles.h"
 #include "platform/WindowEffects.h"
@@ -114,6 +115,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     char name[] = "WinShunOcrSearch";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);

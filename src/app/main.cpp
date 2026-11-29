@@ -16,6 +16,7 @@
 #include "RepeatFilter.h"
 #include "Settings.h"
 #include "StartupAccess.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/CrashRecord.h"
 #include "platform/Integrity.h"
 #include "UninstallCleanup.h"
@@ -300,6 +301,7 @@ int main(int argc, char* argv[])
         QCoreApplication::setApplicationName(u"WinShun"_s);
         QCoreApplication::setApplicationVersion(QStringLiteral(WINSHUN_VERSION)); // the version the window shows
         QGuiApplication previewApp(argc, argv);
+        ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
         QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
         ws::preview::note(u"loading the font"_s);
         ws::uifont::initialize();
@@ -322,6 +324,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(WINSHUN_VERSION));
     LogShutdown logShutdown; // before app: runs after it
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     const QString platform = qEnvironmentVariable("QT_QPA_PLATFORM"); // the font engine, for the record
     if (setPlatform)
         qunsetenv("QT_QPA_PLATFORM"); // programs we launch must not inherit it

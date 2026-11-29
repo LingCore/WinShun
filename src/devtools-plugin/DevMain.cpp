@@ -10,6 +10,7 @@
 #include "QmlRuntime.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/IdleTrim.h"
 #include "platform/WindowEffects.h"
 
@@ -205,6 +206,7 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
     char name[] = "WinShunDevTools";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);

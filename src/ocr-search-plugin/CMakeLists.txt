@@ -50,6 +50,7 @@ qt_add_library(WinShunOcrSearchApp SHARED OcrMain.cpp OcrController.cpp OcrContr
     ${app_dir}/SavedWindowSize.cpp ${app_dir}/SavedWindowSize.h
     ${app_dir}/Phosphor.cpp ${app_dir}/platform/WindowEffects.cpp ${app_dir}/platform/ShellDialogs.cpp
     ${app_dir}/platform/Foreground.cpp ${app_dir}/platform/DragOut.cpp
+    ${app_dir}/platform/ClipboardTextMime.cpp ${app_dir}/platform/ClipboardTextMime.h
     ${app_dir}/platform/HotPages.cpp ${app_dir}/platform/HotPages.h
     ${app_dir}/platform/IdleTrim.cpp ${app_dir}/platform/IdleTrim.h)
 qt_add_qml_module(WinShunOcrSearchApp URI WinShun VERSION 1.0 NO_PLUGIN NO_IMPORT_SCAN NO_GENERATE_EXTRA_QMLDIRS

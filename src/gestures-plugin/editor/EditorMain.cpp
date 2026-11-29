@@ -19,6 +19,7 @@
 #include "QmlRuntime.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/WindowEffects.h"
 
 #include <QCoreApplication>
@@ -243,6 +244,7 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
     char name[] = "WinShunGestures";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     qunsetenv("QT_QPA_PLATFORM");
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(true);

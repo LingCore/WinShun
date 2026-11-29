@@ -14,6 +14,7 @@
 #include "RecordingWorker.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
 #include "platform/WindowEffects.h"
 
 #include <QDir>
@@ -138,6 +139,7 @@ extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirN
     char name[] = "WinShunCaptureWorker";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     applyUiFont(appDir);
     const QLocale locale(qEnvironmentVariable("WINSHUN_RECORDING_LOCALE", u"zh_CN"_s));
     QLocale::setDefault(locale);
@@ -190,6 +192,7 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     char name[] = "WinShunCapture";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     qunsetenv("QT_QPA_PLATFORM");
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
@@ -248,6 +251,7 @@ extern "C" __declspec(dllexport) int winshunCapturePreview(const wchar_t* appDir
     char name[] = "WinShunCapture";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     preview::note(u"loading the font"_s);
     applyUiFont(appDir);

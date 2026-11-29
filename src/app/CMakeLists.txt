@@ -103,6 +103,7 @@ qt_add_executable(WinShun WIN32
     TriggerJournal.cpp TriggerJournal.h
     TrayMenu.cpp TrayMenu.h
     WebSuggester.cpp WebSuggester.h
+    platform/ClipboardTextMime.cpp platform/ClipboardTextMime.h # pasted text in the wrong medium crashed Qt (GitHub #513)
     platform/ClipboardWatcher.cpp platform/ClipboardWatcher.h
     platform/ComWorker.cpp platform/ComWorker.h
     platform/Credentials.cpp platform/Credentials.h
