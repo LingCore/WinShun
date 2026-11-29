@@ -6,10 +6,13 @@
 // is not its size (Qt's 2561 px for a 2560 px monitor at 150 %) is stretched
 // onto it when presented by copy: three quarters of the pixels one off, the
 // screen gone soft the moment the capture starts. One made a pixel larger
-// must not show on, or take the clicks of, the monitor next to it. Without
-// --scale each monitor's own scale is used.
+// must not show on, or take the clicks of, the monitor next to it; the DWM
+// mirror the service shows over a full-screen Store app (CaptureSurface, the
+// same properties) must be the overlay as it is. Without --scale each
+// monitor's own scale is used.
 #include "CapturePreview.h"
 #include "Capture.h"
+#include "CaptureSurfaceMirror.h"
 #include "Geometry.h"
 
 #include <QCoreApplication>
@@ -373,6 +376,52 @@ int runOverlayPixels(const QStringList& args)
             if (!sharp) {
                 seen.save(out.filePath(u"overlay-pixels-%1-%2-screen.png"_s.arg(round).arg(i)));
                 frozen.save(out.filePath(u"overlay-pixels-%1-%2-frozen.png"_s.arg(round).arg(i)));
+            }
+        }
+        // Over a full-screen Store app the service shows each overlay through
+        // a DWM thumbnail in a window of its own (CaptureSurface): with the
+        // very same properties, over the overlay, the screen must not change.
+        for (std::size_t i = 0; round == 1 && i < monitors.size(); ++i) {
+            const Monitor& m = monitors[i];
+            const QString where = u"round %1, monitor %2"_s.arg(round).arg(i);
+            const auto mirror = [&](const DWM_THUMBNAIL_PROPERTIES& props) {
+                const QRect& r = m.rect;
+                const HWND window = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kNoiseClass, L"",
+                    WS_POPUP, r.x(), r.y(), r.width(), r.height(), nullptr, nullptr, windowClass.hInstance, nullptr);
+                HTHUMBNAIL thumb = nullptr;
+                QImage shot;
+                if (window && SUCCEEDED(::DwmRegisterThumbnail(window, reinterpret_cast<HWND>(m.overlay->winId()), &thumb))
+                    && SUCCEEDED(::DwmUpdateThumbnailProperties(thumb, &props))) {
+                    ::ShowWindow(window, SW_SHOWNOACTIVATE);
+                    pump(100);
+                    ::DwmFlush();
+                    ::DwmFlush();
+                    shot = grabScreen(r);
+                }
+                if (thumb)
+                    ::DwmUnregisterThumbnail(thumb);
+                if (window)
+                    ::DestroyWindow(window);
+                pump(50);
+                return shot;
+            };
+            // A move of the pointer: the key hints wait for a pause, not to
+            // come up between the two pictures.
+            mouse(home, QEvent::MouseMove, QPoint(w / 16 + int(i % 2), h / 16), Qt::NoButton, Qt::NoButton);
+            pump(100);
+            ::DwmFlush();
+            const QImage overlaid = grabScreen(m.rect);
+            const QRect all(QPoint(), m.rect.size());
+            const QImage mirrored = mirror(capsurface::mirrorProperties(m.rect.width(), m.rect.height()));
+            const Difference d = mirrored.isNull() ? Difference {qint64(all.width()) * all.height(), all}
+                                                   : compare(mirrored, overlaid, all, 1.0, 0);
+            check(d.count == 0, u"%1: the service's mirror of the overlay is the overlay: %2 px differ"_s.arg(where).arg(d.count));
+            if (m.overlay->size() * m.overlay->devicePixelRatio() != m.rect.size()) {
+                DWM_THUMBNAIL_PROPERTIES whole = capsurface::mirrorProperties(m.rect.width(), m.rect.height());
+                whole.dwFlags &= ~DWM_TNP_RECTSOURCE;
+                if (const QImage squeezed = mirror(whole); !squeezed.isNull())
+                    note(u"%1: a mirror of the whole window (no rcSource) would differ in %2 px"_s.arg(where)
+                            .arg(compare(squeezed, overlaid, all, 1.0, 0).count));
             }
         }
         session->act(static_cast<int>(CaptureSession::Action::Cancel));
