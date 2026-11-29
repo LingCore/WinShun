@@ -3058,12 +3058,15 @@ void IndexService::saveInBackground()
     m_pendingSave = std::async(std::launch::async, [this, why, waiting, since] {
         const auto started = std::chrono::steady_clock::now();
         compactIfWasteful();
-        const bool written = saveSnapshot();
+        // Not written (a pass under way, which saves when it is done): asked
+        // again a minute later, and not journaled each time.
+        if (!saveSnapshot())
+            return;
         // How often the whole index is written, and for what: each one brings
         // back the memory given to Windows (see SaveDue.h).
         using std::chrono::duration_cast;
         diagnostics::record(u"index-save"_s,
-            {{u"why"_s, QLatin1StringView(savedue::name(why))}, {u"written"_s, written},
+            {{u"why"_s, QLatin1StringView(savedue::name(why))},
                 {u"minutes_since"_s, static_cast<qint64>(duration_cast<std::chrono::minutes>(since).count())},
                 {u"journal_kb"_s, static_cast<qint64>(waiting.journalBytes >> 10)},
                 {u"documents"_s, static_cast<qint64>(waiting.documents)},
