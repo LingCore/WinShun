@@ -2,6 +2,7 @@
 
 #include "CaptureOcr.h"
 #include "DiagnosticLog.h"
+#include "Geometry.h"
 #include "PictureWrite.h"
 #include "QrCode.h"
 #include "platform/Foreground.h"
@@ -81,6 +82,50 @@ QRect monitorRect(HMONITOR monitor)
         return {};
     const RECT& r = info.rcMonitor;
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
+// An overlay over exactly the monitor's pixels: placed natively, as Qt's
+// logical geometry would reach a pixel into the next monitor at 150 % (1707
+// logical is 2561 pixels), and as large as its buffer (wholeBufferSize). The
+// overlay presents by copy (QT_D3D_NO_FLIP, buildOverlays), which stretches
+// a buffer of 2561 onto a window of 2560: everything right of and below the
+// middle one pixel off, the screen gone soft as the capture starts (GitHub
+// #510). The buffer's pixels past the monitor are cut off by a window
+// region, so they neither show on the next monitor nor take its clicks.
+void placeOverlay(QQuickWindow* window, const QRect& monitor, HWND after, UINT flags)
+{
+    const auto handle = reinterpret_cast<HWND>(window->winId());
+    const QSize size = wholeBufferSize(monitor.size(), window->devicePixelRatio());
+    ::SetWindowPos(handle, after, monitor.x(), monitor.y(), size.width(), size.height(), flags);
+    const bool cut = size != monitor.size();
+    RECT box {};
+    const int region = ::GetWindowRgnBox(handle, &box);
+    const bool hasCut = region == SIMPLEREGION && box.left == 0 && box.top == 0 && box.right == monitor.width()
+        && box.bottom == monitor.height();
+    if (cut == hasCut && (cut || region == ERROR))
+        return; // as it is: shown again without a change
+    const HRGN shape = cut ? ::CreateRectRgn(0, 0, monitor.width(), monitor.height()) : nullptr;
+    if (!::SetWindowRgn(handle, shape, FALSE) && shape)
+        ::DeleteObject(shape); // the window owns it only when set
+}
+
+// A drawn overlay whose buffer (Qt's logical size times its DPR, rounded)
+// is not its window's size, as text for the log; empty when they match.
+QString overlayStretch(QQuickWindow* window)
+{
+    RECT client {};
+    if (!::GetClientRect(reinterpret_cast<HWND>(window->winId()), &client))
+        return {};
+    const QSize buffer = window->size() * window->devicePixelRatio();
+    if (buffer == QSize(client.right, client.bottom))
+        return {};
+    return u"buffer %1x%2 on a window of %3x%4 (%5x%6 logical, DPR %7)"_s.arg(buffer.width())
+        .arg(buffer.height())
+        .arg(client.right)
+        .arg(client.bottom)
+        .arg(window->width())
+        .arg(window->height())
+        .arg(window->devicePixelRatio());
 }
 
 // The monitor without its taskbar (and other docked bars), physical.
@@ -472,8 +517,7 @@ void Capture::buildOverlays()
         if (const auto shot = std::ranges::find(shots, overlay.monitor, &Grabber::Shot::monitor);
             shot != shots.end() && !shot->image.isNull()) {
             const QRect& rect = shot->rect;
-            ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), nullptr, rect.x(), rect.y(), rect.width(), rect.height(),
-                SWP_NOACTIVATE | SWP_NOZORDER);
+            placeOverlay(window, rect, nullptr, SWP_NOACTIVATE | SWP_NOZORDER);
             model->setGeometry(rect, window->devicePixelRatio(), window->size());
             model->setImage(shot->image);
             overlay.warming = 2;
@@ -961,11 +1005,7 @@ void Capture::show()
         if (!overlay.window || overlay.model->image().isNull())
             continue;
         const QRect rect = overlay.model->rect();
-        // Exactly the monitor, in physical pixels: Qt's logical geometry
-        // would reach a pixel into the next monitor at 150% (1707 logical
-        // is 2561 pixels).
-        ::SetWindowPos(reinterpret_cast<HWND>(overlay.window->winId()), HWND_TOPMOST, rect.x(), rect.y(), rect.width(),
-            rect.height(), SWP_NOACTIVATE);
+        placeOverlay(overlay.window, rect, HWND_TOPMOST, SWP_NOACTIVATE);
         overlay.model->setGeometry(rect, overlay.window->devicePixelRatio(), overlay.window->size());
         overlay.cloaked = true;
         overlay.warming = 0;
@@ -1236,6 +1276,15 @@ void Capture::frameDrawn(QQuickWindow* window)
     }
     overlay->cloaked = false;
     win::setCloaked(window, false);
+    // Stretched by its copy to the screen, the frozen picture is a pixel off
+    // (GitHub #510): what the diagnostics need to tell, once a run.
+    if (!m_stretchNoted) {
+        if (const QString stretch = overlayStretch(window); !stretch.isEmpty()) {
+            m_stretchNoted = true;
+            qWarning().noquote() << u"Screen capture: overlay %1 stretched onto the screen: %2"_s.arg(overlay->model->index()).arg(stretch);
+            diagnostics::record(u"capture-overlay-stretched"_s, {{u"screen"_s, overlay->model->index()}, {u"size"_s, stretch}});
+        }
+    }
     if (!m_reported && std::ranges::none_of(m_overlays, [](const Overlay& o) { return o.window && o.window->isVisible() && o.cloaked; })) {
         if (m_usingSurface) {
             // Band-1 overlays have rendered and uncloaked behind the Band-8 app;

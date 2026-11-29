@@ -257,6 +257,33 @@ private slots:
         QVERIFY(std::abs(toLogical(2560, 1707, 1.5) * bufferScale(1707, 1.5) - 2560) < 1e-9);
     }
 
+    // GitHub #510: the overlay's window is its buffer's size, or the copy
+    // that presents it stretches the frozen picture (2561 onto 2560 at 150 %).
+    void wholeBufferSizeMatchesQt()
+    {
+        QCOMPARE(wholeBufferSize({2560, 1600}, 1.5), QSize(2561, 1601));
+        QCOMPARE(wholeBufferSize({1920, 1080}, 1.5), QSize(1920, 1080));
+        QCOMPARE(wholeBufferSize({2560, 1440}, 1.25), QSize(2560, 1440));
+        QCOMPARE(wholeBufferSize({2560, 1600}, 1.75), QSize(2560, 1600));
+        QCOMPARE(wholeBufferSize({2880, 1800}, 1.75), QSize(2881, 1801));
+        QCOMPARE(wholeBufferSize({2400, 1200}, 1.75), QSize(2401, 1201)); // 1371 logical would be 2399: one more
+        QCOMPARE(wholeBufferSize({3840, 2160}, 1.0), QSize(3840, 2160));
+        // Qt's own arithmetic: the native length to whole logical units
+        // (QSize / qreal), the buffer from those (QSize * qreal).
+        const auto logicalOf = [](int native, double dpr) { return (QSize(native, 1) / dpr).width(); };
+        const auto bufferOf = [](int logical, double dpr) { return (QSize(logical, 1) * dpr).width(); };
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5, 1.1, 1.3, 1.4, 1.6, 2.1}) {
+            for (int physical = 480; physical <= 7680; ++physical) {
+                const int native = wholeBufferSize({physical, physical}, dpr).width();
+                QVERIFY2(native >= physical && native - physical < dpr, // less than a logical pixel more
+                    qPrintable(u"%1 px at %2: %3"_s.arg(physical).arg(dpr).arg(native)));
+                QVERIFY2(bufferOf(logicalOf(native, dpr), dpr) == native,
+                    qPrintable(u"%1 px at %2: window %3, buffer %4"_s.arg(physical).arg(dpr).arg(native)
+                                   .arg(bufferOf(logicalOf(native, dpr), dpr))));
+            }
+        }
+    }
+
     void toPhysicalRoundsBack()
     {
         for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0, 2.25}) {

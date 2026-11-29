@@ -30,6 +30,14 @@ namespace ws::capture {
 double bufferScale(int logicalSize, double dpr);
 // The logical length that covers `physical` buffer pixels of such a window.
 double toLogical(double physical, int logicalSize, double dpr);
+// The native size of a window over `physical` pixels whose buffer is exactly
+// its size: Qt takes the native size to whole logical pixels and the buffer
+// back from them (2560 px at 150 %: 1707 logical, a buffer of 2561). The
+// overlay presents by copy, which stretches a buffer of another size onto
+// the window, and the frozen picture with it (GitHub #510). Never smaller
+// than `physical` and less than a logical pixel larger (one pixel at 150 %);
+// the pixels past `physical` are for a window region to cut off.
+QSize wholeBufferSize(QSize physical, double dpr);
 // The pixel under a mouse position Qt gave in logical units: Qt divided the
 // native position by the window's DPR, so multiplying gives it back.
 int toPhysical(double logical, double dpr);

@@ -353,6 +353,7 @@ private:
     qint64 m_upFaults = 0; // of them, until the overlays were up
     QString m_grabReport;
     bool m_reported = false;
+    bool m_stretchNoted = false; // an overlay's buffer not its window's size, logged (once a run)
     QElapsedTimer m_warmClock; // since the overlays were made, until their hidden first shows are over
     bool m_legacySwapSet = false; // QT_D3D_NO_FLIP set for the overlays being made
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing

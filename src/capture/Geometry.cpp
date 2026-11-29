@@ -20,6 +20,28 @@ double toLogical(double physical, int logicalSize, double dpr)
     return physical / bufferScale(logicalSize, dpr);
 }
 
+namespace {
+
+// Qt's rounding both ways (QSize / qreal and QSize * qreal round to nearest):
+// the smallest buffer length at least `physical` that the native length of
+// the same value gives again.
+int wholeBufferLength(int physical, double dpr)
+{
+    if (physical <= 0 || dpr <= 0)
+        return physical;
+    int logical = static_cast<int>(std::lround(physical / dpr));
+    if (std::lround(logical * dpr) < physical)
+        ++logical; // 2400 px at 175 %: 1371 logical is only 2399
+    return static_cast<int>(std::lround(logical * dpr));
+}
+
+} // namespace
+
+QSize wholeBufferSize(QSize physical, double dpr)
+{
+    return {wholeBufferLength(physical.width(), dpr), wholeBufferLength(physical.height(), dpr)};
+}
+
 int toPhysical(double logical, double dpr)
 {
     // Qt's logical position is the native one divided by the DPR: the

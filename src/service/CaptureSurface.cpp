@@ -529,9 +529,15 @@ private:
                 ::DestroyWindow(w.hwnd);
                 return sendFailure(static_cast<DWORD>(hrReg));
             }
+            // The overlay's monitor-sized corner, pixel for pixel: the overlay
+            // window is as large as its Qt buffer, which can be a pixel more
+            // than the monitor (2561 for 2560 at 150 %, GitHub #510), and a
+            // thumbnail of all of it would be squeezed into the mirror.
             DWM_THUMBNAIL_PROPERTIES props {};
-            props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY;
+            props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY
+                | DWM_TNP_SOURCECLIENTAREAONLY;
             props.rcDestination = {0, 0, spec.w, spec.h};
+            props.rcSource = {0, 0, spec.w, spec.h};
             props.fVisible = TRUE;
             props.opacity = 255;
             props.fSourceClientAreaOnly = TRUE;
