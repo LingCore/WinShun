@@ -28,7 +28,9 @@
 //   OpenBulkRead  -> BulkReady | Error; then BulkWant... BulkScan -> BulkFiles... BulkScanned,
 //                    then BulkFetch -> BulkData... BulkFetched, any number of times
 //                    (the content index's bulk path, Ntfs.h BulkSource; the
-//                    service's HelloOk says whether it has it: kCapabilityBulkRead)
+//                    service's HelloOk says whether it has it: kCapabilityBulkRead).
+//                    Minor 10, with a ring (BulkRingReady): BulkRing frames
+//                    among the BulkData ones, each answered with BulkRingFree
 // VolumeLost comes from the service on an MFT, journal or bulk connection
 // whose volume it had to let go of (an eject, a lock, or the client's own
 // CloseVolume on another connection).
@@ -63,9 +65,14 @@ constexpr std::uint16_t kMajor = 1; // different on the two ends: they cannot ta
 // present its overlay over a full-screen Band-8 Store app without exiting
 // full screen or giving UIAccess to the user-writable plugin folder
 // (kCapabilityCaptureSurface, OpenCaptureSurface).
-constexpr std::uint16_t kMinor = 9;
+// Minor 10: a bulk read's bytes through a ring of memory the client maps,
+// read only (OpenBulkRead::ring, BulkRingReady, BulkRing, BulkRingFree):
+// through the pipe each byte is copied several times in the kernel, which
+// took the service's thread about 1.2 ns a byte (half the speed of the disk).
+constexpr std::uint16_t kMinor = 10;
 constexpr std::uint16_t kMinorSizes = 2;
 constexpr std::uint16_t kMinorCreated = 3;
+constexpr std::uint16_t kMinorBulkRing = 10;
 constexpr std::uint32_t kCapabilityBulkRead = 1; // HelloOk::capabilities
 constexpr std::uint32_t kCapabilityKeyListener = 2; // UIAccess listener, on the caller's desktop
 constexpr std::uint32_t kCapabilityDialogNav = 4; // minor 4: navigate an elevated file dialog (GitHub #104)
@@ -113,6 +120,7 @@ enum class Type : std::uint16_t {
     BulkFetch = 76,
     BulkData = 77,
     BulkFetched = 78,
+    BulkRing = 79, // minor 10: files put in the ring (BulkRingItem list)
     OpenKeyListener = 80, // u64: caller's KeyListener HWND; minor 6: then optionally u32 n, n x u32 key to relay
     KeyListenerReady = 81, // u32: child PID; connection owns the child's lifetime
     KeyListenerPing = 82, // empty request and reply, once a second
@@ -126,6 +134,7 @@ enum class Type : std::uint16_t {
     OpenCaptureSurface = 90, // { u32 pluginPid, u64 fullScreenHwnd, string private pipe name }; protected service + own UI only
     CaptureSurfaceReady = 91, // u32 child PID; connection owns the Band-2 mirror's lifetime
     CaptureSurfacePing = 92, // empty request/reply
+    BulkRingFree = 93, // minor 10, client to service: u64, the ring position everything before which it is done with
 };
 
 std::wstring fullPipePath(std::wstring_view name); // "\\.\pipe\" + name
@@ -208,6 +217,24 @@ struct OpenBulkRead {
     std::wstring root; // "C:"
     std::uint32_t serial = 0; // 0: not checked
     bool quiet = false; // a hard disk someone is using: one read at a time, very low I/O priority
+    bool ring = false; // minor 10: the bytes through a ring, if the service can make one
+};
+
+// Minor 10: BulkReady's payload when the session has a ring: a section the
+// service made and handed to the client's process with read access alone.
+// File bytes go in it one after another from position 0 on; a position p is
+// at p % bytes. A file is never split at the end: it starts at 0 then.
+struct BulkRingReady {
+    std::uint64_t section = 0; // the handle's value in the client's process; the client closes it
+    std::uint64_t bytes = 0;
+};
+
+// One file of a BulkRing frame: its bytes are at `position` (min(size,
+// maxBytes) of them) until the client frees them (BulkRingFree past it).
+struct BulkRingItem {
+    std::uint32_t ticket = 0;
+    std::uint64_t position = 0;
+    std::uint32_t bytes = 0;
 };
 
 struct BulkScanned {
@@ -330,6 +357,11 @@ void encode(Writer& w, std::span<const std::uint32_t> tickets);
 bool decode(std::span<const std::byte> payload, std::vector<std::uint32_t>& out);
 void encode(Writer& w, const BulkDataHeader& m, std::span<const std::byte> bytes);
 bool decode(std::span<const std::byte> payload, BulkDataHeader& m, std::span<const std::byte>& bytes);
+void encode(Writer& w, const BulkRingReady& m);
+bool decode(std::span<const std::byte> payload, BulkRingReady& m);
+// A BulkRing frame: { u32 count } then each { u32 ticket, u64 position, u32 bytes }.
+void encode(Writer& w, std::span<const BulkRingItem> items);
+bool decode(std::span<const std::byte> payload, std::vector<BulkRingItem>& out);
 
 // An MftBlock: { u32 firstRecord, u32 count, u64 bytesDone }, then `count`
 // records in order, each { u8 kind } and, for a record in use, { u32

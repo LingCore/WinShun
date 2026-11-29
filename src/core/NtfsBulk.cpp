@@ -6,10 +6,12 @@
 #include <aclapi.h>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <limits>
 #include <unordered_map>
+#include <utility>
 
 namespace ws::ntfs {
 
@@ -76,6 +78,67 @@ std::uint64_t roundUp(std::uint64_t v, std::uint64_t to) noexcept
 {
     return (v + to - 1) / to * to;
 }
+
+// The read buffers of one BulkReader::readAll, the ones files hand back kept
+// for the next: a fresh allocation for each file costs two system calls and
+// a page fault for each of its pages (zeroed by the system first). Page
+// aligned, as the volume is read unbuffered; all freed at the end.
+class BufferPool {
+public:
+    struct Buffer {
+        std::byte* data = nullptr;
+        std::size_t bytes = 0;
+    };
+
+    BufferPool() = default;
+    BufferPool(const BufferPool&) = delete;
+    BufferPool& operator=(const BufferPool&) = delete;
+    ~BufferPool()
+    {
+        for (const Buffer& b : m_spare)
+            ::VirtualFree(b.data, 0, MEM_RELEASE);
+    }
+
+    // `zeroed`: a new one, which the system hands out as zeros (one another
+    // file had holds its bytes).
+    Buffer take(std::size_t bytes, bool zeroed)
+    {
+        auto best = m_spare.end(); // the smallest one large enough
+        for (auto it = m_spare.begin(); !zeroed && it != m_spare.end(); ++it) {
+            if (it->bytes >= bytes && (best == m_spare.end() || it->bytes < best->bytes))
+                best = it;
+        }
+        if (best != m_spare.end()) {
+            const Buffer b = *best;
+            m_spareBytes -= b.bytes;
+            *best = m_spare.back();
+            m_spare.pop_back();
+            return b;
+        }
+        // Sizes in steps that others fit: a power of two, from 64 KB.
+        const std::size_t size = bytes <= kLargestKept ? std::bit_ceil(std::max(bytes, kSmallest)) : bytes;
+        return {static_cast<std::byte*>(::VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)), size};
+    }
+
+    void giveBack(Buffer b)
+    {
+        if (!b.data)
+            return;
+        if (b.bytes > kLargestKept || m_spareBytes + b.bytes > kMostKept) {
+            ::VirtualFree(b.data, 0, MEM_RELEASE);
+            return;
+        }
+        m_spare.push_back(b);
+        m_spareBytes += b.bytes;
+    }
+
+private:
+    static constexpr std::size_t kSmallest = 64u << 10;
+    static constexpr std::size_t kLargestKept = 4u << 20;
+    static constexpr std::size_t kMostKept = 8u << 20;
+    std::vector<Buffer> m_spare;
+    std::size_t m_spareBytes = 0;
+};
 
 double msSince(std::chrono::steady_clock::time_point t)
 {
@@ -453,11 +516,11 @@ bool BulkReader::readAll(std::span<const Found> found,
     ReadStats s;
 
     // The files to read, by their first cluster on the disk.
+    BufferPool pool; // declared before the jobs: their buffers go back to it
     struct Job {
         std::size_t index;
         std::int64_t firstLcn;
-        std::byte* buffer = nullptr; // VirtualAlloc: page aligned (the volume is read unbuffered), zeroed
-        std::size_t bufferBytes = 0;
+        BufferPool::Buffer buffer;
         std::vector<Op> ops;
         std::size_t issued = 0;
         std::size_t completed = 0;
@@ -486,12 +549,24 @@ bool BulkReader::readAll(std::span<const Found> found,
         // Nothing past the valid data length is read: those bytes are zeros
         // (and on the disk, whatever was there before).
         const std::uint64_t readBytes = roundUp(std::min(f.want, f.info.initialized), cluster);
-        job.bufferBytes = static_cast<std::size_t>(std::max(roundUp(f.want, cluster), readBytes));
-        job.buffer = static_cast<std::byte*>(
-            ::VirtualAlloc(nullptr, job.bufferBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        // What no read fills (sparse runs, past runs that end too soon) is
+        // zeros: a file with any gets a new buffer, as rare as they are.
+        bool holes = false;
+        {
+            std::uint64_t covered = 0;
+            for (const DataRun& r : f.runs) {
+                if (covered >= readBytes)
+                    break;
+                holes = holes || r.lcn < 0;
+                covered += r.clusters * cluster;
+            }
+            holes = holes || covered < readBytes;
+        }
+        job.buffer = pool.take(static_cast<std::size_t>(std::max(roundUp(f.want, cluster), readBytes)), holes);
         job.planned = true;
-        if (!job.buffer)
+        if (!job.buffer.data)
             return false;
+        std::byte* const buffer = job.buffer.data;
         // Runs that are next to each other on the disk become one read; each
         // read is at most blockBytes long.
         struct Segment {
@@ -519,7 +594,7 @@ bool BulkReader::readAll(std::span<const Found> found,
         for (const Segment& seg : segments) {
             for (std::uint64_t pos = 0; pos < seg.bytes; pos += m_options.blockBytes) {
                 const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(m_options.blockBytes, seg.bytes - pos));
-                job.ops.push_back({0, seg.volumeOffset + pos, n, job.buffer + seg.bufferOffset + pos});
+                job.ops.push_back({0, seg.volumeOffset + pos, n, buffer + seg.bufferOffset + pos});
                 s.diskBytes += n;
             }
         }
@@ -530,10 +605,9 @@ bool BulkReader::readAll(std::span<const Found> found,
         // The rest of the last cluster read, past the valid data length, is
         // whatever the disk held there: zeros, as ReadFile gives.
         if (f.info.initialized < f.want)
-            std::memset(job.buffer + f.info.initialized, 0, static_cast<std::size_t>(f.want - f.info.initialized));
-        sink(job.index, std::span<const std::byte>(job.buffer, static_cast<std::size_t>(f.want)));
-        ::VirtualFree(job.buffer, 0, MEM_RELEASE);
-        job.buffer = nullptr;
+            std::memset(job.buffer.data + f.info.initialized, 0, static_cast<std::size_t>(f.want - f.info.initialized));
+        sink(job.index, std::span<const std::byte>(job.buffer.data, static_cast<std::size_t>(f.want)));
+        pool.giveBack(std::exchange(job.buffer, {}));
         ++s.files;
         s.bytes += f.want;
     };
@@ -626,10 +700,8 @@ bool BulkReader::readAll(std::span<const Found> found,
                 ::GetOverlappedResult(m_volume, &slot.overlapped, &ignored, TRUE);
         }
     }
-    for (Job& job : jobs) {
-        if (job.buffer)
-            ::VirtualFree(job.buffer, 0, MEM_RELEASE);
-    }
+    for (Job& job : jobs)
+        pool.giveBack(std::exchange(job.buffer, {}));
     for (Slot& slot : slots)
         ::CloseHandle(slot.overlapped.hEvent);
     s.ms = msSince(started);

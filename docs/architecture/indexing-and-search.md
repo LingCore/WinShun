@@ -37,7 +37,8 @@
 
 ### 2.2 `VolumeProtocol` 协议与能力协商
 
-- `ws::volproto`（无 Qt）当前版本 `kMajor = 1`、`kMinor = 8`。每操作一条管道连接，服务端按 `GetNamedPipeClientProcessId` 认证（每进程 ≤16 连接、单卷同时仅 1 次 MFT 读取，帧载荷 ≤4 MiB）。
+- `ws::volproto`（无 Qt）当前版本 `kMajor = 1`、`kMinor = 10`。每操作一条管道连接，服务端按 `GetNamedPipeClientProcessId` 认证（每进程 ≤16 连接、单卷同时仅 1 次 MFT 读取，帧载荷 ≤4 MiB）。
+- **直读字节走共享内存环（minor 10）**：两端都 ≥10 时，`OpenBulkRead::ring` 请求后服务为该会话建 8 MB 页面文件区段，`DuplicateHandle` 只以 `FILE_MAP_READ` 交给客户端进程（先开进程句柄、再确认管道仍连着，防 PID 复用），`BulkReady` 带回 `BulkRingReady`。文件按位置顺序写入、不跨环尾；管道只传 `BulkRing` 位置通知（约 1 MB 或 256 个文件一批）和客户端逐帧的 `BulkRingFree` 回执，服务等回执腾出空间，未回执帧过多（>64）也先收回执，越界回执按协议错误断开。服务只写不读环，客户端改它只影响自己的副本。超过环一半的文件、老版本任一端或建环失败仍走 `BulkData` 帧；`WINSHUN_BULK_RING=0` 强制帧路径以便对比，服务日志记“经环多少 MB”。
 - **能力位分层**：`kCapabilityBulkRead`（内容直读）；`kCapabilityKeyListener`（UIAccess 双击监听，仅回传心跳与修饰键双击）；`kCapabilityDialogNav` / `DialogNavName` / `HotkeyRelay` / `PasteRelay`（仅授予同目录或 `--installed-from` 匹配的同会话 `WinShun.exe`）；`kCapabilityClipboardDisplay`（仅授予同目录受保护 `WinShun.exe`）。UIAccess 助手均以非提权用户令牌（`TokenIsElevated=0`）+ uiAccess + 高完整性在净化环境中运行。
 - **访问模式与重连**：`Index/Access=auto|service|direct|walk`。开机服务晚到时含快照卷最多等 30 秒，之后每 5 分钟重试，连上无缝接续 USN。服务空闲零卷句柄；日志断线后在 30 秒窗口内从同一 USN 重连，服务重启/升级不触发 MFT 重扫。开发测试支持 `WinShunService.exe --console --pipe NAME [--no-privileges] [--no-bulk]` 配 `WINSHUN_PIPE=NAME`。
 
@@ -78,7 +79,7 @@
 
 - **倒排存储与合并（`ContentIndex`）**：提取 CJK 单/双字与含空格标点的 3 字符 ASCII gram（`kStateVersion = 8`）；按 96 位 SHA-256 指纹去重；合并经 MinHash 聚类 + 多线程递归图二分重排 + Moffat-Stuiver 二分插值编码。写段（约 8 MB）移交 `m_writing` 脱锁并行排序编码；查询先 `pinIds()` 脱出 `FileIndex` 读锁执行。
 - **段文件落盘时机**：`SegmentWriter` 直接写新编号的段文件（不用 `QSaveFile`，不逐段刷盘；没写完的由析构删除），新写或合并出的段标为未落盘；`serialize()`（写快照前）先在锁外、再在锁内对快照要列出的未落盘段 `Segment::makeDurable()`（`FlushFileBuffers`）。多数小段在下一次快照前已被合并掉，从不需要刷盘；快照没列出的段文件崩溃后由 `restore` 清掉。
-- **调度与 NTFS 卷直读（`ContentIndexer` / `NtfsBulk`）**：常规轮次仅扫 `takeChanges()`、`dueEntries()`、上轮残留与 `Intake`。按活跃状态限流（使用中 1/4 核、空闲 1/2 核；HDD 使用中单盘单文件极低 I/O；搜索框打开及关闭 5 秒内暂停）。首次或重建待读 ≥2,000 文件时开启服务直读（按 LCN 顺序大块读卷绕开 Defender 逐文件扫描，单批 ≤16 MB、总队列 ≤64 MB）；服务端先经 `ImpersonateNamedPipeClient` + `OpenFileById(READ_CONTROL)` + `AccessCheck(FILE_GENERIC_READ)`（`AccessGate` 单连接按 `security_id` 缓存 10 秒）严守权限，5 分钟内修改与压缩/加密/云占位/文档回退普通路径。
+- **调度与 NTFS 卷直读（`ContentIndexer` / `NtfsBulk`）**：常规轮次仅扫 `takeChanges()`、`dueEntries()`、上轮残留与 `Intake`。按活跃状态限流（使用中 1/4 核、空闲 1/2 核；HDD 使用中单盘单文件极低 I/O；搜索框打开及关闭 5 秒内暂停）。首次或重建待读 ≥2,000 文件时开启服务直读（按 LCN 顺序大块读卷绕开 Defender 逐文件扫描，单批 ≤16 MB、总队列 ≤64 MB；字节经共享内存环，见 §2.2；服务端读缓冲在一次 `readAll` 内复用，非 `quiet` 会话的线程关闭执行速度节流以拿到性能核）；服务端先经 `ImpersonateNamedPipeClient` + `OpenFileById(READ_CONTROL)` + `AccessCheck(FILE_GENERIC_READ)`（`AccessGate` 单连接按 `security_id` 缓存 10 秒）严守权限，5 分钟内修改与压缩/加密/云占位/文档回退普通路径。
 - **文档提取沙箱（`DocExtractor` / `WinShunExtract.exe`）**：按魔数识别 OOXML/Office 97–2003/WPS/PDF/HTML 伪 `.xls`，先按文件大小+SHA-256 去重同字节副本（`addCopy`），`.texts` 按压缩后 SHA-256 去重。`WinShunExtract.exe` 以受限令牌、低完整性、作业限制（2 GB 内存、禁子进程、隔离 UI）及缓解措施运行，**不打开路径，仅读主进程复制的只读句柄**；≥16 MB 大文档走 `alone` 串行独占并在提取后立即结束该进程释放高水位内存。
 - **正则、目录范围与自动搜索边界**：`ContentPattern` 最多 32 根 `ContentNeedle` / 16 条合取路径；`RegexNeed::of` 静态抽取必含字面树缩减候选，正则始终在解码行上实跑核验（加 `(*ANYCRLF)`、`(*LIMIT_MATCH)`、`(*LIMIT_DEPTH)`）。目录范围经 `splitContentQuery` → `UnderFolders` 预筛。**全部**范围的自动内容补充置 `contentIndexedOnly`，仅单线程查已有索引与 `.texts` 缓存、绝不拉起 `WinShunExtract.exe`，跳过项由 `deferred` 引导切到**内容**范围完整扫描。
 

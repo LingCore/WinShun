@@ -371,12 +371,15 @@ void encode(Writer& w, const OpenBulkRead& m)
     w.string(m.root);
     w.u32(m.serial);
     w.u8(m.quiet ? 1 : 0);
+    w.u8(m.ring ? 1 : 0); // minor 10
 }
 
 bool decode(std::span<const std::byte> payload, OpenBulkRead& m)
 {
     Reader r(payload);
-    return r.string(m.root) && r.u32(m.serial) && r.boolean(m.quiet) && validRoot(m.root);
+    m.ring = false;
+    return r.string(m.root) && r.u32(m.serial) && r.boolean(m.quiet) && (r.left() == 0 || r.boolean(m.ring))
+        && validRoot(m.root);
 }
 
 void encode(Writer& w, const BulkScanned& m)
@@ -488,6 +491,42 @@ bool decode(std::span<const std::byte> payload, BulkDataHeader& m, std::span<con
     Reader r(payload);
     return r.u32(m.ticket) && r.u64(m.offset) && r.u64(m.total) && r.bytes(bytes, r.left()) && m.offset <= m.total
         && bytes.size() <= m.total - m.offset;
+}
+
+void encode(Writer& w, const BulkRingReady& m)
+{
+    w.u64(m.section);
+    w.u64(m.bytes);
+}
+
+bool decode(std::span<const std::byte> payload, BulkRingReady& m)
+{
+    Reader r(payload);
+    return r.u64(m.section) && r.u64(m.bytes) && m.section != 0 && m.bytes > 0;
+}
+
+void encode(Writer& w, std::span<const BulkRingItem> items)
+{
+    w.u32(static_cast<std::uint32_t>(items.size()));
+    for (const BulkRingItem& item : items) {
+        w.u32(item.ticket);
+        w.u64(item.position);
+        w.u32(item.bytes);
+    }
+}
+
+bool decode(std::span<const std::byte> payload, std::vector<BulkRingItem>& out)
+{
+    Reader r(payload);
+    std::uint32_t count = 0;
+    if (!r.u32(count) || count > r.left() / 16)
+        return false;
+    out.resize(count);
+    for (BulkRingItem& item : out) {
+        if (!r.u32(item.ticket) || !r.u64(item.position) || !r.u32(item.bytes))
+            return false;
+    }
+    return r.done();
 }
 
 // ---- MftBlock ----------------------------------------------------------------

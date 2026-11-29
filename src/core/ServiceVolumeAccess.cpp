@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <unordered_map>
 #include <utility>
@@ -398,11 +399,72 @@ private:
 
 // ---- a bulk read (the content index's first build) ----------------------------------
 
+// Minor 10: the ring the service puts the files' bytes in (BulkRingReady),
+// mapped read only.
+class RingView {
+public:
+    RingView() = default;
+    RingView(const std::byte* view, std::uint64_t bytes) noexcept
+        : m_view(view)
+        , m_bytes(bytes)
+    {
+    }
+    ~RingView()
+    {
+        if (m_view)
+            ::UnmapViewOfFile(m_view);
+    }
+    RingView(RingView&& other) noexcept
+        : m_view(std::exchange(other.m_view, nullptr))
+        , m_bytes(std::exchange(other.m_bytes, 0))
+    {
+    }
+    RingView& operator=(RingView&& other) noexcept
+    {
+        std::swap(m_view, other.m_view);
+        std::swap(m_bytes, other.m_bytes);
+        return *this;
+    }
+
+    // Maps the section the service handed this process, and closes the handle.
+    static std::optional<RingView> map(const BulkRingReady& ready, std::wstring& error)
+    {
+        const auto section = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(ready.section));
+        const void* view = ready.bytes <= kMostBytes
+            ? ::MapViewOfFile(section, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(ready.bytes))
+            : nullptr;
+        const DWORD code = ::GetLastError();
+        ::CloseHandle(section);
+        if (!view) {
+            error = describe(L"cannot map the index service's ring", code);
+            return std::nullopt;
+        }
+        return RingView(static_cast<const std::byte*>(view), ready.bytes);
+    }
+
+    explicit operator bool() const noexcept { return m_view != nullptr; }
+    std::uint64_t bytes() const noexcept { return m_bytes; }
+    // A file's bytes, when they are inside the ring as BulkRingReady says.
+    std::optional<std::span<const std::byte>> at(std::uint64_t position, std::uint32_t n) const noexcept
+    {
+        const std::uint64_t offset = position % m_bytes;
+        if (!m_view || n > m_bytes - offset)
+            return std::nullopt;
+        return std::span<const std::byte>(m_view + offset, n);
+    }
+
+private:
+    static constexpr std::uint64_t kMostBytes = 1ull << 30;
+    const std::byte* m_view = nullptr;
+    std::uint64_t m_bytes = 0;
+};
+
 class PipeBulkSource final : public BulkSource {
 public:
-    explicit PipeBulkSource(Channel&& channel, std::wstring_view root)
+    explicit PipeBulkSource(Channel&& channel, std::wstring_view root, RingView ring = {})
         : m_channel(std::move(channel))
         , m_root(root)
+        , m_ring(std::move(ring))
     {
     }
     explicit PipeBulkSource(std::wstring error)
@@ -480,6 +542,11 @@ public:
                 return fail(L"the index service's connection broke while it read " + m_root);
             if (type == Type::BulkFetched)
                 return true;
+            if (type == Type::BulkRing) {
+                if (!takeRing(payload, sink))
+                    return false;
+                continue;
+            }
             if (type != Type::BulkData)
                 return other(type, payload);
             BulkDataHeader header;
@@ -503,6 +570,31 @@ public:
     }
 
 private:
+    // A BulkRing frame: the files it names copied out of the ring, then
+    // their place given back (BulkRingFree).
+    bool takeRing(std::span<const std::byte> payload,
+        const std::function<void(std::uint32_t ticket, std::vector<std::byte>&& bytes)>& sink)
+    {
+        if (!m_ring || !decode(payload, m_items))
+            return fail(L"the index service sent a malformed ring frame");
+        std::uint64_t upTo = m_freed;
+        for (const BulkRingItem& item : m_items) {
+            const std::optional<std::span<const std::byte>> bytes = item.position >= upTo
+                ? m_ring.at(item.position, item.bytes)
+                : std::nullopt;
+            if (!bytes)
+                return fail(L"the index service sent a file outside its ring");
+            upTo = item.position + item.bytes;
+            sink(item.ticket, std::vector<std::byte>(bytes->begin(), bytes->end()));
+        }
+        Writer w;
+        w.u64(upTo);
+        if (!m_channel.write(w.finish(Type::BulkRingFree), kReplyMs))
+            return fail(L"the index service's connection broke");
+        m_freed = upTo;
+        return true;
+    }
+
     bool fail(std::wstring error)
     {
         m_error = std::move(error);
@@ -524,6 +616,9 @@ private:
     Channel m_channel;
     std::wstring m_root;
     std::wstring m_error;
+    RingView m_ring; // minor 10, when the service made one
+    std::uint64_t m_freed = 0; // the ring position everything before which was given back
+    std::vector<BulkRingItem> m_items;
 };
 
 } // namespace
@@ -798,7 +893,8 @@ std::unique_ptr<BulkSource> ServiceVolumeAccess::openBulkRead(std::wstring_view 
 {
     std::wstring error;
     std::uint32_t capabilities = 0;
-    std::optional<Channel> channel = connectSession(m_pipeName, error, nullptr, kReplyMs, &capabilities);
+    std::uint16_t minor = 0;
+    std::optional<Channel> channel = connectSession(m_pipeName, error, nullptr, kReplyMs, &capabilities, &minor);
     if (!channel) {
         noteError(error);
         return std::make_unique<PipeBulkSource>(std::move(error));
@@ -810,13 +906,28 @@ std::unique_ptr<BulkSource> ServiceVolumeAccess::openBulkRead(std::wstring_view 
             qWarning("WinShun: the index service has no bulk reads (an older version): the content index opens each file");
         return nullptr;
     }
-    OpenBulkRead open {std::wstring(root), serial, quiet};
+    // Minor 10: the bytes through a ring, unless WINSHUN_BULK_RING=0 (to
+    // compare with the frames).
+    wchar_t ringSetting[8] {};
+    const bool noRing = ::GetEnvironmentVariableW(L"WINSHUN_BULK_RING", ringSetting, 8) > 0
+        && std::wstring_view(ringSetting) == L"0";
+    OpenBulkRead open {std::wstring(root), serial, quiet, minor >= kMinorBulkRing && !noRing};
     Writer w;
     encode(w, open);
     std::vector<std::byte> payload;
     if (!ask(*channel, w.finish(Type::OpenBulkRead), Type::BulkReady, payload, kReplyMs, error))
         return std::make_unique<PipeBulkSource>(std::move(error));
-    return std::make_unique<PipeBulkSource>(std::move(*channel), root);
+    RingView ring;
+    if (!payload.empty()) {
+        BulkRingReady ready;
+        if (!open.ring || !decode(payload, ready))
+            return std::make_unique<PipeBulkSource>(L"the index service sent a malformed BulkReady");
+        std::optional<RingView> mapped = RingView::map(ready, error);
+        if (!mapped)
+            return std::make_unique<PipeBulkSource>(std::move(error));
+        ring = std::move(*mapped);
+    }
+    return std::make_unique<PipeBulkSource>(std::move(*channel), root, std::move(ring));
 }
 
 std::chrono::milliseconds ServiceVolumeAccess::reconnectWindow() noexcept

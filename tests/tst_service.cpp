@@ -1199,6 +1199,201 @@ private slots:
         qInfo("bulk read: %zu files matched, %d bytes fetched", files.size(), got[0].size() + got[1].size() + got[2].size() + got[5].size());
     }
 
+    // Minor 10: the bytes through a ring the client maps read only. One
+    // fetch of several times the ring goes around it, the service waiting
+    // for the client to give room back; a file over half the ring goes in
+    // frames; with WINSHUN_BULK_RING=0 the frames take all of them. The
+    // same bytes every way. A client cannot write to the ring, nor give back
+    // more than it was given.
+    void bulkReadThroughTheRing()
+    {
+        const QString folder = m_scratch + u"\\ring"_s;
+        QVERIFY(QDir().mkpath(folder));
+        std::mt19937_64 rng(20261129);
+        // Sizes around the ring's steps: resident, small, around a megabyte
+        // (when it is told), half the ring exactly, more than half.
+        std::vector<qsizetype> sizes;
+        for (int i = 0; i < 6; ++i)
+            sizes.push_back(300 + i * 40);
+        for (int i = 0; i < 40; ++i)
+            sizes.push_back(3'000 + static_cast<qsizetype>(rng() % 60'000));
+        for (int i = 0; i < 30; ++i)
+            sizes.push_back(200'000 + static_cast<qsizetype>(rng() % 200'000));
+        for (int i = 0; i < 8; ++i)
+            sizes.push_back(1'000'000 + static_cast<qsizetype>(rng() % 1'500'000));
+        sizes.push_back(qsizetype {4} << 20); // half the ring: still in it
+        sizes.push_back((qsizetype {4} << 20) + 1); // frames
+        sizes.push_back(qsizetype {6'500'000}); // frames
+        std::vector<QByteArray> contents;
+        std::vector<ntfs::BulkWant> wants;
+        std::vector<std::u16string> names;
+        names.reserve(sizes.size());
+        for (std::size_t i = 0; i < sizes.size(); ++i) {
+            QByteArray bytes(sizes[i], Qt::Uninitialized);
+            for (char& c : bytes)
+                c = static_cast<char>('a' + rng() % 26);
+            const QString name = u"f%1.txt"_s.arg(i);
+            const HANDLE h = ::CreateFileW((folder + u"\\"_s + name).toStdWString().c_str(), GENERIC_WRITE, 0, nullptr,
+                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            QVERIFY(h != INVALID_HANDLE_VALUE);
+            DWORD written = 0;
+            QVERIFY(::WriteFile(h, bytes.constData(), static_cast<DWORD>(bytes.size()), &written, nullptr));
+            QVERIFY(::FlushFileBuffers(h));
+            ::CloseHandle(h);
+            contents.push_back(std::move(bytes));
+            names.push_back(name.toStdU16String());
+        }
+        // Sparse, among them: its holes read as zeros (the reader keeps the
+        // buffers files hand back, but never gives one to a file with holes).
+        // 64 KB, a hole up to 1 MB, 64 KB, a hole up to 2 MB.
+        {
+            const QString name = u"holes.bin"_s;
+            const HANDLE h = ::CreateFileW((folder + u"\\"_s + name).toStdWString().c_str(), GENERIC_READ | GENERIC_WRITE,
+                0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            QVERIFY(h != INVALID_HANDLE_VALUE);
+            DWORD returned = 0;
+            QVERIFY(::DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr));
+            QByteArray piece(64 << 10, Qt::Uninitialized);
+            for (char& c : piece)
+                c = static_cast<char>('a' + rng() % 26);
+            QByteArray expected(2 << 20, '\0');
+            DWORD written = 0;
+            QVERIFY(::WriteFile(h, piece.constData(), static_cast<DWORD>(piece.size()), &written, nullptr));
+            LARGE_INTEGER at {};
+            at.QuadPart = 1 << 20;
+            QVERIFY(::SetFilePointerEx(h, at, nullptr, FILE_BEGIN));
+            QVERIFY(::WriteFile(h, piece.constData(), static_cast<DWORD>(piece.size()), &written, nullptr));
+            at.QuadPart = 2 << 20;
+            QVERIFY(::SetFilePointerEx(h, at, nullptr, FILE_BEGIN));
+            QVERIFY(::SetEndOfFile(h));
+            QVERIFY(::FlushFileBuffers(h));
+            ::CloseHandle(h);
+            expected.replace(0, piece.size(), piece);
+            expected.replace(1 << 20, piece.size(), piece);
+            contents.push_back(std::move(expected));
+            names.push_back(name.toStdU16String());
+        }
+        QTest::qWait(1500); // the records reach the disk a moment after the flush
+        std::uint32_t parentRecord = 0;
+        {
+            const HANDLE h = ::CreateFileW(folder.toStdWString().c_str(), FILE_READ_ATTRIBUTES,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+            QVERIFY(h != INVALID_HANDLE_VALUE);
+            BY_HANDLE_FILE_INFORMATION info {};
+            QVERIFY(::GetFileInformationByHandle(h, &info));
+            ::CloseHandle(h);
+            parentRecord = ntfs::recordOf((std::uint64_t {info.nFileIndexHigh} << 32) | info.nFileIndexLow);
+        }
+        for (const std::u16string& name : names)
+            wants.push_back({parentRecord, name, 16u << 20});
+
+        // All of them in one fetch, through the client as the content index uses it.
+        const auto fetchAll = [&](bool ring) {
+            ::SetEnvironmentVariableW(L"WINSHUN_BULK_RING", ring ? nullptr : L"0");
+            const auto restore = qScopeGuard([] { ::SetEnvironmentVariableW(L"WINSHUN_BULK_RING", nullptr); });
+            std::map<std::uint32_t, QByteArray> got;
+            ntfs::ServiceVolumeAccess access(m_pipe.toStdWString());
+            const std::unique_ptr<ntfs::BulkSource> session = access.openBulkRead(m_root, m_serial, false);
+            if (!session || !session->valid() || !session->want(wants))
+                return got;
+            std::vector<ntfs::BulkFile> files;
+            std::vector<std::uint32_t> tickets;
+            if (session->scan(files)) {
+                for (const ntfs::BulkFile& f : files) {
+                    if (f.status == ntfs::BulkStatus::Data)
+                        tickets.push_back(f.ticket);
+                }
+            }
+            const bool fetched = session->fetch(tickets, [&](std::uint32_t ticket, std::vector<std::byte>&& bytes) {
+                got[ticket] = QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+            });
+            if (!fetched)
+                qWarning("fetch failed: %ls", session->error().c_str());
+            return got;
+        };
+        for (const bool ring : {true, false}) {
+            QElapsedTimer t;
+            t.start();
+            const std::map<std::uint32_t, QByteArray> got = fetchAll(ring);
+            qInfo("%s: %zu files in %lld ms", ring ? "ring" : "frames", got.size(), t.elapsed());
+            QCOMPARE(got.size(), contents.size());
+            for (std::uint32_t i = 0; i < contents.size(); ++i)
+                QVERIFY2(got.at(i) == contents[i], qPrintable(u"file %1 (%2 bytes)"_s.arg(i).arg(contents[i].size())));
+        }
+
+        // The protocol itself: the ring comes read only, its frames are
+        // answered, and an answer past what was given is refused.
+        RawClient raw;
+        QVERIFY(raw.connect(m_pipe));
+        volproto::Type reply {};
+        std::vector<std::byte> payload;
+        QVERIFY(raw.hello(volproto::kMajor, reply, payload));
+        QCOMPARE(reply, volproto::Type::HelloOk);
+        volproto::Writer w;
+        encode(w, volproto::OpenBulkRead {m_root, m_serial, false, true});
+        QVERIFY(raw.channel.write(w.finish(volproto::Type::OpenBulkRead), 5000));
+        QVERIFY(raw.channel.read(reply, payload, 5000));
+        QCOMPARE(reply, volproto::Type::BulkReady);
+        volproto::BulkRingReady ready;
+        QVERIFY(decode(payload, ready));
+        const auto section = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(ready.section));
+        const auto closeSection = qScopeGuard([&] { ::CloseHandle(section); });
+        QVERIFY(!::MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 0));
+        QCOMPARE(::GetLastError(), DWORD {ERROR_ACCESS_DENIED});
+        const void* view = ::MapViewOfFile(section, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(ready.bytes));
+        QVERIFY(view);
+        const auto unmap = qScopeGuard([&] { ::UnmapViewOfFile(view); });
+        w.reset();
+        encode(w, std::span<const ntfs::BulkWant>(wants).first(50));
+        QVERIFY(raw.channel.write(w.finish(volproto::Type::BulkWant), 5000));
+        w.reset();
+        QVERIFY(raw.channel.write(w.finish(volproto::Type::BulkScan), 5000));
+        std::vector<std::uint32_t> tickets;
+        for (;;) {
+            QVERIFY(raw.channel.read(reply, payload, 30'000));
+            if (reply == volproto::Type::BulkScanned)
+                break;
+            QCOMPARE(reply, volproto::Type::BulkFiles);
+            std::vector<ntfs::BulkFile> files;
+            QVERIFY(volproto::decode(payload, files));
+            for (const ntfs::BulkFile& f : files) {
+                if (f.status == ntfs::BulkStatus::Data)
+                    tickets.push_back(f.ticket);
+            }
+        }
+        QCOMPARE(tickets.size(), std::size_t {50});
+        w.reset();
+        encode(w, std::span<const std::uint32_t>(tickets));
+        QVERIFY(raw.channel.write(w.finish(volproto::Type::BulkFetch), 5000));
+        std::size_t inRing = 0;
+        std::uint64_t upTo = 0;
+        for (;;) {
+            QVERIFY(raw.channel.read(reply, payload, 30'000));
+            if (reply == volproto::Type::BulkFetched)
+                break;
+            QCOMPARE(reply, volproto::Type::BulkRing); // nothing this size in frames
+            std::vector<volproto::BulkRingItem> items;
+            QVERIFY(decode(payload, items));
+            for (const volproto::BulkRingItem& item : items) {
+                QVERIFY(item.ticket < contents.size());
+                QCOMPARE(qsizetype {item.bytes}, contents[item.ticket].size());
+                QVERIFY(std::memcmp(static_cast<const std::byte*>(view) + item.position % ready.bytes,
+                            contents[item.ticket].constData(), item.bytes) == 0);
+                upTo = item.position + item.bytes;
+                ++inRing;
+            }
+            w.reset();
+            w.u64(upTo);
+            QVERIFY(raw.channel.write(w.finish(volproto::Type::BulkRingFree), 5000));
+        }
+        QCOMPARE(inRing, std::size_t {50});
+        w.reset();
+        w.u64(upTo + 1); // never given
+        QVERIFY(raw.channel.write(w.finish(volproto::Type::BulkRingFree), 5000));
+        QVERIFY(raw.channel.read(reply, payload, 5000));
+        QCOMPARE(reply, volproto::Type::Error);
+    }
+
     void bulkReadRefusals()
     {
         ntfs::ServiceVolumeAccess access(m_pipe.toStdWString());
