@@ -428,7 +428,7 @@
     <name>AiSettings</name>
     <message>
         <source>自动直达延迟（毫秒）</source>
-        <translation>Automatic letter jump delay (ms)</translation>
+        <translation>Automatic letter jump delay (milliseconds)</translation>
     </message>
     <message>
         <source>类型标签显示数量</source>
