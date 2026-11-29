@@ -941,6 +941,37 @@ private slots:
         QCOMPARE(uninstalled, pinned);
     }
 
+    void letterJumpOnOpenDelay()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        QCOMPARE(settings.letterJumpOnOpenDelayMs, 0);
+        settings.load();
+        QCOMPARE(settings.letterJumpOnOpenDelayMs, 0);
+        for (const int delayMs : {1000, 5000, 0}) {
+            settings.letterJumpOnOpenDelayMs = delayMs;
+            QVERIFY(settings.saveChecked());
+            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QCOMPARE(ini.value(u"Results/LetterJumpOnOpenDelayMs"_s).toInt(), delayMs);
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.letterJumpOnOpenDelayMs, delayMs);
+        }
+        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        const struct {
+            int stored;
+            int expected;
+        } cases[] = {{-1, 0}, {5001, 5000}};
+        for (const auto& value : cases) {
+            ini.setValue(u"Results/LetterJumpOnOpenDelayMs"_s, value.stored);
+            ini.sync();
+            settings.load();
+            QCOMPARE(settings.letterJumpOnOpenDelayMs, value.expected);
+        }
+    }
+
     void startListOptions()
     {
         QTemporaryDir profile;

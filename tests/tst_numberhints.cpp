@@ -563,6 +563,150 @@ private slots:
         QVERIFY(!is("openPending"));
     }
 
+    void letterJumpOpenDelay()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nimport \"../src/app/qml\"\n"
+            "Item { width: 200; height: 60; property alias hints: hints; property alias field: field;"
+            " NumberHints { id: hints; key: Qt.Key_Control; jumpEnabled: hasRows || openPending; startOnOpen: true }"
+            " TextInput { id: field; focus: true; readOnly: hints.jumping;"
+            " Keys.onPressed: event => hints.press(event); Keys.onReleased: event => hints.release(event) } }",
+            QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/hints-open-delay.qml"_s));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        qobject_cast<QQuickItem*>(root.get())->setParentItem(window.contentItem());
+        auto* hints = root->property("hints").value<QObject*>();
+        auto* field = root->property("field").value<QObject*>();
+        QVERIFY(hints && field);
+        const auto is = [&](const char* name) { return hints->property(name).toBool(); };
+        const auto invoke = [&](const char* name) { return QMetaObject::invokeMethod(hints, name); };
+        const auto prepare = [&](int delay, bool listening = true, bool rows = true) {
+            QMetaObject::invokeMethod(hints, "closed");
+            hints->setProperty("openDelayMs", delay);
+            hints->setProperty("listening", listening);
+            hints->setProperty("hasRows", rows);
+            hints->setProperty("startOnOpen", true);
+            hints->setProperty("composing", false);
+            return QMetaObject::invokeMethod(hints, "opened");
+        };
+        const auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers = {}) {
+            QKeyEvent event(type, key, modifiers);
+            QCoreApplication::sendEvent(field, &event);
+        };
+        const auto tap = [&] {
+            send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
+            send(QEvent::KeyRelease, Qt::Key_Control);
+        };
+
+        // Even a ready, focused panel stays in input mode until it is actually presented.
+        QVERIFY(prepare(1000));
+        QTest::qWait(100);
+        QVERIFY(is("openPending"));
+        QVERIFY(!is("jumping") && !is("openDelayElapsed"));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        QVERIFY(invoke("presented"));
+        QTest::qWait(100);
+        QVERIFY(!is("jumping"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 2000);
+        QVERIFY(elapsed.elapsed() >= 950);
+        QVERIFY(is("jumpedOnOpen"));
+
+        // Neither waiting for focus nor late rows restarts the presentation deadline.
+        QVERIFY(prepare(80, false));
+        QVERIFY(invoke("presented"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("openDelayElapsed"), 1000);
+        QVERIFY(!is("jumping"));
+        hints->setProperty("listening", true);
+        QVERIFY(is("jumping"));
+        QVERIFY(prepare(80, true, false));
+        QVERIFY(invoke("presented"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("openDelayElapsed"), 1000);
+        QVERIFY(!is("jumping"));
+        hints->setProperty("hasRows", true);
+        QVERIFY(is("jumping"));
+
+        // Moving key routing before the native window is revealed does not consume its wait.
+        QVERIFY(prepare(80));
+        hints->setProperty("listening", false);
+        hints->setProperty("listening", true);
+        QVERIFY(is("openPending") && !is("openPresented"));
+        QVERIFY(invoke("presented"));
+        QVERIFY(!is("jumping"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 1000);
+
+        // Typing cancels this opening, including after the query is cleared again.
+        QVERIFY(prepare(80));
+        QVERIFY(invoke("presented"));
+        send(QEvent::KeyPress, Qt::Key_A);
+        send(QEvent::KeyRelease, Qt::Key_A);
+        QVERIFY(!is("openPending"));
+        QTest::qWait(150);
+        QVERIFY(!is("jumping"));
+        hints->setProperty("startOnOpen", false);
+        hints->setProperty("startOnOpen", true);
+        QTest::qWait(100);
+        QVERIFY(!is("jumping"));
+
+        // IME composition and text inserted without a key event also choose search.
+        QVERIFY(prepare(80));
+        QVERIFY(invoke("presented"));
+        hints->setProperty("composing", true);
+        hints->setProperty("composing", false);
+        QTest::qWait(150);
+        QVERIFY(!is("jumping") && !is("openPending"));
+        QVERIFY(prepare(80));
+        QVERIFY(invoke("presented"));
+        hints->setProperty("startOnOpen", false);
+        hints->setProperty("startOnOpen", true);
+        QTest::qWait(150);
+        QVERIFY(!is("jumping"));
+
+        // A manual tap wins immediately and the old deadline cannot toggle it later.
+        QVERIFY(prepare(150));
+        QVERIFY(invoke("presented"));
+        tap();
+        QVERIFY(is("jumping") && !is("jumpedOnOpen"));
+        QVERIFY(!is("openPending"));
+        tap();
+        QTest::qWait(200);
+        QVERIFY(!is("jumping"));
+
+        // As in the dialog bar, pending alone can make an unopened list eligible.
+        QVERIFY(prepare(150, true, false));
+        QVERIFY(invoke("presented"));
+        tap();
+        QVERIFY(!is("jumping") && !is("openPending"));
+        hints->setProperty("hasRows", true);
+        QTest::qWait(200);
+        QVERIFY(!is("jumping"));
+
+        QVERIFY(prepare(80));
+        QVERIFY(invoke("presented"));
+        hints->setProperty("listening", false);
+        hints->setProperty("listening", true);
+        QTest::qWait(150);
+        QVERIFY(!is("jumping") && !is("openPending"));
+        QVERIFY(prepare(80));
+        QVERIFY(invoke("presented"));
+        QVERIFY(invoke("closed"));
+        QTest::qWait(150);
+        QVERIFY(!is("jumping") && !is("openPending"));
+
+        // A fresh showing gets its own wait; a duplicate presentation cannot restart it.
+        QVERIFY(prepare(80));
+        QVERIFY(!is("openPresented") && !is("openDelayElapsed"));
+        QVERIFY(invoke("presented"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 1000);
+        QVERIFY(invoke("presented"));
+        QVERIFY(is("jumping"));
+        QVERIFY(prepare(0));
+        QVERIFY(is("jumping")); // old profiles keep immediate entry without a presentation hook
+    }
+
     void letterJumpSetting()
     {
         QTemporaryDir profile;

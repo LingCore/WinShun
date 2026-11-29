@@ -1206,6 +1206,7 @@ void Settings::load()
     letterJumpLauncherOnOpen = readOrDefault(s, u"Results/LetterJumpLauncherOnOpen"_s, d.letterJumpLauncherOnOpen);
     letterJumpDialogBarOnOpen = readOrDefault(s, u"Results/LetterJumpDialogBarOnOpen"_s, d.letterJumpDialogBarOnOpen);
     letterJumpClipboardOnOpen = readOrDefault(s, u"Results/LetterJumpClipboardOnOpen"_s, d.letterJumpClipboardOnOpen);
+    letterJumpOnOpenDelayMs = std::clamp(readOrDefault(s, u"Results/LetterJumpOnOpenDelayMs"_s, d.letterJumpOnOpenDelayMs), 0, 5000);
     letterJumpKey = readOrDefault(s, u"Results/LetterJumpKey"_s, d.letterJumpKey).trimmed().toLower();
     if (letterJumpKey != u"ctrl" && letterJumpKey != u"alt" && letterJumpKey != u"shift")
         letterJumpKey = d.letterJumpKey;
@@ -1703,6 +1704,7 @@ bool Settings::saveChecked() const
     s.setValue(u"Results/LetterJumpLauncherOnOpen"_s, letterJumpLauncherOnOpen);
     s.setValue(u"Results/LetterJumpDialogBarOnOpen"_s, letterJumpDialogBarOnOpen);
     s.setValue(u"Results/LetterJumpClipboardOnOpen"_s, letterJumpClipboardOnOpen);
+    s.setValue(u"Results/LetterJumpOnOpenDelayMs"_s, letterJumpOnOpenDelayMs);
     s.setValue(u"Results/LetterJumpKey"_s, letterJumpKey);
     s.setValue(u"Results/LetterJumpKeys"_s, letterJumpKeys);
     s.setValue(u"Results/ShortcutHelp"_s, shortcutHelp);

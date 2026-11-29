@@ -98,6 +98,7 @@ void DialogBarVisibility::reveal(quint64 generation)
         ::ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     win::setCloaked(m_window, false);
     m_pending = 0;
+    QMetaObject::invokeMethod(m_window, "presentNumberHints");
     m_window->update(); // the timeout path may not have painted a frame yet
 }
 

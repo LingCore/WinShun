@@ -5991,7 +5991,7 @@ Window {
                     id: letterJumpRow
                     title: qsTr("字母直达")
                     unlocks: [letterJumpKeyRow, letterJumpKeysRow, letterJumpLauncherOnOpenRow, letterJumpClipboardOnOpenRow,
-                        letterJumpDialogBarOnOpenRow, resultNumberHintsRow]
+                        letterJumpDialogBarOnOpenRow, letterJumpOnOpenDelayRow, resultNumberHintsRow]
                     description: qsTr("轻按一下下面选的键再松开，每一行前面出现一个字母，按字母直接打开这一行（剪贴板里是粘贴），第九行以后也有。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
                     keywords: qsTr("快捷键;字母;单手;vim;vi;提示;跳转;直达;hint").split(";")
 
@@ -6069,6 +6069,7 @@ Window {
                 SettingRow {
                     id: letterJumpLauncherOnOpenRow
                     objectName: "letterJumpLauncherOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("启动器打开即直达")
@@ -6086,6 +6087,7 @@ Window {
                 SettingRow {
                     id: letterJumpClipboardOnOpenRow
                     objectName: "letterJumpClipboardOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("剪贴板打开即直达")
@@ -6103,6 +6105,7 @@ Window {
                 SettingRow {
                     id: letterJumpDialogBarOnOpenRow
                     objectName: "letterJumpDialogBarOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
                     sub: true
                     shown: window.editor.letterJump
                     title: qsTr("对话框搜索栏进入即直达")
@@ -6117,6 +6120,34 @@ Window {
                         dpr: window.dpr
                         checked: window.editor.letterJumpDialogBarOnOpen
                         onToggled: (on) => window.editor.letterJumpDialogBarOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpOnOpenDelayRow
+                    objectName: "letterJumpOnOpenDelayRow"
+                    sub: true
+                    shown: window.editor.letterJump && (window.editor.letterJumpLauncherOnOpen
+                        || window.editor.letterJumpClipboardOnOpen || window.editor.letterJumpDialogBarOnOpen)
+                    title: qsTr("自动直达延迟（毫秒）")
+                    description: qsTr("三个打开即直达开关共用；可填 0–5000 毫秒，默认 0（立即），1000 为 1 秒。从面板实际显示开始只计时一次；等待时开始输入会取消本次自动进入，停下打字不重新计时")
+                    keywords: qsTr("字母直达;打开;自动;延迟;等待;毫秒;delay").split(";")
+
+                    InputBox {
+                        objectName: "letterJumpOnOpenDelayInput"
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.letterJumpOnOpenDelayMs)
+                        Accessible.name: qsTr("自动直达延迟（毫秒）")
+                        validator: IntValidator { bottom: 0; top: 5000 }
+                        onEditingFinished: {
+                            const delay = Number(text)
+                            if (text.length > 0 && Number.isInteger(delay) && delay >= 0 && delay <= 5000)
+                                window.editor.letterJumpOnOpenDelayMs = delay
+                            text = Qt.binding(() => String(window.editor.letterJumpOnOpenDelayMs))
+                        }
                     }
                 }
 

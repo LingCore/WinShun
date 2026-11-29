@@ -237,10 +237,41 @@ private:
 
 } // namespace
 
+class PresentedWindow : public QQuickWindow {
+    Q_OBJECT
+public:
+    int presentations = 0;
+    DWORD cloakAtPresentation = DWORD(-1);
+public slots:
+    void presentNumberHints()
+    {
+        ++presentations;
+        cloakAtPresentation = cloaked(*this);
+    }
+};
+
 class DialogBarVisibilityTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void presentationNotificationFollowsNativeReveal()
+    {
+        PresentedWindow window;
+        prepare(window);
+        ws::DialogBarVisibility visibility;
+        visibility.setWindow(&window);
+        visibility.show();
+        QCOMPARE(window.presentations, 0);
+        swapFrame(window);
+        QTRY_COMPARE_WITH_TIMEOUT(window.presentations, 1, 1500);
+        QCOMPARE(window.cloakAtPresentation, DWORD(0));
+        QVERIFY(visibility.isRevealed());
+        visibility.hide();
+        swapFrame(window);
+        QTest::qWait(20);
+        QCOMPARE(window.presentations, 1); // a frame from the closed opening cannot start another wait
+    }
+
     // 自动 and 下方 (#362): below while the bar itself fits there, its list
     // opening upward, as the dialog moves and grows; beside only when not
     // even the bar does. A side set: there where it fits, else below by two

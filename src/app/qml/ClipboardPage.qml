@@ -141,7 +141,7 @@ Item {
         pictureViewOpen = false
         closePreview(clipboard.previewRestore) // kept for next time, if asked to (Settings::clipboardPreviewRestore)
         list.stopScrolling()
-        numberHints.reset()
+        numberHints.closed()
         closeContextMenu()
         menuLoader.active = false
         tabs.stopNaming()
@@ -178,6 +178,9 @@ Item {
     // their hints never changes which keys paste them.
     readonly property int numberKey: clipboard.numberKeys === "alt" ? Qt.Key_Alt
                                    : clipboard.numberKeys === "ctrl" ? Qt.Key_Control : -1
+    function presentNumberHints() { numberHints.presented() }
+    function cancelNumberHints() { numberHints.cancelOpen() }
+
     NumberHints {
         id: numberHints
         objectName: "clipboardNumberHints"
@@ -190,6 +193,8 @@ Item {
         // 打开即直达 (Settings::letterJumpClipboardOnOpen): it opens emptied (onShown);
         // anything typed before the letters come is a search.
         startOnOpen: page.clipboard.letterJumpOnOpen && page.clipboard.query.length === 0
+        openDelayMs: page.clipboard.letterJumpOnOpenDelayMs
+        composing: input.preeditText.length > 0
         hasRows: list.count > 0
         trigger: page.clipboard.letterJumpKey
         letters: page.clipboard.letterJumpKeys

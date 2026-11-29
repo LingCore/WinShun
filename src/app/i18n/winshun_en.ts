@@ -427,6 +427,10 @@
 <context>
     <name>AiSettings</name>
     <message>
+        <source>自动直达延迟（毫秒）</source>
+        <translation>Automatic letter jump delay (milliseconds)</translation>
+    </message>
+    <message>
         <source>类型标签显示数量</source>
         <translation>Counts on the type chips</translation>
     </message>
@@ -8984,6 +8988,18 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>快捷键;字母;单手;vim;vi;提示;跳转;直达;hint</source>
         <translation>shortcut;letter;one hand;vim;vi;hint;jump</translation>
+    </message>
+    <message>
+        <source>自动直达延迟（毫秒）</source>
+        <translation>Automatic letter jump delay (milliseconds)</translation>
+    </message>
+    <message>
+        <source>三个打开即直达开关共用；可填 0–5000 毫秒，默认 0（立即），1000 为 1 秒。从面板实际显示开始只计时一次；等待时开始输入会取消本次自动进入，停下打字不重新计时</source>
+        <translation>Shared by the three switches above; 0–5000 milliseconds, default 0 (immediate), 1000 for 1 second. The timer starts once when the panel actually appears; typing while waiting cancels automatic entry for this opening, and stopping typing does not restart it</translation>
+    </message>
+    <message>
+        <source>字母直达;打开;自动;延迟;等待;毫秒;delay</source>
+        <translation>letter jump;open;automatic;delay;wait;milliseconds</translation>
     </message>
     <message>
         <source>启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发</source>

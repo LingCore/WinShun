@@ -638,6 +638,14 @@ void SettingsEditor::setLetterJumpClipboardOnOpen(bool on)
     commit();
 }
 
+void SettingsEditor::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_settings.letterJumpOnOpenDelayMs == delayMs || delayMs < 0 || delayMs > 5000)
+        return;
+    m_settings.letterJumpOnOpenDelayMs = delayMs;
+    commit();
+}
+
 void SettingsEditor::setLetterJumpKey(const QString& key)
 {
     if (m_settings.letterJumpKey == key || (key != u"auto" && key != u"ctrl" && key != u"alt" && key != u"shift"))

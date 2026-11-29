@@ -389,6 +389,7 @@ void DisplayReplica::dispatch(const QJsonObject& object)
         ::ShowWindow(reinterpret_cast<HWND>(m_window->winId()), SW_SHOWNOACTIVATE);
         ::SetWindowPos(reinterpret_cast<HWND>(m_window->winId()), HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
         m_applying = false;
     } else if (type == u"hide" && m_window) {
         m_applying = true;
