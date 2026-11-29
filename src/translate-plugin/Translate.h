@@ -142,10 +142,13 @@ winshun::Item hintRow(bool chinese);
 // What to do before anything can be sent: no service chosen (setupRow), or
 // its key not given yet: Enter opens the card to paste it, and a second row
 // opens the page where the key is got (keyPage), free for a free service.
-winshun::Items setupRows(const Settings& settings, bool chinese);
-// The card's line for the same (winshun/status): what is missing, in a few
-// words; with `linkButton` the page is a button of the card (Win顺 0.54.0
-// opens it), else its address is named in the line.
+// `keyButton`: the card has the 获取密钥 button (Win顺 0.54.0, statusLinks),
+// and the first row says to use it.
+winshun::Items setupRows(const Settings& settings, bool chinese, bool keyButton = false);
+// The card's line for the same (winshun/status): what is missing, and the two
+// steps (get the key, paste it below: tested at once); with `linkButton` the
+// page is a button of the card (Win顺 0.54.0 opens it), else its address is
+// named in the line.
 std::string setupStatus(const Settings& settings, bool chinese, bool linkButton);
 winshun::Item workingRow(const std::string& text, bool chinese);
 // A non-2xx answer, said plainly with the status after it. 401 and 403 (a key
@@ -165,7 +168,9 @@ std::string localModelMessage(const std::string& body); // empty: not the local 
 winshun::Item notRunningRow(const Settings& settings, const std::string& host, bool chinese, bool settingsLinks);
 // While a streamed answer comes: what came so far (or "Translating…").
 // `waiting`: nothing has come for a while from a local model (it is loading).
-winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese);
+// `busy`: nothing yet, the service said it was busy and is asked again soon.
+winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese,
+    bool busy = false);
 winshun::Item emptyRow(const std::string& text, bool chinese);
 winshun::Items resultRows(const std::string& text, const std::string& translated, const std::string& target,
     const std::string& detected, bool chinese);

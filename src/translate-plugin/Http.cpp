@@ -230,24 +230,50 @@ Response post(const std::string& url, const std::string& body, const std::string
     return r;
 }
 
+bool busyAnswer(const Response& r)
+{
+    if (r.error || r.status != 429)
+        return false;
+    const auto json = winshun::Json::parse(r.body);
+    if (!json)
+        return true;
+    const winshun::Json& error = (*json)["error"];
+    const winshun::Json& code = error["code"];
+    const std::string id = code.isNumber() ? std::to_string(code.toInt()) : code.toString();
+    // OpenAI's (and those who copy it): the plan's quota spent.
+    if (id == "insufficient_quota" || error["type"].toString() == "insufficient_quota")
+        return false;
+    // Zhipu's: 1113 no balance, 1304 the day's calls used up, 1308–1314 a
+    // plan's limits (until a reset time) or the plan ended. 1302 (too many at
+    // once), 1303 (too often) and 1305 (overloaded) pass with time.
+    for (const char* spent : {"1113", "1304", "1308", "1309", "1310", "1311", "1313", "1314"})
+        if (id == spent)
+            return false;
+    return true;
+}
+
 Response postRetrying(const std::string& url, const std::string& body, const std::string& authorization, int budgetMs,
-    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData, int retryMs)
+    const std::atomic_bool* canceled, const std::map<std::string, std::string>& extraHeaders, const OnData& onData, int retryMs,
+    const std::function<void()>& onRetry)
 {
     using Clock = std::chrono::steady_clock;
     const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(0, budgetMs));
     Response r = post(url, body, authorization, budgetMs, canceled, extraHeaders, onData);
-    if (r.error || r.status != 429)
-        return r;
-    const auto again = Clock::now() + std::chrono::milliseconds(std::max(0, retryMs));
-    if (deadline - again < std::chrono::seconds(2)) // no time for an answer after the pause
-        return r;
-    while (Clock::now() < again) {
-        if (canceled && canceled->load())
+    for (int retry = 0; retry < kBusyRetries && busyAnswer(r); ++retry) {
+        const auto again = Clock::now() + std::chrono::milliseconds(std::max(0, retryMs));
+        if (deadline - again < std::chrono::seconds(2)) // no time for an answer after the pause
             return r;
-        ::Sleep(25);
+        if (onRetry)
+            onRetry();
+        while (Clock::now() < again) {
+            if (canceled && canceled->load())
+                return r;
+            ::Sleep(25);
+        }
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        r = post(url, body, authorization, static_cast<int>(left), canceled, extraHeaders, onData);
     }
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-    return post(url, body, authorization, static_cast<int>(left), canceled, extraHeaders, onData);
+    return r;
 }
 
 bool notConnected(const Response& r)

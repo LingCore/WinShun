@@ -646,7 +646,7 @@ winshun::Item hintRow(bool chinese)
         .invalid();
 }
 
-winshun::Items setupRows(const Settings& settings, bool chinese)
+winshun::Items setupRows(const Settings& settings, bool chinese, bool keyButton)
 {
     if (settings.provider == "none") {
         return {Item("setup", chinese ? "还没有选翻译服务" : "No translation service chosen",
@@ -657,9 +657,19 @@ winshun::Items setupRows(const Settings& settings, bool chinese)
     }
     const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
     const bool free = freeService(settings.provider);
+    // The card shows the way there (setupStatus): its button to the key page,
+    // the box to paste into, a test as soon as the key is in.
+    const bool button = keyButton && !keyPage(settings).empty();
+    std::string subtitle;
+    if (button)
+        subtitle = chinese ? std::string("Enter 打开翻译设置：点“获取密钥”") + (free ? "免费" : "") + "拿一个，粘贴回来就能用；没填之前不联网"
+                           : std::string("Enter opens the Translate settings: Get a key there") + (free ? " (free)" : "")
+                + ", paste it back and it works; nothing is sent until then";
+    else
+        subtitle = chinese ? "Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网"
+                           : "Enter opens Settings → Plugins → Translate to paste it; nothing is sent until then";
     winshun::Items rows {Item("setup", chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") : name + " needs its key" + (free ? " (free)" : ""),
-        chinese ? "Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网"
-                : "Enter opens Settings → Plugins → Translate to paste it; nothing is sent until then")
+        subtitle)
             .withIcon(kIcon)
             .withUrl("winshun:settings")};
     if (const std::string page = keyPage(settings); !page.empty()) {
@@ -679,15 +689,25 @@ std::string setupStatus(const Settings& settings, bool chinese, bool linkButton)
                        : "No service chosen: Zhipu GLM and SiliconFlow are free (sign up for a key); the local model works offline";
     const std::string name = chinese ? amidChinese(serviceName(settings.provider, true)) : serviceName(settings.provider, false);
     const bool free = freeService(settings.provider);
-    std::string line = chinese ? "还差" + name + "的密钥" + (free ? "：免费注册后复制过来，粘贴到下面" : "：粘贴到下面")
-                               : name + " needs its key" + (free ? ": sign up for free, then paste it below" : ": paste it below");
+    // Two steps, in the order they are done: get the key, paste it here. The
+    // test that follows the paste (Translate's settingsChanged) says whether it works.
+    std::string line = chinese ? "还差" + name + "的密钥" + (free ? "（免费）" : "") + "："
+                               : name + " needs its key" + (free ? " (free)" : "") + ": ";
+    const std::string paste = chinese ? "粘贴到下面的密钥框，按 Enter，会自动测试" : "paste it into the key box below and press Enter: it is tested at once";
     const std::string page = keyPage(settings);
-    if (!linkButton && !page.empty()) {
+    if (page.empty())
+        return line + paste;
+    std::string where;
+    if (linkButton) {
+        where = chinese ? "点“获取密钥”" : "Click Get a key";
+    } else {
         std::string host = page.substr(page.find("://") + 3);
         host = host.substr(0, host.find('/'));
-        line += chinese ? "（" + host + "）" : " (" + host + ")";
+        where = chinese ? "打开 " + host : "Open " + host;
     }
-    return line;
+    if (chinese)
+        return line + "① " + where + "，登录后新建或复制一个 API 密钥；② " + paste;
+    return line + "1. " + where + ", sign in, create or copy an API key; 2. " + paste;
 }
 
 winshun::Item workingRow(const std::string& text, bool chinese)
@@ -819,9 +839,15 @@ winshun::Item notRunningRow(const Settings& settings, const std::string& host, b
         .withUrl("winshun:settings");
 }
 
-winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese)
+winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese,
+    bool busy)
 {
     const std::string shown = winshun::trim(sofar);
+    if (shown.empty() && busy) // a free plan takes one request at a time
+        return Item("working", chinese ? "翻译中…" : "Translating…",
+            chinese ? "翻译服务正忙，马上自动再试…" : "The service is busy: trying again in a moment…")
+            .withIcon(kIcon)
+            .invalid();
     std::string subtitle = waiting ? (chinese ? "本地模型加载中，第一次要几秒…" : "Loading the local model: the first time takes a few seconds…")
                                    : "→ " + languageName(target, chinese) + " · " + (chinese ? "翻译中…" : "translating…");
     return Item("working", shown.empty() ? (chinese ? "翻译中…" : "Translating…") : cut(shown, 2000),

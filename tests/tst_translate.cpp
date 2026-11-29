@@ -258,10 +258,12 @@ private slots:
         QCOMPARE(opened["type"].toString(), std::string("open"));
         QCOMPARE(opened["url"].toString(), std::string("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys"));
 
-        // A service with a wrong key: untried with the button, then what the service said.
+        // A key entered: tested at once, no button to find first; the line
+        // says what the service said, and the button tries again.
         seen = plugin.statuses.size();
         plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "openai"}, {"apiKey", "bad"}, {"endpoint", endpoint}}}});
-        QVERIFY(toneCame("idle", seen));
+        QVERIFY(toneCame("busy", seen));
+        QVERIFY(toneCame("error", seen));
         QCOMPARE(plugin.statuses.back()["actions"].toArray()[0]["id"].toString(), std::string("test"));
         seen = plugin.statuses.size();
         plugin.send("action", Json::Object {{"command", ""}, {"action", "test"}, {"trigger", "status"}}, 2);
@@ -270,15 +272,23 @@ private slots:
         QVERIFY(toneCame("error", seen));
         QCOMPARE(plugin.statuses.back()["actions"].toArray().size(), std::size_t(1)); // to try again
 
-        // The right key: reached.
+        // Only the language to translate into changed: the line stands, nothing is sent.
+        seen = plugin.statuses.size();
+        plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "openai"}, {"apiKey", "bad"}, {"endpoint", endpoint},
+            {"target", "ja"}}}});
+        QTest::qWait(300);
+        QCOMPARE(plugin.statuses.size(), seen);
+
+        // The right key: reached, at once.
         seen = plugin.statuses.size();
         plugin.send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "openai"}, {"apiKey", "good"}, {"endpoint", endpoint}}}});
-        QVERIFY(toneCame("idle", seen));
+        QVERIFY2(toneCame("ok", seen), plugin.statuses.back().dump().c_str());
+        QVERIFY2(plugin.statuses.back()["text"].toString().find("连接正常") != std::string::npos, plugin.statuses.back()["text"].toString().c_str());
+        QVERIFY2(plugin.statuses.back()["text"].toString().find("可以翻译了") != std::string::npos, plugin.statuses.back()["text"].toString().c_str());
         seen = plugin.statuses.size();
         plugin.send("action", Json::Object {{"command", ""}, {"action", "test"}, {"trigger", "status"}}, 3);
         QVERIFY(plugin.answered(3));
         QVERIFY2(toneCame("ok", seen), plugin.statuses.back().dump().c_str());
-        QVERIFY2(plugin.statuses.back()["text"].toString().find("连接正常") != std::string::npos, plugin.statuses.back()["text"].toString().c_str());
         plugin.send("shutdown", Json::Object {}, 4);
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
@@ -396,6 +406,117 @@ private slots:
         plugin.send("shutdown", Json::Object {}, 6);
         QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
         QCOMPARE(plugin.process.exitCode(), 0);
+    }
+
+    // A free plan takes one request at a time (Zhipu's GLM-4.7-Flash: 429
+    // with its code 1302), and a request dropped for newer words still counts
+    // there until the model is done with it. Typed in the launcher, the
+    // sentence at the end is translated all the same: nothing goes out until
+    // the typing pauses, and a "busy" 429 is asked again until the service is
+    // free, the row saying so meanwhile.
+    void protocolTypingWaitsForAOneAtATimeService()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        QElapsedTimer clock;
+        clock.start();
+        qint64 busyUntil = 0; // the model works on the last request let in until then, wanted or not
+        int generationMs = 400;
+        QList<QByteArray> asked; // the requests let in
+        int refused = 0;
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (auto* socket = server.nextPendingConnection()) {
+                auto input = std::make_shared<QByteArray>();
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, input, sent = false]() mutable {
+                    input->append(socket->readAll());
+                    if (sent || !input->contains("\r\n\r\n") || !input->endsWith('}'))
+                        return;
+                    sent = true;
+                    if (clock.elapsed() < busyUntil) {
+                        ++refused;
+                        const QByteArray body = R"({"error":{"code":"1302","message":"Rate limit reached for requests"}})";
+                        socket->write("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: "
+                            + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                        socket->disconnectFromHost();
+                        return;
+                    }
+                    busyUntil = clock.elapsed() + generationMs;
+                    asked.push_back(input->mid(input->indexOf("\r\n\r\n") + 4));
+                    QTimer::singleShot(generationMs, socket, [socket] {
+                        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+                        socket->write(chunk(sse("translated") + "data: [DONE]\n\n"));
+                        socket->write("0\r\n\r\n");
+                        socket->disconnectFromHost();
+                    });
+                });
+            }
+        });
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Runner plugin;
+        QVERIFY(plugin.process.waitForStarted());
+        plugin.send("initialize", Json::Object {{"locale", "en"}, {"dataDir", data.path().toStdString()},
+            {"settings", Json::Object {{"provider", "openai"}, {"openaiKey", "k"},
+                {"endpoint", "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1"}}}}, 1);
+        QVERIFY(plugin.answered(1));
+
+        int id = 1;
+        long long queryId = 0;
+        // A key typed: the query before it is dropped, as Win顺 drops it.
+        const auto type = [&](const char* words) {
+            if (queryId)
+                plugin.send("cancel", Json::Object {{"queryId", queryId}});
+            plugin.send("query", Json::Object {{"queryId", ++queryId}, {"command", "tr"}, {"text", words}}, ++id);
+        };
+        // The rows for the words typed last, asked again at each refresh (as
+        // Win顺 does) until they are no longer "working".
+        const auto lastRows = [&](const char* words) {
+            QElapsedTimer waited;
+            waited.start();
+            while (plugin.answered(id, 12000) && plugin.item(id)["id"].toString() == "working" && waited.elapsed() < 20000) {
+                const int seen = plugin.refreshes;
+                if (!QTest::qWaitFor([&] { return plugin.refreshes > seen; }, 12000))
+                    break;
+                type(words);
+            }
+            return plugin.item(id);
+        };
+
+        // Typed quickly: one request, for the words at the end.
+        type("I");
+        QTest::qWait(150);
+        type("I am");
+        QTest::qWait(150);
+        type("I am the");
+        QTest::qWait(150);
+        type("I am the one");
+        Json last = lastRows("I am the one");
+        QCOMPARE(text(last["title"].toString()), u"translated"_s);
+        QCOMPARE(refused, 0);
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked[0].contains("I am the one"), asked[0].constData());
+
+        // Words that came in two goes (an input method's), the first already
+        // sent and dropped, the model still at it: asked again until it is free.
+        QTest::qWait(500);
+        generationMs = 2500;
+        asked.clear();
+        const int firstOfThese = id + 1;
+        type("Am I");
+        QTest::qWait(1000);
+        type("Am I the one you love most");
+        last = lastRows("Am I the one you love most");
+        QVERIFY2(last["title"].toString() == "translated", last.dump().c_str());
+        QVERIFY(refused > 0); // the model was busy
+        QVERIFY2(asked.last().contains("Am I the one you love most"), asked.last().constData());
+        bool saidBusy = false;
+        for (int i = firstOfThese; i <= id; ++i)
+            saidBusy |= plugin.item(i)["subtitle"].toString().find("busy") != std::string::npos;
+        QVERIFY(saidBusy);
+
+        plugin.send("shutdown", Json::Object {}, ++id);
+        QVERIFY(QTest::qWaitFor([&] { return plugin.process.state() == QProcess::NotRunning; }));
     }
 
     // Nothing listening at the local models' address: what to start.
@@ -590,6 +711,13 @@ private slots:
         row = tr::streamingRow("hello", " 你好", "zh", false, false);
         QCOMPARE(text(row.title), u"你好"_s);
         QCOMPARE(text(row.subtitle), u"→ Chinese · translating…"_s);
+        // A free plan busy with another request: waits, and says so.
+        row = tr::streamingRow("hello", "", "zh", false, true, true);
+        QCOMPARE(text(row.title), u"翻译中…"_s);
+        QCOMPARE(text(row.subtitle), u"翻译服务正忙，马上自动再试…"_s);
+        QVERIFY(!row.valid);
+        row = tr::streamingRow("hello", "你好", "zh", false, true, true); // words came after all
+        QCOMPARE(text(row.title), u"你好"_s);
     }
 
     // A streamed answer: each piece as it comes, and the whole in the body.
@@ -751,16 +879,43 @@ private slots:
         }
     }
 
+    // Which 429 passes with time (too many at once, too often, overloaded)
+    // and which says the quota or the balance is gone.
+    void busyAnswers()
+    {
+        const auto answer = [](DWORD status, const char* body) {
+            tr::Response r;
+            r.status = status;
+            r.body = body;
+            return r;
+        };
+        QVERIFY(tr::busyAnswer(answer(429, R"({"error":{"code":"1302","message":"Rate limit reached for requests"}})")));
+        QVERIFY(tr::busyAnswer(answer(429, R"({"error":{"code":"1305","message":"overloaded"}})")));
+        QVERIFY(tr::busyAnswer(answer(429, R"({"error":{"code":"rate_limit_exceeded","type":"requests"}})")));
+        QVERIFY(tr::busyAnswer(answer(429, "Too Many Requests")));
+        QVERIFY(!tr::busyAnswer(answer(429, R"({"error":{"code":"1113","message":"no balance"}})")));
+        QVERIFY(!tr::busyAnswer(answer(429, R"({"error":{"code":1304,"message":"calls used up for today"}})")));
+        QVERIFY(!tr::busyAnswer(answer(429, R"({"error":{"code":"1308","message":"limit reached until a reset"}})")));
+        QVERIFY(!tr::busyAnswer(answer(429, R"({"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}})")));
+        QVERIFY(!tr::busyAnswer(answer(200, "{}")));
+        QVERIFY(!tr::busyAnswer(answer(503, "{}")));
+        tr::Response failed = answer(429, "");
+        failed.error = ERROR_WINHTTP_TIMEOUT;
+        QVERIFY(!tr::busyAnswer(failed));
+    }
+
     // A free plan takes one request at a time (Zhipu's 1302): the one just
-    // dropped for newer words may still count, so a 429 is asked once more
-    // after a pause; a second 429 is the answer, and a pause is cut short
-    // when the words change again.
+    // dropped for newer words still counts until its model is done, so a busy
+    // 429 is asked again after a pause until it is free, a few times while the
+    // budget leaves room; a 429 that says the quota is gone is the answer at
+    // once, and a pause is cut short when the words change again.
     void httpAsksAgainAfter429()
     {
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
         int requests = 0;
         int busy = 1; // how many requests get 429 first
+        QByteArray refusal = R"({"error":{"code":"1302","message":"too many at once"}})";
         QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
             while (QTcpSocket* socket = server.nextPendingConnection()) {
                 auto input = std::make_shared<QByteArray>();
@@ -771,16 +926,17 @@ private slots:
                         return;
                     input->clear();
                     const bool refused = ++requests <= busy;
-                    const QByteArray body = refused ? QByteArray(R"({"error":{"code":"1302","message":"too many at once"}})") : QByteArray(R"({"ok":1})");
+                    const QByteArray body = refused ? refusal : QByteArray(R"({"ok":1})");
                     socket->write((refused ? QByteArray("HTTP/1.1 429 Too Many Requests") : QByteArray("HTTP/1.1 200 OK"))
                         + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 });
             }
         });
         const std::string url = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
+        int retries = 0; // onRetry: before each pause
         const auto ask = [&](int budgetMs, const std::atomic_bool* canceled = nullptr) {
             auto result = std::async(std::launch::async, [&, budgetMs, canceled] {
-                return tr::postRetrying(url, "{}", {}, budgetMs, canceled, {}, {}, 300);
+                return tr::postRetrying(url, "{}", {}, budgetMs, canceled, {}, {}, 300, [&] { ++retries; });
             });
             if (!QTest::qWaitFor([&] { return result.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }, 8000))
                 return tr::Response {};
@@ -789,12 +945,19 @@ private slots:
         tr::Response r = ask(5000);
         QCOMPARE(r.status, DWORD(200)); // asked again, and answered
         QCOMPARE(requests, 2);
+        QCOMPARE(retries, 1);
 
         requests = 0;
         busy = 5;
         r = ask(5000);
-        QCOMPARE(r.status, DWORD(429)); // once more only
-        QCOMPARE(requests, 2);
+        QCOMPARE(r.status, DWORD(200)); // asked until free
+        QCOMPARE(requests, 6);
+
+        requests = 0;
+        busy = 1000;
+        r = ask(8000);
+        QCOMPARE(r.status, DWORD(429)); // a few times, then the answer it is
+        QCOMPARE(requests, 1 + tr::kBusyRetries);
 
         requests = 0;
         r = ask(1500); // no time for an answer after the pause: not asked again
@@ -805,6 +968,12 @@ private slots:
         std::atomic_bool canceled = false;
         QTimer::singleShot(100, &server, [&] { canceled = true; }); // during the pause
         r = ask(5000, &canceled);
+        QCOMPARE(r.status, DWORD(429));
+        QCOMPARE(requests, 1);
+
+        requests = 0;
+        refusal = R"({"error":{"code":"1113","message":"no balance"}})"; // waiting mends nothing
+        r = ask(5000);
         QCOMPARE(r.status, DWORD(429));
         QCOMPARE(requests, 1);
     }
@@ -973,11 +1142,26 @@ private slots:
         rows = tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "https://example.com/v1"}}), true);
         QCOMPARE(rows.size(), std::size_t(1)); // no one page to send the user to
 
-        // The card's line: with the button, or the address in words for an older Win顺.
-        QCOMPARE(tr::setupStatus(s, true, true), std::string("还差智谱 GLM 的密钥：免费注册后复制过来，粘贴到下面"));
-        QCOMPARE(tr::setupStatus(s, true, false), std::string("还差智谱 GLM 的密钥：免费注册后复制过来，粘贴到下面（open.bigmodel.cn）"));
+        // Enter leads to the card; with its 获取密钥 button (Win顺 0.54.0) the
+        // row says what to do there, an older one the way to the card.
+        QCOMPARE(tr::setupRows(s, true, true)[0].subtitle, std::string("Enter 打开翻译设置：点“获取密钥”免费拿一个，粘贴回来就能用；没填之前不联网"));
+        QCOMPARE(tr::setupRows(s, true, false)[0].subtitle, std::string("Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网"));
+        QCOMPARE(tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "deepl"}}), false, true)[0].subtitle,
+            std::string("Enter opens the Translate settings: Get a key there, paste it back and it works; nothing is sent until then"));
+        QCOMPARE(tr::setupRows(tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "https://example.com/v1"}}), true, true)[0].subtitle,
+            std::string("Enter 打开设置 → 插件 → 翻译，把密钥粘贴进去；没填之前不联网")); // no button for it
+
+        // The card's line: the two steps in order, with the button or the
+        // address in words for an older Win顺; a test follows the paste.
+        QCOMPARE(tr::setupStatus(s, true, true),
+            std::string("还差智谱 GLM 的密钥（免费）：① 点“获取密钥”，登录后新建或复制一个 API 密钥；② 粘贴到下面的密钥框，按 Enter，会自动测试"));
+        QCOMPARE(tr::setupStatus(s, true, false),
+            std::string("还差智谱 GLM 的密钥（免费）：① 打开 open.bigmodel.cn，登录后新建或复制一个 API 密钥；② 粘贴到下面的密钥框，按 Enter，会自动测试"));
         QCOMPARE(tr::setupStatus(tr::settingsFrom(Json::Object {{"provider", "deepseek"}}), false, false),
-            std::string("DeepSeek needs its key: paste it below (platform.deepseek.com)"));
+            std::string("DeepSeek needs its key: 1. Open platform.deepseek.com, sign in, create or copy an API key; "
+                        "2. paste it into the key box below and press Enter: it is tested at once"));
+        QCOMPARE(tr::setupStatus(tr::settingsFrom(Json::Object {{"provider", "openai"}, {"endpoint", "https://example.com/v1"}}), true, true),
+            std::string("还差 OpenAI 兼容服务的密钥：粘贴到下面的密钥框，按 Enter，会自动测试"));
     }
 
     // #10: each service its own key; switching back and forth keeps them apart,
