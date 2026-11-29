@@ -6130,7 +6130,7 @@ Window {
                     shown: window.editor.letterJump && (window.editor.letterJumpLauncherOnOpen
                         || window.editor.letterJumpClipboardOnOpen || window.editor.letterJumpDialogBarOnOpen)
                     title: qsTr("自动直达延迟（毫秒）")
-                    description: qsTr("三个打开即直达开关共用；可填 0–5000 毫秒，默认 0（立即），1000 为 1 秒。从面板实际显示开始只计时一次；等待时开始输入会取消本次自动进入，停下打字不重新计时")
+                    description: qsTr("窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用")
                     keywords: qsTr("字母直达;打开;自动;延迟;等待;毫秒;delay").split(";")
 
                     InputBox {

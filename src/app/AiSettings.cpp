@@ -891,7 +891,8 @@ std::vector<Entry> buildCatalog()
         &Settings::letterJumpDialogBarOnOpen));
     add(integer({"Results/LetterJumpOnOpenDelayMs", QT_TRANSLATE_NOOP("AiSettings", "自动直达延迟（毫秒）"), "results", 2,
                     "Milliseconds after the panel becomes visible before entering letter jump automatically. Shared by the "
-                    "launcher, clipboard and dialog bar. 0: immediate; 1000: one second. Range: 0..5000."},
+                    "launcher, clipboard and dialog bar. 0: immediate; 1000: one second. Range: 0..5000. Typing or "
+                    "clicking during the wait keeps that opening a search."},
         &Settings::letterJumpOnOpenDelayMs, 0, 5000));
 
     // ---- 搜索范围 › 文件内容 ----

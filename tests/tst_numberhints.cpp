@@ -703,6 +703,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 1000);
         QVERIFY(invoke("presented"));
         QVERIFY(is("jumping"));
+        // Presented again in the middle of the wait (a second reveal of the
+        // same opening): the letters still come at the first deadline (about
+        // 600 ms), not 600 ms after the second (1000 ms or more).
+        QVERIFY(prepare(600));
+        QElapsedTimer sincePresented;
+        QVERIFY(invoke("presented"));
+        sincePresented.start();
+        QTest::qWait(400);
+        QVERIFY(is("openPending") && !is("jumping"));
+        QVERIFY(invoke("presented"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 2000);
+        QVERIFY2(sincePresented.elapsed() < 900, qPrintable(u"the letters came %1 ms after the first presentation"_s.arg(sincePresented.elapsed())));
         QVERIFY(prepare(0));
         QVERIFY(is("jumping")); // old profiles keep immediate entry without a presentation hook
     }

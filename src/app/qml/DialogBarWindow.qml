@@ -168,6 +168,21 @@ Window {
         trigger: window.bar.letterJumpKey
         letters: window.bar.letterJumpKeys
     }
+    // A click while an opening waits for its letters (自动直达延迟): a click
+    // into the box is for typing, as ever. Over everything (the box takes a
+    // press, and a handler under it never sees one) and passive: the press
+    // goes on to what is under it.
+    Item {
+        objectName: "letterJumpClickWatch"
+        parent: window.contentItem
+        width: window.width // the window's, as the rest of the bar: not the content item's
+        height: window.height
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active) numberHints.cancelOpen()
+        }
+    }
     function letterOf(index) {
         return numberHints.lettersShown && index >= firstShownRow && index <= lastLetterRow
             ? numberHints.letterOf(index - firstShownRow) : ""

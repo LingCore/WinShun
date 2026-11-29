@@ -8994,8 +8994,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Automatic letter jump delay (milliseconds)</translation>
     </message>
     <message>
-        <source>三个打开即直达开关共用；可填 0–5000 毫秒，默认 0（立即），1000 为 1 秒。从面板实际显示开始只计时一次；等待时开始输入会取消本次自动进入，停下打字不重新计时</source>
-        <translation>Shared by the three switches above; 0–5000 milliseconds, default 0 (immediate), 1000 for 1 second. The timer starts once when the panel actually appears; typing while waiting cancels automatic entry for this opening, and stopping typing does not restart it</translation>
+        <source>窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用</source>
+        <translation>How long after the window appears the letters come; type or click before then and this time it is a search as usual. 0 is at once, 5000 at most (1000 is 1 second), shared by the three above</translation>
     </message>
     <message>
         <source>字母直达;打开;自动;延迟;等待;毫秒;delay</source>

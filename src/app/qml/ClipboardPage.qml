@@ -199,6 +199,18 @@ Item {
         trigger: page.clipboard.letterJumpKey
         letters: page.clipboard.letterJumpKeys
     }
+    // A click while an opening waits for its letters (自动直达延迟): done by
+    // hand, as a key typed; the letters do not come after it. Over everything
+    // (the box takes a press, and a handler under it never sees one) and
+    // passive: the press goes on to what is under it.
+    Item {
+        anchors.fill: parent
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active) numberHints.cancelOpen()
+        }
+    }
     ShownRows {
         id: shownRows
         view: list

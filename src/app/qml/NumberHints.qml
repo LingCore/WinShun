@@ -16,6 +16,14 @@ import QtQuick
 // them on (`hasRows`). A key pressed before that means words: the panel opens
 // as ever. Esc then closes the panel (`jumpedOnOpen`), the letters being how
 // it opened, where after a tap it only puts the numbers back.
+// 自动直达延迟 (PR #511, `openDelayMs`, shared by the three panels): above 0,
+// the wait starts once the native window is revealed (the panel's root calls
+// presented(): App's showLauncher/revealLauncher and uncloakClipboard,
+// DialogBarVisibility::reveal, the clipboard display process's own show), once
+// per opening. Meanwhile any key but a modifier, an input method composing, a
+// click (the panels' PointHandler), a tap of the key, the keys going elsewhere
+// or closing cancel this opening's letters (cancelOpen); a pause does not
+// rearm them. 0 enters as before, with no presentation needed.
 Item {
     id: hints
 
@@ -42,10 +50,10 @@ Item {
                                         : jumpKey === Qt.Key_Shift ? "Shift" : "Ctrl"
     property bool jumping: false
     property bool startOnOpen: false
-    property int openDelayMs: 0
-    property bool composing: false
-    property bool openPresented: false
-    property bool openDelayElapsed: true
+    property int openDelayMs: 0 // 自动直达延迟: how long a revealed panel waits for words first
+    property bool composing: false // the input method has words not yet in the box
+    property bool openPresented: false // this opening's window was revealed (presented())
+    property bool openDelayElapsed: true // this opening's wait is over (at once for 0)
     property bool hasRows: true
     property bool openPending: false // opened, the letters still to come
     property bool openWaited: false // keys were available during this opening's wait

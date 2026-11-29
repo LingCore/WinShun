@@ -655,6 +655,19 @@ Window {
         trigger: window.launcher.letterJumpKey
         letters: window.launcher.letterJumpKeys
     }
+    // A click while an opening waits for its letters (自动直达延迟): done by
+    // hand, as a key typed; the letters do not come after it. Over everything
+    // (the box takes a press, and a handler under it never sees one) and
+    // passive: the press goes on to what is under it.
+    Item {
+        parent: window.contentItem
+        anchors.fill: parent
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active) numberHints.cancelOpen()
+        }
+    }
     // The rows the letters are on: from the first at least half in view to the last, one letter each.
     readonly property int lastLetterRow: Math.min(view.count - 1, firstShownRow + numberHints.letters.length - 1,
                                                   rowAtY(view.contentY + view.height - view.bottomMargin - viewRowHeight / 2, false))
@@ -1331,6 +1344,7 @@ Window {
         function onClosingChanged() { // fading out: dismiss tooltips and popups at once
             if (!window.launcher.closing)
                 return
+            numberHints.cancelOpen() // no letters coming onto a window going away
             window.closeContextMenu()
             footer.sortMenuOpen = false
             nameTip.dismiss()

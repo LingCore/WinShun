@@ -3292,6 +3292,26 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
                 && flag(hints, "jumping") && flag(hints, "jumpedOnOpen"),
             panel + u": the letters enter after the presentation delay"_s);
     };
+    // Opened again and revealed: a click into the box during the wait is for
+    // typing, as a key would be; the letters do not come after it.
+    const auto clickedDuringWait = [&](QQuickWindow* window, QQuickItem* hints, QQuickItem* field, const QString& panel) {
+        check(QMetaObject::invokeMethod(window, "presentNumberHints") && flag(hints, "openPending")
+                && !flag(hints, "jumping"),
+            panel + u": opened again, a new wait"_s);
+        const QPointF at = field->mapToScene(QPointF(field->width() / 2, field->height() / 2));
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        QString watch;
+        if (auto* w = item(window->contentItem(), u"letterJumpClickWatch"_s))
+            watch = u" watch %1,%2 %3×%4 z%5 visible %6 enabled %7 parent %8"_s.arg(w->x()).arg(w->y()).arg(w->width()).arg(w->height())
+                        .arg(w->z()).arg(w->isVisible()).arg(w->isEnabled()).arg(w->parentItem() == window->contentItem());
+        check(!flag(hints, "openPending"), panel + u": a click during the wait cancels this opening's letters (at %1,%2 in %3×%4%5)"_s
+                .arg(at.x()).arg(at.y()).arg(window->width()).arg(window->height()).arg(watch));
+        settle(window); // past the delay
+        check(!flag(hints, "jumping"), panel + u": after the click, no letters when the delay is over"_s);
+    };
 
     {
         QTemporaryDir profile;
@@ -3355,6 +3375,8 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             clipboard.handleShown();
             delayed(window, hints, u"clipboard"_s);
             clipboard.handleShown();
+            clickedDuringWait(window, hints, field, u"clipboard"_s);
+            clipboard.handleShown();
             check(QMetaObject::invokeMethod(window, "cancelNumberHints"), u"clipboard: a display peer owns its opening"_s);
             check(QMetaObject::invokeMethod(window, "presentNumberHints"), u"clipboard: a display fallback can reveal the source"_s);
             settle(window);
@@ -3397,6 +3419,8 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             launcher.setLetterJumpOnOpenDelayMs(120);
             launcher.handleShown();
             delayed(window, hints, u"launcher"_s);
+            launcher.handleShown();
+            clickedDuringWait(window, hints, field, u"launcher"_s);
             launcher.setLetterJumpOnOpenDelayMs(0);
         }
 
@@ -3442,6 +3466,11 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
                 bar.setLetterJumpOnOpenDelayMs(120);
                 emit bar.enteredByKey();
                 delayed(barWindow, barHints, u"dialog bar"_s);
+                emit bar.enteredByKey();
+                if (auto* barField = item(barWindow->contentItem(), u"dialogSearchField"_s))
+                    clickedDuringWait(barWindow, barHints, barField, u"dialog bar"_s);
+                else
+                    check(false, u"dialog bar: its search field"_s);
                 bar.setLetterJumpOnOpenDelayMs(0);
             }
             bar.setLetterJumpOnOpen(false);
