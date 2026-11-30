@@ -774,6 +774,7 @@ Rectangle {
 
                         width: settingsColumn.width
                         height: (wide ? titleHeight + settingControl.implicitHeight : Math.max(36, settingControl.implicitHeight))
+                                + (settingError.visible ? settingError.implicitHeight + 4 : 0)
                                 + (settingHint.visible ? settingHint.implicitHeight + 4 : 0)
 
                         Text {
@@ -788,11 +789,25 @@ Rectangle {
                             font.pixelSize: Theme.fontCaption
                             elide: Text.ElideRight
                         }
+                        Text { // a shortcut Windows would not give the plugin: why (GitHub #518)
+                            id: settingError
+                            objectName: "pluginSettingError-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: settingControl.bottom
+                            anchors.topMargin: 4
+                            visible: text.length > 0
+                            text: settingRow.modelData.hotkeyError ?? ""
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
                         Text {
                             id: settingHint
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.top: settingControl.bottom
+                            anchors.top: settingError.visible ? settingError.bottom : settingControl.bottom
                             anchors.topMargin: 4
                             visible: text.length > 0
                             text: settingRow.modelData.hint ?? ""
@@ -989,6 +1004,7 @@ Rectangle {
                             Component {
                                 id: hotkeyControl
                                 HotkeyRecorder {
+                                    objectName: "pluginSettingHotkey-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                     implicitHeight: 32
                                     hotkey: String(settingRow.modelData.value ?? "")
                                     onRecordingChanged: card.plugins.recordingHotkey = recording

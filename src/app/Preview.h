@@ -16,7 +16,9 @@
 //     --keyword-check types a command's keywords into its card (GitHub #282)
 //     over a real catalog with one plugin that starts nothing: several words,
 //     a quote, the plugin's own again, none, 默认; the box, the note under
-//     it, the INI and the index are read each time.
+//     it, the INI and the index are read each time; also a command's own
+//     shortcut (GitHub #466) and a shortcut setting's (#518): why Windows
+//     would not give it, in red under its recorder.
 //     --slider-check does the same for numbers with a range (GitHub #359):
 //     keys on the sliders (the focus kept, a held key saved once), the boxes
 //     typed into, a drag, a value the plugin sends, a box with a minimum only;

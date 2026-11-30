@@ -1129,6 +1129,10 @@ private:
     std::vector<EntryHotkey> m_entryHotkeys; // registered (applyEntryHotkeys)
     QList<Settings::CommandHotkey> m_commandHotkeys; // registered (applyCommandHotkeys)
     QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    // "plugin/key" (normalized) -> why a key a plugin asked for itself
+    // (register_hotkeys) does not work; shown under its setting (GitHub #518).
+    QHash<QString, QString> m_settingHotkeyErrors;
+    void setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors);
     QHash<qint64, QString> m_entryHotkeyErrors; // an entry -> why its keys do not work
     // Keys refused as they were recorded (another entry's, Win顺's own): the
     // entry and why, shown beside it until the next keys.

@@ -2867,6 +2867,7 @@ void App::setUpAppTools()
             }
             // A key not allowed is reported in errors; the others still register.
             const QJsonObject errors = m_pluginKeyRelay->replace(owner, keys);
+            setPluginHotkeyErrors(owner, errors);
             // Only plugins using the host's hotkey notification contract can
             // be double-tap targets. A legacy plugin's informational list
             // alone does not mean that it understands the `hotkey` message.
@@ -3627,6 +3628,20 @@ void App::applyCommandHotkeys()
         m_settingsEditor->plugins()->setCommandHotkeyErrors(m_commandHotkeyErrors);
     if (!settingsShown() && !fresh.isEmpty() && !m_aiApplying)
         m_messages->showNotification(tr("插件命令的快捷键不可用"), fresh.join(u'\n'));
+}
+
+void App::setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors)
+{
+    const QString prefix = owner + u'/';
+    m_settingHotkeyErrors.removeIf([&](QHash<QString, QString>::iterator it) { return it.key().startsWith(prefix); });
+    for (auto it = errors.constBegin(); it != errors.constEnd(); ++it) {
+        const QString key = hotkeys::normalized(it.key());
+        m_settingHotkeyErrors.insert(prefix + (key.isEmpty() ? it.key().trimmed() : key), it->toInt() == int(ERROR_INVALID_PARAMETER)
+                ? tr("无法识别“%1”，请重新设置。").arg(it.key())
+                : tr("“%1” 已被其他程序或系统占用，请换一个。").arg(it.key()));
+    }
+    if (m_settingsEditor)
+        m_settingsEditor->plugins()->setSettingHotkeyErrors(m_settingHotkeyErrors);
 }
 
 void App::commandHotkey(const QString& keys)
@@ -4869,6 +4884,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyPastePlainHotkey);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyCommandHotkeys);
         editor->plugins()->setCommandHotkeyErrors(m_commandHotkeyErrors);
+        editor->plugins()->setSettingHotkeyErrors(m_settingHotkeyErrors);
         // Queued: the recorder that sent the keys stops first, then its list is made again.
         connect(editor, &SettingsEditor::clipboardEntryHotkeyRequested, this, &App::setEntryHotkey, Qt::QueuedConnection);
         editor->setClipboardEntryHotkeys(entryHotkeyRows());
@@ -10112,8 +10128,10 @@ void App::createPluginHost()
     }
     connect(&m_pluginHost->catalog(), &plugin::Catalog::changed, this, &App::pluginsChanged);
     connect(m_pluginHost.get(), &plugin::Host::stateChanged, this, [this](const QString& id) {
-        if (!m_pluginHost->catalog().enabled(id))
+        if (!m_pluginHost->catalog().enabled(id)) {
             m_pluginKeyRelay->remove(id);
+            setPluginHotkeyErrors(id, {});
+        }
         // A deferred install completed later from the regular plugin page.
         if (!m_onboarding && id == u"winshun.capture" && m_settings.onboardingCapturePending
             && m_pluginHost->catalog().enabled(id)
@@ -10142,6 +10160,7 @@ void App::createPluginHost()
     });
     connect(m_pluginHost.get(), &plugin::Host::processExited, this, [this](const QString& id) {
         m_pluginKeyRelay->remove(id);
+        setPluginHotkeyErrors(id, {});
         m_pluginTapActions.erase(id);
         if (id == kScreenshotPlugin && m_captureSurface)
             m_captureSurface->close();

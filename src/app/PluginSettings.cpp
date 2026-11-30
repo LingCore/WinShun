@@ -12,6 +12,7 @@
 #include "SettingsEditor.h"
 #include "SystemCatalog.h"
 #include "Updates.h"
+#include "platform/HotkeyText.h"
 #include "platform/Shell.h"
 
 #include <QCoreApplication>
@@ -901,6 +902,10 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             row.insert(u"value"_s, value.toVariant().toString());
             if (s.multiline)
                 row.insert(u"multiline"_s, true);
+            if (const QString key = value.toString().trimmed(); s.type == u"hotkey" && !key.isEmpty()) {
+                const QString normal = hotkeys::normalized(key);
+                row.insert(u"hotkeyError"_s, m_settingHotkeyErrors.value(id + u'/' + (normal.isEmpty() ? key : normal)));
+            }
         }
         c.settings.push_back(row);
     }
@@ -1225,6 +1230,14 @@ void PluginSettings::setCommandHotkeyErrors(QHash<QString, QString> errors)
     if (m_commandHotkeyErrors == errors)
         return;
     m_commandHotkeyErrors = std::move(errors);
+    rebuild();
+}
+
+void PluginSettings::setSettingHotkeyErrors(QHash<QString, QString> errors)
+{
+    if (m_settingHotkeyErrors == errors)
+        return;
+    m_settingHotkeyErrors = std::move(errors);
     rebuild();
 }
 
