@@ -62,6 +62,21 @@ ws::ocr::Package smallPackage()
     return spec;
 }
 
+HANDLE holdDirectoryWithoutDeleteSharing(const QString& path)
+{
+    return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+}
+
+std::jthread releaseDirectoryShortly(HANDLE directory)
+{
+    return std::jthread([directory] {
+        using namespace std::chrono_literals;
+        std::this_thread::sleep_for(400ms);
+        ::CloseHandle(directory);
+    });
+}
+
 // The formula model's three files, small: each its name fifty times.
 QByteArray formulaBytes(const QString& name)
 {
@@ -250,6 +265,52 @@ private slots:
         QFile kept(root.filePath(spec.version + u"/ocr/PP-OCRv6_det_tiny.onnx"_s));
         QVERIFY(kept.open(QIODevice::ReadOnly));
         QCOMPARE(kept.readAll(), QByteArray("detector"));
+    }
+
+    void runtimeInstallRetriesAfterDirectoryUse()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto spec = smallPackage();
+        const QByteArray bytes = archive(smallFiles());
+        const std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::install(bytes, root.path(), spec, cancelled), QString());
+        const QString destination = root.filePath(spec.version);
+        const HANDLE open = holdDirectoryWithoutDeleteSharing(destination);
+        QVERIFY(open != INVALID_HANDLE_VALUE);
+        const auto release = releaseDirectoryShortly(open);
+
+        QCOMPARE(ws::ocr::install(bytes, root.path(), spec, cancelled), QString());
+        QVERIFY(QFileInfo::exists(QDir(destination).filePath(u".ready"_s)));
+    }
+
+    void formulaInstallRetriesAfterDirectoryUse()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString before = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(before); });
+        ws::ocr::setComponentsRoot(root.path());
+        const auto spec = smallFormulaSpec();
+        std::jthread release;
+        bool heldStagingFolder = false;
+        const auto fetch = formulaWeb(nullptr, [&](const QString& url, int*, QByteArray*) {
+            if (!url.endsWith(spec.files.back().name))
+                return;
+            const auto directories = QDir(root.path()).entryList({u"formula-*"_s}, QDir::Dirs);
+            if (directories.size() != 1)
+                return;
+            const HANDLE open = holdDirectoryWithoutDeleteSharing(root.filePath(directories.front()));
+            if (open != INVALID_HANDLE_VALUE) {
+                heldStagingFolder = true;
+                release = releaseDirectoryShortly(open);
+            }
+        });
+        const std::atomic_bool cancelled {false};
+        const QString error = ws::formula::install(spec, spec.sources, fetch, {}, cancelled);
+        QVERIFY(heldStagingFolder);
+        QCOMPARE(error, QString());
+        QCOMPARE(ws::ocr::formulaModel(), root.filePath(spec.version));
     }
 
     void legacyAndSharedCopiesAreLocatedWithoutMovingData()

@@ -1547,6 +1547,14 @@ qt_add_resources(tst_ocrpackage "ocr_package_test"
         "${PROJECT_SOURCE_DIR}/resources/ocr/package.json"
         "${PROJECT_SOURCE_DIR}/third_party/ppocr/LICENSE")
 add_test(NAME tst_ocrpackage COMMAND tst_ocrpackage)
+add_test(NAME tst_ocrpackage_publish_runtime COMMAND tst_ocrpackage runtimeInstallRetriesAfterDirectoryUse
+    noPartialInstallation failedReplacementKeepsInstalledFiles realPinnedPackageInstallsAndReadsOffline
+    -o "${CMAKE_CURRENT_BINARY_DIR}/ocr-publish-runtime.txt,txt")
+add_test(NAME tst_ocrpackage_publish_formula COMMAND tst_ocrpackage formulaInstallRetriesAfterDirectoryUse
+    formulaModelFetchesTheRuntimeFirst -o "${CMAKE_CURRENT_BINARY_DIR}/ocr-publish-formula.txt,txt")
+set_tests_properties(tst_ocrpackage_publish_runtime tst_ocrpackage_publish_formula PROPERTIES TIMEOUT 60
+    ENVIRONMENT "QTEST_FUNCTION_TIMEOUT=60000"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_uifont tst_uifont.cpp ${PROJECT_SOURCE_DIR}/src/app/UiFont.cpp)
 target_include_directories(tst_uifont PRIVATE ${PROJECT_SOURCE_DIR}/src/app)

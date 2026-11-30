@@ -165,8 +165,8 @@ QString install(const Spec& spec, const QStringList& sources, const Fetcher& fet
     const QString destination = QDir(root).filePath(spec.version);
     if (QFileInfo::exists(destination) && !removeFolder(destination, spec))
         return tr("公式识别模型正在使用，请关闭公式识别窗口后重试。");
-    if (!QDir().rename(staged.path(), destination))
-        return tr("无法完成公式识别模型的安装。");
+    if (const auto error = ocr::renameComponentFolder(staged.path(), destination, &cancelled); error != 0)
+        return cancelled.load() ? cancelledText : tr("无法完成公式识别模型的安装（Windows 错误 %1）。").arg(error);
     staged.setAutoRemove(false);
     return {};
 }

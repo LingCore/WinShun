@@ -19526,8 +19526,8 @@ Content index: %5</translation>
         <translation>The formula recognition model is in use. Close the formula recognition window and try again.</translation>
     </message>
     <message>
-        <source>无法完成公式识别模型的安装。</source>
-        <translation>Could not finish installing the formula recognition model.</translation>
+        <source>无法完成公式识别模型的安装（Windows 错误 %1）。</source>
+        <translation>Could not install the formula recognition model (Windows error %1).</translation>
     </message>
 </context>
 <context>
@@ -19573,12 +19573,20 @@ Content index: %5</translation>
         <translation>Another window is installing enhanced recognition. It will be available when that finishes.</translation>
     </message>
     <message>
-        <source>增强识别文件正在使用，请关闭识别窗口后重试。</source>
-        <translation>Recognition files are in use. Close the recognition window and try again.</translation>
+        <source>无法移走原来的增强识别文件（Windows 错误 %1）。请关闭识别窗口或检查组件目录的权限后重试。</source>
+        <translation>Could not move the existing recognition files (Windows error %1). Close the recognition window or check permissions for the components folder, then try again.</translation>
     </message>
     <message>
-        <source>无法完成增强识别安装，原来的文件已保留。</source>
-        <translation>Installation could not finish. Your existing recognition files have been kept.</translation>
+        <source>无法恢复原来的增强识别文件，备份仍在组件目录的 %1 中。</source>
+        <translation>Could not restore the recognition files. The backup is still in %1 inside the components folder.</translation>
+    </message>
+    <message>
+        <source>无法完成增强识别安装（Windows 错误 %1），请稍后重试。</source>
+        <translation>Could not install enhanced recognition (Windows error %1). Try again later.</translation>
+    </message>
+    <message>
+        <source>无法完成增强识别安装（Windows 错误 %1），原来的文件已恢复。</source>
+        <translation>Could not install enhanced recognition (Windows error %1). The previous files have been restored.</translation>
     </message>
     <message>
         <source>高精度模型未通过校验，请重新下载。</source>

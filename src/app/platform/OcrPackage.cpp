@@ -3,6 +3,7 @@
 #include "OcrFiles.h"
 #include "PaddleOcr.h"
 #include "Http.h"
+#include "Win32Util.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -24,6 +25,7 @@
 #include <miniz.h>
 
 #include <algorithm>
+#include <chrono>
 
 using namespace Qt::StringLiterals;
 
@@ -103,6 +105,32 @@ QString verify(const QByteArray& bytes, const Package& spec, const std::atomic_b
     return readArchive(bytes, spec, cancelled);
 }
 
+quint32 renameComponentFolder(const QString& source, const QString& destination, const std::atomic_bool* cancelled)
+{
+    using namespace std::chrono_literals;
+    const auto native = [](const QString& path) {
+        return win32::longPath(QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()).toStdWString());
+    };
+    const auto from = native(source);
+    const auto to = native(destination);
+
+    // A scanner or reader can hold the directory open just as it is published.
+    // Use a same-volume rename with no overwrite, even when retrying.
+    for (int attempt = 0; ; ++attempt) {
+        if (cancelled && cancelled->load())
+            return ERROR_CANCELLED;
+        if (::MoveFileExW(from.c_str(), to.c_str(), 0))
+            return ERROR_SUCCESS;
+        const DWORD error = ::GetLastError();
+        const bool retryable = error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
+        if (!retryable || attempt == 15) {
+            qWarning("OCR: could not rename a component folder (Windows error %lu)", error);
+            return error;
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+}
+
 QString install(const QByteArray& bytes, const QString& root, const Package& spec, const std::atomic_bool& cancelled)
 {
     if (bytes.isEmpty() || bytes.size() > kMaxArchive || spec.files.isEmpty() || spec.version != QString(kVersion))
@@ -121,19 +149,26 @@ QString install(const QByteArray& bytes, const QString& root, const Package& spe
     const QByteArray version = spec.version.toUtf8();
     if (!receipt.open(QIODevice::WriteOnly) || receipt.write(version) != version.size() || !receipt.commit())
         return tr("无法保存增强识别文件。");
+    const QString cancelledText = tr("已取消，稍后可以重新安装。");
     if (cancelled.load())
-        return tr("已取消，稍后可以重新安装。");
+        return cancelledText;
     const QString destination = QDir(root).filePath(spec.version);
     QString previous;
     if (QFileInfo::exists(destination)) {
         previous = destination + u".previous-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces);
-        if (!QDir().rename(destination, previous))
-            return tr("增强识别文件正在使用，请关闭识别窗口后重试。");
+        if (const auto error = renameComponentFolder(destination, previous, &cancelled); error == ERROR_CANCELLED)
+            return cancelledText;
+        else if (error != ERROR_SUCCESS)
+            return tr("无法移走原来的增强识别文件（Windows 错误 %1）。请关闭识别窗口或检查组件目录的权限后重试。").arg(error);
     }
-    if (!QDir().rename(staged.path(), destination)) {
-        if (!previous.isEmpty())
-            QDir().rename(previous, destination);
-        return tr("无法完成增强识别安装，原来的文件已保留。");
+    if (const auto error = renameComponentFolder(staged.path(), destination, &cancelled); error != ERROR_SUCCESS) {
+        if (!previous.isEmpty() && renameComponentFolder(previous, destination) != ERROR_SUCCESS)
+            return tr("无法恢复原来的增强识别文件，备份仍在组件目录的 %1 中。").arg(QFileInfo(previous).fileName());
+        if (error == ERROR_CANCELLED)
+            return cancelledText;
+        if (previous.isEmpty())
+            return tr("无法完成增强识别安装（Windows 错误 %1），请稍后重试。").arg(error);
+        return tr("无法完成增强识别安装（Windows 错误 %1），原来的文件已恢复。").arg(error);
     }
     staged.setAutoRemove(false);
     return {};
@@ -514,10 +549,10 @@ void OcrPackage::start(const QString& source)
                 ? tr("下载没有完成，请检查网络后重试，或从本地安装增强识别包。")
                 : tr("无法读取增强识别包。");
         }
-        if (error.isEmpty())
-            error = ocr::install(bytes, root, spec, *cancel);
         if (cancel->load())
             error = tr("已取消，稍后可以重新安装。");
+        else if (error.isEmpty())
+            error = ocr::install(bytes, root, spec, *cancel);
         if (self)
             QMetaObject::invokeMethod(self, [self, error] {
                 if (!self)

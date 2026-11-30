@@ -28,6 +28,8 @@ struct Package {
 };
 Package package();
 QString verify(const QByteArray& archive, const Package& package, const std::atomic_bool& cancelled);
+// Move a staged component within its volume. Returns a Windows error or 0.
+quint32 renameComponentFolder(const QString& source, const QString& destination, const std::atomic_bool* cancelled = nullptr);
 // Extracts only pinned files; verifies every size and hash before publishing.
 // A failed or cancelled operation leaves the previous installed copy intact.
 QString install(const QByteArray& archive, const QString& root, const Package& package, const std::atomic_bool& cancelled);
