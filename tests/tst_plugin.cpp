@@ -3631,6 +3631,10 @@ private slots:
         QCOMPARE(report.progress, 0.25);
         QCOMPARE(report.actions, (QList<Host::Report::Action> {{u"pause"_s, u"Pause"_s}}));
         QCOMPARE(changes, 1);
+        // Saying it is at work keeps it from being swapped while the user is
+        // away (PluginUpdates::applyWhenQuiet), its query answered or not.
+        QTest::qWait(300);
+        QVERIFY(!f.host->quiet(spec.id));
 
         f.host->statusAction(spec.id, u"resume"_s); // not a button on show: not sent
         f.host->statusAction(spec.id, u"pause"_s);
@@ -3640,6 +3644,8 @@ private slots:
         QCOMPARE(report.tone, u"idle"_s);
         QCOMPARE(report.progress, 1.0);
         QVERIFY(!notices.contains(u"status resume"_s));
+        QVERIFY2(QTest::qWaitFor([&] { return f.host->quiet(spec.id); }, 5000), qPrintable(f.logs.join(u'\n'))); // paused: it does nothing
+        QVERIFY(!f.host->quiet(u"no.such.plugin"_s));
 
         // A button's link (a key's page, 0.54.0): an http(s) page is opened; a
         // file or Win顺's own address is not a card button's to open. Its
@@ -3666,6 +3672,7 @@ private slots:
         f.host->stop(spec.id);
         QVERIFY(QTest::qWaitFor([&] { return changes == 5; }, 5000));
         QVERIFY(!f.host->state(spec.id).report);
+        QVERIFY(!f.host->quiet(spec.id)); // not running
     }
 
     void statusReportIsHeldToWhatTheCardShows()

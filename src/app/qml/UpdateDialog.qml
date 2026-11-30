@@ -140,6 +140,7 @@ Item {
                             : card.newer && card.stage === "downloading" ? qsTr("正在下载… %1 / %2 MB")
                                 .arg(dialog.updater.downloadedMB.toFixed(1)).arg(dialog.updater.packageMB.toFixed(1))
                             : card.newer && card.stage === "verifying" ? qsTr("正在校验安装包…")
+                            : card.newer && card.stage === "plugins" ? qsTr("正在下载插件的新版本，好了就安装，插件和 Win顺 一起换上…")
                             : card.newer && card.stage === "installing" ? (dialog.updater.scoop
                                 ? qsTr("Win顺 马上关闭，Scoop 在新打开的窗口里更新，完成后自动重新打开。")
                                 : dialog.updater.portable

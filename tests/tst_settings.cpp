@@ -478,6 +478,34 @@ private slots:
         QCOMPARE(settings.backupFolder, real);
     }
 
+    // 自动更新插件 apart from 自动检查更新 (0.56.0): unset, it is what the one
+    // switch for both was, so that someone who turned that off stays off.
+    void pluginAutoUpdateFollowsTheOldSwitchOnce()
+    {
+        for (const bool before : {true, false}) {
+            QTemporaryDir profile;
+            QVERIFY(profile.isValid());
+            ws::Settings::useProfile(profile.path());
+            QSettings(ws::Settings::filePath(), QSettings::IniFormat).setValue(u"Update/Automatic"_s, before);
+            ws::Settings settings;
+            settings.load();
+            QCOMPARE(settings.autoUpdate, before);
+            QCOMPARE(settings.pluginAutoUpdate, before);
+            settings.autoUpdate = !before; // apart from now on
+            QVERIFY(settings.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.autoUpdate, !before);
+            QCOMPARE(restored.pluginAutoUpdate, before);
+        }
+        QTemporaryDir fresh;
+        QVERIFY(fresh.isValid());
+        ws::Settings::useProfile(fresh.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.autoUpdate && settings.pluginAutoUpdate);
+    }
+
     void uiFontPreference()
     {
         QTemporaryDir profile;

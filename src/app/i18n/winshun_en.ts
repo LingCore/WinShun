@@ -475,8 +475,12 @@
         <translation>Show exact time for older dates</translation>
     </message>
     <message>
-        <source>自动更新</source>
-        <translation>Automatic updates</translation>
+        <source>自动检查更新</source>
+        <translation>Check for updates automatically</translation>
+    </message>
+    <message>
+        <source>自动更新插件</source>
+        <translation>Update plugins automatically</translation>
     </message>
     <message>
         <source>在桌面上直接打字搜索</source>
@@ -4446,8 +4450,8 @@
         <translation>Update to %1</translation>
     </message>
     <message>
-        <source>新版本已经下载好。现在更新会先停一下这个插件；不点的话，下次启动 Win顺 时自动换上</source>
-        <translation>The new version is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place the next time WinShun starts</translation>
+        <source>新版本已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上</source>
+        <translation>The new version is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place while you are away and it is idle</translation>
     </message>
     <message>
         <source>随包</source>
@@ -4786,8 +4790,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Installed</translation>
     </message>
     <message>
-        <source>%1 已经下载好。现在更新会先停一下这个插件；不点的话，下次启动 Win顺 时自动换上</source>
-        <translation>%1 is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place the next time WinShun starts</translation>
+        <source>%1 已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上</source>
+        <translation>%1 is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place while you are away and it is idle</translation>
     </message>
     <message>
         <source>现在装的是 %1</source>
@@ -4984,8 +4988,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PluginNotesDialog</name>
     <message>
-        <source>%1 的更新内容 · 已经下载好，下次启动 Win顺 时换上</source>
-        <translation>What&apos;s new in %1 · Downloaded, takes effect the next time WinShun starts</translation>
+        <source>%1 的更新内容 · 已经下载好，等你离开电脑时自动换上</source>
+        <translation>What&apos;s new in %1 · Downloaded, put in place while you are away</translation>
     </message>
     <message>
         <source>%1 的更新内容 · 现在装的是 %2</source>
@@ -5085,8 +5089,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Update now</translation>
     </message>
     <message>
-        <source>新版本已经下载好。现在更新会先停一下这个插件；不点的话，下次启动 Win顺 时自动换上</source>
-        <translation>The new version is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place the next time WinShun starts</translation>
+        <source>新版本已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上</source>
+        <translation>The new version is downloaded. Updating now stops this plugin for a moment; otherwise it is put in place while you are away and it is idle</translation>
     </message>
     <message>
         <source>详情</source>
@@ -5187,8 +5191,8 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Updates that need new permissions ask you first.</translation>
     </message>
     <message>
-        <source>自动更新已关，新版本等你点更新。</source>
-        <translation>Automatic updates are off; click to update when you are ready.</translation>
+        <source>自动更新插件已关，新版本等你点更新。</source>
+        <translation>Automatic plugin updates are off; click to update when you are ready.</translation>
     </message>
     <message>
         <source>正在更新插件…</source>
@@ -6615,16 +6619,28 @@ Double-click grip: expand/collapse search panel</translation>
         </translation>
     </message>
     <message>
-        <source>自动更新</source>
-        <translation>Automatic updates</translation>
+        <source>自动检查更新</source>
+        <translation>Check for updates automatically</translation>
     </message>
     <message>
-        <source>升级;新版本;插件;update;plugin</source>
-        <translation>upgrade;new version;plugin;update</translation>
+        <source>自动更新;升级;新版本;提醒;update</source>
+        <translation>automatic updates;upgrade;new version;reminder;update</translation>
     </message>
     <message>
-        <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示；插件每天检查一次，不要新权限的更新自动安装</source>
-        <translation>Checks for new versions of WinShun at startup and every 10 minutes and shows them in the tray; checks plugins daily and installs updates that need no new permissions</translation>
+        <source>启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示</source>
+        <translation>Checks for new versions of WinShun at startup and every 10 minutes and shows them in the tray</translation>
+    </message>
+    <message>
+        <source>自动更新插件</source>
+        <translation>Update plugins automatically</translation>
+    </message>
+    <message>
+        <source>自动更新;升级;新版本;插件;update;plugin</source>
+        <translation>automatic updates;upgrade;new version;plugin;update</translation>
+    </message>
+    <message>
+        <source>不要新权限的插件更新自动装上，Win顺 更新时一起更新；正在用的插件，等你离开电脑时再换</source>
+        <translation>Plugin updates that need no new permissions install by themselves, and come along when WinShun updates; a plugin in use is switched while you are away</translation>
     </message>
     <message>
         <source>在桌面上直接打字搜索</source>
@@ -11564,6 +11580,10 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>正在校验安装包…</source>
         <translation>Checking the package…</translation>
+    </message>
+    <message>
+        <source>正在下载插件的新版本，好了就安装，插件和 Win顺 一起换上…</source>
+        <translation>Downloading the plugins&apos; new versions; then installing, so plugins and WinShun switch together…</translation>
     </message>
     <message>
         <source>Win顺 马上关闭，Scoop 在新打开的窗口里更新，完成后自动重新打开。</source>
@@ -17411,6 +17431,10 @@ Content index: %5</translation>
         <translation>No update is waiting</translation>
     </message>
     <message>
+        <source>Win顺 正在更新，重新打开时这个插件一起换上新版本</source>
+        <translation>WinShun is updating; this plugin switches to its new version when WinShun reopens</translation>
+    </message>
+    <message>
         <source>这个插件已经不在了</source>
         <translation>This plugin is gone</translation>
     </message>
@@ -19059,6 +19083,13 @@ Content index: %5</translation>
     <message>
         <source>设置、索引和剪贴板记录都还在。</source>
         <translation>Your settings, index and clipboard history are all still there.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 个插件也一起更新了。设置、索引和剪贴板记录都还在。</source>
+        <translation>
+            <numerusform>%n plugin was updated along with it. Your settings, index and clipboard history are all still there.</numerusform>
+            <numerusform>%n plugins were updated along with it. Your settings, index and clipboard history are all still there.</numerusform>
+        </translation>
     </message>
     <message>
         <source>Win顺 没有更新到 %1</source>

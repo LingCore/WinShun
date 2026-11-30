@@ -34,7 +34,7 @@ Rectangle {
     required property bool aiEnabled
     required property string elevation
     required property string elevationNote
-    required property string staged // a newer version downloaded, waiting for the next start
+    required property string staged // a newer version downloaded, put in place when the user is away (PluginUpdates)
     required property string report // what its running process says of its work (winshun/status)
     required property string reportTone
     required property real progress
@@ -374,7 +374,7 @@ Rectangle {
                     target: stagedHover.hovered ? stagedButton : null
                     dpr: tile.dpr
                     maxWidth: 320
-                    text: qsTr("新版本已经下载好。现在更新会先停一下这个插件；不点的话，下次启动 Win顺 时自动换上")
+                    text: qsTr("新版本已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上")
                 }
             }
         }

@@ -444,7 +444,7 @@ Rectangle {
                     dpr: entry.pixelRatio
                     maxWidth: 320
                     text: entry.busy ? ""
-                        : entry.waiting ? qsTr("%1 已经下载好。现在更新会先停一下这个插件；不点的话，下次启动 Win顺 时自动换上").arg(entry.staged)
+                        : entry.waiting ? qsTr("%1 已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上").arg(entry.staged)
                         : entry.stage === "update" ? qsTr("现在装的是 %1").arg(entry.installedVersion)
                         : ""
                 }

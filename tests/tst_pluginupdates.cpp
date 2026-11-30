@@ -10,6 +10,7 @@
 #include "Settings.h"
 
 #include <QCryptographicHash>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -18,12 +19,14 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
 
 #include <windows.h>
 #include <bcrypt.h>
 #include <miniz.h>
 
+#include <atomic>
 #include <memory>
 #include <set>
 
@@ -130,6 +133,9 @@ class Tst : public QObject {
         QString data, user, list;
         QDateTime now = QDateTime(QDate(2026, 11, 2), QTime(12, 0));
         std::set<QString> running;
+        std::set<QString> quiet; // running ones that do nothing (Host::quiet, no window)
+        qint64 idle = 0; // since the user's last input
+        QString appVersion = u"0.12.0"_s;
         std::unique_ptr<PluginUpdates> svc;
         QList<PluginConfig> configs;
         Fixture()
@@ -180,10 +186,12 @@ class Tst : public QObject {
             o.source = sourceOverride.isEmpty() ? source() : sourceOverride;
             o.web = web;
             o.keys = {{u"test"_s, key.xy}};
-            o.appVersion = u"0.12.0"_s;
+            o.appVersion = appVersion;
             o.now = [this] { return now; };
+            o.idleMs = [this] { return idle; };
             svc = std::make_unique<PluginUpdates>(nullptr, o);
             svc->setRunning([this](const QString& id) { return running.count(id) > 0; });
+            svc->setQuiet([this](const QString& id) { return quiet.count(id) > 0; });
             svc->setPolicy(false, configs);
             svc->setAutomatic(true);
         }
@@ -629,6 +637,266 @@ private slots:
         QVERIFY(c.f.settle());
         QCOMPARE(svc.count(), 1);
         QCOMPARE(told.size(), 2);
+    }
+
+    // Win顺 updating itself takes the plugins along: judged for the version
+    // coming (one that needs it included), kept aside rather than put in place
+    // (not even a plugin that is not running), and put in place by that
+    // version's first start.
+    void followKeepsUpdatesForTheVersionComing()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.install(u"test.b"_s, u"1.0.0"_s, true);
+        Offer needsNewer {u"test.a"_s, u"1.1.0"_s, u"\"minWinShun\":\"0.13.0\","_s, {}};
+        needsNewer.minWinShun = u"0.13.0"_s;
+        f.publish({needsNewer, {u"test.b"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        f.running.insert(u"test.b"_s);
+        f.startSigned(m_key);
+        QSignalSpy followed(f.svc.get(), &PluginUpdates::followed);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+        QVERIFY(f.svc->following());
+        QVERIFY(followed.wait(10000));
+        QVERIFY(!f.svc->following());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        QCOMPARE(f.versionOf(u"test.b"_s), u"1.0.0"_s);
+        QCOMPARE(f.svc->stagedVersion(u"test.a"_s), u"1.1.0"_s);
+        QCOMPARE(f.svc->stagedVersion(u"test.b"_s), u"1.1.0"_s);
+        QCOMPARE(f.svc->count(), 0);
+        f.running.clear();
+        f.idle = PluginUpdates::kAwayMs;
+        f.svc->tick(); // for the version coming: not put in place under this one
+        f.svc->applyWhenQuiet();
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        QCOMPARE(f.versionOf(u"test.b"_s), u"1.0.0"_s);
+        QCOMPARE(f.stateValue(u"PluginUpdates/CheckedBy"_s).toString(), u"0.13.0"_s); // its first start does not check again
+        f.svc.reset();
+        const auto applied = PluginUpdates::prepare(f.data, f.user, u"0.13.0", [](const QString&) { return std::pair<bool, QStringList>(true, {}); });
+        QCOMPARE(applied.size(), 2);
+        for (const auto& a : applied)
+            QVERIFY2(!a.dropped && a.error.isEmpty(), qPrintable(a.id + u": "_s + a.error));
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.1.0"_s);
+        QCOMPARE(f.versionOf(u"test.b"_s), u"1.1.0"_s);
+    }
+
+    // The update did not come about (cancelled, refused, failed): what this
+    // version cannot run goes, the rest is put in place as any update is.
+    void unfollowKeepsOnlyWhatThisVersionRuns()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.install(u"test.b"_s, u"1.0.0"_s);
+        Offer needsNewer {u"test.a"_s, u"1.1.0"_s, u"\"minWinShun\":\"0.13.0\","_s, {}};
+        needsNewer.minWinShun = u"0.13.0"_s;
+        f.publish({needsNewer, {u"test.b"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        f.startSigned(m_key);
+        QSignalSpy followed(f.svc.get(), &PluginUpdates::followed);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+        QVERIFY(followed.wait(10000));
+        f.svc->unfollow();
+        QVERIFY(f.svc->stagedVersion(u"test.a"_s).isEmpty());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        QVERIFY(!QFileInfo::exists(f.data + u"/plugin-updates/test.a"_s) || QDir(f.data + u"/plugin-updates/test.a"_s).isEmpty());
+        QCOMPARE(f.versionOf(u"test.b"_s), u"1.1.0"_s);
+        QVERIFY(f.svc->stagedVersion(u"test.b"_s).isEmpty());
+        QCOMPARE(f.svc->count(), 0); // test.a needs a newer Win顺: not counted
+    }
+
+    // Cancelled while a package that needs the new Win顺 was on its way: it is
+    // let go of, not held against it as a failure, so the next try takes it.
+    void cancelledMidwayLeavesNoFailureBehind()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        Offer needsNewer {u"test.a"_s, u"1.1.0"_s, u"\"minWinShun\":\"0.13.0\","_s, {}};
+        needsNewer.minWinShun = u"0.13.0"_s;
+        f.publish({needsNewer}, &m_key);
+        std::atomic_bool asked = false;
+        std::atomic_bool go = false;
+        const plugin::gallery::Fetcher web = [&](const QString& url, qint64, const plugin::gallery::Progress&) {
+            if (url.endsWith(u".wsplugin"_s)) {
+                asked = true;
+                QDeadlineTimer deadline(10000);
+                while (!go && !deadline.hasExpired())
+                    QThread::msleep(10);
+            }
+            const QByteArray bytes = readFile(f.list + u'/' + url.mid(url.lastIndexOf(u'/') + 1));
+            return bytes.isEmpty() ? plugin::gallery::Fetched {404, {}, 0} : plugin::gallery::Fetched {200, bytes, 0};
+        };
+        f.startSigned(m_key, u"https://example.test/list/index.json"_s, web);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+        QVERIFY(QTest::qWaitFor([&] { return asked.load(); }, 10000));
+        f.svc->unfollow(); // the user cancelled the download of Win顺
+        go = true;
+        QVERIFY(f.settle());
+        QVERIFY(f.svc->stagedVersion(u"test.a"_s).isEmpty());
+        QVERIFY(f.stateValue(u"PluginUpdates/Failed/test.a"_s).toString().isEmpty());
+        QVERIFY(f.svc->problem(u"test.a"_s).isEmpty());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        // Tried again: taken along this time.
+        QSignalSpy followed(f.svc.get(), &PluginUpdates::followed);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+        QVERIFY(followed.wait(10000));
+        QCOMPARE(f.svc->stagedVersion(u"test.a"_s), u"1.1.0"_s);
+    }
+
+    void followOnlyWhenThereIsSomethingToDo()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        f.startSigned(m_key);
+        QVERIFY(!f.svc->follow(u"0.12.0"_s)); // not another version
+        QVERIFY(!f.svc->follow(u"0.11.0"_s));
+        QVERIFY(!f.svc->follow({}));
+        f.svc->setAutomatic(false); // the user updates plugins by hand
+        QVERIFY(!f.svc->follow(u"0.13.0"_s));
+        f.svc->setAutomatic(true);
+        f.svc->setPolicy(true, f.configs); // developer mode
+        QVERIFY(!f.svc->follow(u"0.13.0"_s));
+        QVERIFY(!f.svc->following());
+
+        Fixture none; // no plugins of the user's
+        none.startSigned(m_key);
+        QVERIFY(!none.svc->follow(u"0.13.0"_s));
+    }
+
+    // A list that cannot be had still lets the update go on.
+    void followSettlesWhenTheListFails()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        const plugin::gallery::Fetcher web = [](const QString&, qint64, const plugin::gallery::Progress&) {
+            return plugin::gallery::Fetched {0, {}, 12029}; // cannot connect
+        };
+        f.startSigned(m_key, u"https://example.test/list/index.json"_s, web);
+        QSignalSpy followed(f.svc.get(), &PluginUpdates::followed);
+        QVERIFY(f.svc->follow(u"0.13.0"_s));
+        QVERIFY(followed.wait(10000));
+        QVERIFY(!f.svc->following());
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+    }
+
+    // Win顺 another version than the one that checked: checked again at
+    // once, not a day later (a newer one may let newer plugins in).
+    void checksAgainOnceWinShunChanged()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.publish({{u"test.a"_s, u"1.0.0"_s, {}, {}}}, &m_key);
+        int fetches = 0;
+        const QString source = u"https://example.test/list/index.json"_s;
+        const plugin::gallery::Fetcher web = [&](const QString& url, qint64, const plugin::gallery::Progress&) {
+            ++fetches;
+            const QByteArray bytes = readFile(f.list + u'/' + url.mid(url.lastIndexOf(u'/') + 1));
+            return bytes.isEmpty() ? plugin::gallery::Fetched {404, {}, 0} : plugin::gallery::Fetched {200, bytes, 0};
+        };
+        f.startSigned(m_key, source, web);
+        f.svc->tick();
+        QVERIFY(f.settle());
+        const int once = fetches;
+        QVERIFY(once >= 2);
+        QCOMPARE(f.stateValue(u"PluginUpdates/CheckedBy"_s).toString(), u"0.12.0"_s);
+        f.now = f.now.addSecs(3600);
+        f.svc->tick(); // the same version, within the day
+        QVERIFY(f.settle());
+        QCOMPARE(fetches, once);
+        f.svc.reset();
+        f.appVersion = u"0.13.0"_s; // updated by hand (Setup downloaded, Scoop)
+        f.startSigned(m_key, source, web);
+        f.svc->tick();
+        QVERIFY(f.settle());
+        QVERIFY(fetches > once);
+        QCOMPARE(f.stateValue(u"PluginUpdates/CheckedBy"_s).toString(), u"0.13.0"_s);
+    }
+
+    // A running plugin's new version does not wait for the next start of
+    // Win顺 (which may be weeks away): the user away, the plugin doing
+    // nothing, it is put in place (stopped, swapped, started again).
+    void runningPluginUpdatedWhileTheUserIsAway()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s, true);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}}, &m_key);
+        f.running.insert(u"test.a"_s);
+        f.startSigned(m_key);
+        f.svc->checkNow();
+        QVERIFY(f.settle());
+        QCOMPARE(f.svc->stagedVersion(u"test.a"_s), u"1.1.0"_s);
+        f.idle = PluginUpdates::kAwayMs - 1000; // the user is here
+        f.quiet.insert(u"test.a"_s);
+        f.svc->applyWhenQuiet();
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        f.idle = PluginUpdates::kAwayMs;
+        f.quiet.clear(); // away, but the plugin shows a window or works
+        f.svc->applyWhenQuiet();
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        f.svc->setPolicy(true, f.configs); // developer mode: the author's to move
+        f.quiet.insert(u"test.a"_s);
+        f.svc->applyWhenQuiet();
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.0.0"_s);
+        f.svc->setPolicy(false, f.configs);
+        f.svc->applyWhenQuiet();
+        QCOMPARE(f.versionOf(u"test.a"_s), u"1.1.0"_s);
+        QVERIFY(f.svc->stagedVersion(u"test.a"_s).isEmpty());
+        QCOMPARE(f.stateValue(u"PluginUpdates/Updated/test.a"_s).toString(), u"1.1.0"_s);
+    }
+
+    // What keeps a running plugin from being swapped while the user is away:
+    // a window of its own shown (here this process's, far off the screen so
+    // that nothing pops up), minimized included; a hidden or empty one not.
+    void aShownWindowIsSomethingOpen()
+    {
+        const quint32 self = ::GetCurrentProcessId();
+        QVERIFY(!PluginUpdates::showsWindow(self));
+        HWND window = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"pinned picture", WS_POPUP, -20000, -20000,
+            200, 100, nullptr, nullptr, nullptr, nullptr);
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        QVERIFY(!PluginUpdates::showsWindow(self)); // made, not shown
+        ::ShowWindow(window, SW_SHOWNOACTIVATE);
+        QVERIFY(PluginUpdates::showsWindow(self));
+        ::ShowWindow(window, SW_SHOWMINNOACTIVE);
+        QVERIFY(PluginUpdates::showsWindow(self)); // minimized: still open
+        ::ShowWindow(window, SW_HIDE);
+        QVERIFY(!PluginUpdates::showsWindow(self));
+        HWND empty = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"helper", WS_POPUP, -20000, -20000, 0, 0, nullptr,
+            nullptr, nullptr, nullptr);
+        QVERIFY(empty);
+        const auto destroyEmpty = qScopeGuard([empty] { ::DestroyWindow(empty); });
+        ::ShowWindow(empty, SW_SHOWNOACTIVATE);
+        QVERIFY(::IsWindowVisible(empty));
+        QVERIFY(!PluginUpdates::showsWindow(self)); // nothing to see: a helper's
+        QVERIFY(!PluginUpdates::showsWindow(4)); // the System process
+    }
+
+    // What a diagnostics export says of the updates: enough to tell why a
+    // plugin is behind, ids and versions only.
+    void factsTellWhyAPluginIsBehind()
+    {
+        Fixture f;
+        f.install(u"test.a"_s, u"1.0.0"_s);
+        f.install(u"test.b"_s, u"1.0.0"_s, true);
+        f.publish({{u"test.a"_s, u"1.1.0"_s, {}, {}}, {u"test.b"_s, u"1.1.0"_s, u"\"permissions\":[\"processes\"],"_s, {u"processes"_s}}},
+            &m_key);
+        f.startSigned(m_key);
+        f.svc->checkNow();
+        QVERIFY(f.settle());
+        const QJsonObject facts = f.svc->facts();
+        QCOMPARE(facts.value(u"automatic"_s).toBool(), true);
+        QCOMPARE(facts.value(u"list"_s).toString(), u"signed"_s);
+        QCOMPARE(facts.value(u"checked_by"_s).toString(), u"0.12.0"_s);
+        QVERIFY(!facts.value(u"checked"_s).toString().isEmpty());
+        QHash<QString, QJsonObject> byId;
+        for (const QJsonValue& v : facts.value(u"plugins"_s).toArray())
+            byId.insert(v[u"id"_s].toString(), v.toObject());
+        QCOMPARE(byId.size(), 2);
+        QCOMPARE(byId[u"test.a"_s].value(u"installed"_s).toString(), u"1.1.0"_s);
+        QCOMPARE(byId[u"test.a"_s].value(u"updated_from"_s).toString(), u"1.0.0"_s);
+        QCOMPARE(byId[u"test.b"_s].value(u"installed"_s).toString(), u"1.0.0"_s);
+        QCOMPARE(byId[u"test.b"_s].value(u"listed"_s).toString(), u"1.1.0"_s);
+        QCOMPARE(byId[u"test.b"_s].value(u"verdict"_s).toString(), u"ask"_s);
+        QVERIFY(byId[u"test.b"_s].value(u"why"_s).toString().contains(u"processes"_s));
     }
 };
 

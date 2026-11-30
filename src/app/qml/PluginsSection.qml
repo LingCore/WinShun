@@ -149,7 +149,7 @@ SettingsSection {
         readonly property string explanation: updating || pluginsSection.plugins.gallery.updateStatus.length > 0
             ? pluginsSection.plugins.gallery.updateStatus
             : pluginsSection.plugins.gallery.automaticUpdates ? qsTr("需要新权限的更新，会先请你确认。")
-                                                              : qsTr("自动更新已关，新版本等你点更新。")
+                                                              : qsTr("自动更新插件已关，新版本等你点更新。")
         title: updating ? qsTr("正在更新插件…") : qsTr("%n 个插件有新版本", "", pluginsSection.plugins.gallery.updateCount)
         description: explanation
         shown: (pluginsSection.plugins.gallery.updateCount > 0 || pluginsSection.plugins.gallery.updatingAll) && !pluginsSection.detailOpen

@@ -1244,6 +1244,19 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     // After an update put in place from here: whether it came in.
     connect(m_updater.get(), &Updater::notice, this,
         [this](const QString& title, const QString& text) { m_messages->showNotification(title, text); });
+    // The plugins come along when Win顺 updates itself: what their list
+    // allows for the new version is kept aside while the package downloads,
+    // and the switch waits for it (a minute at most); one restart for both.
+    if (m_pluginUpdates) {
+        m_updater->setPluginsPending([this] { return m_pluginUpdates && m_pluginUpdates->following(); });
+        connect(m_updater.get(), &Updater::installStarted, m_pluginUpdates.get(), &PluginUpdates::follow);
+        connect(m_pluginUpdates.get(), &PluginUpdates::followed, m_updater.get(), &Updater::pluginsReady);
+        connect(m_updater.get(), &Updater::installChanged, m_pluginUpdates.get(), [this] {
+            if (m_updater->installStage().isEmpty())
+                m_pluginUpdates->unfollow(); // cancelled or failed: this version stays
+        });
+    }
+    m_updater->setPluginsUpdated(m_pluginsUpdatedAtStart);
     m_updater->afterStart();
 
     if (!createWindow())
@@ -2318,7 +2331,7 @@ void App::applySettings(bool initial)
     m_updater->setAutomatic(m_settings.autoUpdate);
     m_updater->setReporting(m_settings.usageReport);
     if (m_pluginUpdates) {
-        m_pluginUpdates->setAutomatic(m_settings.autoUpdate);
+        m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
     }
     m_backup->setFolder(m_settings.backupFolder);
@@ -5084,6 +5097,10 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                         {u"enabled"_s, m_pluginHost->catalog().enabled(e.id)}, {u"usable"_s, e.usable()}});
                 context[u"plugins"_s] = plugins;
             }
+            // Why a plugin is behind (2026-11-30: one 16 versions old): the
+            // switches, the last check and each plugin against the list.
+            context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
+                {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
             const QString dataFolder = Settings::dataDir();
             const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
                                               .filePath(u"WinShun"_s);
@@ -10066,10 +10083,13 @@ void App::createPluginHost()
     options.appearance = pluginLook();
     // What an earlier run kept aside for a plugin that was running, and what an
     // interrupted swap left: before the host can start anything.
-    PluginUpdates::prepare(dataDir, options.userPluginDir, QStringLiteral(WINSHUN_VERSION), [this](const QString& id) {
-        const PluginConfig* c = m_settings.plugin(id);
-        return std::pair<bool, QStringList>(c && c->enabled, c ? c->confirmed : QStringList());
-    });
+    const QList<plugin::updates::Applied> applied
+        = PluginUpdates::prepare(dataDir, options.userPluginDir, QStringLiteral(WINSHUN_VERSION), [this](const QString& id) {
+              const PluginConfig* c = m_settings.plugin(id);
+              return std::pair<bool, QStringList>(c && c->enabled, c ? c->confirmed : QStringList());
+          });
+    m_pluginsUpdatedAtStart = static_cast<int>(
+        std::ranges::count_if(applied, [](const plugin::updates::Applied& a) { return !a.dropped && a.error.isEmpty(); }));
     m_pluginHost = std::make_unique<plugin::Host>(options);
     m_pluginKeyRelay = std::make_unique<PluginHotkeys>([this](const QString& owner, const QString& key) {
         if (owner == kCommandKeysOwner)
@@ -10086,7 +10106,7 @@ void App::createPluginHost()
         m_pluginUpdates = std::make_unique<PluginUpdates>(m_pluginHost.get(), updateOptions);
         m_pluginUpdates->setBusy([this] { return m_pluginRecoveryBusy || (m_updater && !m_updater->installStage().isEmpty()); });
         m_pluginUpdates->setPolicy(m_settings.pluginDeveloperMode, m_settings.plugins);
-        m_pluginUpdates->setAutomatic(m_settings.autoUpdate);
+        m_pluginUpdates->setAutomatic(m_settings.pluginAutoUpdate);
         // A newer version that asks for permissions the user has not agreed to,
         // of a plugin that is on: told once per version, not over the settings
         // window (it shows them there).

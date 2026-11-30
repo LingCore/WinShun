@@ -1154,6 +1154,7 @@ private:
     QString m_mcpPipe; // StartOptions::mcpPipe; empty: the user's
     QString m_pluginRecoveryMessage;
     bool m_pluginRecoveryBusy = false;
+    int m_pluginsUpdatedAtStart = 0; // what PluginUpdates::prepare put in place, for the "updated" notice
     QString m_renderer; // the one in use; changing it takes a restart
     QString m_language; // resolved: zh or en
     QTranslator m_translator; // English; the source strings are Chinese

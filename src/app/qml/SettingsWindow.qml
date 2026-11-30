@@ -2380,14 +2380,27 @@ Window {
                 }
 
                 SettingRow {
-                    title: qsTr("自动更新")
-                    keywords: qsTr("升级;新版本;插件;update;plugin").split(";")
-                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示；插件每天检查一次，不要新权限的更新自动安装")
+                    title: qsTr("自动检查更新")
+                    keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
+                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示")
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.autoUpdate
                         onToggled: (on) => window.editor.autoUpdate = on
+                    }
+                }
+
+                SettingRow {
+                    objectName: "pluginAutoUpdateRow"
+                    title: qsTr("自动更新插件")
+                    keywords: qsTr("自动更新;升级;新版本;插件;update;plugin").split(";")
+                    description: qsTr("不要新权限的插件更新自动装上，Win顺 更新时一起更新；正在用的插件，等你离开电脑时再换")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.pluginAutoUpdate
+                        onToggled: (on) => window.editor.pluginAutoUpdate = on
                     }
                 }
 

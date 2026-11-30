@@ -513,7 +513,11 @@ struct Settings {
     QString uiStyle = QStringLiteral("fluent"); // fluent | brand | tactile | liquid: 界面风格 (Theme.style, themes/)
 
     // [Update]
-    bool autoUpdate = true; // look for new versions on GitHub (see Updater)
+    bool autoUpdate = true; // look for new versions of Win顺 now and then, and remind (see Updater)
+    // Plugin updates that ask for nothing new put in place by themselves, and
+    // taken along when Win顺 updates (PluginUpdates). Unset: as autoUpdate,
+    // which covered both before 0.56.0.
+    bool pluginAutoUpdate = true;
     bool usageReport = true; // once a day, this computer counted as a user (Updater::setReporting)
 
     // [Backup]

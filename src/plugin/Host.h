@@ -212,6 +212,11 @@ public:
         std::optional<Report> report; // what its resident process says of itself (winshun/status), while it runs
     };
     State state(const QString& id) const;
+    // Its resident process is up and doing nothing for anyone: no query,
+    // action, settings, request or AI call waiting on it, and not saying it
+    // is busy (winshun/status "busy"). Whether it shows a window is not
+    // looked at here. False when it is not running.
+    bool quiet(const QString& id) const;
     // A click on one of its report's buttons (the card's 暂停): the action
     // `actionId` with "trigger": "status", no command and no item. Only what
     // the report on show offers, and only while the process runs; a `notify`

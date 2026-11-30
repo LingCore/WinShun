@@ -115,7 +115,7 @@ Item {
                     Text {
                         objectName: "pluginNotesVersion"
                         width: parent.width
-                        text: dialog.waiting ? qsTr("%1 的更新内容 · 已经下载好，下次启动 Win顺 时换上").arg(dialog.about.version)
+                        text: dialog.waiting ? qsTr("%1 的更新内容 · 已经下载好，等你离开电脑时自动换上").arg(dialog.about.version)
                             : dialog.stage === "update" ? qsTr("%1 的更新内容 · 现在装的是 %2").arg(dialog.about.version).arg(dialog.about.installedVersion)
                             : qsTr("%1 的更新内容").arg(dialog.about.version ?? "")
                         textFormat: Text.PlainText

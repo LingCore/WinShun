@@ -2645,6 +2645,18 @@ void Host::shutdown(bool grace)
     failCommandCalls({}, u"Win顺 正在退出"_s);
 }
 
+bool Host::quiet(const QString& id) const
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return false;
+    const Plugin& p = *it->second;
+    const bool calls = std::ranges::any_of(m_commandCalls, [&id](const auto& call) { return call.second->pluginId == id; });
+    return p.phase == Plugin::Phase::Ready && !p.inflight && !p.pending && !p.waiting && p.actions.empty() && p.toolCalls.empty()
+        && p.settingsPending.empty() && p.settingsInFlight.empty() && p.runs.empty() && !(p.session && p.session->pending() > 0)
+        && !calls && !(p.report && p.report->tone == u"busy");
+}
+
 Host::State Host::state(const QString& id) const
 {
     State s;

@@ -12,6 +12,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -64,7 +65,8 @@ class Updater : public QObject {
     Q_PROPERTY(bool scoop READ scoop CONSTANT FINAL) // installed by Scoop: updated with `scoop update`
     Q_PROPERTY(bool scoopRuns READ scoopRuns CONSTANT FINAL) // ... and Win顺 can run it (not global, scoop found)
     Q_PROPERTY(QString scoopCommand READ scoopCommand CONSTANT FINAL) // "scoop update winshun"
-    // "", "downloading", "verifying", "installing" (Setup runs, or Win顺 is about to quit)
+    // "", "downloading", "verifying", "plugins" (the plugins coming along are
+    // still on their way), "installing" (Setup runs, or Win顺 is about to quit)
     Q_PROPERTY(QString installStage READ installStage NOTIFY installChanged FINAL)
     Q_PROPERTY(double installProgress READ installProgress NOTIFY installChanged FINAL) // 0..1 while downloading
     Q_PROPERTY(double downloadedMB READ downloadedMB NOTIFY installChanged FINAL)
@@ -110,6 +112,18 @@ public:
     // still due (usage::due). Off stops it; nothing more is sent.
     void setReporting(bool on);
 
+    // The plugins coming along with an update (PluginUpdates::follow, from
+    // installStarted()): while `pending` says they are still on their way,
+    // the package checked waits for pluginsReady() before it is put in
+    // place, kPluginWaitMs at most (what is not ready by then the new
+    // version fetches itself).
+    void setPluginsPending(std::function<bool()> pending);
+    void pluginsReady();
+    static constexpr int kPluginWaitMs = 60'000;
+    // At start, before afterStart(): how many plugins this start put in
+    // place that the last one kept aside, for the "updated" notice.
+    void setPluginsUpdated(int count) { m_pluginsUpdated = count; }
+
     // `manual`: the user asked, so a failure is reported and a newer version
     // is always shown (found()), even a skipped one.
     Q_INVOKABLE void check(bool manual);
@@ -134,9 +148,12 @@ signals:
     void found(bool manual);
     // After an update, at the next start: how it went (a tray notification).
     void notice(const QString& title, const QString& text);
+    // install() began to download `version` to put it in place (not for
+    // Scoop, which quits at once): the time for the plugins to come along.
+    void installStarted(const QString& version);
 
 private:
-    enum class Stage { Idle, Downloading, Verifying, Installing };
+    enum class Stage { Idle, Downloading, Verifying, Plugins, Installing };
     struct Job; // a download and check under way
     // What the check of a downloaded package found: nothing in `why` when it
     // is good. `blocked`: the trouble was on this computer (the file held,
@@ -158,6 +175,7 @@ private:
     void downloaded(const std::shared_ptr<Job>& job, const update::DownloadResult& result);
     void verified(const std::shared_ptr<Job>& job, const Verdict& verdict);
     void failBlocked();
+    void switchOver(); // the checked package of m_job put in place
     void runSetup(const std::shared_ptr<Job>& job);
     void runPortableSwap(const std::shared_ptr<Job>& job);
     void updateWithScoop();
@@ -184,6 +202,9 @@ private:
     QString m_installProblem;
     std::shared_ptr<Job> m_job;
     QTimer m_progressTimer; // the download's bytes, shown a few times a second
+    std::function<bool()> m_pluginsPending;
+    QTimer m_pluginWait; // kPluginWaitMs, in Stage::Plugins
+    int m_pluginsUpdated = 0;
     QTimer m_reportTimer; // the usage report's hourly look
     bool m_reporting = false; // a report on its way
     QVariantMap m_userCounts;

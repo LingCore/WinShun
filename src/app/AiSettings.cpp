@@ -1116,9 +1116,12 @@ std::vector<Entry> buildCatalog()
     }
 
     // ---- 常规 ----
-    add(boolean({"Update/Automatic", QT_TRANSLATE_NOOP("AiSettings", "自动更新"), "general", -1,
-                    "Checks for new versions of Win顺 now and then, and installs plugin updates that ask for no new permissions."},
+    add(boolean({"Update/Automatic", QT_TRANSLATE_NOOP("AiSettings", "自动检查更新"), "general", -1,
+                    "Checks for new versions of Win顺 at start and every 10 minutes, and says so in the tray. Installing stays the user's click."},
         &Settings::autoUpdate));
+    add(boolean({"Update/Plugins", QT_TRANSLATE_NOOP("AiSettings", "自动更新插件"), "general", -1,
+                    "Plugin updates that ask for no new permissions are installed by themselves (a running plugin's when the user is away and it is idle), and come along when Win顺 updates."},
+        &Settings::pluginAutoUpdate));
     add(boolean({"Update/UsageReport", QT_TRANSLATE_NOOP("AiSettings", "发送匿名统计"), "general", -1,
                     "Once a day tells lcstp.com that this computer still uses Win顺, to count the users: a one-way hash of the computer's ID, the version and the Windows version. No files or personal information."},
         &Settings::usageReport));

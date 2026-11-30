@@ -176,6 +176,25 @@ Updater::Updater(QObject* parent)
             emit installChanged();
         }
     });
+    m_pluginWait.setSingleShot(true);
+    m_pluginWait.setInterval(kPluginWaitMs);
+    connect(&m_pluginWait, &QTimer::timeout, this, [this] {
+        if (m_stage != Stage::Plugins)
+            return;
+        qInfo() << "Update: the plugins were not ready in time, the new version fetches the rest";
+        switchOver();
+    });
+}
+
+void Updater::setPluginsPending(std::function<bool()> pending)
+{
+    m_pluginsPending = std::move(pending);
+}
+
+void Updater::pluginsReady()
+{
+    if (m_stage == Stage::Plugins)
+        switchOver();
 }
 
 void Updater::afterStart()
@@ -227,6 +246,8 @@ QString Updater::installStage() const
         return u"downloading"_s;
     case Stage::Verifying:
         return u"verifying"_s;
+    case Stage::Plugins:
+        return u"plugins"_s;
     case Stage::Installing:
         return u"installing"_s;
     }
@@ -617,6 +638,9 @@ void Updater::install()
         }
     }
     m_job = job;
+    // Before the download: one that fails at once comes back to Idle after
+    // it, which is what lets the plugins go (installChanged).
+    emit installStarted(job->release.version);
     startDownload(job);
 }
 
@@ -819,6 +843,21 @@ void Updater::verified(const std::shared_ptr<Job>& job, const Verdict& verdict)
             fail(tr("下载的安装包没有通过检查（已删除），没有安装。请重试。"));
         return;
     }
+    // The plugins coming along, when still on their way: one restart for both.
+    if (m_pluginsPending && m_pluginsPending()) {
+        setStage(Stage::Plugins);
+        m_pluginWait.start();
+        return;
+    }
+    switchOver();
+}
+
+void Updater::switchOver()
+{
+    m_pluginWait.stop();
+    const std::shared_ptr<Job> job = m_job;
+    if (!job || job->cancel)
+        return;
     setStage(Stage::Installing);
     if (job->kind == update::Kind::Portable)
         runPortableSwap(job);
@@ -1081,7 +1120,9 @@ void Updater::reportLastUpdate()
     setPending({});
     const QString current = currentVersion();
     if (release::sameVersion(current, pending) || release::isNewer(current, pending))
-        emit notice(tr("Win顺 已更新到 %1").arg(current), tr("设置、索引和剪贴板记录都还在。"));
+        emit notice(tr("Win顺 已更新到 %1").arg(current),
+            m_pluginsUpdated > 0 ? tr("%n 个插件也一起更新了。设置、索引和剪贴板记录都还在。", "", m_pluginsUpdated)
+                                 : tr("设置、索引和剪贴板记录都还在。"));
     else {
         // What held the files, when that was why (GitHub #300): the log of the
         // Setup just run, not one left by an update long ago.
