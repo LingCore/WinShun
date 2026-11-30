@@ -3856,7 +3856,7 @@
     </message>
     <message>
         <source>插件库里的版本要更新的 Win顺</source>
-        <translation>The library&apos;s version needs a newer Win顺</translation>
+        <translation>The library&apos;s version needs a newer WinShun</translation>
     </message>
     <message>
         <source>插件包太大</source>
@@ -5382,7 +5382,7 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     </message>
     <message>
         <source>插件给搜索框加关键字命令，结果混进列表。它们用你的普通权限（要跟随 Win顺 管理员权限的，权限里会写明）；启用前会先列出权限，由你决定是否开启。</source>
-        <translation>Plugins add keyword commands to the search box and mix their results into the list. They run with your normal rights (one that follows Win顺&apos;s administrator rights says so in its permissions); review the permissions and choose which ones to enable.</translation>
+        <translation>Plugins add keyword commands to the search box and mix their results into the list. They run with your normal rights (one that follows WinShun&apos;s administrator rights says so in its permissions); review the permissions and choose which ones to enable.</translation>
     </message>
     <message>
         <source>收起</source>
@@ -6652,7 +6652,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>点一下桌面后直接打字，即可用 Win顺 搜索整台电脑</source>
-        <translation>Click the desktop and just type: Win顺 searches the whole PC</translation>
+        <translation>Click the desktop and just type: WinShun searches the whole PC</translation>
     </message>
     <message>
         <source>代替桌面自带的“按首字母跳到图标”；重命名图标时不受影响</source>
@@ -12276,27 +12276,27 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1，可以改按 %2。点这里去装上索引服务，%1 就也能用了。</source>
-        <translation>While it is in front, %1 does not reach Win顺; press %2 instead. Click to install the index service, and %1 works there too.</translation>
+        <translation>While it is in front, %1 does not reach WinShun; press %2 instead. Click to install the index service, and %1 works there too.</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1，可以改按 %2。点这里去更新索引服务，%1 就也能用了。</source>
-        <translation>While it is in front, %1 does not reach Win顺; press %2 instead. Click to update the index service, and %1 works there too.</translation>
+        <translation>While it is in front, %1 does not reach WinShun; press %2 instead. Click to update the index service, and %1 works there too.</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1，请改按 %2。</source>
-        <translation>While it is in front, %1 does not reach Win顺; press %2 instead.</translation>
+        <translation>While it is in front, %1 does not reach WinShun; press %2 instead.</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1。点这里去装上索引服务就好；也可以在设置里加一个快捷键。</source>
-        <translation>While it is in front, %1 does not reach Win顺. Click to install the index service, which fixes it; or add a shortcut in the settings.</translation>
+        <translation>While it is in front, %1 does not reach WinShun. Click to install the index service, which fixes it; or add a shortcut in the settings.</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1。点这里去更新索引服务就好；也可以在设置里加一个快捷键。</source>
-        <translation>While it is in front, %1 does not reach Win顺. Click to update the index service, which fixes it; or add a shortcut in the settings.</translation>
+        <translation>While it is in front, %1 does not reach WinShun. Click to update the index service, which fixes it; or add a shortcut in the settings.</translation>
     </message>
     <message>
         <source>它在最前面时，Win顺 收不到%1。点这里设一个快捷键（比如 Alt+Space），在它前面也能用。</source>
-        <translation>While it is in front, %1 does not reach Win顺. Click to set a shortcut (Alt+Space, say); that works in front of it too.</translation>
+        <translation>While it is in front, %1 does not reach WinShun. Click to set a shortcut (Alt+Space, say); that works in front of it too.</translation>
     </message>
     <message>
         <source>“%1”以管理员身份运行</source>
@@ -12460,7 +12460,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>%1 不再随 Win顺 自带，已经从插件库为你装上，设置照旧。</source>
-        <translation>%1 no longer comes with Win顺. It was installed for you from the plugin library, with your settings as they were.</translation>
+        <translation>%1 no longer comes with WinShun. It was installed for you from the plugin library, with your settings as they were.</translation>
     </message>
     <message>
         <source>Win顺 设置</source>
@@ -12496,11 +12496,11 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>Windows 不让 Win顺 用 Win+V，未修改</source>
-        <translation>Windows would not let Win顺 have Win+V, not changed</translation>
+        <translation>Windows would not let WinShun have Win+V, not changed</translation>
     </message>
     <message>
         <source>Windows 不让 Win顺 用 Win+S，未修改</source>
-        <translation>Windows would not let Win顺 have Win+S, not changed</translation>
+        <translation>Windows would not let WinShun have Win+S, not changed</translation>
     </message>
     <message>
         <source>没能把 Win+V 还给 Windows，未修改</source>
@@ -14170,7 +14170,7 @@ Content index: %5</translation>
     </message>
     <message>
         <source>这个窗口 Win顺 本来就认识，不用加规则</source>
-        <translation>Win顺 knows this window already: it needs no rule</translation>
+        <translation>WinShun knows this window already: it needs no rule</translation>
     </message>
     <message>
         <source>这个窗口里没找到能填路径的输入框（它可能是管理员权限的程序，或不支持辅助功能）</source>
@@ -16954,7 +16954,7 @@ Content index: %5</translation>
     </message>
     <message>
         <source>不运行自己的程序：Win顺 按它的清单打开网址、程序或文件夹，用你的普通权限，不是管理员</source>
-        <translation>Runs no program of its own: Win顺 opens the addresses, programs or folders its manifest names, with your normal rights, not as administrator</translation>
+        <translation>Runs no program of its own: WinShun opens the addresses, programs or folders its manifest names, with your normal rights, not as administrator</translation>
     </message>
     <message>
         <source>在严格沙箱里运行：低完整性，不是管理员，写不了你的文件（只能写它自己的数据文件夹）；内存上限 %1 MB</source>
@@ -17377,15 +17377,15 @@ Content index: %5</translation>
     </message>
     <message>
         <source>以普通用户权限运行；Win顺 以管理员身份运行时例外（见下）；内存上限 %1 MB</source>
-        <translation>Runs with your normal rights, except while Win顺 runs as administrator (see below); memory limit %1 MB</translation>
+        <translation>Runs with your normal rights, except while WinShun runs as administrator (see below); memory limit %1 MB</translation>
     </message>
     <message>
         <source>Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口</source>
-        <translation>While Win顺 runs as administrator, this plugin does too and can work with windows opened as administrator</translation>
+        <translation>While WinShun runs as administrator, this plugin does too and can work with windows opened as administrator</translation>
     </message>
     <message>
         <source>跟随 Win顺 的管理员权限</source>
-        <translation>Follow Win顺&apos;s administrator rights</translation>
+        <translation>Follow WinShun&apos;s administrator rights</translation>
     </message>
     <message>
         <source>以管理员身份运行</source>
