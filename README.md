@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.58.0**
+
+- 🧩 插件库**按安装量排序、分了类**，卡片上写着大约装了多少次；💬 本地模型选好 Qwen 就能**一键下载并开始对话**；🔑 插件和网页的**关键字在“文件”“文件夹”“内容”“应用”里也能用**。
+- 📂 “另存为”时搜索跳转可以**保留已填的文件名**（#525）；📸 长截图**自动滚动不再提前停下**（#523），贴图阴影的**四个角更柔和**（#524）；🧮 剪贴板里的公式画得更清楚。
+
+详见 [0.58.0 发布说明](docs/release-notes/v0.58.0.md)。
+
 **0.57.0**
 
 - ⏸️ 建内容索引可以**暂停、下次接着读**，也可以设成**只在电脑空闲时建立**；🤖 **本地模型**多了几个可选的模型，能**在浏览器里和它对话、给别的软件当接口**；🌐 翻译、按意思找**一点就用上本地模型**，没填密钥也能离线翻译。
@@ -223,15 +230,8 @@ winget install LingCore.WinShun
 - 📄 **刚保存的文件按内容几秒就能搜到**，Word 那样改名保存的也一样；🚀 第一次**建索引更快、更省内存**，闲着时少写盘；⏱️ “打开即直达”可以**设延迟**（感谢 hhuimie 的 PR #511）。
 - 🛠️ **修复** 粘贴某些程序复制的文字时 Win顺 闪退（#513）；窗口置顶的列表只剩一个窗口。
 
-详见 [0.55.0 发布说明](docs/release-notes/v0.55.0.md)。
+详见 [0.55.0 发布说明](docs/release-notes/v0.55.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
-**0.54.0**
-
-- 🔤 字母直达可以设成**一打开就有字母**：搜索框、剪贴板、对话框旁的搜索栏分别打开（感谢 hhuimie 的 PR #508）；⭐ 收藏显示成图标时**最多显示几行**可以自己定。
-- 🗄️ **恢复备份时选恢复哪些**，插件的**密码和密钥也能加密备份**；☁️ 云备份能在搜索框里查看、恢复、下载、删除云端的备份（#502）；🌐 翻译插件默认用**免费的智谱 GLM**，填个免费密钥就能用。
-- 🛠️ **修复** 150% 这类缩放下，按下截图的一瞬间画面变模糊（#510）。
-
-详见 [0.54.0 发布说明](docs/release-notes/v0.54.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -485,6 +485,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.58.0**
+
+- 🧩 The plugin library lists **the most installed first, by category**, with about how many installs on each card; 💬 choose Qwen and the local model **downloads and starts a chat in one click**; 🔑 plugin and site **keywords work in Files, Folders, Contents and Apps** too.
+- 📂 The search beside a Save dialog can **go to a file's folder and keep the name you typed** (#525); 📸 long screenshots' **auto-scroll no longer stops early** (#523), and pin shadows have **softer corners** (#524); 🧮 formulas in the clipboard list are drawn clearly.
+
+See the [0.58.0 release notes](docs/release-notes/v0.58.0.md).
+
 **0.57.0**
 
 - ⏸️ The content index can be **paused and picks up where it stopped**, or **built only while the PC is idle**; 🤖 **Local model** has more models to choose, and you can **chat with it in the browser or give its address to other programs**; 🌐 Translate and Search by meaning **use the local model in one click**, translating offline with no key.
@@ -506,15 +513,8 @@ See the [0.56.0 release notes](docs/release-notes/v0.56.0.md).
 - 📄 **Just-saved files are found by their text within seconds**, saved Word's way by a rename too; 🚀 the **first index builds faster with less memory**, and an idle PC writes less; ⏱️ letters on open can **wait a moment** (thanks to hhuimie's PR #511).
 - 🛠️ **Fixed** a crash when pasting text some programs copy (#513); Always on top listing just one window.
 
-See the [0.55.0 release notes](docs/release-notes/v0.55.0.md).
+See the [0.55.0 release notes](docs/release-notes/v0.55.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
-**0.54.0**
-
-- 🔤 Letter jump can **show the letters as a window opens**: the search box, the clipboard and the bar beside file dialogs, each on its own (thanks to hhuimie's PR #508); ⭐ choose **how many lines of favorite icons** show.
-- 🗄️ **Choose what to restore** from a backup, and **back up the plugins' passwords and keys**, encrypted; ☁️ Cloud backup lists, restores, saves and removes the cloud's backups from the search box (#502); 🌐 Translate starts with **Zhipu GLM's free model**, a free key away.
-- 🛠️ **Fixed** the screen going soft the moment a capture began at scales such as 150 % (#510).
-
-See the [0.54.0 release notes](docs/release-notes/v0.54.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
