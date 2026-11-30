@@ -24,9 +24,12 @@
     "hint": {"zh": "回车打开设置", "en": "Enter opens the settings"}
   }],
   "settings": [
-    {"key": "model", "type": "choice", "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "翻译、AI 词典、对话用它。推荐的模型选好后在上面点“下载”（从 ModelScope 下载，国内快），下好后断网也能用", "en": "Translation, the AI dictionary and chat use it. For a recommended one click Download above (from ModelScope); it works offline from then on"}, "options": [
+    {"key": "model", "type": "choice", "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "翻译、AI 词典、对话用它。越大越聪明，也越慢、越占内存，拿不准就用推荐的。选好后在上面点“下载”（从 ModelScope 下载，国内快），下好后断网也能用；换下来的模型在搜索框输入 llm 可以删除", "en": "Translation, the AI dictionary and chat use it. The larger, the smarter, and the slower and hungrier: when unsure, the recommended one. Click Download above (from ModelScope); it works offline from then on. A model switched from can be removed under llm in the search box"}, "options": [
       {"value": "qwen3.5-2b", "title": {"zh": "Qwen3.5 2B（推荐：翻译、词典、对话都行，1.2 GB）", "en": "Qwen3.5 2B (recommended: translates, explains words, chats; 1.2 GB)"}},
+      {"value": "qwen3.5-4b", "title": {"zh": "Qwen3.5 4B（更聪明，慢一些，2.6 GB）", "en": "Qwen3.5 4B (smarter, a little slower; 2.6 GB)"}},
+      {"value": "qwen3.5-9b", "title": {"zh": "Qwen3.5 9B（最聪明，5.3 GB，最好有 8 GB 显存的显卡）", "en": "Qwen3.5 9B (smartest; 5.3 GB, best with an 8 GB GPU)"}},
       {"value": "hy-mt1.5-1.8b", "title": {"zh": "混元 HY-MT1.5 1.8B（只会翻译，不能查词典、对话，1.1 GB）", "en": "HY-MT1.5 1.8B (translation only: no dictionary, no chat; 1.1 GB)"}},
+      {"value": "hy-mt1.5-7b", "title": {"zh": "混元 HY-MT1.5 7B（只会翻译，译得更好，4.3 GB，最好有显卡）", "en": "HY-MT1.5 7B (translation only, better at it; 4.3 GB, best with a GPU)"}},
       {"value": "file", "title": {"zh": "自己的模型文件（.gguf）", "en": "My own model file (.gguf)"}}
     ], "default": "qwen3.5-2b"},
     {"key": "modelFile", "type": "file", "extensions": ["gguf"], "showWhen": {"model": ["file"]}, "title": {"zh": "模型文件（.gguf）", "en": "Model file (.gguf)"}, "hint": {"zh": "要对话模型（文件名常带 Instruct、Chat 或 it），2B–8B、Q4_K_M 的较合适；mmproj 文件不行，嵌入模型选到下面的“嵌入模型文件”里", "en": "A chat model (Instruct, Chat or it in the name); 2B–8B at Q4_K_M suits most PCs. Not an mmproj file; an embedding model goes under Embedding model file below"}},
@@ -34,10 +37,11 @@
       {"value": "auto", "title": {"zh": "有显卡就用（更快）", "en": "Use it when there is one (faster)"}},
       {"value": "off", "title": {"zh": "只用 CPU", "en": "The CPU only"}}
     ], "default": "auto"},
-    {"key": "idleMinutes", "type": "number", "title": {"zh": "空闲多久释放内存", "en": "Free the memory after"}, "hint": {"zh": "模型加载后要占 1–2 GB 内存，这么久没用到就释放；下次用到时再加载，要几秒", "en": "A loaded model takes 1–2 GB of memory: it is let go of after this long unused, and loaded again (a few seconds) when needed"}, "min": 1, "max": 60, "step": 1, "unit": {"zh": "分钟", "en": "min"}, "default": 5},
+    {"key": "idleMinutes", "type": "number", "title": {"zh": "空闲多久释放内存", "en": "Free the memory after"}, "hint": {"zh": "模型加载后要占内存（推荐的约 1–2 GB，大的 3–7 GB），这么久没用到就释放；下次用到时再加载，要几秒", "en": "A loaded model takes memory (the recommended ones 1–2 GB, the large ones 3–7 GB): it is let go of after this long unused, and loaded again (a few seconds) when needed"}, "min": 1, "max": 60, "step": 1, "unit": {"zh": "分钟", "en": "min"}, "default": 5},
     {"key": "port", "type": "number", "title": {"zh": "本机接口端口", "en": "Local API port"}, "hint": {"zh": "别的软件填 http://127.0.0.1:端口/v1（OpenAI 兼容，模型名随意，不用密钥；上面的“复制接口地址”直接复制），只有本机能连。一般不用改：“翻译”和“按意思找”只连默认的 39281", "en": "Other programs use http://127.0.0.1:<port>/v1 (OpenAI-compatible, any model name, no key; Copy API address above copies it); only this computer can connect. Best left alone: Translate and Search by meaning use only the default 39281"}, "min": 1024, "default": 39281},
-    {"key": "embedModel", "type": "choice", "title": {"zh": "嵌入模型（只有“按意思找”用）", "en": "Embedding model (Search by meaning only)"}, "hint": {"zh": "“按意思找”选“本地模型”时用它，建索引和查找都在本机算，不上传；要用时上面会出现“下载嵌入模型”。只用翻译、对话的话不用管", "en": "For Search by meaning on Local model: indexing and searching are computed on this PC, nothing uploaded; Download embedding model appears above once it is wanted. Not needed for translation or chat"}, "options": [
-      {"value": "qwen3-embedding-0.6b", "title": {"zh": "Qwen3-Embedding 0.6B（多语言，610 MB）", "en": "Qwen3-Embedding 0.6B (multilingual, 610 MB)"}},
+    {"key": "embedModel", "type": "choice", "title": {"zh": "嵌入模型（只有“按意思找”用）", "en": "Embedding model (Search by meaning only)"}, "hint": {"zh": "“按意思找”选“本地模型”时用它，建索引和查找都在本机算，不上传；要用时上面会出现“下载嵌入模型”。换了模型，“按意思找”要重新建索引。只用翻译、对话的话不用管", "en": "For Search by meaning on Local model: indexing and searching are computed on this PC, nothing uploaded; Download embedding model appears above once it is wanted. Another model means building the index again. Not needed for translation or chat"}, "options": [
+      {"value": "qwen3-embedding-0.6b", "title": {"zh": "Qwen3-Embedding 0.6B（推荐，多语言，610 MB）", "en": "Qwen3-Embedding 0.6B (recommended, multilingual; 610 MB)"}},
+      {"value": "qwen3-embedding-4b", "title": {"zh": "Qwen3-Embedding 4B（找得更准，建索引慢得多，2.3 GB）", "en": "Qwen3-Embedding 4B (finds better, indexes much slower; 2.3 GB)"}},
       {"value": "file", "title": {"zh": "自己的模型文件（.gguf）", "en": "My own model file (.gguf)"}}
     ], "default": "qwen3-embedding-0.6b"},
     {"key": "embedFile", "type": "file", "extensions": ["gguf"], "showWhen": {"embedModel": ["file"]}, "title": {"zh": "嵌入模型文件（.gguf）", "en": "Embedding model file (.gguf)"}, "hint": {"zh": "要嵌入模型，比如 bge-m3、Qwen3-Embedding；换了模型，“按意思找”会重新建索引", "en": "An embedding model such as bge-m3 or Qwen3-Embedding; after a change Search by meaning builds its index again"}}

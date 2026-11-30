@@ -19,7 +19,10 @@ namespace {
 // Pinned to the revision (the commit on ModelScope) the size and the SHA-256
 // were read from: a model re-uploaded under the same name would fail the check
 // instead of being taken. www.modelscope.cn answers with a redirect to its CDN,
-// which serves ranges (a download goes on where it stopped).
+// which serves ranges (a download goes on where it stopped). Q4_K_M for the
+// models that chat (Q8_0 for the small embedding one): each a size up from
+// the last, the larger ones for a PC with a GPU; the manifest's choices say
+// what each costs, in this order.
 constexpr std::array kRecommended {
     Recommended {
         "qwen3.5-2b",
@@ -28,6 +31,24 @@ constexpr std::array kRecommended {
         "https://www.modelscope.cn/models/unsloth/Qwen3.5-2B-GGUF/resolve/90057e31161eb95cc0bc1413c4f53b44de9b49c8/Qwen3.5-2B-Q4_K_M.gguf",
         1280835840,
         "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        false,
+    },
+    Recommended {
+        "qwen3.5-4b",
+        "Qwen3.5 4B",
+        "Qwen3.5-4B-Q4_K_M.gguf",
+        "https://www.modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/167b4afc359863325cb4164418c715421b4e9118/Qwen3.5-4B-Q4_K_M.gguf",
+        2740937888,
+        "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        false,
+    },
+    Recommended {
+        "qwen3.5-9b",
+        "Qwen3.5 9B",
+        "Qwen3.5-9B-Q4_K_M.gguf",
+        "https://www.modelscope.cn/models/unsloth/Qwen3.5-9B-GGUF/resolve/ae90f0d1c1be2b9250b0ef68265615f6fe3c777b/Qwen3.5-9B-Q4_K_M.gguf",
+        5680522464,
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         false,
     },
     Recommended {
@@ -40,12 +61,31 @@ constexpr std::array kRecommended {
         true,
     },
     Recommended {
+        "hy-mt1.5-7b",
+        "HY-MT1.5 7B",
+        "HY-MT1.5-7B-Q4_K_M.gguf",
+        "https://www.modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-7B-GGUF/resolve/c0147b6110d5f21645fd3f4059c43b2517591337/HY-MT1.5-7B-Q4_K_M.gguf",
+        4624649312,
+        "fc87637e4dd29547811a28170770c2ac17725fb7690b7c4aafa4f463c3e77568",
+        true,
+    },
+    Recommended {
         "qwen3-embedding-0.6b",
         "Qwen3-Embedding 0.6B",
         "Qwen3-Embedding-0.6B-Q8_0.gguf",
         "https://www.modelscope.cn/models/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/a6804f0dece24ece939f52ffa3316fd650ca1839/Qwen3-Embedding-0.6B-Q8_0.gguf",
         639150592,
         "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+        false,
+        true,
+    },
+    Recommended {
+        "qwen3-embedding-4b",
+        "Qwen3-Embedding 4B",
+        "Qwen3-Embedding-4B-Q4_K_M.gguf",
+        "https://www.modelscope.cn/models/Qwen/Qwen3-Embedding-4B-GGUF/resolve/fd1006853609e19b108df3bdf467361fda0a44b9/Qwen3-Embedding-4B-Q4_K_M.gguf",
+        2496703776,
+        "2b0cf8f17b4c723c27303015383c27ec4bf2d8314bb677d05e920dd70bb0f16b",
         false,
         true,
     },
@@ -175,6 +215,42 @@ bool translationOnlyName(std::string_view name)
     std::string lower(name);
     std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return lower.find("hy-mt") != std::string::npos || lower.find("hunyuan-mt") != std::string::npos;
+}
+
+std::vector<Leftover> leftovers(const std::filesystem::path& folder, std::span<const std::string> inUse)
+{
+    std::vector<Leftover> found;
+    for (const Recommended& r : kRecommended) {
+        if (std::ranges::find(inUse, r.id) != inUse.end())
+            continue;
+        Leftover leftover {&r};
+        const std::wstring name(r.file.begin(), r.file.end()); // ASCII
+        for (const wchar_t* tail : {L"", L".part", L".part.map", L".part.map.tmp"}) {
+            const std::filesystem::path file = folder / (name + tail);
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(file, ec))
+                continue;
+            DWORD high = 0;
+            const DWORD low = ::GetCompressedFileSizeW(file.c_str(), &high); // a sparse file: its clusters
+            if (low != INVALID_FILE_SIZE || ::GetLastError() == NO_ERROR)
+                leftover.bytes += (static_cast<std::uint64_t>(high) << 32) | low;
+            leftover.files.push_back(file);
+        }
+        if (!leftover.files.empty())
+            found.push_back(std::move(leftover));
+    }
+    return found;
+}
+
+bool removeLeftover(const Leftover& leftover)
+{
+    bool all = true;
+    for (const std::filesystem::path& file : leftover.files) {
+        std::error_code ec;
+        if (!std::filesystem::remove(file, ec) && ec)
+            all = false;
+    }
+    return all;
 }
 
 ModelInfo readModel(const std::filesystem::path& file, bool chinese)

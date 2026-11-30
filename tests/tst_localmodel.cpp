@@ -19,6 +19,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <bcrypt.h>
+#include <winioctl.h>
 
 #include <atomic>
 #include <cstring>
@@ -454,6 +455,8 @@ private slots:
             QVERIFY(r.file.ends_with(".gguf"));
             QCOMPARE(r.sha256.size(), std::size_t(64));
             QVERIFY(r.size > (500ull << 20));
+            // The translation plugin tells a translation model by its name.
+            QCOMPARE(r.translationOnly, lm::translationOnlyName(r.id));
         }
         for (const int kind : {0, 1}) {
             expected[kind].emplace_back("file");
@@ -463,10 +466,68 @@ private slots:
         // The translation models offer no chat page: the recommended one by
         // the catalog, one's own by its name.
         QVERIFY(lm::findRecommended("hy-mt1.5-1.8b")->translationOnly);
+        QVERIFY(lm::findRecommended("hy-mt1.5-7b")->translationOnly);
         QVERIFY(!lm::findRecommended("qwen3.5-2b")->translationOnly);
+        QVERIFY(!lm::findRecommended("qwen3.5-9b")->translationOnly);
+        QVERIFY(lm::findRecommended("qwen3-embedding-4b")->embedding);
         QVERIFY(lm::translationOnlyName("HY-MT1.5-7B-Q4_K_M"));
         QVERIFY(lm::translationOnlyName("hunyuan-mt-7b"));
         QVERIFY(!lm::translationOnlyName("qwen3.5-2b-instruct"));
+    }
+
+    // 删除没在用的模型: the recommended models' files (whole or partly
+    // downloaded) other than the ones in use, and nothing else; a sparse
+    // .part counts what came, not its size.
+    void leftoversAreTheModelsNotInUse()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::filesystem::path folder = pathOf(dir.path());
+        const auto write = [&](const std::wstring& name, std::size_t bytes) {
+            std::ofstream(folder / name, std::ios::binary) << std::string(bytes, 'x');
+        };
+        write(L"Qwen3.5-2B-Q4_K_M.gguf", 10); // in use
+        write(L"Qwen3-Embedding-0.6B-Q8_0.gguf", 10); // in use
+        write(L"Qwen3.5-4B-Q4_K_M.gguf", 4096);
+        write(L"HY-MT1.5-7B-Q4_K_M.gguf.part.map", 100);
+        write(L"mine.gguf", 10); // the user's own: never
+        // A .part of 1 GB with nothing in it yet: sparse, as a download leaves it.
+        const std::filesystem::path part = folder / L"HY-MT1.5-7B-Q4_K_M.gguf.part";
+        {
+            const HANDLE file = ::CreateFileW(part.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            QVERIFY(file != INVALID_HANDLE_VALUE);
+            DWORD returned = 0;
+            QVERIFY(::DeviceIoControl(file, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr));
+            LARGE_INTEGER size {};
+            size.QuadPart = 1ll << 30;
+            QVERIFY(::SetFilePointerEx(file, size, nullptr, FILE_BEGIN) && ::SetEndOfFile(file));
+            ::CloseHandle(file);
+        }
+        const std::vector<std::string> inUse {"qwen3.5-2b", "qwen3-embedding-0.6b"};
+        const std::vector<lm::Leftover> found = lm::leftovers(folder, inUse);
+        QCOMPARE(found.size(), std::size_t(2));
+        QCOMPARE(std::string(found[0].model->id), std::string("qwen3.5-4b"));
+        QCOMPARE(found[0].files.size(), std::size_t(1));
+        QCOMPARE(found[0].bytes, std::uint64_t(4096));
+        QCOMPARE(std::string(found[1].model->id), std::string("hy-mt1.5-7b"));
+        QCOMPARE(found[1].files.size(), std::size_t(2));
+        QVERIFY2(found[1].bytes < (1ull << 20), std::to_string(found[1].bytes).c_str()); // the sparse .part: its clusters
+
+        for (const lm::Leftover& l : found)
+            QVERIFY(lm::removeLeftover(l));
+        QVERIFY(lm::leftovers(folder, inUse).empty());
+        for (const wchar_t* kept : {L"Qwen3.5-2B-Q4_K_M.gguf", L"Qwen3-Embedding-0.6B-Q8_0.gguf", L"mine.gguf"})
+            QVERIFY(std::filesystem::exists(folder / kept));
+
+        // A file held open (a model loaded) stays, and says so.
+        write(L"Qwen3.5-9B-Q4_K_M.gguf", 10);
+        const std::vector<lm::Leftover> held = lm::leftovers(folder, inUse);
+        QCOMPARE(held.size(), std::size_t(1));
+        const HANDLE open = ::CreateFileW((folder / L"Qwen3.5-9B-Q4_K_M.gguf").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(open != INVALID_HANDLE_VALUE);
+        QVERIFY(!lm::removeLeftover(held[0]));
+        ::CloseHandle(open);
+        QVERIFY(lm::removeLeftover(held[0]));
     }
 
     void launchArguments()

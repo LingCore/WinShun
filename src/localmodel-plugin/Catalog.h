@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace lm {
 
@@ -39,6 +40,20 @@ const Recommended* findRecommended(std::string_view id);
 // A file of the user's own that is a translation model by its name
 // (Tencent's HY-MT, Hunyuan-MT): translation, and no chat page.
 bool translationOnlyName(std::string_view name);
+
+// A recommended model's files in the models folder, whole or partly
+// downloaded, while another one is chosen: 删除没在用的模型 takes them away.
+struct Leftover {
+    const Recommended* model = nullptr;
+    std::vector<std::filesystem::path> files; // the .gguf, its .part, .part.map, .part.map.tmp
+    std::uint64_t bytes = 0; // what they take on the disk (a sparse .part: what came)
+};
+
+// The recommended models with files in `folder` that are none of `inUse`
+// (the chosen ones, the one downloading), in the catalog's order.
+std::vector<Leftover> leftovers(const std::filesystem::path& folder, std::span<const std::string> inUse);
+// Takes its files away; false when one stays (a model loaded holds its file).
+bool removeLeftover(const Leftover& leftover);
 
 // What a model file says about itself.
 struct ModelInfo {

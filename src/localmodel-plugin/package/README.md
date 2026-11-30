@@ -14,15 +14,20 @@
 
 | 模型 | 大小 | 适合 |
 |---|---|---|
-| Qwen3.5 2B（默认，推荐） | 1.2 GB | 翻译、AI 词典、对话都行 |
+| Qwen3.5 2B（默认，推荐） | 1.2 GB | 翻译、AI 词典、对话都行，哪台电脑都跑得动 |
+| Qwen3.5 4B（1.1.0） | 2.6 GB | 更聪明，慢一些 |
+| Qwen3.5 9B（1.1.0） | 5.3 GB | 最聪明，最好有 8 GB 显存的显卡 |
 | 腾讯混元 HY-MT1.5 1.8B | 1.1 GB | 只会翻译（33 种语言），不能查词典、对话 |
+| 腾讯混元 HY-MT1.5 7B（1.1.0） | 4.3 GB | 只会翻译，译得更好，最好有显卡 |
 | 自己的模型文件 | — | 任何 llama.cpp 能用的对话模型（.gguf） |
+
+选的模型对这台电脑的内存来说太大时（加载后剩不到四成内存），下载前卡片上会提醒。换下来的模型留在硬盘上，换回去不用再下；不要了就输入 `llm `，选“删除没在用的模型”（1.1.0），没下完的部分也一起删掉。卡片上会写没在用的模型还占多少空间。模型正被加载着时删不掉，先点“释放内存”。
 
 自己的模型：模型选“自己的模型文件”，下面才出现“模型文件”，在那里选 .gguf（文件名带 HY-MT 或 Hunyuan-MT 的当作只会翻译）。LM Studio 下好的模型在它的模型文件夹里（默认 `%USERPROFILE%\.lmstudio\models`）。要对话模型（文件名常带 Instruct、Chat 或 it），2B–8B、Q4_K_M 的最合适；mmproj（多模态的视觉部分）和 LoRA 适配器不行，嵌入模型要选到“嵌入模型文件”里，选错了卡片会直接说明。已经在用 Ollama 的话，也可以不装这个插件：在“翻译”里选“OpenAI 兼容”，接口地址填 `http://127.0.0.1:11434/v1`，模型填 Ollama 里的名字，不用密钥。
 
 **按意思找也能离线**
 
-“按意思找”插件（1.1.0）把“模型服务”选成“本地模型（离线）”，建索引和查找就都在本机算，文档的文字不上传。它用的是另一个模型，嵌入模型（把文字变成向量）：默认 Qwen3-Embedding 0.6B（610 MB，多语言）。“按意思找”第一次要用时，这张卡片上会多出“下载嵌入模型”；也可以输入 `llm ` 直接下载。“按意思找”1.3.0 起，还没选模型服务时它的卡片和 `?` 的提示行都有“用本地模型”，点一下就选好；还缺嵌入模型时它的卡片上有“打开本地模型”，直接到这里。只用翻译的话看不到它，也不用下载。
+“按意思找”插件（1.1.0）把“模型服务”选成“本地模型（离线）”，建索引和查找就都在本机算，文档的文字不上传。它用的是另一个模型，嵌入模型（把文字变成向量）：默认 Qwen3-Embedding 0.6B（610 MB，多语言）；要找得更准可以选 Qwen3-Embedding 4B（2.3 GB，1.1.0），建索引会慢得多，最好有显卡。“按意思找”第一次要用时，这张卡片上会多出“下载嵌入模型”；也可以输入 `llm ` 直接下载。“按意思找”1.3.0 起，还没选模型服务时它的卡片和 `?` 的提示行都有“用本地模型”，点一下就选好；还缺嵌入模型时它的卡片上有“打开本地模型”，直接到这里。只用翻译的话看不到它，也不用下载。
 
 - 对话模型和嵌入模型各用各的：谁被用到才加载谁，各自空闲后释放。Qwen3-Embedding 0.6B 加载后约占 1.4 GB。
 - 自己的嵌入模型：设置最下面“嵌入模型”选“自己的模型文件”，在“嵌入模型文件”里选 .gguf（比如 bge-m3）。换了嵌入模型，“按意思找”会重新建索引（不同模型的向量不能比）。
@@ -45,8 +50,8 @@
 **许可**
 
 - llama.cpp：MIT，见 `licenses\llama.cpp.txt`；LLVM OpenMP：Apache 2.0 with LLVM exception，见 `licenses\llvm-openmp.txt`。
-- Qwen3.5 2B、Qwen3-Embedding 0.6B：Apache 2.0。
-- HY-MT1.5 1.8B：腾讯混元社区许可协议，不适用于欧盟、英国和韩国境内。
+- Qwen3.5（2B、4B、9B）、Qwen3-Embedding（0.6B、4B）：Apache 2.0。
+- HY-MT1.5（1.8B、7B）：腾讯混元社区许可协议，不适用于欧盟、英国和韩国境内。
 - 自己导入的模型按它自己的许可使用。
 
 ## English
@@ -58,7 +63,7 @@ Runs an AI model on this computer: no network needed, and the text you translate
 3. Chat with it (1.1.0) on the card opens the chat page in the browser; Copy API address (1.1.0, WinShun 0.57.0; also under `llm `) puts `http://127.0.0.1:39281/v1` on the clipboard for other programs: any model name, no key.
 4. Type `llm ` in the search box for its state, Download, Free memory, chat and the API address; Enter opens the card.
 
-Models: Qwen3.5 2B (default, recommended: translation, dictionary and chat), Tencent HY-MT1.5 1.8B (1.1 GB, translation only, 33 languages: no dictionary, no chat), or a .gguf chat model of your own (LM Studio keeps them in `%USERPROFILE%\.lmstudio\models`; 2B–8B at Q4_K_M suits most PCs; mmproj files and LoRA adapters are refused with a reason). Search by meaning (1.1.0) works offline too: set its model service to Local model, and indexing and searching are computed here by a second model, an embedding model: Qwen3-Embedding 0.6B (610 MB, multilingual; about 1.4 GB loaded), offered as Download embedding model on the card once Search by meaning first asks for it (or under `llm `), or a .gguf of your own (bge-m3…) under Embedding model at the bottom of the settings. Each model loads when it is used and is let go of when idle; a change of embedding model makes Search by meaning build its index again. Ollama users can skip this plugin: set Translate to OpenAI-compatible with `http://127.0.0.1:11434/v1`, the Ollama model's name and no key.
+Models: Qwen3.5 2B (default, recommended: translation, dictionary and chat; any PC runs it), Qwen3.5 4B (1.1.0; 2.6 GB, smarter, a little slower), Qwen3.5 9B (1.1.0; 5.3 GB, smartest, best with an 8 GB GPU), Tencent HY-MT1.5 1.8B (1.1 GB, translation only, 33 languages: no dictionary, no chat), HY-MT1.5 7B (1.1.0; 4.3 GB, translation only and better at it, best with a GPU), or a .gguf chat model of your own (LM Studio keeps them in `%USERPROFILE%\.lmstudio\models`; 2B–8B at Q4_K_M suits most PCs; mmproj files and LoRA adapters are refused with a reason). Search by meaning (1.1.0) works offline too: set its model service to Local model, and indexing and searching are computed here by a second model, an embedding model: Qwen3-Embedding 0.6B (610 MB, multilingual; about 1.4 GB loaded) or 4B (1.1.0; 2.3 GB, finds better, indexes much slower), offered as Download embedding model on the card once Search by meaning first asks for it (or under `llm `), or a .gguf of your own (bge-m3…) under Embedding model at the bottom of the settings. Each model loads when it is used and is let go of when idle; a change of embedding model makes Search by meaning build its index again. Before a download, the card warns when the model would leave this PC too little memory. A model switched from stays on the disk, so switching back needs no download; Remove the models not in use under `llm ` (1.1.0) takes them away, parts of downloads too, and the card says how much room they take. Ollama users can skip this plugin: set Translate to OpenAI-compatible with `http://127.0.0.1:11434/v1`, the Ollama model's name and no key.
 
 GPU: by default any NVIDIA, AMD or Intel GPU (Vulkan, part of the graphics driver); fewer layers on the GPU when its memory is short, the CPU when that fails, and the card says which. The CPU is fine too (about half a second a sentence with the default model). The model loads when first needed (a few seconds) and is let go of after 5 idle minutes (Free memory does it at once); loaded it takes 1–2 GB. A model in video memory counts towards the process's memory on Windows too. The plugin may use up to 16 GB, so model files up to about 12 GB.
 
@@ -66,4 +71,4 @@ Local API: `http://127.0.0.1:39281/v1`, OpenAI-compatible (chat completions and 
 
 Only Download goes online (ModelScope). Logs hold loading, device, timing and errors, never the text or the answers.
 
-Licenses: llama.cpp MIT (`licenses\llama.cpp.txt`), LLVM OpenMP Apache 2.0 with LLVM exception (`licenses\llvm-openmp.txt`), Qwen3.5 and Qwen3-Embedding Apache 2.0, HY-MT1.5 under the Tencent Hunyuan Community License (not for use in the EU, the UK or South Korea); your own models under their own licenses.
+Licenses: llama.cpp MIT (`licenses\llama.cpp.txt`), LLVM OpenMP Apache 2.0 with LLVM exception (`licenses\llvm-openmp.txt`), Qwen3.5 (2B, 4B, 9B) and Qwen3-Embedding (0.6B, 4B) Apache 2.0, HY-MT1.5 under the Tencent Hunyuan Community License (not for use in the EU, the UK or South Korea); your own models under their own licenses.
