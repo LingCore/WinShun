@@ -31,6 +31,14 @@
 // wrong answer either way runs confirmed bytes elevated or the user's bytes
 // with normal rights, never the user's bytes elevated.
 //
+// A plugin that came with Win顺 (in <Win顺's folder>\plugins: winshun.kill)
+// needs no copy: that folder is the one the elevated Win顺 and its runner
+// run from already, so whoever can change it can change them (in Program
+// Files, administrators alone; a portable copy's folder decides what its
+// elevated Win顺 runs anyway). It runs elevated from there, nothing to
+// confirm, and an update bringing a new version of it leaves nothing stale
+// (Host::lookElevation, GitHub #517).
+//
 // Every folder of the store is opened without following a link, must not
 // be one, must be owned by administrators (or SYSTEM) and let no one else
 // change it; nothing found otherwise is repaired or adopted. The folders
@@ -107,10 +115,12 @@ bool hasRecord(const Store& store, const QString& id, const QString& pluginDir);
 // does it the next time Win顺 runs elevated).
 void forget(const Store& store, const QString& id, const QString& pluginDir);
 // The copies of plugins no longer installed (`installed` says which are),
-// removed. How many.
+// removed. How many. A plugin's folder holding a TEMP alone (tempDir) is
+// emptied too, not counted.
 int sweep(const Store& store, const std::function<bool(const QString& id, const QString& pluginDir)>& installed);
 // A temporary folder of the plugin's own in the store (TEMP and TMP of its
-// elevated process); empty when there is none to be had.
+// elevated process), made with the folders above it when missing (one that
+// came with Win顺 has no copy there); empty when there is none to be had.
 QString tempDir(const Store& store, const QString& id, const QString& pluginDir);
 
 // What a plugin's start comes to.

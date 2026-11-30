@@ -1807,6 +1807,17 @@ add_test(NAME tst_bookmarks COMMAND tst_bookmarks)
 set_tests_properties(tst_bookmarks PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# winshun.kill's processes (src/kill-plugin/Processes, GitHub #517), built in
+# again: which are listed for the words typed, what a row says, and ending one
+# or a tree of processes the test starts itself (in a job ended with it).
+qt_add_executable(tst_kill tst_kill.cpp ${PROJECT_SOURCE_DIR}/src/kill-plugin/Processes.cpp)
+target_include_directories(tst_kill PRIVATE ${PROJECT_SOURCE_DIR}/src/kill-plugin)
+target_link_libraries(tst_kill PRIVATE winshun_options Qt6::Test ntdll dwmapi version)
+set_target_properties(tst_kill PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_kill COMMAND tst_kill)
+set_tests_properties(tst_kill PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # winshun.translate's logic (src/translate-plugin/Translate), built in again:
 # the target language, the DeepL and chat requests, reading the answers and
 # the services' errors, and the rows in both languages; the production HTTP

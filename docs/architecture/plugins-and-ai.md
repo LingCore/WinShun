@@ -66,7 +66,7 @@
 | 插件 ID | 源码目录 | 二进制 / 入口 | 分发与运行模式 | 核心职责与要点 |
 |---|---|---|---|---|
 | `winshun.go` | `plugins/winshun.go` | 无（零代码） | 随包 · 宿主内 | 快捷跳转示例，支持 `%VAR%` 展开 |
-| `winshun.kill` | `plugins/winshun.kill` | `powershell` + `main.ps1` | 随包 · `resident` | 进程列表与终止（`kill`/`jc`）；支持 `ai.expose` |
+| `winshun.kill` | `plugins/winshun.kill` + `src/kill-plugin` | `WinShunKill.exe`（C++） | 随包 · `resident` · `ui` + `elevated` | 进程列表与终止（`kill`/`jc`），按名字、窗口标题、程序说明找；Win顺 以管理员身份运行时随包插件直接从安装目录以管理员身份运行（不做副本）；支持 `ai.expose` |
 | `winshun.tools` | `src/tools-plugin` | `WinShunTools.exe` / runner 进程内 | 随包 · `resident`（`eager`/`strict`） | 算式、单位、颜色、Base64/哈希/UUID/时间戳；默认随 runner 线程运行 |
 | `winshun.switches` | `src/switches-plugin` | `WinShunSwitches.exe` + `*App.dll` | 随包 · `resident`（`eager`/进程内） | 7 项原生系统开关，共享宿主 Qt（详下）；`places.txt` 的电源命令随它启停（设置项 `powerCommands`） |
 | `winshun.web` | `src/web-plugin` | 无（`webSearch: true`） | 插件库 · 宿主内零代码 | 网页搜索、自定义站点与图标、搜索建议（存 `[Plugin.winshun.web]`） |

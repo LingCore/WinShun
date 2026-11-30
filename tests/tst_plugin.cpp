@@ -1728,6 +1728,50 @@ private slots:
         QVERIFY(!f.logs.join(u'\n').contains(u"管理员 runner"_s));
     }
 
+    // One that came with Win顺 (winshun.kill, GitHub #517) is in Win顺's own
+    // folder, which the elevated Win顺 runs from anyway: elevated from there
+    // with nothing to confirm and no copy, its TEMP the store's all the
+    // same; the next start's sweep empties that TEMP and counts no copy.
+    void bundledElevatedPluginRunsFromItsFolder()
+    {
+        QTemporaryDir store;
+        Fixture f([&](Host::Options& o) {
+            o.bundledPluginDir = o.dataRoot + u"/../bundled"_s;
+            o.elevatedHost = true;
+            o.elevationRoot = store.path();
+            o.elevationProtected = false;
+        });
+        Spec spec;
+        spec.mode = u"once"_s;
+        spec.role = u"--once"_s;
+        spec.args = {u"--echo-env"_s};
+        spec.permissions = {u"elevated"_s};
+        spec.runtimeExtra = {{u"debounceMs"_s, 0}};
+        const QString folder = QDir::toNativeSeparators(f.dir.path() + u"/bundled/"_s + spec.id);
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(kFake, folder + u"\\fake.exe"_s));
+        QVERIFY(writeFile(folder + u"\\plugin.json"_s, manifestFor(spec)));
+        f.host->catalog().scan();
+        f.host->setEnabled(spec.id, true);
+
+        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Elevated);
+        QString error;
+        QVERIFY2(f.host->confirmElevation(spec.id, &error), qPrintable(error)); // nothing to do
+        const elevation::Store testStore {store.path(), false};
+        QVERIFY(!elevation::hasRecord(testStore, spec.id, folder));
+        QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
+        QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        const QJsonObject data = f.finalFor(1)->items[0].data.toObject();
+        QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
+        QVERIFY2(QTest::qWaitFor([&] { return f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s); }, 5000), qPrintable(f.logs.join(u'\n')));
+        QVERIFY2(data.value(u"TEMP"_s).toString().startsWith(QDir::toNativeSeparators(store.path())), qPrintable(data.value(u"TEMP"_s).toString()));
+        QVERIFY(!elevation::hasRecord(testStore, spec.id, folder)); // still no copy
+
+        QCOMPARE(elevation::sweep(testStore, [](const QString&, const QString&) { return true; }), 0);
+        const QStringList left = QDir(store.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
+        QVERIFY2(std::none_of(left.cbegin(), left.cend(), [](const QString& n) { return !n.startsWith(u".old-"_s); }), qPrintable(left.join(u", "_s)));
+    }
+
     void textPick()
     {
         const Text both {u"中"_s, u"en"_s};

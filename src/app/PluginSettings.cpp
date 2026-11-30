@@ -1084,6 +1084,10 @@ void PluginSettings::confirmElevation(const QString& id)
     const plugin::Entry* e = m_host->catalog().find(id);
     if (!e || !e->manifest || !e->manifest->permissions.has(plugin::Permission::Elevated) || !m_host->hostElevated())
         return;
+    // One that came with Win顺 runs from Win顺's own folder: nothing to
+    // confirm, nor to fetch from the library (which lists it as bundled).
+    if (e->source == plugin::Entry::Source::Bundled)
+        return;
     // A plugin of the library (the signed list has it): confirmed from its
     // package, whose files must be the ones installed; never from a folder
     // that may have been changed since. Others (installed by hand, in

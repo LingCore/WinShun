@@ -872,6 +872,13 @@ int sweep(const Store& store, const std::function<bool(const QString& id, const 
         bool gone = name.startsWith(u".old-"_s);
         if (!gone) {
             const Record record = readRecord(info.filePath());
+            // A TEMP alone (one that came with Win顺 runs elevated without a
+            // copy, tempDir): emptied at each start, no copy to count.
+            if (record.id.isEmpty()
+                && QDir(info.filePath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System) == QStringList {kTemp}) {
+                removeLevel(info.filePath());
+                continue;
+            }
             gone = record.id.isEmpty() || record.dir.isEmpty() || keyOf(record.id, record.dir) != name || !installed(record.id, record.dir);
         }
         if (gone) {
@@ -886,9 +893,15 @@ QString tempDir(const Store& store, const QString& id, const QString& pluginDir)
 {
     if (store.root.isEmpty())
         return {};
-    const QString dir = native(store.root) + u'\\' + keyOf(id, pluginDir) + u'\\' + kTemp;
-    Owned h;
+    const QString keyDir = native(store.root) + u'\\' + keyOf(id, pluginDir);
+    const QString dir = keyDir + u'\\' + kTemp;
     const bool create = !store.requireProtected || processElevated();
+    // The folders above it too: one that came with Win顺 has no confirmed
+    // copy, so no folder of its own here until now (GitHub #517).
+    Hold held;
+    if (openKey(store, keyDir, create, held, nullptr) != Opened::Ok)
+        return {};
+    Owned h;
     if (openOrMake(dir, store.requireProtected, svcloc::Role::Parent, create, h, nullptr) != Opened::Ok)
         return {};
     return dir;

@@ -64,6 +64,7 @@ add_subdirectory(src/mcp)
 add_subdirectory(src/plugin)
 add_subdirectory(src/cli) # ws.exe; sets WS_CLI_SOURCES for tst_cli
 add_subdirectory(src/tools-plugin)
+add_subdirectory(src/kill-plugin)
 add_subdirectory(src/semantic-plugin)
 add_subdirectory(src/localsend-plugin)
 add_subdirectory(src/sync-plugin)
@@ -89,8 +90,8 @@ add_subdirectory(src/updater)
 
 # The plugins that come with Win顺 (plugins/, docs/plugins.md), staged next
 # to the build's WinShun.exe the way the installer lays them out: each
-# folder as it is in the source tree, the SDK file it uses (src/plugins-sdk)
-# copied in, WinShunTools.exe into winshun.tools. The app reads <exe dir>\
+# folder as it is in the source tree, its program copied in
+# (WinShunTools.exe into winshun.tools, WinShunKill.exe into winshun.kill). The app reads <exe dir>\
 # plugins as the bundled folder; wsbench --plugin and the tests use these
 # staged copies; build.ps1 -Deploy takes the folder into dist\.
 set(bundled_plugins_dir "${CMAKE_BINARY_DIR}/plugins")
@@ -98,12 +99,12 @@ add_custom_target(bundled_plugins ALL
     # Emptied first: a plugin no longer bundled must not linger in an old build folder (GitHub #138).
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${bundled_plugins_dir}"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/plugins" "${bundled_plugins_dir}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/src/plugins-sdk/WinShun.psm1" "${bundled_plugins_dir}/winshun.kill/WinShun.psm1"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunTools>" "${bundled_plugins_dir}/winshun.tools/WinShunTools.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunKill>" "${bundled_plugins_dir}/winshun.kill/WinShunKill.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/src/switches-plugin/package" "${bundled_plugins_dir}/winshun.switches"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSwitches>" "${bundled_plugins_dir}/winshun.switches/WinShunSwitches.exe"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WinShunSwitchesApp>" "${bundled_plugins_dir}/winshun.switches/WinShunSwitchesApp.dll"
-    DEPENDS WinShunTools WinShunSwitches WinShunSwitchesApp
+    DEPENDS WinShunTools WinShunKill WinShunSwitches WinShunSwitchesApp
     COMMENT "Staging the bundled plugins into ${bundled_plugins_dir}"
     VERBATIM)
 install(DIRECTORY "${bundled_plugins_dir}/" DESTINATION plugins)

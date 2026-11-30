@@ -1066,7 +1066,15 @@ Host::ElevationSeen Host::lookElevation(const Entry& e, bool hold)
     ElevationSeen seen;
     const bool declares = e.manifest && e.manifest->permissions.has(Permission::Elevated);
     elevation::Result result;
-    if (declares && m_hostElevated)
+    if (declares && m_hostElevated && e.source == Entry::Source::Bundled) {
+        // One that came with Win顺 (winshun.kill) is in Win顺's own folder,
+        // which the elevated Win顺 and its runner already run from: whoever
+        // could change it could change them. No copy to confirm, and none
+        // gone stale when an update brings a new version (GitHub #517).
+        result.check = elevation::Check::Match;
+        result.dir = QDir::toNativeSeparators(QDir::cleanPath(e.dir));
+        result.version = e.manifest->version;
+    } else if (declares && m_hostElevated)
         result = elevation::check(m_store, e.id, e.dir, hold);
     // What runs elevated is read from the copy alone, its manifest too (the
     // runtime's program, args, env): and it must be the very manifest the
@@ -1120,6 +1128,8 @@ bool Host::confirmElevation(const QString& id, QString* error)
             *error = u"Win顺 不是以管理员身份运行"_s;
         return false;
     }
+    if (e->source == Entry::Source::Bundled)
+        return true; // runs from Win顺's own folder: nothing to confirm (lookElevation)
     QString why;
     if (!elevation::confirmFolder(m_store, id, e->dir, &why)) {
         log(u"%1: 确认管理员副本失败：%2"_s.arg(id, why));

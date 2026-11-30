@@ -231,6 +231,10 @@ Type: filesandordirs; Name: "{app}\plugins\winshun.semantic"
 Type: filesandordirs; Name: "{app}\plugins\winshun.translate"
 Type: filesandordirs; Name: "{app}\plugins\winshun.bookmarks"
 Type: filesandordirs; Name: "{app}\plugins\winshun.web"
+; 结束进程 was a PowerShell script before 0.56.0 (GitHub #517): its script and
+; SDK, no longer part of it, would stay beside WinShunKill.exe.
+Type: files; Name: "{app}\plugins\winshun.kill\main.ps1"
+Type: files; Name: "{app}\plugins\winshun.kill\WinShun.psm1"
 ; The library plugins' copies that come with Win顺 (the screenshot's, which the
 ; first-run guide installs from): this version's only, none of an older one's
 ; files left among them.
