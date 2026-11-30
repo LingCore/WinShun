@@ -428,10 +428,68 @@ private slots:
         }
     }
 
+    // CF_DIB's rows: 24 bits, each row padded to 4 bytes (7 pixels: 21 bytes
+    // and 3 of padding), a translucent pixel as it looks on white.
+    void dib24RowsFromEach32BitFormat_data()
+    {
+        dibRowsFromEach32BitFormat_data();
+    }
+
+    void dib24RowsFromEach32BitFormat()
+    {
+        QFETCH(QImage::Format, format);
+        const bool opaque = format == QImage::Format_RGB32;
+        QImage straight(7, 5, QImage::Format_ARGB32);
+        for (int y = 0; y < straight.height(); ++y) {
+            for (int x = 0; x < straight.width(); ++x) {
+                const int alpha = opaque || (x + y) % 3 ? 255 : (x + y) % 2 ? 128 : 0;
+                straight.setPixel(x, y, qRgba(30 * x + 5, 40 * y + 9, 200 - 10 * x, alpha));
+            }
+        }
+        QImage picture = straight.convertToFormat(format);
+        if (opaque) { // a screen grab's fourth byte is 0, which means nothing in RGB32
+            for (int y = 0; y < picture.height(); ++y) {
+                auto* row = reinterpret_cast<quint32*>(picture.scanLine(y));
+                for (int x = 0; x < picture.width(); ++x)
+                    row[x] &= 0x00FFFFFFu;
+            }
+        }
+        constexpr int kStride = 24;
+        QCOMPARE(dib24RowsSize(picture), std::size_t {kStride * 5});
+        BITMAPINFOHEADER header {sizeof(BITMAPINFOHEADER)};
+        header.biWidth = picture.width();
+        header.biHeight = picture.height();
+        header.biPlanes = 1;
+        header.biBitCount = 24;
+        header.biCompression = BI_RGB;
+        QByteArray dib(reinterpret_cast<const char*>(&header), sizeof header);
+        dib.resize(dib.size() + static_cast<qsizetype>(dib24RowsSize(picture)), '\x7f');
+        auto* rows = reinterpret_cast<uchar*>(dib.data()) + sizeof header;
+        writeDib24Rows(picture, rows);
+        for (int y = 0; y < 5; ++y) {
+            for (int i = 21; i < kStride; ++i)
+                QCOMPARE(rows[y * kStride + i], uchar {0});
+        }
+        const QImage back = imageFromDib(dib);
+        QCOMPARE(back.size(), straight.size());
+        QVERIFY(!back.hasAlphaChannel());
+        for (int y = 0; y < straight.height(); ++y) {
+            for (int x = 0; x < straight.width(); ++x) {
+                const QRgb pixel = straight.pixel(x, y);
+                const int alpha = qAlpha(pixel);
+                const auto onWhite = [alpha](int channel) { return (channel * alpha + 255 * (255 - alpha) + 127) / 255; };
+                const QRgb got = back.pixel(x, y);
+                const int slack = alpha == 255 ? 0 : 1;
+                QVERIFY2(std::abs(qRed(got) - onWhite(qRed(pixel))) <= slack && std::abs(qGreen(got) - onWhite(qGreen(pixel))) <= slack
+                        && std::abs(qBlue(got) - onWhite(qBlue(pixel))) <= slack,
+                    qPrintable(u"%1, %2: %3 for %4"_s.arg(x).arg(y).arg(got, 8, 16).arg(pixel, 8, 16)));
+            }
+        }
+    }
+
     // A screen grab's pixels come from GDI, which leaves each one's fourth
-    // byte 0; as Format_RGB32 that byte means nothing. Written as they are,
-    // a program that takes the byte for transparency saw an empty picture
-    // (GitHub #497).
+    // byte 0; as Format_RGB32 that byte means nothing. CF_DIBV5 gets them
+    // opaque, or a program that reads its alpha sees an empty picture.
     void rgb32UnusedByteIsWrittenOpaque()
     {
         QByteArray grabbed(6 * 4 * 4, '\0');
@@ -486,14 +544,15 @@ private slots:
         }
     }
 
-    // What other programs make of a screenshot copied (GitHub #497: pasted,
-    // an empty .bmp): the bitmap Windows gives one that asks for CF_BITMAP,
-    // and CF_DIB's bytes as one that writes them into a .bmp file takes them.
+    // What other programs make of a screenshot copied (GitHub #497: pasted
+    // by Directory Opus, a .bmp FastStone showed black): the bitmap Windows
+    // gives one that asks for CF_BITMAP, and CF_DIB's bytes as one that
+    // writes them into a .bmp file takes them. 13 pixels wide: rows padded.
     void screenshotReadAsOtherProgramsReadIt()
     {
         if (!m_isolated)
             QSKIP("Private clipboard unavailable; the user's clipboard is never used");
-        QImage picture(12, 9, QImage::Format_ARGB32_Premultiplied);
+        QImage picture(13, 9, QImage::Format_ARGB32_Premultiplied);
         picture.fill(qRgba(35, 120, 210, 255));
         picture.setPixel(3, 2, qRgba(250, 10, 20, 255));
         QByteArray png;
@@ -506,7 +565,8 @@ private slots:
 
         QVERIFY(::OpenClipboard(nullptr));
         const auto close = qScopeGuard([] { ::CloseClipboard(); });
-        // CF_BITMAP, made by Windows from what is there.
+        // CF_BITMAP, made by Windows from CF_DIBV5: read at 32 bits, its
+        // fourth byte opaque too.
         const auto bitmap = static_cast<HBITMAP>(::GetClipboardData(CF_BITMAP));
         QVERIFY2(bitmap, qPrintable(u"no CF_BITMAP: error %1"_s.arg(::GetLastError())));
         BITMAPINFO info {};
@@ -516,16 +576,17 @@ private slots:
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
-        QImage seen(picture.size(), QImage::Format_RGB32);
+        QImage seen(picture.size(), QImage::Format_ARGB32); // the fourth byte kept as it came
         const HDC screen = ::GetDC(nullptr);
         const int rows = ::GetDIBits(screen, bitmap, 0, static_cast<UINT>(picture.height()), seen.bits(), &info, DIB_RGB_COLORS);
         ::ReleaseDC(nullptr, screen);
         QCOMPARE(rows, picture.height());
         QCOMPARE(seen.pixelColor(3, 2), QColor(250, 10, 20));
         QCOMPARE(seen.pixelColor(11, 8), QColor(35, 120, 210));
+        QCOMPARE(qAlpha(seen.pixel(0, 0)), 255);
 
-        // CF_DIB: a plain 32-bit bitmap, each pixel's fourth byte opaque (a
-        // program that takes it for transparency must not get an empty picture).
+        // CF_DIB: a plain 24-bit bitmap, written into a .bmp as it is; no
+        // fourth byte a viewer could take for transparency.
         const HANDLE handle = ::GetClipboardData(CF_DIB);
         QVERIFY(handle);
         const auto* dib = static_cast<const uchar*>(::GlobalLock(handle));
@@ -535,10 +596,16 @@ private slots:
         std::memcpy(&header, dib, sizeof header);
         QCOMPARE(header.biSize, DWORD {sizeof header});
         QCOMPARE(header.biCompression, DWORD {BI_RGB});
-        QCOMPARE(header.biBitCount, WORD {32});
-        QVERIFY(::GlobalSize(handle) >= sizeof header + std::size_t {12 * 9 * 4});
-        for (int i = 0; i < 12 * 9; ++i)
-            QCOMPARE(dib[sizeof header + i * 4 + 3], uchar {0xFF});
+        QCOMPARE(header.biBitCount, WORD {24});
+        constexpr std::size_t kStride = 40; // 13 × 3 bytes, padded to 4
+        QCOMPARE(header.biSizeImage, DWORD {kStride * 9});
+        QVERIFY(::GlobalSize(handle) >= sizeof header + kStride * 9);
+        const auto pixelAt = [&](int x, int y) { // rows bottom-up, B, G, R
+            const uchar* p = dib + sizeof header + (8 - y) * kStride + x * 3;
+            return QColor(p[2], p[1], p[0]);
+        };
+        QCOMPARE(pixelAt(3, 2), QColor(250, 10, 20));
+        QCOMPARE(pixelAt(12, 8), QColor(35, 120, 210));
     }
 
     // 有道词典's 划词 presses Ctrl+C in the program in front; files copied

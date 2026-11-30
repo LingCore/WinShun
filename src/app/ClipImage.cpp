@@ -132,13 +132,54 @@ void writeDibRows(const QImage& image, uchar* target)
         const auto* from = reinterpret_cast<const QRgb*>(image.constScanLine(y));
         for (int x = 0; x < image.width(); ++x) {
             // RGB32's fourth byte means nothing and need not be 0xFF (a screen
-            // grab's is what GDI left, 0): opaque, or a program that takes it
-            // for transparency gets an empty picture (GitHub #497). Opaque
-            // premultiplied pixels, a screenshot's all, are the same either way.
+            // grab's is what GDI left, 0): opaque, or a program that reads
+            // CF_DIBV5's alpha gets an empty picture. Opaque premultiplied
+            // pixels, a screenshot's all, are the same either way.
             const QRgb pixel = format == QImage::Format_RGB32 ? from[x] | 0xFF000000u
                                : qAlpha(from[x]) == 255 ? from[x] : qUnpremultiply(from[x]);
             std::memcpy(target + static_cast<std::size_t>(x) * 4, &pixel, sizeof pixel);
         }
+    }
+}
+
+namespace {
+
+std::size_t dib24Stride(int width)
+{
+    return (static_cast<std::size_t>(width) * 3 + 3) & ~std::size_t {3};
+}
+
+} // namespace
+
+std::size_t dib24RowsSize(const QImage& image)
+{
+    return dib24Stride(image.width()) * static_cast<std::size_t>(image.height());
+}
+
+void writeDib24Rows(const QImage& image, uchar* target)
+{
+    Q_ASSERT(dibRowsReady(image));
+    const std::size_t stride = dib24Stride(image.width());
+    const QImage::Format format = image.format();
+    for (int y = image.height() - 1; y >= 0; --y, target += stride) {
+        const auto* from = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        uchar* to = target;
+        for (int x = 0; x < image.width(); ++x, to += 3) {
+            QRgb pixel = from[x];
+            // RGB32's fourth byte means nothing (a screen grab's is 0).
+            if (const int alpha = qAlpha(pixel); format != QImage::Format_RGB32 && alpha != 255) {
+                // On white: the colour's share (premultiplied) plus white's.
+                if (format == QImage::Format_ARGB32)
+                    pixel = qPremultiply(pixel);
+                const int white = 255 - alpha;
+                pixel = qRgb(std::min(qRed(pixel) + white, 255), std::min(qGreen(pixel) + white, 255),
+                    std::min(qBlue(pixel) + white, 255));
+            }
+            to[0] = static_cast<uchar>(qBlue(pixel));
+            to[1] = static_cast<uchar>(qGreen(pixel));
+            to[2] = static_cast<uchar>(qRed(pixel));
+        }
+        std::fill(to, target + stride, uchar {0}); // the row's padding
     }
 }
 

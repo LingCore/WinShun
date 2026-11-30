@@ -40,12 +40,22 @@ DecodedClipImage encodeClipImage(const QImage& image); // bitmap fallback as PNG
 // copied again are the same entry, whatever format they came in.
 QByteArray imagePixelHash(const QImage& image);
 
-// A 32-bit DIB's pixels from a picture, for CF_DIB and CF_DIBV5: its rows
-// bottom-up, B, G, R, A in memory, the alpha not premultiplied.
-// Whether writeDibRows takes `image` as it is (RGB32, ARGB32, ARGB32_Premultiplied).
+// Whether writeDibRows and writeDib24Rows take `image` as it is (RGB32,
+// ARGB32, ARGB32_Premultiplied).
 bool dibRowsReady(const QImage& image);
+
+// A 32-bit DIB's pixels from a picture, for CF_DIBV5: its rows bottom-up,
+// B, G, R, A in memory, the alpha not premultiplied.
 std::size_t dibRowsSize(const QImage& image); // the bytes writeDibRows writes
 void writeDibRows(const QImage& image, uchar* target);
+
+// A 24-bit DIB's pixels, for CF_DIB: rows bottom-up, B, G, R, each row padded
+// to 4 bytes; a translucent pixel as it looks on white. A 32-bit CF_DIB's
+// fourth byte means nothing, yet a program can save it into a .bmp that a
+// viewer reads as transparency: Directory Opus's pasted screenshot showed
+// black in FastStone (GitHub #497). Transparency is CF_DIBV5's and PNG's.
+std::size_t dib24RowsSize(const QImage& image); // the bytes writeDib24Rows writes
+void writeDib24Rows(const QImage& image, uchar* target);
 
 // A picture from a clipboard DIB (CF_DIB, CF_DIBV5); null if it is not one.
 QImage imageFromDib(const QByteArray& dib);

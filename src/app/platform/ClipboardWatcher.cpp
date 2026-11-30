@@ -388,12 +388,15 @@ HGLOBAL globalCopy(const void* data, std::size_t size)
 }
 
 // A DIB for the clipboard (CF_DIB behind a BITMAPINFOHEADER, CF_DIBV5 behind
-// a BITMAPV5HEADER): the header, then the picture's rows (writeDibRows),
-// straight into the memory the clipboard takes. Through byte arrays, a full
-// screen was in memory five times over while it was copied (GitHub #467).
-HGLOBAL globalDib(const void* header, std::size_t headerSize, const QImage& image)
+// a BITMAPV5HEADER, which begins as one): the header, then the picture's rows
+// in its bit count (writeDib24Rows, writeDibRows), straight into the memory
+// the clipboard takes. Through byte arrays, a full screen was in memory five
+// times over while it was copied (GitHub #467).
+HGLOBAL globalDib(const BITMAPINFOHEADER* header, std::size_t headerSize, const QImage& image)
 {
-    const HGLOBAL handle = ::GlobalAlloc(GMEM_MOVEABLE, headerSize + dibRowsSize(image));
+    const bool bits24 = header->biBitCount == 24;
+    const std::size_t rowsSize = bits24 ? dib24RowsSize(image) : dibRowsSize(image);
+    const HGLOBAL handle = ::GlobalAlloc(GMEM_MOVEABLE, headerSize + rowsSize);
     if (!handle)
         return nullptr;
     auto* target = static_cast<uchar*>(::GlobalLock(handle));
@@ -402,7 +405,10 @@ HGLOBAL globalDib(const void* header, std::size_t headerSize, const QImage& imag
         return nullptr;
     }
     std::memcpy(target, header, headerSize);
-    writeDibRows(image, target + headerSize);
+    if (bits24)
+        writeDib24Rows(image, target + headerSize);
+    else
+        writeDibRows(image, target + headerSize);
     ::GlobalUnlock(handle);
     return handle;
 }
@@ -1104,28 +1110,30 @@ bool ClipboardWatcher::writeNow(const ClipWrite& data)
         add(f.pngMime, png.constData(), static_cast<std::size_t>(png.size()));
         // Not copied where its rows can be written as they are.
         const QImage image = dibRowsReady(picture.firstFrame) ? picture.firstFrame : picture.firstFrame.convertToFormat(QImage::Format_ARGB32);
-        const auto pixelBytes = static_cast<DWORD>(dibRowsSize(image));
         const auto addDib = [&](UINT format, const void* header, std::size_t headerSize) {
-            if (const HGLOBAL handle = globalDib(header, headerSize, image))
+            if (const HGLOBAL handle = globalDib(static_cast<const BITMAPINFOHEADER*>(header), headerSize, image))
                 items.emplace_back(format, handle);
         };
-        // CF_DIB, 32 bits a pixel (most programs ignore the fourth byte) ...
+        // CF_DIB, 24 bits a pixel: no fourth byte for a program to save into a
+        // .bmp that a viewer takes for transparency (GitHub #497) ...
         BITMAPINFOHEADER info {sizeof(BITMAPINFOHEADER)};
         info.biWidth = image.width();
         info.biHeight = image.height(); // bottom-up
         info.biPlanes = 1;
-        info.biBitCount = 32;
+        info.biBitCount = 24;
         info.biCompression = BI_RGB;
-        info.biSizeImage = pixelBytes;
+        info.biSizeImage = static_cast<DWORD>(dib24RowsSize(image));
         addDib(CF_DIB, &info, sizeof info);
         // ... and CF_DIBV5 with its alpha, for those that read transparency.
+        // Windows makes CF_BITMAP from this one when both are there, so a
+        // program reading that at 32 bits gets opaque pixels too.
         BITMAPV5HEADER v5 {sizeof(BITMAPV5HEADER)};
         v5.bV5Width = image.width();
         v5.bV5Height = image.height();
         v5.bV5Planes = 1;
         v5.bV5BitCount = 32;
         v5.bV5Compression = BI_BITFIELDS;
-        v5.bV5SizeImage = pixelBytes;
+        v5.bV5SizeImage = static_cast<DWORD>(dibRowsSize(image));
         v5.bV5RedMask = 0x00FF0000;
         v5.bV5GreenMask = 0x0000FF00;
         v5.bV5BlueMask = 0x000000FF;
