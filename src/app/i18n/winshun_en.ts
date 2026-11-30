@@ -10353,6 +10353,22 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Full-text search and content indexing</translation>
     </message>
     <message>
+        <source>本地内容搜索范围</source>
+        <translation>Local content search scope</translation>
+    </message>
+    <message>
+        <source>目录;文件夹;全文;索引范围;folders</source>
+        <translation>directories;folders;full text;index scope</translation>
+    </message>
+    <message>
+        <source>添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围</source>
+        <translation>Search and index file contents only in the listed local folders and their subfolders. Leave empty to use the local file name search scope.</translation>
+    </message>
+    <message>
+        <source>移除 %1</source>
+        <translation>Remove %1</translation>
+    </message>
+    <message>
         <source>单文件读取上限</source>
         <translation>Single file size limit</translation>
     </message>
@@ -18565,6 +18581,14 @@ Content index: %5</translation>
     <message>
         <source>已经添加过了</source>
         <translation>Added already</translation>
+    </message>
+    <message>
+        <source>选择内容搜索文件夹</source>
+        <translation>Choose a folder for content search</translation>
+    </message>
+    <message>
+        <source>请选择本地文件夹。网络共享可在「网络与 WSL」中设置。</source>
+        <translation>Choose a local folder. Configure network shares under Network &amp; WSL.</translation>
     </message>
     <message>
         <source>它在已添加的 %1 里面，已经能搜到</source>

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Controls
+import QtQuick.Layouts
 import WinShun
 
 // The settings window: categories on the left, the chosen one's options on the
@@ -5006,7 +5007,7 @@ Window {
                     keywords: qsTr("内容;全文;文字;开关;关闭;content").split(";")
                     // The rows below while it is off (while it is on, 建立内容索引 brings up its own).
                     unlocks: window.editor.contentSearch ? []
-                             : [documentsRow, extensionsRow, lowPriorityRow, contentIndexRow, idleIndexRow]
+                             : [contentFoldersRow, documentsRow, extensionsRow, lowPriorityRow, contentIndexRow, idleIndexRow]
                     description: qsTr("关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空")
 
                     ToggleSwitch {
@@ -5014,6 +5015,86 @@ Window {
                         checked: window.editor.contentSearch
                         onToggled: (on) => window.editor.contentSearch = on
                     }
+                }
+
+                SettingRow {
+                    id: contentFoldersRow
+                    objectName: "contentFoldersRow"
+                    property string problem: ""
+
+                    sub: true
+                    shown: window.editor.contentSearch
+                    title: qsTr("本地内容搜索范围")
+                    keywords: qsTr("目录;文件夹;全文;索引范围;folders").split(";")
+                    values: window.editor.contentFolders
+                    description: qsTr("添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围")
+                    bodyShown: window.editor.contentFolders.length > 0 || problem.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("选择文件夹…")
+                        onClicked: contentFoldersRow.problem = window.editor.addContentFolder()
+                    }
+
+                    body: [
+                        Text {
+                            visible: contentFoldersRow.problem.length > 0
+                            width: parent.width
+                            text: contentFoldersRow.problem
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                        },
+                        Column {
+                            width: parent.width
+                            spacing: 2
+
+                            Repeater {
+                                model: window.editor.contentFolders
+
+                                delegate: RowLayout {
+                                    id: contentPathRow
+                                    required property int index
+                                    required property string modelData
+
+                                    width: parent.width
+                                    spacing: 8
+
+                                    Glyph {
+                                        glyph: "\uE8B7"
+                                        size: 18
+                                    }
+                                    Text {
+                                        id: contentPathLabel
+                                        Layout.fillWidth: true
+                                        text: contentPathRow.modelData
+                                        textFormat: Text.PlainText
+                                        color: contentFoldersRow.valueFound(text) ? Theme.accentText : Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                        elide: Text.ElideMiddle
+
+                                        HoverHandler { id: contentPathHover }
+                                        HoverTip {
+                                            target: contentPathHover.hovered && contentPathLabel.truncated ? contentPathLabel : null
+                                            text: contentPathLabel.text
+                                        }
+                                    }
+                                    FlatButton {
+                                        dpr: window.dpr
+                                        objectName: "removeContentFolder-" + contentPathRow.index
+                                        flat: true
+                                        text: qsTr("移除")
+                                        Accessible.name: qsTr("移除 %1").arg(contentPathRow.modelData)
+                                        onClicked: {
+                                            contentFoldersRow.problem = ""
+                                            window.editor.removeContentFolder(contentPathRow.index)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ]
                 }
 
                 SettingRow {

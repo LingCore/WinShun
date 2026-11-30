@@ -685,6 +685,14 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
         m_indexSettled = settled;
         refreshStatus();
     });
+    connect(m_index, &IndexService::contentScopeChanged, this, [this] {
+        if (!m_contentEnabled || (m_scope != Content && m_scope != All) || m_query.isEmpty())
+            return;
+        if (m_window && m_window->isVisible())
+            searchFor("the content scope changed");
+        else
+            m_shownStale = true;
+    });
     connect(m_index, &IndexService::sharesChanged, this, [this] {
         // A share gone offline or back: its rows say so now, as its card
         // does, not at the next search (GitHub #116); only those that change.

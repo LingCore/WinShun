@@ -272,6 +272,8 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
     options.content.includeLowPriority = settings.contentInLowPriority;
     options.content.documents = settings.contentDocuments;
     options.content.hidden = options.hidden;
+    for (const QString& path : settings.contentFolders)
+        options.content.localFolders.push_back(Settings::indexFolderPath(path));
     if (folders)
         options.folders = settings.indexFolderPaths();
     else

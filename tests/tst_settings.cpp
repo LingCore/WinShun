@@ -45,6 +45,26 @@ class SettingsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void localContentFoldersPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.contentFolders.isEmpty());
+        const QStringList folders {u"D:\\项目甲,2026"_s, u"E:\\工作笔记"_s};
+        settings.contentFolders = folders;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.contentFolders, folders);
+        restored.contentFolders.clear();
+        QVERIFY(restored.saveChecked());
+        settings.load();
+        QVERIFY(settings.contentFolders.isEmpty());
+    }
+
     void pureSearchPreference()
     {
         QTemporaryDir profile;

@@ -15064,6 +15064,20 @@ private slots:
             indexer.resume();
         }
         QVERIFY(!content->knows(5));
+
+        {
+            ContentIndexer::Intake beforeScopeChange(&indexer);
+            auto options = indexer.options();
+            options.localFolders = {(root + u"\\project"_s).toStdWString()};
+            indexer.setOptions(std::move(options));
+            QVERIFY(!beforeScopeChange.take(7, text, beforeScopeChange.since()));
+
+            ContentIndexer::Intake scoped(&indexer);
+            QVERIFY(scoped.wants((root + u"\\Project\\nested\\a.txt"_s).toStdWString()));
+            QVERIFY(!scoped.wants((root + u"\\project2\\a.txt"_s).toStdWString()));
+            QVERIFY(!scoped.wants((root + u"\\a.txt"_s).toStdWString()));
+        }
+        QVERIFY(!content->knows(7));
     }
 
     // The user's 暂停 ([Content] IndexPaused): no file read for the index and
@@ -15818,6 +15832,163 @@ private slots:
         QCOMPARE(ContentIndexer::orderOf(true, false, true), O::kCrowded);
         QCOMPARE(ContentIndexer::orderOf(false, true, true), O::kCrowded);
         QVERIFY(O::kKnown < O::kProfile && O::kProfile < O::kOther && O::kOther < O::kHidden && O::kHidden < O::kCrowded);
+    }
+
+    void localContentFolders()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tree.path());
+        const QString scoped = top + u"\\project"_s;
+        const QString inside = scoped + u"\\nested\\notes.txt"_s;
+        const QString outside = top + u"\\project2\\notes.txt"_s;
+        for (const QString& path : {inside, outside}) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("scope test needle\n"), qint64(18));
+        }
+        IndexService::Options options;
+        options.content.enabled = false; // exercise direct searches before any contents are indexed
+        options.content.extensions = {u"txt"_s};
+        options.content.localFolders = {scoped.toStdWString()};
+        IndexService service(store.filePath(u"service"_s), options);
+        auto index = service.index();
+        EntryId parent = kNoEntry;
+        EntryId project = kNoEntry;
+        EntryId nested = kNoEntry;
+        EntryId included = kNoEntry;
+        EntryId excluded = kNoEntry;
+        {
+            const auto lock = index->writeLock();
+            parent = index->addRoot(top.left(2).toStdString());
+            for (const QString& name : top.mid(3).split(u'\\', Qt::SkipEmptyParts))
+                parent = index->add(parent, wtf8::fromUtf16(wtf8::view(name)), EntryFlag::Directory);
+            project = index->add(parent, "project", EntryFlag::Directory);
+            nested = index->add(project, "nested", EntryFlag::Directory);
+            included = index->add(nested, "notes.txt", 0);
+            const auto other = index->add(parent, "project2", EntryFlag::Directory);
+            excluded = index->add(other, "notes.txt", 0);
+            const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+            for (const auto id : {included, excluded}) {
+                index->setModified(id, now);
+                index->setCreated(id, now);
+                index->setSize(id, packSize(18));
+            }
+        }
+        ContentIndex cached(store.filePath(u"cached"_s));
+        QVERIFY(cached.add(excluded, grams::ofPhrase(u"needle"_s), false, 1, cached.changeSequence()));
+        auto background = options.content;
+        background.enabled = true;
+        const std::vector<ContentIndexer::Volume> volumes {{top.left(2).toStdString()}};
+        const auto recent = [](EntryId) { return false; };
+        {
+            const auto lock = index->readLock();
+            const auto plan = ContentIndexer::plan(*index, cached, background, volumes, recent);
+            QCOMPARE(plan.work.size(), std::size_t{1});
+            QCOMPARE(plan.work.front().entry, included);
+            QCOMPARE(plan.retired, std::vector<EntryId>{excluded});
+            auto unrestricted = background;
+            unrestricted.localFolders.clear();
+            QVERIFY(ContentIndexer::plan(*index, cached, unrestricted, volumes, recent).retired.empty());
+        }
+        cached.retire(std::vector<EntryId>{excluded});
+        QVERIFY(cached.add(included, grams::ofPhrase(u"needle"_s), false, 1, cached.changeSequence()));
+        ContentIndexer::Lookout lookout;
+        const auto now = std::chrono::steady_clock::now();
+        {
+            const auto lock = index->readLock();
+            QVERIFY(lookout.next(index, cached, background, volumes, now).everyFile);
+            QVERIFY(!lookout.next(index, cached, background, volumes, now).everyFile);
+        }
+        {
+            const auto lock = index->writeLock();
+            QVERIFY(index->move(nested, parent, "nested"));
+        }
+        {
+            const auto lock = index->readLock();
+            QVERIFY(lookout.next(index, cached, background, volumes, now).everyFile);
+            QCOMPARE(ContentIndexer::plan(*index, cached, background, volumes, recent).retired, std::vector<EntryId>{included});
+        }
+        {
+            const auto lock = index->writeLock();
+            QVERIFY(index->move(nested, project, "nested"));
+        }
+        {
+            using namespace std::chrono_literals;
+            auto content = std::make_shared<ContentIndex>(store.filePath(u"background"_s));
+            ContentIndexer::Source source;
+            source.index = [&] { return index; };
+            source.volumes = [&] { return volumes; };
+            source.ready = [] { return true; };
+            auto unrestricted = background;
+            unrestricted.localFolders.clear();
+            ContentIndexer indexer(content, std::move(source), unrestricted, {0ms, 0ms, 1h, 0ms});
+            QTRY_VERIFY_WITH_TIMEOUT(content->knows(included) && content->knows(excluded), 10'000);
+            indexer.setOptions(background);
+            QTRY_VERIFY_WITH_TIMEOUT(!content->knows(excluded), 10'000);
+            QCOMPARE(matchesOf(*content, u"needle"_s), std::vector<EntryId>{included});
+        }
+
+        SearchEngine engine(&service);
+        quint64 asked = 0;
+        QStringList found;
+        bool done = false;
+        connect(&engine, &SearchEngine::contentResults, this, [&](quint64 id, const SearchResults& rows) {
+            if (id == asked) {
+                for (const auto& row : rows)
+                    found.append(row.path);
+            }
+        });
+        connect(&engine, &SearchEngine::contentProgress, this, [&](quint64 id, quint64, quint64, bool complete) {
+            if (id == asked && complete)
+                done = true;
+        });
+        SearchEngine::Request request;
+        request.scope = Scope::Content;
+        request.text = u"needle"_s;
+        request.contentExtensions = {u"txt"_s};
+        request.contentThreads = 1;
+        const auto search = [&] {
+            done = false;
+            found.clear();
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 5'000); }();
+            found.sort();
+            return found;
+        };
+        QCOMPARE(search(), QStringList{inside});
+        request.contentSet = SearchEngine::ContentSet::Given;
+        request.contentOnly = {inside, outside};
+        QCOMPARE(search(), QStringList{inside});
+        request.contentSet = SearchEngine::ContentSet::Listed;
+        request.contentIndexedOnly = true; // the automatic pass in All
+        QCOMPARE(search(), QStringList{inside});
+
+        QStringList names;
+        bool namesDone = false;
+        connect(&engine, &SearchEngine::resultsReady, this, [&](quint64 id, const SearchResults& rows, auto, auto) {
+            if (id != asked)
+                return;
+            for (const auto& row : rows)
+                names.append(row.path);
+            namesDone = true;
+        });
+        SearchEngine::Request fileRequest;
+        fileRequest.scope = Scope::Files;
+        fileRequest.text = u"notes.txt"_s;
+        asked = engine.submit(fileRequest);
+        QTRY_VERIFY_WITH_TIMEOUT(namesDone, 5'000);
+        names.sort();
+        QCOMPARE(names, (QStringList{outside, inside}));
+
+        QSignalSpy scopeChanges(&service, &IndexService::contentScopeChanged);
+        options.content.localFolders.clear();
+        service.setOptions(options);
+        QCOMPARE(scopeChanges.count(), 1);
+        request.contentIndexedOnly = false;
+        QCOMPARE(search(), (QStringList{outside, inside}));
     }
 
     void relocatedPersonalFoldersKeepPriority()

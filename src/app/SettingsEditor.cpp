@@ -1336,6 +1336,31 @@ void SettingsEditor::setContentInLowPriority(bool on)
     commit();
 }
 
+QString SettingsEditor::addContentFolder()
+{
+    const QString folder = pickFolder(tr("选择内容搜索文件夹"));
+    if (folder.isEmpty())
+        return {};
+    const std::wstring path = Settings::indexFolderPath(folder);
+    if (path.empty())
+        return tr("请选择本地文件夹。网络共享可在「网络与 WSL」中设置。");
+    for (const QString& existing : m_settings.contentFolders) {
+        if (win32::equalsIgnoreCase(Settings::indexFolderPath(existing), path))
+            return tr("已经添加过了");
+    }
+    m_settings.contentFolders.append(Settings::cleanFolderPath(folder));
+    commit();
+    return {};
+}
+
+void SettingsEditor::removeContentFolder(int index)
+{
+    if (index < 0 || index >= m_settings.contentFolders.size())
+        return;
+    m_settings.contentFolders.removeAt(index);
+    commit();
+}
+
 void SettingsEditor::setContentDocuments(bool on)
 {
     if (m_settings.contentDocuments == on)

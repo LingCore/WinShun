@@ -211,6 +211,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool contentIndexPaused READ contentIndexPaused WRITE setContentIndexPaused NOTIFY changed FINAL)
     Q_PROPERTY(bool contentIndexWhenIdle READ contentIndexWhenIdle WRITE setContentIndexWhenIdle NOTIFY changed FINAL)
     Q_PROPERTY(bool contentInLowPriority READ contentInLowPriority WRITE setContentInLowPriority NOTIFY changed FINAL)
+    Q_PROPERTY(QStringList contentFolders READ contentFolders NOTIFY changed FINAL)
     Q_PROPERTY(bool contentDocuments READ contentDocuments WRITE setContentDocuments NOTIFY changed FINAL)
     // The content index's line under its row (PluginReport): the words, the
     // dot's tone (busy: being read, idle: paused or waiting, ok: there) and
@@ -763,6 +764,9 @@ public:
     void setContentIndexWhenIdle(bool on);
     bool contentInLowPriority() const { return m_settings.contentInLowPriority; }
     void setContentInLowPriority(bool on);
+    QStringList contentFolders() const { return m_settings.contentFolders; }
+    Q_INVOKABLE QString addContentFolder();
+    Q_INVOKABLE void removeContentFolder(int index);
     bool contentDocuments() const { return m_settings.contentDocuments; }
     void setContentDocuments(bool on);
     HealthMonitor* monitor() const { return m_monitor; }

@@ -78,6 +78,8 @@
 
 ## 5. 内容索引与文档提取
 
+- **本地内容目录**由 `[Content] Folders` 保存。非空时，后台规划、前台正文扫描及 `Intake` 只处理文件名索引中列出目录的后代。设定生效后查询按新范围筛选，下一轮后台规划清理范围外的文档。列表为空时沿用本地文件名索引范围，远程位置仍按各共享的内容开关处理。
+
 - **倒排存储与合并（`ContentIndex`）**：提取 CJK 单/双字与含空格标点的 3 字符 ASCII gram（`kStateVersion = 8`）；按 96 位 SHA-256 指纹去重；合并经 MinHash 聚类 + 多线程递归图二分重排 + Moffat-Stuiver 二分插值编码。写段（约 8 MB）移交 `m_writing` 脱锁并行排序编码；查询先 `pinIds()` 脱出 `FileIndex` 读锁执行。
 - **段文件落盘时机**：`SegmentWriter` 直接写新编号的段文件（不用 `QSaveFile`，不逐段刷盘；没写完的由析构删除），新写或合并出的段标为未落盘；`serialize()`（写快照前）先在锁外、再在锁内对快照要列出的未落盘段 `Segment::makeDurable()`（`FlushFileBuffers`）。多数小段在下一次快照前已被合并掉，从不需要刷盘；快照没列出的段文件崩溃后由 `restore` 清掉。
 - **新写的文件何时进内容索引**：`UsnApplier` 把数据写入报给 `ContentIndex::markChanged` 的 `written`（文档标脏），把写入、新建、改名或移入后的**关闭**记录报给 `closed`（改名保存时目标名下没有写入记录，只有关闭）；`closed` 里无文档或文档已脏、类型在读取范围内的文件唤醒 `ContentIndexer`。唤醒后静默 2 秒（`Timing::settle`，最多等 2 分钟）开轮，相邻两个被唤醒的轮次相隔至少 2 分钟（`gather`，不让每隔几秒写一次的文件频繁开轮）；一直开着写的文件、从索引外移入的文件夹靠 15 分钟一次的定时轮次（`interval`）。同一文件 10 分钟内最多读一次（`cooldown`）。

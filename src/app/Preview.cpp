@@ -2747,6 +2747,12 @@ int runSettings(const QStringList& args)
     settings.folderMenu = u"auto"_s;
     settings.favoriteTiles = true; // 收藏图标最多显示行数 shows only for the icons
     settings.pluginBuiltinsExpanded = args.contains(u"--builtins"_s); // 内置功能's cards on show
+    const bool contentFolders = args.contains(u"--content-folders"_s);
+    if (contentFolders) {
+        settings.contentSearch = true;
+        settings.contentFolders = {uR"(D:\工作\项目资料)"_s,
+            uR"(E:\Archive\Department handover\Reference material\Specifications and project notes\2026\Meeting minutes)"_s};
+    }
     const QString shareOnline = u"\\\\192.168.1.10\\资料"_s;
     const QString shareSignIn = u"\\\\nas\\photos"_s;
     const QString shareWsl = u"\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\项目"_s;
@@ -4555,6 +4561,30 @@ int runSettings(const QStringList& args)
         saved = saveGrab(window, out.filePath(u"favorites-sort-9-restored.png"_s)) && saved;
         say(u"favorites sort: %1"_s.arg(ok && saved ? u"all checks passed"_s : u"FAILED"_s));
         return finish(window, ok && saved);
+    }
+
+    if (contentFolders) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("scopePage")), Q_ARG(QVariant, QVariant(4)));
+        settle(window, 3);
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        auto* row = named(u"contentFoldersRow"_s);
+        bool okay = row && row->isVisible() && row->property("bodyShown").toBool()
+            && named(u"removeContentFolder-0"_s) && named(u"removeContentFolder-1"_s);
+        okay = saveGrab(window, out.filePath(u"content-folders.png"_s)) && okay;
+        for (int remaining = 1; remaining >= 0; --remaining) {
+            if (auto* button = named(u"removeContentFolder-0"_s)) {
+                okay = QMetaObject::invokeMethod(button, "clicked") && okay;
+                settle(window, 3);
+                okay = editor->contentFolders().size() == remaining && okay;
+            } else {
+                okay = false;
+            }
+        }
+        okay = row && !row->property("bodyShown").toBool() && okay;
+        okay = saveGrab(window, out.filePath(u"content-folders-empty.png"_s)) && okay;
+        say(u"local content folders: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
     }
 
     // Every page, every tab: the window as tall as the page, so the

@@ -876,6 +876,19 @@ add_test(NAME tst_settings COMMAND tst_settings)
 set_tests_properties(tst_settings PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+add_test(NAME tst_localcontentfolders_settings COMMAND tst_settings localContentFoldersPreference -o -,txt)
+add_test(NAME tst_localcontentfolders_core COMMAND tst_core
+    localContentFolders contentIntake contentAutoSearchReadsFreshText relocatedPersonalFoldersKeepPriority -o -,txt)
+add_test(NAME tst_localcontentfolders_ui COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/local-content-folders" --content-folders --renderer d3d11)
+add_test(NAME tst_localcontentfolders_ui_scaled COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/local-content-folders-scaled" --content-folders --renderer d3d11
+    --scale 1.75 --dark --english)
+set_tests_properties(tst_localcontentfolders_settings tst_localcontentfolders_core
+    tst_localcontentfolders_ui tst_localcontentfolders_ui_scaled PROPERTIES TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+set_tests_properties(tst_localcontentfolders_ui tst_localcontentfolders_ui_scaled PROPERTIES RUN_SERIAL TRUE)
+
 # The screenshot plugin's settings, capture.ini (src/capture-plugin/CaptureSettings).
 qt_add_executable(tst_capturesettings tst_capturesettings.cpp
     ${PROJECT_SOURCE_DIR}/src/capture-plugin/CaptureSettings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp

@@ -875,9 +875,12 @@ void IndexService::setOptions(Options options)
     if (m_stopped)
         return;
     if (!(options.content == m_options.content)) {
+        const bool scopeChanged = options.content.localFolders != m_options.content.localFolders;
         m_options.content = options.content;
         m_contentIndexer->setOptions(std::move(options.content));
         m_shareContent->wake(); // turned on, other types or limits: shares' files to read
+        if (scopeChanged)
+            emit contentScopeChanged();
     }
     if (options.contentPaused != m_options.contentPaused) {
         m_options.contentPaused = options.contentPaused;

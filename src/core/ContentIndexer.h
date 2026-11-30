@@ -73,6 +73,7 @@ public:
         // GitHub #351: folders the index holds and searches leave out
         // (IndexService::Options::hidden): their files are not read either.
         CrawlRules hidden;
+        std::vector<std::wstring> localFolders; // empty: all indexed local folders
 
         bool operator==(const Options&) const = default;
     };
@@ -322,6 +323,8 @@ public:
 
     private:
         ContentIndexer* m_indexer = nullptr;
+        std::vector<std::wstring> m_localFolders;
+        std::uint64_t m_scopeRevision = 0;
         std::vector<std::wstring> m_roots; // "C:\"
         std::vector<std::wstring> m_remote; // "\\nas\docs" (Volume::remote; unc::contains)
         std::atomic<std::size_t> m_taken {0};
@@ -361,7 +364,8 @@ public:
     // short) and those searches handed over (taken(): Intake). Every file
     // when that cannot be told: the first pass, another file index or its
     // ids renumbered, the content index cleared or restored, other options
-    // or volumes, too many changes; and once a day, should anything have
+    // or volumes, a moved folder under a local scope setting, too many
+    // changes; and once a day, should anything have
     // been missed all the same.
     class Lookout {
     public:
@@ -417,6 +421,7 @@ private:
     std::mutex m_mutex;
     std::condition_variable_any m_cv;
     Options m_options;
+    std::uint64_t m_scopeRevision = 0; // a search started before a scope change cannot add content
     std::shared_ptr<const ContentFilter> m_filter; // the files m_options has read (readsAny)
     bool m_optionsChanged = false;
     bool m_woken = false;

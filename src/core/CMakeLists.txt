@@ -24,7 +24,7 @@ qt_add_library(wscore STATIC
     DoubleTapDetector.h
     Favorites.cpp Favorites.h
     KeyChord.cpp KeyChord.h
-    FileIndex.cpp FileIndex.h
+    FileIndex.cpp FileIndex.h UnderFolder.h
     FileText.cpp FileText.h
     FuzzyMatch.cpp FuzzyMatch.h
     HiddenFolders.cpp HiddenFolders.h

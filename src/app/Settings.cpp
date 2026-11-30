@@ -1399,6 +1399,7 @@ void Settings::load()
     contentIndexPaused = readOrDefault(s, u"Content/IndexPaused"_s, d.contentIndexPaused);
     contentIndexWhenIdle = readOrDefault(s, u"Content/IndexWhenIdle"_s, d.contentIndexWhenIdle);
     contentInLowPriority = readOrDefault(s, u"Content/IncludeSystemFolders"_s, d.contentInLowPriority);
+    contentFolders = readOrDefault(s, u"Content/Folders"_s, d.contentFolders);
     contentDocuments = readOrDefault(s, u"Content/Documents"_s, d.contentDocuments);
 
     clipboard = readOrDefault(s, u"Clipboard/Enabled"_s, d.clipboard);
@@ -1804,6 +1805,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Content/IndexPaused"_s, contentIndexPaused);
     s.setValue(u"Content/IndexWhenIdle"_s, contentIndexWhenIdle);
     s.setValue(u"Content/IncludeSystemFolders"_s, contentInLowPriority);
+    s.setValue(u"Content/Folders"_s, contentFolders);
     s.setValue(u"Content/Documents"_s, contentDocuments);
     s.setValue(u"Clipboard/Enabled"_s, clipboard);
     s.setValue(u"Clipboard/WinV"_s, clipboardWinV);

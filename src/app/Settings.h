@@ -619,6 +619,7 @@ struct Settings {
     // hot. Kept while the index is off: a liking, not a state of the index.
     bool contentIndexWhenIdle = false;
     bool contentInLowPriority = false; // 内容 also looks in system, program and tool folders
+    QStringList contentFolders; // local folders; empty uses the whole local file index
     bool contentDocuments = true; // and in Word, Excel, PowerPoint and PDF files (documentExtensions())
 
     // [Clipboard]

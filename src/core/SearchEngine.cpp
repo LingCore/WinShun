@@ -1,4 +1,5 @@
 #include "SearchEngine.h"
+#include "UnderFolder.h"
 #include "ResultColumns.h"
 #include "Wsl.h"
 
@@ -615,52 +616,6 @@ SearchResult fromDisk(const QString& path, const RecentOnDisk::Item& item)
 // A row as it is, or a path to look up on disk first (RecentOnDisk): the
 // recent items are taken in rounds, the paths of a round looked up together.
 using RecentItem = std::variant<SearchResult, QString>;
-
-// Whether entries lie under given folders, cached by parent folder (files next
-// to each other share it).
-class UnderFolder {
-public:
-    UnderFolder(const FileIndex& index, EntryId folder)
-        : m_index(index)
-    {
-        if (folder != kNoEntry)
-            m_folders.push_back(folder);
-        m_cache.fill({kNoEntry, false});
-    }
-    UnderFolder(const FileIndex& index, const std::vector<std::wstring>& folders)
-        : UnderFolder(index, kNoEntry)
-    {
-        for (const std::wstring& path : folders) {
-            const EntryId id = index.findPath(path);
-            if (id != kNoEntry)
-                m_folders.push_back(id);
-        }
-    }
-    bool contains(EntryId id) const { return std::ranges::find(m_folders, id) != m_folders.end(); }
-    bool operator()(EntryId id)
-    {
-        const EntryId parent = m_index.scan(id).parent;
-        if (m_folders.empty() || parent == kNoEntry)
-            return false;
-        Slot& slot = m_cache[parent & (m_cache.size() - 1)];
-        if (slot.parent != parent) {
-            bool under = false;
-            for (EntryId cur = parent; cur != kNoEntry && !under; cur = m_index.scan(cur).parent)
-                under = contains(cur);
-            slot = {parent, under};
-        }
-        return slot.under;
-    }
-
-private:
-    struct Slot {
-        EntryId parent;
-        bool under;
-    };
-    const FileIndex& m_index;
-    std::vector<EntryId> m_folders;
-    std::array<Slot, 4096> m_cache {};
-};
 
 // The folders a content search looks in (ContentScope), and of those the
 // system, program and tool folders, named all the same (their files are read).
@@ -2949,14 +2904,20 @@ void SearchEngine::runContentSearch(const Job& job)
         return inProfile(id) ? 0 : 1;
     };
     const auto personalFolders = win32::userFolders();
+    const auto localFolders = m_index->contentIndexer()->options().localFolders;
     if (set == ContentSet::Given) {
         // The files asked for, as they are now; none as the content index
         // knows it (as too large, or as it was when it fit the limit).
         const auto lock = index->readLock();
         UnderFolder inProfile(*index, personalFolders);
+        std::optional<UnderFolder> localScope;
+        if (!localFolders.empty())
+            localScope.emplace(*index, localFolders);
         for (const QString& file : request.contentOnly) {
             const EntryId id = index->findPath(file.toStdWString());
             if (id == kNoEntry || index->scan(id).isDeleted())
+                continue;
+            if (localScope && !(index->scan(id).flags & EntryFlag::Remote) && !(*localScope)(id))
                 continue;
             candidates.push_back({id, priorityOf(index->entry(id), id, inProfile), false,
                 byTime ? sortTime(index->modified(id), until) : FileTime {0}});
@@ -2986,6 +2947,9 @@ void SearchEngine::runContentSearch(const Job& job)
                 return;
             UnderFolder inProfile(*index, personalFolders);
             UnderFolders inScope(*index, scope);
+            std::optional<UnderFolder> localScope;
+            if (!localFolders.empty())
+                localScope.emplace(*index, localFolders);
             std::vector<NameMatcher::Folders> conditionFolders(conditions.size());
             NameMatcher::Folders onlyFilesFolders;
             HiddenFolders::Memo hiddenMemo;
@@ -2995,8 +2959,11 @@ void SearchEngine::runContentSearch(const Job& job)
             const auto entries = index->scanChunk(c);
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 const EntryScan& e = entries[i];
+                const auto id = static_cast<EntryId>(first + i);
+                if (localScope && !(e.flags & EntryFlag::Remote) && !(*localScope)(id))
+                    continue;
                 // Outside the folders named: neither read nor counted as passed over.
-                const auto within = scoped ? inScope(static_cast<EntryId>(first + i)) : UnderFolders::Where::Inside;
+                const auto within = scoped ? inScope(id) : UnderFolders::Where::Inside;
                 if (within == UnderFolders::Where::Outside)
                     continue;
                 const bool aside = within == UnderFolders::Where::InsideAside; // a system folder named: read
@@ -3047,7 +3014,6 @@ void SearchEngine::runContentSearch(const Job& job)
                     continue;
                 if (!skippedNames.empty() && nameMatchesAny(name, skippedNames))
                     continue;
-                const auto id = static_cast<EntryId>(first + i);
                 if (bounded && !request.filter.fits(index->modified(id), index->size(id), false))
                     continue; // neither read nor counted as passed over
                 bool let = true;

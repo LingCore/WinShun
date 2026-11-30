@@ -520,6 +520,7 @@ public:
     struct Changes {
         std::vector<EntryId> files; // ascending, each once
         bool complete = false;
+        bool foldersMoved = false; // a path-based scope may have gained or lost descendants
     };
     Changes takeChanges();
     static constexpr std::size_t kMaxChanges = std::size_t {1} << 19; // 2 MB of ids
@@ -647,6 +648,7 @@ private:
     std::vector<EntryId> m_changes;
     bool m_tracking = false; // since the first takeChanges()
     bool m_changesLost = false;
+    bool m_foldersMoved = false;
     std::mutex m_changesTaking; // one caller at a time
 };
 

@@ -714,8 +714,12 @@ bool FileIndex::move(EntryId id, EntryId newParent, std::string_view newName)
     }
     if (!scan(id).isDir())
         noteChanged(id);
-    else if (m_tracking && !m_changesLost && rootOf(id) != rootOf(newParent))
-        loseChanges(); // the files in it are on another volume now
+    else if (m_tracking && !m_changesLost) {
+        if (rootOf(id) != rootOf(newParent))
+            loseChanges(); // the files in it are on another volume now
+        else if (scan(id).parent != newParent || name(id) != newName)
+            m_foldersMoved = true;
+    }
     unlink(id); // under the old name
     if (name(id) != newName) {
         const std::uint32_t offset = storeName(newName);
@@ -759,6 +763,7 @@ FileIndex::Changes FileIndex::takeChanges()
     }
     m_tracking = true;
     m_changesLost = false;
+    out.foldersMoved = std::exchange(m_foldersMoved, false);
     return out;
 }
 

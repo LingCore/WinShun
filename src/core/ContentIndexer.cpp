@@ -1,4 +1,5 @@
 #include "ContentIndexer.h"
+#include "UnderFolder.h"
 
 #include "ContentScanner.h"
 #include "Crawler.h"
@@ -449,10 +450,8 @@ void ContentIndexer::stop()
 void ContentIndexer::setOptions(Options options)
 {
     {
-        // Turned off, the index is cleared: no search hands a file over meanwhile.
-        std::unique_lock gate(m_intakeGate, std::defer_lock);
-        if (!options.enabled)
-            gate.lock();
+        // A search may be handing over a file from the previous reading scope.
+        std::unique_lock gate(m_intakeGate);
         std::lock_guard lock(m_mutex);
         if (options == m_options)
             return;
@@ -464,6 +463,10 @@ void ContentIndexer::setOptions(Options options)
         }
         if (!options.enabled)
             m_content->clear();
+        if (options.local != m_options.local || options.localFolders != m_options.localFolders) {
+            ++m_scopeRevision;
+            m_interrupt = true;
+        }
         m_options = std::move(options);
         m_filter = std::make_shared<const ContentFilter>(filterOf(m_options));
         m_optionsChanged = true;
@@ -519,18 +522,23 @@ void ContentIndexer::wake()
 bool ContentIndexer::readsAny(std::span<const EntryId> files)
 {
     std::shared_ptr<const ContentFilter> filter;
+    std::vector<std::wstring> folders;
     {
         std::lock_guard lock(m_mutex);
-        if (!m_options.enabled)
+        if (!m_options.enabled || !m_options.local)
             return false;
         filter = m_filter;
+        folders = m_options.localFolders;
     }
     const std::shared_ptr<FileIndex> index = m_source.index ? m_source.index() : nullptr;
     if (!index)
         return false;
     const auto lock = index->readLock();
+    std::optional<UnderFolder> scope;
+    if (!folders.empty())
+        scope.emplace(*index, folders);
     return std::ranges::any_of(files, [&](EntryId id) {
-        return id < index->slotCount() && filter->accepts(*index, index->scan(id));
+        return id < index->slotCount() && filter->accepts(*index, index->scan(id)) && (!scope || (*scope)(id));
     });
 }
 
@@ -795,6 +803,9 @@ ContentIndexer::Plan ContentIndexer::plan(const FileIndex& index, const ContentI
     const std::vector<Volume>& volumes, const std::function<bool(EntryId)>& readLately, const std::vector<EntryId>* only)
 {
     const ContentFilter filter = filterOf(options);
+    std::optional<UnderFolder> localScope;
+    if (!options.localFolders.empty())
+        localScope.emplace(index, options.localFolders);
     const ExtensionFilter documents(documentExtensions()); // read as readFile() reads them
     struct Root {
         EntryId entry;
@@ -839,6 +850,8 @@ ContentIndexer::Plan ContentIndexer::plan(const FileIndex& index, const ContentI
         // when its share's contents are indexed, read by its own thread.
         const bool remote = (e.flags & EntryFlag::Remote) != 0;
         if (remote ? !anyRemote || !filter.acceptsRemote(index, e) : !filter.accepts(index, e))
+            return;
+        if (!remote && localScope && !(*localScope)(id))
             return;
         if (hidden && hidden->hides(index, e, hiddenMemo))
             return; // and its document goes, if it has one
@@ -951,6 +964,7 @@ ContentIndexer::Lookout::Look ContentIndexer::Lookout::next(const std::shared_pt
         : !(options == m_options) ? u"options"_s
         : volumes != m_volumes ? u"volumes"_s
         : !changes.complete ? u"too-many-changes"_s
+        : changes.foldersMoved && !options.localFolders.empty() ? u"scoped-folders-moved"_s
         : takenLost ? u"too-many-taken"_s
         : now - m_everyFile >= kEveryFile ? u"daily"_s
         : QString();
@@ -2262,6 +2276,8 @@ ContentIndexer::Intake::Intake(ContentIndexer* indexer)
         if (!indexer->m_options.enabled || indexer->still() || indexer->m_stopping.load())
             return;
         local = indexer->m_options.local;
+        m_localFolders = indexer->m_options.localFolders;
+        m_scopeRevision = indexer->m_scopeRevision;
     }
     if (!indexer->m_source.ready())
         return; // as the indexer: ids may not be final yet
@@ -2277,6 +2293,10 @@ ContentIndexer::Intake::Intake(ContentIndexer* indexer)
     }
     if (m_roots.empty() && m_remote.empty())
         return;
+    for (auto& folder : m_localFolders) {
+        if (!folder.empty() && !folder.ends_with(L'\\'))
+            folder += L'\\';
+    }
     m_indexer = indexer;
     m_indexer->m_content->beginReads();
 }
@@ -2294,10 +2314,12 @@ ContentIndexer::Intake::~Intake()
 
 bool ContentIndexer::Intake::wants(std::wstring_view path) const noexcept
 {
-    return std::any_of(m_roots.begin(), m_roots.end(),
-               [&](const std::wstring& root) {
-                   return path.size() > root.size() && win32::equalsIgnoreCase(path.substr(0, root.size()), root);
-               })
+    const auto under = [&](const std::wstring& folder) {
+        return !folder.empty() && path.size() > folder.size()
+            && win32::equalsIgnoreCase(path.substr(0, folder.size()), folder);
+    };
+    return (std::ranges::any_of(m_roots, under)
+            && (m_localFolders.empty() || std::ranges::any_of(m_localFolders, under)))
         // A share as configured ("\\wsl$\..." for the index's "\\wsl.localhost\...").
         || std::any_of(m_remote.begin(), m_remote.end(),
             [&](const std::wstring& root) { return unc::contains(root, path) && !unc::equal(root, path); });
@@ -2315,7 +2337,8 @@ bool ContentIndexer::Intake::take(EntryId entry, const FileText& text, std::uint
     std::shared_lock gate(m_indexer->m_intakeGate);
     {
         std::lock_guard lock(m_indexer->m_mutex);
-        if (m_indexer->still() || !m_indexer->m_options.enabled || m_indexer->m_stopping.load())
+        if (m_indexer->still() || !m_indexer->m_options.enabled || m_indexer->m_stopping.load()
+            || m_scopeRevision != m_indexer->m_scopeRevision)
             return false;
     }
     if (!m_indexer->m_content->add(

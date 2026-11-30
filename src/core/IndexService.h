@@ -303,6 +303,7 @@ public:
     std::vector<Reading> readingVolumes() const;
 
 signals:
+    void contentScopeChanged();
     void stateChanged();
     // A pass of the content indexer started or ended, or the snapshot's save:
     // the "what is it doing" summary may differ (queued; GUI thread).
