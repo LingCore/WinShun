@@ -2407,7 +2407,15 @@ void SearchEngine::runNameSearch(const Job& job)
                 continue;
             if (std::any_of(rows.cbegin(), rows.cend(), [&](const SearchResult& r) { return r.path == path; }))
                 continue;
-            rows.push_back(fromPlace(*place, false));
+            // Keep the favorite's name and actions when it also serves as a status row.
+            const auto existing = std::ranges::find(results, path, &SearchResult::path);
+            if (existing != results.end()) {
+                rows.push_back(std::move(*existing));
+                results.erase(existing);
+                --total;
+            } else {
+                rows.push_back(fromPlace(*place, false));
+            }
             rows.back().statusRow = true;
         }
         total += rows.size();

@@ -3340,12 +3340,11 @@ void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList 
     // menu, the preview and the selection are a row's.
     SearchResults tiles;
     if (m_favoriteTilesOn && m_favoritesOnStart && !m_panel && !m_keyword && m_scope == All && searchText().isEmpty()) {
-        std::stable_partition(rows.begin(), rows.end(), [](const SearchResult& r) { return r.favorite && !r.statusRow; });
-        for (const SearchResult& r : rows) {
-            if (!r.favorite || r.statusRow)
-                break;
-            tiles.append(r);
-        }
+        // A favorite switch needs its full row for the live controls (including volume).
+        const auto firstRow = std::stable_partition(rows.begin(), rows.end(), [this](const SearchResult& r) {
+            return r.favorite && !r.statusRow && !liveSwitch(r);
+        });
+        tiles.assign(rows.begin(), firstRow);
     }
     const int tileRows = static_cast<int>(tiles.size());
     m_tiles.assign(std::move(tiles), {}); // what the tiles draw: these rows' copies
@@ -7736,6 +7735,7 @@ QVariantList Launcher::menuItems(int row) const
         }
         items.append(separator);
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems();
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));

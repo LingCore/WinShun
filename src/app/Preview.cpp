@@ -9274,6 +9274,17 @@ bool checkSwitchProvider(QQuickWindow* window, const QDir& output)
     const bool appeared = waitFor(hasStatus);
     report.insert(u"async_status_appeared"_s, appeared);
     passed = appeared && passed;
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    launcher.setFavorites(&favorites);
+    launcher.setStartOptions(5, true);
+    favorites.add({Favorite::Kind::Place, awake.path(), u"我的唤醒开关"_s, {}});
+    const bool oneAwake = waitFor([&] {
+        const auto* row = launcher.results()->at(0);
+        return !launcher.busy() && launcher.results()->count() == 1 && row && row->favorite && row->statusRow
+            && row->name == u"我的唤醒开关";
+    });
+    report.insert(u"awake_status_and_favorite_share_one_row"_s, oneAwake);
+    passed = oneAwake && passed;
     state.on = SwitchState::Value::Unknown;
     state.availability = SwitchState::Availability::Blocked;
     cache.refresh(u"keep-awake");
@@ -15121,6 +15132,61 @@ bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
     check(u"removed_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 1; }, 3000));
     report.insert(u"removed_plugin_rows"_s, times(*launcher.results(), pluginPath));
     check(u"removed_gone"_s, times(*launcher.results(), pluginPath) == 0 && times(*launcher.favoriteTiles(), pluginPath) == 0);
+
+    // #527: the volume favorite keeps its live controls below the ordinary tiles.
+    PlaceInfo volume;
+    volume.key = u"winshun/switch-volume"_s;
+    volume.name = u"音量"_s;
+    volume.command = u"ms-settings:sound"_s;
+    volume.kind = AppKind::Setting;
+    volume.switchId = u"volume"_s;
+    volume.prepare();
+    places.setPlaces(std::make_shared<const PlaceList>(PlaceList {volume}));
+    SwitchState sound;
+    sound.availability = SwitchState::Availability::Ready;
+    sound.on = SwitchState::Value::On;
+    sound.level = 40;
+    Switches::Remote remote;
+    remote.ids = {volume.switchId};
+    remote.read = [&](const QString&, auto done) { done(sound); };
+    remote.write = [&](const QString&, SwitchIntent intent, auto done) {
+        sound.level = static_cast<qint8>(intent.value);
+        done(SwitchWrite {true, true, {}, sound});
+    };
+    Switches switches(std::move(remote));
+    launcher.setSwitches(&switches, temporary.filePath(u"state.ini"_s));
+    const auto volumeRow = [&] { return launcher.results()->indexOf(volume.path()); };
+    const auto menuHas = [&](Launcher::Action action) {
+        const QVariantList menu = launcher.menuItems(volumeRow());
+        return std::ranges::any_of(menu, [action](const QVariant& item) {
+            return item.toMap().value(u"action"_s).toInt() == action;
+        });
+    };
+    launcher.setQuery(volume.name);
+    check(u"volume_has_add_action"_s, settled() && volumeRow() >= 0 && menuHas(Launcher::AddFavorite));
+    launcher.trigger(volumeRow(), Launcher::AddFavorite);
+    check(u"volume_favorited"_s, favorites.contains(volume.path()));
+    launcher.setQuery({});
+    check(u"volume_kept_after_reopen"_s, reopen() && volumeRow() >= 0 && times(*launcher.results(), volume.path()) == 1);
+    settle(window);
+    auto* controlRow = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(volumeRow()));
+    check(u"volume_controls_below_tiles"_s, launcher.tileRows() == 1 && volumeRow() >= launcher.tileRows() && controlRow
+        && controlRow->isVisible() && controlRow->property("levelShown").toBool() && sound.level == 40);
+    QObject* view = window->property("view").value<QObject*>();
+    if (view && volumeRow() >= 0) {
+        view->setProperty("currentIndex", volumeRow());
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::AltModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Right, Qt::AltModifier);
+        QCoreApplication::sendEvent(window, &release);
+    }
+    check(u"volume_adjusts_from_favorite"_s, waitFor([&] { return sound.level == 45; }, 1500));
+    check(u"volume_favorite_screenshot"_s, saveGrab(window, output.filePath(u"volume-favorite.png"_s)));
+    check(u"volume_has_remove_action"_s, menuHas(Launcher::RemoveFavorite));
+    launcher.trigger(volumeRow(), Launcher::RemoveFavorite);
+    check(u"volume_removed_from_favorites"_s, !favorites.contains(volume.path()));
+    check(u"volume_removed_from_start"_s, waitFor([&] { return volumeRow() < 0 && !launcher.searching(); }, 3000));
+    launcher.setSwitches(nullptr, {});
 
     launcher.handleHidden();
     window->hide();
