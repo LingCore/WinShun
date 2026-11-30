@@ -3824,6 +3824,88 @@ private slots:
         }
     }
 
+    // The 插件库's kinds, install counts and 排序: what the list gives is read
+    // as far as it makes sense, and never costs a plugin its place.
+    void galleryKindsCountsAndOrder()
+    {
+        const auto entry = [](const QString& id, const QJsonObject& more) {
+            QJsonObject o {{u"id"_s, id}, {u"version"_s, u"1.0.0"_s}, {u"url"_s, u"https://example.com/a.wsplugin"_s},
+                {u"sha256"_s, QString(64, u'a')}, {u"size"_s, 5}};
+            for (auto it = more.begin(); it != more.end(); ++it)
+                o.insert(it.key(), it.value());
+            return o;
+        };
+        const QByteArray json = toJson(QJsonObject {{u"schema"_s, 1}, {u"plugins"_s, QJsonArray {
+            entry(u"test.full"_s, {{u"categories"_s, QJsonArray {u"system"_s, u"developer"_s}}, {u"installs"_s, 1021},
+                {u"dateAdded"_s, u"2026-10-23T09:12:34Z"_s}, {u"releaseDate"_s, u"2026-11-30T09:29:45Z"_s}}),
+            // Unknown and repeated kinds left out; counts that are no count of installs, and dates that are none, too.
+            entry(u"test.odd"_s, {{u"categories"_s, QJsonArray {u"games"_s, u"ai"_s, u"ai"_s, 3}}, {u"installs"_s, -4},
+                {u"dateAdded"_s, u"yesterday"_s}}),
+            entry(u"test.fraction"_s, {{u"categories"_s, u"ai"_s}, {u"installs"_s, 2.5}}),
+            entry(u"test.text"_s, {{u"categories"_s, QJsonArray {u"games"_s}}, {u"installs"_s, u"12"_s}}),
+            entry(u"test.zero"_s, {{u"installs"_s, 0}}),
+        }}});
+        QString error;
+        const std::optional<gallery::Index> index = gallery::parse(json, u"https://example.com/index.json"_s, &error);
+        QVERIFY2(index.has_value(), qPrintable(error));
+        QCOMPARE(index->items.size(), 5u);
+        QCOMPARE(index->skipped, 0);
+        const gallery::Item* full = index->find(u"test.full"_s);
+        QCOMPARE(full->categories, QStringList({u"system"_s, u"developer"_s}));
+        QCOMPARE(full->installs, 1021);
+        QCOMPARE(full->added, QDateTime(QDate(2026, 10, 23), QTime(9, 12, 34), QTimeZone::UTC));
+        QCOMPARE(full->released, QDateTime(QDate(2026, 11, 30), QTime(9, 29, 45), QTimeZone::UTC));
+        const gallery::Item* odd = index->find(u"test.odd"_s);
+        QCOMPARE(odd->categories, QStringList({u"ai"_s}));
+        QCOMPARE(odd->installs, -1);
+        QVERIFY(!odd->added.isValid());
+        QVERIFY(!odd->released.isValid());
+        QVERIFY(index->find(u"test.fraction"_s)->categories.isEmpty());
+        QCOMPARE(index->find(u"test.fraction"_s)->installs, -1);
+        QVERIFY(index->find(u"test.text"_s)->categories.isEmpty());
+        QCOMPARE(index->find(u"test.text"_s)->installs, -1);
+        QCOMPARE(index->find(u"test.zero"_s)->installs, 0);
+
+        // A kind chosen: those of it; 其他: those of none known; none chosen: all.
+        QVERIFY(gallery::inCategory(full->categories, {}));
+        QVERIFY(gallery::inCategory(full->categories, u"developer"));
+        QVERIFY(!gallery::inCategory(full->categories, u"ai"));
+        QVERIFY(!gallery::inCategory(full->categories, gallery::kOtherCategory));
+        QVERIFY(gallery::inCategory({}, gallery::kOtherCategory));
+        QVERIFY(gallery::inCategory({}, {}));
+        QVERIFY(!gallery::inCategory({}, u"ai"));
+
+        for (const gallery::Order order : {gallery::Order::Installs, gallery::Order::Newest, gallery::Order::Updated})
+            QCOMPARE(gallery::orderNamed(gallery::nameOf(order)), order);
+        QVERIFY(!gallery::orderNamed(u"name"));
+        QVERIFY(!gallery::orderNamed({}));
+
+        const QDateTime early(QDate(2026, 10, 1), QTime(0, 0), QTimeZone::UTC);
+        const QDateTime late = early.addDays(30);
+        const gallery::Rank many {900, early, late};
+        const gallery::Rank few {12, late, early};
+        const gallery::Rank none {-1, {}, {}};
+        const gallery::Rank zero {0, {}, {}};
+        using gallery::Order;
+        QVERIFY(gallery::before(many, few, Order::Installs));
+        QVERIFY(!gallery::before(few, many, Order::Installs));
+        QVERIFY(gallery::before(zero, none, Order::Installs)); // counted, even 0, before no count
+        QVERIFY(!gallery::before(many, many, Order::Installs)); // alike: neither
+        QVERIFY(gallery::before(few, many, Order::Newest));
+        QVERIFY(gallery::before(many, few, Order::Updated));
+        QVERIFY(gallery::before(few, none, Order::Newest)); // a date before none
+        QVERIFY(!gallery::before(none, few, Order::Newest));
+        QVERIFY(!gallery::before(none, zero, Order::Updated)); // neither has one
+        QVERIFY(!gallery::before(zero, none, Order::Updated));
+        // A stable sort by it keeps those alike in the order they had.
+        std::vector<std::pair<QString, gallery::Rank>> listed {{u"a"_s, few}, {u"b"_s, none}, {u"c"_s, many}, {u"d"_s, zero}, {u"e"_s, few}};
+        std::ranges::stable_sort(listed, [](const auto& x, const auto& y) { return gallery::before(x.second, y.second, Order::Installs); });
+        QStringList ids;
+        for (const auto& [id, rank] : listed)
+            ids.push_back(id);
+        QCOMPARE(ids, QStringList({u"c"_s, u"a"_s, u"e"_s, u"d"_s, u"b"_s}));
+    }
+
     void galleryReadsBundled()
     {
         const auto entry = [](const QString& id, const QJsonValue& bundled) {

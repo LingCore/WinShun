@@ -45,4 +45,4 @@
    ```
 
    插件 `stderr`、协议错误和崩溃记录在 `%LOCALAPPDATA%\WinShun\plugins.log`。源码构建环境下也可用 `wsbench --plugin <插件目录> --query "<关键字> 示例" --runs 5` 基准测试。
-3. **发布到插件库**：将插件发布到公开 GitHub 仓库，Release 附 `<作者.名字>-<版本>.wsplugin`；向 [WinShun-plugins](https://github.com/LingCore/WinShun-plugins) 提交仅新增 `plugins/<作者.名字>.json` 的 PR（用该仓库 `tools/entry.py` 生成）。含 exe/dll 的社区包按“未审核原生插件”（`--unreviewed-native`）收录，安装时需用户确认一次。
+3. **发布到插件库**：将插件发布到公开 GitHub 仓库，Release 附 `<作者.名字>-<版本>.wsplugin`；向 [WinShun-plugins](https://github.com/LingCore/WinShun-plugins) 提交仅新增 `plugins/<作者.名字>.json` 的 PR（用该仓库 `tools/entry.py` 生成，用 `--category` 选 1–2 个分类：`images` `ai` `search` `files` `windows` `system` `developer` `productivity`）。含 exe/dll 的社区包按“未审核原生插件”（`--unreviewed-native`）收录，安装时需用户确认一次。

@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -235,9 +236,64 @@ std::optional<Index> parse(const QByteArray& json, const QString& source, QStrin
         item.notes = textOf(o.value(u"notes"_s));
         item.notes.zh.truncate(kMaxNotes);
         item.notes.en.truncate(kMaxNotes);
+        // What the 插件库 filters and orders by: nothing given, or not of a
+        // kind and number this Win顺 knows, is no reason to leave a plugin out.
+        for (const QString& category : stringsOf(o.value(u"categories"_s))) {
+            if (std::ranges::find(kCategories, category) != kCategories.end() && !item.categories.contains(category))
+                item.categories.push_back(category);
+        }
+        if (const QJsonValue installs = o.value(u"installs"_s); installs.isDouble()) {
+            const double count = installs.toDouble();
+            if (count >= 0 && count < 1e15 && count == std::floor(count))
+                item.installs = static_cast<qint64>(count);
+        }
+        item.added = QDateTime::fromString(o.value(u"dateAdded"_s).toString(), Qt::ISODate);
+        item.released = QDateTime::fromString(o.value(u"releaseDate"_s).toString(), Qt::ISODate);
         index.items.push_back(std::move(item));
     }
     return index;
+}
+
+bool inCategory(const QStringList& categories, QStringView chosen)
+{
+    if (chosen.isEmpty())
+        return true;
+    if (chosen == kOtherCategory)
+        return categories.isEmpty();
+    return categories.contains(chosen);
+}
+
+std::optional<Order> orderNamed(QStringView name)
+{
+    if (name == u"installs")
+        return Order::Installs;
+    if (name == u"newest")
+        return Order::Newest;
+    if (name == u"updated")
+        return Order::Updated;
+    return std::nullopt;
+}
+
+QString nameOf(Order order)
+{
+    switch (order) {
+    case Order::Installs: return u"installs"_s;
+    case Order::Newest: return u"newest"_s;
+    case Order::Updated: return u"updated"_s;
+    }
+    return u"installs"_s;
+}
+
+bool before(const Rank& a, const Rank& b, Order order)
+{
+    // The greater first; one without a value after one with it.
+    const auto later = [](const QDateTime& x, const QDateTime& y) { return x.isValid() && (!y.isValid() || x > y); };
+    switch (order) {
+    case Order::Installs: return a.installs > b.installs; // -1, none, is the least
+    case Order::Newest: return later(a.added, b.added);
+    case Order::Updated: return later(a.released, b.released);
+    }
+    return false;
 }
 
 Local localOf(const Catalog& catalog, const QString& bundledDir, const QString& id)

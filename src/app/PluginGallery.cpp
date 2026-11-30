@@ -11,6 +11,7 @@
 #include "platform/Http.h"
 #include "platform/Shell.h"
 
+#include <QCollator>
 #include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDir>
@@ -27,6 +28,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <climits>
 
 using namespace Qt::StringLiterals;
 
@@ -114,6 +116,8 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
     case PluginEnabledRole: return r.pluginEnabled;
     case SettingsWindowRole: return r.settingsWindow;
     case HiddenRole: return r.hidden;
+    case InstallsRole: return r.installs;
+    case InstallCountRole: return r.installCount;
     }
     return {};
 }
@@ -127,14 +131,12 @@ QHash<int, QByteArray> PluginGalleryModel::roleNames() const
         {ProgressRole, "progress"}, {ProblemRole, "problem"}, {ShownRole, "shown"}, {StagedRole, "staged"},
         {MorePermissionsRole, "morePermissions"}, {HasReadmeRole, "hasReadme"}, {ReadmeBusyRole, "readmeBusy"}, {HasNotesRole, "hasNotes"},
         {InstalledRole, "installed"}, {PluginEnabledRole, "pluginEnabled"}, {SettingsWindowRole, "settingsWindow"},
-        {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}};
+        {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}, {InstallsRole, "installs"}, {InstallCountRole, "installCount"}};
 }
 
 void PluginGalleryModel::setRows(std::vector<Row> rows)
 {
-    const bool sameIds = rows.size() == m_rows.size()
-        && std::equal(rows.begin(), rows.end(), m_rows.begin(), [](const Row& a, const Row& b) { return a.id == b.id; });
-    if (!sameIds) {
+    if (rows.size() != m_rows.size()) {
         beginResetModel();
         m_rows = std::move(rows);
         endResetModel();
@@ -150,6 +152,7 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
             if (changed)
                 roles.push_back(role);
         };
+        differs(old.id != now.id, IdRole);
         differs(old.name != now.name, NameRole);
         differs(old.description != now.description, DescriptionRole);
         differs(old.reviewLabel != now.reviewLabel, ReviewLabelRole);
@@ -178,6 +181,8 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
         differs(old.pluginEnabled != now.pluginEnabled, PluginEnabledRole);
         differs(old.settingsWindow != now.settingsWindow, SettingsWindowRole);
         differs(old.hidden != now.hidden, HiddenRole);
+        differs(old.installs != now.installs, InstallsRole);
+        differs(old.installCount != now.installCount, InstallCountRole);
         old = std::move(now);
         const QModelIndex at = index(static_cast<int>(i));
         if (!roles.isEmpty())
@@ -270,12 +275,40 @@ void PluginGallery::setFilter(const QString& filter)
     rebuild();
 }
 
+void PluginGallery::setCategory(const QString& category)
+{
+    if (m_category == category)
+        return;
+    m_category = category;
+    emit categoryChanged();
+    rebuild();
+}
+
+QString PluginGallery::order() const
+{
+    return m_settings->galleryOrder();
+}
+
+void PluginGallery::setOrder(const QString& order)
+{
+    if (!gallery::orderNamed(order) || order == this->order())
+        return;
+    m_settings->setGalleryOrder(order);
+    emit orderChanged();
+    rebuild();
+}
+
+// The 只看可更新 and 不感兴趣 views are short lists of their own: all kinds in them.
 void PluginGallery::setUpdatesOnly(bool on)
 {
     if (m_updatesOnly == on)
         return;
     m_updatesOnly = on;
     emit updatesOnlyChanged();
+    if (on && !m_category.isEmpty()) {
+        m_category.clear();
+        emit categoryChanged();
+    }
     rebuild();
 }
 
@@ -290,6 +323,10 @@ void PluginGallery::setHiddenOnly(bool on)
         return;
     m_hiddenOnly = on;
     emit hiddenOnlyChanged();
+    if (on && !m_category.isEmpty()) {
+        m_category.clear();
+        emit categoryChanged();
+    }
     rebuild();
 }
 
@@ -441,14 +478,35 @@ void PluginGallery::finishFetch(const QString& from, const gallery::Fetched& fet
     emit stateChanged();
 }
 
+QString PluginGallery::categoryLabel(QStringView key)
+{
+    if (key == u"images")
+        return tr("截图与图片");
+    if (key == u"ai")
+        return tr("翻译与 AI");
+    if (key == u"search")
+        return tr("搜索");
+    if (key == u"files")
+        return tr("文件");
+    if (key == u"windows")
+        return tr("窗口与鼠标");
+    if (key == u"system")
+        return tr("系统");
+    if (key == u"developer")
+        return tr("开发");
+    if (key == u"productivity")
+        return tr("效率");
+    return tr("其他");
+}
+
 void PluginGallery::rebuild()
 {
     std::vector<PluginGalleryModel::Row> rows;
+    const QString& locale = m_settings->m_locale;
     if (m_preview) {
         rows = m_previewRows;
     } else {
         plugin::Host* host = m_settings->m_host;
-        const QString& locale = m_settings->m_locale;
         const QString bundledDir = host ? host->options().bundledPluginDir : QString();
         const QString appVersion = QStringLiteral(WINSHUN_VERSION);
         const bool dark = darkMode();
@@ -533,8 +591,49 @@ void PluginGallery::rebuild()
             r.words = QStringList {item.id, item.name.zh, item.name.en, item.description.zh, item.description.en, item.keywords.join(u' '), r.reviewLabel}
                           .join(u'\n')
                           .toLower();
+            r.categories = item.categories;
+            r.rank = {item.bundled ? -1 : item.installs, item.added, item.released}; // one that comes with Win顺 is not counted
             rows.push_back(std::move(r));
         }
+    }
+    const QLocale shownIn(locale.startsWith(u"en"_s) ? QLocale::English : QLocale::Chinese);
+    for (PluginGalleryModel::Row& r : rows) {
+        // At most a few hundred thousand for a long while: as an int for the plural, never past it.
+        r.installs = r.rank.installs >= 0 ? tr("%Ln 次安装", "", static_cast<int>(std::min<qint64>(r.rank.installs, INT_MAX))) : QString();
+        r.installCount = r.rank.installs >= 0 ? shownIn.toString(r.rank.installs) : QString();
+        for (const QString& kind : r.categories) // found by typing its kind's name, too
+            r.words += u'\n' + categoryLabel(kind).toLower();
+    }
+    // 排序: by name, in the language shown, then by what is chosen (those
+    // alike staying by name).
+    QCollator collator(shownIn);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::ranges::sort(rows, [&](const PluginGalleryModel::Row& a, const PluginGalleryModel::Row& b) {
+        const int c = collator.compare(a.name, b.name);
+        return c != 0 ? c < 0 : a.id < b.id;
+    });
+    const gallery::Order order = gallery::orderNamed(this->order()).value_or(gallery::Order::Installs);
+    std::ranges::stable_sort(rows, [order](const PluginGalleryModel::Row& a, const PluginGalleryModel::Row& b) {
+        return gallery::before(a.rank, b.rank, order);
+    });
+    // The kinds to filter by: those the plugins are of, then 其他 for those
+    // of none; none at all from a list that names no kinds.
+    QVariantList kinds;
+    const auto anyOf = [&](auto&& test) { return std::ranges::any_of(rows, test); };
+    if (anyOf([](const PluginGalleryModel::Row& r) { return !r.categories.isEmpty(); })) {
+        for (const QStringView key : gallery::kCategories) {
+            if (anyOf([key](const PluginGalleryModel::Row& r) { return r.categories.contains(key); }))
+                kinds.push_back(QVariantMap {{u"key"_s, key.toString()}, {u"label"_s, categoryLabel(key)}});
+        }
+        if (anyOf([](const PluginGalleryModel::Row& r) { return r.categories.isEmpty(); }))
+            kinds.push_back(QVariantMap {{u"key"_s, gallery::kOtherCategory.toString()}, {u"label"_s, categoryLabel(gallery::kOtherCategory)}});
+    }
+    m_categories = std::move(kinds);
+    if (!m_category.isEmpty()
+        && std::ranges::none_of(m_categories, [&](const QVariant& kind) { return kind.toMap().value(u"key"_s).toString() == m_category; })) {
+        m_category.clear(); // the list has none of that kind now
+        emit categoryChanged();
     }
     // 不感兴趣 (GitHub #442): away from the list, never one that is installed all the same.
     const QStringList& away = m_settings->galleryHidden();
@@ -549,8 +648,8 @@ void PluginGallery::rebuild()
         emit hiddenOnlyChanged();
     }
     for (PluginGalleryModel::Row& r : rows) {
-        r.shown = gallery::fitsFilter(r.words, m_filter) && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou))
-            && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
+        r.shown = gallery::fitsFilter(r.words, m_filter) && gallery::inCategory(r.categories, m_category)
+            && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou)) && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
     }
     m_list.setRows(std::move(rows));
     emit listChanged();
@@ -984,8 +1083,16 @@ void PluginGallery::loadPreview()
     const bool dark = darkMode();
     const auto glyph = [&](const QString& code) { return FileIconProvider::pluginIconUrl(u"preview"_s, u"glyph:"_s + code, dark); };
     const auto permission = [](plugin::Permission p) { return QVariantMap {{u"text"_s, PluginSettings::permissionText(p)}, {u"risky"_s, risky(p)}}; };
+    // Counted, kinds and dates as a list gives them: by default in this order
+    // (the most installed first), 最新上架 the other way round, 最近更新 in
+    // another; 天气 of no kind (其他).
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    int made = 0;
     const auto row = [&](const QString& id, const QString& name, const QString& description, const QString& version, const QString& stage) {
+        constexpr std::array<qint64, 9> installs {2315, 1204, 863, 512, 431, 96, 58, 23, 7};
         PluginGalleryModel::Row r;
+        r.rank = {installs[static_cast<std::size_t>(made % 9)], now.addDays(-3 * (8 - made)), now.addDays(-((made * 5) % 9))};
+        ++made;
         r.id = id;
         r.name = name;
         r.description = description;
@@ -1006,6 +1113,7 @@ void PluginGallery::loadPreview()
         r.pluginEnabled = true;
         r.installedVersion = u"1.0.0"_s;
         r.keywords = {u"fy"_s};
+        r.categories = {u"ai"_s};
         r.permissions = {permission(plugin::Permission::Network)};
         r.needs = tr("需要 Python 3");
         rows.push_back(r);
@@ -1017,6 +1125,7 @@ void PluginGallery::loadPreview()
         r.pluginEnabled = true;
         r.installedVersion = u"1.1.0"_s;
         r.keywords = {u"kill"_s, u"jc"_s};
+        r.categories = {u"system"_s, u"developer"_s};
         r.permissions = {permission(plugin::Permission::Processes)};
         r.updatable = true;
         r.morePermissions = PluginSettings::permissionText(plugin::Permission::Processes); // the version before asked for none
@@ -1029,6 +1138,7 @@ void PluginGallery::loadPreview()
         r.pluginEnabled = true;
         r.installedVersion = u"1.0.0"_s;
         r.keywords = {u"dbn"_s};
+        r.categories = {u"productivity"_s};
         r.updatable = true;
         r.staged = r.version; // kept aside: it takes effect when Win顺 starts again
         rows.push_back(r);
@@ -1040,6 +1150,7 @@ void PluginGallery::loadPreview()
         r.pluginEnabled = true;
         r.installedVersion = u"1.0.2"_s;
         r.keywords = {u"sj"_s};
+        r.categories = {u"productivity"_s};
         r.updatable = true;
         r.allUpdate = true;
         rows.push_back(r);
@@ -1048,12 +1159,14 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"winshun.bookmarks"_s, tr("浏览器书签"), tr("bm 词：搜 Chrome 和 Edge 的书签，Enter 打开"), u"2.0.0"_s, u"install"_s);
         r.icon = glyph(u"U+E728"_s);
         r.keywords = {u"bm"_s, u"sq"_s};
+        r.categories = {u"search"_s};
         r.permissions = {permission(plugin::Permission::FilesRead)};
         rows.push_back(r);
     }
     {
         PluginGalleryModel::Row r = row(u"lingcore.clips"_s, tr("剪贴板存档"), tr("cb 词：把剪贴板记录存成每天一个文本文件"), u"0.3.0"_s, u"install"_s);
         r.keywords = {u"cb"_s};
+        r.categories = {u"files"_s};
         r.homepage.clear(); // none given: this one's entry is without its 主页
         r.permissions = {permission(plugin::Permission::ClipboardRead), permission(plugin::Permission::FilesWrite)};
         r.needs = tr("需要 Node.js");
@@ -1074,6 +1187,7 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"lingcore.timer"_s, tr("倒计时"), tr("ds 5m：五分钟后提醒"), u"2.0.0"_s, u"install"_s);
         r.icon = glyph(u"U+E916"_s);
         r.keywords = {u"ds"_s};
+        r.categories = {u"productivity"_s};
         // Not an address of the web (and nothing that is there): 主页 is not offered for it.
         r.homepage = offeredHomepage(u"file:///C:/no-such-folder/tool.exe"_s);
         r.problem = tr("下载的文件校验不对，没有安装。再试一次；还不行就过一会儿再试。");
@@ -1083,6 +1197,7 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"lingcore.notes"_s, tr("便签"), tr("bq 词：记一句话，再搜出来"), u"1.0.0"_s, u"app"_s);
         r.icon = glyph(u"U+E70B"_s);
         r.keywords = {u"bq"_s};
+        r.categories = {u"productivity"_s};
         r.minWinShun = u"0.14.0"_s;
         rows.push_back(r);
     }

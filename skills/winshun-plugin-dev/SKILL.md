@@ -72,7 +72,7 @@ Without `ws` (an older WinShun): the user picks the folder in Settings > Plugins
 
 1. Put the plugin in a public GitHub repository of its own: `plugin.json`, `README.md`, `LICENSE`, the code and the SDK files at its top level.
 2. Bump `version`, tag `v<version>`, and attach `<id>-<version>.wsplugin` (a zip of the folder's files) to that release. The plugin library's `template/release.yml` workflow builds and attaches it for you.
-3. Open a pull request to https://github.com/LingCore/WinShun-plugins that adds one file, `plugins/<id>.json`, generated with its `tools/entry.py <release asset URL>`. With `"autoUpdate": true` later versions are picked up without another pull request.
-4. A package with an exe or dll is listed as "unreviewed native": WinShun asks the user at every install and update. It needs public source and `minWinShun` 0.22.0 or later.
+3. Open a pull request to https://github.com/LingCore/WinShun-plugins that adds one file, `plugins/<id>.json`, generated with its `tools/entry.py <release asset URL> --category <key>` (one or two of `images` `ai` `search` `files` `windows` `system` `developer` `productivity`; the library's category row filters by them). With `"autoUpdate": true` later versions are picked up without another pull request.
+4. A package with an exe or dll is listed as "unreviewed native": WinShun asks the user once, at install; later updates go in like any other. It needs public source and `minWinShun` 0.22.0 or later.
 
 When done, tell the user what changed, what you verified in WinShun, and what is still unverified.

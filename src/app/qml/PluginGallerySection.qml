@@ -6,7 +6,8 @@ import WinShun
 // repository (PluginGallery), each a PluginGalleryEntry with what it is here,
 // a button to install or update it, and 设置 for any installed plugin (opening
 // its own settings window or its PluginCard right here in place of the grid,
-// with 返回插件库 to go back); a filter; where to share one's own.
+// with 返回插件库 to go back); a filter, its kinds (分类) and 排序 (the most
+// installed first, by default); where to share one's own.
 // The list is fetched while the tab is on show (SettingsWindow binds
 // `gallery.active`), never while the settings are searched. What the page's
 // install says of the last one shows over the list, as on the 已安装 tab.
@@ -85,7 +86,8 @@ SettingsSection {
         tip: qsTr("只安装你需要的功能。下载后先核对文件，安装并启用时会先列出它要的权限，同意后即可使用。")
         keywords: qsTr("下载插件;安装插件;更新插件;商店;市场;store;gallery;download").split(";")
         // Filtered, how many of them are listed: "44 个插件" over one tile read as a fault.
-        description: gallerySection.gallery.status.length > 0 && gallerySection.gallery.filter.trim().length > 0
+        description: gallerySection.gallery.status.length > 0
+                         && (gallerySection.gallery.filter.trim().length > 0 || gallerySection.gallery.category.length > 0)
                          && gallerySection.gallery.shownCount < gallerySection.gallery.count
                      ? qsTr("%1，筛选后显示 %2 个").arg(gallerySection.gallery.status).arg(gallerySection.gallery.shownCount)
                      : gallerySection.gallery.status
@@ -277,48 +279,104 @@ SettingsSection {
                 font.pixelSize: Theme.fontCaption
                 wrapMode: Text.Wrap
             },
-            Row {
+            // The filter and what it is narrowed to on the left, 排序 on the right.
+            Item {
                 visible: !gallerySection.detailOpen && gallerySection.gallery.count > 0
                 width: parent.width
                 height: 32
-                spacing: 8
 
-                InputBox {
-                    id: filterBox
-                    width: Math.min(parent.width - (updatesChip.visible ? updatesChip.width + parent.spacing : 0)
-                                    - (hiddenChip.visible ? hiddenChip.width + parent.spacing : 0)
-                                    - (hiddenButton.visible ? hiddenButton.width + parent.spacing : 0), 320)
+                Row {
+                    width: parent.width - sortBox.width - spacing
+                    height: parent.height
+                    spacing: 8
+
+                    InputBox {
+                        id: filterBox
+                        width: Math.min(parent.width - (updatesChip.visible ? updatesChip.width + parent.spacing : 0)
+                                        - (hiddenChip.visible ? hiddenChip.width + parent.spacing : 0)
+                                        - (hiddenButton.visible ? hiddenButton.width + parent.spacing : 0), 320)
+                        implicitHeight: 32
+                        clearable: true
+                        placeholder: qsTr("筛选：名称、关键字、说明")
+                        text: gallerySection.gallery.filter
+                        onTextChanged: gallerySection.gallery.filter = text
+                    }
+                    Chip {
+                        id: updatesChip
+                        visible: gallerySection.gallery.updatesOnly
+                        text: qsTr("只看可更新")
+                        onRemoveClicked: gallerySection.gallery.updatesOnly = false
+                    }
+                    // 不感兴趣 (GitHub #442): how many were put away; a click lists
+                    // those alone, where each can be brought back.
+                    Chip {
+                        id: hiddenChip
+                        objectName: "galleryHiddenChip"
+                        visible: gallerySection.gallery.hiddenOnly
+                        text: qsTr("只看不感兴趣的")
+                        onRemoveClicked: gallerySection.gallery.hiddenOnly = false
+                    }
+                    FlatButton {
+                        id: hiddenButton
+                        objectName: "galleryHiddenButton"
+                        dpr: gallerySection.dpr
+                        visible: gallerySection.gallery.hiddenCount > 0 && !gallerySection.gallery.hiddenOnly
+                        implicitHeight: 32
+                        flat: true
+                        glyph: "ph:eye-slash"
+                        text: qsTr("不感兴趣的 %1 个").arg(gallerySection.gallery.hiddenCount)
+                        onClicked: gallerySection.gallery.hiddenOnly = true
+                    }
+                }
+                ChoiceBox { // 排序: kept in the settings
+                    id: sortBox
+                    objectName: "gallerySort"
+                    readonly property var orders: ["installs", "newest", "updated"]
+                    readonly property TextInput field: contentItem as TextInput // where the choice's words are
+                    anchors.right: parent.right
+                    // As wide as its longest choice, with the field's own padding round
+                    // the words: the same width whichever is chosen.
+                    width: Math.ceil(Math.max(...model.map(label => sortMetrics.advanceWidth(label)))) + leftPadding + rightPadding
+                           + (field ? field.leftPadding + field.rightPadding : 0)
                     implicitHeight: 32
-                    clearable: true
-                    placeholder: qsTr("筛选：名称、关键字、说明")
-                    text: gallerySection.gallery.filter
-                    onTextChanged: gallerySection.gallery.filter = text
-                }
-                Chip {
-                    id: updatesChip
-                    visible: gallerySection.gallery.updatesOnly
-                    text: qsTr("只看可更新")
-                    onRemoveClicked: gallerySection.gallery.updatesOnly = false
-                }
-                // 不感兴趣 (GitHub #442): how many were put away; a click lists
-                // those alone, where each can be brought back.
-                Chip {
-                    id: hiddenChip
-                    objectName: "galleryHiddenChip"
-                    visible: gallerySection.gallery.hiddenOnly
-                    text: qsTr("只看不感兴趣的")
-                    onRemoveClicked: gallerySection.gallery.hiddenOnly = false
-                }
-                FlatButton {
-                    id: hiddenButton
-                    objectName: "galleryHiddenButton"
                     dpr: gallerySection.dpr
-                    visible: gallerySection.gallery.hiddenCount > 0 && !gallerySection.gallery.hiddenOnly
-                    implicitHeight: 32
-                    flat: true
-                    glyph: "ph:eye-slash"
-                    text: qsTr("不感兴趣的 %1 个").arg(gallerySection.gallery.hiddenCount)
-                    onClicked: gallerySection.gallery.hiddenOnly = true
+                    model: [qsTr("安装最多"), qsTr("最新上架"), qsTr("最近更新")]
+                    currentIndex: Math.max(0, orders.indexOf(gallerySection.gallery.order))
+                    Accessible.name: qsTr("排序")
+                    onActivated: (index) => gallerySection.gallery.order = orders[index]
+
+                    FontMetrics {
+                        id: sortMetrics
+                        font: sortBox.font
+                    }
+                }
+            },
+            // The kinds of plugin, one at a time (全部: all of them); not in
+            // the short lists of 只看可更新 and 不感兴趣, nor from a list that
+            // names no kinds.
+            Flow {
+                objectName: "galleryCategories"
+                visible: !gallerySection.detailOpen && gallerySection.gallery.count > 0 && gallerySection.gallery.categories.length > 0
+                         && !gallerySection.gallery.updatesOnly && !gallerySection.gallery.hiddenOnly
+                width: parent.width
+                spacing: 6
+                Accessible.role: Accessible.Grouping
+                Accessible.name: qsTr("分类")
+
+                Repeater {
+                    model: [{ key: "", label: qsTr("全部") }].concat(gallerySection.gallery.categories)
+
+                    delegate: ContentChip {
+                        required property var modelData
+                        objectName: "galleryCategory-" + (modelData.key.length > 0 ? modelData.key : "all")
+                        text: modelData.label
+                        isAll: modelData.key.length === 0
+                        checkable: false
+                        checked: modelData.key === gallerySection.gallery.category
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: checked
+                        onClicked: gallerySection.gallery.category = modelData.key
+                    }
                 }
             },
             // The entries, some 4 ms each: made a few at a time between frames
@@ -354,6 +412,7 @@ SettingsSection {
                 text: filterBox.text.trim().length > 0 ? qsTr("没有找到“%1”").arg(filterBox.text.trim())
                     : gallerySection.gallery.updatesOnly ? qsTr("插件都是最新的")
                     : gallerySection.gallery.hiddenOnly ? qsTr("这里没有可更新的") // both views at once
+                    : gallerySection.gallery.category.length > 0 ? qsTr("这一类的插件都标了不感兴趣") // a kind is listed only when some plugin is of it
                     : gallerySection.gallery.hiddenCount > 0 ? qsTr("剩下的插件都标了不感兴趣")
                     : qsTr("没有找到“%1”").arg(filterBox.text.trim())
                 textFormat: Text.PlainText

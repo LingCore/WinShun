@@ -4758,6 +4758,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 <context>
     <name>PluginGalleryEntry</name>
     <message>
+        <source>约 %1（按插件包的下载次数估算）</source>
+        <translation>About %1 (estimated from package downloads)</translation>
+    </message>
+    <message>
         <source>说明</source>
         <translation>Readme</translation>
     </message>
@@ -4892,6 +4896,34 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
 </context>
 <context>
     <name>PluginGallerySection</name>
+    <message>
+        <source>安装最多</source>
+        <translation>Most installed</translation>
+    </message>
+    <message>
+        <source>最新上架</source>
+        <translation>Newest</translation>
+    </message>
+    <message>
+        <source>最近更新</source>
+        <translation>Recently updated</translation>
+    </message>
+    <message>
+        <source>排序</source>
+        <translation>Sort</translation>
+    </message>
+    <message>
+        <source>分类</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>这一类的插件都标了不感兴趣</source>
+        <translation>Every plugin of this kind is marked Not interested</translation>
+    </message>
     <message>
         <source>%1，筛选后显示 %2 个</source>
         <translation>%1, %2 shown by the filter</translation>
@@ -16746,6 +16778,49 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::PluginGallery</name>
+    <message numerus="yes">
+        <source>%Ln 次安装</source>
+        <translation>
+            <numerusform>%Ln install</numerusform>
+            <numerusform>%Ln installs</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>截图与图片</source>
+        <translation>Images</translation>
+    </message>
+    <message>
+        <source>翻译与 AI</source>
+        <translation>Translate &amp; AI</translation>
+    </message>
+    <message>
+        <source>搜索</source>
+        <translation>Search</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>窗口与鼠标</source>
+        <translation>Windows &amp; mouse</translation>
+    </message>
+    <message>
+        <source>系统</source>
+        <translation>System</translation>
+    </message>
+    <message>
+        <source>开发</source>
+        <translation>Developer</translation>
+    </message>
+    <message>
+        <source>效率</source>
+        <translation>Productivity</translation>
+    </message>
+    <message>
+        <source>其他</source>
+        <translation>Other</translation>
+    </message>
     <message>
         <source>说明和插件列表对不上，已经在刷新列表，稍后再点一次。</source>
         <translation>The readme does not match the plugin list. The list is being refreshed; try again in a moment.</translation>
