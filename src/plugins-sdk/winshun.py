@@ -16,11 +16,18 @@
 #         return [winshun.item("hi", "你好，" + q.text, copy=q.text)]
 #     winshun.serve(on_query)
 #
+# A resident plugin with its own window (the "ui" permission) also hears
+# the settings button (on_show_settings), its tray submenu (on_tray_menu,
+# on_menu), hotkeys Win顺 holds for it (register_hotkeys, on_hotkey) and the
+# look to draw in (plugin.appearance, on_appearance); its window's thread
+# may call plugin.tool() while serve() keeps reading.
+#
 # Protocol: docs/plugins.md. Only JSON-RPC may go to stdout; print() to
 # stderr (winshun.debug) goes to plugins.log and the developer mode's pane.
 
 import json
 import os
+import queue
 import sys
 import threading
 
@@ -249,23 +256,49 @@ def effects(*effect_list):
 
 # ---- resident plugins -----------------------------------------------------------
 
+_ERROR_NOT_SUPPORTED = 50  # Windows' code for a hotkey this Win顺 cannot hold
+
+
+def _gone():
+    """A tool's answer when Win顺 can no longer give one."""
+    return {"error": {"code": -32000, "message": "Win顺 went away"}}
+
+
 class Plugin:
     """The resident loop. Given to the handlers so they can send partial
-    results, log, notify, show progress and call Win顺's tools."""
+    results, log, notify, show progress and call Win顺's tools. Its methods
+    may be called from any thread (a window's, a worker's): lines go out
+    one at a time, and serve() hands another thread its tool's answer."""
 
-    def __init__(self, on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None):
+    def __init__(self, on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
+                 on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
+                 on_appearance=None, on_shutdown=None):
         self._on_query = on_query
         self._on_action = on_action
         self._on_settings = on_settings
         self._on_cancel = on_cancel
         self._on_details = on_details
+        self._on_show_settings = on_show_settings
+        self._on_tray_menu = on_tray_menu
+        self._on_menu = on_menu
+        self._on_hotkey = on_hotkey
+        self._on_initialized = on_initialized
+        self._on_appearance = on_appearance
+        self._on_shutdown = on_shutdown
         self._name = name
         self._next_id = 1
-        self._queued = []
+        self._id_lock = threading.Lock()
+        self._queued = []  # lines that came while the serve thread waited for a tool's answer
         self._in = sys.stdin.buffer
+        self._serve_thread = None  # the thread in serve(): the only one reading stdin
+        self._waiting = {}  # tool calls of other threads: id -> queue for the answer
+        self._waiting_lock = threading.Lock()
+        self._ended = False
         self.settings = {}
         self.locale = "zh"
         self.theme = "light"
+        self.appearance = {}  # the "ui" look: uiStyle, corners, nativeLook… (docs/plugins.md, 外观)
+        self.capabilities = {}  # what this Win顺 can do for a plugin: hostHotkeys, details…
         self.plugin_dir = plugin_dir()
         self.data_dir = ""
 
@@ -322,18 +355,62 @@ class Plugin:
             params["actions"] = list(actions)
         self._notify("winshun/status", params)
 
+    def update_settings(self, values):
+        """Changes settings the manifest declares ({"speed": 3}), as the user
+        changed them here: Win顺 checks and saves them, and the card shows
+        them; the merged result comes back through on_settings."""
+        self._notify("winshun/settings/update", {"settings": dict(values)})
+
+    def hotkeys(self, keys):
+        """The global hotkeys the plugin registered itself (RegisterHotKey),
+        all of them each time they change ([] lets them go): Win顺 gives up
+        the same keys (Win+Shift+S while it holds Win+S, the clipboard's
+        Ctrl/Alt+digits). Report a key that failed at start too and register
+        it again a moment later: Win顺 may still have held it."""
+        self._notify("winshun/hotkeys", {"keys": [str(key) for key in keys]})
+
+    def register_hotkeys(self, keys):
+        """Global hotkeys Win顺 holds for the plugin (a resident plugin with
+        the "ui" permission): all of the plugin's keys at once, as the
+        settings' recorder writes them ("Win+Ctrl+T", "F8"); [] lets them
+        go. A press comes to on_hotkey(key, plugin). Returns the keys that
+        could not be had, each with Windows' error code (taken by another
+        program: 1409); every key when this Win顺 is too old to hold them
+        (capabilities "hostHotkeys")."""
+        keys = [str(key) for key in keys]
+        if not self.capabilities.get("hostHotkeys"):
+            return {key: _ERROR_NOT_SUPPORTED for key in keys}
+        self.hotkeys(keys)
+        answer = self.tool("register_hotkeys", keys=keys)
+        if not isinstance(answer, dict) or "error" in answer:
+            return {key: _ERROR_NOT_SUPPORTED for key in keys}
+        return {str(key): int(code) for key, code in (answer.get("errors") or {}).items()}
+
     def tool(self, name, **arguments):
         """One of Win顺's tools (search_files, search_content, recent_files,
         list_folder, get_file_info, open_item, show_in_folder,
         clipboard_history, clipboard_get, index_status), as the manifest's
-        permissions allow. Returns the result, or {"error": {code, message}}."""
-        call_id = self._next_id
-        self._next_id += 1
-        self._send({"id": call_id, "method": "winshun/tool", "params": {"name": name, "arguments": arguments}})
+        permissions allow. Returns the result, or {"error": {code, message}}.
+        From a handler, or from another thread (a window's) while serve()
+        runs: serve() hands it the answer. A handler must not wait for such a
+        thread meanwhile: serve() reads nothing until the handler returns."""
+        with self._id_lock:
+            call_id = self._next_id
+            self._next_id += 1
+        request = {"id": call_id, "method": "winshun/tool", "params": {"name": name, "arguments": arguments}}
+        if self._serve_thread is not None and threading.get_ident() != self._serve_thread:
+            answer = queue.Queue(maxsize=1)
+            with self._waiting_lock:
+                if self._ended:
+                    return _gone()
+                self._waiting[call_id] = answer
+            self._send(request)
+            return answer.get()
+        self._send(request)
         while True:
             line = self._in.readline()
             if not line:
-                return {"error": {"code": -32000, "message": "Win顺 went away"}}
+                return _gone()
             try:
                 message = json.loads(line.decode("utf-8"))
             except ValueError:
@@ -344,31 +421,61 @@ class Plugin:
 
     # -- the loop --
     def serve(self):
-        while True:
-            line = self._queued.pop(0) if self._queued else self._in.readline()
-            if not line:
-                return 0
-            try:
-                message = json.loads(line.decode("utf-8"))
-            except ValueError:
-                debug("winshun.py: not JSON: " + line[:200].decode("utf-8", "replace"))
-                continue
-            if not isinstance(message, dict):
-                continue
-            if self._handle(message):
-                return 0
+        self._serve_thread = threading.get_ident()
+        try:
+            while True:
+                line = self._queued.pop(0) if self._queued else self._in.readline()
+                if not line:
+                    return 0
+                try:
+                    message = json.loads(line.decode("utf-8"))
+                except ValueError:
+                    debug("winshun.py: not JSON: " + line[:200].decode("utf-8", "replace"))
+                    continue
+                if not isinstance(message, dict):
+                    continue
+                if self._handle(message):
+                    return 0
+        finally:
+            # Tool calls still waiting get no answer any more.
+            with self._waiting_lock:
+                self._ended = True
+                waiting, self._waiting = self._waiting, {}
+            for answer in waiting.values():
+                answer.put(_gone())
+
+    def _call(self, handler, *args):
+        """A handler of an event Win顺 does not wait for an answer to: a
+        failure goes to the log and the plugin lives on."""
+        if handler is None:
+            return None
+        try:
+            return handler(*args)
+        except Exception as e:
+            debug("winshun.py: %s failed: %r" % (getattr(handler, "__name__", "handler"), e))
+            return None
 
     def _handle(self, message):
         method = message.get("method")
         msg_id = message.get("id")
         params = message.get("params") or {}
+        if method is None:
+            # An answer: to the tool call of another thread (or a late one, dropped).
+            with self._waiting_lock:
+                answer = self._waiting.pop(msg_id, None)
+            if answer is not None:
+                answer.put({"error": message["error"]} if "error" in message else message.get("result"))
+            return False
         if method == "initialize":
             self.settings = params.get("settings") or {}
             self.locale = params.get("locale") or "zh"
             self.theme = params.get("theme") or "light"
+            self.appearance = params.get("appearance") or {}
+            self.capabilities = params.get("capabilities") or {}
             self.plugin_dir = params.get("pluginDir") or self.plugin_dir
             self.data_dir = params.get("dataDir") or ""
             self._send({"id": msg_id, "result": {"protocolVersion": "1", "name": self._name}})
+            self._call(self._on_initialized, self)
         elif method == "query":
             q = Query(text=params.get("text", ""), raw=params.get("raw", ""), command=params.get("command", ""),
                       trigger=params.get("trigger", "keyword"), keyword=params.get("keyword", ""),
@@ -408,13 +515,30 @@ class Plugin:
                 result = {"text": result}
             self._send({"id": msg_id, "result": result or {}})
         elif method == "cancel":
-            if self._on_cancel:
-                self._on_cancel(params.get("queryId", 0), self)
+            self._call(self._on_cancel, params.get("queryId", 0), self)
         elif method == "settingsChanged":
             self.settings = params.get("settings") or {}
-            if self._on_settings:
-                self._on_settings(self.settings, self)
+            self._call(self._on_settings, self.settings, self)
+        elif method == "appearance":
+            self.appearance = dict(params)
+            self.locale = params.get("locale") or self.locale
+            self.theme = params.get("theme") or self.theme
+            self._call(self._on_appearance, self.appearance, self)
+        elif method == "showSettings":
+            # Answered first: Win顺 waits only timeoutMs, and the handler
+            # starts its window on a thread of its own.
+            self._send({"id": msg_id, "result": {}})
+            self._call(self._on_show_settings, self)
+        elif method == "trayMenu":
+            # The menu opens a few milliseconds later: the handler reads memory only.
+            items = self._call(self._on_tray_menu, self)
+            self._send({"id": msg_id, "result": {"items": list(items or [])}})
+        elif method == "menu":
+            self._call(self._on_menu, params.get("id", ""), self)
+        elif method == "hotkey":
+            self._call(self._on_hotkey, params.get("key", ""), self)
         elif method == "shutdown":
+            self._call(self._on_shutdown, self)
             self._send({"id": msg_id, "result": {}})
             return True
         elif msg_id is not None:
@@ -422,13 +546,28 @@ class Plugin:
         return False
 
 
-def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None):
+def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
+          on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
+          on_appearance=None, on_shutdown=None):
     """Runs a resident plugin: on_query(query, plugin) returns a list of
     items (or {"items": [...], "rerun": s, "cache": s}); on_action(request,
     plugin) returns a list of effects (default: copy the item); on_settings
     (settings, plugin) hears the user's changes; on_cancel(query_id, plugin)
     hears a query Win顺 no longer wants; on_details(item, text, plugin)
     answers for an item(..., details=True) that is no file: {"text": "..."},
-    {"file": a file in plugin.data_dir}, or a string (the text). Returns
-    when Win顺 says shutdown."""
-    return Plugin(on_query, on_action, on_settings, on_cancel, name, on_details).serve()
+    {"file": a file in plugin.data_dir}, or a string (the text).
+
+    For a plugin with its own window (the "ui" permission):
+    on_initialized(plugin) runs once plugin.settings, .appearance and
+    .capabilities are there; on_appearance(appearance, plugin) hears a new
+    look (plugin.theme and .locale too); on_show_settings(plugin) hears the
+    card's settings button (the manifest's settingsWindow) and returns at
+    once, its window on a thread of its own; on_tray_menu(plugin) returns
+    the tray submenu's items [{"id", "title", "checked", "enabled",
+    "children"}, {} a separator] from memory, and on_menu(id, plugin) hears
+    the one chosen; on_hotkey(key, plugin) hears a key of register_hotkeys;
+    on_shutdown(plugin) runs before the process ends. A failing one of these
+    goes to the log. Returns when Win顺 says shutdown."""
+    return Plugin(on_query, on_action, on_settings, on_cancel, name, on_details,
+                  on_show_settings, on_tray_menu, on_menu, on_hotkey, on_initialized,
+                  on_appearance, on_shutdown).serve()

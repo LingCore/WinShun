@@ -1978,6 +1978,13 @@ add_test(NAME tst_plugin COMMAND tst_plugin -o -,txt)
 add_test(NAME tst_pluginsdk COMMAND tst_pluginsdk -o -,txt)
 set_tests_properties(tst_pluginsdk PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# The Python SDK (src/plugins-sdk/winshun.py), driven over its pipes as Win顺
+# drives a resident plugin; left out where the build finds no Python.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME tst_pysdk COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tst_pysdk.py
+        ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
+endif()
 # Importing clipboard history (Ditto, text, CSV): the reader with a real store.
 qt_add_executable(tst_clipimport tst_clipimport.cpp ${PROJECT_SOURCE_DIR}/src/app/ClipImport.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ClipImage.cpp
