@@ -198,6 +198,96 @@ void focusFixture(HWND window)
 class TestFileDialog : public QObject {
     Q_OBJECT
 private slots:
+    void pulseDialog_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("open") << QStringLiteral("file");
+        QTest::newRow("save") << QStringLiteral("save");
+    }
+
+    void pulseDialog()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_TEST_PULSE_EXE");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_TEST_PULSE_EXE to a Pulse executable with --picker-live");
+        QFETCH(QString, mode);
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const QString start = QDir::toNativeSeparators(fixture.filePath(QStringLiteral("原始目录")));
+        const QString target = QDir::toNativeSeparators(fixture.filePath(QStringLiteral("目标 文件夹.txt")));
+        const QString draft = mode == QStringLiteral("save") ? QStringLiteral("保留这个文件名.txt") : QString();
+        QVERIFY(QDir().mkdir(start));
+        QVERIFY(QDir().mkdir(target));
+
+        auto env = QProcessEnvironment::systemEnvironment();
+        for (const QString& key : {QStringLiteral("LOCALAPPDATA"), QStringLiteral("APPDATA"),
+                 QStringLiteral("PULSE_TEST_DATA_DIR"), QStringLiteral("TEMP"), QStringLiteral("TMP")})
+            env.insert(key, QDir::toNativeSeparators(fixture.path()));
+        QProcess pulse;
+        pulse.setWorkingDirectory(QFileInfo(exe).absolutePath());
+        pulse.setProcessEnvironment(env);
+        pulse.start(exe, {QStringLiteral("--picker-live"), mode, QStringLiteral("--init"), start,
+                             QStringLiteral("--filename"), draft, QStringLiteral("--out"), fixture.filePath(QStringLiteral("result.txt"))});
+        QVERIFY(pulse.waitForStarted());
+        const auto cleanup = qScopeGuard([&] {
+            pulse.kill();
+            pulse.waitForFinished();
+        });
+        struct Picker {
+            DWORD pid;
+            HWND window = nullptr;
+        } picker {static_cast<DWORD>(pulse.processId())};
+        const auto findPicker = [&] {
+            ::EnumWindows([](HWND window, LPARAM context) -> BOOL {
+                auto& result = *reinterpret_cast<Picker*>(context);
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(window, &pid);
+                wchar_t name[64] {};
+                if (pid == result.pid && ::IsWindowVisible(window) && ::GetClassNameW(window, name, std::size(name))
+                    && std::wstring_view(name) == L"PulseFolderPickerWindow") {
+                    result.window = window;
+                    return FALSE;
+                }
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&picker));
+            return picker.window != nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(findPicker(), 5000);
+        const HWND dialog = picker.window;
+        const HWND address = ::GetDlgItem(dialog, 101);
+        const HWND name = ::GetDlgItem(dialog, 102);
+        const auto text = [](HWND edit) {
+            wchar_t value[512] {};
+            DWORD_PTR copied = 0;
+            if (!::SendMessageTimeoutW(edit, WM_GETTEXT, std::size(value), reinterpret_cast<LPARAM>(value),
+                    SMTO_ABORTIFHUNG, 500, &copied))
+                return QString();
+            return QString::fromWCharArray(value, static_cast<qsizetype>(copied));
+        };
+        // The surface appears before its first layout and initial directory are ready.
+        QTRY_VERIFY(::IsWindowVisible(name));
+        focusFixture(dialog);
+        QTRY_COMPARE(::GetForegroundWindow(), dialog);
+        QCOMPARE(text(name), draft);
+        QCOMPARE(fd::kind(dialog), Kind::Folder);
+        QVERIFY(!fd::goTo(dialog, fixture.filePath(QStringLiteral("missing")).toStdWString()));
+        QVERIFY(!::IsWindowVisible(address));
+        QVERIFY(fd::goTo(dialog, target.toStdWString()));
+        QVERIFY(!fd::opensFiles(dialog, fd::kind(dialog)));
+        QVERIFY(!fd::setFileName(dialog, L"other.txt"));
+        QVERIFY(!fd::accept(dialog));
+        QTest::qWait(500); // Pulse validates typed paths asynchronously
+        QVERIFY(::IsWindowVisible(dialog));
+        QVERIFY(!::IsWindowVisible(address));
+        QCOMPARE(text(name), draft);
+        QVERIFY(::PostMessageW(dialog, WM_KEYDOWN, VK_F4, 1));
+        QTRY_VERIFY(::IsWindowVisible(address));
+        QCOMPARE(QDir::cleanPath(QDir::fromNativeSeparators(text(address))),
+            QDir::cleanPath(QDir::fromNativeSeparators(target)));
+        QVERIFY(::PostMessageW(dialog, WM_CLOSE, 0, 0));
+        QVERIFY(pulse.waitForFinished(3000));
+    }
+
     void revealInSaveDialog_data()
     {
         QTest::addColumn<QString>("draft");

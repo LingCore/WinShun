@@ -46,13 +46,15 @@ bool hasClass(HWND hwnd, const wchar_t* name)
 bool dialogLike(HWND hwnd)
 {
     return hasClass(hwnd, L"#32770") || hasClass(hwnd, L"TSelectFolderForm") || hasClass(hwnd, L"TSelectDirDlg")
-        || blenderdialog::mayBe(hwnd);
+        || (hasClass(hwnd, L"PulseFolderPickerWindow") && !integrity::higherThanOurs(hwnd)) || blenderdialog::mayBe(hwnd);
 }
 
 // A file dialog for the bar: one we know, or Tessoa's own (filedialog::
 // isTessoaPicker), which we can only name and copy paths for.
 bool fileWindow(HWND hwnd)
 {
+    if (filedialog::isPulsePicker(hwnd))
+        return !integrity::higherThanOurs(hwnd); // the service handles system dialogs, not Pulse's picker
     return filedialog::kind(hwnd) != filedialog::Kind::None || filedialog::isTessoaPicker(hwnd);
 }
 

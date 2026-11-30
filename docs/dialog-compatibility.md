@@ -130,6 +130,16 @@ Bandizip 7.36 实测（本机已装；7-Zip、WinRAR 本机没有，也没有为
 - 真实主程序：`./tools/verify-bandizip-dialog.ps1 -BuildDir build/dialog-pathbox -OutputDir build/dialog-pathbox/bandizip`。真实 `App`、`DialogJump`、`DialogBar` 和搜索引擎对着真实 Bandizip 窗口：搜索框出现在窗口下方并拿到焦点，搜到文件夹，选中后窗口的框里是该文件夹，窗口没有被关闭；随后取消窗口，确认什么都没解压。2026-11-13 通过，QML 运行告警 0。
 - **没有实机结果的部分**：7-Zip 和 WinRAR 只有替身窗口的结果（依据分别是 7-Zip 源码和 Listary 插件源码）；管理员权限下的 Bandizip 没有实测（助手一侧只有替身窗口）。这两个软件的“复制到/移动到”等其他窗口没有处理。
 
+## Pulse 接管的打开和另存为窗口
+
+Win顺 可以从 Pulse 主窗口读取当前目录（[#41](https://github.com/LingCore/WinShun/issues/41)），也可以把 Pulse 接管后的文件窗口跳到文件夹（[#528](https://github.com/LingCore/WinShun/issues/528)）。后者按 `PulseFolderPickerWindow` 和地址、文件名、搜索三个原生编辑框识别。接管时窗口可能属于调用程序，所以不用进程名和窗口标题猜测。
+
+`Ctrl+G`、自动跳转和对话框旁的文件夹搜索共用这条路径。Win顺 用 Pulse 的 F4 打开地址输入框，校验目标是目录、目标窗口在前台，以及焦点和文本都在地址框上，再向该控件发回车。打开和保存仍由用户确认。Win顺 需与该窗口同权限，索引服务的助手不处理这种窗口。
+
+实测使用 [Pulse 1.0.62](https://github.com/jimmgreen/pulse/releases/tag/v1.0.62) 的真实选择器。设置 `WINSHUN_TEST_PULSE_EXE` 为支持 `--picker-live` 的 Pulse 程序后，运行 `tst_filedialog.exe pulseDialog`，可验证打开和另存为都能转到带空格、中文和扩展名的目录，窗口保持打开，另存为的文件名草稿得以保留。
+
+另以生产 `DialogJump` 在独立进程注册真实 `Ctrl+G`，验证两种窗口都能跳到资源管理器正在显示的目录。隔离的 Win顺 主程序也验证了对话框搜索框的跳转。测试通过 Pulse 的原生入口打开选择器，未在系统上启用 Pulse 接管。
+
 ## Tessoa 自己的打开、另存为窗口（2026-11-24）
 
 用户反馈：文件管理器用 Tessoa，WPS、CAD 另存为能自动转到 Tessoa 当前的文件夹；微信另存为弹出的却是 Tessoa 自己的窗口（下面有“改用系统窗口”），停在上次保存的文件夹，点“改用系统窗口”后才转过去。

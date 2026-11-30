@@ -292,6 +292,36 @@ HWND focusedControl(HWND dialog)
     return thread && ::GetGUIThreadInfo(thread, &info) ? info.hwndFocus : nullptr;
 }
 
+HWND pulseEdit(HWND dialog, int id)
+{
+    const HWND edit = ::GetDlgItem(dialog, id);
+    return edit && ::GetParent(edit) == dialog && hasClass(edit, L"Edit") ? edit : nullptr;
+}
+
+bool goInPulse(HWND dialog, const std::wstring& folder)
+{
+    const HWND address = pulseEdit(dialog, 101);
+    const auto inFront = [&] {
+        return ::GetForegroundWindow() == dialog && ::IsWindowEnabled(dialog)
+            && !::GetPropW(dialog, L"Pulse.PickerOverwriteGeneration");
+    };
+    const auto addressReady = [&] {
+        return inFront() && pulseEdit(dialog, 101) == address
+            && ::IsWindowVisible(address) && ::IsWindowEnabled(address) && focusedControl(dialog) == address;
+    };
+    if (!address || !inFront())
+        return false;
+    // F4 opens Pulse's address editor. The separate file name editor accepts
+    // the dialog on Enter, so send Enter only to the verified address HWND.
+    if (!addressReady() && (!send(dialog, WM_KEYDOWN, VK_F4, 0x003E0001)
+            || !waitFor(addressReady, 500ms)))
+        return false;
+    const std::wstring typed = folder.ends_with(L'\\') ? folder : folder + L'\\';
+    return isFolder(typed) && addressReady() && setText(address, typed) && controlText(address, 500) == typed
+        && addressReady() && send(address, WM_KEYDOWN, VK_RETURN, 0x001C0001)
+        && ::IsWindowVisible(dialog) && !::IsWindowVisible(address);
+}
+
 // Types the folder into the address bar, as in Explorer. Unlike the file
 // name box, the address bar never accepts the dialog: in a folder picker,
 // OK with a folder in the box would choose it and close the dialog. It goes
@@ -823,7 +853,7 @@ Kind knownKind(HWND hwnd)
 {
     if (!hwnd)
         return Kind::None;
-    if (folderBox(hwnd))
+    if (folderBox(hwnd) || isPulsePicker(hwnd))
         return Kind::Folder;
     if (blenderdialog::isOne(hwnd)) {
         const auto mode = reinterpret_cast<quintptr>(::GetPropW(hwnd, L"WinShun.Blender.Mode.v1"));
@@ -863,6 +893,14 @@ Kind kind(HWND hwnd)
 bool byRule(HWND hwnd)
 {
     return dialogrules::any() && knownKind(hwnd) == Kind::None && dialogrules::isOne(hwnd);
+}
+
+bool isPulsePicker(HWND hwnd)
+{
+    // The replacement can live in pulse.exe or in the application that
+    // summoned it. The picker class and its three edit roles identify it.
+    return hwnd && hasClass(hwnd, L"PulseFolderPickerWindow") && ::GetAncestor(hwnd, GA_ROOT) == hwnd
+        && pulseEdit(hwnd, 101) && pulseEdit(hwnd, 102) && pulseEdit(hwnd, 103);
 }
 
 bool mayBeKingsoft(HWND hwnd)
@@ -937,7 +975,7 @@ bool waitForLocation(HWND dialog)
 {
     if (blenderdialog::isOne(dialog))
         return true;
-    if (folderBox(dialog))
+    if (folderBox(dialog) || isPulsePicker(dialog))
         return true;
     if (kingsoft::isOne(dialog))
         return kingsoft::waitForLocation(dialog);
@@ -959,6 +997,8 @@ bool goTo(HWND dialog, const std::wstring& folder)
         return pathbox::setFolder(box, folder);
     if (!isFolder(folder))
         return false; // gone (or a file): nothing is typed anywhere
+    if (isPulsePicker(dialog))
+        return goInPulse(dialog, folder);
     const Kind k = kind(dialog);
     if (blenderdialog::isOne(dialog))
         return blenderdialog::goTo(dialog, folder);
@@ -986,7 +1026,7 @@ bool setFileName(HWND dialog, const std::wstring& name)
 {
     if (blenderdialog::isOne(dialog))
         return blenderdialog::setFileName(dialog, name);
-    if (folderBox(dialog))
+    if (folderBox(dialog) || isPulsePicker(dialog))
         return false;
     if (kingsoft::isOne(dialog))
         return kingsoft::setFileName(dialog, name);
@@ -1003,7 +1043,7 @@ bool accept(HWND dialog)
 {
     if (blenderdialog::isOne(dialog))
         return blenderdialog::accept(dialog);
-    if (folderBox(dialog))
+    if (folderBox(dialog) || isPulsePicker(dialog))
         return false;
     if (kingsoft::isOne(dialog))
         return kingsoft::accept(dialog);
