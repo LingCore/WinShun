@@ -14,7 +14,8 @@
 | 文件 / 目录 | 作用 |
 | --- | --- |
 | `poster_pipeline.py` | 公共离屏预览采集（`capture_previews`）与方形海报导出（`export_posters`）模块 |
-| `release044.py` | 最新版本增量补拍脚本示例，仅声明本版 `RUNS`/`SOURCES`/`POSTERS` 并复用 `poster_pipeline.py` |
+| `release059.py` | 用部署目录内的主程序和截图插件补拍 0.59.0 的功能海报，复用 `poster_pipeline.py` |
+| `release044.py` | 早期增量补拍示例，使用该版的主程序和截图插件 |
 | `shots.py` | 命令行总入口：`scene` / `restore` / `profile` / `shoot` / `matte` / `compose` / `cover` / `taskbar` / `sheet` / `render` |
 | `art.py` | 海报排版、背景、去原生阴影（`lifted`）与三层柔和阴影合成 |
 | `capture.py` | 黑/白背板两次抠图还原真实透明通道，第三张黑背板检测闪烁光标或未停止动画 |

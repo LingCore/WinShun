@@ -1,6 +1,7 @@
 """Capture the 0.59.0 host and annotation previews, then export brand posters.
 
-Capture with the Qt bin folder on PATH and a fresh --work directory. Inspect
+Use the deployed host and capture plugin. Use a fresh --work path with a
+neutral name, since the panel shows its demo files' temporary paths. Inspect
 the raw renders first, then run again with the same --work and --export-only.
 """
 
@@ -27,7 +28,7 @@ CAPTURE_RUNS = (
 )
 
 SOURCES = {
-    "panel-file-preview": ("L-panel-file-preview", "host/preview/panel-file-preview.png", 0),
+    "panel-file-preview": ("L-panel-file-preview", "host/preview/panel-file-preview.png", 840),
     "search-folder-menu": ("L-search-folder-menu", "host/folder/search-folder-menu.png", 0),
     "search-favorites-menu": ("L-search-favorites-menu", "host/favorites/search-favorites-menu.png", 0),
     "content-folders": ("L-content-folders", "host/content/content-folders.png", 0),
