@@ -4624,8 +4624,13 @@ int runSettings(const QStringList& args)
     const int scopePage = window->property("scopePage").toInt();
     const int resultsPage = window->property("resultsPage").toInt();
     const int integrationPage = window->property("integrationPage").toInt();
+    const int syntaxPage = window->property("keysPage").toInt();
+    const int syntaxTab = window->property("keysSyntaxTab").toInt();
     const Probe probes[] = {
         {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
+        // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
+        {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
+        {QCoreApplication::translate("SearchSyntax", "按正则表达式匹配名字"), syntaxPage, syntaxTab},
         {QCoreApplication::translate("SettingsWindow", "插件"), pluginsPage, 0},
         {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
         {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
@@ -5860,6 +5865,10 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         for (const QString& key : absent)
             check(!keys.contains(key), name + u": leaves out " + key);
         check(visualNamed(tip->contentItem(), u"shortcutLink"_s) != nullptr, name + u": the last row leads to all shortcuts"_s);
+        { // the search syntax (GitHub #516): the launcher's alone
+            const QQuickItem* syntax = visualNamed(tip->contentItem(), u"shortcutSyntaxLink"_s);
+            check((syntax && syntax->isVisible()) == (name == u"launcher"), name + u": the search syntax only on the launcher's card"_s);
+        }
         { // what a key does in a menu's words at this 界面大小, as the capture's and the pin's key cards
             const QObject* theme = engine->singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
             const QQuickItem* words = visualNamed(tip->contentItem(), u"shortcutText"_s);
@@ -5947,6 +5956,109 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         if (field)
             panel(window, launcherAsked, u"launcher"_s,
                   {u"Shift+Tab"_s, u"Ctrl+Tab"_s, u"Ctrl+S"_s, u"Ctrl+T"_s}, {u"Ctrl+C"_s, u"Ctrl+Shift+Enter"_s, u"Ctrl+J / N · Ctrl+K / P"_s}, field);
+        // GitHub #516: the search syntax, a link away on the launcher's card; an
+        // example picked is added to what is typed, a path to go into is the query.
+        if (QQuickItem* button = field ? shownNamed(window->contentItem(), u"shortcutsButton"_s) : nullptr) {
+            const auto namedIn = [](QQuickItem* root, const QString& name) {
+                QList<QQuickItem*> found;
+                const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+                    if (item->objectName() == name && item->isVisible())
+                        found << item;
+                    for (QQuickItem* child : item->childItems())
+                        walk(child);
+                };
+                walk(root);
+                return found;
+            };
+            const auto rowOf = [&](QQuickWindow* tip, const QString& example) -> QQuickItem* {
+                for (QQuickItem* row : namedIn(tip->contentItem(), u"syntaxRow"_s)) {
+                    const QQuickItem* text = visualNamed(row, u"syntaxExample"_s);
+                    if (text && text->property("text").toString() == example)
+                        return row;
+                }
+                return nullptr;
+            };
+            const auto openSyntax = [&]() -> QQuickWindow* {
+                click(window, button);
+                QQuickWindow* tip = tipWindow();
+                QQuickItem* link = tip ? visualNamed(tip->contentItem(), u"shortcutSyntaxLink"_s) : nullptr;
+                if (!link || !link->isVisible())
+                    return nullptr;
+                click(tip, link);
+                return tip->property("page").toString() == u"syntax" ? tip : nullptr;
+            };
+            launcher.setQuery(u"报告 "_s);
+            pump(150);
+            QQuickWindow* tip = openSyntax();
+            check(tip != nullptr, u"syntax: the launcher's card leads to the search syntax"_s);
+            if (tip) {
+                settle(tip, 2);
+                const QList<QQuickItem*> rows = namedIn(tip->contentItem(), u"syntaxRow"_s);
+                check(rows.size() >= 20, u"syntax: lists the syntax (%1 rows)"_s.arg(rows.size()));
+                const QObject* theme = engine->singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+                bool sized = true, fits = true;
+                for (QQuickItem* row : rows) {
+                    const QQuickItem* words = visualNamed(row, u"syntaxText"_s);
+                    const QQuickItem* example = visualNamed(row, u"syntaxExample"_s);
+                    sized = sized && words && words->property("font").value<QFont>().pixelSize() == theme->property("menuTextSize").toInt();
+                    // each row's words and example within the row, the row within the card
+                    const QRectF inCard = row->mapRectToItem(tip->contentItem(), QRectF(0, 0, row->width(), row->height()));
+                    fits = fits && words && example && words->x() + words->width() <= row->width() + 0.5
+                           && example->parentItem()->x() + example->parentItem()->width() < words->x()
+                           && inCard.right() <= tip->width() + 0.5 && inCard.bottom() <= tip->height() + 0.5;
+                }
+                check(sized, u"syntax: the rows' words at the menus' size"_s);
+                check(fits, u"syntax: every example and its words within its row and the card"_s);
+                const QRect area = tip->screen()->availableGeometry();
+                check(tip->height() <= area.height() && tip->width() <= area.width(),
+                    u"syntax: the card fits the screen (%1x%2 in %3x%4)"_s.arg(tip->width()).arg(tip->height()).arg(area.width()).arg(area.height()));
+                saveGrab(tip, output.filePath(u"shortcut-panel-syntax.png"_s));
+                // A short screen (a large 界面大小 on a small one): the card stays on
+                // it, the columns scroll.
+                const QVariant room = tip->property("roomHeight");
+                tip->setProperty("roomHeight", 360);
+                settle(tip, 2);
+                const QQuickItem* scroll = visualNamed(tip->contentItem(), u"syntaxScroll"_s);
+                check(tip->height() <= 360 && scroll && scroll->property("interactive").toBool()
+                          && scroll->property("contentHeight").toReal() > scroll->height(),
+                    u"syntax: on a short screen the card keeps within it and its rows scroll (%1 high)"_s.arg(tip->height()));
+                saveGrab(tip, output.filePath(u"shortcut-panel-syntax-short.png"_s));
+                tip->setProperty("roomHeight", room);
+                settle(tip, 2);
+                check(scroll && !scroll->property("interactive").toBool(), u"syntax: with room again, nothing to scroll"_s);
+                QQuickItem* today = rowOf(tip, u"dm:today"_s);
+                check(today != nullptr, u"syntax: lists dm:today"_s);
+                if (today) {
+                    click(tip, today);
+                    check(!tipWindow(), u"syntax: a pick closes the card"_s);
+                    check(launcher.query() == u"报告 dm:today"_s,
+                        u"syntax: the pick is added to what was typed (%1)"_s.arg(launcher.query()));
+                    check(field->property("cursorPosition").toInt() == field->property("text").toString().size(),
+                        u"syntax: the caret after it"_s);
+                }
+            }
+            tip = openSyntax();
+            QQuickItem* path = tip ? rowOf(tip, u"C:\\Windows\\"_s) : nullptr;
+            check(path != nullptr, u"syntax: lists a path to go into"_s);
+            if (path) {
+                click(tip, path);
+                check(launcher.query() == u"C:\\Windows\\"_s, u"syntax: a path is the whole query (%1)"_s.arg(launcher.query()));
+            }
+            tip = openSyntax();
+            QQuickItem* back = tip ? visualNamed(tip->contentItem(), u"syntaxBackLink"_s) : nullptr;
+            if (back)
+                click(tip, back);
+            check(tip && tip->property("page").toString() == u"keys" && visualNamed(tip->contentItem(), u"shortcutLink"_s),
+                u"syntax: ‹ 快捷键 goes back to the keys"_s);
+            click(window, button);
+            click(window, button);
+            tip = tipWindow();
+            check(tip && tip->property("page").toString() == u"keys", u"syntax: the card opens on its keys again"_s);
+            click(window, button);
+            launcher.setQuery(u"panel"_s);
+            launcher.results()->assign({SearchResult{.name = u"Example.txt"_s, .path = u"T:\\Example.txt"_s}}, {});
+            settle(window);
+        }
 
         Settings settings;
         SettingsEditor editor(settings, u"software"_s);

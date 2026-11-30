@@ -246,6 +246,8 @@ set(qml_files
     qml/InfoDot.qml
     qml/ShortcutTip.qml
     qml/Shortcuts.qml
+    qml/SearchSyntax.qml
+    qml/SyntaxSheet.qml
     qml/NameTip.qml
     qml/DropMenu.qml
     qml/Footer.qml
@@ -332,7 +334,7 @@ set(qml_files
     qml/SettingsNotice.qml
 )
 set_source_files_properties(qml/Theme.qml qml/Gleaning.qml qml/WarmPalette.qml qml/AuthorClock.qml qml/SearchKeys.qml qml/Shortcuts.qml
-    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    qml/SearchSyntax.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Serve every QML file from the module root (":/qt/qml/WinShun/Main.qml").
 foreach(file IN LISTS qml_files)
     get_filename_component(name "${file}" NAME)

@@ -6024,6 +6024,173 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
 </context>
 <context>
+    <name>SearchSyntax</name>
+    <message>
+        <source>只要这些扩展名的文件</source>
+        <translation>Only files with these extensions</translation>
+    </message>
+    <message>
+        <source>只看“%1”这类文件</source>
+        <translation>Only files of the type “%1”</translation>
+    </message>
+    <message>
+        <source>名字</source>
+        <comment>search syntax</comment>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>报告 2024</source>
+        <comment>search syntax example</comment>
+        <translation>report 2024</translation>
+    </message>
+    <message>
+        <source>几个词都要有，顺序不限</source>
+        <translation>All of the words, in any order</translation>
+    </message>
+    <message>
+        <source>拼音首字母或全拼：找“年度报告”</source>
+        <translation>Pinyin initials or in full: finds “年度报告”</translation>
+    </message>
+    <message>
+        <source>&quot;年度 报告&quot;</source>
+        <comment>search syntax example</comment>
+        <translation>&quot;annual report&quot;</translation>
+    </message>
+    <message>
+        <source>引号里的当成一个整体</source>
+        <translation>What is in quotes, as one</translation>
+    </message>
+    <message>
+        <source>报告 | 总结</source>
+        <comment>search syntax example</comment>
+        <translation>report | summary</translation>
+    </message>
+    <message>
+        <source>有其中一个就行（| 两边要有空格）</source>
+        <translation>Either of them (spaces around the |)</translation>
+    </message>
+    <message>
+        <source>!草稿</source>
+        <comment>search syntax example</comment>
+        <translation>!draft</translation>
+    </message>
+    <message>
+        <source>不要名字里有这个词的</source>
+        <translation>Not with this word in the name</translation>
+    </message>
+    <message>
+        <source>通配符：* 任意多个字，? 一个字</source>
+        <translation>Wildcards: * any characters, ? one</translation>
+    </message>
+    <message>
+        <source>名字以它开头</source>
+        <translation>The name starts with it</translation>
+    </message>
+    <message>
+        <source>名字以它结尾</source>
+        <translation>The name ends with it</translation>
+    </message>
+    <message>
+        <source>按正则表达式匹配名字</source>
+        <translation>The name matches a regular expression</translation>
+    </message>
+    <message>
+        <source>跳着字找：rpt 找 Report</source>
+        <translation>Letters in order, gaps allowed: rpt finds Report</translation>
+    </message>
+    <message>
+        <source>文件里的字（“内容”范围）</source>
+        <translation>Words in files (the Content scope)</translation>
+    </message>
+    <message>
+        <source>合同 ext:docx</source>
+        <comment>search syntax example</comment>
+        <translation>contract ext:docx</translation>
+    </message>
+    <message>
+        <source>只在这类文件里找这些字</source>
+        <translation>The words, only in files of this kind</translation>
+    </message>
+    <message>
+        <source>合同 财务/</source>
+        <comment>search syntax example</comment>
+        <translation>contract finance/</translation>
+    </message>
+    <message>
+        <source>只在叫这个名字的文件夹里找</source>
+        <translation>Only in folders of this name</translation>
+    </message>
+    <message>
+        <source>位置</source>
+        <comment>search syntax</comment>
+        <translation>Location</translation>
+    </message>
+    <message>
+        <source>在名字带“项目”的文件夹里找</source>
+        <translation>In folders with “project” in their name</translation>
+    </message>
+    <message>
+        <source>项目</source>
+        <comment>search syntax example</comment>
+        <translation>project</translation>
+    </message>
+    <message>
+        <source>不要这个文件夹里的</source>
+        <translation>Not in this folder</translation>
+    </message>
+    <message>
+        <source>按 Enter 进去，再打字在里面找</source>
+        <translation>Enter goes in, then type to search it</translation>
+    </message>
+    <message>
+        <source>类型</source>
+        <comment>search syntax</comment>
+        <translation>Type</translation>
+    </message>
+    <message>
+        <source>大小</source>
+        <comment>search syntax</comment>
+        <translation>Size</translation>
+    </message>
+    <message>
+        <source>大于 10 MB（也能写 &lt;、&gt;=、&lt;=）</source>
+        <translation>Over 10 MB (also &lt;, &gt;=, &lt;=)</translation>
+    </message>
+    <message>
+        <source>1 MB 到 5 MB 之间</source>
+        <translation>Between 1 MB and 5 MB</translation>
+    </message>
+    <message>
+        <source>Everything 的大小档（tiny 到 gigantic）</source>
+        <translation>Everything&apos;s size classes (tiny to gigantic)</translation>
+    </message>
+    <message>
+        <source>修改时间</source>
+        <comment>search syntax</comment>
+        <translation>Date modified</translation>
+    </message>
+    <message>
+        <source>今天改过的（yesterday 昨天）</source>
+        <translation>Changed today (or yesterday)</translation>
+    </message>
+    <message>
+        <source>本周（thismonth 本月，thisyear 今年）</source>
+        <translation>This week (or thismonth, thisyear)</translation>
+    </message>
+    <message>
+        <source>最近 7 天（w 星期，m 月，y 年）</source>
+        <translation>The last 7 days (w weeks, m months, y years)</translation>
+    </message>
+    <message>
+        <source>%1 年 1 月</source>
+        <translation>January %1</translation>
+    </message>
+    <message>
+        <source>1 月到 3 月（&gt; 之后，&lt; 之前）</source>
+        <translation>January to March (&gt; after, &lt; before)</translation>
+    </message>
+</context>
+<context>
     <name>SettingRow</name>
     <message>
         <source>打开后可以设置：%1</source>
@@ -9489,6 +9656,23 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>List</translation>
     </message>
     <message>
+        <source>搜索语法</source>
+        <translation>Search syntax</translation>
+    </message>
+    <message>
+        <source>搜索语法 · %1</source>
+        <translation>Search syntax · %1</translation>
+    </message>
+    <message>
+        <source>搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。搜索框底栏的 ⓘ 里也有这张表，点一下例子就加到搜索框里。</source>
+        <translation>Write these in the search box, the search panel and quick filters, several together, as %1. The ⓘ in the search box&apos;s footer has this table too: a click on an example adds it to the search box.</translation>
+    </message>
+    <message>
+        <source>报告 ext:docx dm:7d</source>
+        <comment>search syntax example</comment>
+        <translation>report ext:docx dm:7d</translation>
+    </message>
+    <message>
         <source>输入或粘贴文件夹路径，例如 %1 或 %2</source>
         <translation>Type or paste a folder path, e.g. %1 or %2</translation>
     </message>
@@ -9686,7 +9870,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏</source>
-        <translation>As Windows' own clipboard: each entry shows only what was copied, without type icons, source and time, screenshot tags or picture names; the buttons at the top and the hint bar at the bottom are put away</translation>
+        <translation>As Windows&apos; own clipboard: each entry shows only what was copied, without type icons, source and time, screenshot tags or picture names; the buttons at the top and the hint bar at the bottom are put away</translation>
     </message>
     <message>
         <source>钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”</source>
@@ -10896,6 +11080,18 @@ Double-click grip: expand/collapse search panel</translation>
         <source>全部快捷键…</source>
         <translation>All shortcuts…</translation>
     </message>
+    <message>
+        <source>快捷键</source>
+        <translation>Shortcuts</translation>
+    </message>
+    <message>
+        <source>把常用条件存成快捷筛选…</source>
+        <translation>Save the conditions you use as a quick filter…</translation>
+    </message>
+    <message>
+        <source>搜索语法</source>
+        <translation>Search syntax</translation>
+    </message>
 </context>
 <context>
     <name>Shortcuts</name>
@@ -11145,6 +11341,13 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>快捷键</source>
         <translation>Shortcuts</translation>
+    </message>
+</context>
+<context>
+    <name>SyntaxSheet</name>
+    <message>
+        <source>点一下例子，就加到搜索框里</source>
+        <translation>Click an example to add it to the search box</translation>
     </message>
 </context>
 <context>

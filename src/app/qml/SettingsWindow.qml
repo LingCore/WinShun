@@ -60,7 +60,7 @@ Window {
     // (SettingsSection.tab); [] for a page without tabs.
     readonly property var pageTabs: [
         [],
-        [qsTr("打开 Win顺", "settings tab"), qsTr("按键一览")],
+        [qsTr("打开 Win顺", "settings tab"), qsTr("按键一览"), qsTr("搜索语法")],
         [],
         [qsTr("文件夹"), qsTr("名称和类型"), qsTr("磁盘"), qsTr("网络与 WSL"), qsTr("文件内容"), qsTr("应用", "settings tab")],
         [qsTr("排序"), qsTr("显示与预览"), qsTr("操作习惯"), qsTr("类型与筛选")],
@@ -73,6 +73,7 @@ Window {
         []
     ]
     readonly property int keysListTab: 1 // 快捷键 › 按键一览
+    readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
     readonly property var shortcutSections: {
@@ -118,6 +119,16 @@ Window {
                     sections.push({ title: qsTr("剪贴板 · 单条内容"), rows: rows })
             }
         }
+        sections[0].note = qsTr("所有快捷键都在这里；带“去设置”的可以自己改。")
+        // 搜索语法: what can be typed, each example as the keys are shown (SearchSyntax).
+        const typed = window.editor.fileTypes.find(type => (type.keyword ?? "").length > 0)
+        const syntax = SearchSyntax.groups({ typeKeyword: typed?.keyword ?? "", typeName: typed?.name ?? "" })
+        for (const group of syntax)
+            sections.push({ title: qsTr("搜索语法 · %1").arg(group.title), tab: keysSyntaxTab,
+                            rows: group.rows.map(row => ({ keys: row.example, text: row.text })) })
+        sections[sections.length - syntax.length].note =
+            qsTr("搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。搜索框底栏的 ⓘ 里也有这张表，点一下例子就加到搜索框里。")
+                .arg(qsTr("报告 ext:docx dm:7d", "search syntax example"))
         return sections
     }
     // A page by its id ("scope") or its place; -1: no such page.
@@ -340,12 +351,12 @@ Window {
     property bool shortcutsWanted: false
     onShortcutsWantedChanged: if (shortcutsWanted) makeShortcuts(shortcutSections.length)
     onCurrentPageChanged: {
-        if (currentPage === keysPage && currentTab === keysListTab)
+        if (currentPage === keysPage && currentTab >= keysListTab)
             shortcutsWanted = true
         if (leftPagesIdle)
             leftPages.restart() // half a minute from the last move
     }
-    onCurrentTabChanged: if (currentPage === keysPage && currentTab === keysListTab) shortcutsWanted = true
+    onCurrentTabChanged: if (currentPage === keysPage && currentTab >= keysListTab) shortcutsWanted = true
 
     // Closed a while ago (App, half a minute after the window was hidden): the
     // pages made for that opening go, one per turn of the event loop, all but
@@ -3365,10 +3376,10 @@ Window {
                     readonly property var group: window.shortcutSections[index] ?? null
 
                     page: window.keysPage
-                    tab: 1
+                    tab: group?.tab ?? window.keysListTab
                     width: parent.width
                     title: group?.title ?? ""
-                    note: index === 0 ? qsTr("所有快捷键都在这里；带“去设置”的可以自己改。") : ""
+                    note: group?.note ?? ""
 
                     Repeater {
                         model: shortcutSection.group?.rows ?? []
