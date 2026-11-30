@@ -60,7 +60,9 @@ def main():
         if args.work.exists():
             parser.error("--work must be a fresh directory")
         poster_pipeline.capture_previews(args.host, args.work / "host", HOST_RUNS)
-        poster_pipeline.capture_previews(args.capture, args.work / "capture", CAPTURE_RUNS)
+        app_dir = str(args.host.resolve().parent)
+        capture_runs = [(folder, flag, [*extra, "--app-dir", app_dir]) for folder, flag, extra in CAPTURE_RUNS]
+        poster_pipeline.capture_previews(args.capture, args.work / "capture", capture_runs)
     else:
         poster_pipeline.export_posters(args.work, SOURCES, POSTERS)
 
