@@ -11,7 +11,7 @@
 5. **DWM 窗口、圆角与防闪烁**：保留 DWM 原生圆角、描边与阴影，不手工绘制窗口外框；可最大化或标准系统窗口不要设 `DWMWA_TRANSITIONS_FORCEDISABLED`；窗口首帧未就绪前通过 `WindowFrame` 遮罩防白屏或黑框闪烁。
 6. **QML / UIA 与列表性能**：QML 文件名严禁与 C++ `QML_ELEMENT` 类名重名；QML/JS 中以 `(` 或 `[` 开头的行会与上一行拼接。自定义可交互控件须正确配置 `Accessible.role` 且不吞掉文本；禁止在 `ListView` delegate 内直接绑定 `Screen.*` 或高开销动态查询。
 7. **全局输入与前台切换**：双击触发通过独立线程 Raw Input 实现，禁止常驻 `WH_KEYBOARD_LL`；切前台统一用 `win::bringToFront`（`AllowSetForegroundWindow` + 空鼠标输入），废弃 `AttachThreadInput`；录制热键或临时接管键盘期间须用 `KeyboardRawInputAside` 让位。
-8. **后台线程与异常处理**：所有 `std::jthread` 与工作线程入口必须捕获异常（`try/catch (...)`），避免未捕获异常触发 `std::terminate()` 直接闪退；跨线程回调 UI 一律 `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` 并绑定上下文对象。
+8. **后台线程与异常处理**：所有 `std::jthread` 与工作线程入口必须捕获异常（`try/catch (...)`），避免未捕获异常触发 `std::terminate()` 直接闪退；跨线程回调 UI 一律 `QMetaObject::invokeMethod(..., Qt::QueuedConnection)` 并绑定上下文对象。界面线程不直接写 INI（`QSettings` 落盘会等锁文件最长 30 s），走 `platform/IniStore`，详见 [界面线程写 INI](pitfalls/installer-build-and-testing.md#闪退abort--wer卡死uistallwatch与符号还原)。
 9. **系统版本兼容**：最低支持 Windows 10 1809；Windows 11 专属 DWM/WinRT API 必须运行时动态解析并提供降级路径，禁止硬链接导致旧版系统无法启动。
 10. **安装与升级实测**：任何涉及 `installer/` 或应用内拉起安装程序的改动，提交前必须运行 `tools/verify-installer.ps1` 做真实安装与文件占用升级测试，不可仅凭编译通过判断。
 11. **递归删除与目录链接**：递归删除会顺着联接删掉它指向的内容，不经回收站。测试里的链接只能指向测试自己建的数据，绝不指向真实盘根、卷名、用户目录或系统目录，建联接只用 `tests/TestJunction.h` 的 `makeJunction()`；递归删除只针对自己创建并核对过绝对路径的目录，删前先单独删掉其中的链接；出现超时或清理异常时立即停止，按文件级证据核查，未证实前不向用户报“没事”。详见 [测试与清理的文件安全](pitfalls/installer-build-and-testing.md#测试与清理的文件安全)。

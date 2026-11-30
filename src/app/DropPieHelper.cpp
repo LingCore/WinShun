@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "SystemCatalog.h"
 #include "SystemTheme.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "platform/KeyListener.h"
 #include "platform/Shell.h"
@@ -168,6 +169,9 @@ DropPieHelper::~DropPieHelper()
         if (::WaitForSingleObject(m_process.get(), 750) != WAIT_OBJECT_0) m_profile.setAutoRemove(false);
         relayLog();
     }
+    // A write still on its way would make the folder again once it is removed.
+    if (m_profile.autoRemove() && !ini::flush(m_profile.filePath(u"WinShun/WinShun.ini"_s), std::chrono::seconds(1)))
+        m_profile.setAutoRemove(false);
 }
 
 bool DropPieHelper::snapshot()
@@ -190,20 +194,32 @@ void DropPieHelper::update(const Settings& settings)
         m_reported = true;
         return;
     }
-    {
-        // Where the helper's Settings::load() reads it (Settings::useProfile).
-        QSettings config(m_profile.filePath(u"WinShun/WinShun.ini"_s), QSettings::IniFormat);
-        config.setValue(u"Appearance/Theme"_s, settings.theme);
-        config.setValue(u"Appearance/Language"_s, settings.language);
-        config.setValue(u"Appearance/UiSize"_s, settings.uiSize);
-        config.setValue(u"Appearance/UiFont"_s, QGuiApplication::font().family());
-        config.setValue(u"Appearance/Corners"_s, settings.corners);
-        config.setValue(u"Appearance/UiStyle"_s, settings.uiStyle);
-        config.setValue(u"Launcher/Renderer"_s, Settings::resolveRenderer(settings.renderer));
-        config.sync();
-    }
-    snapshot(); // after it: the helper looks at both when its folder changes
-    start();
+    // Where the helper's Settings::load() reads it (Settings::useProfile).
+    // Written off the GUI thread (the helper's own QSettings may hold the
+    // file's lock: QSettings' sync waits up to 30 s for it); the helper is
+    // told once it is written.
+    const QList<std::pair<QString, QVariant>> values = {
+        {u"Appearance/Theme"_s, settings.theme},
+        {u"Appearance/Language"_s, settings.language},
+        {u"Appearance/UiSize"_s, settings.uiSize},
+        {u"Appearance/UiFont"_s, QGuiApplication::font().family()},
+        {u"Appearance/Corners"_s, settings.corners},
+        {u"Appearance/UiStyle"_s, settings.uiStyle},
+        {u"Launcher/Renderer"_s, Settings::resolveRenderer(settings.renderer)},
+    };
+    ini::write(m_profile.filePath(u"WinShun/WinShun.ini"_s),
+        [values](QSettings& config) {
+            for (const auto& [key, value] : values)
+                config.setValue(key, value);
+        },
+        [self = QPointer(this)](QSettings::Status) {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self] {
+                if (!self)
+                    return;
+                self->snapshot(); // after it: the helper looks at both when its folder changes
+                self->start();
+            }, Qt::QueuedConnection);
+        });
 }
 
 void DropPieHelper::retry()

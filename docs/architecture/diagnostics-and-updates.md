@@ -25,6 +25,8 @@ Win顺 在读取任何设置之前按以下优先级确定目录：
 | `diagnostics\` | `%LOCALAPPDATA%\WinShun\diagnostics\` | `events*.jsonl`、`crash.txt` 与固定导出包 `WinShun-diagnostics.zip` |
 | `Updates\` | `%LOCALAPPDATA%\WinShun\Updates\`；便携版在 `data\Updates\`（`update::updatesFolder`，#484），Scoop 仍在 `%LOCALAPPDATA%` | 下载暂存 `*.partial`、增量展开目录、更新助手副本与 `update.log`；便携版启动清理时由 `update::removeStrayUpdates` 删掉旧版留在 `%LOCALAPPDATA%\WinShun\Updates` 的文件（仅当该目录下只有 `Updates`、其中只有文件、且都不是链接） |
 
+INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `capture.ini` 与其 `state.ini`）不在界面线程落盘：`platform/IniStore` 一个写线程按请求顺序写，`QSettings` 等锁文件（最长 30 s）只卡写线程。`state.ini`、`update.ini` 经 `ini::Store::of(file)` 在内存读写；`Settings::save`、面板列、截图设置交 `ini::write`，`Settings::load`/`CaptureOptions::load`/`PanelColumns::load` 先等本文件已排队的写完（≤3 s），`App::reloadSettings` 在自己的写未完成时跳过；退出时 `main()` 最多等 10 s，插件 5 s。
+
 ### 1.2 `WinShun.ini` 节区总览
 
 具体键名、类型、默认值与迁移逻辑均以 **`src/app/Settings.h`** 与 **`src/app/Settings.cpp`** 为唯一事实来源：
@@ -91,6 +93,7 @@ Win顺 在读取任何设置之前按以下优先级确定目录：
 | `ui-font` / `screens` / `graphics` / `graphics-error` / `power` / `fonts-changed` / `font-database-changed` / `text-check` | `DisplayDiagnostics` / `TextCheck` | 字体、屏幕参数、显卡驱动、场景图错误、睡眠与字形自检 |
 | `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
 | `ui-stall` / `ui-stall-end` / `ui-stall-threads` | `UiStallWatch` | 界面无响应调用栈、CPU 耗时、`busy` 及截图时其余线程栈 |
+| `settings-lock-wait` | `main.cpp`（`ini::setLockReporter`） | INI 写线程等 `<文件>.lock`：被占满 1 s、30 s 及放开时各记一次（文件名、`waited_ms`、锁文件写的 `lock_pid`/`lock_program`、Restart Manager 查到的占用进程 `holders`）；无人占用的残留锁当场删除并记 `leftover`（每次运行 ≤5 条） |
 | `trigger` | `TriggerJournal` | 呼出全链路（`source`/`queue_ms`/`action`/`front`/`seen_ms`/`faults`/`trimmed`/`helper`/`raw_input`/`tap_from`/`queued_ms`）；显示分段 `show_ms`（界面线程同步准备）/`arm_ms`（到 `FrameReveal::arm`）/`frame_ms`（`arm` 到揭开遮罩），200 ms 兜底揭开带 `timeout: true`；`idle_s` 距上次显示或隐藏，`private_mb`/`working_mb`/`ws_delta_mb` 为按下时内存与到显示时的工作集增量；显示后落盘，异常/慢/超时 ≤30/h，正常前 5 条后每 10 分钟 1 条 |
 | `idle-trim` / `key-helper` | `IdleTrim` / `ServiceKeyListener` | 空闲内存交还（归还结束后一条：归还前 `private_mb`、保留热页 `keep_mb`（`HotPages`）、归还后仍驻留 `stayed_mb`、系统内存占用 `memory_load`，系统内存紧张（≥ 70%）时带 `short_of_memory: true`，这时 `keep_mb` 还含一次使用要用的页和文件名索引；中途被唤醒为 `stopped`）/`held: resumed`；UIAccess 按键助手状态 |
 | `double-tap-near-miss` / `double-tap-dropped` | `KeyListener` / `TapTeller` | 双击未成立原因与干扰类别、延迟/让位丢弃（合计 ≤30/h，不记具体键） |

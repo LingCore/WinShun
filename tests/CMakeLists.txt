@@ -344,7 +344,7 @@ add_test(NAME tst_syntax COMMAND tst_syntax)
 set_tests_properties(tst_syntax PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-qt_add_executable(tst_panelcolumns tst_panelcolumns.cpp ${PROJECT_SOURCE_DIR}/src/app/PanelColumns.cpp)
+qt_add_executable(tst_panelcolumns tst_panelcolumns.cpp ${PROJECT_SOURCE_DIR}/src/app/PanelColumns.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
 target_include_directories(tst_panelcolumns PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_panelcolumns PRIVATE wscore Qt6::Qml Qt6::Test)
 set_target_properties(tst_panelcolumns PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
@@ -536,7 +536,7 @@ set_tests_properties(tst_wsl PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_displaygeometry tst_displaygeometry.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/Placement.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/Placement.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SavedWindowSize.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/Phosphor.cpp
@@ -618,7 +618,7 @@ qt_add_executable(tst_shelllaunch WIN32 tst_shelllaunch.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ShellDialogs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/DragOut.cpp
     ${file_dialog_backend}
-    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/FolderViewHit.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Integrity.cpp)
 target_include_directories(tst_shelllaunch PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
@@ -649,7 +649,7 @@ qt_add_executable(tst_foldermenu tst_foldermenu.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ShellDialogs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/DragOut.cpp
     ${file_dialog_backend}
-    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/FolderViewHit.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Integrity.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Power.cpp) # the power commands a places row runs
@@ -677,7 +677,7 @@ qt_add_executable(tst_commandline tst_commandline.cpp
     ${PROJECT_SOURCE_DIR}/src/app/CommandLine.cpp
     ${PROJECT_SOURCE_DIR}/src/app/McpClients.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Shell.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/FolderViewHit.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Integrity.cpp)
 target_include_directories(tst_commandline PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
@@ -792,7 +792,7 @@ foreach(scale IN ITEMS 1 1.25 1.5 1.75 2)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
 endforeach()
 
-qt_add_executable(tst_numberhints tst_numberhints.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
+qt_add_executable(tst_numberhints tst_numberhints.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
 target_include_directories(tst_numberhints PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_numberhints PRIVATE wscore Qt6::Quick Qt6::Test)
 target_compile_definitions(tst_numberhints PRIVATE WINSHUN_TEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -808,7 +808,7 @@ set_tests_properties(tst_numberhints PROPERTIES
 # validation, what is never writable, and every writable entry through a
 # save and a load.
 qt_add_executable(tst_aisettings tst_aisettings.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/AiSettings.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/AiSettings.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
 target_include_directories(tst_aisettings PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_compile_definitions(tst_aisettings PRIVATE WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
 target_link_libraries(tst_aisettings PRIVATE wscore Qt6::Gui Qt6::Test)
@@ -855,7 +855,7 @@ add_test(NAME tst_remotecontent COMMAND tst_remotecontent)
 set_tests_properties(tst_remotecontent PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
-qt_add_executable(tst_settings tst_settings.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
+qt_add_executable(tst_settings tst_settings.cpp ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
 target_include_directories(tst_settings PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_compile_definitions(tst_settings PRIVATE WINSHUN_INSTALLER_SCRIPT="${PROJECT_SOURCE_DIR}/installer/WinShun.iss")
 target_link_libraries(tst_settings PRIVATE wscore Qt6::Gui Qt6::Test)
@@ -866,7 +866,7 @@ set_tests_properties(tst_settings PROPERTIES
 
 # The screenshot plugin's settings, capture.ini (src/capture-plugin/CaptureSettings).
 qt_add_executable(tst_capturesettings tst_capturesettings.cpp
-    ${PROJECT_SOURCE_DIR}/src/capture-plugin/CaptureSettings.cpp
+    ${PROJECT_SOURCE_DIR}/src/capture-plugin/CaptureSettings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/capture/PinGroups.cpp)
 target_include_directories(tst_capturesettings PRIVATE ${PROJECT_SOURCE_DIR}/src/capture-plugin ${PROJECT_SOURCE_DIR}/src/capture ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(tst_capturesettings PRIVATE winshun_options Qt6::Gui Qt6::Qml Qt6::Test)
@@ -1069,7 +1069,7 @@ set_tests_properties(tst_traymenu PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_appearance tst_appearance.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/WindowFrame.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PhosphorGlyph.cpp
@@ -1240,6 +1240,17 @@ add_test(NAME tst_securitysetup COMMAND tst_securitysetup -o -,txt)
 set_tests_properties(tst_securitysetup PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Win顺's INI files written without the caller waiting (diagnostics
+# 2026-11-30: 12–25 s in ~QSettings → QLockFile::tryLock on the GUI thread):
+# a lock held by this test, and one left behind with a live process's id.
+qt_add_executable(tst_inistore tst_inistore.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
+target_include_directories(tst_inistore PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_inistore PRIVATE winshun_options Qt6::Core Qt6::Test)
+set_target_properties(tst_inistore PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_inistore COMMAND tst_inistore -o -,txt)
+set_tests_properties(tst_inistore PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Where the interface was when it stopped answering (GitHub #111): the watch
 # on this test's own thread, made to compute and to wait.
 qt_add_executable(tst_uistall tst_uistall.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/UiStall.cpp
@@ -1339,7 +1350,7 @@ set_tests_properties(tst_movedplugins PROPERTIES
 
 # The plugin updates' background service (src/app/PluginUpdates): the signed
 # list, what is installed, kept aside, told once.
-qt_add_executable(tst_pluginupdates tst_pluginupdates.cpp ${PROJECT_SOURCE_DIR}/src/app/PluginUpdates.cpp
+qt_add_executable(tst_pluginupdates tst_pluginupdates.cpp ${PROJECT_SOURCE_DIR}/src/app/PluginUpdates.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp)
 target_include_directories(tst_pluginupdates PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_pluginupdates PRIVATE wscore wsplugin miniz Qt6::Test winhttp ws2_32 bcrypt)
@@ -1352,7 +1363,7 @@ set_tests_properties(tst_pluginupdates PROPERTIES
 # real plugin host on folders of the test's own; the page it hands the user's
 # questions to is the test's.
 qt_add_executable(tst_plugincommands tst_plugincommands.cpp ${PROJECT_SOURCE_DIR}/src/app/PluginCommands.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/PluginUpdates.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/PluginUpdates.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp)
 target_include_directories(tst_plugincommands PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_plugincommands PRIVATE wscore wsmcp wsplugin miniz Qt6::Test winhttp ws2_32 bcrypt)
 set_target_properties(tst_plugincommands PROPERTIES WIN32_EXECUTABLE FALSE)
@@ -1384,7 +1395,7 @@ qt_add_executable(tst_commandicons tst_commandicons.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ShellDialogs.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/DragOut.cpp
     ${file_dialog_backend}
-    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/FileManagers.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/FolderViewHit.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Integrity.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
@@ -1853,7 +1864,7 @@ set_tests_properties(tst_localmodel PROPERTIES
 # in a temporary folder and credentials of the test's own.
 qt_add_executable(tst_backupservice tst_backupservice.cpp ${PROJECT_SOURCE_DIR}/src/app/Backup.cpp
     ${PROJECT_SOURCE_DIR}/src/app/BackupFiles.cpp ${PROJECT_SOURCE_DIR}/src/app/BackupSecrets.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
 # Backup.h is a QML element: QtQml's headers for the macros, not the module
 # (linking it has CMake scan this target for QML imports, of which it has none).
 target_include_directories(tst_backupservice PRIVATE ${PROJECT_SOURCE_DIR}/src/app
@@ -2017,7 +2028,7 @@ set_tests_properties(tst_core tst_service tst_keylistener tst_clipboard tst_favo
 # WinShunUpdate.exe's swap of a portable copy's files (data kept, rolled back),
 # and a whole run of it: the new version started, also one that asks for
 # administrator rights (GitHub #274).
-qt_add_executable(tst_updater tst_updater.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdatePackage.cpp
+qt_add_executable(tst_updater tst_updater.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdatePackage.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp ${PROJECT_SOURCE_DIR}/src/updater/Swap.cpp)
 target_include_directories(tst_updater PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/updater)
 target_link_libraries(tst_updater PRIVATE wscore miniz Qt6::Test version winhttp ws2_32)
@@ -2037,7 +2048,7 @@ set_tests_properties(tst_updater PROPERTIES
 # Delta updates (app/UpdateDelta): made with the release tool's code, applied
 # with Win顺's, and refused cleanly when anything does not fit.
 qt_add_executable(tst_updatedelta tst_updatedelta.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdateDelta.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/UpdateDeltaMake.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdatePackage.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/UpdateDeltaMake.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdatePackage.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Http.cpp)
 target_include_directories(tst_updatedelta PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_updatedelta PRIVATE wscore miniz zstd_full Qt6::Test version winhttp ws2_32)

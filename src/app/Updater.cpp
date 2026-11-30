@@ -5,6 +5,7 @@
 #include "UpdateDelta.h"
 #include "UsageReport.h"
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "platform/Shell.h"
 
@@ -17,7 +18,6 @@
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QUuid>
@@ -59,10 +59,10 @@ constexpr auto kStageFolder = ".winshun-update-new";
 constexpr auto kBackupFolder = ".winshun-update-old";
 
 // Where the checks are remembered: next to the index, not in the settings
-// file the user edits.
-QSettings state()
+// file the user edits. In memory, written off this thread (ini::Store).
+ini::Store& state()
 {
-    return QSettings(Settings::dataDir() + u"\\update.ini"_s, QSettings::IniFormat);
+    return ini::Store::of(Settings::dataDir() + u"\\update.ini"_s);
 }
 
 QString appDir()
@@ -462,7 +462,7 @@ void Updater::finishCheck(int status, const QByteArray& body, unsigned long erro
         return;
     }
     if (manual) {
-        QSettings s = state();
+        ini::Store& s = state();
         s.setValue(u"PromptedVersion"_s, latest->version);
         s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
         emit found(true);
@@ -480,7 +480,7 @@ bool Updater::urgent() const
 // (release::announceDue): drawn once, kept beside the checks.
 int Updater::rolloutSlot()
 {
-    QSettings s = state();
+    ini::Store& s = state();
     bool ok = false;
     const int kept = s.value(u"RolloutSlot"_s).toInt(&ok);
     if (ok && kept >= 0 && kept < release::kRolloutSeconds)
@@ -500,7 +500,7 @@ void Updater::announceIfDue()
         return;
     if (!shouldRemind(m_release->version))
         return;
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(u"PromptedVersion"_s, m_release->version);
     s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
     emit found(false);
@@ -510,7 +510,7 @@ void Updater::announceIfDue()
 // (daily when pushed at once).
 bool Updater::shouldRemind(const QString& version) const
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     if (s.value(u"SkippedVersion"_s).toString() == version)
         return false;
     const auto interval = urgent() ? std::chrono::seconds(kRemindIntervalNow) : std::chrono::seconds(kRemindInterval);
@@ -571,7 +571,9 @@ void Updater::fail(const QString& problem)
 
 void Updater::setPending(const QString& version)
 {
-    QSettings s = state();
+    // On disk before the program ends for the update: main() waits for the
+    // settings writer as it ends.
+    ini::Store& s = state();
     if (version.isEmpty()) {
         s.remove(u"PendingVersion"_s);
         s.remove(u"PendingAt"_s);
@@ -579,7 +581,6 @@ void Updater::setPending(const QString& version)
         s.setValue(u"PendingVersion"_s, version);
         s.setValue(u"PendingAt"_s, QDateTime::currentDateTime());
     }
-    s.sync();
 }
 
 void Updater::install()
@@ -1113,7 +1114,7 @@ Read-Host %11 | Out-Null
 // asked for (or newer), or it is not, and the old one was kept or put back.
 void Updater::reportLastUpdate()
 {
-    QSettings s = state();
+    const ini::Store& s = state();
     const QString pending = s.value(u"PendingVersion"_s).toString();
     if (pending.isEmpty() || m_stage != Stage::Idle)
         return;

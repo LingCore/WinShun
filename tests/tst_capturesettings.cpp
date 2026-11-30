@@ -4,6 +4,7 @@
 // and its keys, so that the settings moved over read as they were.
 
 #include "CaptureSettings.h"
+#include "platform/IniStore.h"
 
 #include <QFile>
 #include <QSettings>
@@ -25,10 +26,17 @@ QString pickFolder(HWND, const QString&, const QString&)
 
 namespace {
 
+// The file as written: the code under test writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
+
 // A value of `key` written by hand, as a line of the file (no quotes).
 void writeByHand(const QString& file, const QByteArray& key, const QByteArray& value)
 {
-    QFile f(file);
+    QFile f(settled(file));
     QVERIFY(f.open(QIODevice::ReadOnly));
     QByteArray text = f.readAll();
     f.close();
@@ -110,26 +118,26 @@ private slots:
         QCOMPARE(back.recordingFormat, 1);
 
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.remove(u"Capture/RecordingQuality"_s);
             ini.setValue(u"Capture/RecordingHighQuality"_s, true); // the first version's preference
         }
         QCOMPARE(CaptureOptions::load(file).recordingQuality, 2);
         {
             // Saved before the rate was a choice: 小体积 was 15 frames a second, the others 30.
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/RecordingQuality"_s, 0);
             ini.remove(u"Capture/RecordingFrameRate"_s);
         }
         QCOMPARE(CaptureOptions::load(file).recordingFrameRate, 15);
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/RecordingQuality"_s, 2);
             ini.remove(u"Capture/RecordingFrameRate"_s);
         }
         QCOMPARE(CaptureOptions::load(file).recordingFrameRate, 30);
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/RecordingQuality"_s, 99);
             ini.setValue(u"Capture/RecordingFrameRate"_s, 24);
             ini.setValue(u"Capture/RecordingFormat"_s, 99);
@@ -216,8 +224,8 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
-        const auto keyIn = [&](const QString& id) { return QSettings(file, QSettings::IniFormat).value(u"Capture/Keys/"_s + id); };
-        const auto has = [&](const QString& id) { return QSettings(file, QSettings::IniFormat).contains(u"Capture/Keys/"_s + id); };
+        const auto keyIn = [&](const QString& id) { return QSettings(settled(file), QSettings::IniFormat).value(u"Capture/Keys/"_s + id); };
+        const auto has = [&](const QString& id) { return QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/Keys/"_s + id); };
 
         CaptureOptions options = CaptureOptions::load(file);
         QCOMPARE(options.keys, ws::capture::CaptureKeys::defaults());
@@ -242,7 +250,7 @@ private slots:
 
         // By hand: unquoted Ctrl+, (a list to QSettings), garbage, a key the capture uses, two on one key.
         {
-            QSettings s(file, QSettings::IniFormat);
+            QSettings s(settled(file), QSettings::IniFormat);
             s.setValue(u"Capture/Keys/PinCopy"_s, u"Ctrl+Shift+Alt+Nonsense"_s);
             s.setValue(u"Capture/Keys/PinSave"_s, u"Up"_s); // the pin's own (moves it)
             s.setValue(u"Capture/Keys/PinTextPick"_s, u"F4"_s);
@@ -312,7 +320,7 @@ private slots:
         QCOMPARE(changed.count(), 2); // the same again: nothing
         settings.resetCaptureKey(u"Pin"_s);
         QCOMPARE(text("Pin"), u"F3"_s);
-        QVERIFY(!QSettings(file, QSettings::IniFormat).contains(u"Capture/Keys/Pin"_s));
+        QVERIFY(!QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/Keys/Pin"_s));
         // A default another action took meanwhile: reset to none.
         QVERIFY(settings.setCaptureKey(u"PinTextPick"_s, Qt::Key_C, int(Qt::ControlModifier)).contains(u"复制"_s));
         settings.clearCaptureKey(u"PinCopy"_s);
@@ -375,7 +383,7 @@ private slots:
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
         QVERIFY(CaptureOptions::load(file).ocrHotkey.isEmpty());
-        QVERIFY(QSettings(file, QSettings::IniFormat).contains(u"Capture/OcrHotkey"_s)); // written, so the file shows it
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/OcrHotkey"_s)); // written, so the file shows it
 
         ws::captureplugin::CaptureSettings settings(file);
         QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
@@ -424,7 +432,7 @@ private slots:
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
         QVERIFY(CaptureOptions::load(file).translateHotkey.isEmpty());
-        QVERIFY(QSettings(file, QSettings::IniFormat).contains(u"Capture/TranslateHotkey"_s));
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/TranslateHotkey"_s));
 
         ws::captureplugin::CaptureSettings settings(file);
         QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
@@ -475,7 +483,7 @@ private slots:
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
         QVERIFY(CaptureOptions::load(file).pinCaptureHotkey.isEmpty());
-        QVERIFY(QSettings(file, QSettings::IniFormat).contains(u"Capture/PinCaptureHotkey"_s));
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/PinCaptureHotkey"_s));
 
         ws::captureplugin::CaptureSettings settings(file);
         QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
@@ -536,7 +544,7 @@ private slots:
         QCOMPARE(settings.capturePinHistoryOrder(), u"created"_s); // unchanged
 
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/PinHistoryCount"_s, 250);
             ini.setValue(u"Capture/PinHistoryOrder"_s, u"bogus"_s);
         }
@@ -578,7 +586,7 @@ private slots:
         QCOMPARE(back.mouseForward, u"copy"_s);
 
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/MouseDoubleLeft"_s, u"back"_s);
             ini.setValue(u"Capture/MouseRight"_s, u"Back"_s);
             ini.setValue(u"Capture/MouseMiddle"_s, u"nonsense"_s);
@@ -607,7 +615,7 @@ private slots:
         o.mouseBack = u"ocrweb"_s;
         o.toolbarHidden = u"pin,redo,help"_s;
         o.save(file);
-        QCOMPARE(QSettings(file, QSettings::IniFormat).value(u"Capture/ToolbarHidden"_s).toString(), u"pin,redo,help"_s);
+        QCOMPARE(QSettings(settled(file), QSettings::IniFormat).value(u"Capture/ToolbarHidden"_s).toString(), u"pin,redo,help"_s);
         const CaptureOptions back = CaptureOptions::load(file);
         QCOMPARE(back.mouseDoubleLeft, u"ocrcopy"_s);
         QCOMPARE(back.mouseMiddle, u"ocrsearch"_s);
@@ -618,7 +626,7 @@ private slots:
         QCOMPARE(CaptureOptions::normalizedToolbarHidden(u" Cancel, OCR ,nonsense,cancel,,undo "_s), u"undo,ocr,cancel"_s);
         QCOMPARE(CaptureOptions::normalizedToolbarHidden(u"nothing"_s), QString());
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/ToolbarHidden"_s, u"copy,save,bogus,copy"_s);
             ini.setValue(u"Capture/MouseRight"_s, u"ocrweb"_s);
         }
@@ -650,7 +658,7 @@ private slots:
         QCOMPARE(seven.pinsRestoreHotkey, u"Ctrl+Alt+J"_s);
         QCOMPARE(seven.pinDoubleClick, u"close"_s);
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/DelaySeconds"_s, 7);
             ini.setValue(u"Capture/ColorFormat"_s, u"cmyk"_s);
             ini.setValue(u"Capture/PinDoubleClick"_s, u"explode"_s);

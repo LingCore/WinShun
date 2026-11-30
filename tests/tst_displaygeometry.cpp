@@ -1,6 +1,7 @@
 #include "Placement.h"
 #include "SavedWindowSize.h"
 #include "WindowAvoidance.h"
+#include "platform/IniStore.h"
 #include "platform/WindowEffects.h"
 
 #include <QCoreApplication>
@@ -21,6 +22,14 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// The file as written: the code under test writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
+
 
 // A window as ours (frameless: all of it client area), at the settings
 // window's size; hidden, so the user's desktop stays as it was.
@@ -98,7 +107,7 @@ private slots:
             QTest::qWait(300);
             const QPoint dragged = window.position();
             const QString group = panel ? u"Panel"_s : u"Launcher"_s;
-            QSettings state(statePath, QSettings::IniFormat);
+            QSettings state(settled(statePath), QSettings::IniFormat);
             QVERIFY(state.contains(group + u"/DraggedCenterX"_s));
             placement.centerOnScreen();
             if (!panel) placement.moveHome();
@@ -193,7 +202,7 @@ private slots:
                     placement.placeOn(screen);
                 }
                 QVERIFY((window.position() - centered).manhattanLength() <= 2);
-                QSettings state(statePath, QSettings::IniFormat);
+                QSettings state(settled(statePath), QSettings::IniFormat);
                 // Native pixel alignment can move a half-pixel centre by one pixel.
                 QVERIFY(std::abs(state.value(panel ? u"Panel/CenterX"_s : u"Launcher/CenterX"_s).toReal() - 0.5)
                     * area.width() <= 1);
@@ -238,7 +247,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!window.geometry().intersects(source.geometry()));
         QVERIFY(area.contains(window.geometry()));
-        QVERIFY(!QSettings(statePath, QSettings::IniFormat).contains(u"Launcher/CenterX"_s));
+        QVERIFY(!QSettings(settled(statePath), QSettings::IniFormat).contains(u"Launcher/CenterX"_s));
         placement.placeOn(screen);
         QCOMPARE(window.position(), home);
     }
@@ -339,7 +348,7 @@ private slots:
         QTest::qWait(260); // queued position saving and any glide must have finished
         QCOMPARE(window.position(), dropped);
         QCOMPARE(window.size(), QSize(760, 400));
-        QVERIFY(QSettings(statePath, QSettings::IniFormat).contains(u"Launcher/CenterX"_s));
+        QVERIFY(QSettings(settled(statePath), QSettings::IniFormat).contains(u"Launcher/CenterX"_s));
     }
 
     void nativeResizeNeverBecomesPreferredSize()
@@ -367,7 +376,7 @@ private slots:
             QTRY_COMPARE(window.size(), QSize(760, 400));
             QCOMPARE(placement.boxWidth(), 760);
         }
-        QVERIFY(!QSettings(statePath, QSettings::IniFormat).contains(u"Launcher/Width"_s));
+        QVERIFY(!QSettings(settled(statePath), QSettings::IniFormat).contains(u"Launcher/Width"_s));
         placement.enterPanel(window.screen());
         const QSize panelSize = window.size();
         for (int i = 0; i < 8; ++i) {
@@ -377,7 +386,7 @@ private slots:
         placement.leavePanel();
         placement.enterPanel(window.screen());
         QCOMPARE(window.size(), panelSize);
-        QVERIFY(!QSettings(statePath, QSettings::IniFormat).contains(u"Panel/Width"_s));
+        QVERIFY(!QSettings(settled(statePath), QSettings::IniFormat).contains(u"Panel/Width"_s));
     }
 
     // GitHub #401: the settings window's size, between runs.
@@ -399,7 +408,7 @@ private slots:
         QVERIFY(temporary.isValid());
         const QString statePath = temporary.filePath(u"state.ini"_s);
         const auto saved = [&] {
-            const QSettings state(statePath, QSettings::IniFormat);
+            const QSettings state(settled(statePath), QSettings::IniFormat);
             return state.contains(u"Settings/Width"_s)
                 ? QSize(state.value(u"Settings/Width"_s).toInt(), state.value(u"Settings/Height"_s).toInt()) : QSize();
         };
@@ -435,8 +444,8 @@ private slots:
             QTRY_COMPARE(window->size(), ws::SavedWindowSize::fit({920, 720}, {760, 420}, screen->availableGeometry().size()));
         }
         // Junk in the file: as made.
-        QSettings(statePath, QSettings::IniFormat).setValue(u"Settings/Width"_s, u"wide"_s);
-        QSettings(statePath, QSettings::IniFormat).setValue(u"Settings/Height"_s, 99999);
+        QSettings(settled(statePath), QSettings::IniFormat).setValue(u"Settings/Width"_s, u"wide"_s);
+        QSettings(settled(statePath), QSettings::IniFormat).setValue(u"Settings/Height"_s, 99999);
         const auto window = settingsLikeWindow();
         ws::SavedWindowSize size(statePath, u"Settings"_s);
         size.setWindow(window.get());
@@ -448,7 +457,7 @@ private slots:
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());
         const QString statePath = temporary.filePath(u"state.ini"_s);
-        const auto maximized = [&] { return QSettings(statePath, QSettings::IniFormat).value(u"Settings/Maximized"_s).toBool(); };
+        const auto maximized = [&] { return QSettings(settled(statePath), QSettings::IniFormat).value(u"Settings/Maximized"_s).toBool(); };
         // Shown as Windows shows them, cloaked: nothing comes up on the screen.
         const auto made = [] {
             auto window = settingsLikeWindow();
@@ -492,7 +501,7 @@ private slots:
             window->setWindowStates(Qt::WindowNoState);
             QTRY_VERIFY(!zoomed(*window));
             QTRY_COMPARE(window->size(), ws::SavedWindowSize::fit({920, 720}, {760, 420}, screen->availableGeometry().size()));
-            QTRY_VERIFY(!QSettings(statePath, QSettings::IniFormat).contains(u"Settings/Maximized"_s));
+            QTRY_VERIFY(!QSettings(settled(statePath), QSettings::IniFormat).contains(u"Settings/Maximized"_s));
             window->hide();
         }
     }
@@ -507,10 +516,10 @@ private slots:
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());
         const QString statePath = temporary.filePath(u"state.ini"_s);
-        const auto keys = [&] { return QSettings(statePath, QSettings::IniFormat).allKeys(); };
+        const auto keys = [&] { return QSettings(settled(statePath), QSettings::IniFormat).allKeys(); };
         const QStringList others {u"Other/Kept"_s}; // not its own: left alone
         {
-            QSettings state(statePath, QSettings::IniFormat);
+            QSettings state(settled(statePath), QSettings::IniFormat);
             state.setValue(u"Settings/Width"_s, 1400);
             state.setValue(u"Settings/Height"_s, 1000);
             state.setValue(u"Settings/Maximized"_s, true);
@@ -535,7 +544,7 @@ private slots:
         QCOMPARE(keys(), others); // nothing saved
         SavedWindowSize::setRemembering(true);
         {
-            const QSettings state(statePath, QSettings::IniFormat);
+            const QSettings state(settled(statePath), QSettings::IniFormat);
             QCOMPARE(state.value(u"Settings/Width"_s).toInt(), 1000);
             QCOMPARE(state.value(u"Settings/Height"_s).toInt(), 800);
             QVERIFY(state.value(u"Settings/Maximized"_s).toBool());

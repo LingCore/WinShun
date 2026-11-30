@@ -8,6 +8,7 @@
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardTextMime.h"
+#include "platform/IniStore.h"
 #include "platform/IdleTrim.h"
 #include "platform/OcrFiles.h"
 #include "platform/WindowEffects.h"
@@ -370,5 +371,6 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     }
     const int result = app.exec();
     delete window;
+    ws::ini::flush(std::chrono::seconds(5)); // the window's size (state.ini), written on its own thread
     return result;
 }

@@ -1,5 +1,6 @@
 #include "SavedWindowSize.h"
 
+#include "platform/IniStore.h"
 #include "platform/WindowEffects.h"
 
 #include <QCursor>
@@ -9,7 +10,6 @@
 #include <QPlatformSurfaceEvent>
 #include <QRect>
 #include <QScreen>
-#include <QSettings>
 #include <QWindow>
 
 #include <windows.h>
@@ -92,7 +92,7 @@ SavedWindowSize::SavedWindowSize(QString file, QString group, QObject* parent)
         forget(); // left from when it was on
         return;
     }
-    const QSettings state(m_file, QSettings::IniFormat);
+    const ini::Store& state = ini::Store::of(m_file);
     bool wide = false;
     bool tall = false;
     const int width = state.value(m_group + u"/Width"_s).toInt(&wide);
@@ -129,7 +129,7 @@ bool SavedWindowSize::remembering()
 void SavedWindowSize::forget()
 {
     {
-        QSettings state(m_file, QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(m_file);
         for (const QString& key : {m_group + u"/Width"_s, m_group + u"/Height"_s, m_group + u"/Maximized"_s}) {
             if (state.contains(key))
                 state.remove(key); // the file written only where there was something
@@ -147,7 +147,7 @@ void SavedWindowSize::remember()
 {
     if (!m_window)
         return;
-    QSettings state(m_file, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_file);
     if (m_wanted != m_default) {
         state.setValue(m_group + u"/Width"_s, m_wanted.width());
         state.setValue(m_group + u"/Height"_s, m_wanted.height());
@@ -238,7 +238,7 @@ void SavedWindowSize::sized(QSize from, QSize size)
     m_wanted = wanted;
     if (!g_remembering)
         return; // for this run only
-    QSettings state(m_file, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_file);
     state.setValue(m_group + u"/Width"_s, wanted.width());
     state.setValue(m_group + u"/Height"_s, wanted.height());
 }
@@ -247,7 +247,7 @@ void SavedWindowSize::reset()
 {
     m_wanted = m_default;
     {
-        QSettings state(m_file, QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(m_file);
         state.remove(m_group + u"/Width"_s);
         state.remove(m_group + u"/Height"_s);
     }
@@ -274,7 +274,7 @@ void SavedWindowSize::stateChanged(Qt::WindowState state)
     m_maximized = maximized;
     if (!g_remembering)
         return;
-    QSettings file(m_file, QSettings::IniFormat);
+    ini::Store& file = ini::Store::of(m_file);
     if (maximized)
         file.setValue(m_group + u"/Maximized"_s, true);
     else

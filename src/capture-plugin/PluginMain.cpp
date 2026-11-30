@@ -15,6 +15,7 @@
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/ClipboardTextMime.h"
+#include "platform/IniStore.h"
 #include "platform/WindowEffects.h"
 
 #include <QDir>
@@ -218,7 +219,9 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     capture.engine().addImageProvider(u"winshunicon"_s, new AppIcon(QDir::toNativeSeparators(appDir + u"/WinShun.exe"_s)));
     protocol.respond(first->value(u"id"_s), QJsonObject {{u"protocolVersion"_s, u"1"_s}, {u"name"_s, u"winshun.capture"_s}});
     capture.start(appearance, params.value(u"capabilities"_s).toObject().value(u"hostHotkeys"_s).toBool());
-    return app.exec();
+    const int code = app.exec();
+    ws::ini::flush(std::chrono::seconds(5)); // capture.ini, state.ini: written on their own thread
+    return code;
 }
 
 // A preview (CapturePreview.h): WinShunCapture.exe --preview-… with

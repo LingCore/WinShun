@@ -17,6 +17,8 @@
 #include <cmath>
 #include <utility>
 
+class QSettings;
+
 namespace ws::ntfs {
 enum class ServiceState; // ServiceVolumeAccess.h
 }
@@ -787,9 +789,15 @@ struct Settings {
     static Settings defaults();
     static bool exists(); // false on the very first run
 
+    // WinShun.ini is written on ini::write()'s thread (QSettings' sync may
+    // wait 30 s for its lock file; diagnostics 2026-11-30). load() reads what
+    // this program asked to be written so far (it waits for that, up to 3 s).
     void load();
     void save() const;
-    bool saveChecked() const; // sync to disk; the welcome screen must not continue after a failed save
+    // Waits up to 3 s: false when it could not be written (the welcome screen
+    // must not continue after a failed save); still on its way then: true.
+    bool saveChecked() const;
+    void writeTo(QSettings& s) const; // every key, as save() writes them
 
     bool operator==(const Settings&) const = default;
 

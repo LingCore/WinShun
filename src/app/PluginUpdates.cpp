@@ -4,6 +4,7 @@
 #include "Host.h"
 #include "Settings.h"
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -136,9 +137,11 @@ plugin::Catalog& PluginUpdates::catalog() const
     return m_host ? m_host->catalog() : *m_ownCatalog;
 }
 
-QSettings PluginUpdates::state() const
+// In memory, written off the GUI thread (ini::Store): QSettings' sync may
+// wait 30 s for its lock file.
+ini::Store& PluginUpdates::state() const
 {
-    return QSettings(m_options.dataDir + u"/update.ini"_s, QSettings::IniFormat);
+    return ini::Store::of(m_options.dataDir + u"/update.ini"_s);
 }
 
 QString PluginUpdates::stagingRoot() const
@@ -192,9 +195,7 @@ bool PluginUpdates::isQuiet(const QString& id) const
 
 QStringList PluginUpdates::stagedIds() const
 {
-    QSettings s = state();
-    s.beginGroup(key("Staged"));
-    return s.childKeys();
+    return state().childKeys(key("Staged"));
 }
 
 void PluginUpdates::armQuiet()
@@ -230,7 +231,7 @@ updates::Installed PluginUpdates::installedOf(const plugin::Entry& entry) const
 
 updates::History PluginUpdates::historyOf(const QString& id) const
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     updates::History h;
     h.widened = s.value(key("Widened", id)).toString();
     h.dismissed = s.value(key("Dismissed", id)).toString();
@@ -364,7 +365,7 @@ bool PluginUpdates::claimed(const QString& id) const
 
 void PluginUpdates::clearStage(const QString& id)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     const QString dir = s.value(key("StagedDir", id)).toString();
     if (!dir.isEmpty() && QFileInfo::exists(dir) && !QFileInfo(dir).isJunction() && !QFileInfo(dir).isSymLink())
         QDir(dir).removeRecursively();
@@ -372,35 +373,31 @@ void PluginUpdates::clearStage(const QString& id)
         QDir().rmdir(QFileInfo(dir).dir().path()); // the plugin's staging folder, if empty now
     for (const char* what : {"Staged", "StagedFrom", "StagedDir", "StagedTries"})
         s.remove(key(what, id));
-    s.sync();
     armQuiet();
 }
 
 void PluginUpdates::forget(const QString& id)
 {
     clearStage(id);
-    QSettings s = state();
+    ini::Store& s = state();
     for (const char* what : {"Failed", "FailedAt", "Widened", "Dismissed", "Notified"})
         s.remove(key(what, id));
-    s.sync();
     m_problems.remove(id);
     evaluate(false);
 }
 
 void PluginUpdates::dismiss(const QString& id, const QString& version)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Dismissed", id), version);
-    s.sync();
     evaluate(false);
 }
 
 void PluginUpdates::recordFailure(const QString& id, const QString& version, const QString& why)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Failed", id), version);
     s.setValue(key("FailedAt", id), m_options.now());
-    s.sync();
     m_problems.insert(id, why);
     qWarning().noquote() << "Plugin updates:" << id << version << "not updated -" << why;
     evaluate(false);
@@ -408,13 +405,12 @@ void PluginUpdates::recordFailure(const QString& id, const QString& version, con
 
 void PluginUpdates::recordUpdated(const QString& id, const QString& version, const QString& from)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Updated", id), version);
     s.setValue(key("UpdatedFrom", id), from);
     s.setValue(key("UpdatedAt", id), m_options.now());
     for (const char* what : {"Failed", "FailedAt", "Widened"})
         s.remove(key(what, id));
-    s.sync();
     m_problems.remove(id);
     qInfo().noquote() << "Plugin updates: updated" << id << from << "->" << version;
     evaluate(false);
@@ -436,7 +432,7 @@ void PluginUpdates::tick()
         return; // nothing of the user's to update: no network
     // Once a day, and at once when Win顺 is another version than the one
     // that checked (a newer one may let newer plugins in).
-    const QSettings s = state();
+    const ini::Store& s = state();
     const QDateTime checked = s.value(key("Checked")).toDateTime();
     if (checked.isValid() && checked.secsTo(m_options.now()) < kDaySecs && s.value(key("CheckedBy")).toString() == m_options.appVersion)
         return;
@@ -462,7 +458,7 @@ void PluginUpdates::applyWhenQuiet()
 
 QJsonObject PluginUpdates::facts() const
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     const auto time = [&s](const char* what, const QString& id = {}) {
         const QDateTime at = s.value(key(what, id)).toDateTime();
         return at.isValid() ? at.toString(Qt::ISODate) : QString();
@@ -534,10 +530,9 @@ void PluginUpdates::finishCheck(const updates::SignedList& fetched)
         return;
     }
     {
-        QSettings s = state();
+        ini::Store& s = state();
         s.setValue(key("Checked"), m_options.now());
         s.setValue(key("CheckedBy"), judgedFor());
-        s.sync();
     }
     qInfo().noquote() << "Plugin updates: list of" << index->items.size() << "from" << m_options.source
                       << (fetched.trusted ? u"signed by "_s + fetched.key : u"not trusted: "_s + fetched.why);
@@ -578,7 +573,7 @@ void PluginUpdates::evaluate(bool installs)
 {
     m_verdicts.clear();
     if (m_hasIndex) {
-        const QSettings s = state();
+        const ini::Store& s = state();
         const QDateTime now = m_options.now();
         for (const plugin::Entry& e : catalog().entries()) {
             if (e.source != plugin::Entry::Source::User)
@@ -603,7 +598,7 @@ void PluginUpdates::evaluate(bool installs)
     QSet<QString> waiting;
     QStringList consent;
     QStringList signature;
-    QSettings s = state();
+    ini::Store& s = state();
     for (auto it = m_verdicts.cbegin(); it != m_verdicts.cend(); ++it) {
         const QString& id = it.key();
         const Verdict& v = it.value();
@@ -628,7 +623,6 @@ void PluginUpdates::evaluate(bool installs)
         consent.sort();
         for (const QString& id : std::as_const(consent))
             s.setValue(key("Notified", id), m_verdicts.value(id).version);
-        s.sync();
         qInfo().noquote() << "Plugin updates: new permissions to agree to:" << consent.join(u", "_s);
         emit consentNeeded(consent);
     }
@@ -748,9 +742,8 @@ void PluginUpdates::finishDownload(const Downloaded& downloaded)
             && !updates::widening(*e->manifest, *candidate->manifest, confirmed, enabled).isEmpty();
         drop();
         if (wider) { // asks for more than the list said: not again until a newer one
-            QSettings s = state();
+            ini::Store& s = state();
             s.setValue(key("Widened", id), item.version);
-            s.sync();
             m_problems.insert(id, why);
             qWarning().noquote() << "Plugin updates:" << id << item.version << "package" << why;
             evaluate(false);
@@ -761,7 +754,7 @@ void PluginUpdates::finishDownload(const Downloaded& downloaded)
     // Kept aside: for the version of Win顺 coming (its first start puts it
     // in place), or until the running plugin stops or is quiet.
     if (const bool following = !m_target.isEmpty(); following || isRunning(id)) {
-        QSettings s = state();
+        ini::Store& s = state();
         if (const QString error = updates::stage(*candidate, from, s); !error.isEmpty()) {
             drop();
             recordFailure(id, item.version, error);
@@ -796,7 +789,7 @@ void PluginUpdates::applyStaged()
         if (claimed(id) || isRunning(id))
             continue;
         const plugin::Entry* e = catalog().find(id);
-        const QSettings s = state();
+        const ini::Store& s = state();
         const QString version = s.value(key("Staged", id)).toString();
         const QString from = s.value(key("StagedFrom", id)).toString();
         const QString dir = s.value(key("StagedDir", id)).toString();
@@ -835,7 +828,7 @@ void PluginUpdates::applyStaged()
 
 QString PluginUpdates::applyNow(const QString& id)
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     const QString version = s.value(key("Staged", id)).toString();
     const QString dir = s.value(key("StagedDir", id)).toString();
     if (version.isEmpty())

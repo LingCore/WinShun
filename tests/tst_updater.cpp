@@ -6,6 +6,7 @@
 #include "Release.h"
 #include "UpdatePackage.h"
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 #include "Swap.h"
 #include "UsageReport.h"
 
@@ -259,9 +260,11 @@ private slots:
         QVERIFY(!update::elevatedBeforeUpdate(data));
         update::rememberElevation(data, true);
         QVERIFY(update::elevatedBeforeUpdate(data));
+        QVERIFY(ini::flush(std::chrono::seconds(5))); // written off the caller's thread
         QVERIFY(QFile::exists(data + u"\\update.ini"_s));
         update::rememberElevation(data, false);
         QVERIFY(!update::elevatedBeforeUpdate(data));
+        QVERIFY(ini::flush(std::chrono::seconds(5))); // before the folder goes
     }
 
     // GitHub #400: restarted as administrator once the helper is done and

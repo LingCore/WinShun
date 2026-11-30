@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <functional>
 
+class QSettings;
+
 namespace ws::captureplugin {
 
 // What the screen capture is set to: [Capture] in capture.ini, in the
@@ -96,7 +98,8 @@ struct CaptureOptions {
     capture::CaptureKeys keys;
 
     static CaptureOptions load(const QString& file);
-    void save(const QString& file) const;
+    void save(const QString& file) const; // written off the GUI thread (ini::write); load() reads it back
+    void writeTo(QSettings& s) const;
     static QStringList toolbarButtonIds();
     static QString normalizedToolbarHidden(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);

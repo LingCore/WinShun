@@ -1,4 +1,5 @@
 #include "Phosphor.h"
+#include "platform/IniStore.h"
 #include "PhosphorIcons.generated.h"
 #include "Settings.h"
 #include "PhosphorGlyph.h"
@@ -120,6 +121,13 @@ void verifyTextOn(const QObject& look, const QColor& face)
 }
 
 } // namespace
+
+// The file as written: Settings::save() writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
 
 class AppearanceTest : public QObject {
     Q_OBJECT
@@ -311,7 +319,7 @@ private slots:
         restored.load();
         QCOMPARE(restored.glassTransparency, 81);
         QCOMPARE(restored.glassClarity, 23);
-        QSettings ini(Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Appearance/GlassTransparency"_s, -30);
         ini.setValue(u"Appearance/GlassClarity"_s, 150);
         ini.sync();
@@ -368,7 +376,7 @@ private slots:
             QCOMPARE(restored.uiStyle, style);
         }
         for (const QString& value : {u" LIQUID "_s, u"invalid"_s}) {
-            QSettings ini(Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Appearance/UiStyle"_s, value);
             ini.sync();
             Settings restored;
@@ -795,7 +803,7 @@ private slots:
             QCOMPARE(loaded.corners, value);
         }
         for (const QString& value : {u"invalid"_s, u""_s, u" SQUARE "_s}) {
-            QSettings ini(Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Appearance/Corners"_s, value);
             ini.sync();
             settings.load();
@@ -811,7 +819,7 @@ private slots:
             QCOMPARE(loaded.searchShadow, value);
         }
         for (const QString& value : {u"dark"_s, u""_s, u" NONE "_s}) {
-            QSettings ini(Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Appearance/SearchShadow"_s, value);
             ini.sync();
             settings.load();

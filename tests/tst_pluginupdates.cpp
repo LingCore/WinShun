@@ -8,6 +8,7 @@
 #include "Install.h"
 #include "Manifest.h"
 #include "Settings.h"
+#include "platform/IniStore.h"
 
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
@@ -146,6 +147,11 @@ class Tst : public QObject {
             QDir().mkpath(user);
             QDir().mkpath(list);
         }
+        ~Fixture()
+        {
+            svc.reset();
+            ini::flush(std::chrono::seconds(10)); // update.ini is written on its own thread: done before the folder goes
+        }
         QString source() const { return list + u"/index.json"_s; }
         void install(const QString& id, const QString& version, bool enabled = false, const QStringList& confirmed = {})
         {
@@ -201,7 +207,12 @@ class Tst : public QObject {
             const auto m = plugin::Manifest::load(user + u'/' + id + u"/plugin.json"_s, &error);
             return m ? m->version : QString();
         }
-        QVariant stateValue(const QString& key) const { return QSettings(data + u"/update.ini"_s, QSettings::IniFormat).value(key); }
+        // On disk (ini::Store writes it on its own thread).
+        QVariant stateValue(const QString& key) const
+        {
+            ini::flush(std::chrono::seconds(10));
+            return QSettings(data + u"/update.ini"_s, QSettings::IniFormat).value(key);
+        }
         bool settle() { return QTest::qWaitFor([this] { return svc->idle(); }, 10000); }
     };
 
