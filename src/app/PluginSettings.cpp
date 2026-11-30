@@ -523,7 +523,7 @@ void PluginSettings::retryRecovery()
 
 QString PluginSettings::permissionsNote() const
 {
-    return tr("这些由 Windows 强制：不是管理员、内存上限、子进程、剪贴板、窗口。这些只是插件自己的说明，Win顺 挡不住：联网、开端口、读哪些文件、写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
+    return tr("这些由 Windows 强制：不是管理员、内存上限。其余是插件自己的说明，Win顺 不拦：启动程序、剪贴板、窗口、联网、开端口、读写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
 }
 
 // What each permission means and whether Windows holds the plugin to it
@@ -554,19 +554,20 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
     else
         row(QString(), tr("以普通用户权限运行，不是管理员；内存上限 %1 MB").arg(m.runtime->memoryMB), true);
     using P = plugin::Permission;
-    // First: what matters most. Only from the copy the user confirmed while
-    // Win顺 was elevated (plugin::elevation), never with a UAC prompt.
+    // First: what matters most. Only while Win顺 itself is elevated, never
+    // with a UAC prompt.
     if (m.permissions.has(P::Elevated))
         row(u"elevated"_s, permissionText(P::Elevated), true,
             tr("Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口"));
+    // Held to by the job only in the strict sandbox (runner: makeJob).
     if (m.permissions.has(P::Processes))
-        row(u"processes"_s, permissionText(P::Processes), true);
+        row(u"processes"_s, permissionText(P::Processes), strict);
     if (m.permissions.has(P::ClipboardRead))
-        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), true);
+        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), strict);
     if (m.permissions.has(P::ClipboardWrite))
-        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), true);
+        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), strict);
     if (m.permissions.has(P::Ui))
-        row(u"ui"_s, permissionText(P::Ui), true, tr("部分"));
+        row(u"ui"_s, permissionText(P::Ui), strict, strict ? tr("部分") : QString());
     if (m.permissions.has(P::WinshunSearch))
         row(u"winshun:search"_s, permissionText(P::WinshunSearch), true);
     if (m.permissions.has(P::WinshunOpen))

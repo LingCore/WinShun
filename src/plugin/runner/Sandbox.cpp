@@ -219,7 +219,7 @@ Handle makeJob(bool limited, const JobLimits& limits, DWORD* error)
     if (limited) {
         extended.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
         extended.ProcessMemoryLimit = static_cast<SIZE_T>(limits.memoryMB) * 1024 * 1024;
-        if (!limits.processes) {
+        if (limits.strict && !limits.processes) {
             extended.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
             extended.BasicLimitInformation.ActiveProcessLimit = 1;
         }
@@ -228,7 +228,7 @@ Handle makeJob(bool limited, const JobLimits& limits, DWORD* error)
         *error = ::GetLastError();
         return {};
     }
-    if (limited) {
+    if (limited && limits.strict) {
         JOBOBJECT_BASIC_UI_RESTRICTIONS ui {uiRestrictions(limits, windowsBuild())};
         if (ui.UIRestrictionsClass && !::SetInformationJobObject(job.get(), JobObjectBasicUIRestrictions, &ui, sizeof ui)) {
             *error = ::GetLastError();
@@ -357,17 +357,6 @@ std::wstring commandLine(const std::wstring& exe, const std::vector<std::wstring
         line += quoted(arg);
     }
     return line;
-}
-
-void applyOwnMitigations()
-{
-    PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY extension {};
-    extension.DisableExtensionPoints = 1;
-    ::SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, &extension, sizeof extension);
-    PROCESS_MITIGATION_IMAGE_LOAD_POLICY imageLoad {};
-    imageLoad.NoRemoteImages = 1;
-    imageLoad.NoLowMandatoryLabelImages = 1;
-    ::SetProcessMitigationPolicy(ProcessImageLoadPolicy, &imageLoad, sizeof imageLoad);
 }
 
 json::Value collectFacts(const FactsOptions& options)

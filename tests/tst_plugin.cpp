@@ -6290,9 +6290,10 @@ private slots:
     // A start Windows refuses (error 5): the runner looks at who refused and
     // the card says it in words, not "连续崩溃" (2026-11-30: a reporter's
     // screenshot plugin refused at every start, a security program's doing,
-    // and the package could not tell). Our own image-load rules refuse a
-    // program labelled low; a DACL that denies the user execute is the file's
-    // permissions. The third cause, "blocked", is whatever is left.
+    // and the package could not tell). A strict plugin's image-load rules
+    // refuse a program labelled low (a normal plugin has none: it starts); a
+    // DACL that denies the user execute is the file's permissions. The third
+    // cause, "blocked", is whatever is left.
     void refusedStartSaysWhy()
     {
         const auto refusedFor = [](Fixture& f) {
@@ -6304,6 +6305,16 @@ private slots:
         {
             Fixture f;
             const QString folder = f.install(Spec {});
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        }
+        {
+            Fixture f;
+            Spec strict;
+            strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+            const QString folder = f.install(strict);
             QVERIFY(!folder.isEmpty());
             QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
             QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
@@ -6919,12 +6930,13 @@ private slots:
         QCOMPARE(runner.value(u"elevated"_s).toBool(true), false);
         QCOMPARE(runner.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(runner.value(u"authId"_s).toString(), explorerSession);
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(runner.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool()); // Win顺 on a network share still starts its in-process plugins
         QVERIFY(runner.value(u"inJob"_s).toBool());
         QCOMPARE(runner.value(u"jobActiveProcessLimit"_s).toInt(), 0); // the runner's job limits nothing but ends it
 
-        // A plugin with no permissions.
+        // A plugin with no permissions: the user's normal rights, a job that
+        // ends it with Win顺 and holds its memory, and nothing else (its
+        // permissions say what it does; Windows does not hold it to them).
         QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         qInfo() << "plugin (normal, no permissions):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
         QCOMPARE(facts.value(u"integrity"_s).toInt(), 8192);
@@ -6933,47 +6945,23 @@ private slots:
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"inJob"_s).toBool());
         QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 256);
-        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
-        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
-        QVERIFY(facts.value(u"aslrBottomUp"_s).toBool());
-        QVERIFY(facts.value(u"aslrHighEntropy"_s).toBool());
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(!facts.value(u"parentEnvLeaked"_s).toBool());
-        QCOMPARE(facts.value(u"spawnOk"_s).toBool(true), false);
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QCOMPARE(facts.value(u"clipError"_s).toInt(), 5); // ERROR_ACCESS_DENIED from GetClipboardData
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child ends with it too
         QJsonArray writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY(writes[0].toObject().value(u"ok"_s).toBool()); // its data folder
         QVERIFY(writes[1].toObject().value(u"ok"_s).toBool()); // the user's profile: medium integrity may
         QVERIFY(writes[2].toObject().value(u"ok"_s).toBool()); // TEMP
 
-        // With processes and the clipboard allowed.
-        Spec allowed = plain;
-        allowed.id = u"test.allowed"_s;
-        allowed.keywords = {u"al"_s};
-        allowed.permissions = {u"processes"_s, u"clipboard:read"_s};
-        QVERIFY(!f.install(allowed).isEmpty());
-        QVERIFY(f.host->query(u"al x"_s, Scope::All, 2));
-        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
-        facts = f.finalFor(2)->items[0].data.toObject();
-        qInfo() << "plugin (processes, clipboard:read):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
-        QVERIFY(facts.value(u"spawnOk"_s).toBool());
-        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child is in the plugin's job too
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QVERIFY(facts.value(u"clipRead"_s).toBool());
-        QVERIFY(!(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_READCLIPBOARD));
-
-        // Strict: low integrity, its data folder writable, the profile not.
+        // Strict: low integrity, its data folder writable, the profile not;
+        // held to its permissions (none: no child process, no clipboard).
         Spec strict = plain;
         strict.id = u"test.strict"_s;
         strict.keywords = {u"st"_s};
@@ -6988,6 +6976,13 @@ private slots:
         QCOMPARE(facts.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
+        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
+        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
         writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY2(writes[0].toObject().value(u"ok"_s).toBool(), "the low-labelled data folder");
@@ -6999,8 +6994,10 @@ private slots:
         f.host->shutdown();
     }
 
-    // The job's limits and the mitigations are the runner's doing and show
-    // without elevation too (the token is then the test's own).
+    // The job's limits are the runner's doing and show without elevation too
+    // (the token is then the test's own): a normal plugin's job ends it with
+    // Win顺 and holds its memory, nothing else; a strict one's holds it to
+    // its permissions, with the mitigations.
     void jobLimitsUnelevatedToo()
     {
         Fixture f;
@@ -7011,21 +7008,39 @@ private slots:
         QVERIFY(!f.install(plain).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         QVERIFY(facts.value(u"inJob"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 512);
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(facts.value(u"wsEnv"_s).toArray().contains(u"WS_QUERY"_s));
         QCOMPARE(facts.value(u"elevated"_s).toBool(true), false); // never, whatever the test's own token
         const QJsonObject runner = f.host->runnerFacts();
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool());
         QVERIFY(runner.value(u"inJob"_s).toBool());
+
+        Spec strict = plain;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
+        QCOMPARE(facts.value(u"integrity"_s).toInt(), 4096);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
+        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QVERIFY(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_DESKTOP);
+        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
     }
 
     // GitHub #435: on Windows 10 any UI restriction of a job keeps a process
@@ -7155,9 +7170,7 @@ private slots:
         const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         qInfo() << "plugin (clipboard:read) on build" << sandbox::windowsBuild() << ":"
                 << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
-        sandbox::JobLimits limits;
-        limits.clipboardRead = true;
-        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(), static_cast<int>(sandbox::uiRestrictions(limits, sandbox::windowsBuild())));
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0); // a normal plugin's job has none
         QVERIFY2(facts.value(u"clipRead"_s).toBool(), qPrintable(u"error %1"_s.arg(facts.value(u"clipError"_s).toInt())));
         QVERIFY2(facts.value(u"clipHash"_s).toString().startsWith(u"%1:"_s.arg(CF_HDROP)), qPrintable(facts.value(u"clipHash"_s).toString()));
         QCOMPARE(rendered, 1);
@@ -7165,6 +7178,7 @@ private slots:
     }
 
     // #164: run through the production host/runner, not preview-only QML.
+    // A strict plugin with `ui` keeps them too (the rest of its mitigations stay).
     void uiPluginKeepsInputMethodExtensions()
     {
         Fixture f;
@@ -7176,13 +7190,21 @@ private slots:
         QVERIFY(!f.install(ui).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
+
+        Spec strict = ui;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
         QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
         QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
         QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // UI alone does not grant child processes
-        QVERIFY(f.host->runnerFacts().value(u"extensionPointsDisabled"_s).toBool());
     }
 
     void captureManifestAllowsRecordingWorker()

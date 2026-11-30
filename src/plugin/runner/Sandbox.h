@@ -2,8 +2,9 @@
 
 // How a plugin process is started and kept in bounds (the plugin design,
 // §3; measured in stage 0, docs/pitfalls.md "插件系统"): a restricted token
-// for the strict sandbox, a job object with the limits the manifest's
-// permissions leave, the user's environment plus WS_*, the three standard
+// for the strict sandbox, a job object (ending with Win顺, a memory limit;
+// for the strict sandbox the limits its permissions leave too), the user's
+// environment plus WS_*, the three standard
 // handles, and the facts a process can report about itself (what the
 // tests and `hello` read out). No Qt: used by the runner
 // (WinShunPluginHost.exe) and the test plugin (plugin_fake.exe).
@@ -19,9 +20,13 @@
 
 namespace ws::plugin::sandbox {
 
-// What the job allows a plugin, from the manifest's permissions.
+// What the job allows a plugin. Every plugin's job ends with Win顺 and holds
+// it to its memory limit; only the strict sandbox's holds it to its
+// permissions too (a normal plugin's say what it does, as in other
+// launchers: Windows does not stop it).
 struct JobLimits {
     unsigned memoryMB = 512; // JOB_OBJECT_LIMIT_PROCESS_MEMORY
+    bool strict = false; // the rest below holds only then
     bool processes = false; // may start processes (else ActiveProcessLimit = 1)
     bool clipboardRead = false;
     bool clipboardWrite = false;
@@ -33,7 +38,8 @@ struct JobLimits {
 // `error` set when it cannot be made.
 lite::Handle restrictedToken(DWORD integrity, DWORD* error);
 
-// A job with KILL_ON_JOB_CLOSE and `limits`; or, with `limited` false, the
+// A job with KILL_ON_JOB_CLOSE and `limits` (the process limit and the UI
+// restrictions for a strict one only); or, with `limited` false, the
 // runner's own: ending with the job and nothing else (it must start plugins).
 lite::Handle makeJob(bool limited, const JobLimits& limits, DWORD* error);
 
@@ -61,11 +67,6 @@ std::vector<wchar_t> withHostQt(const std::vector<wchar_t>& environment, const s
 // `exe` and `args` as one command line, quoted the way the C runtime (and
 // CommandLineToArgvW) splits it.
 std::wstring commandLine(const std::wstring& exe, const std::vector<std::wstring>& args);
-
-// What a process may set on itself once it runs (the runner: started through
-// CreateProcessWithTokenW, it got none at creation): extension points
-// disabled, no images from remote or low-label locations.
-void applyOwnMitigations();
 
 // The facts about this process the tests assert and `hello` reports.
 struct FactsOptions {

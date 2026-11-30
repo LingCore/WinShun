@@ -1755,7 +1755,7 @@ QString Host::refusedStartText(const QString& cause, const QString& program)
     if (cause == u"permissions")
         return u"这个账户没有运行 %1 的权限（错误 5），插件文件夹的权限可能被改过"_s.arg(program);
     if (cause == u"imageRule")
-        return u"%1 在网络位置上或带低完整性标记，Win顺 不从这样的文件启动插件（错误 5）"_s.arg(program);
+        return u"%1 在网络位置上或带低完整性标记，严格沙箱的插件不能从这样的文件启动（错误 5）"_s.arg(program);
     if (cause == u"blocked")
         return u"Windows 拒绝运行 %1（错误 5），多半是安全软件拦下了：在安全软件里放行它，再把插件关掉重新打开"_s.arg(program);
     return {};
