@@ -37,7 +37,7 @@ SOURCES = {
 
 POSTERS = (
     ("panel-file-preview", "L-panel-file-preview", "展开面板，[并排预览]", "Alt+P 在结果旁查看文件 · 方向键切换"),
-    ("search-folder-menu", "L-search-folder-menu", "从搜索框，[限定文件夹]", "当前位置 · 最近位置 · 收藏 · 浏览文件夹"),
+    ("search-folder-menu", "L-search-folder-menu", "从搜索框，[限定文件夹]", "右键输入框选目录 · 保留当前搜索词"),
     ("search-favorites-menu", "L-search-favorites-menu", "搜索框里，[打开收藏]", "点一下直达常用项目 · 不用清空搜索词"),
     ("content-folders", "L-content-folders", "内容搜索，[单独选目录]", "把全文检索限定在工作文件和笔记"),
     ("portable-apps", "L-portable-apps", "应用列表，[筛选和排序]", "就地修改别名 · 已隐藏的应用单独管理"),
