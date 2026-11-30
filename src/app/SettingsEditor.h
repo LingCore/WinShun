@@ -213,9 +213,15 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QList<double> contentMaxSizeMB READ contentMaxSizeMB NOTIFY changed FINAL)
     Q_PROPERTY(QStringList contentKindExtensions READ contentKindExtensions NOTIFY changed FINAL)
     Q_PROPERTY(bool contentIndex READ contentIndex WRITE setContentIndex NOTIFY changed FINAL)
+    Q_PROPERTY(bool contentIndexPaused READ contentIndexPaused WRITE setContentIndexPaused NOTIFY changed FINAL)
     Q_PROPERTY(bool contentInLowPriority READ contentInLowPriority WRITE setContentInLowPriority NOTIFY changed FINAL)
     Q_PROPERTY(bool contentDocuments READ contentDocuments WRITE setContentDocuments NOTIFY changed FINAL)
+    // The content index's line under its row (PluginReport): the words, the
+    // dot's tone (busy: being read, idle: paused or waiting, ok: there) and
+    // how far this pass is (0…1; below 0: no bar).
     Q_PROPERTY(QString contentIndexStatus READ contentIndexStatus NOTIFY contentIndexStatusChanged FINAL)
+    Q_PROPERTY(QString contentIndexTone READ contentIndexTone NOTIFY contentIndexStatusChanged FINAL)
+    Q_PROPERTY(double contentIndexProgress READ contentIndexProgress NOTIFY contentIndexStatusChanged FINAL)
     // The 运行状况 page's readings and charts (App's HealthMonitor).
     Q_PROPERTY(ws::HealthMonitor* monitor READ monitor NOTIFY monitorChanged FINAL)
     // 结果列表
@@ -762,6 +768,8 @@ public:
     QStringList contentKindExtensions() const;
     bool contentIndex() const { return m_settings.contentIndex; }
     void setContentIndex(bool on);
+    bool contentIndexPaused() const { return m_settings.contentIndexPaused; }
+    void setContentIndexPaused(bool paused);
     bool contentInLowPriority() const { return m_settings.contentInLowPriority; }
     void setContentInLowPriority(bool on);
     bool contentDocuments() const { return m_settings.contentDocuments; }
@@ -773,7 +781,10 @@ public:
     // left behind while it is on show; closed a while, all but the first.
     Q_INVOKABLE void pagesPutAway(bool open) { emit pagesWentAway(open); }
     QString contentIndexStatus() const { return m_contentIndexStatus; }
-    void setContentIndexStatus(const QString& status); // "已收录 … 个文件"; set by the app
+    QString contentIndexTone() const { return m_contentIndexTone; }
+    double contentIndexProgress() const { return m_contentIndexProgress; }
+    // "已收录 … 个文件"; set by the app (App::refreshContentIndexStatus).
+    void setContentIndexStatus(const QString& status, const QString& tone = QStringLiteral("ok"), double progress = -1);
     QString renderer() const { return m_settings.renderer; }
     void setRenderer(const QString& renderer);
     QString proxyMode() const { return m_settings.proxyMode; }
@@ -1463,6 +1474,8 @@ private:
     bool m_launcherWidthSet = false;
     int m_siteIconsArrived = 0;
     QString m_contentIndexStatus;
+    QString m_contentIndexTone = QStringLiteral("ok");
+    double m_contentIndexProgress = -1;
     HealthMonitor* m_monitor = nullptr; // App's
     IndexFolderState m_indexFolderState;
     IndexAccessState m_indexAccessState;

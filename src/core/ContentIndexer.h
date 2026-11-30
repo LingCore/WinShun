@@ -214,13 +214,20 @@ public:
     // (IndexService::moveTo).
     void pause();
     void resume();
+    // The user's 暂停 ([Content] IndexPaused): a pass under way stops after
+    // the files it is reading, and none starts until it is off again; what
+    // was read stays in the index, and the next pass goes on with the rest
+    // (Lookout). Nor do searches or shares' threads hand files over meanwhile.
+    // Apart from pause(): either keeps the indexer still. Returns at once.
+    void setUserPaused(bool paused);
+    bool userPaused() const noexcept { return m_userPaused.load(); }
     void stop(); // idempotent; nothing is taken (Intake) from when it starts
 
     // For the threads of network shares and WSL folders, which read their
     // files' contents themselves (RemoteContent; GitHub #114).
     Options options();
     // Whether such a thread may read a file now, as a pass would: on, not
-    // paused or stopping, no battery saver, no content search reading and no
+    // paused (by either way) or stopping, no battery saver, no content search reading and no
     // search box open (or just closed). `few`: a handful of files written to
     // lately, read even while the search box is open.
     bool mayReadRemote(bool few);
@@ -399,6 +406,8 @@ private:
     bool m_woken = false;
     bool m_passRunning = false;
     bool m_paused = false;
+    std::atomic<bool> m_userPaused {false}; // set under m_mutex (the waits read it there)
+    bool still() const noexcept { return m_paused || m_userPaused.load(); } // under m_mutex
     std::atomic<bool> m_stopping {false}; // stop() has begun: nothing more is taken
     std::atomic<bool> m_interrupt {false}; // checked before each file
     std::atomic<bool> m_reading {false};

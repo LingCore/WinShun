@@ -1396,6 +1396,7 @@ void Settings::load()
     } else {
         contentIndex = s.value(u"Content/Index"_s).toBool();
     }
+    contentIndexPaused = readOrDefault(s, u"Content/IndexPaused"_s, d.contentIndexPaused);
     contentInLowPriority = readOrDefault(s, u"Content/IncludeSystemFolders"_s, d.contentInLowPriority);
     contentDocuments = readOrDefault(s, u"Content/Documents"_s, d.contentDocuments);
 
@@ -1581,6 +1582,7 @@ void Settings::load()
         s.setValue(u"Plugins/SwitchesMigrated"_s, true);
         s.sync();
     }
+    settle(); // an ini edited by hand, the index off and still 暂停
 }
 
 void Settings::save() const
@@ -1795,6 +1797,7 @@ void Settings::writeTo(QSettings& s) const
     for (std::size_t k = 0; k < ContentSizeLimits::kKinds; ++k)
         s.setValue(kContentSizeKeys[k], contentMaxSizeMB[k]);
     s.setValue(u"Content/Index"_s, contentIndex);
+    s.setValue(u"Content/IndexPaused"_s, contentIndexPaused);
     s.setValue(u"Content/IncludeSystemFolders"_s, contentInLowPriority);
     s.setValue(u"Content/Documents"_s, contentDocuments);
     s.setValue(u"Clipboard/Enabled"_s, clipboard);

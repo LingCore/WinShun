@@ -3025,6 +3025,7 @@ void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
         content.insert(u"files"_s, static_cast<qint64>(stats.documents));
         content.insert(u"pending"_s, static_cast<qint64>(stats.pending));
         content.insert(u"reading"_s, service->readingContent());
+        content.insert(u"paused"_s, service->contentIndexer()->userPaused()); // the user's 暂停: nothing read until 继续
     } else {
         content.insert(u"enabled"_s, false);
     }

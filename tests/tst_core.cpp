@@ -3715,6 +3715,29 @@ private slots:
     // seconds (ContentIndexer::Timing::settle), not at the indexer's next look
     // at every file (Timing::interval). Reads the volume of %TEMP%: opt in,
     // elevated.
+    // The user's 暂停 ([Content] IndexPaused) reaches the content indexer as
+    // the service starts (before its first pass) and with each change, and
+    // leaves the content options alone (a change to them makes the next pass
+    // look at every file).
+    void contentPausedReachesTheIndexer()
+    {
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        IndexService::Options options;
+        options.content.enabled = true;
+        options.contentPaused = true;
+        IndexService service(store.path(), options);
+        QVERIFY(service.contentIndexer()->userPaused());
+        const ContentIndexer::Options content = service.contentIndexer()->options();
+        options.contentPaused = false;
+        service.setOptions(options);
+        QVERIFY(!service.contentIndexer()->userPaused());
+        QVERIFY(service.contentIndexer()->options() == content);
+        options.contentPaused = true;
+        service.setOptions(options);
+        QVERIFY(service.contentIndexer()->userPaused());
+    }
+
     void contentFollowsSavesWithLiveJournal_data()
     {
         QTest::addColumn<bool>("byRename");
@@ -15010,6 +15033,94 @@ private slots:
             indexer.resume();
         }
         QVERIFY(!content->knows(5));
+    }
+
+    // The user's 暂停 ([Content] IndexPaused): no file read for the index and
+    // none taken from searches or shares' threads while it holds; what was
+    // read stays, and 继续 goes on with what is left at once (not after the
+    // minute a pass cut short waits), reading nothing it holds again. Apart
+    // from pause(), which the index folder's move ends with resume().
+    void contentIndexerUserPause()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(QDir::toNativeSeparators(tmp.path())));
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->addRoot(rootName);
+        }
+        const auto make = [&](const QString& name, const QString& text) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0)
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        const EntryId a = make(u"a.txt"_s, u"合同条款"_s);
+        const EntryId b = make(u"b.txt"_s, u"季度报告"_s);
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        std::atomic<bool> ready {false};
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [&] { return ready.load(); };
+        ContentIndexer::Options options;
+        options.extensions = {u"txt"_s};
+        using namespace std::chrono_literals;
+        ContentIndexer indexer(content, source, options, {0ms, 0ms, 1h, 0ms});
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+
+        // Paused before the first pass (as IndexService sets it at start).
+        indexer.setUserPaused(true);
+        QVERIFY(indexer.userPaused());
+        ready = true;
+        indexer.wake();
+        std::this_thread::sleep_for(300ms);
+        QCOMPARE(content->stats().documents, std::size_t {0});
+        QVERIFY(!indexer.reading());
+        QVERIFY(!indexer.mayReadRemote(true));
+        {
+            ContentIndexer::Intake intake(&indexer); // a search reads a file meanwhile: kept out
+            QVERIFY(!intake.take(a, {ContentIndexer::Outcome::Indexed, grams::ofPhrase(u"合同"_s), 1}, intake.since()));
+        }
+        QVERIFY(!content->knows(a));
+
+        // 继续: read at once.
+        indexer.setUserPaused(false);
+        QVERIFY(waitFor([&] { return content->knows(a) && content->knows(b) && !indexer.reading(); }));
+        QCOMPARE(matchesOf(*content, u"合同"_s), std::vector<EntryId> {a});
+
+        // Paused again: a file made meanwhile waits, what was read stays and is found.
+        indexer.setUserPaused(true);
+        const EntryId c = make(u"c.txt"_s, u"新的笔记"_s);
+        const EntryId made[] {c};
+        content->markChanged(made, made);
+        indexer.wake();
+        std::this_thread::sleep_for(300ms);
+        QVERIFY(!content->knows(c));
+        QCOMPARE(content->stats().documents, std::size_t {2});
+        QCOMPARE(matchesOf(*content, u"报告"_s), std::vector<EntryId> {b});
+
+        // The move's pause() and resume() leave the user's 暂停 as it is.
+        indexer.pause();
+        indexer.resume();
+        QVERIFY(indexer.userPaused());
+        std::this_thread::sleep_for(200ms);
+        QVERIFY(!content->knows(c));
+
+        // 继续 again: only the new file is read; the others keep their documents.
+        indexer.setUserPaused(false);
+        QVERIFY(waitFor([&] { return content->knows(c) && !indexer.reading(); }));
+        QCOMPARE(indexer.progress().total, std::size_t {1}); // that pass looked at c alone
+        QCOMPARE(content->stats().documents, std::size_t {3});
+        QCOMPARE(matchesOf(*content, u"笔记"_s), std::vector<EntryId> {c});
+        QCOMPARE(matchesOf(*content, u"合同"_s), std::vector<EntryId> {a});
     }
 
     void contentIndexerFollowsFiles()

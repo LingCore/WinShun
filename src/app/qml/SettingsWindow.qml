@@ -5139,15 +5139,32 @@ Window {
                     sub: true
                     shown: window.editor.contentSearch
                     title: qsTr("建立内容索引")
-                    keywords: qsTr("索引;加速;index").split(";")
-                    description: qsTr("在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB")
-                                 + (window.editor.contentIndexStatus.length > 0 ? "\n" + window.editor.contentIndexStatus : "")
+                    keywords: qsTr("索引;加速;暂停;继续;发热;index;pause").split(";")
+                    description: qsTr("在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
+                    bodyShown: window.editor.contentIndex && window.editor.contentIndexStatus.length > 0
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.contentIndex
                         onToggled: (on) => window.editor.contentIndex = on
                     }
+
+                    body: [
+                        // How far it is, and 暂停 / 继续 while it is read: what
+                        // was read stays, and 继续 goes on from there.
+                        PluginReport {
+                            objectName: "contentIndexReport"
+                            width: parent.width
+                            dpr: window.dpr
+                            text: window.editor.contentIndexStatus
+                            tone: window.editor.contentIndexTone
+                            progress: window.editor.contentIndexProgress
+                            actions: window.editor.contentIndexPaused ? [{ id: "resume", title: qsTr("继续") }]
+                                   : window.editor.contentIndexTone === "busy" ? [{ id: "pause", title: qsTr("暂停") }]
+                                   : []
+                            onActionRequested: (action) => window.editor.contentIndexPaused = action === "pause"
+                        }
+                    ]
                 }
             }
 

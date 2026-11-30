@@ -1354,6 +1354,7 @@ void SettingsEditor::setContentSearch(bool on)
     if (m_settings.contentSearch == on)
         return;
     m_settings.contentSearch = on;
+    m_settings.settle(); // the content index cleared with it: its 暂停 too
     commit();
     emit sharesChanged(); // their cards say whether their contents are read (GitHub #114)
 }
@@ -1363,6 +1364,15 @@ void SettingsEditor::setContentIndex(bool on)
     if (m_settings.contentIndex == on)
         return;
     m_settings.contentIndex = on;
+    m_settings.settle(); // off: cleared, and read at once when on again
+    commit();
+}
+
+void SettingsEditor::setContentIndexPaused(bool paused)
+{
+    if (m_settings.contentIndexPaused == paused)
+        return;
+    m_settings.contentIndexPaused = paused;
     commit();
 }
 
@@ -1390,11 +1400,13 @@ void SettingsEditor::setMonitor(HealthMonitor* monitor)
     emit monitorChanged();
 }
 
-void SettingsEditor::setContentIndexStatus(const QString& status)
+void SettingsEditor::setContentIndexStatus(const QString& status, const QString& tone, double progress)
 {
-    if (m_contentIndexStatus == status)
+    if (m_contentIndexStatus == status && m_contentIndexTone == tone && m_contentIndexProgress == progress)
         return;
     m_contentIndexStatus = status;
+    m_contentIndexTone = tone;
+    m_contentIndexProgress = progress;
     emit contentIndexStatusChanged();
 }
 

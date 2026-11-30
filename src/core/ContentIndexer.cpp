@@ -487,7 +487,7 @@ bool ContentIndexer::mayReadRemote(bool few)
 {
     {
         std::lock_guard lock(m_mutex);
-        if (!m_options.enabled || m_paused || m_stopping.load())
+        if (!m_options.enabled || still() || m_stopping.load())
             return false;
     }
     // Nor while the index is merged: a document added meanwhile makes a full
@@ -564,7 +564,7 @@ QJsonObject ContentIndexer::diagnosticStatus() const
     const QString phase = !active ? u"idle"_s : m_merging.load() ? u"merging"_s
         : m_searchBoxOpen.load() ? u"paused-search-window"_s : searchBoxHolds() ? u"waiting-after-search-window"_s
         : m_content->searching() ? u"paused-content-search"_s : u"reading"_s;
-    return {{u"phase"_s, phase}, {u"reading"_s, active},
+    return {{u"phase"_s, phase}, {u"reading"_s, active}, {u"paused_by_user"_s, m_userPaused.load()},
         {u"done"_s, static_cast<qint64>(m_passDone.load())}, {u"total"_s, static_cast<qint64>(m_passTotal.load())},
         {u"elapsed_ms"_s, active ? steadyMs() - m_passStartedMs.load() : 0},
         {u"no_progress_ms"_s, active ? steadyMs() - m_lastProgressMs.load() : 0},
@@ -616,6 +616,22 @@ void ContentIndexer::resume()
     m_cv.notify_all();
 }
 
+void ContentIndexer::setUserPaused(bool paused)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_userPaused.load() == paused)
+            return;
+        m_userPaused = paused;
+        if (paused)
+            m_interrupt = true; // the pass under way stops after the files it is reading; the next pass clears it
+        else
+            m_optionsChanged = true; // as for new options: a pass now, not a minute after the one cut short
+    }
+    diagnostics::record(paused ? u"content-paused-by-user"_s : u"content-resumed-by-user"_s);
+    m_cv.notify_all();
+}
+
 bool ContentIndexer::interrupted(std::stop_token stop)
 {
     if (stop.stop_requested() || m_interrupt.load())
@@ -661,7 +677,7 @@ void ContentIndexer::run(std::stop_token stop)
         Options options;
         {
             std::unique_lock lock(m_mutex);
-            if (!m_cv.wait(lock, stop, [this] { return !m_paused; }))
+            if (!m_cv.wait(lock, stop, [this] { return !still(); }))
                 return; // stopped while paused
             options = m_options;
             m_optionsChanged = false;
@@ -2178,7 +2194,7 @@ ContentIndexer::Intake::Intake(ContentIndexer* indexer)
     bool local = true;
     {
         std::lock_guard lock(indexer->m_mutex);
-        if (!indexer->m_options.enabled || indexer->m_paused || indexer->m_stopping.load())
+        if (!indexer->m_options.enabled || indexer->still() || indexer->m_stopping.load())
             return;
         local = indexer->m_options.local;
     }
@@ -2234,7 +2250,7 @@ bool ContentIndexer::Intake::take(EntryId entry, const FileText& text, std::uint
     std::shared_lock gate(m_indexer->m_intakeGate);
     {
         std::lock_guard lock(m_indexer->m_mutex);
-        if (m_indexer->m_paused || !m_indexer->m_options.enabled || m_indexer->m_stopping.load())
+        if (m_indexer->still() || !m_indexer->m_options.enabled || m_indexer->m_stopping.load())
             return false;
     }
     if (!m_indexer->m_content->add(

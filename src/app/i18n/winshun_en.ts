@@ -1255,6 +1255,10 @@
         <translation>Build a content index</translation>
     </message>
     <message>
+        <source>暂停建立内容索引</source>
+        <translation>Pause building the content index</translation>
+    </message>
+    <message>
         <source>文本和日志的大小上限</source>
         <translation>Size limit for text and logs</translation>
     </message>
@@ -7715,8 +7719,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>size;limit;file size;MB</translation>
     </message>
     <message>
-        <source>索引;加速;index</source>
-        <translation>index;faster;speed</translation>
+        <source>索引;加速;暂停;继续;发热;index;pause</source>
+        <translation>index;faster;speed;pause;resume;hot</translation>
     </message>
     <message>
         <source>网址;网页;搜索引擎;书签;添加;url</source>
@@ -8948,8 +8952,16 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>You can set “Search” to “Hide” in taskbar settings</translation>
     </message>
     <message>
-        <source>在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB</source>
-        <translation>Notes the text in files in the background, which makes searches much faster. NTFS disks only; takes about 100–200 MB</translation>
+        <source>在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
+        <translation>Notes the text in files in the background, which makes searches much faster. NTFS disks only; takes about 100–200 MB. Turning it off clears the index; while it is being built you can pause it and carry on later</translation>
+    </message>
+    <message>
+        <source>暂停</source>
+        <translation>Pause</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Resume</translation>
     </message>
     <message>
         <source>在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。</source>
@@ -12020,6 +12032,36 @@ Double-click grip: expand/collapse search panel</translation>
             <numerusform>; %Ln changed file will be updated shortly</numerusform>
             <numerusform>; %Ln changed files will be updated shortly</numerusform>
         </translation>
+    </message>
+    <message numerus="yes">
+        <source>已暂停，已收录 %Ln 个文件</source>
+        <translation>
+            <numerusform>Paused, %Ln file indexed</numerusform>
+            <numerusform>Paused, %Ln files indexed</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>，还有 %1 个没读</source>
+        <translation>, %1 still to read</translation>
+    </message>
+    <message numerus="yes">
+        <source>；%Ln 个文件有改动，继续后更新</source>
+        <translation>
+            <numerusform>; %Ln changed file will be updated once resumed</numerusform>
+            <numerusform>; %Ln changed files will be updated once resumed</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>暂停建立内容索引</source>
+        <translation>Pause building the content index</translation>
+    </message>
+    <message>
+        <source>已暂停建立内容索引</source>
+        <translation>Content indexing paused</translation>
+    </message>
+    <message>
+        <source>已收录的文件会留着，在托盘菜单或设置里继续，就从停下的地方接着读。</source>
+        <translation>The files indexed so far are kept. Resume from the tray menu or the settings to carry on from where it stopped.</translation>
     </message>
     <message>
         <source>%1 可以搜索了</source>
