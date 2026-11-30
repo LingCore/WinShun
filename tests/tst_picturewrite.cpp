@@ -12,6 +12,8 @@
 #include <windows.h>
 #include <objbase.h>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 using namespace ws::capture;
 
@@ -44,6 +46,38 @@ class PictureWriteTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void clipboardHandoffAcrossStrips()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const int width = 511;
+        const int height = 2101; // more than one 4 MiB strip, with a short last strip
+        for (auto format : {QImage::Format_RGB32, QImage::Format_ARGB32_Premultiplied}) {
+            const int stride = width * 4 + 12;
+            QByteArray storage(stride * height, char(0xCC));
+            QImage image(reinterpret_cast<uchar*>(storage.data()), width, height, stride, format);
+            for (int y = 0; y < height; ++y) {
+                const auto color = qPremultiply(qRgba(y & 255, 91, 217, format == QImage::Format_RGB32 ? 255 : 128));
+                std::fill_n(reinterpret_cast<QRgb*>(image.scanLine(y)), width, color);
+            }
+            QFile file(dir.filePath(u"transfer.wimg"_s));
+            QVERIFY(writeClipboardImageFile(file.fileName(), image));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            qint32 header[6] {};
+            QCOMPARE(file.read(reinterpret_cast<char*>(header), sizeof header), qint64(sizeof header));
+            QCOMPARE(header[0], 0x474D4957);
+            QCOMPARE(header[1], 1);
+            QCOMPARE(header[2], width);
+            QCOMPARE(header[3], height);
+            QCOMPARE(header[4], width * 4);
+            QCOMPARE(header[5], int(QImage::Format_ARGB32_Premultiplied));
+            const QImage expected = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            for (int y = 0; y < height; ++y)
+                QCOMPARE(file.read(width * 4), QByteArrayView(reinterpret_cast<const char*>(expected.constScanLine(y)), width * 4));
+            QVERIFY(file.atEnd());
+        }
+    }
+
     void writableExtensionsAndSourceFilter()
     {
         for (const QString& ok : {u"C:\\a.png"_s, u"C:\\a.PNG"_s, u"C:\\a.jpg"_s, u"C:\\a.JPEG"_s,

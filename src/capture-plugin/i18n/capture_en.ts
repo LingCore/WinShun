@@ -3000,8 +3000,12 @@ click here to cancel</translation>
         <translation>No new frame for 5 seconds</translation>
     </message>
     <message>
-        <source>到上限了（3 万像素）</source>
-        <translation>At the limit (30,000 px)</translation>
+        <source>已到图像或存储上限。点“完成”保留已截取的部分，或按 Esc 取消</source>
+        <translation>Image or storage limit reached. Choose Done to keep the captured portion, or press Esc to cancel.</translation>
+    </message>
+    <message>
+        <source>无法生成长截图。请检查可用内存和系统临时文件夹的剩余空间</source>
+        <translation>Could not create the scrolling screenshot. Check available memory and free space in your system's temporary folder.</translation>
     </message>
     <message>
         <source>诊断信息已复制</source>

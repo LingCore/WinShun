@@ -12,7 +12,11 @@
 #include "ScrollGrabber.h"
 #include "ScrollStitcher.h"
 
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QScopeGuard>
+#include <QUuid>
 #include <QPainter>
 #include <QTest>
 
@@ -409,11 +413,15 @@ private slots:
         const int d = difference(r.result, p.truth, p.button.translated(0, 2616), &at);
         QVERIFY2(d <= 1, qPrintable(u"%1 at %2,%3"_s.arg(d).arg(at.x()).arg(at.y())));
 
-        ScrollStitcher stitcher(QSize(kFrame, kWidth), {}, {kIgnoreRight, true});
+        ScrollStitcher::Limits fileBacked;
+        fileBacked.memoryPixels = 0;
+        ScrollStitcher stitcher(QSize(kFrame, kWidth), fileBacked, {kIgnoreRight, true});
         QCOMPARE(stitcher.frameSize(), QSize(kWidth, kFrame));
         QCOMPARE(stitcher.add(transposed(p.frame(0))).state, ScrollStitcher::State::Appended);
         QCOMPARE(stitcher.add(transposed(p.frame(170))).dy, 170);
-        QCOMPARE(stitcher.result().size(), QSize(kFrame + 170, kWidth));
+        const QImage wide = stitcher.result();
+        QCOMPARE(wide.size(), QSize(kFrame + 170, kWidth));
+        QCOMPARE(wide.pixel(wide.width() - 1, 20), p.frame(170).pixel(20, kFrame - 1));
         const QImage preview = stitcher.preview(QSize(300, 200));
         QCOMPARE(preview.height(), 200);
         QVERIFY(preview.width() > 0 && preview.width() <= 300);
@@ -570,7 +578,7 @@ private slots:
     {
         Page p;
         p.withButton = false;
-        ScrollStitcher stitcher(QSize(kWidth, kFrame), {1000, 60'000'000}, {kIgnoreRight});
+        ScrollStitcher stitcher(QSize(kWidth, kFrame), {1000, 60'000'000, 0}, {kIgnoreRight});
         for (int position : {1600, 1440, 1280, 1120, 960}) {
             const auto step = stitcher.add(p.frame(position));
             if (step.state == ScrollStitcher::State::Full)
@@ -847,6 +855,61 @@ private slots:
         QImage grey(kWidth, kFrame, QImage::Format_RGB32);
         grey.fill(qRgb(200, 200, 200));
         QCOMPARE(blank.add(grey).state, ScrollStitcher::State::Lost);
+    }
+
+    // #523: a 2512 px selection used to finish mid-page at row 23885.
+    // Generate viewports on demand and check the actual exported end row.
+    void widePageReachesItsLastRow()
+    {
+        constexpr int width = 2512;
+        constexpr int viewport = 640;
+        constexpr int pageHeight = 30521;
+        ScrollStitcher stitcher(QSize(width, viewport));
+        const auto color = [](int x, int y) {
+            const quint32 seed = quint32(y + 1) * 2654435761u ^ quint32(x / 128) * 2246822519u;
+            return qRgb((seed >> 25) + (x % 8 < 4 ? 96 : 0), (seed >> 12) & 255, seed & 255);
+        };
+        for (int top = 0;; top = std::min(top + 400, pageHeight - viewport)) {
+            QImage frame(width, viewport, QImage::Format_RGB32);
+            for (int y = 0; y < viewport; ++y) {
+                auto* scan = reinterpret_cast<QRgb*>(frame.scanLine(y));
+                for (int x = 0; x < width; ++x)
+                    scan[x] = color(x, top + y);
+            }
+            const auto step = stitcher.add(frame);
+            QCOMPARE(step.height, top + viewport);
+            QCOMPARE(step.state, ScrollStitcher::State::Appended);
+            if (step.height == pageHeight)
+                break;
+        }
+        const QImage image = stitcher.result();
+        stitcher.release();
+        QCOMPARE(image.size(), QSize(width, pageHeight));
+        MEMORY_BASIC_INFORMATION memory {};
+        QVERIFY(::VirtualQuery(image.constBits(), &memory, sizeof memory));
+        QCOMPARE(memory.Type, DWORD(MEM_MAPPED));
+        for (const int y : {0, 23884, 23885, 30000, pageHeight - 1})
+            QCOMPARE(image.pixel(10, y), color(10, y));
+    }
+
+    void unavailableTemporaryStorageKeepsLastCompleteFrame()
+    {
+        const QString oldTmp = qEnvironmentVariable("TMP");
+        const auto restore = qScopeGuard([&] {
+            ::SetEnvironmentVariableW(L"TMP", oldTmp.isNull() ? nullptr : reinterpret_cast<LPCWSTR>(oldTmp.utf16()));
+        });
+        const QString missing = QDir::temp().filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QVERIFY(!QFileInfo::exists(missing));
+        QVERIFY(::SetEnvironmentVariableW(L"TMP", reinterpret_cast<LPCWSTR>(missing.utf16())));
+        const QImage first = page().frame(0);
+        ScrollStitcher stitcher(first.size(), {30000, 60'000'000, 512 * kWidth});
+        QCOMPARE(stitcher.add(first).state, ScrollStitcher::State::Appended);
+        QCOMPARE(stitcher.add(page().frame(180)).state, ScrollStitcher::State::Full);
+        QCOMPARE(stitcher.result(), first);
+
+        ScrollStitcher noBlocks(first.size(), {30000, 60'000'000, 0});
+        QCOMPARE(noBlocks.add(first).state, ScrollStitcher::State::Full);
+        QCOMPARE(noBlocks.result(), first);
     }
 
     // At the limit it stops, the result as high as the limit.

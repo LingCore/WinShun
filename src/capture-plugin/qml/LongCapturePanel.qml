@@ -14,8 +14,8 @@ Window {
     readonly property var speedWords: [qsTr("慢速"), qsTr("标准"), qsTr("快速")]
     readonly property real statusWidth: Math.ceil(statusWords.reduce((width, word) => Math.max(width, captionMetrics.advanceWidth(word)), 0))
     readonly property real dimensionWidth: Math.ceil(Math.max(
-        captionMetrics.advanceWidth(qsTr("高 %1 像素").arg(30000)),
-        captionMetrics.advanceWidth(qsTr("宽 %1 像素").arg(30000))))
+        captionMetrics.advanceWidth(qsTr("高 %1 像素").arg(1048576)),
+        captionMetrics.advanceWidth(qsTr("宽 %1 像素").arg(1048576))))
     readonly property real directionWidth: Math.ceil(Math.max(
         bodyMetrics.advanceWidth(qsTr("竖向")),
         bodyMetrics.advanceWidth(qsTr("横向")))) + 44
@@ -136,7 +136,7 @@ Window {
         Text {
             width: parent.width
             height: 2 * Math.ceil(captionMetrics.height)
-            text: panel.capture.partial && panel.capture.status !== LongCapture.Lost
+            text: panel.capture.partial && panel.capture.status !== LongCapture.Lost && panel.capture.status !== LongCapture.Full
                   ? qsTr("有一段是推测着接上的，请检查预览") : panel.capture.hint
             color: panel.capture.status === LongCapture.Lost ? Theme.danger : Theme.subtext
             font.pixelSize: Theme.fontCaption

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <climits>
 
 using namespace Qt::StringLiterals;
 using Microsoft::WRL::ComPtr;
@@ -176,6 +177,47 @@ QString winErrorMessage(const QString& targetPath, DWORD code)
 }
 
 } // namespace
+
+// A picture for Win顺 to take into the clipboard history: its pixels as they
+// are, behind a small header (no PNG to encode here and decode there). Marked
+// temporary, so Windows keeps it in memory: Win顺 reads and deletes it at once.
+bool writeClipboardImageFile(const QString& path, const QImage& image)
+{
+    if (image.isNull() || image.width() > INT_MAX / 4)
+        return false;
+    const HANDLE file = ::CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), GENERIC_WRITE, 0,
+        nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    constexpr auto format = QImage::Format_ARGB32_Premultiplied;
+    const int stride = image.width() * 4;
+    const qint32 header[6] {0x474D4957 /* "WIMG" */, 1, image.width(), image.height(), stride, format};
+    DWORD written = 0;
+    bool ok = ::WriteFile(file, header, sizeof header, &written, nullptr) && written == sizeof header;
+    // A long capture can be file-backed. Convert bounded strips for the host
+    // so copying it does not allocate a second full bitmap in the plugin.
+    const int stripRows = std::max(1, (4 << 20) / stride);
+    for (int y = 0; ok && y < image.height(); y += stripRows) {
+        const int rows = std::min(stripRows, image.height() - y);
+        const uchar* bits = image.constScanLine(y);
+        QImage converted;
+        if (image.format() != format || image.bytesPerLine() != stride) {
+            QImage strip = rows == image.height() && image.bytesPerLine() == stride ? image : image.copy(0, y, image.width(), rows);
+            converted = std::move(strip).convertToFormat(format);
+            if (converted.isNull()) {
+                ok = false;
+                break;
+            }
+            bits = converted.constBits();
+        }
+        const DWORD bytes = DWORD(rows) * stride;
+        ok = ::WriteFile(file, bits, bytes, &written, nullptr) && written == bytes;
+    }
+    ::CloseHandle(file);
+    if (!ok)
+        QFile::remove(path);
+    return ok;
+}
 
 bool isWritableImageExtension(QStringView path)
 {

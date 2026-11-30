@@ -1910,6 +1910,10 @@ LongCapture& Capture::longCapture()
                 break;
             }
         };
+        hooks.failed = [this](const QString& error) {
+            if (m_callbacks.saved)
+                m_callbacks.saved({}, error);
+        };
         hooks.copyText = [this](const QString& text) {
             if (m_callbacks.copyText)
                 m_callbacks.copyText(text);

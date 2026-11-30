@@ -378,7 +378,7 @@ QString LongCapture::hint() const
     case Hint::NoFrames:
         return tr("5 秒没有新画面");
     case Hint::AtLimit:
-        return tr("到上限了（3 万像素）");
+        return tr("已到图像或存储上限。点“完成”保留已截取的部分，或按 Esc 取消");
     case Hint::Copied:
         return tr("诊断信息已复制");
     case Hint::None:
@@ -711,6 +711,8 @@ void LongCapture::ended(const QImage& picture, const QString& how)
     emit changed();
     if (!picture.isNull() && m_hooks.done)
         m_hooks.done(picture, output, origin);
+    else if ((how == u"image allocation failed" || how == u"failed") && m_hooks.failed)
+        m_hooks.failed(tr("无法生成长截图。请检查可用内存和系统临时文件夹的剩余空间"));
     if (m_hooks.ended)
         m_hooks.ended();
 }
@@ -830,7 +832,7 @@ void LongCapture::engine(Run& r)
             u.status = shown;
             u.height = stitcher->height();
             u.partial = stitcher->partial();
-            u.canAuto = !elevated && autoEngine.canAutoScroll();
+            u.canAuto = !stitcher->full() && !elevated && autoEngine.canAutoScroll();
             u.horizontal = sideways;
             u.hint = told;
             const qint64 now = clock.elapsed();
@@ -997,11 +999,8 @@ void LongCapture::engine(Run& r)
             std::optional<std::pair<ScrollMethod, int>> lastTransientScroll;
             for (;;) {
                 if (r.stop) {
-                    how = r.stop == 2 ? u"cancelled"_s : atEnd ? u"at the end"_s : u"finished"_s;
-                    break;
-                }
-                if (stitcher->full()) {
-                    how = u"at the limit"_s;
+                    how = r.stop == 2 ? u"cancelled"_s : stitcher->full() ? u"at the limit"_s
+                        : atEnd ? u"at the end"_s : u"finished"_s;
                     break;
                 }
 
@@ -1022,6 +1021,19 @@ void LongCapture::engine(Run& r)
                     }
                     told = elevated ? Hint::Elevated : (autoActive ? Hint::Auto : Hint::Manual);
                     publish();
+                    continue;
+                }
+
+                if (stitcher->full()) {
+                    input->releaseParkedCursor(true);
+                    autoEngine.stop();
+                    autoActive = false;
+                    r.autoScroll = false;
+                    shown = Status::Full;
+                    told = Hint::AtLimit;
+                    publish();
+                    while (!r.stop && !r.turned)
+                        ::Sleep(50);
                     continue;
                 }
 
@@ -1234,8 +1246,11 @@ void LongCapture::engine(Run& r)
             log(u"after the panel went: %1 frame(s) changed"_s.arg(drained));
         }
         // The picture, then the memory back (the stream and UI Automation go with this scope).
-        if (r.stop != 2 && stitcher->height() > 0)
+        if (r.stop != 2 && stitcher->height() > 0) {
             picture = stitcher->result();
+            if (picture.isNull())
+                how = u"image allocation failed"_s;
+        }
         {
             const std::lock_guard lock(r.mutex);
             r.diag.ended(clock.elapsed(), how, stitcher->height(), stitcher->fixedTop(), stitcher->fixedBottom(), stitcher->partial());

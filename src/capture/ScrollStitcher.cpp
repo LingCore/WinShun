@@ -1,5 +1,8 @@
 #include "ScrollStitcher.h"
 
+#include <QDir>
+#include <QUuid>
+
 #include <windows.h>
 
 #include <algorithm>
@@ -13,6 +16,32 @@ namespace ws::capture {
 namespace {
 
 constexpr int kBlockRows = 256; // the canvas's rows a block
+// Large native-size images stay pageable without charging the plugin's job
+// for another full bitmap. Windows deletes the private file when its last
+// view goes away, including on process exit. The result can outlive the worker.
+QImage canvasImage(QSize size, bool onDisk)
+{
+    if (!onDisk)
+        return QImage(size, QImage::Format_RGB32);
+    const QString name = QDir::temp().filePath(QStringLiteral("WinShun-scroll-")
+        + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".tmp"));
+    const HANDLE file = ::CreateFileW(reinterpret_cast<LPCWSTR>(name.utf16()), GENERIC_READ | GENERIC_WRITE,
+        0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return {};
+    const quint64 bytes = quint64(size.width()) * size.height() * sizeof(QRgb);
+    const HANDLE mapping = ::CreateFileMappingW(file, nullptr, PAGE_READWRITE, DWORD(bytes >> 32), DWORD(bytes), nullptr);
+    ::CloseHandle(file);
+    if (!mapping)
+        return {};
+    auto* pixels = static_cast<uchar*>(::MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0));
+    ::CloseHandle(mapping);
+    if (!pixels)
+        return {};
+    return QImage(pixels, size.width(), size.height(), qsizetype(size.width()) * sizeof(QRgb),
+        QImage::Format_RGB32, [](void* view) { ::UnmapViewOfFile(view); }, pixels);
+}
+
 constexpr int kSegments = 16; // segments a row
 constexpr int kMeanBins = 64; // mean luminance quantized by >> 2
 constexpr int kActBins = 16; // 0 = flat, 1..15 = edge activity buckets
@@ -246,16 +275,11 @@ std::shared_ptr<ScrollStitcher::Analysis> analyze(const QImage& frame, int ignor
     return a;
 }
 
-} // namespace
-
-QImage transposed(const QImage& image)
+template<typename ReadRow>
+void transposeInto(QImage& out, ReadRow readRow)
 {
-    const QImage in = image.depth() == 32 ? image : image.convertToFormat(QImage::Format_RGB32);
-    QImage out(in.height(), in.width(), in.format());
-    if (out.isNull())
-        return out;
-    const int w = in.width();
-    const int h = in.height();
+    const int w = out.height();
+    const int h = out.width();
     uchar* bits = out.bits();
     const qsizetype stride = out.bytesPerLine();
     constexpr int kTile = 64; // a square at a time: both sides stay in the cache
@@ -264,12 +288,22 @@ QImage transposed(const QImage& image)
             const int y1 = std::min(h, y0 + kTile);
             const int x1 = std::min(w, x0 + kTile);
             for (int y = y0; y < y1; ++y) {
-                const auto* src = reinterpret_cast<const uint32_t*>(in.constScanLine(y));
+                const uint32_t* src = readRow(y);
                 for (int x = x0; x < x1; ++x)
-                    reinterpret_cast<uint32_t*>(bits + x * stride)[y] = src[x];
+                    reinterpret_cast<uint32_t*>(bits + x * stride)[y] = src ? src[x] : 0;
             }
         }
     }
+}
+
+} // namespace
+
+QImage transposed(const QImage& image)
+{
+    const QImage in = image.depth() == 32 ? image : image.convertToFormat(QImage::Format_RGB32);
+    QImage out(in.height(), in.width(), in.format());
+    if (!out.isNull())
+        transposeInto(out, [&](int y) { return reinterpret_cast<const uint32_t*>(in.constScanLine(y)); });
     return out;
 }
 
@@ -287,9 +321,8 @@ ScrollStitcher::~ScrollStitcher()
 
 void ScrollStitcher::release()
 {
-    for (uint32_t* block : m_blocks)
-        if (block)
-            ::VirtualFree(block, 0, MEM_RELEASE);
+    m_memoryPixels = 0;
+    m_storageFailed = false;
     m_blocks.clear();
     m_blocks.shrink_to_fit();
     m_firstBlock = 0;
@@ -319,7 +352,9 @@ void ScrollStitcher::release()
 int ScrollStitcher::limitHeight() const
 {
     const qint64 byPixels = m_size.width() > 0 ? m_limits.maxPixels / m_size.width() : 0;
-    return int(std::max<qint64>(0, std::min<qint64>(m_limits.maxHeight, byPixels)));
+    // The host's clipboard image transport accepts a width up to 65535.
+    const int side = m_options.horizontal ? std::min(m_limits.maxHeight, 65535) : m_limits.maxHeight;
+    return int(std::max<qint64>(0, std::min<qint64>(side, byPixels)));
 }
 
 uint32_t* ScrollStitcher::row(int y)
@@ -328,19 +363,27 @@ uint32_t* ScrollStitcher::row(int y)
     if (m_blocks.empty())
         m_firstBlock = number;
     while (number < m_firstBlock) {
-        m_blocks.push_front(nullptr);
+        m_blocks.emplace_front();
         --m_firstBlock;
     }
     const size_t block = size_t(number - m_firstBlock);
     if (block >= m_blocks.size())
-        m_blocks.resize(block + 1, nullptr);
-    if (!m_blocks[block]) {
-        const size_t bytes = size_t(m_size.width()) * kBlockRows * sizeof(uint32_t);
-        m_blocks[block] = static_cast<uint32_t*>(::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-        if (!m_blocks[block])
+        m_blocks.resize(block + 1);
+    QImage& image = m_blocks[block];
+    if (image.isNull()) {
+        const qint64 pixels = qint64(m_size.width()) * kBlockRows;
+        const bool onDisk = m_memoryPixels + pixels > m_limits.memoryPixels;
+        image = canvasImage(QSize(m_size.width(), kBlockRows), onDisk);
+        if (image.isNull()) {
+            m_storageFailed = true;
             return nullptr;
+        }
+        if (!onDisk) {
+            image.fill(0); // skipped rows in a guessed step, as in a new file
+            m_memoryPixels += pixels;
+        }
     }
-    return m_blocks[block] + size_t(y - number * kBlockRows) * size_t(m_size.width());
+    return reinterpret_cast<uint32_t*>(image.scanLine(y - number * kBlockRows));
 }
 
 const uint32_t* ScrollStitcher::row(int y) const
@@ -349,9 +392,9 @@ const uint32_t* ScrollStitcher::row(int y) const
     if (number < m_firstBlock)
         return nullptr;
     const size_t block = size_t(number - m_firstBlock);
-    if (block >= m_blocks.size() || !m_blocks[block])
+    if (block >= m_blocks.size() || m_blocks[block].isNull())
         return nullptr;
-    return m_blocks[block] + size_t(y - number * kBlockRows) * size_t(m_size.width());
+    return reinterpret_cast<const uint32_t*>(m_blocks[block].constScanLine(y - number * kBlockRows));
 }
 
 const uint32_t* ScrollStitcher::canvasRow(int y) const
@@ -378,13 +421,18 @@ bool ScrollStitcher::write(const QImage& frame, int offset, int from, int to)
         to = limit - offset;
         ok = false;
     }
-    const size_t bytes = size_t(m_size.width()) * sizeof(uint32_t);
-    for (int y = std::max(0, from); y < to; ++y) {
-        uint32_t* dst = row(offset + y);
-        if (!dst)
-            return false; // out of memory: as at the limit
-        std::memcpy(dst, frame.constScanLine(y), bytes);
+    from = std::max(0, from);
+    // Acquire the whole span first. A full disk must leave the previous
+    // stitched frame intact, including at a negative block boundary.
+    for (int y = from; y < to;) {
+        const int at = offset + y;
+        if (!row(at))
+            return false;
+        y += kBlockRows - ((at % kBlockRows + kBlockRows) % kBlockRows);
     }
+    const size_t bytes = size_t(m_size.width()) * sizeof(uint32_t);
+    for (int y = from; y < to; ++y)
+        std::memcpy(row(offset + y), frame.constScanLine(y), bytes);
     return ok;
 }
 
@@ -1088,7 +1136,9 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
     const QImage frame = !m_options.horizontal ? given : given.size() == m_size.transposed() ? transposed(given) : QImage();
     Step step;
     const auto finish = [&](State state) {
-        step.state = state;
+        if (m_storageFailed)
+            m_full = true;
+        step.state = m_full ? State::Full : state;
         step.top = m_top;
         step.bottom = m_bottom;
         step.height = height();
@@ -1109,7 +1159,7 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
         m_far = b->image;
         m_farOffset = 0;
         m_farFrom = 0;
-        m_farRows = ok ? h : std::max(0, limitHeight());
+        m_farRows = std::min(h, limitHeight());
         m_full = !ok;
         m_anchor = b;
         m_anchorOffset = 0;
@@ -1311,8 +1361,13 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
         const int begin = m_nearOffset + m_top;
         const int safeTo = h - m_bottom - (h - m_top - m_bottom) / 6;
         const int to = std::clamp(begin - offset, safeTo, h - m_bottom);
+        const int previousNear = m_nearOffset;
         m_nearOffset = std::max(offset, m_farOffset + m_farRows - limitHeight());
         const bool ok = write(b->image, offset, 0, to);
+        if (m_storageFailed) {
+            m_nearOffset = previousNear;
+            return finish(State::Full);
+        }
         writeSigs(*b, offset, 0, to);
         // The new content can replace the old top frame's header in the
         // overlap. Keep only the untouched suffix of the bottommost frame.
@@ -1369,6 +1424,8 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
     const int protectTop = std::max({m_top, pairTop, h / 4});
     const int from = std::clamp(canvasEnd - offset, m_top, protectTop);
     const bool ok = write(m_prev->image, offset, from, h - m_bottom);
+    if (m_storageFailed)
+        return finish(State::Full);
     writeSigs(*m_prev, offset, from, h);
     m_far = m_prev->image;
     m_farOffset = offset;
@@ -1390,35 +1447,35 @@ int ScrollStitcher::height() const
     return m_farOffset + std::max(0, m_farRows) - m_nearOffset;
 }
 
-QImage ScrollStitcher::result() const
+const uint32_t* ScrollStitcher::resultRow(int y) const
 {
-    return m_options.horizontal ? transposed(straight()) : straight();
+    if (m_nearOffset == 0 && y < m_coveredTop && y < m_firstTop.height())
+        return reinterpret_cast<const uint32_t*>(m_firstTop.constScanLine(y));
+    return canvasRow(m_nearOffset + y);
 }
 
-QImage ScrollStitcher::straight() const
+QImage ScrollStitcher::result() const
 {
-    const int total = height();
-    if (total <= 0)
+    const QSize size(m_size.width(), height());
+    if (size.isEmpty())
         return {};
-    QImage out(m_size.width(), total, QImage::Format_RGB32);
+    const QSize outputSize = m_options.horizontal ? size.transposed() : size;
+    const bool onDisk = qint64(size.width()) * size.height() > m_limits.memoryPixels;
+    QImage out = canvasImage(outputSize, onDisk);
+    if (onDisk && out.isNull()) // a full temporary volume may still leave enough memory for the export
+        out = QImage(outputSize, QImage::Format_RGB32);
     if (out.isNull())
         return {};
-    const size_t bytes = size_t(m_size.width()) * sizeof(uint32_t);
-    const int canvasRows = std::min(total, m_farOffset + m_farFrom - m_nearOffset);
-    for (int y = 0; y < canvasRows; ++y) {
-        const uint32_t* src = row(m_nearOffset + y);
-        if (src)
-            std::memcpy(out.scanLine(y), src, bytes);
-        else
-            std::memset(out.scanLine(y), 0, bytes);
-    }
-    for (int y = canvasRows; y < total; ++y)
-        std::memcpy(out.scanLine(y), m_far.constScanLine(m_nearOffset + y - m_farOffset), bytes);
-    // Under our window since the first frame (setCoveredTop): its rows.
-    if (m_nearOffset == 0 && !m_firstTop.isNull()) {
-        const int rows = std::min({m_coveredTop, m_firstTop.height(), total});
-        for (int y = 0; y < rows; ++y)
-            std::memcpy(out.scanLine(y), m_firstTop.constScanLine(y), bytes);
+    if (m_options.horizontal) {
+        transposeInto(out, [this](int y) { return resultRow(y); });
+    } else {
+        const size_t bytes = size_t(out.bytesPerLine());
+        for (int y = 0; y < size.height(); ++y) {
+            if (const uint32_t* src = resultRow(y))
+                std::memcpy(out.scanLine(y), src, bytes);
+            else
+                std::memset(out.scanLine(y), 0, bytes);
+        }
     }
     return out;
 }
@@ -1441,6 +1498,8 @@ QImage ScrollStitcher::strip(QSize box) const
     const double scale = std::min(1.0, double(box.width()) / m_size.width());
     const int rows = std::min(total, int(box.height() / scale) + 1);
     QImage part(m_size.width(), rows, QImage::Format_RGB32);
+    if (part.isNull())
+        return {};
     const size_t bytes = size_t(m_size.width()) * sizeof(uint32_t);
     const int first = m_nearOffset + (m_previewTop ? 0 : total - rows);
     const int canvasRows = m_farOffset + m_farFrom;

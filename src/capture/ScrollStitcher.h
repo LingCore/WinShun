@@ -46,8 +46,9 @@ public:
         Full, // at the limit: nothing more is added
     };
     struct Limits {
-        int maxHeight = 30000;
-        qint64 maxPixels = 60'000'000;
+        int maxHeight = 1 << 20; // the annotation document's maximum side
+        qint64 maxPixels = (qint64(1) << 29) - 1; // a single 32-bit bitmap under 2 GiB
+        qint64 memoryPixels = 60'000'000; // above this, back new blocks and the final image with files
     };
     struct Options {
         int ignoreRight = 0; // px on the right left out of the comparing (still in the picture)
@@ -127,7 +128,7 @@ private:
     std::optional<RelocHit> relocalize(const Analysis& b) const;
     bool bounced(const Analysis& end, const Analysis& now, int gone, bool top = false) const;
     int limitHeight() const;
-    QImage straight() const; // result() as stitched
+    const uint32_t* resultRow(int y) const; // content coordinate, with the original uncovered header
     QImage strip(QSize box) const; // preview() as stitched
 
     QSize m_size;
@@ -135,7 +136,9 @@ private:
     Options m_options;
     // Signed content coordinates, so scrolling above the first viewport
     // allocates blocks at the front without moving any captured pixels.
-    std::deque<uint32_t*> m_blocks;
+    std::deque<QImage> m_blocks;
+    qint64 m_memoryPixels = 0;
+    bool m_storageFailed = false;
     int m_firstBlock = 0;
     // Compact per-row segment signatures across the stitched canvas for instant
     // whole-canvas re-localization when fast scrolling loses lock with m_prev.

@@ -6,6 +6,9 @@
 
 namespace ws::capture {
 
+// Raw premultiplied pixels for the host's clipboard_add_image handoff (WIMG).
+bool writeClipboardImageFile(const QString& path, const QImage& image);
+
 // Picture file extensions that Windows Imaging Component (and Qt PNG) can write
 // back reliably without destroying animation frames (.gif) or multi-icon containers (.ico).
 bool isWritableImageExtension(QStringView path);
