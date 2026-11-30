@@ -2,9 +2,8 @@
 
 // Win顺 borrows the clipboard for a moment (selected_text with `copy`, 0.42.0:
 // Ctrl+C pressed in the program in front, the words read, what was there put
-// back): what changes meanwhile, and the putting back, are not copies of the
-// user's, and ClipboardWatcher records none of them. begin(), then end() with
-// the clipboard's sequence number once it is put back (or left alone). Any
+// back): the watcher defers reads until end(), then ignores only the sequence
+// produced by the borrow, or zero if it left another copy alone. Any
 // thread; for the whole process (there is one clipboard).
 
 #include <windows.h>
@@ -27,11 +26,16 @@ inline void end(DWORD sequence)
     --g_borrowing;
 }
 
-// Whether the clipboard at `sequence` is Win顺's borrow.
+inline bool active()
+{
+    return g_borrowing.load() > 0;
+}
+
+// Whether a completed borrow produced this sequence.
 inline bool borrowed(DWORD sequence)
 {
     const DWORD through = g_borrowedThrough.load();
-    return g_borrowing.load() > 0 || (through != 0 && sequence == through);
+    return through != 0 && sequence == through;
 }
 
 } // namespace ws::clipboard_borrow

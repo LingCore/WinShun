@@ -165,8 +165,17 @@ struct Kept {
     HENHMETAFILE metafile = nullptr;
 };
 
+struct Revision {
+    DWORD sequence = 0;
+    HWND owner = nullptr;
+
+    static Revision current() { return {::GetClipboardSequenceNumber(), ::GetClipboardOwner()}; }
+    bool operator==(const Revision&) const = default;
+};
+
 struct KeptClipboard {
     std::vector<Kept> formats;
+    Revision revision;
     KeptClipboard() = default;
     KeptClipboard(const KeptClipboard&) = delete;
     KeptClipboard& operator=(const KeptClipboard&) = delete;
@@ -236,13 +245,14 @@ std::optional<KeptClipboard> keep()
         out.formats.push_back({format, QByteArray(static_cast<const char*>(data), static_cast<qsizetype>(size)), nullptr});
         ::GlobalUnlock(h);
     }
+    out.revision = Revision::current(); // an offered format may have been delayed
     return out;
 }
 
 // What was kept, on the clipboard again. Its owner is a window made for it,
 // gone right after: the data stays, owned by nobody (SetClipboardData needs
 // an owner while it is written).
-void putBack(KeptClipboard& kept)
+std::optional<DWORD> putBack(KeptClipboard& kept, Revision borrowed)
 {
     static const wchar_t* const kClass = [] {
         WNDCLASSW wc {};
@@ -254,11 +264,13 @@ void putBack(KeptClipboard& kept)
     }();
     const HWND owner = ::CreateWindowExW(0, kClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (!owner)
-        return;
+        return std::nullopt;
     const auto destroy = qScopeGuard([owner] { ::DestroyWindow(owner); });
     if (!openClipboard(owner))
-        return;
-    ::EmptyClipboard();
+        return std::nullopt;
+    auto close = qScopeGuard([] { ::CloseClipboard(); });
+    if (Revision::current() != borrowed || !::EmptyClipboard())
+        return std::nullopt;
     const auto put = [](UINT format, const void* bytes, std::size_t size) {
         const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(size));
         if (!memory)
@@ -285,13 +297,29 @@ void putBack(KeptClipboard& kept)
     for (const wchar_t* name : {L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard",
              L"ExcludeClipboardContentFromMonitorProcessing"})
         put(::RegisterClipboardFormatW(name), &zero, sizeof zero);
+    const DWORD lockedSequence = ::GetClipboardSequenceNumber();
     ::CloseClipboard();
+    close.dismiss();
+    const Revision closed = Revision::current();
+    return closed.owner == owner ? closed.sequence : lockedSequence;
 }
 
-QString clipboardText()
+struct BorrowedText {
+    QString text;
+    Revision revision;
+};
+
+std::optional<BorrowedText> clipboardText(DWORD before, DWORD sourcePid, DWORD focusPid = 0)
 {
     if (!openClipboard(nullptr))
-        return {};
+        return std::nullopt;
+    const auto close = qScopeGuard([] { ::CloseClipboard(); });
+    const Revision opened = Revision::current();
+    DWORD ownerPid = 0;
+    if (opened.owner)
+        ::GetWindowThreadProcessId(opened.owner, &ownerPid);
+    if (opened.sequence == before || !ownerPid || (ownerPid != sourcePid && ownerPid != focusPid))
+        return std::nullopt;
     QString text;
     if (const HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
         if (const auto* data = static_cast<const wchar_t*>(::GlobalLock(h))) {
@@ -300,8 +328,7 @@ QString clipboardText()
             ::GlobalUnlock(h);
         }
     }
-    ::CloseClipboard();
-    return text;
+    return BorrowedText {std::move(text), Revision::current()};
 }
 
 bool modifiersHeld()
@@ -313,7 +340,7 @@ bool modifiersHeld()
     return false;
 }
 
-void pressCopy(bool ctrlInsert)
+bool pressCopy(bool ctrlInsert)
 {
     INPUT in[4] = {};
     const auto key = [&](int i, WORD vk, DWORD flags) {
@@ -329,13 +356,13 @@ void pressCopy(bool ctrlInsert)
     key(1, target, extended);
     key(2, target, extended | KEYEVENTF_KEYUP);
     key(3, VK_CONTROL, KEYEVENTF_KEYUP);
-    ::SendInput(4, in, sizeof(INPUT));
+    return ::SendInput(static_cast<UINT>(std::size(in)), in, sizeof(INPUT)) == std::size(in);
 }
 
 // The words selected in the window in front read by copying them: what is
 // on the clipboard kept, Ctrl+C (or Ctrl+Insert in mintty/PuTTY) pressed there,
 // the text it copied read, and what was kept put back at once. Win顺's
-// clipboard history records none of it (ClipboardBorrow.h). Nothing copied:
+// clipboard history skips the temporary copy (ClipboardBorrow.h). Nothing copied:
 // nothing selected; `readable` then says whether that can be believed (a window
 // of an administrator's program takes no keys from Win顺 either).
 Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing)
@@ -351,11 +378,21 @@ Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing)
     std::optional<KeptClipboard> kept = keep();
     if (!kept)
         return {QString(), false}; // too much on it to put back as it was: left alone
+    DWORD sourcePid = 0;
+    DWORD focusPid = 0;
+    GUITHREADINFO input {sizeof input};
+    const DWORD frontThread = ::GetWindowThreadProcessId(front, &sourcePid);
+    if (frontThread && ::GetGUIThreadInfo(frontThread, &input) && input.hwndFocus
+        && ::GetAncestor(input.hwndFocus, GA_ROOT) == front)
+        ::GetWindowThreadProcessId(input.hwndFocus, &focusPid);
     clipboard_borrow::begin();
-    DWORD through = ::GetClipboardSequenceNumber();
+    DWORD through = 0;
     const auto end = qScopeGuard([&through] { clipboard_borrow::end(through); });
-    const DWORD before = through;
-    pressCopy(ctrlInsert);
+    if (!sourcePid || ::GetAncestor(::GetForegroundWindow(), GA_ROOT) != front || Revision::current() != kept->revision)
+        return {QString(), false};
+    const DWORD before = kept->revision.sequence;
+    if (!pressCopy(ctrlInsert))
+        return {QString(), false};
     DWORD seq = before;
     for (const ULONGLONG until = ::GetTickCount64() + kCopyWaitMs; seq == before && ::GetTickCount64() < until;) {
         seq = ::GetClipboardSequenceNumber();
@@ -364,26 +401,31 @@ Answer copied(HWND wanted, bool ctrlInsert, bool readableIfNothing)
     }
     if (seq == before)
         return {QString(), readableIfNothing};
-    QString text = clipboardText(); // opens once the program has written it all
+    auto copy = clipboardText(before, sourcePid, focusPid);
+    if (!copy)
+        return {QString(), false};
     // Some programs empty the clipboard in one lock and write CF_UNICODETEXT in a
     // second lock right after: wait briefly for a follow-up sequence bump if empty.
-    if (text.trimmed().isEmpty()) {
+    if (copy->text.trimmed().isEmpty()) {
+        seq = copy->revision.sequence;
         for (const ULONGLONG until = ::GetTickCount64() + kSecondWriteWaitMs; ::GetTickCount64() < until;) {
             const DWORD now = ::GetClipboardSequenceNumber();
             if (now != seq) {
                 seq = now;
-                text = clipboardText();
-                if (!text.trimmed().isEmpty())
+                auto next = clipboardText(before, sourcePid, focusPid);
+                if (!next)
+                    break;
+                copy = std::move(next);
+                if (!copy->text.trimmed().isEmpty())
                     break;
             }
             ::Sleep(5);
         }
     }
-    putBack(*kept);
-    through = ::GetClipboardSequenceNumber();
-    if (text.trimmed().isEmpty())
+    through = putBack(*kept, copy->revision).value_or(copy->revision.sequence);
+    if (copy->text.trimmed().isEmpty())
         return {};
-    return {text.left(kMostCharacters), true};
+    return {copy->text.left(kMostCharacters), true};
 }
 
 // The reader's thread and what lives there: COM's multithreaded apartment and

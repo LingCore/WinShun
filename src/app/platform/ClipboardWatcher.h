@@ -109,8 +109,9 @@ public:
     // bundle. No clipboard payload, content hash, paths or arbitrary format names.
     QJsonObject diagnosticStatus() const; // any thread, never opens the clipboard
     // Puts `data` on the clipboard, on the watcher's thread; `done` runs
-    // there with whether that worked.
-    void write(ClipWrite data, std::function<void(bool)> done);
+    // there with the sequence that identifies this write. A failed write has
+    // no sequence.
+    void write(ClipWrite data, std::function<void(std::optional<DWORD>)> done);
     // The history is about to be looked at: a copy held back (see above)
     // goes into it now. Any thread.
     void recordHeldNow();
@@ -125,7 +126,7 @@ private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     void read();
     void releaseHeld(bool record); // the held copy into the history, or dropped
-    bool writeNow(const ClipWrite& data);
+    std::optional<DWORD> writeNow(const ClipWrite& data);
     bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr);
     void startWorker(bool captureInitial); // m_lifecycleMutex held
     void configureWatching(HWND window); // on the worker

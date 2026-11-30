@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -45,5 +46,5 @@ int runDialogNav(HWND dialog, const std::wstring& folder, const std::wstring& na
 // The --paste-keys helper: validates the token and the window, then presses
 // Ctrl+V (Shift+Insert where the window takes that). 0 on success, else a
 // Win32 error.
-int runPaste(HWND window);
+int runPaste(HWND window, std::optional<DWORD> expectedClipboard);
 } // namespace ws::service

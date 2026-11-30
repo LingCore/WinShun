@@ -369,7 +369,7 @@ private slots:
         watcher.setOptions({});
 
         std::atomic<int> copied = -1;
-        watcher.write({.imageData = capture.imageData}, [&](bool ok) { copied = ok ? 1 : 0; });
+        watcher.write({.imageData = capture.imageData}, [&](auto sequence) { copied = sequence ? 1 : 0; });
         QTRY_COMPARE_WITH_TIMEOUT(copied.load(), 1, 3000);
         const wchar_t* native = decoded.format == ClipImageFormat::Gif ? L"GIF"
             : decoded.format == ClipImageFormat::Jpeg                  ? L"JFIF"
@@ -526,7 +526,7 @@ private slots:
         ClipboardWatcher watcher({}, {});
         for (const bool inHand : {true, false}) {
             std::atomic<int> copied = -1;
-            watcher.write({.imageData = png, .image = inHand ? picture : QImage()}, [&](bool ok) { copied = ok ? 1 : 0; });
+            watcher.write({.imageData = png, .image = inHand ? picture : QImage()}, [&](auto sequence) { copied = sequence ? 1 : 0; });
             QTRY_COMPARE_WITH_TIMEOUT(copied.load(), 1, 3000);
             QCOMPARE(clipboardBytes(L"PNG"), png);
             for (const UINT format : {UINT {CF_DIB}, UINT {CF_DIBV5}}) {
@@ -561,7 +561,7 @@ private slots:
         QVERIFY(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"));
         ClipboardWatcher watcher({}, {});
         std::atomic<int> copied = -1;
-        watcher.write({.imageData = png, .image = picture}, [&](bool ok) { copied = ok ? 1 : 0; });
+        watcher.write({.imageData = png, .image = picture}, [&](auto sequence) { copied = sequence ? 1 : 0; });
         QTRY_COMPARE_WITH_TIMEOUT(copied.load(), 1, 3000);
 
         QVERIFY(::OpenClipboard(nullptr));
@@ -705,7 +705,7 @@ private slots:
         QVERIFY(copyFiles(owner, {files[0]}));
         QTest::qWait(200);
         std::atomic<int> written = -1;
-        watcher.write({.text = u"pasted from the history"_s}, [&](bool ok) { written = ok ? 1 : 0; });
+        watcher.write({.text = u"pasted from the history"_s}, [&](auto sequence) { written = sequence ? 1 : 0; });
         QTRY_COMPARE_WITH_TIMEOUT(written.load(), 1, 3000);
         QTRY_COMPARE_WITH_TIMEOUT(captures.size(), 4, 600);
         QCOMPARE(captures[3].text, QDir::toNativeSeparators(files[0]));

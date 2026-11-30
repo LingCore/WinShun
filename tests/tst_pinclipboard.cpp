@@ -2,7 +2,9 @@
 #include "PinImage.h"
 #include "ClipImage.h"
 #include "ImageOrigin.h"
+#include "platform/ClipboardBorrow.h"
 #include "platform/ClipboardWatcher.h"
+#include "platform/Paster.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -40,6 +42,7 @@ struct DelayedClipboardData {
     UINT format = CF_UNICODETEXT;
     int rendered = 0;
     int unexpectedRenders = 0;
+    DWORD renderDelayMs = 0;
 
     HWND createOwner()
     {
@@ -67,6 +70,8 @@ struct DelayedClipboardData {
                 return 0;
             }
             ++offer->rendered;
+            if (offer->renderDelayMs)
+                ::Sleep(offer->renderDelayMs);
             const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, static_cast<SIZE_T>(offer->bytes.size()));
             if (memory) {
                 if (void* data = ::GlobalLock(memory)) {
@@ -93,7 +98,7 @@ class TestPinClipboard : public QObject {
     {
         ClipboardWatcher writer({}, {}); // writing works when history is off
         std::atomic<int> result = -1;
-        writer.write(std::move(data), [&](bool ok) { result = ok ? 1 : 0; });
+        writer.write(std::move(data), [&](auto sequence) { result = sequence ? 1 : 0; });
         QTRY_COMPARE_WITH_TIMEOUT(result.load(), 1, 3000);
     }
 
@@ -168,6 +173,49 @@ class TestPinClipboard : public QObject {
 
 private slots:
     void initTestCase() { m_image.fill(QColor(220, 60, 30)); }
+
+    void copyDuringBorrowIsRecordedWhenLeftOnClipboard()
+    {
+        const QString text = u"new user copy during shortcut"_s;
+        ClipboardWatcher watcher({.record = true}, {});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 3000);
+        const int attempts = watcher.diagnosticStatus().value(u"read_attempts"_s).toInt();
+        clipboard_borrow::begin();
+        bool borrowing = true;
+        const auto end = qScopeGuard([&] { if (borrowing) clipboard_borrow::end(0); });
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(text)}});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.diagnosticStatus().value(u"read_attempts"_s).toInt() > attempts, 3000);
+        clipboard_borrow::end(0); // the borrow left the newer copy alone
+        borrowing = false;
+        QTRY_COMPARE_WITH_TIMEOUT(watcher.diagnosticStatus().value(u"recent_reads"_s).toArray().last()
+                .toObject().value(u"outcome"_s).toString(), u"captured"_s, 1200);
+    }
+
+    void laterCopyCancelsHistoryPaste()
+    {
+        std::promise<std::optional<DWORD>> written;
+        auto sequence = written.get_future();
+        ClipboardWatcher watcher({}, {});
+        watcher.write({.text = u"history A"_s}, [&](auto revision) { written.set_value(revision); });
+        QTRY_VERIFY_WITH_TIMEOUT(sequence.wait_for(0ms) == std::future_status::ready, 3000);
+        const auto expected = sequence.get();
+        QVERIFY(expected);
+        QCOMPARE(*expected, ::GetClipboardSequenceNumber());
+        {
+            QVERIFY(::OpenClipboard(nullptr));
+            const auto close = qScopeGuard([] { ::CloseClipboard(); });
+            QVERIFY(::GetClipboardData(CF_TEXT)); // Windows synthesizes it from Unicode
+        }
+        QCOMPARE(*expected, ::GetClipboardSequenceNumber());
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(u"later copy B"_s)}});
+        QVERIFY(*expected != ::GetClipboardSequenceNumber());
+        const auto send = +[](UINT, LPINPUT, int) -> UINT { return 1; };
+        const auto result = paste::sendPasteKeys(::GetDesktopWindow(), nullptr, send, expected);
+        QCOMPARE(result.error, DWORD{ERROR_REVISION_MISMATCH});
+        QCOMPARE(result.sent, UINT{0});
+        QCOMPARE(result.requested, UINT{0});
+        QCOMPARE(QGuiApplication::clipboard()->text(), u"later copy B"_s);
+    }
 
     void watcherDiagnosticsContainMetadataWithoutPayloads()
     {
@@ -394,6 +442,8 @@ private slots:
             return;
         }
         DelayedClipboardData offer {unicodeBytes(text)};
+        if (!officeFormats)
+            offer.renderDelayMs = 60;
         const HWND window = offer.createOwner();
         QVERIFY(window);
         const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
@@ -427,6 +477,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(watcher.diagnosticStatus()[u"read_attempts"_s].toInteger() >= 1, 3000);
         const auto event = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().first().toObject();
         QCOMPARE(event[u"outcome"_s].toString(), u"captured"_s);
+        if (!officeFormats) {
+            const auto slow = event[u"slow_reads"_s].toArray();
+            QCOMPARE(slow.size(), 1);
+            const auto entry = slow.first().toObject();
+            QCOMPARE(entry[u"stage"_s].toString(), u"unicode_text"_s);
+            QVERIFY(entry[u"elapsed_us"_s].toInteger() >= 50000);
+            QVERIFY(event[u"lock_elapsed_us"_s].toInteger() >= entry[u"elapsed_us"_s].toInteger());
+        }
         // Windows does not guarantee a sequence change for every rendering.
         // Record the observed values without imposing a discard policy.
         QVERIFY(event[u"sequence_opened"_s].toInteger() > 0);

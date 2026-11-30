@@ -870,8 +870,14 @@ void servePaste(Server& server, Connection& conn, std::span<const std::byte> pay
     using namespace volproto;
     Reader r(payload);
     std::uint64_t window = 0;
-    if (!r.u64(window) || !r.done() || !window) {
+    std::uint32_t sequence = 0;
+    if (!r.u64(window) || !window) {
         replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste request", 1000);
+        return;
+    }
+    const bool hasSequence = !r.done();
+    if (hasSequence && (!r.u32(sequence) || !r.done())) {
+        replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste sequence", 1000);
         return;
     }
     // As the navigator: an interactive session, and Win顺's own UI.
@@ -893,7 +899,9 @@ void servePaste(Server& server, Connection& conn, std::span<const std::byte> pay
     UniqueHandle child;
     DWORD childPid = 0;
     const wchar_t* operation = L"create paste job";
-    const std::wstring args = L"--paste-keys " + std::to_wstring(window);
+    std::wstring args = L"--paste-keys " + std::to_wstring(window);
+    if (hasSequence)
+        args += L" " + std::to_wstring(sequence);
     if (!server.options().keyListener || !job.valid()
         || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
         || !launchSessionHelper(conn, args, job.get(), child, childPid, operation)) {
@@ -937,7 +945,7 @@ bool isSessionHelper()
 
 // runPaste's checks and its one job: the one chord, into the window in front,
 // and only where the UI's own keys do not reach.
-int pasteInto(HWND window)
+int pasteInto(HWND window, std::optional<DWORD> expectedClipboard)
 {
     if (!isSessionHelper())
         return ERROR_ACCESS_DENIED;
@@ -968,6 +976,10 @@ int pasteInto(HWND window)
         = pastekeys::sequence(pastekeys::forWindowClass(className), pastekeys::heldSides(), false);
     std::vector<INPUT> inputs = pastekeys::inputs(keys);
     const auto count = static_cast<UINT>(inputs.size());
+    if (!inFront())
+        return ERROR_NOT_READY;
+    if (expectedClipboard && ::GetClipboardSequenceNumber() != *expectedClipboard)
+        return ERROR_REVISION_MISMATCH;
     ::SetLastError(ERROR_SUCCESS);
     if (::SendInput(count, inputs.data(), sizeof(INPUT)) == count)
         return 0;
@@ -1021,10 +1033,10 @@ int navigateDialog(HWND dialog, const std::wstring& folder, const std::wstring& 
 }
 } // namespace
 
-int runPaste(HWND window)
+int runPaste(HWND window, std::optional<DWORD> expectedClipboard)
 {
     try {
-        return pasteInto(window);
+        return pasteInto(window, expectedClipboard);
     } catch (const std::bad_alloc&) {
         return ERROR_NOT_ENOUGH_MEMORY;
     } catch (...) {

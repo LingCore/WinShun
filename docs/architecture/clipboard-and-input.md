@@ -27,6 +27,7 @@
 ### 2.1 监听、自写隔离与隐私
 
 - **`ClipboardWatcher`**：独立线程 + 隐藏窗调 `AddClipboardFormatListener`，等 40 ms 聚合；无文字才读图避延迟渲染，解码转 PNG 在同线程。粘贴写入同在监听线程记序号，跳过自身通知（仅置顶，合并粘贴不入库）、不回读防争锁，附 `WinShun.ClipboardEntry`。
+- **快捷指令借用剪贴板**：`selected_text(copy: true)` 快照后确认剪贴板和目标窗口仍有效才模拟复制。读取确认所有者属于目标进程，放回时在剪贴板锁内复核借来的序列号与所有者。监听等借用结束后只跳过借用产生的版本，新复制可照常收录。
 - 文本超过 **65,536 个 UTF-16 码元**时，历史只保存纯文字。请求 HTML、RTF 或 OLE 对象可能让来源应用在界面线程上同步生成整份内容。字节上限只能在生成后检查，因此先用文字长度判断是否请求这些格式。
 - Word 的文档选区即使只有少量文字，也可能为大量图片生成数百 MiB 的 RTF。剪贴板所有者为 `WINWORD.EXE` 且提供文字时，历史只收录纯文字。带 MathML 的独立公式和独立图片继续走原有格式读取。Win顺 监听时只读系统剪贴板，直接 `Ctrl+V` 可使用 Word 提供的原始格式。
 - **隐私标记**：忽略 `ExcludeClipboardContentFromMonitorProcessing`、`Clipboard Viewer Ignore`（免开剪贴板）与 `CanIncludeInClipboardHistory == 0`，支持进程黑名单。
@@ -73,11 +74,12 @@
 ### 4.1 常规粘贴与自身输入框
 
 - **`platform/Paster.*`（`ws::paste`）**：等修饰键松开（`modifiersDown`），监听线程写多格式；曾激活则 `activate` 还焦等 60 ms（无焦点收起直发），经 `sendPasteKeys` 发 `Ctrl+V`（mintty/PuTTY 发 `Shift+Insert`，见 `PasteKeys.h`/`PasteInput.h`）；已按修饰键只发主键；剪切文件再粘改复制。
+- **粘贴版本校验**：监听线程在锁内记录写入序列号。Windows 关锁时可能为合成格式增加序号，只有所有者仍是本次写入的窗口才采用关锁后的值。还焦前及实际发键或发送 `WM_PASTE` 前核对版本，已被覆盖就取消这次自动粘贴并保留新内容。填上传窗口文件名的任务在工作线程再次核对。
 - **`TextField.cpp`**：呼出前记 `Qt::ImEnabled` 选区，写剪贴板后文本经 `QInputMethodEvent`（`Selection` + `commitString`）写入支持 `Ctrl+Z`；文件填路径，不粘图。`App::eventFilter` 将单行框（`isOneLine`）多行粘贴去空行合成空格单行。
 
 ### 4.2 管理员代按粘贴与服务 UIAccess 安全边界
 
-- **`platform/ServicePaste.*`**：普通权限发管理员窗 `SendInput` 受 UIPI 丢弃（`integrity::higherThanOurs`）。开 `Clipboard/PasteElevated`（默认开）时，后台单连接调 `servicepaste::paste`（`OpenPaste{HWND}`），服务启 `--paste-keys <hwnd>`（限 3 s），`InputListener.cpp::pasteInto` 仅按 `PasteKeys.h` 键序即退；目标须本会话可见顶层 High 窗且仍在最前台，管理员“打开”框贴文件不走代按。开关不防同用户进程内注入。
+- **`platform/ServicePaste.*`**：普通权限发管理员窗 `SendInput` 受 UIPI 丢弃（`integrity::higherThanOurs`）。开 `Clipboard/PasteElevated`（默认开）时，后台发送 `OpenPaste{HWND, sequence}`，服务启 `--paste-keys <hwnd> <sequence>`（限 3 s）。`InputListener.cpp::pasteInto` 确认目标是本会话可见的前台顶层 High 窗，且剪贴板序列号仍相符，才发键。旧服务只支持无序列号请求，新界面提示手动粘贴，新服务兼容旧界面的请求。管理员“打开”框贴文件走手动粘贴。开关不防同用户进程内注入。
 - **助手加固（`launchSessionHelper`）**：会话助手用非管理员用户令牌（`TokenIsElevated=0`）+ UIAccess + 高完整性运行（非 SYSTEM、无写他进程内存权），`helperEnvironment` 锁定系统目录、`Path`、`TEMP`/`TMP` 并删 `__COMPAT_LAYER` 防 `HKCU\Environment` 劫持。
 - **提权对话框导航（`ServiceDialogNav`）**：`OpenDialogNav`（`--navigate-dialog`）双端字符串校验目录与单文件名（`isValidFolderRequest`/`isValidFileName`），服务不以 SYSTEM 碰路径；助手直调 `System32\UIAutomationCore.dll` `DllGetClassObject` 建 `CUIAutomation8`（绕过 `HKCU\Software\Classes`），本地化名经 `SHGetLocalizedName` + `svcloc::pathProtected` 以数据文件加载，除旧式无地址栏/AutoCAD 复核目录填 `\` 确认还原原名外不代按确定。
 
@@ -85,7 +87,7 @@
 |---|---|---|---|---|
 | 管理员双击监听 | `kCapabilityKeyListener` | 交互用户 ACL（禁低完整性/AppContainer/远程）+ 同会话 | 租约 + 心跳 | 本地 Raw Input |
 | 提权对话框跳转 | `OpenDialogNav` / `kCapabilityDialogNav`、`kCapabilityDialogNavName` | `mayNavigateDialogs`（同目录或 `--installed-from`；其余 `kCapabilityDialogNavBesideOnly`） | 每 PID 限 1（`ERROR_BUSY`），Job | 复制路径 |
-| 管理员代按粘贴 | `OpenPaste` / `kCapabilityPasteRelay` | 同 `mayNavigateDialogs`（非本份隐藏能力位，回 `ERROR_ACCESS_DENIED`） | 每 PID 限 1，限 3 s | 仅复制提示 |
+| 管理员代按粘贴 | `OpenPaste` / `kCapabilityPasteRelay`、`kCapabilityPasteSequence`（小版本 11） | 同 `mayNavigateDialogs`（非本份隐藏能力位，回 `ERROR_ACCESS_DENIED`） | 每 PID 限 1，限 3 s | 仅复制提示 |
 | UIAccess 独立显示 | `OpenClipboardDisplay`（小版本 5） | `requesterIsWinShun`（同目录且路径/所有者受保护 `WinShun.exe`） | 租约 + Job + 双端 PID + 白名单环境 | 普通独立窗 |
 | UIAccess 截图表面 | `OpenCaptureSurface` / `kCapabilityCaptureSurface`（小版本 9） | `mayNavigateDialogs` + 自身路径受保护；宿主限 `winshun.capture` 并注入真实插件 PID | 每 PID 限 1（`ERROR_BUSY`）、Job（限 1 进程）、双端管道 PID、仅覆盖非提权 Band>1 `ApplicationFrameWindow`、失活即自毁 | `Win+Shift+Enter` 退全屏 |
 
@@ -117,6 +119,7 @@
 ### 5.2 诊断与测试入口
 
 - **诊断键**：`trigger`（`tap_from`/`listener_ms`/`queued_ms`）、`double-tap-near-miss`、`double-tap-dropped`、`idle-trim`、`key-helper`、`clipboard-hold-end`/`skipped`、`favorite-keys`（`outcome`/`reason`/`front_class`）、`Launcher: lost the front ...`。
+- 剪贴板诊断包的近期读取记录打开耗时、累计持锁耗时与耗时至少 25 ms 的读取阶段，图片锁外解码从持锁计时排除。`clipboard-paste` 记录写入版本，普通发键和版本变化中止还记录发送前的版本。两处都不记录剪贴板正文或文件路径。
 - **实跑探针**：`WinShun.exe --probe-runtime <dir> --favorite-keys-check`（隔离配置，`Ctrl+Alt+Shift+F17`，另一进程的 WinForms 窗记录收到的键）；`--preview-settings <dir> --keys-form` 录制与保存表单。
 - **CTest（输入/剪贴板）**：`tst_favorites`（`keyChords*`/`shortcutFavorites`）、`tst_core`（`hotkeySteps`/`pasteKeys`/`pasteGuard`）、`tst_keylistener`、`tst_keyrouter`、`tst_winkeys`、`tst_admintaphint`、`tst_service`、`tst_clipboard`、`tst_cliplifecycle`、`tst_clipselect`、`tst_clipimage`、`tst_clipfiles`、`tst_pinclipboard`、`tst_clipboarddisplay`、`tst_capturesurface`。
 - **CTest（粘贴/OCR/下载）**：`tst_paster`、`tst_servicepaste`、`tst_servicedialognav`、`tst_pastefile`、`WINSHUN_TEST_NATIVE_DIALOG=1 tst_filepaste`（默认跳过）、`tst_ocr`、`tst_ocrpackage`、`tst_download`、`tst_download_cmake`。

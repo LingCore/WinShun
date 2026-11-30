@@ -529,19 +529,24 @@ private slots:
         volproto::HelloOk ok;
         QVERIFY(decode(payload, ok));
         QVERIFY(!(ok.capabilities & volproto::kCapabilityPasteRelay));
-        volproto::Writer w;
-        w.u64(0x1234);
-        QVERIFY(raw.channel.write(w.finish(volproto::Type::OpenPaste), 5000));
-        QVERIFY(raw.channel.read(reply, payload, 5000));
-        QCOMPARE(reply, volproto::Type::Error);
-        volproto::Error error;
-        QVERIFY(decode(payload, error));
-        QCOMPARE(error.code, static_cast<std::uint32_t>(ERROR_ACCESS_DENIED));
+        QVERIFY(!(ok.capabilities & volproto::kCapabilityPasteSequence));
+        for (const bool withSequence : {false, true}) {
+            volproto::Writer w;
+            w.u64(0x1234);
+            if (withSequence)
+                w.u32(42);
+            QVERIFY(raw.channel.write(w.finish(volproto::Type::OpenPaste), 5000));
+            QVERIFY(raw.channel.read(reply, payload, 5000));
+            QCOMPARE(reply, volproto::Type::Error);
+            volproto::Error error;
+            QVERIFY(decode(payload, error));
+            QCOMPARE(error.code, static_cast<std::uint32_t>(ERROR_ACCESS_DENIED));
+        }
     }
 
     void pasteRejectsBadRequest()
     {
-        // No window, or more than the one window: refused as it is read.
+        // No window, a zero window, or trailing bytes after the optional sequence.
         for (const int kind : {0, 1, 2}) {
             RawClient raw;
             QVERIFY(raw.connect(m_pipe));

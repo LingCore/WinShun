@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <optional>
+
 namespace ws::servicepaste {
 
 // Has the index service press the paste keys in `window`, a program run as
@@ -28,7 +30,7 @@ struct Result {
     explicit operator bool() const noexcept { return outcome == Outcome::Pasted; }
 };
 
-Result paste(HWND window);
+Result paste(HWND window, std::optional<DWORD> expectedClipboard = std::nullopt);
 
 // For the diagnostics journal.
 constexpr const char* name(Outcome outcome) noexcept

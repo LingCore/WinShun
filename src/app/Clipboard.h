@@ -545,6 +545,7 @@ private:
     void failPaste(const QString& message);
     static QString elevatedHint(); // the paste left to the user, into a program run as administrator
     void pasteThroughService(HWND target); // the index service presses the keys there (GitHub #277)
+    void cancelOverwrittenPaste(DWORD current);
     void aimAtFrontProgram(); // pinned, clicked: the paste goes to the program in front now
     std::vector<const Clip*> targets(int row) const; // the row, or the picked ones it is one of
     void pasteClips(const std::vector<const Clip*>& clips, bool other); // paste(), once the rows are entries
@@ -571,7 +572,7 @@ private:
     // `image`: the pixels `png` was made of, for the clipboard (none for the history alone).
     void storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember, bool screenshot,
         const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words);
-    void onWritten(bool ok);
+    void onWritten(std::optional<DWORD> sequence);
     void reactivateTarget(); // m_pasteWindow, in front all along, if it reads the clipboard only as it comes
     void returnToField(QString text); // `text` typed into it; none: Esc
     void fillField(); // it has the keyboard again (or waited long enough)
@@ -692,6 +693,7 @@ private:
     std::unique_ptr<paste::Guard> m_nextGuard; // finishSteps', for startPaste
     std::unique_ptr<paste::Guard> m_pasteGuard; // the hook its keys go past (a hold's paste)
     QElapsedTimer m_pasteClock;
+    DWORD m_pasteSequence = 0; // identifies the watcher's successful write
     QElapsedTimer m_frontClock; // since the target came to the front
     // The target reads the clipboard only as it comes to the front, and came
     // there for this paste: made to leave it and come back (paste::reactivate),

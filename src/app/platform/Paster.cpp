@@ -145,8 +145,13 @@ bool reactivate(HWND target)
     return taken;
 }
 
-Result sendPasteKeys(HWND target, Guard* guard, InputSender send)
+Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<DWORD> expectedClipboard)
 {
+    const auto clipboardChanged = [&] {
+        return expectedClipboard && ::GetClipboardSequenceNumber() != *expectedClipboard;
+    };
+    if (clipboardChanged())
+        return {.error = ERROR_REVISION_MISMATCH};
     if (!target || !isForeground(target))
         return {.error = ERROR_INVALID_WINDOW_HANDLE};
     wchar_t className[64] {};
@@ -163,6 +168,12 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send)
         sequence = pastekeys::sequence(keys, sides, false); // its hook gone already
     std::vector<INPUT> inputs = pastekeys::inputs(sequence);
     const auto count = static_cast<UINT>(inputs.size());
+    const bool overwritten = clipboardChanged();
+    if (overwritten || !isForeground(target)) {
+        if (watched)
+            guard->went(0);
+        return {.error = overwritten ? DWORD{ERROR_REVISION_MISMATCH} : DWORD{ERROR_INVALID_WINDOW_HANDLE}};
+    }
     ::SetLastError(ERROR_SUCCESS);
     const UINT sent = send(count, inputs.data(), sizeof(INPUT));
     const DWORD error = sent == count ? ERROR_SUCCESS : ::GetLastError();
@@ -188,6 +199,8 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send)
     if (::GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_READONLY)
         return result;
     DWORD_PTR ignored = 0;
+    if (clipboardChanged())
+        return {.error = ERROR_REVISION_MISMATCH};
     if (isForeground(target) && ::SendMessageTimeoutW(info.hwndFocus, WM_PASTE, 0, 0,
             SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &ignored))
         result.method = Result::Method::EditMessage;

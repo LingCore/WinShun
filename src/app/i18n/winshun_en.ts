@@ -13899,6 +13899,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Copied. Automatic paste failed; press Ctrl+V to paste.</translation>
     </message>
     <message>
+        <source>剪贴板已有新内容，已取消自动粘贴</source>
+        <translation>The clipboard has new content. Automatic paste was cancelled.</translation>
+    </message>
+    <message>
         <source>这一条还没有内容，可以先复制内容，或打开剪贴板面板查看</source>
         <translation>This slot is empty. Copy something first, or open clipboard history to check.</translation>
     </message>

@@ -522,12 +522,19 @@ int wmain(int argc, wchar_t** argv)
                 return ERROR_INVALID_PARAMETER;
             return ws::service::runDialogNav(reinterpret_cast<HWND>(window), argv[3], argc == 5 ? argv[4] : L"");
         }
-        if (option == L"--paste-keys" && argc == 3) {
+        if (option == L"--paste-keys" && (argc == 3 || argc == 4)) {
             wchar_t* end = nullptr;
             const auto window = std::wcstoull(argv[2], &end, 10);
             if (!window || !end || *end)
                 return ERROR_INVALID_PARAMETER;
-            return ws::service::runPaste(reinterpret_cast<HWND>(window));
+            std::optional<DWORD> expectedClipboard;
+            if (argc == 4) {
+                const auto sequence = std::wcstoull(argv[3], &end, 10);
+                if (end == argv[3] || *end || sequence > MAXDWORD)
+                    return ERROR_INVALID_PARAMETER;
+                expectedClipboard = static_cast<DWORD>(sequence);
+            }
+            return ws::service::runPaste(reinterpret_cast<HWND>(window), expectedClipboard);
         }
         if (option == L"--capture-surface" && argc == 5) {
             wchar_t* end = nullptr;

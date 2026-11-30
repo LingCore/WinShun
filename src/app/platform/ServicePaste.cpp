@@ -26,7 +26,7 @@ Channel connect()
 }
 } // namespace
 
-Result paste(HWND window)
+Result paste(HWND window, std::optional<DWORD> expectedClipboard)
 {
     Channel channel = connect();
     Writer hello;
@@ -39,10 +39,13 @@ Result paste(HWND window)
     if (!channel.valid() || !channel.write(hello.finish(Type::Hello), kTimeout) || !channel.read(type, payload, kTimeout)
         || type != Type::HelloOk || !decode(payload, ok) || ok.major != kMajor)
         return {.outcome = Outcome::NoService};
-    if (!(ok.capabilities & kCapabilityPasteRelay))
+    if (!(ok.capabilities & kCapabilityPasteRelay)
+        || (expectedClipboard && !(ok.capabilities & kCapabilityPasteSequence)))
         return {.outcome = Outcome::NotOffered};
     Writer request;
     request.u64(reinterpret_cast<std::uintptr_t>(window));
+    if (expectedClipboard)
+        request.u32(*expectedClipboard);
     if (!channel.write(request.finish(Type::OpenPaste), kTimeout) || !channel.read(type, payload, kPasteTimeout))
         return {.outcome = Outcome::Failed, .error = ERROR_TIMEOUT};
     if (type == Type::PasteDone)

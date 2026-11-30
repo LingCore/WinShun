@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -69,6 +70,7 @@ struct Result {
     explicit operator bool() const noexcept { return method != Method::None; }
 };
 using InputSender = decltype(&::SendInput);
-Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput);
+Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput,
+    std::optional<DWORD> expectedClipboard = std::nullopt);
 
 } // namespace ws::paste

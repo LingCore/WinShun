@@ -154,13 +154,13 @@ private slots:
     {
         ClipboardWatcher watcher({}, {});
         std::atomic<int> result = -1;
-        watcher.write({}, [&](bool ok) { result = ok ? 1 : 0; });
+        watcher.write({}, [&](auto sequence) { result = sequence ? 1 : 0; });
         // An empty write is rejected before OpenClipboard, leaving every format intact.
         QTRY_COMPARE_WITH_TIMEOUT(result.load(), 0, 2000);
         QVERIFY(!watcher.listening());
         QTRY_VERIFY_WITH_TIMEOUT(!watcher.running(), 3000);
         result = -1;
-        watcher.write({}, [&](bool ok) { result = ok ? 1 : 0; });
+        watcher.write({}, [&](auto sequence) { result = sequence ? 1 : 0; });
         QTRY_COMPARE_WITH_TIMEOUT(result.load(), 0, 2000);
         QTRY_VERIFY_WITH_TIMEOUT(!watcher.running(), 3000);
     }

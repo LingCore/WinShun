@@ -69,7 +69,8 @@ constexpr std::uint16_t kMajor = 1; // different on the two ends: they cannot ta
 // read only (OpenBulkRead::ring, BulkRingReady, BulkRing, BulkRingFree):
 // through the pipe each byte is copied several times in the kernel, which
 // took the service's thread about 1.2 ns a byte (half the speed of the disk).
-constexpr std::uint16_t kMinor = 10;
+// Minor 11: the paste relay can verify the clipboard sequence in the input session.
+constexpr std::uint16_t kMinor = 11;
 constexpr std::uint16_t kMinorSizes = 2;
 constexpr std::uint16_t kMinorCreated = 3;
 constexpr std::uint16_t kMinorBulkRing = 10;
@@ -82,6 +83,7 @@ constexpr std::uint32_t kCapabilityHotkeyRelay = 32; // minor 6: the key listene
 constexpr std::uint32_t kCapabilityPasteRelay = 64; // minor 7: presses the paste keys in an administrator's window (#277)
 constexpr std::uint32_t kCapabilityDialogNavName = 128; // minor 8: OpenDialogNav takes a file's name too (#353)
 constexpr std::uint32_t kCapabilityCaptureSurface = 256; // minor 9: Band-2 DWM mirror surface for capture over full-screen Store apps
+constexpr std::uint32_t kCapabilityPasteSequence = 512; // minor 11: optional sequence on OpenPaste
 constexpr std::size_t kMaxBulkWants = 4u << 20; // files one bulk session may ask about
 constexpr wchar_t kPipeName[] = L"WinShun.Volumes"; // one service for the whole machine
 constexpr wchar_t kPipeEnvironment[] = L"WINSHUN_PIPE"; // another pipe's name, for tests (--console --pipe)
@@ -129,7 +131,7 @@ enum class Type : std::uint16_t {
     OpenClipboardDisplay = 85, // { u64 caller HWND, string private pipe name }; own protected WinShun.exe only
     ClipboardDisplayReady = 86, // u32 child PID; the connection leases the display process
     ClipboardDisplayPing = 87, // empty request/reply
-    OpenPaste = 88, // u64 window HWND: press its paste keys there, a higher-integrity window in front (#277)
+    OpenPaste = 88, // u64 window HWND, optional u32 clipboard sequence: press paste keys in a higher-integrity window
     PasteDone = 89, // empty reply: the helper pressed them (else Error)
     OpenCaptureSurface = 90, // { u32 pluginPid, u64 fullScreenHwnd, string private pipe name }; protected service + own UI only
     CaptureSurfaceReady = 91, // u32 child PID; connection owns the Band-2 mirror's lifetime

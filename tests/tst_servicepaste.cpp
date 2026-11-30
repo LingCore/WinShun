@@ -113,9 +113,13 @@ private slots:
 
         // The one in front: pressed. The harness's window says what it got.
         QVERIFY(::GetAncestor(::GetForegroundWindow(), GA_ROOT) == front);
+        const DWORD sequence = ::GetClipboardSequenceNumber();
+        result = servicepaste::paste(front, sequence ^ 1u);
+        QCOMPARE(result.outcome, servicepaste::Outcome::Failed);
+        QCOMPARE(result.error, DWORD{ERROR_REVISION_MISMATCH});
         QElapsedTimer timer;
         timer.start();
-        result = servicepaste::paste(front);
+        result = servicepaste::paste(front, sequence);
         qInfo("paste through the service: %s, error %lu, %lld ms", servicepaste::name(result.outcome), result.error,
             timer.elapsed());
         QCOMPARE(result.outcome, servicepaste::Outcome::Pasted);
