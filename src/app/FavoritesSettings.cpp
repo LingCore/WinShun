@@ -28,6 +28,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <thread>
 #include <utility>
 
@@ -38,6 +39,19 @@ namespace ws {
 namespace {
 
 constexpr qint64 kMaxFile = 16 << 20;
+
+struct SystemLocation {
+    QStringView key;
+    const char* label;
+    QStringView glyph;
+};
+
+// The keys of the virtual folders already in places.txt. They open through
+// the same catalog in the search box, favorites and Explorer's shortcut menu.
+constexpr SystemLocation kSystemLocations[] {
+    {u"winshun/this-pc", QT_TRANSLATE_NOOP("ws::FavoritesSettings", "此电脑"), u"ph:desktop"},
+    {u"winshun/recycle-bin", QT_TRANSLATE_NOOP("ws::FavoritesSettings", "回收站"), u"ph:trash"}
+};
 
 QString kindName(Favorite::Kind kind)
 {
@@ -623,6 +637,25 @@ void FavoritesSettings::addFile()
     const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
     if (const QString path = shell::pickFile(owner, tr("选择要收藏的文件"), {{tr("所有文件"), u"*.*"_s}}); !path.isEmpty())
         addPicked({path});
+}
+
+QVariantList FavoritesSettings::systemLocations() const
+{
+    QVariantList choices;
+    for (const auto& location : kSystemLocations) {
+        choices.append(QVariantMap {{u"key"_s, location.key.toString()}, {u"name"_s, tr(location.label)},
+            {u"glyph"_s, location.glyph.toString()}, {u"added"_s, m_store && m_store->contains(placePath(location.key.toString()))}});
+    }
+    return choices;
+}
+
+void FavoritesSettings::addSystemLocation(const QString& key)
+{
+    const auto location = std::ranges::find(kSystemLocations, QStringView(key), &SystemLocation::key);
+    if (!m_store || location == std::end(kSystemLocations))
+        return;
+    const bool added = m_store->add({Favorite::Kind::Place, placePath(key), tr(location->label), {}});
+    setMessage(added ? tr("已添加 %n 项", "", 1) : tr("它已经在收藏夹里了"));
 }
 
 void FavoritesSettings::addPaths(const QVariantList& urls)

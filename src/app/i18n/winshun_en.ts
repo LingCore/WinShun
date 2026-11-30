@@ -2909,12 +2909,20 @@
         <translation>Apps</translation>
     </message>
     <message>
-        <source>系统设置</source>
-        <translation>System settings</translation>
+        <source>系统位置</source>
+        <translation>System locations</translation>
     </message>
     <message>
         <source>全部类型</source>
         <translation>All types</translation>
+    </message>
+    <message>
+        <source>添加系统位置</source>
+        <translation>Add system location</translation>
+    </message>
+    <message>
+        <source>%1（已收藏）</source>
+        <translation>%1 (already added)</translation>
     </message>
     <message>
         <source>、</source>
@@ -10717,8 +10725,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Apps</translation>
     </message>
     <message>
-        <source>系统设置</source>
-        <translation>System settings</translation>
+        <source>系统位置</source>
+        <translation>System locations</translation>
     </message>
     <message>
         <source>收藏夹显示方式</source>
@@ -14526,6 +14534,14 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::FavoritesSettings</name>
+    <message>
+        <source>此电脑</source>
+        <translation>This PC</translation>
+    </message>
+    <message>
+        <source>回收站</source>
+        <translation>Recycle Bin</translation>
+    </message>
     <message>
         <source>图标读不了，请重新选择或恢复自动提取</source>
         <translation>Cannot read this icon. Choose another or use automatic extraction.</translation>

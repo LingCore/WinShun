@@ -4587,6 +4587,95 @@ int runSettings(const QStringList& args)
         return finish(window, okay);
     }
 
+    if (args.contains(u"--favorite-system-locations"_s)) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(favoritesPage)), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 3);
+        SystemCatalog places;
+        const auto catalog = std::make_shared<const PlaceList>(loadPlaces({}));
+        places.setPlaces(catalog);
+        editor->favorites()->setCatalogs(nullptr, &places);
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        const auto click = [&](const QString& name) {
+            auto* button = named(name);
+            return button && button->isVisible() && button->isEnabled() && QMetaObject::invokeMethod(button, "clicked");
+        };
+        const auto check = [](bool okay, const char* why) {
+            if (!okay)
+                qWarning("favorite system locations: %s", why);
+            return okay;
+        };
+        const QString toggle = u"addFavoriteSystemLocation"_s;
+        const QString first = u"winshun/this-pc"_s;
+        const QString second = u"winshun/recycle-bin"_s;
+        const QString prefix = u"favoriteSystemLocation-"_s;
+        const qsizetype before = favorites.items().size();
+        bool okay = check(click(toggle), "could not open the chooser");
+        settle(window, 3);
+        const auto inView = [&](const QString& key) {
+            auto* button = named(prefix + key);
+            if (!button)
+                return false;
+            const QRectF rect = button->mapRectToScene(QRectF(QPointF(), button->size()));
+            return rect.top() >= 0 && rect.bottom() <= window->height();
+        };
+        okay = check(inView(first) && inView(second), "the choices did not scroll fully into view") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-system-locations.png"_s)) && okay;
+        for (const QString& key : {first, second}) {
+            okay = check(click(prefix + key), "could not choose a system location") && okay;
+            settle(window, 3);
+            const qsizetype at = favorites.indexOf(placePath(key));
+            const auto* button = named(prefix + key);
+            okay = check(at >= 0 && favorites.items()[at].kind == Favorite::Kind::Place && button && !button->isEnabled(),
+                "the location was not saved as a system favorite or still allows duplicates") && okay;
+        }
+
+        editor->favorites()->addSystemLocation(first);
+        editor->favorites()->addSystemLocation(u"winshun/startup-folder"_s);
+        okay = check(favorites.items().size() == before + 2, "a duplicate or unsupported place was added") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-system-locations-added.png"_s)) && okay;
+        {
+            Favorites reloaded(favoritesDir.filePath(u"favorites.json"_s));
+            reloaded.load();
+            FolderMenu menu(nullptr, &reloaded);
+            menu.setCatalogs(nullptr, &places);
+            menu.setGroups(true, false, false);
+            menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+            menu.previewMenu();
+            for (const QString& key : {first, second}) {
+                const qsizetype at = reloaded.indexOf(placePath(key));
+                const auto place = std::ranges::find(*catalog, key, &PlaceInfo::key);
+                okay = check(at >= 0 && place != catalog->end(), "the saved favorite or its system catalog target is missing") && okay;
+                if (at < 0 || place == catalog->end())
+                    continue;
+                const QString name = reloaded.items()[at].name;
+                const auto findRow = [&](const QVariantList& rows) {
+                    return std::ranges::any_of(rows, [&](const QVariant& value) {
+                        const auto row = value.toMap();
+                        return row.value(u"text"_s).toString() == name && row.value(u"tooltip"_s).toString() == place->command;
+                    });
+                };
+                okay = check(findRow(menu.entries()), "the folder menu did not list the saved favorite and its target") && okay;
+                PIDLIST_ABSOLUTE parsed = nullptr;
+                const HRESULT result = ::SHParseDisplayName(reinterpret_cast<LPCWSTR>(place->command.utf16()), nullptr, &parsed, 0, nullptr);
+                okay = check(SUCCEEDED(result) && parsed, "Windows did not resolve the shell location") && okay;
+                ::CoTaskMemFree(parsed);
+                menu.setFavoriteKinds({true, true, true, false, true});
+                menu.previewMenu();
+                okay = check(!findRow(menu.entries()), "the folder menu ignored its system locations filter") && okay;
+                menu.setFavoriteKinds({});
+                menu.previewMenu();
+            }
+        }
+        editor->favorites()->remove(static_cast<int>(favorites.indexOf(placePath(first))));
+        settle(window, 3);
+        auto* released = named(prefix + first);
+        okay = check(released && released->isEnabled(), "a removed location did not become available again") && okay;
+        okay = check(click(toggle), "could not close the chooser") && okay;
+        say(u"favorite system locations: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
     // Every page, every tab: the window as tall as the page, so the
     // picture has all of it.
     bool saved = true;

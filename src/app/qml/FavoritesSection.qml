@@ -16,6 +16,7 @@ SettingsSection {
 
     required property FavoritesSettings favorites
     required property SettingsEditor editor
+    signal revealChoices(Item choices)
     readonly property alias dropPieRow: dropPieRow
     property int editing: -1 // the row whose form is open; -1: none
     // What was typed in the open form and not saved, {path, name, keyword}:
@@ -23,6 +24,7 @@ SettingsSection {
     property var draft: null
     property bool addingCommand: false
     property bool addingKeys: false // a shortcut: keys pressed by its keyword
+    property bool addingSystemLocation: false
     // A shortcut's keys being recorded (FavoriteForm): the settings window
     // takes the keyboard's keys, Win+… too (SettingsEditor.recordingHotkey).
     readonly property bool recordingKeys: Window.activeFocusItem?.objectName === "favoriteKeysRecorder"
@@ -34,6 +36,7 @@ SettingsSection {
     // The page opened for a favorite (a row's 编辑收藏 in the launcher): its form open.
     function edit(path) {
         draft = null
+        addingSystemLocation = false
         editing = favorites.indexOf(path)
     }
 
@@ -100,7 +103,14 @@ SettingsSection {
 
     note: qsTr("什么都不输入时，收藏排在最前；只输入关键词再按 Enter 就打开。在搜索结果上右键可以加入收藏，也可以把文件或文件夹拖到这里。")
 
-    onVisibleChanged: if (!visible) { editing = -1; addingCommand = false; addingKeys = false; draft = null; favorites.clearMessage() }
+    onVisibleChanged: if (!visible) {
+        editing = -1
+        addingCommand = false
+        addingKeys = false
+        addingSystemLocation = false
+        draft = null
+        favorites.clearMessage()
+    }
 
     // The drop pie (DropPie): the key under Esc, with files held or dragged,
     // brings up the folders here round the pointer, eight to a page.
@@ -138,7 +148,7 @@ SettingsSection {
             if (section.editor.folderMenuFavoriteFolders) kinds.push(qsTr("文件夹"))
             if (section.editor.folderMenuFavoriteFiles) kinds.push(qsTr("文件"))
             if (section.editor.folderMenuFavoriteApps) kinds.push(qsTr("应用"))
-            if (section.editor.folderMenuFavoritePlaces) kinds.push(qsTr("系统设置"))
+            if (section.editor.folderMenuFavoritePlaces) kinds.push(qsTr("系统位置"))
             if (section.editor.folderMenuFavoriteCommands) kinds.push(qsTr("命令和插件功能"))
             const shown = kinds.length === 5 ? qsTr("全部类型") : kinds.join(qsTr("、"))
             return qsTr("%1 · 显示：%2").arg(mode).arg(shown)
@@ -217,6 +227,7 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingKeys = false
+                    section.addingSystemLocation = false
                     section.addingCommand = !section.addingCommand
                 }
             }
@@ -229,7 +240,43 @@ SettingsSection {
                     section.editing = -1
                     section.draft = null
                     section.addingCommand = false
+                    section.addingSystemLocation = false
                     section.addingKeys = !section.addingKeys
+                }
+            }
+            FlatButton {
+                objectName: "addFavoriteSystemLocation"
+                dpr: section.dpr
+                text: qsTr("添加系统位置")
+                glyph: "ph:desktop"
+                trailingGlyph: section.addingSystemLocation ? "\uE70E" : "\uE70D"
+                onClicked: {
+                    section.editing = -1
+                    section.draft = null
+                    section.addingCommand = false
+                    section.addingKeys = false
+                    section.addingSystemLocation = !section.addingSystemLocation
+                }
+            }
+        }, Flow {
+            id: locationChoices
+            visible: section.addingSystemLocation
+            width: parent.width
+            spacing: 8
+            bottomPadding: 8
+            onPositioningComplete: if (visible) Qt.callLater(section.revealLocationChoices)
+
+            Repeater {
+                model: section.addingSystemLocation ? section.favorites.systemLocations.length : 0
+                delegate: FlatButton {
+                    required property int index
+                    readonly property var location: section.favorites.systemLocations[index]
+                    objectName: "favoriteSystemLocation-" + location.key
+                    dpr: section.dpr
+                    text: location.added ? qsTr("%1（已收藏）").arg(location.name) : location.name
+                    glyph: location.glyph
+                    enabled: !location.added
+                    onClicked: section.favorites.addSystemLocation(location.key)
                 }
             }
         }, Loader {
@@ -559,6 +606,7 @@ SettingsSection {
                                 onClicked: {
                                     section.addingCommand = false
                                     section.addingKeys = false
+                                    section.addingSystemLocation = false
                                     section.draft = null
                                     section.editing = favRow.index
                                 }
@@ -611,5 +659,12 @@ SettingsSection {
                 }
             }
         }]
+    }
+
+    function revealLocationChoices() {
+        if (locationChoices.visible) {
+            locationChoices.parent.forceLayout()
+            revealChoices(locationChoices)
+        }
     }
 }

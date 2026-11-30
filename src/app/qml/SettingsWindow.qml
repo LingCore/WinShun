@@ -7127,7 +7127,7 @@ Window {
                                 { title: qsTr("文件夹"), setting: "folderMenuFavoriteFolders" },
                                 { title: qsTr("文件"), setting: "folderMenuFavoriteFiles" },
                                 { title: qsTr("应用"), setting: "folderMenuFavoriteApps" },
-                                { title: qsTr("系统设置"), setting: "folderMenuFavoritePlaces" },
+                                { title: qsTr("系统位置"), setting: "folderMenuFavoritePlaces" },
                                 { title: qsTr("命令和插件功能"), setting: "folderMenuFavoriteCommands" }
                             ]
                             delegate: ScopeTabs {
@@ -7630,6 +7630,10 @@ Window {
                 width: parent.width
                 favorites: window.editor.favorites
                 editor: window.editor
+                onRevealChoices: (choices) => {
+                    window.layoutNow()
+                    window.revealRow(choices)
+                }
             }
             // </page favorites>
                 } }

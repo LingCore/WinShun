@@ -29,6 +29,7 @@ class FavoritesSettings : public QObject {
     // shownPath, missing, modifiedText, sizeText; a command's command, …, and
     // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(QVariantList systemLocations READ systemLocations NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged FINAL) // what came of the last add, import or export
     // GitHub #397: the column they are sorted by ("name", "modified", "type",
     // "size"; "" none, by hand), which way, and whether the order from
@@ -47,6 +48,7 @@ public:
     void setPluginNames(std::function<QString(const QString& pluginId)> names);
 
     QVariantList items() const { return m_items; }
+    QVariantList systemLocations() const;
     QString message() const { return m_message; }
     QString sort() const;
     bool sortDescending() const;
@@ -80,6 +82,7 @@ public:
     Q_INVOKABLE bool move(int from, int to);
     Q_INVOKABLE void addFolder(); // asks for it
     Q_INVOKABLE void addFile();
+    Q_INVOKABLE void addSystemLocation(const QString& key);
     Q_INVOKABLE void addPaths(const QVariantList& urls); // dropped on the page: "file:///D:/x" or paths
     Q_INVOKABLE void repick(int index); // one that is gone: where it is now
     Q_INVOKABLE void open(int index);
