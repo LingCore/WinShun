@@ -36,6 +36,9 @@ struct Recommended {
 
 std::span<const Recommended> recommended();
 const Recommended* findRecommended(std::string_view id);
+// A file of the user's own that is a translation model by its name
+// (Tencent's HY-MT, Hunyuan-MT): translation, and no chat page.
+bool translationOnlyName(std::string_view name);
 
 // What a model file says about itself.
 struct ModelInfo {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <limits>
@@ -167,6 +168,13 @@ const Recommended* findRecommended(std::string_view id)
 {
     const auto it = std::ranges::find(kRecommended, id, &Recommended::id);
     return it == kRecommended.end() ? nullptr : &*it;
+}
+
+bool translationOnlyName(std::string_view name)
+{
+    std::string lower(name);
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.find("hy-mt") != std::string::npos || lower.find("hunyuan-mt") != std::string::npos;
 }
 
 ModelInfo readModel(const std::filesystem::path& file, bool chinese)

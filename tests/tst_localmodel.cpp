@@ -431,6 +431,12 @@ private slots:
             }
             if (key == "port")
                 QCOMPARE(s["default"].toInt(), static_cast<long long>(lm::kDefaultPort));
+            // A file of one's own is asked for only when that is the choice.
+            if (key == "modelFile" || key == "embedFile") {
+                const Json::Array& when = s["showWhen"][key == "modelFile" ? "model" : "embedModel"].toArray();
+                QCOMPARE(when.size(), std::size_t(1));
+                QCOMPARE(when.front().toString(), std::string("file"));
+            }
         }
         for (const int kind : {0, 1}) {
             const lm::Recommended* r = lm::findRecommended(fallback[kind]);
@@ -454,6 +460,13 @@ private slots:
             QCOMPARE(choices[kind], expected[kind]);
         }
         QVERIFY(!lm::findRecommended("file"));
+        // The translation models offer no chat page: the recommended one by
+        // the catalog, one's own by its name.
+        QVERIFY(lm::findRecommended("hy-mt1.5-1.8b")->translationOnly);
+        QVERIFY(!lm::findRecommended("qwen3.5-2b")->translationOnly);
+        QVERIFY(lm::translationOnlyName("HY-MT1.5-7B-Q4_K_M"));
+        QVERIFY(lm::translationOnlyName("hunyuan-mt-7b"));
+        QVERIFY(!lm::translationOnlyName("qwen3.5-2b-instruct"));
     }
 
     void launchArguments()

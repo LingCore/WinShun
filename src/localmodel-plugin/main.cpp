@@ -13,6 +13,10 @@
 // loaded when a request comes and let go of after some idle minutes; the
 // plugin's own process stays small while it waits.
 //
+// Its card says what it is for and offers what can be done with it now:
+// chat with the model in the browser (llama.cpp's own page), copy the
+// address for another program; 翻译 and 按意思找 offer it on their cards.
+//
 // Threads: serve() (requests from Win顺), the ticker (the card, the port,
 // letting an idle model go), the relay's (one per connection), a download,
 // a "Retry" load. The relay is opened and closed by the ticker alone.
@@ -186,6 +190,17 @@ protected:
             loadInBackground();
             return {winshun::effect::keep()};
         }
+        // The card's 和它对话 and 复制接口地址 (the rows have their own link and copy).
+        if (a.trigger == "status" && what == "chat")
+            return {winshun::effect::openUrl(address())};
+        if (a.trigger == "status" && what == "copy") {
+            {
+                const std::lock_guard lock(m_mutex);
+                m_copiedAt = std::chrono::steady_clock::now(); // the button says 已复制 for a moment
+            }
+            wake();
+            return {winshun::effect::copy(address() + "v1")};
+        }
         return winshun::Plugin::action(a);
     }
 
@@ -200,6 +215,7 @@ private:
     struct Snapshot {
         Line line;
         bool usable[2] = {};
+        bool talks = false; // the chat model can chat (not a translation model)
         bool canDownload[2] = {};
         std::string name[2]; // the recommended model chosen, when it is one
         std::string size[2];
@@ -218,6 +234,13 @@ private:
     };
 
     lm::Engine& engine(Role role) { return role == Embed ? m_embed : m_chat; }
+
+    // "http://127.0.0.1:39281/": the chat page; the API is under v1.
+    std::string address()
+    {
+        const std::lock_guard lock(m_mutex);
+        return "http://127.0.0.1:" + std::to_string(m_listening ? m_listening : m_options.port) + "/";
+    }
 
     // The embedding model is spoken of (on the card, in the errors) once
     // something asked for it: who only translates is not told about a
@@ -277,10 +300,16 @@ private:
                                .withIcon("ph:x-circle"));
         if (s.usable[Chat]) {
             const std::string address = "http://127.0.0.1:" + std::to_string(s.port) + "/";
-            rows.push_back(Item("chat", zh ? "在浏览器里和模型对话" : "Chat with the model in the browser",
-                address + (zh ? " · llama.cpp 自带的对话页，只在本机" : " · llama.cpp's own chat page, on this computer only"))
-                               .withIcon("ph:chat-circle-text")
-                               .withUrl(address));
+            if (s.talks)
+                rows.push_back(Item("chat", zh ? "在浏览器里和模型对话" : "Chat with the model in the browser",
+                    address + (zh ? " · llama.cpp 自带的对话页，只在本机" : " · llama.cpp's own chat page, on this computer only"))
+                                   .withIcon("ph:chat-circle-text")
+                                   .withUrl(address));
+            rows.push_back(Item("copy", zh ? "复制接口地址 " + address + "v1" : "Copy the API address " + address + "v1",
+                zh ? "给别的软件用：OpenAI 兼容，模型名随意，不用密钥；只有本机能连 · Enter 复制"
+                   : "For other programs: OpenAI-compatible, any model name, no key; this computer only · Enter copies")
+                               .withIcon("ph:copy")
+                               .withCopy(address + "v1"));
             if (links)
                 rows.push_back(Item("translate", zh ? "让“翻译”用本地模型" : "Let Translate use the local model",
                     zh ? "打开“翻译”的设置，把翻译服务选成“本地模型（离线）”"
@@ -472,8 +501,13 @@ private:
             return {zh ? "嵌入模型 " + model + " 就绪" : "embedding model " + model + " ready", -1, "ok", {}};
         if (!alone)
             return {zh ? "就绪：" + model + "，用到时才加载" : "Ready: " + model + ", loaded when needed", -1, "ok", {}};
-        return {zh ? "就绪：" + model + "，用到时才加载。把“翻译”的服务选成“本地模型”即可离线翻译"
-                   : "Ready: " + model + ", loaded when needed. Set Translate's service to Local model to translate offline",
+        // What it is for, where the user is (the buttons: 和它对话, 复制接口地址).
+        if (!s.talks)
+            return {zh ? "就绪：" + model + "（只会翻译），用到时才加载。“翻译”的服务选“本地模型”即可离线翻译"
+                       : "Ready: " + model + " (translation only), loaded when needed. Set Translate's service to Local model to translate offline",
+                -1, "ok", {}};
+        return {zh ? "就绪：" + model + "，用到时才加载。“翻译”的服务选“本地模型”即可离线翻译，也可以和它对话"
+                   : "Ready: " + model + ", loaded when needed. Set Translate's service to Local model to translate offline, or chat with it",
             -1, "ok", {}};
     }
 
@@ -484,6 +518,7 @@ private:
         std::string relayError, unusable[2], unusableCode[2];
         int port = 0;
         bool zh = true;
+        bool copied = false;
         {
             const std::lock_guard lock(m_mutex);
             o = m_options;
@@ -495,6 +530,7 @@ private:
             }
             port = m_listening ? m_listening : o.port;
             zh = m_chinese;
+            copied = std::chrono::steady_clock::now() - m_copiedAt < 3s;
         }
         Snapshot s;
         s.port = port;
@@ -507,6 +543,9 @@ private:
                 s.canDownload[role] = !s.usable[role] && !d.running; // one download at a time
             }
         }
+        // A translation model (HY-MT) is offered for nothing else: no chat page.
+        const lm::Recommended* chatModel = lm::findRecommended(o.model[Chat]);
+        s.talks = s.usable[Chat] && !(chatModel ? chatModel->translationOnly : lm::translationOnlyName(engine(Chat).alias()));
         Line& line = s.line;
         if (!relayError.empty()) {
             line = {relayError, -1, "error", {}};
@@ -540,6 +579,19 @@ private:
                 if (std::ranges::find(line.actions, action.first, &std::pair<std::string, std::string>::first) == line.actions.end())
                     line.actions.push_back(action);
             }
+        }
+        // Then what can be done with a model that is there, while the card has
+        // room (two buttons): talk to it, give its address to another program
+        // (Win顺 0.54.0 opens a card button's link; 0.57.0 copies: statusCopy).
+        if (s.usable[Chat] && line.tone != "error") {
+            const auto add = [&](const char* id, const std::string& title) {
+                if (line.actions.size() < 2)
+                    line.actions.push_back({id, title});
+            };
+            if (s.talks && capabilities()["statusLinks"].toBool())
+                add("chat", zh ? "和它对话" : "Chat with it");
+            if (capabilities()["statusCopy"].toBool())
+                add("copy", copied ? (zh ? "已复制" : "Copied") : (zh ? "复制接口地址" : "Copy API address"));
         }
         return s;
     }
@@ -740,6 +792,7 @@ private:
     DownloadState m_download;
     std::string m_relayError;
     int m_listening = 0; // the relay's port, 0 when it has none
+    std::chrono::steady_clock::time_point m_copiedAt {}; // the card's 复制接口地址 was clicked
     std::string m_unusable[2]; // why a model cannot be used (its engine's config)
     std::string m_unusableCode[2];
 
