@@ -812,8 +812,8 @@ Window {
         menu.popup(index, launcher.results.pathAt(index), launcher.menuItems(index), globalPos, fromKeyboard)
     }
 
-    function closeContextMenu(keepEditMenu = false) {
-        if (searchBar && !(keepEditMenu && searchBar.editMenuOpen)) searchBar.closeMenu()
+    function closeContextMenu(keepHeaderMenu = false) {
+        if (searchBar && !(keepHeaderMenu && (searchBar.editMenuOpen || searchBar.favoritesMenuOpen))) searchBar.closeMenu()
         if (contextMenu)
             contextMenu.dismiss()
         if (panelPage)
@@ -889,6 +889,8 @@ Window {
         } else {
             nameTip.dismiss()
             peekKeywords(false)
+            if (searchBar && searchBar.favoritesMenuOpen)
+                searchBar.closeMenu()
         }
     }
 
@@ -934,6 +936,7 @@ Window {
     }
 
     function handleKey(event) {
+        if (searchBar.favoritesKey(event)) { event.accepted = true; return }
         if (searchBar.menuKey(event)) { event.accepted = true; return }
         if (event.key !== Qt.Key_Control)
             peekKeywords(false) // a shortcut, or typing: no time to read them
@@ -1583,6 +1586,11 @@ Window {
                 frame: window.frame
                 dpr: window.dpr
                 onKeyPressed: (event) => window.handleKey(event)
+                onFavoritesRequested: {
+                    window.closeContextMenu()
+                    nameTip.dismiss()
+                    footer.sortMenuOpen = false
+                }
             }
 
             TypeStrip {

@@ -2091,6 +2091,50 @@ bool Launcher::hasFavorites() const
     return m_favorites && !m_favorites->items().isEmpty();
 }
 
+QVariantList Launcher::favoriteMenuItems() const
+{
+    QVariantList items;
+    if (!hasFavorites())
+        return items;
+    const auto apps = m_apps->apps();
+    const auto places = m_places->places();
+    const auto& favorites = m_favorites->items();
+    items.reserve(favorites.size());
+    for (const Favorite& favorite : favorites) {
+        const SearchResult row = favoriteResult(favorite, apps.get(), places.get());
+        const QString glyph = row.isDir ? u"ph:folder"_s : favorite.isFileOrFolder() ? u"ph:file"_s : u"ph:star"_s;
+        items.append(QVariantMap {{u"text"_s, row.name}, {u"icon"_s, ResultModel::iconFor(row)}, {u"glyph"_s, glyph},
+            {u"path"_s, favorite.path}, {u"action"_s, static_cast<int>(items.size())}});
+    }
+    return items;
+}
+
+void Launcher::openMenuFavorite(const QString& path)
+{
+    const qsizetype at = m_favorites ? m_favorites->indexOf(path) : -1;
+    if (at < 0)
+        return;
+    const Favorite& favorite = m_favorites->items()[at];
+    const auto apps = m_apps->apps();
+    const auto places = m_places->places();
+    SearchResults rows {favoriteResult(favorite, apps.get(), places.get())};
+    const SearchResult& row = rows.first();
+    if (row.missing && ((favorite.kind == Favorite::Kind::App && (!apps || apps->empty()))
+        || (favorite.kind == Favorite::Kind::Place && (!places || !windowsPlacesRead(*places))))) {
+        flash(tr("这一项暂不可用，请稍后重试"));
+        return;
+    }
+    fillPluginFavorites(rows);
+    // The search results own the second confirmation for these commands.
+    if (ws::powerCommandNeedsConfirm(row.target)) {
+        flash(tr("请在搜索框中搜索“%1”并二次确认执行").arg(row.name));
+        return;
+    }
+    if (row.isPlugin() && row.plugin && !row.plugin->setQuery.isEmpty())
+        setScope(All);
+    perform(row, Open, false, OpenSource::FavoritesMenu);
+}
+
 void Launcher::setSwitches(Switches* switches, const QString& stateFile)
 {
     if (m_switches)
@@ -6355,15 +6399,16 @@ void Launcher::clearSelection()
     m_results.setSelection({});
 }
 
-void Launcher::perform(const SearchResult& result, Action action, bool fileChecked)
+void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source)
 {
     const SearchResult r = result; // the model may change underneath us
+    const bool fromSearch = source == OpenSource::Search;
     m_adminNote.reset(); // set below for the row being run, taken by remember()
     // A path found for a program's words (GitHub #344): Enter hands it over.
-    if (action == Open && m_keyword && !m_keyword->suggest.isEmpty() && !r.isPlugin() && fileRow(r) && runWithPath(r))
+    if (fromSearch && action == Open && m_keyword && !m_keyword->suggest.isEmpty() && !r.isPlugin() && fileRow(r) && runWithPath(r))
         return;
     // A file or folder found for a command (commandFiles): Enter hands it over.
-    if (const auto files = action == Open && fileRow(r) ? commandFiles() : std::nullopt) {
+    if (const auto files = fromSearch && action == Open && fileRow(r) ? commandFiles() : std::nullopt) {
         const Favorite& command = files->command;
         remember(command.path, m_shownText);
         shell::runCustom(command.command, command.workingDirectory, r.path, reportFailure(command.name),
@@ -6439,7 +6484,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         return;
     }
     if (r.isPlace()) {
-        performPlace(r, action == RunAsUser ? Open : action);
+        performPlace(r, action == RunAsUser ? Open : action, fromSearch);
         return;
     }
     // 记住以管理员身份运行 (GitHub #313): Enter runs as it was last run from
@@ -6455,7 +6500,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         action = RunAsAdmin;
     }
     if (r.isApp()) {
-        performApp(r, action);
+        performApp(r, action, fromSearch);
         return;
     }
     const bool needsFile
@@ -6471,10 +6516,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // The user may just have started WSL elsewhere. Refresh and check the
         // actual file off the UI thread, including a slow first access to 9P.
         flash(tr("正在连接 WSL…"));
-        std::thread([guard = QPointer(this), r, action, key] {
+        std::thread([guard = QPointer(this), r, action, key, source] {
             const auto state = wsl::probe(r.path.toStdWString(), true);
             const bool exists = state == wsl::State::Running && QFileInfo::exists(r.path);
-            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists] {
+            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source] {
                 if (!guard)
                     return;
                 guard->m_wslOpening.remove(key);
@@ -6488,7 +6533,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
                 } else if (!exists) {
                     guard->flash(tr("“%1” 已不存在，或当前 Linux 用户没有访问权限").arg(r.name));
                 } else {
-                    guard->perform(r, action, true);
+                    guard->perform(r, action, true, source);
                 }
             });
         }).detach();
@@ -6500,10 +6545,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // half a minute (even seconds after it last answered), and a NAS just
         // started takes seconds. The probe and Windows at once; the action
         // once they answered.
-        checkServersThen({r.path}, [this, r, action](const ServerFound& found) {
+        checkServersThen({r.path}, [this, r, action, source](const ServerFound& found) {
             switch (found.value(r.path, share::Reach::Unreachable)) {
             case share::Reach::There:
-                perform(r, action, true);
+                perform(r, action, true, source);
                 break;
             case share::Reach::Missing:
                 forgetMissing(r, action);
@@ -6548,16 +6593,17 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     switch (action) {
     case Open:
     case RunAsAdmin:
-        remember(r.path, m_shownText);
+        remember(r.path, fromSearch ? m_shownText : QString());
         // Opened by typing in Explorer, a folder goes to that tab (GitHub #39).
         if (action == Open && r.where == SearchResult::Where::Line && r.line > 0 && !r.isDir)
             contentopen::open(r.path, r.line, reportFailure(r.name)); // at the matching line, in an editor that can
-        else if (openTerminalTypedIn(r, action == RunAsAdmin))
+        else if (fromSearch && openTerminalTypedIn(r, action == RunAsAdmin))
             ; // a terminal's program, typed in a folder: opened there (GitHub #430)
         else if (action != Open || !r.isDir || !m_folderOpener || !m_folderOpener(r.path))
             shell::open(r.path, action == RunAsAdmin, reportFailure(r.name));
-        markOpened(r);
-        if (action == Open && !m_pinned) { // back soon with the same words: tellPinHint
+        if (fromSearch)
+            markOpened(r);
+        if (fromSearch && action == Open && !m_pinned) { // back soon with the same words: tellPinHint
             m_lookedAt.start();
             m_lookedQuery = m_query;
         }
@@ -6614,7 +6660,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
 
 // An installed app opens through the shell (shell:AppsFolder\<id>), as the
 // Start menu opens it; its "location" is its program or install folder.
-void Launcher::performApp(const SearchResult& app, Action action)
+void Launcher::performApp(const SearchResult& app, Action action, bool fromSearch)
 {
     switch (action) {
     case Open:
@@ -6623,9 +6669,9 @@ void Launcher::performApp(const SearchResult& app, Action action)
             flash(tr("“%1”不能以管理员身份运行").arg(app.name));
             return;
         }
-        remember(app.path, m_shownText);
+        remember(app.path, fromSearch ? m_shownText : QString());
         // A terminal found while typing in a folder opens in that folder (terminalTypedIn).
-        if (!openTerminalTypedIn(app, action == RunAsAdmin))
+        if (!fromSearch || !openTerminalTypedIn(app, action == RunAsAdmin))
             shell::launchApp(app.path, action == RunAsAdmin, reportFailure(app.name));
         emit dismissRequested();
         break;
@@ -6674,9 +6720,9 @@ void Launcher::performApp(const SearchResult& app, Action action)
 // A place in Windows opens by its command, with the user's normal rights
 // (Settings and Control Panel ask for more themselves when they need it).
 // It has no file of its own to reveal or copy: copying takes the command.
-void Launcher::performPlace(const SearchResult& place, Action action)
+void Launcher::performPlace(const SearchResult& place, Action action, bool fromSearch)
 {
-    if (!place.switchId.isEmpty() && performSwitch(place, action))
+    if (fromSearch && !place.switchId.isEmpty() && performSwitch(place, action))
         return;
     const bool own = ws::isOwnCommand(place.target); // Win顺's settings, or a plugin's (GitHub #389, #390)
     if (own && (action == Alternate || action == Reveal))
@@ -6711,7 +6757,7 @@ void Launcher::performPlace(const SearchResult& place, Action action)
             });
             return;
         }
-        remember(place.path, m_shownText); // the next time the same words put it first
+        remember(place.path, fromSearch ? m_shownText : QString());
         if (own) {
             if (place.target == ws::kSettingsCommand)
                 openSettings();

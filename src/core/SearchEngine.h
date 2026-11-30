@@ -1,9 +1,11 @@
 #pragma once
 
+#include "AppCatalog.h"
 #include "ContentIndex.h"
 #include "Favorites.h"
 #include "History.h"
 #include "SearchTypes.h"
+#include "SystemCatalog.h"
 #include "WebShortcut.h"
 #include "WorkerPool.h"
 
@@ -21,12 +23,9 @@
 
 namespace ws {
 
-class AppCatalog;
-struct AppInfo;
 class DocExtractor;
 class IndexService;
 class RecentOnDisk;
-class SystemCatalog;
 
 // Runs searches on worker threads (name searches apart from content scans and
 // drive walks). Only the newest request matters: a new submit() cancels
@@ -427,6 +426,9 @@ private:
 // An installed app as a row of results: shown by its name, or (found by
 // one of its other names) by otherNames[otherName].
 SearchResult appResult(const AppInfo& app, bool recent = false, int otherName = -1);
+
+// A saved favorite as a result, without probing its file or folder.
+SearchResult favoriteResult(const Favorite& favorite, const AppList* apps, const PlaceList* places, QStringView typed = {});
 
 } // namespace ws
 

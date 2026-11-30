@@ -435,6 +435,31 @@ int ResultModel::indexOf(const QString& path) const
     return it == m_items.cend() ? -1 : static_cast<int>(it - m_items.cbegin());
 }
 
+QString ResultModel::iconFor(const SearchResult& r)
+{
+    if (!r.isWeb() && !r.isApp())
+        return FileIconProvider::iconUrl(r.path, r.isDir);
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    if (r.isWindow())
+        return r.target.isEmpty() ? FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E8A7"_s, dark)
+                                  : FileIconProvider::iconUrl(r.target, false);
+    if (r.isSettings())
+        return FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E713"_s, dark);
+    if (r.isCommand())
+        return FileIconProvider::commandIconUrl(r.target, r.workingDirectory, r.icon, dark);
+    if (r.isWeb())
+        return FileIconProvider::webIconUrl(r.icon.isEmpty() ? r.target : r.icon, dark);
+    if (r.isPlugin())
+        return FileIconProvider::pluginIconUrl(r.plugin->pluginId, r.plugin->icon, dark);
+    if (r.isPlace() && r.icon.startsWith(u"app:")) // the logo of Settings, of Windows Security
+        return FileIconProvider::appIconUrl(r.icon.mid(4), true, dark);
+    if (r.isPlace())
+        return FileIconProvider::placeIconUrl(r.icon, dark);
+    if (!isAppLaunchPath(r.path)) // a portable program (#505): its file's
+        return FileIconProvider::iconUrl(r.path, false);
+    return FileIconProvider::appIconUrl(appIdOf(r.path), r.isPackagedApp(), dark);
+}
+
 QVariant ResultModel::data(const QModelIndex& index, int role) const
 {
     const SearchResult* r = at(index.row());
@@ -496,28 +521,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case IsDirRole:
         return r->isDir;
     case IconRole:
-        if (r->isWeb() || r->isApp()) {
-            const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-            if (r->isWindow())
-                return r->target.isEmpty() ? FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E8A7"_s, dark)
-                                          : FileIconProvider::iconUrl(r->target, false);
-            if (r->isSettings())
-                return FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E713"_s, dark);
-            if (r->isCommand())
-                return FileIconProvider::commandIconUrl(r->target, r->workingDirectory, r->icon, dark);
-            if (r->isWeb())
-                return FileIconProvider::webIconUrl(r->icon.isEmpty() ? r->target : r->icon, dark);
-            if (r->isPlugin())
-                return FileIconProvider::pluginIconUrl(r->plugin->pluginId, r->plugin->icon, dark);
-            if (r->isPlace() && r->icon.startsWith(u"app:")) // the logo of Settings, of Windows Security
-                return FileIconProvider::appIconUrl(r->icon.mid(4), true, dark);
-            if (r->isPlace())
-                return FileIconProvider::placeIconUrl(r->icon, dark);
-            if (!isAppLaunchPath(r->path)) // a portable program (#505): its file's
-                return FileIconProvider::iconUrl(r->path, false);
-            return FileIconProvider::appIconUrl(appIdOf(r->path), r->isPackagedApp(), dark);
-        }
-        return FileIconProvider::iconUrl(r->path, r->isDir);
+        return iconFor(*r);
     case ThumbnailRole:
         if (!m_thumbnails && r->clipId <= 0)
             return QString();

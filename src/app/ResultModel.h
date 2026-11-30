@@ -43,6 +43,8 @@ class ResultModel : public QAbstractListModel {
     Q_PROPERTY(int elsewhereRow READ elsewhereRow NOTIFY elsewhereRowChanged FINAL)
 
 public:
+    static QString iconFor(const SearchResult& result);
+
     enum Role {
         NameRole = Qt::UserRole + 1,
         NameHtmlRole,

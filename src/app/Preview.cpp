@@ -7577,7 +7577,121 @@ bool checkSearchFolderMenu(QQuickWindow* window, Launcher& launcher, IndexServic
     return passed;
 }
 
-enum class SearchHeaderProbe { Logo, EditMenu, Folder };
+bool checkSearchFavoritesMenu(QQuickWindow* window, Launcher& launcher, const QTemporaryDir& temporary,
+    const QDir& output)
+{
+    const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+    auto* button = named(u"searchFavoritesButton"_s);
+    auto* field = named(u"searchField"_s);
+    if (!button || !field || button->isVisible())
+        return false;
+
+    const QString target = QDir::toNativeSeparators(temporary.filePath(u"Favorite target"_s));
+    if (!QDir().mkpath(target))
+        return false;
+
+    Favorites favorites(temporary.filePath(u"favorites-menu.json"_s));
+    FavoriteList items;
+    for (int i = 0; i < 80; ++i) {
+        Favorite favorite = favoriteForPath(temporary.filePath(u"folder-%1"_s.arg(i)), true);
+        favorite.name = i == 0 ? u"Project & plans <draft>"_s : u"Favorite folder %1"_s.arg(i);
+        items.append(std::move(favorite));
+    }
+    items.append(favoriteForPath(target, true));
+    if (favorites.addAll(items) != items.size())
+        return false;
+    launcher.setFavorites(&favorites);
+    const auto clearFavorites = qScopeGuard([&] { launcher.setFavorites(nullptr); });
+    QString opened;
+    launcher.setFolderOpener([&opened](const QString& folder) { opened = folder; return true; });
+    const auto clearOpener = qScopeGuard([&] { launcher.setFolderOpener({}); });
+    settle(window);
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& name) {
+        say(u"search favorites: %1: %2"_s.arg(name, okay ? u"passed"_s : u"FAILED"_s));
+        passed = okay && passed;
+    };
+    const auto menuWindow = [&] { return window->findChild<QQuickWindow*>(u"searchFavoritesMenu"_s); };
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString& text = {}) {
+        QKeyEvent press(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+    const auto shortcut = [&] {
+        key(Qt::Key_Alt, Qt::AltModifier);
+        key(Qt::Key_B, Qt::AltModifier);
+    };
+
+    check(launcher.query().isEmpty() && button->isVisible() && field->x() + field->width() <= button->x(),
+        u"the star sits to the right of the empty input"_s);
+    field->forceActiveFocus();
+    clickSearchHeaderItem(window, button, Qt::LeftButton);
+    auto* menu = menuWindow();
+    if (!menu || !menu->isVisible())
+        return false;
+    const QVariant model = menu->property("entries");
+    const QVariantList entries = model.metaType() == QMetaType::fromType<QJSValue>()
+        ? model.value<QJSValue>().toVariant().toList() : model.toList();
+    check(entries.size() == items.size() && entries.first().toMap().value(u"text"_s) == items.first().name,
+        u"all saved entries are listed in order"_s);
+    clickSearchHeaderItem(window, button, Qt::LeftButton);
+    check(!menu->isVisible() && launcher.query().isEmpty(), u"clicking the star again closes the menu"_s);
+
+    launcher.setQuery(u"unrelated search"_s);
+    QMetaObject::invokeMethod(field, "select", 2, 6);
+    const int caret = field->property("cursorPosition").toInt();
+    const QString selected = field->property("selectedText").toString();
+    shortcut();
+    check(menu->isVisible() && field->hasActiveFocus() && selected == u"rela"_s,
+        u"Alt+B opens with an unrelated query and leaves the input focused"_s);
+    emit launcher.resultsReplaced();
+    check(menu->isVisible(), u"results arriving in the background leave favorites open"_s);
+    const QRectF area = launcher.screenArea(menu->position());
+    const QRectF anchor(button->mapToGlobal({0, 0}), QSizeF(button->width(), button->height()));
+    check(area.contains(menu->geometry()) && !anchor.intersects(menu->geometry()),
+        u"the menu fits the screen without covering its button"_s);
+    key(Qt::Key_Escape);
+    check(!menu->isVisible() && window->isVisible() && field->hasActiveFocus() && launcher.query() == u"unrelated search"_s
+            && field->property("selectedText").toString() == selected && field->property("cursorPosition").toInt() == caret,
+        u"Escape preserves the query, selection and cursor"_s);
+
+    shortcut();
+    shortcut();
+    check(!menu->isVisible(), u"Alt+B also toggles an open menu"_s);
+    shortcut();
+    key(Qt::Key_X, {}, u"x"_s);
+    check(!menu->isVisible() && launcher.query() == u"unxted search"_s, u"typing closes the menu and continues editing"_s);
+
+    shortcut();
+    key(Qt::Key_End);
+    auto* viewport = visualNamed(menu->contentItem(), u"contextMenuViewport"_s);
+    auto* last = visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(items.size() - 1));
+    check(menu->isVisible() && viewport && last && viewport->property("contentY").toReal() > 0
+            && menu->property("highlighted").toInt() == items.size() - 1 && last->mapToScene({0, last->height()}).y() <= menu->height(),
+        u"End scrolls the last favorite into view"_s);
+    check(menu->isVisible() && saveGrab(menu, output.filePath(u"search-favorites-menu.png"_s)), u"render the menu"_s);
+    key(Qt::Key_Return);
+    check(!menu->isVisible() && opened == target && launcher.query() == u"unxted search"_s,
+        u"Enter opens the selected folder independently of the search query"_s);
+
+    launcher.setPreviewHotkey(u"Alt+B"_s);
+    shortcut();
+    check(!menu->isVisible() && button->isVisible() && button->property("shortcut").toString().isEmpty(),
+        u"a previously assigned Alt+B takes precedence"_s);
+    launcher.setPreviewHotkey(u"Alt+P"_s);
+
+    launcher.setPureSearch(true);
+    settle(window);
+    shortcut();
+    check(!button->isVisible() && menu->isVisible(), u"Minimal search keeps the shortcut"_s);
+    key(Qt::Key_Escape);
+    return passed;
+}
+
+enum class SearchHeaderProbe { Logo, EditMenu, Folder, Favorites };
 
 // Actual native hit testing/messages and production QML, isolated from the
 // user's profile. No global mouse or keyboard input is injected.
@@ -7638,6 +7752,10 @@ bool checkSearchHeader(QQmlEngine* engine, const QDir& output, SearchHeaderProbe
     if (probe == SearchHeaderProbe::Folder) {
         placement.placeOn(window->screen());
         return checkSearchFolderMenu(window, launcher, index, temporary, output);
+    }
+    if (probe == SearchHeaderProbe::Favorites) {
+        placement.placeOn(window->screen());
+        return checkSearchFavoritesMenu(window, launcher, temporary, output);
     }
     launcher.setQuery(u"Logo 测试"_s);
     launcher.results()->assign({SearchResult{.name = u"Example.txt"_s, .path = u"T:\\Example.txt"_s}}, {});
@@ -16537,6 +16655,8 @@ int runResults(const QStringList& args)
         return checkSearchHeader(&engine, out, SearchHeaderProbe::EditMenu) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--search-folder-menu"_s))
         return checkSearchHeader(&engine, out, SearchHeaderProbe::Folder) ? 0 : 4;
+    if (args.contains(u"--search-favorites-menu"_s))
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::Favorites) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--foreground-memory"_s))
         return checkForegroundMemory(&engine, out, args.contains(u"--require-lazy-panel"_s), args.contains(u"--preload-panel"_s))
             ? std::min(g_warnings, 100) : 4;

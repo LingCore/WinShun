@@ -5963,6 +5963,10 @@ Send suggestions and problems on our website</translation>
 <context>
     <name>SearchBar</name>
     <message>
+        <source>收藏夹</source>
+        <translation>Favorites</translation>
+    </message>
+    <message>
         <source>在文件夹中搜索…</source>
         <translation>Search in folder…</translation>
     </message>
@@ -15211,6 +15215,14 @@ Content index: %5</translation>
 </context>
 <context>
     <name>ws::Launcher</name>
+    <message>
+        <source>这一项暂不可用，请稍后重试</source>
+        <translation>This item is temporarily unavailable. Try again later.</translation>
+    </message>
+    <message>
+        <source>请在搜索框中搜索“%1”并二次确认执行</source>
+        <translation>Search for “%1” and confirm twice to run it.</translation>
+    </message>
     <message>
         <source>亿</source>
         <comment>count unit: 10^8, or M (10^6) in English</comment>

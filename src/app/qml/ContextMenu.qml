@@ -16,6 +16,7 @@ Window {
     property var key // what the row was (a path): the page closes the menu if a refresh puts another there
     property var entries: []
     property int highlighted: -1
+    property real heightLimit: Infinity
 
     readonly property real padding: Theme.menuPadding
     readonly property int itemHeight: Theme.menuItemHeight
@@ -25,12 +26,13 @@ Window {
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: Theme.menuBackground
-    height: content.implicitHeight + 2 * padding
+    height: Math.min(content.implicitHeight + 2 * padding, heightLimit)
 
     // `pos`: global point (logical pixels) for the top-left corner (`upward`:
     // the bottom-left one); the menu flips left / up (down) when it would
     // leave the screen there.
-    function popup(row, key, items, pos, fromKeyboard, upward) {
+    // With a button anchor, align the right edges and fit on one side of it.
+    function popup(row, key, items, pos, fromKeyboard, upward, anchor = null) {
         menu.row = row
         menu.key = key
         entries = items
@@ -41,23 +43,39 @@ Window {
         let w = 0
         for (let i = 0; i < repeater.count; ++i)
             w = Math.max(w, repeater.itemAt(i).implicitWidth)
-        width = Math.max(240, w + 2 * padding)
-        highlighted = fromKeyboard ? step(-1, 1) : -1
-
         const area = host.screenArea(pos)
         content.forceLayout() // its height for these entries, now
+        const naturalHeight = content.implicitHeight + 2 * padding
+        const maxWidth = area.width > 0 ? area.width : Infinity
+        width = Math.min(Math.max(240, w + 2 * padding), anchor ? Math.min(440, maxWidth) : maxWidth)
+        heightLimit = area.height > 0 ? area.height : Infinity
+
         let x = pos.x
         let y = upward ? pos.y - height : pos.y
+        if (anchor) {
+            const preferredHeight = Math.min(naturalHeight, 12 * itemHeight + 2 * padding)
+            const above = anchor.mapToGlobal(0, -4).y
+            const roomBelow = area.y + area.height - pos.y
+            const roomAbove = above - area.y
+            const placeAbove = area.height > 0 && preferredHeight > roomBelow && roomAbove > roomBelow
+            const available = area.height > 0 ? Math.max(itemHeight + 2 * padding, placeAbove ? roomAbove : roomBelow) : Infinity
+            heightLimit = Math.min(preferredHeight, available)
+            x = pos.x - width
+            y = placeAbove ? above - height : pos.y
+        }
         if (area.width > 0) {
-            if (x + width > area.x + area.width)
+            if (!anchor && x + width > area.x + area.width)
                 x = x - width
-            if (upward ? y < area.y : y + height > area.y + area.height)
+            if (!anchor && (upward ? y < area.y : y + height > area.y + area.height))
                 y = upward ? pos.y : y - height
             x = Math.max(area.x, Math.min(x, area.x + area.width - width))
             y = Math.max(area.y, Math.min(y, area.y + area.height - height))
         }
         menu.x = x
         menu.y = y
+        viewport.cancelFlick()
+        viewport.contentY = 0
+        moveHighlight(fromKeyboard ? step(-1, 1) : -1)
         host.prepareMenuWindow(menu)
         show()
         raise()
@@ -89,6 +107,16 @@ Window {
         return -1
     }
 
+    function moveHighlight(index) {
+        highlighted = index
+        if (!current)
+            return
+        if (current.y < viewport.contentY)
+            viewport.contentY = current.y
+        else if (current.y + current.height > viewport.contentY + viewport.height)
+            viewport.contentY = current.y + current.height - viewport.height
+    }
+
     // Returns true when the key was for the menu.
     function handleKey(event) {
         if (event.key === Qt.Key_O && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
@@ -97,10 +125,10 @@ Window {
             return true
         }
         switch (event.key) {
-        case Qt.Key_Down: highlighted = step(highlighted, 1); return true
-        case Qt.Key_Up: highlighted = step(highlighted < 0 ? 0 : highlighted, -1); return true
-        case Qt.Key_Home: highlighted = step(-1, 1); return true
-        case Qt.Key_End: highlighted = step(0, -1); return true
+        case Qt.Key_Down: moveHighlight(step(highlighted, 1)); return true
+        case Qt.Key_Up: moveHighlight(step(highlighted < 0 ? 0 : highlighted, -1)); return true
+        case Qt.Key_Home: moveHighlight(step(-1, 1)); return true
+        case Qt.Key_End: moveHighlight(step(0, -1)); return true
         case Qt.Key_Return:
         case Qt.Key_Enter:
         case Qt.Key_Space:
@@ -128,9 +156,23 @@ Window {
     // menu (the style's rowHighlight, role "menu"), jumping from item to item
     // or sliding as the style says (Theme.rowSlide).
     readonly property Item current: highlighted >= 0 && highlighted < repeater.count ? repeater.itemAt(highlighted) : null
+    Flickable {
+        id: viewport
+        objectName: "contextMenuViewport"
+        anchors.fill: parent
+        anchors.topMargin: menu.padding
+        anchors.bottomMargin: menu.padding
+        clip: true
+        contentWidth: width
+        contentHeight: content.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+    }
     Hook {
         id: highlight
         objectName: "contextMenuHighlight"
+        parent: viewport.contentItem
 
         readonly property real wantedY: menu.current ? content.y + menu.current.y : 0
         property bool placed: false // it stood under an item before: slides from there
@@ -180,8 +222,9 @@ Window {
 
     Column {
         id: content
+        parent: viewport.contentItem
+        z: 1 // the highlight is behind the labels and icons
         x: menu.padding
-        y: menu.padding
 
         Repeater {
             id: repeater
@@ -212,7 +255,7 @@ Window {
                 }
 
                 Glyph {
-                    visible: !entry.separator
+                    visible: !entry.separator && icon.status !== Image.Ready
                     x: 14
                     anchors.verticalCenter: parent.verticalCenter
                     // `checked: true` marks the entry as on (a column that is shown) in the icon's place
@@ -221,12 +264,29 @@ Window {
                     color: entry.disabled ? Theme.faint : entry.danger ? Theme.danger : Theme.text
                 }
 
+                Image {
+                    id: icon
+                    x: 14
+                    width: 18
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: menu.visible && entry.y + entry.height > viewport.contentY
+                            && entry.y < viewport.contentY + viewport.height ? (entry.modelData.icon ?? "") : ""
+                    sourceSize: Qt.size(Math.ceil(width * menu.dpr), Math.ceil(height * menu.dpr))
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    visible: status === Image.Ready
+                }
+
                 Text {
                     id: label
                     visible: !entry.separator
                     x: 44
+                    width: Math.max(0, parent.width - x - (shortcut.text.length ? shortcut.width + 26 : 18))
                     anchors.verticalCenter: parent.verticalCenter
                     text: entry.modelData.text ?? ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
                     color: entry.disabled ? Theme.faint : entry.danger ? Theme.danger : Theme.text
                     font.pixelSize: Theme.menuTextSize
                 }
@@ -253,6 +313,14 @@ Window {
                 }
             }
         }
+    }
+
+    ListScrollBar {
+        flickable: viewport
+        anchors.right: viewport.right
+        anchors.top: viewport.top
+        anchors.bottom: viewport.bottom
+        dpr: menu.dpr
     }
 
     WindowEdge { body: false } // the menu's colour is the window's

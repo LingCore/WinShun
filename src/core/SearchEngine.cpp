@@ -1138,35 +1138,11 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
     std::vector<std::size_t> asked;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const Favorite& f = *favorites[static_cast<qsizetype>(i)];
-        SearchResult r;
-        if (f.kind == Favorite::Kind::Command) {
-            r.path = f.path;
-            r.app = AppKind::Tool;
-            r.target = f.command;
-            r.workingDirectory = f.workingDirectory;
-            r.silent = f.silent;
-            r.runAsAdmin = f.runAsAdmin;
-            r.icon = f.icon;
-            r.words = commandWords(f, typed);
-        } else if (f.kind == Favorite::Kind::Plugin) {
-            r = pluginFavoriteRow(f);
-        } else if (f.kind == Favorite::Kind::App) {
-            if (const AppInfo* app = findApp(apps, f.path))
-                r = fromApp(*app, false);
-            else if (apps.empty())
-                continue;
-            else
-                r = {.path = f.path, .missing = true, .app = AppKind::Desktop};
-        } else if (f.kind == Favorite::Kind::Place) {
-            if (const PlaceInfo* place = findPlace(places, f.path))
-                r = fromPlace(*place, false);
-            else if (!windowsPlacesRead(places)) // not read yet (Win顺's own are there at once)
-                continue;
-            else
-                r = {.path = f.path, .missing = true, .app = AppKind::Tool};
-        } else {
-            r.path = f.path;
-            r.isDir = f.kind == Favorite::Kind::Folder;
+        SearchResult r = favoriteResult(f, &apps, &places, typed);
+        if (r.missing && ((f.kind == Favorite::Kind::App && apps.empty())
+            || (f.kind == Favorite::Kind::Place && !windowsPlacesRead(places))))
+            continue; // its catalog has not been read yet
+        if (f.isFileOrFolder()) {
             if (index && r.path.startsWith(u"\\\\") && index->shares().offline(r.path.toStdWString())) {
                 r.offline = true;
             } else {
@@ -1174,8 +1150,6 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
                 asked.push_back(i);
             }
         }
-        r.name = f.name;
-        markFavorite(r, f);
         rows[i] = std::move(r);
     }
     std::vector<bool> known;
@@ -1345,6 +1319,46 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
 SearchResult appResult(const AppInfo& app, bool recent, int otherName)
 {
     return fromApp(app, recent, otherName);
+}
+
+SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceList* places, QStringView typed)
+{
+    SearchResult r;
+    switch (f.kind) {
+    case Favorite::Kind::Folder:
+    case Favorite::Kind::File:
+        r.path = f.path;
+        r.isDir = f.kind == Favorite::Kind::Folder;
+        break;
+    case Favorite::Kind::Command:
+        r.path = f.path;
+        r.app = AppKind::Tool;
+        r.target = f.command;
+        r.workingDirectory = f.workingDirectory;
+        r.silent = f.silent;
+        r.runAsAdmin = f.runAsAdmin;
+        r.icon = f.icon;
+        r.words = commandWords(f, typed);
+        break;
+    case Favorite::Kind::Plugin:
+        r = pluginFavoriteRow(f);
+        break;
+    case Favorite::Kind::App:
+        if (const AppInfo* app = apps ? findApp(*apps, f.path) : nullptr)
+            r = fromApp(*app, false);
+        else
+            r = {.path = f.path, .missing = true, .app = AppKind::Desktop};
+        break;
+    case Favorite::Kind::Place:
+        if (const PlaceInfo* place = places ? findPlace(*places, f.path) : nullptr)
+            r = fromPlace(*place, false);
+        else
+            r = {.path = f.path, .missing = true, .app = AppKind::Tool};
+        break;
+    }
+    r.name = f.name;
+    markFavorite(r, f);
+    return r;
 }
 
 bool rankedBefore(const SearchResult& a, const SearchResult& b, RankBy by) noexcept

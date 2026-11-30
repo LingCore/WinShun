@@ -604,6 +604,8 @@ public:
     // rows refreshed when they change.
     void setFavorites(Favorites* favorites);
     bool hasFavorites() const;
+    Q_INVOKABLE QVariantList favoriteMenuItems() const;
+    Q_INVOKABLE void openMenuFavorite(const QString& path);
     // The system switches (may be none): the rows of one show its state and
     // Enter on them switches it. `stateFile` (state.ini) remembers what was
     // told once.
@@ -1257,9 +1259,10 @@ private:
     void onSuggestions(const QString& endpoint, const QString& words, const QStringList& suggestions);
     void placeSuggestions();
     void dropSuggestions();
-    void perform(const SearchResult& result, Action action, bool fileChecked = false);
-    void performApp(const SearchResult& app, Action action);
-    void performPlace(const SearchResult& place, Action action);
+    enum class OpenSource { Search, FavoritesMenu };
+    void perform(const SearchResult& result, Action action, bool fileChecked = false, OpenSource source = OpenSource::Search);
+    void performApp(const SearchResult& app, Action action, bool fromSearch);
+    void performPlace(const SearchResult& place, Action action, bool fromSearch);
     // A system switch's row with a backend: false for any other, which is an
     // ordinary place. Enter switches (the window stays, the words selected),
     // Ctrl+Enter opens its page.
