@@ -17205,7 +17205,33 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
     // The fixture's independent observer confirms Blender actually changed;
     // with none (a window that takes folders), the window itself tells where
     // it is now.
-    bar->choose(row, false);
+    const bool keepName = args.contains(u"--file-dialog-keep-name"_s);
+    if (keepName) {
+        auto* list = window->findChild<QQuickItem*>(u"dialogResults"_s);
+        if (!list)
+            return false;
+        list->setProperty("currentIndex", row);
+        const auto key = [window](int code, Qt::KeyboardModifiers mods = {}) {
+            QKeyEvent press(QEvent::KeyPress, code, mods);
+            QCoreApplication::sendEvent(window, &press);
+        };
+        key(Qt::Key_O, Qt::ControlModifier);
+        pump(80);
+        auto* menu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>());
+        if (!menu || !menu->isVisible() || !saveGrab(menu, out.filePath(u"dialog-file-menu.png"_s)))
+            return false;
+        const QVariantList entries = bar->menuItems(row);
+        const auto reveal = std::ranges::find_if(entries, [](const QVariant& item) {
+            return item.toMap().value(u"action"_s, -1).toInt() == DialogBar::RevealFile;
+        });
+        if (reveal == entries.end())
+            return false;
+        for (auto it = entries.begin(); it != reveal; ++it)
+            key(Qt::Key_Down);
+        key(Qt::Key_Return);
+    } else {
+        bar->choose(row, false);
+    }
     waiting.restart();
     bool selectedInDialog = false;
     const bool observed = args.contains(u"--file-dialog-state"_s);
@@ -17214,7 +17240,14 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
     while (!selectedInDialog && waiting.elapsed() < (observed ? 5000 : 20000)) {
         pump(50);
         if (!observed) {
-            selectedInDialog = samePath(QString::fromStdWString(filedialog::currentFolder(target)));
+            const QString folder = QString::fromStdWString(filedialog::currentFolder(target));
+            if (keepName) {
+                DWORD markerPid = 0;
+                ::GetWindowThreadProcessId(::FindWindowW(L"WinShun.DialogFileHighlight", nullptr), &markerPid);
+                selectedInDialog = markerPid == ::GetCurrentProcessId() && pathtext::sameFolder(folder, QFileInfo(selected).absolutePath());
+            } else {
+                selectedInDialog = samePath(folder);
+            }
             continue;
         }
         QFile observer(valueAfter(args, u"--file-dialog-state"));
@@ -19477,7 +19510,8 @@ int runRuntime(const QStringList& args)
     // picker), a folder made here.
     const bool dialogFolder = settings.dialogBar && !args.contains(u"--file-dialog-sample"_s);
     const QString dialogSample = QDir(settings.indexFolders.front()).filePath(
-        dialogFolder ? u"WinShun-dialog-验证 文件夹"_s : u"WinShun-dialog-验证.blend"_s);
+        dialogFolder ? u"WinShun-dialog-验证 文件夹"_s
+        : args.contains(u"--file-dialog-keep-name"_s) ? u"WinShun-dialog-验证.txt"_s : u"WinShun-dialog-验证.blend"_s);
     if (settings.dialogBar && !args.contains(u"--dialog-live-check"_s) // that one's files are the caller's
         && !(dialogFolder ? QDir().mkpath(dialogSample) : QFile::copy(valueAfter(args, u"--file-dialog-sample"), dialogSample)))
         return 4;

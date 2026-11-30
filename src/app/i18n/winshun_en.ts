@@ -14191,6 +14191,10 @@ Content index: %5</translation>
         <translation>Go there</translation>
     </message>
     <message>
+        <source>转到所在文件夹（保留文件名）</source>
+        <translation>Go to folder (keep file name)</translation>
+    </message>
+    <message>
         <source>打开</source>
         <translation>Open</translation>
     </message>

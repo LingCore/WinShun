@@ -32,6 +32,9 @@ enum class Kind {
     Browse, // "浏览文件夹": SHBrowseForFolder's tree (VBA macros, Shell.Application.BrowseForFolder)
 };
 
+// What a result from the dialog search bar should do.
+enum class Destination { Folder, FileName, OpenFile, FileLocation };
+
 // A WPS Office dialog is one once probe() has said so. A window that is none
 // of these but that one of the user's rules names (DialogRules) is the kind
 // the rule says.
@@ -98,6 +101,10 @@ bool accept(HWND dialog);
 // window takes folder and name in one request, and a window a user's rule
 // drives opens a file by its whole path in its one box. Waits as goTo.
 bool goToFile(HWND dialog, const std::wstring& path, bool open);
+
+// Navigate to the parent without filling or accepting a file name. A native
+// Shell view also highlights the file when it is visible in the current filter.
+bool revealFile(HWND dialog, const std::wstring& path);
 
 // Pressing accept() opens the file: an Open dialog, or one of the Windows XP
 // style (AutoCAD's too) whose button says 打开 / Open, not 保存 / Save.

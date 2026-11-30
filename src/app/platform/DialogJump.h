@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ComWorker.h"
+#include "FileDialog.h"
 
 #include <QTimer>
 
@@ -81,10 +82,8 @@ public:
 
     void jump(); // Ctrl+G was pressed: to the folder shown in the file manager
 
-    // Takes `dialog` to a folder, or to a file's folder with the file's name
-    // in the file name box; `open`: and presses Open. In the background,
-    // after the moves asked for before.
-    void go(HWND dialog, std::wstring path, bool isFile, bool open = false);
+    // Queued on the same worker as previous moves.
+    void go(HWND dialog, std::wstring path, filedialog::Destination destination);
 
     // Re-evaluate Ctrl+G for the dialog in front: the service's ability to
     // navigate elevated dialogs changed (ServiceDialogNav availability).
