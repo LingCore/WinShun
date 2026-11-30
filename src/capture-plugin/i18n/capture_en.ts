@@ -2984,6 +2984,10 @@ click here to cancel</translation>
         <translation>This program runs as administrator: scroll it yourself, then click “Done”</translation>
     </message>
     <message>
+        <source>这个程序以管理员身份运行，请手动滚动，滚完点“完成”。要自动滚动：以管理员身份运行 Win顺，再到“设置 › 插件”确认截图插件</source>
+        <translation>This program runs as administrator: scroll it yourself, then click “Done”. To auto-scroll, run WinShun as administrator and confirm Screenshot in Settings › Plugins</translation>
+    </message>
+    <message>
         <source>自动滚动不起作用，请自己滚动</source>
         <translation>Auto-scroll doesn’t work here: please scroll yourself</translation>
     </message>

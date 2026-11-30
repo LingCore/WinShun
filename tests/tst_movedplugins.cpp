@@ -122,11 +122,12 @@ private slots:
         QVERIFY(entry);
         QVERIFY2(entry->usable(), qPrintable(entry->error));
         QVERIFY(entry->manifest->permissions.has(ws::plugin::Permission::Processes));
+        QVERIFY(entry->manifest->permissions.has(ws::plugin::Permission::Elevated)); // GitHub #517
         catalog.setConfirmed({{ws::moved::kCapture.toString(), confirmed}});
         catalog.setEnabled(ws::moved::kCapture.toString(), true);
         QVERIFY(catalog.switchedOn(ws::moved::kCapture));
         QVERIFY(!catalog.enabled(ws::moved::kCapture));
-        QCOMPARE(catalog.awaitingConsent(ws::moved::kCapture), QStringList {u"processes"_s});
+        QCOMPARE(catalog.awaitingConsent(ws::moved::kCapture), (QStringList {u"processes"_s, u"elevated"_s}));
         QVERIFY(catalog.match(u"cap x"_s).empty());
 
         // Explicitly approving the current list makes it usable again.

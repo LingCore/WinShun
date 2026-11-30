@@ -354,8 +354,13 @@ QString LongCapture::hint() const
     case Hint::Elevated:
         // Not Enter: with an administrator's window in front, Windows gives
         // our hotkeys only with Ctrl, Alt, Shift or Win (tested 2026-10-22),
-        // and the Enter goes to that program.
-        return tr("这个程序以管理员身份运行，请手动滚动，滚完点“完成”");
+        // and the Enter goes to that program. Run with normal rights, the
+        // plugin can be run as administrator with Win顺 (its `elevated`
+        // permission, GitHub #517): said, with where.
+        if (integrity::processElevated())
+            return tr("这个程序以管理员身份运行，请手动滚动，滚完点“完成”");
+        return tr("这个程序以管理员身份运行，请手动滚动，滚完点“完成”。要自动滚动：以管理员身份运行 Win顺，"
+                  "再到“设置 › 插件”确认截图插件");
     case Hint::NothingWorks:
         return tr("自动滚动不起作用，请自己滚动");
     case Hint::Reconnect:
