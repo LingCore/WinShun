@@ -4,6 +4,9 @@
 // event filter so multi-button chords (e.g. hold Right + click Left, or
 // hold Right + drag Down + click Left) are captured directly on the pad —
 // Qt Quick's MouseArea cannot report a second button press while one is held.
+// A press starts one only where the pad is what is pressed, as Qt Quick
+// would find it: not where its list clips it (under the page's tabs), nor
+// under an open panel.
 #pragma once
 
 #include "Gesture.h"

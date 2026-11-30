@@ -9,7 +9,7 @@
 //       [--width W --height H] [--picker menu|keys|open|url|type] [--program photoshop.exe] [--buttons x1]
 //       --app-dir <a Win顺's folder, or one with Qt> [--font <ttf>]
 // renders the window offscreen with sample rules and writes the PNG. (Also --draw, --then, --key,
-// --click, --name, --hover: see below.)
+// --click, --name, --hover, --scroll, --click-at: see below.)
 //   --selftest: the window is made without activating it, and the settings it is sent and what it
 //   changes are checked (lines to stderr; the saves go to stdout as in use).
 #include "EditorLink.h"
@@ -517,6 +517,23 @@ extern "C" __declspec(dllexport) int winshunGesturesEditorMain(const wchar_t* ho
             } else {
                 say(u"no item named %1"_s.arg(hover));
             }
+        }
+        // --scroll 150: the cards scrolled that far down (the pad under the tabs, as a user had it).
+        if (const QString scroll = option(u"--scroll"_s); !scroll.isEmpty()) {
+            if (QQuickItem* flick = findItem(window->contentItem(), u"gesturesFlick"_s)) {
+                flick->setProperty("contentY", scroll.toDouble());
+                settle(window, 2);
+            }
+        }
+        // --click-at 120,90: a left click there (the window's logical pixels); the tab it leaves open said.
+        if (const QString clickAt = option(u"--click-at"_s); !clickAt.isEmpty()) {
+            const QPointF at(clickAt.section(u',', 0, 0).toDouble(), clickAt.section(u',', 1, 1).toDouble());
+            sendMouse(window, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton);
+            sendMouse(window, QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+            sendMouse(window, QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::NoButton);
+            pump(300);
+            settle(window, 2);
+            say(u"page now: %1"_s.arg(window->property("page").toInt()));
         }
         const QImage image = window->grabWindow();
         const bool saved = !image.isNull() && image.save(path, "PNG");

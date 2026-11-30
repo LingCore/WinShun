@@ -3,6 +3,7 @@
 #include <QEvent>
 #include <QMouseEvent>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -29,6 +30,27 @@ gestures::Modifiers fromQtModifiers(Qt::KeyboardModifiers modifiers)
 {
     return static_cast<gestures::Modifiers>((modifiers & Qt::ControlModifier ? gestures::kModCtrl : 0)
         | (modifiers & Qt::AltModifier ? gestures::kModAlt : 0) | (modifiers & Qt::ShiftModifier ? gestures::kModShift : 0));
+}
+
+// What a press at `scenePos` lands on, looked for as Qt Quick looks: the
+// topmost visible, enabled item there that takes mouse buttons (or `pad`,
+// which takes none: its window filter reads it), never past the edge of an
+// item that clips. So the pad scrolled under the page's tabs (its Flickable
+// clips it) or under an open panel is not what is pressed there.
+const QQuickItem* pressedItem(const QQuickItem* item, QPointF scenePos, const QQuickItem* pad)
+{
+    if (!item->isVisible() || !item->isEnabled())
+        return nullptr;
+    const bool inside = item->contains(item->mapFromScene(scenePos));
+    if (item->clip() && !inside)
+        return nullptr;
+    QList<QQuickItem*> children = item->childItems();
+    std::ranges::stable_sort(children, {}, &QQuickItem::z); // the order they are painted in
+    for (auto child = children.crbegin(); child != children.crend(); ++child) {
+        if (const QQuickItem* hit = pressedItem(*child, scenePos, pad))
+            return hit;
+    }
+    return inside && (item == pad || item->acceptedMouseButtons() != Qt::NoButton) ? item : nullptr;
 }
 
 } // namespace
@@ -233,7 +255,7 @@ bool PadReader::eventFilter(QObject* watched, QEvent* event)
 
     if (event->type() == QEvent::MouseButtonPress) {
         if (!m_drawing) {
-            if (!targetInteractive() || !m_target->contains(local))
+            if (!targetInteractive() || pressedItem(m_window->contentItem(), me->scenePosition(), m_target) != m_target)
                 return false;
             const auto btn = fromQtButton(me->button());
             if (!btn)

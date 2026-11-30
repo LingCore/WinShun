@@ -1722,6 +1722,19 @@ add_test(NAME tst_gestures COMMAND tst_gestures)
 set_tests_properties(tst_gestures PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The gestures' settings window: its drawing pad takes a press only where the
+# pad is what is pressed (not under the page's tabs, nor under an open panel).
+qt_add_executable(tst_gesturepad tst_gesturepad.cpp
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor/PadReader.cpp ${PROJECT_SOURCE_DIR}/src/gestures-plugin/Gesture.cpp)
+target_include_directories(tst_gesturepad PRIVATE ${PROJECT_SOURCE_DIR}/src/gestures-plugin
+    ${PROJECT_SOURCE_DIR}/src/gestures-plugin/editor ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
+target_link_libraries(tst_gesturepad PRIVATE winshun_options Qt6::Quick Qt6::Test)
+set_target_properties(tst_gesturepad PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_gesturepad COMMAND tst_gesturepad -o -,txt)
+set_tests_properties(tst_gesturepad PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")
+
 # winshun.expander's rules (src/expander-plugin/Expander), built in again:
 # the abbreviations its setting lists, the one typed text ends with (its
 # case, the longest, after a word or not) and the programs left alone.
