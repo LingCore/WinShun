@@ -202,6 +202,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.56.0**
+
+- 📋 剪贴板可以换成**简洁样式**，像 Windows 自带的一样只显示内容；🔎 搜索框右下角 ⓘ 里**一点就看到搜索语法**，点例子直接填进去（#516）；💽 **什么都没找到时说哪个盘没收录**，还能当场搜一遍。
+- 🧩 **插件跟着 Win顺 一起更新**，正在用的插件趁你走开时换上新版；🛡️ Win顺 以管理员身份运行时，**长截图能自动滚动管理员程序、结束进程也能结束它们**（#517）；🧮 公式识别复制的公式在剪贴板历史里**显示成公式**（#514）。
+- 🛠️ **修复** 点一下就“未响应”；收藏的插件功能越开越多；长截图里的黑块（#519）；打码互相串（#521）；复制的截图存成 .bmp 是黑的（#497）。
+
+详见 [0.56.0 发布说明](docs/release-notes/v0.56.0.md)。
+
 **0.55.0**
 
 - ⭐ 插件里常用的功能（截图翻译、贴图、现在小休、全部取消置顶……）可以**像应用一样收藏**，点一下就用，不用记快捷键。
@@ -224,15 +232,7 @@ winget install LingCore.WinShun
 - 📂 “打开”“另存为”旁的搜索框**默认又搜整个电脑**，“当前文件夹优先”改成可选（#507）。
 - 🛠️ **修复** 鼠标手势的 `Ctrl+↑` 这类组合键在 WPS 里不灵，手势还能写自己的提示文字（#472）；“内容”里图片行 `Ctrl+C` 复制的是文字而不是图片（#448）；独占全屏游戏里剪贴板面板一闪就收起（#452）。
 
-详见 [0.53.0 发布说明](docs/release-notes/v0.53.0.md)。
-
-**0.52.0**
-
-- 📂 “打开”“另存为”旁的搜索框**先列出对话框所在文件夹里的**，再列其他位置；💤 保持唤醒可以设成**合上盖子也不睡眠**（#503）。
-- 🧠 **设置窗口少占内存**，关掉后内存真的还回去；Windows 内存紧张时闲着的 Win顺 也让出内存（#500）。
-- 🛠️ **改进** 索引服务装不上时给的修复命令改对了（#504）；品牌色彩、轻拟物质感在 125% 下光标不见了（#501）；模糊匹配时猜中的收藏不再排最前；在文件夹里搜到 `pwsh.exe` 按 `Enter` 也开在这个文件夹（#430）。
-
-详见 [0.52.0 发布说明](docs/release-notes/v0.52.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.53.0 发布说明](docs/release-notes/v0.53.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -486,6 +486,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.56.0**
+
+- 📋 A **simple look** for the clipboard, showing only what was copied, as Windows' own does; 🔎 the **search syntax a click away** under ⓘ at the bottom right of the search box, examples that fill the box (#516); 💽 when nothing is found, **the disk that was not looked at is named** and can be searched on the spot.
+- 🧩 **Plugins update along with WinShun**, and a running one takes its new version while you are away; 🛡️ with WinShun run as administrator, **long screenshots auto-scroll and End process ends programs run as administrator** (#517); 🧮 formulas copied from formula recognition **look like formulas** in the clipboard history (#514).
+- 🛠️ **Fixed** freezing after a click; plugin favorites multiplying; a black block in long screenshots (#519); redactions changing each other (#521); a copied screenshot saved as .bmp coming out black (#497).
+
+See the [0.56.0 release notes](docs/release-notes/v0.56.0.md).
+
 **0.55.0**
 
 - ⭐ A plugin's everyday functions (translate a screenshot, pin, take a short break now, clear always-on-top…) can be **kept as favorites like apps**, a click away with no hotkey to remember.
@@ -508,15 +516,7 @@ See the [0.54.0 release notes](docs/release-notes/v0.54.0.md).
 - 📂 The bar beside Open and Save As **searches the whole PC again by default**; current folder first is a choice now (#507).
 - 🛠️ **Fixed** gesture combinations such as `Ctrl+Up` in WPS, and gestures can have hint text of their own (#472); `Ctrl+C` on a picture row in Content copied text, not the picture (#448); the clipboard panel over a full-screen game went at once (#452).
 
-See the [0.53.0 release notes](docs/release-notes/v0.53.0.md).
-
-**0.52.0**
-
-- 📂 The bar beside Open and Save As **lists the dialog's folder first**, then everywhere else; 💤 keep awake can **ignore a closed lid** (#503).
-- 🧠 **The settings window takes less memory** and really gives it back when closed; an idle WinShun gives memory back while Windows is short of it (#500).
-- 🛠️ **Improved** the commands offered when the index service cannot be installed now fix it (#504); the caret shows again in Brand colours and Soft tactile at 125 % (#501); a favorite only guessed by fuzzy matching is not put first; `Enter` on `pwsh.exe` found while typing in a folder opens it there (#430).
-
-See the [0.52.0 release notes](docs/release-notes/v0.52.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.53.0 release notes](docs/release-notes/v0.53.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
