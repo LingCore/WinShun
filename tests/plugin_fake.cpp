@@ -436,6 +436,7 @@ struct Server {
                         notify("winshun/status", {{"text", ""}});
                     else
                         notify("winshun/status", {{"text", "paused 3 / 12"}, {"tone", "idle"}, {"progress", 7}, // out of range: held to 1
+                            {"choiceAction", json::Value::Object {{"id", "inline"}, {"title", "Start chat"}, {"key", "model"}, {"value", "chat"}}},
                             {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "clear"}, {"title", "Clear"}}),
                                             json::Value(json::Value::Object {{"id", "page"}, {"title", "Page"}})}}});
                 }

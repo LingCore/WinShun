@@ -338,7 +338,7 @@ class Plugin:
         after the state the next query reads is written."""
         self._notify("winshun/refresh", {})
 
-    def status(self, text, progress=None, tone=None, actions=None):
+    def status(self, text, progress=None, tone=None, actions=None, choice_action=None):
         """How a long piece of work stands (an index being built), for the
         plugin's card in the settings: one line, a bar when `progress` is
         0…1, the dot's `tone` ("ok", "busy", "idle", "warn", "error") and up
@@ -353,6 +353,8 @@ class Plugin:
             params["tone"] = str(tone)
         if actions:
             params["actions"] = list(actions)
+        if choice_action:
+            params["choiceAction"] = choice_action
         self._notify("winshun/status", params)
 
     def update_settings(self, values):

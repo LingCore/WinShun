@@ -859,6 +859,13 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             row.insert(u"optionValues"_s, options);
             row.insert(u"optionIndex"_s, std::max<qsizetype>(0, options.indexOf(current)));
             row.insert(u"value"_s, current);
+            if (state.report && state.report->choiceAction) {
+                const auto& a = *state.report->choiceAction;
+                if (a.key == s.key && a.value == current) {
+                    row.insert(u"actionId"_s, a.button.id);
+                    row.insert(u"actionTitle"_s, a.button.title);
+                }
+            }
         } else if (s.type == u"number") {
             // Its unit after the box; with both ends a slider and the value
             // beside it (GitHub #359), what the host keeps fitted already.

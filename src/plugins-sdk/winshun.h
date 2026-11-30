@@ -967,7 +967,7 @@ public:
     // it when it changes, a second apart at most; an empty text takes it
     // away, and so does the process ending. Older Win顺 ignores it.
     void status(const std::string& text, double progress = -1, const std::string& tone = {},
-        const std::vector<std::pair<std::string, std::string>>& actions = {})
+        const std::vector<std::pair<std::string, std::string>>& actions = {}, Json choiceAction = {})
     {
         Json::Object params {{"text", text}};
         if (progress >= 0)
@@ -979,6 +979,8 @@ public:
             buttons.push_back(Json::Object {{"id", id}, {"title", title}});
         if (!buttons.empty())
             params.emplace("actions", Json(std::move(buttons)));
+        if (choiceAction.isObject()) // statusChoiceAction: {key, value, id, title} beside a choice
+            params.emplace("choiceAction", std::move(choiceAction));
         notify("winshun/status", std::move(params));
     }
     // Updates values declared in the plugin manifest. Win顺 validates,
@@ -1083,6 +1085,9 @@ protected:
     // Snapshot settings/locale on this thread. Reply once, from any thread, and
     // join outstanding work in shuttingDown() and the derived destructor.
     virtual void queryAsync(const Query& q, std::function<void(Json)> reply) { reply(queryResult(q)); }
+    // A status button may finish later, while cancel and settings changes still arrive.
+    // Reply once and join outstanding work as for queryAsync().
+    virtual void actionAsync(const ActionRequest& a, std::function<void(Effects)> reply) { reply(action(a)); }
 
 private:
     void send(const Json& message)
@@ -1204,10 +1209,10 @@ private:
             a.trigger = params["trigger"].toString();
             for (const Json& f : params["files"].toArray())
                 a.files.push_back(f.toString());
-            Json::Array effects;
-            for (const Json& e : action(a))
-                effects.push_back(e);
-            answer(Json::Object {{"effects", Json(std::move(effects))}});
+            actionAsync(a, [this, id](Effects effects) {
+                respond(id, Json::Object {{"effects", Json(std::move(effects))}});
+            });
+            answered = true;
         } else if (method == "details") {
             if (std::optional<Json> result = details(params["item"], params["text"].toString())) {
                 answer(std::move(*result));

@@ -2,8 +2,8 @@
   "manifest": 1,
   "id": "winshun.localmodel",
   "name": {"zh": "本地模型", "en": "Local models"},
-  "version": "1.1.0",
-  "description": {"zh": "离线的 AI 模型，内容不出本机。下好模型后：翻译、截图翻译、AI 词典选“本地模型”就离线用（翻译没填密钥时自动用它）；按意思找也能用；卡片上点“和它对话”在浏览器里聊天；别的软件可以连它的接口（OpenAI 兼容）。也能用自己的 .gguf 模型；有显卡就用显卡，不用时自动释放内存", "en": "An AI model that works offline, nothing leaving this PC. Once a model is downloaded: Translate, screenshot translation and the AI dictionary use it as their Local model service (Translate does on its own until it has a key); Search by meaning can too; Chat with it on the card opens a chat in the browser; other programs can use its OpenAI-compatible API. A .gguf model of your own works too; the GPU when there is one, the memory freed when idle"},
+  "version": "1.2.0",
+  "description": {"zh": "离线的 AI 模型，内容不出本机。下好模型后：翻译、截图翻译、AI 词典选“本地模型”就离线用（翻译没填密钥时自动用它）；按意思找也能用；选 Qwen 就能在浏览器里聊天；别的软件可以连它的接口（OpenAI 兼容）。也能用自己的 .gguf 模型；有显卡就用显卡，不用时自动释放内存", "en": "An AI model that works offline, nothing leaving this PC. Once a model is downloaded: Translate, screenshot translation and the AI dictionary use it as their Local model service (Translate does on its own until it has a key); Search by meaning can too; choose Qwen to chat in your browser; other programs can use its OpenAI-compatible API. A .gguf model of your own works too; the GPU when there is one, the memory freed when idle"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",
   "license": "MIT",
@@ -24,7 +24,7 @@
     "hint": {"zh": "回车打开设置", "en": "Enter opens the settings"}
   }],
   "settings": [
-    {"key": "model", "type": "choice", "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "翻译、AI 词典、对话用它。越大越聪明，也越慢、越占内存，拿不准就用推荐的。选好后在上面点“下载”（从 ModelScope 下载，国内快），下好后断网也能用；换下来的模型在搜索框输入 llm 可以删除", "en": "Translation, the AI dictionary and chat use it. The larger, the smarter, and the slower and hungrier: when unsure, the recommended one. Click Download above (from ModelScope); it works offline from then on. A model switched from can be removed under llm in the search box"}, "options": [
+    {"key": "model", "type": "choice", "title": {"zh": "模型", "en": "Model"}, "hint": {"zh": "翻译、AI 词典、对话用它。越大越聪明，也越慢、越占内存，拿不准就用推荐的。推荐模型从 ModelScope 下载，下好后可离线使用；换下来的模型在搜索框输入 llm 可以删除", "en": "Translation, the AI dictionary and chat use it. The larger, the smarter, and the slower and hungrier: when unsure, the recommended one. Recommended models download from ModelScope and then work offline. A model switched from can be removed under llm in the search box"}, "options": [
       {"value": "qwen3.5-2b", "title": {"zh": "Qwen3.5 2B（推荐：翻译、词典、对话都行，1.2 GB）", "en": "Qwen3.5 2B (recommended: translates, explains words, chats; 1.2 GB)"}},
       {"value": "qwen3.5-4b", "title": {"zh": "Qwen3.5 4B（更聪明，慢一些，2.6 GB）", "en": "Qwen3.5 4B (smarter, a little slower; 2.6 GB)"}},
       {"value": "qwen3.5-9b", "title": {"zh": "Qwen3.5 9B（最聪明，5.3 GB，最好有 8 GB 显存的显卡）", "en": "Qwen3.5 9B (smartest; 5.3 GB, best with an 8 GB GPU)"}},

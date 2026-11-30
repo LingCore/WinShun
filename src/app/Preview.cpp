@@ -659,6 +659,27 @@ int runPlugins(const QStringList& args)
         pump(300);
         settle(window);
         bool ok = report.has_value();
+        // Exercise a ready model's button with the real card and plugin. The preview has no
+        // Launcher connected to statusLink, so the user's browser stays out of the check.
+        if (const QString key = valueAfter(args, u"--check-choice-link"); !key.isEmpty()) {
+            QQuickItem* button = visualNamed(window->contentItem(), u"pluginChoiceAction-%1/%2"_s.arg(first, key));
+            QString url;
+            const auto connection = QObject::connect(realHost.get(), &plugin::Host::statusLink, window,
+                [&](const QString& id, const QString& target) { if (id == first) url = target; });
+            if (button && button->isVisible()) {
+                const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+                QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(window, &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+                QCoreApplication::sendEvent(window, &release);
+                waited.restart();
+                while (url.isEmpty() && waited.elapsed() < 3000)
+                    pump(50);
+            }
+            QObject::disconnect(connection);
+            say(u"--check-choice-link %1: %2"_s.arg(key, url.isEmpty() ? u"NO LINK"_s : url));
+            ok = ok && !url.isEmpty();
+        }
         if (const QString key = valueAfter(args, u"--open-choice"); !key.isEmpty()) {
             QQuickItem* button = visualNamed(window->contentItem(), u"pluginChoice-%1/%2"_s.arg(first, key));
             if (button) {
@@ -20164,7 +20185,7 @@ void prepare(const QStringList& args)
     }
     const bool webForm = args.contains(u"--web-form"_s);
     // --renderer d3d11: the window as the desktop shows it (for counting edge pixels), not the software renderer's.
-    const bool nativeWeb = (webForm || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag))
+    const bool nativeWeb = (webForm || args.contains(kFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag))
         && valueAfter(args, u"--renderer") == u"d3d11";
     if (nativeWeb)
         qputenv("QSG_RHI_BACKEND", "d3d11");

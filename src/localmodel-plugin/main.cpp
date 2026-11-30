@@ -224,12 +224,33 @@ protected:
         return winshun::Plugin::action(a);
     }
 
+    void actionAsync(const winshun::ActionRequest& a, std::function<void(winshun::Effects)> reply) override
+    {
+        if (a.trigger != "status" || !a.action.starts_with("chat:")) {
+            winshun::Plugin::actionAsync(a, std::move(reply));
+            return;
+        }
+        const Snapshot s = snapshot();
+        if (s.line.choiceId != a.action) { // a second click or a different model is now selected
+            reply({});
+        } else if (a.action.starts_with("chat:cancel:")) {
+            m_cancelDownload = true;
+            wake();
+            reply({});
+        } else if (s.talks) {
+            reply({winshun::effect::openUrl(address())});
+        } else if (!startDownload(Chat, reply)) {
+            reply({});
+        }
+    }
+
 private:
     struct Line {
         std::string text;
         double progress = -1;
         std::string tone;
         std::vector<std::pair<std::string, std::string>> actions;
+        std::string choiceId, choiceValue, choiceTitle;
         bool operator==(const Line&) const = default;
     };
     struct Snapshot {
@@ -252,6 +273,7 @@ private:
         std::uint64_t done = 0;
         std::uint64_t total = 0;
         std::string error;
+        bool chatAfter = false;
     };
 
     lm::Engine& engine(Role role) { return role == Embed ? m_embed : m_chat; }
@@ -440,16 +462,14 @@ private:
     // address when the port changed.
     void applySettings()
     {
-        bool cancel = false;
         {
             const std::lock_guard lock(m_mutex);
             m_options = optionsFrom(settings());
             m_chinese = chinese();
             // A download for a model no longer chosen stops (what came is kept).
-            cancel = m_download.running && m_download.id != m_options.model[Chat] && m_download.id != m_options.model[Embed];
+            if (m_download.running && m_download.id != m_options.model[Chat] && m_download.id != m_options.model[Embed])
+                m_cancelDownload = true;
         }
-        if (cancel)
-            m_cancelDownload = true;
         reconfigure();
         wake();
     }
@@ -516,6 +536,7 @@ private:
 
     void reconfigure()
     {
+        const std::lock_guard configure(m_configMutex); // a completed download and a settings change may coincide
         Options o;
         DownloadState d;
         bool zh = true;
@@ -609,6 +630,7 @@ private:
         int port = 0;
         bool zh = true;
         bool copied = false;
+        bool listening = false;
         {
             const std::lock_guard lock(m_mutex);
             o = m_options;
@@ -619,6 +641,7 @@ private:
                 unusableCode[role] = m_unusableCode[role];
             }
             port = m_listening ? m_listening : o.port;
+            listening = m_listening == o.port;
             zh = m_chinese;
             copied = std::chrono::steady_clock::now() - m_copiedAt < 3s;
         }
@@ -642,6 +665,20 @@ private:
             line = {relayError, -1, "error", {}};
             return s;
         }
+        const bool inlineChat = capabilities()["statusChoiceAction"].toBool();
+        const auto setChoiceAction = [&] {
+            if (!inlineChat || !listening)
+                return;
+            if (s.talks) {
+                line.choiceId = "chat:open:" + o.model[Chat];
+                line.choiceTitle = zh ? "开始对话" : "Start chat";
+            } else if (s.canDownload[Chat] && chatModel && !chatModel->translationOnly) {
+                line.choiceId = "chat:download:" + o.model[Chat];
+                line.choiceTitle = zh ? "下载模型并开始对话" : "Download model and start chat";
+            }
+            if (!line.choiceId.empty())
+                line.choiceValue = o.model[Chat];
+        };
         if (d.running) {
             const lm::Recommended* r = lm::findRecommended(d.id);
             const std::string name = r ? std::string(r->name) : d.id;
@@ -650,7 +687,20 @@ private:
                                          : "Downloading " + name + ": " + lm::sizeText(d.done) + " / " + lm::sizeText(d.total));
             line.progress = d.total ? static_cast<double>(d.done) / static_cast<double>(d.total) : 0.0;
             line.tone = "busy";
-            line.actions = {{"cancel", zh ? "取消" : "Cancel"}};
+            if (d.chatAfter && d.id == o.model[Chat]) {
+                if (m_cancelDownload) {
+                    line.text = zh ? "正在取消下载…" : "Canceling download…";
+                } else {
+                    line.text += zh ? "，完成后自动打开对话" : ". Chat will open when ready";
+                    line.choiceId = "chat:cancel:" + d.id;
+                    line.choiceValue = d.id;
+                    line.choiceTitle = zh ? "取消下载" : "Cancel download";
+                }
+            } else {
+                line.actions = {{"cancel", zh ? "取消" : "Cancel"}};
+            }
+            if (d.id == o.model[Embed])
+                setChoiceAction(); // the embedding download does not keep a ready chat model busy
             return s;
         }
         // The embedding model has its say once it is in play: asked for,
@@ -679,7 +729,7 @@ private:
                 if (line.actions.size() < 2)
                     line.actions.push_back({id, title});
             };
-            if (s.talks && capabilities()["statusLinks"].toBool())
+            if (!inlineChat && s.talks && capabilities()["statusLinks"].toBool())
                 add("chat", zh ? "和它对话" : "Chat with it");
             if (capabilities()["statusCopy"].toBool())
                 add("copy", copied ? (zh ? "已复制" : "Copied") : (zh ? "复制接口地址" : "Copy API address"));
@@ -692,6 +742,7 @@ private:
             line.text += zh ? "；没在用的模型还占 " + lm::sizeText(bytes) + "，输入 llm 可以删除"
                             : "; models not in use still take " + lm::sizeText(bytes) + ": type llm to remove them";
         }
+        setChoiceAction();
         return s;
     }
 
@@ -781,7 +832,10 @@ private:
         if (line.tone == "error" && (!m_sent || m_sent->text != line.text))
             log("warn", line.text); // what went wrong stays in the log after the card moves on
         m_sent = line;
-        status(line.text, line.progress, line.tone, line.actions);
+        Json choice;
+        if (!line.choiceId.empty())
+            choice = Json::Object {{"id", line.choiceId}, {"title", line.choiceTitle}, {"key", "model"}, {"value", line.choiceValue}};
+        status(line.text, line.progress, line.tone, line.actions, std::move(choice));
         return true;
     }
 
@@ -803,7 +857,7 @@ private:
     }
 
     // False when another download is under way (one at a time).
-    bool startDownload(Role role)
+    bool startDownload(Role role, std::function<void(winshun::Effects)> chatReply = {})
     {
         const lm::Recommended* r = nullptr;
         bool zh = true;
@@ -821,12 +875,12 @@ private:
         {
             const std::lock_guard lock(m_mutex);
             m_cancelDownload = false;
-            m_download = {std::string(r->id), true, false, 0, r->size, {}};
+            m_download = {std::string(r->id), true, false, 0, r->size, {}, bool(chatReply)};
         }
         const std::filesystem::path target = modelsFolder() / std::wstring(r->file.begin(), r->file.end());
         log("info", "download " + std::string(r->id) + " from " + std::string(r->url));
         reconfigure(); // requests meanwhile are told it is downloading
-        m_downloader = std::thread([this, r, target, zh] {
+        m_downloader = std::thread([this, r, target, zh, chatReply = std::move(chatReply)] {
             const auto started = std::chrono::steady_clock::now();
             const lm::DownloadResult result = lm::download(std::string(r->url), target, r->size, r->sha256, m_cancelDownload,
                 [this](std::uint64_t done, std::uint64_t total, bool checking) {
@@ -845,11 +899,22 @@ private:
                     + " seconds=" + std::to_string(seconds));
             {
                 const std::lock_guard lock(m_mutex);
-                m_download.running = false;
                 m_download.checking = false;
                 m_download.error = result.ok || result.canceled ? std::string() : result.error;
+                if (!result.ok)
+                    m_download.running = false;
             }
-            reconfigure();
+            reconfigure(); // a verified file is now available to the browser's first request
+            winshun::Effects effects;
+            {
+                const std::lock_guard lock(m_mutex);
+                m_download.running = false;
+                if (chatReply && result.ok && !m_cancelDownload && !m_stopped && m_options.model[Chat] == r->id
+                    && m_listening == m_options.port)
+                    effects.push_back(winshun::effect::openUrl("http://127.0.0.1:" + std::to_string(m_listening) + "/"));
+            }
+            if (chatReply)
+                chatReply(std::move(effects));
             wake();
         });
         wake();
@@ -895,6 +960,7 @@ private:
     std::string m_unusable[2]; // why a model cannot be used (its engine's config)
     std::string m_unusableCode[2];
 
+    std::mutex m_configMutex; // serializes reconfigure() across protocol and download threads
     std::mutex m_infoMutex;
     std::map<std::string, lm::ModelInfo> m_infos;
 

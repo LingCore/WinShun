@@ -1208,6 +1208,14 @@ std::optional<Host::Report> Host::reportFrom(const QJsonObject& params)
         if (report.actions.size() >= kReportActions)
             break;
     }
+    const QJsonObject choice = params.value(u"choiceAction"_s).toObject();
+    if (!choice.isEmpty()) {
+        Report::ChoiceAction a {choice.value(u"key"_s).toString(), choice.value(u"value"_s).toString(),
+            {choice.value(u"id"_s).toString(), choice.value(u"title"_s).toString().simplified().left(40)}};
+        if (!a.key.isEmpty() && !a.value.isEmpty() && !a.button.id.isEmpty() && a.button.id.size() <= 32
+            && !a.button.title.isEmpty() && std::ranges::find(report.actions, a.button.id, &Report::Action::id) == report.actions.end())
+            report.choiceAction = std::move(a);
+    }
     return report;
 }
 
@@ -1224,9 +1232,20 @@ void Host::onStatus(const QString& id, const QJsonObject& params)
 void Host::statusAction(const QString& pluginId, const QString& actionId)
 {
     Plugin& p = plugin(pluginId);
-    if (p.phase != Plugin::Phase::Ready || !p.session || !p.report || !m_catalog.enabled(pluginId)
-        || std::ranges::find(p.report->actions, actionId, &Report::Action::id) == p.report->actions.end())
+    if (p.phase != Plugin::Phase::Ready || !p.session || !p.report || !m_catalog.enabled(pluginId))
         return;
+    if (std::ranges::find(p.report->actions, actionId, &Report::Action::id) == p.report->actions.end()) {
+        const auto& choice = p.report->choiceAction;
+        const Entry* e = entry(pluginId);
+        if (!choice || choice->button.id != actionId || !e)
+            return;
+        const QJsonObject values = pluginSettings(pluginId);
+        const auto& fields = e->manifest->settings;
+        const auto field = std::ranges::find(fields, choice->key, &Setting::key);
+        if (field == fields.end() || field->hidden || field->type != u"choice" || !field->shownWith(values)
+            || values.value(choice->key).toVariant().toString() != choice->value)
+            return;
+    }
     touch(p);
     const QJsonObject params {{u"command"_s, QString()}, {u"action"_s, actionId}, {u"trigger"_s, u"status"_s},
         {u"item"_s, QJsonObject()}, {u"text"_s, QString()}};
@@ -1542,7 +1561,8 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     });
     const QJsonObject params {{u"protocolVersion"_s, QString::fromLatin1(kProtocolVersion)}, {u"winshun"_s, m_options.version},
         {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"details"_s, true}, {u"settingsLinks"_s, true},
-                                          {u"statusLinks"_s, true}, {u"statusCards"_s, true}, {u"statusCopy"_s, true}}},
+                                          {u"statusLinks"_s, true}, {u"statusCards"_s, true}, {u"statusCopy"_s, true},
+                                          {u"statusChoiceAction"_s, true}}},
         {u"pluginDir"_s, e->dir}, {u"dataDir"_s, dataDirFor(*e)}, {u"locale"_s, m_options.locale}, {u"theme"_s, m_options.theme},
         {u"appearance"_s, m_options.appearance}, {u"settings"_s, pluginSettings(p.id)}};
     p.initAppearance = m_options.appearance;

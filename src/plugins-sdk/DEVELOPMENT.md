@@ -30,6 +30,7 @@
 - **新版本什么时候换上**（0.56.0 起）：常驻插件有了不要新权限的新版本，Win顺 先下载放在一边，等插件停下，或用户离开电脑 10 分钟、插件又闲着（没有可见窗口、没有请求在处理、`winshun/status` 不是 `busy`）时，请它退出、换上新版再启动；最晚下次启动 Win顺 时换上。干长活（建索引、同步、传文件）时报 `busy`，就不会在中途被换；收到 `shutdown` 时把要留的状态存好。
 - **可收藏的行**（0.55.0 起）：每次做同一件事的行（“截图翻译”“现在小休”）在 item 上写 `"favorite": true`，并给它一直不变的 `id`。用户右键“加入收藏夹”后，它出现在收藏图标、收藏关键词和文件夹菜单里。点它时 Win顺 不先发 query，直接发 `action`，带上保存的那份 item、当时 Enter 的动作 id 和空 `text`，所以动作里只按 `item.id`（和 `data`）办事。随输入变化的行不要加。SDK 里是 C++ `Item::favoritable()`、Python `item(..., favorite=True)`、PowerShell `New-WinShunItem -Favorite`。命令本身（“tr — 翻译”那一行）不用写，Win顺 自己就允许收藏。详见 [收藏插件功能](../../docs/plugins.md#收藏插件功能)。
 - **原生共享 Qt 运行时**（最低 Win顺 0.22.0）：可在 `runtime` 中声明 `"qt": "host", "qtVersion": "6.12.0"` 复用宿主的 Qt Core/Gui/Qml/Quick、Basic Controls 和 Layouts（MSVC x64 Release，不要混入其他 Qt 运行时；与 `elevated` 同用要求最低 0.23.0）。用源码编译的 wsbench 测试时加 `--app-dir <装好的 Win顺 文件夹>`。详见 [共享 Qt 契约](../../docs/plugins.md)。
+- **选择框旁的按钮**：宿主声明 `capabilities.statusChoiceAction` 时，可给 `status()` 传第五个参数 `{"key":"model","value":"qwen","id":"chat:qwen","title":"开始对话"}`（Python 用 `choice_action` 字典），指定在哪个设置项的哪个选中值旁显示按钮。按钮通过原有 `action` 回调触发。需要等后台任务完成再回应点击时，C++ 插件可重写 `actionAsync(const ActionRequest&, std::function<void(Effects)>)`。每次点击须回复一次，取消、失败时可回空效果，在插件退出前结束工作线程。
 - **C++ 异步查询**：C++ SDK 支持重写 `queryAsync(const Query&, std::function<void(Json)>)`（默认同步调用 `queryResult`）。异步实现须在协议线程快照设置与语言、保证恰好回复一次、处理 `cancel(queryId)`、在 `shuttingDown()` 及派生类析构中 join 工作线程；工作线程可调用 `partial()` 流式推送结果。
 
 ## 本地调试与投稿

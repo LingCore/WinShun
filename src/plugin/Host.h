@@ -189,6 +189,13 @@ public:
         QString tone; // ok | busy | idle | warn | error (the card's tones)
         double progress = -1; // 0…1; below 0: no bar
         QList<Action> actions; // kReportActions at most
+        struct ChoiceAction {
+            QString key;
+            QString value;
+            Action button;
+            friend bool operator==(const ChoiceAction&, const ChoiceAction&) = default;
+        };
+        std::optional<ChoiceAction> choiceAction; // beside this choice while it has this value
         friend bool operator==(const Report&, const Report&) = default;
     };
     static constexpr qsizetype kReportText = 200;

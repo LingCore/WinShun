@@ -1861,7 +1861,9 @@ set_tests_properties(tst_translate PROPERTIES
 qt_add_executable(tst_localmodel tst_localmodel.cpp)
 target_include_directories(tst_localmodel PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(tst_localmodel PRIVATE wslocalmodel Qt6::Test)
-target_compile_definitions(tst_localmodel PRIVATE WINSHUN_LOCALMODEL_MANIFEST="${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package/plugin.json")
+add_dependencies(tst_localmodel WinShunLocalModel)
+target_compile_definitions(tst_localmodel PRIVATE WINSHUN_LOCALMODEL_MANIFEST="${PROJECT_SOURCE_DIR}/src/localmodel-plugin/package/plugin.json"
+    WINSHUN_LOCALMODEL_EXE="$<TARGET_FILE:WinShunLocalModel>")
 set_target_properties(tst_localmodel PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_localmodel COMMAND tst_localmodel)
 set_tests_properties(tst_localmodel PROPERTIES

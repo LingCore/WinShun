@@ -3270,6 +3270,7 @@ private slots:
         Fixture f;
         Spec spec;
         spec.args = {u"--status"_s};
+        spec.settings = QJsonArray {parseObject(R"({"key":"model","type":"choice","title":"Model","default":"chat","options":[{"value":"chat","title":"Chat"},{"value":"translate","title":"Translate"}]})")};
         QVERIFY(!f.install(spec).isEmpty());
         int changes = 0;
         QStringList notices;
@@ -3325,6 +3326,16 @@ private slots:
         QCOMPARE(cards, QStringList {spec.id + u"|winshun.localmodel"_s});
         QCOMPARE(copies, QStringList {spec.id + u"|http://127.0.0.1:39281/v1"_s});
         QCOMPARE(changes, 2); // the same report still
+
+        QVERIFY(report.choiceAction);
+        QCOMPARE(report.choiceAction->button.title, u"Start chat"_s);
+        f.host->setPluginSettings(spec.id, {{u"model"_s, u"translate"_s}});
+        f.host->statusAction(spec.id, u"inline"_s); // report still belongs to the previous selection
+        f.host->setPluginSettings(spec.id, {{u"model"_s, u"chat"_s}});
+        f.host->statusAction(spec.id, u"inline"_s);
+        f.host->statusAction(spec.id, u"page"_s); // all prior replies have arrived when this one does
+        QVERIFY(QTest::qWaitFor([&] { return notices.count(u"status page"_s) == 2; }, 5000));
+        QCOMPARE(notices.count(u"status inline"_s), 1);
 
         f.host->statusAction(spec.id, u"clear"_s); // an empty text: nothing to show
         QVERIFY(QTest::qWaitFor([&] { return changes == 3; }, 5000));

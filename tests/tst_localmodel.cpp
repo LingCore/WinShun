@@ -13,6 +13,8 @@
 
 #include "winshun.h"
 
+#include <QElapsedTimer>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -332,6 +334,77 @@ private slots:
         QCOMPARE(::WSAStartup(MAKEWORD(2, 2), &wsa), 0);
     }
     void cleanupTestCase() { ::WSACleanup(); }
+
+    void chatBesideSelectedModel()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath(u"personal-chat.gguf"_s);
+        Gguf().string("general.architecture", "qwen3").write(pathOf(file));
+        const int port = portOf(listener().s);
+        QProcess plugin;
+        plugin.start(QStringLiteral(WINSHUN_LOCALMODEL_EXE), {});
+        QVERIFY(plugin.waitForStarted());
+        const auto send = [&](const Json& message) {
+            plugin.write(QByteArray::fromStdString(message.dump()) + '\n');
+        };
+        const auto next = [&](const char* method, int id = -1) -> Json {
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < 5000) {
+                if (!plugin.canReadLine() && !plugin.waitForReadyRead(100))
+                    continue;
+                if (plugin.canReadLine()) {
+                    const auto msg = Json::parse(plugin.readLine().toStdString());
+                    if (msg && (id >= 0 ? (*msg)["id"].toInt(-1) == id : (*msg)["method"].toString() == method))
+                        return id >= 0 ? (*msg)["result"] : (*msg)["params"];
+                }
+            }
+            return {};
+        };
+        Json::Object settings {{"port", port}};
+        send(Json::Object {{"id", 1}, {"method", "initialize"}, {"params", Json::Object {{"locale", "zh"},
+            {"dataDir", dir.path().toStdString()}, {"settings", settings},
+            {"capabilities", Json::Object {{"statusChoiceAction", true}, {"statusLinks", true}}}}}});
+        const Json missing = next("winshun/status");
+        QCOMPARE(missing["choiceAction"]["title"].toString(), std::string("下载模型并开始对话"));
+        QCOMPARE(missing["choiceAction"]["value"].toString(), std::string("qwen3.5-2b"));
+        QCOMPARE(missing["actions"].toArray().size(), 1u);
+        QCOMPARE(missing["actions"].toArray().front()["id"].toString(), std::string("download"));
+        const auto choose = [&](const char* model) {
+            settings["model"] = model;
+            settings["modelFile"] = file.toStdString();
+            send(Json::Object {{"method", "settingsChanged"}, {"params", Json::Object {{"settings", settings}}}});
+            return next("winshun/status");
+        };
+        const Json translation = choose("hy-mt1.5-1.8b");
+        QVERIFY(!translation.isNull());
+        QVERIFY(!translation.has("choiceAction"));
+        const auto click = [&](const Json& action, int id) {
+            send(Json::Object {{"id", id}, {"method", "action"},
+                {"params", Json::Object {{"trigger", "status"}, {"action", action["id"]}}}});
+            return next("", id)["effects"];
+        };
+        const Json stale = click(missing["choiceAction"], 2);
+        QVERIFY(stale.isArray() && stale.toArray().empty());
+        const Json ready = choose("file")["choiceAction"];
+        QCOMPARE(ready["key"].toString(), std::string("model"));
+        QCOMPARE(ready["title"].toString(), std::string("开始对话"));
+        const Json effects = click(ready, 3);
+        QCOMPARE(effects.toArray().size(), 1u);
+        QCOMPARE(effects.toArray().front()["url"].toString(), "http://127.0.0.1:" + std::to_string(port) + "/");
+
+        // An unwritable download destination: exercise the real worker's delayed reply offline.
+        QFile obstruction(dir.filePath(u"models"_s));
+        QVERIFY(obstruction.open(QIODevice::WriteOnly));
+        obstruction.close();
+        const Json download = choose("qwen3.5-2b")["choiceAction"];
+        QCOMPARE(download["id"].toString(), missing["choiceAction"]["id"].toString());
+        const Json failed = click(download, 4);
+        QVERIFY(failed.isArray() && failed.toArray().empty());
+        send(Json::Object {{"id", 5}, {"method", "shutdown"}});
+        QVERIFY(plugin.waitForFinished());
+    }
 
     void chatModel()
     {

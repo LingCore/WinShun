@@ -904,7 +904,12 @@ Rectangle {
 
                                     readonly property var labels: settingRow.modelData.options ?? []
                                     readonly property int index: settingRow.modelData.optionIndex ?? 0
-                                    readonly property bool fits: tabs.implicitWidth <= settingRow.width - settingTitle.implicitWidth - 24
+                                    readonly property real available: settingRow.width - settingTitle.implicitWidth - 24
+                                    readonly property real actionSpace: choiceAction.visible ? choiceAction.implicitWidth + 8 : 0
+                                    readonly property bool fits: tabs.implicitWidth + actionSpace <= available
+                                    readonly property bool stacked: choiceAction.visible && !fits
+                                        && menuButton.implicitWidth + actionSpace > available
+                                    readonly property real selectorWidth: fits ? tabs.implicitWidth : menuButton.implicitWidth
 
                                     function choose(index) {
                                         card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key,
@@ -914,8 +919,9 @@ Rectangle {
                                         return String(label ?? "").split("（")[0].split(" (")[0].trim()
                                     }
 
-                                    implicitWidth: fits ? tabs.implicitWidth : menuButton.implicitWidth
-                                    implicitHeight: fits ? tabs.implicitHeight : menuButton.implicitHeight
+                                    implicitWidth: stacked ? Math.max(selectorWidth, choiceAction.implicitWidth) : selectorWidth + actionSpace
+                                    implicitHeight: (fits ? tabs.implicitHeight : menuButton.implicitHeight)
+                                        + (stacked ? 4 + choiceAction.implicitHeight : 0)
 
                                     ScopeTabs {
                                         id: tabs
@@ -927,6 +933,7 @@ Rectangle {
                                     FlatButton {
                                         dpr: card.dpr
                                         id: menuButton
+                                        x: choice.stacked ? choice.width - width : 0
                                         objectName: "pluginChoice-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                         visible: !choice.fits
                                         implicitHeight: 32
@@ -943,6 +950,21 @@ Rectangle {
                                             }))
                                             onActivated: (index) => choice.choose(index)
                                         }
+                                    }
+                                    FlatButton {
+                                        id: choiceAction
+                                        objectName: "pluginChoiceAction-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                                        anchors.right: parent.right
+                                        y: choice.stacked ? menuButton.height + 4 : 0
+                                        visible: text.length > 0
+                                        dpr: card.dpr
+                                        implicitHeight: 32
+                                        highlighted: true
+                                        text: settingRow.modelData.actionTitle ?? ""
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: text
+                                        Accessible.onPressAction: clicked()
+                                        onClicked: card.plugins.statusAction(card.pluginId, settingRow.modelData.actionId)
                                     }
                                 }
                             }
