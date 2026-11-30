@@ -139,10 +139,10 @@ constexpr bool leftFullScreenForPanel(const PanelFrontMove& move) noexcept
 // Windows 10 the front then moves once more, a moment later (GitHub #452:
 // gone 220-650 ms after it opened, as the display mode came back), to the
 // game itself, minimized, or to what was behind it. Nobody chose that: the
-// panel takes the front back, twice at most in one opening (a game that
-// takes it again each time would make it a tug of war). Another program,
-// the Start menu, Alt+Tab's, or a mouse button, Alt or the Windows key held
-// as the front moved are its user's choice: it goes.
+// panel takes the front back, twice at most in one opening. Windows may
+// also activate an unrelated window behind the game during the transition.
+// Only an early loss with no input after the opening chord can be treated
+// that way. The Start menu and explicit user input take precedence.
 enum class FrontTaker : std::uint8_t {
     None, // no window in front
     Ours, // another window of Win顺's
@@ -156,17 +156,23 @@ struct PanelFocusLoss {
     bool targetMinimized = false; // the game, now
     FrontTaker taker = FrontTaker::Other;
     bool inputHeld = false; // a mouse button, Alt or the Windows key held: its user went elsewhere
+    bool openingInputOnly = false; // no input beyond the brief release of the opening chord
     std::uint64_t shownMs = 0; // since it opened
     int takenBack = 0; // times it took the front back in this opening
 };
 
 inline constexpr int kMostFrontTakenBack = 2;
+inline constexpr std::uint64_t kClipboardHotkeyReleaseMs = 150;
+inline constexpr std::uint64_t kEarlyGameFocusLossMs = 1000;
 
 constexpr bool panelTakesFrontBack(const PanelFocusLoss& loss) noexcept
 {
-    return loss.focusTaken && loss.targetMinimized && !loss.inputHeld && loss.shownMs <= kFullScreenExitMs
-        && loss.takenBack < kMostFrontTakenBack
-        && (loss.taker == FrontTaker::None || loss.taker == FrontTaker::Target || loss.taker == FrontTaker::Shell);
+    if (!loss.focusTaken || !loss.targetMinimized || loss.inputHeld || loss.shownMs > kFullScreenExitMs
+        || loss.takenBack >= kMostFrontTakenBack)
+        return false;
+    if (loss.taker == FrontTaker::Other)
+        return loss.openingInputOnly && loss.shownMs > kClipboardHotkeyReleaseMs && loss.shownMs <= kEarlyGameFocusLossMs;
+    return loss.taker != FrontTaker::Ours;
 }
 
 // For the diagnostics ("clipboard-hidden", "clipboard-kept"): no program's name.

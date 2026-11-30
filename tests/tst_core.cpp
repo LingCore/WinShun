@@ -19695,6 +19695,26 @@ private slots:
         QCOMPARE(QLatin1StringView(frontTakerName(FrontTaker::Other)), "other"_L1);
     }
 
+    void panelSurvivesAutomaticFocusTransferAfterGame()
+    {
+        // #452: the panel took focus, then Windows selected another window
+        // after the game minimized (Win10 391 ms, Win11 797 ms).
+        for (const std::uint64_t shownMs : {391, 797}) {
+            PanelFocusLoss loss {.focusTaken = true, .targetMinimized = true,
+                .taker = FrontTaker::Other, .shownMs = shownMs};
+            QVERIFY(!panelTakesFrontBack(loss)); // a completed click or key chord also leaves no key held
+            loss.openingInputOnly = true;
+            QVERIFY(panelTakesFrontBack(loss));
+            loss.inputHeld = true;
+            QVERIFY(!panelTakesFrontBack(loss));
+            loss.inputHeld = false;
+            loss.shownMs = kClipboardHotkeyReleaseMs;
+            QVERIFY(!panelTakesFrontBack(loss));
+            loss.shownMs = kEarlyGameFocusLossMs + 1;
+            QVERIFY(!panelTakesFrontBack(loss));
+        }
+    }
+
     void hiddenForTypingRule()
     {
         // A key (not a modifier) went down to this window shortly before the hide.

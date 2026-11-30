@@ -7343,19 +7343,36 @@ void App::showClipboard()
 bool App::takeClipboardFrontBack()
 {
     // Gone already: Esc or a paste brought the game back (Clipboard::dismiss).
-    if (!m_clipWindow || !m_clipWindow->isVisible() || m_clipPrewarming.load())
+    if (!m_clipOver.focusTaken || !m_clipWindow || !m_clipWindow->isVisible() || m_clipPrewarming.load())
         return false;
+    const HWND frontWindow = ::GetForegroundWindow();
+    // Qt can deliver the queued deactivation after the native window recovered.
+    if (frontWindow == reinterpret_cast<HWND>(m_clipWindow->winId()))
+        return true;
     const HWND target = m_clipboard->target();
     const auto held = [](int vk) { return (::GetAsyncKeyState(vk) & 0x8000) != 0; };
-    const PanelFocusLoss loss {.focusTaken = m_clipOver.focusTaken,
+    const FrontTaker taker = foreground::takerOf(frontWindow, target);
+    LASTINPUTINFO last {sizeof last};
+    const bool openingInputOnly = ::GetLastInputInfo(&last)
+        && static_cast<std::int32_t>(last.dwTime - static_cast<DWORD>(m_clipOver.at))
+            <= static_cast<std::int32_t>(kClipboardHotkeyReleaseMs);
+    const bool shellFlyout = taker == FrontTaker::Other && win::isShellFlyout(frontWindow);
+    const PanelFocusLoss loss {.focusTaken = true,
         .targetMinimized = target && ::IsIconic(target),
-        .taker = foreground::takerOf(::GetForegroundWindow(), target),
+        .taker = taker,
         .inputHeld = held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON) || held(VK_MENU) || held(VK_LWIN)
             || held(VK_RWIN),
+        .openingInputOnly = openingInputOnly,
         .shownMs = ::GetTickCount64() - m_clipOver.at,
         .takenBack = m_clipOver.takenBack};
-    if (!panelTakesFrontBack(loss))
+    if (shellFlyout || !panelTakesFrontBack(loss)) {
+        diagnostics::record(u"clipboard-game-focus-loss"_s,
+            {{u"taker"_s, QString::fromLatin1(frontTakerName(loss.taker))}, {u"shown_ms"_s, static_cast<qint64>(loss.shownMs)},
+                {u"target_minimized"_s, loss.targetMinimized}, {u"input_held"_s, loss.inputHeld},
+                {u"opening_input_only"_s, loss.openingInputOnly}, {u"shell_flyout"_s, shellFlyout},
+                {u"taken_back"_s, loss.takenBack}});
         return false;
+    }
     ++m_clipOver.takenBack;
     const bool front = toFront(m_clipWindow) != win::Front::Refused;
     diagnostics::record(u"clipboard-kept"_s,
