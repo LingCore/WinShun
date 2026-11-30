@@ -20118,17 +20118,19 @@ private slots:
         QVERIFY(!unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)", Role::Parent)); // read/run only
         QVERIFY(unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x10000;;;BU)", Role::Parent)); // delete it
         QVERIFY(unsafe(L"O:S-1-5-21-1-2-3-1001D:P(A;;FA;;;SY)(A;;FA;;;BA)", Role::Parent));
-        // A drive's root (GitHub #504): users who may Modify it (delete it
-        // too, which a root cannot be) cannot swap Program Files; deleting a
-        // child, changing its permissions or its owner can. Below the root,
-        // Modify still lets a folder be renamed: unsafe.
+        // A drive's root above a folder is not judged at all: a C:\ someone
+        // opened up by hand (Modify, GitHub #504; full control, its
+        // permissions, a user as its owner: the 0.56.0 capture card) stops
+        // nothing. Below the root, Modify still lets a folder be renamed:
+        // unsafe.
         const wchar_t* rootModify = L"O:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
                                     L"(A;;0x1301bf;;;AU)(A;OICIIO;0x1301bf;;;AU)(A;;0x4;;;AU)";
         QVERIFY(!unsafe(rootModify, Role::Root));
         QVERIFY(unsafe(rootModify, Role::Ancestor));
-        QVERIFY(unsafe(L"O:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FA;;;AU)", Role::Root)); // full control: delete a child
-        QVERIFY(unsafe(L"O:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x40000;;;AU)", Role::Root)); // its permissions
-        QVERIFY(unsafe(L"O:S-1-5-21-1-2-3-1001D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", Role::Root)); // its owner
+        QVERIFY(!unsafe(L"O:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FA;;;AU)", Role::Root)); // full control
+        QVERIFY(!unsafe(L"O:BAD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x40000;;;AU)", Role::Root)); // its permissions
+        QVERIFY(!unsafe(L"O:S-1-5-21-1-2-3-1001D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", Role::Root)); // its owner
+        QVERIFY(svcloc::weaknesses(nullptr, nullptr, Role::Root).empty()); // not even read
 
         // A NULL DACL grants everyone everything, even with an admin owner.
         BYTE adminSid[SECURITY_MAX_SID_SIZE] {};
@@ -20213,7 +20215,9 @@ private slots:
             ::LocalFree(descriptor);
             return weak;
         };
-        // The reporter's C:\ and Program Files, as their service.log had them.
+        // The reporter's C:\ and Program Files, as their service.log had them
+        // (a root above a folder is no longer judged: this C:\ is asked as an
+        // ordinary folder, for the command's quoting).
         svcloc::Weakness weak = weaknessOfSddl(L"O:S-1-5-21-1771902938-1124112840-1087772244-1004D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", Role::Ancestor);
         QCOMPARE(weak.kind, Kind::Owner);
         QCOMPARE(weak.sid, std::wstring(L"S-1-5-21-1771902938-1124112840-1087772244-1004"));

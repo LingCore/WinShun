@@ -29,9 +29,6 @@ constexpr DWORD kAncestorWrite = FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_
 // program's folder for its DLLs before System32, so a file a non-admin may
 // put there is code a SYSTEM service would run.
 constexpr DWORD kParentWrite = kAncestorWrite | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | GENERIC_WRITE;
-// A drive's root above it: an ancestor's, less DELETE (a root is neither
-// renamed nor deleted).
-constexpr DWORD kRootWrite = kAncestorWrite & ~DWORD {DELETE};
 
 // The folder created for a portable copy's service: Administrators own it,
 // Administrators and SYSTEM have full control (inherited by the exe inside),
@@ -117,7 +114,7 @@ DWORD watchedRights(Role role) noexcept
     case Role::Ancestor:
         return kAncestorWrite;
     case Role::Root:
-        return kRootWrite;
+        return 0; // not judged: find() and findAll() return before asking
     }
     return kObjectWrite;
 }
@@ -146,6 +143,8 @@ struct Finding {
 Finding find(PSID owner, PACL dacl, Role role) noexcept
 {
     using Kind = Weakness::Kind;
+    if (role == Role::Root)
+        return {};
     // The owner can always rewrite the DACL, so a non-admin owner is unsafe.
     if (!isAdministrativeSid(owner))
         return {Kind::Owner, owner, 0};
@@ -188,6 +187,8 @@ std::vector<Weakness> findAll(PSID owner, PACL dacl, Role role)
 {
     using Kind = Weakness::Kind;
     std::vector<Weakness> found;
+    if (role == Role::Root)
+        return found;
     if (!isAdministrativeSid(owner))
         found.push_back(named({Kind::Owner, owner, 0}, {}));
     if (!dacl) {

@@ -37,11 +37,11 @@ namespace ws::svcloc {
 //              and %ProgramData% grant exactly that to ordinary users, and
 //              treating it as unsafe would flag every path, including the
 //              official Program Files install.
-//  - Root:     a drive's root directory (X:\) as an Ancestor, less DELETE: a
-//              root can be neither renamed nor deleted, so being allowed to
-//              is no right at all. A C:\ that users may Modify (GitHub #504)
-//              is no way to swap Program Files; deleting a child, changing
-//              its permissions or its owner still is.
+//  - Root:     a drive's root directory (X:\) as an Ancestor: not judged. Its
+//              permissions are the machine owner's to set, and a C:\ opened
+//              up by hand (Modify, GitHub #504; full control or a user as its
+//              owner, the 0.56.0 capture card) only stopped the service, the
+//              elevated plugins and the elevated runner's PATH from working.
 enum class Role { Object, Parent, Ancestor, Root };
 
 // True when a principal that is not SYSTEM, the Administrators group or
