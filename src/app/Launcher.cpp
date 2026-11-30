@@ -670,7 +670,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(this, &Launcher::folderChipsChanged, this, &Launcher::refreshKeyHints); // Tab: 换个文件夹, or none to go to
     connect(this, &Launcher::queryChanged, this, &Launcher::folderChipsChanged); // a folder typed, or no longer
     connect(this, &Launcher::scopeChanged, this, &Launcher::folderChipsChanged);
-    connect(m_engine, &SearchEngine::removableDrives, this, &Launcher::onRemovableDrives);
+    connect(m_engine, &SearchEngine::leftOutDrives, this, &Launcher::onLeftOutDrives);
     connect(m_engine, &SearchEngine::driveResults, this, &Launcher::onDriveResults);
     connect(m_engine, &SearchEngine::driveProgress, this, &Launcher::onDriveProgress);
     m_indexSettled = m_index->state() == IndexService::State::Ready && !m_index->isRefreshing();
@@ -1391,6 +1391,13 @@ Launcher::OutsideTarget Launcher::outsideTarget() const
     return m_outside;
 }
 
+bool Launcher::searchesOneFolder() const
+{
+    if (m_panel && !m_folderFilter.isEmpty())
+        return true;
+    return !regexTerms() && !pathtext::splitTyped(searchText()).folder.isEmpty();
+}
+
 std::vector<const Launcher::ExcludedFolder*> Launcher::applicableExcludedFolders() const
 {
     std::vector<const ExcludedFolder*> result;
@@ -1507,8 +1514,9 @@ QVariantList Launcher::leftOutHints() const
         }
         outside = outsideTarget();
         const bool outsideOnDrive = !outside.folder.isEmpty()
-            && std::any_of(m_drives.cbegin(), m_drives.cend(),
-                [&](const RemovableDrive& drive) { return outside.folder.startsWith(drive.root, Qt::CaseInsensitive); });
+            && std::any_of(m_drives.cbegin(), m_drives.cend(), [&](const LeftOutDrive& drive) {
+                   return drive.removable && outside.folder.startsWith(drive.root, Qt::CaseInsensitive);
+               });
         if (outside.kind != OutsideTarget::Kind::None && !outsideOnDrive) {
             const QString walkKind = kFolderHint + outside.folder;
             switch (outside.kind) {
@@ -1546,6 +1554,35 @@ QVariantList Launcher::leftOutHints() const
                 add(kExcludedFoldersHint, text, tr("也搜这些"), kExcludedSettingsHint, tr("排除设置…"));
             }
         }
+        // Nothing found, and one of the computer's own disks is not in the
+        // index (unchecked in 搜索范围, no chosen folder is on it: GitHub #52,
+        // or excluded whole: #17): the file may well be there, and 没有找到
+        // alone would not say that it was not looked at. Not when a folder
+        // was asked for, nor under rows that came.
+        if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty() && outside.kind == OutsideTarget::Kind::None
+            && !searchesOneFolder()) {
+            for (const LeftOutDrive& drive : m_drives) {
+                if (drive.removable)
+                    continue; // offered below, whatever was found
+                const QString kind = kDriveHint + drive.root;
+                const QString text = tr("%1 盘没收录", "a disk of this computer, as D").arg(drive.root.left(1));
+                // Where it is kept from now on: the excluded folders, its box
+                // in 搜索范围, or the chosen folders, which take it whole.
+                const std::wstring root = drive.root.toStdWString();
+                const bool excluded = m_excludedCrawler && m_excludedCrawler->isExcludedDir(root, root);
+                const bool unchecked = m_selectedDrives && !m_selectedDrives->contains(drive.root, Qt::CaseInsensitive);
+                const bool addable = !excluded && !unchecked && m_foldersOnly;
+                const QString kind2 = excluded ? QString(kExcludedSettingsHint)
+                    : addable                  ? kAddFolderHint + drive.root + u'\\'
+                                               : QString(kScopeSettingsHint);
+                const QString action2 = excluded ? tr("排除设置…") : addable ? tr("加入索引") : tr("搜索范围…");
+                if (!m_hintsTaken.contains(kind))
+                    add(kind, text, tr("这次也搜它"), m_hintsTaken.contains(kind2) ? QString() : kind2,
+                        m_hintsTaken.contains(kind2) ? QString() : action2);
+                else if (!m_hintsTaken.contains(kind2))
+                    add(kind2, text, action2);
+            }
+        }
     }
     if (m_scope == All && m_scanComplete && !m_moreContent && m_leftOut.deferred > 0)
         add(kDeferredHint, tr("还有 %Ln 个文件未搜索内容", nullptr, m_leftOut.deferred), tr("搜索内容"));
@@ -1575,9 +1612,9 @@ QVariantList Launcher::leftOutHints() const
             add(kRemoteHint, tr("网络位置上还有 %Ln 个文件没建内容索引", nullptr, m_leftOut.remote), tr("设置…"));
     }
     if (m_scope != Content && !m_moreNames && !onlyTypingFolder) {
-        for (const RemovableDrive& drive : m_drives) {
+        for (const LeftOutDrive& drive : m_drives) {
             const QString kind = kDriveHint + drive.root;
-            if (m_hintsTaken.contains(kind))
+            if (!drive.removable || m_hintsTaken.contains(kind))
                 continue;
             add(kind,
                 drive.label.isEmpty() ? tr("U 盘 %1 没收录").arg(drive.root) : tr("U 盘 %1（%2）没收录").arg(drive.root, drive.label),
@@ -4069,7 +4106,7 @@ void Launcher::onContentLeftOut(quint64 id, const ContentLeftOut& leftOut)
         m_leftOut.otherTypes = 0;
 }
 
-void Launcher::onRemovableDrives(quint64 id, const RemovableDrives& drives)
+void Launcher::onLeftOutDrives(quint64 id, const LeftOutDrives& drives)
 {
     if (id != m_nameRequestId || drives == m_drives)
         return;

@@ -3693,7 +3693,7 @@
         <translation>Press Shift+Tab to search names instead, Esc to clear the words after the keyword</translation>
     </message>
     <message>
-        <source>文件名和 %1的内容里都没有</source>
+        <source>文件名、%1的内容里都没有</source>
         <translation>Not in file names, nor in %1</translation>
     </message>
     <message>
@@ -15225,6 +15225,11 @@ Content index: %5</translation>
     <message>
         <source>U 盘 %1 没收录</source>
         <translation>USB drive %1 is not indexed</translation>
+    </message>
+    <message>
+        <source>%1 盘没收录</source>
+        <comment>a disk of this computer, as D</comment>
+        <translation>Drive %1: is not indexed</translation>
     </message>
     <message>
         <source>U 盘 %1（%2）没收录</source>

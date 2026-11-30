@@ -5045,6 +5045,10 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             // last walk (no paths: they name the user).
             context[u"index_scope"_s] = m_foldersInEffect ? u"folders"_s : u"whole-disks"_s;
             context[u"index_scope_setting"_s] = m_settings.indexScope;
+            // 搜索范围's disks: all, or those checked ("C:", "D:").
+            context[u"index_drives_setting"_s] = m_settings.selectedDrives
+                ? QJsonValue(QJsonArray::fromStringList(*m_settings.selectedDrives)) : QJsonValue(u"all"_s);
+            context[u"include_removable_drives"_s] = m_settings.includeRemovableDrives;
             context[u"folder_verify_hours"_s] = m_settings.folderVerifyHours;
             context[u"chosen_folder_count"_s] = static_cast<int>(m_settings.indexFolders.size());
             QJsonArray chosen;
@@ -5117,6 +5121,37 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                         {u"type"_s, placement.seeks ? u"HDD-or-unknown"_s : u"SSD"_s}});
                 }
                 context[u"disks"_s] = disks;
+                // Every local drive, and whether the index holds it: "a file on
+                // D: is not found" is told from here (no labels: they may name
+                // the user or their work).
+                QJsonArray drives;
+                const std::vector<std::wstring> indexedRoots = index->volumeRoots();
+                const DWORD mask = ::GetLogicalDrives();
+                for (int i = 2; i < 26; ++i) {
+                    if (!(mask & (1u << i)))
+                        continue;
+                    const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
+                    const UINT type = ::GetDriveTypeW(root);
+                    if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
+                        continue;
+                    const std::wstring_view letter(root, 2);
+                    wchar_t fileSystem[MAX_PATH + 1] {};
+                    const bool ready = ::GetVolumeInformationW(root, nullptr, 0, nullptr, nullptr, nullptr, fileSystem, MAX_PATH + 1);
+                    const DWORD notReady = ready ? ERROR_SUCCESS : ::GetLastError(); // locked (BitLocker), no media
+                    wchar_t device[MAX_PATH] {};
+                    const std::wstring name(letter);
+                    const bool subst = ::QueryDosDeviceW(name.c_str(), device, MAX_PATH) > 0
+                        && std::wstring_view(device).starts_with(L"\\??\\");
+                    drives.append(QJsonObject {{u"root"_s, QString::fromWCharArray(root, 2)},
+                        {u"type"_s, type == DRIVE_REMOVABLE ? u"removable"_s : u"fixed"_s},
+                        {u"external"_s, type == DRIVE_FIXED && isExternalVolume(letter)},
+                        {u"subst"_s, subst},
+                        {u"file_system"_s, QString::fromWCharArray(fileSystem)},
+                        {u"not_ready_error"_s, static_cast<qint64>(notReady)},
+                        {u"indexed"_s, std::ranges::any_of(indexedRoots,
+                                           [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); })}});
+                }
+                context[u"drives"_s] = drives;
                 // How the displays are set up, off the UI thread (the event log, the drivers' keys).
                 QJsonObject display = context[u"display"_s].toObject();
                 display[u"monitors"_s] = diagnostics::monitors();

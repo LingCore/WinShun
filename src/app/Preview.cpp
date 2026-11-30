@@ -14047,6 +14047,195 @@ bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// --unindexed-drives: production Main.qml/Launcher/SearchEngine. A file on
+// one of the computer's own disks the index does not hold (unchecked in
+// 搜索范围, or no chosen folder on it: GitHub #52) was 没有找到 with nothing
+// said (feedback 2026-11-30: "身份证" on D:). The empty state now names the
+// disk, walks it this once on request, and says how to keep it: 搜索范围…, or
+// 加入索引 when only chosen folders are indexed. Not before the index has
+// planned its volumes, not under rows found, not for a folder asked for, not
+// for a disk excluded whole (its own hint). Nothing of the disk is read but
+// the walk taken up, stopped at once.
+bool checkUnindexedDrives(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    wchar_t windows[MAX_PATH] {};
+    if (GetSystemWindowsDirectoryW(windows, MAX_PATH) < 3) return false;
+    const QString disk = QString::fromWCharArray(windows, 2).toUpper(); // "C:": a disk of this computer's own
+    const QString driveKind = u"drive:"_s + disk;
+    const QString missing = u"unindexed-drive-zq"_s; // in no name
+    const QString found = u"unindexed-drive-found.txt"_s;
+
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {}; // no local disk: none is read
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    launcher.setExcludedFolders({}, {}, false, QStringList {}); // every disk unchecked
+    int scopeSettings = 0;
+    QStringList added;
+    QObject::connect(&launcher, &Launcher::folderSettingsRequested, &launcher, [&] { ++scopeSettings; });
+    QObject::connect(&launcher, &Launcher::folderAddRequested, &launcher, [&](const QString& path) { added.push_back(path); });
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready, int ms = 15000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms) wait(10);
+        return ready();
+    };
+    const auto findHint = [&](const QString& kind) -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"kind"_s).toString() == kind) return m;
+        }
+        return {};
+    };
+    // A new query each time (the hints taken are the query's), searched to its end.
+    int queries = 0;
+    const auto searchFor = [&](const QString& text) {
+        launcher.setQuery(text);
+        return waitFor([&] { return !launcher.searching() && !launcher.stale(); });
+    };
+    const auto nowhere = [&] { return missing + u'-' + QString::number(++queries); };
+    const auto emptyShown = [&] {
+        return window->property("showEmptyState").toBool() && launcher.results()->count() == 0;
+    };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"unindexed drives failed: "_s + name);
+    };
+    launcher.setScope(Launcher::All);
+
+    // Before the index has planned its volumes (loading, the first build) no
+    // disk is in its list, and none is named.
+    check(u"unplanned_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    wait(800); // the drives' report comes after the names
+    check(u"unplanned_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    index.start();
+    check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        files->add(files->addRoot("Q:"), found.toStdString(), 0); // on a disk the index holds
+    }
+    wait(3100); // the drives as looked at a moment ago are kept 3 s
+
+    // 1. Nothing found, every disk unchecked: the disk named, walked on
+    // request, kept from 搜索范围.
+    check(u"unchecked_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"unchecked_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    const QVariantMap unchecked = findHint(driveKind);
+    report.insert(u"unchecked_hint"_s, QJsonObject::fromVariantMap(unchecked));
+    check(u"unchecked_text"_s, unchecked.value(u"text"_s).toString() == u"%1 盘没收录"_s.arg(disk.left(1)));
+    check(u"unchecked_walks"_s, unchecked.value(u"action"_s).toString() == u"这次也搜它"_s);
+    check(u"unchecked_to_settings"_s, unchecked.value(u"kind2"_s).toString() == u"scope-settings"_s
+        && unchecked.value(u"action2"_s).toString() == u"搜索范围…"_s);
+    check(u"unchecked_in_empty_state"_s, waitFor([&] {
+        const QVariantList shown = window->property("emptyShownHints").toList();
+        return std::ranges::any_of(shown, [&](const QVariant& h) { return h.toMap().value(u"kind"_s) == driveKind; });
+    }, 3000));
+    wait(60);
+    check(u"unchecked_screenshot"_s, saveGrab(window, output.filePath(u"unindexed-drive-empty.png"_s)));
+    launcher.searchLeftOut(u"scope-settings"_s);
+    check(u"unchecked_settings_opened"_s, scopeSettings == 1);
+
+    // 2. Rows found: the disks are not named under them.
+    check(u"found_searched"_s, searchFor(u"unindexed-drive-found"_s) && waitFor([&] {
+        return launcher.results()->count() > 0;
+    }));
+    wait(800);
+    check(u"found_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    // 3. A folder typed: only it was asked for (its own hint says it is not indexed).
+    const QString typedFolder = QString::fromWCharArray(windows);
+    check(u"typed_searched"_s, searchFor(typedFolder + u'\\' + nowhere()) && waitFor(emptyShown));
+    check(u"typed_folder_hint"_s, waitFor([&] { return !findHint(u"folder:"_s + typedFolder).isEmpty(); }, 5000));
+    check(u"typed_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    // 4. Only the chosen folders indexed (GitHub #52), none on the disk, the
+    // general note closed for good: the disk named all the same, 加入索引
+    // takes it whole.
+    launcher.setExcludedFolders({}, {}, false, std::nullopt);
+    launcher.setChosenFolders(true, {u"Q:\\chosen"_s}, true);
+    check(u"folders_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"folders_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    const QVariantMap chosen = findHint(driveKind);
+    report.insert(u"folders_hint"_s, QJsonObject::fromVariantMap(chosen));
+    check(u"folders_to_index"_s, chosen.value(u"kind2"_s).toString() == u"addfolder:"_s + disk + u"\\"_s
+        && chosen.value(u"action2"_s).toString() == u"加入索引"_s);
+    launcher.searchLeftOut(u"addfolder:"_s + disk + u"\\"_s);
+    check(u"folders_added_whole"_s, added == QStringList {disk + u"\\"_s});
+    const QVariantMap afterAdd = findHint(driveKind);
+    check(u"folders_walk_still_offered"_s, !afterAdd.isEmpty() && afterAdd.value(u"kind2"_s).toString().isEmpty());
+
+    // 5. The disk excluded whole (GitHub #17): named, kept from 排除设置.
+    launcher.setChosenFolders(false, {}, false);
+    launcher.setExcludedFolders({disk + u"\\"_s}, {}, false, std::nullopt);
+    check(u"excluded_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"excluded_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    check(u"excluded_to_settings"_s, findHint(driveKind).value(u"kind2"_s).toString() == u"excluded-settings"_s
+        && findHint(driveKind).value(u"action2"_s).toString() == u"排除设置…"_s);
+
+    // 6. Taken up: the disk walked for the query, with how far it is, and stopped.
+    launcher.setExcludedFolders({}, {}, false, QStringList {});
+    check(u"walk_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"walk_offered"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    launcher.searchLeftOut(driveKind);
+    const QVariantMap running = findHint(driveKind);
+    check(u"walk_running"_s, launcher.busy() && running.value(u"running"_s).toBool()
+        && running.value(u"action"_s).toString() == u"停止"_s);
+    wait(400);
+    check(u"walk_screenshot"_s, saveGrab(window, output.filePath(u"unindexed-drive-walking.png"_s)));
+    launcher.stopLeftOut();
+    check(u"walk_stopped"_s, waitFor([&] { return !launcher.busy(); }, 5000));
+
+    window->hide();
+    index.shutdown();
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"unindexed-drives.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
 // --style-buttons: production controls, process-local input and temporary data.
 // Keeps icon choices distinct from text tabs and an open action marked after hover.
 bool checkStyleButtons(QQmlEngine* engine, const QDir& output)
@@ -15122,6 +15311,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--excluded-recovery"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkExcludedRecovery(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--unindexed-drives"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access

@@ -73,6 +73,7 @@
   - `RankBy::Match` 按历史匹配 → 完全同名 → 匹配分排序；`PreferredTypes`（默认 `exe, bat, cmd, ps1, msi`）在同名组置前并加分（非对话框/MCP 生效）。
   - `History` 按 14 天半衰期衰减，请求带不可变快照供工作线程读取；含汉字零命中时 `homophoneQueries` 展开最多 8 个拼音查询复搜并标 `approximate`。
   - 结果不满一屏时 `Launcher::leftOutHints` 统一挂出单次补搜入口（超大文件、系统目录、未列文本类型、未收录外接盘、普通用户范围外、自动内容搜索延迟项及排除项）。
+  - 一条都没找到时，另外逐个列出不在索引里的本机磁盘（“D 盘没收录”：未勾选、普通用户模式下没有选中文件夹在上面、整盘排除），`这次也搜它` 走 `Request::walkFolder` 现场遍历，第二个入口按原因给 搜索范围… / 加入索引（整盘作为选中文件夹）/ 排除设置…；输入了文件夹或面板按文件夹筛选时不列。来源是 `SearchEngine::unindexedDrives`（drives 线程，3 秒缓存）：外接盘照旧读卷标，本机盘不读卷标（免得每敲几个键唤醒休眠硬盘），跳过 `subst` 盘符，且要等 `IndexService` 进入 `Ready`（卷已规划）才列，避免启动、首次建立时把所有盘都报成没收录。诊断包 `drives` 列出每个本地盘符的类型、外接、文件系统、未就绪错误码与是否在索引里，配合 `index_drives_setting`、`index_scope` 判断“某盘文件搜不到”。
   - 可选 `EverythingIpc` 响应 Everything 1.4 `WM_COPYDATA`/`WM_USER` 子集查询。
 
 ## 5. 内容索引与文档提取
@@ -87,4 +88,4 @@
 ## 6. 已知边界与测试入口
 
 - **当前已知边界**：拼音仅认开头且 `!排除` 不走拼音；大小写折叠仅限 ASCII，1–2 字母英文词不进内容索引；非 NTFS 卷不建内容索引；未实现布尔括号分组；`DocExtractor` 不支持加密文档及 `xlsb`/`odt`/`RTF`/`EPUB`/`OFD`（图片/扫描件 OCR 由 `winshun.ocr-search` 插件提供；压缩包内的文件名由 `winshun.archive` 插件提供，宿主不解析压缩包）；`EverythingIpc` 为 1.4 子集；远程内核同步 I/O 取消后退出仍可能等待系统超时。
-- **测试与基准**：`tst_core`、`tst_querysyntax`、`tst_searchworkload`、`tst_everything`、`tst_service`、`tst_remotecontent`、`tst_wsl`、`tst_contentdetails`、`wsbench`。
+- **测试与基准**：`tst_core`、`tst_querysyntax`、`tst_searchworkload`、`tst_unindexeddrives`、`tst_everything`、`tst_service`、`tst_remotecontent`、`tst_wsl`、`tst_contentdetails`、`wsbench`。

@@ -308,7 +308,7 @@ Window {
         : contentMode ? qsTr("按 Tab 回到文件名搜索")
         : typeStrip.shown ? qsTr("按 Ctrl+Tab 换个类型，Tab 切换范围")
         : launcher.pluginKeyword.length > 0 ? qsTr("按 Shift+Tab 改搜文件名，Esc 清空关键字后面的文字")
-        : launcher.searchesContent ? qsTr("文件名和 %1的内容里都没有").arg(launcher.contentFilesLabel)
+        : launcher.searchesContent ? qsTr("文件名、%1的内容里都没有").arg(launcher.contentFilesLabel)
         : launcher.contentEnabled ? qsTr("按 Tab 切换范围，或搜索文件内容")
         : qsTr("按 Tab 切换范围")
     component EmptyState: Column {

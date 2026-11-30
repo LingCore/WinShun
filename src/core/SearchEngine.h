@@ -109,16 +109,19 @@ struct NameTypeCounts {
     friend bool operator==(const NameTypeCounts&, const NameTypeCounts&) = default;
 };
 
-// A removable drive (a USB stick, a memory card) with media in it that the
-// index leaves out (Settings: includeRemovableDrives), as a name search
-// found it (SearchEngine::removableDrives). The launcher offers to walk it
+// A drive the index leaves out, as a name search found it
+// (SearchEngine::leftOutDrives): a removable one (a USB stick, a memory card,
+// an external hard disk) with media in it (Settings: includeRemovableDrives),
+// or one of the computer's own disks (unchecked in the settings, or not one
+// of the chosen folders' disks: GitHub #52). The launcher offers to walk it
 // for the query (Request::walkFolder).
-struct RemovableDrive {
+struct LeftOutDrive {
     QString root; // "E:"
-    QString label; // its volume label; may be empty
-    friend bool operator==(const RemovableDrive&, const RemovableDrive&) = default;
+    QString label; // its volume label; may be empty (always, for the computer's own disks)
+    bool removable = true;
+    friend bool operator==(const LeftOutDrive&, const LeftOutDrive&) = default;
 };
-using RemovableDrives = QList<RemovableDrive>;
+using LeftOutDrives = QList<LeftOutDrive>;
 
 class SearchEngine : public QObject {
     Q_OBJECT
@@ -213,7 +216,7 @@ public:
         // let through (in `order`), not the start list.
         bool browse = false;
         // Set: not a name search but a walk of this folder on the disk ("E:",
-        // a drive the index leaves out: RemovableDrive; or any folder it does
+        // a drive the index leaves out: LeftOutDrive; or any folder it does
         // not hold: "D:\work", GitHub #52), for the files and folders named as
         // `text` says (scope, extensions and rankBy as for names). The rows
         // come in batches (driveResults), with how far it is (driveProgress);
@@ -332,10 +335,10 @@ signals:
     // A content scan, before it reads anything: where it looks.
     void contentScope(quint64 requestId, const ws::ContentScope& scope);
     // After a name search's resultsReady, when something was typed and the
-    // list is all there is (fewer than Request::limit): the removable drives
-    // the index leaves out (none: an empty list). The launcher offers to
-    // walk one (Request::walkFolder).
-    void removableDrives(quint64 requestId, const ws::RemovableDrives& drives);
+    // list is all there is (fewer than Request::limit): the drives the index
+    // leaves out (none: an empty list). The launcher offers to walk one
+    // (Request::walkFolder).
+    void leftOutDrives(quint64 requestId, const ws::LeftOutDrives& drives);
     // A walk (Request::walkFolder): its rows as they are found, best of each
     // batch first, and how many files and folders it has looked at.
     void driveResults(quint64 requestId, const ws::SearchResults& results);
@@ -368,7 +371,7 @@ private:
     void runNameSearch(const Job& job);
     void runContentSearch(const Job& job);
     void runDriveWalk(const Job& job);
-    RemovableDrives unindexedRemovableDrives(); // the drives thread: as of a moment ago (m_removable)
+    LeftOutDrives unindexedDrives(); // the drives thread: as of a moment ago (m_leftOutDrives)
     bool isStale(quint64 id) const noexcept { return m_latest.load(std::memory_order_relaxed) != id; }
 
     IndexService* m_index;
@@ -381,11 +384,11 @@ private:
     // search notwithstanding, as a hard disk spinning up or an antivirus
     // holding the file would.
     const std::chrono::milliseconds m_slowReads;
-    // The removable drives as last looked at (unindexedRemovableDrives), and
-    // when: asked of Windows every few seconds at most (the volume label is
-    // read from the drive), the drives thread only.
-    RemovableDrives m_removable;
-    std::chrono::steady_clock::time_point m_removableAt {};
+    // The drives left out as last looked at (unindexedDrives), and when:
+    // asked of Windows every few seconds at most (a removable drive's label
+    // is read from it), the drives thread only.
+    LeftOutDrives m_leftOutDrives;
+    std::chrono::steady_clock::time_point m_leftOutDrivesAt {};
     WorkerPool m_pool {WorkerPool::defaultThreadCount()}; // the names lane's
     // The scans lane's own, made at its first scan (most engines never scan):
     // a scan's walk over the whole index must not keep a name search typed
@@ -431,4 +434,4 @@ Q_DECLARE_METATYPE(ws::ContentLeftOut)
 Q_DECLARE_METATYPE(ws::ContentScope)
 Q_DECLARE_METATYPE(ws::NameLeftOut)
 Q_DECLARE_METATYPE(ws::NameTypeCounts)
-Q_DECLARE_METATYPE(ws::RemovableDrive)
+Q_DECLARE_METATYPE(ws::LeftOutDrive)

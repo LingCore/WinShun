@@ -476,6 +476,14 @@ add_test(NAME tst_excludedrecovery COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_excludedrecovery PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Nothing found, and one of this computer's own disks is not in the index
+# (unchecked, no chosen folder on it, excluded whole): the empty state names
+# it, walks it on request and says where to keep it (feedback 2026-11-30).
+add_test(NAME tst_unindexeddrives COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/unindexed-drives" --unindexed-drives --renderer d3d11)
+set_tests_properties(tst_unindexeddrives PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # First-run gating and draft/commit behavior in the real App and QML, with
 # temporary profiles and process-local HKCU redirection. No clipboard writes.
 foreach(case IN ITEMS fresh later apply legacy)

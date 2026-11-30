@@ -1422,7 +1422,7 @@ SearchEngine::SearchEngine(IndexService* index, AppCatalog* apps, SystemCatalog*
     qRegisterMetaType<ws::ContentScope>();
     qRegisterMetaType<ws::NameLeftOut>();
     qRegisterMetaType<ws::NameTypeCounts>();
-    qRegisterMetaType<ws::RemovableDrives>();
+    qRegisterMetaType<ws::LeftOutDrives>();
     m_drivesWorker = std::jthread([this](std::stop_token stop) { drivesLoop(stop); });
     m_scanWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Scans); });
     m_nameWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Names); });
@@ -1539,9 +1539,9 @@ void SearchEngine::drivesLoop(std::stop_token stop)
         }
         if (!current(id))
             continue;
-        const RemovableDrives drives = unindexedRemovableDrives(); // told even when there are none: one unplugged goes
+        const LeftOutDrives drives = unindexedDrives(); // told even when there are none: one unplugged goes
         if (current(id))
-            emit removableDrives(id, drives);
+            emit leftOutDrives(id, drives);
     }
 }
 
@@ -2461,36 +2461,50 @@ void SearchEngine::runNameSearch(const Job& job)
     }
 }
 
-RemovableDrives SearchEngine::unindexedRemovableDrives()
+LeftOutDrives SearchEngine::unindexedDrives()
 {
     const auto now = std::chrono::steady_clock::now();
-    if (now - m_removableAt < 3s)
-        return m_removable; // as a moment ago: the drives are asked about with every keystroke
-    m_removableAt = now;
-    m_removable.clear();
+    if (now - m_leftOutDrivesAt < 3s)
+        return m_leftOutDrives; // as a moment ago: the drives are asked about with every keystroke
+    m_leftOutDrivesAt = now;
+    m_leftOutDrives.clear();
     const std::vector<std::wstring> indexed = m_index->volumeRoots();
+    // The computer's own disks once the index has planned its volumes: before
+    // (loading, the first build) none is listed yet, and every one would be.
+    const bool planned = m_index->state() == IndexService::State::Ready;
     const DWORD mask = ::GetLogicalDrives();
     for (int i = 2; i < 26; ++i) { // not A: and B:, floppy drives that take seconds to say they are empty
         if (!(mask & (1u << i)))
             continue;
         const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
         // USB sticks, memory cards and external hard disks (isExternalVolume:
-        // these say DRIVE_FIXED), of those only the ones the index leaves out
-        // (Settings). Not a disk of the computer's own the user left out.
+        // these say DRIVE_FIXED) the index leaves out (Settings); and the
+        // computer's own disks it does not hold: unchecked, or no chosen
+        // folder is on them (GitHub #52). A file that is on one is not found,
+        // and nothing would say why.
         const UINT type = ::GetDriveTypeW(root);
         if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
             continue;
         const std::wstring_view letter(root, 2);
         if (std::any_of(indexed.begin(), indexed.end(), [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); }))
             continue;
-        if (type == DRIVE_FIXED && !isExternalVolume(letter))
+        if (type == DRIVE_FIXED && !isExternalVolume(letter)) {
+            // Not its label: reading it could wake a disk asleep, with every
+            // few keys. Not a subst drive's letter: a folder of another
+            // drive ("\??\C:\work"), not a disk.
+            wchar_t device[MAX_PATH] {};
+            const std::wstring name(letter);
+            if (planned && ::QueryDosDeviceW(name.c_str(), device, MAX_PATH) > 0
+                && !std::wstring_view(device).starts_with(L"\\??\\"))
+                m_leftOutDrives.push_back({QString::fromWCharArray(root, 2), {}, false});
             continue;
+        }
         wchar_t label[MAX_PATH + 1] = {};
         if (!::GetVolumeInformationW(root, label, MAX_PATH + 1, nullptr, nullptr, nullptr, nullptr, 0))
             continue; // no media (an empty card reader), or not ready
-        m_removable.push_back({QString::fromWCharArray(root, 2), QString::fromWCharArray(label)});
+        m_leftOutDrives.push_back({QString::fromWCharArray(root, 2), QString::fromWCharArray(label), true});
     }
-    return m_removable;
+    return m_leftOutDrives;
 }
 
 // A removable drive the index leaves out, or any folder it does not hold
