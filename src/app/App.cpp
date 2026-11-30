@@ -17,7 +17,6 @@
 #include "CliSetup.h"
 #include "ClipBackupFiles.h"
 #include "ScoopInstall.h"
-#include "ServiceLocation.h"
 #include "ServiceUpdate.h"
 #include "ClipImportJob.h"
 #include "ClipStore.h"
@@ -9680,7 +9679,6 @@ void App::refreshIndexAccess()
     state.serviceUnsafeLocation = state.serviceInstalled && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
     state.serviceBusy = m_serviceBusy;
     state.serviceMessage = m_serviceMessage;
-    state.serviceRepair = m_serviceRepair;
     state.serviceUpdate = state.serviceInstalled && !state.serviceUnsafeLocation && serviceUpdateDue();
     state.serviceVersion = m_serviceVersionSeen;
     switch (kind) {
@@ -9737,7 +9735,6 @@ void App::installIndexService(bool install)
 {
     if (m_serviceBusy)
         return;
-    m_serviceRepair.clear();
     // A Scoop copy is registered through its "current" (the service records where it was installed from).
     const QString exe = scoop::stablePath(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
     if (!QFile::exists(exe)) {
@@ -9764,29 +9761,10 @@ void App::installIndexService(bool install)
                     if (!code) {
                         m_serviceMessage = tr("没有进行：需要管理员权限（在 UAC 里选“是”）");
                     } else if (*code != 0) {
-                        // No protected folder would take it: say which folders
-                        // and why, all of them, with the commands that put
-                        // every one right (GitHub #504: one at a time, the
-                        // next only showed after the first was fixed).
-                        std::vector<svcloc::Weakness> weak;
-                        if (install && *code == ERROR_ACCESS_DENIED && !svcloc::pathProtected(exe.toStdWString())
-                            && !(weak = svcloc::protectedDirWeaknesses(svcloc::protectedServiceDirs())).empty()) {
-                            for (const svcloc::Weakness& each : weak)
-                                qWarning().noquote() << u"service: cannot be installed: %1 kind %2 sid %3 mask 0x%4 error %5 (%6 entries)"_s
-                                    .arg(QString::fromStdWString(each.path)).arg(static_cast<int>(each.kind))
-                                    .arg(QString::fromStdWString(each.sid)).arg(each.mask, 8, 16, u'0')
-                                    .arg(each.error).arg(each.grants.size());
-                            m_serviceMessage = SettingsEditor::serviceBlockedMessage(weak);
-                            QStringList commands;
-                            for (const std::wstring& command : svcloc::repairCommands(weak))
-                                commands.append(QString::fromStdWString(command));
-                            m_serviceRepair = commands.join(u'\n');
-                        } else {
-                            m_serviceMessage = (update ? tr("更新索引服务失败（错误 %1）")
-                                    : install          ? tr("安装索引服务失败（错误 %1）")
-                                                       : tr("卸载索引服务失败（错误 %1）"))
-                                                   .arg(*code);
-                        }
+                        m_serviceMessage = (update ? tr("更新索引服务失败（错误 %1）")
+                                : install          ? tr("安装索引服务失败（错误 %1）")
+                                                   : tr("卸载索引服务失败（错误 %1）"))
+                                               .arg(*code);
                     } else if (install) {
                         m_serviceMessage = update ? tr("索引服务已更新。")
                                                   : tr("索引服务已安装并启动。以后换了新版本的 Win顺，会提醒你点一下更新它。");

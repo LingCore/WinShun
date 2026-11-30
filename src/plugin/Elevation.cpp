@@ -272,7 +272,7 @@ Opened openRoot(const Store& store, bool create, Hold& held, QString* why)
     }
     for (const QString& level : std::as_const(levels)) {
         Owned h;
-        const Opened opened = openOrMake(level, store.requireProtected, svcloc::Role::Ancestor, create, h, why);
+        const Opened opened = openOrMake(level, store.requireProtected, svcloc::Role::Parent, create, h, why);
         if (opened != Opened::Ok)
             return opened;
         held.handles.push_back(std::move(h));
@@ -574,7 +574,7 @@ Opened openKey(const Store& store, const QString& keyDir, bool create, Hold& hel
     if (root != Opened::Ok)
         return root;
     Owned h;
-    const Opened key = openOrMake(keyDir, store.requireProtected, svcloc::Role::Ancestor, create, h, why);
+    const Opened key = openOrMake(keyDir, store.requireProtected, svcloc::Role::Parent, create, h, why);
     if (key == Opened::Ok)
         held.handles.push_back(std::move(h));
     return key;

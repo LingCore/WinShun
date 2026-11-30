@@ -7,7 +7,6 @@
 #include "ClipboardAnimationProbe.h"
 #include "LauncherSettingsProbe.h"
 #include "SearchShadowProbe.h"
-#include "ServiceLocation.h"
 #include "PastePlainProbe.h"
 #include "SettingsMotionProbe.h"
 #include "platform/AllocationTrace.h"
@@ -3689,52 +3688,16 @@ int runSettings(const QStringList& args)
         return finish(window, saved);
     }
 
-    // --service-blocked: 搜索范围 › 磁盘 after an install no protected folder
-    // would take (GitHub #426, #504): what is wrong, and the commands to copy.
+    // --service-blocked: 搜索范围 › 磁盘 for an installed copy (#504).
     if (args.contains(u"--service-blocked"_s)) {
         bool saved = true;
-        using Kind = svcloc::Weakness::Kind;
-        const auto made = [](Kind kind, const wchar_t* path, const wchar_t* sid, std::vector<svcloc::Weakness::Grant> grants = {}) {
-            svcloc::Weakness weak;
-            weak.kind = kind;
-            weak.path = path;
-            weak.sid = sid;
-            weak.grants = std::move(grants);
-            return weak;
-        };
-        const auto grab = [&](const std::vector<svcloc::Weakness>& weak, const QString& name) {
-            SettingsEditor::IndexAccessState state;
-            state.effective = u"walk"_s;
-            state.administrator = state.serviceInstallable = state.portable = true;
-            state.serviceState = u"not_installed"_s;
-            state.serviceMessage = SettingsEditor::serviceBlockedMessage(weak);
-            QStringList commands;
-            for (const std::wstring& command : svcloc::repairCommands(weak))
-                commands.append(QString::fromStdWString(command));
-            state.serviceRepair = commands.join(u'\n');
-            editor->setIndexAccessState(state);
-            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
-            settle(window, 3);
-            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
-            settle(window, 3);
-            saved = saveGrab(window, out.filePath(name)) && saved;
-        };
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 560) : QSize(920, 720));
-        // Authenticated Users may Modify it, beside Windows' own entry for the folders made in it.
-        const svcloc::Weakness rights = made(Kind::Rights, LR"(C:\Program Files)", L"S-1-5-11",
-            {{0, 0x1301BF, true}, {OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE, 0x1301BF, false}});
-        grab({made(Kind::Owner, LR"(C:\)", L"S-1-5-32-545")}, u"service-blocked-owner.png"_s); // a user's in life; here a name every Windows has
-        grab({rights}, u"service-blocked-rights.png"_s);
-        grab({made(Kind::Unreadable, LR"(C:\Program Files)", L"")}, u"service-blocked-unknown.png"_s);
-        // All at once: put right with one set of commands (#504).
-        grab({made(Kind::Owner, LR"(C:\)", L"S-1-5-32-545"), rights,
-                 made(Kind::Rights, LR"(C:\ProgramData)", L"S-1-5-32-545",
-                     {{OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERITED_ACE, 0x1301BF, true}})},
-            u"service-blocked-all.png"_s);
-        // An installed copy (#504): its service not there after all (the
-        // installer found no folder safe enough), the row is there to install
-        // it; there and running, the installer's, it is not. An install for
-        // one user ships no service: nothing to install from here.
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
+        settle(window, 3);
+        // An installed copy (#504): its service not there after all, the row
+        // is there to install it; there and running, the installer's, it is
+        // not. An install for one user ships no service: nothing to install
+        // from here.
         const auto rowShown = [&](bool installed, bool shipped) {
             SettingsEditor::IndexAccessState state;
             state.effective = u"walk"_s;
