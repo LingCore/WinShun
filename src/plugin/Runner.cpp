@@ -378,7 +378,8 @@ void Runner::handleControl(const QJsonObject& m)
     } else if (op == u"started") {
         emit started(instance(), static_cast<quint32>(m.value(u"pid"_s).toDouble()));
     } else if (op == u"failed") {
-        emit failed(instance(), m.value(u"stage"_s).toString(), static_cast<quint32>(m.value(u"error"_s).toDouble()));
+        emit failed(instance(), m.value(u"stage"_s).toString(), static_cast<quint32>(m.value(u"error"_s).toDouble()),
+            m.value(u"cause"_s).toString(), m.value(u"program"_s).toString());
     } else if (op == u"stderr") {
         emit stderrLine(instance(), m.value(u"text"_s).toString());
     } else if (op == u"exited") {

@@ -442,6 +442,7 @@ qt_add_qml_module(WinShun
         Diagnostics.cpp Diagnostics.h
         DisplayDiagnostics.cpp DisplayDiagnostics.h # how Win顺 draws, for display problems (GitHub #70)
         platform/DisplaySetup.cpp platform/DisplaySetup.h # monitors, graphics switches, display events (#325)
+        platform/SecuritySetup.cpp platform/SecuritySetup.h # antivirus products, Windows' blocks of our files
         TextCheck.cpp TextCheck.h
         SettingsSearch.cpp SettingsSearch.h
         SettingsNavigation.cpp SettingsNavigation.h

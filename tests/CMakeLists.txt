@@ -1221,6 +1221,17 @@ add_test(NAME tst_displaysetup COMMAND tst_displaysetup -o -,txt)
 set_tests_properties(tst_displaysetup PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# What may refuse to start Win顺's programs, for an export's summary
+# (SecuritySetup.h): Security Center's antivirus products, Windows' guards'
+# events about Win顺's files, read from this PC.
+qt_add_executable(tst_securitysetup tst_securitysetup.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/SecuritySetup.cpp)
+target_include_directories(tst_securitysetup PRIVATE ${PROJECT_SOURCE_DIR}/src/app/platform)
+target_link_libraries(tst_securitysetup PRIVATE winshun_options Qt6::Core Qt6::Test ole32 oleaut32 wevtapi)
+set_target_properties(tst_securitysetup PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_securitysetup COMMAND tst_securitysetup -o -,txt)
+set_tests_properties(tst_securitysetup PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Where the interface was when it stopped answering (GitHub #111): the watch
 # on this test's own thread, made to compute and to wait.
 qt_add_executable(tst_uistall tst_uistall.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/UiStall.cpp

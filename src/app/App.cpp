@@ -81,6 +81,7 @@
 #include "platform/Credentials.h"
 #include "platform/DialogJump.h"
 #include "platform/DisplaySetup.h"
+#include "platform/SecuritySetup.h"
 #include "DialogRuleStore.h"
 #include "platform/ExternalPreview.h"
 #include "platform/EverythingServer.h"
@@ -5123,6 +5124,9 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                 display[u"driver_settings"_s] = diagnostics::driverSettings();
                 display[u"display_events"_s] = diagnostics::displayEvents();
                 context[u"display"_s] = display;
+                // Who may refuse to start Win顺's programs (a plugin's "错误 5").
+                context[u"security"_s] = QJsonObject {{u"products"_s, diagnostics::securityProducts()},
+                    {u"blocks"_s, diagnostics::programBlocks()}};
                 const auto exported = diagnostics::exportArchive(*log, dataFolder, serviceFolder, std::move(context));
                 QMetaObject::invokeMethod(this, [this, exported] {
                     m_diagnosticsExporting = false;
@@ -10147,7 +10151,10 @@ void App::createPluginHost()
     connect(m_pluginHost.get(), &plugin::Host::disabledAfterCrashes, this, [this](const QString& id) {
         const plugin::Entry* e = m_pluginHost->catalog().find(id);
         const QString name = e && e->manifest ? e->manifest->name.pick(m_language) : id;
-        m_messages->showNotification(tr("插件已停用"), tr("“%1” 连续崩溃，已停用。详见 plugins.log。").arg(name));
+        const plugin::Host::State state = m_pluginHost->state(id);
+        m_messages->showNotification(tr("插件已停用"), state.startFailed
+                ? tr("“%1” 启动不了，已停用：%2").arg(name, state.error)
+                : tr("“%1” 连续崩溃，已停用。详见 plugins.log。").arg(name));
     });
     connect(m_pluginHost.get(), &plugin::Host::reloaded, this, [this](const QString& id) {
         const plugin::Entry* e = m_pluginHost->catalog().find(id);

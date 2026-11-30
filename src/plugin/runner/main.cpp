@@ -21,7 +21,8 @@
 //                       "<id> <line>"             a line for the plugin's stdin
 //   runner -> Win顺     "_ {control message}":
 //                        hello   {key, pid, …facts…}
-//                        started {id, pid, createUs, inProcess} | failed {id, stage, error}
+//                        started {id, pid, createUs, inProcess} | failed {id, stage, error, cause?, program?}
+//                                 (cause: a refused start's, explainDenial)
 //                        stderr  {id, text}
 //                        exited  {id, code, stderrTail[], overlong}
 //                        log     {text}
@@ -36,12 +37,14 @@
 #include "Sandbox.h"
 
 #include <windows.h>
+#include <aclapi.h>
 #include <shellapi.h>
 
 #include <atomic>
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -419,6 +422,159 @@ void launched(std::unique_ptr<Instance> instance, DWORD pid, long long createUs,
         {"inProcess", inProcess}});
 }
 
+// The image-load rules every plugin process gets (start()), as this runner
+// has them itself (sandbox::applyOwnMitigations): no program or DLL from a
+// network place, none labelled low integrity. Either refuses a program with
+// a plain 5, as a security program does.
+constexpr DWORD64 kImageLoadRules = PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON
+    | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
+
+// The NT status behind the last Win32 error: a 5 is STATUS_ACCESS_DENIED,
+// or STATUS_DELETE_PENDING (a file on its way out), among others.
+unsigned long lastNtStatus()
+{
+    using Get = LONG(NTAPI*)();
+    static const auto get = reinterpret_cast<Get>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "RtlGetLastNtStatus"));
+    return get ? static_cast<unsigned long>(get()) : 0;
+}
+
+std::string hex(unsigned long value)
+{
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%08lX", value);
+    return text;
+}
+
+// What Windows says when it would not start a plugin's program (error 5),
+// told in plugins.log, and the cause the card gives in words:
+//   "permissions"  the file's permissions do not let the plugin run it
+//   "imageRule"    our image-load rules above refuse it: a network place,
+//                  a low label
+//   "blocked"      neither: something outside Win顺 stops it, a security
+//                  program most often (2026-11-30: a reporter's screenshot
+//                  plugin refused at every start for days, other plugins
+//                  fine, gone with the next version's file)
+// No start without the rules to tell them apart: this runner has the rules
+// itself, and what it starts cannot shed them.
+struct Denial {
+    std::string cause;
+    std::string facts;
+};
+
+Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long createStatus)
+{
+    Denial d;
+    std::string& f = d.facts;
+    f = "; NT status " + hex(createStatus);
+
+    WIN32_FILE_ATTRIBUTE_DATA data {};
+    if (::GetFileAttributesExW(exe.c_str(), GetFileExInfoStandard, &data)) {
+        const unsigned long long bytes = (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+        f += "; the file: " + std::to_string(bytes) + " bytes, attributes " + hex(data.dwFileAttributes);
+    } else {
+        f += "; the file: error " + std::to_string(::GetLastError());
+    }
+
+    wchar_t volume[MAX_PATH] = {};
+    bool remote = false;
+    if (::GetVolumePathNameW(exe.c_str(), volume, MAX_PATH)) {
+        static const char* const kinds[] = {"unknown", "no root", "removable", "fixed", "remote", "optical", "RAM disk"};
+        const UINT type = ::GetDriveTypeW(volume);
+        remote = type == DRIVE_REMOTE;
+        f += std::string(", on a ") + (type < std::size(kinds) ? kinds[type] : "?") + " drive";
+    }
+
+    // Its integrity label: "none" is the usual (medium, implied).
+    bool low = false;
+    {
+        std::wstring path = exe;
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        PACL sacl = nullptr;
+        std::string label = "unreadable";
+        if (::GetNamedSecurityInfoW(path.data(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, &sacl,
+                &descriptor)
+            == ERROR_SUCCESS) {
+            label = "none";
+            for (DWORD i = 0; sacl && i < sacl->AceCount; ++i) {
+                void* ace = nullptr;
+                if (!::GetAce(sacl, i, &ace) || static_cast<ACE_HEADER*>(ace)->AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+                    continue;
+                const PSID sid = &static_cast<SYSTEM_MANDATORY_LABEL_ACE*>(ace)->SidStart;
+                const DWORD rid = *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1);
+                low = rid < SECURITY_MANDATORY_MEDIUM_RID;
+                label = rid < SECURITY_MANDATORY_LOW_RID ? "untrusted"
+                    : rid < SECURITY_MANDATORY_MEDIUM_RID ? "low"
+                    : rid < SECURITY_MANDATORY_HIGH_RID   ? "medium"
+                                                          : "high";
+            }
+            ::LocalFree(descriptor);
+        }
+        f += ", label " + label;
+    }
+
+    // Whether the file's permissions let the plugin's token run it.
+    std::optional<bool> mayRun;
+    {
+        DWORD needed = 0;
+        const SECURITY_INFORMATION what = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+        ::GetFileSecurityW(exe.c_str(), what, nullptr, 0, &needed);
+        std::vector<BYTE> sd(needed);
+        HANDLE source = strictToken;
+        Handle own;
+        if (!source) {
+            HANDLE token = nullptr;
+            if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &token))
+                own.reset(token);
+            source = own.get();
+        }
+        HANDLE impersonation = nullptr;
+        if (needed && source && ::GetFileSecurityW(exe.c_str(), what, sd.data(), needed, &needed)
+            && ::DuplicateTokenEx(source, TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &impersonation)) {
+            const Handle check(impersonation);
+            GENERIC_MAPPING mapping {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+            PRIVILEGE_SET privileges {};
+            DWORD privilegesSize = sizeof privileges;
+            DWORD granted = 0;
+            BOOL allowed = FALSE;
+            if (::AccessCheck(sd.data(), check.get(), FILE_EXECUTE | FILE_READ_DATA, &mapping, &privileges, &privilegesSize,
+                    &granted, &allowed))
+                mayRun = allowed != FALSE;
+        }
+        f += std::string("; its permissions let the plugin run it: ") + (mayRun ? (*mayRun ? "yes" : "no") : "unknown");
+    }
+
+    // Whether it opens as a program is loaded (a filter that refuses that
+    // shows here; a file being deleted too: NT status 0xC0000056), and
+    // whether the file system serving it is a network one, as the rule sees
+    // it (a drive letter mapped by some cloud drive says "fixed").
+    {
+        const HANDLE file = ::CreateFileW(exe.c_str(), FILE_EXECUTE | FILE_READ_DATA | SYNCHRONIZE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            FILE_REMOTE_PROTOCOL_INFO protocol {};
+            protocol.StructureVersion = 2;
+            protocol.StructureSize = sizeof protocol;
+            if (::GetFileInformationByHandleEx(file, FileRemoteProtocolInfo, &protocol, sizeof protocol)) {
+                remote = true;
+                f += ", over a network protocol";
+            }
+            ::CloseHandle(file);
+            f += "; it opens: yes";
+        } else {
+            const DWORD error = ::GetLastError();
+            f += "; it opens: error " + std::to_string(error) + " (NT status " + hex(lastNtStatus()) + ")";
+        }
+    }
+
+    if (mayRun == false)
+        d.cause = "permissions";
+    else if (low || remote)
+        d.cause = "imageRule";
+    else
+        d.cause = "blocked";
+    return d;
+}
+
 // A plugin that comes with Win顺, on a thread here (InProcess.h). The
 // child's ends become its own: it closes them when it returns.
 void startInProcess(std::unique_ptr<Instance> instance, const std::string& kind, const std::wstring& exe, const std::wstring& appDir,
@@ -452,8 +608,13 @@ void startInProcess(std::unique_ptr<Instance> instance, const std::string& kind,
 void start(const json::Value& m)
 {
     const unsigned long long id = static_cast<unsigned long long>(m["id"].toInt());
-    const auto fail = [&](const char* stage, DWORD error) {
-        sendControl({{"op", "failed"}, {"id", id}, {"stage", stage}, {"error", static_cast<unsigned long>(error)}});
+    const auto fail = [&](const char* stage, DWORD error, const std::string& cause = {}, const std::string& program = {}) {
+        json::Value::Object message {{"op", "failed"}, {"id", id}, {"stage", stage}, {"error", static_cast<unsigned long>(error)}};
+        if (!cause.empty()) {
+            message.emplace("cause", cause);
+            message.emplace("program", program);
+        }
+        sendControl(std::move(message));
     };
     if (g_instances.count(id)) {
         fail("id", ERROR_ALREADY_EXISTS);
@@ -560,9 +721,7 @@ void start(const json::Value& m)
     HANDLE inherited[3] = {childStdin.get(), childStdout.get(), childStderr.get()};
     DWORD64 mitigations[2] = {PROCESS_CREATION_MITIGATION_POLICY_HEAP_TERMINATE_ALWAYS_ON
             | PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON
-            | PROCESS_CREATION_MITIGATION_POLICY_HIGH_ENTROPY_ASLR_ALWAYS_ON
-            | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON
-            | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON,
+            | PROCESS_CREATION_MITIGATION_POLICY_HIGH_ENTROPY_ASLR_ALWAYS_ON | kImageLoadRules,
         0};
     // UI plugins accept text through the user's input method. Disabling
     // extension points also blocks legacy IMEs; keep that policy for the
@@ -600,6 +759,7 @@ void start(const json::Value& m)
         created = ::CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, TRUE, flags, environment.data(),
             cwd.empty() ? nullptr : cwd.c_str(), &startup.StartupInfo, &info);
     const DWORD createError = ::GetLastError();
+    const unsigned long createStatus = created ? 0 : lastNtStatus();
     const long long createUs = lite::microsecondsSince(started);
     ::DeleteProcThreadAttributeList(list);
     // Our copies of the child's ends go now, or its pipes never break.
@@ -608,10 +768,15 @@ void start(const json::Value& m)
     childStderr.reset();
     if (!created) {
         // Which program and folder, for plugins.log: a 267 says only that
-        // the folder would not do.
+        // the folder would not do; a 5, who refused (explainDenial).
+        Denial denial;
+        if (createError == ERROR_ACCESS_DENIED)
+            denial = explainDenial(exe, strict ? token.get() : nullptr, createStatus);
         log("cannot start " + lite::utf8(exe) + " in " + (cwd.empty() ? std::string("(no folder)") : lite::utf8(cwd))
-            + ": error " + std::to_string(createError));
-        fail(strict ? "CreateProcessAsUserW" : "CreateProcessW", createError);
+            + ": error " + std::to_string(createError) + denial.facts);
+        const std::size_t slash = exe.find_last_of(L"\\/");
+        fail(strict ? "CreateProcessAsUserW" : "CreateProcessW", createError, denial.cause,
+            lite::utf8(slash == std::wstring::npos ? exe : exe.substr(slash + 1)));
         return;
     }
     instance->process.reset(info.hProcess);

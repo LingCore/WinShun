@@ -207,6 +207,7 @@ public:
         int crashes = 0; // within the last five minutes
         int timeouts = 0; // in a row, of the resident process
         QString error; // Unusable (manifest, missing program) or the last crash
+        bool startFailed = false; // that last failure: its process would not start (Windows refused), not a crash
         bool elevated = false; // its resident process runs as administrator (the elevated runner)
         std::optional<Report> report; // what its resident process says of itself (winshun/status), while it runs
     };
@@ -254,6 +255,9 @@ public:
     // Tests: requests still waiting for a reply in the resident session.
     int pendingRequestsForTests(const QString& id) const;
     static int backoffDelayMs(int step); // 1000, 5000, 30000, 30000 …
+    // What a refused start (error 5) says, by the runner's cause
+    // ("permissions", "imageRule", "blocked"); empty for any other cause.
+    static QString refusedStartText(const QString& cause, const QString& program);
     static constexpr int kToastGapMs = 2000;
     // A final answer's `rerun` (seconds): the same query is sent again then,
     // while it is still the launcher's (no new key, not hidden), its rows
@@ -341,7 +345,7 @@ private:
     void sendInstance(std::uint64_t instance, const QByteArray& line);
     std::uint64_t launchSpec(const Runner::Spec& spec); // on the runner the spec asks for
     void onStarted(std::uint64_t instance, quint32 pid);
-    void onFailed(std::uint64_t instance, const QString& stage, quint32 error);
+    void onFailed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program);
     void onLine(std::uint64_t instance, const QByteArray& line);
     void onInstanceExited(std::uint64_t instance, quint32 code, const QStringList& stderrTail, bool overlong);
 

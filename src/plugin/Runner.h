@@ -89,7 +89,9 @@ signals:
     void ready();
     void exited(); // the runner is gone (closed, crashed, or the pipe broke); every instance with it
     void started(std::uint64_t instance, quint32 pid);
-    void failed(std::uint64_t instance, const QString& stage, quint32 error);
+    // `cause`, a refused start's (error 5): "permissions", "imageRule" or
+    // "blocked" (the runner's explainDenial), with the program's file name.
+    void failed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program);
     void line(std::uint64_t instance, const QByteArray& line); // a line of its stdout
     void stderrLine(std::uint64_t instance, const QString& text);
     void instanceExited(std::uint64_t instance, quint32 code, const QStringList& stderrTail, bool overlong);

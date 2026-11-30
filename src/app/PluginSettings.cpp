@@ -759,12 +759,14 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
         break;
     case Status::Backoff:
         c.error = state.error;
-        c.status = tr("崩溃，稍后重启：%1").arg(state.error);
+        // A start Windows refused is no crash (2026-11-30: "连续崩溃" over
+        // a security program's refusal sent the user looking for a bug).
+        c.status = state.startFailed ? tr("启动不了，稍后再试：%1").arg(state.error) : tr("崩溃，稍后重启：%1").arg(state.error);
         c.tone = u"warn"_s;
         break;
     case Status::Crashed:
         c.error = state.error;
-        c.status = tr("连续崩溃，已停用：%1").arg(state.error);
+        c.status = state.startFailed ? tr("启动不了，已停用：%1").arg(state.error) : tr("连续崩溃，已停用：%1").arg(state.error);
         c.tone = u"error"_s;
         break;
     }

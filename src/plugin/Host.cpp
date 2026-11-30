@@ -297,6 +297,7 @@ struct Host::Plugin {
     int backoffStep = 0;
     QTimer backoff;
     bool disabledByCrashes = false;
+    bool startFailed = false; // the last failure was a start Windows refused (State::startFailed)
     QTimer idle;
     qint64 lastUsed = 0;
     // Developer mode's trace: when each request of ours went out, by its
@@ -943,9 +944,10 @@ void Host::connectRunner(Runner* runner)
         if (ours(instance))
             onStarted(instance, pid);
     });
-    connect(runner, &Runner::failed, this, [this, ours](std::uint64_t instance, const QString& stage, quint32 error) {
-        if (ours(instance))
-            onFailed(instance, stage, error);
+    connect(runner, &Runner::failed, this,
+        [this, ours](std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program) {
+            if (ours(instance))
+                onFailed(instance, stage, error, cause, program);
     });
     connect(runner, &Runner::line, this, [this, ours](std::uint64_t instance, const QByteArray& line) {
         if (ours(instance))
@@ -1592,6 +1594,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     if (p.instance != instance || p.phase != Plugin::Phase::Starting)
         return;
     p.pid = pid;
+    p.startFailed = false;
     emit processStarted(p.id, pid);
     traceEvent(p.id, u"进程 %1 启动"_s.arg(pid));
     const Entry* e = entry(p.id);
@@ -1862,7 +1865,21 @@ void Host::crashed(Plugin& p, const QString& why)
     emit stateChanged(p.id);
 }
 
-void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error)
+QString Host::refusedStartText(const QString& cause, const QString& program)
+{
+    // Who refused, in words (the runner looked: explainDenial). "Crashed"
+    // said of these before, and the raw "CreateProcessW（错误 5）" left the
+    // user nothing to do (2026-11-30).
+    if (cause == u"permissions")
+        return u"这个账户没有运行 %1 的权限（错误 5），插件文件夹的权限可能被改过"_s.arg(program);
+    if (cause == u"imageRule")
+        return u"%1 在网络位置上或带低完整性标记，Win顺 不从这样的文件启动插件（错误 5）"_s.arg(program);
+    if (cause == u"blocked")
+        return u"Windows 拒绝运行 %1（错误 5），多半是安全软件拦下了：在安全软件里放行它，再把插件关掉重新打开"_s.arg(program);
+    return {};
+}
+
+void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program)
 {
     m_holds.erase(instance);
     const auto owner = m_owners.find(instance);
@@ -1870,7 +1887,8 @@ void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error)
         return;
     Plugin& p = plugin(owner->second);
     m_owners.erase(owner);
-    const QString why = u"启动失败：%1（错误 %2%3）"_s.arg(stage).arg(error).arg(systemErrorText(error));
+    const QString refused = refusedStartText(cause, program);
+    const QString why = refused.isEmpty() ? u"启动失败：%1（错误 %2%3）"_s.arg(stage).arg(error).arg(systemErrorText(error)) : refused;
     log(u"%1: %2"_s.arg(p.id, why));
     if (const auto run = p.runs.find(instance); run != p.runs.end()) {
         if (!run->second->discarded) {
@@ -1889,6 +1907,7 @@ void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error)
     p.instance = 0;
     p.session.reset();
     p.phase = Plugin::Phase::Stopped;
+    p.startFailed = true;
     failSettings(p, why);
     crashed(p, why);
 }
@@ -2646,6 +2665,7 @@ Host::State Host::state(const QString& id) const
     const Plugin& p = *it->second;
     s.pid = p.inProcess ? 0 : p.pid; // the runner's own memory is not this plugin's
     s.error = p.error;
+    s.startFailed = p.startFailed;
     s.timeouts = p.timeouts;
     s.report = p.report;
     s.elevated = p.elevated && (p.phase == Plugin::Phase::Starting || p.phase == Plugin::Phase::Ready);

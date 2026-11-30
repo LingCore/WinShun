@@ -12427,6 +12427,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>“%1” kept crashing and was turned off. See plugins.log.</translation>
     </message>
     <message>
+        <source>“%1” 启动不了，已停用：%2</source>
+        <translation>“%1” could not start and was turned off: %2</translation>
+    </message>
+    <message>
         <source>已重新加载 %1</source>
         <translation>Reloaded %1</translation>
     </message>
@@ -17101,6 +17105,14 @@ Content index: %5</translation>
     <message>
         <source>连续崩溃，已停用：%1</source>
         <translation>Crashed repeatedly, turned off: %1</translation>
+    </message>
+    <message>
+        <source>启动不了，稍后再试：%1</source>
+        <translation>Could not start, trying again soon: %1</translation>
+    </message>
+    <message>
+        <source>启动不了，已停用：%1</source>
+        <translation>Could not start, turned off: %1</translation>
     </message>
     <message>
         <source>Win顺 的“%1”</source>

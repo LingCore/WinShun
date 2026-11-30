@@ -6627,6 +6627,78 @@ private slots:
         QCOMPARE(Host::backoffDelayMs(5), 30000);
     }
 
+    // A start Windows refuses (error 5): the runner looks at who refused and
+    // the card says it in words, not "连续崩溃" (2026-11-30: a reporter's
+    // screenshot plugin refused at every start, a security program's doing,
+    // and the package could not tell). Our own image-load rules refuse a
+    // program labelled low; a DACL that denies the user execute is the file's
+    // permissions. The third cause, "blocked", is whatever is left.
+    void refusedStartSaysWhy()
+    {
+        const auto refusedFor = [](Fixture& f) {
+            return QTest::qWaitFor([&] {
+                const Host::State s = f.host->state(u"test.fake"_s);
+                return s.startFailed && s.status == Host::State::Status::Crashed;
+            }, 10000);
+        };
+        {
+            Fixture f;
+            const QString folder = f.install(Spec {});
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const Host::State s = f.host->state(u"test.fake"_s);
+            QVERIFY2(s.error.contains(u"低完整性"_s) && s.error.contains(u"fake.exe"_s), qPrintable(s.error + u'\n' + f.logs.join(u'\n')));
+            QCOMPARE(f.disabled, QStringList {u"test.fake"_s});
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"NT status 0xC0000022"_s) && logs.contains(u"on a fixed drive, label low"_s)
+                    && logs.contains(u"its permissions let the plugin run it: yes"_s) && logs.contains(u"it opens: yes"_s),
+                qPrintable(logs));
+            // Switched on again: a clean slate, as after a crash.
+            f.host->setEnabled(u"test.fake"_s, true);
+            QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Ready);
+        }
+        {
+            Fixture f;
+            const QString folder = f.install(Spec {});
+            QVERIFY(!folder.isEmpty());
+            std::wstring exe = QDir::toNativeSeparators(folder + u"/fake.exe"_s).toStdWString();
+            HANDLE token = nullptr;
+            QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+            DWORD size = 0;
+            ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+            std::vector<BYTE> user(size);
+            QVERIFY(::GetTokenInformation(token, TokenUser, user.data(), size, &size));
+            ::CloseHandle(token);
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            QCOMPARE(::GetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                         &descriptor),
+                DWORD(ERROR_SUCCESS));
+            EXPLICIT_ACCESS_W deny {};
+            deny.grfAccessPermissions = FILE_EXECUTE;
+            deny.grfAccessMode = DENY_ACCESS;
+            deny.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            deny.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            deny.Trustee.ptstrName = static_cast<LPWSTR>(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid);
+            PACL denying = nullptr;
+            QCOMPARE(::SetEntriesInAclW(1, &deny, dacl, &denying), DWORD(ERROR_SUCCESS));
+            const DWORD set = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, denying, nullptr);
+            ::LocalFree(denying);
+            ::LocalFree(descriptor);
+            QCOMPARE(set, DWORD(ERROR_SUCCESS));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const Host::State s = f.host->state(u"test.fake"_s);
+            QVERIFY2(s.error.contains(u"没有运行 fake.exe 的权限"_s), qPrintable(s.error + u'\n' + f.logs.join(u'\n')));
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"label none"_s) && logs.contains(u"its permissions let the plugin run it: no"_s), qPrintable(logs));
+        }
+        QVERIFY(Host::refusedStartText(u"blocked"_s, u"x.exe"_s).contains(u"安全软件"_s));
+        QVERIFY(Host::refusedStartText({}, u"x.exe"_s).isEmpty());
+    }
+
     void runnerCrashRecovers()
     {
         // The runner dies under a query: the plugin dies with it (its job),
