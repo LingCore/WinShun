@@ -343,6 +343,14 @@ ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen
     return place;
 }
 
+QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap)
+{
+    ToolbarPlace place = placeToolbar(selection, panel, screen, gap);
+    if (place.where == ToolbarPlace::Inside)
+        place.topLeft.setY(clampStart(selection.top() + gap, panel.height(), screen.top(), screen.top() + screen.height()));
+    return place.topLeft;
+}
+
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness)
 {
     if (selection.isEmpty() || screen.isEmpty())

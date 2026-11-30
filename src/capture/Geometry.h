@@ -95,6 +95,13 @@ struct ToolbarPlace {
     Where where = Below;
 };
 ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen, int gap);
+// The long screenshot's panel: as the toolbar, but inside the selection's
+// top when neither below nor above fits (a selection that fills the
+// screen). There it covers the window's own bars and what is captured
+// already as the page scrolls down, never the lines coming in; and the
+// stitch takes the top quarter of the frame from the first frame only,
+// taken before the panel shows (GitHub #519).
+QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap);
 // Long capture's four click-through strips: outside the selection where
 // there is room, inside the screen edge when the selection touches it.
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness);

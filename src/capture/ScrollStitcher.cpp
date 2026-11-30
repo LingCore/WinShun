@@ -302,6 +302,7 @@ void ScrollStitcher::release()
     m_nearAnalysis.reset();
     m_farAnalysis.reset();
     m_far = QImage();
+    m_firstTop = QImage();
     m_prevOffset = m_farOffset = m_farRows = m_farFrom = 0;
     m_nearOffset = 0;
     m_previewTop = false;
@@ -1104,6 +1105,7 @@ ScrollStitcher::Step ScrollStitcher::add(const QImage& given, std::optional<int>
         // The first frame is the start of everything, all of it.
         const bool ok = write(b->image, 0, 0, h);
         writeSigs(*b, 0, 0, h);
+        m_firstTop = b->image.copy(0, 0, m_size.width(), std::max(1, h / 4));
         m_far = b->image;
         m_farOffset = 0;
         m_farFrom = 0;
@@ -1412,7 +1414,18 @@ QImage ScrollStitcher::straight() const
     }
     for (int y = canvasRows; y < total; ++y)
         std::memcpy(out.scanLine(y), m_far.constScanLine(m_nearOffset + y - m_farOffset), bytes);
+    // Under our window since the first frame (setCoveredTop): its rows.
+    if (m_nearOffset == 0 && !m_firstTop.isNull()) {
+        const int rows = std::min({m_coveredTop, m_firstTop.height(), total});
+        for (int y = 0; y < rows; ++y)
+            std::memcpy(out.scanLine(y), m_firstTop.constScanLine(y), bytes);
+    }
     return out;
+}
+
+void ScrollStitcher::setCoveredTop(int rows)
+{
+    m_coveredTop = std::clamp(rows, 0, m_size.height() / 4);
 }
 
 QImage ScrollStitcher::preview(QSize box) const

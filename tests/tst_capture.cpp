@@ -371,6 +371,19 @@ private slots:
         QCOMPARE(p.topLeft.x(), 0);
     }
 
+    // The long screenshot's panel goes where the toolbar does, but inside a
+    // selection that fills the screen at its top, not over the lines that
+    // scroll in at the bottom (GitHub #519).
+    void longCapturePanelInsideAtTheTop()
+    {
+        const QRect screen(0, 0, 1000, 800);
+        const QSize panel(500, 140);
+        QCOMPARE(placeLongCapturePanel(QRect(100, 100, 600, 300), panel, screen, 8), QPoint(200, 408)); // below
+        QCOMPARE(placeLongCapturePanel(QRect(100, 500, 600, 290), panel, screen, 8), QPoint(200, 352)); // above
+        QCOMPARE(placeLongCapturePanel(QRect(0, 0, 1000, 800), panel, screen, 8), QPoint(500, 8)); // inside, at the top
+        QCOMPARE(placeLongCapturePanel(QRect(10, 30, 900, 760), panel, screen, 8), QPoint(410, 38));
+    }
+
     void sizeLabelAndMagnifierStayOnScreen()
     {
         const QRect screen(0, 0, 1000, 800);

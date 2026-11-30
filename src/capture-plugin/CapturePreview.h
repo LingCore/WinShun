@@ -45,10 +45,16 @@
 //     --failure-ui: invalid save folder, actual worker validation failure and retry.
 //
 //   WinShunCapture.exe --preview-long-capture <folder> --renderer d3d11 [--scale 1.5]
-//     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--english] [--dark]
+//     [--up|--both|--auto|--interactive] [--copy|--save|--pin|--cancel] [--edge] [--fill] [--black-in-frames] [--bitblt] [--english] [--dark]
 //     Generated scrolling content through the real Capture/LongCapture WGC
 //     path. Checks complete output, fixed bars, immediate finish and cleanup.
 //     Interactive mode accepts real wheel input; Enter finishes, Esc cancels.
+//     --fill: the selection as tall as the screen, the panel inside it at
+//     its top (GitHub #519); the page must come out whole all the same, also
+//     with --black-in-frames (our left-out windows drawn black in pictures,
+//     as on the reporter's Windows). --bitblt: frames by BitBlt.
+//     --region x,y,w,h: the real long capture over another program's window
+//     there (by hand, or --auto); result.png and diagnostics.txt only.
 //     --preceding-capture first copies a regular capture locally, checking that
 //     a following long copy cannot inherit its clipboard identity. No system clipboard writes.
 //

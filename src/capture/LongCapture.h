@@ -36,7 +36,11 @@ class Grabber;
 // window beside it. These never take focus. The border lies outside the region
 // and stays in screenshots; the strip and the preview are left out of the
 // frames (WDA_EXCLUDEFROMCAPTURE) while it runs and they cover the region,
-// and hidden after it they keep that setting (updateExclusion). Esc and
+// and hidden after it they keep that setting (updateExclusion). Not trusted
+// alone (on a reporter's Windows the strip came out black, GitHub #519):
+// the strip shows only once the first frame is in, sits inside the region
+// only at its top (scrolling down, the stitch keeps the first frame's rows
+// there), and goes before the last frames, at 完成 and at auto-scroll's end. Esc and
 // Enter are global hotkeys for as long as it runs (cancel, finish), always
 // given back; the capture hotkey finishes too (Capture::trigger).
 //
@@ -152,6 +156,7 @@ private:
     void dumpPanel();
     QQuickWindow* panel();
     void placePanel(const QRect& region, HMONITOR monitor);
+    void showPanel(); // once the first frame is in (start)
     void updateExclusion();
     void hotkeys(bool on);
 
