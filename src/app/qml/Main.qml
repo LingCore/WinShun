@@ -812,8 +812,8 @@ Window {
         menu.popup(index, launcher.results.pathAt(index), launcher.menuItems(index), globalPos, fromKeyboard)
     }
 
-    function closeContextMenu() {
-        if (searchBar) searchBar.closeMenu()
+    function closeContextMenu(keepEditMenu = false) {
+        if (searchBar && !(keepEditMenu && searchBar.editMenuOpen)) searchBar.closeMenu()
         if (contextMenu)
             contextMenu.dismiss()
         if (panelPage)
@@ -1308,7 +1308,7 @@ Window {
             nameTip.dismiss() // another row under the pointer, maybe
             window.launcher.keyboardMoved() // other rows under a pointer that did not move
             window.selectionAnchor = -1
-            window.closeContextMenu() // its row now holds another result
+            window.closeContextMenu(true) // a result menu's row now holds another result
             window.selectFirst()
         }
         function onStatusChanged() { Qt.callLater(window.settleRows) }
@@ -1317,7 +1317,7 @@ Window {
                 view.currentIndex = window.launcher.results.defaultRow()
         }
         function onCurrentRowMoved(index) { // a plugin's list changed under the keyboard: it stays on its row
-            window.closeContextMenu() // it was for the row where it stood
+            window.closeContextMenu(true) // a result menu belonged to the row where it stood
             if (index >= 0 && index < view.count && window.homeIndex < 0 && window.hintIndex < 0)
                 view.currentIndex = index
         }

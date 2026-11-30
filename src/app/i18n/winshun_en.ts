@@ -5955,6 +5955,22 @@ Send suggestions and problems on our website</translation>
 <context>
     <name>SearchBar</name>
     <message>
+        <source>剪切</source>
+        <translation>Cut</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>粘贴</source>
+        <translation>Paste</translation>
+    </message>
+    <message>
+        <source>全选</source>
+        <translation>Select All</translation>
+    </message>
+    <message>
         <source>模糊匹配</source>
         <translation>Fuzzy matching</translation>
     </message>

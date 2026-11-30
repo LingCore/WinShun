@@ -9076,6 +9076,13 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
         emit dismissRequested();
 }
 
+bool Launcher::clipboardHasText() const
+{
+    // Clipboard change signals are blocked app-wide. Ask Windows on demand
+    // without opening the clipboard or making its owner render the text.
+    return ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
+}
+
 QRectF Launcher::screenArea(QPointF globalPos) const
 {
     QScreen* screen = QGuiApplication::screenAt(globalPos.toPoint());

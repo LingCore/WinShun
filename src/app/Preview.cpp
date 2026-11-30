@@ -91,6 +91,7 @@
 #include <QCryptographicHash>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QClipboard>
 #include <QJsonArray>
 #include <QBuffer>
 #include <QThread>
@@ -7341,8 +7342,28 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
 
 // #162: actual native hit testing/messages and production QML, isolated from
 // the user's profile. No global mouse or keyboard input is injected.
-bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
+bool checkSearchHeader(QQmlEngine* engine, const QDir& output, bool editMenuOnly = false)
 {
+    QClipboard* editClipboard = nullptr;
+    if (editMenuOnly) {
+        // Do not replace clipboard contents on the user's desktop or in a
+        // noninteractive station that shares a clipboard with other tests.
+        USEROBJECTFLAGS flags {};
+        DWORD size = 0;
+        if (!::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof flags, &size)
+            || (flags.dwFlags & WSF_VISIBLE) || !::OpenClipboard(nullptr))
+            return false;
+        const bool empty = ::CountClipboardFormats() == 0;
+        ::CloseClipboard();
+        if (!empty)
+            return false;
+        editClipboard = QGuiApplication::clipboard();
+        editClipboard->blockSignals(true); // as in the application
+    }
+    const auto clearClipboard = qScopeGuard([editClipboard] {
+        if (editClipboard)
+            editClipboard->clear();
+    });
     QTemporaryDir temporary;
     IndexService index(temporary.path(), IndexService::Options{});
     AppCatalog apps;
@@ -7385,7 +7406,17 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
     const auto check = [&](bool okay, const QString& name) {
         checks.append(QJsonObject {{u"name"_s, name}, {u"passed"_s, okay}});
         passed = okay && passed;
-        if (!okay) qWarning("search logo regression: %s", qUtf8Printable(name));
+        if (!okay) qWarning("search header regression: %s", qUtf8Printable(name));
+    };
+    const auto reportChecks = [&] {
+        QFile report(output.filePath(editMenuOnly ? u"search-edit-menu.json"_s : u"search-logo.json"_s));
+        if (!report.open(QIODevice::WriteOnly)) {
+            qWarning("Cannot write search header report");
+            return false;
+        }
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
+        say(u"search header: %1 checks, native WindowFrame and production Main, %2"_s.arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
+        return passed;
     };
     const HWND hwnd = reinterpret_cast<HWND>(window->winId());
     for (const bool panel : {false, true}) {
@@ -7399,6 +7430,59 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         auto* field = visualNamed(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
         check(logo && field && logo->isVisible(), mode + u"production logo and field are visible"_s);
         if (!logo || !field) continue;
+        if (editMenuOnly) {
+            const auto click = [](QQuickWindow* target, QQuickItem* item, Qt::MouseButton button) {
+                const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+                const QPointF global = target->mapToGlobal(at);
+                QMouseEvent down(QEvent::MouseButtonPress, at, global, button, button, {});
+                QCoreApplication::sendEvent(target, &down);
+                QMouseEvent up(QEvent::MouseButtonRelease, at, global, button, {}, {});
+                QCoreApplication::sendEvent(target, &up);
+                settle(target);
+            };
+            launcher.setQuery(u"Logo 测试"_s);
+            settle(window);
+            editClipboard->clear();
+            field->forceActiveFocus();
+            QMetaObject::invokeMethod(field, "select", Q_ARG(int, 0), Q_ARG(int, 4));
+            const auto open = [&] { click(window, field, Qt::RightButton); };
+            open();
+            auto* menu = window->findChild<QQuickWindow*>(panel ? u"panelEditMenu"_s : u"searchEditMenu"_s);
+            check(menu && menu->isVisible(), mode + u"right click opens the text edit menu"_s);
+            if (!menu || !menu->isVisible())
+                continue;
+            const auto entry = [menu](int row) {
+                return visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(row));
+            };
+            const auto choose = [&](int row) {
+                auto* item = entry(row);
+                if (!menu->isVisible() || !item || item->property("disabled").toBool())
+                    return false;
+                click(menu, item, Qt::LeftButton);
+                return !menu->isVisible();
+            };
+            check(field->property("selectedText").toString() == u"Logo", mode + u"right click preserves the selection"_s);
+            check(entry(2) && entry(2)->property("disabled").toBool(), mode + u"empty clipboard disables paste"_s);
+            emit launcher.resultsReplaced();
+            check(menu->isVisible(), mode + u"refreshing results leaves the text menu open"_s);
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(window, &escape);
+            check(!menu->isVisible() && window->isVisible(), mode + u"Escape closes the menu and leaves the search open"_s);
+            open();
+            check(choose(1) && editClipboard->text() == u"Logo", mode + u"copy writes just the selection"_s);
+            editClipboard->setText(u"搜索"_s);
+            open();
+            check(saveGrab(menu, output.filePath(panel ? u"edit-menu-panel.png"_s : u"edit-menu-box.png"_s)),
+                mode + u"render the text edit menu"_s);
+            check(choose(2) && launcher.query() == u"搜索 测试", mode + u"paste replaces the selection and updates the query"_s);
+            open();
+            check(entry(0) && entry(0)->property("disabled").toBool(), mode + u"no selection disables cut"_s);
+            check(choose(4) && field->property("selectedText").toString() == u"搜索 测试", mode + u"select all keeps the field editable"_s);
+            open();
+            check(choose(0) && launcher.query().isEmpty() && editClipboard->text() == u"搜索 测试",
+                mode + u"cut copies and removes the selection"_s);
+            continue;
+        }
         auto* image = visualNamed(logo, u"searchLogoImage"_s);
         auto* badge = visualNamed(logo, u"searchLogoPinBadge"_s);
         check(image && image->property("status").toInt() == 1 && !image->property("source").toUrl().isEmpty(),
@@ -7775,6 +7859,8 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
             }
         }
     }
+    if (editMenuOnly)
+        return reportChecks();
     {
         // The native window made anew (Qt can; the old handle takes the
         // subclass with it): the logo and the grip still drag the window. A
@@ -7835,14 +7921,7 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         SystemTheme::setUiSize(previousSize);
         appearance.hide();
     }
-    QFile report(output.filePath(u"search-logo.json"_s));
-    if (!report.open(QIODevice::WriteOnly)) {
-        qWarning("Cannot write search logo report");
-        return false;
-    }
-    report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
-    say(u"search logo: %1 checks, native WindowFrame and production Main, %2"_s.arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
-    return passed;
+    return reportChecks();
 }
 
 // The production window, real temporary images, and local Qt input events;
@@ -16219,6 +16298,8 @@ int runResults(const QStringList& args)
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
     engine.addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider); // the clipboard rows' pictures
+    if (args.contains(u"--search-edit-menu"_s))
+        return checkSearchHeader(&engine, out, true) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--foreground-memory"_s))
         return checkForegroundMemory(&engine, out, args.contains(u"--require-lazy-panel"_s), args.contains(u"--preload-panel"_s))
             ? std::min(g_warnings, 100) : 4;
@@ -16458,7 +16539,7 @@ int runResults(const QStringList& args)
     if (args.contains(u"--shortcut-panel"_s))
         return finish(window, checkShortcutPanels(&engine, out) && saved);
     if (args.contains(u"--search-logo"_s)) {
-        return finish(window, checkSearchLogo(&engine, out) && saved);
+        return finish(window, checkSearchHeader(&engine, out) && saved);
     }
     if (args.contains(u"--search-caret"_s))
         return finish(window, checkSearchCaret(&engine, out) && saved);

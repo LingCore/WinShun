@@ -804,6 +804,7 @@ public:
     // Context menu (ContextMenu.qml): its entries for a row, the usable
     // screen area around a point, and the native styling of its window.
     Q_INVOKABLE QVariantList menuItems(int row) const;
+    Q_INVOKABLE bool clipboardHasText() const;
     Q_INVOKABLE QRectF screenArea(QPointF globalPos) const;
     Q_INVOKABLE void prepareMenuWindow(QWindow* menu) const;
     // The shell's own context menu (platform/ShellContextMenu) for a file's

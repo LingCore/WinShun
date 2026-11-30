@@ -35,6 +35,8 @@ Item {
     // and a pinned box says so by the pin key at the right, as over the taskbar box.
     readonly property bool logoShown: launcher.searchLogo
     readonly property bool menuOpen: headerMenu.item !== null && headerMenu.item.visible
+    readonly property bool editMenuOpen: menuOpen && headerMenu.item.key === "edit"
+    enum EditAction { Cut, Copy, Paste, SelectAll }
     readonly property string positionAction: panelMode && launcher.logoRightClick === "top" ? "center" : launcher.logoRightClick
     readonly property string positionActionLabel: positionAction === "top" ? qsTr("回到靠上位置")
         : positionAction === "center" ? qsTr("居中")
@@ -50,22 +52,47 @@ Item {
         focusAtEnd()
     }
     function showPositionMenu() {
-        if (menuOpen) { closeMenu(); return }
+        if (menuOpen && !editMenuOpen) { closeMenu(); return }
         headerMenu.active = true
         const items = [
             { text: qsTr("靠上"), action: 0, enabled: !bar.panelMode },
             { text: qsTr("居中"), action: 1 },
             { text: qsTr("恢复上次拖动位置"), action: 2 }
         ]
-        headerMenu.item.popup(-1, "", items, handle.mapToGlobal(0, handle.height + 4), false)
+        headerMenu.item.popup(-1, "position", items, handle.mapToGlobal(0, handle.height + 4), false)
+    }
+    function showEditMenu(position) {
+        historyPicker.close()
+        editingRequested()
+        input.forceActiveFocus(Qt.MouseFocusReason)
+        headerMenu.active = true
+        const editable = !input.readOnly
+        const items = [
+            { text: qsTr("剪切"), shortcut: "Ctrl+X", action: SearchBar.Cut, enabled: editable && hasSelection },
+            { text: qsTr("复制"), shortcut: "Ctrl+C", action: SearchBar.Copy, enabled: hasSelection },
+            { text: qsTr("粘贴"), shortcut: "Ctrl+V", action: SearchBar.Paste, enabled: editable && launcher.clipboardHasText() },
+            { separator: true },
+            { text: qsTr("全选"), shortcut: "Ctrl+A", action: SearchBar.SelectAll, enabled: input.length > 0 && input.selectedText.length !== input.length }
+        ]
+        headerMenu.item.popup(-1, "edit", items, position, false)
     }
     Loader {
         id: headerMenu
         active: false
         sourceComponent: ContextMenu {
-            objectName: bar.panelMode ? "panelHeaderMenu" : "searchHeaderMenu"
+            objectName: key === "edit" ? (bar.panelMode ? "panelEditMenu" : "searchEditMenu")
+                                      : (bar.panelMode ? "panelHeaderMenu" : "searchHeaderMenu")
             host: bar.launcher
             onTriggered: (row, action) => {
+                if (key === "edit") {
+                    switch (action) {
+                    case SearchBar.Cut: if (bar.hasSelection) input.cut(); break
+                    case SearchBar.Copy: if (bar.hasSelection) input.copy(); break
+                    case SearchBar.Paste: if (bar.launcher.clipboardHasText()) input.paste(); break
+                    case SearchBar.SelectAll: input.selectAll(); break
+                    }
+                    return
+                }
                 if (action === 0) bar.placement.moveHome()
                 else if (action === 1) bar.placement.centerOnScreen()
                 else bar.placement.restoreDraggedPosition()
@@ -412,6 +439,12 @@ Item {
         TapHandler {
             acceptedButtons: Qt.LeftButton
             onPressedChanged: if (pressed) bar.editingRequested()
+        }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            enabled: !bar.inBox
+            onClicked: (mouse) => bar.showEditMenu(mapToGlobal(mouse.x, mouse.y))
         }
         onTextChanged: bar.reportField()
         onTextEdited: { historyPicker.close(); bar.typed() }
