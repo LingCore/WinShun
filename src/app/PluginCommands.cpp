@@ -159,8 +159,7 @@ bool PluginCommands::needsConsent(const plugin::Entry& entry, const QList<Plugin
         return false;
     const PluginConfig* config = configOf(configs, entry.id);
     const QStringList confirmed = config ? config->confirmed : QStringList();
-    return confirmed.isEmpty() || !install::unconfirmed(*entry.manifest, confirmed).isEmpty()
-        || (entry.manifest->permissions.has(plugin::Permission::Elevated) && m_env.host->hostElevated());
+    return confirmed.isEmpty() || !install::unconfirmed(*entry.manifest, confirmed).isEmpty();
 }
 
 QJsonObject PluginCommands::describe(const plugin::Entry& entry, const QList<PluginConfig>& configs) const

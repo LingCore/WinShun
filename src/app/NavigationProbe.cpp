@@ -1595,7 +1595,7 @@ bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, con
     check(window->grabWindow().save(output.filePath(u"pure-setting.png"_s)), u"capture pure mode setting"_s);
     QTemporaryDir temporary;
     plugin::Host host({.userPluginDir = temporary.filePath(u"installed"_s), .dataRoot = temporary.filePath(u"data"_s),
-        .elevatedHost = false, .elevationRoot = temporary.filePath(u"elevated"_s), .elevationProtected = false});
+        .elevatedHost = false});
     editor->plugins()->setHost(&host);
     const auto detach = qScopeGuard([&] { editor->plugins()->setHost(nullptr); });
     const QString candidate = temporary.filePath(u"candidate"_s);
@@ -1786,8 +1786,7 @@ bool checkPluginGallerySettings(QQuickWindow* window, SettingsEditor* editor, co
         u"write bundled plugin fixture"_s);
 
     plugin::Host host({.userPluginDir = userDir, .bundledPluginDir = bundledDir, .dataRoot = temporary.filePath(u"data"_s),
-        .version = QStringLiteral(WINSHUN_VERSION), .elevatedHost = false,
-        .elevationRoot = temporary.filePath(u"elevated"_s), .elevationProtected = false});
+        .version = QStringLiteral(WINSHUN_VERSION), .elevatedHost = false});
     host.catalog().scan();
     editor->plugins()->setHost(&host);
     const auto detach = qScopeGuard([&] { editor->plugins()->setHost(nullptr); });
@@ -2763,7 +2762,7 @@ bool checkSearchExperienceSettings(QQuickWindow* window, SettingsEditor* editor,
     manifest.write(R"({"manifest":1,"id":"example.guide","name":"示例插件 / Example plugin","version":"1.0.0","commands":[{"id":"go","keyword":"guide","run":{"folder":"C:\\"}}]})");
     manifest.close();
     plugin::Host host({.userPluginDir = plugin.filePath(u"plugins"_s), .dataRoot = plugin.filePath(u"data"_s),
-        .elevatedHost = false, .elevationRoot = plugin.filePath(u"elevated"_s), .elevationProtected = false});
+        .elevatedHost = false});
     host.catalog().scan();
     check(host.catalog().find(u"example.guide"_s) != nullptr, u"real catalog discovers the isolated disabled plugin"_s);
     editor->plugins()->setHost(&host);
@@ -2905,7 +2904,7 @@ bool checkPluginReadmeReading(QQuickWindow* window, SettingsEditor* editor, cons
     if (!file.open(QIODevice::WriteOnly) || file.write(readme) != readme.size()) return false;
     file.close();
     plugin::Host host({.userPluginDir = plugin.filePath(u"plugins"_s), .dataRoot = plugin.filePath(u"data"_s),
-        .elevatedHost = false, .elevationRoot = plugin.filePath(u"elevated"_s), .elevationProtected = false});
+        .elevatedHost = false});
     host.catalog().scan();
     editor->plugins()->setHost(&host);
     const auto detach = qScopeGuard([&] { editor->plugins()->setHost(nullptr); });

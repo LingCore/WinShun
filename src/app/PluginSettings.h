@@ -79,15 +79,12 @@ public:
         bool aiExpose = false; // the manifest offers its commands to the AI (ai.expose): the card shows the switch
         bool aiEnabled = true; // the switch: [Plugin.<id>] Ai=
         QString aiNote; // under the switch: the tool names, or why they are not on offer yet
-        // The `elevated` permission while Win顺 runs as administrator
-        // (plugin::elevation::verdictName): "elevated" (a shield by the name,
-        // the note its tooltip), "unconfirmed" or "changed" (the note and
-        // 确认), "unavailable" (the note); empty otherwise.
+        // The `elevated` permission: "elevated" while Win顺 runs as
+        // administrator (a shield by the name, the note its tooltip), "host"
+        // while it runs with normal rights on an administrator's account
+        // (the note and 以管理员身份重新启动); empty otherwise.
         QString elevation;
         QString elevationNote;
-        // Why the last 确认 did not work, on the card that was clicked
-        // (GitHub #230: said only over the cards, it went unseen).
-        QString elevationProblem;
         // A newer version already downloaded, put in place when Win顺 starts
         // again or at 立即更新 (PluginUpdates: its program was running). Empty: none.
         QString staged;
@@ -120,7 +117,6 @@ public:
         WebSearchRole,
         ElevationRole,
         ElevationNoteRole,
-        ElevationProblemRole,
         FeedbackRole,
         StagedRole,
         ReportRole,
@@ -271,12 +267,6 @@ public:
     Q_INVOKABLE void confirmEnable(const QString& id); // the dialog's yes
     Q_INVOKABLE void declineEnable(const QString& id); // its no: one waiting for the OK goes off
     Q_INVOKABLE void setAiEnabled(const QString& id, bool on); // the card's "给 AI 用" switch
-    // The card's 确认 (an elevated Win顺, a plugin with `elevated`): the copy
-    // to run as administrator, made off the GUI thread (the card says so
-    // meanwhile): a plugin of the library from its package checked against
-    // the signed list, which must be what is installed; any other from its
-    // folder as it is now.
-    Q_INVOKABLE void confirmElevation(const QString& id);
     // The card of an `elevated` plugin while Win顺 runs with normal rights
     // (GitHub #288): Win顺 started again as administrator, UAC asks.
     Q_INVOKABLE void restartAsAdministrator() { emit elevatedRestartRequested(); }
@@ -389,17 +379,6 @@ private:
     QPointer<plugin::Host> m_host;
     QPointer<PluginUpdates> m_updates;
     static QString normalRightsNote();
-    QSet<QString> m_confirming; // confirmElevation's copies being made
-    // By plugin: why its last 确认 failed (Card::elevationProblem), said
-    // while it is still the version that was clicked (an update since: gone).
-    struct ConfirmProblem {
-        QString version;
-        QString text;
-    };
-    QHash<QString, ConfirmProblem> m_confirmProblems;
-    void setConfirmProblem(const QString& id, const QString& text);
-    QString confirmProblem(const QString& id, const QString& version) const;
-    void finishConfirm(const QString& id, bool ok, const QString& error);
     QString m_installClaim; // the plugin of m_pendingInstall, or being installed
     QString m_locale = QStringLiteral("zh");
     QString m_userDir;

@@ -24,12 +24,10 @@
 
 ### 提权插件（`elevated`）安全边界
 
-面向需操作提权窗口的插件（如 `winshun.explorer-tabs`），遵循**“插件跟着主程序走”**：仅当宿主本身以管理员身份运行且用户显式确认后才提权，普通宿主下自动降回普通权限，**永不为插件弹 UAC**。`Manifest::parse` 限定 `elevated` 仅允许 `exe` 且禁止与 `strict` 并存。
+面向需操作提权窗口的插件（如 `winshun.explorer-tabs`），遵循**“插件跟着主程序走”**：仅当宿主本身以管理员身份运行时提权，普通宿主下自动降回普通权限，**永不为插件弹 UAC**。不做副本、不要确认、不清洗环境：和 Everything、PowerToys Run、Flow Launcher 一样，装插件即信任它。`Manifest::parse` 限定 `elevated` 仅允许 `exe` 且禁止与 `strict` 并存。
 
 - **双 runner 隔离**：宿主按需创建管理员 `Runner`（实例号自 `2^48` 起），管道 DACL 仅允许 SYSTEM/Administrators 且高完整性标签，`Host::connectRunner` 核对 `runnerFor(instance) == runner`。
-- **防偷换受保护副本（`Elevation`）**：管理员插件绝不直接从用户可写目录启动，而从 `%ProgramFiles%\WinShun Elevated Plugins\<SID>\<id>-<路径哈希>\<树哈希>\` 的已确认副本启动（拒绝重解析点与硬链接，经 `svcloc::writableByNonAdmin` 校验且不自动修复异常目录），副本旁保存逐文件 SHA-256 的 `record.json`。
-- **TOCTOU 防护与降级**：每次启动前比对原目录与 `record.json` 及 `Manifest ==`，校验通过至进程创建期间由 `elevation::Hold`（无 `FILE_SHARE_DELETE`）锁定目录句柄防替换；任一不符自动降级至普通 runner。
-- **受限提权环境与 AI 隔离**：管理员 runner 使用 `sandbox::elevatedEnvironment` 剔除代码注入环境变量（`COR_*`、`NODE_OPTIONS`、`PYTHON*` 等），过滤可写 `PATH`，禁用 `WS_COMPONENTS_DIR`。宿主提权时 `elevated` 插件对 `AiBridge` 隐藏且 `Host::callCommand` 拒绝，防止普通权 MCP/`ws` 驱动管理员插件。
+- **从插件目录直接启动**：`Host::runsElevated`（宿主提权 + 清单含 `elevated`）为真时 `specFor` 置 `spec.elevated` 交管理员 runner，exe、`WS_PLUGIN_DIR` 均为插件自己的目录，环境与普通 runner 相同（`sandbox::environmentFor`，含 `WS_COMPONENTS_DIR`）；管理员 runner 起不来时降回普通 runner 并记日志。AI（`AiBridge`）与 `ws` 照常可调用。
 
 ### 权限确认、动作策略与共享 Qt
 

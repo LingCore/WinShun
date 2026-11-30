@@ -693,20 +693,11 @@ void start(const json::Value& m)
     HANDLE own = nullptr;
     ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &own);
     const Handle ownToken(own);
-    // The elevated runner (an `elevated` plugin, Win顺 itself elevated): a
-    // clean block, nothing of the user's that could make it load code.
-    std::vector<wchar_t> environment = sandbox::tokenElevated(ownToken.get()) ? sandbox::elevatedEnvironment(extra)
-                                                                             : sandbox::environmentFor(ownToken.get(), extra);
-    if (const std::wstring qtDir = lite::wide(m["qtDir"].toString()); !qtDir.empty()) {
-        // As administrator only Win顺's own Qt, the folder this runner runs
-        // from (and the elevated Win顺 with it): nothing it does not load
-        // already (GitHub #255).
-        if (sandbox::tokenElevated(ownToken.get()) && !sandbox::isOwnFolder(qtDir)) {
-            fail("SharedQtNotOwnFolder", ERROR_ACCESS_DENIED);
-            return;
-        }
+    // The elevated runner's (an `elevated` plugin, Win顺 itself elevated) is
+    // the same user's environment.
+    std::vector<wchar_t> environment = sandbox::environmentFor(ownToken.get(), extra);
+    if (const std::wstring qtDir = lite::wide(m["qtDir"].toString()); !qtDir.empty())
         environment = sandbox::withHostQt(environment, qtDir);
-    }
 
     // Only the three standard handles are inherited; mitigations without
     // PROHIBIT_DYNAMIC_CODE (interpreters generate code).
