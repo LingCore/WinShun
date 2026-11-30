@@ -19,7 +19,7 @@ inline QString normalized(const QString& shortcut)
     const QString& key = parts.last();
     const bool ctrl = parts.contains(u"ctrl");
     const bool alt = parts.contains(u"alt");
-    if (parts.contains(u"win") || key == u"tab" || key == u"enter" || key == u"printscreen")
+    if (parts.contains(u"win") || key == u"tab" || key == u"enter" || key == u"printscreen" || hotkeys::navigationKey(key).vk)
         return {};
     if (key == u"space" && normal != u"space")
         return {};

@@ -457,10 +457,11 @@ private slots:
     {
         QTest::addColumn<QString>("hotkey");
         QTest::addColumn<bool>("accepted");
-        for (const char* ok : {"Alt+Space", "Ctrl+Alt+D", "Win+V", "ctrl+shift+a", "Alt+F4", "F5", "Shift+F5", "F24", "Control+Alt+`", "Win+Shift+S", "Shift+Space"})
+        for (const char* ok : {"Alt+Space", "Ctrl+Alt+D", "Win+V", "ctrl+shift+a", "Alt+F4", "F5", "Shift+F5", "F24",
+                 "Control+Alt+`", "Win+Shift+S", "Shift+Space", "Alt+Home", "Ctrl+End", "Ctrl+PageUp", "Ctrl+PgDown"})
             QTest::newRow(ok) << QString::fromLatin1(ok) << true;
         for (const char* bad : {"Enter", "Space", "A", "a", "7", "PrintScreen", "Shift+A", "Shift+Enter", "Shift+Tab", "Tab", "F25", "F0",
-                 "Ctrl", "Ctrl+Alt", "Ctrl+A+B", "Banana", "Ctrl+Banana"})
+                 "Ctrl", "Ctrl+Alt", "Ctrl+A+B", "Banana", "Ctrl+Banana", "Home", "Shift+PgDown"})
             QTest::newRow(bad) << QString::fromLatin1(bad) << false;
     }
     void hotkeysNeedAModifier()

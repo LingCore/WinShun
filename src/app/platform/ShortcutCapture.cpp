@@ -79,10 +79,10 @@ QtKey qtKey(UINT vk, Qt::KeyboardModifiers modifiers, bool extended)
     case VK_DELETE: return {Qt::Key_Delete};
     case VK_RETURN: return extended ? QtKey {Qt::Key_Enter, true} : QtKey {Qt::Key_Return};
     case VK_INSERT: return {Qt::Key_Insert};
-    case VK_HOME: return {Qt::Key_Home};
-    case VK_END: return {Qt::Key_End};
-    case VK_PRIOR: return {Qt::Key_PageUp};
-    case VK_NEXT: return {Qt::Key_PageDown};
+    case VK_HOME: return {Qt::Key_Home, !extended};
+    case VK_END: return {Qt::Key_End, !extended};
+    case VK_PRIOR: return {Qt::Key_PageUp, !extended};
+    case VK_NEXT: return {Qt::Key_PageDown, !extended};
     case VK_LEFT: return {Qt::Key_Left};
     case VK_RIGHT: return {Qt::Key_Right};
     case VK_UP: return {Qt::Key_Up};

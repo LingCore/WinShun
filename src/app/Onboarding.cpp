@@ -35,6 +35,10 @@ UINT virtualKey(const QKeyEvent& event)
     case Qt::Key_Meta: return VK_LWIN;
     case Qt::Key_Space: return VK_SPACE;
     case Qt::Key_QuoteLeft: return VK_OEM_3;
+    case Qt::Key_Home: return VK_HOME;
+    case Qt::Key_End: return VK_END;
+    case Qt::Key_PageUp: return VK_PRIOR;
+    case Qt::Key_PageDown: return VK_NEXT;
     default:
         if (event.key() >= Qt::Key_F1 && event.key() <= Qt::Key_F24)
             return VK_F1 + event.key() - Qt::Key_F1;

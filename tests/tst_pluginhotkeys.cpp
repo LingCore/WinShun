@@ -32,6 +32,48 @@ QString freeKey()
 class TestPluginHotkeys : public QObject {
     Q_OBJECT
 private slots:
+    void navigationKeys_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QString>("canonical");
+        QTest::addColumn<UINT>("virtualKey");
+        QTest::newRow("home") << u"Home"_s << u"home"_s << UINT(VK_HOME);
+        QTest::newRow("end") << u"End"_s << u"end"_s << UINT(VK_END);
+        QTest::newRow("page-up") << u"PageUp"_s << u"pgup"_s << UINT(VK_PRIOR);
+        QTest::newRow("pgup") << u"PgUp"_s << u"pgup"_s << UINT(VK_PRIOR);
+        QTest::newRow("page-down") << u"PageDown"_s << u"pgdown"_s << UINT(VK_NEXT);
+        QTest::newRow("pgdn") << u"PgDn"_s << u"pgdown"_s << UINT(VK_NEXT);
+        QTest::newRow("pgdown") << u"PgDown"_s << u"pgdown"_s << UINT(VK_NEXT);
+    }
+
+    void navigationKeys()
+    {
+        QFETCH(QString, key);
+        QFETCH(QString, canonical);
+        QFETCH(UINT, virtualKey);
+        const QString chord = u"Alt+"_s + key;
+        QVERIFY(ws::hotkeys::allowed(chord));
+        QCOMPARE(ws::hotkeys::normalized(chord), u"alt+"_s + canonical);
+        UINT modifiers = 0, vk = 0;
+        QVERIFY(ws::hotkeys::parse(chord, &modifiers, &vk));
+        QCOMPARE(modifiers, UINT(MOD_ALT | MOD_NOREPEAT));
+        QCOMPARE(vk, virtualKey);
+        QVERIFY(!ws::hotkeys::allowed(key));
+        QVERIFY(!ws::hotkeys::allowed(u"Shift+"_s + key));
+    }
+
+    void altHomeRegistersWithWindows()
+    {
+        const QString key = u"Alt+Home"_s;
+        if (!available(key))
+            QSKIP("Alt+Home is already registered on this desktop");
+        PluginHotkeys registry({});
+        QVERIFY(registry.replace(u"capture"_s, {key}).isEmpty());
+        QVERIFY(!available(key));
+        registry.remove(u"capture"_s);
+        QVERIFY(available(key));
+    }
+
     void validate()
     {
         QVERIFY(PluginHotkeys::valid({u"F1"_s, u"Ctrl+Alt+Z"_s, u"PrintScreen"_s, u"A"_s}));

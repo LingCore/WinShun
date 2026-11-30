@@ -42,6 +42,10 @@ Rectangle {
         if (key >= Qt.Key_0 && key <= Qt.Key_9) return String.fromCharCode(key)
         if (key >= Qt.Key_F1 && key <= Qt.Key_F24) return "F" + (key - Qt.Key_F1 + 1)
         if (key === Qt.Key_Space) return "Space"
+        if (key === Qt.Key_Home) return "Home"
+        if (key === Qt.Key_End) return "End"
+        if (key === Qt.Key_PageUp) return "PgUp"
+        if (key === Qt.Key_PageDown) return "PgDown"
         if (key === Qt.Key_QuoteLeft || key === Qt.Key_AsciiTilde) return "`"
         const shiftedDigit = ")!@#$%^&*(".indexOf(String.fromCharCode(key)) // from Qt, without the capture, Shift+1 arrives as "!"
         if (key < 128 && shiftedDigit >= 0) return String(shiftedDigit)
@@ -68,8 +72,9 @@ Rectangle {
         font.weight: Theme.fontStrong
         text: qsTr("请同时按住 Ctrl、Alt 或 Win")
     }
-    // keyMode: as narrow as a key's box can be, wider only for a long chord.
-    implicitWidth: keyMode ? Math.max(keyMinimumWidth, keycaps.implicitWidth + 24) : Math.max(150, widest.width, widest2.width) + 28
+    // Keep the keycaps inside the field when a chord has several modifiers.
+    implicitWidth: Math.max(keyMode ? keyMinimumWidth : Math.max(150, widest.width, widest2.width) + 28,
+                            keycaps.implicitWidth + 24)
     implicitHeight: [32, 36, 40][Theme.step]
     radius: Theme.controlRadius
     activeFocusOnTab: true

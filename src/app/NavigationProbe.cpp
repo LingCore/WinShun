@@ -3123,20 +3123,20 @@ bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const
     check(editor->settingsHotkey().isEmpty(), u"settings shortcut defaults to unassigned"_s);
     // Deliver to the real recorder's QML handler without starting its global
     // keyboard capture or registering shortcuts in another user's session.
-    key(recorder, Qt::Key_F, Qt::ControlModifier | Qt::AltModifier);
+    key(recorder, Qt::Key_Home, Qt::AltModifier);
     Settings saved;
     saved.load();
-    check(editor->panelHotkey() == u"Ctrl+Alt+F" && saved.panelHotkey == u"Ctrl+Alt+F"
-        && saved.hotkey == u"Alt+Space", u"recording a full-panel chord persists independently of the launcher chord"_s);
+    check(editor->panelHotkey() == u"Alt+Home" && saved.panelHotkey == u"Alt+Home"
+        && saved.hotkey == u"Alt+Space", u"recording Alt+Home for the full panel preserves the launcher chord"_s);
     settle(window);
     check(window->grabWindow().save(output.filePath(u"panel-hotkey-settings.png"_s)), u"capture the full-panel shortcut setting"_s);
     key(recorder, Qt::Key_Backspace);
     saved.load();
     check(editor->panelHotkey().isEmpty() && saved.panelHotkey.isEmpty() && saved.hotkey == u"Alt+Space",
         u"clearing the full-panel chord preserves the launcher shortcut"_s);
-    key(settingsRecorder, Qt::Key_X, Qt::AltModifier);
+    key(settingsRecorder, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
     saved.load();
-    check(editor->settingsHotkey() == u"Alt+X" && saved.settingsHotkey == u"Alt+X"
+    check(editor->settingsHotkey() == u"Ctrl+Alt+Shift+PgDown" && saved.settingsHotkey == u"Ctrl+Alt+Shift+PgDown"
         && saved.hotkey == u"Alt+Space", u"recording a settings chord persists independently"_s);
     key(settingsRecorder, Qt::Key_Backspace);
     saved.load();

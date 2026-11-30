@@ -1370,7 +1370,8 @@ private slots:
         for (const QString& key : {u"Shift+Space"_s, u"Alt+Space"_s, u"P"_s, u"Shift+P"_s,
                  u"Ctrl+1"_s, u"Alt+1"_s, u"Ctrl+C"_s, u"Ctrl+Shift+C"_s, u"Ctrl+R"_s,
                  u"Ctrl+J"_s, u"Ctrl+K"_s, u"Ctrl+N"_s, u"Ctrl+P"_s, u"Ctrl+U"_s, u"Ctrl+D"_s, u"Ctrl+,"_s,
-                 u"Alt+F4"_s, u"Shift+F10"_s, u"Meta+P"_s, u"Ctrl+P, Ctrl+O"_s})
+                 u"Alt+F4"_s, u"Shift+F10"_s, u"Meta+P"_s, u"Ctrl+P, Ctrl+O"_s,
+                 u"Ctrl+Home"_s, u"Ctrl+Shift+End"_s, u"Ctrl+PageUp"_s, u"Ctrl+PageDown"_s})
             QVERIFY2(!allowed(key), qPrintable(key));
         const QKeySequence space(u"Space"_s);
         QVERIFY(matches(space, Qt::Key_Space, Qt::NoModifier));
