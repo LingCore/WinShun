@@ -614,6 +614,10 @@ struct Settings {
     // 继续, across restarts too; what it holds is kept. Goes with the index
     // it held: off while the index is off (settle()).
     bool contentIndexPaused = false;
+    // Its large rounds (a first build, a folder copied in) only while the
+    // computer is idle (ContentIndexer::setIdleOnly), for laptops that run
+    // hot. Kept while the index is off: a liking, not a state of the index.
+    bool contentIndexWhenIdle = false;
     bool contentInLowPriority = false; // 内容 also looks in system, program and tool folders
     bool contentDocuments = true; // and in Word, Excel, PowerPoint and PDF files (documentExtensions())
 

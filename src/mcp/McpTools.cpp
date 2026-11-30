@@ -3026,6 +3026,8 @@ void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
         content.insert(u"pending"_s, static_cast<qint64>(stats.pending));
         content.insert(u"reading"_s, service->readingContent());
         content.insert(u"paused"_s, service->contentIndexer()->userPaused()); // the user's 暂停: nothing read until 继续
+        // Large rounds only while the computer is idle, and one waits for that now.
+        content.insert(u"waiting_for_idle"_s, service->contentIndexer()->status().waitingForIdle);
     } else {
         content.insert(u"enabled"_s, false);
     }

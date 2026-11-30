@@ -917,6 +917,9 @@ std::vector<Entry> buildCatalog()
             &Settings::contentIndexPaused));
         e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "建立内容索引"); // its 暂停 / 继续 under that row
     }
+    add(boolean({"Content/IndexWhenIdle", QT_TRANSLATE_NOOP("AiSettings", "只在电脑空闲时建立索引"), "content", 4,
+                    "The content index reads large batches of files (the first build, a folder copied in) only once nobody has used the computer for 5 minutes, on mains power with nothing full screen, and stops when someone does: what was read stays, the rest waits for the next idle time. A few files saved meanwhile are read at once as ever. For a laptop running hot."},
+        &Settings::contentIndexWhenIdle));
     add(sizeMB({"Content/MaxFileSizeMB", QT_TRANSLATE_NOOP("AiSettings", "文本和日志的大小上限"), "content", 4,
                    "Plain text and log files larger than this are not searched, in MB (1 KB is 0.001)."},
         ContentSizeLimits::Text));

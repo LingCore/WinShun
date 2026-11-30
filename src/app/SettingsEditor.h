@@ -214,6 +214,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QStringList contentKindExtensions READ contentKindExtensions NOTIFY changed FINAL)
     Q_PROPERTY(bool contentIndex READ contentIndex WRITE setContentIndex NOTIFY changed FINAL)
     Q_PROPERTY(bool contentIndexPaused READ contentIndexPaused WRITE setContentIndexPaused NOTIFY changed FINAL)
+    Q_PROPERTY(bool contentIndexWhenIdle READ contentIndexWhenIdle WRITE setContentIndexWhenIdle NOTIFY changed FINAL)
     Q_PROPERTY(bool contentInLowPriority READ contentInLowPriority WRITE setContentInLowPriority NOTIFY changed FINAL)
     Q_PROPERTY(bool contentDocuments READ contentDocuments WRITE setContentDocuments NOTIFY changed FINAL)
     // The content index's line under its row (PluginReport): the words, the
@@ -770,6 +771,8 @@ public:
     void setContentIndex(bool on);
     bool contentIndexPaused() const { return m_settings.contentIndexPaused; }
     void setContentIndexPaused(bool paused);
+    bool contentIndexWhenIdle() const { return m_settings.contentIndexWhenIdle; }
+    void setContentIndexWhenIdle(bool on);
     bool contentInLowPriority() const { return m_settings.contentInLowPriority; }
     void setContentInLowPriority(bool on);
     bool contentDocuments() const { return m_settings.contentDocuments; }

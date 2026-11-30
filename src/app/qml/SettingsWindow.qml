@@ -5041,7 +5041,9 @@ Window {
                 SettingRow {
                     title: qsTr("文件内容搜索")
                     keywords: qsTr("内容;全文;文字;开关;关闭;content").split(";")
-                    unlocks: [documentsRow, extensionsRow, lowPriorityRow, contentIndexRow]
+                    // The rows below while it is off (while it is on, 建立内容索引 brings up its own).
+                    unlocks: window.editor.contentSearch ? []
+                             : [documentsRow, extensionsRow, lowPriorityRow, contentIndexRow, idleIndexRow]
                     description: qsTr("关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空")
 
                     ToggleSwitch {
@@ -5140,6 +5142,7 @@ Window {
                     shown: window.editor.contentSearch
                     title: qsTr("建立内容索引")
                     keywords: qsTr("索引;加速;暂停;继续;发热;index;pause").split(";")
+                    unlocks: [idleIndexRow]
                     description: qsTr("在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
                     bodyShown: window.editor.contentIndex && window.editor.contentIndexStatus.length > 0
 
@@ -5165,6 +5168,21 @@ Window {
                             onActionRequested: (action) => window.editor.contentIndexPaused = action === "pause"
                         }
                     ]
+                }
+
+                SettingRow {
+                    id: idleIndexRow
+                    sub: true
+                    shown: window.editor.contentSearch && window.editor.contentIndex
+                    title: qsTr("只在电脑空闲时建立索引")
+                    keywords: qsTr("空闲;闲时;发热;风扇;笔记本;卡顿;idle").split(";")
+                    description: qsTr("大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.contentIndexWhenIdle
+                        onToggled: (on) => window.editor.contentIndexWhenIdle = on
+                    }
                 }
             }
 

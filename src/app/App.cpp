@@ -267,6 +267,7 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
     options.content.enabled = settings.contentSearch && (settings.contentIndex || shareContent);
     options.content.local = settings.contentIndex;
     options.contentPaused = settings.contentIndexPaused;
+    options.contentWhenIdle = settings.contentIndexWhenIdle;
     options.content.extensions = settings.contentExtensions;
     options.content.sizeLimits = settings.contentSizeLimits();
     options.content.includeLowPriority = settings.contentInLowPriority;
@@ -5485,6 +5486,12 @@ void App::refreshContentIndexStatus()
             status = tr("已暂停，已收录 %Ln 个文件", nullptr, files);
             if (pass.total > pass.done)
                 status += tr("，还有 %1 个没读").arg(number(pass.total - pass.done));
+        } else if (m_index->contentIndexer()->status().waitingForIdle) {
+            // Built only while the computer is idle, and someone uses it: the
+            // round waits, what it read is kept (ContentIndexer::setIdleOnly).
+            tone = u"idle"_s;
+            status = tr("已收录 %Ln 个文件，还有 %1 个等电脑空闲时读", nullptr, files)
+                         .arg(number(pass.total - std::min(pass.done, pass.total)));
         } else if (reading) {
             tone = u"busy"_s;
             status = tr("正在建立索引… 已收录 %Ln 个文件", nullptr, files)

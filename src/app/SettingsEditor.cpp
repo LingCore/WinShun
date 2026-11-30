@@ -1376,6 +1376,14 @@ void SettingsEditor::setContentIndexPaused(bool paused)
     commit();
 }
 
+void SettingsEditor::setContentIndexWhenIdle(bool on)
+{
+    if (m_settings.contentIndexWhenIdle == on)
+        return;
+    m_settings.contentIndexWhenIdle = on;
+    commit();
+}
+
 void SettingsEditor::setContentInLowPriority(bool on)
 {
     if (m_settings.contentInLowPriority == on)

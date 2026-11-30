@@ -7,13 +7,7 @@
 
 namespace ws::win32 {
 
-namespace {
-
-constexpr DWORD kAwayAfterMs = 2 * 60 * 1000;
-
-} // namespace
-
-bool userAway()
+bool userAway(std::chrono::milliseconds quiet)
 {
     // For testing (wsbench --service --content while typing): WINSHUN_USER=present or away.
     wchar_t forced[16] {};
@@ -22,7 +16,7 @@ bool userAway()
     LASTINPUTINFO input {sizeof input, 0};
     SYSTEM_POWER_STATUS power {};
     QUERY_USER_NOTIFICATION_STATE state {};
-    return ::GetLastInputInfo(&input) && ::GetTickCount() - input.dwTime >= kAwayAfterMs
+    return ::GetLastInputInfo(&input) && ::GetTickCount() - input.dwTime >= static_cast<DWORD>(quiet.count())
         && ::GetSystemPowerStatus(&power) && power.ACLineStatus == 1
         && SUCCEEDED(::SHQueryUserNotificationState(&state))
         && (state == QUNS_NOT_PRESENT || state == QUNS_ACCEPTS_NOTIFICATIONS || state == QUNS_QUIET_TIME);

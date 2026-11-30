@@ -1259,6 +1259,10 @@
         <translation>Pause building the content index</translation>
     </message>
     <message>
+        <source>只在电脑空闲时建立索引</source>
+        <translation>Build the index only when the computer is idle</translation>
+    </message>
+    <message>
         <source>文本和日志的大小上限</source>
         <translation>Size limit for text and logs</translation>
     </message>
@@ -7723,6 +7727,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>index;faster;speed;pause;resume;hot</translation>
     </message>
     <message>
+        <source>空闲;闲时;发热;风扇;笔记本;卡顿;idle</source>
+        <translation>idle;spare time;hot;fan;laptop;slow;away</translation>
+    </message>
+    <message>
         <source>网址;网页;搜索引擎;书签;添加;url</source>
         <translation>URL;web page;search engine;bookmark;add</translation>
     </message>
@@ -8954,6 +8962,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
         <translation>Notes the text in files in the background, which makes searches much faster. NTFS disks only; takes about 100–200 MB. Turning it off clears the index; while it is being built you can pause it and carry on later</translation>
+    </message>
+    <message>
+        <source>只在电脑空闲时建立索引</source>
+        <translation>Build the index only when the computer is idle</translation>
+    </message>
+    <message>
+        <source>大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本</source>
+        <translation>Large batches of files wait until the computer has been unused for a few minutes and is plugged in, and stop as soon as you use it; the few files you change are still updated as usual. Handy for laptops that run hot</translation>
     </message>
     <message>
         <source>暂停</source>
@@ -12038,6 +12054,13 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>
             <numerusform>Paused, %Ln file indexed</numerusform>
             <numerusform>Paused, %Ln files indexed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>已收录 %Ln 个文件，还有 %1 个等电脑空闲时读</source>
+        <translation>
+            <numerusform>%Ln file indexed, %1 more to read when the computer is idle</numerusform>
+            <numerusform>%Ln files indexed, %1 more to read when the computer is idle</numerusform>
         </translation>
     </message>
     <message>
