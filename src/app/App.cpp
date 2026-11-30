@@ -243,6 +243,7 @@ enum TrayCommand {
     PauseClipboardCommand,
     KeepAwakeCommand, // 保持唤醒（到 16:42）: only while it is on; ends it
     PluginUpdatesCommand, // N plugins have a newer version
+    PauseContentIndexCommand, // 暂停建立内容索引: while it is built, or paused
     PluginMenuCommand = 1000 // and up: the entries of the plugins' submenus (trayMenu)
 };
 
@@ -265,6 +266,8 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
     const bool shareContent = std::ranges::any_of(options.shares.shares, &ShareConfig::content);
     options.content.enabled = settings.contentSearch && (settings.contentIndex || shareContent);
     options.content.local = settings.contentIndex;
+    options.contentPaused = settings.contentIndexPaused;
+    options.contentWhenIdle = settings.contentIndexWhenIdle;
     options.content.extensions = settings.contentExtensions;
     options.content.sizeLimits = settings.contentSizeLimits();
     options.content.includeLowPriority = settings.contentInLowPriority;
@@ -4751,6 +4754,25 @@ void App::setClipboardPaused(bool paused)
     m_clipboard->setState(m_settings.clipboard, m_clipboardPaused, m_clipboardShortcut);
 }
 
+void App::setContentIndexPaused(bool paused)
+{
+    if (m_settings.contentIndexPaused == paused)
+        return;
+    Settings settings = m_settings;
+    settings.contentIndexPaused = paused;
+    settings.settle(); // no 暂停 for an index that is off
+    if (settings == m_settings)
+        return;
+    settings.save();
+    settingsEdited(settings);
+    if (m_settingsEditor)
+        m_settingsEditor->setSettings(m_settings);
+    if (paused) {
+        m_messages->showNotification(tr("已暂停建立内容索引"),
+            tr("已收录的文件会留着，在托盘菜单或设置里继续，就从停下的地方接着读。"));
+    }
+}
+
 void App::reloadSettings()
 {
     const QString file = Settings::filePath();
@@ -4775,10 +4797,18 @@ void App::reloadSettings()
         applyIndexAccess();
 }
 
-void App::settingsEdited(const Settings& settings)
+void App::settingsEdited(const Settings& edited)
 {
+    Settings settings = edited;
+    settings.settle(); // the content index turned off: its 暂停 goes with it
+    const bool settled = !(settings == edited);
     const bool accessChanged = settings.indexAccess != m_settings.indexAccess;
     m_settings = settings;
+    if (settled) {
+        m_settings.save();
+        if (m_settingsEditor)
+            m_settingsEditor->setSettings(m_settings);
+    }
     applySettings(false);
     if (m_onboardingEditor)
         m_onboardingEditor->setSettings(m_settings);
@@ -5437,6 +5467,8 @@ void App::refreshContentIndexStatus()
         return;
     }
     QString status;
+    QString tone = u"ok"_s;
+    double progress = -1;
     if (m_settings.contentSearch && m_settings.contentIndex) {
         const ContentIndex::Stats stats = m_index->contentIndex()->stats();
         // This PC's files alone: the network locations' are told on their cards (GitHub #114).
@@ -5444,21 +5476,42 @@ void App::refreshContentIndexStatus()
         for (const remotecontent::Indexer::Status& s : m_index->shareContent())
             remote += s.progress.indexed;
         const int files = static_cast<int>(stats.documents - std::min(remote, stats.documents));
-        if (m_index->readingContent())
+        const ContentIndexer::Progress pass = m_index->contentIndexer()->progress();
+        const auto number = [](std::size_t n) { return QLocale().toString(static_cast<qulonglong>(n)); };
+        const bool reading = m_index->readingContent();
+        if (m_settings.contentIndexPaused) {
+            // What it read stays; 继续 goes on with the rest. What the pass cut
+            // short had left (not known after a restart: none ran since).
+            tone = u"idle"_s;
+            status = tr("已暂停，已收录 %Ln 个文件", nullptr, files);
+            if (pass.total > pass.done)
+                status += tr("，还有 %1 个没读").arg(number(pass.total - pass.done));
+        } else if (m_index->contentIndexer()->status().waitingForIdle) {
+            // Built only while the computer is idle, and someone uses it: the
+            // round waits, what it read is kept (ContentIndexer::setIdleOnly).
+            tone = u"idle"_s;
+            status = tr("已收录 %Ln 个文件，还有 %1 个等电脑空闲时读", nullptr, files)
+                         .arg(number(pass.total - std::min(pass.done, pass.total)));
+        } else if (reading) {
+            tone = u"busy"_s;
             status = tr("正在建立索引… 已收录 %Ln 个文件", nullptr, files)
-                + tr("，这一轮读到 %1 / %2")
-                      .arg(QLocale().toString(static_cast<qulonglong>(m_index->contentIndexer()->progress().done)),
-                          QLocale().toString(static_cast<qulonglong>(m_index->contentIndexer()->progress().total)));
-        else if (files == 0)
+                + tr("，这一轮读到 %1 / %2").arg(number(pass.done), number(pass.total));
+            if (pass.total > 0)
+                progress = std::min(1.0, static_cast<double>(pass.done) / static_cast<double>(pass.total));
+        } else if (files == 0) {
+            tone = u"idle"_s;
             status = tr("文件索引一建好，就开始建立");
-        else
+        } else {
             status = tr("已收录 %Ln 个文件，占用 %1 磁盘空间", nullptr, files)
                          .arg(QLocale().formattedDataSize(static_cast<qint64>(stats.segmentBytes + stats.textBytes), 0,
                              QLocale::DataSizeTraditionalFormat));
-        if (stats.pending > 0 && !m_index->readingContent())
-            status += tr("；%Ln 个文件有改动，稍后更新", nullptr, static_cast<int>(stats.pending));
+        }
+        if (stats.pending > 0 && !reading) {
+            status += m_settings.contentIndexPaused ? tr("；%Ln 个文件有改动，继续后更新", nullptr, static_cast<int>(stats.pending))
+                                                     : tr("；%Ln 个文件有改动，稍后更新", nullptr, static_cast<int>(stats.pending));
+        }
     }
-    m_settingsEditor->setContentIndexStatus(status);
+    m_settingsEditor->setContentIndexStatus(status, tone, progress);
 }
 
 // 〔现在就归还〕: this process and Win顺's own under it, busy or not (what the
@@ -9055,6 +9108,15 @@ void App::showTrayMenu()
             text = tr("索引服务未连接，只索引选中的文件夹");
         items.insert(at + 1, {AccessInfo, text, false, false});
     }
+    // The content index being built (a big round, not the few files written
+    // lately), or paused: 暂停 / 继续 from here too, for a laptop running hot.
+    if (m_settings.contentSearch && m_settings.contentIndex) {
+        const ContentIndexer::Status content = m_index->contentIndexer()->status();
+        if (m_settings.contentIndexPaused || (content.reading && content.total >= activity::kBigRound)) {
+            const auto at = std::ranges::find_if(items, [](const shell::MenuItem& i) { return i.id == RebuildCommand; });
+            items.insert(at, {PauseContentIndexCommand, tr("暂停建立内容索引"), m_settings.contentIndexPaused});
+        }
+    }
     // The plugins' submenus (trayMenu: the screenshot's), under the
     // clipboard's: what each said as the icon was pressed (prefetchTrayMenus).
     std::vector<std::pair<QString, QString>> pluginChoices; // PluginMenuCommand + i: the plugin, its entry
@@ -9116,7 +9178,7 @@ void App::showTrayMenu()
         switch (item.id) {
         case ShowCommand: glyph = 0xE721; break;
         case ClipboardCommand: glyph = 0xE77F; break;
-        case PauseClipboardCommand: glyph = 0xE769; break;
+        case PauseClipboardCommand: case PauseContentIndexCommand: glyph = 0xE769; break;
         case IndexInfo: glyph = 0xE968; break;
         case ContentInfo: glyph = 0xE8A5; break;
         case AccessInfo: glyph = 0xE7BA; break;
@@ -9157,6 +9219,9 @@ void App::showTrayMenu()
         break;
     case PauseClipboardCommand:
         setClipboardPaused(!m_clipboardPaused);
+        break;
+    case PauseContentIndexCommand:
+        setContentIndexPaused(!m_settings.contentIndexPaused);
         break;
     case RebuildCommand:
         m_index->rebuild();

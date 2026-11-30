@@ -487,14 +487,16 @@ bool ContentIndexer::mayReadRemote(bool few)
 {
     {
         std::lock_guard lock(m_mutex);
-        if (!m_options.enabled || m_paused || m_stopping.load())
+        if (!m_options.enabled || still() || m_stopping.load())
             return false;
     }
     // Nor while the index is merged: a document added meanwhile makes a full
     // merge (ContentIndex::merge) throw its work away.
     if (m_merging.load() || batterySaverOn() || m_content->searching())
         return false;
-    return few || !searchBoxHolds();
+    if (few)
+        return true;
+    return !searchBoxHolds() && (!m_idleOnly.load() || win32::userAway(kIdleAfter));
 }
 
 ContentIndexer::BulkStats ContentIndexer::bulkStats() const noexcept
@@ -548,8 +550,10 @@ ContentIndexer::Status ContentIndexer::status() const noexcept
     s.done = m_passDone.load(); // of the last pass once it is over
     s.total = m_passTotal.load();
     s.startedMs = m_passStartedMs.load();
-    if (!s.reading)
+    if (!s.reading) {
+        s.waitingForIdle = m_waitingForIdle.load();
         return s;
+    }
     s.finishing = m_merging.load() && s.done >= s.total;
     s.pause = batterySaverOn() ? 3 : m_searchBoxOpen.load() || searchBoxHolds() ? 1 : m_content->searching() ? 2
         : m_userHere.load() && m_hardDiskPass.load() ? 4 : 0; // only a mechanical disk is slowed by someone being there
@@ -564,7 +568,8 @@ QJsonObject ContentIndexer::diagnosticStatus() const
     const QString phase = !active ? u"idle"_s : m_merging.load() ? u"merging"_s
         : m_searchBoxOpen.load() ? u"paused-search-window"_s : searchBoxHolds() ? u"waiting-after-search-window"_s
         : m_content->searching() ? u"paused-content-search"_s : u"reading"_s;
-    return {{u"phase"_s, phase}, {u"reading"_s, active},
+    return {{u"phase"_s, phase}, {u"reading"_s, active}, {u"paused_by_user"_s, m_userPaused.load()},
+        {u"idle_only"_s, m_idleOnly.load()}, {u"waiting_for_idle"_s, !active && m_waitingForIdle.load()},
         {u"done"_s, static_cast<qint64>(m_passDone.load())}, {u"total"_s, static_cast<qint64>(m_passTotal.load())},
         {u"elapsed_ms"_s, active ? steadyMs() - m_passStartedMs.load() : 0},
         {u"no_progress_ms"_s, active ? steadyMs() - m_lastProgressMs.load() : 0},
@@ -616,6 +621,38 @@ void ContentIndexer::resume()
     m_cv.notify_all();
 }
 
+void ContentIndexer::setUserPaused(bool paused)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_userPaused.load() == paused)
+            return;
+        m_userPaused = paused;
+        if (paused)
+            m_interrupt = true; // the pass under way stops after the files it is reading; the next pass clears it
+        else
+            m_optionsChanged = true; // as for new options: a pass now, not a minute after the one cut short
+    }
+    diagnostics::record(paused ? u"content-paused-by-user"_s : u"content-resumed-by-user"_s);
+    m_cv.notify_all();
+}
+
+void ContentIndexer::setIdleOnly(bool on)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_idleOnly.load() == on)
+            return;
+        m_idleOnly = on;
+        // Off: a round held for idle time goes on now. On: a round under way
+        // stops at its next look at the user (pass), if it is large and someone is there.
+        if (!on)
+            m_optionsChanged = true;
+    }
+    diagnostics::record(u"content-idle-only"_s, {{u"on"_s, on}});
+    m_cv.notify_all();
+}
+
 bool ContentIndexer::interrupted(std::stop_token stop)
 {
     if (stop.stop_requested() || m_interrupt.load())
@@ -661,7 +698,7 @@ void ContentIndexer::run(std::stop_token stop)
         Options options;
         {
             std::unique_lock lock(m_mutex);
-            if (!m_cv.wait(lock, stop, [this] { return !m_paused; }))
+            if (!m_cv.wait(lock, stop, [this] { return !still(); }))
                 return; // stopped while paused
             options = m_options;
             m_optionsChanged = false;
@@ -670,11 +707,14 @@ void ContentIndexer::run(std::stop_token stop)
             m_passRunning = true;
         }
         bool finished = true;
-        if (options.enabled && m_source.ready() && !batterySaverOn())
+        if (options.enabled && m_source.ready() && !batterySaverOn()) {
             finished = pass(options, stop);
-        else if (options.enabled)
-            diagnostics::record(u"content-deferred"_s,
-                {{u"reason"_s, batterySaverOn() ? u"battery-saver"_s : u"file-index-not-ready"_s}});
+        } else {
+            m_waitingForIdle = false; // no round held: none planned
+            if (options.enabled)
+                diagnostics::record(u"content-deferred"_s,
+                    {{u"reason"_s, batterySaverOn() ? u"battery-saver"_s : u"file-index-not-ready"_s}});
+        }
         {
             std::lock_guard lock(m_mutex);
             m_passRunning = false;
@@ -685,7 +725,10 @@ void ContentIndexer::run(std::stop_token stop)
 
         std::unique_lock lock(m_mutex);
         if (!finished) {
-            m_cv.wait_for(lock, stop, kRetryDelay, [this] { return m_optionsChanged; });
+            if (m_waitingForIdle.load())
+                waitForIdle(lock, stop);
+            else
+                m_cv.wait_for(lock, stop, kRetryDelay, [this] { return m_optionsChanged; });
             continue;
         }
         m_cv.wait_for(lock, stop, m_timing.interval, [this] { return m_woken || m_optionsChanged; });
@@ -709,6 +752,25 @@ void ContentIndexer::run(std::stop_token stop)
             lastWoken = std::chrono::steady_clock::now();
         else
             lastWoken.reset();
+    }
+}
+
+void ContentIndexer::waitForIdle(std::unique_lock<std::mutex>& lock, std::stop_token stop)
+{
+    // Not planned again meanwhile, but after Timing::interval as ever: the
+    // round may have become small (searches read its files, or they went).
+    // New files to read (wake()) wait too: searches read them till then.
+    const auto until = std::chrono::steady_clock::now() + m_timing.interval;
+    while (!stop.stop_requested() && !m_optionsChanged && !still() && std::chrono::steady_clock::now() < until) {
+        lock.unlock();
+        const bool idle = win32::userAway(kIdleAfter);
+        lock.lock();
+        if (idle) {
+            diagnostics::record(u"content-computer-idle"_s);
+            return;
+        }
+        m_cv.wait_until(lock, stop, std::min(std::chrono::steady_clock::now() + m_timing.idleCheck, until),
+            [this] { return m_optionsChanged || still(); });
     }
 }
 
@@ -1054,6 +1116,18 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     gathered.insert(u"files"_s, static_cast<qint64>(work.size()));
     gathered.insert(u"elapsed_ms"_s, steadyMs() - gatherStarted);
     diagnostics::record(u"content-gather-finished"_s, gathered);
+    // Only while the computer is idle (setIdleOnly), a large round waits for
+    // that; the files stay listed for the next pass (Lookout::planned).
+    const bool largeRound = work.size() > kIdleOnlyFew;
+    m_waitingForIdle = largeRound && m_idleOnly.load() && !win32::userAway(kIdleAfter);
+    if (m_waitingForIdle.load()) {
+        m_passDone = 0;
+        m_passTotal = work.size();
+        diagnostics::record(u"content-waiting-for-idle"_s, {{u"files"_s, static_cast<qint64>(work.size())}});
+        if (m_onActivity)
+            m_onActivity();
+        return false;
+    }
     if (work.empty()) {
         m_merging = true; // the shares' threads wait meanwhile (mayReadRemote)
         tidy(m_taken.exchange(0)); // what searches and shares' threads handed over
@@ -1251,6 +1325,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     if (m_onActivity)
         m_onActivity();
     std::atomic<bool> halt {false}; // the pass is cut short
+    bool backForIdle = false; // ... for the computer is not idle any more (setIdleOnly)
     std::atomic<bool> hold {false}; // no file is started: the index is being merged
     std::atomic<int> busy {0}; // threads between taking a file and handing it to the index
     std::atomic<int> allowed {readers(away)}; // threads that may read now (the others wait)
@@ -1853,6 +1928,11 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
                         if (q.hardDisk && hardDiskRoom(away) > q.room.exchange(hardDiskRoom(away)))
                             letGo = true;
                     }
+                    if (!away && largeRound && m_idleOnly.load()) {
+                        backForIdle = true; // the rest waits for the next idle time
+                        halt = true;
+                        letGo = true;
+                    }
                 }
                 // Only documents left, or nobody at the computer: every
                 // extractor process.
@@ -1913,7 +1993,8 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
     m_content->endReads();
     m_documents.closeIdle(); // their memory back now rather than later
     if (full.load() || halt.load() || interrupted(stop)) {
-        report(u"content-interrupted"_s);
+        m_waitingForIdle = backForIdle;
+        report(backForIdle ? u"content-waiting-for-idle"_s : u"content-interrupted"_s);
         return false;
     }
     m_merging = true;
@@ -2178,7 +2259,7 @@ ContentIndexer::Intake::Intake(ContentIndexer* indexer)
     bool local = true;
     {
         std::lock_guard lock(indexer->m_mutex);
-        if (!indexer->m_options.enabled || indexer->m_paused || indexer->m_stopping.load())
+        if (!indexer->m_options.enabled || indexer->still() || indexer->m_stopping.load())
             return;
         local = indexer->m_options.local;
     }
@@ -2234,7 +2315,7 @@ bool ContentIndexer::Intake::take(EntryId entry, const FileText& text, std::uint
     std::shared_lock gate(m_indexer->m_intakeGate);
     {
         std::lock_guard lock(m_indexer->m_mutex);
-        if (m_indexer->m_paused || !m_indexer->m_options.enabled || m_indexer->m_stopping.load())
+        if (m_indexer->still() || !m_indexer->m_options.enabled || m_indexer->m_stopping.load())
             return false;
     }
     if (!m_indexer->m_content->add(

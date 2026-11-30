@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -111,12 +112,13 @@ std::wstring knownFolder(const GUID& id);
 // Profile plus the redirectable personal folders, for indexing/search priority.
 std::vector<std::wstring> userFolders();
 
-// Nobody has used the keyboard or mouse for two minutes, nothing runs full
+// Nobody has used the keyboard or mouse for `quiet`, nothing runs full
 // screen (a film, a game, slides) and the computer is on mains power: work
 // that can wait may go faster now (the content index's reads, GitHub #52's
-// verifications of the chosen folders). WINSHUN_USER=away or present
+// verifications of the chosen folders), or start (the content index's
+// rounds when it is built only then). WINSHUN_USER=away or present
 // pretends, for testing.
-bool userAway();
+bool userAway(std::chrono::milliseconds quiet = std::chrono::minutes(2));
 
 // A FILETIME as one count of 100-nanosecond intervals since 1601.
 inline std::int64_t ticks(const FILETIME& time) noexcept

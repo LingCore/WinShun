@@ -549,6 +549,7 @@ private:
     void applyWinKeyedHotkeys(); // the launcher's and the folder menu's, either of which may be a Win+S or Win+V
     void giveBackWinKey(const QString& letter); // "S" or "V": out of DisabledHotkeys, whoever put it there
     void setClipboardPaused(bool paused);
+    void setContentIndexPaused(bool paused); // the tray menu's 暂停建立内容索引, as the settings' 暂停 / 继续
     void showClipboardSettings(); // the settings window on its 剪贴板 page
     void showShortcutSettings(); // ... on its overview of all shortcuts (the shortcut panels' last row)
     void showWebSettings(); // ... on its 网页搜索 page (a web row's menu)

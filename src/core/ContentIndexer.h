@@ -139,6 +139,8 @@ public:
         std::chrono::milliseconds report {std::chrono::seconds(30)}; // diagnostics heartbeat; tests shorten it
         // (gather at most) The files are closed by then: done with by their writers.
         std::chrono::milliseconds settle {std::chrono::seconds(2)};
+        // A round waiting for the computer to be idle (setIdleOnly): whether it is, looked at this often.
+        std::chrono::milliseconds idleCheck {std::chrono::seconds(30)};
     };
 
     ContentIndexer(std::shared_ptr<ContentIndex> content, Source source, Options options, Timing timing = {});
@@ -172,6 +174,8 @@ public:
     struct Status {
         bool reading = false; // a pass is under way (its tidy-up too); done and total are the last pass's once it is over
         bool finishing = false; // ... and is in the last merge: done == total
+        // Not reading: the round waits for the computer to be idle (setIdleOnly), total - done files of it left.
+        bool waitingForIdle = false;
         int pause = 0;
         std::size_t done = 0;
         std::size_t total = 0;
@@ -214,15 +218,34 @@ public:
     // (IndexService::moveTo).
     void pause();
     void resume();
+    // The user's 暂停 ([Content] IndexPaused): a pass under way stops after
+    // the files it is reading, and none starts until it is off again; what
+    // was read stays in the index, and the next pass goes on with the rest
+    // (Lookout). Nor do searches or shares' threads hand files over meanwhile.
+    // Apart from pause(): either keeps the indexer still. Returns at once.
+    void setUserPaused(bool paused);
+    bool userPaused() const noexcept { return m_userPaused.load(); }
+    // Only while the computer is idle ([Content] IndexWhenIdle): a round of
+    // more files than kIdleOnlyFew (a first build, a folder copied in, a
+    // checkout) starts once nobody has used it for kIdleAfter, on mains power
+    // with nothing full screen (win32::userAway), and stops after the files it
+    // is reading when someone does (what was read stays; the rest waits for
+    // the next idle time). Fewer, files someone saved, are read at once as
+    // ever. The shares' threads hold their rounds the same way (mayReadRemote).
+    static constexpr std::size_t kIdleOnlyFew = 200;
+    static constexpr std::chrono::minutes kIdleAfter {5};
+    void setIdleOnly(bool on);
+    bool idleOnly() const noexcept { return m_idleOnly.load(); }
     void stop(); // idempotent; nothing is taken (Intake) from when it starts
 
     // For the threads of network shares and WSL folders, which read their
     // files' contents themselves (RemoteContent; GitHub #114).
     Options options();
     // Whether such a thread may read a file now, as a pass would: on, not
-    // paused or stopping, no battery saver, no content search reading and no
+    // paused (by either way) or stopping, no battery saver, no content search reading and no
     // search box open (or just closed). `few`: a handful of files written to
-    // lately, read even while the search box is open.
+    // lately, read even while the search box is open, or while someone uses
+    // the computer when the index is built only while it is idle (setIdleOnly).
     bool mayReadRemote(bool few);
     bool stopping() const noexcept { return m_stopping.load(); } // stop() has begun: a read under way gives up
     DocExtractor* documents() noexcept { return &m_documents; }
@@ -399,6 +422,13 @@ private:
     bool m_woken = false;
     bool m_passRunning = false;
     bool m_paused = false;
+    std::atomic<bool> m_userPaused {false}; // set under m_mutex (the waits read it there)
+    bool still() const noexcept { return m_paused || m_userPaused.load(); } // under m_mutex
+    std::atomic<bool> m_idleOnly {false}; // set under m_mutex, as m_userPaused
+    std::atomic<bool> m_waitingForIdle {false}; // the last pass held its round for idle time (Status)
+    // A large round held while someone uses the computer (setIdleOnly): until
+    // it is idle, the options change, the user's 暂停, or Timing::interval.
+    void waitForIdle(std::unique_lock<std::mutex>& lock, std::stop_token stop);
     std::atomic<bool> m_stopping {false}; // stop() has begun: nothing more is taken
     std::atomic<bool> m_interrupt {false}; // checked before each file
     std::atomic<bool> m_reading {false};

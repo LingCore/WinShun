@@ -151,6 +151,11 @@ public:
         bool rescanOnStartup = true; // walked volumes only: NTFS always catches up
         int rescanDelayMs = 15000;
         ContentIndexer::Options content;
+        // The user's 暂停 of the content index (ContentIndexer::setUserPaused),
+        // and its large rounds only while the computer is idle (setIdleOnly):
+        // apart from `content`, whose changes make a pass look at every file.
+        bool contentPaused = false;
+        bool contentWhenIdle = false;
         ShareIndexer::Options shares;
         // Where NTFS volumes' MFT records and change journals come from:
         // the volumes themselves (empty: DirectVolumeAccess, administrator

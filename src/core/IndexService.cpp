@@ -756,6 +756,8 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
     // for 15 minutes (after an upgrade that rebuilds the content index).
     source.ready = [this] { return state() == State::Ready && !m_refreshing.load() && m_volumesKnown.load(); };
     m_contentIndexer = std::make_unique<ContentIndexer>(m_content, std::move(source), m_options.content);
+    m_contentIndexer->setUserPaused(m_options.contentPaused); // before its first pass: that waits for the file index
+    m_contentIndexer->setIdleOnly(m_options.contentWhenIdle);
     m_contentIndexer->setActivityCallback(
         [this] { QMetaObject::invokeMethod(this, [this] { emit activityChanged(); }, Qt::QueuedConnection); });
 
@@ -876,6 +878,18 @@ void IndexService::setOptions(Options options)
         m_options.content = options.content;
         m_contentIndexer->setOptions(std::move(options.content));
         m_shareContent->wake(); // turned on, other types or limits: shares' files to read
+    }
+    if (options.contentPaused != m_options.contentPaused) {
+        m_options.contentPaused = options.contentPaused;
+        m_contentIndexer->setUserPaused(options.contentPaused);
+        if (!options.contentPaused)
+            m_shareContent->wake(); // their threads looked, found it paused, and wait for news
+    }
+    if (options.contentWhenIdle != m_options.contentWhenIdle) {
+        m_options.contentWhenIdle = options.contentWhenIdle;
+        m_contentIndexer->setIdleOnly(options.contentWhenIdle);
+        if (!options.contentWhenIdle)
+            m_shareContent->wake(); // a share's round held for idle time goes on
     }
     if (!(options.shares == m_options.shares)) {
         m_options.shares = options.shares;

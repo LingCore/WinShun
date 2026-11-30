@@ -846,6 +846,49 @@ private slots:
         QCOMPARE(on, std::tuple(true, u"true"_s, true));
     }
 
+    // The content index's 暂停 holds across restarts, and goes with the index
+    // it held: turned off (cleared), the index is read at once when on again.
+    void contentIndexPausedFollowsIndex()
+    {
+        const auto loaded = [](bool index, bool paused) {
+            QTemporaryDir profile;
+            ws::Settings::useProfile(profile.path());
+            {
+                QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+                ini.setValue(u"Content/Index"_s, index);
+                ini.setValue(u"Content/IndexPaused"_s, paused);
+            }
+            ws::Settings settings;
+            settings.load();
+            return settings.contentIndexPaused;
+        };
+        QCOMPARE(ws::Settings::defaults().contentIndexPaused, false);
+        QCOMPARE(loaded(true, true), true);
+        QCOMPARE(loaded(true, false), false);
+        QCOMPARE(loaded(false, true), false); // edited by hand: no 暂停 without an index
+
+        QTemporaryDir profile;
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.contentIndex = true;
+        settings.contentIndexPaused = true;
+        settings.settle();
+        QVERIFY(settings.contentIndexPaused);
+        settings.save();
+        ws::Settings again;
+        again.load();
+        QVERIFY(again.contentIndexPaused);
+        settings.contentIndex = false;
+        settings.settle();
+        QVERIFY(!settings.contentIndexPaused);
+        settings.contentIndex = true;
+        settings.contentIndexPaused = true;
+        settings.contentSearch = false; // no content search: no index either
+        settings.settle();
+        QVERIFY(!settings.contentIndexPaused);
+    }
+
     // The clipboard window's layout by the caret (GitHub #38): at first
     // turned over above it, the search box by it; "far" read however it was
     // written, anything else back to "near".

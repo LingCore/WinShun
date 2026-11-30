@@ -250,6 +250,8 @@ private slots:
                 State state = defaultState();
                 if (e.key == u"Launcher/FolderMenuDouble") // the last way to open it cannot go off (GitHub #196)
                     state.settings.folderMenuMiddle = true;
+                if (e.key == u"Content/IndexPaused") // only an index that is on is paused (Settings::settle)
+                    state.settings.contentIndex = true;
                 const QJsonValue value = sampleFor(e, state, variant);
                 QVERIFY2(!value.isNull() && !value.isUndefined(), qPrintable(e.key));
                 const Plan plan = makePlan(state, one(e.key, value), {});

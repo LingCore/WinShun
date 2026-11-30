@@ -4698,6 +4698,8 @@ int runSettings(const QStringList& args)
         // "Favorites" also matches the opening-menu option; use this page's exact setting title.
         {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键，弹出收藏圆盘"), favoritesPage, 0},
         {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), scopePage, 3},
+        // Under 建立内容索引, which brings it up while the index is off.
+        {QCoreApplication::translate("SettingsWindow", "只在电脑空闲时建立索引"), scopePage, 4},
         {QCoreApplication::translate("SettingsWindow", "排序"), resultsPage, 0},
         {QCoreApplication::translate("SettingsWindow", "显示修改日期"), resultsPage, 1},
         {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},

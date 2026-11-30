@@ -610,6 +610,14 @@ struct Settings {
     // for new installs (内容 reads the files then, slower); the 内容 strip
     // has a switch for it. An ini from before without the key keeps it on.
     bool contentIndex = false;
+    // Its 暂停 (the settings' row, the tray menu): no file read for it until
+    // 继续, across restarts too; what it holds is kept. Goes with the index
+    // it held: off while the index is off (settle()).
+    bool contentIndexPaused = false;
+    // Its large rounds (a first build, a folder copied in) only while the
+    // computer is idle (ContentIndexer::setIdleOnly), for laptops that run
+    // hot. Kept while the index is off: a liking, not a state of the index.
+    bool contentIndexWhenIdle = false;
     bool contentInLowPriority = false; // 内容 also looks in system, program and tool folders
     bool contentDocuments = true; // and in Word, Excel, PowerPoint and PDF files (documentExtensions())
 
@@ -794,6 +802,14 @@ struct Settings {
     // this program asked to be written so far (it waits for that, up to 3 s).
     void load();
     void save() const;
+    // What follows from the other settings, after load() and each edit
+    // (App::settingsEdited): the content index's 暂停 goes with the index it
+    // held, so that one turned off, cleared and on again is read at once.
+    void settle()
+    {
+        if (!contentSearch || !contentIndex)
+            contentIndexPaused = false;
+    }
     // Waits up to 3 s: false when it could not be written (the welcome screen
     // must not continue after a failed save); still on its way then: true.
     bool saveChecked() const;
