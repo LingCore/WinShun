@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.57.0**
+
+- ⏸️ 建内容索引可以**暂停、下次接着读**，也可以设成**只在电脑空闲时建立**；🤖 **本地模型**多了几个可选的模型，能**在浏览器里和它对话、给别的软件当接口**；🌐 翻译、按意思找**一点就用上本地模型**，没填密钥也能离线翻译。
+- 🛡️ Program Files 或 C 盘的权限改过时也**能装上索引服务**（#424 #426 #504）；Win顺 自己的插件**不再一个个要你点同意**，截图与录屏也会自己更新了。
+
+详见 [0.57.0 发布说明](docs/release-notes/v0.57.0.md)。
+
 **0.56.0**
 
 - 📋 剪贴板可以换成**简洁样式**，像 Windows 自带的一样只显示内容；🔎 搜索框右下角 ⓘ 里**一点就看到搜索语法**，点例子直接填进去（#516）；💽 **什么都没找到时说哪个盘没收录**，还能当场搜一遍。
@@ -224,15 +231,7 @@ winget install LingCore.WinShun
 - 🗄️ **恢复备份时选恢复哪些**，插件的**密码和密钥也能加密备份**；☁️ 云备份能在搜索框里查看、恢复、下载、删除云端的备份（#502）；🌐 翻译插件默认用**免费的智谱 GLM**，填个免费密钥就能用。
 - 🛠️ **修复** 150% 这类缩放下，按下截图的一瞬间画面变模糊（#510）。
 
-详见 [0.54.0 发布说明](docs/release-notes/v0.54.0.md)。
-
-**0.53.0**
-
-- ⌨️ 收藏夹能**收藏快捷键**，打关键词就按下一组键；📦 解压就用的**便携软件也能搜到**，应用可以**起别名**（#505）；⭐ 拖文件时的圆盘上拖到“收藏”就收藏（#505）。
-- 📂 “打开”“另存为”旁的搜索框**默认又搜整个电脑**，“当前文件夹优先”改成可选（#507）。
-- 🛠️ **修复** 鼠标手势的 `Ctrl+↑` 这类组合键在 WPS 里不灵，手势还能写自己的提示文字（#472）；“内容”里图片行 `Ctrl+C` 复制的是文字而不是图片（#448）；独占全屏游戏里剪贴板面板一闪就收起（#452）。
-
-详见 [0.53.0 发布说明](docs/release-notes/v0.53.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.54.0 发布说明](docs/release-notes/v0.54.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 ### 常见问题
 
@@ -486,6 +485,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.57.0**
+
+- ⏸️ The content index can be **paused and picks up where it stopped**, or **built only while the PC is idle**; 🤖 **Local model** has more models to choose, and you can **chat with it in the browser or give its address to other programs**; 🌐 Translate and Search by meaning **use the local model in one click**, translating offline with no key.
+- 🛡️ The **index service installs** even where Program Files' or C:'s permissions were changed (#424 #426 #504); WinShun's own plugins **no longer ask one by one**, and Screenshot and recording updates by itself again.
+
+See the [0.57.0 release notes](docs/release-notes/v0.57.0.md).
+
 **0.56.0**
 
 - 📋 A **simple look** for the clipboard, showing only what was copied, as Windows' own does; 🔎 the **search syntax a click away** under ⓘ at the bottom right of the search box, examples that fill the box (#516); 💽 when nothing is found, **the disk that was not looked at is named** and can be searched on the spot.
@@ -508,15 +514,7 @@ See the [0.55.0 release notes](docs/release-notes/v0.55.0.md).
 - 🗄️ **Choose what to restore** from a backup, and **back up the plugins' passwords and keys**, encrypted; ☁️ Cloud backup lists, restores, saves and removes the cloud's backups from the search box (#502); 🌐 Translate starts with **Zhipu GLM's free model**, a free key away.
 - 🛠️ **Fixed** the screen going soft the moment a capture began at scales such as 150 % (#510).
 
-See the [0.54.0 release notes](docs/release-notes/v0.54.0.md).
-
-**0.53.0**
-
-- ⌨️ Favorites can hold **key combinations pressed by a keyword**; 📦 **portable programs** you only unzipped are found too, and apps take **aliases** (#505); ⭐ drop files on Favorite in the drop pie to add them (#505).
-- 📂 The bar beside Open and Save As **searches the whole PC again by default**; current folder first is a choice now (#507).
-- 🛠️ **Fixed** gesture combinations such as `Ctrl+Up` in WPS, and gestures can have hint text of their own (#472); `Ctrl+C` on a picture row in Content copied text, not the picture (#448); the clipboard panel over a full-screen game went at once (#452).
-
-See the [0.53.0 release notes](docs/release-notes/v0.53.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.54.0 release notes](docs/release-notes/v0.54.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 ### FAQ
 
