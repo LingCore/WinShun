@@ -158,6 +158,10 @@ add_test(NAME tst_settingsfilters_compact COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-filters-compact" --file-types --compact)
 set_tests_properties(tst_settingsfilters tst_settingsfilters_compact PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+add_test(NAME tst_appvisibility COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/app-visibility" --app-visibility --renderer d3d11)
+set_tests_properties(tst_appvisibility PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # #111: the settings window keeps its Screen attached objects few; each one is
 # work on every move to another monitor (docs/pitfalls.md).
 add_test(NAME tst_settingsscreen COMMAND $<TARGET_FILE:WinShun>

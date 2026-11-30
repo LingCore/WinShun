@@ -11741,12 +11741,28 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Programs and aliases</translation>
     </message>
     <message>
-        <source>别名;改名;名字;中文名;隐藏;不显示;alias;rename;hide</source>
-        <translation>alias;rename;name;display name;hide;don&apos;t show;别名;改名;隐藏</translation>
+        <source>别名;改名;名字;中文名;隐藏;忽略;不显示;alias;rename;hide;ignore</source>
+        <translation>alias;rename;name;display name;hide;ignore;don&apos;t show;别名;改名;隐藏;忽略</translation>
     </message>
     <message>
-        <source>给软件起个好记的名字，原来的名字照样搜得到；便携软件里不想看到的可以隐藏。在搜索结果里右键软件选“设置别名”（或按 F2）也一样</source>
-        <translation>Give a program a name that is easy to remember; its original name still finds it. Portable programs you do not want to see can be hidden. Set alias on an app&apos;s right-click menu in the results (or F2) does the same</translation>
+        <source>设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。</source>
+        <translation>You can still search by the original name. To set an alias from the search results, right-click an app or press F2.</translation>
+    </message>
+    <message>
+        <source>未隐藏（%1）</source>
+        <translation>Not hidden (%1)</translation>
+    </message>
+    <message>
+        <source>已隐藏（%1）</source>
+        <translation>Hidden (%1)</translation>
+    </message>
+    <message>
+        <source>没有已隐藏的应用</source>
+        <translation>No hidden apps</translation>
+    </message>
+    <message>
+        <source>应用都在“已隐藏”列表中</source>
+        <translation>All apps are in the Hidden list</translation>
     </message>
     <message>
         <source>添加文件夹后，找到的软件列在这里；设置了别名的软件也在这里</source>
@@ -11755,10 +11771,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>找不到了</source>
         <translation>Not found</translation>
-    </message>
-    <message>
-        <source>已隐藏</source>
-        <translation>Hidden</translation>
     </message>
     <message>
         <source>原名 %1</source>
@@ -11773,8 +11785,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Alias</translation>
     </message>
     <message>
-        <source>还原</source>
-        <translation>Restore</translation>
+        <source>清除别名</source>
+        <translation>Clear alias</translation>
     </message>
     <message>
         <source>用回原来的名字</source>
@@ -11785,8 +11797,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Rename</translation>
     </message>
     <message>
-        <source>显示</source>
-        <translation>Show</translation>
+        <source>恢复显示</source>
+        <translation>Show again</translation>
     </message>
     <message>
         <source>隐藏</source>

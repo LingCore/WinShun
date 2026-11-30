@@ -1560,6 +1560,89 @@ QQuickItem* visualNamed(QQuickItem* root, const QString& name)
     return nullptr;
 }
 
+// Drive the Apps page against the preview catalog and its isolated settings.
+bool previewAppVisibility(QQuickWindow* window, const QDir& out)
+{
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(5)));
+    settle(window);
+    auto* section = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "userAppsSection"));
+    if (!section)
+        return false;
+    const auto shows = [&](const QString& text) {
+        const auto find = [&](const auto& self, QQuickItem* item) -> bool {
+            return item->isVisible() && (item->property("text").toString() == text
+                || std::ranges::any_of(item->childItems(), [&](QQuickItem* child) { return self(self, child); }));
+        };
+        return find(find, section);
+    };
+    const auto check = [](bool ok, const char* reason) {
+        if (!ok)
+            qWarning("app lists: %s", reason);
+        return ok;
+    };
+    const QString hidden = u"Everything-uninstall"_s;
+    const QString alias = u"微信防撤回"_s;
+    const QString missing = u"旧工具"_s;
+    if (!check(shows(alias) && !shows(hidden) && !shows(missing), "the default list mixes hidden and visible apps"))
+        return false;
+    auto* tabs = visualNamed(section, u"appVisibilityTabs"_s);
+    if (!check(tabs != nullptr, "visibility selector missing"))
+        return false;
+    const auto click = [&](QQuickItem* item, const QPointF& local) {
+        const QPointF at = item->mapToScene(local);
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window);
+    };
+    const auto switchTo = [&](int index) {
+        click(tabs, {index ? tabs->width() - 18 : 18, tabs->height() / 2});
+        return tabs->property("current").toInt() == index;
+    };
+    const auto pressAction = [&](const QString& path, const QString& action) {
+        auto* row = visualNamed(section, path);
+        auto* button = row ? visualNamed(row, action) : nullptr;
+        if (!button || !button->isVisible())
+            return false;
+        // A long list scrolls with the page. Bring its action inside the viewport.
+        auto* flick = qobject_cast<QQuickItem*>(named(window, "flick"));
+        if (!flick)
+            return false;
+        const qreal y = button->mapToItem(flick, QPointF()).y();
+        flick->setProperty("contentY", std::clamp(flick->property("contentY").toReal() + y - flick->height() / 2,
+            0.0, std::max(0.0, flick->property("contentHeight").toReal() - flick->height())));
+        settle(window);
+        click(button, {button->width() / 2, button->height() / 2});
+        flick->setProperty("contentY", 0);
+        settle(window);
+        return true;
+    };
+    const QString namedPath = uR"(D:\PortableApps\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s;
+    const QString hiddenPath = uR"(D:\PortableApps\Everything\Everything-uninstall.exe)"_s;
+    const auto hiddenCount = [&](int count) {
+        return shows(QCoreApplication::translate("UserAppsSection", "已隐藏（%1）").arg(count));
+    };
+    if (!saveGrab(window, out.filePath(u"listed.png"_s)))
+        return false;
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, QVariant(u"scope"_s)),
+        Q_ARG(QVariant, QVariant(5)), Q_ARG(QVariant, QVariant(hidden)));
+    settle(window);
+    if (!check(shows(hidden) && !shows(alias), "settings search did not reveal the matching hidden app")
+        || !check(switchTo(0), "could not return to the default list")
+        || !check(pressAction(namedPath, u"appVisibility"_s) && !shows(alias) && hiddenCount(3), "hiding a named program did not move it")
+        || !check(switchTo(1) && shows(alias) && shows(hidden) && shows(missing) && !shows(u"Snipaste"_s), "hidden list has the wrong rows")
+        || !saveGrab(window, out.filePath(u"hidden.png"_s))
+        || !check(pressAction(uR"(E:\Tools\OldTool.exe)"_s, u"appForget"_s) && !shows(missing), "missing hidden app could not be removed")
+        || !check(pressAction(namedPath, u"appVisibility"_s) && !shows(alias) && shows(hidden), "restoring one program affected the wrong rows")
+        || !check(pressAction(hiddenPath, u"appVisibility"_s) && !shows(hidden) && hiddenCount(0)
+                && shows(QCoreApplication::translate("UserAppsSection", "没有已隐藏的应用")), "empty hidden list is incorrect")
+        || !check(switchTo(0) && shows(alias) && shows(hidden), "restored programs or their aliases were lost"))
+        return false;
+    Settings persisted;
+    persisted.load();
+    return check(persisted.hiddenApps.isEmpty() && persisted.appNames.contains(AppName {namedPath, alias}),
+        "visibility changes lost the persisted alias or left apps hidden");
+}
+
 // Exercise the real add/edit actions and form on the preview's temporary
 // profile. In particular, a whole-page screenshot cannot detect a form
 // appended below the viewport, or a Loader whose contents failed to appear.
@@ -2592,6 +2675,8 @@ int runSettings(const QStringList& args)
         {u"shell:AppsFolder\\Microsoft.Office.WINWORD.EXE.15"_s, u"文档"_s},
         {uR"(E:\Tools\OldTool.exe)"_s, u"旧工具"_s}};
     settings.hiddenApps = {portable + uR"(\Everything\Everything-uninstall.exe)"_s};
+    if (args.contains(u"--app-visibility"_s))
+        settings.hiddenApps.append(uR"(E:\Tools\OldTool.exe)"_s); // hidden before the program went missing
     // The real view-model and its real neighbours, as App::showSettings makes
     // them; the renderer "running" is the one set, so that no restart is asked for.
     auto* editor = new SettingsEditor(settings, Settings::resolveRenderer(settings.renderer), &engine);
@@ -2618,6 +2703,12 @@ int runSettings(const QStringList& args)
         previewApps->setPrograms(std::make_shared<const AppList>(programs));
         previewApps->setApps(std::make_shared<const AppList>(withUserApps({office}, programs, settings.userApps())));
         editor->userApps()->setCatalog(previewApps);
+        if (args.contains(u"--app-visibility"_s)) {
+            QObject::connect(editor, &SettingsEditor::edited, previewApps, [previewApps, office, programs](const Settings& edited) {
+                previewApps->setApps(std::make_shared<const AppList>(withUserApps({office}, programs, edited.userApps())));
+                emit previewApps->changed();
+            });
+        }
     }
     editor->plugins()->setLocale(u"zh"_s);
     if (!args.contains(u"--plugin-gallery-settings"_s))
@@ -2762,6 +2853,8 @@ int runSettings(const QStringList& args)
     // The pages are made when first needed (SettingsWindow.loadPage), the one on
     // show with the window. --lazy-pages looks at that; everything else below at
     // all of them, made now.
+    if (args.contains(u"--app-visibility"_s))
+        return finish(window, previewAppVisibility(window, out));
     if (args.contains(u"--lazy-pages"_s)) {
         const auto make = [&] {
             auto* made = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
