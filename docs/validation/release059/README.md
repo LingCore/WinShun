@@ -1,4 +1,4 @@
-# Win顺 0.59.0 候选版验证
+# Win顺 0.59.0 发布验证
 
 候选版在 Windows 11 上用 MSVC 2022 和 Qt 6.12.0 构建。工作区与 GitHub 的分支清单均只有 `main`。本次主程序源代码收在 `3ad20f9d`，发布方案采用默认的分批推送。
 
@@ -8,6 +8,7 @@
 - 收藏菜单在键盘滚动时保留选中项，指针移动后恢复悬停选中。搜索面板的预览键可以在预览区尚未绘出时关闭当前请求，键盘、IME、图片网格与紧凑搜索框的预览路径均参与回归。
 - Pulse 1.0.62 的真实打开和另存为对话框验证了中文及带空格的目录跳转，并保留另存为的文件名。`tst_filedialog` 单独运行通过，CAD 名称的同一夹具追加文件日志时为 31 项通过、3 项跳过。跳过项与本次更改无关。
 - #452 的 4 个独占全屏焦点用例通过。原报告的游戏与显示模式组合仍待复测。
+- #497 用彩条、截图和带透明区域的三张样图走了剪贴板、Directory Opus 的 BMP 粘贴和 FastStone 打开流程。保存的文件都是 24 位 BMP，像素与剪贴板里的位图一致，FastStone 显示正常。问题保持打开，等待报告者的原始 BMP。
 
 ## 截图与官方插件
 
@@ -25,3 +26,13 @@
 - 从 0.58.0、0.57.0、0.56.0 构建的 3 个增量包均还原比对通过，大小分别为 8,961,266、9,381,208、9,386,763 字节。标准安装包、便携包、离线安装包、OCR 组件和 3 个增量包均按候选目录的 `SHA256SUMS.txt` 复查通过。
 - 经用户同意，用 `tools/verify-installed-upgrade.ps1 -Mode InApp` 在本机完成真实应用内升级。从已发布的 0.58.0 经增量包升至 0.59.0，用时 53.6 秒。安装后 `WinShun.exe` 的 SHA256 与候选部署一致，Win顺 以普通权限启动并能正常重启。索引服务运行中，自启任务和剪贴板历史的 SHA256 保持原样，设置文件保留（10,372 → 10,392 字节）。
 - 本次安装验证覆盖所有用户安装版的应用内增量升级。便携版自更新、安装向导和仅当前用户安装模式未单独实测。[0.59.0 发布说明](../../release-notes/v0.59.0.md)
+
+## 发布后核对
+
+- GitHub 将 `v0.59.0` 设为最新正式版，标签指向 `e8b761be`。从该提交正式打包时，6 项隔离安装器测试再次通过。正式版的 `WinShun.exe` 和 3 个增量包与本机升级验证时逐字节一致。8 个 GitHub 附件的大小和 SHA256 与正式构建一致。[GitHub Release](https://github.com/LingCore/WinShun/releases/tag/v0.59.0)
+- CNB 的 8 个附件均无令牌下载并逐一比对 SHA256。Scoop 清单 `c263df5d` 的版本、下载地址和校验值与正式便携包一致。[CNB 镜像](https://cnb.cool/lcstp/WinShun/-/releases/tag/v0.59.0) · [Scoop 清单](https://github.com/LingCore/WinShun/blob/main/bucket/winshun.json)
+- 发布约 15 分钟时，官网的安装版、便携版更新源和官网下载页仍显示 0.58.0。GitHub 的公开 Release API 已返回 0.59.0，CNB 的直接下载已通过校验。0.59.0 的应用内更新还等待官网数据源同步。[安装版更新源](https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64&osVersion=10.0.26100) · [便携版更新源](https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64&osVersion=10.0.26100&package=portable)
+- 官方插件库条目提交 `c24d1cbd`。下载正式索引和签名，用 `ws-index-2026a` 公钥验证，两款插件的版本、包大小、SHA256、最低宿主版本和权限与候选包一致。[插件库发布任务](https://github.com/LingCore/WinShun-plugins/actions/runs/46537298260)
+- GitHub 渲染的截图页使用新版 6 张图的固定地址，宽度均为 `49%`，原图链接全部可访问。[截图页](https://github.com/LingCore/WinShun/blob/main/docs/%E6%88%AA%E5%9B%BE.md)
+- #527 和 #528 已回复并关闭，#452 已回复 0.59.0 的变更和复测方法，仍保持开放。[#527](https://github.com/LingCore/WinShun/issues/527) · [#528](https://github.com/LingCore/WinShun/issues/528) · [#452](https://github.com/LingCore/WinShun/issues/452)
+- WinGet 的 0.59.0 清单等待上游自动提交和审核。
