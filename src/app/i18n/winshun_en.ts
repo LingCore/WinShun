@@ -13074,6 +13074,22 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>gone</translation>
     </message>
     <message>
+        <source>LaTeX 公式</source>
+        <translation>LaTeX equation</translation>
+    </message>
+    <message>
+        <source>Markdown 公式</source>
+        <translation>Markdown equation</translation>
+    </message>
+    <message>
+        <source>Word 公式</source>
+        <translation>Word equation</translation>
+    </message>
+    <message>
+        <source>Typst 公式</source>
+        <translation>Typst equation</translation>
+    </message>
+    <message>
         <source>固定</source>
         <translation>Pinned</translation>
     </message>

@@ -10428,6 +10428,59 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
             QMetaObject::invokeMethod(page, "focusSearch");
             settle(window);
         }
+        // A formula 公式识别 copied (GitHub #514): listed by the formula drawn,
+        // the form it was copied in where a text's count of letters is; the
+        // preview shows it over its source and says the form too.
+        {
+            QByteArray look;
+            {
+                QImage drawn(330, 105, QImage::Format_RGB32); // 3 times its size, as 公式识别 draws it
+                drawn.fill(Qt::white);
+                QPainter painter(&drawn);
+                painter.setRenderHint(QPainter::TextAntialiasing);
+                QFont font(u"Cambria Math"_s);
+                font.setPixelSize(60);
+                painter.setFont(font);
+                painter.setPen(Qt::black);
+                painter.drawText(drawn.rect(), Qt::AlignCenter, u"E = mc²"_s);
+                painter.end();
+                QBuffer buffer(&look);
+                check(buffer.open(QIODevice::WriteOnly) && drawn.save(&buffer, "PNG"), "the formula's picture could not be made");
+            }
+            ClipCapture copied {.kind = ClipKind::Text, .text = u"E = mc^{2}"_s, .width = 330, .height = 105, .source = u"Win顺"_s};
+            copied.look = look;
+            copied.formula = ClipFormula::Latex;
+            const qint64 id = store.add(copied, QDateTime::currentMSecsSinceEpoch() + 40);
+            for (int wait = 0; wait < 60 && store.imagePending(id); ++wait)
+                pump(50);
+            check(!store.imagePending(id), "the formula's picture was not written");
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            QQuickItem* entry = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
+            QQuickItem* thumbnail = entry ? visualNamed(entry, u"clipboardThumbnail"_s) : nullptr;
+            QQuickItem* detail = entry ? visualNamed(entry, u"clipboardRowDetail"_s) : nullptr;
+            const QString form = ClipModel::formulaName(ClipFormula::Latex);
+            check(thumbnail && thumbnail->isVisible(), "a formula must be listed by its picture");
+            check(detail && detail->property("text").toString().endsWith(form)
+                    && !detail->property("text").toString().contains(u"字"_s),
+                "a formula's row must say its form, not its count of letters");
+            const QVariantMap shownPreview = clipboard.preview(0);
+            check(!shownPreview.value(u"look"_s).toString().isEmpty() && shownPreview.value(u"text"_s).toString() == copied.text
+                    && shownPreview.value(u"size"_s).toString().startsWith(form + u" · "_s),
+                "a formula's preview must show it drawn over its source, and its form");
+            check(saveGrab(window, output.filePath(u"clipboard-formula.png"_s)), "the formula's row did not render");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            settle(window, 3);
+            check(page->property("previewOpen").toBool() && saveGrab(window, output.filePath(u"clipboard-formula-preview.png"_s)),
+                "the formula's preview did not render");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            std::vector<qint64> gone {id};
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
         // The tab it opens on (GitHub #404): 全部 as before, a group chosen in
         // the settings or in its tab's menu, or the one it was left on.
         {

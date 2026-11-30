@@ -1651,14 +1651,34 @@ void Clipboard::sendLan(int row)
 
 void Clipboard::copyText(const QString& text, bool remember)
 {
+    copyFormula(text, ClipFormula::None, {}, {}, remember);
+}
+
+void Clipboard::copyFormula(const QString& text, ClipFormula formula, const QByteArray& look, QSize lookSize, bool remember)
+{
     if (m_pasting || text.isEmpty())
         return;
     ClipWrite write;
     write.text = text;
+    // Word makes an equation of MathML in these formats (as MathType puts it
+    // there; checked in Word 2026-11-26, docs/validation/formula-ocr), the
+    // text is for every other program. Kept with the entry as a Word
+    // equation's own formats are (ClipboardWatcher): pasted again the same.
+    if (formula == ClipFormula::MathMl) {
+        const QByteArray bytes = text.toUtf8();
+        write.formats = packClipFormats({ClipFormat {u"MathML"_s, bytes}, ClipFormat {u"MathML Presentation"_s, bytes}});
+    }
     if (remember && m_recording && !m_paused) { // a copy like any other: in the history, on top
         ClipCapture capture;
-        capture.kind = kindOfText(text);
+        capture.kind = formula != ClipFormula::None ? ClipKind::Text : kindOfText(text); // a formula is never a link or a path
         capture.text = text;
+        capture.formats = write.formats;
+        if (formula != ClipFormula::None && !look.isEmpty() && !lookSize.isEmpty()) {
+            capture.look = look;
+            capture.width = lookSize.width();
+            capture.height = lookSize.height();
+            capture.formula = formula;
+        }
         capture.source = tr("Win顺");
         capture.sourcePath = QCoreApplication::applicationFilePath();
         write.id = m_store->add(capture, now());
@@ -2174,6 +2194,8 @@ QVariantMap Clipboard::preview(int row) const
         size = tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(c->textLength, INT_MAX)));
         if (lines > 1)
             size += u" · "_s + tr("%Ln 行", nullptr, lines);
+        if (c->formula != ClipFormula::None) // the form its words are in, before them (GitHub #514)
+            size = ClipModel::formulaName(c->formula) + u" · "_s + size;
         break;
     }
     }

@@ -307,6 +307,10 @@ QString ClipModel::detail(const Clip& clip) const
         parts.append(tr("已遮住"));
         return parts.join(u" · "_s);
     }
+    if (clip.formula != ClipFormula::None) { // which of 公式识别's forms (GitHub #514): its letters say little
+        parts.append(formulaName(clip.formula));
+        return parts.join(u" · "_s);
+    }
     switch (clip.kind) {
     case ClipKind::Text:
         parts.append(tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(clip.textLength, INT_MAX))));
@@ -328,6 +332,23 @@ QString ClipModel::detail(const Clip& clip) const
     if (fileMissing(clip))
         parts.append(tr("已不存在"));
     return parts.join(u" · "_s);
+}
+
+QString ClipModel::formulaName(ClipFormula formula)
+{
+    switch (formula) {
+    case ClipFormula::Latex:
+        return tr("LaTeX 公式");
+    case ClipFormula::Markdown:
+        return tr("Markdown 公式");
+    case ClipFormula::MathMl:
+        return tr("Word 公式");
+    case ClipFormula::Typst:
+        return tr("Typst 公式");
+    case ClipFormula::None:
+        break;
+    }
+    return {};
 }
 
 QString ClipModel::groupName(qint64 group) const

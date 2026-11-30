@@ -125,6 +125,7 @@
 #include "PrintScreen.h" // restorePrintScreen
 #include "platform/HotkeyText.h"
 
+#include <QBuffer>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QCursor>
@@ -2960,8 +2961,36 @@ void App::setUpAppTools()
                 done(toolError(u"text must be 1 to 1,000,000 characters"_s));
                 return;
             }
-            m_clipboard->copyText(text, m_settings.clipboard && !m_clipboardPaused);
-            done({});
+            // A formula (GitHub #514): the form its text is in ("word":
+            // MathML, put in the formats Word takes as an equation too), and
+            // `look`, a PNG of it drawn 3 times its size (base64), what the
+            // history shows. Said back as `formula`: an older Win顺 says
+            // nothing, and copies the text alone.
+            const QString form = arguments.value(u"formula"_s).toString();
+            static const QHash<QString, ClipFormula> forms {{u"latex"_s, ClipFormula::Latex},
+                {u"markdown"_s, ClipFormula::Markdown}, {u"word"_s, ClipFormula::MathMl}, {u"typst"_s, ClipFormula::Typst}};
+            if (form.isEmpty()) {
+                m_clipboard->copyText(text, m_settings.clipboard && !m_clipboardPaused);
+                done({});
+                return;
+            }
+            if (!forms.contains(form)) {
+                done(toolError(u"formula must be latex, markdown, word or typst"_s));
+                return;
+            }
+            QByteArray look = QByteArray::fromBase64(arguments.value(u"look"_s).toString().toLatin1());
+            QSize lookSize;
+            if (!look.isEmpty() && m_settings.clipboardImages) {
+                QBuffer buffer(&look);
+                QImageReader reader(&buffer, "png");
+                lookSize = reader.size(); // its header alone; at most 4096 pixels a side, as a text's look
+                if (look.size() > 8 * 1024 * 1024 || !lookSize.isValid() || lookSize.width() > 4096 || lookSize.height() > 4096)
+                    lookSize = {};
+            }
+            if (lookSize.isEmpty())
+                look.clear();
+            m_clipboard->copyFormula(text, forms.value(form), look, lookSize, m_settings.clipboard && !m_clipboardPaused);
+            done({{{u"formula"_s, true}}});
         }});
     // An entry of the history onto the clipboard again (编辑's copy of a
     // picture left as it was), which moves it to the top.

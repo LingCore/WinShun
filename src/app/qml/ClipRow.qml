@@ -383,6 +383,7 @@ Item {
         }
 
         Text {
+            objectName: "clipboardRowDetail"
             visible: !row.metrics.dense && !row.simple
             width: parent.width
             text: row.detail

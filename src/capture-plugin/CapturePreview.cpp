@@ -511,14 +511,13 @@ int runFormula(const QStringList& args)
     });
     QString copied;
     QString copiedAs;
-    QObject::connect(&formula, &capture::CaptureFormula::copyTextRequested, &formula, [&](const QString& text) {
-        copied = text;
-        copiedAs = u"text"_s;
-    });
-    QObject::connect(&formula, &capture::CaptureFormula::copyMathMlRequested, &formula, [&](const QString& text) {
-        copied = text;
-        copiedAs = u"mathml"_s;
-    });
+    QImage copiedLook;
+    QObject::connect(&formula, &capture::CaptureFormula::copyFormulaRequested, &formula,
+        [&](const QString& text, const QString& format, const QByteArray& look) {
+            copied = text;
+            copiedAs = format;
+            copiedLook = QImage::fromData(look, "PNG");
+        });
     WindowFrame frame(false);
     QQmlApplicationEngine engine;
     engine.addImportPath(QDir(valueAfter(args, u"--app-dir")).filePath(u"qml"_s));
@@ -566,6 +565,27 @@ int runFormula(const QStringList& args)
         ocr::setComponentsRoot(components);
     if (!formula.modelReady()) {
         say(u"no model under --components with ONNX Runtime in --ocr-dir: the reading is not checked"_s);
+        // Copied all the same (GitHub #514): in each form, with the formula
+        // drawn for the history, black on white, 11 pt drawn 3 times over.
+        const std::pair<QString, QString> forms[] {{u"latex"_s, quadratic}, {u"markdown"_s, u"$$\n"_s},
+            {u"typst"_s, u"$ "_s}, {u"word"_s, u"<math"_s}};
+        for (const auto& [name, start] : forms) {
+            formula.setFormat(name);
+            copied.clear();
+            copiedLook = {};
+            formula.copy(quadratic);
+            const bool drawn = copiedLook.width() > copiedLook.height() && copiedLook.height() >= 3 * 15
+                && copiedLook.pixelColor(0, 0) == Qt::white;
+            check(u"copy %1, drawn %2x%3"_s.arg(name).arg(copiedLook.width()).arg(copiedLook.height()),
+                copiedAs == name && copied.startsWith(start) && drawn);
+            if (name == u"latex")
+                all = copiedLook.save(out.filePath(u"formula-look.png"_s)) && all;
+        }
+        formula.setFormat(u"latex"_s);
+        copied.clear();
+        copiedLook = {};
+        formula.copy(u"\\frac{a}{b}}"_s); // cannot be drawn: the text alone
+        check(u"copy what cannot be drawn: no picture"_s, copied == u"\\frac{a}{b}}"_s && copiedLook.isNull());
         return finish(window, all);
     }
     state[u"installed"_s] = true;
@@ -597,12 +617,20 @@ int runFormula(const QStringList& args)
     for (const auto& [name, start] : formats) {
         formula.setFormat(name);
         copied.clear();
+        copiedLook = {};
         if (copy)
             QMetaObject::invokeMethod(copy, "clicked");
-        const bool right = !copied.isEmpty() && (start.isEmpty() ? copied == read : copied.startsWith(start))
-            && (copiedAs == u"mathml") == (name == u"word");
-        say(u"copy %1: %2 -> %3"_s.arg(name, copied.left(80).replace(u'\n', u' '), right ? u"ok"_s : u"FAIL"_s));
+        // With the formula drawn for the history (GitHub #514): black on
+        // white, wider than high, 11 pt drawn 3 times over.
+        const bool drawn = copiedLook.width() > copiedLook.height() && copiedLook.height() >= 3 * 15
+            && copiedLook.pixelColor(0, 0) == Qt::white;
+        const bool right = !copied.isEmpty() && (start.isEmpty() ? copied == read : copied.startsWith(start)) && copiedAs == name
+            && drawn;
+        say(u"copy %1: %2, drawn %3x%4 -> %5"_s.arg(name, copied.left(80).replace(u'\n', u' ')).arg(copiedLook.width())
+                .arg(copiedLook.height()).arg(right ? u"ok"_s : u"FAIL"_s));
         all = right && all;
+        if (name == u"latex")
+            all = copiedLook.save(out.filePath(u"formula-look.png"_s)) && all;
     }
     all = shot(u"word"_s) && all; // 已复制 in the header, Word 公式 chosen
 

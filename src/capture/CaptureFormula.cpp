@@ -6,6 +6,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/Shell.h"
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -34,6 +35,11 @@ constexpr auto kKeepLoaded = 60s;
 // (a 2560-pixel-wide picture for a long formula, sharp in a document).
 constexpr qreal kPictureSize = 30;
 constexpr qreal kPictureScale = 3;
+// The formula in the clipboard history (GitHub #514): as a text's look there
+// (kClipLookScale), the letters as large as Word's (11 pt) drawn 3 times
+// over, black on white as a document has them.
+constexpr qreal kLookSize = 11.0 * 96 / 72;
+constexpr qreal kLookScale = 3;
 
 const QStringList kFormats {u"latex"_s, u"markdown"_s, u"word"_s, u"typst"_s};
 
@@ -277,10 +283,13 @@ void CaptureFormula::copy(const QString& latex)
     const QString text = converted(latex, m_format);
     if (text.isEmpty())
         return;
-    if (m_format == u"word")
-        emit copyMathMlRequested(text);
-    else
-        emit copyTextRequested(text);
+    QByteArray look;
+    if (const FormulaPicture formula(latex.trimmed(), kLookSize, Qt::black); formula.isValid()) {
+        QBuffer buffer(&look);
+        if (!buffer.open(QIODevice::WriteOnly) || !formula.image(kLookScale, 2, Qt::white).save(&buffer, "PNG"))
+            look.clear();
+    }
+    emit copyFormulaRequested(text, m_format, look);
     emit noticed(tr("已复制"), false);
 }
 

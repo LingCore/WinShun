@@ -97,8 +97,11 @@ signals:
     void changed();
     void modelChanged();
     void formatChanged();
-    void copyTextRequested(const QString& text); // through Win顺, into its history
-    void copyMathMlRequested(const QString& mathMl); // as text and as the format Word takes as an equation
+    // Through Win顺, into its history: the text in `format` ("word": the
+    // MathML, which Word takes as an equation in formats of its own too) and
+    // `look`, a PNG of the formula drawn, what the history shows it by
+    // (GitHub #514; empty when it cannot be drawn).
+    void copyFormulaRequested(const QString& text, const QString& format, const QByteArray& look);
     void copyImageRequested(const QImage& image);
     // What became of a copy or an export, for the window's header: "已复制", "已保存", or why not.
     void noticed(const QString& text, bool failed);

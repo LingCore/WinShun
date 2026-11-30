@@ -110,6 +110,8 @@ public:
     static QString when(qint64 ms, qint64 now);
     // "#3b82f6" for a colour value (colortext::parse), "#803b82f6" with alpha, else empty.
     static QString colorOf(const Clip& clip);
+    // A formula's form, as 公式识别 names it: "LaTeX 公式"…; empty for None.
+    static QString formulaName(ClipFormula formula);
 
 signals:
     void countChanged();

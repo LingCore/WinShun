@@ -161,6 +161,19 @@ bool hasLook(ClipKind kind)
     return kind != ClipKind::Image && kind != ClipKind::Files;
 }
 
+// The look column: 0 none, 1 how a text looked (GitHub #367), 1 + a
+// ClipFormula for a formula drawn (#514; an older Win顺 takes it as 1).
+int lookColumn(bool look, ClipFormula formula)
+{
+    return look ? 1 + static_cast<int>(formula) : 0;
+}
+
+ClipFormula formulaOfLook(int column)
+{
+    return column >= 2 && column <= 1 + static_cast<int>(ClipFormula::Typst) ? static_cast<ClipFormula>(column - 1)
+                                                                              : ClipFormula::None;
+}
+
 } // namespace
 
 bool formattedHasPictures(QByteArrayView rtf, QByteArrayView html)
@@ -597,6 +610,7 @@ bool ClipStore::open(qint64 now)
             clip.note = clips.value(23).toString();
             clip.masked = clips.value(24).toInt() != 0;
             clip.look = hasLook(clip.kind) && clips.value(25).toInt() != 0;
+            clip.formula = clip.look ? formulaOfLook(clips.value(25).toInt()) : ClipFormula::None;
             if (const int color = clips.value(26).toInt(); !clip.note.isEmpty() && color > 0 && color <= kNoteColors)
                 clip.noteColor = static_cast<std::uint8_t>(color);
             clip.hotkey = clips.value(27).toString();
@@ -829,6 +843,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         const bool newLook = hasLook(same->kind) && !same->look && !capture.look.isEmpty();
         if (newLook) {
             same->look = true;
+            same->formula = capture.formula;
             same->width = capture.width;
             same->height = capture.height;
             m_picturesPending.insert(id);
@@ -880,6 +895,7 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
     clip.project = capture.kind == ClipKind::Image && !capture.project.isEmpty();
     clip.formats = capture.kind != ClipKind::Files && !capture.formats.isEmpty();
     clip.look = hasLook(capture.kind) && !capture.look.isEmpty();
+    clip.formula = clip.look ? capture.formula : ClipFormula::None;
     const bool look = clip.look;
     if (!look && capture.kind != ClipKind::Image)
         clip.width = clip.height = 0;
@@ -954,7 +970,8 @@ void ClipStore::writeLook(QSqlDatabase& db, QObject* context, qint64 id, const C
         qWarning().noquote() << "Clipboard history: cannot save how a text looked:" << file.errorString();
     } else {
         QSqlQuery query(db);
-        query.prepare(u"UPDATE clips SET look = 1, width = ?, height = ? WHERE id = ?"_s);
+        query.prepare(u"UPDATE clips SET look = ?, width = ?, height = ? WHERE id = ?"_s);
+        query.addBindValue(lookColumn(true, capture.formula));
         query.addBindValue(capture.width);
         query.addBindValue(capture.height);
         query.addBindValue(id);
@@ -982,6 +999,7 @@ void ClipStore::saved(qint64 id, bool ok)
         // A text's look: without it, the text is the whole entry still.
         if (!ok) {
             it->look = false;
+            it->formula = ClipFormula::None;
             it->width = it->height = 0;
         }
         if (m_listener.pictureSaved)
@@ -1104,7 +1122,7 @@ void ClipStore::restore(std::vector<ClipRecord> records)
             query.addBindValue(static_cast<int>(c.imageFormat));
             query.addBindValue(c.animated ? 1 : 0);
             query.addBindValue(c.pasted);
-            query.addBindValue(c.look ? 1 : 0); // its file kept until discardImages()
+            query.addBindValue(lookColumn(c.look, c.formula)); // its file kept until discardImages()
             written.push_back(run(query, "Restoring an entry"));
         }
         db.commit();
@@ -1395,6 +1413,7 @@ ClipStore::TextChange ClipStore::setText(qint64 id, const QString& edited)
     it->formats = false;
     const bool look = it->look;
     it->look = false;
+    it->formula = ClipFormula::None;
     it->width = it->height = 0;
     m_picturesPending.remove(id);
     m_writer->post([this, id, kind, words, hash, look](QSqlDatabase& db) {

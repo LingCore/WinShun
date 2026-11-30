@@ -201,6 +201,20 @@ QString withKey(const QString& text, const QString& hotkey)
     return hotkey.isEmpty() ? text : text + u'\t' + hotkey;
 }
 
+// Word makes an equation of MathML in the "MathML" and "MathML Presentation"
+// formats (as MathType puts it there) and of MathML as text; the text is for
+// every other program too. Checked in Word 2026-11-26 (application/
+// mathml+xml alone: refused), see docs/validation/formula-ocr.
+void copyMathMl(const QString& mathMl)
+{
+    auto* data = new QMimeData;
+    data->setText(mathMl);
+    const QByteArray bytes = mathMl.toUtf8();
+    data->setData(u"application/x-qt-windows-mime;value=\"MathML\""_s, bytes);
+    data->setData(u"application/x-qt-windows-mime;value=\"MathML Presentation\""_s, bytes);
+    QGuiApplication::clipboard()->setMimeData(data);
+}
+
 } // namespace
 
 CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObject* parent)
@@ -1291,19 +1305,22 @@ capture::CaptureFormula& CaptureApp::captureFormula()
     });
     formula->setFormat(m_settings.options().formulaFormat);
     connect(formula, &capture::CaptureFormula::formatChanged, this, [this, formula] { m_settings.setFormulaFormat(formula->format()); });
-    connect(formula, &capture::CaptureFormula::copyTextRequested, this, [this](const QString& text) { copyText(text); });
-    // Word makes an equation of MathML in the "MathML" and "MathML Presentation"
-    // formats (as MathType puts it there) and of MathML as text; the text is
-    // for every other program too. Checked in Word 2026-11-26 (application/
-    // mathml+xml alone: refused), see docs/validation/formula-ocr.
-    connect(formula, &capture::CaptureFormula::copyMathMlRequested, this, [](const QString& mathMl) {
-        auto* data = new QMimeData;
-        data->setText(mathMl);
-        const QByteArray bytes = mathMl.toUtf8();
-        data->setData(u"application/x-qt-windows-mime;value=\"MathML\""_s, bytes);
-        data->setData(u"application/x-qt-windows-mime;value=\"MathML Presentation\""_s, bytes);
-        QGuiApplication::clipboard()->setMimeData(data);
-    });
+    // Through Win顺, which keeps it in the history drawn (GitHub #514) and,
+    // for Word, puts the MathML in the formats Word takes as an equation as
+    // well. A Win顺 before that copies the text alone (it does not say
+    // `formula` back): the MathML formats are put here then, as they were.
+    connect(formula, &capture::CaptureFormula::copyFormulaRequested, this,
+        [this](const QString& text, const QString& format, const QByteArray& look) {
+            const bool word = format == u"word";
+            m_protocol.tool(u"clipboard_copy"_s,
+                {{u"text"_s, text}, {u"formula"_s, format}, {u"look"_s, QString::fromLatin1(look.toBase64())}},
+                [text, word](const QJsonValue& result, const QString& error) {
+                    if (word && (!error.isEmpty() || !result.toObject().value(u"formula"_s).toBool()))
+                        copyMathMl(text);
+                    else if (!error.isEmpty())
+                        QGuiApplication::clipboard()->setText(text);
+                });
+        });
     connect(formula, &capture::CaptureFormula::copyImageRequested, this,
         [this](const QImage& image) { copyImage(image, {}, true, false); });
     connect(formula, &capture::CaptureFormula::closeRequested, this, [this] { closeFormula(); });

@@ -345,6 +345,11 @@ public:
     // A colour's other notation, as a new entry unless it would not read back
     // as that colour (#AARRGGBB).
     Q_INVOKABLE void copyText(const QString& text, bool remember);
+    // ... a formula 公式识别 read (GitHub #514), its text in the form `formula`
+    // (Word's, MathML: also in the formats Word takes as an equation); in the
+    // history with `look`, a PNG of `lookSize` pixels drawn kClipLookScale
+    // times (none: as plain text).
+    void copyFormula(const QString& text, ClipFormula formula, const QByteArray& look, QSize lookSize, bool remember);
     // Whether a plugin pins and edits pictures (App::picturePlugin): 贴到屏幕
     // and 编辑 on a picture's menu only then.
     void setPictureVerbs(bool pin, bool edit) { m_pictureVerbs = {pin, edit}; }

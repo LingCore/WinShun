@@ -1756,6 +1756,76 @@ private slots:
         QVERIFY(!QFile::exists(store.imagePath(formula)));
     }
 
+    // A formula Win顺's 公式识别 copied (GitHub #514): its look is the
+    // formula drawn, and the entry knows which of the four forms its text
+    // is in; both kept over a restart and an undo, gone with edited words.
+    // A look of words copied elsewhere (#367) is no formula.
+    void formulaLook()
+    {
+        const auto formula = [](const QString& words, ClipFormula form) {
+            ClipCapture c = text(words, u"Win顺"_s);
+            c.look = "formula-png";
+            c.width = 300;
+            c.height = 60;
+            c.formula = form;
+            return c;
+        };
+        QTemporaryDir dir;
+        qint64 latex = 0;
+        qint64 typst = 0;
+        qint64 word = 0;
+        qint64 copied = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            latex = store.add(formula(u"\\frac{a}{b}"_s, ClipFormula::Latex), kStart);
+            typst = store.add(formula(u"$ a/b $"_s, ClipFormula::Typst), kStart + 1);
+            word = store.add(formula(u"<math>…</math>"_s, ClipFormula::MathMl), kStart + 2);
+            ClipCapture wps = text(u"a+bc"_s, u"WPS Office"_s);
+            wps.look = "look-png";
+            wps.width = 120;
+            wps.height = 30;
+            copied = store.add(wps, kStart + 3);
+            QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+            QVERIFY(store.clip(latex)->look);
+            QCOMPARE(store.clip(copied)->formula, ClipFormula::None);
+            QTRY_VERIFY(!store.imagePending(latex) && !store.imagePending(typst) && !store.imagePending(word)
+                        && !store.imagePending(copied));
+            QCOMPARE(store.clip(typst)->formula, ClipFormula::Typst);
+
+            // Without a picture it is plain text, whatever it says it is.
+            ClipCapture bare = formula(u"x^2"_s, ClipFormula::Latex);
+            bare.look.clear();
+            const qint64 plain = store.add(bare, kStart + 4);
+            QCOMPARE(store.clip(plain)->formula, ClipFormula::None);
+            QVERIFY(!store.clip(plain)->look);
+
+            // The same words copied as a formula later: the entry is one.
+            const qint64 later = store.add(text(u"E=mc^2"_s), kStart + 5);
+            QCOMPARE(store.add(formula(u"E=mc^2"_s, ClipFormula::Markdown), kStart + 6), later);
+            QCOMPARE(store.clip(later)->formula, ClipFormula::Markdown);
+            QTRY_VERIFY(!store.imagePending(later));
+
+            QCOMPARE(store.setText(word, u"<math>x</math>"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(word)->formula, ClipFormula::None);
+
+            std::vector<ClipRecord> removed = store.remove(std::span(&latex, 1));
+            QCOMPARE(removed.front().clip.formula, ClipFormula::Latex);
+            store.restore(std::move(removed));
+            QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+            store.flush();
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 7));
+        QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+        QVERIFY(store.clip(latex)->look);
+        QCOMPARE(store.clip(typst)->formula, ClipFormula::Typst);
+        QCOMPARE(store.clip(word)->formula, ClipFormula::None);
+        QVERIFY(!store.clip(word)->look);
+        QCOMPARE(store.clip(copied)->formula, ClipFormula::None);
+        QVERIFY(store.clip(copied)->look);
+    }
+
     void projectColumnAddedToAnOldHistory()
     {
         QTemporaryDir dir;

@@ -28,6 +28,10 @@ namespace ws {
 enum class ClipKind : std::uint8_t { Text = 0, Link = 1, Path = 2, Files = 3, Image = 4 };
 
 enum class ClipImageFormat : std::uint8_t { Png = 0, Gif, Jpeg };
+
+// The form a formula copied by Win顺's 公式识别 is in (GitHub #514): what its
+// text is, the picture (Clip::look) what it shows. None: not such a formula.
+enum class ClipFormula : std::uint8_t { None = 0, Latex, Markdown, MathMl, Typst };
 QString clipImageExtension(ClipImageFormat format);
 
 // The kind of copied text, from what it looks like.
@@ -132,6 +136,9 @@ struct Clip {
     // of width x height): what the list and the preview show beside its
     // words. Never pasted: the text and its formats are.
     bool look = false;
+    // With a look: a formula 公式识别 copied, the look is it drawn (GitHub
+    // #514), its text in this form. Kept in the look column (1 + it).
+    ClipFormula formula = ClipFormula::None;
 
     QStringList files() const; // Files, Path: the paths
     // Files, every one a picture by its extension (a .png copied in
@@ -178,6 +185,7 @@ struct ClipCapture {
     // Text: how it looked (Clip::look), a PNG of `width` x `height`; empty:
     // none. Copied again, an entry keeps the one it has.
     QByteArray look;
+    ClipFormula formula = ClipFormula::None; // the look is this formula drawn (Clip::formula)
     // On the clipboard already when the history started: copied at some
     // earlier time, so an entry it matches stays where it is.
     bool initial = false;
