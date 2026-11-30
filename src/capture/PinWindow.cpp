@@ -308,17 +308,7 @@ void PinWindow::render()
     canvas.fill(Qt::transparent);
     const int m = m_frame.margin();
     const QRect picture(m, m, window.width() - 2 * m, window.height() - 2 * m);
-    {
-        QPainter painter(&canvas);
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        // The shadow: fading out from the border, quadratically.
-        const int s = m_frame.shadow;
-        const QRect bordered = picture.adjusted(-m_frame.border, -m_frame.border, m_frame.border, m_frame.border);
-        for (int i = 0; i < s; ++i) {
-            const double f = static_cast<double>(s - i) / s;
-            ring(painter, bordered.adjusted(-i - 1, -i - 1, i + 1, i + 1), 1, QColor(0, 0, 0, static_cast<int>(std::lround(70 * f * f))));
-        }
-    }
+    m_frame.paintShadow(canvas);
     if (m_form != PinForm::Full) {
         m_scaled = {};
         copyOpaque(m_thumb, canvas, picture.topLeft());

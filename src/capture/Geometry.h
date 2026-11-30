@@ -169,6 +169,7 @@ struct PinFrame {
     int border = 1;
     int shadow = 8;
     int margin() const { return border + shadow; }
+    void paintShadow(QImage& canvas) const; // outside the bordered picture, into its premultiplied DIB
 };
 PinFrame pinFrame(double dpr);
 // Whether a pin lets the mouse through (WS_EX_TRANSPARENT) right now. A pin
