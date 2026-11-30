@@ -1125,6 +1125,68 @@ private slots:
         QCOMPARE(reader.scans, 2);
     }
 
+    // GitHub #521: a click on a line of dark words on a light page hides
+    // them in every kind, and another kind on a hidden line keeps it hidden.
+    void textLineClickHidesTheWordsInEveryKind_data()
+    {
+        QTest::addColumn<QString>("mode");
+        for (const char* mode : {"mosaic", "blur", "solid", "smooth"})
+            QTest::newRow(mode) << QString::fromLatin1(mode);
+    }
+
+    void textLineClickHidesTheWordsInEveryKind()
+    {
+        QFETCH(QString, mode);
+        const QRect selection(30, 40, 200, 160);
+        QImage base(400, 300, QImage::Format_RGB32);
+        base.fill(qRgb(250, 250, 250));
+        // Dark strokes inside each line's ink (phoneLines: x 10-120, y 20-40 + 40 i).
+        for (int i = 0; i < 3; ++i) {
+            for (int x = 14; x < 116; x += 5) {
+                for (int y = 24 + 40 * i; y < 36 + 40 * i; ++y)
+                    base.setPixel(selection.left() + x, selection.top() + y, qRgb(20, 20, 20));
+            }
+        }
+        // The words' own pixels still as they were (`at`: where the box is in `image`).
+        const auto wordsLeft = [&base](const QImage& image, const QRect& box, QPoint at) {
+            int left = 0;
+            for (int y = box.top(); y <= box.bottom(); ++y) {
+                for (int x = box.left(); x <= box.right(); ++x) {
+                    const QRgb word = base.pixel(x, y);
+                    left += qGray(word) < 128 && image.pixel(QPoint(x, y) - box.topLeft() + at) == word;
+                }
+            }
+            return left;
+        };
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        m.begin(base, 1.0, StyleMemory());
+        m.setSelection(selection);
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel(QVariantMap {{u"mode"_s, mode}});
+        const QPoint onFirst = selection.topLeft() + QPoint(60, 30);
+        m.pointerAt(onFirst);
+        const QRect line = m.textTarget().toRect();
+        QVERIFY(!line.isEmpty());
+        QVERIFY(wordsLeft(base, line, line.topLeft()) > 100);
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(annot::redactModeName(m.document().items[0].style.redact), mode);
+        const QPoint inCrop = line.topLeft() - selection.topLeft();
+        QCOMPARE(wordsLeft(m.composed(), line, inCrop), 0);
+        // Another kind on the hidden line: changed, still hidden.
+        const QString other = mode == u"mosaic" ? u"blur"_s : u"mosaic"_s;
+        m.setPanel(QVariantMap {{u"mode"_s, other}});
+        m.pointerAt(onFirst);
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(annot::redactModeName(m.document().items[0].style.redact), other);
+        QCOMPARE(wordsLeft(m.composed(), line, inCrop), 0);
+    }
+
     // GitHub #499: a click that slipped a few pixels still hides the line (it
     // made a speck of a box, selected, that then took the next clicks), and
     // a click on a hidden line with another style chosen changes its style.

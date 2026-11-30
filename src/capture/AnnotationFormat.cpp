@@ -170,7 +170,8 @@ QJsonObject itemJson(const Item& item)
 std::optional<Item> itemFrom(const QJsonObject& o)
 {
     Item item;
-    const auto id = wholeFrom(o.value(u"id"_s), 1, 0xFFFFFFFFll);
+    // 0: saved without one (GitHub #521); parse() gives it one.
+    const auto id = wholeFrom(o.value(u"id"_s), 0, 0xFFFFFFFFll);
     const auto kind = kindFromName(o.value(u"kind"_s).toString());
     if (!id || !kind)
         return std::nullopt;
@@ -270,15 +271,25 @@ std::optional<Document> parse(const QJsonObject& json, QString* error)
     quint32 maxId = 0;
     quint32 maxSeq = 0;
     QSet<quint32> ids;
+    // Saved without an id (0): 智能打码's places and clicked lines of text
+    // up to 0.55.0 (GitHub #521). Each gets a new one below: a redaction
+    // dropped would show what it hid.
+    std::vector<qsizetype> unnumbered;
     for (const QJsonValue& value : json.value(u"items"_s).toArray()) {
         std::optional<Item> item = itemFrom(value.toObject());
-        if (!item || ids.contains(item->id))
+        if (!item || (item->id != 0 && ids.contains(item->id)))
             continue;
-        ids.insert(item->id);
-        maxId = std::max(maxId, item->id);
+        if (item->id == 0) {
+            unnumbered.push_back(doc.items.size());
+        } else {
+            ids.insert(item->id);
+            maxId = std::max(maxId, item->id);
+        }
         maxSeq = std::max(maxSeq, item->seq);
         doc.items.append(std::move(*item));
     }
+    for (const qsizetype i : unnumbered)
+        doc.items[i].id = ++maxId;
     const auto afterRedactions
         = std::stable_partition(doc.items.begin(), doc.items.end(), [](const Item& item) { return item.kind == Kind::Redact; });
     std::stable_partition(afterRedactions, doc.items.end(), [](const Item& item) { return item.kind == Kind::Spotlight; });

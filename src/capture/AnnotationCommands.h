@@ -56,7 +56,11 @@ public:
 
 // New items, their ids and seqs given (the document's nextId and nextSeq,
 // counting up): apply moves the counters past them, revert puts the counters
-// back, so undoing everything gives the document it started from. An
+// back, so undoing everything gives the document it started from. An item
+// made without them (id 0: 智能打码's places, a click on a line of text) is
+// given the next ones at the first apply and keeps them for a redo: id 0 is
+// no item's, and several of them were one item to every lookup by id (one
+// hidden line's style changed another's, GitHub #521). An
 // undone item's id can come back for a new item only after the undone step
 // was dropped from the stack, so one id never names two items that could
 // both be brought back. `at` is the first item's index (-1: the top of its
