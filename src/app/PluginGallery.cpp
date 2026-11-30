@@ -500,7 +500,9 @@ void PluginGallery::rebuild()
                     }
                 }
                 r.morePermissions = added.join(u"、"_s);
-                r.allUpdate = r.staged.isEmpty() && added.isEmpty() && !r.unreviewed;
+                // In 全部更新 unless it asks for more (Win顺's own: whatever
+                // it asks); an unreviewed native one was confirmed when installed.
+                r.allUpdate = r.staged.isEmpty() && (added.isEmpty() || plugin::officialPluginId(item.id));
                 // The same set as the badge's number: asked of the service, which also knows what was refused.
                 r.needsYou = m_updates ? m_updates->waiting(item.id) : r.staged.isEmpty();
             }
@@ -583,11 +585,14 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const gallery::Item* found = m_index.find(id);
     if (!found)
         return;
-    if (bulk && found->needsReviewConsent())
-        return;
     const auto& rows = m_list.rows();
     const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
     if (row == rows.end() || (row->stage != u"install" && row->stage != u"update"))
+        return;
+    // An unreviewed native plugin is confirmed once, when it is installed:
+    // never in bulk then; its updates come as any other's.
+    const bool unreviewed = found->needsReviewConsent() && row->stage == u"install";
+    if (bulk && unreviewed)
         return;
     m_problems.remove(id);
     if (found->size > gallery::kMaxPackageBytes) {
@@ -602,19 +607,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const quint64 generation = ++m_generation;
     rebuild();
     emit stateChanged();
-    // An elevated Win顺 updating a plugin it runs as administrator: the
-    // checked bytes become its confirmed copy too (plugin::elevation).
-    // This tab's list is not checked against a signature (and its kept copy
-    // is the user's to change): only when the signed list has the very same
-    // package does it become the confirmed copy.
-    const plugin::Host* host = m_settings->m_host;
-    const std::optional<plugin::gallery::Item> signedItem = m_updates ? m_updates->signedItem(id) : std::nullopt;
-    const bool elevated = !found->needsReviewConsent() && host && host->hostElevated() && signedItem && signedItem->version == found->version
-        && signedItem->sha256 == found->sha256 && signedItem->size == found->size;
-    const plugin::elevation::Store store = host ? host->elevationStore() : plugin::elevation::Store {};
-    const QString pluginDir = QDir::toNativeSeparators(QDir(m_settings->m_userDir).filePath(found->id));
-    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, elevated, store,
-                                             pluginDir] {
+    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, unreviewed] {
         // The progress told now and then: a piece of the body each time would flood the page.
         QElapsedTimer sinceTold;
         sinceTold.start();
@@ -635,18 +628,15 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
         gallery::Fetched fetched = gallery::fetch(item.url, item.size + 1, webFetcher(kPackageTimeoutMs), progress,
             [&](const QByteArray& bytes) { return gallery::check(item, bytes) == gallery::Problem::None; });
         Download d;
-        d.unreviewed = item.needsReviewConsent();
+        d.unreviewed = unreviewed;
         d.enableAfterInstall = enableAfterInstall;
         d.bulk = bulk;
         d.status = fetched.status;
         d.error = fetched.error;
         if (fetched.status == 200 && !cancel->load()) {
             d.check = gallery::check(item, fetched.body);
-            if (d.check == gallery::Problem::None) {
-                if (QString why; elevated && !plugin::elevation::keepConfirmed(store, item.id, pluginDir, fetched.body, &why))
-                    qWarning().noquote() << "Plugin library:" << item.id << "confirmed copy not kept:" << why;
+            if (d.check == gallery::Problem::None)
                 d.path = gallery::saveTemporary(item, fetched.body, &d.saveError);
-            }
         }
         QMetaObject::invokeMethod(qApp, [self, d, id = item.id, generation, cancel] {
             if (!self || cancel->load() || self->m_generation != generation) {

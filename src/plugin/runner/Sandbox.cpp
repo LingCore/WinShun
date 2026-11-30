@@ -1,7 +1,5 @@
 #include "Sandbox.h"
 
-#include "ServiceLocation.h"
-
 #include <shlobj.h>
 #include <userenv.h>
 
@@ -141,40 +139,6 @@ DWORD integrityRid(HANDLE token)
     return *::GetSidSubAuthority(label->Label.Sid, *::GetSidSubAuthorityCount(label->Label.Sid) - 1);
 }
 
-namespace {
-
-std::wstring fullFolder(const std::wstring& path)
-{
-    std::wstring full(MAX_PATH, L'\0');
-    DWORD n = ::GetFullPathNameW(path.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
-    if (n >= full.size()) {
-        full.resize(n);
-        n = ::GetFullPathNameW(path.c_str(), static_cast<DWORD>(full.size()), full.data(), nullptr);
-    }
-    full.resize(n < full.size() ? n : 0);
-    while (full.size() > 3 && (full.back() == L'\\' || full.back() == L'/'))
-        full.pop_back();
-    return full;
-}
-
-} // namespace
-
-bool isOwnFolder(const std::wstring& folder)
-{
-    std::wstring self(32768, L'\0');
-    const DWORD n = ::GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size()));
-    if (n == 0 || n >= self.size())
-        return false;
-    self.resize(n);
-    const std::size_t slash = self.find_last_of(L"\\/");
-    if (slash == std::wstring::npos)
-        return false;
-    const std::wstring own = fullFolder(self.substr(0, slash));
-    const std::wstring asked = fullFolder(folder);
-    return !own.empty() && !asked.empty()
-        && ::CompareStringOrdinal(own.c_str(), static_cast<int>(own.size()), asked.c_str(), static_cast<int>(asked.size()), TRUE) == CSTR_EQUAL;
-}
-
 bool tokenElevated(HANDLE token)
 {
     TOKEN_ELEVATION elevation {};
@@ -255,7 +219,7 @@ Handle makeJob(bool limited, const JobLimits& limits, DWORD* error)
     if (limited) {
         extended.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
         extended.ProcessMemoryLimit = static_cast<SIZE_T>(limits.memoryMB) * 1024 * 1024;
-        if (!limits.processes) {
+        if (limits.strict && !limits.processes) {
             extended.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
             extended.BasicLimitInformation.ActiveProcessLimit = 1;
         }
@@ -264,7 +228,7 @@ Handle makeJob(bool limited, const JobLimits& limits, DWORD* error)
         *error = ::GetLastError();
         return {};
     }
-    if (limited) {
+    if (limited && limits.strict) {
         JOBOBJECT_BASIC_UI_RESTRICTIONS ui {uiRestrictions(limits, windowsBuild())};
         if (ui.UIRestrictionsClass && !::SetInformationJobObject(job.get(), JobObjectBasicUIRestrictions, &ui, sizeof ui)) {
             *error = ::GetLastError();
@@ -341,165 +305,6 @@ std::vector<wchar_t> withHostQt(const std::vector<wchar_t>& environment, const s
         {L"QT_QUICK_CONTROLS_STYLE", L"Basic"}});
 }
 
-bool loadsCode(std::wstring_view name)
-{
-    // Whole names, then prefixes: the CLR's and .NET's hooks and profilers,
-    // node's, Python's, Perl's, Ruby's, Java's, Qt's plugin paths, the
-    // debugger's symbol servers (dbghelp loads symsrv.dll from them).
-    static constexpr std::wstring_view kNames[] = {L"PATH", L"NODE_OPTIONS", L"NODE_PATH", L"JAVA_TOOL_OPTIONS",
-        L"_JAVA_OPTIONS", L"JDK_JAVA_OPTIONS", L"PERL5LIB", L"PERL5OPT", L"PERLLIB", L"RUBYOPT", L"RUBYLIB",
-        L"PSModulePath", L"QT_PLUGIN_PATH", L"QML2_IMPORT_PATH", L"QML_IMPORT_PATH", L"QT_QPA_PLATFORM_PLUGIN_PATH",
-        L"_NT_SYMBOL_PATH", L"_NT_ALT_SYMBOL_PATH", L"_NT_SYMCACHE_PATH", L"LUA_PATH", L"LUA_CPATH", L"GIT_EXEC_PATH",
-        L"TEMP", L"TMP"};
-    static constexpr std::wstring_view kPrefixes[] = {L"COR_", L"CORECLR_", L"COMPLUS_", L"DOTNET_", L"PYTHON",
-        L"NODE_", L"MONO_", L"QT_", L"__COMPAT_LAYER", L"LD_"};
-    const auto same = [](std::wstring_view a, std::wstring_view b) {
-        return a.size() == b.size() && _wcsnicmp(a.data(), b.data(), a.size()) == 0;
-    };
-    for (const std::wstring_view n : kNames) {
-        if (same(name, n))
-            return true;
-    }
-    for (const std::wstring_view p : kPrefixes) {
-        if (name.size() >= p.size() && same(name.substr(0, p.size()), p))
-            return true;
-    }
-    return false;
-}
-
-namespace {
-
-std::wstring knownFolder(REFKNOWNFOLDERID id)
-{
-    PWSTR path = nullptr;
-    std::wstring out;
-    if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &path)) && path)
-        out = path;
-    if (path)
-        ::CoTaskMemFree(path);
-    return out;
-}
-
-// The system's own PATH (HKLM, its %vars% expanded against the system block).
-std::wstring systemPath(const std::vector<std::wstring>& system)
-{
-    std::wstring raw;
-    HKEY key = nullptr;
-    if (::RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", 0, KEY_QUERY_VALUE, &key)
-        == ERROR_SUCCESS) {
-        DWORD type = 0;
-        DWORD bytes = 0;
-        if (::RegQueryValueExW(key, L"Path", nullptr, &type, nullptr, &bytes) == ERROR_SUCCESS && bytes > 0 && bytes < (1u << 20)) {
-            raw.resize(bytes / sizeof(wchar_t) + 1);
-            if (::RegQueryValueExW(key, L"Path", nullptr, &type, reinterpret_cast<BYTE*>(raw.data()), &bytes) != ERROR_SUCCESS)
-                raw.clear();
-            raw.resize(std::wcslen(raw.c_str()));
-        }
-        ::RegCloseKey(key);
-    }
-    // %SystemRoot% and the like, from the system block (not this process's).
-    std::wstring out;
-    for (std::size_t i = 0; i < raw.size();) {
-        const std::size_t open = raw.find(L'%', i);
-        const std::size_t close = open == std::wstring::npos ? std::wstring::npos : raw.find(L'%', open + 1);
-        if (close == std::wstring::npos) {
-            out += raw.substr(i);
-            break;
-        }
-        out += raw.substr(i, open - i);
-        const std::wstring name = raw.substr(open + 1, close - open - 1) + L'=';
-        bool found = false;
-        for (const std::wstring& e : system) {
-            if (e.size() >= name.size() && _wcsnicmp(e.c_str(), name.c_str(), name.size()) == 0) {
-                out += e.substr(name.size());
-                found = true;
-                break;
-            }
-        }
-        if (!found)
-            out += raw.substr(open, close - open + 1);
-        i = close + 1;
-    }
-    if (out.empty()) {
-        const std::wstring windows = knownFolder(FOLDERID_Windows);
-        out = windows + L"\\system32;" + windows + L";" + windows + L"\\System32\\Wbem";
-    }
-    return out;
-}
-
-} // namespace
-
-std::vector<wchar_t> elevatedEnvironment(const std::vector<std::pair<std::wstring, std::wstring>>& extra)
-{
-    std::vector<std::wstring> system;
-    void* block = nullptr;
-    if (::CreateEnvironmentBlock(&block, nullptr, FALSE)) { // no token: the system's variables only
-        for (const wchar_t* p = static_cast<wchar_t*>(block); *p; p += std::wcslen(p) + 1)
-            system.emplace_back(p);
-        ::DestroyEnvironmentBlock(block);
-    }
-    std::vector<std::wstring> entries;
-    for (const std::wstring& e : system) {
-        const std::size_t eq = e.find(L'=', 1);
-        if (eq != std::wstring::npos && !loadsCode(std::wstring_view(e).substr(0, eq)))
-            entries.push_back(e);
-    }
-    entries.push_back(L"Path=" + protectedPath(systemPath(system)));
-    const std::wstring profile = knownFolder(FOLDERID_Profile);
-    const auto add = [&](const wchar_t* name, const std::wstring& value) {
-        if (!value.empty())
-            entries.push_back(std::wstring(name) + L'=' + value);
-    };
-    add(L"USERPROFILE", profile);
-    add(L"APPDATA", knownFolder(FOLDERID_RoamingAppData));
-    add(L"LOCALAPPDATA", knownFolder(FOLDERID_LocalAppData));
-    if (profile.size() > 2 && profile[1] == L':') {
-        add(L"HOMEDRIVE", profile.substr(0, 2));
-        add(L"HOMEPATH", profile.substr(2));
-    }
-    wchar_t user[257] {};
-    DWORD size = static_cast<DWORD>(std::size(user));
-    if (::GetUserNameW(user, &size))
-        add(L"USERNAME", user);
-    // TEMP and TMP: not the user's (code unpacked there and loaded could be
-    // put there first); Host gives the plugin a protected one in `extra`.
-    add(L"TEMP", knownFolder(FOLDERID_Windows) + L"\\Temp");
-    add(L"TMP", knownFolder(FOLDERID_Windows) + L"\\Temp");
-    return withExtra(std::move(entries), extra);
-}
-
-std::wstring protectedPath(std::wstring_view path)
-{
-    std::wstring out;
-    std::vector<std::wstring> kept;
-    for (std::size_t i = 0; i <= path.size();) {
-        std::size_t end = path.find(L';', i);
-        if (end == std::wstring_view::npos)
-            end = path.size();
-        std::wstring dir(path.substr(i, end - i));
-        i = end + 1;
-        while (dir.size() > 3 && (dir.back() == L'\\' || dir.back() == L'/'))
-            dir.pop_back();
-        // "C:\..." only: no relative folder, no share, no %var% left unexpanded.
-        const bool local = dir.size() >= 3 && std::iswalpha(dir[0]) && dir[1] == L':' && dir[2] == L'\\'
-            && dir.find(L'%') == std::wstring::npos;
-        if (!local)
-            continue;
-        if (std::any_of(kept.begin(), kept.end(), [&](const std::wstring& k) { return _wcsicmp(k.c_str(), dir.c_str()) == 0; }))
-            continue;
-        const DWORD attributes = ::GetFileAttributesW(dir.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
-            continue;
-        if (!svcloc::folderProtected(dir))
-            continue;
-        if (!out.empty())
-            out += L';';
-        out += dir;
-        kept.push_back(std::move(dir));
-    }
-    return out;
-}
-
 std::vector<wchar_t> withExtra(std::vector<std::wstring> entries, const std::vector<std::pair<std::wstring, std::wstring>>& extra)
 {
     for (const auto& [name, value] : extra) {
@@ -552,17 +357,6 @@ std::wstring commandLine(const std::wstring& exe, const std::vector<std::wstring
         line += quoted(arg);
     }
     return line;
-}
-
-void applyOwnMitigations()
-{
-    PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY extension {};
-    extension.DisableExtensionPoints = 1;
-    ::SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, &extension, sizeof extension);
-    PROCESS_MITIGATION_IMAGE_LOAD_POLICY imageLoad {};
-    imageLoad.NoRemoteImages = 1;
-    imageLoad.NoLowMandatoryLabelImages = 1;
-    ::SetProcessMitigationPolicy(ProcessImageLoadPolicy, &imageLoad, sizeof imageLoad);
 }
 
 json::Value collectFacts(const FactsOptions& options)

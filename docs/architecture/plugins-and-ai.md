@@ -19,22 +19,20 @@
 宿主统一由无 Qt、静态 CRT 的托管进程 `WinShunPluginHost.exe`（runner）派生并隔离插件：
 
 - **令牌降权与继承控制**：普通权限宿主以 `CreateProcessW` 启 runner；管理员宿主优先取资源管理器非提权令牌（硬检查 `TokenIsElevated == 0` 且完整性低于高），异常时回退自身令牌经 `CreateRestrictedToken` 降至中完整性再 `CreateProcessAsUserW`。
-- **作业与进程缓解**：runner 挂在 `KILL_ON_JOB_CLOSE` 主作业中随宿主退出，启用扩展点禁用与镜像加载缓解。每个插件以 `CREATE_SUSPENDED` + `STARTUPINFOEX`（仅继承三个标准句柄；不启 `PROHIBIT_DYNAMIC_CODE` 以兼容解释器 JIT）启动，挂入嵌套作业后再恢复：内存上限受清单 `memoryMB` 约束；未声明 `processes` 强制 `ActiveProcessLimit = 1`；未声明剪贴板权限施加剪贴板 UI 限制；未声明 `ui` 施加桌面等 UI 限制。启动被拒（错误 5）时 runner 当场查明原因（`explainDenial`：NT 状态、文件大小与盘类型、完整性标签、`AccessCheck` 看文件权限、以执行方式打开并用 `FileRemoteProtocolInfo` 认网络文件系统；runner 自身也有镜像加载规则，去掉规则试起无从区分，不做），写入 `plugins.log` 并以 `cause`（`permissions` / `imageRule` / `blocked`）回报，宿主据此给出白话原因，卡片写“启动不了”而非“连续崩溃”；诊断包 `summary.json` 的 `security` 记安全中心登记的杀毒软件与系统防护（Defender、Code Integrity、AppLocker）拦截 Win顺 文件的事件。
+- **作业与进程缓解**：runner 挂在 `KILL_ON_JOB_CLOSE` 主作业中随宿主退出，自身不加缓解策略（便携版放在网络共享上时，进程内插件的 DLL 照常加载）。每个插件以 `CREATE_SUSPENDED` + `STARTUPINFOEX`（仅继承三个标准句柄）启动，挂入嵌套作业后再恢复：作业随宿主结束，内存上限受清单 `memoryMB` 约束。普通插件仅此而已，权限只是声明（和 Everything、PowerToys Run、Flow Launcher 一样，装插件即信任它）。`strict` 沙箱另加低完整性令牌、缓解策略（扩展点禁用、镜像加载规则；不启 `PROHIBIT_DYNAMIC_CODE` 以兼容解释器 JIT；有 `ui` 的保留传统输入法扩展点）和按权限的作业限制：未声明 `processes` 强制 `ActiveProcessLimit = 1`；未声明剪贴板权限施加剪贴板 UI 限制；未声明 `ui` 施加桌面等 UI 限制。启动被拒（错误 5）时 runner 当场查明原因（`explainDenial`：NT 状态、文件大小与盘类型、完整性标签、`AccessCheck` 看文件权限、以执行方式打开并用 `FileRemoteProtocolInfo` 认网络文件系统；镜像加载规则只在 `strict` 插件上，`imageRule` 只归给它们），写入 `plugins.log` 并以 `cause`（`permissions` / `imageRule` / `blocked`）回报，宿主据此给出白话原因，卡片写“启动不了”而非“连续崩溃”；诊断包 `summary.json` 的 `security` 记安全中心登记的杀毒软件与系统防护（Defender、Code Integrity、AppLocker）拦截 Win顺 文件的事件。
 - **环境与 `strict` 沙箱**：子进程环境由 `CreateEnvironmentBlock`（基于 runner 令牌）叠加 `WS_*` 生成。声明 `sandbox: strict` 的插件降至低完整性运行，宿主通过 `labelLow` 为 `<id>.data` 写入可继承低完整性标签 `S:(ML;OICI;NW;;;LW)`，仅允许写自有数据目录。
 
 ### 提权插件（`elevated`）安全边界
 
-面向需操作提权窗口的插件（如 `winshun.explorer-tabs`），遵循**“插件跟着主程序走”**：仅当宿主本身以管理员身份运行且用户显式确认后才提权，普通宿主下自动降回普通权限，**永不为插件弹 UAC**。`Manifest::parse` 限定 `elevated` 仅允许 `exe` 且禁止与 `strict` 并存。
+面向需操作提权窗口的插件（如 `winshun.explorer-tabs`），遵循**“插件跟着主程序走”**：仅当宿主本身以管理员身份运行时提权，普通宿主下自动降回普通权限，**永不为插件弹 UAC**。不做副本、不要确认、不清洗环境：和 Everything、PowerToys Run、Flow Launcher 一样，装插件即信任它。`Manifest::parse` 限定 `elevated` 仅允许 `exe` 且禁止与 `strict` 并存。
 
 - **双 runner 隔离**：宿主按需创建管理员 `Runner`（实例号自 `2^48` 起），管道 DACL 仅允许 SYSTEM/Administrators 且高完整性标签，`Host::connectRunner` 核对 `runnerFor(instance) == runner`。
-- **防偷换受保护副本（`Elevation`）**：管理员插件绝不直接从用户可写目录启动，而从 `%ProgramFiles%\WinShun Elevated Plugins\<SID>\<id>-<路径哈希>\<树哈希>\` 的已确认副本启动（拒绝重解析点与硬链接，经 `svcloc::writableByNonAdmin` 校验且不自动修复异常目录），副本旁保存逐文件 SHA-256 的 `record.json`。
-- **TOCTOU 防护与降级**：每次启动前比对原目录与 `record.json` 及 `Manifest ==`，校验通过至进程创建期间由 `elevation::Hold`（无 `FILE_SHARE_DELETE`）锁定目录句柄防替换；任一不符自动降级至普通 runner。
-- **受限提权环境与 AI 隔离**：管理员 runner 使用 `sandbox::elevatedEnvironment` 剔除代码注入环境变量（`COR_*`、`NODE_OPTIONS`、`PYTHON*` 等），过滤可写 `PATH`，禁用 `WS_COMPONENTS_DIR`。宿主提权时 `elevated` 插件对 `AiBridge` 隐藏且 `Host::callCommand` 拒绝，防止普通权 MCP/`ws` 驱动管理员插件。
+- **从插件目录直接启动**：`Host::runsElevated`（宿主提权 + 清单含 `elevated`）为真时 `specFor` 置 `spec.elevated` 交管理员 runner，exe、`WS_PLUGIN_DIR` 均为插件自己的目录，环境与普通 runner 相同（`sandbox::environmentFor`，含 `WS_COMPONENTS_DIR`）；管理员 runner 起不来时降回普通 runner 并记日志。AI（`AiBridge`）与 `ws` 照常可调用。
 
 ### 权限确认、动作策略与共享 Qt
 
 - **权限确认与升级挂起**：启用前经 `PluginDialog` 逐项确认，记入 `Confirmed=`；升级新增权限时 `Catalog::setConfirmed` 将插件置入 `awaitingConsent` 直至重新授权。
-- **声明式动作与通知策略**：`OpenPolicy` 对未声明 `processes` 的插件仅放行 `http`/`https`/`mailto` 链接及绝对路径的现有目录/非危险文件，永不以管理员身份运行插件结果；`ToastPolicy` 强制通知标题带插件名前缀，点击动作仅限白名单行为。
+- **声明式动作与通知策略**：插件结果的 `open`（item、`open` 效果、`open_item`）由宿主以用户的普通权限照常执行，只看插件是否开着、不按权限拦（和 Everything、Flow Launcher 一样），永不以管理员身份运行插件结果；`ToastPolicy` 强制通知标题带插件名前缀，点击动作仅限白名单行为。
 - **共享宿主 Qt 模式**：带 Qt Quick 界面的官方插件拆为“无 Qt 启动器 `*.exe` + 业务 DLL（`*App.dll` / `*Editor.dll`）”，经 `WS_APP_DIR` 加载宿主 Qt/PDFium/ONNX/OCR，QML 编译为 `--only-bytecode` 并由 `minWinShun` 锁定兼容版本。
 - **随包 vs 插件库**：随包插件（`bundled_plugins`，`<安装目录>\plugins`，默认停用，含 `go`/`kill`/`tools`/`switches`）；插件库插件（`library_plugins`，发布至 `LingCore/WinShun-plugins`，用户安装至 `%LOCALAPPDATA%\WinShun\plugins`，同 ID 用户目录优先）。
 - **插件库插件的附带副本**：`winshun.capture` 仍是插件库插件，但安装版与便携版另带其解包副本 `<安装目录>\library-plugins\winshun.capture`（`build.ps1 -Deploy` 从构建目录同名文件夹复制，CMake `install` 同步；不在 `plugins\` 下，`Catalog` 不把它当随包插件扫描）。首次引导选了截图时，`Onboarding::copyOfCapture` 找到它就经 `PluginSettings::installFrom` 直接装进用户插件目录并启用，不联网；没有副本、装不上（日志记原因）或用户目录已有不可用副本时才走插件库下载。装好后与插件库安装的完全相同，由后台插件更新照常升级。副本以原文件随包而不预先压缩：安装包的 LZMA2 固实压缩能与主程序里重复的内容一起去重，实测只让安装包大 1.16 MB（单独 zip 约 3.0 MB，且每版整包都变），增量更新也可按文件打补丁；安装器 `[InstallDelete]` 先清空 `library-plugins` 防旧文件残留。`WINSHUN_PLUGIN_COPIES` 可指定另一个副本目录（测试用，指向不存在的目录即视为无副本）。

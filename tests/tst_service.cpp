@@ -1486,12 +1486,14 @@ private slots:
         // very location --install must refuse to register from.
         QVERIFY(!svcloc::pathProtected(m_exe.toStdWString()));
 
-        // A protected folder cannot live under a user-writable parent: refused.
+        // Under a user-writable parent all the same: only the folder itself is
+        // judged, and it is made protected (GitHub #424, #426, #504).
         QTemporaryDir under; // in %TEMP%, which the user can write
         QVERIFY(under.isValid());
         std::wstring error;
-        QVERIFY(!svcloc::ensureProtectedDir(QDir::toNativeSeparators(under.filePath(u"svc"_s)).toStdWString(), &error));
-        QVERIFY(!error.empty());
+        const std::wstring underDir = QDir::toNativeSeparators(under.filePath(u"svc"_s)).toStdWString();
+        QVERIFY2(svcloc::ensureProtectedDir(underDir, &error), qPrintable(QString::fromStdWString(error)));
+        QVERIFY(svcloc::folderProtected(underDir));
 
         // A throwaway folder under Program Files (protected ancestors).
         std::wstring programFiles = svcloc::protectedServiceDir();
@@ -1504,8 +1506,8 @@ private slots:
             ::RemoveDirectoryW(dir.c_str());
         });
         QVERIFY2(svcloc::ensureProtectedDir(dir, &error), qPrintable(QString::fromStdWString(error)));
-        QVERIFY(svcloc::folderProtected(dir)); // the folder and all its ancestors
-        // It already exists now: ensureProtectedDir verifies and accepts it.
+        QVERIFY(svcloc::folderProtected(dir));
+        // It already exists now: ensureProtectedDir takes it over again.
         QVERIFY(svcloc::ensureProtectedDir(dir, &error));
 
         std::wstring dest;
@@ -1526,7 +1528,8 @@ private slots:
         // Let users add files to the folder, and nothing more: the copy itself
         // keeps its safe DACL, but a DLL planted beside it would be loaded by
         // a SYSTEM service before System32's, so the copy is no longer
-        // protected (because of its folder) and the folder is refused.
+        // protected (because of its folder). The next install puts the
+        // folder right instead of refusing it.
         PSECURITY_DESCRIPTOR weak = nullptr;
         QVERIFY(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;;0x2;;;BU)", SDDL_REVISION_1, &weak, nullptr));
@@ -1541,7 +1544,8 @@ private slots:
         QVERIFY(!svcloc::pathProtected(dest, &why));
         QCOMPARE(QString::fromStdWString(why), QString::fromStdWString(dir)); // the folder, not the file
         QVERIFY(!svcloc::folderProtected(dir));
-        QVERIFY(!svcloc::ensureProtectedDir(dir, &error));
+        QVERIFY2(svcloc::ensureProtectedDir(dir, &error), qPrintable(QString::fromStdWString(error)));
+        QVERIFY(svcloc::pathProtected(dest));
     }
 };
 

@@ -187,7 +187,6 @@ SettingsSection {
                             required property string reportTone
                             required property real progress
                             required property var reportActions
-                            required property string elevationProblem
 
                             readonly property bool chosen: pluginId === gallerySection.detailPluginId
                             readonly property PluginCard cardItem: cardLoader.item as PluginCard
@@ -244,7 +243,6 @@ SettingsSection {
                                     reportTone: slot.reportTone
                                     progress: slot.progress
                                     reportActions: slot.reportActions
-                                    elevationProblem: slot.elevationProblem
                                     onEditWebShortcut: (index, button) => gallerySection.editWebShortcut(index, button)
                                     onExpandRequested: (on) => { if (!on) gallerySection.closeDetail() }
                                 }

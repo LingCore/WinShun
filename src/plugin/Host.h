@@ -10,7 +10,6 @@
 // cap on resident processes.
 
 #include "Catalog.h"
-#include "Elevation.h"
 #include "Items.h"
 #include "JsonRpc.h"
 #include "McpTools.h"
@@ -75,12 +74,9 @@ public:
         QJsonObject appearance; // setAppearance's `look`
         QString version; // of Win顺
         int maxResident = 8;
-        // The `elevated` permission (Elevation.h): whether Win顺 counts as
-        // elevated (empty: its token says; tests play one), and where the
-        // confirmed copies are (empty root: %ProgramData%'s, protected).
+        // The `elevated` permission: whether Win顺 counts as elevated
+        // (empty: its token says; tests play one).
         std::optional<bool> elevatedHost;
-        QString elevationRoot;
-        bool elevationProtected = true;
     };
 
     explicit Host(Options options, QObject* parent = nullptr);
@@ -231,29 +227,11 @@ public:
     QJsonObject runnerFacts() const { return m_runner ? m_runner->facts() : QJsonObject(); }
     bool runnerReady() const { return m_runner && m_runner->isReady(); }
 
-    // The `elevated` permission (Elevation.h): what a plugin's next start
-    // comes to, its confirmed version and why not, for its card; looked at
-    // again when older than a few seconds (a start always looks afresh).
-    struct ElevationState {
-        elevation::Verdict verdict = elevation::Verdict::NotAsked;
-        QString version; // the version confirmed
-        QString detail;
-    };
-    ElevationState elevationState(const QString& id);
+    // The `elevated` permission: while Win顺 runs as administrator, a
+    // plugin that asks for it runs so too, from its own folder, on the
+    // second runner (with Win顺's token); the others with the user's normal
+    // rights, as when Win顺 is not elevated.
     bool hostElevated() const noexcept { return m_hostElevated; }
-    const elevation::Store& elevationStore() const noexcept { return m_store; }
-    // The user's 确认 in an elevated Win顺: its files as they are now are the
-    // ones to run as administrator; a resident process running starts again
-    // (on the elevated runner). False with `error`. Blocking (the files are
-    // hashed and copied): the settings page does the copy off the GUI thread
-    // itself (elevation::confirmFolder / confirmPackage) and then calls
-    // elevationConfirmed.
-    bool confirmElevation(const QString& id, QString* error = nullptr);
-    void elevationConfirmed(const QString& id); // what changes once a copy is confirmed
-    // The copies of plugins no longer installed, gone (elevated only).
-    void sweepElevation();
-    // The plugin's AI tools are not offered while it would run elevated: the
-    // AI's requests come from programs with the user's normal rights.
     bool runsElevated(const QString& id) const;
     static constexpr std::uint64_t kElevatedInstances = std::uint64_t {1} << 48; // the elevated runner's first instance
 
@@ -319,11 +297,10 @@ signals:
     // that do not show or turn words around; no text, the title is the text. `click`: the effects of a click, only those
     // that cannot surprise, one of each (toastClick: its own list, a local
     // file or folder, a copy with clipboard:write; empty: nothing to do),
-    // still to be held to the plugin's permissions like an action's
-    // (OpenPolicy).
+    // carried out while the plugin is on, as an action's are.
     void toastRequested(const QString& pluginId, const QString& title, const QString& text, const ws::plugin::Effects& click);
-    // `pluginId`: whose action it was, so the launcher can hold a plugin-supplied
-    // `open` effect to that plugin's permissions (OpenPolicy), whatever asked.
+    // `pluginId`: whose action it was, so the launcher carries out a
+    // plugin-supplied `open` effect only while that plugin is on, whatever asked.
     void actionDone(std::uint64_t requestId, const QString& pluginId, const ws::plugin::Effects& effects, bool ok, const QString& error);
     void processStarted(const QString& pluginId, quint32 pid);
     void systemSwitchesChanged(const QString& pluginId, const QStringList& ids);
@@ -416,19 +393,6 @@ private:
     std::unique_ptr<Runner> m_runner;
     std::unique_ptr<Runner> m_elevatedRunner; // made when a plugin first starts elevated
     bool m_hostElevated = false;
-    elevation::Store m_store;
-    struct ElevationSeen {
-        ElevationState state;
-        QString dir; // Elevated: the confirmed copy
-        std::optional<Manifest> manifest; // Elevated: the copy's own (the same as the catalog's)
-        std::shared_ptr<elevation::Hold> hold; // Elevated, for a start: the store's folders held open
-        QDeadlineTimer fresh;
-    };
-    // And remembered (without the hold) for elevationState. `hold`: for a
-    // start, the folders kept from being swapped until the process runs.
-    ElevationSeen lookElevation(const Entry& e, bool hold = false);
-    QHash<QString, ElevationSeen> m_elevation;
-    std::unordered_map<std::uint64_t, std::shared_ptr<elevation::Hold>> m_holds; // by instance, until it has started (or failed)
     int m_runnerRestarts = 0;
     QTimer m_runnerBackoff;
     QTimer m_preload; // coalesces catalog/configuration changes before starting eager plugins

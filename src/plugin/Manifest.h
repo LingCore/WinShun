@@ -49,7 +49,7 @@ enum class Permission : std::uint32_t {
     SystemSettings = 1u << 13, // change Windows settings; switch-provider integration
     // Runs as administrator when Win顺 itself does (never a UAC prompt of its
     // own): only runtime.program exe, not with sandbox strict, and only from
-    // the copy the user confirmed (Elevation.h).
+    // its own folder (Host::runsElevated).
     Elevated = 1u << 14,
     // Win顺's own settings backup, made for it and restored from a file of its
     // (backup_export, backup_restore: the cloud backup plugin, GitHub #276).
@@ -249,6 +249,13 @@ struct Manifest {
 // pre-release suffix (-beta) ranks below the plain version. <0, 0, >0.
 int compareVersions(QStringView a, QStringView b);
 bool validPluginId(QStringView id) noexcept; // [a-z0-9._-], 1–64, no leading/trailing dot
+// Win顺's own plugins ("winshun.", a prefix not given out): trusted as they
+// come, as the bundled ones are. Nothing to say yes to when one is turned on,
+// nor when a newer version asks for more.
+inline bool officialPluginId(QStringView id) noexcept
+{
+    return id.startsWith(u"winshun.", Qt::CaseInsensitive);
+}
 // A relative path that stays inside a folder: not absolute, no "..".
 bool insideFolder(QStringView relative) noexcept;
 

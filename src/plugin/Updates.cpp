@@ -143,14 +143,10 @@ Decision decide(const gallery::Item& item, const Installed& installed, const Pol
         d.why = u"needs WinShun %1"_s.arg(item.minWinShun);
         return d;
     }
+    // An unreviewed native plugin was confirmed when it was installed: its
+    // updates come as any other's. Win顺's own ask nothing, more or not.
     d.more = moreThan(item.permissions, installed.manifest->permissions.names());
-    if (item.needsReviewConsent()) {
-        d.action = Action::Ask;
-        d.needsConsent = installed.enabled && !moreThan(item.permissions, installed.confirmed).isEmpty();
-        d.why = u"unreviewed native package requires confirmation for each version"_s;
-        return d;
-    }
-    if (!d.more.isEmpty()) {
+    if (!d.more.isEmpty() && !officialPluginId(item.id)) {
         d.action = Action::Ask;
         d.needsConsent = installed.enabled && !moreThan(item.permissions, installed.confirmed).isEmpty();
         d.why = u"asks for more: %1"_s.arg(d.more.join(u", "_s));
@@ -230,6 +226,8 @@ QString review(const Manifest& installed, const Manifest& candidate, QStringView
         return u"包的版本 %1 不比已装的 %2 新"_s.arg(candidate.version, installed.version);
     if (!candidate.minWinShun.isEmpty() && compareVersions(candidate.minWinShun, appVersion) > 0)
         return u"要 Win顺 %1 或更新"_s.arg(candidate.minWinShun);
+    if (officialPluginId(candidate.id)) // Win顺's own: whatever it asks for
+        return {};
     return widening(installed, candidate, confirmed, enabled);
 }
 

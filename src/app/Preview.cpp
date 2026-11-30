@@ -7,7 +7,6 @@
 #include "ClipboardAnimationProbe.h"
 #include "LauncherSettingsProbe.h"
 #include "SearchShadowProbe.h"
-#include "ServiceLocation.h"
 #include "PastePlainProbe.h"
 #include "SettingsMotionProbe.h"
 #include "platform/AllocationTrace.h"
@@ -615,7 +614,7 @@ int runPlugins(const QStringList& args)
         editor->plugins()->setHost(rangesHost.get());
         QObject::connect(editor, &SettingsEditor::edited, rangesHost.get(), tell);
     } else {
-        editor->plugins()->loadPreview(args.contains(u"--elevated"_s), manyLogs ? 8 : 2, args.contains(u"--host-normal"_s)); // the `elevated` shield and 确认 note
+        editor->plugins()->loadPreview(args.contains(u"--elevated"_s), manyLogs ? 8 : 2, args.contains(u"--host-normal"_s)); // the `elevated` shield and the restart note
     }
     if (updatesOnly)
         editor->plugins()->gallery()->setUpdatesOnly(true);
@@ -788,41 +787,6 @@ int runPlugins(const QStringList& args)
             }
             if (!aligned) return finish(window, false);
         }
-    }
-    // GitHub #230 (with --elevated): 确认 on the card not confirmed yet,
-    // clicked as a user does; the sample's is refused: why, and 再试一次,
-    // right there on that card.
-    bool confirmed = true;
-    if (args.contains(u"--confirm"_s)) {
-        const std::function<QQuickItem*(QQuickItem*, const QString&)> shown = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
-            if (item->objectName() == name && item->isVisible())
-                return item;
-            for (QQuickItem* child : item->childItems())
-                if (QQuickItem* found = shown(child, name))
-                    return found;
-            return nullptr;
-        };
-        QQuickItem* button = shown(window->contentItem(), u"elevationConfirm"_s);
-        const QString before = button ? button->property("text").toString() : QString();
-        if (button) {
-            const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
-            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
-            QCoreApplication::sendEvent(window, &press);
-            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
-            QCoreApplication::sendEvent(window, &release);
-            pump(300);
-            settle(window);
-        }
-        QQuickItem* problem = shown(window->contentItem(), u"elevationProblem"_s);
-        button = shown(window->contentItem(), u"elevationConfirm"_s);
-        const QString why = problem ? problem->property("text").toString() : QString();
-        // Both on the one card, in its 管理员 part: the problem above the button.
-        const bool together = problem && button && problem->parentItem() == button->parentItem()
-            && button->mapToScene({}).y() > problem->mapToScene({}).y();
-        confirmed = before == u"确认" && why.startsWith(u"没能确认：插件文件夹是一个链接") && button
-            && button->property("text").toString() == u"再试一次" && together;
-        say(u"#230 确认: before '%1', problem '%2', button '%3', together %4"_s
-                .arg(before, why, button ? button->property("text").toString() : QString()).arg(together));
     }
     // --pointer-at <x>,<y>: the pointer put there (the page's own units) before
     // the picture is taken, never pressed: what the page looks like under it.
@@ -1397,7 +1361,7 @@ int runPlugins(const QStringList& args)
         writeTree(window, out + u".tree.txt"_s);
     const bool saved = saveGrab(window, out);
     say(u"dpr %1"_s.arg(window->devicePixelRatio()));
-    return finish(window, saved && confirmed && homepages && keywords && sliders);
+    return finish(window, saved && homepages && keywords && sliders);
 }
 
 // ---- --preview-settings -----------------------------------------------------------------
@@ -3842,52 +3806,16 @@ int runSettings(const QStringList& args)
         return finish(window, saved);
     }
 
-    // --service-blocked: 搜索范围 › 磁盘 after an install no protected folder
-    // would take (GitHub #426, #504): what is wrong, and the commands to copy.
+    // --service-blocked: 搜索范围 › 磁盘 for an installed copy (#504).
     if (args.contains(u"--service-blocked"_s)) {
         bool saved = true;
-        using Kind = svcloc::Weakness::Kind;
-        const auto made = [](Kind kind, const wchar_t* path, const wchar_t* sid, std::vector<svcloc::Weakness::Grant> grants = {}) {
-            svcloc::Weakness weak;
-            weak.kind = kind;
-            weak.path = path;
-            weak.sid = sid;
-            weak.grants = std::move(grants);
-            return weak;
-        };
-        const auto grab = [&](const std::vector<svcloc::Weakness>& weak, const QString& name) {
-            SettingsEditor::IndexAccessState state;
-            state.effective = u"walk"_s;
-            state.administrator = state.serviceInstallable = state.portable = true;
-            state.serviceState = u"not_installed"_s;
-            state.serviceMessage = SettingsEditor::serviceBlockedMessage(weak);
-            QStringList commands;
-            for (const std::wstring& command : svcloc::repairCommands(weak))
-                commands.append(QString::fromStdWString(command));
-            state.serviceRepair = commands.join(u'\n');
-            editor->setIndexAccessState(state);
-            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
-            settle(window, 3);
-            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
-            settle(window, 3);
-            saved = saveGrab(window, out.filePath(name)) && saved;
-        };
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 560) : QSize(920, 720));
-        // Authenticated Users may Modify it, beside Windows' own entry for the folders made in it.
-        const svcloc::Weakness rights = made(Kind::Rights, LR"(C:\Program Files)", L"S-1-5-11",
-            {{0, 0x1301BF, true}, {OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE, 0x1301BF, false}});
-        grab({made(Kind::Owner, LR"(C:\)", L"S-1-5-32-545")}, u"service-blocked-owner.png"_s); // a user's in life; here a name every Windows has
-        grab({rights}, u"service-blocked-rights.png"_s);
-        grab({made(Kind::Unreadable, LR"(C:\Program Files)", L"")}, u"service-blocked-unknown.png"_s);
-        // All at once: put right with one set of commands (#504).
-        grab({made(Kind::Owner, LR"(C:\)", L"S-1-5-32-545"), rights,
-                 made(Kind::Rights, LR"(C:\ProgramData)", L"S-1-5-32-545",
-                     {{OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERITED_ACE, 0x1301BF, true}})},
-            u"service-blocked-all.png"_s);
-        // An installed copy (#504): its service not there after all (the
-        // installer found no folder safe enough), the row is there to install
-        // it; there and running, the installer's, it is not. An install for
-        // one user ships no service: nothing to install from here.
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
+        settle(window, 3);
+        // An installed copy (#504): its service not there after all, the row
+        // is there to install it; there and running, the installer's, it is
+        // not. An install for one user ships no service: nothing to install
+        // from here.
         const auto rowShown = [&](bool installed, bool shipped) {
             SettingsEditor::IndexAccessState state;
             state.effective = u"walk"_s;

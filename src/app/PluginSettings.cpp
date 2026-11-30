@@ -139,7 +139,6 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case AiNoteRole: return c.aiNote;
     case ElevationRole: return c.elevation;
     case ElevationNoteRole: return c.elevationNote;
-    case ElevationProblemRole: return c.elevationProblem;
     case FeedbackRole: return c.feedback;
     case StagedRole: return c.staged;
     case ReportRole: return c.report;
@@ -157,7 +156,7 @@ QHash<int, QByteArray> PluginListModel::roleNames() const
         {StatusRole, "status"}, {ToneRole, "tone"}, {ErrorRole, "error"}, {ResidentRole, "resident"}, {KeywordsRole, "keywords"},
         {PermissionsRole, "permissions"}, {SettingsRole, "settings"}, {HasReadmeRole, "hasReadme"}, {SettingsWindowRole, "settingsWindow"}, {HasDataRole, "hasData"},
         {AiExposeRole, "aiExpose"}, {AiEnabledRole, "aiEnabled"}, {AiNoteRole, "aiNote"}, {WebSearchRole, "webSearch"},
-        {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {ElevationProblemRole, "elevationProblem"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
+        {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
         {ReportRole, "report"}, {ReportToneRole, "reportTone"}, {ProgressRole, "progress"}, {ReportActionsRole, "reportActions"}};
 }
 
@@ -524,7 +523,7 @@ void PluginSettings::retryRecovery()
 
 QString PluginSettings::permissionsNote() const
 {
-    return tr("这些由 Windows 强制：不是管理员、内存上限、子进程、剪贴板、窗口。这些只是插件自己的说明，Win顺 挡不住：联网、开端口、读哪些文件、写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
+    return tr("这些由 Windows 强制：不是管理员、内存上限。其余是插件自己的说明，Win顺 不拦：启动程序、剪贴板、窗口、联网、开端口、读写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
 }
 
 // What each permission means and whether Windows holds the plugin to it
@@ -555,19 +554,20 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
     else
         row(QString(), tr("以普通用户权限运行，不是管理员；内存上限 %1 MB").arg(m.runtime->memoryMB), true);
     using P = plugin::Permission;
-    // First: what matters most. Only from the copy the user confirmed while
-    // Win顺 was elevated (plugin::elevation), never with a UAC prompt.
+    // First: what matters most. Only while Win顺 itself is elevated, never
+    // with a UAC prompt.
     if (m.permissions.has(P::Elevated))
         row(u"elevated"_s, permissionText(P::Elevated), true,
             tr("Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口"));
+    // Held to by the job only in the strict sandbox (runner: makeJob).
     if (m.permissions.has(P::Processes))
-        row(u"processes"_s, permissionText(P::Processes), true);
+        row(u"processes"_s, permissionText(P::Processes), strict);
     if (m.permissions.has(P::ClipboardRead))
-        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), true);
+        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), strict);
     if (m.permissions.has(P::ClipboardWrite))
-        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), true);
+        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), strict);
     if (m.permissions.has(P::Ui))
-        row(u"ui"_s, permissionText(P::Ui), true, tr("部分"));
+        row(u"ui"_s, permissionText(P::Ui), strict, strict ? tr("部分") : QString());
     if (m.permissions.has(P::WinshunSearch))
         row(u"winshun:search"_s, permissionText(P::WinshunSearch), true);
     if (m.permissions.has(P::WinshunOpen))
@@ -668,8 +668,7 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     }
     // The manifest's is any string: 主页 is offered only for an address of
     // the web (openHomepage). Anything else would be started as a program
-    // or a file is (shell::openUrl), which a plugin's own rows may not do
-    // without the processes permission (plugin/OpenPolicy).
+    // or a file is (shell::openUrl), which a button saying 主页 must not do.
     // None given: its repository, as the library lists it.
     const QString repo = m_gallery.repoOf(id);
     c.homepage = readme::webLink(m.homepage) ? m.homepage : plugin::gallery::repositoryAddress(repo);
@@ -821,37 +820,11 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     }
     c.permissions = permissionRows(id);
 
-    // `elevated`, while Win顺 runs as administrator and the plugin is on:
-    // whether it runs so, or why not and what one click does about it.
+    // `elevated`, while Win顺 runs as administrator and the plugin is on: it
+    // runs so (a shield by its name).
     if (m.permissions.has(plugin::Permission::Elevated) && c.enabled && c.usable && m_host->hostElevated()) {
-        using V = plugin::elevation::Verdict;
-        const plugin::Host::ElevationState elevation = m_host->elevationState(id);
-        c.elevation = plugin::elevation::verdictName(elevation.verdict);
-        switch (elevation.verdict) {
-        case V::Elevated:
-            c.elevationNote = tr("以管理员身份运行");
-            break;
-        case V::Unconfirmed:
-            c.elevationNote = tr("要以管理员身份运行，需要你确认一次。确认前用普通权限运行");
-            break;
-        case V::Changed:
-            // Plain words, nothing taken from the files (their version is
-            // anyone's to write): who changed them is not known.
-            c.elevationNote = tr("插件的文件被改过，和你确认时不一样，现在用普通权限运行。不确定是谁改的就别确认");
-            break;
-        case V::Unavailable:
-            c.elevationNote = tr("不能以管理员身份运行：%1").arg(elevation.detail);
-            break;
-        case V::NotAsked:
-        case V::HostNotElevated:
-            break;
-        }
-        if (m_confirming.contains(id)) {
-            c.elevation = u"confirming"_s;
-            c.elevationNote = tr("正在确认，复制插件的文件……");
-        } else if (elevation.verdict != V::Elevated) {
-            c.elevationProblem = confirmProblem(id, m.version);
-        }
+        c.elevation = u"elevated"_s;
+        c.elevationNote = tr("以管理员身份运行");
     } else if (m.permissions.has(plugin::Permission::Elevated) && c.enabled && c.usable && ws::userIsAdministrator()) {
         // Win顺 runs with normal rights, and so does the plugin: said, with
         // the one click that changes it (GitHub #288). Not on an account
@@ -916,9 +889,6 @@ void PluginSettings::rebuild()
 {
     if (m_preview) {
         std::vector<PluginListModel::Card> cards = m_preview->cards;
-        for (PluginListModel::Card& c : cards)
-            if (c.elevation != u"elevated")
-                c.elevationProblem = m_confirmProblems.value(c.id).text;
         if (m_list.setCards(std::move(cards)))
             emit listChanged();
         return;
@@ -1023,11 +993,12 @@ void PluginSettings::setEnabled(const QString& id, bool on)
         return;
     }
     // On: the first time, and whenever a newer version asks for more, the
-    // user sees what it asks for first.
+    // user sees what it asks for first. Not for Win顺's own (the card lists
+    // what they do all the same).
     const PluginConfig* config = settings.plugin(id);
     const QStringList confirmed = config ? config->confirmed : QStringList();
     const QStringList more = plugin::install::unconfirmed(*e->manifest, confirmed);
-    if (confirmed.isEmpty() || !more.isEmpty()) {
+    if (!plugin::officialPluginId(id) && (confirmed.isEmpty() || !more.isEmpty())) {
         QVariantMap info {{u"id"_s, id}, {u"name"_s, e->manifest->name.pick(m_locale)}, {u"version"_s, e->manifest->version},
             {u"author"_s, e->manifest->author}, {u"homepage"_s, e->manifest->homepage},
             {u"source"_s, e->source == plugin::Entry::Source::Bundled ? tr("随 Win顺 安装") : tr("你的插件文件夹")},
@@ -1059,16 +1030,10 @@ void PluginSettings::confirmEnable(const QString& id)
     const plugin::Entry* e = m_host->catalog().find(id);
     if (!e || !e->manifest)
         return;
-    const bool elevated = e->manifest->permissions.has(plugin::Permission::Elevated) && m_host->hostElevated();
     PluginConfig& config = m_editor->m_settings.pluginConfig(id);
     config.enabled = true;
     config.confirmed = plugin::updates::confirmedFor(*e->manifest);
     m_editor->commit();
-    // Said yes to in an elevated Win顺, `elevated` among what was asked: the
-    // copy to run as administrator is made now (meanwhile it runs with
-    // normal rights).
-    if (elevated)
-        confirmElevation(id);
 }
 
 // The card of an `elevated` plugin while Win顺 runs with normal rights (GitHub #288).
@@ -1076,80 +1041,6 @@ QString PluginSettings::normalRightsNote()
 {
     return tr("Win顺 现在以普通权限运行，这个插件也一样。要让它以管理员身份运行，先以管理员身份重新启动 Win顺；"
               "想每次都这样，在“搜索范围 › 磁盘 › 索引方式”里选“管理员直读”");
-}
-
-void PluginSettings::confirmElevation(const QString& id)
-{
-    if (m_preview) { // the sample's 确认 is refused, as a folder that is a link is (GitHub #230)
-        finishConfirm(id, false, u"插件文件夹是一个链接（%1），不能以管理员身份运行"_s.arg(m_userDir + u'\\' + id));
-        return;
-    }
-    if (!m_host || m_confirming.contains(id))
-        return;
-    const plugin::Entry* e = m_host->catalog().find(id);
-    if (!e || !e->manifest || !e->manifest->permissions.has(plugin::Permission::Elevated) || !m_host->hostElevated())
-        return;
-    // One that came with Win顺 runs from Win顺's own folder: nothing to
-    // confirm, nor to fetch from the library (which lists it as bundled).
-    if (e->source == plugin::Entry::Source::Bundled)
-        return;
-    // A plugin of the library (the signed list has it): confirmed from its
-    // package, whose files must be the ones installed; never from a folder
-    // that may have been changed since. Others (installed by hand, in
-    // development): their folder as it is now.
-    const std::optional<plugin::gallery::Item> item = m_updates ? m_updates->signedItem(id) : std::nullopt;
-    if (item && item->version != e->manifest->version) {
-        setConfirmProblem(id, tr("插件库里现在是 %1 版，先把它更新到这一版，再确认").arg(item->version));
-        rebuild();
-        return;
-    }
-    m_confirmProblems.remove(id);
-    m_confirming.insert(id);
-    rebuild();
-    const plugin::elevation::Store store = m_host->elevationStore();
-    const QString dir = e->dir;
-    const plugin::gallery::Fetcher web = m_updates ? m_updates->web() : plugin::gallery::Fetcher {};
-    QThreadPool::globalInstance()->start([self = QPointer(this), id, store, dir, item, web] {
-        QString error;
-        bool ok = false;
-        if (item) {
-            const plugin::gallery::Fetched f = plugin::gallery::fetch(item->url, item->size + 1, web, {},
-                [&](const QByteArray& b) { return plugin::gallery::check(*item, b) == plugin::gallery::Problem::None; });
-            if (f.status != 200 || f.error != 0 || plugin::gallery::check(*item, f.body) != plugin::gallery::Problem::None)
-                error = tr("从插件库下载没成功，联网后再试");
-            else
-                ok = plugin::elevation::confirmPackage(store, id, dir, f.body, &error);
-        } else
-            ok = plugin::elevation::confirmFolder(store, id, dir, &error);
-        QMetaObject::invokeMethod(qApp, [self, id, ok, error] {
-            if (self)
-                self->finishConfirm(id, ok, error);
-        }, Qt::QueuedConnection);
-    });
-}
-
-void PluginSettings::finishConfirm(const QString& id, bool ok, const QString& error)
-{
-    m_confirming.remove(id);
-    // Said on the card that was clicked (its shield, or why not and the
-    // button again), not over the cards, out of sight and pushing them down.
-    if (ok && m_host)
-        m_host->elevationConfirmed(id);
-    else
-        setConfirmProblem(id, error.isEmpty() ? tr("没能确认，再试一次") : tr("没能确认：%1").arg(error));
-    rebuild();
-}
-
-void PluginSettings::setConfirmProblem(const QString& id, const QString& text)
-{
-    const plugin::Entry* e = m_host ? m_host->catalog().find(id) : nullptr;
-    m_confirmProblems.insert(id, {e && e->manifest ? e->manifest->version : QString(), text});
-}
-
-QString PluginSettings::confirmProblem(const QString& id, const QString& version) const
-{
-    const auto it = m_confirmProblems.constFind(id);
-    return it != m_confirmProblems.cend() && it->version == version ? it->text : QString();
 }
 
 void PluginSettings::setAiEnabled(const QString& id, bool on)
@@ -1572,8 +1463,6 @@ void PluginSettings::confirmUninstall(const QString& id, bool withData)
     const QString error = plugin::install::remove(m_userDir, m_dataRoot, id, withData);
     if (m_updates && error.isEmpty())
         m_updates->forget(id);
-    if (error.isEmpty()) // its confirmed copy goes too (when Win顺 may: elevated)
-        plugin::elevation::forget(m_host->elevationStore(), id, pluginDir);
     // Its section and its passwords go with it, whatever became of the folder.
     plugin::secrets::removeAll(id);
     Settings& settings = m_editor->m_settings;
@@ -2053,7 +1942,7 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
         c.icon = glyph(u"U+EA86"_s);
         cards.push_back(c);
     }
-    if (elevated) { // `elevated` while Win顺 runs as administrator: one confirmed (the shield), one not yet
+    if (elevated) { // `elevated` while Win顺 runs as administrator: the shield
         const QVariantMap elevatedAdmin = permission({}, tr("以普通用户权限运行；Win顺 以管理员身份运行时例外（见下）；内存上限 %1 MB").arg(256), true);
         const QVariantMap elevatedRow = permission(u"elevated"_s, tr("跟随 Win顺 的管理员权限"), true,
             tr("Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口"));
@@ -2061,8 +1950,8 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
             PluginListModel::Card& c = cards[i];
             c.permissions[0] = elevatedAdmin;
             c.permissions.insert(1, elevatedRow);
-            c.elevation = i == 0 ? u"elevated"_s : u"unconfirmed"_s;
-            c.elevationNote = i == 0 ? tr("以管理员身份运行") : tr("要以管理员身份运行，需要你确认一次。确认前用普通权限运行");
+            c.elevation = u"elevated"_s;
+            c.elevationNote = tr("以管理员身份运行");
         }
     }
     if (hostNormal && !cards.empty()) { // `elevated` while Win顺 runs with normal rights (GitHub #288): the line and its button

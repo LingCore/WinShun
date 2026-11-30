@@ -1203,12 +1203,10 @@ private:
     void followCurrentRow(const QStringList& before, const QString& currentPath);
     bool rowJustChanged(int row) const;
     void forgetRowChanges();
-    // A plugin may only have Win顺 carry out a declarative `open` (an item's
-    // default action, or an `open` effect) within its permissions: without
-    // `processes` it cannot start a program or open a non-web link (OpenPolicy).
-    // True when it may go ahead; otherwise shows a plain notice, logs it once,
-    // and returns false so the caller does nothing.
-    bool pluginOpenAllowed(const QString& pluginId, const ws::plugin::Open& open);
+    // A plugin has Win顺 carry out a declarative `open` (an item's default
+    // action, or an `open` effect) while it is on. True when it may go ahead;
+    // otherwise shows a plain notice and returns false so the caller does nothing.
+    bool pluginOpenAllowed(const QString& pluginId);
     void showPluginRows(SearchResults rows); // keyword mode: the whole list (showRows)
     // Keyword mode for a program whose words are looked for as paths
     // (GitHub #344): the names searched for them, and the list of what was
@@ -1874,7 +1872,6 @@ private:
     QString m_pluginError; // "X 没有响应": shown for a few seconds
     QTimer m_pluginErrorTimer;
     std::uint64_t m_pluginRequest = 0; // actions sent
-    QSet<QString> m_openBlockedLogged; // plugins whose blocked `open` was already logged (once each)
 
     QPointer<FilePreview> m_preview;
     QPoint m_pointerAtKeys {-1, -1}; // where the pointer was when the keyboard last moved (keyboardMoved)

@@ -36,7 +36,7 @@ public:
     // token restricted to medium integrity (no usable Explorer: the user
     // may not see network places the plugins should); our own as it is
     // (not elevated: we are the user); our own elevated one (the second
-    // runner, for the plugins allowed to follow an elevated Win顺: Elevation.h).
+    // runner, for the plugins allowed to follow an elevated Win顺: `elevated`).
     enum class TokenSource { None, Explorer, Restricted, Plain, Elevated };
 
     struct Spec {
@@ -57,7 +57,6 @@ public:
         // of the runner instead of `exe` (runner/InProcess.h); its pid is the runner's.
         QString inProcess;
         bool elevated = false; // Host's: start it on the elevated runner (not sent)
-        std::shared_ptr<void> hold; // Host's: kept until the process has started (elevation::Hold; not sent)
     };
 
     // `elevated`: the second runner, started with Win顺's own token as it is

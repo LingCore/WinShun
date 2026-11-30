@@ -161,7 +161,7 @@ bool Runner::start(QString* error)
     QString how;
     if (m_elevated) {
         // Our own token, administrator's when we are: this runner is only
-        // asked for the plugins allowed to follow Win顺 (Host, Elevation.h).
+        // asked for the plugins allowed to follow Win顺 (Host, `elevated`).
         created = ::CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, flags, nullptr, folder.c_str(),
             &startup, &info);
         createError = ::GetLastError();

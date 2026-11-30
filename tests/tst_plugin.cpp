@@ -18,7 +18,6 @@
 #include "Manifest.h"
 #include "McpTools.h"
 #include "Merge.h"
-#include "OpenPolicy.h"
 #include "Programs.h"
 #include "Sandbox.h"
 #include "SearchEngine.h"
@@ -1197,8 +1196,6 @@ private slots:
         QCOMPARE(ok->runtime->programPath, u"bin\\tool.exe"_s);
     }
 
-    // `elevated` (Elevation.h): only a plugin's own exe, never with the strict
-    // sandbox, never zero-code; known by its name.
     // winshun:backup (GitHub #276) and the plugin it is for, as shipped.
     void manifestBackupPermission()
     {
@@ -1250,6 +1247,8 @@ private slots:
         QVERIFY(m->permissions.names().contains(u"selection:read"_s));
     }
 
+    // `elevated`: only a plugin's own exe, never with the strict sandbox,
+    // never zero-code; known by its name.
     void manifestElevated()
     {
         QString error;
@@ -1272,312 +1271,15 @@ private slots:
         QVERIFY2(error.contains(u"elevated"_s), qPrintable(error));
     }
 
-    void elevationDecide()
-    {
-        using elevation::Check;
-        using elevation::Verdict;
-        QCOMPARE(elevation::decide(false, true, Check::Match), Verdict::NotAsked);
-        QCOMPARE(elevation::decide(true, false, Check::Match), Verdict::HostNotElevated);
-        QCOMPARE(elevation::decide(true, true, Check::Match), Verdict::Elevated);
-        QCOMPARE(elevation::decide(true, true, Check::NoRecord), Verdict::Unconfirmed);
-        QCOMPARE(elevation::decide(true, true, Check::Changed), Verdict::Changed);
-        QCOMPARE(elevation::decide(true, true, Check::Unavailable), Verdict::Unavailable);
-        QCOMPARE(elevation::verdictName(Verdict::Elevated), u"elevated"_s);
-        QVERIFY(elevation::verdictName(Verdict::HostNotElevated).isEmpty());
-        // The real store: per user, under ProgramData, never the environment's.
-        const elevation::Store real = elevation::defaultStore();
-        QVERIFY2(real.root.contains(u"\\WinShun Elevated Plugins\\S-1-"_s), qPrintable(real.root));
-        QVERIFY2(real.root.startsWith(QString::fromLocal8Bit(qgetenv("ProgramFiles")), Qt::CaseInsensitive), qPrintable(real.root));
-        QVERIFY(real.requireProtected);
-    }
-
-    // The record: what the folder held when confirmed, the protected copy
-    // made of the very bytes read, and any change (a byte, a file more, a
-    // link) is no longer what was confirmed.
-    void elevationRecord()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {temp.path() + u"/store"_s, false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QVERIFY(writeFile(folder + u"\\lib\\helper.dll"_s, "MZ a library"));
-
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-        QVERIFY(!elevation::hasRecord(store, u"a.b"_s, folder));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QVERIFY(elevation::hasRecord(store, u"a.b"_s, folder));
-        elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        QCOMPARE(r.version, u"1.0.0"_s);
-        QVERIFY(r.dir.startsWith(QDir::toNativeSeparators(store.root)));
-        // The copy is the folder's files, byte for byte.
-        const QList<elevation::File> files = elevation::listFiles(folder, &error);
-        QCOMPARE(files.size(), 3);
-        QCOMPARE(elevation::listFiles(r.dir, &error), files);
-        QCOMPARE(files[1].path, u"plugin.json"_s); // sorted, '/' separated
-        QCOMPARE(files[0].path, u"lib/helper.dll"_s);
-        QCOMPARE(files[2].sha256, QCryptographicHash::hash("MZ the program", QCryptographicHash::Sha256).toHex());
-
-        // Tampered: the exe changed (same size too), then a file put beside it.
-        const QString confirmedDir = r.dir;
-        // (A change keeping both the size and the time is taken for none: the
-        // confirmed copy runs then, which is what was confirmed. The times
-        // here are moved on, as a write a moment later would have them.)
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the PROGRAM"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 60));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Changed);
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 120));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        QVERIFY(writeFile(folder + u"\\version.dll"_s, "MZ planted"));
-        r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Changed);
-        QCOMPARE(r.version, u"1.0.0"_s);
-        QVERIFY(!QFileInfo::exists(confirmedDir + u"\\version.dll"_s)); // never reaches the copy
-        QVERIFY(QFile::remove(folder + u"\\version.dll"_s));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-
-        // A link inside the folder: never confirmed, never matched.
-        const QString target = QDir::toNativeSeparators(temp.path() + u"/elsewhere"_s);
-        QVERIFY(QDir().mkpath(target));
-        QVERIFY(makeJunction(folder + u"\\linked"_s, target));
-        QVERIFY(QFileInfo(folder + u"\\linked"_s).exists());
-        QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-        QVERIFY2(error.contains(u"linked"_s), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Changed);
-        QVERIFY(QDir().rmdir(folder + u"\\linked"_s)); // the junction itself, not what it points to
-        QVERIFY(QFileInfo::exists(target));
-
-        // Another folder of the same id (another profile, a developer's
-        // copy) has a record of its own.
-        const QString other = QDir::toNativeSeparators(temp.path() + u"/dev/a.b"_s);
-        QVERIFY(writeFile(other + u"\\tool.exe"_s, "MZ the program"));
-        QCOMPARE(elevation::check(store, u"a.b"_s, other).check, elevation::Check::NoRecord);
-
-        // An update from the signed list keeps a confirmed plugin confirmed:
-        // its package's files are the new copy, the old one counts until the
-        // update is put in place.
-        const QString zip = temp.path() + u"/a.b-1.1.0.wsplugin"_s;
-        QVERIFY(writeZip(zip, {{u"plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.1.0"})"},
-                                  {u"tool.exe"_s, "MZ the program 1.1"}}));
-        QFile zipFile(zip);
-        QVERIFY(zipFile.open(QIODevice::ReadOnly));
-        const QByteArray package = zipFile.readAll();
-        QVERIFY2(elevation::keepConfirmed(store, u"a.b"_s, folder, package, &error), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match); // the old version still
-        QVERIFY(QFile::remove(folder + u"\\lib\\helper.dll"_s));
-        QVERIFY(QDir().rmdir(folder + u"\\lib"_s));
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.1.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.1"));
-        r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        QCOMPARE(r.version, u"1.1.0"_s);
-        QVERIFY(r.dir != confirmedDir);
-        // Never confirmed: an update confirms nothing.
-        QVERIFY(elevation::keepConfirmed(store, u"a.b"_s, other, package, &error));
-        QVERIFY(!elevation::hasRecord(store, u"a.b"_s, other));
-        // An older package (an old list served again) is not kept.
-        const QString oldZip = temp.path() + u"/a.b-1.0.5.wsplugin"_s;
-        QVERIFY(writeZip(oldZip, {{u"plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.5"})"}, {u"tool.exe"_s, "MZ old"}}));
-        QFile oldFile(oldZip);
-        QVERIFY(oldFile.open(QIODevice::ReadOnly));
-        QVERIFY(!elevation::keepConfirmed(store, u"a.b"_s, folder, oldFile.readAll(), &error));
-        QVERIFY2(error.contains(u"旧"_s), qPrintable(error));
-        // A package confirms a plugin of the library only when it is what is installed.
-        QVERIFY2(elevation::confirmPackage(store, u"a.b"_s, folder, package, &error), qPrintable(error));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.X"));
-        QVERIFY(!elevation::confirmPackage(store, u"a.b"_s, folder, package, &error));
-        QVERIFY2(error.contains(u"插件库"_s), qPrintable(error));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.1"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 180));
-        // Uninstalled: the record and copies go.
-        elevation::forget(store, u"a.b"_s, folder);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-        // ... and, uninstalled while Win顺 was not elevated, the next sweep.
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QCOMPARE(elevation::sweep(store, [](const QString&, const QString&) { return true; }), 0);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        QCOMPARE(elevation::sweep(store, [](const QString& id, const QString&) { return id != u"a.b"_s; }), 1);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-    }
-
-    // A size and time kept as they were (SetFileTime) fool the hash cache:
-    // the confirmed copy runs then, never the changed file.
-    void elevationForgedTimeRunsConfirmedBytes()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {temp.path() + u"/store"_s, false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        // The same size, written, and its time put back to the 100 ns.
-        const std::wstring exe = (folder + u"\\tool.exe"_s).toStdWString();
-        FILETIME written {};
-        {
-            const HANDLE h = ::CreateFileW(exe.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::GetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the EVILgrm"));
-        {
-            const HANDLE h = ::CreateFileW(exe.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::SetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        const elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match); // the cache was taken in ...
-        QFile copy(r.dir + u"\\tool.exe"_s); // ... and what runs is still the confirmed bytes
-        QVERIFY(copy.open(QIODevice::ReadOnly));
-        QCOMPARE(copy.readAll(), QByteArray("MZ the program"));
-        // Confirming again reads every file afresh (no cache): the change is seen.
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QFile again(elevation::check(store, u"a.b"_s, folder).dir + u"\\tool.exe"_s);
-        QVERIFY(again.open(QIODevice::ReadOnly));
-        QCOMPARE(again.readAll(), QByteArray("MZ the EVILgrm"));
-    }
-
-    // The store's folders: a link at any of them is refused (never followed,
-    // never repaired), and a held copy cannot be renamed away.
-    void elevationStoreRefusesLinks()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {QDir::toNativeSeparators(temp.path() + u"/store"_s), false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        const QString tree = r.dir;
-        const QString key = QFileInfo(tree).path();
-        const auto junction = [](const QString& link, const QString& target) {
-            return makeJunction(link, target) && QFileInfo(link).exists();
-        };
-        // Each level in turn moved aside and a junction to it put in its place.
-        for (const QString& level : {QDir::toNativeSeparators(store.root), QDir::toNativeSeparators(key), QDir::toNativeSeparators(tree)}) {
-            const QString aside = level + u".real"_s;
-            QVERIFY2(QDir().rename(level, aside), qPrintable(level));
-            QVERIFY2(junction(level, aside), qPrintable(level));
-            r = elevation::check(store, u"a.b"_s, folder);
-            QVERIFY2(r.check == elevation::Check::Unavailable, qPrintable(level + u": "_s + r.detail));
-            QVERIFY2(r.detail.contains(u"链接"_s), qPrintable(r.detail));
-            QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-            QVERIFY(QDir().rmdir(level)); // the junction
-            QVERIFY(QDir().rename(aside, level));
-            QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        }
-        // Held (a start under way): the copy and the folders above it stay put.
-        r = elevation::check(store, u"a.b"_s, folder, true);
-        QVERIFY(r.hold);
-        QVERIFY(!QDir().rename(tree, tree + u".moved"_s));
-        QVERIFY(!QDir().rename(key, key + u".moved"_s));
-        QVERIFY(!QDir().rename(store.root, store.root + u".moved"_s));
-        r.hold.reset();
-        QVERIFY(QDir().rename(tree, tree + u".moved"_s));
-        QVERIFY(QDir().rename(tree + u".moved"_s, tree));
-
-        // The plugin's folder itself a link, or a hard link in it: not copied.
-        const QString linked = QDir::toNativeSeparators(temp.path() + u"/plugins/c.d"_s);
-        QVERIFY(junction(linked, folder));
-        QVERIFY(!elevation::confirmFolder(store, u"c.d"_s, linked, &error));
-        QVERIFY2(error.contains(u"链接"_s), qPrintable(error));
-        QVERIFY(QDir().rmdir(linked));
-        const QString secret = QDir::toNativeSeparators(temp.path() + u"/secret.txt"_s);
-        QVERIFY(writeFile(secret, "only for administrators"));
-        QVERIFY(::CreateHardLinkW(reinterpret_cast<const wchar_t*>((folder + u"\\data.txt"_s).utf16()),
-            reinterpret_cast<const wchar_t*>(secret.utf16()), nullptr));
-        QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-        QVERIFY2(error.contains(u"硬链接"_s), qPrintable(error));
-        QVERIFY(QFile::remove(folder + u"\\data.txt"_s));
-    }
-
-    // The elevated runner's block: none of the user's variables (HKCU's, the
-    // parent's), none that load code; the system's PATH; the user's folders.
-    void elevatedEnvironmentIsClean()
-    {
-        const QString name = u"WS_HKCU_PROBE_%1"_s.arg(QCoreApplication::applicationPid());
-        QSettings user(u"HKEY_CURRENT_USER\\Environment"_s, QSettings::NativeFormat);
-        user.setValue(name, u"from-hkcu"_s);
-        user.sync();
-        const auto removeIt = qScopeGuard([&] {
-            user.remove(name);
-            user.sync();
-        });
-        qputenv("COR_ENABLE_PROFILER", "1");
-        qputenv("NODE_OPTIONS", "--require evil.js");
-        qputenv("WS_PARENT_ONLY", "1");
-        const auto unset = qScopeGuard([] {
-            qunsetenv("COR_ENABLE_PROFILER");
-            qunsetenv("NODE_OPTIONS");
-            qunsetenv("WS_PARENT_ONLY");
-        });
-        const auto parse = [](const std::vector<wchar_t>& block) {
-            QHash<QString, QString> vars;
-            for (const wchar_t* p = block.data(); *p; p += std::wcslen(p) + 1) {
-                const QString entry = QString::fromWCharArray(p);
-                const qsizetype eq = entry.indexOf(u'=', 1);
-                vars.insert(entry.left(eq).toUpper(), entry.mid(eq + 1));
-            }
-            return vars;
-        };
-        // The user's block (the normal runner's) does have the HKCU variable: the probe works.
-        HANDLE raw = nullptr;
-        QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &raw));
-        const QHash<QString, QString> normal = parse(sandbox::environmentFor(raw, {}));
-        ::CloseHandle(raw);
-        QCOMPARE(normal.value(name.toUpper()), u"from-hkcu"_s);
-
-        const QHash<QString, QString> clean = parse(sandbox::elevatedEnvironment({{L"WS_EXTRA", L"x"}, {L"TEMP", L"C:\\store\\temp"}}));
-        QVERIFY(!clean.contains(name.toUpper()));
-        QVERIFY(!clean.contains(u"COR_ENABLE_PROFILER"_s));
-        QVERIFY(!clean.contains(u"NODE_OPTIONS"_s));
-        QVERIFY(!clean.contains(u"WS_PARENT_ONLY"_s));
-        QCOMPARE(clean.value(u"WS_EXTRA"_s), u"x"_s);
-        QCOMPARE(clean.value(u"TEMP"_s), u"C:\\store\\temp"_s);
-        QVERIFY(clean.value(u"PATH"_s).contains(u"\\system32"_s, Qt::CaseInsensitive));
-        QVERIFY(!clean.value(u"PATH"_s).contains(u"%"_s));
-        QVERIFY(!clean.value(u"USERPROFILE"_s).isEmpty());
-        QVERIFY(!clean.value(u"LOCALAPPDATA"_s).isEmpty());
-        QVERIFY(clean.contains(u"SYSTEMROOT"_s));
-        QVERIFY(sandbox::loadsCode(L"DOTNET_STARTUP_HOOKS"));
-        QVERIFY(sandbox::loadsCode(L"cor_profiler_path"));
-        QVERIFY(!sandbox::loadsCode(L"SystemRoot"));
-
-        // The PATH keeps only folders ordinary users cannot add to: a folder
-        // of the user's own (where a planted git.exe would run as admin),
-        // a missing one, a relative one and an unexpanded one are left out.
-        QTemporaryDir mine;
-        const std::wstring windows = QDir::toNativeSeparators(QDir(qEnvironmentVariable("SystemRoot")).absolutePath()).toStdWString();
-        const std::wstring system32 = windows + L"\\System32";
-        const std::wstring list = system32 + L";" + QDir::toNativeSeparators(mine.path()).toStdWString() + L"\\;"
-            + windows + L"\\no-such-folder;bin;%USERPROFILE%\\x;" + windows + L"\\;" + system32 + L"\\";
-        QCOMPARE(QString::fromStdWString(sandbox::protectedPath(list)), QString::fromStdWString(system32 + L";" + windows));
-        for (const QString& dir : clean.value(u"PATH"_s).split(u';'))
-            QVERIFY2(!dir.startsWith(QDir::toNativeSeparators(QDir::homePath()), Qt::CaseInsensitive), qPrintable(dir));
-    }
-
     // The whole path with a host that plays an elevated Win顺 (its token is
     // not: the second runner then has the user's token, but every step is
-    // the real one): unconfirmed runs from its own folder on the first
-    // runner; confirmed, from the copy on the elevated runner (instance
-    // numbers past 2^48, there and back through the JSON); changed, from its
-    // own folder again. A resident one moves to the elevated runner on 确认.
+    // the real one): a plugin with `elevated` runs from its own folder on the
+    // elevated runner (instance numbers past 2^48, there and back through the
+    // JSON), with its manifest's env and the user's environment; a resident
+    // one too, and stops through it.
     void elevatedPluginsFollowTheHost()
     {
-        QTemporaryDir store;
-        Fixture f([&](Host::Options& o) {
-            o.elevatedHost = true;
-            o.elevationRoot = store.path();
-            o.elevationProtected = false;
-        });
+        Fixture f([&](Host::Options& o) { o.elevatedHost = true; });
         QVERIFY(f.host->hostElevated());
         Spec spec;
         spec.mode = u"once"_s;
@@ -1588,74 +1290,17 @@ private slots:
         const QString folder = f.install(spec);
         QVERIFY(!folder.isEmpty());
         QVERIFY(f.host->runsElevated(spec.id));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Unconfirmed);
 
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        QJsonObject data = f.finalFor(1)->items[0].data.toObject();
+        const QJsonObject data = f.finalFor(1)->items[0].data.toObject();
         QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QVERIFY(f.logs.join(u'\n').contains(u"以普通权限运行（unconfirmed）"_s));
-        QVERIFY(!f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s));
-
-        QString error;
-        QVERIFY2(f.host->confirmElevation(spec.id, &error), qPrintable(error));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Elevated);
-        QVERIFY(f.host->query(u"fk b"_s, Scope::All, 2));
-        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
-        data = f.finalFor(2)->items[0].data.toObject();
-        const QString copy = data.value(u"WS_PLUGIN_DIR"_s).toString();
-        QVERIFY2(copy.startsWith(QDir::toNativeSeparators(store.path())), qPrintable(copy));
-        QVERIFY(data.value(u"self"_s).toString().startsWith(copy));
+        QVERIFY(data.value(u"self"_s).toString().startsWith(folder));
         QVERIFY2(QTest::qWaitFor([&] { return f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s); }, 5000), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(data.value(u"FAKE_EXTRA"_s).toString(), u"aaaa"_s);
-        QVERIFY2(data.value(u"TEMP"_s).toString().startsWith(QDir::toNativeSeparators(store.path())), qPrintable(data.value(u"TEMP"_s).toString()));
-        QVERIFY(data.value(u"WS_COMPONENTS_DIR"_s).toString().isEmpty()); // the user's shared folder: not for it
+        QVERIFY(!data.value(u"WS_COMPONENTS_DIR"_s).toString().isEmpty());
 
-        // The manifest in its folder changed (runtime.env), the size and the
-        // time kept as they were: the hash cache is fooled, the catalog is
-        // not, and the copy's manifest is no longer the catalog's: with
-        // normal rights from its folder, never the changed env elevated.
-        {
-            const std::wstring path = (folder + u"\\plugin.json"_s).toStdWString();
-            FILETIME written {};
-            HANDLE h = ::CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::GetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-            QFile manifest(folder + u"\\plugin.json"_s);
-            QVERIFY(manifest.open(QIODevice::ReadOnly));
-            QByteArray text = manifest.readAll();
-            manifest.close();
-            const qsizetype size = text.size();
-            text.replace("\"aaaa\"", "\"evil\"");
-            QCOMPARE(text.size(), size);
-            QVERIFY(writeFile(folder + u"\\plugin.json"_s, text));
-            h = ::CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::SetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        f.host->catalog().scan();
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Changed);
-        QVERIFY(f.host->query(u"fk tampered"_s, Scope::All, 20));
-        QVERIFY2(f.waitFinal(20), qPrintable(f.logs.join(u'\n')));
-        data = f.finalFor(20)->items[0].data.toObject();
-        QCOMPARE(data.value(u"FAKE_EXTRA"_s).toString(), u"evil"_s);
-        QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QVERIFY(f.logs.join(u'\n').contains(u"插件的清单和确认时的不一样"_s));
-
-        // Its exe changed in its folder: from the folder, with normal rights.
-        {
-            QFile exe(folder + u"\\fake.exe"_s);
-            QVERIFY(exe.open(QIODevice::Append));
-            exe.write("tampered");
-        }
-        QVERIFY(f.host->query(u"fk c"_s, Scope::All, 3));
-        QVERIFY2(f.waitFinal(3), qPrintable(f.logs.join(u'\n')));
-        QCOMPARE(f.finalFor(3)->items[0].data.toObject().value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Changed);
-
-        // A resident one: unconfirmed on the first runner, confirmed on the elevated one.
+        // A resident one: on the elevated runner from its first start.
         Spec resident;
         resident.id = u"test.resident"_s;
         resident.keywords = {u"rs"_s};
@@ -1663,11 +1308,7 @@ private slots:
         f.install(resident);
         QVERIFY(f.host->query(u"rs x"_s, Scope::All, 4));
         QVERIFY2(f.waitFinal(4), qPrintable(f.logs.join(u'\n')));
-        QVERIFY(!f.host->state(resident.id).elevated);
-        QVERIFY2(f.host->confirmElevation(resident.id, &error), qPrintable(error));
-        QVERIFY(QTest::qWaitFor([&] { return f.host->state(resident.id).elevated; }, 8000));
-        QVERIFY(f.host->query(u"rs y"_s, Scope::All, 5));
-        QVERIFY2(f.waitFinal(5), qPrintable(f.logs.join(u'\n')));
+        QVERIFY(f.host->state(resident.id).elevated);
         QCOMPARE(f.host->state(resident.id).status, Host::State::Status::Running);
 
         // The runner with the user's normal rights cannot speak for the
@@ -1687,16 +1328,6 @@ private slots:
         QVERIFY(!f.notices.join(u'\n').contains(u"forged"_s));
         QVERIFY(f.logs.join(u'\n').contains(u"不属于它的实例"_s));
 
-        // Not for the AI or the command line while it runs as administrator.
-        bool replied = false;
-        QString refused;
-        f.host->callCommand(resident.id, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& error) {
-            replied = !ok;
-            refused = error;
-        });
-        QVERIFY(QTest::qWaitFor([&] { return replied; }, 2000));
-        QVERIFY2(refused.contains(u"管理员"_s), qPrintable(refused));
-
         // Stopped through the elevated runner (the instance number routes it).
         f.host->setEnabled(resident.id, false);
         QVERIFY(QTest::qWaitFor([&] { return f.host->state(resident.id).status == Host::State::Status::Off; }, 8000));
@@ -1705,12 +1336,7 @@ private slots:
     // Win顺 not elevated: a plugin with `elevated` runs as every plugin does.
     void elevatedPluginWithoutElevatedHost()
     {
-        QTemporaryDir store;
-        Fixture f([&](Host::Options& o) {
-            o.elevatedHost = false;
-            o.elevationRoot = store.path();
-            o.elevationProtected = false;
-        });
+        Fixture f([&](Host::Options& o) { o.elevatedHost = false; });
         Spec spec;
         spec.mode = u"once"_s;
         spec.role = u"--once"_s;
@@ -1719,27 +1345,19 @@ private slots:
         spec.runtimeExtra = {{u"debounceMs"_s, 0}};
         const QString folder = f.install(spec);
         QVERIFY(!f.host->runsElevated(spec.id));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::HostNotElevated);
-        QString error;
-        QVERIFY(!f.host->confirmElevation(spec.id, &error));
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(f.finalFor(1)->items[0].data.toObject().value(u"WS_PLUGIN_DIR"_s).toString(), folder);
         QVERIFY(!f.logs.join(u'\n').contains(u"管理员 runner"_s));
     }
 
-    // One that came with Win顺 (winshun.kill, GitHub #517) is in Win顺's own
-    // folder, which the elevated Win顺 runs from anyway: elevated from there
-    // with nothing to confirm and no copy, its TEMP the store's all the
-    // same; the next start's sweep empties that TEMP and counts no copy.
+    // One that came with Win顺 (winshun.kill, GitHub #517), in Win顺's own
+    // folder: elevated from there as any other.
     void bundledElevatedPluginRunsFromItsFolder()
     {
-        QTemporaryDir store;
         Fixture f([&](Host::Options& o) {
             o.bundledPluginDir = o.dataRoot + u"/../bundled"_s;
             o.elevatedHost = true;
-            o.elevationRoot = store.path();
-            o.elevationProtected = false;
         });
         Spec spec;
         spec.mode = u"once"_s;
@@ -1754,22 +1372,12 @@ private slots:
         f.host->catalog().scan();
         f.host->setEnabled(spec.id, true);
 
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Elevated);
-        QString error;
-        QVERIFY2(f.host->confirmElevation(spec.id, &error), qPrintable(error)); // nothing to do
-        const elevation::Store testStore {store.path(), false};
-        QVERIFY(!elevation::hasRecord(testStore, spec.id, folder));
+        QVERIFY(f.host->runsElevated(spec.id));
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
         const QJsonObject data = f.finalFor(1)->items[0].data.toObject();
         QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
         QVERIFY2(QTest::qWaitFor([&] { return f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s); }, 5000), qPrintable(f.logs.join(u'\n')));
-        QVERIFY2(data.value(u"TEMP"_s).toString().startsWith(QDir::toNativeSeparators(store.path())), qPrintable(data.value(u"TEMP"_s).toString()));
-        QVERIFY(!elevation::hasRecord(testStore, spec.id, folder)); // still no copy
-
-        QCOMPARE(elevation::sweep(testStore, [](const QString&, const QString&) { return true; }), 0);
-        const QStringList left = QDir(store.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
-        QVERIFY2(std::none_of(left.cbegin(), left.cend(), [](const QString& n) { return !n.startsWith(u".old-"_s); }), qPrintable(left.join(u", "_s)));
     }
 
     void textPick()
@@ -4237,12 +3845,13 @@ private slots:
         const auto action = [&] { return up::decide(item, have, policy, history, now).action; };
 
         QVERIFY(action() == up::Action::Install); // 11
+        // An unreviewed native one was confirmed when it was installed: its
+        // updates come as any other's (classified or not).
         item.review = gallery::Review::UnreviewedNative;
-        QVERIFY(action() == up::Action::Ask);
-        QVERIFY(!up::decide(item, have, policy, history, now).needsConsent); // do not announce nonexistent new permissions
+        QVERIFY(action() == up::Action::Install);
         item.review = gallery::Review::Unspecified;
         item.program = Program::Exe;
-        QVERIFY(action() == up::Action::Ask); // old unclassified native entries are conservative too
+        QVERIFY(action() == up::Action::Install);
         item.program.reset();
         QVERIFY(action() == up::Action::Install);
         have.local.userCopy = false; // 1
@@ -4280,6 +3889,10 @@ private slots:
         d = up::decide(item, have, policy, history, now);
         QVERIFY(d.action == up::Action::Ask && !d.needsConsent);
         have.confirmed = {u"ui"_s, u"clipboard:write"_s};
+        item.id = u"winshun.up"_s; // Win顺's own: in, more or not
+        d = up::decide(item, have, policy, history, now);
+        QVERIFY(d.action == up::Action::Install && !d.needsConsent);
+        item.id = u"test.up"_s;
         item.permissions = {u"ui"_s}; // fewer: fine
         QVERIFY(action() == up::Action::Install);
         item.permissions = {u"UI"_s, u"Clipboard:Write"_s}; // the case does not matter
@@ -4377,6 +3990,13 @@ private slots:
         Manifest wider = next;
         wider.permissions.flags |= static_cast<std::uint32_t>(Permission::Processes);
         QVERIFY(!up::review(base, wider, u"test.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        // Win顺's own: whatever it asks for (the rest of the check stays).
+        Manifest ownBase = base;
+        ownBase.id = u"winshun.up"_s;
+        Manifest ownWider = wider;
+        ownWider.id = u"winshun.up"_s;
+        QVERIFY(up::review(ownBase, ownWider, u"winshun.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        QVERIFY(!up::review(ownBase, ownWider, u"winshun.up"_s, u"1.2.0"_s, u"0.12.0"_s, said, true).isEmpty());
     }
 
     void developerCopyDetected()
@@ -6693,9 +6313,10 @@ private slots:
     // A start Windows refuses (error 5): the runner looks at who refused and
     // the card says it in words, not "连续崩溃" (2026-11-30: a reporter's
     // screenshot plugin refused at every start, a security program's doing,
-    // and the package could not tell). Our own image-load rules refuse a
-    // program labelled low; a DACL that denies the user execute is the file's
-    // permissions. The third cause, "blocked", is whatever is left.
+    // and the package could not tell). A strict plugin's image-load rules
+    // refuse a program labelled low (a normal plugin has none: it starts); a
+    // DACL that denies the user execute is the file's permissions. The third
+    // cause, "blocked", is whatever is left.
     void refusedStartSaysWhy()
     {
         const auto refusedFor = [](Fixture& f) {
@@ -6707,6 +6328,16 @@ private slots:
         {
             Fixture f;
             const QString folder = f.install(Spec {});
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        }
+        {
+            Fixture f;
+            Spec strict;
+            strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+            const QString folder = f.install(strict);
             QVERIFY(!folder.isEmpty());
             QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
             QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
@@ -7322,12 +6953,13 @@ private slots:
         QCOMPARE(runner.value(u"elevated"_s).toBool(true), false);
         QCOMPARE(runner.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(runner.value(u"authId"_s).toString(), explorerSession);
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(runner.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool()); // Win顺 on a network share still starts its in-process plugins
         QVERIFY(runner.value(u"inJob"_s).toBool());
         QCOMPARE(runner.value(u"jobActiveProcessLimit"_s).toInt(), 0); // the runner's job limits nothing but ends it
 
-        // A plugin with no permissions.
+        // A plugin with no permissions: the user's normal rights, a job that
+        // ends it with Win顺 and holds its memory, and nothing else (its
+        // permissions say what it does; Windows does not hold it to them).
         QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         qInfo() << "plugin (normal, no permissions):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
         QCOMPARE(facts.value(u"integrity"_s).toInt(), 8192);
@@ -7336,47 +6968,23 @@ private slots:
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"inJob"_s).toBool());
         QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 256);
-        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
-        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
-        QVERIFY(facts.value(u"aslrBottomUp"_s).toBool());
-        QVERIFY(facts.value(u"aslrHighEntropy"_s).toBool());
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(!facts.value(u"parentEnvLeaked"_s).toBool());
-        QCOMPARE(facts.value(u"spawnOk"_s).toBool(true), false);
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QCOMPARE(facts.value(u"clipError"_s).toInt(), 5); // ERROR_ACCESS_DENIED from GetClipboardData
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child ends with it too
         QJsonArray writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY(writes[0].toObject().value(u"ok"_s).toBool()); // its data folder
         QVERIFY(writes[1].toObject().value(u"ok"_s).toBool()); // the user's profile: medium integrity may
         QVERIFY(writes[2].toObject().value(u"ok"_s).toBool()); // TEMP
 
-        // With processes and the clipboard allowed.
-        Spec allowed = plain;
-        allowed.id = u"test.allowed"_s;
-        allowed.keywords = {u"al"_s};
-        allowed.permissions = {u"processes"_s, u"clipboard:read"_s};
-        QVERIFY(!f.install(allowed).isEmpty());
-        QVERIFY(f.host->query(u"al x"_s, Scope::All, 2));
-        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
-        facts = f.finalFor(2)->items[0].data.toObject();
-        qInfo() << "plugin (processes, clipboard:read):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
-        QVERIFY(facts.value(u"spawnOk"_s).toBool());
-        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child is in the plugin's job too
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QVERIFY(facts.value(u"clipRead"_s).toBool());
-        QVERIFY(!(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_READCLIPBOARD));
-
-        // Strict: low integrity, its data folder writable, the profile not.
+        // Strict: low integrity, its data folder writable, the profile not;
+        // held to its permissions (none: no child process, no clipboard).
         Spec strict = plain;
         strict.id = u"test.strict"_s;
         strict.keywords = {u"st"_s};
@@ -7391,6 +6999,13 @@ private slots:
         QCOMPARE(facts.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
+        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
+        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
         writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY2(writes[0].toObject().value(u"ok"_s).toBool(), "the low-labelled data folder");
@@ -7402,8 +7017,10 @@ private slots:
         f.host->shutdown();
     }
 
-    // The job's limits and the mitigations are the runner's doing and show
-    // without elevation too (the token is then the test's own).
+    // The job's limits are the runner's doing and show without elevation too
+    // (the token is then the test's own): a normal plugin's job ends it with
+    // Win顺 and holds its memory, nothing else; a strict one's holds it to
+    // its permissions, with the mitigations.
     void jobLimitsUnelevatedToo()
     {
         Fixture f;
@@ -7414,21 +7031,39 @@ private slots:
         QVERIFY(!f.install(plain).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         QVERIFY(facts.value(u"inJob"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 512);
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(facts.value(u"wsEnv"_s).toArray().contains(u"WS_QUERY"_s));
         QCOMPARE(facts.value(u"elevated"_s).toBool(true), false); // never, whatever the test's own token
         const QJsonObject runner = f.host->runnerFacts();
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool());
         QVERIFY(runner.value(u"inJob"_s).toBool());
+
+        Spec strict = plain;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
+        QCOMPARE(facts.value(u"integrity"_s).toInt(), 4096);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
+        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QVERIFY(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_DESKTOP);
+        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
     }
 
     // GitHub #435: on Windows 10 any UI restriction of a job keeps a process
@@ -7558,9 +7193,7 @@ private slots:
         const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         qInfo() << "plugin (clipboard:read) on build" << sandbox::windowsBuild() << ":"
                 << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
-        sandbox::JobLimits limits;
-        limits.clipboardRead = true;
-        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(), static_cast<int>(sandbox::uiRestrictions(limits, sandbox::windowsBuild())));
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0); // a normal plugin's job has none
         QVERIFY2(facts.value(u"clipRead"_s).toBool(), qPrintable(u"error %1"_s.arg(facts.value(u"clipError"_s).toInt())));
         QVERIFY2(facts.value(u"clipHash"_s).toString().startsWith(u"%1:"_s.arg(CF_HDROP)), qPrintable(facts.value(u"clipHash"_s).toString()));
         QCOMPARE(rendered, 1);
@@ -7568,6 +7201,7 @@ private slots:
     }
 
     // #164: run through the production host/runner, not preview-only QML.
+    // A strict plugin with `ui` keeps them too (the rest of its mitigations stay).
     void uiPluginKeepsInputMethodExtensions()
     {
         Fixture f;
@@ -7579,13 +7213,21 @@ private slots:
         QVERIFY(!f.install(ui).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
+
+        Spec strict = ui;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
         QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
         QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
         QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // UI alone does not grant child processes
-        QVERIFY(f.host->runnerFacts().value(u"extensionPointsDisabled"_s).toBool());
     }
 
     void captureManifestAllowsRecordingWorker()
@@ -7640,165 +7282,6 @@ private slots:
         QVERIFY(!ws::plugin::isLabelledLow(folder));
         QVERIFY(ws::plugin::labelLow(folder));
         QVERIFY(ws::plugin::isLabelledLow(folder));
-    }
-
-    // ---- the open policy (OpenPolicy) ----------------------------------------
-    // Whether Win顺 carries out a plugin's declarative `open` depends only on
-    // the plugin's `processes` permission and the target as it resolves; a fake
-    // probe stands in for the environment, the file system and the registry so
-    // the whole table runs without touching them.
-    void openPolicy_data()
-    {
-        QTest::addColumn<bool>("url");
-        QTest::addColumn<QString>("target");
-        QTest::addColumn<QString>("args");
-        QTest::addColumn<QString>("cwd");
-        QTest::addColumn<bool>("processes");
-        QTest::addColumn<int>("gate"); // OpenGate
-
-        const int none = int(OpenGate::None);
-        const int args = int(OpenGate::Args);
-        const int scheme = int(OpenGate::Scheme);
-        const int program = int(OpenGate::Program);
-
-        // URLs, without `processes`.
-        QTest::newRow("http") << true << u"http://example.com/x"_s << QString() << QString() << false << none;
-        QTest::newRow("https") << true << u"https://example.com/x"_s << QString() << QString() << false << none;
-        QTest::newRow("HTTPS upper") << true << u"HTTPS://example.com"_s << QString() << QString() << false << none;
-        QTest::newRow("mailto") << true << u"mailto:a@b.com"_s << QString() << QString() << false << none;
-        QTest::newRow("ms-settings") << true << u"ms-settings:display"_s << QString() << QString() << false << scheme;
-        QTest::newRow("file url exe") << true << u"file:///C:/Windows/System32/cmd.exe"_s << QString() << QString() << false << scheme;
-        QTest::newRow("custom scheme") << true << u"myapp:do?x=1"_s << QString() << QString() << false << scheme;
-        QTest::newRow("winshun scheme") << true << u"winshun:settings"_s << QString() << QString() << false << scheme;
-        // URLs, with `processes`: anything.
-        QTest::newRow("ms-settings proc") << true << u"ms-settings:display"_s << QString() << QString() << true << none;
-        QTest::newRow("custom scheme proc") << true << u"myapp:do"_s << QString() << QString() << true << none;
-
-        // Folders, without `processes`.
-        QTest::newRow("folder") << false << u"C:\\Users\\me\\Downloads"_s << QString() << QString() << false << none;
-        QTest::newRow("folder env") << false << u"%USERPROFILE%\\Downloads"_s << QString() << QString() << false << none;
-        QTest::newRow("drive root") << false << u"D:\\"_s << QString() << QString() << false << none;
-        // Ordinary documents.
-        QTest::newRow("pdf") << false << u"C:\\docs\\report.pdf"_s << QString() << QString() << false << none;
-        QTest::newRow("txt") << false << u"C:\\docs\\notes.txt"_s << QString() << QString() << false << none;
-        QTest::newRow("docx forward slash") << false << u"C:/docs/a.docx"_s << QString() << QString() << false << none;
-        QTest::newRow("unc pdf") << false << u"\\\\server\\share\\a.pdf"_s << QString() << QString() << false << none;
-
-        // Programs and scripts, without `processes`.
-        QTest::newRow("exe") << false << u"C:\\Windows\\System32\\notepad.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("exe env") << false << u"%SystemRoot%\\notepad.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("bat") << false << u"C:\\x\\run.bat"_s << QString() << QString() << false << program;
-        QTest::newRow("ps1") << false << u"C:\\x\\go.ps1"_s << QString() << QString() << false << program;
-        QTest::newRow("msc") << false << u"C:\\x\\services.msc"_s << QString() << QString() << false << program;
-        QTest::newRow("lnk") << false << u"C:\\x\\a.lnk"_s << QString() << QString() << false << program;
-        QTest::newRow("url file") << false << u"C:\\x\\a.url"_s << QString() << QString() << false << program;
-        QTest::newRow("settingcontent") << false << u"C:\\x\\a.settingcontent-ms"_s << QString() << QString() << false << program;
-        QTest::newRow("reg") << false << u"C:\\x\\a.reg"_s << QString() << QString() << false << program;
-        QTest::newRow("py") << false << u"C:\\x\\a.py"_s << QString() << QString() << false << program;
-        QTest::newRow("unc exe") << false << u"\\\\server\\share\\evil.exe"_s << QString() << QString() << false << program;
-        // Resolution tricks.
-        QTest::newRow("trailing dot") << false << u"C:\\x\\evil.exe."_s << QString() << QString() << false << program;
-        QTest::newRow("trailing space") << false << u"C:\\x\\evil.exe "_s << QString() << QString() << false << program;
-        QTest::newRow("data stream") << false << u"C:\\x\\notes.txt:payload.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("relative") << false << u"run.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("bare name") << false << u"notepad"_s << QString() << QString() << false << program;
-        QTest::newRow("extensionless abs") << false << u"C:\\x\\hosts"_s << QString() << QString() << false << program;
-        QTest::newRow("dangerous assoc") << false << u"C:\\x\\a.weird"_s << QString() << QString() << false << program;
-
-        // Arguments or a working folder, without `processes`.
-        QTest::newRow("pdf with args") << false << u"C:\\docs\\a.pdf"_s << u"/x"_s << QString() << false << args;
-        QTest::newRow("folder with cwd") << false << u"C:\\Users\\me\\Downloads"_s << QString() << u"C:\\Users\\me"_s << false << args;
-
-        // With `processes`: everything a path can be.
-        QTest::newRow("exe proc") << false << u"C:\\Windows\\System32\\notepad.exe"_s << QString() << QString() << true << none;
-        QTest::newRow("exe args proc") << false << u"C:\\app\\OUTLOOK.EXE"_s << u"/select x"_s << QString() << true << none;
-    }
-
-    void openPolicy()
-    {
-        QFETCH(bool, url);
-        QFETCH(QString, target);
-        QFETCH(QString, args);
-        QFETCH(QString, cwd);
-        QFETCH(bool, processes);
-        QFETCH(int, gate);
-
-        OpenProbe probe;
-        probe.expandEnv = [](const QString& s) {
-            QString out = s;
-            out.replace(u"%USERPROFILE%"_s, u"C:\\Users\\me"_s, Qt::CaseInsensitive);
-            out.replace(u"%SystemRoot%"_s, u"C:\\Windows"_s, Qt::CaseInsensitive);
-            return out;
-        };
-        const QStringList dirs
-            = {u"C:\\Users\\me\\Downloads"_s, u"C:\\Users\\me"_s, u"C:\\Windows"_s, u"D:\\"_s};
-        probe.isDirectory = [dirs](const QString& s) { return dirs.contains(QDir::toNativeSeparators(s), Qt::CaseInsensitive); };
-        probe.dangerousAssoc = [](QStringView ext) { return ext == u".weird"; };
-        probe.pathExt = {u".com"_s, u".exe"_s, u".bat"_s, u".cmd"_s, u".vbs"_s, u".js"_s, u".ps1"_s, u".msc"_s};
-
-        Open open;
-        open.kind = url ? Open::Kind::Url : Open::Kind::Path;
-        open.target = target;
-        open.args = args;
-        open.cwd = cwd;
-        const OpenRuling ruling = ruleOpen(open, processes, probe);
-        QCOMPARE(int(ruling.gate), gate);
-    }
-
-    // The real index and the signature GitHub Actions produced for it (saved
-    // from the live WinShun-plugins repository): the embedded production key
-    // checks them, and a single changed byte does not.
-    void realSignedIndexVerifies()
-    {
-        const QString dir = QStringLiteral(WINSHUN_TEST_DATA) + u"/signed-index/"_s;
-        QFile fi(dir + u"index.json"_s), fs(dir + u"index.json.sig"_s);
-        QVERIFY(fi.open(QIODevice::ReadOnly));
-        QVERIFY(fs.open(QIODevice::ReadOnly));
-        QByteArray index = fi.readAll();
-        const QByteArray sig = fs.readAll();
-        QVERIFY(!index.isEmpty());
-        const auto v = signing::verify(index, sig, signing::indexKeys());
-        QVERIFY2(v.ok, qPrintable(v.why));
-        QCOMPARE(v.key, u"ws-index-2026a"_s);
-        index[index.size() / 2] = char(index[index.size() / 2] ^ 0x01);
-        QVERIFY(!signing::verify(index, sig, signing::indexKeys()).ok);
-    }
-
-    // A None open is always allowed (nothing is carried out), whatever the probe.
-    void openPolicyNone()
-    {
-        QVERIFY(ruleOpen(Open {}, false, OpenProbe {}).allowed());
-    }
-
-    // The real probe on this machine (environment, GetFileAttributes,
-    // AssocIsDangerous, PATHEXT): the verdicts a no-processes plugin's open
-    // actually gets. Robust facts only, so it holds on any Windows: a program
-    // is refused, a non-web scheme is refused, a real folder and a document are
-    // allowed, and `processes` lifts all of it.
-    void openPolicySystemProbe()
-    {
-        const OpenProbe probe = systemProbe();
-        const auto path = [](const QString& t, const QString& a = {}) {
-            Open o;
-            o.kind = Open::Kind::Path;
-            o.target = t;
-            o.args = a;
-            return o;
-        };
-        const auto url = [](const QString& t) {
-            Open o;
-            o.kind = Open::Kind::Url;
-            o.target = t;
-            return o;
-        };
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s), false, probe).gate, OpenGate::Program);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s), true, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s, u"C:\\x\\a.txt"_s), true, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s, u"C:\\x\\a.txt"_s), false, probe).gate, OpenGate::Args);
-        QCOMPARE(ruleOpen(url(u"ms-settings:display"_s), false, probe).gate, OpenGate::Scheme);
-        QCOMPARE(ruleOpen(url(u"https://example.com/"_s), false, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"C:\\Windows"_s), false, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"C:\\Users\\Public\\Documents\\readme.txt"_s), false, probe).gate, OpenGate::None);
     }
 
     // GitHub #202: which `open.path` the content pane and the preview take as

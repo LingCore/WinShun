@@ -3,8 +3,10 @@
 // docs/pitfalls.md "插件系统"). Win顺 runs elevated and must not start
 // plugins itself; it starts this program once with the user's normal
 // rights (Explorer's token), and this program starts every plugin with a
-// plain CreateProcessW: handle list, mitigation policy and a nested job with
-// the manifest's limits, all on the ordinary path. No Qt, static C runtime:
+// plain CreateProcessW: handle list and a nested job that ends it with
+// Win顺 and holds its memory limit (the strict sandbox: a low token,
+// mitigation policy and the manifest's limits too), all on the ordinary
+// path. No Qt, static C runtime:
 // it is the first thing a plugin waits for.
 //
 //   WinShunPluginHost.exe --pipe <name> --key <key>
@@ -422,10 +424,9 @@ void launched(std::unique_ptr<Instance> instance, DWORD pid, long long createUs,
         {"inProcess", inProcess}});
 }
 
-// The image-load rules every plugin process gets (start()), as this runner
-// has them itself (sandbox::applyOwnMitigations): no program or DLL from a
-// network place, none labelled low integrity. Either refuses a program with
-// a plain 5, as a security program does.
+// The image-load rules a strict plugin's process gets (start()): no program
+// or DLL from a network place, none labelled low integrity. Either refuses a
+// program with a plain 5, as a security program does.
 constexpr DWORD64 kImageLoadRules = PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON
     | PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
 
@@ -448,14 +449,12 @@ std::string hex(unsigned long value)
 // What Windows says when it would not start a plugin's program (error 5),
 // told in plugins.log, and the cause the card gives in words:
 //   "permissions"  the file's permissions do not let the plugin run it
-//   "imageRule"    our image-load rules above refuse it: a network place,
-//                  a low label
+//   "imageRule"    a strict plugin's: our image-load rules above refuse it,
+//                  a network place, a low label
 //   "blocked"      neither: something outside Win顺 stops it, a security
 //                  program most often (2026-11-30: a reporter's screenshot
 //                  plugin refused at every start for days, other plugins
 //                  fine, gone with the next version's file)
-// No start without the rules to tell them apart: this runner has the rules
-// itself, and what it starts cannot shed them.
 struct Denial {
     std::string cause;
     std::string facts;
@@ -568,7 +567,7 @@ Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long 
 
     if (mayRun == false)
         d.cause = "permissions";
-    else if (low || remote)
+    else if (strictToken && (low || remote))
         d.cause = "imageRule";
     else
         d.cause = "blocked";
@@ -660,8 +659,10 @@ void start(const json::Value& m)
         return;
     }
 
+    const bool strict = m["strict"].toBool();
     sandbox::JobLimits limits;
     limits.memoryMB = static_cast<unsigned>(m["memoryMB"].toInt(512));
+    limits.strict = strict;
     limits.processes = m["processes"].toBool();
     limits.clipboardRead = m["clipboardRead"].toBool();
     limits.clipboardWrite = m["clipboardWrite"].toBool();
@@ -672,7 +673,6 @@ void start(const json::Value& m)
         fail("CreateJobObject", error);
         return;
     }
-    const bool strict = m["strict"].toBool();
     Handle token;
     if (strict) {
         token = sandbox::restrictedToken(SECURITY_MANDATORY_LOW_RID, &error);
@@ -693,23 +693,15 @@ void start(const json::Value& m)
     HANDLE own = nullptr;
     ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &own);
     const Handle ownToken(own);
-    // The elevated runner (an `elevated` plugin, Win顺 itself elevated): a
-    // clean block, nothing of the user's that could make it load code.
-    std::vector<wchar_t> environment = sandbox::tokenElevated(ownToken.get()) ? sandbox::elevatedEnvironment(extra)
-                                                                             : sandbox::environmentFor(ownToken.get(), extra);
-    if (const std::wstring qtDir = lite::wide(m["qtDir"].toString()); !qtDir.empty()) {
-        // As administrator only Win顺's own Qt, the folder this runner runs
-        // from (and the elevated Win顺 with it): nothing it does not load
-        // already (GitHub #255).
-        if (sandbox::tokenElevated(ownToken.get()) && !sandbox::isOwnFolder(qtDir)) {
-            fail("SharedQtNotOwnFolder", ERROR_ACCESS_DENIED);
-            return;
-        }
+    // The elevated runner's (an `elevated` plugin, Win顺 itself elevated) is
+    // the same user's environment.
+    std::vector<wchar_t> environment = sandbox::environmentFor(ownToken.get(), extra);
+    if (const std::wstring qtDir = lite::wide(m["qtDir"].toString()); !qtDir.empty())
         environment = sandbox::withHostQt(environment, qtDir);
-    }
 
-    // Only the three standard handles are inherited; mitigations without
-    // PROHIBIT_DYNAMIC_CODE (interpreters generate code).
+    // Only the three standard handles are inherited. A strict plugin gets
+    // mitigations too, without PROHIBIT_DYNAMIC_CODE (interpreters generate
+    // code).
     SIZE_T size = 0;
     ::InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
     std::vector<char> attributes(size);
@@ -729,7 +721,8 @@ void start(const json::Value& m)
     if (!limits.ui)
         mitigations[0] |= PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON;
     if (!::UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof inherited, nullptr, nullptr)
-        || !::UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mitigations, sizeof mitigations, nullptr, nullptr)) {
+        || (strict
+            && !::UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mitigations, sizeof mitigations, nullptr, nullptr))) {
         fail("UpdateProcThreadAttribute", ::GetLastError());
         ::DeleteProcThreadAttributeList(list);
         return;
@@ -848,7 +841,6 @@ int run(int argc, wchar_t** argv)
         std::fputs("usage: WinShunPluginHost.exe --pipe <name> --key <key>  (started by WinShun)\n", stderr);
         return 1;
     }
-    sandbox::applyOwnMitigations();
     DWORD error = 0;
     if (!g_uplink.open(pipe, &error)) {
         std::fprintf(stderr, "cannot open the pipe (error %lu)\n", error);

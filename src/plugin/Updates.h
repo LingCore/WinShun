@@ -66,6 +66,8 @@ struct Decision {
 };
 
 // The list's `item` against what is installed (never to a lower version).
+// One asking for more permissions is the user's to update (Win顺's own:
+// not); an unreviewed native one is not asked about again once installed.
 Decision decide(const gallery::Item& item, const Installed& installed, const Policy& policy, const History& history, const QDateTime& now);
 
 // Why `candidate` may not replace `installed`, or empty: it asks for more
@@ -75,7 +77,8 @@ Decision decide(const gallery::Item& item, const Installed& installed, const Pol
 QString widening(const Manifest& installed, const Manifest& candidate, const QStringList& confirmed, bool enabled);
 // The whole check of a package before it replaces the installed copy: it is
 // the plugin and version the list named, newer, for this Win顺, and
-// widening() finds nothing. Why not, or empty.
+// widening() finds nothing (not asked of Win顺's own: officialPluginId).
+// Why not, or empty.
 QString review(const Manifest& installed, const Manifest& candidate, QStringView id, QStringView version, QStringView appVersion,
     const QStringList& confirmed, bool enabled);
 
