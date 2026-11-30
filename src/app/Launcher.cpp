@@ -593,7 +593,6 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(m_contentPane.get(), &ContentPane::activeChanged, this, paneShown);
     // Into the panel's details and out again: the preview window gives way to
     // their 预览 tab, and comes back after (GitHub #224).
-    connect(this, &Launcher::panelChanged, this, &Launcher::handOverPreview);
     connect(this, &Launcher::scopeChanged, this, &Launcher::handOverPreview);
     connect(m_contentPane.get(), &ContentPane::preferencesChanged, this, &Launcher::handOverPreview);
     m_detailsTimer.setSingleShot(true);
@@ -999,10 +998,10 @@ void Launcher::setScope(Scope scope)
             search();
         return;
     }
-    // A different search scope must not carry a floating preview of its
+    // A different search scope must not carry a preview of its
     // old results over the new controls (#186).
     const bool intoDetails = m_panel && scope == Content && m_contentPane && m_contentPane->opened();
-    if (m_preview && m_preview->isOpen() && !intoDetails) {
+    if ((m_panelPreviewOpen || (m_preview && m_preview->isOpen())) && !intoDetails) {
         closePreview();
         m_previewResume = false;
         m_previewHandedOver = false;
@@ -4229,6 +4228,10 @@ void Launcher::setPanel(bool on)
 {
     if (on == m_panel)
         return;
+    // The compact box and the panel have separate views. Keep the same
+    // result when transferring an open preview between them.
+    const QString previewPath = m_panelPreviewOpen || (m_preview && m_preview->isOpen())
+        ? m_results.pathAt(m_currentRow) : QString();
     if (on) {
         m_panelSort = columnOrder(sort());
         emit panelSortChanged();
@@ -4237,6 +4240,11 @@ void Launcher::setPanel(bool on)
     followFilterSort(); // the chips count in the panel only
     m_results.setFolderSizesEnabled(on);
     emit panelChanged();
+    if (!previewPath.isEmpty()) {
+        m_results.setStartPath(previewPath);
+        emit currentRowMoved(m_results.indexOf(previewPath));
+    }
+    handOverPreview();
     if (m_appsTabWanted)
         appsTabMoved(); // 程序 is the box's
     refreshStatus();
@@ -6030,7 +6038,7 @@ void Launcher::setPreview(FilePreview* preview)
         if (!m_stateFile.isEmpty())
             ini::Store::of(m_stateFile).setValue(u"Launcher/PreviewEnlarged"_s, preview->enlarged());
     });
-    connect(preview, &FilePreview::openRequested, this, [this](const QString& path) {
+    const auto openPreviewedFile = [this](const QString& path) {
         for (int row = 0; row < m_results.count(); ++row) {
             const SearchResult* r = m_results.at(row);
             const std::optional<FilePreview::Item> shown
@@ -6040,7 +6048,34 @@ void Launcher::setPreview(FilePreview* preview)
                 return;
             }
         }
-    });
+    };
+    connect(preview, &FilePreview::openRequested, this, openPreviewedFile);
+    connect(m_contentPane->filePreview(), &FilePreview::openRequested, this, openPreviewedFile);
+}
+
+void Launcher::showPanelPreview(const FilePreview::Item& item)
+{
+    m_preview->close();
+    m_previewResume = false;
+    const bool opened = std::exchange(m_panelPreviewOpen, true);
+    m_contentPane->setResultPreview(true, item);
+    setPreviewWanted(true);
+    if (!opened)
+        emit panelPreviewChanged();
+}
+
+void Launcher::hidePanelPreview()
+{
+    if (!std::exchange(m_panelPreviewOpen, false))
+        return;
+    m_contentPane->setResultPreview(false);
+    emit panelPreviewChanged();
+}
+
+void Launcher::closePanelPreview()
+{
+    hidePanelPreview();
+    setPreviewWanted(false);
 }
 
 void Launcher::togglePreview(int row)
@@ -6059,6 +6094,13 @@ void Launcher::togglePreview(int row)
             m_tabBeforePreview = m_contentPane->tab();
             m_contentPane->setTab(ContentPane::PreviewTab);
         }
+        return;
+    }
+    if (m_panelPreviewOpen || (item && m_panel && m_scope != Content && !m_preview->showsElsewhere())) {
+        if (!item || (m_panelPreviewOpen && m_contentPane->filePreview()->isShowing(item->path)))
+            closePanelPreview();
+        else
+            showPanelPreview(*item);
         return;
     }
     // Open: the same key closes it, unless it was pressed for another file
@@ -6092,6 +6134,10 @@ void Launcher::previewRow(int row)
     const std::optional<FilePreview::Item> item = previewItem(m_results.at(row));
     if (!item)
         return;
+    if (m_panelPreviewOpen || (m_panel && m_scope != Content && !m_preview->showsElsewhere())) {
+        showPanelPreview(*item);
+        return;
+    }
     m_preview->forgetClosedExternal(); // QuickLook or Seer closed on its own meanwhile
     if (m_preview->isOpen() && m_preview->isShowing(item->path))
         return;
@@ -6100,21 +6146,25 @@ void Launcher::previewRow(int row)
 
 void Launcher::previewHover(int row)
 {
-    if (m_previewFollowsPointer && m_preview && m_preview->isOpen() && row >= 0 && row < m_results.count())
+    if (m_previewFollowsPointer && m_panelPreviewOpen && row >= 0 && row < m_results.count())
+        m_contentPane->setResultPreview(true, previewItem(m_results.at(row)));
+    else if (m_previewFollowsPointer && m_preview && m_preview->isOpen() && row >= 0 && row < m_results.count())
         m_preview->follow(previewItem(m_results.at(row)));
 }
 
 void Launcher::previewPointerMoved()
 {
-    if (m_previewFollowsPointer && m_preview)
+    if (m_previewFollowsPointer && m_panelPreviewOpen)
+        m_contentPane->filePreview()->postponeHandler();
+    else if (m_previewFollowsPointer && m_preview)
         m_preview->postponeHandler();
 }
 
 bool Launcher::copyPreviewSelection()
 {
     const QString text = m_preview && m_preview->isOpen() ? m_preview->selectedText()
-        : detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab ? m_contentPane->filePreview()->selectedText()
-                                                                           : QString();
+        : (m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+            ? m_contentPane->filePreview()->selectedText() : QString();
     if (text.isEmpty())
         return false;
     copyText(text);
@@ -6132,6 +6182,10 @@ void Launcher::setPreviewWanted(bool on)
 
 bool Launcher::closePreview()
 {
+    if (m_panelPreviewOpen) {
+        hidePanelPreview();
+        return true;
+    }
     if (m_preview)
         m_preview->forgetClosedExternal(); // Esc then goes on to the launcher
     if (!m_preview || !m_preview->isOpen())
@@ -6144,6 +6198,18 @@ void Launcher::followPreview()
 {
     if (!m_preview)
         return;
+    if (m_panelPreviewOpen) {
+        if (m_panel && m_scope != Content) {
+            const auto item = previewItem(m_results.at(m_currentRow));
+            if (!item && m_results.count() == 0 && m_query.trimmed().isEmpty()) {
+                hidePanelPreview();
+                m_previewResume = true;
+            } else {
+                m_contentPane->setResultPreview(true, item);
+            }
+        }
+        return;
+    }
     if (m_preview->isOpen()) {
         const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow));
         // The box emptied, nothing listed to show: an empty window beside it
@@ -6174,7 +6240,10 @@ void Launcher::followPreview()
             m_previewResume = false;
         else if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow))) {
             m_previewResume = false;
-            m_preview->show(*item);
+            if (m_panel && m_scope != Content)
+                showPanelPreview(*item);
+            else
+                m_preview->show(*item);
         }
     }
 }
@@ -6188,10 +6257,16 @@ void Launcher::handOverPreview()
 {
     if (!m_preview)
         return;
+    const bool fromPanelPreview = m_panelPreviewOpen;
+    if (fromPanelPreview) {
+        if (m_panel && m_scope != Content)
+            return;
+        hidePanelPreview();
+    }
     if (detailsShown()) {
         // In: the window goes, what it showed is on the 预览 tab now.
         m_preview->forgetClosedExternal();
-        if (!m_preview->isOpen())
+        if (!fromPanelPreview && !m_preview->isOpen())
             return;
         m_preview->close(); // not by the user: still wanted (m_previewWanted)
         m_previewHandedOver = true;
@@ -6201,14 +6276,24 @@ void Launcher::handOverPreview()
         }
         return;
     }
+    if (fromPanelPreview) {
+        m_previewResume = m_previewWanted;
+        followPreview();
+        return;
+    }
     // Out: the window again, on the current row, if the tab still showed
     // it (left for another tab, the preview was put away). Ours only, as when
     // the launcher opens (followPreview): QuickLook or Seer popping up is in the way.
-    if (!std::exchange(m_previewHandedOver, false) || m_contentPane->tab() != ContentPane::PreviewTab || !m_window
-        || !m_window->isVisible() || m_preview->showsElsewhere())
+    const bool leavingDetails = std::exchange(m_previewHandedOver, false)
+        && m_contentPane->tab() == ContentPane::PreviewTab;
+    if (!m_window || !m_window->isVisible() || m_preview->showsElsewhere())
         return;
-    if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow)))
-        m_preview->show(*item);
+    if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow))) {
+        if (m_panel && m_scope != Content && (leavingDetails || m_preview->isOpen()))
+            showPanelPreview(*item);
+        else if (leavingDetails)
+            m_preview->show(*item);
+    }
 }
 
 void Launcher::keyboardMoved()

@@ -167,6 +167,7 @@ Item {
     readonly property int sidebarWidth: launcher.panelSidebarVisible && !filtersOnTop ? 176 : 0
     readonly property bool contentMode: launcher.scope === Launcher.Content
     readonly property bool detailsVisible: contentMode && launcher.contentPane.opened
+    readonly property bool paneVisible: detailsVisible || launcher.panelPreviewOpen
     readonly property bool compactDetails: width - sidebarWidth < 720
     property real draggedPaneWidth: 0
     readonly property real paneWidth: compactDetails ? width
@@ -188,7 +189,7 @@ Item {
     }
     Item {
         id: resultsBoundary
-        x: panel.detailsVisible && !panel.compactDetails ? panel.width - panel.paneWidth - 6 : panel.width
+        x: panel.paneVisible && !panel.compactDetails ? panel.width - panel.paneWidth - 6 : panel.width
     }
     readonly property var columnSpecs: launcher.panelColumns.visibleColumns
     property string resizingColumn: ""
@@ -808,7 +809,7 @@ Item {
     Item {
         id: sidebar
         objectName: "panelSidebar"
-        visible: panel.launcher.panelSidebarVisible && !panel.filtersOnTop && !(panel.detailsVisible && panel.compactDetails)
+        visible: panel.launcher.panelSidebarVisible && !panel.filtersOnTop && !(panel.paneVisible && panel.compactDetails)
         anchors.top: topDivider.bottom
         anchors.bottom: footer.top
         width: panel.sidebarWidth
@@ -1651,7 +1652,7 @@ Item {
         width: 6
         anchors.top: filterTop.bottom
         anchors.bottom: footer.top
-        visible: panel.detailsVisible && !panel.compactDetails
+        visible: panel.paneVisible && !panel.compactDetails
         cursorShape: Qt.SizeHorCursor
         hoverEnabled: true
         preventStealing: true
@@ -1681,7 +1682,7 @@ Item {
         anchors.top: filterTop.bottom
         anchors.bottom: footer.top
         width: panel.paneWidth
-        active: panel.detailsVisible
+        active: panel.paneVisible
         visible: active
         onXChanged: panel.launcher.contentPane.movePreview()
         sourceComponent: ContentPaneView {
@@ -1689,6 +1690,7 @@ Item {
             pane: panel.launcher.contentPane
             launcher: panel.launcher
             compact: panel.compactDetails
+            previewOnly: panel.launcher.panelPreviewOpen
             onSearchFocusRequested: panel.searchBar.focusAtEnd()
         }
     }

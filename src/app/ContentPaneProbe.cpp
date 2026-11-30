@@ -22,6 +22,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -155,6 +156,88 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         list->setProperty("currentIndex", launcher.results()->indexOf(path));
         return until([&] { return !pane->busy() && pane->path() == path && pane->hits()->rowCount() > 0; });
     };
+    const bool panelPreviewOnly = QCoreApplication::arguments().contains(u"--panel-file-preview"_s);
+    {
+        const QString first = write(u"preview-alpha.txt"_s, "First file\nA second line\n");
+        const QString second = write(u"preview-beta.txt"_s, "Second file\n");
+        launcher.setScope(Launcher::Files);
+        launcher.setQuery(u"preview"_s);
+        if (!until([&] { return !launcher.searching() && launcher.results()->indexOf(first) >= 0
+                && launcher.results()->indexOf(second) >= 0; }, 4000))
+            return false;
+        auto* list = named(window->contentItem(), u"panelResultList"_s);
+        auto* input = named(window->contentItem(), u"panelSearchField"_s);
+        if (!list || !input)
+            return false;
+        const int firstRow = launcher.results()->indexOf(first);
+        const int secondRow = launcher.results()->indexOf(second);
+        const bool doubleClick = launcher.doubleClickToOpen();
+        const bool clickPreviews = launcher.clickPreviews();
+        launcher.setDoubleClickToOpen(true);
+        launcher.setClickPreviews(true);
+        const auto click = [window](QQuickItem* item, const QPointF& point) {
+            const QPointF at = item->mapToScene(point);
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+        };
+        list->setProperty("currentIndex", firstRow);
+        if (!until([&] { return list->property("currentItem").value<QQuickItem*>(); }, 2000))
+            return false;
+        auto* row = list->property("currentItem").value<QQuickItem*>();
+        click(row, {32, row->height() / 2});
+        auto* preview = pane->filePreview();
+        check(u"uses_the_inline_preview_without_a_popup"_s, until([&] {
+            return launcher.panelPreviewOpen() && preview->path() == first && preview->kind() == FilePreview::Text && !side.isOpen();
+        }, 4000));
+        auto* view = named(window->contentItem(), u"contentPaneView"_s);
+        auto* tabs = named(window->contentItem(), u"contentPaneTabs"_s);
+        check(u"right_column_next_to_results"_s, view && view->isVisible() && tabs && !tabs->isVisible()
+            && list->mapRectToScene(list->boundingRect()).right() <= view->mapRectToScene(view->boundingRect()).left());
+        check(u"panel_preview_screenshot"_s, snap(u"panel-file-preview"_s));
+        list->setProperty("currentIndex", secondRow);
+        check(u"follows_the_selected_file"_s, until([&] { return preview->path() == second && preview->kind() == FilePreview::Text; }, 4000));
+        input->forceActiveFocus();
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(window, &escape);
+        check(u"escape_returns_to_the_results"_s, !launcher.panelPreviewOpen() && window->isVisible()
+            && launcher.query() == u"preview" && list->property("currentIndex").toInt() == secondRow);
+
+        launcher.previewRow(secondRow);
+        window->resize(660, 760);
+        check(u"compact_preview_keeps_the_selected_file"_s, until([&] {
+            auto* compact = named(window->contentItem(), u"contentPaneView"_s);
+            return compact && compact->isVisible() && compact->property("compact").toBool() && preview->path() == second;
+        }, 4000));
+        auto* close = named(window->contentItem(), u"contentPaneClose"_s);
+        if (close && close->isVisible())
+            click(close, close->boundingRect().center());
+        check(u"close_button_restores_the_list"_s, !launcher.panelPreviewOpen() && window->isVisible()
+            && list->property("currentIndex").toInt() == secondRow);
+        launcher.previewRow(secondRow);
+        launcher.setPanel(false);
+        check(u"collapsing_hands_preview_back_to_the_search_box"_s, !launcher.panelPreviewOpen()
+            && until([&] { return side.isShowing(second); }, 4000));
+        launcher.setPanel(true);
+        window->resize(1300, 820);
+        check(u"expanding_hands_preview_to_the_panel"_s, until([&] {
+            return launcher.panelPreviewOpen() && preview->isShowing(second) && !side.isOpen();
+        }, 4000));
+        launcher.setScope(Launcher::All);
+        check(u"switching_scope_closes_the_preview"_s, !launcher.panelPreviewOpen() && !side.isOpen());
+        launcher.closePanelPreview();
+        launcher.setDoubleClickToOpen(doubleClick);
+        launcher.setClickPreviews(clickPreviews);
+
+        if (panelPreviewOnly) {
+            QFile report(output.filePath(u"panel-file-preview.json"_s));
+            if (!report.open(QIODevice::WriteOnly))
+                return false;
+            report.write(QJsonDocument(results).toJson());
+            return passed;
+        }
+    }
     launcher.setScope(Launcher::Content);
     launcher.setQuery(u"needle"_s);
     check(u"real_search"_s, until([&] { return !launcher.searching() && launcher.results()->count() == 3; }));

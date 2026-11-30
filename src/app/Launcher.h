@@ -254,6 +254,7 @@ class Launcher : public QObject {
     // same way. The app sizes the window (App::setPanel) and then says so
     // here; togglePanel() asks it to.
     Q_PROPERTY(bool panel READ panel NOTIFY panelChanged FINAL)
+    Q_PROPERTY(bool panelPreviewOpen READ panelPreviewOpen NOTIFY panelPreviewChanged FINAL)
     Q_PROPERTY(bool panelSidebarVisible READ panelSidebarVisible WRITE setPanelSidebarVisible NOTIFY panelSidebarVisibleChanged FINAL)
     // The panel's filters as a strip over the rows, not the list down the left (Panel/FiltersOnTop).
     Q_PROPERTY(bool panelFiltersOnTop READ panelFiltersOnTop WRITE setPanelFiltersOnTop NOTIFY panelFiltersOnTopChanged FINAL)
@@ -929,6 +930,8 @@ public:
     // Ctrl+C with text picked in the preview: true when it was copied.
     Q_INVOKABLE bool copyPreviewSelection();
     Q_INVOKABLE bool closePreview();
+    bool panelPreviewOpen() const { return m_panelPreviewOpen; }
+    Q_INVOKABLE void closePanelPreview();
     // A folder opened by Enter or a click (one row, not as administrator) is
     // offered here first: true when it was taken there instead of a new
     // window of the file manager (App: the Explorer tab the launcher was
@@ -1114,6 +1117,7 @@ signals:
     void typingFolderChanged();
     void folderSearchChanged();
     void panelChanged();
+    void panelPreviewChanged();
     void panelSidebarVisibleChanged();
     void panelFiltersOnTopChanged();
     void panelToggleRequested();
@@ -1388,6 +1392,8 @@ private:
     // The search panel's details on show (内容, the panel, the pane open):
     // their 预览 tab is the preview there, never a window beside them (GitHub #224).
     bool detailsShown() const;
+    void showPanelPreview(const FilePreview::Item& item);
+    void hidePanelPreview();
     void handOverPreview(); // the preview window into the details' 预览 tab, and back out of them
     // What a row shows in the preview (none: nothing to); `ask`: a plugin's
     // details are asked for if not known (GitHub #202).
@@ -1804,6 +1810,7 @@ private:
     int m_leftPages = 1;
     bool m_previewResume = false; // shown now, and the preview not yet back
     bool m_previewHandedOver = false; // the window gave way to the details' 预览 tab: back when they go
+    bool m_panelPreviewOpen = false;
     int m_tabBeforePreview = 1; // the details' tab Alt+P left for 预览 (匹配 at first): Alt+P again goes back
     void setPreviewWanted(bool on);
     bool m_switchPageTold = false; // "要打开设置页：Ctrl+Enter", said once for good (state.ini)

@@ -285,7 +285,7 @@ void ContentPane::setActive(bool value)
 {
     if (m_active == value) return;
     m_active = value;
-    if (!value) closePreview();
+    if (!value && !m_resultPreview) closePreview();
     schedule();
     emit activeChanged();
     startPreview();
@@ -841,9 +841,19 @@ void ContentPane::setTextExtensions(const QStringList& extensions)
 {
     m_filePreview->setTextExtensions(extensions);
 }
+void ContentPane::setResultPreview(bool enabled, std::optional<FilePreview::Item> item)
+{
+    if (m_resultPreview != enabled)
+        closePreview();
+    m_resultPreview = enabled;
+    m_previewItem = std::move(item);
+    if (enabled)
+        startPreview();
+}
 bool ContentPane::previewShown() const
 {
-    return m_active && m_opened && m_tab == PreviewTab && m_previewArea && m_previewArea->isVisible() && m_previewArea->window()
+    return (m_resultPreview || (m_active && m_opened && m_tab == PreviewTab))
+        && m_previewArea && m_previewArea->isVisible() && m_previewArea->window()
         && m_previewArea->window()->isVisible();
 }
 // The 预览 tab shows what the launcher's own preview would (FilePreview):
@@ -851,6 +861,13 @@ bool ContentPane::previewShown() const
 void ContentPane::startPreview()
 {
     if (!previewShown()) return;
+    if (m_resultPreview) {
+        if (m_filePreview->isOpen())
+            m_filePreview->follow(m_previewItem);
+        else if (m_previewItem)
+            m_filePreview->show(*m_previewItem);
+        return;
+    }
     std::optional<FilePreview::Item> item;
     if (!m_path.isEmpty())
         item = FilePreview::Item {m_path, QFileInfo(m_path).fileName()};
@@ -889,7 +906,7 @@ std::optional<QRect> ContentPane::previewRect() const { return m_filePreview->ha
 
 bool ContentPane::ownsForeground() const
 {
-    return m_active && m_opened && m_tab == PreviewTab && m_filePreview->ownsForeground();
+    return (m_resultPreview || (m_active && m_opened && m_tab == PreviewTab)) && m_filePreview->ownsForeground();
 }
 
 } // namespace ws

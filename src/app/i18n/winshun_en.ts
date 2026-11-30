@@ -2294,6 +2294,10 @@
 <context>
     <name>ContentPaneView</name>
     <message>
+        <source>关闭预览</source>
+        <translation>Close preview</translation>
+    </message>
+    <message>
         <source>本次内容搜索</source>
         <translation>This content search</translation>
     </message>
