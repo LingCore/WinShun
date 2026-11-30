@@ -3,9 +3,9 @@ import QtQuick
 import WinShun
 
 // A plugin of the 插件库 (PluginGallery.list), a tile of the section's grid
-// (TileFlow): its icon, name, version and who made it (plus its installed
-// state); what it does, three lines at most (the whole of it in the tip of
-// the "i" when cut); what is worth reading before installing (not reviewed,
+// (TileFlow): its icon, name, version and who made it, about how many
+// installed it (plus its installed state); what it does, three lines at most
+// (the whole of it in the tip of the "i" when cut); what is worth reading before installing (not reviewed,
 // its interpreter missing, a newer Win顺 needed, more permissions asked, why
 // the last try failed); and along the bottom its 主页, 说明 and 更新内容, and
 // on the right its action: 安装 / 更新到 / 立即更新 / 需要更新 Win顺, plus
@@ -47,6 +47,8 @@ Rectangle {
     required property bool settingsWindow // the installed copy opens its own standalone settings window
     required property string morePermissions // what the list's version asks for besides, named
     required property bool hidden // put away as 不感兴趣 (GitHub #442): on show while typed for, or in the view of those
+    required property string installs // "1,021 次安装", the library's estimate; empty: no count (one that comes with Win顺)
+    required property string installCount // the same number alone, "1,021", by the name
 
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
@@ -72,6 +74,8 @@ Rectangle {
             lines.push(reviewLabel)
         if (author.length > 0)
             lines.push(qsTr("作者：%1").arg(author))
+        if (installs.length > 0)
+            lines.push(qsTr("约 %1（按插件包的下载次数估算）").arg(installs))
         if (keywords.length > 0)
             lines.push(qsTr("关键字：%1").arg(keywords.join("  ")))
         if (needs.length > 0)
@@ -157,18 +161,54 @@ Rectangle {
                 width: parent.width - x - infoDot.width - 8
                 spacing: 2
 
-                Text {
-                    id: nameText
+                Item { // the name, and at its right how many installed it (as an extension list has it)
                     width: parent.width
-                    height: Theme.snapUp(implicitHeight, entry.pixelRatio)
-                    text: entry.name
-                    textFormat: Text.PlainText
-                    color: Theme.text
-                    font.pixelSize: Theme.fontBody
-                    font.weight: Theme.fontStrong
-                    elide: Text.ElideRight
+                    height: nameText.height
+
+                    Text {
+                        id: nameText
+                        width: parent.width - (installsTag.visible ? installsTag.width + 8 : 0)
+                        height: Theme.snapUp(implicitHeight, entry.pixelRatio)
+                        text: entry.name
+                        textFormat: Text.PlainText
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Theme.fontStrong
+                        elide: Text.ElideRight
+                    }
+                    Row {
+                        id: installsTag
+                        visible: entry.installCount.length > 0
+                        anchors.right: parent.right
+                        height: parent.height
+                        spacing: 3
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: entry.installs
+
+                        Glyph { // its container the words' size (an even square), centred on their line
+                            y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
+                            iconName: "download-simple"
+                            size: Theme.fontCaption
+                            color: Theme.faint
+                        }
+                        Text {
+                            objectName: "pluginInstalls-" + entry.pluginId
+                            y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
+                            text: entry.installCount
+                            textFormat: Text.PlainText
+                            color: Theme.faint
+                            font.pixelSize: Theme.fontCaption
+                        }
+                        HoverHandler { id: installsHover }
+                        HoverTip {
+                            target: installsHover.hovered ? installsTag : null
+                            dpr: entry.pixelRatio
+                            maxWidth: 320
+                            text: qsTr("约 %1（按插件包的下载次数估算）").arg(entry.installs)
+                        }
+                    }
                 }
-                Row {
+                Row { // the version and who made it, its state here
                     width: parent.width
                     height: Theme.snapUp(Math.max(metaText.implicitHeight, statusText.visible ? statusText.implicitHeight : 0), entry.pixelRatio)
 

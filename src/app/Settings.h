@@ -785,6 +785,9 @@ struct Settings {
     // GalleryHidden=: the library's plugins put away as 不感兴趣 (GitHub #442), by id;
     // one installed all the same shows as any other.
     QStringList pluginGalleryHidden;
+    // GalleryOrder=: how the library is ordered (its 排序): installs (the
+    // most installed first), newest (the last listed) or updated.
+    QString pluginGalleryOrder = QStringLiteral("installs");
     bool pluginBuiltinsExpanded = false; // BuiltinsExpanded=: keep installed plugins within reach
     int pluginMaxResident = 8; // MaxResident=: resident plugins running at once, the longest unused leaving past it; 0: no limit (GitHub #252)
 

@@ -449,6 +449,19 @@ void PluginSettings::setGalleryHidden(const QStringList& ids)
     m_editor->commit();
 }
 
+const QString& PluginSettings::galleryOrder() const
+{
+    return m_editor->m_settings.pluginGalleryOrder;
+}
+
+void PluginSettings::setGalleryOrder(const QString& order)
+{
+    if (m_editor->m_settings.pluginGalleryOrder == order)
+        return;
+    m_editor->m_settings.pluginGalleryOrder = order;
+    m_editor->commit();
+}
+
 int PluginSettings::residentLimit() const
 {
     return m_editor->m_settings.pluginMaxResident;

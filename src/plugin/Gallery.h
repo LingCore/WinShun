@@ -13,9 +13,11 @@
 #include "Download.h"
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -30,6 +32,14 @@ inline constexpr auto kIndexUrl = u"https://github.com/LingCore/WinShun-plugins/
 inline constexpr auto kRepositoryUrl = u"https://github.com/LingCore/WinShun-plugins";
 inline constexpr qint64 kMaxIndexBytes = 4LL << 20;
 inline constexpr qint64 kMaxPackageBytes = 64LL << 20;
+
+// The kinds of plugin the list sorts its entries into ("categories", one or
+// two each; the repository's tools/registry.py CATEGORIES), in the order the
+// 插件库 offers them to filter by. A kind this Win顺 does not know is left
+// out of an entry: one with none known is among 其他.
+inline constexpr std::array<QStringView, 8> kCategories {
+    u"images", u"ai", u"search", u"files", u"windows", u"system", u"developer", u"productivity"};
+inline constexpr QStringView kOtherCategory = u"other";
 
 // One plugin of the list.
 enum class Review { Unspecified, Official, Reviewed, UnreviewedNative };
@@ -54,6 +64,12 @@ struct Item {
     // What changed in this version (GitHub #337): its release's notes, as
     // Markdown; empty when the list has none.
     Text notes;
+    QStringList categories; // of kCategories, as the list orders them; empty: none this Win顺 knows
+    // About how many times it is installed: the library's estimate from how
+    // often its packages were downloaded (tools/stats.py); -1: not given.
+    qint64 installs = -1;
+    QDateTime added; // when the library first listed it; invalid: not given
+    QDateTime released; // when this version came out; invalid: not given
     qint64 size = 0;
     bool bundled = false; // comes with Win顺 and is updated with it
     Review review = Review::Unspecified;
@@ -96,6 +112,27 @@ constexpr bool listsHidden(bool hidden, bool hiddenOnly, bool filtering)
 {
     return hiddenOnly ? hidden : !hidden || filtering;
 }
+// Whether a plugin of `categories` (an Item's) is listed with the 插件库's
+// category `chosen`: all of them with none chosen (empty), those with no
+// kind known with kOtherCategory.
+bool inCategory(const QStringList& categories, QStringView chosen);
+
+// How the 插件库 is ordered (its 排序): the most installed first, the last
+// listed first, or the last updated first.
+enum class Order { Installs, Newest, Updated };
+std::optional<Order> orderNamed(QStringView name); // "installs", "newest", "updated"
+QString nameOf(Order order);
+// What a plugin is ordered by.
+struct Rank {
+    qint64 installs = -1; // -1: no count (one that comes with Win顺 has none)
+    QDateTime added;
+    QDateTime released;
+    friend bool operator==(const Rank&, const Rank&) = default;
+};
+// Whether a plugin goes before another in `order`. One without the count or
+// the date asked for goes after those with it; a tie is neither (a stable
+// sort keeps such plugins in the order they had: by name).
+bool before(const Rank& a, const Rank& b, Order order);
 // The page of `repo` on GitHub, for a 主页 when the plugin gives none;
 // empty when it is no repository, or the library's own (which holds
 // packages, not their code).

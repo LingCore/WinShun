@@ -235,6 +235,9 @@ public:
     // The library's plugins put away as 不感兴趣 (Settings::pluginGalleryHidden, GitHub #442), for PluginGallery.
     const QStringList& galleryHidden() const;
     void setGalleryHidden(const QStringList& ids);
+    // How the library is ordered (Settings::pluginGalleryOrder), for PluginGallery.
+    const QString& galleryOrder() const;
+    void setGalleryOrder(const QString& order);
     int residentLimit() const;
     void setResidentLimit(int limit);
     QString restrictedNote() const { return m_restrictedNote; }

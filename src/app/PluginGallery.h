@@ -75,7 +75,11 @@ public:
         bool installed = false; // installed locally (user copy or bundled)
         bool pluginEnabled = false; // the installed copy is currently enabled
         bool settingsWindow = false; // the installed copy opens its own standalone settings window
-        QString words; // what the filter looks in: the id, the names, descriptions and keywords, lower-cased
+        QString installs; // "1,021 次安装": about how many times it is installed; empty: no count (one that comes with Win顺)
+        QString installCount; // the number alone, "1,021", as the tile shows it by the name
+        QStringList categories; // the kinds it is listed under (gallery::kCategories)
+        plugin::gallery::Rank rank; // what 排序 orders it by
+        QString words; // what the filter looks in: the id, the names, descriptions, keywords and kinds, lower-cased
         friend bool operator==(const Row&, const Row&) = default;
     };
     enum Role {
@@ -108,6 +112,8 @@ public:
         PluginEnabledRole,
         SettingsWindowRole,
         HiddenRole,
+        InstallsRole,
+        InstallCountRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -115,8 +121,10 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // Rows of the same ids are changed in place (only the roles that
-    // differ announced); others reset the list.
+    // As many rows as before are changed in place, only the roles that
+    // differ announced: the same plugins in another order (排序) rebind the
+    // tiles there are, rather than make them all again. Another number of
+    // rows resets the list.
     void setRows(std::vector<Row> rows);
     void setProgress(const QString& id, double progress); // a download's, often: that row alone
     const std::vector<Row>& rows() const { return m_rows; }
@@ -133,6 +141,13 @@ class PluginGallery : public QObject {
     Q_PROPERTY(int count READ count NOTIFY listChanged FINAL)
     Q_PROPERTY(int shownCount READ shownCount NOTIFY listChanged FINAL) // those that fit the filter
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged FINAL)
+    // The kinds of plugin to list alone: [{key, label}] of those the list's
+    // plugins are of, in gallery::kCategories' order, then 其他 for those of
+    // none; empty when the list names no kinds (an older list).
+    Q_PROPERTY(QVariantList categories READ categories NOTIFY listChanged FINAL)
+    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged FINAL) // the kind listed alone; empty: all
+    // 排序: installs (the most installed first), newest (the last listed) or updated; kept in the settings.
+    Q_PROPERTY(QString order READ order WRITE setOrder NOTIFY orderChanged FINAL)
     // Only the plugins with a newer version (the tray line and the badge lead here).
     Q_PROPERTY(bool updatesOnly READ updatesOnly WRITE setUpdatesOnly NOTIFY updatesOnlyChanged FINAL)
     // 不感兴趣 (GitHub #442): how many the user put away, and the view of those alone, to bring one back.
@@ -164,6 +179,11 @@ public:
     int shownCount() const;
     QString filter() const { return m_filter; }
     void setFilter(const QString& filter);
+    QVariantList categories() const { return m_categories; }
+    QString category() const { return m_category; }
+    void setCategory(const QString& category);
+    QString order() const;
+    void setOrder(const QString& order);
     bool updatesOnly() const { return m_updatesOnly; }
     void setUpdatesOnly(bool on);
     int hiddenCount() const;
@@ -217,6 +237,8 @@ public:
 signals:
     void listChanged();
     void filterChanged();
+    void categoryChanged();
+    void orderChanged();
     void updatesOnlyChanged();
     void hiddenOnlyChanged();
     void activeChanged();
@@ -225,6 +247,7 @@ signals:
 
 private:
     struct Download;
+    static QString categoryLabel(QStringView key); // a kind's name (gallery::kCategories, or 其他)
     void beginInstall(const QString& id, bool enableAfterInstall, bool bulk = false);
     void startFor(const QString& id); // installFor, once the list is here
     void settle(PluginInstalled outcome); // installFor's answer
@@ -252,6 +275,8 @@ private:
     QString m_problem;
     bool m_problemIsConnection = false;
     QString m_filter;
+    QString m_category;
+    QVariantList m_categories;
     bool m_updatesOnly = false;
     bool m_hiddenOnly = false;
     int m_announcedCount = -1; // updateCount() as last announced

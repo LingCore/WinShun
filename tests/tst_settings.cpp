@@ -240,6 +240,37 @@ private slots:
         QVERIFY(emptied.pluginGalleryHidden.isEmpty());
     }
 
+    // The library's 排序: the most installed first unless the user chose
+    // another; a value from elsewhere that is no order goes back to that.
+    void pluginGalleryOrderRoundTrip()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.pluginGalleryOrder, u"installs"_s);
+        settings.pluginGalleryOrder = u"newest"_s;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.pluginGalleryOrder, u"newest"_s);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Plugins/GalleryOrder"_s, u" Updated "_s);
+        }
+        ws::Settings typed;
+        typed.load();
+        QCOMPARE(typed.pluginGalleryOrder, u"updated"_s);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Plugins/GalleryOrder"_s, u"name"_s);
+        }
+        ws::Settings unknown;
+        unknown.load();
+        QCOMPARE(unknown.pluginGalleryOrder, u"installs"_s);
+    }
+
     void startupArgumentsRoundTrip()
     {
         const QStringList original {u"--profile"_s, u"F:\\中文 profile\\"_s, u"--background"_s,
