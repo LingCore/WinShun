@@ -1639,12 +1639,14 @@ bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, con
     check(installedVersion() == u"1.0.0", u"explicit confirmation installs the candidate"_s);
     check(!host.catalog().enabled(u"probe.native"_s), u"installation does not enable or execute the native plugin"_s);
     check(manifest(u"1.1.0"_s), u"prepare an update with identical permissions"_s);
-    request();
-    check(warning->isVisible() && installedVersion() == u"1.0.0", u"same-permission update still requires confirmation"_s);
+    // Confirmed once, when installed: an update is no unreviewed install (as the library asks it).
+    const auto update = [&] { editor->plugins()->installFrom(candidate, u"probe.native"_s, u"Native"_s, false, false); settle(window); };
+    update();
+    check(accept->isVisible() && !warning->isVisible() && installedVersion() == u"1.0.0", u"an update asks to replace, without the unreviewed warning"_s);
     key(card, Qt::Key_Escape);
     settle(window);
     check(installedVersion() == u"1.0.0", u"rejecting an update preserves the old version"_s);
-    request();
+    update();
     QMetaObject::invokeMethod(accept, "clicked");
     settle(window);
     check(installedVersion() == u"1.1.0", u"confirmed update reaches the installed catalog"_s);
@@ -1681,7 +1683,7 @@ bool checkPluginReviewSettings(QQuickWindow* window, SettingsEditor* editor, con
         QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
     auto* model = gallery->list();
     check(model->rowCount() == 1, u"production gallery loads the unreviewed native index entry"_s);
-    check(gallery->updatableCount() == 0, u"unreviewed update is excluded from Update all"_s);
+    check(gallery->updatableCount() == 1, u"an unreviewed native plugin's update is in Update all (confirmed when installed)"_s);
     QVariantMap properties {{u"gallery"_s, QVariant::fromValue(gallery)}};
     const auto roles = model->roleNames();
     for (auto it = roles.begin(); it != roles.end(); ++it)

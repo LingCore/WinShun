@@ -994,11 +994,12 @@ void PluginSettings::setEnabled(const QString& id, bool on)
         return;
     }
     // On: the first time, and whenever a newer version asks for more, the
-    // user sees what it asks for first.
+    // user sees what it asks for first. Not for Win顺's own (the card lists
+    // what they do all the same).
     const PluginConfig* config = settings.plugin(id);
     const QStringList confirmed = config ? config->confirmed : QStringList();
     const QStringList more = plugin::install::unconfirmed(*e->manifest, confirmed);
-    if (confirmed.isEmpty() || !more.isEmpty()) {
+    if (!plugin::officialPluginId(id) && (confirmed.isEmpty() || !more.isEmpty())) {
         QVariantMap info {{u"id"_s, id}, {u"name"_s, e->manifest->name.pick(m_locale)}, {u"version"_s, e->manifest->version},
             {u"author"_s, e->manifest->author}, {u"homepage"_s, e->manifest->homepage},
             {u"source"_s, e->source == plugin::Entry::Source::Bundled ? tr("随 Win顺 安装") : tr("你的插件文件夹")},

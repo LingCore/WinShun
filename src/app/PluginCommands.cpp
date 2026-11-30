@@ -155,7 +155,7 @@ QString PluginCommands::nameOf(const plugin::Entry& entry) const
 
 bool PluginCommands::needsConsent(const plugin::Entry& entry, const QList<PluginConfig>& configs) const
 {
-    if (!entry.manifest)
+    if (!entry.manifest || plugin::officialPluginId(entry.id)) // Win顺's own: nothing to say yes to
         return false;
     const PluginConfig* config = configOf(configs, entry.id);
     const QStringList confirmed = config ? config->confirmed : QStringList();
@@ -372,7 +372,7 @@ void PluginCommands::setSwitch(const QJsonObject& arguments, Done done)
     if (!m_env.askEnable || !m_env.askEnable(id))
         return done(failed(tr("打不开 Win顺 的设置窗口，没法请用户确认 %1 的权限").arg(name)));
     const QJsonObject plugin = describe(id);
-    if (plugin.value(u"state"_s).toString() == u"on") // nothing was asked (its copy to run as administrator is being made)
+    if (plugin.value(u"state"_s).toString() == u"on") // nothing was asked
         return done(finished(tr("已打开 %1").arg(name), {{u"plugin"_s, plugin}}));
     done(asking(tr("Win顺 正在请用户确认 %1 要的权限；用户在 Win顺 的窗口里同意之后它才打开").arg(name), plugin));
 }

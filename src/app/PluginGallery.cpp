@@ -500,7 +500,9 @@ void PluginGallery::rebuild()
                     }
                 }
                 r.morePermissions = added.join(u"、"_s);
-                r.allUpdate = r.staged.isEmpty() && added.isEmpty() && !r.unreviewed;
+                // In 全部更新 unless it asks for more (Win顺's own: whatever
+                // it asks); an unreviewed native one was confirmed when installed.
+                r.allUpdate = r.staged.isEmpty() && (added.isEmpty() || plugin::officialPluginId(item.id));
                 // The same set as the badge's number: asked of the service, which also knows what was refused.
                 r.needsYou = m_updates ? m_updates->waiting(item.id) : r.staged.isEmpty();
             }
@@ -583,11 +585,14 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const gallery::Item* found = m_index.find(id);
     if (!found)
         return;
-    if (bulk && found->needsReviewConsent())
-        return;
     const auto& rows = m_list.rows();
     const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
     if (row == rows.end() || (row->stage != u"install" && row->stage != u"update"))
+        return;
+    // An unreviewed native plugin is confirmed once, when it is installed:
+    // never in bulk then; its updates come as any other's.
+    const bool unreviewed = found->needsReviewConsent() && row->stage == u"install";
+    if (bulk && unreviewed)
         return;
     m_problems.remove(id);
     if (found->size > gallery::kMaxPackageBytes) {
@@ -602,7 +607,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const quint64 generation = ++m_generation;
     rebuild();
     emit stateChanged();
-    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk] {
+    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, unreviewed] {
         // The progress told now and then: a piece of the body each time would flood the page.
         QElapsedTimer sinceTold;
         sinceTold.start();
@@ -623,7 +628,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
         gallery::Fetched fetched = gallery::fetch(item.url, item.size + 1, webFetcher(kPackageTimeoutMs), progress,
             [&](const QByteArray& bytes) { return gallery::check(item, bytes) == gallery::Problem::None; });
         Download d;
-        d.unreviewed = item.needsReviewConsent();
+        d.unreviewed = unreviewed;
         d.enableAfterInstall = enableAfterInstall;
         d.bulk = bulk;
         d.status = fetched.status;

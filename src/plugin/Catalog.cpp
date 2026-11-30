@@ -273,7 +273,7 @@ void Catalog::rebuildIndex()
     m_awaiting.clear();
     if (m_holdToConfirmed) {
         for (const Entry& entry : m_entries) {
-            if (entry.source != Entry::Source::User || !entry.manifest || !m_enabled.contains(entry.id))
+            if (entry.source != Entry::Source::User || officialPluginId(entry.id) || !entry.manifest || !m_enabled.contains(entry.id))
                 continue;
             QStringList more = install::unconfirmed(*entry.manifest, m_confirmed.value(entry.id));
             if (!more.isEmpty())

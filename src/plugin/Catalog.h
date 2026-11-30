@@ -112,7 +112,7 @@ public:
     // newer version put over it) waits for the user's OK: not enabled(),
     // so not started, queried, offered to the AI or heard, and out of the
     // index, until the settings say yes to the new ones too. The bundled
-    // ones come with Win顺 and are trusted as they come. Without the call
+    // ones and Win顺's own (officialPluginId) are trusted as they come. Without the call
     // (tests, wsbench, the preview) nothing waits.
     // Returns who waited until now and no longer does (the user said yes):
     // the caller clears their crash state, as switching them on would.

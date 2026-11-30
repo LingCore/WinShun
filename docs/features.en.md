@@ -108,7 +108,7 @@ install and enable Web search from the plugin library. `zhihu 显卡`, `baidu �
 ## Plugins
 
 - **Read guides in the app**. The plugin card opens bundled documentation inside settings, with scrolling and selectable text. Esc returns to settings.
-- **Review status and consent**. The library shows official, source-reviewed, unreviewed native or unknown status. Unreviewed community native packages require individual consent on installation and every update. View source opens the publisher's page, and declining an update retains the installed version.
+- **Review status and consent**. The library shows official, source-reviewed, unreviewed native or unknown status. Unreviewed community native packages require individual consent once, on installation; their updates come as any other plugin's. View source opens the publisher's page. Win顺's own plugins ask for no consent, on installation or when an update asks for more.
 - **Shared host Qt**. Native MSVC x64 Release plugins can opt into the versioned Qt runtime contract introduced in 0.22.0; since 0.23.0 this includes plugins with the `elevated` permission. See the plugin development documentation for supported modules and deployment requirements.
 - **Report a problem to the author**. Plugins by others are maintained by their authors. A card's "…" menu opens the Issues of the plugin's repository (the one the library lists, otherwise its homepage). A plugin without a homepage gets its listed repository as Homepage.
 - **Resident limit**. At most 8 resident plugins stay running by default; past that the least recently used one exits and starts again when needed. Settings › Plugins › Resident plugins at once offers 4, 8, 16 or no limit.

@@ -249,6 +249,13 @@ struct Manifest {
 // pre-release suffix (-beta) ranks below the plain version. <0, 0, >0.
 int compareVersions(QStringView a, QStringView b);
 bool validPluginId(QStringView id) noexcept; // [a-z0-9._-], 1–64, no leading/trailing dot
+// Win顺's own plugins ("winshun.", a prefix not given out): trusted as they
+// come, as the bundled ones are. Nothing to say yes to when one is turned on,
+// nor when a newer version asks for more.
+inline bool officialPluginId(QStringView id) noexcept
+{
+    return id.startsWith(u"winshun.", Qt::CaseInsensitive);
+}
 // A relative path that stays inside a folder: not absolute, no "..".
 bool insideFolder(QStringView relative) noexcept;
 

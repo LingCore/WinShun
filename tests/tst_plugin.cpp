@@ -3834,12 +3834,13 @@ private slots:
         const auto action = [&] { return up::decide(item, have, policy, history, now).action; };
 
         QVERIFY(action() == up::Action::Install); // 11
+        // An unreviewed native one was confirmed when it was installed: its
+        // updates come as any other's (classified or not).
         item.review = gallery::Review::UnreviewedNative;
-        QVERIFY(action() == up::Action::Ask);
-        QVERIFY(!up::decide(item, have, policy, history, now).needsConsent); // do not announce nonexistent new permissions
+        QVERIFY(action() == up::Action::Install);
         item.review = gallery::Review::Unspecified;
         item.program = Program::Exe;
-        QVERIFY(action() == up::Action::Ask); // old unclassified native entries are conservative too
+        QVERIFY(action() == up::Action::Install);
         item.program.reset();
         QVERIFY(action() == up::Action::Install);
         have.local.userCopy = false; // 1
@@ -3877,6 +3878,10 @@ private slots:
         d = up::decide(item, have, policy, history, now);
         QVERIFY(d.action == up::Action::Ask && !d.needsConsent);
         have.confirmed = {u"ui"_s, u"clipboard:write"_s};
+        item.id = u"winshun.up"_s; // Win顺's own: in, more or not
+        d = up::decide(item, have, policy, history, now);
+        QVERIFY(d.action == up::Action::Install && !d.needsConsent);
+        item.id = u"test.up"_s;
         item.permissions = {u"ui"_s}; // fewer: fine
         QVERIFY(action() == up::Action::Install);
         item.permissions = {u"UI"_s, u"Clipboard:Write"_s}; // the case does not matter
@@ -3974,6 +3979,13 @@ private slots:
         Manifest wider = next;
         wider.permissions.flags |= static_cast<std::uint32_t>(Permission::Processes);
         QVERIFY(!up::review(base, wider, u"test.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        // Win顺's own: whatever it asks for (the rest of the check stays).
+        Manifest ownBase = base;
+        ownBase.id = u"winshun.up"_s;
+        Manifest ownWider = wider;
+        ownWider.id = u"winshun.up"_s;
+        QVERIFY(up::review(ownBase, ownWider, u"winshun.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        QVERIFY(!up::review(ownBase, ownWider, u"winshun.up"_s, u"1.2.0"_s, u"0.12.0"_s, said, true).isEmpty());
     }
 
     void developerCopyDetected()
