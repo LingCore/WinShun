@@ -21,6 +21,7 @@
 #include <cwchar>
 #include <latch>
 #include <memory>
+#include <utility>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -144,6 +145,18 @@ public:
     {
     }
     ~ClipboardLock() { close(); }
+    bool isOpen() const { return m_open; }
+    bool reopenIfCurrent(HWND window, DWORD sequence, HWND owner)
+    {
+        Q_ASSERT(!m_open);
+        if (!sequence || !::OpenClipboard(window))
+            return false;
+        m_open = true;
+        if (::GetClipboardSequenceNumber() == sequence && ::GetClipboardOwner() == owner)
+            return true;
+        close();
+        return false;
+    }
     void close()
     {
         if (std::exchange(m_open, false))
@@ -810,12 +823,16 @@ void ClipboardWatcher::read()
     // must not be mistaken for changes *during* a clipboard read. A changed
     // sequence can also be legitimate delayed rendering; do not discard it.
     const auto finishReading = [&] {
-        if (!diagnostic.contains(u"sequence_after"_s)) {
-            diagnostic[u"sequence_after"_s] = static_cast<qint64>(::GetClipboardSequenceNumber());
-            diagnostic[u"owner_pid_after"_s] = static_cast<qint64>(windowProcess(::GetClipboardOwner()));
-        }
+        const DWORD sequenceAfter = ::GetClipboardSequenceNumber();
+        const HWND ownerAfter = ::GetClipboardOwner();
+        diagnostic[u"sequence_after"_s] = static_cast<qint64>(sequenceAfter);
+        diagnostic[u"owner_pid_after"_s] = static_cast<qint64>(windowProcess(ownerAfter));
+        return std::pair{sequenceAfter, ownerAfter};
     };
-    const auto finished = qScopeGuard(finishReading);
+    const auto finished = qScopeGuard([&] {
+        if (lock.isOpen())
+            finishReading();
+    });
     if (ours) {
         const QByteArray id = readBytes(f.ours, 64);
         diagnostic[u"outcome"_s] = u"own-write"_s;
@@ -852,8 +869,6 @@ void ClipboardWatcher::read()
     diagnostic[u"source_exe"_s] = sourceExe;
 
     ClipCapture capture;
-    QList<QByteArray> encodedImages;
-    QByteArray dib;
     qint64 tooBig = 0;
     const bool hasText = ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE; // or ANSI text, which becomes it
     // A Word document selection can generate hundreds of MiB of RTF for only
@@ -911,38 +926,40 @@ void ClipboardWatcher::read()
     // A picture only when there is no text (or it is an equation): Excel and
     // Word offer a picture of what was copied as well, which they draw only
     // when asked for it.
+    DecodedClipImage picture;
     bool imageTooBig = false;
     if ((capture.text.isEmpty() || !object.isEmpty()) && readRichFormats && tooBig == 0 && options.images) {
+        static const QList<UINT> imageFormats = [] {
+            QList<UINT> ids;
+            for (const ClipImageOffer& offer : clipImageOffers())
+                ids.append(::RegisterClipboardFormatW(qUtf16Printable(offer.name.toString())));
+            return ids << CF_DIBV5 << CF_DIB;
+        }();
         SIZE_T remaining = kMaxImageBytes;
-        for (const ClipImageOffer& offer : clipImageOffers()) {
-            const QString name = offer.name.toString();
-            const UINT format = ::RegisterClipboardFormatW(qUtf16Printable(name));
+        for (auto candidate = imageFormats.cbegin(); candidate != imageFormats.cend(); ++candidate) {
+            const UINT format = *candidate;
             if (!::IsClipboardFormatAvailable(format))
                 continue;
             QByteArray bytes = readBytes(format, remaining, &imageTooBig);
+            if (bytes.isEmpty())
+                continue;
             remaining -= static_cast<SIZE_T>(bytes.size());
-            if (!bytes.isEmpty())
-                encodedImages.append(std::move(bytes));
-        }
-        if (::IsClipboardFormatAvailable(CF_DIBV5))
-            dib = readBytes(CF_DIBV5, remaining, &imageTooBig);
-        if (dib.isEmpty() && ::IsClipboardFormatAvailable(CF_DIB))
-            dib = readBytes(CF_DIB, remaining, &imageTooBig);
-    }
-    finishReading();
-    lock.close(); // the slow part (pictures) without holding the clipboard
-
-    DecodedClipImage picture;
-    for (QByteArray& bytes : encodedImages) {
-        auto candidate = decodeClipImage(std::move(bytes));
-        imageTooBig = imageTooBig || candidate.tooBig;
-        if (!candidate.firstFrame.isNull()) {
-            picture = std::move(candidate);
-            break;
+            // Decode our copy outside the lock. Most copies have several image
+            // formats, and asking for a fallback may make the owner draw it.
+            const auto [imageSequence, imageOwner] = finishReading();
+            lock.close();
+            picture = format == CF_DIBV5 || format == CF_DIB ? encodeClipImage(imageFromDib(bytes))
+                                                            : decodeClipImage(std::move(bytes));
+            imageTooBig = imageTooBig || picture.tooBig;
+            if (!picture.firstFrame.isNull() || remaining == 0 || candidate + 1 == imageFormats.cend()
+                || !lock.reopenIfCurrent(m_window.load(), imageSequence, imageOwner))
+                break;
         }
     }
-    if (picture.firstFrame.isNull() && !dib.isEmpty())
-        picture = encodeClipImage(imageFromDib(dib));
+    if (lock.isOpen()) {
+        finishReading();
+        lock.close();
+    }
     if (!object.isEmpty()) {
         // Listed by the picture it came with, else by its metafile drawn
         // (Word gives an equation no other); pasted from its formats. With
