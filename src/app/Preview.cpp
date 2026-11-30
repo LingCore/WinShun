@@ -10145,7 +10145,109 @@ bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement&
     return ok;
 }
 
-bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QString& galleryImage, bool sizingOnly = false)
+// --clipboard-send --simple-poster: the 0.56.0 poster of 简洁样式, a day's
+// copying as the history keeps it (a chart taken in a screenshot, a formula
+// 公式识别 copied, words, a link, code), the fixture's own rows aside.
+// clipboard-simple-poster.png; the history is left empty and the look off.
+bool saveSimpleLookPoster(ClipStore& store, Clipboard& clipboard, QQuickWindow* window, QQuickItem* page, const QDir& output)
+{
+    const auto png = [](const QImage& image) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        return buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG") ? bytes : QByteArray();
+    };
+    QImage chart(960, 540, QImage::Format_RGB32); // a sales chart as a screenshot would take it
+    chart.fill(Qt::white);
+    {
+        QPainter painter(&chart);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QFont title(u"Microsoft YaHei UI"_s);
+        title.setPixelSize(34);
+        title.setBold(true);
+        painter.setFont(title);
+        painter.setPen(QColor(0x1f, 0x29, 0x37));
+        painter.drawText(QRect(56, 30, 860, 60), Qt::AlignLeft | Qt::AlignVCenter, u"第三季度销售额（万元）"_s);
+        const struct { const char16_t* region; int amount; QColor color; } bars[] {
+            {u"华东", 428, QColor(0x25, 0x63, 0xeb)}, {u"华南", 395, QColor(0x0e, 0xa5, 0xe9)},
+            {u"华北", 312, QColor(0x14, 0xb8, 0xa6)}, {u"西南", 236, QColor(0xf5, 0x9e, 0x0b)}};
+        const int baseline = 450;
+        painter.setPen(QPen(QColor(0xd1, 0xd5, 0xdb), 2));
+        painter.drawLine(56, baseline, 904, baseline);
+        QFont label(u"Microsoft YaHei UI"_s);
+        label.setPixelSize(26);
+        painter.setFont(label);
+        for (int i = 0; i < 4; ++i) {
+            const int x = 96 + i * 208;
+            const int height = bars[i].amount * 300 / 428;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(bars[i].color);
+            painter.drawRoundedRect(QRect(x, baseline - height, 128, height), 8, 8);
+            painter.setPen(QColor(0x37, 0x41, 0x51));
+            painter.drawText(QRect(x - 20, baseline - height - 44, 168, 40), Qt::AlignCenter, QString::number(bars[i].amount));
+            painter.drawText(QRect(x - 20, baseline + 12, 168, 40), Qt::AlignCenter, QString::fromUtf16(bars[i].region));
+        }
+    }
+    QImage formula(390, 126, QImage::Format_RGB32); // 3 times its size, as 公式识别 draws it
+    formula.fill(Qt::white);
+    {
+        QPainter painter(&formula);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        QFont font(u"Cambria Math"_s);
+        font.setPixelSize(60);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(formula.rect(), Qt::AlignCenter, u"a² + b² = c²"_s);
+    }
+    const QByteArray chartPng = png(chart);
+    const QByteArray formulaPng = png(formula);
+    if (chartPng.isEmpty() || formulaPng.isEmpty())
+        return false;
+
+    std::vector<qint64> shown;
+    for (const Clip& clip : store.clips())
+        shown.push_back(clip.id);
+    store.remove(shown);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    qint64 at = now - 600000;
+    std::vector<qint64> ids;
+    const auto add = [&](ClipCapture capture) { ids.push_back(store.add(std::move(capture), at += 60000)); };
+    add({.kind = ClipKind::Text, .text = u"SELECT region, SUM(amount) FROM sales GROUP BY region;"_s, .source = u"记事本"_s});
+    add({.kind = ClipKind::Link, .text = u"https://github.com/LingCore/WinShun"_s, .source = u"浏览器"_s});
+    add({.kind = ClipKind::Image, .imageData = chartPng, .hash = "simple-poster-chart", .width = chart.width(),
+        .height = chart.height(), .source = u"Win顺 截图"_s, .screenshot = true});
+    add({.kind = ClipKind::Text, .text = u"上海市浦东新区张江路 88 号 3 号楼 502 室"_s, .source = u"微信"_s});
+    ClipCapture copied {.kind = ClipKind::Text, .text = u"a^{2} + b^{2} = c^{2}"_s, .width = formula.width(),
+        .height = formula.height(), .source = u"Win顺"_s};
+    copied.look = formulaPng;
+    copied.formula = ClipFormula::Latex;
+    add(std::move(copied));
+    add({.kind = ClipKind::Text,
+        .text = u"会议纪要：周五前确认年度报告，补齐华东、华南两个区的销售图表，下周一上午发给全组，有问题在群里说。"_s,
+        .source = u"记事本"_s});
+    add({.kind = ClipKind::Text, .text = u"收到，我马上处理，稍后给您回复。"_s, .source = u"微信"_s});
+    for (int wait = 0; wait < 100 && std::ranges::any_of(ids, [&](qint64 id) { return store.imagePending(id); }); ++wait)
+        pump(50);
+    clipboard.setSimple(true);
+    clipboard.historyChanged();
+    QMetaObject::invokeMethod(page, "focusSearch");
+    if (auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s))
+        list->setProperty("currentIndex", 0);
+    // The checks before left the pointer over the list: a row under it
+    // would show hovered beside the chosen one.
+    const QPointF away(-50, -50);
+    QMouseEvent leave(QEvent::MouseMove, away, window->mapToGlobal(away), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &leave);
+    settle(window, 3);
+    const bool saved = saveGrab(window, output.filePath(u"clipboard-simple-poster.png"_s));
+    store.remove(ids);
+    clipboard.setSimple(false);
+    clipboard.historyChanged();
+    settle(window);
+    return saved;
+}
+
+bool checkClipboardInteractions(
+    QQmlEngine* engine, const QDir& output, const QString& galleryImage, bool sizingOnly = false, bool simplePoster = false)
 {
     QTemporaryDir temporary;
     ClipStore store(temporary.path());
@@ -10471,6 +10573,8 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
             clipboard.historyChanged();
             QMetaObject::invokeMethod(page, "focusSearch");
             settle(window);
+            if (simplePoster) // the 0.56.0 poster
+                check(saveSimpleLookPoster(store, clipboard, window, page, output), "the simple look's poster did not render");
         }
         // A formula 公式识别 copied (GitHub #514): listed by the formula drawn,
         // the form it was copied in where a text's count of letters is; the
@@ -15644,7 +15748,7 @@ int runResults(const QStringList& args)
     if (args.contains(u"--footer-status"_s))
         return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))
-        return finish(window, checkClipboardInteractions(&engine, out, {}) && saved);
+        return finish(window, checkClipboardInteractions(&engine, out, {}, false, args.contains(u"--simple-poster"_s)) && saved);
     if (args.contains(u"--shortcut-panel"_s))
         return finish(window, checkShortcutPanels(&engine, out) && saved);
     if (args.contains(u"--search-logo"_s)) {
