@@ -2106,6 +2106,25 @@ private slots:
         QVERIFY(f.host->catalog().translators().size() == 2u);
     }
 
+    // #522: the OCR window delegates to the installed translator. A translator
+    // that follows an elevated host used to return the AI/CLI refusal here.
+    void screenshotTranslationWithElevatedHost()
+    {
+        Fixture f([](Host::Options& options) { options.elevatedHost = true; });
+        Spec translator;
+        translator.id = u"test.translator"_s;
+        translator.permissions = {u"elevated"_s};
+        translator.args = {u"--translate"_s};
+        translator.extra = {{u"translate"_s, u"main"_s}};
+        QVERIFY(!f.install(translator).isEmpty());
+        QVERIFY(f.host->runsElevated(translator.id));
+        std::optional<QJsonObject> answer;
+        translateText(*f.host, u"test sentence"_s, [&](QJsonObject result) { answer = std::move(result); });
+        QTRY_VERIFY_WITH_TIMEOUT(answer.has_value(), 10000);
+        QCOMPARE(answer->value(u"state"_s), u"ok"_s);
+        QCOMPARE(answer->value(u"text"_s), u"T:test sentence"_s);
+    }
+
     // GitHub #344: a program's words looked for as paths; the chosen one is %s.
     void zeroCodeSuggest()
     {
