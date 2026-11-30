@@ -1334,12 +1334,22 @@ void Host::statusAction(const QString& pluginId, const QString& actionId)
             if (effect.kind == Effect::Kind::Notify && !effect.text.isEmpty())
                 emit notice(pluginId, effect.text);
             if (effect.kind == Effect::Kind::Open && effect.open.kind == Open::Kind::Url) {
+                // Another plugin's card (statusCards): its own is the one on show.
+                static constexpr QStringView kCard = u"winshun:settings/plugin/";
+                if (effect.open.target.startsWith(kCard, Qt::CaseInsensitive)) {
+                    const QString card = effect.open.target.mid(kCard.size());
+                    if (validPluginId(card) && card != pluginId)
+                        emit statusCard(pluginId, card);
+                    continue;
+                }
                 const QUrl url(effect.open.target, QUrl::StrictMode);
                 if (url.isValid() && (url.scheme() == u"https" || url.scheme() == u"http") && !url.host().isEmpty())
                     emit statusLink(pluginId, url.toString());
             }
             if (effect.kind == Effect::Kind::SetQuery && !effect.text.trimmed().isEmpty())
                 emit statusQuery(pluginId, effect.text);
+            if (effect.kind == Effect::Kind::Copy && !effect.text.isEmpty())
+                emit statusCopy(pluginId, effect.text);
         }
     });
 }
@@ -1661,7 +1671,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     });
     const QJsonObject params {{u"protocolVersion"_s, QString::fromLatin1(kProtocolVersion)}, {u"winshun"_s, m_options.version},
         {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"details"_s, true}, {u"settingsLinks"_s, true},
-                                          {u"statusLinks"_s, true}}},
+                                          {u"statusLinks"_s, true}, {u"statusCards"_s, true}, {u"statusCopy"_s, true}}},
         {u"pluginDir"_s, e->dir}, {u"dataDir"_s, dataDirFor(*e)}, {u"locale"_s, m_options.locale}, {u"theme"_s, m_options.theme},
         {u"appearance"_s, m_options.appearance}, {u"settings"_s, pluginSettings(p.id)}};
     p.initAppearance = m_options.appearance;

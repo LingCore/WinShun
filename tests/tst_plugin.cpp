@@ -3694,16 +3694,28 @@ private slots:
         // A button's link (a key's page, 0.54.0): an http(s) page is opened; a
         // file or Win顺's own address is not a card button's to open. Its
         // setQuery (查看备份, GitHub #502) shows the launcher; one of blanks, not.
+        // Another plugin's card is opened (0.57.0, statusCards: 打开本地模型),
+        // not its own or one that is no plugin's; a copy is copied (statusCopy).
         QStringList links;
         QStringList queries;
+        QStringList cards;
+        QStringList copies;
         QObject::connect(f.host.get(), &Host::statusLink, f.host.get(), [&](const QString&, const QString& url) { links.append(url); });
         QObject::connect(f.host.get(), &Host::statusQuery, f.host.get(), [&](const QString& id, const QString& text) {
             queries.append(id + u'|' + text);
+        });
+        QObject::connect(f.host.get(), &Host::statusCard, f.host.get(), [&](const QString& id, const QString& card) {
+            cards.append(id + u'|' + card);
+        });
+        QObject::connect(f.host.get(), &Host::statusCopy, f.host.get(), [&](const QString& id, const QString& text) {
+            copies.append(id + u'|' + text);
         });
         f.host->statusAction(spec.id, u"page"_s);
         QVERIFY(QTest::qWaitFor([&] { return notices.contains(u"status page"_s); }, 5000));
         QCOMPARE(links, QStringList {u"https://example.invalid/key"_s});
         QCOMPARE(queries, QStringList {spec.id + u"|fake "_s});
+        QCOMPARE(cards, QStringList {spec.id + u"|winshun.localmodel"_s});
+        QCOMPARE(copies, QStringList {spec.id + u"|http://127.0.0.1:39281/v1"_s});
         QCOMPARE(changes, 2); // the same report still
 
         f.host->statusAction(spec.id, u"clear"_s); // an empty text: nothing to show

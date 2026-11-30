@@ -10343,6 +10343,11 @@ void App::createPluginHost()
         if (m_pluginHost && m_pluginHost->catalog().enabled(id))
             showLauncher(text);
     });
+    // 翻译's 打开本地模型: the other card, in the settings window it was
+    // clicked in (the library's entry when that plugin is not installed).
+    connect(m_pluginHost.get(), &plugin::Host::statusCard, this, [this](const QString&, const QString& card) { showPluginSettings(card); });
+    // 本地模型's 复制接口地址: put on the clipboard as a row's Copy is.
+    connect(m_pluginHost.get(), &plugin::Host::statusCopy, this, [](const QString&, const QString& text) { shell::copyText(text); });
     // Its winshun/tool calls: the plugins' own tools, made when first asked.
     plugin::ToolBridge bridge;
     bridge.call = [this](std::uint64_t callId, const QString& client, const QString& tool, const QJsonObject& arguments,

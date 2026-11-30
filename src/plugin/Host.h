@@ -223,7 +223,9 @@ public:
     // among the effects is the footer's (notice()), an `open` of an http or
     // https address is statusLink()'s (a key's page: capability statusLinks,
     // 0.54.0), a `setQuery` statusQuery()'s (查看备份, GitHub #502: the
-    // same capability), the rest are dropped.
+    // same capability), an `open` of "winshun:settings/plugin/<id>"
+    // statusCard()'s and a `copy` statusCopy()'s (0.57.0: statusCards,
+    // statusCopy); the rest are dropped.
     void statusAction(const QString& pluginId, const QString& actionId);
     Runner::TokenSource tokenSource() const { return m_runner ? m_runner->tokenSource() : Runner::TokenSource::None; }
     QJsonObject runnerFacts() const { return m_runner ? m_runner->facts() : QJsonObject(); }
@@ -293,6 +295,14 @@ signals:
     // A status button's `setQuery`: the launcher shown with those words (its
     // own list, the plugin's keyword first), as a notification's click shows it.
     void statusQuery(const QString& pluginId, const QString& text);
+    // A status button's `open` of another plugin's card,
+    // "winshun:settings/plugin/<id>" (capability statusCards): that card in
+    // the settings, or the plugin's entry in the library when it is not
+    // installed (翻译's 打开本地模型).
+    void statusCard(const QString& pluginId, const QString& cardId);
+    // A status button's `copy` (capability statusCopy): the text on the
+    // clipboard (本地模型's 复制接口地址).
+    void statusCopy(const QString& pluginId, const QString& text);
     // winshun/hotkeys: the shortcuts a plugin registers itself; empty when it
     // says so, or its process ended.
     void hotkeysChanged(const QString& pluginId, const QStringList& keys);
