@@ -410,6 +410,34 @@ int runOverlayPixels(const QStringList& args)
                     model->setPanel({{u"mode"_s, mode}, {u"shape"_s, shape}});
                     const qsizetype before = model->document().items.size();
                     mouse(home, QEvent::MouseButtonPress, box.topLeft(), Qt::LeftButton, Qt::LeftButton);
+                    // Pressed, not moved (#520: a large block over the picture at once):
+                    // the selection as it was, but for a few pixels round the press
+                    // and the magnifier beside it.
+                    {
+                        pump(300);
+                        ::DwmFlush();
+                        ::DwmFlush();
+                        QList<QRect> words {QRect(box.topLeft(), QSize(1, 1)).adjusted(-24, -24, 24, 24)};
+                        QList<QQuickItem*> beside;
+                        for (const QString& name : {u"captureToolbar"_s, u"annotateToolHint"_s, u"captureSizeBox"_s})
+                            beside.append(home.overlay->findChild<QQuickItem*>(name));
+                        if (auto* loupe = home.overlay->findChild<QQuickItem*>(u"captureLoupe"_s))
+                            beside.append(loupe->parentItem()); // the magnifier, its lines under the picture
+                        for (QQuickItem* item : std::as_const(beside)) {
+                            if (!item || !item->isVisible())
+                                continue;
+                            const QRectF r = item->mapRectToScene(item->childrenRect().united(QRectF(0, 0, item->width(), item->height())));
+                            words.append(QRectF(r.x() / home.model->scaleX(), r.y() / home.model->scaleY(), r.width() / home.model->scaleX(),
+                                r.height() / home.model->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32));
+                        }
+                        const QImage pressed = grabScreen(home.rect);
+                        const Difference d = compare(pressed, frozen, inner, 1.0, 0, words);
+                        check(d.count == 0, u"%1: pressed, the selection unchanged: %2 px differ%3"_s.arg(what).arg(d.count)
+                                .arg(d.count ? u", at %1,%2 %3x%4"_s.arg(d.box.x()).arg(d.box.y()).arg(d.box.width()).arg(d.box.height())
+                                             : QString()));
+                        if (d.count)
+                            pressed.save(out.filePath(u"redact-%1-%2-pressed.png"_s.arg(mode, shape)));
+                    }
                     for (int step = 1; step <= 8; ++step) {
                         const QPoint at = shape == u"box" ? box.bottomRight()
                                                           : box.topLeft() + (box.bottomRight() - box.topLeft()) * step / 8;

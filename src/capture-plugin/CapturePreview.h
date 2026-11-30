@@ -29,8 +29,10 @@
 //     pixel larger must not cover the monitor next to it. Each monitor's own scale unless --scale.
 //     --redact (#520, #521): on the first selection, a redaction of every kind (马赛克, 模糊,
 //     纯色, 抹平) as a box and as a brush stroke, drawn with the overlay's own mouse handling:
-//     the screen must then be what the capture copies (composed()) in the selection and the
-//     dimmed frozen picture around it, the toolbar's two rows aside.
+//     just pressed, the selection must be the frozen picture still (but for the press, the
+//     magnifier and the toolbar); drawn, the screen must be what the capture copies
+//     (composed()) in the selection and the dimmed frozen picture around it, the toolbar's
+//     two rows aside.
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.

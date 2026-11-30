@@ -5,8 +5,8 @@
 - 原因：智能打码的打码块和点文字行的打码进文档时不带 id（0），按 id 查找的撤销、换样式、删除都把它们当成同一个对象；旧版本存下的编辑图再打开时同样如此。
 - 修复：`AddItems::apply` 给 id 为 0 的对象分配新 id，`AnnotationFormat::parse` 给存档里 id 为 0 的对象补 id（不丢弃）。
 - 测试：`tst_annotate`（`itemsAddedWithoutIdsGetTheirOwn`、`formatGivesIdsToItemsSavedWithout`）、`tst_annotmodel`（`textLineClickHidesTheWordsInEveryKind`）通过。
-- 屏幕核对：`WinShunCapture.exe --preview-capture-tools <dir> --overlay-pixels --redact`，四种打码（框、笔刷）在 100% / 125% 下，屏幕像素与 `composed()` 一致。
-- #520 的“大块白区”：打码按周围像素取样，白底页面上的马赛克、模糊本来就接近白色；另一部分是 #521 的问题。工具条淡出是有意设计。
+- 屏幕核对：`WinShunCapture.exe --preview-capture-tools <dir> --overlay-pixels --redact`，四种打码（框、笔刷）在 100% / 125% 下：刚按下时选区内除按下点、放大镜和工具条外与冻结画面一致；画完后屏幕像素与 `composed()` 一致。
+- #520 的“大块白区”：报告者补充说，选了打码工具、刚按下鼠标还没拖动，白块就出现了。从截图看，白块边缘对齐打码层 256 像素分块，块内是向上错开约 105 像素的画面和下方一片纯色，像是打码层用了一张和屏幕上不同（更早）的画面。本机在 100% / 125% 下按下时选区不变，没有复现，原因未明，已请报告者出现时导出诊断日志。工具条在画的时候淡出是有意设计。
 
 ## #519 长截图黑块
 
