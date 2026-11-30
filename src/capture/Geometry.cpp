@@ -537,6 +537,37 @@ bool pinLetsMouseThrough(bool clickThrough, bool ctrlDown, bool cursorOver, bool
     return clickThrough && !busy && !(ctrlDown && cursorOver);
 }
 
+void PinFrame::paintShadow(QImage& canvas) const
+{
+    const int width = canvas.width();
+    const int height = canvas.height();
+    if (shadow < 1 || width <= 2 * shadow || height <= 2 * shadow)
+        return;
+
+    // Coverage of a blurred straight edge. Multiplying the horizontal and
+    // vertical coverage makes each corner fade on both axes.
+    const auto coverage = [this](int pos, int extent) {
+        const auto edge = [this](int coordinate) {
+            const double t = std::clamp((coordinate + 0.5) / (2 * shadow), 0.0, 1.0);
+            return t * t * (3.0 - 2.0 * t);
+        };
+        return edge(pos) - edge(pos - (extent - 2 * shadow));
+    };
+    std::vector<double> horizontal(width);
+    for (int x = 0; x < width; ++x)
+        horizontal[x] = coverage(x, width);
+    for (int y = 0; y < height; ++y) {
+        auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
+        const double alpha = 116 * coverage(y, height);
+        const int strip = y < shadow || y >= height - shadow ? width : shadow;
+        for (int x = 0; x < strip; ++x)
+            row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
+        if (strip < width)
+            for (int x = width - shadow; x < width; ++x)
+                row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
+    }
+}
+
 PinFrame pinFrame(double dpr)
 {
     if (dpr <= 0)

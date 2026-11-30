@@ -34,6 +34,28 @@ class TestPinWindow : public QObject {
     Q_OBJECT
 
 private slots:
+    void shadowFadesAroundEachCorner()
+    {
+        for (double scale : {1.0, 1.25, 1.5, 1.75}) {
+            const PinFrame frame = pinFrame(scale);
+            const int s = frame.shadow;
+            QImage canvas(QSize(100, 70) + QSize(2 * s, 2 * s), QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::transparent);
+            frame.paintShadow(canvas);
+            const auto alpha = [&](int x, int y) { return qAlpha(canvas.pixel(x, y)); };
+            const int edge = alpha(canvas.width() / 2, s - 1);
+            QVERIFY(edge > 0 && edge < 80);
+            QVERIFY(alpha(s - 1, s - 1) < edge * 3 / 4);
+            QCOMPARE(alpha(0, 0), 0);
+            for (int i = 1; i < s; ++i) {
+                QVERIFY(alpha(i, i) >= alpha(i - 1, i - 1));
+                QCOMPARE(alpha(i, i), alpha(canvas.width() - 1 - i, i));
+                QCOMPARE(alpha(i, i), alpha(i, canvas.height() - 1 - i));
+                QCOMPARE(alpha(i, i), alpha(canvas.width() - 1 - i, canvas.height() - 1 - i));
+            }
+        }
+    }
+
     void textPillFadesOffTheWords()
     {
         QImage image(480, 240, QImage::Format_RGB32);

@@ -144,34 +144,6 @@ QImage readPicture(const QString& path)
     return image;
 }
 
-// A picture for Win顺 to take into the clipboard history: its pixels as they
-// are, behind a small header (no PNG to encode here and decode there). Marked
-// temporary, so Windows keeps it in memory: Win顺 reads and deletes it at once.
-bool writePicture(const QString& path, const QImage& image)
-{
-    const HANDLE file = ::CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), GENERIC_WRITE, 0,
-        nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
-    const QImage pixels = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    const qint32 header[6] {0x474D4957 /* "WIMG" */, 1, pixels.width(), pixels.height(), static_cast<qint32>(pixels.bytesPerLine()),
-        static_cast<qint32>(pixels.format())};
-    DWORD written = 0;
-    bool ok = ::WriteFile(file, header, sizeof header, &written, nullptr) && written == sizeof header;
-    const uchar* bits = pixels.constBits();
-    qsizetype left = pixels.sizeInBytes();
-    while (ok && left > 0) {
-        const DWORD chunk = static_cast<DWORD>(std::min<qsizetype>(left, 64 << 20));
-        ok = ::WriteFile(file, bits, chunk, &written, nullptr) && written == chunk;
-        bits += chunk;
-        left -= chunk;
-    }
-    ::CloseHandle(file);
-    if (!ok)
-        QFile::remove(path);
-    return ok;
-}
-
 QString hotkeyProblem(const QString& hotkey)
 {
     UINT modifiers = 0;
@@ -2625,7 +2597,7 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
     QPointer<CaptureApp> self(this);
     std::thread([self, image, project, copy, screenshot, base, imageOrigin, words] {
         const QString file = base + u".wimg"_s;
-        bool ok = writePicture(file, image);
+        bool ok = capture::writeClipboardImageFile(file, image);
         QString projectFile;
         if (ok && !project.isEmpty()) {
             projectFile = base + u".wsproj"_s;

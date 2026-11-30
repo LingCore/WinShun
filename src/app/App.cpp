@@ -2635,7 +2635,7 @@ namespace {
 constexpr QStringView kScreenshotPlugin = u"winshun.capture";
 
 // A picture the screenshot plugin hands over (clipboard_add_image): its
-// pixels behind a small header (the plugin's writePicture), so neither side
+// pixels behind a small header (writeClipboardImageFile), so neither side
 // encodes a PNG for the other. Null if it is not one.
 QImage readHandedPicture(const QString& path)
 {
