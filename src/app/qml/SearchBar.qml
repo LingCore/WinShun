@@ -36,7 +36,7 @@ Item {
     readonly property bool logoShown: launcher.searchLogo
     readonly property bool menuOpen: headerMenu.item !== null && headerMenu.item.visible
     readonly property bool editMenuOpen: menuOpen && headerMenu.item.key === "edit"
-    enum EditAction { Cut, Copy, Paste, SelectAll }
+    enum EditAction { Cut, Copy, Paste, SelectAll, PickFolder, ClearFolder }
     readonly property string positionAction: panelMode && launcher.logoRightClick === "top" ? "center" : launcher.logoRightClick
     readonly property string positionActionLabel: positionAction === "top" ? qsTr("回到靠上位置")
         : positionAction === "center" ? qsTr("居中")
@@ -74,6 +74,12 @@ Item {
             { separator: true },
             { text: qsTr("全选"), shortcut: "Ctrl+A", action: SearchBar.SelectAll, enabled: input.length > 0 && input.selectedText.length !== input.length }
         ]
+        if (!folderMode && launcher.scope !== Launcher.Apps && launcher.pluginKeyword.length === 0) {
+            items.push({ separator: true },
+                       { text: qsTr("在文件夹中搜索…"), action: SearchBar.PickFolder })
+            if (panelMode && launcher.folderFilter.length > 0)
+                items.push({ text: qsTr("清除文件夹范围"), action: SearchBar.ClearFolder })
+        }
         headerMenu.item.popup(-1, "edit", items, position, false)
     }
     Loader {
@@ -90,6 +96,8 @@ Item {
                     case SearchBar.Copy: if (bar.hasSelection) input.copy(); break
                     case SearchBar.Paste: if (bar.launcher.clipboardHasText()) input.paste(); break
                     case SearchBar.SelectAll: input.selectAll(); break
+                    case SearchBar.PickFolder: bar.launcher.pickFolderFilter(); break
+                    case SearchBar.ClearFolder: bar.launcher.setFolderFilter(""); break
                     }
                     return
                 }

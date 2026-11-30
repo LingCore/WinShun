@@ -7340,10 +7340,131 @@ bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
     return passed;
 }
 
-// #162: actual native hit testing/messages and production QML, isolated from
-// the user's profile. No global mouse or keyboard input is injected.
-bool checkSearchHeader(QQmlEngine* engine, const QDir& output, bool editMenuOnly = false)
+void clickSearchHeaderItem(QQuickWindow* window, QQuickItem* item, Qt::MouseButton button)
 {
+    const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+    const QPointF global = window->mapToGlobal(at);
+    QMouseEvent down(QEvent::MouseButtonPress, at, global, button, button, {});
+    QCoreApplication::sendEvent(window, &down);
+    QMouseEvent up(QEvent::MouseButtonRelease, at, global, button, {}, {});
+    QCoreApplication::sendEvent(window, &up);
+    settle(window);
+}
+
+bool checkSearchFolderMenu(QQuickWindow* window, Launcher& launcher, IndexService& index,
+    const QTemporaryDir& temporary, const QDir& output)
+{
+    const QString folder = QDir::toNativeSeparators(temporary.filePath(u"项目 A"_s));
+    const QString inside = folder + u"\\scope-probe.txt"_s;
+    const QString outside = QDir::toNativeSeparators(temporary.filePath(u"scope-probe.txt"_s));
+    if (!QDir().mkpath(folder) || !QFile(inside).open(QIODevice::WriteOnly) || !QFile(outside).open(QIODevice::WriteOnly))
+        return false;
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const QStringList parts = QDir::toNativeSeparators(temporary.path()).split(u'\\', Qt::SkipEmptyParts);
+        EntryId root = files->addRoot(parts.first().toUtf8().toStdString());
+        for (qsizetype i = 1; i < parts.size(); ++i)
+            root = files->add(root, parts[i].toUtf8().toStdString(), EntryFlag::Directory);
+        const auto child = files->add(root, QFileInfo(folder).fileName().toUtf8().toStdString(), EntryFlag::Directory);
+        files->add(child, "scope-probe.txt", 0);
+        files->add(root, "scope-probe.txt", 0);
+    }
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& name) {
+        say(u"search folder menu: %1: %2"_s.arg(name, okay ? u"passed"_s : u"FAILED"_s));
+        passed = passed && okay;
+    };
+    const auto waitFor = [](auto ready) {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (!ready() && timeout.elapsed() < 3500)
+            pump(20);
+        return ready();
+    };
+    const auto open = [&](bool panel) -> QQuickWindow* {
+        auto* field = visualNamed(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
+        if (!field || !field->isVisible())
+            return nullptr;
+        field->forceActiveFocus();
+        clickSearchHeaderItem(window, field, Qt::RightButton);
+        auto* menu = window->findChild<QQuickWindow*>(panel ? u"panelEditMenu"_s : u"searchEditMenu"_s);
+        return menu && menu->isVisible() ? menu : nullptr;
+    };
+    const auto entry = [](QQuickWindow* menu, int row) {
+        return menu ? visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(row)) : nullptr;
+    };
+    const auto pick = [&](QQuickWindow* menu, bool cancel) {
+        auto* option = entry(menu, 6);
+        if (!option)
+            return false;
+        struct Dialog { HWND owner; HWND handle = nullptr; } dialog {reinterpret_cast<HWND>(window->winId())};
+        const std::wstring target = folder.toStdWString();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        bool navigated = false;
+        bool answered = false;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            ::EnumWindows([](HWND handle, LPARAM arg) -> BOOL {
+                auto& found = *reinterpret_cast<Dialog*>(arg);
+                wchar_t type[16] {};
+                if (::GetWindow(handle, GW_OWNER) != found.owner || !::IsWindowVisible(handle)
+                    || !::GetClassNameW(handle, type, int(std::size(type))) || std::wstring_view(type) != L"#32770")
+                    return TRUE;
+                found.handle = handle;
+                return FALSE;
+            }, reinterpret_cast<LPARAM>(&dialog));
+            if (!dialog.handle)
+                return;
+            if (cancel || elapsed.elapsed() > 6000) {
+                answered = cancel;
+                ::PostMessageW(dialog.handle, WM_CLOSE, 0, 0);
+            } else if (!navigated) {
+                navigated = filedialog::goTo(dialog.handle, target);
+            } else if (filedialog::currentFolder(dialog.handle) == target) {
+                answered = true;
+                ::PostMessageW(dialog.handle, WM_COMMAND, IDOK, 0);
+            }
+        });
+        timer.start(60);
+        clickSearchHeaderItem(menu, option, Qt::LeftButton);
+        return answered;
+    };
+
+    // App::togglePanel supplies this transition in the running application.
+    QObject::connect(&launcher, &Launcher::panelToggleRequested, window, [&launcher] { launcher.setPanel(true); });
+    launcher.setScope(Launcher::Files);
+    launcher.setQuery(u"scope-probe"_s);
+    check(waitFor([&] { return launcher.results()->indexOf(inside) >= 0 && launcher.results()->indexOf(outside) >= 0; }),
+        u"both indexed files match the query"_s);
+    settle(window);
+    auto* menu = open(false);
+    check(menu && entry(menu, 6), u"the compact field menu has a folder picker"_s);
+    check(pick(menu, true) && !launcher.panel() && launcher.folderFilter().isEmpty() && launcher.query() == u"scope-probe",
+        u"cancelling the native picker keeps the compact window and query"_s);
+    check(pick(open(false), false) && launcher.panel() && launcher.folderFilter() == folder && launcher.query() == u"scope-probe",
+        u"choosing a folder expands the panel and keeps the query"_s);
+    check(waitFor([&] { return launcher.results()->indexOf(inside) >= 0 && launcher.results()->indexOf(outside) < 0; }),
+        u"the selected folder restricts actual search results"_s);
+    if (auto* panelMenu = open(true)) {
+        check(saveGrab(panelMenu, output.filePath(u"search-folder-menu.png"_s)), u"render the folder menu"_s);
+        if (auto* clear = entry(panelMenu, 7))
+            clickSearchHeaderItem(panelMenu, clear, Qt::LeftButton);
+    }
+    check(launcher.folderFilter().isEmpty() && waitFor([&] { return launcher.results()->indexOf(outside) >= 0; })
+        && launcher.panel() && launcher.query() == u"scope-probe", u"clearing the folder restores the original results"_s);
+    return passed;
+}
+
+enum class SearchHeaderProbe { Logo, EditMenu, Folder };
+
+// Actual native hit testing/messages and production QML, isolated from the
+// user's profile. No global mouse or keyboard input is injected.
+bool checkSearchHeader(QQmlEngine* engine, const QDir& output, SearchHeaderProbe probe = SearchHeaderProbe::Logo)
+{
+    const bool editMenuOnly = probe == SearchHeaderProbe::EditMenu;
     QClipboard* editClipboard = nullptr;
     if (editMenuOnly) {
         // Do not replace clipboard contents on the user's desktop or in a
@@ -7395,6 +7516,10 @@ bool checkSearchHeader(QQmlEngine* engine, const QDir& output, bool editMenuOnly
     placement.setWindow(window);
     placement.rememberWidth(760, 640);
     showOffScreen(window);
+    if (probe == SearchHeaderProbe::Folder) {
+        placement.placeOn(window->screen());
+        return checkSearchFolderMenu(window, launcher, index, temporary, output);
+    }
     launcher.setQuery(u"Logo 测试"_s);
     launcher.results()->assign({SearchResult{.name = u"Example.txt"_s, .path = u"T:\\Example.txt"_s}}, {});
     int settingsRequests = 0;
@@ -7431,21 +7556,12 @@ bool checkSearchHeader(QQmlEngine* engine, const QDir& output, bool editMenuOnly
         check(logo && field && logo->isVisible(), mode + u"production logo and field are visible"_s);
         if (!logo || !field) continue;
         if (editMenuOnly) {
-            const auto click = [](QQuickWindow* target, QQuickItem* item, Qt::MouseButton button) {
-                const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
-                const QPointF global = target->mapToGlobal(at);
-                QMouseEvent down(QEvent::MouseButtonPress, at, global, button, button, {});
-                QCoreApplication::sendEvent(target, &down);
-                QMouseEvent up(QEvent::MouseButtonRelease, at, global, button, {}, {});
-                QCoreApplication::sendEvent(target, &up);
-                settle(target);
-            };
             launcher.setQuery(u"Logo 测试"_s);
             settle(window);
             editClipboard->clear();
             field->forceActiveFocus();
             QMetaObject::invokeMethod(field, "select", Q_ARG(int, 0), Q_ARG(int, 4));
-            const auto open = [&] { click(window, field, Qt::RightButton); };
+            const auto open = [&] { clickSearchHeaderItem(window, field, Qt::RightButton); };
             open();
             auto* menu = window->findChild<QQuickWindow*>(panel ? u"panelEditMenu"_s : u"searchEditMenu"_s);
             check(menu && menu->isVisible(), mode + u"right click opens the text edit menu"_s);
@@ -7458,7 +7574,7 @@ bool checkSearchHeader(QQmlEngine* engine, const QDir& output, bool editMenuOnly
                 auto* item = entry(row);
                 if (!menu->isVisible() || !item || item->property("disabled").toBool())
                     return false;
-                click(menu, item, Qt::LeftButton);
+                clickSearchHeaderItem(menu, item, Qt::LeftButton);
                 return !menu->isVisible();
             };
             check(field->property("selectedText").toString() == u"Logo", mode + u"right click preserves the selection"_s);
@@ -16299,7 +16415,9 @@ int runResults(const QStringList& args)
     engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
     engine.addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider); // the clipboard rows' pictures
     if (args.contains(u"--search-edit-menu"_s))
-        return checkSearchHeader(&engine, out, true) ? std::min(g_warnings, 100) : 4;
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::EditMenu) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--search-folder-menu"_s))
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::Folder) ? 0 : 4;
     if (args.contains(u"--foreground-memory"_s))
         return checkForegroundMemory(&engine, out, args.contains(u"--require-lazy-panel"_s), args.contains(u"--preload-panel"_s))
             ? std::min(g_warnings, 100) : 4;

@@ -4654,12 +4654,15 @@ void Launcher::pickFolderFilter()
     // (App's activeChanged lets a command of ours keep it, systemCommandRunning).
     const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     m_systemCommand = true;
-    const QString path = shell::pickFolder(owner, tr("选择要在其中搜索的文件夹"));
+    const QString path = shell::pickFolder(owner, tr("选择要在其中搜索的文件夹"), m_folderFilter);
     m_systemCommand = false;
     if (m_window)
         m_window->requestActivate();
-    if (!path.isEmpty())
-        setFolderFilter(path);
+    if (path.isEmpty())
+        return;
+    setFolderFilter(path);
+    if (!m_panel)
+        togglePanel();
 }
 
 void Launcher::clearFilters()

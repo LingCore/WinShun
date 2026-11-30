@@ -5955,6 +5955,14 @@ Send suggestions and problems on our website</translation>
 <context>
     <name>SearchBar</name>
     <message>
+        <source>在文件夹中搜索…</source>
+        <translation>Search in folder…</translation>
+    </message>
+    <message>
+        <source>清除文件夹范围</source>
+        <translation>Clear folder filter</translation>
+    </message>
+    <message>
         <source>剪切</source>
         <translation>Cut</translation>
     </message>
