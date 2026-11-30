@@ -14280,6 +14280,149 @@ bool checkUnindexedDrives(QQmlEngine* qml, const QDir& output)
     return passed;
 }
 
+// --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
+// plugin's function kept in the favorites (局域网传输, the command's own row)
+// came once more each time the window was closed and opened again
+// (feedback 2026-11-30): reopened, the same words are searched again in
+// place, and the plugins' rows on screen were put back among the new ones,
+// though the favorites' come with them. Nothing typed (the tiles) and typed
+// (the favorite promoted), each reopened twice: the favorite there once.
+bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {}; // no local disk: none is read
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+
+    const QString file = QDir::toNativeSeparators(temporary.filePath(u"收藏的文件.txt"_s));
+    {
+        QFile f(file);
+        if (!f.open(QIODevice::WriteOnly) || f.write("kept\n") != 5) return false;
+    }
+    const QString pluginPath = u"winshun-plugin:winshun.localsend/send/#hint"_s;
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    favorites.load();
+    Favorite kept = favoriteForPath(file, false);
+    Favorite plugin {Favorite::Kind::Plugin, pluginPath, u"局域网传输"_s, {}};
+    plugin.pluginItem = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"局域网传输"_s}};
+    if (!favorites.add(kept) || !favorites.add(plugin)) return false;
+    launcher.setFavorites(&favorites);
+    launcher.setStartOptions(5, true);
+    launcher.setFavoriteTiles(true);
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready, int ms = 15000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms) wait(10);
+        return ready();
+    };
+    const auto settled = [&] { return waitFor([&] { return !launcher.searching() && !launcher.stale(); }); };
+    const auto times = [&](const ResultModel& model, const QString& path) {
+        int n = 0;
+        for (int i = 0; i < model.count(); ++i) n += model.at(i) && model.at(i)->path == path;
+        return n;
+    };
+    // Closed and opened again, as the app does it (App::hideLauncher, showLauncher).
+    const auto reopen = [&] {
+        launcher.handleHidden();
+        window->hide();
+        showOffScreen(window);
+        launcher.handleShown();
+        wait(100);
+        return settled();
+    };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"plugin favorite reopen failed: "_s + name);
+    };
+    index.start();
+    check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
+    launcher.setScope(Launcher::All);
+    showOffScreen(window);
+    launcher.handleShown();
+    check(u"first_shown"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }));
+
+    // Nothing typed: the two favorites as tiles, the plugin's once, each time.
+    for (int i = 1; i <= 2; ++i) {
+        const QString at = u"blank_reopen_%1_"_s.arg(i);
+        check(at + u"settled"_s, reopen());
+        report.insert(at + u"tile_rows"_s, launcher.tileRows());
+        report.insert(at + u"plugin_rows"_s, times(*launcher.results(), pluginPath));
+        check(at + u"tiles"_s, launcher.tileRows() == 2 && launcher.favoriteTiles()->count() == 2);
+        check(at + u"plugin_once_in_tiles"_s, times(*launcher.favoriteTiles(), pluginPath) == 1);
+        check(at + u"plugin_once_in_rows"_s, times(*launcher.results(), pluginPath) == 1);
+        check(at + u"file_once"_s, times(*launcher.results(), file) == 1);
+    }
+    check(u"blank_screenshot"_s, saveGrab(window, output.filePath(u"plugin-favorite-reopen.png"_s)));
+
+    // Typed: the favorite found by its name, on top, once, reopened or not.
+    launcher.setQuery(u"局域网"_s);
+    check(u"typed_settled"_s, settled());
+    check(u"typed_listed"_s, times(*launcher.results(), pluginPath) == 1);
+    for (int i = 1; i <= 2; ++i) {
+        const QString at = u"typed_reopen_%1_"_s.arg(i);
+        check(at + u"settled"_s, reopen());
+        report.insert(at + u"plugin_rows"_s, times(*launcher.results(), pluginPath));
+        check(at + u"plugin_once"_s, times(*launcher.results(), pluginPath) == 1);
+    }
+
+    // Taken out of the favorites with nothing typed: its tile goes at once
+    // (the rows refreshed in place keep no plugin favorite of before).
+    launcher.setQuery(QString());
+    check(u"cleared_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }));
+    check(u"removed"_s, favorites.remove(pluginPath));
+    check(u"removed_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 1; }, 3000));
+    report.insert(u"removed_plugin_rows"_s, times(*launcher.results(), pluginPath));
+    check(u"removed_gone"_s, times(*launcher.results(), pluginPath) == 0 && times(*launcher.favoriteTiles(), pluginPath) == 0);
+
+    launcher.handleHidden();
+    window->hide();
+    index.shutdown();
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"plugin-favorite-reopen.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
 // --style-buttons: production controls, process-local input and temporary data.
 // Keeps icon choices distinct from text tabs and an open action marked after hover.
 bool checkStyleButtons(QQmlEngine* engine, const QDir& output)
@@ -15359,6 +15502,10 @@ int runResults(const QStringList& args)
     if (args.contains(u"--unindexed-drives"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--plugin-favorite-reopen"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkPluginFavoriteReopen(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access
