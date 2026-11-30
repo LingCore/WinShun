@@ -1654,8 +1654,14 @@ void IndexService::run(std::stop_token stop, Pass pass)
         std::lock_guard lock(m_journalMutex);
         owed = !m_verifyOwed.empty() || !m_removedExtra.empty();
     }
-    if ((!toSync.empty() || !folderWalks.empty() || owed || scope->supplemental()) && !syncWithDisk(stop, toSync, std::move(folderWalks)))
+    const bool reads = !toSync.empty() || !folderWalks.empty() || owed || scope->supplemental();
+    if (reads && !syncWithDisk(stop, toSync, std::move(folderWalks)))
         return; // stopped
+    // A first build with nothing to read (no disk checked, no chosen folder
+    // on one): built as it is, empty. Else it never says so, and the search
+    // box says 正在建立索引 for good.
+    if (!reads && state() == State::Building)
+        setState(State::Ready);
     for (const std::size_t i : toSync) {
         if (journals[i].journalId != 0)
             startFollowing(i); // replays the changes made while the MFT was read
