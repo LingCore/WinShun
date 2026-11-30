@@ -19,7 +19,6 @@
 #include "KeyChord.h"
 #include "Merge.h"
 #include "ZeroCode.h"
-#include "OpenPolicy.h"
 #include "PathText.h"
 #include "PictureFile.h"
 #include "Query.h"
@@ -567,7 +566,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(&m_results, &ResultModel::selectionChanged, this, syncPane);
     connect(m_contentPane.get(), &ContentPane::openRequested, this, [this](const QString& key, const QString& path, int line) {
         // A plugin's row (GitHub #202): its file, only as its own Enter
-        // would open it (held to the plugin's permissions, OpenPolicy).
+        // would open it (and only while the plugin is on).
         if (plugin::isPluginPath(key)) {
             const int row = m_results.indexOf(key);
             const SearchResult* r = m_results.at(row);
@@ -576,7 +575,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
                 return;
             }
             if (!r || !r->isPlugin() || plugin::rowFile(*r->plugin).compare(path, Qt::CaseInsensitive) != 0
-                || !pluginOpenAllowed(r->plugin->pluginId, plugin::Open {plugin::Open::Kind::Path, path, {}, {}}))
+                || !pluginOpenAllowed(r->plugin->pluginId))
                 return;
         }
         remember(path, m_query);
@@ -8821,16 +8820,9 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
         switch (p.openKind) {
         case PluginRow::OpenKind::Path: {
             // A program with arguments or a working folder is started as
-            // such; anything else opens as the shell would open it. Win顺
-            // carries this out, so a plugin without `processes` may not have
-            // it start a program (pluginOpenAllowed); the launcher stays open
-            // to show the notice.
-            plugin::Open open;
-            open.kind = plugin::Open::Kind::Path;
-            open.target = p.openTarget;
-            open.args = p.openArgs;
-            open.cwd = p.openCwd;
-            if (!pluginOpenAllowed(p.pluginId, open))
+            // such; anything else opens as the shell would open it (the
+            // plugin off: nothing, the launcher stays open to say so).
+            if (!pluginOpenAllowed(p.pluginId))
                 return;
             if (p.openArgs.isEmpty() && p.openCwd.isEmpty())
                 shell::open(p.openTarget, false, reportFailure(result.name));
@@ -8848,10 +8840,7 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
                 emit dismissRequested();
                 return;
             }
-            plugin::Open open;
-            open.kind = plugin::Open::Kind::Url;
-            open.target = p.openTarget;
-            if (!pluginOpenAllowed(p.pluginId, open))
+            if (!pluginOpenAllowed(p.pluginId))
                 return;
             shell::openUrl(p.openTarget);
             emit dismissRequested();
@@ -8943,10 +8932,9 @@ void Launcher::runPluginCommand(const QString& pluginId, const QString& commandI
 }
 
 // Win顺 carries out a plugin's declarative open (an item's default action, or
-// an `open` effect): to a program or a non-web link only when the plugin has
-// `processes` (OpenPolicy). Blocked: don't run it, say so plainly, log the
-// first block of each plugin.
-bool Launcher::pluginOpenAllowed(const QString& pluginId, const plugin::Open& open)
+// an `open` effect), whatever it opens, as its manifest's `processes` is the
+// plugin's word only. Not for a plugin that is off.
+bool Launcher::pluginOpenAllowed(const QString& pluginId)
 {
     // Off, or a newer version waiting for the user's OK on more permissions
     // (Catalog::setConfirmed): its rows still on show open nothing, as its
@@ -8957,23 +8945,12 @@ bool Launcher::pluginOpenAllowed(const QString& pluginId, const plugin::Open& op
                 : tr("“%1”的新版本要更多权限，到设置里同意后才能用").arg(pluginName(pluginId)));
         return false;
     }
-    const plugin::Entry* e = m_plugins ? m_plugins->catalog().find(pluginId) : nullptr;
-    const bool hasProcesses = e && e->manifest && e->manifest->permissions.has(plugin::Permission::Processes);
-    const plugin::OpenRuling ruling = plugin::ruleOpen(open, hasProcesses, plugin::systemProbe());
-    if (ruling.allowed())
-        return true;
-    const QString shown = ruling.target.size() > 60 ? ruling.target.left(57) + QStringLiteral("…") : ruling.target;
-    flash(tr("“%1”没有“启动程序”权限，没能打开 %2").arg(pluginName(pluginId), shown));
-    if (!m_openBlockedLogged.contains(pluginId)) {
-        m_openBlockedLogged.insert(pluginId);
-        qWarning().noquote() << u"[plugin] "_s + pluginId + u" 没有 processes 权限，拦下 open："_s + ruling.target;
-    }
-    return false;
+    return true;
 }
 
 // What a plugin asked for after an action, in its order: hide (the default),
 // keep, setQuery, notify, copy, open, replace (its items as the list), reveal.
-// `pluginId`: whose action it was (onPluginActionDone), for the open policy.
+// `pluginId`: whose action it was (onPluginActionDone): its `open` only while it is on.
 void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Effect>& effects)
 {
     bool hide = false;
@@ -9003,7 +8980,7 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
                 const QString card = settingsCardOf(e.open.target, own);
                 if (!card.isEmpty())
                     emit pluginSettingsRequested(card); // its own card (see performPlugin)
-            } else if (pluginOpenAllowed(pluginId, e.open)) {
+            } else if (pluginOpenAllowed(pluginId)) {
                 if (e.open.kind == plugin::Open::Kind::Url)
                     shell::openUrl(e.open.target);
                 else if (e.open.args.isEmpty() && e.open.cwd.isEmpty())

@@ -1,7 +1,6 @@
 #include "Host.h"
 
 
-#include "OpenPolicy.h"
 #include "Programs.h"
 #include "Session.h"
 #include "ToastPolicy.h"
@@ -1939,21 +1938,6 @@ void Host::onToolCall(const QString& id, const QJsonValue& requestId, const QStr
         p.session->respondError(requestId, kPermissionDenied,
             u"The plugin's manifest does not ask for the '%1' permission, which '%2' needs"_s.arg(permissionName(*needed), tool));
         return;
-    }
-    // open_item opens any path the plugin names, with the user's rights, outside
-    // the sandbox -- the same reach as a declarative `open`. Without `processes`
-    // a plugin may use it for folders and ordinary files, never to start a
-    // program (the same rule as OpenPolicy; show_in_folder only selects, so it
-    // is left alone).
-    if (tool == u"open_item" && e && !e->manifest->permissions.has(Permission::Processes)) {
-        Open open;
-        open.kind = Open::Kind::Path;
-        open.target = arguments.value(u"path"_s).toString();
-        if (!ruleOpen(open, false, systemProbe()).allowed()) {
-            p.session->respondError(requestId, kPermissionDenied,
-                u"The plugin lacks the 'processes' permission, so Win顺 will not open a program for it: "_s + open.target);
-            return;
-        }
     }
     const std::uint64_t callId = m_nextToolCall++;
     p.toolCalls[callId] = 0;

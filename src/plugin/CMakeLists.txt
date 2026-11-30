@@ -40,7 +40,6 @@ qt_add_library(wsplugin STATIC
     Items.cpp Items.h
     Manifest.cpp Manifest.h
     Merge.cpp Merge.h
-    OpenPolicy.cpp OpenPolicy.h
     Programs.cpp Programs.h
     Runner.cpp Runner.h
     Secrets.cpp Secrets.h
@@ -56,5 +55,4 @@ target_include_directories(wsplugin PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_C
 # miniz: archives of plugins (Install.cpp); the Credential Manager keeps
 # their passwords (Secrets.cpp).
 # bcrypt: the plugin list's signature (IndexSignature.cpp).
-# shlwapi: AssocIsDangerous, for the open policy (OpenPolicy.cpp).
 target_link_libraries(wsplugin PUBLIC wscore wsmcp wsmcp_proto PRIVATE miniz advapi32 bcrypt userenv user32 shlwapi shell32 ole32 version)

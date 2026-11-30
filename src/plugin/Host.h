@@ -287,11 +287,10 @@ signals:
     // that do not show or turn words around; no text, the title is the text. `click`: the effects of a click, only those
     // that cannot surprise, one of each (toastClick: its own list, a local
     // file or folder, a copy with clipboard:write; empty: nothing to do),
-    // still to be held to the plugin's permissions like an action's
-    // (OpenPolicy).
+    // carried out while the plugin is on, as an action's are.
     void toastRequested(const QString& pluginId, const QString& title, const QString& text, const ws::plugin::Effects& click);
-    // `pluginId`: whose action it was, so the launcher can hold a plugin-supplied
-    // `open` effect to that plugin's permissions (OpenPolicy), whatever asked.
+    // `pluginId`: whose action it was, so the launcher carries out a
+    // plugin-supplied `open` effect only while that plugin is on, whatever asked.
     void actionDone(std::uint64_t requestId, const QString& pluginId, const ws::plugin::Effects& effects, bool ok, const QString& error);
     void processStarted(const QString& pluginId, quint32 pid);
     void systemSwitchesChanged(const QString& pluginId, const QStringList& ids);

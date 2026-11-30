@@ -351,7 +351,7 @@ C++ SDK 的 `initialized()` 在回答完 `initialize` 后调一次：`eager` 插
   "score": 80,                       // 0–100；推送混排时和应用同一个尺度，没给按 50
   "match": "notepad 记事本",          // 零代码 items 用它筛选；别的插件自己筛
   "autocomplete": "kill notepad",    // Tab 填进输入框
-  "open": {"path": "C:\\…", "args": "…", "cwd": "…"} 或 {"url": "https://…"},   // 声明式默认动作：Win顺 自己打开（普通权限），不往返；url 写 "winshun:settings" 则打开 Win顺 的设置、定位到这个插件的卡片（"还没有填密钥"这类行用），写 "winshun:settings/plugin/<另一个插件的 id>" 则定位到那个插件的卡片、没装时打开插件库里的它（0.49.0 起；`capabilities.settingsLinks` 为 true 时才发，旧版 Win顺 不认识）。没有 processes 权限的插件：path 只能是文件夹或非程序/脚本的文件、url 只能是 http/https/mailto，且不能带 args、cwd；否则不执行，底栏提示（见"权限"）
+  "open": {"path": "C:\\…", "args": "…", "cwd": "…"} 或 {"url": "https://…"},   // 声明式默认动作：Win顺 自己打开（普通权限），不往返；url 写 "winshun:settings" 则打开 Win顺 的设置、定位到这个插件的卡片（"还没有填密钥"这类行用），写 "winshun:settings/plugin/<另一个插件的 id>" 则定位到那个插件的卡片、没装时打开插件库里的它（0.49.0 起；`capabilities.settingsLinks` 为 true 时才发，旧版 Win顺 不认识）。
   "copy": "1234",                    // Ctrl+C 复制什么；没有就 title。open 是一个文件（盘符或 \\服务器\共享 开头的 path，不带 args、cwd，也没有 "details": true）的行，就当那个文件本身：Ctrl+C 复制文件、Ctrl+Shift+C 复制完整路径、能拖出去，动作不到两个时 Ctrl+Enter 打开所在位置；copy 的字（和路径不同时）放进右键菜单的“复制文字”（#448）
   "preview": {"text": "…"},          // 悬停提示
   "actions": [{"id": "kill", "title": "结束", "key": "Enter"}],   // 覆盖命令级的
@@ -440,7 +440,7 @@ manifest 的 `permissions` 是数组：`["processes", "clipboard:read", {"files:
 |---|---|---|---|
 | （总是）不是管理员 | 插件以你的普通权限运行；唯一的例外是下面的 `elevated` | **是** | 令牌去掉 Administrators 组和特权；`normal` 中完整性，`strict` 低完整性；内存上限、作业对象，Win顺 退出时一起结束 |
 | `elevated` | 跟随 Win顺 的管理员权限：Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口（比如以管理员身份运行的文件管理器）。Win顺 不是管理员时，它和别的插件一样用普通权限，**从不为插件弹 UAC**（这时插件卡片上有一行说明和“以管理员身份重新启动”，搜索框里搜“管理员”也有同一项；想每次启动都以管理员身份运行，在“搜索范围 › 磁盘 › 索引方式”里选“管理员直读”） | **是** | 只给自带 exe 的插件（`runtime.program` 是 exe；python、node、pwsh、powershell 的解释器或模块可能在你自己能改的文件夹里），不能和 `sandbox: "strict"` 一起用。从插件自己的文件夹运行；作业、内存上限照旧 |
-| `processes` | 起子进程，或让 Win顺 打开程序 / 非网页链接 | 只在 `strict` 下 | 起子进程：`strict` 没有它时作业 `ActiveProcessLimit = 1`，`CreateProcess` 报 1816；`normal` 照样能起（子进程也在作业里，随插件结束），**只是声明**。没有它时 Win顺 也不替它执行开程序、脚本、非网页 URL 或带 args/cwd 的 `open`（item 和 open 效果、`open_item` 都一样，只能开文件夹、普通文件和 http/https/mailto，拦下时底栏提示）。有它：子进程在作业里，`open` 不受限 |
+| `processes` | 起子进程，或让 Win顺 打开程序 / 非网页链接 | 只在 `strict` 下 | 起子进程：`strict` 没有它时作业 `ActiveProcessLimit = 1`，`CreateProcess` 报 1816；`normal` 照样能起（子进程也在作业里，随插件结束），**只是声明**。Win顺 替插件执行的 `open`（item 和 open 效果、`open_item`）也不按它拦：程序、脚本、任何链接都照常打开（用你的普通权限） |
 | `clipboard:read` / `clipboard:write` | 直接读写剪贴板 | 只在 `strict` 下 | `strict` 没有它时作业的 UI 限制让 `GetClipboardData` 返回空（读到空或抛异常）；`normal` 和别的程序一样能读写，**只是声明** |
 | `ui` | 开自己的窗口、找别的窗口 | 只在 `strict` 下（部分） | `strict` 没有它时作业限制桌面和 USER 句柄，并禁用传统扩展点；有它时保留传统输入法扩展点，其余缓解策略照旧。`normal` 没有这些限制，**只是声明** |
 | `system:settings` | 修改 Windows 用户设置（主题、资源管理器、无线电、音量、保持唤醒） | **否** | 普通用户权限，仅声明；用于系统开关提供者，不授予管理员权限 |

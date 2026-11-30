@@ -668,8 +668,7 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     }
     // The manifest's is any string: 主页 is offered only for an address of
     // the web (openHomepage). Anything else would be started as a program
-    // or a file is (shell::openUrl), which a plugin's own rows may not do
-    // without the processes permission (plugin/OpenPolicy).
+    // or a file is (shell::openUrl), which a button saying 主页 must not do.
     // None given: its repository, as the library lists it.
     const QString repo = m_gallery.repoOf(id);
     c.homepage = readme::webLink(m.homepage) ? m.homepage : plugin::gallery::repositoryAddress(repo);
