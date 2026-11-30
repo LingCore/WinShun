@@ -11,6 +11,10 @@ SettingsSection {
     required property SettingsEditor editor
     readonly property UserAppsSettings apps: editor.userApps
     property string editing: "" // the path of the row whose name is being typed
+    function resetForReopen() {
+        editing = ""
+        appFilter.clear()
+    }
 
     title: qsTr("便携软件与别名")
     glyph: "ph:app-window"
@@ -109,8 +113,17 @@ SettingsSection {
         id: namesRow
 
         property bool showHidden: false
-        readonly property var listedApps: appsSection.apps.items.filter(item => !item.hidden)
-        readonly property var hiddenApps: appsSection.apps.items.filter(item => item.hidden)
+        readonly property string query: appFilter.text.trim().toLowerCase().replace(/\\/g, "/")
+        readonly property var matches: {
+            const all = appsSection.apps.items
+            if (!query.length)
+                return all
+            const contains = value => value.toLowerCase().replace(/\\/g, "/").includes(query)
+            return all.filter(item => contains(item.name) || contains(item.ownName)
+                              || contains(item.where) || contains(item.path))
+        }
+        readonly property var listedApps: matches.filter(item => !item.hidden)
+        readonly property var hiddenApps: matches.filter(item => item.hidden)
         readonly property var displayedApps: showHidden ? hiddenApps : listedApps
 
         title: qsTr("软件和别名")
@@ -122,9 +135,9 @@ SettingsSection {
             if (!hit || !hit.values.length)
                 return
             const names = new Set(hit.values)
-            const matches = item => names.has(item.name)
-            const listedMatch = listedApps.some(matches)
-            const hiddenMatch = hiddenApps.some(matches)
+            appFilter.clear()
+            const listedMatch = listedApps.some(item => names.has(item.name))
+            const hiddenMatch = hiddenApps.some(item => names.has(item.name))
             if (listedMatch !== hiddenMatch)
                 showHidden = hiddenMatch
         }
@@ -147,7 +160,15 @@ SettingsSection {
             FocusRing { host: groups }
         }
 
-        body: Rectangle {
+        body: [InputBox {
+            id: appFilter
+            objectName: "appListFilter"
+            width: parent.width
+            dpr: appsSection.dpr
+            clearable: true
+            placeholder: qsTr("按名称、别名或路径筛选")
+            Accessible.name: placeholder
+        }, Rectangle {
             width: parent.width
             height: emptyList.visible ? Math.max(40, emptyList.implicitHeight + 16) : appList.implicitHeight
             radius: Theme.controlRadius
@@ -161,7 +182,8 @@ SettingsSection {
                 anchors.centerIn: parent
                 width: parent.width - 24
                 horizontalAlignment: Text.AlignHCenter
-                text: namesRow.showHidden ? qsTr("没有已隐藏的应用")
+                text: namesRow.query.length ? qsTr("当前列表没有匹配的应用")
+                      : namesRow.showHidden ? qsTr("没有已隐藏的应用")
                       : namesRow.hiddenApps.length > 0 ? qsTr("应用都在“已隐藏”列表中")
                       : qsTr("添加文件夹后，找到的软件列在这里；设置了别名的软件也在这里")
                 color: Theme.faint
@@ -267,20 +289,21 @@ SettingsSection {
                             maximumLength: 40 // kMaxAppNameLength
                             placeholder: qsTr("不填就用原来的名字（%1）").arg(appRow.modelData.ownName)
                             Accessible.name: qsTr("别名")
-                            property bool dropped: false // Esc: the name stays as it was
-                            onAccepted: appsSection.editing = ""
-                            Keys.onEscapePressed: {
-                                dropped = true
-                                appsSection.editing = ""
-                            }
-                            onInputFocusedChanged: {
-                                if (inputFocused)
+                            property bool pending: false
+                            function finish(save: bool) {
+                                if (!pending)
                                     return
-                                if (!dropped)
-                                    appsSection.apps.setName(appRow.modelData.path, text)
-                                if (appRow.editing)
+                                pending = false // hiding the editor can also deliver focus loss
+                                const path = appRow.modelData.path
+                                const draft = text
+                                if (appsSection.editing === path)
                                     appsSection.editing = ""
+                                if (save)
+                                    appsSection.apps.setName(path, draft)
                             }
+                            onAccepted: finish(true)
+                            Keys.onEscapePressed: finish(false)
+                            onInputFocusedChanged: if (!inputFocused) finish(true)
                         }
                         // In columns, right to left: 隐藏 (portable programs; its room
                         // kept on the others' rows), 改名, 清除别名 (named ones).
@@ -306,10 +329,11 @@ SettingsSection {
                                 implicitHeight: 32
                                 flat: true
                                 text: qsTr("改名")
+                                objectName: "appRename"
                                 onClicked: {
                                     appsSection.editing = appRow.modelData.path
-                                    nameBox.dropped = false
                                     nameBox.text = appRow.modelData.named ? appRow.modelData.name : ""
+                                    nameBox.pending = true
                                     nameBox.takeFocus()
                                 }
                             }
@@ -351,6 +375,6 @@ SettingsSection {
                     }
                 }
             }
-        }
+        }]
     }
 }

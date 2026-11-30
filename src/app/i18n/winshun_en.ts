@@ -11761,6 +11761,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>No hidden apps</translation>
     </message>
     <message>
+        <source>按名称、别名或路径筛选</source>
+        <translation>Filter by name, alias or path</translation>
+    </message>
+    <message>
+        <source>当前列表没有匹配的应用</source>
+        <translation>No matching apps in this list</translation>
+    </message>
+    <message>
         <source>应用都在“已隐藏”列表中</source>
         <translation>All apps are in the Hidden list</translation>
     </message>

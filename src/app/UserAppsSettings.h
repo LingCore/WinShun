@@ -21,7 +21,7 @@ class UserAppsSettings : public QObject {
     // {path (its launch path), name (as shown), ownName, named (the user's
     // name), where (its file, or what it is), icon, portable (one of the
     // folders' or a program file named), hidden, missing (named, not found)}:
-    // the portable programs, then the other apps named, each by name.
+    // the portable programs, then the other apps named, each by original name.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
 
 public:

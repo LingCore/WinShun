@@ -3956,7 +3956,7 @@ Window {
                     host: settingsContext
                     parts: ({ foldersRow: foldersRow, sharesRow: sharesRow, indexAccessRow: indexAccessRow, indexServiceRow: indexServiceRow, nameInput: nameInput, userAppsSection: userAppsSection })
                     onResetForReopen: {
-                        userAppsSection.editing = ""
+                        userAppsSection.resetForReopen()
                         for (const field of [nameInput, typeInput, fileNameInput, shareInput, extensionInput])
                             field.clear()
                         foldersRow.problem = ""

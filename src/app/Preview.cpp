@@ -1617,12 +1617,69 @@ bool previewAppVisibility(QQuickWindow* window, const QDir& out)
         return true;
     };
     const QString namedPath = uR"(D:\PortableApps\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s;
+    const QString original = u"Everything"_s;
+    const QString editPath = uR"(D:\PortableApps\Everything\Everything.exe)"_s;
+    const auto indexOfApp = [&] {
+        auto* row = visualNamed(section, editPath);
+        return row ? row->property("index").toInt() : -1;
+    };
+    const int originalIndex = indexOfApp();
+    auto* filter = visualNamed(section, u"appListFilter"_s);
+    if (!check(filter != nullptr, "list filter missing"))
+        return false;
+    const auto editAlias = [&](const QString& draft, int key) {
+        if (!check(pressAction(editPath, u"appRename"_s), "Rename button missing"))
+            return false;
+        auto* input = window->activeFocusItem();
+        if (!check(input && input->inherits("QQuickTextInput") && input->setProperty("text", draft),
+                "Rename did not focus the input"))
+            return false;
+        if (key == 0) {
+            click(filter, {filter->width() / 2, filter->height() / 2});
+        } else {
+            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window);
+        }
+        return section->property("editing").toString().isEmpty();
+    };
+    const QString newAlias = u"ZZZ 工具"_s;
+    if (!check(editAlias(newAlias, Qt::Key_Return) && shows(newAlias), "Return did not save the alias"))
+        return false;
+    Settings renamed;
+    renamed.load();
+    if (!check(renamed.appNames.contains(AppName {editPath, newAlias}), "Return did not persist the alias")
+        || !check(originalIndex >= 0 && indexOfApp() == originalIndex, "renaming reordered the program")
+        || !check(editAlias(u"Discard me"_s, Qt::Key_Escape) && shows(newAlias), "Escape changed the alias"))
+        return false;
     const QString hiddenPath = uR"(D:\PortableApps\Everything\Everything-uninstall.exe)"_s;
     const auto hiddenCount = [&](int count) {
         return shows(QCoreApplication::translate("UserAppsSection", "已隐藏（%1）").arg(count));
     };
+    const auto filterBy = [&](const QString& query) {
+        filter->setProperty("text", query);
+        settle(window);
+    };
+    filterBy(u"zzz"_s);
+    if (!check(shows(newAlias) && !shows(alias) && hiddenCount(0), "alias filter failed"))
+        return false;
+    filterBy(u"eVeRyThInG"_s);
+    if (!check(shows(newAlias) && hiddenCount(1) && switchTo(1) && shows(hidden) && !shows(missing),
+            "original-name filter or switching lists lost matches"))
+        return false;
+    filterBy(u"portableapps/SYSinternals/"_s);
+    if (!check(hiddenCount(0) && switchTo(0) && shows(u"procexp64"_s) && !shows(newAlias), "path filter failed"))
+        return false;
+    filterBy({});
+    if (!check(editAlias(u"Saved on blur"_s, 0) && shows(u"Saved on blur"_s), "clicking outside did not save the alias")
+        || !check(editAlias({}, Qt::Key_Enter) && shows(original) && indexOfApp() == originalIndex,
+            "keypad Enter did not clear the alias in place"))
+        return false;
     if (!saveGrab(window, out.filePath(u"listed.png"_s)))
         return false;
+    filterBy(u"nothing matches this"_s);
     QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, QVariant(u"scope"_s)),
         Q_ARG(QVariant, QVariant(5)), Q_ARG(QVariant, QVariant(hidden)));
     settle(window);

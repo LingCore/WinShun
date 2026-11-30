@@ -144,7 +144,10 @@ void UserAppsSettings::refresh()
     std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
         if (a.group != b.group)
             return a.group < b.group;
-        return collator.compare(a.item.value(u"name"_s).toString(), b.item.value(u"name"_s).toString()) < 0;
+        const int byOriginal = collator.compare(a.item.value(u"ownName"_s).toString(), b.item.value(u"ownName"_s).toString());
+        if (byOriginal != 0)
+            return byOriginal < 0;
+        return a.item.value(u"path"_s).toString() < b.item.value(u"path"_s).toString();
     });
     QVariantList items;
     items.reserve(static_cast<qsizetype>(rows.size()));
