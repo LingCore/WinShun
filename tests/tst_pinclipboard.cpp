@@ -328,9 +328,20 @@ private slots:
         QVERIFY(watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject()[u"retry"_s].toInt() >= 1);
     }
 
+    void watcherCapturesDelayedUnicodeWithoutExtraRendering_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<bool>("officeFormats");
+        QTest::newRow("plain") << u"延迟渲染：2026年11月2日"_s << false;
+        QTest::newRow("large-document") << QString(64 * 1024 + 1, u'文') << true;
+        QTest::newRow("over-one-million") << QString(1024 * 1024 + 1, u'文') << true;
+    }
+
     void watcherCapturesDelayedUnicodeWithoutExtraRendering()
     {
-        DelayedText offer {unicodeBytes(u"延迟渲染：2026年11月2日"_s)};
+        QFETCH(QString, text);
+        QFETCH(bool, officeFormats);
+        DelayedText offer {unicodeBytes(text)};
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
         WNDCLASSW type {};
         type.lpfnWndProc = &DelayedText::windowProc;
@@ -349,15 +360,24 @@ private slots:
             if (!fulfilled.exchange(true))
                 promise.set_value(std::move(capture));
         }});
-        watcher.setOptions({true, false});
+        watcher.setOptions({true, true});
         QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
-        QVERIFY(::OpenClipboard(window));
-        QVERIFY(::EmptyClipboard());
-        ::SetClipboardData(CF_UNICODETEXT, nullptr);
-        ::SetClipboardData(::RegisterClipboardFormatW(L"PRIVATE_DELAYED_FORMAT_DO_NOT_READ"), nullptr);
-        ::CloseClipboard();
+        {
+            QVERIFY(::OpenClipboard(window));
+            const auto close = qScopeGuard([] { ::CloseClipboard(); });
+            QVERIFY(::EmptyClipboard());
+            ::SetClipboardData(CF_UNICODETEXT, nullptr);
+            if (officeFormats) {
+                for (const auto* name : {L"HTML Format", L"Rich Text Format", L"Object Descriptor", L"Embed Source"}) {
+                    const UINT format = ::RegisterClipboardFormatW(name);
+                    ::SetClipboardData(format, nullptr);
+                    QVERIFY(::IsClipboardFormatAvailable(format));
+                }
+            }
+            ::SetClipboardData(::RegisterClipboardFormatW(L"PRIVATE_DELAYED_FORMAT_DO_NOT_READ"), nullptr);
+        }
         QTRY_VERIFY_WITH_TIMEOUT(captured.wait_for(0ms) == std::future_status::ready, 3000);
-        QCOMPARE(captured.get().text, u"延迟渲染：2026年11月2日"_s);
+        QCOMPARE(captured.get().text, text);
         QCOMPARE(offer.rendered, 1);
         QCOMPARE(offer.unexpectedRenders, 0);
         QTRY_VERIFY_WITH_TIMEOUT(watcher.diagnosticStatus()[u"read_attempts"_s].toInteger() >= 1, 3000);
@@ -369,6 +389,26 @@ private slots:
         QVERIFY(event[u"sequence_after"_s].toInteger() > 0);
         QCOMPARE(event[u"owner_pid_read"_s].toInteger(), ::GetCurrentProcessId());
         QVERIFY(!event[u"foreground_fallback"_s].toBool());
+    }
+
+    void watcherKeepsRichTextAtTheHistoryLimit()
+    {
+        const QString text(64 * 1024, u'文');
+        const QByteArray html("<b>bold</b>");
+        const QByteArray rtf("{\\rtf1\\b bold}");
+        std::promise<ClipCapture> promise;
+        auto captured = promise.get_future();
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) { promise.set_value(std::move(capture)); }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(text)},
+            {::RegisterClipboardFormatW(L"HTML Format"), html + '\0'},
+            {::RegisterClipboardFormatW(L"Rich Text Format"), rtf + '\0'}});
+        QTRY_VERIFY_WITH_TIMEOUT(captured.wait_for(0ms) == std::future_status::ready, 3000);
+        const auto copy = captured.get();
+        QCOMPARE(copy.text, text);
+        QCOMPARE(copy.html, html);
+        QCOMPARE(copy.rtf, rtf);
     }
 
     void bitmapBeforeAnyCapture()

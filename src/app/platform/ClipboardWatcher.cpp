@@ -42,7 +42,9 @@ constexpr UINT kSettleMs = 40; // programs often put their formats up one after 
 // clipboard back about 1.1 s after its Ctrl+C (measured with 11.3).
 constexpr UINT kHoldMs = 1500;
 constexpr qsizetype kMaxText = 2 * 1024 * 1024; // characters: 4 MB, Windows' own limit for its history
-constexpr qsizetype kFormattedUpTo = 1024 * 1024; // characters: longer text keeps no HTML / RTF
+// Word may build a whole second representation on its UI thread when asked
+// for HTML, RTF or an OLE descriptor. The byte limit only applies afterwards.
+constexpr qsizetype kFormattedUpTo = 64 * 1024; // UTF-16 units; longer copies keep just their text
 constexpr SIZE_T kMaxFormatBytes = 16 * 1024 * 1024;
 constexpr qsizetype kMaxObjectBytes = 32 * 1024 * 1024; // an equation's or an object's formats all together
 // Text with a formula or a picture among its words keeps a picture of how it
@@ -852,6 +854,7 @@ void ClipboardWatcher::read()
     QList<QByteArray> encodedImages;
     QByteArray dib;
     qint64 tooBig = 0;
+    bool longText = false;
     const bool hasText = ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE; // or ANSI text, which becomes it
     if (::IsClipboardFormatAvailable(CF_HDROP)) {
         const QStringList files = readFiles();
@@ -864,10 +867,11 @@ void ClipboardWatcher::read()
         QJsonObject metadata;
         QString text = readText(&tooBig, metadata);
         diagnostic[u"unicode_text"_s] = metadata;
+        longText = text.size() > kFormattedUpTo;
         if (!text.trimmed().isEmpty()) {
             capture.kind = kindOfText(text);
             capture.text = std::move(text);
-            if (capture.text.size() <= kFormattedUpTo) {
+            if (!longText) {
                 if (::IsClipboardFormatAvailable(f.html))
                     capture.html = withoutTrailingNuls(readBytes(f.html, kMaxFormatBytes));
                 if (::IsClipboardFormatAvailable(f.rtf))
@@ -880,7 +884,7 @@ void ClipboardWatcher::read()
     // An equation or an embedded object: its own formats too, to paste it
     // back from (pictures are what the history lists it by).
     QList<ClipFormat> object;
-    if (capture.kind != ClipKind::Files && tooBig == 0 && options.images && isObject(f))
+    if (capture.kind != ClipKind::Files && !longText && tooBig == 0 && options.images && isObject(f))
         object = readKeptFormats(objectFormatName);
     // Text with a formula or a picture in it (GitHub #367): what the program
     // draws of it (WPS and Word give a metafile of what was copied, which
@@ -898,7 +902,7 @@ void ClipboardWatcher::read()
     // Word offer a picture of what was copied as well, which they draw only
     // when asked for it.
     bool imageTooBig = false;
-    if ((capture.text.isEmpty() || !object.isEmpty()) && tooBig == 0 && options.images) {
+    if ((capture.text.isEmpty() || !object.isEmpty()) && !longText && tooBig == 0 && options.images) {
         SIZE_T remaining = kMaxImageBytes;
         for (const ClipImageOffer& offer : clipImageOffers()) {
             const QString name = offer.name.toString();
