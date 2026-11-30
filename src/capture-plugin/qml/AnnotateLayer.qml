@@ -81,6 +81,7 @@ Item {
     // left of the toolbar, or past it on the side away from the selection.
     FadeBar {
         id: toolHint
+        objectName: "annotateToolHint"
 
         readonly property bool leftRoom: over.barRect.x - over.hintGap - width >= over.margin
 

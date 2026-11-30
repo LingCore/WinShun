@@ -2271,6 +2271,74 @@ private slots:
         QCOMPARE(cut.doc.items.first().text, a.text);
     }
 
+    // GitHub #521: items added without an id (智能打码's places, a clicked
+    // line of text) each get one of their own, kept through undo and redo.
+    void itemsAddedWithoutIdsGetTheirOwn()
+    {
+        Document doc = emptyDoc(QSize(300, 200), 1.0);
+        addItem(doc, boxItem(Kind::Rect, QRect(5, 5, 20, 20)));
+        QList<Item> places;
+        for (int i = 0; i < 3; ++i) {
+            Item place = boxItem(Kind::Redact, QRect(10, 30 + 40 * i, 100, 20));
+            place.id = 0;
+            place.seq = 0;
+            places.append(place);
+        }
+        const quint32 firstFree = doc.nextId;
+        AddItems add(places);
+        add.apply(doc);
+        QList<quint32> given;
+        for (const Item& item : std::as_const(doc.items)) {
+            if (item.kind == Kind::Redact)
+                given.append(item.id);
+        }
+        QCOMPARE(given, (QList<quint32> {firstFree, firstFree + 1, firstFree + 2}));
+        QCOMPARE(doc.nextId, firstFree + 3);
+        add.revert(doc);
+        QCOMPARE(doc.items.size(), 1);
+        QCOMPARE(doc.nextId, firstFree);
+        add.apply(doc); // a redo: the same ids
+        QCOMPARE(findItem(doc, firstFree + 2)->points, places[2].points);
+        // Each is found by its own id: removing one leaves the others.
+        RemoveItems remove({firstFree + 1});
+        remove.apply(doc);
+        QVERIFY(findItem(doc, firstFree) && !findItem(doc, firstFree + 1) && findItem(doc, firstFree + 2));
+    }
+
+    // GitHub #521: a project saved with redactions without an id (up to
+    // 0.55.0) opens with all of them, each its own id; none is dropped, which
+    // would show what it hid.
+    void formatGivesIdsToItemsSavedWithout()
+    {
+        Document doc = emptyDoc(QSize(300, 200), 1.0);
+        addItem(doc, boxItem(Kind::Redact, QRect(10, 10, 100, 20)));
+        addItem(doc, boxItem(Kind::Redact, QRect(10, 50, 100, 20)));
+        addItem(doc, boxItem(Kind::Redact, QRect(10, 90, 100, 20)));
+        addItem(doc, boxItem(Kind::Rect, QRect(150, 10, 40, 40)));
+        QJsonObject json = toJson(doc);
+        QJsonArray items = json.value(u"items"_s).toArray();
+        const qint64 kept = items[3].toObject().value(u"id"_s).toInteger();
+        for (int i = 0; i < 3; ++i) {
+            QJsonObject o = items[i].toObject();
+            o[u"id"_s] = 0;
+            items[i] = o;
+        }
+        json[u"items"_s] = items;
+        json[u"nextId"_s] = 1;
+        QString error;
+        const std::optional<Document> back = fromJson(QJsonDocument::fromJson(QJsonDocument(json).toJson()).object(), &error);
+        QVERIFY2(back, qPrintable(error));
+        QCOMPARE(back->items.size(), 4);
+        QSet<quint32> ids;
+        for (const Item& item : back->items) {
+            QVERIFY(item.id != 0);
+            ids.insert(item.id);
+            QVERIFY(item.id < back->nextId);
+        }
+        QCOMPARE(ids.size(), 4);
+        QCOMPARE(findItem(*back, quint32(kept))->kind, Kind::Rect);
+    }
+
     // --- redactions -------------------------------------------------------------
 
     void redactionReadsNothingUnder_data()

@@ -11,6 +11,9 @@
 // same properties) must be the overlay as it is. Without --scale each
 // monitor's own scale is used.
 #include "CapturePreview.h"
+#include "Annotation.h"
+#include "AnnotationModel.h"
+#include "AnnotationStyles.h"
 #include "Capture.h"
 #include "CaptureSurfaceMirror.h"
 #include "Geometry.h"
@@ -32,6 +35,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <cwchar>
 #include <functional>
 #include <vector>
@@ -136,14 +140,14 @@ struct Difference {
 // part of each channel the shade lets through), within `tolerance`; those
 // in `skip` (the toolbar, when it has no room outside the selection) aside.
 Difference compare(const QImage& screen, const QImage& picture, const QRect& area, double keep, int tolerance,
-    const QRect& skip = {})
+    const QList<QRect>& skip = {})
 {
     Difference d;
     for (int y = area.top(); y <= area.bottom(); ++y) {
         const auto* seen = reinterpret_cast<const QRgb*>(screen.constScanLine(y));
         const auto* frozen = reinterpret_cast<const QRgb*>(picture.constScanLine(y));
         for (int x = area.left(); x <= area.right(); ++x) {
-            if (skip.contains(x, y))
+            if (std::ranges::any_of(skip, [x, y](const QRect& r) { return r.contains(x, y); }))
                 continue;
             const QRgb a = seen[x];
             const QRgb b = frozen[x];
@@ -164,6 +168,7 @@ int runOverlayPixels(const QStringList& args)
     using namespace capture;
     const QDir out(args.value(args.indexOf(u"--preview-capture-tools"_s) + 1));
     QDir().mkpath(out.path());
+    const bool redact = args.contains(u"--redact"_s);
     const auto pump = [](int ms) {
         QElapsedTimer clock;
         clock.start();
@@ -315,7 +320,7 @@ int runOverlayPixels(const QStringList& args)
                 check(false, u"%1: a frozen picture of the monitor's size"_s.arg(where));
                 continue;
             }
-            const Difference covered = compare(frozen, m.noise, all, 1.0, 0, cursorIndicator(m.rect));
+            const Difference covered = compare(frozen, m.noise, all, 1.0, 0, {cursorIndicator(m.rect)});
             check(covered.count == 0, u"%1: the frozen picture is the noise as shown%2"_s.arg(where,
                 covered.count ? u" (%1 px not, at %2,%3 %4x%5)"_s.arg(covered.count).arg(covered.box.x()).arg(covered.box.y())
                                     .arg(covered.box.width()).arg(covered.box.height())
@@ -354,7 +359,7 @@ int runOverlayPixels(const QStringList& args)
                     r.height() / m.model->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32);
             }
             const auto report = [&](const QRect& area, double dim, int tolerance, const QString& what) {
-                const Difference d = compare(seen, frozen, area, dim, tolerance, toolbar);
+                const Difference d = compare(seen, frozen, area, dim, tolerance, {toolbar});
                 check(d.count == 0, u"%1: %2: %3 of %4 px differ%5"_s.arg(where, what).arg(d.count)
                         .arg(qint64(area.width()) * area.height())
                         .arg(d.count ? u", at %1,%2 %3x%4"_s.arg(d.box.x()).arg(d.box.y()).arg(d.box.width()).arg(d.box.height()) : QString()));
@@ -377,6 +382,131 @@ int runOverlayPixels(const QStringList& args)
                 seen.save(out.filePath(u"overlay-pixels-%1-%2-screen.png"_s.arg(round).arg(i)));
                 frozen.save(out.filePath(u"overlay-pixels-%1-%2-frozen.png"_s.arg(round).arg(i)));
             }
+        }
+        // Redactions over the selection (#520, #521): each kind as a box and
+        // as a brush stroke, through the overlay's own mouse handling, each
+        // undone before the next. The selection must show what the capture
+        // copies, the rest of the monitor the dimmed frozen picture: a tile
+        // of the annotations shown away from its place, or a kind not drawn
+        // on the screen, differs.
+        if (redact && round == 1) {
+            AnnotationModel* model = session->annotation();
+            const auto toolIndex = [](annot::Kind kind) {
+                for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+                    if (annot::tools()[i].kind == kind)
+                        return int(i);
+                }
+                return -1;
+            };
+            const QImage frozen = home.model->image().convertToFormat(QImage::Format_RGB32);
+            const QRect area = home.model->annotationArea(); // the annotations' picture, in this monitor's pixels
+            const QRect inner = selection.adjusted(12, 12, -12, -12); // not its border and handles
+            const QRect frame = selection.adjusted(-12, -12, 12, 12);
+            const QRect box = spanRect({w * 3 / 8, h * 3 / 8}, {w * 5 / 8 - 1, h * 5 / 8 - 1});
+            for (const QString& shape : {u"box"_s, u"brush"_s}) {
+                for (const QString& mode : {u"mosaic"_s, u"blur"_s, u"solid"_s, u"smooth"_s}) {
+                    const QString what = u"round %1: a %2 redaction as a %3"_s.arg(round).arg(mode, shape);
+                    model->setTool(toolIndex(annot::Kind::Redact));
+                    model->setPanel({{u"mode"_s, mode}, {u"shape"_s, shape}});
+                    const qsizetype before = model->document().items.size();
+                    mouse(home, QEvent::MouseButtonPress, box.topLeft(), Qt::LeftButton, Qt::LeftButton);
+                    // Pressed, not moved (#520: a large block over the picture at once):
+                    // the selection as it was, but for a few pixels round the press
+                    // and the magnifier beside it.
+                    {
+                        pump(300);
+                        ::DwmFlush();
+                        ::DwmFlush();
+                        QList<QRect> words {QRect(box.topLeft(), QSize(1, 1)).adjusted(-24, -24, 24, 24)};
+                        QList<QQuickItem*> beside;
+                        for (const QString& name : {u"captureToolbar"_s, u"annotateToolHint"_s, u"captureSizeBox"_s})
+                            beside.append(home.overlay->findChild<QQuickItem*>(name));
+                        if (auto* loupe = home.overlay->findChild<QQuickItem*>(u"captureLoupe"_s))
+                            beside.append(loupe->parentItem()); // the magnifier, its lines under the picture
+                        for (QQuickItem* item : std::as_const(beside)) {
+                            if (!item || !item->isVisible())
+                                continue;
+                            const QRectF r = item->mapRectToScene(item->childrenRect().united(QRectF(0, 0, item->width(), item->height())));
+                            words.append(QRectF(r.x() / home.model->scaleX(), r.y() / home.model->scaleY(), r.width() / home.model->scaleX(),
+                                r.height() / home.model->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32));
+                        }
+                        const QImage pressed = grabScreen(home.rect);
+                        const Difference d = compare(pressed, frozen, inner, 1.0, 0, words);
+                        check(d.count == 0, u"%1: pressed, the selection unchanged: %2 px differ%3"_s.arg(what).arg(d.count)
+                                .arg(d.count ? u", at %1,%2 %3x%4"_s.arg(d.box.x()).arg(d.box.y()).arg(d.box.width()).arg(d.box.height())
+                                             : QString()));
+                        if (d.count)
+                            pressed.save(out.filePath(u"redact-%1-%2-pressed.png"_s.arg(mode, shape)));
+                    }
+                    for (int step = 1; step <= 8; ++step) {
+                        const QPoint at = shape == u"box" ? box.bottomRight()
+                                                          : box.topLeft() + (box.bottomRight() - box.topLeft()) * step / 8;
+                        mouse(home, QEvent::MouseMove, at, Qt::NoButton, Qt::LeftButton);
+                    }
+                    mouse(home, QEvent::MouseButtonRelease, box.bottomRight(), Qt::LeftButton, Qt::NoButton);
+                    // Let go of (no outline, no handles), the pointer away from it.
+                    model->setTool(toolIndex(annot::Kind::Rect));
+                    mouse(home, QEvent::MouseMove, QPoint(w / 16, h / 16), Qt::NoButton, Qt::NoButton);
+                    pump(400);
+                    ::DwmFlush();
+                    ::DwmFlush();
+                    const bool drawn = model->document().items.size() == before + 1
+                        && model->document().items.last().kind == annot::Kind::Redact
+                        && annot::redactModeName(model->document().items.last().style.redact) == mode;
+                    check(drawn, u"%1: drawn as asked"_s.arg(what));
+                    const QImage composed = model->composed().convertToFormat(QImage::Format_RGB32);
+                    const QRect crop = model->cropRect().translated(area.topLeft());
+                    if (!drawn || crop != selection || composed.size() != selection.size()) {
+                        check(false, u"%1: the copy is the selection (%2x%3 at %4,%5)"_s.arg(what).arg(composed.width())
+                                .arg(composed.height()).arg(crop.x()).arg(crop.y()));
+                        model->undo();
+                        continue;
+                    }
+                    // The whole monitor as it must look: the copy in the selection, the frozen picture (dimmed by compare) around it.
+                    QImage expected = frozen.copy();
+                    for (int y = 0; y < composed.height(); ++y)
+                        std::memcpy(expected.scanLine(selection.y() + y) + selection.x() * 4, composed.constScanLine(y),
+                            std::size_t(composed.width()) * 4);
+                    // The toolbar's two rows, the hint beside them and the size label: words, not the picture.
+                    QList<QRect> toolbar;
+                    for (const QString& name : {u"captureToolbar"_s, u"annotateToolHint"_s, u"captureSizeBox"_s}) {
+                        auto* item = home.overlay->findChild<QQuickItem*>(name);
+                        if (!item || !item->isVisible())
+                            continue;
+                        const QRectF r = item->mapRectToScene(item->childrenRect().united(QRectF(0, 0, item->width(), item->height())));
+                        toolbar.append(QRectF(r.x() / home.model->scaleX(), r.y() / home.model->scaleY(), r.width() / home.model->scaleX(),
+                            r.height() / home.model->scaleY()).toAlignedRect().adjusted(-32, -32, 32, 32));
+                    }
+                    const QImage seen = grabScreen(home.rect);
+                    const Difference inside = compare(seen, expected, inner, 1.0, 0, toolbar);
+                    Difference outside;
+                    const QRect all(QPoint(), home.rect.size());
+                    for (const QRect& band : {QRect(QPoint(0, 0), QPoint(all.right(), frame.top() - 1)),
+                             QRect(QPoint(0, frame.bottom() + 1), all.bottomRight()),
+                             QRect(QPoint(0, frame.top()), QPoint(frame.left() - 1, frame.bottom())),
+                             QRect(QPoint(frame.right() + 1, frame.top()), QPoint(all.right(), frame.bottom()))}) {
+                        const Difference d = compare(seen, expected, band & all, keep, 2, toolbar);
+                        outside.count += d.count;
+                        outside.box |= d.box;
+                    }
+                    const auto said = [](const Difference& d) {
+                        return d.count ? u"%1 px differ, at %2,%3 %4x%5"_s.arg(d.count).arg(d.box.x()).arg(d.box.y())
+                                             .arg(d.box.width()).arg(d.box.height())
+                                       : u"0 px differ"_s;
+                    };
+                    check(inside.count == 0, u"%1: the selection shows what is copied: %2"_s.arg(what, said(inside)));
+                    check(outside.count == 0, u"%1: around it the frozen picture, dimmed: %2"_s.arg(what, said(outside)));
+                    if (inside.count || outside.count) {
+                        const QString name = u"redact-%1-%2"_s.arg(mode, shape);
+                        seen.save(out.filePath(name + u"-screen.png"_s));
+                        expected.save(out.filePath(name + u"-expected.png"_s));
+                    }
+                    model->undo();
+                }
+            }
+            model->setTool(-1);
+            mouse(home, QEvent::MouseMove, QPoint(w / 16, h / 16), Qt::NoButton, Qt::NoButton);
+            pump(200);
         }
         // Over a full-screen Store app the service shows each overlay through
         // a DWM thumbnail in a window of its own (CaptureSurface): with the

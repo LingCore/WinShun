@@ -4,7 +4,7 @@
 #include "CaptureExclusion.h"
 #include "CaptureSession.h" // kLongMinimum
 #include "DiagnosticLog.h"
-#include "Geometry.h" // placeBeside
+#include "Geometry.h" // placeLongCapturePanel, placeBeside
 #include "Grabber.h"
 #include "ScrollAutoEngine.h"
 #include "ScrollDiagnostics.h"
@@ -49,6 +49,7 @@ namespace {
 constexpr int kManualWaitMs = 40; // responsive manual polling / stop checks
 constexpr int kFinishDrainMs = 220; // drain any final compositor frame on Finish
 constexpr int kFinishQuietMs = 60;
+constexpr int kPanelLateMs = 250; // the panel at the latest, when the first frame is slow to come
 constexpr int kLostShownMs = 450; // by hand: "lost" only when it lasts (a fling's frames come apart)
 constexpr int kWatchdogMs = 5000;
 constexpr int kPreviewEveryMs = 60; // ~16 fps live preview while actively growing
@@ -63,6 +64,15 @@ const wchar_t* const kBorderClass = L"WinShunLongCaptureEdge";
 QRect toRect(const RECT& r)
 {
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
+// Whether a window of ours stands over the region's top quarter: the panel
+// placed inside the region (placeLongCapturePanel). One beside the region or
+// lower down does not count.
+bool overTheTop(const std::vector<QRect>& own, const QRect& region)
+{
+    const QRect top(region.topLeft(), QSize(region.width(), std::max(1, region.height() / 4)));
+    return std::ranges::any_of(own, [&](const QRect& window) { return window.intersects(top); });
 }
 
 QScreen* screenOf(HMONITOR monitor)
@@ -465,7 +475,7 @@ void LongCapture::placePanel(const QRect& region, HMONITOR monitor)
     const int border = std::max(1, qRound(ratio)) + 1;
     const QRect bounds = work.adjusted(gap, gap, -gap, -gap);
     const QRect anchor = region.adjusted(-border, -border, border, border);
-    const QPoint at = placeToolbar(anchor, box, bounds, gap).topLeft;
+    const QPoint at = placeLongCapturePanel(anchor, box, bounds, gap);
     const auto place = [&](QQuickWindow* window, QPoint position) {
         window->setScreen(screen);
         window->setPosition(screen->geometry().topLeft() + (position - toRect(info.rcMonitor).topLeft()) / ratio);
@@ -540,11 +550,11 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
         m_border = std::make_unique<Border>(this);
     m_border->show(region, toRect(info.rcMonitor), dpr, window->property("edgeColor").value<QColor>());
     placePanel(region, monitor);
-    window->show();
-    updateExclusion();
-    // Explicitly raise the control strip without taking the target's focus.
-    ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Shown once the engine has the first frame (showPanel), at the latest
+    // after kPanelLateMs: that frame, the top of every result and the whole
+    // of one that never scrolls, has nothing of ours in it, however the
+    // system draws a window left out of pictures (GitHub #519: black).
+    QTimer::singleShot(kPanelLateMs, this, &LongCapture::showPanel);
     hotkeys(true);
     qInfo().noquote() << u"Long screenshot: %1x%2 at %3,%4, auto-scroll %5"_s.arg(region.width())
                              .arg(region.height())
@@ -564,6 +574,17 @@ void LongCapture::start(const QRect& wanted, HMONITOR monitor, double dpr)
             QMetaObject::invokeMethod(this, [this] { ended(QImage(), u"failed"_s); }, Qt::QueuedConnection);
         }
     });
+}
+
+void LongCapture::showPanel()
+{
+    if (!m_run || m_run->stop || !m_panel || m_panel->isVisible())
+        return;
+    m_panel->show();
+    updateExclusion();
+    // Raised without taking the target's focus.
+    ::SetWindowPos(reinterpret_cast<HWND>(m_panel->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 // WINSHUN_SCROLL_DUMP: the panel as it was at the end (no screenshot shows it).
@@ -722,6 +743,10 @@ void LongCapture::engine(Run& r)
         const bool elevated = input->content() && integrity::higherThanOurs(input->content());
         const bool pageScrollWheel = ScrollInput::pageScrollWheel();
         quint64 ownRectsSeq = 0;
+        // Kept for the run: the panel hides at 完成, and the top quarter it
+        // stood in (its shadow too) stays the first frame's
+        // (ScrollStitcher::setCoveredTop).
+        bool coveredTop = false;
         const auto syncOwnRects = [&] {
             std::vector<QRect> rects;
             bool changed = false;
@@ -733,8 +758,10 @@ void LongCapture::engine(Run& r)
                     changed = true;
                 }
             }
-            if (changed)
+            if (changed) {
+                coveredTop = coveredTop || overTheTop(rects, r.region);
                 input->setOwnRects(std::move(rects));
+            }
         };
         syncOwnRects();
 
@@ -956,6 +983,7 @@ void LongCapture::engine(Run& r)
             log(u"no first frame"_s);
         } else {
             stitch(first, std::nullopt, false);
+            QMetaObject::invokeMethod(this, &LongCapture::showPanel, Qt::QueuedConnection);
             bool autoActive = false;
             if (r.autoScroll && !elevated) {
                 autoEngine.begin(clock.elapsed(), manualDirection);
@@ -965,10 +993,11 @@ void LongCapture::engine(Run& r)
 
             qint64 lostSince = -1;
             bool watchdog = false;
+            bool atEnd = false; // auto-scroll's end, finished as 完成 is
             std::optional<std::pair<ScrollMethod, int>> lastTransientScroll;
             for (;;) {
                 if (r.stop) {
-                    how = r.stop == 1 ? u"finished"_s : u"cancelled"_s;
+                    how = r.stop == 2 ? u"cancelled"_s : atEnd ? u"at the end"_s : u"finished"_s;
                     break;
                 }
                 if (stitcher->full()) {
@@ -977,6 +1006,8 @@ void LongCapture::engine(Run& r)
                 }
 
                 syncOwnRects();
+                // Sideways the top is no end of the page.
+                stitcher->setCoveredTop(coveredTop && !sideways ? stitcher->frameSize().height() / 4 : 0);
                 autoEngine.setSpeed(toScrollSpeed(Speed(r.speed.load())));
 
                 if (r.turned.exchange(false) && r.horizontal != sideways) {
@@ -1150,8 +1181,15 @@ void LongCapture::engine(Run& r)
 
                 case ScrollAutoEngine::CommandKind::FinishAtEnd: {
                     input->releaseParkedCursor(true);
-                    how = u"at the end"_s;
-                    goto finishedLoop;
+                    // As 完成: the panel goes at once, and the frames after it
+                    // (drained below) give the end without it.
+                    if (!atEnd) {
+                        atEnd = true;
+                        log(u"auto-scroll reached the end"_s);
+                        QMetaObject::invokeMethod(this, &LongCapture::finish, Qt::QueuedConnection);
+                    }
+                    pause(20);
+                    break;
                 }
 
                 case ScrollAutoEngine::CommandKind::YieldToManual: {
@@ -1171,7 +1209,6 @@ void LongCapture::engine(Run& r)
                 }
                 }
             }
-        finishedLoop:;
         }
 
         input->releaseParkedCursor(true);
@@ -1179,16 +1216,22 @@ void LongCapture::engine(Run& r)
         // Finish can arrive while WGC or a smooth scroll still has the final
         // changed frame in flight. Drain it before exporting; cancellation
         // never waits for or exports these frames.
+        // The panel is gone by then: a frame that changes where it stood
+        // without moving shows that it was in the frames (GitHub #519), and
+        // gives the end without it.
         if (r.stop == 1 && stitcher->frames() > 0 && !stitcher->full()) {
             const qint64 finishAt = clock.elapsed();
+            int drained = 0;
             while (r.stop != 2 && clock.elapsed() - finishAt < kFinishDrainMs) {
                 const QImage last = grabber.changed(kFinishQuietMs);
                 if (last.isNull())
                     break;
+                ++drained;
                 stitch(last, std::nullopt, false);
                 if (stitcher->full())
                     break;
             }
+            log(u"after the panel went: %1 frame(s) changed"_s.arg(drained));
         }
         // The picture, then the memory back (the stream and UI Automation go with this scope).
         if (r.stop != 2 && stitcher->height() > 0)

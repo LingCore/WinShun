@@ -415,7 +415,10 @@ int runPlugins(const QStringList& args)
         const QJsonObject command {{u"id"_s, u"main"_s}, {u"title"_s, u"翻译"_s}, {u"keyword"_s, QJsonArray {u"tr"_s, u"fy"_s}},
             {u"run"_s, QJsonObject {{u"url"_s, u"https://example.com/?q=%s"_s}}}};
         const QJsonObject plugin {{u"manifest"_s, 1}, {u"id"_s, wordsPlugin}, {u"version"_s, u"1.0.0"_s},
-            {u"name"_s, QJsonObject {{u"zh"_s, u"翻译"_s}, {u"en"_s, u"Translate"_s}}}, {u"commands"_s, QJsonArray {command}}};
+            {u"name"_s, QJsonObject {{u"zh"_s, u"翻译"_s}, {u"en"_s, u"Translate"_s}}}, {u"commands"_s, QJsonArray {command}},
+            // A shortcut the plugin holds itself (register_hotkeys, as 窗口置顶's).
+            {u"settings"_s, QJsonArray {QJsonObject {{u"key"_s, u"pin"_s}, {u"type"_s, u"hotkey"_s}, {u"title"_s, u"置顶快捷键"_s},
+                {u"hint"_s, u"按下后置顶当前窗口"_s}, {u"default"_s, u"Win+Ctrl+Z"_s}}}}};
         if (!manifest.open(QIODevice::WriteOnly) || manifest.write(QJsonDocument(plugin).toJson()) < 0) {
             say(u"#282 keywords: the plugin could not be written"_s);
             return 3;
@@ -732,6 +735,15 @@ int runPlugins(const QStringList& args)
     bool keywords = true;
     if (keywordCheck) {
         const QString key = wordsPlugin + u"/main"_s;
+        // A real catalog makes its card fold as on the screen, and offscreen
+        // no frames run that: its height lagged what the checks add to it
+        // (the picture cut off under the shortcut's row).
+        for (QQuickItem* i = visualNamed(window->contentItem(), u"pluginVersion"_s); i; i = i->parentItem()) {
+            if (i->property("pluginId").toString() == wordsPlugin) {
+                i->setProperty("animated", false);
+                break;
+            }
+        }
         if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
             QMetaObject::invokeMethod(section, "expand", Q_ARG(QVariant, wordsPlugin));
         pump(600); // the card opens
@@ -831,6 +843,36 @@ int runPlugins(const QStringList& args)
             editor->plugins()->setCommandHotkeyErrors({});
             record(u"Ctrl+Alt+Shift+F12"_s); // the longest a chord gets, for the picture
             check("the longest chord", u"Ctrl+Alt+Shift+F12"_s, QString());
+        }
+        // A shortcut of its own setting Windows would not give the plugin
+        // (GitHub #518; App's to say: setSettingHotkeyErrors): why, in red
+        // under the recorder, the hint under that, all inside the row.
+        {
+            const QString taken = u"“Win+Ctrl+Z” 已被其他程序或系统占用，请换一个。"_s;
+            const auto check = [&](const char* what, const QString& why) {
+                QQuickItem* r = visualNamed(window->contentItem(), u"pluginSettingHotkey-"_s + wordsPlugin + u"/pin"_s);
+                QQuickItem* note = visualNamed(window->contentItem(), u"pluginSettingError-"_s + wordsPlugin + u"/pin"_s);
+                QQuickItem* row = note ? note->parentItem() : nullptr;
+                const auto scene = [](QQuickItem* i) { return i ? i->mapRectToScene(QRectF(0, 0, i->width(), i->height())) : QRectF(); };
+                const QRectF at = scene(r), said = scene(note), in = scene(row);
+                const QString text = note && note->isVisible() ? note->property("text").toString() : QString();
+                const bool placed = why.isEmpty() || (said.top() >= at.bottom() + 3.5 && said.bottom() <= in.bottom() - 4
+                                                         && said.left() == in.left() && said.width() == in.width());
+                const bool ok = r && note && r->property("hotkey").toString() == u"Win+Ctrl+Z" && text == why && placed;
+                say(u"#518 setting shortcut, %1: recorder [%2], note [%3] (%4 to %5 under the recorder's %6, row to %7): %8"_s
+                        .arg(QString::fromUtf8(what), r ? r->property("hotkey").toString() : u"?"_s, text)
+                        .arg(said.top()).arg(said.bottom()).arg(at.bottom()).arg(in.bottom()).arg(ok ? u"passed"_s : u"FAILED"_s));
+                keywords = keywords && ok;
+            };
+            check("as installed", QString());
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+z"_s, taken}});
+            pump(200);
+            check("refused by Windows", taken);
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+x"_s, taken}});
+            pump(200);
+            check("another key refused", QString());
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+z"_s, taken}}); // in the picture
+            pump(200);
         }
         expect("for the picture", type(quoted), quoted, true, false, true, {}, own);
         if (!keywords)

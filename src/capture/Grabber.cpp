@@ -698,6 +698,9 @@ std::vector<Grabber::Shot> Grabber::grab(QString* report, bool keepHdr)
 
 std::unique_ptr<Grabber::Stream> Grabber::stream(const QRect& region)
 {
+    // The way out where WGC cannot, tried where it can (the long screenshot's probe, --bitblt).
+    if (qEnvironmentVariableIsSet("WINSHUN_TEST_BITBLT_FRAMES"))
+        return nullptr;
     auto state = std::make_shared<StreamState>(region);
     std::future<bool> started = state->started.get_future();
     std::future<void> finished = state->finished.get_future();

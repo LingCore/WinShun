@@ -200,6 +200,21 @@ AddItems::AddItems(QList<Item> items_, int at_)
 
 Change AddItems::apply(Document& doc)
 {
+    // Past the document's counters and past the ids the other items bring.
+    quint32 id = doc.nextId;
+    quint32 seq = doc.nextSeq;
+    for (const Item& item : std::as_const(items)) {
+        if (item.id != 0) {
+            id = std::max(id, item.id + 1);
+            seq = std::max(seq, item.seq + 1);
+        }
+    }
+    for (Item& item : items) {
+        if (item.id == 0) {
+            item.id = id++;
+            item.seq = seq++;
+        }
+    }
     const Measure measure(doc, idsOf(items), anyNumber(items));
     m_nextId = doc.nextId;
     m_nextSeq = doc.nextSeq;

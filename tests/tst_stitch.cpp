@@ -13,6 +13,7 @@
 #include "ScrollStitcher.h"
 
 #include <QElapsedTimer>
+#include <QPainter>
 #include <QTest>
 
 #include <array>
@@ -418,6 +419,45 @@ private slots:
         QVERIFY(preview.width() > 0 && preview.width() <= 300);
         // Frames the other way round (not turned) are not taken.
         QCOMPARE(stitcher.add(p.frame(340)).state, ScrollStitcher::State::Lost);
+    }
+
+    // A window of ours over the frames' top from the second frame on, drawn
+    // black there (GitHub #519: a reporter's Windows did not leave the long
+    // screenshot's panel out of the frames): the first frame, taken before
+    // the panel showed, stands there in the result.
+    void coveredTopKeepsTheFirstFrame()
+    {
+        const Page& p = page();
+        const QRect panel(200, 4, 420, 111); // inside the top quarter (120 rows)
+        const auto covered = [&](int position) {
+            QImage frame = p.frame(position);
+            QPainter(&frame).fillRect(panel, Qt::black);
+            return frame;
+        };
+        const std::vector<int> positions {0, 160, 330, 500, 670, 840};
+        const auto run = [&](int coveredTop) {
+            ScrollStitcher stitcher(QSize(kWidth, kFrame), {}, {kIgnoreRight});
+            stitcher.add(p.frame(0));
+            stitcher.setCoveredTop(coveredTop);
+            for (const int position : positions) // the panel came: the first one unchanged, the end's newest look
+                stitcher.add(covered(position));
+            return stitcher.result();
+        };
+        const int last = positions.back();
+        QImage expected(kWidth, kFrame + last, QImage::Format_RGB32);
+        for (int y = 0; y < expected.height(); ++y) {
+            const int from = y < kFrame + last - kFooter ? y : kHeader + kBody + y - (kFrame + last - kFooter);
+            std::memcpy(expected.scanLine(y), p.truth.constScanLine(from), size_t(kWidth) * 4);
+        }
+        const QRect button = p.button.translated(0, last);
+        const QImage kept = run(panel.bottom() + 1 + 8);
+        QCOMPARE(kept.size(), expected.size());
+        QPoint at;
+        const int d = difference(kept, expected, button, &at);
+        QVERIFY2(d <= 1, qPrintable(u"%1 at %2,%3"_s.arg(d).arg(at.x()).arg(at.y())));
+        // Without it the panel's black stays at the top, as in the report.
+        const QImage black = run(0);
+        QCOMPARE(black.pixel(panel.center()), qRgb(0, 0, 0));
     }
 
     // Auto-scroll knows about how far it scrolled: off by a few px, it

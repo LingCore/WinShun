@@ -97,6 +97,12 @@ public:
     QImage preview(QSize box) const;
     // Gives the memory back (the result was taken); add() starts over.
     void release();
+    // Rows at the frame's top that a window of ours stood over after the
+    // first frame (the long screenshot's panel inside the region; GitHub
+    // #519, where the system drew it black in the frames): while the result
+    // starts where the first frame did, those rows are the first frame's.
+    // Up to a quarter of the frame; 0, none.
+    void setCoveredTop(int rows);
 
     struct Analysis;
 
@@ -146,6 +152,8 @@ private:
     std::shared_ptr<const Analysis> m_farAnalysis;
     int m_nearOffset = 0; // topmost row of the result, possibly negative
     bool m_previewTop = false;
+    QImage m_firstTop; // the first frame's top quarter (setCoveredTop)
+    int m_coveredTop = 0;
     QImage m_far; // the frame that went farthest: the result's end comes from it
     int m_farOffset = 0;
     int m_farRows = 0; // of m_far's rows, those in the result (fewer at the limit)

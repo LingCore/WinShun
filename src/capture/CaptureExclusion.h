@@ -34,7 +34,12 @@ inline void excludeFromCapture(HWND window, const QRect& region, bool capturing,
     // WDA_MONITOR: the window comes out black in the frames, not left out.
     // Seen there, as it is, is the lesser harm.
     static const bool supported = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10_2004;
-    const DWORD wanted = inFrames && supported ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+    // The long screenshot's probe (--black-in-frames): a window over the
+    // region black in the frames, as a reporter's Windows drew the panel
+    // (GitHub #519; its shadow was left out there, as beside the region here).
+    static const bool black = qEnvironmentVariableIsSet("WINSHUN_TEST_LEFT_OUT_BLACK");
+    const bool over = black && QRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top).intersects(region);
+    const DWORD wanted = !inFrames ? WDA_NONE : over ? WDA_MONITOR : supported ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
     DWORD current = WDA_NONE;
     if (!::GetWindowDisplayAffinity(window, &current) || current != wanted)
         ::SetWindowDisplayAffinity(window, wanted);

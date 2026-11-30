@@ -98,7 +98,7 @@
 
 `LongCapture` 按需创建；进入前交还目标窗口前台并撤除自身悬浮通知。屏幕显示四条点击穿透 `Theme.accent` 边框、不抢焦点控制条 `LongCapturePanel.qml`（含活动状态指示、方向切换与慢速/标准/快速三档自动滚动速度）与可收起竖向/横向自适应预览窗（禁用 DWM 淡出动画），以临时全局 `Enter`/`Esc` 控制完成与取消；工作线程入口包裹异常捕获防止未捕获异常终止进程。
 
-- **捕获排除策略（`CaptureExclusion.h`）**：仅在**正在取帧期间**（含点击完成后等待在途帧）且窗口矩形**外扩 DWM 阴影半径**（面板 64 逻辑 px，边框 0）与选区相交时设 `WDA_EXCLUDEFROMCAPTURE`；不依赖 `IsWindowVisible`（规避 `visibleChanged` 早于原生显现竞态）。仅在 Windows 10 2004（Build 19041）及以上启用，旧版设该标志会退化成黑块。
+- **捕获排除策略（`CaptureExclusion.h`）**：仅在**正在取帧期间**（含点击完成后等待在途帧）且窗口矩形**外扩 DWM 阴影半径**（面板 64 逻辑 px，边框 0）与选区相交时设 `WDA_EXCLUDEFROMCAPTURE`；不依赖 `IsWindowVisible`（规避 `visibleChanged` 早于原生显现竞态）。仅在 Windows 10 2004（Build 19041）及以上启用，旧版设该标志会退化成黑块。排除不作唯一保障（#519：个别系统上被排除的窗口照样以黑块进帧）：控制条等首帧取到后（最迟 250 ms）才显示，放不到选区外时贴选区顶部（`placeLongCapturePanel`）；自己的窗口曾压到选区上四分之一时，成图开头这几行取首帧（`ScrollStitcher::setCoveredTop`）。
 - **取帧、连续流式自动滚动与输入路由（`ScrollGrabber` / `ScrollInput` / `ScrollAutoEngine`）**：
   - `ScrollGrabber` 按需开 `CreateFreeThreaded` WGC 流（GPU 裁剪后按排除滚动条区域判变，避免覆盖式滚动条淡入淡出误触发变化；不可用时以复用 DIB 缓冲的 `BitBlt(SRCCOPY)` 16 ms 轮询，不带 `CAPTUREBLT` 防指针闪烁），结束即 `ClearState`/`Flush`/`Trim`。
   - `ScrollAutoEngine` 为纯状态机闭环控制器：以连续节律细粒度滚轮/UIA 脉冲驱动平滑匀速滚动（自动探测老旧 Win32 控件是否支持亚格滚轮并在不支持时回落整格），按三档速度、滚动窗口实测步长与在途背压自适应节拍；顺延用户已建立的手动滚动方向（支持聊天记录向上自动滚动）；遇瞬时跟丢先停顿并尝试轻度回滚接回再降级手动；用户反向滚动或移走鼠标立即让权。

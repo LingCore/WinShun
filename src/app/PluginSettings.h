@@ -297,6 +297,11 @@ public:
     // the row.
     Q_INVOKABLE void setCommandHotkey(const QString& id, const QString& command, const QString& hotkey);
     void setCommandHotkeyErrors(QHash<QString, QString> errors);
+    // A shortcut a plugin holds through its own setting (type "hotkey",
+    // register_hotkeys; 窗口置顶's) that Windows would not give it:
+    // "plugin/key" (the key normalized) -> the reason, shown under the row
+    // (GitHub #518: only a note on the screen said so before).
+    void setSettingHotkeyErrors(QHash<QString, QString> errors);
     Q_INVOKABLE void setSettingValue(const QString& id, const QString& key, const QVariant& value);
     Q_INVOKABLE void pickFolderSetting(const QString& id, const QString& key);
     Q_INVOKABLE void pickFileSetting(const QString& id, const QString& key);
@@ -410,6 +415,7 @@ private:
     bool m_active = false;
     bool m_recordingHotkey = false;
     QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    QHash<QString, QString> m_settingHotkeyErrors; // "plugin/key" -> why the plugin could not have it
     std::optional<plugin::install::Candidate> m_pendingInstall; // waiting for the user's answer
     bool m_pendingEnable = false;
     bool m_pendingAllow = false; // ... and the question is 更新并允许 (a yes also confirms the new permissions)
