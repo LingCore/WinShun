@@ -125,6 +125,11 @@ class Clipboard : public QObject {
     // The search box shown (Settings::clipboardSearchBox); off, typed letters
     // search nothing and the row keeps only its buttons.
     Q_PROPERTY(bool searchBox READ searchBox NOTIFY layoutOptionsChanged FINAL)
+    // 简洁样式 (Settings::clipboardSimple), as Windows' own history: a row shows
+    // what was copied alone (no sign for words, no source and time, no 截图
+    // tag, a picture without its name), the top row no buttons (their keys
+    // stay), the footer only while it has something to say.
+    Q_PROPERTY(bool simple READ simple NOTIFY layoutOptionsChanged FINAL)
     // Its hotkey held after it opened the window (GitHub #107, App,
     // Settings::clipboardHoldToStep): the key pressed again moves to the next
     // older row (stepped), letting go of the hotkey pastes that row as Enter
@@ -140,6 +145,8 @@ class Clipboard : public QObject {
     Q_PROPERTY(ws::ClipModel* items READ items CONSTANT FINAL)
     Q_PROPERTY(int total READ total NOTIFY listChanged FINAL) // entries in the history
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
+    // statusText is a passing message for now (a paste that could not be made, Ctrl+Z to undo).
+    Q_PROPERTY(bool flashing READ flashing NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString separatorName READ separatorName NOTIFY separatorChanged FINAL)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged FINAL)
     // Where Enter pastes, when it is a field of Win顺's own ("搜索框"); empty
@@ -227,6 +234,8 @@ public:
     bool searchFar() const { return m_searchFar; }
     bool searchBox() const { return m_searchBox; }
     void setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox = true);
+    bool simple() const { return m_simple; }
+    void setSimple(bool on);
     bool holdToStep() const { return m_holdToStep; }
     void setHoldToStep(bool on);
     // Into a program run as administrator, the index service presses the
@@ -263,6 +272,7 @@ public:
     ClipModel* items() { return &m_model; }
     int total() const { return static_cast<int>(m_store->clips().size()) - m_store->hiddenCount(); }
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
+    bool flashing() const { return !m_flash.isEmpty(); }
     QString separatorName() const;
     bool canUndo() const { return !m_removed.empty() || m_removedGroup.has_value(); }
 
@@ -642,6 +652,7 @@ private:
     bool m_flipAbove = true;
     bool m_searchFar = false;
     bool m_searchBox = true;
+    bool m_simple = false;
     bool m_holdToStep = false;
     bool m_pasteElevated = true;
     bool m_holding = false; // beginSteps .. endSteps

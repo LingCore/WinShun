@@ -447,6 +447,14 @@ void Clipboard::setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox)
     emit layoutOptionsChanged();
 }
 
+void Clipboard::setSimple(bool on)
+{
+    if (on == m_simple)
+        return;
+    m_simple = on;
+    emit layoutOptionsChanged();
+}
+
 void Clipboard::setHoldToStep(bool on)
 {
     if (m_holdToStep == on)

@@ -664,6 +664,9 @@ struct Settings {
     QString clipboardSearchBoxSide = QStringLiteral("near"); // near | far: the search box's end, by the caret or away from it
     // The window's search box; off, typing searches nothing and the row keeps only its buttons (feedback 2026-11-08).
     bool clipboardSearchBox = true;
+    // 简洁样式: as Windows' own history, each row only what was copied; the window's buttons,
+    // the rows' signs, sources and times, and the footer out of the way (feedback 2026-11-30).
+    bool clipboardSimple = false;
     // The clipboard's hotkey held after it opened the window, as Ditto's
     // "Move selection on open hot key" (GitHub #107, hotkeysteps): its key
     // again moves to the next older entry, letting go pastes it. Off: Win+V

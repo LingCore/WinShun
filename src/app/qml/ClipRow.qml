@@ -42,11 +42,21 @@ Item {
     property string pasteTip: qsTr("粘贴") // where the paste button pastes ("粘贴到搜索框")
     property bool clickToPaste: false // a click pastes (Clipboard::clickToPaste)
     property string pictureSize: "standard" // a picture's thumbnail: "small", "standard", "large" (Clipboard::pictureSize)
+    // 简洁样式 (Clipboard::simple), as Windows' own history: what was copied
+    // alone. Words and links without their sign, on up to two lines (picked
+    // or pasted, the mark takes the sign's place); a picture (or a text's
+    // look) its thumbnail, at least as high as the row allows, its name only
+    // while searching (it says where the words matched); no source and time,
+    // no 截图 tag. A file keeps the icon Explorer shows, a colour its swatch.
+    property bool simple: false
+    property bool searching: false // the list is a search's (Clipboard::query)
     property UiScale metrics: Theme.metrics
 
     // Thumbnail layout is independent of the clipboard kind (and its paste/drag actions).
     readonly property int iconSize: metrics.dense ? 24 : 32 // 密集: one line, a smaller icon
     readonly property bool picture: kind === 4 || image.length > 0
+    readonly property bool bare: simple && kind <= 1 && swatch.length === 0 && !picture // words or a link, no sign
+    readonly property bool wrapped: bare && !metrics.dense // ... on two lines
     readonly property bool current: ListView.isCurrentItem
     readonly property int selectedCount: ListView.view ? ListView.view.model.selectedCount : 0
     // ... also while its handle is held: dragged, the row keeps them. Told by
@@ -182,15 +192,21 @@ Item {
         // Pictures larger, on a taller row (ClipboardPage.pictureRowHeight):
         // what is in them shows (GitHub #9); 108 x 68 holds a 16:10 screen whole,
         // 208 x 130 ("large") its details too (forum #137). "small": where an
-        // icon would be, every row as high as the next (GitHub #328).
-        readonly property bool iconSized: !row.picture || row.pictureSize === "small"
-        width: iconSized ? row.iconSize : row.pictureSize === "large" ? 208 : 108
-        height: iconSized ? row.iconSize : row.pictureSize === "large" ? 130 : 68
+        // icon would be, every row as high as the next (GitHub #328); simple,
+        // with no name beside it, as high as that row allows.
+        readonly property bool iconSized: !row.picture || (row.pictureSize === "small" && !row.simple)
+        readonly property real smallHeight: Math.max(row.iconSize, row.height - 12)
+        width: row.bare ? (row.order > 0 || row.pasted ? 20 : 0)
+             : iconSized ? row.iconSize
+             : row.pictureSize === "large" ? 208 : row.pictureSize === "small" ? Math.round(smallHeight * 1.6) : 108
+        height: row.bare ? 20
+              : iconSized ? row.iconSize
+              : row.pictureSize === "large" ? 130 : row.pictureSize === "small" ? smallHeight : 68
 
         Rectangle { // text and links: a sign on a soft tile (not under a text's look, GitHub #367)
             objectName: "clipboardTextTile"
             anchors.fill: parent
-            visible: row.kind <= 1 && row.swatch.length === 0 && !row.picture
+            visible: row.kind <= 1 && row.swatch.length === 0 && !row.picture && !row.simple
             radius: Theme.largeControlRadius
             color: row.kind === 1 ? Theme.tok("clipLinkTint", Theme.badge) : Theme.tok("clipTextTint", Theme.badge) // a style may tint it as its file icons
 
@@ -257,7 +273,7 @@ Item {
                 // scrolled back to shows its picture at once.
                 // The image's leading edge follows the same gutter as text and file
                 // icons; in an icon's place it is centred as an icon is.
-                x: row.pictureSize === "small" ? Math.round((parent.width - width) / 2 * dpr) / dpr : 0
+                x: iconSlot.iconSized ? Math.round((parent.width - width) / 2 * dpr) / dpr : 0
                 y: Math.round((parent.height - height) / 2 * dpr) / dpr
                 width: ready ? implicitWidth : parent.width
                 height: ready ? implicitHeight : parent.height
@@ -278,7 +294,7 @@ Item {
 
         Rectangle { // several pictures copied as files: how many, on the first one's thumbnail
             objectName: "clipboardPictureCount"
-            visible: thumbnail.ready && row.fileCount > 1 && row.pictureSize !== "small"
+            visible: thumbnail.ready && row.fileCount > 1 && !iconSlot.iconSized
             x: thumbnail.x + thumbnail.width - width - 4
             y: thumbnail.y + thumbnail.height - height - 4
             width: Math.max(height, pictureCount.implicitWidth + 10)
@@ -299,8 +315,8 @@ Item {
         Rectangle { // picked: the order it is pasted in
             id: orderBadge
             visible: row.order > 0
-            x: -7
-            y: -6
+            x: row.bare ? 1 : -7 // simple words: in the sign's place
+            y: row.bare ? 1 : -6
             width: Math.max(18, orderText.implicitWidth + 8)
             height: 18
             radius: Theme.pillRadius(height)
@@ -320,10 +336,10 @@ Item {
         Rectangle { // pasted before: a white check on a blue disc, ringed like the order badge
             id: pastedMark
             objectName: "clipboardPastedMark"
-            visible: row.pasted
+            visible: row.pasted && !(row.bare && row.order > 0) // simple words: one mark in the sign's place, the order first
             // Whole device pixels at 100%, 150% and 200%: even logical sizes.
-            x: parent.width - 12
-            y: parent.height - 12
+            x: row.bare ? 0 : parent.width - 12
+            y: row.bare ? 0 : parent.height - 12
             width: 20
             height: 20
             radius: width / 2
@@ -345,25 +361,29 @@ Item {
     Column {
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
-        anchors.leftMargin: 12
+        anchors.leftMargin: iconSlot.width > 0 ? 12 : 0
         anchors.right: parent.right
         anchors.rightMargin: (row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14
                               : badge.visible ? badge.width + badge.anchors.rightMargin : 8) + 8
         spacing: 4
 
         Text {
+            objectName: "clipboardRowTitle"
+            visible: !(row.simple && row.picture) || row.searching
             width: parent.width
             height: row.upToPixel(implicitHeight)
             text: row.title
             textFormat: Text.StyledText // highlighted; escaped in C++
             elide: Text.ElideRight
-            maximumLineCount: 1
+            wrapMode: row.wrapped ? Text.Wrap : Text.NoWrap
+            maximumLineCount: row.wrapped ? 2 : 1
             color: row.missing ? Theme.subtext : Theme.text
-            font.pixelSize: row.metrics.uiTitle
+            // Simple: the body's size, as Windows' own history; two lines then keep a margin in the row.
+            font.pixelSize: row.simple ? row.metrics.uiBody : row.metrics.uiTitle
         }
 
         Text {
-            visible: !row.metrics.dense
+            visible: !row.metrics.dense && !row.simple
             width: parent.width
             text: row.detail
             textFormat: Text.PlainText
@@ -376,7 +396,7 @@ Item {
 
     Rectangle { // its own shortcut, else in a group: which; else a screenshot says so, quieter
         id: badge
-        visible: (row.hotkey.length > 0 || row.groupName.length > 0 || row.screenshot) && !row.showActions
+        visible: (row.hotkey.length > 0 || row.groupName.length > 0 || (row.screenshot && !row.simple)) && !row.showActions
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter

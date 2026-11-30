@@ -1439,6 +1439,10 @@
         <translation>Enter the dialog search bar in letter jump</translation>
     </message>
     <message>
+        <source>简洁样式</source>
+        <translation>Simple look</translation>
+    </message>
+    <message>
         <source>输入光标旁</source>
         <translation>Beside the caret</translation>
     </message>
@@ -6282,6 +6286,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>General › Storage</translation>
     </message>
     <message>
+        <source>关掉后打字不再搜索；方向键、Enter 和快捷键照常</source>
+        <translation>Off: typing searches nothing; arrows, Enter and shortcuts work as ever</translation>
+    </message>
+    <message>
         <source>未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用</source>
         <translation>Off · Tap a modifier key to paste any row by letter (including past row 9); shared with launcher</translation>
     </message>
@@ -9667,6 +9675,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>连着复制同样的内容也各记一条。只有半秒内的重复才算同一次复制（有的程序复制一次会写两遍剪贴板）。从剪贴板里粘贴出去不算复制，不会多出一条</source>
         <translation>Copying the same content twice in a row adds an entry each time. Only a repeat within half a second counts as the same copy (some programs write the clipboard twice for one copy). Pasting from the clipboard is not a copy and adds no entry</translation>
+    </message>
+    <message>
+        <source>简洁样式</source>
+        <translation>Simple look</translation>
+    </message>
+    <message>
+        <source>简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean</source>
+        <translation>simple;plain;clean;minimal;hide;buttons;icons;source;time;footer;hint bar;file name;Windows 11;Win11;minimal;clean</translation>
+    </message>
+    <message>
+        <source>像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏</source>
+        <translation>As Windows' own clipboard: each entry shows only what was copied, without type icons, source and time, screenshot tags or picture names; the buttons at the top and the hint bar at the bottom are put away</translation>
+    </message>
+    <message>
+        <source>钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”</source>
+        <translation>Pin (Ctrl+T), preview (Alt+P) and find a group (Ctrl+G) work as ever; the bottom bar shows only for a message or several picked entries. For pictures as high as words, set “Picture thumbnails” to “Small”</translation>
     </message>
     <message>
         <source>剪贴板大小</source>
@@ -15321,10 +15345,6 @@ Content index: %5</translation>
     <message>
         <source> · 正在读 %1</source>
         <translation> · Reading %1</translation>
-    </message>
-    <message>
-        <source>正在搜索…</source>
-        <translation>Searching…</translation>
     </message>
     <message>
         <source>（%1 查看全部）</source>

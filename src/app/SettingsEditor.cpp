@@ -2782,6 +2782,14 @@ void SettingsEditor::setClipboardSearchBox(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardSimple(bool on)
+{
+    if (m_settings.clipboardSimple == on)
+        return;
+    m_settings.clipboardSimple = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardImages(bool on)
 {
     if (m_settings.clipboardImages == on)

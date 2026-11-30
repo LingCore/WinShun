@@ -2393,6 +2393,11 @@ void App::applySettings(bool initial)
     if (clipboardResized && m_clipPlacement)
         m_clipPlacement->resized(); // the rows have another height
     m_clipboard->setLayoutOptions(m_settings.clipboardFlipAbove, m_settings.clipboardSearchBoxSide == u"far", m_settings.clipboardSearchBox);
+    if (m_settings.clipboardSimple != m_clipboard->simple()) {
+        m_clipboard->setSimple(m_settings.clipboardSimple);
+        if (m_clipPlacement)
+            m_clipPlacement->resized(); // no footer, or one again: another height
+    }
     m_clipboard->setHoldToStep(m_settings.clipboardHoldToStep);
     m_clipboard->setPasteElevated(m_settings.clipboardPasteElevated);
     m_clipboard->setPreviewRestore(m_settings.clipboardPreviewRestore);

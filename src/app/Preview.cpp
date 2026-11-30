@@ -10231,6 +10231,91 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
             QMetaObject::invokeMethod(page, "focusSearch");
             settle(window);
         }
+        // 简洁样式 (feedback 2026-11-30): what was copied alone. No buttons on
+        // the top row, no sign on words (long ones on two lines), a picture
+        // without its name or 截图 tag, no footer (its room the list's) until
+        // something is said in it or rows are picked; off, all as before.
+        {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            QByteArray png;
+            {
+                QBuffer buffer(&png);
+                QImage picture(320, 180, QImage::Format_RGB32);
+                picture.fill(QColor(0x2f, 0x7d, 0xd8));
+                check(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"), "the picture could not be made");
+            }
+            const std::vector<qint64> added {
+                store.add(ClipCapture {.kind = ClipKind::Image, .imageData = png, .hash = "simple-style", .width = 320, .height = 180,
+                              .source = u"Win顺 截图"_s, .screenshot = true}, now + 30),
+                store.add(ClipCapture {.kind = ClipKind::Text, .text = u"篡改猴"_s, .source = u"Photos"_s}, now + 31),
+                store.add(ClipCapture {.kind = ClipKind::Text,
+                              .text = u"简洁样式下，一段很长的文字最多显示两行：后面放不下的部分用省略号收尾，和 Windows 自带的剪贴板一样，一眼能认出是哪一条，又不会占满整个窗口。"_s,
+                              .source = u"记事本"_s}, now + 32)};
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+            const auto shown = [&](const QString& name) { return shownNamed(window->contentItem(), name) != nullptr; };
+            const auto rowPart = [&](int index, const QString& name) -> QQuickItem* {
+                QQuickItem* entry = visualNamed(window->contentItem(), u"clipboardRow-"_s + QString::number(index));
+                return entry ? visualNamed(entry, name) : nullptr;
+            };
+            const qreal listBefore = list ? list->height() : 0;
+            const int windowBefore = window->height();
+            check(shown(u"clipboardGroupButton"_s) && shown(u"clipboardFooter"_s) && shown(u"clipboardTextTile"_s),
+                "the usual look must have its buttons, footer and signs");
+            clipboard.setSimple(true);
+            settle(window);
+            check(!shown(u"clipboardGroupButton"_s) && !shown(u"clipboardFooter"_s) && !shown(u"shortcutsButton"_s),
+                "simple: no buttons on the top row and no footer while nothing is said");
+            check(!shown(u"clipboardTextTile"_s), "simple: words must have no sign");
+            // As many rows as before in a window shorter by the footer; one sized by hand keeps its height, the list taller.
+            check(list && (window->height() < windowBefore || list->height() > listBefore),
+                "simple: the footer's room must go (a shorter window, or a taller list)");
+            QQuickItem* longTitle = rowPart(0, u"clipboardRowTitle"_s);
+            QQuickItem* shortTitle = rowPart(1, u"clipboardRowTitle"_s);
+            QQuickItem* pictureTitle = rowPart(2, u"clipboardRowTitle"_s);
+            check(longTitle && longTitle->property("lineCount").toInt() == 2 && longTitle->property("truncated").toBool(),
+                "simple: long words must take two lines, the rest elided");
+            check(shortTitle && shortTitle->isVisible() && shortTitle->property("lineCount").toInt() == 1,
+                "simple: short words stay one line");
+            check(pictureTitle && !pictureTitle->isVisible(), "simple: a picture must show without its name");
+            check(saveGrab(window, output.filePath(u"clipboard-simple.png"_s)), "the simple look did not render");
+            clipboard.setRowOptions(false, u"small"_s, SystemTheme::uiSize());
+            settle(window);
+            QQuickItem* pictureRow = visualNamed(window->contentItem(), u"clipboardRow-2"_s);
+            QQuickItem* wordsRow = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
+            QQuickItem* thumbnail = rowPart(2, u"clipboardThumbnail"_s);
+            check(pictureRow && wordsRow && pictureRow->height() == wordsRow->height(), "simple + small: a picture's row as high as words'");
+            check(thumbnail && thumbnail->height() > 32, "simple + small: the thumbnail as high as its row allows, not an icon's");
+            check(saveGrab(window, output.filePath(u"clipboard-simple-small.png"_s)), "the simple look with small pictures did not render");
+            clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+            // Something said: the footer comes for it, its room taken from the list.
+            const qreal listQuiet = list ? list->height() : 0;
+            clipboard.setPinnedFirst(!clipboard.pinnedFirst());
+            settle(window);
+            check(shown(u"clipboardFooter"_s) && list && list->height() < listQuiet,
+                "simple: a passing message must bring the footer, out of the list's room");
+            clipboard.setPinnedFirst(!clipboard.pinnedFirst());
+            pump(3200); // the message passes (3 s)
+            settle(window);
+            check(!shown(u"clipboardFooter"_s) && list && list->height() == listQuiet,
+                "simple: the footer must go again once the message has passed");
+            clipboard.toggleSelected(0);
+            settle(window);
+            check(shown(u"clipboardFooter"_s), "simple: picked rows must bring the footer (what joins them)");
+            clipboard.clearSelection();
+            clipboard.setSimple(false);
+            settle(window);
+            check(shown(u"clipboardGroupButton"_s) && shown(u"clipboardFooter"_s) && shown(u"clipboardTextTile"_s)
+                    && pictureTitle && pictureTitle->isVisible(),
+                "switched off, the usual look must come back");
+            std::vector<qint64> gone = added;
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
         // The tab it opens on (GitHub #404): 全部 as before, a group chosen in
         // the settings or in its tab's menu, or the one it was left on.
         {

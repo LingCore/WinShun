@@ -341,6 +341,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool clipboardPasteElevated READ clipboardPasteElevated WRITE setClipboardPasteElevated NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardSearchBoxSide READ clipboardSearchBoxSide WRITE setClipboardSearchBoxSide NOTIFY changed FINAL) // near | far
     Q_PROPERTY(bool clipboardSearchBox READ clipboardSearchBox WRITE setClipboardSearchBox NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardSimple READ clipboardSimple WRITE setClipboardSimple NOTIFY changed FINAL)
     Q_PROPERTY(QStringList clipboardExcludedApps READ clipboardExcludedApps NOTIFY changed FINAL)
     Q_PROPERTY(int clipboardCount READ clipboardCount NOTIFY clipboardCountChanged FINAL)
     Q_PROPERTY(bool clipboardImporting READ clipboardImporting NOTIFY clipboardImportChanged FINAL)
@@ -905,6 +906,8 @@ public:
     QString clipboardSearchBoxSide() const { return m_settings.clipboardSearchBoxSide; }
     void setClipboardSearchBoxSide(const QString& side);
     bool clipboardSearchBox() const { return m_settings.clipboardSearchBox; }
+    bool clipboardSimple() const { return m_settings.clipboardSimple; }
+    void setClipboardSimple(bool on);
     void setClipboardSearchBox(bool on);
     QStringList clipboardExcludedApps() const { return m_settings.clipboardExcludedApps; }
     int clipboardCount() const { return m_clipboardCount; }

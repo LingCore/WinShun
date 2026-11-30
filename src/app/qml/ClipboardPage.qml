@@ -90,8 +90,16 @@ Item {
     // Opened from a field of Win顺's own: Enter pastes there, Esc goes back.
     readonly property bool intoField: clipboard.fieldName.length > 0
     readonly property string pasteLabel: intoField ? qsTr("粘贴到%1").arg(clipboard.fieldName) : qsTr("粘贴")
+    // 简洁样式 (Clipboard.simple): the rows what was copied alone (ClipRow),
+    // the top row without its buttons (Ctrl+T, Alt+P, Ctrl+G stay), and the
+    // footer only while it has something to say: a passing message, rows
+    // picked (what joins them), letting go of the hotkey pastes, nothing
+    // recorded. It then takes its room from the list; the window keeps its
+    // height, which never counts it.
+    readonly property bool simple: clipboard.simple
+    readonly property bool footerShown: !simple || selectedCount > 0 || clipboard.flashing || !clipboard.recording || holdNote.shown
     // Everything but the rows.
-    readonly property int chromeHeight: header.height + tabs.implicitHeight + 1 + 8 + footer.implicitHeight
+    readonly property int chromeHeight: header.height + tabs.implicitHeight + 1 + 8 + (simple ? 0 : footer.implicitHeight)
 
     implicitHeight: chromeHeight + rows * rowHeight
 
@@ -953,8 +961,8 @@ Item {
                 objectName: "clipboardSearchField"
                 anchors.left: icon.right
                 anchors.leftMargin: 14
-                anchors.right: pausedTag.visible ? pausedTag.left : groupButton.left
-                anchors.rightMargin: pausedTag.visible ? 16 : 8
+                anchors.right: pausedTag.visible ? pausedTag.left : page.simple ? parent.right : groupButton.left
+                anchors.rightMargin: pausedTag.visible ? 16 : page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter
                 focus: true
                 // The letters showing: the keys are letters, not an input method's words.
@@ -1035,7 +1043,7 @@ Item {
                 dpr: page.dpr
                 id: pinButton
                 small: page.metrics.dense
-                visible: !page.intoField
+                visible: !page.intoField && !page.simple
                 anchors.right: parent.right
                 anchors.rightMargin: Math.max(14, Theme.fieldInset + 6)
                 anchors.verticalCenter: parent.verticalCenter
@@ -1053,6 +1061,7 @@ Item {
             RowAction {
                 dpr: page.dpr
                 id: eyeButton
+                visible: !page.simple
                 enabled: !page.findingGroup
                 small: page.metrics.dense
                 anchors.right: pinButton.visible ? pinButton.left : parent.right
@@ -1067,6 +1076,7 @@ Item {
             RowAction {
                 id: groupButton
                 objectName: "clipboardGroupButton"
+                visible: !page.simple
                 dpr: page.dpr
                 small: page.metrics.dense
                 anchors.right: eyeButton.left
@@ -1082,8 +1092,8 @@ Item {
             Rectangle { // paused from the tray menu
                 id: pausedTag
                 visible: page.clipboard.paused
-                anchors.right: groupButton.left
-                anchors.rightMargin: 8
+                anchors.right: page.simple ? parent.right : groupButton.left
+                anchors.rightMargin: page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter
                 width: pausedText.implicitWidth + 20
                 height: 26
@@ -1142,7 +1152,7 @@ Item {
             id: body
             y: page.placed(page.bodyFrom, height)
             width: parent.width
-            height: Math.max(0, page.height - page.chromeHeight) + 8
+            height: Math.max(0, page.height - page.chromeHeight - (page.simple && page.footerShown ? footer.implicitHeight : 0)) + 8
 
             // The mouse left the list and the preview: the preview is the
             // current row's again. Into the preview it stays (to scroll it,
@@ -1286,6 +1296,8 @@ Item {
                         pasteTip: page.pasteLabel
                         clickToPaste: page.clipboard.clickToPaste
                         pictureSize: page.clipboard.pictureSize
+                        simple: page.simple
+                        searching: page.clipboard.query.length > 0
                         metrics: page.metrics
                         dpr: page.dpr
                         actionsPool: clipActions
@@ -1561,7 +1573,8 @@ Item {
 
         Item { // footer: status or how picked rows are joined, and key hints; drags the window
             id: footer
-            visible: !page.findingGroup
+            objectName: "clipboardFooter"
+            visible: !page.findingGroup && page.footerShown
             y: page.placed(page.footerFrom, height)
             width: parent.width
             implicitHeight: page.metrics.footerHeight
@@ -1673,7 +1686,8 @@ Item {
                 // them ("已删除 1 条，按 Ctrl+Z 撤销"), while it shows.
                 // Pinned without the keys: no key does anything here; the
                 // status says what a click does.
-                readonly property bool shown: !(page.clipboard.pinned && !page.clipboard.keysRouted && !page.Window.active)
+                readonly property bool shown: !page.simple // simple: shown for what it has to say, not for the keys
+                                              && !(page.clipboard.pinned && !page.clipboard.keysRouted && !page.Window.active)
                                               && page.editingId === 0 // the keys are the editor's, which says its own
                                               && (page.selectedCount > 0
                                                   || statusLabel.implicitWidth <= footer.width - reserved - implicitWidth)
@@ -1751,6 +1765,7 @@ Item {
             ShortcutsButton {
                 id: infoButton
                 objectName: "shortcutsButton"
+                visible: !page.simple
 
                 readonly property string modifier: page.numberKey === Qt.Key_Alt ? "Alt" : "Ctrl"
 

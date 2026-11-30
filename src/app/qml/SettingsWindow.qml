@@ -7838,6 +7838,20 @@ Window {
                     }
                 }
 
+                SettingRow { // as Windows' own history (feedback 2026-11-30): Clipboard.simple
+                    title: qsTr("简洁样式")
+                    keywords: qsTr("简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean").split(";")
+                    description: qsTr("像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏")
+                    tip: qsTr("钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”")
+
+                    ToggleSwitch {
+                        objectName: "clipboardSimpleSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardSimple
+                        onToggled: (on) => window.editor.clipboardSimple = on
+                    }
+                }
+
                 SettingRow {
                     id: clipboardUiSizeRow
                     title: qsTr("剪贴板大小")
@@ -7914,7 +7928,9 @@ Window {
                     sub: true
                     title: qsTr("显示搜索框")
                     keywords: qsTr("搜索框;搜索;隐藏;关闭;输入框;打字").split(";")
-                    description: qsTr("关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常")
+                    description: window.editor.clipboardSimple // 简洁样式 has no buttons up there either
+                                 ? qsTr("关掉后打字不再搜索；方向键、Enter 和快捷键照常")
+                                 : qsTr("关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常")
 
                     ToggleSwitch {
                         dpr: window.dpr

@@ -988,6 +988,10 @@ std::vector<Entry> buildCatalog()
             {u"compact"_s, u"smaller type and rows"_s, QT_TRANSLATE_NOOP("AiSettings", "紧凑")},
             {u"standard"_s, u"the usual size"_s, QT_TRANSLATE_NOOP("AiSettings", "标准")},
             {u"roomy"_s, u"larger type and rows"_s, QT_TRANSLATE_NOOP("AiSettings", "宽松")}}));
+    add(boolean({"Clipboard/Simple", QT_TRANSLATE_NOOP("AiSettings", "简洁样式"), "clipboard", 0,
+                    "As Windows' own clipboard: each entry shows only what was copied (no type sign, source, time, screenshot tag or picture name), "
+                    "the window's buttons and its footer are hidden; their shortcuts still work."},
+        &Settings::clipboardSimple));
     add(choice({"Clipboard/PictureSize", QT_TRANSLATE_NOOP("AiSettings", "图片缩略图"), "clipboard", 0,
                    "How large a picture's thumbnail is in the clipboard list, and with it how high its row."},
         &Settings::clipboardPictureSize,
