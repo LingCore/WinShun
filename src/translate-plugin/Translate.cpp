@@ -215,9 +215,11 @@ Settings settingsFrom(const Json& json)
         s.provider = provider;
     if (const std::string target = lower(winshun::trim(json["target"].toString())); !target.empty())
         s.target = target;
+    const auto field = [&](const std::string& name) { return winshun::trim(json[name].toString()); };
+    if (const std::string local = field("localEndpoint"); !local.empty())
+        s.localModels = local;
     if (s.provider == "none")
         return s;
-    const auto field = [&](const std::string& name) { return winshun::trim(json[name].toString()); };
     // A service reads only the fields its card shows (showWhen in plugin.json).
     // The endpoint and the model are shared by several services, and one left
     // from another service is not this one's: a 火山方舟 address sent the local
@@ -237,11 +239,8 @@ Settings settingsFrom(const Json& json)
         s.region = field("region");
     } else if (s.provider == "local") {
         // The local models plugin at its own address, running the one model
-        // its settings choose. localEndpoint, not on the card, is the tests'
-        // stand-in server.
-        s.endpoint = field("localEndpoint");
-        if (s.endpoint.empty())
-            s.endpoint = kLocalEndpoint;
+        // its settings choose.
+        s.endpoint = s.localModels;
         s.model = "local";
     } else {
         s.model = field("model");
@@ -297,6 +296,34 @@ bool needsKey(const Settings& settings)
     if (settings.provider == "deepl" || settings.provider == "microsoft")
         return true;
     return !loopback(settings.endpoint); // a model server on this computer (Ollama, LM Studio) takes none
+}
+
+bool awaitingKey(const Settings& settings)
+{
+    return settings.provider != "none" && needsKey(settings) && settings.key.empty();
+}
+
+Settings standIn(const Settings& chosen)
+{
+    Settings s;
+    s.provider = "local";
+    s.endpoint = chosen.localModels;
+    s.model = "local";
+    s.target = chosen.target;
+    s.localModels = chosen.localModels;
+    s.standingFor = chosen.provider;
+    return s;
+}
+
+std::string standInNote(const Settings& settings, bool chinese)
+{
+    if (settings.standingFor.empty())
+        return {};
+    std::string name = amidChinese(serviceName(settings.standingFor, true));
+    if (name.starts_with(' ')) // after "（"
+        name.erase(0, 1);
+    return chinese ? "本地模型（" + name + "还差密钥）"
+                   : "the local model (" + serviceName(settings.standingFor, false) + " needs its key)";
 }
 
 bool chatService(const Settings& settings) { return settings.provider != "deepl" && settings.provider != "microsoft"; }
@@ -710,6 +737,34 @@ std::string setupStatus(const Settings& settings, bool chinese, bool linkButton)
     return line + "1. " + where + ", sign in, create or copy an API key; 2. " + paste;
 }
 
+std::string localReadyStatus(const Settings& chosen, bool chinese, bool linkButton)
+{
+    if (chosen.provider == "none")
+        return chinese ? "没有选翻译服务。本机的“本地模型”已经能翻译：点“用本地模型”，不联网、不用密钥"
+                       : "No service chosen. The Local models plugin can translate here: click Use local model, offline and with no key";
+    std::string name = chinese ? amidChinese(serviceName(chosen.provider, true)) : serviceName(chosen.provider, false);
+    if (name.ends_with(' ')) // before "（" or "："
+        name.pop_back();
+    const bool free = freeService(chosen.provider);
+    const std::string now = chinese ? "现在用本机的本地模型翻译（离线）。" : "Translating with the local model on this PC for now (offline). ";
+    std::string want;
+    if (linkButton && !keyPage(chosen).empty())
+        want = chinese ? "要用" + name + (free ? "（免费）" : "") + "：点“获取密钥”，粘贴到下面的密钥框"
+                       : "For " + name + (free ? " (free)" : "") + ": Get a key, paste it into the key box below";
+    else
+        want = chinese ? "要用" + name + "：把密钥粘贴到下面的密钥框" : "For " + name + ": paste its key into the key box below";
+    return now + want;
+}
+
+winshun::Item localDictionaryRow(const std::string& model, bool chinese, bool settingsLinks)
+{
+    return Item("setup", chinese ? "本地模型 " + model + " 只会翻译，AI 词典要用通用模型" : "The local model " + model + " only translates: the dictionary needs a general one",
+        settingsLinks ? (chinese ? "Enter 打开“本地模型”的设置，模型选 Qwen3.5 2B" : "Enter opens the Local models settings: choose Qwen3.5 2B")
+                      : (chinese ? "在 设置 → 插件 → 本地模型 里把模型选成 Qwen3.5 2B" : "Settings → Plugins → Local models: choose Qwen3.5 2B"))
+        .withIcon(kIcon)
+        .withUrl(settingsLinks ? "winshun:settings/plugin/winshun.localmodel" : "winshun:settings");
+}
+
 winshun::Item workingRow(const std::string& text, bool chinese)
 {
     return Item("working", chinese ? "翻译中…" : "Translating…", text).withIcon(kIcon).invalid();
@@ -790,10 +845,10 @@ winshun::Items dictionaryRows(const std::string& text, const std::string& body, 
 }
 
 winshun::Items resultRows(const std::string& text, const std::string& translated, const std::string& target,
-    const std::string& detected, bool chinese)
+    const std::string& detected, bool chinese, const std::string& via)
 {
-    const std::string subtitle = "→ " + languageName(target, chinese) + (detected.empty() ? "" : " · " + detected) + " · "
-        + (chinese ? "Enter 复制" : "Enter copies");
+    const std::string subtitle = "→ " + languageName(target, chinese) + (detected.empty() ? "" : " · " + detected)
+        + (via.empty() ? "" : " · " + via) + " · " + (chinese ? "Enter 复制" : "Enter copies");
     return {Item("t", translated, subtitle).withIcon(kIcon).withCopy(translated).withScore(90),
         Item("source", text, chinese ? "原文" : "source").withIcon(kIcon).withCopy(text)};
 }

@@ -16,10 +16,15 @@
 // and asks to be asked again (rerun) until it is all there, however long a
 // local model takes to load. DeepL, Microsoft and command calls answer
 // within their time in one request.
+//
+// While the service chosen waits for its key, the local models translate
+// in its place when they can (who downloaded a model gets translations at
+// once, the rows saying so), and the card says how to have either for good.
 
 #include "winshun.h"
 
 #include "Http.h"
+#include "LocalModels.h"
 #include "Translate.h"
 
 #include <atomic>
@@ -116,7 +121,7 @@ protected:
 
     Items query(const winshun::Query& q) override
     {
-        const tr::Settings s = tr::settingsFrom(settings());
+        const tr::Settings s = serviceFor(tr::settingsFrom(settings()), q);
         if (auto early = gate(q, s, chinese()))
             return *early;
         return once(q, s, chinese(), q.source == "command" ? kCommandBudgetMs : kBudgetMs, links()).items;
@@ -133,7 +138,7 @@ protected:
         m_worker = std::thread([this, q, snapshot, zh, settingsLinks, reply = std::move(reply)] {
             Json answer;
             try {
-                answer = respond(q, snapshot, zh, settingsLinks);
+                answer = respond(q, serviceFor(snapshot, q), zh, settingsLinks);
             } catch (const std::exception&) {
                 answer = itemsAnswer({{tr::failedRow(zh ? "无法完成请求" : "Could not complete the request", zh)}});
             }
@@ -153,7 +158,7 @@ protected:
     {
         m_keyButton = statusLinks(); // read here, before any query thread runs
         m_service = serviceOf(tr::settingsFrom(settings()));
-        publishUntried();
+        publishUntried(tr::settingsFrom(settings()));
     }
 
     void settingsChanged(const Json&) override
@@ -173,7 +178,7 @@ protected:
         winshun::Query probe;
         probe.text = kTestWord;
         if (gate(probe, s, chinese()))
-            publishUntried(); // nothing to test yet: what is missing
+            publishUntried(s); // nothing to test yet: what is missing
         else
             startTest();
     }
@@ -195,12 +200,49 @@ protected:
             if (const std::string page = tr::keyPage(tr::settingsFrom(settings())); !page.empty())
                 return {winshun::effect::openUrl(page)};
         }
+        // 用本地模型 / 就用本地模型: the service becomes the local models for
+        // good (the card's choice follows, and the test that a change starts).
+        if (a.trigger == "status" && a.action == "uselocal")
+            updateSettings(Json::Object {{"provider", "local"}});
+        // 打开本地模型: their card, where the model is downloaded or chosen.
+        if (a.trigger == "status" && a.action == "localmodel")
+            return {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
         return {};
     }
 
 private:
     bool links() const { return capabilities()["settingsLinks"].toBool(); }
     bool statusLinks() const { return capabilities()["statusLinks"].toBool(); }
+    bool statusCards() const { return capabilities()["statusCards"].toBool(); }
+
+    // What the local models plugin offers now: asked at most every few
+    // seconds (the card, a run of queries), quick when it is not there.
+    wsplugin::LocalModels localModels(const std::string& endpoint)
+    {
+        const std::lock_guard lock(m_localMutex);
+        if (endpoint != m_localEndpoint || Clock::now() - m_localAsked > 5s) {
+            m_local = wsplugin::probeLocalModels(endpoint, 1500);
+            m_localEndpoint = endpoint;
+            m_localAsked = Clock::now();
+        }
+        return m_local;
+    }
+
+    // The service a query goes to: the one chosen, or the local models in
+    // its place while it waits for its key and they have a model that can
+    // do this (a dictionary is no translation model's). The card follows
+    // what is seen here: a model downloaded since it last said.
+    tr::Settings serviceFor(const tr::Settings& chosen, const winshun::Query& q)
+    {
+        if (!tr::awaitingKey(chosen))
+            return chosen;
+        const wsplugin::LocalModels local = localModels(chosen.localModels);
+        if (m_cardLocal.load() != (local.chat.empty() ? 0 : 1))
+            publishUntried(chosen, local);
+        if (local.chat.empty() || (q.command == "dict" && wsplugin::translationOnlyModel(local.chat)))
+            return chosen;
+        return tr::standIn(chosen);
+    }
 
     // What a connection test is about: the service, its key, address and model.
     static std::string serviceOf(const tr::Settings& s)
@@ -247,7 +289,7 @@ private:
     }
 
     // What is answered before anything is sent: a hint, what to set up.
-    std::optional<Items> gate(const winshun::Query& q, const tr::Settings& settings, bool zh) const
+    std::optional<Items> gate(const winshun::Query& q, const tr::Settings& settings, bool zh)
     {
         const std::string text = winshun::trim(q.text);
         const bool dictionary = q.command == "dict";
@@ -265,6 +307,12 @@ private:
                 zh ? "Enter 打开翻译设置：选“智谱 GLM”（免费），或在“模型”里填一个通用模型"
                    : "Enter opens the translation settings: choose Zhipu GLM (free), or enter a general model")
                     .withUrl("winshun:settings")};
+        // The local models' own choice may be one (HY-MT): said before a
+        // dictionary comes back as nonsense.
+        if (dictionary && settings.provider == "local") {
+            if (const std::string model = localModels(settings.localModels).chat; wsplugin::translationOnlyModel(model))
+                return Items {tr::localDictionaryRow(model, zh, links())};
+        }
         if (settings.provider == "doubao" && settings.model.empty())
             return Items {Item("setup", zh ? "请填写方舟模型或推理接入点 ID" : "Enter the Ark model or endpoint ID").withUrl("winshun:settings")};
         return std::nullopt;
@@ -319,7 +367,7 @@ private:
             const bool valid = !rows.empty() && rows[0].id == "word";
             return {std::move(rows), valid};
         }
-        return {tr::resultRows(text, answer.text, target, answer.detected, zh), true};
+        return {tr::resultRows(text, answer.text, target, answer.detected, zh, tr::standInNote(settings, zh)), true};
     }
 
     // One request, answered within `budgetMs`.
@@ -344,8 +392,8 @@ private:
     void logRequest(const tr::Settings& settings, Clock::time_point started, const tr::Response& response)
     {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count();
-        log("info", "request provider=" + settings.provider + " durationMs=" + std::to_string(elapsed) + " status="
-                + std::to_string(response.status) + " error=" + std::to_string(response.error));
+        log("info", "request provider=" + settings.provider + (settings.standingFor.empty() ? "" : " standingFor=" + settings.standingFor)
+                + " durationMs=" + std::to_string(elapsed) + " status=" + std::to_string(response.status) + " error=" + std::to_string(response.error));
     }
 
     // The launcher's query to a chat service: the job for this text (started
@@ -474,18 +522,31 @@ private:
 
     // Nothing tested yet for these settings. Nothing to test yet (no
     // service chosen, its key missing): what is missing, and a button to the
-    // page where the key is got (free for a free service).
-    void publishUntried()
+    // page where the key is got (free for a free service). With a model of
+    // the local models' ready, it says they translate meanwhile (or could,
+    // no service chosen), and a button makes them the service.
+    void publishUntried(const tr::Settings& s)
     {
-        const tr::Settings s = tr::settingsFrom(settings());
+        publishUntried(s, unset(s) ? localModels(s.localModels) : wsplugin::LocalModels {});
+    }
+    void publishUntried(const tr::Settings& s, const wsplugin::LocalModels& local)
+    {
+        using Buttons = std::vector<std::pair<std::string, std::string>>;
         const bool zh = chinese();
         if (unset(s)) {
-            const bool button = statusLinks() && s.provider != "none" && !tr::keyPage(s).empty();
-            status(tr::setupStatus(s, zh, button), -1, "idle",
-                button ? std::vector<std::pair<std::string, std::string>> {{"key", zh ? "获取密钥" : "Get a key"}}
-                       : std::vector<std::pair<std::string, std::string>> {});
+            const bool localReady = !local.chat.empty();
+            m_cardLocal = localReady ? 1 : 0;
+            const bool keyButton = statusLinks() && s.provider != "none" && !tr::keyPage(s).empty();
+            Buttons buttons;
+            if (keyButton)
+                buttons.push_back({"key", zh ? "获取密钥" : "Get a key"});
+            if (localReady)
+                buttons.push_back({"uselocal", s.provider == "none" ? (zh ? "用本地模型" : "Use local model") : (zh ? "就用本地模型" : "Keep local model")});
+            status(localReady ? tr::localReadyStatus(s, zh, keyButton) : tr::setupStatus(s, zh, keyButton), -1,
+                localReady && s.provider != "none" ? "ok" : "idle", buttons);
             return;
         }
+        m_cardLocal = -1;
         winshun::Query q;
         q.text = kTestWord;
         if (gate(q, s, zh))
@@ -508,8 +569,11 @@ private:
         const tr::Settings s = tr::settingsFrom(settings());
         const bool zh = chinese();
         const bool settingsLinks = links();
+        // The local models not ready: their card is a click away (Win顺 0.57.0
+        // opens another plugin's card from a card's button: statusCards).
+        const bool localCard = s.provider == "local" && statusCards();
         status(zh ? "正在测试连接…" : "Testing the connection…", -1, "busy");
-        m_tester = std::thread([this, s, zh, settingsLinks] {
+        m_tester = std::thread([this, s, zh, settingsLinks, localCard] {
             winshun::Query q;
             q.text = kTestWord;
             q.source = "command";
@@ -537,14 +601,24 @@ private:
                 return;
             }
             // The row a translation would have shown: what is wrong, and what to do.
+            // A local model's trouble says what to do on its own card: the
+            // row's "Enter opens…" is no button's to say.
             std::string why = outcome.items.empty() ? std::string(zh ? "没有回答" : "No answer") : outcome.items.front().title;
-            if (!outcome.items.empty() && !outcome.items.front().subtitle.empty())
+            if (!outcome.items.empty() && !outcome.items.front().subtitle.empty() && !(localCard && outcome.items.front().id == "setup"))
                 why += (zh ? "：" : ": ") + outcome.items.front().subtitle;
-            status((zh ? "没有连上 · " : "Not reached · ") + tr::cut(why, 160), -1, "error", testButton(zh));
+            auto buttons = testButton(zh);
+            if (localCard)
+                buttons.push_back({"localmodel", zh ? "打开本地模型" : "Open Local models"});
+            status((zh ? "没有连上 · " : "Not reached · ") + tr::cut(why, 160), -1, "error", buttons);
         });
     }
 
     static constexpr const char* kTestWord = "hello";
+    std::mutex m_localMutex; // localModels
+    wsplugin::LocalModels m_local;
+    std::string m_localEndpoint;
+    Clock::time_point m_localAsked {};
+    std::atomic_int m_cardLocal = -1; // the card's line says the local models can translate (1), cannot (0), says nothing of them (-1)
     std::string m_service; // serviceOf the settings last seen
     bool m_keyButton = false; // the card can open the key page (statusLinks): the rows say to use it
     std::thread m_tester;

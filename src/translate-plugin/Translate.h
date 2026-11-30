@@ -27,6 +27,12 @@ struct Settings {
     std::string model;
     std::string region; // Microsoft Translator's resource region, when required
     std::string target = "auto"; // auto | zh | en | ja (or any code the service knows)
+    // Where the local models plugin is, whatever the service: its default
+    // address, or localEndpoint (not on the card: the tests' stand-in).
+    std::string localModels = kLocalEndpoint;
+    // The local models standing in for this service, its key not given yet
+    // (standIn); empty for the service chosen.
+    std::string standingFor;
 };
 
 // The setting that holds this service's own key: zhipuKey, siliconflowKey,
@@ -62,6 +68,16 @@ Settings settingsFrom(const winshun::Json& json);
 bool loopback(const std::string& url);
 // Whether nothing may be sent before a key is set.
 bool needsKey(const Settings& settings);
+// The service chosen waits for its key (one that needs a key, not given
+// yet). Not "none": that is no translating at all.
+bool awaitingKey(const Settings& settings);
+// The local models plugin's model in the place of `chosen` while it awaits
+// its key: who downloaded a model gets translations at once, offline, and
+// the rows say whose place it takes (standInNote). Asked as the local
+// service is.
+Settings standIn(const Settings& chosen);
+// "本地模型（智谱 GLM 还差密钥）" for a stand-in's rows; empty otherwise.
+std::string standInNote(const Settings& settings, bool chinese);
 // A chat-completions service (not DeepL or Microsoft): its answer can stream.
 bool chatService(const Settings& settings);
 
@@ -150,6 +166,14 @@ winshun::Items setupRows(const Settings& settings, bool chinese, bool keyButton 
 // page is a button of the card (Win顺 0.54.0 opens it), else its address is
 // named in the line.
 std::string setupStatus(const Settings& settings, bool chinese, bool linkButton);
+// The card's line while the local models translate in the service's place
+// (standIn), or could when no service is chosen: what is used now, and how
+// to have the service chosen instead (its key: the 获取密钥 button with
+// `linkButton`).
+std::string localReadyStatus(const Settings& chosen, bool chinese, bool linkButton);
+// A dictionary asked of the local models while theirs is a translation model
+// (HY-MT): Enter opens their card (`settingsLinks`) to choose another.
+winshun::Item localDictionaryRow(const std::string& model, bool chinese, bool settingsLinks);
 winshun::Item workingRow(const std::string& text, bool chinese);
 // A non-2xx answer, said plainly with the status after it. 401 and 403 (a key
 // wrong, expired or not allowed this model) are a "setup" row whose Enter
@@ -172,8 +196,9 @@ winshun::Item notRunningRow(const Settings& settings, const std::string& host, b
 winshun::Item streamingRow(const std::string& text, const std::string& sofar, const std::string& target, bool waiting, bool chinese,
     bool busy = false);
 winshun::Item emptyRow(const std::string& text, bool chinese);
+// `via`: who translated, when not the service chosen (standInNote).
 winshun::Items resultRows(const std::string& text, const std::string& translated, const std::string& target,
-    const std::string& detected, bool chinese);
+    const std::string& detected, bool chinese, const std::string& via = {});
 winshun::Items dictionaryRows(const std::string& text, const std::string& body, bool chinese);
 
 } // namespace tr
