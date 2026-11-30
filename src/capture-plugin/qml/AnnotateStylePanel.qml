@@ -149,6 +149,17 @@ Item {
                 }
             }
         }
+        WordButton {
+            objectName: "hollowArrowButton"
+            visible: panel.p.hollowArrow !== undefined
+            words: qsTr("空心")
+            tip: qsTr("空心箭头")
+            checked: panel.p.hollowArrow === true
+            Accessible.checkable: true
+            Accessible.checked: checked
+            Accessible.onPressAction: clicked()
+            onClicked: panel.change({hollowArrow: !checked})
+        }
         Row {
             visible: panel.p.markerMode !== undefined
             Repeater {

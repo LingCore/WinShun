@@ -2288,6 +2288,10 @@ int runEditWindow(const QStringList& args)
     using namespace capture;
     const QDir out(valueAfter(args, kCaptureToolsFlag));
     QDir().mkpath(out.path());
+    QTranslator translator;
+    const bool english = args.contains(u"--english"_s);
+    if (english && translator.load(u":/i18n/capture_en.qm"_s))
+        QCoreApplication::installTranslator(&translator);
     QQmlApplicationEngine engine;
     CaptureEditor editor;
     CaptureEditor::Hooks hooks;
@@ -2325,6 +2329,36 @@ int runEditWindow(const QStringList& args)
     settle(window);
     pump(400);
     settle(window, 2);
+    if (ok && args.contains(u"--hollow-arrow"_s)) {
+        auto* model = editor.model();
+        const auto& tools = annot::tools();
+        for (qsizetype i = 0; i < tools.size(); ++i) {
+            if (tools[i].kind == annot::Kind::Arrow) {
+                model->setTool(int(i));
+                break;
+            }
+        }
+        settle(window, 2);
+        auto* toggle = window->findChild<QQuickItem*>(u"hollowArrowButton"_s);
+        ok = toggle && toggle->isVisible() && !toggle->property("checked").toBool()
+            && toggle->property("words").toString() == (english ? u"Outline"_s : u"空心"_s);
+        if (ok) {
+            const QPointF at = toggle->mapToScene({toggle->width() / 2, toggle->height() / 2});
+            ok = QRectF(0, 0, window->width(), window->height()).contains(toggle->mapRectToScene(toggle->boundingRect()));
+            QMouseEvent down(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent up(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &down);
+            QCoreApplication::sendEvent(window, &up);
+            ok = toggle->property("checked").toBool() && ok;
+            model->setPanel({{u"width"_s, 22}});
+            model->pressSecond(QPoint(110, 180), {});
+            model->move(QPoint(620, 180), {});
+            model->release(QPoint(620, 180));
+            ok = model->document().items.size() == 1 && model->document().items.first().style.hollowArrow && ok;
+            settle(window, 2);
+        }
+        say(u"edit window hollow arrow: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    }
     ok = saveGrab(window, out.filePath(u"edit-window.png"_s)) && ok;
     say(u"edit window: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
     editor.close();

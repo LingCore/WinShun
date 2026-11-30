@@ -238,6 +238,8 @@ StyleMemory StyleMemory::fromJson(const QString& json)
         }
         if (*kind == Kind::Marker)
             t.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
+        if (*kind == Kind::Arrow)
+            t.hollowArrow = o.value(u"hollowArrow"_s).toBool();
         if (f.color) {
             if (const auto color = parseColor(o.value(u"color"_s).toString()))
                 t.color = *color;
@@ -304,6 +306,8 @@ QString StyleMemory::toJson() const
         QJsonObject o;
         if (isLine(kind) && t.lineMode != LineMode::Straight)
             o[u"lineMode"_s] = lineModeName(t.lineMode);
+        if (kind == Kind::Arrow && t.hollowArrow)
+            o[u"hollowArrow"_s] = true;
         if (kind == Kind::Marker && t.markerMode != MarkerMode::Freehand)
             o[u"markerMode"_s] = markerModeName(t.markerMode);
         if (f.color)
@@ -346,6 +350,8 @@ Style StyleMemory::forTool(Kind kind, qreal dpr) const
     Style s;
     if (isLine(kind))
         s.lineMode = t.lineMode;
+    if (kind == Kind::Arrow)
+        s.hollowArrow = t.hollowArrow;
     if (kind == Kind::Marker)
         s.markerMode = t.markerMode;
     if (f.color)
@@ -383,6 +389,8 @@ void StyleMemory::remember(Kind kind, const Style& style, qreal dpr)
     const Fields f = fieldsOf(kind);
     if (isLine(kind))
         t.lineMode = style.lineMode;
+    if (kind == Kind::Arrow)
+        t.hollowArrow = style.hollowArrow;
     if (kind == Kind::Marker)
         t.markerMode = style.markerMode;
     if (f.color)

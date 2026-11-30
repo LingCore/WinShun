@@ -29,6 +29,14 @@
 <context>
     <name>AnnotateStylePanel</name>
     <message>
+        <source>空心</source>
+        <translation>Outline</translation>
+    </message>
+    <message>
+        <source>空心箭头</source>
+        <translation>Outline arrow</translation>
+    </message>
+    <message>
         <source>马赛克</source>
         <translation>Mosaic</translation>
     </message>

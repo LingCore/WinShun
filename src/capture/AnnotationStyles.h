@@ -69,6 +69,7 @@ public:
         int cell = 12;
         NumberFormat format = NumberFormat::Arabic; // Number: the last format chosen
         LineMode lineMode = LineMode::Straight;
+        bool hollowArrow = false;
         MarkerMode markerMode = MarkerMode::Freehand;
         SpotlightShape spotlightShape = SpotlightShape::Rect;
         int spotlightOpacity = 60;

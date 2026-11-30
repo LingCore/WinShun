@@ -29,6 +29,17 @@ bool same(QPointF a, QPointF b)
     return a.x() == b.x() && a.y() == b.y();
 }
 
+QPainterPath outlineArrow(const QPainterPath& filled, int width)
+{
+    // Merge the head and shaft edges, then keep the inner half of the stroke
+    // so the arrow tip and the outside bounds stay in place.
+    const QPainterPath silhouette = filled.simplified();
+    QPainterPathStroker outline;
+    outline.setWidth(2 * std::max(1.0, width / 5.0));
+    outline.setJoinStyle(Qt::RoundJoin);
+    return silhouette.intersected(outline.createStroke(silhouette));
+}
+
 // Perceived brightness, 0..255000.
 int brightness(QRgb c)
 {
@@ -150,7 +161,7 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
         return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
     case Kind::Arrow: {
-        if (item.style.lineMode == LineMode::Bezier) {
+        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier) {
             const QPainterPath shape = arrowPath(item, dpr);
             QPainterPathStroker reach;
             reach.setWidth(std::max<qreal>(0.01, tolerance * 2));
@@ -697,7 +708,7 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
             path.addPolygon(shape.shaft);
             path.closeSubpath();
         }
-        return path;
+        return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
     }
     const QPainterPath centre = linePath(item);
     const qreal length = centre.length();
@@ -732,7 +743,7 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
         stroker.setCapStyle(Qt::RoundCap);
         path = path.united(stroker.createStroke(shaft));
     }
-    return path;
+    return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
 }
 
 QPainterPath strokeCentreline(const QList<QPointF>& points)

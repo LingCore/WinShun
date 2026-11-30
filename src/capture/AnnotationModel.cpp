@@ -188,6 +188,9 @@ bool applyPanel(const QVariantMap& change, Kind kind, annot::Style& style, qreal
                 style.lineMode = *mode;
                 any = true;
             }
+        } else if (key == u"hollowArrow" && kind == Kind::Arrow) {
+            style.hollowArrow = value.toBool();
+            any = true;
         } else if (key == u"markerMode" && kind == Kind::Marker) {
             if (const auto mode = annot::markerModeFromName(value.toString())) {
                 style.markerMode = *mode;
@@ -777,6 +780,7 @@ QVariantMap AnnotationModel::panel() const
         t.color = s.color;
         t.width = annot::toLogicalPx(s.width, dpr);
         t.fill = s.fill;
+        t.hollowArrow = s.hollowArrow;
         t.size = annot::toLogicalPx(s.fontPx, dpr);
         t.bold = s.bold;
         t.boxed = s.boxed;
@@ -826,6 +830,8 @@ QVariantMap AnnotationModel::panel() const
     }
     if (annot::isLine(kind))
         m[u"lineMode"_s] = annot::lineModeName(t.lineMode);
+    if (kind == Kind::Arrow)
+        m[u"hollowArrow"_s] = t.hollowArrow;
     if (kind == Kind::Marker)
         m[u"markerMode"_s] = annot::markerModeName(t.markerMode);
     if (usesFill(kind))

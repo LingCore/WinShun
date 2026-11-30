@@ -78,6 +78,7 @@ struct Style {
     RedactShape shape = RedactShape::Box;
     int cell = 18; // mosaic cell, image px
     LineMode lineMode = LineMode::Straight;
+    bool hollowArrow = false;
     MarkerMode markerMode = MarkerMode::Freehand;
     SpotlightShape spotlightShape = SpotlightShape::Rect; // Spotlight: rectangle or ellipse cutout
     int spotlightOpacity = 60; // Spotlight: veil opacity outside cutouts, 10..100 %

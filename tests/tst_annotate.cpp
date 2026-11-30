@@ -714,6 +714,32 @@ private slots:
         QVERIFY(!parseColor(u"#1E88G5"));
     }
 
+    void hollowCurvedArrow()
+    {
+        Item arrow = lineItem(Kind::Arrow, QPointF(15.5, 115.5), QPointF(255.5, 115.5), kRed, 16);
+        arrow.style.lineMode = LineMode::Bezier;
+        arrow.points.append(QPointF(75.5, 30.5));
+        arrow.points.append(QPointF(175.5, 115.5));
+        const QPointF shaft = linePath(arrow).pointAtPercent(0.45);
+        const QPointF head(226.5, 115.5);
+        const QPointF rim(226.5, 127.5);
+        QVERIFY(arrowPath(arrow, 1.75).contains(shaft));
+        QVERIFY(arrowPath(arrow, 1.75).contains(head));
+        const QRectF filledBounds = bounds(arrow, 1.75);
+        arrow.style.hollowArrow = true;
+        const QPainterPath path = arrowPath(arrow, 1.75);
+        QVERIFY(!path.contains(shaft));
+        QVERIFY(!path.contains(head));
+        QVERIFY(path.contains(rim));
+        QCOMPARE(bounds(arrow, 1.75), filledBounds);
+        arrow.id = 1;
+        Document doc;
+        doc.dpr = 1.75;
+        doc.items = {arrow};
+        QVERIFY(!hitTest(doc, head, 0));
+        QCOMPARE(hitTest(doc, rim, 0).value_or(0), arrow.id);
+    }
+
     void geometryBounds()
     {
         // Boxes keep their strokes inside: the box is all they paint.

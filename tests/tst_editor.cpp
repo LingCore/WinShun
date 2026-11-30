@@ -909,6 +909,48 @@ private slots:
         QVERIFY(!rig.editor.openPin(makeTarget()));
     }
 
+    void hollowArrowStyle()
+    {
+        Rig rig(QSize(400, 300), false);
+        QVERIFY(rig.editor.openHistory(7));
+        AnnotationModel* model = rig.editor.model();
+        model->setTool(rig.toolIndex(Kind::Arrow));
+        QVERIFY(model->panel().contains(u"hollowArrow"_s));
+        QVERIFY(!model->panel().value(u"hollowArrow"_s).toBool());
+        model->setPanel({{u"hollowArrow"_s, true}, {u"width"_s, 24}});
+        QVERIFY(model->panel().value(u"hollowArrow"_s).toBool());
+        rig.drag(QPoint(30, 140), QPoint(350, 140));
+        QCOMPARE(model->document().items.size(), qsizetype(1));
+        const auto& doc = model->document();
+        const QRectF shaft = arrowShape(doc.items.first(), doc.dpr).shaft.boundingRect();
+        const QPoint rim(100, qCeil(shaft.top()));
+        model->setTool(-1);
+        rig.click(rim);
+        QVERIFY(model->panel().value(u"selected"_s).toBool());
+        model->setPanel({{u"hollowArrow"_s, false}});
+        QVERIFY(!doc.items.first().style.hollowArrow);
+        model->undo();
+        QVERIFY(doc.items.first().style.hollowArrow);
+        model->redo();
+        QVERIFY(!doc.items.first().style.hollowArrow);
+        model->setPanel({{u"hollowArrow"_s, true}});
+        QVERIFY(doc.items.first().style.hollowArrow);
+        rig.editor.done();
+
+        QCOMPARE(rig.calls.copied.size(), qsizetype(1));
+        const QImage& painted = rig.calls.copied.first();
+        QCOMPARE(painted.pixel(100, 140), rig.base.pixel(100, 140)); // shaft interior
+        QCOMPARE(painted.pixel(295, 140), rig.base.pixel(295, 140)); // head interior
+        QVERIFY(painted.pixel(rim) != rig.base.pixel(rim));
+        const auto project = readProject(rig.calls.copiedProjects.first(), nullptr);
+        QVERIFY(project.has_value());
+        QVERIFY(project->doc.items.first().style.hollowArrow);
+        Compositor compositor;
+        QCOMPARE(differing(compositor.exportImage(project->doc, project->base, project->doc.crop), painted), 0);
+        QVERIFY(!rig.calls.styles.isEmpty());
+        QVERIFY(StyleMemory::fromJson(rig.calls.styles.last()).forTool(Kind::Arrow, 1).hollowArrow);
+    }
+
     void stylesAreRememberedWhenClosing()
     {
         Rig rig;

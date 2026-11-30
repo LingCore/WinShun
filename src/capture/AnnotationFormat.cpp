@@ -68,6 +68,8 @@ QJsonObject styleJson(Kind kind, const Style& s)
     QJsonObject o;
     if (isLine(kind) && s.lineMode != LineMode::Straight)
         o[u"lineMode"_s] = lineModeName(s.lineMode);
+    if (kind == Kind::Arrow && s.hollowArrow)
+        o[u"hollowArrow"_s] = true;
     if (kind == Kind::Marker && s.markerMode != MarkerMode::Freehand)
         o[u"markerMode"_s] = markerModeName(s.markerMode);
     if (!redact || s.redact == RedactMode::Solid || s.color != defaults.color)
@@ -100,10 +102,12 @@ QJsonObject styleJson(Kind kind, const Style& s)
 }
 
 // Missing or unusable fields keep Style's defaults.
-Style styleFrom(const QJsonObject& o)
+Style styleFrom(Kind kind, const QJsonObject& o)
 {
     Style s;
     s.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
+    if (kind == Kind::Arrow)
+        s.hollowArrow = o.value(u"hollowArrow"_s).toBool();
     s.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
     if (const auto color = parseColor(o.value(u"color"_s).toString()))
         s.color = *color;
@@ -190,7 +194,7 @@ std::optional<Item> itemFrom(const QJsonObject& o)
             return std::nullopt;
         item.points.append(QPointF(x, y));
     }
-    item.style = styleFrom(o.value(u"style"_s).toObject());
+    item.style = styleFrom(item.kind, o.value(u"style"_s).toObject());
     item.closed = item.kind == Kind::Line && item.style.lineMode == LineMode::Polyline && o.value(u"closed"_s).toBool();
     if (isLine(item.kind) && item.style.lineMode == LineMode::Bezier && item.points.size() != 4)
         return std::nullopt;
