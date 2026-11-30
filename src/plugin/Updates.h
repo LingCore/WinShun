@@ -14,6 +14,7 @@
 #include "Install.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -114,7 +115,27 @@ QString replace(Host& host, install::Candidate& candidate, const QString& userDi
 // the version it was meant to replace. update.ini's [PluginUpdates] gets
 // Staged, StagedFrom and StagedDir of the id; an earlier stage of the id is
 // removed. The candidate no longer owns its folder afterwards. Empty or why not.
-QString stage(install::Candidate& candidate, const QString& fromVersion, QSettings& state);
+// `state`: a QSettings, or Win顺's ini::Store (written off the GUI thread:
+// QSettings' sync may wait 30 s for its lock file).
+QString stageKey(const char* what, const QString& id);
+QString stageProblem(const install::Candidate& candidate); // empty: it can be staged
+void removeEarlierStage(const QString& earlierDir, const QString& candidateDir);
+template <typename State>
+QString stage(install::Candidate& candidate, const QString& fromVersion, State& state)
+{
+    if (const QString problem = stageProblem(candidate); !problem.isEmpty())
+        return problem;
+    const QString id = candidate.manifest->id;
+    removeEarlierStage(state.value(stageKey("StagedDir", id)).toString(), candidate.dir);
+    state.setValue(stageKey("Staged", id), candidate.manifest->version);
+    state.setValue(stageKey("StagedFrom", id), fromVersion);
+    state.setValue(stageKey("StagedDir", id), QDir::toNativeSeparators(candidate.dir));
+    state.remove(stageKey("StagedTries", id));
+    if constexpr (requires { state.sync(); })
+        state.sync();
+    candidate.dir.clear(); // the staging record owns the folder now
+    return {};
+}
 
 struct Applied {
     QString id, version, from, error;

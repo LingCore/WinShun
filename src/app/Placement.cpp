@@ -4,13 +4,13 @@
 #include "DragBounds.h"
 #include "SystemTheme.h"
 #include "WindowAvoidance.h"
+#include "platform/IniStore.h"
 
 #include <QEasingCurve>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QPlatformSurfaceEvent>
 #include <QScreen>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QWindow>
@@ -151,7 +151,7 @@ Placement::Placement(QString stateFile, QString group, QObject* parent)
     m_displaySettle.setSingleShot(true);
     m_displaySettle.setInterval(0);
     connect(&m_displaySettle, &QTimer::timeout, this, &Placement::restoreDisplayGeometry);
-    const QSettings state(m_stateFile, QSettings::IniFormat);
+    const ini::Store& state = ini::Store::of(m_stateFile);
     for (const QString& section : {m_group, u"Launcher"_s}) {
         bool okX = false;
         bool okY = false;
@@ -667,7 +667,7 @@ void Placement::setPanelFilled(bool filled, bool remember)
 {
     if (remember && m_panelFillWanted != filled) {
         m_panelFillWanted = filled;
-        QSettings state(m_stateFile, QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(m_stateFile);
         state.setValue(u"Panel/Filled"_s, filled);
     }
     if (filled == m_panelFilled)
@@ -702,7 +702,7 @@ void Placement::savePanel()
     m_panelSize = frame.size();
     m_panelAnchor = {std::clamp((frame.x() + frame.width() / 2.0 - area.x()) / area.width(), 0.0, 1.0),
         std::clamp(qreal(frame.y() - area.y()) / area.height(), 0.0, 1.0)};
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(u"Panel/CenterX"_s, m_panelAnchor.x());
     state.setValue(u"Panel/Top"_s, m_panelAnchor.y());
     state.setValue(u"Panel/Width"_s, m_panelSize.width());
@@ -1039,7 +1039,7 @@ void Placement::saveDraggedPosition()
 {
     QPointF& anchor = m_panel ? m_draggedPanelAnchor : m_draggedAnchor;
     anchor = m_panel ? m_panelAnchor : m_anchor;
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     const QString group = m_panel ? u"Panel"_s : m_group;
     state.setValue(group + u"/DraggedCenterX"_s, anchor.x());
     state.setValue(group + u"/DraggedTop"_s, anchor.y());
@@ -1344,7 +1344,7 @@ void Placement::rememberWidth(int defaultWidth, int minimumWidth)
 {
     m_defaultWidth = defaultWidth;
     m_minWidth = minimumWidth;
-    const QSettings state(m_stateFile, QSettings::IniFormat);
+    const ini::Store& state = ini::Store::of(m_stateFile);
     const int saved = state.value(m_group + u"/Width"_s).toInt();
     m_wantedWidth = saved >= minimumWidth && saved <= 20000 ? saved : defaultWidth;
     m_boxWidth = widthOn(m_window ? m_window->screen() : QGuiApplication::primaryScreen());
@@ -1458,7 +1458,7 @@ void Placement::keepWidth()
     // Narrowed by the work area, it was not its user's doing: the wish stays.
     if (width != widthOn(screen) || m_wantedWidth <= width) {
         m_wantedWidth = width;
-        QSettings state(m_stateFile, QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(m_stateFile);
         if (m_wantedWidth == m_defaultWidth)
             state.remove(m_group + u"/Width"_s);
         else
@@ -1474,7 +1474,7 @@ void Placement::resetWidth()
         return;
     const bool changed = m_wantedWidth != m_defaultWidth;
     m_wantedWidth = m_defaultWidth;
-    QSettings(m_stateFile, QSettings::IniFormat).remove(m_group + u"/Width"_s);
+    ini::Store::of(m_stateFile).remove(m_group + u"/Width"_s);
     QScreen* screen = m_window ? m_window->screen() : nullptr;
     if (m_window && m_window->isVisible() && !m_panel && screen) {
         // One move and resize, about its centre, as dragging the edge does.
@@ -1490,7 +1490,7 @@ void Placement::resetWidth()
 
 void Placement::save() const
 {
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(m_group + u"/CenterX"_s, m_anchor.x());
     state.setValue(m_group + u"/Top"_s, m_anchor.y());
 }

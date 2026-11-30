@@ -45,6 +45,10 @@ class Host;
 struct Entry;
 }
 
+namespace ws::ini {
+class Store;
+}
+
 namespace ws {
 
 struct PluginConfig;
@@ -162,7 +166,7 @@ private:
     void recordFailure(const QString& id, const QString& version, const QString& why);
     void recordUpdated(const QString& id, const QString& version, const QString& from);
     void clearStage(const QString& id);
-    QSettings state() const;
+    ini::Store& state() const; // update.ini
     QString stagingRoot() const;
     bool hasUserPlugins() const;
 

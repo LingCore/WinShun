@@ -318,21 +318,20 @@ QString replace(Host& host, install::Candidate& candidate, const QString& userDi
     return placed.isEmpty() ? error : QString();
 }
 
-QString stage(install::Candidate& candidate, const QString& fromVersion, QSettings& state)
+QString stageKey(const char* what, const QString& id)
 {
-    if (!candidate.manifest || !candidate.archive || candidate.dir.isEmpty())
-        return u"没有可暂存的插件"_s;
-    const QString id = candidate.manifest->id;
-    const QString before = state.value(key("StagedDir", id)).toString();
-    if (!before.isEmpty() && QDir::cleanPath(before).compare(QDir::cleanPath(candidate.dir), Qt::CaseInsensitive) != 0)
-        removeFolder(before);
-    state.setValue(key("Staged", id), candidate.manifest->version);
-    state.setValue(key("StagedFrom", id), fromVersion);
-    state.setValue(key("StagedDir", id), QDir::toNativeSeparators(candidate.dir));
-    state.remove(key("StagedTries", id));
-    state.sync();
-    candidate.dir.clear(); // the staging record owns the folder now
-    return {};
+    return key(what, id);
+}
+
+QString stageProblem(const install::Candidate& candidate)
+{
+    return !candidate.manifest || !candidate.archive || candidate.dir.isEmpty() ? u"没有可暂存的插件"_s : QString();
+}
+
+void removeEarlierStage(const QString& earlierDir, const QString& candidateDir)
+{
+    if (!earlierDir.isEmpty() && QDir::cleanPath(earlierDir).compare(QDir::cleanPath(candidateDir), Qt::CaseInsensitive) != 0)
+        removeFolder(earlierDir);
 }
 
 QList<Applied> prepare(const QString& stagingRoot, const QString& userDir, QSettings& state, QStringView appVersion,

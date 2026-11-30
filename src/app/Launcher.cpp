@@ -36,6 +36,7 @@
 #include "DragPicture.h"
 #include "platform/DragOut.h"
 #include "platform/FileManagers.h"
+#include "platform/IniStore.h"
 #include "platform/Power.h"
 #include "platform/Shell.h"
 #include "platform/ShellContextMenu.h"
@@ -1026,14 +1027,14 @@ void Launcher::rememberScope() const
         return;
     // By its tab: 文件夹 is under 文件 (which of the two, the strip's choice keeps: Search/FileType).
     const QString tab = m_scope == Content ? u"content"_s : m_scope == Apps ? u"apps"_s : m_scope == All ? u"all"_s : u"files"_s;
-    QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Search/Scope"_s, tab);
+    ini::Store::of(m_stateFile).setValue(u"Search/Scope"_s, tab);
 }
 
 void Launcher::restoreScope()
 {
     if (m_stateFile.isEmpty())
         return;
-    const QString tab = QSettings(m_stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString();
+    const QString tab = ini::Store::of(m_stateFile).value(u"Search/Scope"_s).toString();
     Scope scope = All;
     if (tab == u"content" && m_contentEnabled)
         scope = Content;
@@ -2088,7 +2089,7 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
     m_switchWaiting.clear();
     m_stateFile = stateFile;
     if (!stateFile.isEmpty()) {
-        const QString view = QSettings(stateFile, QSettings::IniFormat).value(u"Search/AppsView"_s).toString();
+        const QString view = ini::Store::of(stateFile).value(u"Search/AppsView"_s).toString();
         m_appsView = view == u"favorites" ? FavoriteApps
             : view == u"all"          ? AllApps
             : view == u"running"      ? RunningApps
@@ -2096,9 +2097,9 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
         emit appsViewChanged();
     }
     m_contentPane->loadPreferences(stateFile);
-    m_switchPageTold = !stateFile.isEmpty() && QSettings(stateFile, QSettings::IniFormat).value(u"Hints/SwitchPage"_s).toBool();
-    m_pinHintsTold = stateFile.isEmpty() ? kPinHints : QSettings(stateFile, QSettings::IniFormat).value(u"Hints/PinAfterOpen"_s).toInt();
-    m_previewWanted = !stateFile.isEmpty() && QSettings(stateFile, QSettings::IniFormat).value(u"Launcher/PreviewOpen"_s).toBool();
+    m_switchPageTold = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Hints/SwitchPage"_s).toBool();
+    m_pinHintsTold = stateFile.isEmpty() ? kPinHints : ini::Store::of(stateFile).value(u"Hints/PinAfterOpen"_s).toInt();
+    m_previewWanted = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Launcher/PreviewOpen"_s).toBool();
     m_results.setSwitches(switches);
     refreshKeyHints();
     scheduleAwakeTick();
@@ -2729,7 +2730,7 @@ void Launcher::setAppsView(AppsView view)
         return;
     m_appsView = view;
     if (!m_stateFile.isEmpty()) {
-        QSettings(m_stateFile, QSettings::IniFormat)
+        ini::Store::of(m_stateFile)
             .setValue(u"Search/AppsView"_s,
                 view == FavoriteApps ? u"favorites"_s
                 : view == AllApps   ? u"all"_s
@@ -4196,7 +4197,7 @@ void Launcher::setPanelSidebarVisible(bool visible)
     if (m_panelSidebarVisible == visible)
         return;
     m_panelSidebarVisible = visible;
-    QSettings(Settings::filePath(), QSettings::IniFormat).setValue(u"Panel/SidebarVisible"_s, visible);
+    ini::write(Settings::filePath(), [visible](QSettings& s) { s.setValue(u"Panel/SidebarVisible"_s, visible); });
     emit panelSidebarVisibleChanged();
 }
 
@@ -4205,7 +4206,7 @@ void Launcher::setPanelFiltersOnTop(bool top)
     if (m_panelFiltersOnTop == top)
         return;
     m_panelFiltersOnTop = top;
-    QSettings(Settings::filePath(), QSettings::IniFormat).setValue(u"Panel/FiltersOnTop"_s, top);
+    ini::write(Settings::filePath(), [top](QSettings& s) { s.setValue(u"Panel/FiltersOnTop"_s, top); });
     emit panelFiltersOnTopChanged();
 }
 
@@ -4229,7 +4230,7 @@ void Launcher::setPinHintsTold(int told)
         return;
     m_pinHintsTold = told;
     if (!m_stateFile.isEmpty())
-        QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Hints/PinAfterOpen"_s, told);
+        ini::Store::of(m_stateFile).setValue(u"Hints/PinAfterOpen"_s, told);
 }
 
 // A file opened from here, and here again within the minute with the same
@@ -5961,10 +5962,10 @@ void Launcher::setPreview(FilePreview* preview)
     // Enlarged or not, as it was left (state.ini): a screen its own size is
     // too small on stays so.
     if (!m_stateFile.isEmpty())
-        preview->setEnlarged(QSettings(m_stateFile, QSettings::IniFormat).value(u"Launcher/PreviewEnlarged"_s).toBool());
+        preview->setEnlarged(ini::Store::of(m_stateFile).value(u"Launcher/PreviewEnlarged"_s).toBool());
     connect(preview, &FilePreview::enlargedChanged, this, [this, preview] {
         if (!m_stateFile.isEmpty())
-            QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Launcher/PreviewEnlarged"_s, preview->enlarged());
+            ini::Store::of(m_stateFile).setValue(u"Launcher/PreviewEnlarged"_s, preview->enlarged());
     });
     connect(preview, &FilePreview::openRequested, this, [this](const QString& path) {
         for (int row = 0; row < m_results.count(); ++row) {
@@ -6063,7 +6064,7 @@ void Launcher::setPreviewWanted(bool on)
         return;
     m_previewWanted = on;
     if (!m_stateFile.isEmpty())
-        QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Launcher/PreviewOpen"_s, on);
+        ini::Store::of(m_stateFile).setValue(u"Launcher/PreviewOpen"_s, on);
 }
 
 bool Launcher::closePreview()
@@ -6815,7 +6816,7 @@ void Launcher::switchOutcome(const SearchResult& row, const SwitchIntent& resolv
         if (!m_switchPageTold) { // who pressed Enter on 蓝牙 for its page, once
             m_switchPageTold = true;
             if (!m_stateFile.isEmpty())
-                QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Hints/SwitchPage"_s, true);
+                ini::Store::of(m_stateFile).setValue(u"Hints/SwitchPage"_s, true);
             flash(tr("要打开设置页：Ctrl+Enter"));
         }
         break;

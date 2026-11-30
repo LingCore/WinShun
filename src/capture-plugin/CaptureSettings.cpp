@@ -2,6 +2,7 @@
 
 #include "RecordingFolder.h"
 #include "platform/HotkeyText.h"
+#include "platform/IniStore.h"
 #include "platform/Shell.h"
 
 #include <QCoreApplication>
@@ -153,6 +154,7 @@ CaptureOptions CaptureOptions::load(const QString& file)
 {
     const CaptureOptions d;
     CaptureOptions o;
+    ini::flush(file, std::chrono::seconds(3)); // what save() asked for, read back
     QSettings s(file, QSettings::IniFormat);
     o.hotkey = readOrDefault(s, u"Capture/Hotkey"_s, d.hotkey).trimmed();
     o.printScreen = readOrDefault(s, u"Capture/PrintScreen"_s, d.printScreen);
@@ -250,9 +252,15 @@ CaptureOptions CaptureOptions::load(const QString& file)
     return o;
 }
 
+// On ini::write()'s thread: QSettings' sync may wait 30 s for its lock file
+// (Win顺 writes capture.ini too, and the welcome screen does).
 void CaptureOptions::save(const QString& file) const
 {
-    QSettings s(file, QSettings::IniFormat);
+    ini::write(file, [options = *this](QSettings& s) { options.writeTo(s); });
+}
+
+void CaptureOptions::writeTo(QSettings& s) const
+{
     s.setValue(u"Capture/Hotkey"_s, hotkey);
     s.setValue(u"Capture/PrintScreen"_s, printScreen);
     s.setValue(u"Capture/PauseInFullScreen"_s, pauseInFullScreen);

@@ -2,6 +2,7 @@
 #include "SearchTyping.h"
 
 #include "FolderViewHit.h"
+#include "IniStore.h"
 #include "Integrity.h"
 #include "OneCommanderTabs.h"
 #include "TessoaQuery.h"
@@ -143,8 +144,7 @@ std::wstring remembering(const char* name, std::wstring running)
     const QString path = QString::fromStdWString(running);
     if (!memory.file.isEmpty() && memory.seen.value(key).compare(path, Qt::CaseInsensitive) != 0) {
         memory.seen.insert(key, path);
-        QSettings state(memory.file, QSettings::IniFormat);
-        state.setValue(u"FileManagers/"_s + key, path);
+        ini::Store::of(memory.file).setValue(u"FileManagers/"_s + key, path); // off the GUI thread: QSettings may wait for its lock
     }
     return running;
 }
@@ -1966,10 +1966,9 @@ void setProgramMemory(const QString& stateFile)
     memory.seen.clear();
     if (stateFile.isEmpty())
         return;
-    QSettings state(stateFile, QSettings::IniFormat);
-    state.beginGroup(u"FileManagers"_s);
-    for (const QString& key : state.childKeys())
-        memory.seen.insert(key, state.value(key).toString());
+    const ini::Store& state = ini::Store::of(stateFile);
+    for (const QString& key : state.childKeys(u"FileManagers"_s))
+        memory.seen.insert(key, state.value(u"FileManagers/"_s + key).toString());
 }
 
 void setCustomCommands(const QString& open, const QString& reveal)

@@ -1,6 +1,7 @@
 #include "PanelColumns.h"
 #include "ResultColumns.h"
 #include "FolderSize.h"
+#include "platform/IniStore.h"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -69,6 +70,7 @@ private slots:
         QCOMPARE(visible[2].toMap().value(u"width"_s).toInt(), 2000);
         repaired.reset();
         QCOMPARE(repaired.visibleColumns().size(), 4);
+        QVERIFY(ini::flush(std::chrono::seconds(10))); // written on ini::write()'s thread
         QCOMPARE(QSettings(file, QSettings::IniFormat).value(u"Other/Keep"_s).toInt(), 42);
     }
 

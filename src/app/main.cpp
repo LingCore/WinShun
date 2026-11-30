@@ -18,6 +18,7 @@
 #include "StartupAccess.h"
 #include "platform/ClipboardTextMime.h"
 #include "platform/CrashRecord.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "UninstallCleanup.h"
 #include "UpdatePackage.h"
@@ -468,6 +469,22 @@ int main(int argc, char* argv[])
     }
     ws::diagnostics::initialize(ws::Settings::dataDir());
     ws::diagnostics::record(u"app-start"_s, ws::diagnostics::environment());
+    // An INI file's lock in the way of the settings writer (platform/IniStore):
+    // who has it, as the user's diagnostics package will tell.
+    ws::ini::setLockReporter([](const ws::ini::LockWait& wait) {
+        QJsonArray holders;
+        QStringList names;
+        for (const auto& [pid, name] : wait.holders) {
+            holders.append(QJsonObject {{u"pid"_s, qint64(pid)}, {u"program"_s, name}});
+            names << u"%1 (%2)"_s.arg(name).arg(pid);
+        }
+        ws::diagnostics::record(u"settings-lock-wait"_s,
+            {{u"file"_s, wait.file}, {u"waited_ms"_s, wait.waitedMs}, {u"leftover"_s, wait.leftover},
+                {u"lock_pid"_s, wait.lockPid}, {u"lock_program"_s, wait.lockProgram}, {u"holders"_s, holders}});
+        qWarning().noquote() << (wait.leftover ? "Settings: a lock left behind, removed:" : "Settings: lock held:") << wait.file
+                             << wait.waitedMs << "ms; the lock says" << wait.lockProgram << wait.lockPid << "; open in"
+                             << (names.isEmpty() ? u"-"_s : names.join(u", "));
+    });
     g_defaultHandler = qInstallMessageHandler(logToFile); // the running copy only
     // Where the last run was, should it have ended at once; then this run's record.
     if (const auto journal = ws::diagnostics::current()) {
@@ -511,6 +528,11 @@ int main(int argc, char* argv[])
         if (restart && !ws::Settings::profile().isEmpty())
             *restart << u"--profile"_s << ws::Settings::profile();
     } // the index is saved here, while we still own the instance mutex
+    // The settings and state files are written on their own thread
+    // (ini::write): on disk before a new copy may start. Not for ever: a lock
+    // someone else keeps would hold Setup up, which waits for this to end.
+    if (!ws::ini::flush(std::chrono::seconds(10)))
+        qWarning("Settings: not all written at the end (an INI file's lock still held)");
     if (instanceMutex)
         ::CloseHandle(instanceMutex);
     // Only now, or the new copy would find the mutex taken and just hand us a

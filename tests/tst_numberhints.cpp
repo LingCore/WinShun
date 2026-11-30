@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "platform/IniStore.h"
 #include "platform/NumberKeys.h"
 
 #include <QGuiApplication>
@@ -16,6 +17,13 @@
 #include <tuple>
 
 using namespace Qt::StringLiterals;
+
+// The file as written: Settings::save() writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
 
 class NumberHintsTest : public QObject {
     Q_OBJECT
@@ -39,7 +47,7 @@ private slots:
             QCOMPARE(read.showFileSize, enabled);
             QCOMPARE(read.showModified, !enabled);
         }
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.remove(u"Results/ShowFileSize"_s);
         ini.sync();
         settings.load();
@@ -63,7 +71,7 @@ private slots:
             QCOMPARE(read.tabEntersFavoriteFolder, enabled);
         }
         // An upgraded profile without this preference gets the consistent default.
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.remove(u"Results/TabEntersFavoriteFolder"_s);
         ini.sync();
         settings.load();
@@ -86,7 +94,7 @@ private slots:
             QCOMPARE(read.clipboardQuickPaste, mode);
             QCOMPARE(read.clipboardNumberKeys, u"alt"_s); // panel shortcut stays independent
         }
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Clipboard/QuickPaste"_s, u" CTRL "_s);
         ini.sync();
         settings.load();
@@ -757,7 +765,7 @@ private slots:
         QCOMPARE(again.letterJumpKey, u"shift"_s);
         QCOMPARE(again.letterJumpKeys, u"QWERTASDFGZXCVB12345"_s);
         {
-            QSettings raw(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
             raw.setValue(u"Results/LetterJumpKey"_s, u"win"_s);
             raw.setValue(u"Results/LetterJumpKeys"_s, u"aab3"_s);
         }
@@ -766,7 +774,7 @@ private slots:
         QCOMPARE(odd.letterJumpKey, u"auto"_s);
         QCOMPARE(odd.letterJumpKeys, u"AB3"_s);
         {
-            QSettings raw(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
             raw.remove(u"Results/LetterJumpLauncherOnOpen"_s);
             raw.remove(u"Results/LetterJumpDialogBarOnOpen"_s);
             raw.remove(u"Results/LetterJumpClipboardOnOpen"_s);
@@ -796,7 +804,7 @@ private slots:
             QCOMPARE(read.numberKeys, u"ctrl"_s);
             QCOMPARE(read.clipboardNumberKeys, u"alt"_s);
         }
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Results/NumberHints"_s, u"invalid"_s);
         ini.sync();
         settings.load();
@@ -815,12 +823,12 @@ private slots:
             QTemporaryDir profile;
             ws::Settings::useProfile(profile.path());
             {
-                QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+                QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
                 write(ini);
             }
             ws::Settings settings;
             settings.load();
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             const QString stored
                 = ini.contains(u"Content/Index"_s) ? ini.value(u"Content/Index"_s).toString() : u"missing"_s;
             ws::Settings again;
@@ -863,7 +871,7 @@ private slots:
         QCOMPARE(read.clipboardSearchBoxSide, u"far"_s);
         QCOMPARE(read.clipboardHoldToStep, true);
         QCOMPARE(read.clipboardPasteElevated, false);
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QCOMPARE(ini.value(u"Clipboard/HoldToStep"_s).toBool(), true);
         QCOMPARE(ini.value(u"Clipboard/FlipAbove"_s).toBool(), false);
         ini.setValue(u"Clipboard/SearchBoxSide"_s, u" FAR "_s);

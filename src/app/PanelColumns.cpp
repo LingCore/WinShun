@@ -1,5 +1,7 @@
 #include "PanelColumns.h"
 
+#include "platform/IniStore.h"
+
 #include <QSet>
 #include <QSettings>
 
@@ -45,6 +47,7 @@ PanelColumns::PanelColumns(QObject* parent)
 void PanelColumns::load(const QString& settingsFile)
 {
     m_settingsFile = settingsFile;
+    ini::flush(settingsFile, std::chrono::seconds(3)); // what save() asked for, read back
     const QString saved = QSettings(settingsFile, QSettings::IniFormat).value(u"Panel/Columns"_s).toString();
     if (saved.isEmpty())
         return;
@@ -139,7 +142,8 @@ void PanelColumns::save()
         QStringList parts;
         for (const auto& column : m_columns)
             parts.append(column.id + u':' + QString::number(column.width));
-        QSettings(m_settingsFile, QSettings::IniFormat).setValue(u"Panel/Columns"_s, parts.join(u','));
+        // Off the GUI thread: QSettings' sync may wait 30 s for its lock file.
+        ini::write(m_settingsFile, [columns = parts.join(u',')](QSettings& s) { s.setValue(u"Panel/Columns"_s, columns); });
     }
     emit changed();
 }

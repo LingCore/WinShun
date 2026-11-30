@@ -6,6 +6,7 @@
 #include "Query.h"
 #include "platform/ComWorker.h"
 #include "platform/ContentReportPrint.h"
+#include "platform/IniStore.h"
 #include "platform/Shell.h"
 
 #include <QCache>
@@ -238,7 +239,7 @@ void ContentPane::loadPreferences(const QString& file)
 {
     m_stateFile = file;
     if (!file.isEmpty()) {
-        QSettings state(file, QSettings::IniFormat);
+        const ini::Store& state = ini::Store::of(file);
         m_opened = state.value(u"ContentPane/Open"_s, true).toBool();
         m_width = std::clamp(state.value(u"ContentPane/Width"_s, 420).toInt(), 320, 1200);
         m_tab = std::clamp(state.value(u"ContentPane/Tab"_s, 1).toInt(), 0, 4);
@@ -248,7 +249,7 @@ void ContentPane::loadPreferences(const QString& file)
 void ContentPane::savePreferences()
 {
     if (m_stateFile.isEmpty()) return;
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(u"ContentPane/Open"_s, m_opened);
     state.setValue(u"ContentPane/Width"_s, m_width);
     state.setValue(u"ContentPane/Tab"_s, m_tab);

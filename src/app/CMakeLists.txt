@@ -122,6 +122,7 @@ qt_add_executable(WinShun WIN32
     platform/Http.cpp platform/Http.h
     platform/HotPages.cpp platform/HotPages.h
     platform/IdleTrim.cpp platform/IdleTrim.h
+    platform/IniStore.cpp platform/IniStore.h # INI files written off the GUI thread: QSettings' lock waits up to 30 s
     platform/ThreadQos.h
     platform/UiStall.cpp platform/UiStall.h
     platform/CodeAddress.cpp platform/CodeAddress.h

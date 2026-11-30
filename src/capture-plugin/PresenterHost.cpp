@@ -2,6 +2,7 @@
 
 #include "IdleGraphics.h"
 #include "WindowEffects.h"
+#include "platform/IniStore.h"
 
 #include <QCursor>
 #include <QDebug>
@@ -10,7 +11,6 @@
 #include <QQmlEngine>
 #include <QRegion>
 #include <QScreen>
-#include <QSettings>
 #include <QSurfaceFormat>
 #include <QTimer>
 
@@ -138,13 +138,10 @@ PresenterHost::PresenterHost(QQmlEngine& engine, QString stateFile, QObject* par
         return true;
     };
     hooks.beneathPointer = [] { return quintptr(windowBeneathPointer()); };
-    hooks.load = [this](const QString& key) {
-        QSettings s(m_stateFile, QSettings::IniFormat);
-        return s.value(u"Presenter/"_s + key);
-    };
+    // state.ini in memory, written off the GUI thread (ini::Store).
+    hooks.load = [this](const QString& key) { return ini::Store::of(m_stateFile).value(u"Presenter/"_s + key); };
     hooks.save = [this](const QString& key, const QVariant& value) {
-        QSettings s(m_stateFile, QSettings::IniFormat);
-        s.setValue(u"Presenter/"_s + key, value);
+        ini::Store::of(m_stateFile).setValue(u"Presenter/"_s + key, value);
     };
     m_presenter.setHooks(std::move(hooks));
     m_reorderTimer = new QTimer(this);
@@ -420,8 +417,7 @@ void PresenterHost::placeToolbar()
     const int index = current ? current->index() : 0;
     QScreen* screen = index < screens.size() ? screens[index] : QGuiApplication::primaryScreen();
     const QRect area = screen->geometry();
-    QSettings s(m_stateFile, QSettings::IniFormat);
-    const QPoint saved = s.value(screenKey(index)).toPoint();
+    const QPoint saved = ini::Store::of(m_stateFile).value(screenKey(index)).toPoint();
     QPoint at(area.x() + (area.width() - m_toolbar->width()) / 2, area.y() + kToolbarTop);
     if (!saved.isNull() && area.contains(saved) && area.contains(saved + QPoint(40, 20)))
         at = saved;
@@ -447,8 +443,7 @@ void PresenterHost::rememberToolbar()
     const int index = int(screens.indexOf(QGuiApplication::screenAt(m_toolbar->position() + QPoint(8, 8))));
     if (index < 0)
         return;
-    QSettings s(m_stateFile, QSettings::IniFormat);
-    s.setValue(screenKey(index), m_toolbar->position());
+    ini::Store::of(m_stateFile).setValue(screenKey(index), m_toolbar->position());
 }
 
 } // namespace ws

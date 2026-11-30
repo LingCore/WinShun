@@ -108,6 +108,7 @@ qt_add_qml_module(WinShunCaptureApp
         ${app_dir}/PhosphorGlyph.cpp ${app_dir}/PhosphorGlyph.h
         ${app_dir}/WindowFrame.cpp ${app_dir}/WindowFrame.h
         ${app_dir}/SavedWindowSize.cpp ${app_dir}/SavedWindowSize.h
+        ${app_dir}/platform/IniStore.cpp ${app_dir}/platform/IniStore.h # capture.ini, state.ini off the GUI thread
         ${app_dir}/HotkeyRule.h
         ../capture/Capture.cpp ../capture/Capture.h
         ../capture/CaptureSurfaceBridge.cpp ../capture/CaptureSurfaceBridge.h

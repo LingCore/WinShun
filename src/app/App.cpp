@@ -91,6 +91,7 @@
 #include "platform/Http.h"
 #include "platform/HotPages.h"
 #include "platform/IdleTrim.h"
+#include "platform/IniStore.h"
 #include "platform/ThreadQos.h"
 #include "platform/UiStall.h"
 #include "platform/MemoryReport.h"
@@ -1432,28 +1433,28 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     applySettings(true);
     // The launcher's strip of kinds of file as its user left it (after
     // applySettings: the kinds are known by then).
-    m_launcher->setFileChoice(QSettings(statePath(), QSettings::IniFormat).value(u"Search/FileType"_s).toString());
+    m_launcher->setFileChoice(ini::Store::of(statePath()).value(u"Search/FileType"_s).toString());
     // And the scope the user left it in (GitHub #263; after the strip's
     // choice, which says 文件 or 文件夹). Not where every opening starts
     // over in 全部 (clearOnOpen): there is nothing to come back to.
     if (!m_settings.clearOnOpen)
         m_launcher->restoreScope();
     {
-        QSettings state(statePath(), QSettings::IniFormat);
+        const ini::Store& state = ini::Store::of(statePath());
         m_launcher->setGallery(state.value(u"Search/Gallery"_s, false).toBool());
         m_launcher->setThumbnailSize(state.value(u"Search/ThumbnailSize"_s, 160).toInt());
     }
     connect(m_launcher.get(), &Launcher::galleryChanged, this, [this] {
-        QSettings state(statePath(), QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(statePath());
         state.setValue(u"Search/Gallery"_s, m_launcher->gallery());
         state.setValue(u"Search/ThumbnailSize"_s, m_launcher->thumbnailSize());
     });
     connect(m_launcher.get(), &Launcher::fileChoiceChanged, this, [this] {
-        QSettings(statePath(), QSettings::IniFormat).setValue(u"Search/FileType"_s, m_launcher->fileChoice());
+        ini::Store::of(statePath()).setValue(u"Search/FileType"_s, m_launcher->fileChoice());
     });
     // 0.11 and before: where the taskbar box was dragged to. It has one
     // place now (taskbar::SearchBox), not to be dragged.
-    if (QSettings state(statePath(), QSettings::IniFormat); state.childGroups().contains(u"SearchBox"_s))
+    if (ini::Store& state = ini::Store::of(statePath()); state.childGroups().contains(u"SearchBox"_s))
         state.remove(u"SearchBox"_s);
     applyTheme();
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &App::applyTheme);
@@ -4740,6 +4741,10 @@ void App::reloadSettings()
     const QString file = Settings::filePath();
     if (!m_settingsWatcher.files().contains(file))
         m_settingsWatcher.addPath(file); // editors that save by replacing the file drop the watch
+    // Our own save still on its way (ini::write): the file changes again when
+    // it is written, and is read then. Not waited for here, on the GUI thread.
+    if (ini::pending(file))
+        return;
     Settings fresh;
     fresh.load();
     if (fresh == m_settings)

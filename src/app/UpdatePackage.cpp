@@ -3,6 +3,7 @@
 #include "ScoopInstall.h"
 
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -10,7 +11,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
-#include <QSettings>
 #include <QStringList>
 #include <QUuid>
 
@@ -151,9 +151,12 @@ bool helperRunning()
     return mutex || ::GetLastError() == ERROR_ACCESS_DENIED;
 }
 
+// update.ini through ini::Store: written off the GUI thread (QSettings' sync
+// may wait 30 s for its lock file), on disk before the program ends (main()
+// waits for the writer).
 void rememberElevation(const QString& dataDir, bool elevated)
 {
-    QSettings state(dataDir + u"\\update.ini"_s, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(dataDir + u"\\update.ini"_s);
     if (elevated)
         state.setValue(u"ElevatedBeforeUpdate"_s, true);
     else
@@ -162,7 +165,7 @@ void rememberElevation(const QString& dataDir, bool elevated)
 
 bool elevatedBeforeUpdate(const QString& dataDir)
 {
-    return QSettings(dataDir + u"\\update.ini"_s, QSettings::IniFormat).value(u"ElevatedBeforeUpdate"_s).toBool();
+    return ini::Store::of(dataDir + u"\\update.ini"_s).value(u"ElevatedBeforeUpdate"_s).toBool();
 }
 
 ElevationStep ElevationWait::next(Clock::time_point now, bool helper, bool wanted, bool windowOpen)

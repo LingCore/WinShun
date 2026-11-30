@@ -5,6 +5,7 @@
 #include "PluginGallery.h"
 #include "PluginSettings.h"
 #include "platform/HotkeyText.h"
+#include "platform/IniStore.h"
 #include "platform/ShortcutCapture.h"
 
 #include <QCoreApplication>
@@ -355,11 +356,15 @@ void Onboarding::retryCapture()
         captureProblem(tr("无法创建截图配置目录。可稍后在“设置 → 插件”中安装。"));
         return;
     }
-    QSettings capture(QDir(m_captureFolder).filePath(u"capture.ini"_s), QSettings::IniFormat);
-    capture.setValue(u"Capture/Hotkey"_s, m_captureHotkey);
-    capture.setValue(u"Capture/PrintScreen"_s, false);
-    capture.sync();
-    if (capture.status() != QSettings::NoError) {
+    // On the writer thread (the capture plugin's own QSettings may hold the
+    // file's lock), waited for up to 3 s.
+    const bool written = ini::writeAndWait(QDir(m_captureFolder).filePath(u"capture.ini"_s),
+        [hotkey = m_captureHotkey](QSettings& capture) {
+            capture.setValue(u"Capture/Hotkey"_s, hotkey);
+            capture.setValue(u"Capture/PrintScreen"_s, false);
+        },
+        std::chrono::seconds(3));
+    if (!written) {
         captureProblem(tr("无法保存截图快捷键。可稍后在“设置 → 插件”中重试。"));
         return;
     }

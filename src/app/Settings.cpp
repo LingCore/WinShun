@@ -6,6 +6,7 @@
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
 #include "platform/HotkeyText.h"
+#include "platform/IniStore.h"
 #include "PathText.h"
 #include "Query.h"
 #include "SwitchWire.h"
@@ -21,6 +22,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QMutex>
 #include <QOperatingSystemVersion>
 #include <QRegularExpression>
 #include <QSet>
@@ -44,6 +46,10 @@ namespace ws {
 namespace {
 
 QString g_profile; // see Settings::useProfile()
+// Settings::filePath(), asked of QSettings once: a QSettings of the file made
+// on the GUI thread waits on the file's mutex while the writer has it.
+QMutex g_filePathMutex;
+QString g_filePath;
 
 // Never indexed: system stores and machine-generated caches nobody searches.
 // Forward slashes keep the INI file readable; %VARS% are expanded.
@@ -708,7 +714,10 @@ QString Settings::normalizedJumpKeys(const QString& keys)
 
 QString Settings::filePath()
 {
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s).fileName();
+    const QMutexLocker locked(&g_filePathMutex);
+    if (g_filePath.isEmpty())
+        g_filePath = QSettings(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s).fileName();
+    return g_filePath;
 }
 
 QString Settings::storedRenderer()
@@ -747,6 +756,8 @@ void Settings::useProfile(const QString& folder)
 {
     g_profile = QDir::toNativeSeparators(QDir(folder).absolutePath());
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, g_profile); // <folder>\WinShun\WinShun.ini
+    const QMutexLocker locked(&g_filePathMutex);
+    g_filePath.clear();
 }
 
 QString Settings::profile()
@@ -1006,6 +1017,7 @@ bool Settings::exists()
 
 void Settings::load()
 {
+    ini::flush(filePath(), std::chrono::seconds(3)); // what save() asked for, read back
     QSettings s(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
     const Settings d = defaults();
     // Before anything below writes to it: nothing in it, a new install.
@@ -1573,12 +1585,17 @@ void Settings::load()
 
 void Settings::save() const
 {
-    saveChecked();
+    ini::write(filePath(), [settings = *this](QSettings& s) { settings.writeTo(s); });
 }
 
 bool Settings::saveChecked() const
 {
-    QSettings s(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
+    return ini::writeAndWait(filePath(), [settings = *this](QSettings& s) { settings.writeTo(s); }, std::chrono::seconds(3));
+}
+
+// On the writer thread (ini::write), with a copy of the settings.
+void Settings::writeTo(QSettings& s) const
+{
     s.setValue(u"Setup/Completed"_s, onboardingComplete);
     s.setValue(u"Setup/CapturePending"_s, onboardingCapturePending);
     s.setValue(u"Launcher/DoubleCtrl"_s, doubleCtrl);
@@ -1860,8 +1877,6 @@ bool Settings::saveChecked() const
     webplugin::store(*web, webShortcuts, webSuggestions, webFallback, webBrowser);
     writePlugins(s, pluginConfigs);
     s.setValue(u"Plugins/WebSearchMigrated"_s, true);
-    s.sync();
-    return s.status() == QSettings::NoError;
 }
 
 ContentSizeLimits Settings::contentSizeLimits() const

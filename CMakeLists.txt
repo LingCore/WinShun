@@ -228,7 +228,7 @@ add_custom_target(library_plugins ALL
 install(DIRECTORY "${library_plugins_dir}/winshun.capture" DESTINATION library-plugins)
 
 # Developer tool: index memory and search timings on the real snapshot.
-qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp
+qt_add_executable(wsbench tools/wsbench.cpp src/app/Settings.cpp src/app/platform/IniStore.cpp
     src/app/SiteIconImage.cpp src/app/SvgIcon.cpp src/app/platform/Http.cpp src/app/platform/SiteIcons.cpp # --site-icon, --suggest
     src/app/platform/RegistryWatch.cpp src/app/platform/SettingBroadcast.cpp src/switches-plugin/platform/SwitchAudio.cpp
     src/switches-plugin/platform/SwitchExplorer.cpp src/switches-plugin/platform/SwitchKeepAwake.cpp src/switches-plugin/platform/SwitchRadios.cpp
@@ -307,7 +307,7 @@ set_target_properties(scroll-probe PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE
 # Delta update packages (src/app/UpdateDelta.h), made and checked by
 # scripts/release.ps1: WinShunDelta make / apply / line. Not deployed.
 qt_add_executable(WinShunDelta tools/delta/main.cpp src/app/UpdateDelta.cpp src/app/UpdateDeltaMake.cpp
-    src/app/UpdatePackage.cpp src/app/platform/Http.cpp)
+    src/app/UpdatePackage.cpp src/app/platform/IniStore.cpp src/app/platform/Http.cpp)
 target_include_directories(WinShunDelta PRIVATE src/app src/core)
 target_link_libraries(WinShunDelta PRIVATE wscore miniz zstd_full version winhttp ws2_32)
 set_target_properties(WinShunDelta PROPERTIES WIN32_EXECUTABLE OFF QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
