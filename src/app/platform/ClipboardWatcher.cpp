@@ -848,14 +848,24 @@ void ClipboardWatcher::read()
     diagnostic[u"owner_pid_read"_s] = static_cast<qint64>(fromOwner ? pid : 0);
     diagnostic[u"foreground_fallback"_s] = !fromOwner;
     diagnostic[u"source_pid"_s] = static_cast<qint64>(pid);
-    diagnostic[u"source_exe"_s] = executableName(path);
+    const QString sourceExe = executableName(path);
+    diagnostic[u"source_exe"_s] = sourceExe;
 
     ClipCapture capture;
     QList<QByteArray> encodedImages;
     QByteArray dib;
     qint64 tooBig = 0;
-    bool longText = false;
     const bool hasText = ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE; // or ANSI text, which becomes it
+    // A Word document selection can generate hundreds of MiB of RTF for only
+    // a few words. Its advertised formats and text length do not reveal that.
+    // Check the owner under the lock: it may have changed during OpenClipboard retries.
+    const DWORD openedOwner = windowProcess(::GetClipboardOwner());
+    const QString openedOwnerExe = openedOwner == pid ? sourceExe : executableName(processPath(openedOwner));
+    const bool wordDocument = hasText && openedOwnerExe.compare(u"WINWORD.EXE", Qt::CaseInsensitive) == 0
+        && !::IsClipboardFormatAvailable(f.mathMl);
+    if (wordDocument)
+        diagnostic[u"word_plain_text"_s] = true;
+    bool readRichFormats = !wordDocument;
     if (::IsClipboardFormatAvailable(CF_HDROP)) {
         const QStringList files = readFiles();
         if (!files.isEmpty()) {
@@ -863,15 +873,15 @@ void ClipboardWatcher::read()
             capture.text = files.join(u'\n');
         }
     }
-    if (capture.text.isEmpty() && ::IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+    if (capture.text.isEmpty() && hasText) {
         QJsonObject metadata;
         QString text = readText(&tooBig, metadata);
         diagnostic[u"unicode_text"_s] = metadata;
-        longText = text.size() > kFormattedUpTo;
+        readRichFormats = readRichFormats && text.size() <= kFormattedUpTo;
         if (!text.trimmed().isEmpty()) {
             capture.kind = kindOfText(text);
             capture.text = std::move(text);
-            if (!longText) {
+            if (readRichFormats) {
                 if (::IsClipboardFormatAvailable(f.html))
                     capture.html = withoutTrailingNuls(readBytes(f.html, kMaxFormatBytes));
                 if (::IsClipboardFormatAvailable(f.rtf))
@@ -884,14 +894,14 @@ void ClipboardWatcher::read()
     // An equation or an embedded object: its own formats too, to paste it
     // back from (pictures are what the history lists it by).
     QList<ClipFormat> object;
-    if (capture.kind != ClipKind::Files && !longText && tooBig == 0 && options.images && isObject(f))
+    if (capture.kind != ClipKind::Files && readRichFormats && tooBig == 0 && options.images && isObject(f))
         object = readKeptFormats(objectFormatName);
     // Text with a formula or a picture in it (GitHub #367): what the program
     // draws of it (WPS and Word give a metafile of what was copied, which
     // they draw only when asked), for a picture of how it looked. Its words
     // read "a+bc" for a fraction, and a formula WPS gives only as a picture.
     QByteArray lookBits;
-    if (object.isEmpty() && capture.kind != ClipKind::Files && !capture.text.isEmpty() && tooBig == 0 && options.images
+    if (readRichFormats && object.isEmpty() && capture.kind != ClipKind::Files && !capture.text.isEmpty() && tooBig == 0 && options.images
         && capture.text.size() <= kLookUpTo && formattedHasPictures(capture.rtf, capture.html)
         && ::IsClipboardFormatAvailable(CF_ENHMETAFILE)) {
         bool lookTooBig = false;
@@ -902,7 +912,7 @@ void ClipboardWatcher::read()
     // Word offer a picture of what was copied as well, which they draw only
     // when asked for it.
     bool imageTooBig = false;
-    if ((capture.text.isEmpty() || !object.isEmpty()) && !longText && tooBig == 0 && options.images) {
+    if ((capture.text.isEmpty() || !object.isEmpty()) && readRichFormats && tooBig == 0 && options.images) {
         SIZE_T remaining = kMaxImageBytes;
         for (const ClipImageOffer& offer : clipImageOffers()) {
             const QString name = offer.name.toString();

@@ -332,15 +332,46 @@ private slots:
     {
         QTest::addColumn<QString>("text");
         QTest::addColumn<bool>("officeFormats");
-        QTest::newRow("plain") << u"延迟渲染：2026年11月2日"_s << false;
-        QTest::newRow("large-document") << QString(64 * 1024 + 1, u'文') << true;
-        QTest::newRow("over-one-million") << QString(1024 * 1024 + 1, u'文') << true;
+        QTest::addColumn<bool>("wordOwner");
+        QTest::newRow("word-document") << u"Short text from a document with many images"_s << true << true;
+        QTest::newRow("plain") << u"延迟渲染：2026年11月2日"_s << false << false;
+        QTest::newRow("large-document") << QString(64 * 1024 + 1, u'文') << true << false;
+        QTest::newRow("over-one-million") << QString(1024 * 1024 + 1, u'文') << true << false;
     }
 
     void watcherCapturesDelayedUnicodeWithoutExtraRendering()
     {
         QFETCH(QString, text);
         QFETCH(bool, officeFormats);
+        QFETCH(bool, wordOwner);
+        if (wordOwner && QFileInfo(QCoreApplication::applicationFilePath()).fileName() != u"WINWORD.EXE") {
+            // The watcher identifies the actual clipboard owner's executable.
+            // Run the same fixture under that name, on this test's private desktop.
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString word = dir.filePath(u"WINWORD.EXE"_s);
+            const QString reportPath = dir.filePath(u"word-clipboard.txt"_s);
+            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), word));
+            QVERIFY(::OpenClipboard(nullptr));
+            const bool emptied = ::EmptyClipboard();
+            ::CloseClipboard();
+            QVERIFY(emptied);
+            STARTUPINFOW startup {sizeof startup};
+            ::GetStartupInfoW(&startup);
+            QVERIFY(startup.lpDesktop);
+            QProcess child;
+            child.setCreateProcessArgumentsModifier([&](QProcess::CreateProcessArguments* args) {
+                args->startupInfo->lpDesktop = startup.lpDesktop;
+            });
+            child.start(word, {u"watcherCapturesDelayedUnicodeWithoutExtraRendering:word-document"_s,
+                u"-o"_s, reportPath + u",txt"_s});
+            QVERIFY2(child.waitForStarted(5000), qPrintable(child.errorString()));
+            QVERIFY2(child.waitForFinished(10000), qPrintable(child.errorString()));
+            QFile report(reportPath);
+            const QByteArray output = report.open(QIODevice::ReadOnly) ? report.readAll() : child.readAllStandardError();
+            QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
+            return;
+        }
         DelayedText offer {unicodeBytes(text)};
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
         WNDCLASSW type {};
@@ -389,6 +420,8 @@ private slots:
         QVERIFY(event[u"sequence_after"_s].toInteger() > 0);
         QCOMPARE(event[u"owner_pid_read"_s].toInteger(), ::GetCurrentProcessId());
         QVERIFY(!event[u"foreground_fallback"_s].toBool());
+        if (wordOwner)
+            QCOMPARE(event[u"source_exe"_s].toString().toLower(), u"winword.exe"_s);
     }
 
     void watcherKeepsRichTextAtTheHistoryLimit()
