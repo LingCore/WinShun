@@ -136,6 +136,7 @@ public:
     QVariantMap reportOptions() const;
     FilePreview* filePreview() const { return m_filePreview.get(); }
     void setResultPreview(bool enabled, std::optional<FilePreview::Item> item = std::nullopt);
+    bool isPreviewingResult(const QString& path) const;
     // Text files besides the usual ones, shown as text (the content search's kinds).
     void setTextExtensions(const QStringList& extensions);
     // Shows a file's matches, text or preview now (a plugin's details are asked for then).

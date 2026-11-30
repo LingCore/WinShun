@@ -850,6 +850,10 @@ void ContentPane::setResultPreview(bool enabled, std::optional<FilePreview::Item
     if (enabled)
         startPreview();
 }
+bool ContentPane::isPreviewingResult(const QString& path) const
+{
+    return m_resultPreview && m_previewItem && m_previewItem->path.compare(path, Qt::CaseInsensitive) == 0;
+}
 bool ContentPane::previewShown() const
 {
     return (m_resultPreview || (m_active && m_opened && m_tab == PreviewTab))

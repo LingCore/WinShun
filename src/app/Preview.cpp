@@ -5668,7 +5668,9 @@ void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow
             for (int i = 1; i <= previewAction; ++i)
                 if (selectable(i)) key(Qt::Key_Down);
             key(Qt::Key_Return);
-            check(!menuOpen() && preview.isOpen(), mode + u"Enter executes the highlighted production action"_s);
+            const bool opened = panel ? launcher.panelPreviewOpen() && !preview.isOpen() : preview.isOpen();
+            check(!menuOpen() && opened, mode + u"Enter executes the highlighted production action"_s);
+            launcher.closePanelPreview();
             preview.close();
         }
         key(Qt::Key_Right);
@@ -7671,11 +7673,24 @@ bool checkSearchFavoritesMenu(QQuickWindow* window, Launcher& launcher, const QT
     auto* last = visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(items.size() - 1));
     check(menu->isVisible() && viewport && last && viewport->property("contentY").toReal() > 0
             && menu->property("highlighted").toInt() == items.size() - 1 && last->mapToScene({0, last->height()}).y() <= menu->height(),
-        u"End scrolls the last favorite into view"_s);
+        u"End scrolls to the last favorite under a stationary pointer"_s);
     check(menu->isVisible() && saveGrab(menu, output.filePath(u"search-favorites-menu.png"_s)), u"render the menu"_s);
     key(Qt::Key_Return);
     check(!menu->isVisible() && opened == target && launcher.query() == u"unxted search"_s,
         u"Enter opens the selected folder independently of the search query"_s);
+
+    shortcut();
+    key(Qt::Key_Down);
+    const auto pointAt = [&](QPointF position) {
+        return QMetaObject::invokeMethod(menu, "pointAt", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(position)));
+    };
+    const QPointF lastPointer = menu->property("pointerPosition").toPointF();
+    const QPointF stationary = lastPointer.x() >= 0 ? lastPointer : QPointF(20, 20);
+    check(pointAt(stationary) && menu->property("highlighted").toInt() == 1,
+        u"the same pointer position keeps the keyboard selection"_s);
+    check(pointAt(stationary + QPointF(8, 0)) && menu->property("highlighted").toInt() == 0,
+        u"a changed pointer position gives selection back to hover"_s);
+    key(Qt::Key_Escape);
 
     launcher.setPreviewHotkey(u"Alt+B"_s);
     shortcut();
@@ -8351,6 +8366,8 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
     WindowFrame previewFrame(false);
     std::unique_ptr<QObject> previewObject;
     engine->addImageProvider(u"preview"_s, filePreview.imageProvider());
+    auto& panelPreview = *launcher.contentPane()->filePreview();
+    engine->addImageProvider(u"panepreview"_s, panelPreview.imageProvider());
     filePreview.setBuiltInOnly(true);
     filePreview.setLauncherWindow(window);
     filePreview.setWindowFactory([&]() -> QQuickWindow* {
@@ -8445,15 +8462,15 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
             const QString typed = launcher.query();
             launcher.setPreviewHotkey(u"Alt+P"_s);
             key(Qt::Key_P, Qt::AltModifier);
-            check(filePreview.isOpen(), "default preview key did not reach FilePreview through Main.qml");
+            check(launcher.panelPreviewOpen() && !filePreview.isOpen(), "default preview key did not open the preview inside the panel");
             key(Qt::Key_P, Qt::AltModifier);
-            check(!filePreview.isOpen(), "default preview key did not close the preview");
+            check(!launcher.panelPreviewOpen(), "default preview key did not close the preview");
             launcher.setPreviewHotkey(u"Space"_s);
             QInputMethodEvent composing(u"shi"_s, {});
             QCoreApplication::sendEvent(field, &composing);
             check(field->property("preeditText").toString() == u"shi", "IME preedit fixture did not reach the search field");
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen(), "preview stole Space during IME composition");
+            check(!launcher.panelPreviewOpen(), "preview stole Space during IME composition");
             QInputMethodEvent ended;
             QCoreApplication::sendEvent(field, &ended);
             launcher.setQuery(typed);
@@ -8461,45 +8478,45 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen() && launcher.query() == typed + u' ', "Space right after typing did not type a space");
+            check(!launcher.panelPreviewOpen() && launcher.query() == typed + u' ', "Space right after typing did not type a space");
             launcher.setQuery(typed);
             timeout.restart();
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             key(Qt::Key_Up); // the selection was moved: Space is the preview key now
             key(Qt::Key_Space, {}, u" "_s);
-            check(filePreview.isOpen() && launcher.query() == typed, "Space did not preview without changing the query");
+            check(launcher.panelPreviewOpen() && launcher.query() == typed, "Space did not preview without changing the query");
             QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Space, {}, u" "_s, true);
             QCoreApplication::sendEvent(window, &repeat);
-            check(filePreview.isOpen(), "holding the preview key repeatedly toggled the window");
+            check(launcher.panelPreviewOpen(), "holding the preview key repeatedly toggled the window");
+            settle(window, 1);
             QElapsedTimer loaded;
             loaded.start();
-            while (filePreview.kind() == FilePreview::Loading && loaded.elapsed() < 3000)
+            while (panelPreview.kind() == FilePreview::Loading && loaded.elapsed() < 3000)
                 pump(10);
-            check(filePreview.kind() == FilePreview::Picture, "preview did not decode the actual selected file");
-            if (filePreview.window())
-                check(saveGrab(filePreview.window(), output.filePath(u"preview-space.png"_s)), "could not render the real preview window");
+            check(panelPreview.kind() == FilePreview::Picture, "preview did not decode the actual selected file");
+            check(saveGrab(window, output.filePath(u"preview-space.png"_s)), "could not render the preview inside the panel");
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen(), "Space did not close the preview");
+            check(!launcher.panelPreviewOpen(), "Space did not close the preview");
             key(Qt::Key_Space, Qt::ShiftModifier, u" "_s);
-            check(!filePreview.isOpen() && launcher.query() == typed + u' ', "Shift+Space did not preserve multiword search input");
+            check(!launcher.panelPreviewOpen() && launcher.query() == typed + u' ', "Shift+Space did not preserve multiword search input");
             launcher.setQuery(typed);
             timeout.restart();
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             launcher.setPreviewHotkey(u"Ctrl+Shift+P"_s);
             key(Qt::Key_P, Qt::AltModifier);
-            check(!filePreview.isOpen(), "old preview key remained active after reassignment");
+            check(!launcher.panelPreviewOpen(), "old preview key remained active after reassignment");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
-            check(!filePreview.isOpen(), "preview accepted additional modifiers");
+            check(!launcher.panelPreviewOpen(), "preview accepted additional modifiers");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-            check(filePreview.isOpen(), "custom preview chord did not open the preview");
+            check(launcher.panelPreviewOpen(), "custom preview chord did not open the preview");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
             launcher.setPreviewHotkey({});
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-            check(!filePreview.isOpen(), "clearing the shortcut did not disable it");
+            check(!launcher.panelPreviewOpen(), "clearing the shortcut did not disable it");
             launcher.setPreviewHotkey(u"Alt+P"_s);
-            say(u"preview hotkeys: production Main.qml + FilePreview; default, Space, IME preedit, repeat, Shift+Space, reassignment, modifiers, disabled"_s);
+            say(u"preview hotkeys: production Main.qml + in-panel FilePreview; default, Space, IME preedit, repeat, Shift+Space, reassignment, modifiers, disabled"_s);
             key(Qt::Key_Down);
             const int row = grid->property("currentIndex").toInt();
             check(row == grid->property("columns").toInt(), "Down did not navigate a grid row");
@@ -8540,23 +8557,24 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
             grid->setProperty("currentIndex", 0);
             const QString before = launcher.query();
             middleClick(2);
-            check(filePreview.isOpen() && filePreview.isShowing(launcher.results()->pathAt(2))
+            settle(window, 1);
+            check(launcher.panelPreviewOpen() && panelPreview.isShowing(launcher.results()->pathAt(2))
                     && grid->property("currentIndex").toInt() == 2 && launcher.query() == before,
                 "middle click did not preview its tile");
             mouse(3, QEvent::MouseMove, Qt::NoButton);
             pump(60);
-            check(filePreview.isShowing(launcher.results()->pathAt(2)), "the preview followed the mouse before its moment passed");
+            check(panelPreview.isShowing(launcher.results()->pathAt(2)), "the preview followed the mouse before its moment passed");
             pump(250);
-            check(filePreview.isShowing(launcher.results()->pathAt(3)) && grid->property("currentIndex").toInt() == 2,
+            check(panelPreview.isShowing(launcher.results()->pathAt(3)) && grid->property("currentIndex").toInt() == 2,
                 "hovering a tile did not show it in the open preview");
             key(Qt::Key_Left);
-            check(grid->property("currentIndex").toInt() == 1 && filePreview.isShowing(launcher.results()->pathAt(1)),
+            check(grid->property("currentIndex").toInt() == 1 && panelPreview.isShowing(launcher.results()->pathAt(1)),
                 "an arrow key did not bring the preview back to the current tile");
             middleClick(1);
-            check(!filePreview.isOpen(), "middle click on the shown tile did not close the preview");
+            check(!launcher.panelPreviewOpen(), "middle click on the shown tile did not close the preview");
             mouse(3, QEvent::MouseMove, Qt::NoButton);
             pump(250);
-            check(!filePreview.isOpen(), "hovering opened a closed preview");
+            check(!launcher.panelPreviewOpen(), "hovering opened a closed preview");
             say(u"preview mouse: middle click toggles, hover follows after 100 ms, arrows return to the current tile"_s);
             // Text: dragging picks across lines instead of flicking, wheel still scrolls.
             {

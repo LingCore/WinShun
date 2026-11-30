@@ -6097,7 +6097,7 @@ void Launcher::togglePreview(int row)
         return;
     }
     if (m_panelPreviewOpen || (item && m_panel && m_scope != Content && !m_preview->showsElsewhere())) {
-        if (!item || (m_panelPreviewOpen && m_contentPane->filePreview()->isShowing(item->path)))
+        if (!item || m_contentPane->isPreviewingResult(item->path))
             closePanelPreview();
         else
             showPanelPreview(*item);

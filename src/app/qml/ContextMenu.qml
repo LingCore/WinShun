@@ -17,6 +17,8 @@ Window {
     property var entries: []
     property int highlighted: -1
     property real heightLimit: Infinity
+    property bool keyboardHighlight: false
+    property point pointerPosition: Qt.point(-1, -1)
 
     readonly property real padding: Theme.menuPadding
     readonly property int itemHeight: Theme.menuItemHeight
@@ -75,6 +77,7 @@ Window {
         menu.y = y
         viewport.cancelFlick()
         viewport.contentY = 0
+        pointerPosition = Qt.point(-1, -1)
         moveHighlight(fromKeyboard ? step(-1, 1) : -1)
         host.prepareMenuWindow(menu)
         show()
@@ -108,6 +111,7 @@ Window {
     }
 
     function moveHighlight(index) {
+        keyboardHighlight = index >= 0
         highlighted = index
         if (!current)
             return
@@ -117,11 +121,22 @@ Window {
             viewport.contentY = current.y + current.height - viewport.height
     }
 
+    function pointAt(index, position) {
+        // Scrolling can deliver hover events even while the pointer is stationary.
+        const moved = pointerPosition.x >= 0 && (Math.abs(position.x - pointerPosition.x) * dpr >= 0.5
+                                                || Math.abs(position.y - pointerPosition.y) * dpr >= 0.5)
+        pointerPosition = position
+        if (keyboardHighlight && !moved)
+            return
+        keyboardHighlight = false
+        highlighted = index
+    }
+
     // Returns true when the key was for the menu.
     function handleKey(event) {
         if (event.key === Qt.Key_O && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
             if (highlighted < 0)
-                highlighted = step(-1, 1)
+                moveHighlight(step(-1, 1))
             return true
         }
         switch (event.key) {
@@ -303,12 +318,14 @@ Window {
                 }
 
                 MouseArea {
+                    id: pointerArea
                     anchors.fill: parent
                     enabled: !entry.separator && !entry.disabled
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onEntered: menu.highlighted = entry.index
-                    onExited: if (menu.highlighted === entry.index) menu.highlighted = -1
+                    onPositionChanged: mouse => menu.pointAt(entry.index,
+                        pointerArea.mapToItem(menu.contentItem, mouse.x, mouse.y))
+                    onExited: if (!menu.keyboardHighlight && menu.highlighted === entry.index) menu.highlighted = -1
                     onClicked: menu.activate(entry.index)
                 }
             }
