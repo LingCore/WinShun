@@ -3860,10 +3860,13 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     if (m_refresh) {
         // Likewise the plugins' rows, where they are: their new answer
         // rewrites them in place (plugin::Merge) instead of taking them
-        // out and putting them back.
+        // out and putting them back. Not a plugin's function kept in the
+        // favorites: that row is the search's, which gives it again (or no
+        // more, taken out of them); kept too, it was there once more at
+        // every reopening (feedback 2026-11-30: 局域网传输 tiles).
         for (int row = 0; row < m_results.count(); ++row) {
             const SearchResult* r = m_results.at(row);
-            if (r->isPlugin())
+            if (r->isPlugin() && !r->favorite)
                 rows.insert(std::min<qsizetype>(row, rows.size()), *r);
         }
         // Typed in a folder's window, one of the rows found elsewhere when it

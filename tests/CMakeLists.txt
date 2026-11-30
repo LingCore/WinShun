@@ -484,6 +484,14 @@ add_test(NAME tst_unindexeddrives COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_unindexeddrives PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# A plugin's function kept in the favorites is listed once, however often
+# the window is closed and opened again (feedback 2026-11-30: one more
+# 局域网传输 tile each time), with nothing typed and typed.
+add_test(NAME tst_pluginfavoritereopen COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/plugin-favorite-reopen" --plugin-favorite-reopen --renderer d3d11)
+set_tests_properties(tst_pluginfavoritereopen PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # First-run gating and draft/commit behavior in the real App and QML, with
 # temporary profiles and process-local HKCU redirection. No clipboard writes.
 foreach(case IN ITEMS fresh later apply legacy)
