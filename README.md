@@ -64,7 +64,7 @@
 | 🔍 | [搜文件](docs/使用说明.md#搜文件) | 按名字、拼音、首字母找；本机磁盘、U 盘、NAS 和共享文件夹、WSL 都能搜 |
 | 📄 | [搜文件里的字](docs/使用说明.md#搜文件里的文字) | Word、Excel、PPT、PDF、WPS 和文本、代码，结果显示命中的那一行；可以用正则表达式，也能直接写 `*.docx`、`ext:py` 指定只读哪类文件 |
 | 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开：按类型、时间、大小、位置、名称筛选，常用条件可存成一点就用的快捷筛选，按列排序，大图浏览 |
-| 👀 | [预览](docs/使用说明.md#预览文件) | `Alt+P` 看一眼图片、文档、PDF，不用打开 |
+| 👀 | [预览](docs/使用说明.md#预览文件) | `Alt+P` 看图片、文档、PDF，展开搜索面板时在面板内并排预览 |
 | 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到；解压就用的便携软件也能加进来，应用可以起别名；可以加一个把应用排成图标网格的“应用”标签，还能切换已打开的窗口 |
 | 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览和单条快捷键 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框；`Ctrl+G` 转到文件管理器正开着的文件夹 |
@@ -202,6 +202,14 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.59.0**
+
+- 🔎 搜索框可以**限定文件夹、直接打开收藏**。展开面板后，`Alt+P` **在结果旁预览**。本地内容搜索可设置独立的文件夹范围。
+- ⚙️ 应用列表可以**筛选、排序和就地保存别名**，已隐藏的应用单独列出（#505）。全局快捷键也可以录入带 `Home`、`End`、`PgUp`、`PgDown` 的组合。
+- 📋 改善长文本、Word 选区和连续复制时的剪贴板体验。📂 Pulse 的原生对话框支持跳转（#528）。📸 截图标注新增**空心箭头**。
+
+详见 [0.59.0 发布说明](docs/release-notes/v0.59.0.md)。
+
 **0.58.0**
 
 - 🧩 插件库**按安装量排序、分了类**，卡片上写着大约装了多少次；💬 本地模型选好 Qwen 就能**一键下载并开始对话**；🔑 插件和网页的**关键字在“文件”“文件夹”“内容”“应用”里也能用**。
@@ -220,17 +228,9 @@ winget install LingCore.WinShun
 
 - 📋 剪贴板可以换成**简洁样式**，像 Windows 自带的一样只显示内容；🔎 搜索框右下角 ⓘ 里**一点就看到搜索语法**，点例子直接填进去（#516）；💽 **什么都没找到时说哪个盘没收录**，还能当场搜一遍。
 - 🧩 **插件跟着 Win顺 一起更新**，正在用的插件趁你走开时换上新版；🛡️ Win顺 以管理员身份运行时，**长截图能自动滚动管理员程序、结束进程也能结束它们**（#517）；🧮 公式识别复制的公式在剪贴板历史里**显示成公式**（#514）。
-- 🛠️ **修复** 点一下就“未响应”；收藏的插件功能越开越多；长截图里的黑块（#519）；打码互相串（#521）；复制的截图存成 .bmp 是黑的（#497）。
+- 🛠️ **修复** 点一下就“未响应”；收藏的插件功能越开越多；长截图里的黑块（#519）；打码互相串（#521）。改善复制截图后另存为 BMP 的兼容性（#497）。
 
-详见 [0.56.0 发布说明](docs/release-notes/v0.56.0.md)。
-
-**0.55.0**
-
-- ⭐ 插件里常用的功能（截图翻译、贴图、现在小休、全部取消置顶……）可以**像应用一样收藏**，点一下就用，不用记快捷键。
-- 📄 **刚保存的文件按内容几秒就能搜到**，Word 那样改名保存的也一样；🚀 第一次**建索引更快、更省内存**，闲着时少写盘；⏱️ “打开即直达”可以**设延迟**（感谢 hhuimie 的 PR #511）。
-- 🛠️ **修复** 粘贴某些程序复制的文字时 Win顺 闪退（#513）；窗口置顶的列表只剩一个窗口。
-
-详见 [0.55.0 发布说明](docs/release-notes/v0.55.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.56.0 发布说明](docs/release-notes/v0.56.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 ### 常见问题
@@ -347,7 +347,7 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 🔍 | [File search](docs/features.en.md#file-search) | By name, pinyin or initials; local drives, USB drives, NAS and network shares, WSL |
 | 📄 | [Text inside files](docs/features.en.md#full-text-search) | Word, Excel, PowerPoint, PDF, WPS, text and code, showing the matching line; regular expressions too, and `*.docx` or `ext:py` typed among the words picks which files to read |
 | 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it: filter by kind, date, size, folder and name, save your own quick filters, sort by column, large icons |
-| 👀 | [Preview](docs/features.en.md#file-search) | `Alt+P` shows a picture, document or PDF without opening it |
+| 👀 | [Preview](docs/features.en.md#file-search) | `Alt+P` shows pictures, documents and PDFs alongside results in the expanded panel |
 | 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages; portable programs you only unzipped too, and apps under names of your own; an optional Apps tab shows the apps as a grid of icons and switches to open windows |
 | 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews and per-entry shortcuts |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog; `Ctrl+G` jumps to the folder open in your file manager |
@@ -485,6 +485,14 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.59.0**
+
+- 🔎 **Choose a folder or open favorites from the search box**. Press `Alt+P` in the expanded panel to preview a file **alongside the results**. Local text search can use its own set of folders.
+- ⚙️ **Filter and sort app lists, edit aliases in place, and see hidden apps in their own section** (#505). Global shortcuts can include `Home`, `End`, `PgUp` and `PgDown`.
+- 📋 Better clipboard handling for long text, Word selections and back-to-back copies. 📂 Jump to folders in native Pulse dialogs (#528). 📸 Use **hollow arrows** to annotate screenshots.
+
+See the [0.59.0 release notes](docs/release-notes/v0.59.0.md).
+
 **0.58.0**
 
 - 🧩 The plugin library lists **the most installed first, by category**, with about how many installs on each card; 💬 choose Qwen and the local model **downloads and starts a chat in one click**; 🔑 plugin and site **keywords work in Files, Folders, Contents and Apps** too.
@@ -503,17 +511,9 @@ See the [0.57.0 release notes](docs/release-notes/v0.57.0.md).
 
 - 📋 A **simple look** for the clipboard, showing only what was copied, as Windows' own does; 🔎 the **search syntax a click away** under ⓘ at the bottom right of the search box, examples that fill the box (#516); 💽 when nothing is found, **the disk that was not looked at is named** and can be searched on the spot.
 - 🧩 **Plugins update along with WinShun**, and a running one takes its new version while you are away; 🛡️ with WinShun run as administrator, **long screenshots auto-scroll and End process ends programs run as administrator** (#517); 🧮 formulas copied from formula recognition **look like formulas** in the clipboard history (#514).
-- 🛠️ **Fixed** freezing after a click; plugin favorites multiplying; a black block in long screenshots (#519); redactions changing each other (#521); a copied screenshot saved as .bmp coming out black (#497).
+- 🛠️ **Fixed** freezing after a click, plugin favorites multiplying, black blocks in long screenshots (#519), and redactions changing each other (#521). Improved compatibility when saving a copied screenshot as BMP (#497).
 
-See the [0.56.0 release notes](docs/release-notes/v0.56.0.md).
-
-**0.55.0**
-
-- ⭐ A plugin's everyday functions (translate a screenshot, pin, take a short break now, clear always-on-top…) can be **kept as favorites like apps**, a click away with no hotkey to remember.
-- 📄 **Just-saved files are found by their text within seconds**, saved Word's way by a rename too; 🚀 the **first index builds faster with less memory**, and an idle PC writes less; ⏱️ letters on open can **wait a moment** (thanks to hhuimie's PR #511).
-- 🛠️ **Fixed** a crash when pasting text some programs copy (#513); Always on top listing just one window.
-
-See the [0.55.0 release notes](docs/release-notes/v0.55.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.56.0 release notes](docs/release-notes/v0.56.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 ### FAQ
