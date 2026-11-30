@@ -107,6 +107,7 @@ install and enable Web search from the plugin library. `zhihu 显卡`, `baidu �
 
 ## Plugins
 
+- **Keywords in every scope**. A plugin's or a site's keyword and a space (`fy hello`, `baidu weather`) typed in Files, Folders, a file kind, Contents or Apps runs in All for as long as it is there (the tabs show All › Translate); take the keyword out or clear the box and the scope and kind you had come back, and that is what the next start remembers. The keyword typed alone (`fy`) is still searched as a name there, with no plugin row. `Shift+Tab` quotes the keyword and searches the words in the scope you came from.
 - **Read guides in the app**. The plugin card opens bundled documentation inside settings, with scrolling and selectable text. Esc returns to settings.
 - **Review status and consent**. The library shows official, source-reviewed, unreviewed native or unknown status. Unreviewed community native packages require individual consent once, on installation; their updates come as any other plugin's. View source opens the publisher's page. Win顺's own plugins ask for no consent, on installation or when an update asks for more.
 - **Shared host Qt**. Native MSVC x64 Release plugins can opt into the versioned Qt runtime contract introduced in 0.22.0; since 0.23.0 this includes plugins with the `elevated` permission. See the plugin development documentation for supported modules and deployment requirements.

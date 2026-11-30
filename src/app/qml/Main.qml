@@ -307,7 +307,8 @@ Window {
         : contentMode && launcher.folderChips.length > 1 ? qsTr("按 Ctrl+Tab 只搜某个文件夹，Tab 切换范围")
         : contentMode ? qsTr("按 Tab 回到文件名搜索")
         : typeStrip.shown ? qsTr("按 Ctrl+Tab 换个类型，Tab 切换范围")
-        : launcher.pluginKeyword.length > 0 ? qsTr("按 Shift+Tab 改搜文件名，Esc 清空关键字后面的文字")
+        // Where Shift+Tab sends the words: the names, or the scope the command was typed in (as the footer says).
+        : launcher.pluginKeyword.length > 0 ? qsTr("按 Shift+Tab %1，Esc 清空关键字后面的文字").arg(launcher.keyHints.tab || qsTranslate("ws::Launcher", "改搜文件名"))
         : launcher.searchesContent ? qsTr("文件名、%1的内容里都没有").arg(launcher.contentFilesLabel)
         : launcher.contentEnabled ? qsTr("按 Tab 切换范围，或搜索文件内容")
         : qsTr("按 Tab 切换范围")

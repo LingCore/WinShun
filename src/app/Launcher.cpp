@@ -896,6 +896,7 @@ void Launcher::setQuery(const QString& query)
     while (!m_folderSteps.isEmpty() && (inFolder.isEmpty() || !navigation::within(m_folderSteps.last().folder, inFolder)))
         m_folderSteps.removeLast();
     updateQueryPrefix();
+    followKeywordScope();
     emit queryChanged();
     followFilterSort(); // a quick filter typed by its keyword, or taken away
     m_results.setSelection({});
@@ -975,6 +976,7 @@ void Launcher::removeQuery(int index)
 
 void Launcher::setScope(Scope scope)
 {
+    m_keywordFrom.reset(); // chosen: the box stays there, a command typed or not
     const bool hadPrefix = clearQueryPrefix();
     if (scope == Content && !m_contentEnabled)
         scope = All; // a plugin's row may still ask for it
@@ -1034,6 +1036,7 @@ void Launcher::restoreScope()
     if (m_stateFile.isEmpty())
         return;
     const QString tab = ini::Store::of(m_stateFile).value(u"Search/Scope"_s).toString();
+    m_keywordFrom.reset();
     Scope scope = All;
     if (tab == u"content" && m_contentEnabled)
         scope = Content;
@@ -2525,6 +2528,7 @@ bool Launcher::holdUntilShown(int action, int number)
 
 void Launcher::startOver()
 {
+    m_keywordFrom.reset();
     m_filePrefix.reset();
     m_prefixWords.clear();
     setTypingFolder({});
@@ -4847,10 +4851,11 @@ void Launcher::refreshKeyHints()
     case navigation::TabAction::None: break;
     }
     // A keyword took the list, or leads it typed alone: Shift+Tab looks for
-    // the words as names (GitHub #411, #479).
+    // the words as names (GitHub #411, #479), or in the scope the command
+    // was typed in (followKeywordScope).
     if (tab.isEmpty() && (m_keyword || keywordAlone())) {
         tabKeys = u"Shift+Tab"_s;
-        tab = tr("改搜文件名");
+        tab = m_keywordFrom == Content ? tr("改搜文件里的文字") : m_keywordFrom == Apps ? tr("改搜应用") : tr("改搜文件名");
     }
     const SearchResult* r = m_results.at(m_currentRow);
     if (!r) {
@@ -5349,6 +5354,7 @@ void Launcher::toggleFileType(int type)
         return;
     }
     clearQueryPrefix();
+    m_keywordFrom.reset(); // as chooseFileType
     auto types = m_scope == Files ? selectedFileTypes() : QList<int>();
     if (types.contains(type))
         types.removeAll(type);
@@ -5370,6 +5376,7 @@ void Launcher::toggleFileType(int type)
 
 void Launcher::chooseFileType(int type)
 {
+    m_keywordFrom.reset(); // a chip: the user's choice, as setScope
     // In 内容 a kind narrows the words' search; 文件夹 (no words in a folder) is 文件夹's scope.
     if (m_scope == Content && type != kFoldersChip) {
         setContentTypes(type >= 0 && type < m_fileTypes.size() ? QList<int> {type} : QList<int> {});
@@ -8313,10 +8320,10 @@ bool Launcher::undoScreenshotRemoval()
 }
 
 // As a plugin's keyword: first in the box, then a space; the words after it
-// are looked for in what was read in the pictures. In 全部 only, as theirs.
+// are looked for in what was read in the pictures. In 全部 only (matchKeyword).
 std::optional<Launcher::KeywordMode> Launcher::matchScreenshotKeyword(const QString& text) const
 {
-    if (m_shotKeyword.isEmpty() || !m_shotHooks.list || m_scope != All)
+    if (m_shotKeyword.isEmpty() || !m_shotHooks.list)
         return std::nullopt;
     QStringView typed(text);
     while (!typed.isEmpty() && typed.front().isSpace())
@@ -8450,9 +8457,20 @@ void Launcher::performScreenshot(const SearchResult& result, Action action)
 
 std::optional<Launcher::KeywordMode> Launcher::matchKeyword(const QString& text) const
 {
-    if (std::optional<KeywordMode> shots = matchScreenshotKeyword(text))
-        return shots;
-    if (!m_plugins || !m_merge || (m_scope != All && !m_panel) || text.trimmed().isEmpty())
+    // 全部's (a command typed in another scope brings the box there:
+    // followKeywordScope); the panel's plugins answer in its every scope.
+    if (m_scope == All)
+        return keywordOf(text, true);
+    return m_panel ? keywordOf(text, false) : std::nullopt;
+}
+
+std::optional<Launcher::KeywordMode> Launcher::keywordOf(const QString& text, bool shots) const
+{
+    if (shots) {
+        if (std::optional<KeywordMode> found = matchScreenshotKeyword(text))
+            return found;
+    }
+    if (!m_plugins || !m_merge || text.trimmed().isEmpty())
         return std::nullopt;
     for (const plugin::Match& m : m_plugins->catalog().match(text)) {
         // An instant command's keyword alone leaves the list the search's:
@@ -8468,6 +8486,44 @@ std::optional<Launcher::KeywordMode> Launcher::matchKeyword(const QString& text)
             m.command->run.kind == plugin::Run::Kind::Program ? m.command->run.suggest : QString(), m.command->history};
     }
     return std::nullopt;
+}
+
+bool Launcher::typedCommand(const QString& text) const
+{
+    if (keywordOf(text, true))
+        return true;
+    // A site's search, from the space after its keyword on ("baidu ", then
+    // "baidu 天气"). Not a page's: its keyword and more words are a name.
+    const std::optional<TypedKeyword> typed = typedKeyword(m_web, text);
+    return typed && !typed->atEnd && m_web[typed->index].searches()
+        && (!typed->words.isEmpty() || (!text.isEmpty() && text.back().isSpace()));
+}
+
+void Launcher::followKeywordScope()
+{
+    if (m_keywordFrom) {
+        if (typedCommand(m_query))
+            return; // the command's still
+        Scope back = *std::exchange(m_keywordFrom, std::nullopt);
+        if ((back == Content && !m_contentEnabled) || (back == Apps && !appsTab()))
+            back = All; // its tab went meanwhile
+        if (m_filePrefix) { // typed in the command's place (":pic 报告"): the scope after that prefix
+            m_filePrefix->scope = back;
+            return;
+        }
+        if (back == m_scope)
+            return;
+        m_scope = back;
+    } else {
+        // The panel takes keywords in its every scope (matchKeyword), the
+        // bar on a folder keeps to its own; a prefix gives its scope.
+        if (m_scope == All || m_panel || m_folderSearch || m_filePrefix || !typedCommand(m_query))
+            return;
+        m_keywordFrom = m_scope;
+        m_scope = All;
+    }
+    emit scopeChanged();
+    refreshKeyHints();
 }
 
 // Part of search(): the plugins the text triggers are asked (and the

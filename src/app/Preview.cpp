@@ -6809,6 +6809,205 @@ bool checkAppAlias(QQmlEngine* engine, const QDir& output)
     return passed;
 }
 
+// A command typed in 文件, 文件夹, a kind of file or 应用 (a user in the chat,
+// 2026-11-30: "fy" translated in 全部 only, not with the 文件夹 or 文件 chip
+// on): 全部 runs it, and the scope left comes back once it is gone from the
+// box. The keyword alone is a name there still (GitHub #193), and the scope
+// kept for the next start is the user's own. The real Main.qml, typed into.
+bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot("T:");
+        files->add(root, "sum 资料", EntryFlag::Directory);
+        files->add(root, "sum 报告.txt", 0);
+    }
+    const QString pluginFolder = temporary.filePath(u"plugins/test.keys"_s);
+    QDir().mkpath(pluginFolder);
+    {
+        QFile manifest(QDir(pluginFolder).filePath(u"plugin.json"_s));
+        if (!manifest.open(QIODevice::WriteOnly)) {
+            say(u"keyword scope: could not make the plugin FAILED"_s);
+            return false;
+        }
+        manifest.write(R"({"manifest":1,"id":"test.keys","name":"Keys fixture","version":"1.0.0","commands":[
+            {"id":"sum","keyword":"sum","title":"求和","run":{"items":[{"id":"r","title":"3*7 = 21"}]}},
+            {"id":"calc","keyword":"calc","mode":"instant","title":"Calc","run":{"items":[{"id":"r","title":"1+1 = 2"}]}}]})");
+    }
+    plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+    host.catalog().scan();
+    host.setEnabled(u"test.keys"_s, true);
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    Settings settings;
+    settings.fileTypes = Settings::defaultFileTypes();
+    launcher.setFileTypes(settings.namedFileTypes());
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setPluginHost(&host);
+    launcher.setWebShortcuts({{.keyword = u"example"_s, .name = u"Example"_s, .url = u"https://example.com/?q=%s"_s}});
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false); // the tabs: 全部, 文件, 应用
+    launcher.setAppsTab(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << "keyword scope:" << component.errorString();
+        return false;
+    }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        if (!okay)
+            say(u"keyword scope: %1 FAILED"_s.arg(what));
+        passed = okay && passed;
+    };
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    auto* tabs = visualNamed(window->contentItem(), u"searchScopeTabs"_s);
+    check(field && tabs, u"the search field and the scope tabs"_s);
+    if (!field || !tabs)
+        return false;
+    const auto settled = [&] {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (launcher.searching() && timeout.elapsed() < 3000)
+            pump(10);
+        settle(window);
+    };
+    const auto key = [&](int code, const QString& text = {}, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent down(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &down);
+        QKeyEvent up(QEvent::KeyRelease, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &up);
+    };
+    const auto type = [&](const QString& text) { // key by key, as typed
+        for (const QChar c : text)
+            key(c == u' ' ? Qt::Key_Space : 0, QString(c));
+        settled();
+    };
+    const auto erase = [&](int count) {
+        for (int i = 0; i < count; ++i)
+            key(Qt::Key_Backspace);
+        settled();
+    };
+    const auto pluginRows = [&] {
+        int count = 0;
+        for (int i = 0; i < launcher.results()->count(); ++i)
+            count += launcher.results()->at(i)->isPlugin() ? 1 : 0;
+        return count;
+    };
+    const auto kept = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString(); };
+    // The tabs show 全部 › 求和 (ScopeTabs: the plugin's chip in the first tab, current).
+    const auto commandShown = [&] {
+        return tabs->property("current").toInt() == 0 && tabs->property("pluginLabel").toString() == u"求和";
+    };
+
+    struct Start {
+        QString name;
+        bool merged;
+        std::function<void()> choose;
+        Launcher::Scope scope;
+        int tab; // ScopeTabs.current there
+    };
+    const QList<Start> starts {
+        {u"文件夹 chip, 全部 and 文件 one tab"_s, true, [&] { launcher.chooseFileType(Launcher::kFoldersChip); }, Launcher::Folders, 0},
+        {u"a kind's chip, 全部 and 文件 one tab"_s, true, [&] { launcher.chooseFileType(0); }, Launcher::Files, 0},
+        {u"文件 tab"_s, false, [&] { launcher.chooseScope(Launcher::Files); }, Launcher::Files, 1},
+        {u"应用 tab"_s, false, [&] { launcher.chooseScope(Launcher::Apps); }, Launcher::Apps, 2},
+    };
+    bool pictured = false;
+    for (const Start& start : starts) {
+        launcher.setMergeFileScope(start.merged);
+        launcher.chooseFileType(-1);
+        launcher.chooseScope(Launcher::All);
+        launcher.setQuery({});
+        start.choose();
+        settled();
+        field->forceActiveFocus();
+        const int fileType = launcher.fileType();
+        const QString keptBefore = kept();
+        check(launcher.scope() == start.scope && tabs->property("current").toInt() == start.tab, start.name + u": chosen"_s);
+
+        type(u"sum"_s);
+        check(launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty() && pluginRows() == 0,
+            start.name + u": \"sum\" alone stays a name, no plugin row (#193)"_s);
+        type(u" 3*7"_s);
+        check(launcher.query() == u"sum 3*7" && launcher.scope() == Launcher::All && launcher.pluginKeyword() == u"sum"
+                && pluginRows() > 0 && commandShown(),
+            start.name + u": \"sum 3*7\" opens the command in 全部 › 求和"_s);
+        const QString wordsGo = start.scope == Launcher::Apps ? QCoreApplication::translate("ws::Launcher", "改搜应用")
+                                                              : QCoreApplication::translate("ws::Launcher", "改搜文件名");
+        check(launcher.keyHints().value(u"tab"_s).toString() == wordsGo, start.name + u": Shift+Tab says where the words go"_s);
+        if (!pictured)
+            pictured = saveGrab(window, output.filePath(u"keyword-scope-command.png"_s));
+        erase(4);
+        check(launcher.query() == u"sum" && launcher.scope() == start.scope && launcher.fileType() == fileType
+                && launcher.pluginKeyword().isEmpty() && tabs->property("current").toInt() == start.tab,
+            start.name + u": the keyword's space erased, back where it was"_s);
+        if (start.merged && start.scope == Launcher::Folders)
+            saveGrab(window, output.filePath(u"keyword-scope-back.png"_s));
+        type(u" 3*7"_s);
+        key(Qt::Key_Backtab, {}, Qt::ShiftModifier); // the words searched where the box was
+        settled();
+        check(launcher.query() == u"\"sum\" 3*7" && launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty(),
+            start.name + u": Shift+Tab searches the words in the scope left"_s);
+        launcher.setQuery({});
+        type(u"calc 1+1"_s);
+        check(launcher.scope() == Launcher::All && launcher.pluginKeyword() == u"calc",
+            start.name + u": an instant command's keyword and words run it"_s);
+        launcher.setQuery({});
+        settled();
+        check(launcher.scope() == start.scope, start.name + u": the box emptied, back where it was"_s);
+        type(u"example 天气"_s);
+        const SearchResult* first = launcher.results()->at(0);
+        check(launcher.scope() == Launcher::All && first && first->isWeb(), start.name + u": a site's keyword and words offer its search"_s);
+        launcher.setQuery(u"sum 9"_s); // the command finds nothing: the list's hint says where Shift+Tab sends the words too
+        settled();
+        check(launcher.results()->count() == 0 && window->property("emptyHint").toString().contains(wordsGo),
+            start.name + u": the empty list's hint says where Shift+Tab sends the words"_s);
+        launcher.setQuery({});
+        settled();
+        type(u"sum 3*7"_s);
+        start.choose(); // chosen meanwhile: the user's, the words searched there
+        settled();
+        check(launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty(), start.name + u": a scope chosen over the command stays"_s);
+        launcher.setQuery({});
+        settled();
+        check(launcher.scope() == start.scope && kept() == keptBefore, start.name + u": what is kept is the user's choice"_s);
+        say(u"keyword scope, %1: \"sum\" a name, \"sum 3*7\" in 全部 › 求和, back when erased"_s.arg(start.name));
+    }
+    check(pictured, u"the command's picture"_s);
+    launcher.setQuery({});
+    settled();
+    window->hide();
+    launcher.setPluginHost(nullptr);
+    say(u"keyword scope: %1"_s.arg(passed ? u"all checks passed"_s : u"FAILED"_s));
+    return passed;
+}
+
 // #162: actual native hit testing/messages and production QML, isolated from
 // the user's profile. No global mouse or keyboard input is injected.
 bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
@@ -15841,6 +16040,8 @@ int runResults(const QStringList& args)
         return finish(window, checkSearchCaret(&engine, out) && saved);
     if (args.contains(u"--app-alias"_s))
         return finish(window, checkAppAlias(&engine, out) && saved);
+    if (args.contains(u"--keyword-scope"_s))
+        return finish(window, checkKeywordScope(&engine, out) && saved);
     if (args.contains(u"--style-windows"_s))
         return finish(window, checkStyleWindows(&engine, out) && saved);
     if (args.contains(u"--preview-hotkeys"_s) || args.contains(u"--search-navigation"_s)) {

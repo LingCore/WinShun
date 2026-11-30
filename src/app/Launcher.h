@@ -1155,7 +1155,17 @@ private:
     // keyword mode shows for it. No side effects (search() asks before it
     // decides whether the rows are new ones).
     std::optional<KeywordMode> matchKeyword(const QString& text) const;
+    // The same, whatever the scope: what 全部 would make of the text
+    // (`shots`: the screenshot history's keyword counts too).
+    std::optional<KeywordMode> keywordOf(const QString& text, bool shots) const;
     std::optional<KeywordMode> matchScreenshotKeyword(const QString& text) const;
+    // The text starts with a command 全部 runs: a keyword's (keywordOf), or
+    // a searching site's keyword and a space ("baidu 天气").
+    bool typedCommand(const QString& text) const;
+    // Part of setQuery: a command typed in 文件, 文件夹, 内容 or 应用 is run
+    // in 全部 (the box goes there while it is typed, m_keywordFrom), and the
+    // scope left comes back once the command is gone from the box.
+    void followKeywordScope();
     // The box holds a keyword alone, nothing after it, and its row leads the
     // list though the list is still the name search's: a plugin command's
     // (Catalog::loneKeyword, where Merge places its hint row or its answer)
@@ -1604,6 +1614,10 @@ private:
     bool regexTerms() const { return m_regexMode && m_scope != Content; }
     struct PrefixScope { Scope scope; QStringList typeKeys; bool folders; };
     std::optional<PrefixScope> m_filePrefix;
+    // The scope the box was in when a command was typed there: it is in 全部
+    // for the command meanwhile (followKeywordScope). Forgotten when a scope
+    // or a chip is chosen, which is the user's then.
+    std::optional<Scope> m_keywordFrom;
     QString m_prefixWords;
     QString searchText() const { return m_filePrefix ? m_prefixWords : typedQuick().filters.isEmpty() ? m_query.trimmed() : typedQuick().words; }
     // The quick filters named in the box by keyword (":nobin 报告"), and the

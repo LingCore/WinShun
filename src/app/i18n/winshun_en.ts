@@ -3701,8 +3701,8 @@
         <translation>Press Tab to go back to searching names</translation>
     </message>
     <message>
-        <source>按 Shift+Tab 改搜文件名，Esc 清空关键字后面的文字</source>
-        <translation>Press Shift+Tab to search names instead, Esc to clear the words after the keyword</translation>
+        <source>按 Shift+Tab %1，Esc 清空关键字后面的文字</source>
+        <translation>Shift+Tab: %1; Esc clears the words after the keyword</translation>
     </message>
     <message>
         <source>文件名、%1的内容里都没有</source>
@@ -15690,6 +15690,14 @@ Content index: %5</translation>
     <message>
         <source>改搜文件名</source>
         <translation>Search names</translation>
+    </message>
+    <message>
+        <source>改搜文件里的文字</source>
+        <translation>Search file contents</translation>
+    </message>
+    <message>
+        <source>改搜应用</source>
+        <translation>Search apps</translation>
     </message>
     <message>
         <source>打开位置</source>
