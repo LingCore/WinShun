@@ -148,6 +148,7 @@ public:
         HideInApp, // not under this program's dialogs (Settings)
         OpenSettings,
         ToggleSuggestions, // listed as the bar gets the focus with nothing typed, or not (Settings::dialogBarSuggestions)
+        RevealFile, // go to the containing folder and keep the user's file name
     };
     Q_ENUM(Action)
 
@@ -160,7 +161,7 @@ public:
     using SuggestionSources = dialogbar::SuggestionSources;
 
     // Takes a dialog to a folder or a file (DialogJump::go).
-    using Mover = std::function<void(HWND dialog, std::wstring path, bool isFile, bool open)>;
+    using Mover = std::function<void(HWND dialog, std::wstring path, filedialog::Destination destination)>;
 
     // `favorites`: its user's, kept by the app (it outlives the bar).
     DialogBar(SearchEngine* engine, History* history, Favorites* favorites, Mover mover, QObject* parent = nullptr);
@@ -335,7 +336,8 @@ private:
     void lookAround(); // the file managers' folders, the recent ones and the rest, in the background
     void onResults(quint64 id, const SearchResults& results);
     bool ofFileType(const SearchResult& r) const; // one the Open dialog shows
-    void goTo(QString path, bool isFile, bool open = false); // a copy: the rows change on the way
+    void goTo(QString path, filedialog::Destination destination); // a copy: the rows change on the way
+    bool canRevealFile() const;
     bool hidden() const; // not under this dialog: HideHere, HideInApp
     void setFavorite(const QString& path, bool isDir, bool on); // into the favorites, or out
 

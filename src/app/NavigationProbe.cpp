@@ -2712,11 +2712,11 @@ bool checkDialogRuleSettings(QQuickWindow* window, SettingsEditor* editor, const
         QFile file(went);
         return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
     };
-    jump.go(other, folderPath, false);
+    jump.go(other, folderPath, filedialog::Destination::Folder);
     check(waitUntil([&] { return wentTo() == QString::fromStdWString(folderPath + L'\\'); }, 5000),
         u"a folder is typed into its box with a trailing backslash and confirmed"_s);
     const std::wstring filePath = folderPath + L"\\roads.shp";
-    jump.go(other, filePath, true, true);
+    jump.go(other, filePath, filedialog::Destination::OpenFile);
     check(waitUntil([&] { return wentTo() == QString::fromStdWString(filePath); }, 5000),
         u"a file goes in as its whole path and is confirmed when asked"_s);
 

@@ -5975,7 +5975,7 @@ void App::applyFolderMenu()
         menu->setDialogGo([this](HWND dialog, const QString& folder) { // the hotkey over a file dialog
             if (!m_dialogJump)
                 return false;
-            m_dialogJump->go(dialog, folder.toStdWString(), false);
+            m_dialogJump->go(dialog, folder.toStdWString(), filedialog::Destination::Folder);
             return true;
         });
         menu->setHostedFolder([this](HWND frame, HWND control) { return hostedPlace(frame, control).value_or(QString()); });
@@ -6130,12 +6130,16 @@ void App::applyDialogs()
         if (!m_dialogEngine)
             m_dialogEngine = std::make_unique<SearchEngine>(m_index.get(), m_apps.get(), m_places.get());
         m_dialogBar = std::make_unique<DialogBar>(m_dialogEngine.get(), m_history.get(),
-            m_favorites.get(), [this](HWND dialog, std::wstring path, bool isFile, bool open) {
+            m_favorites.get(), [this](HWND dialog, std::wstring path, filedialog::Destination destination) {
                 // An elevated dialog goes through the service helper (to the
                 // folder, a file's name in the box, never Open: #353); a failure
                 // falls back to copying the path. A normal one is driven directly.
                 if (integrity::higherThanOurs(dialog)) {
-                    const QString copyPath = QString::fromStdWString(path);
+                    const std::size_t slash = path.find_last_of(L'\\');
+                    const bool file = destination != filedialog::Destination::Folder && slash != std::wstring::npos;
+                    std::wstring folder = file ? path.substr(0, slash == 2 ? 3 : slash) : path;
+                    const bool reveal = destination == filedialog::Destination::FileLocation;
+                    const QString copyPath = QString::fromStdWString(reveal ? folder : path);
                     if (!(m_serviceNav && m_serviceNav->available())) {
                         // A copy-only bar copies by itself; this one still
                         // thought the service could (not told yet that it
@@ -6144,10 +6148,7 @@ void App::applyDialogs()
                             m_dialogBar->copyPathFallback(dialog, copyPath);
                         return;
                     }
-                    const std::size_t slash = path.find_last_of(L'\\');
-                    const bool named = isFile && slash != std::wstring::npos;
-                    std::wstring folder = named ? path.substr(0, slash == 2 ? 3 : slash) : path;
-                    std::wstring name = named ? path.substr(slash + 1) : std::wstring();
+                    std::wstring name = file && !reveal ? path.substr(slash + 1) : std::wstring();
                     m_serviceNav->navigate(dialog, std::move(folder), std::move(name), [this, dialog, copyPath](bool ok) {
                         if (ok)
                             return;
@@ -6159,7 +6160,7 @@ void App::applyDialogs()
                     return;
                 }
                 if (m_dialogJump)
-                    m_dialogJump->go(dialog, std::move(path), isFile, open);
+                    m_dialogJump->go(dialog, std::move(path), destination);
             });
         connect(m_dialogBar.get(), &DialogBar::excludeAppRequested, this, &App::excludeFromDialogBar);
         connect(m_dialogBar.get(), &DialogBar::folderOnlyRequested, this, [this](bool on) {

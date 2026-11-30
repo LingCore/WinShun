@@ -6,12 +6,17 @@
 #include "PathText.h"
 #include "Win32Util.h"
 
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QDebug>
+#include <QTimer>
+#include <QScopeGuard>
 #include <QString>
 
 #include <ole2.h> // before uiautomation.h: WIN32_LEAN_AND_MEAN leaves it out of windows.h
 
 #include <commctrl.h>
+#include <shellapi.h>
 #include <shlobj.h> // BFFM_SETSELECTIONW
 #include <uiautomation.h>
 #include <wrl/client.h>
@@ -218,7 +223,7 @@ bool saysOpen(std::wstring label)
 
 // What a control of another program holds: GetWindowText does not ask
 // another program's controls (WM_GETTEXT). Each message waits `timeout` ms at most.
-std::wstring controlText(HWND hwnd, UINT timeout = 2000)
+std::optional<std::wstring> readControlText(HWND hwnd, UINT timeout = 2000)
 {
     DWORD_PTR length = 0;
     if (!::SendMessageTimeoutW(hwnd, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, timeout, &length))
@@ -230,6 +235,11 @@ std::wstring controlText(HWND hwnd, UINT timeout = 2000)
         return {};
     text.resize(std::min<std::size_t>(copied, length));
     return text;
+}
+
+std::wstring controlText(HWND hwnd, UINT timeout = 2000)
+{
+    return readControlText(hwnd, timeout).value_or(std::wstring());
 }
 
 // A window's own caption: the crumbs keep "Address: <folder>" in theirs.
@@ -264,13 +274,13 @@ bool isFolder(const std::wstring& path)
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-bool waitFor(std::predicate auto done, std::chrono::milliseconds limit)
+bool waitFor(std::predicate auto done, std::chrono::milliseconds limit, std::chrono::milliseconds interval = 5ms)
 {
     const auto end = std::chrono::steady_clock::now() + limit;
     while (!done()) {
         if (std::chrono::steady_clock::now() >= end)
             return false;
-        std::this_thread::sleep_for(5ms);
+        std::this_thread::sleep_for(interval);
     }
     return true;
 }
@@ -354,12 +364,19 @@ bool goByName(HWND dialog, const std::wstring& folder)
     const HWND crumbs = crumbBar(dialog);
     if (!box || !ok)
         return false;
-    const std::wstring typed = controlText(box);
+    const auto typed = readControlText(box);
+    if (!typed)
+        return false;
     const std::wstring shown = crumbs ? caption(crumbs) : std::wstring();
     const std::wstring target = folder.ends_with(L'\\') ? folder : folder + L'\\';
-    if (!isFolder(folder) || !setFileBoxText(dialog, box, target)
-        || !send(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(ok)))
+    if (!isFolder(folder))
         return false;
+    if (!setFileBoxText(dialog, box, target)
+        || !send(dialog, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), reinterpret_cast<LPARAM>(ok))) {
+        if (::IsChild(dialog, box) && readControlText(box) == target)
+            setFileBoxText(dialog, box, *typed);
+        return false;
+    }
     // Both styles go there after OK returns and then clear the box: Windows
     // Vista's and later shows the folder in its crumbs, the Windows XP style
     // only empties the box (some 40 ms on). A name put back before that
@@ -368,8 +385,157 @@ bool goByName(HWND dialog, const std::wstring& folder)
         waitFor([&] { return caption(crumbs) != shown; }, 1500ms);
     else
         waitFor([&] { return controlText(box, 250) != target; }, 1500ms);
-    setFileBoxText(dialog, box, typed);
-    return true;
+    const auto now = readControlText(box);
+    if (!now)
+        return false;
+    // A new nonempty edit made during the move is the user's to keep.
+    return (!now->empty() && *now != target) || setFileBoxText(dialog, box, *typed);
+}
+
+// An exact visible name is still ambiguous when a file-type filter hides one
+// of two siblings with hidden extensions. Check the on-disk candidates before
+// asking the view for that label. Leave filtering and extension settings alone.
+std::wstring uniqueFileLabel(const std::wstring& path, size_t slash)
+{
+    SHFILEINFOW info {};
+    if (!::SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_DISPLAYNAME))
+        return {};
+    const std::wstring label = info.szDisplayName;
+    const std::wstring leaf = path.substr(slash + 1);
+    const auto dot = leaf.rfind(L'.');
+    if (label.empty() || (!win32::equalsIgnoreCase(leaf, label) && !win32::equalsIgnoreCase(leaf.substr(0, dot), label)))
+        return {};
+    const std::wstring prefix = path.substr(0, slash + 1);
+    WIN32_FIND_DATAW data {};
+    const HANDLE search = ::FindFirstFileW((prefix + label + L".*").c_str(), &data);
+    if (search == INVALID_HANDLE_VALUE)
+        return {};
+    const auto close = qScopeGuard([&] { ::FindClose(search); });
+    bool found = false;
+    do {
+        if (win32::equalsIgnoreCase(data.cFileName, leaf))
+            found = true;
+        else if (!::SHGetFileInfoW((prefix + data.cFileName).c_str(), 0, &info, sizeof(info), SHGFI_DISPLAYNAME)
+            || win32::equalsIgnoreCase(info.szDisplayName, label))
+            return {};
+    } while (::FindNextFileW(search, &data));
+    return found && ::GetLastError() == ERROR_NO_MORE_FILES ? label : std::wstring();
+}
+
+DWORD lastInput()
+{
+    LASTINPUTINFO input {sizeof(input)};
+    ::GetLastInputInfo(&input);
+    return input.dwTime;
+}
+
+// Selecting the Shell row can make Save return that path even after WM_SETTEXT
+// restores the displayed draft. Mark its screen bounds without taking selection
+// or focus. The short-lived frame belongs to our GUI thread and passes input through.
+void showFileHighlight(HWND dialog, HWND view, RECT row, RECT viewport, DWORD input)
+{
+    QMetaObject::invokeMethod(qApp, [=] {
+        RECT now {};
+        if (::GetForegroundWindow() != dialog || !::IsChild(dialog, view) || lastInput() != input
+            || !::GetWindowRect(view, &now) || !::EqualRect(&now, &viewport))
+            return;
+        static const ATOM frameClass = [] {
+            WNDCLASSW wc {};
+            wc.lpfnWndProc = ::DefWindowProcW;
+            wc.hInstance = ::GetModuleHandleW(nullptr);
+            wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_HIGHLIGHT + 1);
+            wc.lpszClassName = L"WinShun.DialogFileHighlight";
+            return ::RegisterClassW(&wc);
+        }();
+        if (!frameClass)
+            return;
+        const int w = row.right - row.left, h = row.bottom - row.top;
+        const int rim = std::max(2, ::MulDiv(2, ::GetDpiForWindow(dialog), 96));
+        if (w <= 2 * rim || h <= 2 * rim)
+            return;
+        const HWND frame = ::CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+            MAKEINTATOM(frameClass), L"", WS_POPUP, row.left, row.top, w, h, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        if (!frame)
+            return;
+        const HRGN outer = ::CreateRectRgn(0, 0, w, h);
+        const HRGN inner = ::CreateRectRgn(rim, rim, w - rim, h - rim);
+        const bool shaped = outer && inner && ::CombineRgn(outer, outer, inner, RGN_DIFF) != ERROR && ::SetWindowRgn(frame, outer, FALSE);
+        ::DeleteObject(inner);
+        if (!shaped) {
+            ::DeleteObject(outer);
+            ::DestroyWindow(frame);
+            return;
+        }
+        ::SetLayeredWindowAttributes(frame, 0, 235, LWA_ALPHA);
+        ::SetWindowPos(frame, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        auto* timer = new QTimer(qApp);
+        QObject::connect(timer, &QObject::destroyed, [frame] { ::DestroyWindow(frame); });
+        QObject::connect(timer, &QTimer::timeout, timer, [=, end = QDeadlineTimer(1500)] {
+            RECT now {};
+            if (end.hasExpired() || ::GetForegroundWindow() != dialog || lastInput() != input
+                || !::GetWindowRect(view, &now) || !::EqualRect(&now, &viewport))
+                timer->deleteLater();
+        });
+        timer->start(50);
+    }, Qt::QueuedConnection);
+}
+
+// The Shell file list only. The dialog also has a navigation tree and other
+// lists with rows that can have the same display name.
+HWND shellView(HWND dialog)
+{
+    HWND view = nullptr;
+    ::EnumChildWindows(dialog, [](HWND child, LPARAM data) -> BOOL {
+        if (!hasClass(child, L"SHELLDLL_DefView") || !::IsWindowVisible(child))
+            return TRUE;
+        *reinterpret_cast<HWND*>(data) = child;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&view));
+    return view;
+}
+
+ComPtr<IUIAutomation> automationClient()
+{
+    ComPtr<IUIAutomation> uia;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia)))
+        && FAILED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&uia))))
+        return {};
+    ComPtr<IUIAutomation2> timed;
+    if (SUCCEEDED(uia.As(&timed))) {
+        timed->put_ConnectionTimeout(1000);
+        timed->put_TransactionTimeout(1000);
+    }
+    return uia;
+}
+
+ComPtr<IUIAutomationElement> findShellItem(IUIAutomation* uia, HWND view, const std::wstring& label)
+{
+    ComPtr<IUIAutomationElement> root;
+    if (FAILED(uia->ElementFromHandle(view, &root)) || !root)
+        return {};
+    VARIANT available {};
+    available.vt = VT_BOOL;
+    available.boolVal = VARIANT_TRUE;
+    ComPtr<IUIAutomationCondition> containers;
+    ComPtr<IUIAutomationElement> list;
+    ComPtr<IUIAutomationItemContainerPattern> items;
+    if (FAILED(uia->CreatePropertyCondition(UIA_IsItemContainerPatternAvailablePropertyId, available, &containers))
+        || FAILED(root->FindFirst(TreeScope_Subtree, containers.Get(), &list)) || !list
+        || FAILED(list->GetCurrentPatternAs(UIA_ItemContainerPatternId, IID_PPV_ARGS(&items))) || !items)
+        return {};
+
+    VARIANT name {};
+    name.vt = VT_BSTR;
+    name.bstrVal = ::SysAllocString(label.c_str());
+    const auto clear = qScopeGuard([&] { ::VariantClear(&name); });
+    ComPtr<IUIAutomationElement> item, duplicate;
+    if (!name.bstrVal || FAILED(items->FindItemByProperty(nullptr, UIA_NamePropertyId, name, &item)) || !item
+        || FAILED(items->FindItemByProperty(item.Get(), UIA_NamePropertyId, name, &duplicate)) || duplicate)
+        return {};
+    ComPtr<IUIAutomationVirtualizedItemPattern> virtualItem;
+    if (SUCCEEDED(item->GetCurrentPatternAs(UIA_VirtualizedItemPatternId, IID_PPV_ARGS(&virtualItem))) && virtualItem)
+        virtualItem->Realize();
+    return item;
 }
 
 // SHBrowseForFolder's dialog ("浏览文件夹", from VBA macros and
@@ -455,15 +621,8 @@ class Dialog {
 public:
     explicit Dialog(HWND hwnd)
     {
-        if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_uia)))
-            && FAILED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_uia))))
-            return;
-        ComPtr<IUIAutomation2> timed;
-        if (SUCCEEDED(m_uia.As(&timed))) {
-            timed->put_ConnectionTimeout(1000);
-            timed->put_TransactionTimeout(1000);
-        }
-        if (FAILED(m_uia->ElementFromHandle(hwnd, &m_root)) || !m_root)
+        m_uia = automationClient();
+        if (!m_uia || FAILED(m_uia->ElementFromHandle(hwnd, &m_root)) || !m_root)
             return;
         m_root->get_CurrentProcessId(&m_process);
     }
@@ -865,6 +1024,55 @@ bool goToFile(HWND dialog, const std::wstring& path, bool open)
         named = goTo(dialog, folder) ? setFileName(dialog, path.substr(slash + 1)) : setFileName(dialog, path);
     }
     return named && (!open || accept(dialog));
+}
+
+bool revealFile(HWND dialog, const std::wstring& path)
+{
+    const auto slash = path.find_last_of(L'\\');
+    if (slash == std::wstring::npos || slash + 1 == path.size() || byRule(dialog))
+        return false;
+    const std::wstring folder = path.substr(0, slash == 2 ? 3 : slash);
+    const HWND box = fileNameBox(dialog);
+    if (!crumbBar(dialog) || !box)
+        return goTo(dialog, folder); // legacy and app-specific folder navigation
+
+    const DWORD input = lastInput();
+    const auto original = readControlText(box);
+    if (!original || !goTo(dialog, folder))
+        return false;
+    const auto stillHere = [&] {
+        return ::GetForegroundWindow() == dialog && ::IsChild(dialog, box)
+            && pathtext::sameFolder(QString::fromStdWString(currentFolder(dialog)), QString::fromStdWString(folder));
+    };
+    if (!waitFor([&] { return stillHere() || ::GetForegroundWindow() != dialog; }, 1000ms, 50ms) || !stillHere())
+        return true; // navigation was dispatched; never mark a row in a different folder
+    if (!original->empty() && lastInput() == input && readControlText(box) == L"" && !setFileName(dialog, *original))
+        return false;
+
+    const std::wstring label = uniqueFileLabel(path, slash);
+    const auto uia = label.empty() ? nullptr : automationClient();
+    if (!uia)
+        return true;
+    // Navigation, enumeration and layout of virtual items complete separately.
+    // Retry until the row has a real on-screen rectangle or the user leaves.
+    waitFor([&] {
+        if (!stillHere())
+            return true;
+        const HWND view = shellView(dialog);
+        const auto item = view ? findShellItem(uia.Get(), view, label) : nullptr;
+        if (!item)
+            return false;
+        ComPtr<IUIAutomationScrollItemPattern> scroll;
+        if (SUCCEEDED(item->GetCurrentPatternAs(UIA_ScrollItemPatternId, IID_PPV_ARGS(&scroll))) && scroll)
+            scroll->ScrollIntoView();
+        RECT row {}, viewport {}, visible {};
+        if (FAILED(item->get_CurrentBoundingRectangle(&row)) || !::GetWindowRect(view, &viewport)
+            || !::IntersectRect(&visible, &row, &viewport))
+            return false;
+        showFileHighlight(dialog, view, visible, viewport, lastInput());
+        return true;
+    }, 1000ms, 80ms);
+    return true;
 }
 
 bool opensFiles(HWND dialog, Kind kind)

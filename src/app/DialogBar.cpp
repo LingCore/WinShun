@@ -1004,13 +1004,14 @@ void DialogBar::choose(int row, bool open)
 {
     const SearchResult* item = m_results.at(row);
     if (item && !item->isApp())
-        goTo(item->path, !item->isDir, open && canOpen());
+        goTo(item->path, item->isDir ? filedialog::Destination::Folder
+            : open && canOpen() ? filedialog::Destination::OpenFile : filedialog::Destination::FileName);
 }
 
 void DialogBar::chooseExplorer()
 {
     if (!m_explorer.isEmpty())
-        goTo(m_explorer.constFirst(), false);
+        goTo(m_explorer.constFirst(), filedialog::Destination::Folder);
 }
 
 void DialogBar::setAskAutoJump(bool on)
@@ -1078,7 +1079,7 @@ void DialogBar::goBack()
         return;
     const QString origin = std::exchange(m_origin, QString());
     emit originChanged();
-    goTo(origin, false);
+    goTo(origin, filedialog::Destination::Folder);
 }
 
 void DialogBar::copyPathFallback(HWND dialog, const QString& path)
@@ -1096,7 +1097,13 @@ void DialogBar::copyPathFallback(HWND dialog, const QString& path)
     ::SetForegroundWindow(dialog);
 }
 
-void DialogBar::goTo(QString path, bool isFile, bool open)
+bool DialogBar::canRevealFile() const
+{
+    // A user-defined rule can have a single field for both folder and name.
+    return m_dialog && !m_copyOnly && !foldersOnly() && m_kind != filedialog::Kind::None && !filedialog::byRule(m_dialog);
+}
+
+void DialogBar::goTo(QString path, filedialog::Destination destination)
 {
     const HWND dialog = m_dialog;
     if (!dialog || !::IsWindow(dialog) || !m_mover)
@@ -1107,7 +1114,7 @@ void DialogBar::goTo(QString path, bool isFile, bool open)
     }
     setQuery({}); // as it was before typing; the list closes as the dialog takes the focus
     ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
-    m_mover(dialog, QDir::toNativeSeparators(path).toStdWString(), isFile, open);
+    m_mover(dialog, QDir::toNativeSeparators(path).toStdWString(), destination);
 }
 
 // The list follows (Favorites::changed): the favorites first.
@@ -1193,6 +1200,8 @@ QVariantList DialogBar::menuItems(int row) const
     } else {
         items.append(entry(Go, tr("转到"), u"Enter"_s, r->isDir ? u"\uE8B7"_s : u"\uE8A5"_s)); // Folder, Document
     }
+    if (!r->isDir && canRevealFile())
+        items.append(entry(RevealFile, tr("转到所在文件夹（保留文件名）"), {}, u"ph:folder-open"_s));
     if (r->isDir && r->path.compare(m_browsed, Qt::CaseInsensitive) != 0)
         items.append(entry(Enter, tr("在列表中展开"), u"Tab"_s, QChar(0xE76C))); // ChevronRight
     items.append(entry(CopyPath, tr("复制路径"), u"Ctrl+Shift+C"_s, QChar(0xE8C8))); // Copy
@@ -1214,6 +1223,10 @@ void DialogBar::trigger(int row, int action)
         break;
     case GoAndOpen:
         choose(row, true);
+        break;
+    case RevealFile:
+        if (const SearchResult* r = m_results.at(row); r && !r->isApp() && !r->isDir && canRevealFile())
+            goTo(r->path, filedialog::Destination::FileLocation);
         break;
     case Enter:
         enter(row);
