@@ -14,12 +14,16 @@
 // before they agreed to what would be (the first item says how many files
 // and about how many characters). Indexing runs on a thread of its own;
 // with a model on this computer it gives way while the user is at it.
+//
+// No service chosen and the 本地模型 plugin on this computer: the card and
+// the row offer it, one click from an index that never leaves this PC.
 
 #include "winshun.h"
 
 #include "IdleTrim.h"
 #include "Chunker.h"
 #include "Embedder.h"
+#include "LocalModels.h"
 #include "Store.h"
 
 #include <algorithm>
@@ -255,6 +259,7 @@ private:
         std::string error;
         bool contentStillReading = false;
         bool paused = false; // the user's 暂停: kept across starts (pausedPath)
+        bool localTrouble = false; // Failed: the 本地模型 plugin cannot give its embedding model (not there, none downloaded)
         // For the time left: the files done and the clock when this run of
         // work began (the pass, or the last 继续).
         std::size_t paceFrom = 0;
@@ -293,6 +298,7 @@ private:
             m_locale = params["locale"].toString();
             m_dataDir = params["dataDir"].toString();
             m_settingsLinks = params["capabilities"]["settingsLinks"].toBool();
+            m_statusCards = params["capabilities"]["statusCards"].toBool();
             applySettings(params["settings"]);
             respond(id, Json::Object {{"protocolVersion", "1"}, {"name", "winshun.semantic"}});
             m_store = std::make_unique<Store>(folder());
@@ -336,6 +342,9 @@ private:
     {
         const std::lock_guard lock(m_mutex);
         m_provider = providerFrom(settings, chinese());
+        m_localEndpoint = winshun::trim(settings["localEndpoint"].toString());
+        if (m_localEndpoint.empty())
+            m_localEndpoint = wsplugin::kLocalModelsEndpoint;
         m_folders.clear();
         std::string list = settings["folders"].toString();
         std::replace(list.begin(), list.end(), '\n', ';');
@@ -362,6 +371,43 @@ private:
     {
         const std::lock_guard lock(m_mutex);
         return m_status;
+    }
+
+    // What the 本地模型 plugin offers on this computer now (LocalModels.h),
+    // while no service is chosen: asked at most every few seconds, and at
+    // once when nothing listens on its port.
+    wsplugin::LocalModels localModels() const
+    {
+        std::string endpoint;
+        {
+            const std::lock_guard lock(m_mutex);
+            endpoint = m_localEndpoint;
+        }
+        const std::lock_guard lock(m_localMutex);
+        if (endpoint != m_localAskedAt || std::chrono::steady_clock::now() - m_localAsked > 5s) {
+            m_local = wsplugin::probeLocalModels(endpoint, 1500);
+            m_localAskedAt = endpoint;
+            m_localAsked = std::chrono::steady_clock::now();
+        }
+        return m_local;
+    }
+
+    // No service chosen: what the local models would take (their embedding
+    // model there, or to be downloaded on their card first).
+    std::string localOffer(const wsplugin::LocalModels& local) const
+    {
+        return local.embedding.empty()
+            ? zh("本机装了“本地模型”：点“用本地模型”，再在它的卡片上下载嵌入模型（610 MB），建索引和查找就都在本机算，不上传",
+                  "Local models is on this PC: click Use local model, then download its embedding model (610 MB) on its card; indexing and searching then run here, nothing uploaded")
+            : zh("本机的“本地模型”可以用：点“用本地模型”，建索引和查找都在本机算，不上传",
+                  "Local models can do it on this PC: click Use local model; indexing and searching run here, nothing uploaded");
+    }
+
+    // 用本地模型: the setting changed as on the card (winshun/settings/update);
+    // Win顺 hands the settings back (settingsChanged) and the index starts.
+    void useLocalModels()
+    {
+        m_wire.send(Json::Object {{"method", "winshun/settings/update"}, {"params", Json::Object {{"settings", Json::Object {{"provider", "local"}}}}}});
     }
 
     std::string whereText(const std::string& mark) const
@@ -449,6 +495,11 @@ private:
             r = {{"text", countingText(s)}, {"tone", "busy"}};
             break;
         case Phase::NoService:
+            if (const wsplugin::LocalModels local = localModels(); local.running) {
+                r = {{"text", zh("还没选模型服务。", "No model service yet. ") + localOffer(local)}, {"tone", "warn"},
+                    {"actions", button("uselocal", zh("用本地模型", "Use local model"))}};
+                break;
+            }
             r = {{"text", zh("还没选模型服务：在下面的“模型服务”里选一个，就开始建立语义索引", "No model service yet: pick one under “Model service” below, and the semantic index is built")}, {"tone", "warn"}};
             break;
         case Phase::NoContentIndex:
@@ -475,6 +526,14 @@ private:
                 {"tone", "ok"}, {"actions", Json::Array {testButton}}};
             break;
         case Phase::Failed:
+            // The local models' trouble (no embedding model yet, not running)
+            // is mended on their card: a click away (Win顺 0.57.0, statusCards).
+            if (s.localTrouble && m_statusCards) {
+                r = {{"text", zh("语义索引在等本地模型：" + s.error, "The semantic index waits for Local models: " + s.error)}, {"tone", "warn"},
+                    {"actions", Json::Array {Json::Object {{"id", "localmodel"}, {"title", zh("打开本地模型", "Open Local models")}},
+                                    Json::Object {{"id", "retry"}, {"title", zh("重试", "Try again")}}}}};
+                break;
+            }
             r = {{"text", zh("语义索引停下了：" + s.error + "。过一会儿会自己再试", "The semantic index stopped: " + s.error + ". It tries again in a while")}, {"tone", "warn"},
                 {"actions", withTest("retry", zh("重试", "Try again"))}};
             break;
@@ -527,6 +586,14 @@ private:
             items.push_back(Item("status", countingText(s)).withIcon(icon).invalid());
             break;
         case Phase::NoService:
+            if (localModels().running) { // one Enter from an index that stays on this PC
+                items.push_back(Item("uselocal", zh("用本机的“本地模型”按意思找", "Search by meaning with Local models on this PC"),
+                    zh("还没选模型服务；回车选“本地模型”：建索引和查找都在本机算，不上传",
+                        "No model service yet; Enter chooses Local models: indexing and searching run here, nothing uploaded"))
+                        .withIcon(icon)
+                        .withActions({{"uselocal", zh("用本地模型", "Use local model"), "Enter"}}));
+                break;
+            }
             items.push_back(Item("status", zh("先选一个模型服务", "Pick a model service first"),
                 zh("设置 → 插件 → 按意思找：本地模型（离线）、本机的 Ollama，或者填一个云服务的密钥",
                     "Settings → Plugins → Search by meaning: the local model (offline), Ollama on this PC, or a cloud service's key"))
@@ -699,6 +766,13 @@ private:
             test();
             return Json::Array {};
         }
+        if (what == "uselocal" || item == "uselocal") {
+            useLocalModels();
+            return Json::Array {winshun::effect::notify(zh("已选“本地模型”，进度在“按意思找”的卡片上", "Local models chosen: the progress is on Search by meaning's card")),
+                winshun::effect::keep()};
+        }
+        if (what == "localmodel" && params["trigger"].toString() == "status")
+            return Json::Array {winshun::effect::openUrl(wsplugin::kLocalModelsCard)};
         if (item == "start" || what == "start") {
             {
                 const std::lock_guard lock(m_mutex);
@@ -771,12 +845,13 @@ private:
         return said == consentFor(p);
     }
 
-    void setPhase(Phase phase, std::string error = {})
+    void setPhase(Phase phase, std::string error = {}, bool localTrouble = false)
     {
         {
             const std::lock_guard lock(m_mutex);
             m_status.phase = phase;
             m_status.error = std::move(error);
+            m_status.localTrouble = localTrouble;
         }
         publish(true);
     }
@@ -846,9 +921,11 @@ private:
                 // another one there the index is another one too.
                 std::string model;
                 if (const std::string error = localModel(p, chinese(), model); !error.empty()) {
-                    ++failures;
-                    setPhase(Phase::Failed, error);
-                    rest(std::chrono::minutes(std::min(30, 1 << std::min(failures, 5))));
+                    // Asked again soon: a question to this computer costs
+                    // nothing, and the model downloaded meanwhile (its card
+                    // is a click away) is taken up within half a minute.
+                    setPhase(Phase::Failed, error, true);
+                    rest(30s);
                     continue;
                 }
                 const std::lock_guard lock(m_mutex);
@@ -858,8 +935,10 @@ private:
                 p = m_provider;
             }
             if (!p.configured()) {
+                // Looked at again now and then: the card offers the local
+                // models once they are on this computer (reportNow).
                 setPhase(Phase::NoService);
-                rest(24h);
+                rest(1min);
                 continue;
             }
             if (openedFor != p.signature()) {
@@ -1161,6 +1240,7 @@ private:
     std::string m_locale = "zh";
     std::string m_dataDir;
     bool m_settingsLinks = false; // Win顺 opens another plugin's card from a row (0.49.0)
+    bool m_statusCards = false; // … and from a button of the card (0.57.0)
     std::unique_ptr<Store> m_store; // made and opened by the indexer; searched by the main thread once it has files
     std::set<std::string> m_absent; // the indexer's: files kept though the last listing at rest lacked them (pass)
     std::unordered_map<std::string, std::vector<float>> m_queryCache;
@@ -1170,6 +1250,7 @@ private:
     mutable std::mutex m_mutex; // what follows
     std::condition_variable m_wake;
     Provider m_provider;
+    std::string m_localEndpoint = wsplugin::kLocalModelsEndpoint; // where the 本地模型 plugin is looked for (localEndpoint: the tests')
     std::vector<std::string> m_folders;
     bool m_notes = false;
     std::uint64_t m_generation = 0;
@@ -1179,6 +1260,10 @@ private:
     std::string m_testNote; // m_mutex: what 测试连接 last said, for the card's line (reportNow)
     std::string m_testTone; // busy | ok | error
     Phase m_testPhase {}; // the index's phase then: the note goes when it moves on
+    mutable std::mutex m_localMutex; // what follows: localModels()
+    mutable wsplugin::LocalModels m_local;
+    mutable std::string m_localAskedAt;
+    mutable std::chrono::steady_clock::time_point m_localAsked {};
     std::mutex m_publishMutex; // what follows: the last winshun/status sent
     std::chrono::steady_clock::time_point m_published {};
     std::string m_publishedText;

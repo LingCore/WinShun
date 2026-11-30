@@ -1,12 +1,14 @@
 // The winshun.semantic plugin's pieces that need no Win顺 and no model
 // (src/semantic-plugin): passages, the vector store, the settings of the
 // model services, and how the 本地模型 plugin is asked which model it runs
-// (a local server plays it).
+// (a local server plays it). And WinShunSemantic.exe itself, spoken to as
+// Win顺 speaks to it, where it offers the 本地模型 plugin on its card.
 
 #include "Chunker.h"
 #include "Embedder.h"
 #include "Store.h"
 
+#include <QProcess>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -350,6 +352,112 @@ private slots:
         server.close();
         const std::string away = ask(model);
         QVERIFY2(away.find("没在运行") != std::string::npos, away.c_str());
+    }
+
+    // No model service chosen and the 本地模型 plugin on this computer: the
+    // card and the row in the search box offer it, and one click sets it
+    // (winshun/settings/update). Chosen, without its embedding model: the
+    // card says it waits for it, with their card a click away (Win顺 0.57.0,
+    // statusCards).
+    void protocolOffersTheLocalModels()
+    {
+        using winshun::Json;
+        const auto json = [](const Json& value) { return QByteArray::fromStdString(value.dump()); };
+        const QByteArray models = json(Json::Object {{"object", "list"}, {"data", Json::Array {Json::Object {{"id", "qwen3.5-2b"}, {"kind", "chat"}}}}});
+        const QByteArray refusal = json(Json::Object {{"error",
+            Json::Object {{"message", "no embedding model yet"}, {"type", "winshun_local_model"}, {"code", "no_model"}}}});
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            while (QTcpSocket* socket = server.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                    const QByteArray request = socket->peek(1 << 16);
+                    const qsizetype head = request.indexOf("\r\n\r\n");
+                    if (head < 0)
+                        return;
+                    const bool post = request.startsWith("POST ");
+                    if (post && !request.mid(head + 4).contains(']'))
+                        return;
+                    socket->readAll();
+                    const QByteArray body = post ? refusal : models;
+                    socket->write((post ? "HTTP/1.1 503 Service Unavailable\r\n" : "HTTP/1.1 200 OK\r\n")
+                        + QByteArray("Content-Type: application/json\r\nConnection: close\r\nContent-Length: ") + QByteArray::number(body.size())
+                        + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            }
+        });
+        const std::string endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1";
+
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QProcess process;
+        QByteArray output;
+        std::map<long long, Json> replies;
+        std::vector<Json> statuses;
+        std::vector<Json> updates;
+        connect(&process, &QProcess::readyReadStandardOutput, &process, [&] {
+            output += process.readAllStandardOutput();
+            while (output.contains('\n')) {
+                const auto end = output.indexOf('\n');
+                const auto message = Json::parse(output.first(end).toStdString());
+                output.remove(0, end + 1);
+                if (!message)
+                    continue;
+                const std::string method = (*message)["method"].toString();
+                if (method.empty() && (*message)["id"].isNumber())
+                    replies[(*message)["id"].toInt()] = *message;
+                else if (method == "winshun/status")
+                    statuses.push_back((*message)["params"]);
+                else if (method == "winshun/settings/update")
+                    updates.push_back((*message)["params"]["settings"]);
+            }
+        });
+        process.start(QCoreApplication::applicationDirPath() + u"/WinShunSemantic.exe"_s);
+        QVERIFY(process.waitForStarted());
+        const auto send = [&](const char* method, Json params, int id = 0) {
+            Json message(Json::Object {{"jsonrpc", "2.0"}, {"method", method}, {"params", std::move(params)}});
+            if (id)
+                message.set("id", id);
+            process.write(QByteArray::fromStdString(message.dump()) + '\n');
+        };
+        const auto lineSays = [&](const std::string& words) {
+            return QTest::qWaitFor([&] { return !statuses.empty() && statuses.back()["text"].toString().find(words) != std::string::npos; }, 10000);
+        };
+
+        send("initialize", Json::Object {{"locale", "zh"}, {"dataDir", data.path().toStdString()},
+            {"capabilities", Json::Object {{"settingsLinks", true}, {"statusCards", true}}},
+            {"settings", Json::Object {{"provider", "none"}, {"localEndpoint", endpoint}}}}, 1);
+        QVERIFY(QTest::qWaitFor([&] { return replies.contains(1); }, 5000));
+        QVERIFY2(lineSays("本机装了“本地模型”"), statuses.empty() ? "no line" : statuses.back().dump().c_str());
+        QCOMPARE(statuses.back()["actions"].toArray().size(), std::size_t(1));
+        QCOMPARE(statuses.back()["actions"].toArray()[0]["id"].toString(), std::string("uselocal"));
+        QVERIFY(statuses.back()["text"].toString().find("下载嵌入模型") != std::string::npos); // none there yet
+
+        send("query", Json::Object {{"queryId", 1}, {"command", "find"}, {"text", ""}}, 2);
+        QVERIFY(QTest::qWaitFor([&] { return replies.contains(2); }, 5000));
+        const Json row = replies[2]["result"]["items"].toArray()[0];
+        QCOMPARE(row["id"].toString(), std::string("uselocal"));
+        QCOMPARE(row["actions"].toArray()[0]["id"].toString(), std::string("uselocal"));
+
+        send("action", Json::Object {{"command", "find"}, {"action", "uselocal"}, {"item", row}, {"trigger", "query"}}, 3);
+        QVERIFY(QTest::qWaitFor([&] { return replies.contains(3) && !updates.empty(); }, 5000));
+        QCOMPARE(updates.back()["provider"].toString(), std::string("local"));
+
+        // Win顺 hands the setting back; no embedding model there yet.
+        send("settingsChanged", Json::Object {{"settings", Json::Object {{"provider", "local"}, {"localEndpoint", endpoint}}}});
+        QVERIFY2(lineSays("语义索引在等本地模型：no embedding model yet"), statuses.back().dump().c_str());
+        const Json::Array& buttons = statuses.back()["actions"].toArray();
+        QCOMPARE(buttons.size(), std::size_t(2));
+        QCOMPARE(buttons[0]["id"].toString(), std::string("localmodel"));
+        QCOMPARE(buttons[1]["id"].toString(), std::string("retry"));
+        send("action", Json::Object {{"command", ""}, {"action", "localmodel"}, {"item", Json::Object {}}, {"trigger", "status"}}, 4);
+        QVERIFY(QTest::qWaitFor([&] { return replies.contains(4); }, 5000));
+        QCOMPARE(replies[4]["result"]["effects"].toArray()[0]["url"].toString(), std::string("winshun:settings/plugin/winshun.localmodel"));
+
+        send("shutdown", Json::Object {}, 5);
+        QVERIFY(QTest::qWaitFor([&] { return process.state() == QProcess::NotRunning; }, 10000));
     }
 };
 
