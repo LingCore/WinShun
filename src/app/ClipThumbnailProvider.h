@@ -16,6 +16,10 @@ namespace ws {
 // is dropped before it starts. The scaled pictures are kept by bytes, so
 // scrolling back finds them at once. Scaled as Qt scales a file for
 // sourceSize (the same size, the same filter), so a row looks as it did.
+//
+// "?ink=<argb>" after an address (a QML colour's name without its '#'): a
+// formula's look (black on white, GitHub #514) as letters of that colour on
+// nothing, for the row that lists it as words.
 class ClipThumbnailProvider : public QQuickAsyncImageProvider {
 public:
     ClipThumbnailProvider();

@@ -1,5 +1,6 @@
 #include "ClipModel.h"
 
+#include "ClipImage.h"
 #include "ClipThumbnailProvider.h"
 #include "ColorText.h"
 #include "FileIconProvider.h"
@@ -68,6 +69,13 @@ bool isLocal(const QString& path)
     return path.size() >= 3 && path[1] == u':' && path[0].isLetter();
 }
 
+// A formula 公式识别 copied, with the look it drew (GitHub #514): listed
+// drawn, as the document will show it; its letters are code few can read.
+bool drawnFormula(const Clip& clip)
+{
+    return clip.formula != ClipFormula::None && clip.look && clip.width > 0 && clip.height > 0;
+}
+
 } // namespace
 
 ClipModel::ClipModel(const ClipStore* store, QObject* parent)
@@ -122,6 +130,8 @@ QHash<int, QByteArray> ClipModel::roleNames() const
         {PastedRole, "pasted"},
         {FileCountRole, "fileCount"},
         {HotkeyRole, "hotkey"},
+        {FormulaWidthRole, "formulaWidth"},
+        {FormulaHeightRole, "formulaHeight"},
     };
 }
 
@@ -144,6 +154,8 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         case ColorRole:
             return QString();
         case FileCountRole:
+        case FormulaWidthRole:
+        case FormulaHeightRole:
             return 0;
         case MissingRole:
         case ScreenshotRole:
@@ -157,11 +169,15 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         return c->id;
     case KindRole:
         return static_cast<int>(c->kind);
-    case TitleRole:
-        // The user's note first, in bold (the words found in it marked as in the entry's own line).
-        if (!c->note.isEmpty())
-            return noteHtml(*c) + u"\u2002"_s + title(*c);
-        return title(*c);
+    case TitleRole: {
+        // The user's note first, in bold (the words found in it marked as in
+        // the entry's own line). A formula shows drawn (FormulaWidthRole), not
+        // its code: only its note here.
+        const QString line = drawnFormula(*c) ? QString() : title(*c);
+        if (c->note.isEmpty())
+            return line;
+        return line.isEmpty() ? noteHtml(*c) : noteHtml(*c) + u"\u2002"_s + line;
+    }
     case DetailRole:
         return detail(*c);
     case IconRole: {
@@ -226,6 +242,10 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         return m_marksPasted && c->pasted > 0;
     case HotkeyRole:
         return c->hotkey;
+    case FormulaWidthRole:
+        return drawnFormula(*c) ? c->width / kClipLookScale : 0.0;
+    case FormulaHeightRole:
+        return drawnFormula(*c) ? c->height / kClipLookScale : 0.0;
     case AfterPinnedRole: {
         const Clip* above = at(index.row() - 1);
         return m_pinnedFirst && c->group != ClipStore::kPinned && above && above->group == ClipStore::kPinned;

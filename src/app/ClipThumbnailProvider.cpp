@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QImageReader>
 #include <QMutex>
+#include <QPainter>
 #include <QRunnable>
 #include <QThread>
 #include <QThreadPool>
@@ -101,6 +102,42 @@ QImage decode(const QString& path, QSize requested, QString* error)
     return image;
 }
 
+// A formula's look, black on white as a document has it, as letters of
+// `ink` on nothing: how dark each pixel is, how much ink it takes. So the
+// formula reads as the row's own words do, in either theme and on any
+// highlight. What is see-through counts as the white under it.
+QImage inked(const QImage& look, const QColor& ink)
+{
+    QImage paper = look;
+    if (look.hasAlphaChannel()) {
+        paper = QImage(look.size(), QImage::Format_RGB32);
+        paper.fill(Qt::white);
+        QPainter painter(&paper);
+        painter.drawImage(0, 0, look);
+    }
+    const QImage gray = paper.convertToFormat(QImage::Format_Grayscale8);
+    QImage out(look.size(), QImage::Format_ARGB32_Premultiplied);
+    const QRgb color = ink.rgba();
+    for (int y = 0; y < out.height(); ++y) {
+        const uchar* in = gray.constScanLine(y);
+        auto* line = reinterpret_cast<QRgb*>(out.scanLine(y));
+        for (int x = 0; x < out.width(); ++x) {
+            const int alpha = (qAlpha(color) * (255 - in[x]) + 127) / 255;
+            line[x] = qPremultiply(qRgba(qRed(color), qGreen(color), qBlue(color), alpha));
+        }
+    }
+    return out;
+}
+
+// "?ink=<#argb without the #>" after the address: the ink; invalid for none.
+QColor inkOf(QStringView query)
+{
+    constexpr QStringView kInk = u"ink=";
+    if (!query.startsWith(kInk))
+        return {};
+    return QColor::fromString(u'#' + query.mid(kInk.size()).toString());
+}
+
 } // namespace
 
 ClipThumbnailProvider::ClipThumbnailProvider()
@@ -123,13 +160,16 @@ QString ClipThumbnailProvider::url(const QString& path, qint64 stamp)
     return u"image://clipthumb/"_s + QString::number(stamp) + u'/' + QString::fromLatin1(bytes);
 }
 
-// "<stamp>/<path>"
+// "<stamp>/<path>[?ink=<argb>]"
 QQuickImageResponse* ClipThumbnailProvider::requestImageResponse(const QString& id, const QSize& requestedSize)
 {
     auto* response = new PooledImageResponse;
-    const qsizetype slash = id.indexOf(u'/');
+    const qsizetype query = id.indexOf(u'?');
+    const QStringView address = query < 0 ? QStringView(id) : QStringView(id).first(query);
+    const QColor ink = query < 0 ? QColor() : inkOf(QStringView(id).sliced(query + 1));
+    const qsizetype slash = address.indexOf(u'/');
     const QString path = slash > 0
-        ? QString::fromUtf8(QByteArray::fromBase64(QStringView(id).mid(slash + 1).toLatin1(), QByteArray::Base64UrlEncoding))
+        ? QString::fromUtf8(QByteArray::fromBase64(address.sliced(slash + 1).toLatin1(), QByteArray::Base64UrlEncoding))
         : QString();
     if (path.isEmpty()) {
         response->finish({}, u"No picture"_s);
@@ -144,13 +184,15 @@ QQuickImageResponse* ClipThumbnailProvider::requestImageResponse(const QString& 
             return response;
         }
     }
-    s.pool.start(QRunnable::create([response = response->handle(), path, requestedSize, key] {
+    s.pool.start(QRunnable::create([response = response->handle(), path, requestedSize, key, ink] {
                      if (response.cancelled()) {
                          response.finish({});
                          return;
                      }
                      QString error;
                      QImage image = decode(path, requestedSize, &error);
+                     if (!image.isNull() && ink.isValid())
+                         image = inked(image, ink);
                      if (!image.isNull()) {
                          Store& s = store();
                          QMutexLocker lock(&s.mutex);

@@ -30,6 +30,10 @@ Item {
     required property int fileCount // files and paths: how many
     required property bool pasted // pasted from the list before, with 粘贴后保持位置 on (else the last pasted is on top): a check mark
     required property string hotkey // its own shortcut (Clip::hotkey): in the badge, in its group's place
+    // A formula 公式识别 copied (GitHub #514): its size at the document's size;
+    // 0 for anything else. `image` is its look, black on white.
+    required property real formulaWidth
+    required property real formulaHeight
     property int hint: 0 // the number that pastes this row (Alt+1...); 0 for none
     property bool reserveHintSpace: false // keep one shared gutter, including rows beyond the nine numbered entries
     property string hintModifier: "Alt" // ... with this held
@@ -54,7 +58,10 @@ Item {
 
     // Thumbnail layout is independent of the clipboard kind (and its paste/drag actions).
     readonly property int iconSize: metrics.dense ? 24 : 32 // 密集: one line, a smaller icon
-    readonly property bool picture: kind === 4 || image.length > 0
+    // A formula lists as words do, drawn where their first line is: its code
+    // says little to most (the preview shows it, a paste pastes it).
+    readonly property bool formula: formulaWidth > 0 && formulaHeight > 0
+    readonly property bool picture: (kind === 4 || image.length > 0) && !formula
     readonly property bool bare: simple && kind <= 1 && swatch.length === 0 && !picture // words or a link, no sign
     readonly property bool wrapped: bare && !metrics.dense // ... on two lines
     readonly property bool current: ListView.isCurrentItem
@@ -63,6 +70,34 @@ Item {
     // the lent buttons (not read from them: which set the row has follows this).
     property bool handleHeld: false
     readonly property bool showActions: current || area.containsMouse || handleHeld
+
+    readonly property int titleSize: simple ? metrics.uiBody : metrics.uiTitle // simple: the body's, as Windows' own history
+    readonly property bool badgeWanted: hotkey.length > 0 || groupName.length > 0 || (screenshot && !simple)
+    // The words' right margin where no buttons show (the badge's room).
+    readonly property real restRightMargin: (badgeWanted ? badge.width + badge.anchors.rightMargin : 8) + 8
+    readonly property real detailRoom: metrics.dense || simple ? 0 : detailText.height + textColumn.spacing
+
+    // The formula: its letters as large as the words' (公式识别 draws them
+    // 11 pt, as Word's), smaller to fit the room words have where no buttons
+    // show, down to the detail line's size: a longer one is cut short there
+    // as words are (whole in the preview). Hovered, its end goes under the
+    // buttons, cut the same way, never drawn again smaller. At most as high
+    // as the row: the list makes it formulaNeeded high, a picture's at most
+    // (ClipboardPage). Its note before it, as before words.
+    readonly property real textRoom: width - textColumn.x - restRightMargin
+    readonly property real noteRoom: formula && title.length > 0 ? Math.min(formulaNote.implicitWidth, textRoom / 2) : 0
+    readonly property real noteGap: noteRoom > 0 ? Math.round(titleSize / 2) : 0
+    readonly property real lookLetters: 11 * 96 / 72 // 公式识别's letters, in the document's pixels
+    // The size its letters show at: as the words', the room's, the detail line's at least.
+    readonly property real formulaLetters: formula ? Math.min(titleSize, Math.max(metrics.uiCaption,
+                                                         lookLetters * (textRoom - noteRoom - noteGap) / formulaWidth)) : 0
+    readonly property real formulaFit: formulaLetters / lookLetters
+    readonly property real formulaNeeded: Math.ceil(formulaHeight * formulaFit) + 12 + detailRoom
+    readonly property real formulaShownFit: formula ? Math.max(0, Math.min(formulaFit, (height - 12 - detailRoom) / formulaHeight)) : 0
+    readonly property int formulaShownWidth: Math.floor(formulaWidth * formulaShownFit)
+    readonly property int formulaShownHeight: Math.floor(formulaHeight * formulaShownFit)
+    // In the words' colour (ClipThumbnailProvider's "ink"): "#aarrggbb" or "#rrggbb" without the '#'.
+    readonly property string formulaInk: String(Theme.text).slice(1)
 
     // The buttons: a set the list lends while the row shows them
     // (RowActionsPool, ClipActions), not one made in every row.
@@ -213,6 +248,8 @@ Item {
             Glyph {
                 anchors.centerIn: parent
                 glyph: row.kind === 1 ? "" : "" // Link, Font
+                objectName: "clipboardTextSign"
+                iconName: row.formula ? "function" : "" // a formula: 公式识别's own sign
                 size: 18
                 color: row.kind === 1 ? Theme.tok("clipLinkInk", Theme.accent) : Theme.tok("clipTextInk", Theme.accent)
             }
@@ -280,7 +317,8 @@ Item {
                 visible: ready
                 // Not while it is pooled (the roles are undefined then, which a
                 // source takes for the file "undefined"): a source has a scheme.
-                source: row.image.indexOf(":") > 0 ? row.image : ""
+                // A formula's look shows as words (formulaPicture), not here.
+                source: row.picture && row.image.indexOf(":") > 0 ? row.image : ""
                 // An image provider: sourceSize in logical pixels (Qt asks
                 // for it times the device pixel ratio); the implicit size is
                 // its pixels over the ratio.
@@ -359,17 +397,80 @@ Item {
     }
 
     Column {
+        id: textColumn
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
         anchors.leftMargin: iconSlot.width > 0 ? 12 : 0
         anchors.right: parent.right
-        anchors.rightMargin: (row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14
-                              : badge.visible ? badge.width + badge.anchors.rightMargin : 8) + 8
+        anchors.rightMargin: row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14 + 8 : row.restRightMargin
         spacing: 4
+
+        Item { // a formula, drawn; its note (the title then) before it
+            id: formulaLine
+            objectName: "clipboardRowFormula"
+            // Under the buttons: cut short, with an ellipsis as words have.
+            readonly property bool cut: formulaPicture.width > width - formulaClip.x + 0.5
+            visible: row.formula && formulaPicture.status !== Image.Error // else its note, its form in the detail
+            width: parent.width
+            height: row.upToPixel(Math.max(formulaPicture.height, formulaNote.visible ? formulaNote.implicitHeight : 0))
+
+            Text {
+                id: formulaNote
+                objectName: "clipboardFormulaNote"
+                visible: row.noteRoom > 0
+                y: row.onPixel((parent.height - height) / 2)
+                width: row.noteRoom
+                height: row.upToPixel(implicitHeight)
+                text: row.formula ? row.title : ""
+                textFormat: Text.StyledText // escaped in C++
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: Theme.text
+                font.pixelSize: row.titleSize
+            }
+
+            Item {
+                id: formulaClip
+                x: row.noteRoom > 0 ? row.onPixel(row.noteRoom + row.noteGap) : 0
+                width: formulaLine.cut ? Math.max(0, formulaLine.width - x - formulaEllipsis.implicitWidth) : formulaPicture.width
+                height: parent.height
+                clip: formulaLine.cut
+
+                Image {
+                    id: formulaPicture
+                    objectName: "clipboardFormula"
+                    // Scaled once, when loaded, to the size it shows at, drawn
+                    // pixel for pixel on whole pixels: sharp (as a thumbnail).
+                    y: row.onPixel((parent.height - height) / 2)
+                    width: implicitWidth > 0 ? implicitWidth : row.formulaShownWidth
+                    height: implicitHeight > 0 ? implicitHeight : row.formulaShownHeight
+                    // Not while pooled (the roles undefined), nor while its file is written.
+                    source: row.formula && row.formulaShownWidth > 0 && row.image.indexOf(":") > 0
+                            ? row.image + "?ink=" + row.formulaInk : ""
+                    // By its width alone: its height follows exactly (both
+                    // rounded down, the narrower fit would win).
+                    sourceSize.width: row.formulaShownWidth
+                    asynchronous: true
+                    smooth: false
+                }
+            }
+
+            Text {
+                id: formulaEllipsis
+                objectName: "clipboardFormulaEllipsis"
+                visible: formulaLine.cut
+                x: formulaClip.x + formulaClip.width
+                y: row.onPixel((parent.height - height) / 2)
+                height: row.upToPixel(implicitHeight)
+                text: "…"
+                color: Theme.text
+                font.pixelSize: row.titleSize
+            }
+        }
 
         Text {
             objectName: "clipboardRowTitle"
-            visible: !(row.simple && row.picture) || row.searching
+            visible: (!(row.simple && row.picture) || row.searching) && !formulaLine.visible
             width: parent.width
             height: row.upToPixel(implicitHeight)
             text: row.title
@@ -379,10 +480,11 @@ Item {
             maximumLineCount: row.wrapped ? 2 : 1
             color: row.missing ? Theme.subtext : Theme.text
             // Simple: the body's size, as Windows' own history; two lines then keep a margin in the row.
-            font.pixelSize: row.simple ? row.metrics.uiBody : row.metrics.uiTitle
+            font.pixelSize: row.titleSize
         }
 
         Text {
+            id: detailText
             objectName: "clipboardRowDetail"
             visible: !row.metrics.dense && !row.simple
             width: parent.width
@@ -397,7 +499,7 @@ Item {
 
     Rectangle { // its own shortcut, else in a group: which; else a screenshot says so, quieter
         id: badge
-        visible: (row.hotkey.length > 0 || row.groupName.length > 0 || (row.screenshot && !row.simple)) && !row.showActions
+        visible: row.badgeWanted && !row.showActions
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter

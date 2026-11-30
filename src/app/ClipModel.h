@@ -47,6 +47,12 @@ public:
         PastedRole, // pasted from the list before, and marksPasted: a mark on the row
         FileCountRole, // files and paths: how many; 0 for anything else
         HotkeyRole, // its own shortcut (Clip::hotkey), "Ctrl+Alt+1"; empty for none
+        // A formula 公式识别 copied (Clip::formula, GitHub #514): its look's
+        // size at the document's size, in logical pixels (the look is drawn
+        // kClipLookScale times that); 0 for anything else. The row shows it
+        // drawn where words show their first line (ImageRole: its look).
+        FormulaWidthRole,
+        FormulaHeightRole,
     };
 
     // Which rows can be moved in their group's order: none (a search, the

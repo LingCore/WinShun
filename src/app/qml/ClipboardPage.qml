@@ -1284,7 +1284,9 @@ Item {
                         id: clipRow
                         objectName: "clipboardRow-" + index
                         width: list.width
-                        height: clipRow.picture ? page.pictureRowHeight : page.rowHeight
+                        // A formula: as high as it needs, from a row of words' to a picture's.
+                        height: clipRow.formula ? Math.max(page.rowHeight, Math.min(page.pictureRowHeight, clipRow.formulaNeeded))
+                              : clipRow.picture ? page.pictureRowHeight : page.rowHeight
                         hint: page.numberKey >= 0 && !numberHints.jumping ? shownRows.numberOf(index) : 0
                         hintLetter: numberHints.letterOf(shownRows.numberOf(index) - 1)
                         hintArmed: numberHints.jumping

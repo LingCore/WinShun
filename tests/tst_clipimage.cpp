@@ -14,6 +14,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QQmlComponent>
@@ -868,6 +869,7 @@ private slots:
             {u"image"_s, ClipThumbnailProvider::url(path)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 1},
+            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());
@@ -972,6 +974,7 @@ private slots:
             {u"icon"_s, QString()}, {u"image"_s, ClipThumbnailProvider::url(path, 1)}, {u"swatch"_s, QString()},
             {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
             {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 0},
+            {u"formulaWidth"_s, 0.0}, {u"formulaHeight"_s, 0.0},
         }));
         QVERIFY2(object, qPrintable(component.errorString()));
         auto* row = qobject_cast<QQuickItem*>(object.get());
@@ -1017,6 +1020,172 @@ private slots:
         QVERIFY(!row->property("picture").toBool());
         QVERIFY(tile->isVisible());
         QCOMPARE(slot->width(), 32.0);
+    }
+
+    // A formula 公式识别 copied (GitHub #514): drawn where words show their
+    // first line, its letters as large as the title's and in the title's
+    // colour on nothing (not black on a white box), with 公式识别's sign;
+    // never its code. Too wide, it fits the room words have; under the
+    // buttons it is cut short with an ellipsis, not drawn again smaller.
+    void formulaRow()
+    {
+        QTest::failOnWarning(QRegularExpression(u"TypeError|ReferenceError|Cannot assign|Binding loop"_s));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // As 公式识别 draws a look: 3 times the document's size, black on white.
+        const auto lookFile = [&](const QString& name, QSize size) {
+            QImage look(size, QImage::Format_RGB32);
+            look.fill(Qt::white);
+            QPainter(&look).fillRect(QRect(size.width() / 10, size.height() / 4, size.width() * 8 / 10, size.height() / 2), Qt::black);
+            const QString path = dir.filePath(name);
+            return look.save(path, "PNG") ? path : QString();
+        };
+        const QString narrow = lookFile(u"narrow.png"_s, QSize(330, 96)); // 110 x 32 in the document
+        QVERIFY(!narrow.isEmpty());
+        const QUrl folder = QUrl::fromLocalFile(QStringLiteral(WINSHUN_QML_DIR "/"));
+        QQmlEngine engine;
+        engine.addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider);
+        QQmlComponent component(&engine, folder.resolved(QUrl(u"ClipRow.qml"_s)));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({
+            {u"index"_s, 0}, {u"clipId"_s, 8}, {u"kind"_s, 0},
+            {u"title"_s, QString()}, {u"detail"_s, u"Win顺 · 刚刚 · LaTeX 公式"_s},
+            {u"icon"_s, QString()}, {u"image"_s, ClipThumbnailProvider::url(narrow, 1)}, {u"swatch"_s, QString()},
+            {u"order"_s, 0}, {u"groupName"_s, QString()}, {u"pinned"_s, false},
+            {u"missing"_s, false}, {u"movable"_s, false}, {u"afterPinned"_s, false}, {u"screenshot"_s, false}, {u"pasted"_s, false}, {u"hotkey"_s, QString()}, {u"fileCount"_s, 0},
+            {u"formulaWidth"_s, 110.0}, {u"formulaHeight"_s, 32.0},
+        }));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* row = qobject_cast<QQuickItem*>(object.get());
+        QVERIFY(row);
+        QQuickWindow window;
+        window.setFlags(Qt::Tool | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
+        window.setProperty("_q_showWithoutActivating", true);
+        const auto* theme = engine.singletonInstance<QObject*>(qmlTypeId("WinShun", 1, 0, "Theme"));
+        QVERIFY(theme);
+        const QColor background = theme->property("background").value<QColor>();
+        const QColor ink = theme->property("text").value<QColor>();
+        window.setColor(background);
+        window.resize(760, 120);
+        row->setParentItem(window.contentItem());
+        row->setSize(QSizeF(760, 80));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::mouseMove(&window, QPoint(380, 40)); // over the row, then below it: no buttons
+        QTest::mouseMove(&window, QPoint(380, 110));
+        QTRY_VERIFY(!row->property("showActions").toBool());
+        const auto part = [&](const QString& name) {
+            auto* item = row->findChild<QQuickItem*>(name);
+            if (!item)
+                qWarning().noquote() << "no" << name;
+            return item;
+        };
+        auto* formula = part(u"clipboardFormula"_s);
+        auto* line = part(u"clipboardRowFormula"_s);
+        auto* ellipsis = part(u"clipboardFormulaEllipsis"_s);
+        auto* title = part(u"clipboardRowTitle"_s);
+        auto* tile = part(u"clipboardTextTile"_s);
+        auto* sign = part(u"clipboardTextSign"_s);
+        auto* thumbnail = part(u"clipboardThumbnail"_s);
+        QVERIFY(formula && line && ellipsis && title && tile && sign && thumbnail);
+        QVERIFY(row->property("formula").toBool());
+        QVERIFY(!row->property("picture").toBool());
+        QTRY_COMPARE(formula->property("status").toInt(), 1); // Image.Ready
+        QVERIFY(formula->isVisible());
+        QVERIFY(!title->isVisible()); // no code
+        QVERIFY(tile->isVisible());
+        QCOMPARE(sign->property("iconName").toString(), u"function"_s);
+        QCOMPARE(thumbnail->property("status").toInt(), 0); // Image.Null: the look is read once, for the formula
+        // Its letters as large as the title's: 公式识别 draws them 11 pt.
+        const qreal scale = row->property("titleSize").toReal() / (11.0 * 96 / 72);
+        QVERIFY2(qAbs(formula->width() - 110 * scale) <= 1 && qAbs(formula->height() - 32 * scale) <= 1,
+            qPrintable(u"%1 x %2 at %3"_s.arg(formula->width()).arg(formula->height()).arg(scale)));
+        QCOMPARE(row->property("formulaNeeded").toReal(),
+            std::ceil(32 * scale) + 12 + row->property("detailRoom").toReal());
+        // In the title's colour where the formula is black, the row's own background where it is white.
+        const QImage rendered = window.grabWindow();
+        const qreal dpr = window.devicePixelRatio();
+        const auto at = [&](QQuickItem* item, QPointF point) {
+            const QPointF scene = item->mapToScene(point);
+            return rendered.pixelColor(qRound(scene.x() * dpr), qRound(scene.y() * dpr));
+        };
+        const auto alike = [](const QColor& a, const QColor& b) {
+            return qAbs(a.red() - b.red()) <= 3 && qAbs(a.green() - b.green()) <= 3 && qAbs(a.blue() - b.blue()) <= 3;
+        };
+        const QColor onBackground = QColor::fromRgbF(ink.redF() * ink.alphaF() + background.redF() * (1 - ink.alphaF()),
+            ink.greenF() * ink.alphaF() + background.greenF() * (1 - ink.alphaF()),
+            ink.blueF() * ink.alphaF() + background.blueF() * (1 - ink.alphaF()));
+        const QColor letters = at(formula, QPointF(formula->width() / 2, formula->height() / 2));
+        const QColor paper = at(formula, QPointF(2, 2));
+        const QColor beside = at(formula, QPointF(-4, 2)); // the row there (its highlight, if any)
+        const QString screenshot = qEnvironmentVariable("WINSHUN_CLIP_ROW_SCREENSHOT");
+        if (!screenshot.isEmpty())
+            QVERIFY(rendered.save(screenshot + u".formula.png"_s));
+        QVERIFY2(alike(letters, onBackground) || alike(letters, ink), qPrintable(letters.name() + u" for "_s + ink.name()));
+        QVERIFY2(alike(paper, beside), qPrintable(paper.name() + u" beside "_s + beside.name()));
+
+        // Wider than the row: as wide as the room words have where no buttons
+        // show, its letters between the title's size and the detail line's.
+        const qreal room = row->property("textRoom").toReal();
+        const qreal titleSize = row->property("titleSize").toReal();
+        const auto* metrics = row->property("metrics").value<QObject*>();
+        QVERIFY(metrics);
+        const qreal captionSize = metrics->property("uiCaption").toReal();
+        const qreal lookLetters = 11.0 * 96 / 72;
+        const auto showWide = [&](const QString& name, qreal width) {
+            const QString path = lookFile(name, QSize(qRound(width * 3), 90));
+            row->setProperty("image", ClipThumbnailProvider::url(path, 1));
+            row->setProperty("formulaWidth", qRound(width * 3) / 3.0);
+            row->setProperty("formulaHeight", 30.0);
+            return !path.isEmpty();
+        };
+        const qreal fitting = lookLetters * room / ((titleSize + captionSize) / 2); // letters between the two sizes
+        QVERIFY(showWide(u"wide.png"_s, fitting));
+        QTRY_VERIFY(formula->property("status").toInt() == 1 && formula->width() <= room && formula->width() >= room - 2);
+        QVERIFY(!line->property("cut").toBool());
+        QVERIFY(!ellipsis->isVisible());
+        const QSizeF fitted = formula->size();
+        // Under the buttons: cut short, the same size.
+        row->setProperty("handleHeld", true);
+        QVERIFY(line->property("cut").toBool());
+        QVERIFY(ellipsis->isVisible());
+        QCOMPARE(formula->size(), fitted);
+        QCOMPARE(formula->property("status").toInt(), 1);
+        row->setProperty("handleHeld", false);
+        QVERIFY(!ellipsis->isVisible());
+        // Longer still: no smaller than the detail line's letters, cut short there.
+        QVERIFY(showWide(u"longer.png"_s, fitting * 3));
+        const qreal longWidth = row->property("formulaWidth").toReal() * captionSize / lookLetters;
+        QTRY_VERIFY2(formula->property("status").toInt() == 1 && qAbs(formula->width() - longWidth) <= 1,
+            qPrintable(u"%1 for %2"_s.arg(formula->width()).arg(longWidth)));
+        QVERIFY(line->property("cut").toBool());
+        QVERIFY(ellipsis->isVisible());
+        const QRectF dots = ellipsis->mapRectToItem(row, QRectF(QPointF(), ellipsis->size()));
+        QVERIFY2(dots.right() <= line->mapToItem(row, QPointF(line->width(), 0)).x() + 0.5, "the ellipsis inside the room");
+        QVERIFY(showWide(u"wide.png"_s, fitting));
+        QTRY_VERIFY(formula->property("status").toInt() == 1 && !line->property("cut").toBool());
+
+        // Its note before it, the formula after the note.
+        row->setProperty("title", u"<b>碳排放</b>"_s);
+        auto* note = row->findChild<QQuickItem*>(u"clipboardFormulaNote"_s);
+        QVERIFY(note && note->isVisible());
+        QTRY_VERIFY(formula->property("status").toInt() == 1
+            && formula->width() <= room - row->property("noteRoom").toReal() - row->property("noteGap").toReal() + 0.5);
+        QVERIFY(formula->mapToItem(row, QPointF()).x() >= note->mapToItem(row, QPointF(note->width(), 0)).x());
+        QVERIFY(!line->property("cut").toBool());
+        row->setProperty("title", QString());
+
+        // Its look unreadable: its note and form, as words have, no blank.
+        const QString broken = dir.filePath(u"broken.png"_s);
+        QFile file(broken);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("not an image");
+        file.close();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u".*Error decoding:.*"_s));
+        row->setProperty("image", ClipThumbnailProvider::url(broken, 1));
+        QTRY_COMPARE(formula->property("status").toInt(), 3); // Image.Error
+        QVERIFY(!line->isVisible());
+        QVERIFY(title->isVisible());
     }
 
     void animatedPreviewCanPauseAndReleasesHiddenImages()

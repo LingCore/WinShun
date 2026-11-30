@@ -1684,9 +1684,12 @@ void Clipboard::copyFormula(const QString& text, ClipFormula formula, const QByt
         write.id = m_store->add(capture, now());
         historyChanged();
     }
-    // Named in the status line: its first line, cut short (a picture's words run to many).
+    // Named in the status line: its first line, cut short (a picture's words
+    // run to many); a formula by its form (a Markdown one's first line is "$$").
     QString shown = text.trimmed().section(u'\n', 0, 0).trimmed();
-    if (shown.size() > 40 || shown.size() < text.trimmed().size())
+    if (formula != ClipFormula::None)
+        shown = ClipModel::formulaName(formula);
+    else if (shown.size() > 40 || shown.size() < text.trimmed().size())
         shown = shown.left(40) + u'…';
     startPaste(std::move(write), Into::Clipboard, {}, tr("已复制 %1").arg(shown));
 }

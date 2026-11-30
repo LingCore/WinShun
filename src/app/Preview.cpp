@@ -10858,43 +10858,70 @@ bool checkClipboardInteractions(
             if (simplePoster) // the 0.56.0 poster
                 check(saveSimpleLookPoster(store, clipboard, window, page, output), "the simple look's poster did not render");
         }
-        // A formula 公式识别 copied (GitHub #514): listed by the formula drawn,
-        // the form it was copied in where a text's count of letters is; the
-        // preview shows it over its source and says the form too.
+        // A formula 公式识别 copied (GitHub #514): listed drawn where words show
+        // their first line (not its code), the form it was copied in where a
+        // text's count of letters is; the preview shows it over its source
+        // and says the form too. A long one fits the row's width.
         {
-            QByteArray look;
-            {
-                QImage drawn(330, 105, QImage::Format_RGB32); // 3 times its size, as 公式识别 draws it
+            // As 公式识别 draws a look: 11 pt letters 3 times over, black on
+            // white, a small margin around.
+            const auto drawnLook = [&](ClipCapture& capture, const QString& formula) {
+                QFont font(u"Cambria Math"_s);
+                font.setPixelSize(44);
+                const QRect bounds = QFontMetrics(font).boundingRect(formula).adjusted(-6, -6, 6, 6);
+                QImage drawn(bounds.size(), QImage::Format_RGB32);
                 drawn.fill(Qt::white);
                 QPainter painter(&drawn);
                 painter.setRenderHint(QPainter::TextAntialiasing);
-                QFont font(u"Cambria Math"_s);
-                font.setPixelSize(60);
                 painter.setFont(font);
                 painter.setPen(Qt::black);
-                painter.drawText(drawn.rect(), Qt::AlignCenter, u"E = mc²"_s);
+                painter.drawText(-bounds.left(), -bounds.top(), formula);
                 painter.end();
-                QBuffer buffer(&look);
+                QBuffer buffer(&capture.look);
                 check(buffer.open(QIODevice::WriteOnly) && drawn.save(&buffer, "PNG"), "the formula's picture could not be made");
-            }
-            ClipCapture copied {.kind = ClipKind::Text, .text = u"E = mc^{2}"_s, .width = 330, .height = 105, .source = u"Win顺"_s};
-            copied.look = look;
+                capture.width = drawn.width();
+                capture.height = drawn.height();
+            };
+            ClipCapture copied {.kind = ClipKind::Text, .text = u"E = mc^{2}"_s, .source = u"Win顺"_s};
+            drawnLook(copied, u"E = mc²"_s);
             copied.formula = ClipFormula::Latex;
+            ClipCapture longer {.kind = ClipKind::Text,
+                .text = u"$$\n\\Delta C_{\\mathrm{GAIN},t} = \\sum_i \\left[A_{i,t} \\times \\left(1 - CC_{\\mathrm{E},i,t}\\right)\\right] \\times \\frac{44}{12}\n$$"_s,
+                .source = u"Win顺"_s};
+            drawnLook(longer, u"ΔC₍GAIN,t₎ = Σᵢ [Aᵢ,ₜ × (1 − CC₍E,i,t₎) × Δc₍BIOM,i,t₎] × 44⁄12"_s);
+            longer.formula = ClipFormula::Markdown;
+            const qint64 longId = store.add(longer, QDateTime::currentMSecsSinceEpoch() + 39);
             const qint64 id = store.add(copied, QDateTime::currentMSecsSinceEpoch() + 40);
-            for (int wait = 0; wait < 60 && store.imagePending(id); ++wait)
+            for (int wait = 0; wait < 60 && (store.imagePending(id) || store.imagePending(longId)); ++wait)
                 pump(50);
-            check(!store.imagePending(id), "the formula's picture was not written");
+            check(!store.imagePending(id) && !store.imagePending(longId), "the formula's picture was not written");
             clipboard.historyChanged();
             QMetaObject::invokeMethod(page, "focusSearch");
             settle(window);
             QQuickItem* entry = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
+            QQuickItem* drawn = entry ? visualNamed(entry, u"clipboardFormula"_s) : nullptr;
+            QQuickItem* title = entry ? visualNamed(entry, u"clipboardRowTitle"_s) : nullptr;
             QQuickItem* thumbnail = entry ? visualNamed(entry, u"clipboardThumbnail"_s) : nullptr;
             QQuickItem* detail = entry ? visualNamed(entry, u"clipboardRowDetail"_s) : nullptr;
             const QString form = ClipModel::formulaName(ClipFormula::Latex);
-            check(thumbnail && thumbnail->isVisible(), "a formula must be listed by its picture");
+            check(drawn && drawn->isVisible() && drawn->property("status").toInt() == 1 && title && !title->isVisible()
+                    && thumbnail && !thumbnail->isVisible(),
+                "a formula must be listed drawn where words show their first line, not as its code");
             check(detail && detail->property("text").toString().endsWith(form)
                     && !detail->property("text").toString().contains(u"字"_s),
                 "a formula's row must say its form, not its count of letters");
+            QQuickItem* longEntry = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
+            QQuickItem* longDrawn = longEntry ? visualNamed(longEntry, u"clipboardFormula"_s) : nullptr;
+            QQuickItem* longLine = longEntry ? visualNamed(longEntry, u"clipboardRowFormula"_s) : nullptr;
+            const int rowHeight = page->property("rowHeight").toInt();
+            const auto* metrics = page->property("metrics").value<QObject*>();
+            check(longDrawn && longLine && metrics && longDrawn->property("status").toInt() == 1
+                    && (longDrawn->width() <= longEntry->property("textRoom").toReal() + 0.5 || longLine->property("cut").toBool())
+                    && longEntry->property("formulaLetters").toReal() >= metrics->property("uiCaption").toReal()
+                    && longEntry->height() >= rowHeight && longEntry->height() <= page->property("pictureRowHeight").toInt()
+                    && entry->height() >= rowHeight,
+                "a long formula must fit the row's width or be cut short, its letters no smaller than the detail line's, "
+                "its row from a text's height to a picture's");
             const QVariantMap shownPreview = clipboard.preview(0);
             check(!shownPreview.value(u"look"_s).toString().isEmpty() && shownPreview.value(u"text"_s).toString() == copied.text
                     && shownPreview.value(u"size"_s).toString().startsWith(form + u" · "_s),
@@ -10905,7 +10932,7 @@ bool checkClipboardInteractions(
             check(page->property("previewOpen").toBool() && saveGrab(window, output.filePath(u"clipboard-formula-preview.png"_s)),
                 "the formula's preview did not render");
             QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
-            std::vector<qint64> gone {id};
+            std::vector<qint64> gone {id, longId};
             store.remove(gone);
             clipboard.historyChanged();
             QMetaObject::invokeMethod(page, "focusSearch");

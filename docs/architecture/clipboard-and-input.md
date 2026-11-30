@@ -39,6 +39,7 @@
 
 - **`ClipImage` / `ClipPreview`**：处理 GIF/PNG/JPEG/BMP-DIB，先验尺寸再解码；静态按像素、动图按原始字节去重，`imageFormat`/`animated` 兼容旧 PNG。动图写入给原格式、原文件与首帧 PNG/DIB；`ClipPreview` 仅载当前动图、离屏暂停、关闭卸载。
 - **公式与嵌入对象**：独立公式（`MathML` + EMF）与嵌入对象（`Embedded Object`/`Equation.*` `Embed Source`）存图片（缺图 `imageFromEmf` 2× 渲染），原序打包 `formats`（`packClipFormats`，超 16/32 MB 退普通复制），线性文本存 `Clip::searchText`（优先 `ocr`，`Shift+Enter` 粘），排除回链、OLE 私有格式与单 `Embed Source`。Word 同给文字与 `\mmath` RTF 作富文本并存 `look` 及 `documentFormatName`。
+- **公式识别复制的公式（#514）**：`Clipboard::copyFormula` 存 `look`（插件画的 3 倍白底黑字 PNG）与 `Clip::formula`。列表行不显示代码：`ClipModel` 给 `formulaWidth`/`formulaHeight`（文档尺寸，`look` ÷ `kClipLookScale`），`TitleRole` 只剩备注；`ClipRow` 在标题位置画公式，字与标题同大（11 pt → `titleSize`），超宽按无按钮时的文字宽度缩小，悬停出按钮只截断加省略号、不重新缩放；行高由 `formulaNeeded` 定，夹在文字行与图片行之间。颜色走 `ClipThumbnailProvider` 的 `?ink=<argb>`：按灰度把白底变透明、黑字变 `Theme.text`，深浅主题与高亮下都像正文。预览与悬停预览仍显示原样（白底）在代码上方；粘贴不变。UIAccess 显示进程经 `DisplayRows` 角色名同步这两个字段。
 
 ### 2.4 本地 OCR 与镜像下载
 
