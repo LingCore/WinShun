@@ -385,6 +385,7 @@ private slots:
         QCOMPARE(keyTrigger(L"Shift+Win+space"), std::string("key:Win+Shift+Space"));
         QCOMPARE(keyTrigger(L"F8"), std::string("key:F8"));
         QCOMPARE(keyTrigger(L"Ctrl+/"), std::string("key:Ctrl+/"));
+        QCOMPARE(keyTrigger(L"Ctrl+PgDown"), keyTrigger(L"Ctrl+PgDn"));
         QVERIFY(keyTrigger(L"T").empty());
         QVERIFY(keyTrigger(L"Shift+T").empty());
         QVERIFY(keyTrigger(L"Ctrl+Alt").empty());
@@ -403,6 +404,9 @@ private slots:
         QVERIFY(hotkeyOf("key:F8", &modifiers, &vk));
         QCOMPARE(modifiers, 0u);
         QCOMPARE(vk, unsigned(VK_F8));
+        QVERIFY(hotkeyOf(keyTrigger(L"Ctrl+PgDown"), &modifiers, &vk));
+        QCOMPARE(modifiers, unsigned(MOD_CONTROL));
+        QCOMPARE(vk, unsigned(VK_NEXT));
         QVERIFY(!hotkeyOf("DR", &modifiers, &vk));
 
         // Kept as JSON, the hand-written spelling read as kept; for words selected or not, per program.

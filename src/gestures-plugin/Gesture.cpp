@@ -101,7 +101,7 @@ struct KeyName {
 const KeyName kKeys[] = {
     {L"left", VK_LEFT}, {L"right", VK_RIGHT}, {L"up", VK_UP}, {L"down", VK_DOWN},
     {L"home", VK_HOME}, {L"end", VK_END}, {L"pgup", VK_PRIOR}, {L"pageup", VK_PRIOR}, {L"pgdn", VK_NEXT},
-    {L"pagedown", VK_NEXT}, {L"enter", VK_RETURN}, {L"return", VK_RETURN}, {L"esc", VK_ESCAPE},
+    {L"pgdown", VK_NEXT}, {L"pagedown", VK_NEXT}, {L"enter", VK_RETURN}, {L"return", VK_RETURN}, {L"esc", VK_ESCAPE},
     {L"escape", VK_ESCAPE}, {L"tab", VK_TAB}, {L"space", VK_SPACE}, {L"backspace", VK_BACK},
     {L"delete", VK_DELETE}, {L"del", VK_DELETE}, {L"insert", VK_INSERT}, {L"ins", VK_INSERT},
     {L"apps", VK_APPS}, {L"menu", VK_APPS}, {L"printscreen", VK_SNAPSHOT}, {L"prtsc", VK_SNAPSHOT},
@@ -979,6 +979,8 @@ std::string keyTrigger(std::wstring_view keys)
     if (name.empty())
         name = L"+";
     name = lowered(name);
+    if (name == L"pgdown")
+        name = L"pgdn"; // The shared recorder's spelling uses the existing saved trigger.
     if (!name.empty() && name[0] >= L'a' && name[0] <= L'z')
         name[0] = static_cast<wchar_t>(name[0] - L'a' + L'A');
     std::wstring out;
