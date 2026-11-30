@@ -79,6 +79,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -142,6 +143,7 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <winioctl.h>
 #include <tlhelp32.h>
 #include <ncrypt.h>
 #include <ole2.h>
@@ -215,6 +217,17 @@ QString valueAfter(const QStringList& args, QStringView flag, const QString& fal
 {
     const qsizetype at = args.indexOf(flag);
     return at >= 0 && at + 1 < args.size() ? args[at + 1] : fallback;
+}
+
+// Every value given after `flag`, for a flag that may come more than once.
+QStringList valuesAfter(const QStringList& args, QStringView flag)
+{
+    QStringList values;
+    for (qsizetype at = 0; at + 1 < args.size(); ++at) {
+        if (args[at] == flag)
+            values << args[at + 1];
+    }
+    return values;
 }
 
 void pump(int ms)
@@ -483,9 +496,108 @@ int runPlugins(const QStringList& args)
         rangesHost->setEnabled(rangesPlugin, true);
         rangesHost->setEnabled(hiddenOnlyPlugin, true);
     }
+    // --real <id>[,<id>…]: Win顺's own plugins as built beside this program
+    // (library-plugins\<id>), copied into the preview's profile and run by a
+    // real host: their cards with what the plugins themselves say
+    // (winshun/status), the first one opened. A plugin that starts lazily
+    // shows no line (nothing starts it here). Before they start:
+    // --plugin-setting <id>/<key>=<value> sets one of their settings (a
+    // port of its own, say, beside a Win顺 that runs); --plugin-file
+    // <id>/<path>=<bytes> puts a file of that size into its data folder,
+    // sparse (a model that counts as downloaded and is never loaded), or
+    // whole with a "!" after the size (what counts the room it takes).
+    // --open-choice <key>: that choice's menu open on the first one's card.
+    const QStringList realIds = valueAfter(args, u"--real").split(u',', Qt::SkipEmptyParts);
+    std::unique_ptr<plugin::Host> realHost;
+    if (!realIds.isEmpty() && !keywordCheck && !sliderCheck) {
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QString userDir = Settings::profile() + u"/plugins"_s;
+        for (const QString& id : realIds) {
+            const QString from = appDir + u"/library-plugins/"_s + id;
+            if (!QFileInfo(from).isDir()) {
+                say(u"--real: no %1"_s.arg(QDir::toNativeSeparators(from)));
+                return 3;
+            }
+            QDirIterator files(from, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QString file = files.next();
+                const QString to = userDir + u'/' + id + u'/' + QDir(from).relativeFilePath(file);
+                QDir().mkpath(QFileInfo(to).absolutePath());
+                if (!QFile::copy(file, to)) {
+                    say(u"--real: %1 could not be copied"_s.arg(QDir::toNativeSeparators(file)));
+                    return 3;
+                }
+            }
+            settings.pluginConfig(id).enabled = true;
+        }
+        for (const QString& set : valuesAfter(args, u"--plugin-setting"_s)) {
+            const qsizetype slash = set.indexOf(u'/');
+            const qsizetype equals = set.indexOf(u'=', slash);
+            if (slash > 0 && equals > slash)
+                settings.pluginConfig(set.left(slash)).settings.push_back({set.mid(slash + 1, equals - slash - 1), set.mid(equals + 1)});
+        }
+        plugin::Host::Options options;
+        options.userPluginDir = userDir;
+        options.runnerExe = QDir::toNativeSeparators(appDir + u"/WinShunPluginHost.exe"_s);
+        options.appDir = QDir::toNativeSeparators(appDir);
+        options.logPath = Settings::profile() + u"/plugins.log"_s;
+        options.version = QStringLiteral(WINSHUN_VERSION);
+        realHost = std::make_unique<plugin::Host>(options);
+        for (const QString& put : valuesAfter(args, u"--plugin-file"_s)) {
+            const qsizetype slash = put.indexOf(u'/');
+            const qsizetype equals = put.lastIndexOf(u'=');
+            if (slash <= 0 || equals <= slash)
+                continue;
+            const QString file = QDir(realHost->dataDir(put.left(slash))).filePath(put.mid(slash + 1, equals - slash - 1));
+            QString size = put.mid(equals + 1);
+            const bool whole = size.endsWith(u'!');
+            if (whole)
+                size.chop(1);
+            QDir().mkpath(QFileInfo(file).absolutePath());
+            const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(file).utf16()),
+                GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) {
+                say(u"--plugin-file: %1 could not be made"_s.arg(QDir::toNativeSeparators(file)));
+                return 3;
+            }
+            DWORD returned = 0;
+            if (!whole)
+                ::DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+            LARGE_INTEGER end {};
+            end.QuadPart = size.toLongLong();
+            ::SetFilePointerEx(handle, end, nullptr, FILE_BEGIN);
+            ::SetEndOfFile(handle);
+            if (whole) { // its clusters written, as a download leaves them
+                const std::vector<char> zeros(1 << 20);
+                LARGE_INTEGER start {};
+                ::SetFilePointerEx(handle, start, nullptr, FILE_BEGIN);
+                for (long long left = end.QuadPart; left > 0; left -= static_cast<long long>(zeros.size())) {
+                    DWORD wrote = 0;
+                    ::WriteFile(handle, zeros.data(), static_cast<DWORD>(std::min<long long>(left, zeros.size())), &wrote, nullptr);
+                }
+            }
+            ::CloseHandle(handle);
+        }
+        realHost->catalog().scan();
+        for (const plugin::Entry& e : realHost->catalog().entries())
+            realHost->setEnabled(e.id, realIds.contains(e.id));
+    }
     auto* editor = new SettingsEditor(settings, u"software"_s, &engine);
     editor->plugins()->setLocale(u"zh"_s);
-    if (keywordCheck) {
+    if (realHost) {
+        // The settings as App::applyPlugins tells the host: the INI's.
+        const auto tell = [&realHost](const Settings& now) {
+            for (const plugin::Entry& e : realHost->catalog().entries()) {
+                const PluginConfig* c = now.plugin(e.id);
+                if (e.manifest && c)
+                    realHost->setPluginSettings(e.id, plugin::secrets::settingsOf(e.id, *e.manifest, c->settings));
+            }
+        };
+        tell(settings);
+        editor->plugins()->setHost(realHost.get());
+        editor->plugins()->setActive(true); // the page on show: the cards follow the plugins' lines
+        QObject::connect(editor, &SettingsEditor::edited, realHost.get(), tell);
+    } else if (keywordCheck) {
         editor->plugins()->setHost(wordsHost.get());
         QObject::connect(editor, &SettingsEditor::edited, wordsHost.get(), [&wordsHost](const Settings& now) {
             wordsHost->setKeywordOverrides(PluginSettings::keywordOverrides(now.plugins));
@@ -533,6 +645,47 @@ int runPlugins(const QStringList& args)
     settle(window);
     say(u"showing %1x%2"_s.arg(window->width()).arg(window->height()));
     pump(500); // the bindings settle (sizes, the asynchronous icons)
+    if (realHost) {
+        // What the first one says of itself, once it has settled.
+        const QString first = realIds.front();
+        QElapsedTimer waited;
+        waited.start();
+        while (!realHost->state(first).report && waited.elapsed() < 20000)
+            pump(100);
+        pump(1500);
+        const auto report = realHost->state(first).report;
+        say(u"--real %1: %2"_s.arg(first, report ? report->text : u"NO LINE"_s));
+        if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
+            QMetaObject::invokeMethod(section, "expand", Q_ARG(QVariant, QVariant(first)));
+        pump(300);
+        settle(window);
+        bool ok = report.has_value();
+        if (const QString key = valueAfter(args, u"--open-choice"); !key.isEmpty()) {
+            QQuickItem* button = visualNamed(window->contentItem(), u"pluginChoice-%1/%2"_s.arg(first, key));
+            if (button) {
+                const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+                QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(window, &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+                QCoreApplication::sendEvent(window, &release);
+                pump(300);
+                // The menu may run past the page: the window grows to hold it.
+                qreal bottom = window->height();
+                for (QQuickItem* o : window->contentItem()->childItems()) {
+                    if (QString::fromLatin1(o->metaObject()->className()).startsWith(u"DropMenu") && o->property("open").toBool())
+                        bottom = std::max(bottom, o->mapToScene(QPointF(0, o->height())).y() + 24);
+                }
+                window->setHeight(static_cast<int>(std::ceil(bottom)));
+                pump(200);
+                settle(window);
+            }
+            say(u"--open-choice %1: %2"_s.arg(key, button ? u"opened"_s : u"NO BUTTON"_s));
+            ok = ok && button;
+        }
+        ok = saveGrab(window, out) && ok;
+        realHost->shutdown(false);
+        return finish(window, ok);
+    }
     // --filter <words>: the 插件库 filtered by them, as a link to one plugin
     // leaves it (a chat report, 2026-11-27: "44 个插件" over one tile, and
     // nothing to say why). The row says how many are listed, the box has an

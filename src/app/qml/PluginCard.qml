@@ -950,6 +950,7 @@ Rectangle {
                                     FlatButton {
                                         dpr: card.dpr
                                         id: menuButton
+                                        objectName: "pluginChoice-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                         visible: !choice.fits
                                         implicitHeight: 32
                                         text: choice.shortName(choice.labels[choice.index])
