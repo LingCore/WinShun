@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 import WinShun
 
 // Settings → 搜索范围 › 应用 (#505): the folders of portable programs, listed
@@ -128,7 +129,7 @@ SettingsSection {
 
         title: qsTr("软件和别名")
         stackControl: width - leftInset - 18 - groups.implicitWidth - 24 < 240
-        keywords: qsTr("别名;改名;名字;中文名;隐藏;忽略;不显示;alias;rename;hide;ignore").split(";")
+        keywords: qsTr("别名;改名;名字;中文名;隐藏;忽略;不显示;排序;alias;rename;hide;ignore;sort").split(";")
         values: appsSection.apps.items.map(item => item.name)
         description: qsTr("设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。")
         onHitChanged: {
@@ -160,14 +161,32 @@ SettingsSection {
             FocusRing { host: groups }
         }
 
-        body: [InputBox {
-            id: appFilter
-            objectName: "appListFilter"
+        body: [RowLayout {
             width: parent.width
-            dpr: appsSection.dpr
-            clearable: true
-            placeholder: qsTr("按名称、别名或路径筛选")
-            Accessible.name: placeholder
+            spacing: 8
+
+            InputBox {
+                id: appFilter
+                objectName: "appListFilter"
+                Layout.fillWidth: true
+                dpr: appsSection.dpr
+                clearable: true
+                placeholder: qsTr("按名称、别名或路径筛选")
+                Accessible.name: placeholder
+            }
+
+            ChoiceBox {
+                id: appSort
+                objectName: "appListSort"
+                Layout.preferredWidth: implicitWidth
+                dpr: appsSection.dpr
+                implicitContentWidthPolicy: ChoiceBox.WidestText
+                model: [qsTr("原名升序"), qsTr("原名降序"),
+                        qsTr("显示名称升序"), qsTr("显示名称降序")]
+                currentIndex: appsSection.apps.sortOrder
+                Accessible.name: qsTr("应用排序")
+                onActivated: index => appsSection.apps.sortBy(index)
+            }
         }, Rectangle {
             width: parent.width
             height: emptyList.visible ? Math.max(40, emptyList.implicitHeight + 16) : appList.implicitHeight

@@ -11741,8 +11741,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Programs and aliases</translation>
     </message>
     <message>
-        <source>别名;改名;名字;中文名;隐藏;忽略;不显示;alias;rename;hide;ignore</source>
-        <translation>alias;rename;name;display name;hide;ignore;don&apos;t show;别名;改名;隐藏;忽略</translation>
+        <source>别名;改名;名字;中文名;隐藏;忽略;不显示;排序;alias;rename;hide;ignore;sort</source>
+        <translation>alias;rename;name;display name;hide;ignore;don&apos;t show;sort;order;别名;改名;隐藏;忽略;排序</translation>
     </message>
     <message>
         <source>设置别名后，原名仍可搜索。在搜索结果中右键应用或按 F2 也能设置别名。</source>
@@ -11763,6 +11763,26 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>按名称、别名或路径筛选</source>
         <translation>Filter by name, alias or path</translation>
+    </message>
+    <message>
+        <source>原名升序</source>
+        <translation>Original name A–Z</translation>
+    </message>
+    <message>
+        <source>原名降序</source>
+        <translation>Original name Z–A</translation>
+    </message>
+    <message>
+        <source>显示名称升序</source>
+        <translation>Display name A–Z</translation>
+    </message>
+    <message>
+        <source>显示名称降序</source>
+        <translation>Display name Z–A</translation>
+    </message>
+    <message>
+        <source>应用排序</source>
+        <translation>Sort apps</translation>
     </message>
     <message>
         <source>当前列表没有匹配的应用</source>

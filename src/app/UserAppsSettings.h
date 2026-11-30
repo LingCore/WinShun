@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -21,16 +22,22 @@ class UserAppsSettings : public QObject {
     // {path (its launch path), name (as shown), ownName, named (the user's
     // name), where (its file, or what it is), icon, portable (one of the
     // folders' or a program file named), hidden, missing (named, not found)}:
-    // the portable programs, then the other apps named, each by original name.
+    // Sorted by the chosen name, with missing programs at the end.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(SortOrder sortOrder READ sortOrder NOTIFY sortOrderChanged FINAL)
 
 public:
+    enum SortOrder { OriginalAscending, OriginalDescending, DisplayAscending, DisplayDescending };
+    Q_ENUM(SortOrder)
+
     explicit UserAppsSettings(SettingsEditor* editor, QObject* parent = nullptr);
 
     void setCatalog(AppCatalog* apps); // the app's; outlives the settings window
 
     QStringList folders() const;
     QVariantList items() const { return m_items; }
+    SortOrder sortOrder() const { return m_sortOrder; }
+    Q_INVOKABLE void sortBy(SortOrder order);
 
     Q_INVOKABLE void addFolder();
     Q_INVOKABLE void removeFolder(int index);
@@ -42,6 +49,7 @@ public:
 
 signals:
     void itemsChanged();
+    void sortOrderChanged();
 
 private:
     void refresh();
@@ -50,6 +58,8 @@ private:
     AppCatalog* m_apps = nullptr;
     QVariantList m_items;
     QStringList m_folders;
+    SortOrder m_sortOrder = OriginalAscending;
+    QHash<QString, QString> m_sortedDisplayNames;
 };
 
 } // namespace ws

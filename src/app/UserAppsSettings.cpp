@@ -72,6 +72,18 @@ QStringList UserAppsSettings::folders() const
     return m_folders;
 }
 
+void UserAppsSettings::sortBy(SortOrder order)
+{
+    if (order < OriginalAscending || order > DisplayDescending)
+        return;
+    const bool changed = m_sortOrder != order;
+    m_sortOrder = order;
+    m_sortedDisplayNames.clear();
+    refresh(); // reselecting a mode also sorts by the latest names
+    if (changed)
+        emit sortOrderChanged();
+}
+
 void UserAppsSettings::refresh()
 {
     const Settings& settings = m_editor->m_settings;
@@ -92,17 +104,26 @@ void UserAppsSettings::refresh()
         hidden.insert(path.toCaseFolded());
 
     struct Row {
-        int group; // the portable programs, the other apps named, those not found
+        bool missing;
+        QString sortName;
         QVariantMap item;
     };
+    const bool byDisplay = m_sortOrder == DisplayAscending || m_sortOrder == DisplayDescending;
+    const bool descending = m_sortOrder == OriginalDescending || m_sortOrder == DisplayDescending;
+    QHash<QString, QString> displayNames;
     std::vector<Row> rows;
     QSet<QString> listed;
-    const auto add = [&](int group, const QString& path, const QString& own, const QString& where, const QString& icon,
+    const auto add = [&](const QString& path, const QString& own, const QString& where, const QString& icon,
                          bool portable, bool missing) {
         const QString key = path.toCaseFolded();
         const QString given = names.value(key);
+        const QString shown = given.isEmpty() ? own : given;
+        // Alias edits update the row while its sorting key stays as last chosen.
+        const QString sortName = byDisplay ? m_sortedDisplayNames.value(key, shown) : own;
+        if (byDisplay)
+            displayNames.insert(key, sortName);
         listed.insert(key);
-        rows.push_back({group, {{u"path"_s, path}, {u"name"_s, given.isEmpty() ? own : given}, {u"ownName"_s, own},
+        rows.push_back({missing, sortName, {{u"path"_s, path}, {u"name"_s, shown}, {u"ownName"_s, own},
             {u"named"_s, !given.isEmpty()}, {u"where"_s, where}, {u"icon"_s, icon}, {u"portable"_s, portable},
             {u"hidden"_s, hidden.contains(key)}, {u"missing"_s, missing}}});
     };
@@ -112,7 +133,7 @@ void UserAppsSettings::refresh()
         // Not listed, nor hidden: the Start menu has it, and its app is the one named.
         if (!findApp(*apps, path) && !hidden.contains(path.toCaseFolded()))
             continue;
-        add(0, path, program.name, QDir::toNativeSeparators(program.target), iconOf(program, dark), true, false);
+        add(path, program.name, QDir::toNativeSeparators(program.target), iconOf(program, dark), true, false);
     }
     for (const AppName& named : settings.appNames) {
         if (listed.contains(named.path.toCaseFolded()))
@@ -125,28 +146,28 @@ void UserAppsSettings::refresh()
             app = it == apps->end() ? nullptr : &*it;
         }
         if (app)
-            add(1, named.path, app->ownName.isEmpty() ? app->name : app->ownName, whereOf(*app), iconOf(*app, dark),
+            add(named.path, app->ownName.isEmpty() ? app->name : app->ownName, whereOf(*app), iconOf(*app, dark),
                 app->portable, false);
         else if (m_apps && m_apps->isLoaded())
-            add(2, named.path, isAppLaunchPath(named.path) ? QString() : QFileInfo(named.path).completeBaseName(),
+            add(named.path, isAppLaunchPath(named.path) ? QString() : QFileInfo(named.path).completeBaseName(),
                 isAppLaunchPath(named.path) ? tr("已卸载") : QDir::toNativeSeparators(named.path),
                 FileIconProvider::iconUrl(isAppLaunchPath(named.path) ? u"app.exe"_s : named.path, false), false, true);
     }
     for (const QString& path : settings.hiddenApps) { // hidden, and gone since
         if (!listed.contains(path.toCaseFolded()) && m_apps && m_apps->isLoaded())
-            add(2, path, QFileInfo(path).completeBaseName(), QDir::toNativeSeparators(path),
+            add(path, QFileInfo(path).completeBaseName(), QDir::toNativeSeparators(path),
                 FileIconProvider::iconUrl(path, false), true, true);
     }
 
     QCollator collator;
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
-        if (a.group != b.group)
-            return a.group < b.group;
-        const int byOriginal = collator.compare(a.item.value(u"ownName"_s).toString(), b.item.value(u"ownName"_s).toString());
-        if (byOriginal != 0)
-            return byOriginal < 0;
+    std::ranges::sort(rows, [&](const Row& a, const Row& b) {
+        if (a.missing != b.missing)
+            return !a.missing;
+        const int byName = collator.compare(a.sortName, b.sortName);
+        if (byName != 0)
+            return descending ? byName > 0 : byName < 0;
         return a.item.value(u"path"_s).toString() < b.item.value(u"path"_s).toString();
     });
     QVariantList items;
@@ -154,6 +175,7 @@ void UserAppsSettings::refresh()
     for (Row& row : rows)
         items.push_back(std::move(row.item));
 
+    m_sortedDisplayNames = std::move(displayNames);
     if (items == m_items && folders == m_folders)
         return; // the list's rows stay as they are (the settings changed elsewhere)
     m_items = std::move(items);

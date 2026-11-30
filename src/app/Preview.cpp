@@ -1619,11 +1619,11 @@ bool previewAppVisibility(QQuickWindow* window, const QDir& out)
     const QString namedPath = uR"(D:\PortableApps\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s;
     const QString original = u"Everything"_s;
     const QString editPath = uR"(D:\PortableApps\Everything\Everything.exe)"_s;
-    const auto indexOfApp = [&] {
-        auto* row = visualNamed(section, editPath);
+    const auto rowIndex = [&](const QString& path) {
+        auto* row = visualNamed(section, path);
         return row ? row->property("index").toInt() : -1;
     };
-    const int originalIndex = indexOfApp();
+    const int originalIndex = rowIndex(editPath);
     auto* filter = visualNamed(section, u"appListFilter"_s);
     if (!check(filter != nullptr, "list filter missing"))
         return false;
@@ -1651,8 +1651,44 @@ bool previewAppVisibility(QQuickWindow* window, const QDir& out)
     Settings renamed;
     renamed.load();
     if (!check(renamed.appNames.contains(AppName {editPath, newAlias}), "Return did not persist the alias")
-        || !check(originalIndex >= 0 && indexOfApp() == originalIndex, "renaming reordered the program")
+        || !check(originalIndex >= 0 && rowIndex(editPath) == originalIndex, "renaming reordered the program")
         || !check(editAlias(u"Discard me"_s, Qt::Key_Escape) && shows(newAlias), "Escape changed the alias"))
+        return false;
+    auto* sort = visualNamed(section, u"appListSort"_s);
+    if (!check(sort && sort->property("currentIndex").toInt() == UserAppsSettings::OriginalAscending,
+            "sort control does not default to original name ascending"))
+        return false;
+    const auto chooseSort = [&](UserAppsSettings::SortOrder order, bool screenshot = false) {
+        click(sort, {sort->width() / 2, sort->height() / 2});
+        auto* popup = sort->property("popup").value<QObject*>();
+        auto* content = popup ? popup->property("contentItem").value<QQuickItem*>() : nullptr;
+        auto* list = content ? content->property("list").value<QQuickItem*>() : nullptr;
+        QQuickItem* option = nullptr;
+        if (list)
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, option), Q_ARG(int, int(order)));
+        if (!option || !option->isVisible())
+            return false;
+        if (screenshot && !saveGrab(window, out.filePath(u"sort-options.png"_s)))
+            return false;
+        click(option, {option->width() / 2, option->height() / 2});
+        return !popup->property("visible").toBool() && sort->property("currentIndex").toInt() == order;
+    };
+    const QString snipastePath = uR"(D:\PortableApps\Snipaste\Snipaste.exe)"_s;
+    if (!check(chooseSort(UserAppsSettings::DisplayAscending, true)
+            && rowIndex(editPath) > rowIndex(snipastePath), "display-name sort did not move the renamed app"))
+        return false;
+    const int sortedIndex = rowIndex(editPath);
+    if (!check(editAlias(u"AAA Tools"_s, Qt::Key_Return) && rowIndex(editPath) == sortedIndex,
+            "editing in display-name order moved the program")
+        || !check(chooseSort(UserAppsSettings::DisplayAscending) && rowIndex(editPath) < rowIndex(snipastePath),
+            "reselecting the same sort did not use the new alias")
+        || !check(chooseSort(UserAppsSettings::DisplayDescending) && rowIndex(editPath) > rowIndex(snipastePath),
+            "display name descending order failed")
+        || !check(chooseSort(UserAppsSettings::OriginalDescending) && rowIndex(editPath) > rowIndex(snipastePath),
+            "original name descending order failed")
+        || !check(chooseSort(UserAppsSettings::OriginalAscending) && rowIndex(editPath) == originalIndex,
+            "original name ascending order was not restored")
+        || !check(editAlias(newAlias, Qt::Key_Return) && shows(newAlias), "second alias edit did not save"))
         return false;
     const QString hiddenPath = uR"(D:\PortableApps\Everything\Everything-uninstall.exe)"_s;
     const auto hiddenCount = [&](int count) {
@@ -1674,7 +1710,7 @@ bool previewAppVisibility(QQuickWindow* window, const QDir& out)
         return false;
     filterBy({});
     if (!check(editAlias(u"Saved on blur"_s, 0) && shows(u"Saved on blur"_s), "clicking outside did not save the alias")
-        || !check(editAlias({}, Qt::Key_Enter) && shows(original) && indexOfApp() == originalIndex,
+        || !check(editAlias({}, Qt::Key_Enter) && shows(original) && rowIndex(editPath) == originalIndex,
             "keypad Enter did not clear the alias in place"))
         return false;
     if (!saveGrab(window, out.filePath(u"listed.png"_s)))
