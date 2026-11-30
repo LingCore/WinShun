@@ -275,6 +275,11 @@ public:
     // Options::hidden, for searches to ask of what they find; null: none.
     std::shared_ptr<const HiddenFolders> hiddenFolders() const { return m_hidden.load(); }
     bool readingContent() const noexcept { return m_contentIndexer->reading(); }
+    // This PC's disks whose files the content index can take in: those
+    // followed through their NTFS change journal (none when every disk is
+    // walked: no index service, no administrator rights). Unset until the
+    // volumes are known, a little after the start.
+    std::optional<std::size_t> contentDisks() const;
     // Content searches hand it what they read (ContentIndexer::Intake).
     ContentIndexer* contentIndexer() const noexcept { return m_contentIndexer.get(); }
     State state() const noexcept { return m_state.load(); }

@@ -3635,6 +3635,23 @@ private slots:
     // With no way to the journals and folders chosen, only they are indexed,
     // with the folders on the way to them by name; nothing else of their
     // disk, and no other disk.
+    // Every disk walked (no index service, no administrator rights): the
+    // content index follows none of them, and says so once the volumes are
+    // known (index_status' disks: 0, so that the semantic plugin and the
+    // settings name the index access rather than wait for good).
+    void contentDisksNoneWhenWalked()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        IndexService service(store.path(), walkedOptions(std::vector{t.toStdWString()}));
+        QVERIFY(!service.contentDisks()); // not known before the start
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.contentDisks() == std::optional<std::size_t>(0), 10'000);
+    }
+
     void selectedDrivesRespectAnEmptySelection()
     {
         QVERIFY(volumeSelected(L"C:", std::nullopt));

@@ -12024,6 +12024,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Starts building as soon as the file index is ready</translation>
     </message>
     <message>
+        <source>没有能建立内容索引的磁盘：只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读（磁盘 → 索引方式）</source>
+        <translation>No drive can be content-indexed: only NTFS drives are, read through the index service or as administrator (Drives → Index access)</translation>
+    </message>
+    <message>
         <source>Windows 没能打开它。请稍后再试，或按 Ctrl+Shift+Enter 以管理员身份运行。</source>
         <translation>Windows could not open it. Try again later, or press Ctrl+Shift+Enter to run it as administrator.</translation>
     </message>

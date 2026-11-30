@@ -5497,6 +5497,11 @@ void App::refreshContentIndexStatus()
                 + tr("，这一轮读到 %1 / %2").arg(number(pass.done), number(pass.total));
             if (pass.total > 0)
                 progress = std::min(1.0, static_cast<double>(pass.done) / static_cast<double>(pass.total));
+        } else if (files == 0 && m_index->contentDisks() == std::optional<std::size_t>(0)) {
+            // Every disk walked (no index service, no administrator rights)
+            // or none of them NTFS: it would wait for good (IndexService::contentDisks).
+            tone = u"warn"_s;
+            status = tr("没有能建立内容索引的磁盘：只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读（磁盘 → 索引方式）");
         } else if (files == 0) {
             tone = u"idle"_s;
             status = tr("文件索引一建好，就开始建立");

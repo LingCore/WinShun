@@ -249,12 +249,19 @@ public:
 
 private:
     enum class Phase { Starting, NoService, NoContentIndex, Counting, WaitingForYes, Indexing, Ready, Failed };
+    // Why Win顺 listed no file at all, as its index_status tells (0.57.0):
+    // its content index has none of this PC's files (建立内容索引 off, only
+    // the network places'; or no disk it can follow: walked, not NTFS), it
+    // reads no documents, none in the folders chosen here, none of the types.
+    // Unknown: a Win顺 that does not say.
+    enum class Empty { Unknown, NoLocalIndex, NoDisks, NoDocuments, NotInFolders, NoneOfTypes };
 
     struct Status {
         Phase phase = Phase::Starting;
         std::size_t done = 0; // this pass
         std::size_t total = 0;
         std::size_t toSend = 0; // WaitingForYes: files…
+        Empty empty = Empty::Unknown; // … none: why
         std::size_t chars = 0; // … and their characters, estimated
         std::string error;
         bool contentStillReading = false;
@@ -467,6 +474,42 @@ private:
                   "The text of about " + files + " files (about " + chars + ") goes to " + p.name + ", at its prices");
     }
 
+    // A listing with nothing in it: the reason, and what to do about it
+    // (`card`: below, on the plugin's card; else in the search box).
+    std::pair<std::string, std::string> emptyText(Empty why, bool card) const
+    {
+        bool notes = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            notes = m_notes;
+        }
+        switch (why) {
+        case Empty::NoLocalIndex:
+            return {zh("内容索引没收录这台电脑上的文件", "The content index holds no file of this PC"),
+                zh("打开 设置 → 搜索范围 → 文件内容 →“建立内容索引”", "Turn on Settings → Search scope → File contents → “Build a content index”")};
+        case Empty::NoDisks:
+            return {zh("内容索引没收录这台电脑上的文件", "The content index holds no file of this PC"),
+                zh("它只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读：设置 → 搜索范围 → 磁盘 → 索引方式",
+                    "It takes in NTFS disks only, read through the index service or as administrator: Settings → Search scope → Drives → Index access")};
+        case Empty::NoDocuments:
+            return {zh("Win顺 没在读 Word、PDF 这些文档", "Win顺 does not read Word, PDF and such documents"),
+                zh("打开 设置 → 搜索范围 → 文件内容 →“搜索文档”", "Turn on Settings → Search scope → File contents → “Search documents”")};
+        case Empty::NotInFolders:
+            return {zh("“只看这些文件夹”里没有内容索引收录的文档", "No document of the content index is in “Only these folders”"),
+                zh("看看文件夹写得对不对；新放进去的文件，内容索引读完后会自己加进来", "Check the folders; new files join once the content index has read them")};
+        case Empty::NoneOfTypes:
+            return {zh("内容索引里没有 Word、PDF 这些文档", "The content index has no Word, PDF or such documents"),
+                zh("系统和程序文件夹里的、不在 NTFS 磁盘上的都不算", "Those in system and program folders or on disks other than NTFS do not count")
+                    + (notes ? std::string() : zh("；txt、md 也要算的话，把“文件类型”换成“文档和笔记”", "; for txt and md too, set “File types” to “Documents and notes”"))};
+        case Empty::Unknown:
+            break;
+        }
+        return {zh("没有要建索引的文件", "No files to index"),
+            card ? zh("看看下面的“只看这些文件夹”和“文件类型”", "check “Only these folders” and “File types” below")
+                 : zh("看看设置里的“只看这些文件夹”和“文件类型”；新放进去的文件，内容搜索读完后会自己加进来",
+                       "Check \"Only these folders\" and \"File types\" in the settings; new files join once content search has read them")};
+    }
+
     // The same for the plugin's card in the settings (winshun/status, GitHub
     // #458: the index was built with nothing to see but in the search box):
     // a line, the bar, and 开始 / 暂停 / 继续 / 重试. A Win顺 that does not
@@ -503,12 +546,16 @@ private:
             r = {{"text", zh("还没选模型服务：在下面的“模型服务”里选一个，就开始建立语义索引", "No model service yet: pick one under “Model service” below, and the semantic index is built")}, {"tone", "warn"}};
             break;
         case Phase::NoContentIndex:
-            r = {{"text", zh("要先打开文件内容搜索：设置 → 搜索范围 → 文件内容", "Turn on file content search first: Settings → Search scope → File contents")}, {"tone", "warn"},
+            r = {{"text", zh("要先打开内容索引：设置 → 搜索范围 → 文件内容 →“文件内容搜索”和“建立内容索引”",
+                              "Turn on the content index first: Settings → Search scope → File contents → “File content search” and “Build a content index”")},
+                {"tone", "warn"},
                 {"actions", Json::Array {testButton}}};
             break;
         case Phase::WaitingForYes:
             if (s.toSend == 0) {
-                r = {{"text", zh("没有要建索引的文件：看看下面的“只看这些文件夹”和“文件类型”", "No files to index: check “Only these folders” and “File types” below")}, {"tone", "idle"}};
+                const auto [title, todo] = emptyText(s.empty, true);
+                const bool setting = s.empty == Empty::NoLocalIndex || s.empty == Empty::NoDisks || s.empty == Empty::NoDocuments;
+                r = {{"text", title + zh("：", ": ") + todo}, {"tone", setting ? "warn" : "idle"}};
                 break;
             }
             r = {{"text", zh("等你确认：", "Waiting for your yes: ") + consentText(s, p)}, {"tone", "warn"},
@@ -600,16 +647,15 @@ private:
                     .withIcon(icon).invalid());
             break;
         case Phase::NoContentIndex:
-            items.push_back(Item("status", zh("要先打开文件内容搜索", "Turn on file content search first"),
-                zh("按意思找用的是 Win顺 已经读出来的文档文字：设置 → 搜索范围 → 文件内容", "It uses the text Win顺 already read out of documents: Settings → Search scope → File contents"))
+            items.push_back(Item("status", zh("要先打开内容索引", "Turn on the content index first"),
+                zh("按意思找用的是内容索引里的文档文字：设置 → 搜索范围 → 文件内容 →“文件内容搜索”和“建立内容索引”",
+                    "It uses the text of documents in the content index: Settings → Search scope → File contents → “File content search” and “Build a content index”"))
                     .withIcon(icon).invalid());
             break;
         case Phase::WaitingForYes: {
             if (s.toSend == 0) { // nothing to send: nothing to agree to
-                items.push_back(Item("status", zh("没有要建索引的文件", "No files to index"),
-                    zh("看看设置里的“只看这些文件夹”和“文件类型”；新放进去的文件，内容搜索读完后会自己加进来",
-                        "Check \"Only these folders\" and \"File types\" in the settings; new files join once content search has read them"))
-                        .withIcon(icon).invalid());
+                const auto [title, todo] = emptyText(s.empty, false);
+                items.push_back(Item("status", title, todo).withIcon(icon).invalid());
                 break;
             }
             items.push_back(Item("start", zh("开始建立语义索引", "Build the semantic index"), consentText(s, p) + zh("。回车开始", ". Enter starts"))
@@ -1030,6 +1076,11 @@ private:
     struct IndexState {
         bool loading = false; // Win顺's file index is not there yet: nothing to list
         bool settled = true; // and its content index reads and checks nothing: a listing has every file
+        // What its content index takes in (unset: a Win顺 before 0.57.0 does
+        // not say; `disks` neither while it does not know yet).
+        std::optional<bool> local; // this PC's files (建立内容索引), not only the network places'
+        std::optional<long long> disks; // this PC's disks whose files it reads
+        std::optional<bool> documents; // Word, Excel, PowerPoint, PDF and WPS files
     };
 
     // A listing taken before Win顺 has read and checked its files lacks
@@ -1045,7 +1096,27 @@ private:
         IndexState s;
         s.loading = state == "loading" || state == "building";
         s.settled = !s.loading && !content["reading"].toBool() && content["pending"].toInt() == 0;
+        if (content["local"].isBool())
+            s.local = content["local"].toBool();
+        if (content["disks"].isNumber())
+            s.disks = content["disks"].toInt();
+        if (content["documents"].isBool())
+            s.documents = content["documents"].toBool();
         return s;
+    }
+
+    // Why a listing at rest had nothing in it (see Empty).
+    static Empty emptyBecause(const IndexState& index, bool folders)
+    {
+        if (!index.documents)
+            return Empty::Unknown;
+        if (index.local == false)
+            return Empty::NoLocalIndex;
+        if (index.disks.value_or(1) == 0)
+            return Empty::NoDisks;
+        if (!*index.documents)
+            return Empty::NoDocuments;
+        return folders ? Empty::NotInFolders : Empty::NoneOfTypes;
     }
 
     std::optional<std::string> textOf(const std::string& path)
@@ -1143,7 +1214,9 @@ private:
             m_absent = std::move(absent);
         if (removed)
             m_store->flush();
-        if (listed->empty() && !settled)
+        // Nothing listed, and Win顺 not at rest or not sure yet which disks
+        // it reads: no verdict, looked at again soon.
+        if (listed->empty() && (!settled || (index.documents && !index.disks)))
             return waitForContent();
 
         // Nothing new to send (fewer folders than agreed to): no need to ask.
@@ -1164,6 +1237,7 @@ private:
                     return "-";
                 m_status.phase = Phase::WaitingForYes;
                 m_status.toSend = todo.size();
+                m_status.empty = listed->empty() ? emptyBecause(index, !folders.empty()) : Empty::Unknown;
                 m_status.chars = sampled > 0 ? chars * todo.size() / sampled : 0;
             }
             publish(true);

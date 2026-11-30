@@ -1247,6 +1247,20 @@ private slots:
         QVERIFY(out.structured.value(u"running"_s).toBool() && out.structured.value(u"connected"_s).toBool());
         QCOMPARE(out.structured.value(u"version"_s).toString(), u"0.0-test"_s);
         QVERIFY(out.structured.value(u"index"_s).toObject().value(u"items"_s).toInt() >= 5);
+        // What the content index takes in, for a plugin that lists nothing
+        // to say why: documents as 搜索文档 has it (off in this fixture); the
+        // disks not before the volumes are known (this index is never started).
+        QJsonObject content = out.structured.value(u"content_index"_s).toObject();
+        QCOMPARE(content.value(u"documents"_s), QJsonValue(false));
+        QVERIFY(content.value(u"local"_s).isBool());
+        QVERIFY(!content.contains(u"disks"_s));
+        Policy policy = f.host->policy();
+        policy.contentDocuments = true;
+        f.host->setPolicy(policy);
+        reply = s.exchange(callLine(13, u"index_status"_s));
+        QVERIFY(reply);
+        content = outcomeOf(*reply).structured.value(u"content_index"_s).toObject();
+        QCOMPARE(content.value(u"documents"_s), QJsonValue(true));
     }
 
     void openAndClipboard()

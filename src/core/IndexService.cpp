@@ -3222,6 +3222,17 @@ std::shared_ptr<const std::vector<std::wstring>> IndexService::contentSharesOf(c
     return out;
 }
 
+std::optional<std::size_t> IndexService::contentDisks() const
+{
+    if (!m_volumesKnown.load())
+        return std::nullopt;
+    std::lock_guard lock(m_journalMutex);
+    std::size_t disks = 0;
+    for (std::size_t i = 0; i < m_volumes.size() && i < m_journals.size(); ++i)
+        disks += m_journals[i].journalId != 0 ? 1 : 0;
+    return disks;
+}
+
 std::vector<ContentIndexer::Volume> IndexService::contentVolumes() const
 {
     // The shares whose contents are indexed (GitHub #114), as configured

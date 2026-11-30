@@ -1974,7 +1974,7 @@ void ToolHost::addTools()
         {u"connected"_s, typed("boolean", u"The AI connection to Win顺 is up; false when it is off or Win顺 is not running, and the relay answers alone"_s)},
         {u"version"_s, typed("string", u"Its version"_s)},
         {u"index"_s, typed("object", u"state (loading, building, ready), items, volumes"_s)},
-        {u"content_index"_s, typed("object", u"enabled, files, pending, reading"_s)},
+        {u"content_index"_s, typed("object", u"enabled, files, pending, reading, paused, waiting_for_idle, local (this PC's files are indexed), disks (of this PC, read; 0: none), documents (Word/PDF read)"_s)},
         {u"ai"_s, typed("object", u"open_allowed, clipboard_allowed (and readable), clipboard_history (Win顺 keeps one), screenshot_allowed, capture_enabled, settings_mode (off, ask, auto), excluded_folders"_s)}, {u"hint"_s, typed("string", u"What to tell the user when Win顺 is not running"_s)}});
     status.annotations = annotations(true, true);
     status.run = [this](const std::shared_ptr<Call>& call) { indexStatus(call); };
@@ -3026,6 +3026,15 @@ void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
         content.insert(u"pending"_s, static_cast<qint64>(stats.pending));
         content.insert(u"reading"_s, service->readingContent());
         content.insert(u"paused"_s, service->contentIndexer()->userPaused()); // the user's 暂停: nothing read until 继续
+        // What it takes in, for a plugin that lists nothing to say why
+        // (winshun.semantic): this PC's files at all (建立内容索引, not only
+        // the network places'), on how many disks (none: all walked), and
+        // whether documents are read (搜索文档).
+        const bool local = service->contentIndexer()->options().local;
+        content.insert(u"local"_s, local);
+        if (const std::optional<std::size_t> disks = service->contentDisks())
+            content.insert(u"disks"_s, static_cast<qint64>(local ? *disks : 0));
+        content.insert(u"documents"_s, m_policy.contentDocuments);
         // Large rounds only while the computer is idle, and one waits for that now.
         content.insert(u"waiting_for_idle"_s, service->contentIndexer()->status().waitingForIdle);
     } else {
