@@ -95,7 +95,10 @@ public:
 
     // Takes the index's write lock in small batches. Folders moved in from
     // outside the index are walked. The caller keeps compaction away meanwhile.
-    void apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop);
+    // `recordChanges`: also records name/write changes for takeChanges() so
+    // directory link aliases pointing onto this volume follow them without
+    // opening a handle on the target folder (GitHub #532).
+    void apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop, bool recordChanges = false);
 
     // Where a replay has to start so nothing is lost: before the oldest
     // rename whose new name has not been seen yet, or else `next`.
@@ -104,6 +107,8 @@ public:
     // GitHub #350: the full paths of the directory links (or what may be
     // one: a folder with a reparse point) made or moved in since last asked.
     std::vector<std::wstring> takeLinks() { return std::exchange(m_links, {}); }
+    // GitHub #532: changes recorded while apply(..., true) ran.
+    std::vector<FsChange> takeChanges() { return std::exchange(m_changes, {}); }
 
 private:
     struct OldName {
@@ -119,8 +124,8 @@ private:
     void readTimes(); // ... and sizes, of m_toRead, without the lock
     void remove(const Item& item);
     void move(const Item& item, const OldName* old, std::vector<Crawler::Root>& walks);
-    void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks);
-    void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks);
+    void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
+    void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void updateFlags(const Item& item);
     EntryId find(EntryId parent, std::string_view name);
     EntryId findItem(const Item& item);
@@ -137,7 +142,9 @@ private:
     std::unordered_map<std::uint64_t, OldName> m_oldNames; // renames waiting for their new name, by file
     std::unordered_map<std::uint64_t, std::uint32_t> m_seen; // reasons applied in each file's open session
     Written m_onWritten;
+    bool m_recordChanges = false;
     std::vector<std::wstring> m_links; // takeLinks()
+    std::vector<FsChange> m_changes; // takeChanges()
     std::vector<EntryId> m_written; // of the current batch
     std::vector<EntryId> m_closed; // the same
     // Of the current batch: items whose times were set (copied or unpacked

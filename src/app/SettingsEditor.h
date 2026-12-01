@@ -197,6 +197,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged FINAL)
     Q_PROPERTY(QVariantList commonFolders READ commonFolders NOTIFY foldersChanged FINAL)
     Q_PROPERTY(int folderVerifyHours READ folderVerifyHours WRITE setFolderVerifyHours NOTIFY changed FINAL)
+    Q_PROPERTY(bool followIndexedLinks READ followIndexedLinks WRITE setFollowIndexedLinks NOTIFY changed FINAL)
     Q_PROPERTY(QStringList excludedPaths READ excludedPaths NOTIFY changed FINAL) // expanded, for display
     Q_PROPERTY(QStringList excludedNames READ excludedNames NOTIFY changed FINAL)
     Q_PROPERTY(QStringList excludedTypes READ excludedTypes NOTIFY changed FINAL)
@@ -723,6 +724,8 @@ public:
     QString indexScopeStatus() const { return m_indexAccessState.scopeStatus; }
     int folderVerifyHours() const { return m_settings.folderVerifyHours; }
     void setFolderVerifyHours(int hours); // 0: only at startup
+    bool followIndexedLinks() const { return m_settings.followIndexedLinks; }
+    void setFollowIndexedLinks(bool on);
     QVariantList folders() const;
     QVariantList commonFolders() const;
     void setFolderStatuses(std::vector<IndexService::FolderStatus> statuses); // set by the app

@@ -530,8 +530,9 @@ UsnApplier::UsnApplier(FileIndex& index, const Crawler& crawler, std::string roo
 {
 }
 
-void UsnApplier::apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop)
+void UsnApplier::apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop, bool recordChanges)
 {
+    m_recordChanges = recordChanges;
     std::vector<Crawler::Root> walks;
     std::size_t i = 0;
     while (i < records.size() && !stop.stop_requested()) {
@@ -588,8 +589,15 @@ void UsnApplier::applyOne(const ntfs::UsnRecord& r, std::vector<Crawler::Root>& 
         && (r.reason & (USN_REASON_FILE_CREATE | USN_REASON_RENAME_NEW_NAME | USN_REASON_REPARSE_POINT_CHANGE))
         && !(r.reason & USN_REASON_FILE_DELETE) && (r.attributes & FILE_ATTRIBUTE_DIRECTORY)
         && (r.attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
-        if (const EntryId parent = m_index.folderByRecord(m_root, ntfs::recordOf(r.parent)); parent != kNoEntry)
-            m_links.push_back(childPath(parent, wtf8::wview(r.name)));
+        if (const EntryId parent = m_index.folderByRecord(m_root, ntfs::recordOf(r.parent)); parent != kNoEntry) {
+            std::wstring path = childPath(parent, wtf8::wview(r.name));
+            if (m_recordChanges && (r.reason & USN_REASON_REPARSE_POINT_CHANGE)) {
+                // mklink /j turns a new folder into a link after FILE_CREATE: refresh aliases mirroring it.
+                m_changes.push_back({FsChange::Kind::Removed, path});
+                m_changes.push_back({FsChange::Kind::Added, path});
+            }
+            m_links.push_back(std::move(path));
+        }
     }
     const std::uint32_t reason = r.reason & kNameReasons;
     const bool closed = r.reason & USN_REASON_CLOSE;
@@ -706,10 +714,14 @@ void UsnApplier::noteTime(const ntfs::UsnRecord& r)
         return;
     // A file closed after being written: its size has changed too, and the
     // journal does not say to what (a stat, cheap: it was just written).
-    if (timesSet || (!item.folder && (r.reason & USN_REASON_CLOSE)))
-        m_toRead.emplace_back(id, m_index.wpath(id));
-    else
+    if (timesSet || (!item.folder && (r.reason & USN_REASON_CLOSE))) {
+        std::wstring path = m_index.wpath(id);
+        if (m_recordChanges && !item.folder)
+            m_changes.push_back({FsChange::Kind::Modified, path});
+        m_toRead.emplace_back(id, std::move(path));
+    } else {
         later(id);
+    }
 }
 
 void UsnApplier::readTimes()
@@ -793,6 +805,12 @@ std::uint8_t UsnApplier::flagsFor(EntryId parent, const Item& item, const std::w
 void UsnApplier::remove(const Item& item)
 {
     const EntryId id = findItem(item);
+    if (m_recordChanges) {
+        if (id != kNoEntry && !(m_index.scan(id).flags & EntryFlag::Root))
+            m_changes.push_back({FsChange::Kind::Removed, m_index.wpath(id)});
+        else if (const EntryId parent = m_index.folderByRecord(m_root, item.parent); parent != kNoEntry)
+            m_changes.push_back({FsChange::Kind::Removed, childPath(parent, item.wideName)});
+    }
     if (id != kNoEntry && !(m_index.scan(id).flags & EntryFlag::Root))
         m_index.remove(id);
     if (item.folder)
@@ -813,15 +831,41 @@ void UsnApplier::move(const Item& item, const OldName* old, std::vector<Crawler:
     if (id != kNoEntry && (m_index.scan(id).flags & EntryFlag::Root))
         return;
     const EntryId parent = m_index.folderByRecord(m_root, item.parent);
-    const std::wstring path = parent != kNoEntry && item.folder ? childPath(parent, item.wideName) : std::wstring();
-    if (parent == kNoEntry || (item.folder ? m_crawler.isExcludedDir(path, item.wideName) : holdsNoFiles(parent))) {
+    std::wstring oldPath;
+    std::wstring newPath;
+    if (m_recordChanges) {
+        if (id != kNoEntry) {
+            oldPath = m_index.wpath(id);
+        } else if (old) {
+            if (const EntryId from = m_index.folderByRecord(m_root, old->parent); from != kNoEntry) {
+                std::u16string decoded;
+                wtf8::decodeAppend(decoded, old->name);
+                oldPath = childPath(from, wtf8::wview(decoded));
+            }
+        }
+        if (parent != kNoEntry)
+            newPath = childPath(parent, item.wideName);
+    }
+    const std::wstring path = parent != kNoEntry && item.folder ? (newPath.empty() ? childPath(parent, item.wideName) : newPath) : std::wstring();
+    const bool excludedOut = parent == kNoEntry || (item.folder ? m_crawler.isExcludedDir(path, item.wideName) : holdsNoFiles(parent));
+    if (m_recordChanges) {
+        if (!oldPath.empty() && !newPath.empty() && !excludedOut) {
+            m_changes.push_back({FsChange::Kind::RenamedFrom, std::move(oldPath)});
+            m_changes.push_back({FsChange::Kind::RenamedTo, std::move(newPath)});
+        } else if (!oldPath.empty()) {
+            m_changes.push_back({FsChange::Kind::Removed, std::move(oldPath)});
+        } else if (!newPath.empty() && !excludedOut) {
+            m_changes.push_back({FsChange::Kind::Added, std::move(newPath)});
+        }
+    }
+    if (excludedOut) {
         // Moved out of the index: into the recycle bin, an excluded folder, ...
         if (id != kNoEntry)
             m_index.remove(id);
         return;
     }
     if (id == kNoEntry) {
-        ensure(item, true, walks); // moved in from outside the index
+        ensure(item, true, walks, false); // moved in from outside the index
         return;
     }
     const EntryId existing = find(parent, item.name);
@@ -831,7 +875,7 @@ void UsnApplier::move(const Item& item, const OldName* old, std::vector<Crawler:
         m_index.setFlags(id, flagsFor(parent, item, path));
 }
 
-void UsnApplier::ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks)
+void UsnApplier::ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record)
 {
     const EntryId parent = m_index.folderByRecord(m_root, item.parent);
     if (parent == kNoEntry)
@@ -846,12 +890,12 @@ void UsnApplier::ensure(const Item& item, bool walk, std::vector<Crawler::Root>&
     }
     const EntryId id = find(parent, item.name);
     if (id == kNoEntry)
-        add(parent, item, walk, walks);
+        add(parent, item, walk, walks, record);
     else if (item.folder && m_index.scan(id).isDir())
         m_index.setFolderRecord(m_root, item.record, id);
 }
 
-void UsnApplier::add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks)
+void UsnApplier::add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record)
 {
     std::wstring path;
     if (item.folder) {
@@ -863,6 +907,8 @@ void UsnApplier::add(EntryId parent, const Item& item, bool walk, std::vector<Cr
     }
     const std::uint8_t flags = flagsFor(parent, item, path);
     const EntryId id = m_index.add(parent, item.name, flags);
+    if (m_recordChanges && record)
+        m_changes.push_back({FsChange::Kind::Added, path.empty() ? childPath(parent, item.wideName) : path});
     if (!item.folder)
         return;
     m_index.setFolderRecord(m_root, item.record, id);

@@ -1356,6 +1356,7 @@ void Settings::load()
     indexFoldersChosen = s.contains(u"Index/Folders"_s);
     indexFolders = indexFoldersChosen ? s.value(u"Index/Folders"_s).value<QStringList>() : d.indexFolders;
     folderVerifyHours = std::clamp(readOrDefault(s, u"Index/FolderVerifyHours"_s, d.folderVerifyHours), 0, 24 * 7);
+    followIndexedLinks = readOrDefault(s, u"Index/FollowIndexedLinks"_s, d.followIndexedLinks);
     folderHintDismissed = readOrDefault(s, u"Index/FolderHintDismissed"_s, d.folderHintDismissed);
 
     contentSearch = readOrDefault(s, u"Content/Enabled"_s, d.contentSearch);
@@ -1795,6 +1796,7 @@ void Settings::writeTo(QSettings& s) const
     else
         s.remove(u"Index/Folders"_s);
     s.setValue(u"Index/FolderVerifyHours"_s, folderVerifyHours);
+    s.setValue(u"Index/FollowIndexedLinks"_s, followIndexedLinks);
     s.setValue(u"Index/FolderHintDismissed"_s, folderHintDismissed);
     s.setValue(u"Index/Folder"_s, indexFolder);
     s.setValue(u"Content/Enabled"_s, contentSearch);

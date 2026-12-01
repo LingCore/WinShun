@@ -278,6 +278,7 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
         options.folders = settings.indexFolderPaths();
     else
         options.extraFolders = settings.indexFolderPaths();
+    options.followIndexedLinks = settings.followIndexedLinks;
     options.folderVerifyEvery = std::chrono::hours(settings.folderVerifyHours);
     return options;
 }
@@ -1419,7 +1420,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     volumeCallbacks.volumesChanged = [this] { m_index->refreshVolumes(); };
     m_volumeNotifier = std::make_unique<VolumeNotifier>(m_messages->hwnd(), std::move(volumeCallbacks));
     connect(m_index.get(), &IndexService::volumesChanged, this,
-        [this] { m_volumeNotifier->track(m_index->volumeRoots()); });
+        [this] { m_volumeNotifier->track(m_index->heldVolumeRoots()); });
     m_messages->showTrayIcon(trayTooltip());
 
     // The button on the taskbar (WinShunSearch.exe) sets it: over the taskbar,
@@ -5127,6 +5128,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             context[u"index_drives_setting"_s] = m_settings.selectedDrives
                 ? QJsonValue(QJsonArray::fromStringList(*m_settings.selectedDrives)) : QJsonValue(u"all"_s);
             context[u"include_removable_drives"_s] = m_settings.includeRemovableDrives;
+            context[u"follow_indexed_links"_s] = m_settings.followIndexedLinks;
             context[u"folder_verify_hours"_s] = m_settings.folderVerifyHours;
             context[u"chosen_folder_count"_s] = static_cast<int>(m_settings.indexFolders.size());
             QJsonArray chosen;

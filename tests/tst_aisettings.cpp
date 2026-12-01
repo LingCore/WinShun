@@ -669,6 +669,8 @@ private slots:
         QVERIFY(!makePlan(scoped, adding(u"Index/Folders"_s, u"E:\\"_s), env).result.settings.indexFoldersChosen);
         QVERIFY(makePlan(scoped, one(u"Index/Scope"_s, u"folders"_s), env).askAlways()); // every change
         QVERIFY(!makePlan(scoped, one(u"Index/FolderVerifyHours"_s, 4), env).askAlways());
+        QVERIFY(!makePlan(scoped, one(u"Index/FollowIndexedLinks"_s, true), env).askAlways());
+        QVERIFY(makePlan(scoped, one(u"Index/FollowIndexedLinks"_s, true), env).result.settings.followIndexedLinks);
         // Clipboard/Screenshots widens when moving from narrower to broader (off -> copied -> all).
         State shots = state;
         shots.settings.clipboardScreenshots = u"off"_s;

@@ -109,7 +109,7 @@ std::unique_ptr<Watch> openWatch(const std::wstring& root, bool writes)
     auto w = std::make_unique<Watch>();
     w->root = root;
     w->filter = writes ? kNotifyFilter | kWriteFilter : kNotifyFilter;
-    const std::wstring dirPath = root + L'\\';
+    const std::wstring dirPath = root.starts_with(L"\\\\") ? root + L'\\' : win32::longPath(root + L'\\');
     w->dir.reset(::CreateFileW(dirPath.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
     if (!w->dir.valid())
@@ -149,7 +149,9 @@ ChangeWatcher::~ChangeWatcher()
 std::size_t ChangeWatcher::bufferBytes(const std::wstring& root)
 {
     // GetDriveTypeW reads the drive letters this process sees: no disk is touched.
-    const bool volume = root.size() == 2 && root[1] == L':' && ::GetDriveTypeW((root + L'\\').c_str()) != DRIVE_REMOTE;
+    const bool drive = root.size() == 2 && root[1] == L':';
+    const bool guidVolume = root.starts_with(LR"(\\?\Volume{)") && root.ends_with(L'}');
+    const bool volume = (drive || guidVolume) && ::GetDriveTypeW((root + L'\\').c_str()) != DRIVE_REMOTE;
     return volume ? kVolumeBufferBytes : kBufferBytes;
 }
 

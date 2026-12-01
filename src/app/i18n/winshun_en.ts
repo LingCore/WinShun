@@ -1586,6 +1586,10 @@
         <translation>Only at startup</translation>
     </message>
     <message>
+        <source>自动收录指向已索引磁盘的目录链接</source>
+        <translation>Also index directory links to indexed disks</translation>
+    </message>
+    <message>
         <source>面板内数字键粘贴</source>
         <translation>Number keys inside the panel</translation>
     </message>
@@ -9691,6 +9695,22 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>定时核对</source>
         <translation>Regular checks</translation>
+    </message>
+    <message>
+        <source>自动收录指向已索引磁盘的目录链接</source>
+        <translation>Also index directory links to indexed disks</translation>
+    </message>
+    <message>
+        <source>默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可</source>
+        <translation>By default, files are indexed at their real path only, avoiding duplicate results; links to unindexed drives or shares are still indexed automatically. To include a specific alias path, add it under &quot;Indexed folders&quot; above</translation>
+    </message>
+    <message>
+        <source>打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄</source>
+        <translation>When enabled, directory junctions and symbolic links (such as mklink) are also indexed under their link paths (excluding hidden system links, loops, and tool folders such as node_modules), without holding handles on target folders</translation>
+    </message>
+    <message>
+        <source>链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse</source>
+        <translation>link;junction;directory link;symlink;symbolic link;alias;duplicate;mklink;reparse</translation>
     </message>
     <message>
         <source>核对;重新扫描;每天;每小时;定时;verify;rescan</source>

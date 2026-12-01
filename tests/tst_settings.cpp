@@ -2481,6 +2481,7 @@ private slots:
         QCOMPARE(installed.indexScope, u"auto"_s);
         QCOMPARE(installed.indexFolders, ws::Settings::defaultIndexFolders());
         QCOMPARE(installed.folderVerifyHours, 24);
+        QCOMPARE(installed.followIndexedLinks, false);
         QCOMPARE(QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).value(u"Index/Scope"_s).toString(), u"auto"_s);
 
         QTemporaryDir old;
@@ -2503,12 +2504,14 @@ private slots:
         again.indexScope = u"folders"_s;
         again.indexFolders = written;
         again.folderVerifyHours = 4;
+        again.followIndexedLinks = true;
         again.save();
         ws::Settings back;
         back.load();
         QCOMPARE(back.indexScope, u"folders"_s);
         QCOMPARE(back.indexFolders, written);
         QCOMPARE(back.folderVerifyHours, 4);
+        QCOMPARE(back.followIndexedLinks, true);
         back.indexFolders.clear();
         back.save();
         ws::Settings emptied;

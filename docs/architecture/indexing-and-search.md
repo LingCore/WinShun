@@ -53,7 +53,7 @@
 ### 2.4 磁盘范围、热插拔、目录链接与普通用户模式
 
 - **磁盘筛选与热插拔**：`selectedDrives`（`std::optional`）区分全盘与空选；`isExternalVolume` 识别外接盘，未勾选时不持句柄防阻塞弹出。收到弹出/锁定通知时 `IndexService::suspendVolume` 发 `CloseVolume` 等服务释放句柄（≤2 秒），服务自身也监听设备通知主动放行。
-- **目录链接**：整盘 MFT 与遍历默认不跨重解析点；`IndexService::checkLink` 筛除排除路径、已索引共享、整盘目标、环路、低优先规则命中的工具目录（`Crawler::isToolFolder`，如 `node_modules`；仅以点开头不算）与系统兼容联接后，在独立路径下补扫并挂监视，子项不写入目标文件的 NTFS 记录号防别名冲突。补扫链接时遇到的嵌套链接（`walkFolders` 交回）再经 `takeLinks` 逐层收录，按外层链接的真实位置（`GetFinalPathNameByHandleW`）判环；它们不在 MFT 里，重读磁盘时只要外层链接还在且自身仍是链接就保留，总数同受 256 上限。
+- **目录链接**：整盘 MFT 与遍历默认不跨重解析点；`IndexService::checkLink` 自动收录指向未索引位置（未勾选磁盘、无盘符卷、未添加网络共享）的链接，指向已索引磁盘的链接默认判 `DiskIndexed` 不重复展开（减少重复结果与内存），可在设置中开启 `[Index] FollowIndexedLinks`（或将个别链接目录手动加入 `Index/Folders` / `extraFolders`，其下的嵌套链接一并展开；筛除排除路径、已索引共享、整盘目标、环路、低优先工具目录与系统隐藏联接，总数受 256 上限）。已收录的链接经 `resolveLinkTarget` + `LinkWatchTable` 改为通过**目标所在卷**跟踪实时变化（已跟随的 NTFS 卷直接复用 `UsnApplier` 镜像、其余本地卷监听目标卷根并用 `ChangeWatcher::Fallback` 兜底、且将未选目标盘纳入 `heldVolumeRoots()` 供 `VolumeNotifier` 安全弹出），不再对目标子目录持 `ReadDirectoryChangesW` 句柄，从而不阻止用户改名、移动或删除目标目录及其上级；目标消失形成悬空链接时 `walkFolders` 保留链接条目本身并清空陈旧子项，目标恢复时自动重建。`scope.json`（`links_rules = 3`、`links_indexed`）记录收录策略，从旧版升级默认关闭时原地裁剪重复子项、无需重读 MFT。
 - **普通用户遍历模式**：无 USN 访问且非等待服务启动时启用 `IndexService::Options::folders`，仅索引选定目录（祖先仅存路径名），定期核对按用户空闲节流（`THREAD_MODE_BACKGROUND_BEGIN`）；卷根 `ChangeWatcher` 1 MB 缓冲（失败降 64 KB），事件丢失退避重核，卷根不可打开时降级逐目录监视（≤62 个）。
 
 ## 3. 网络共享、WebDAV 与 WSL

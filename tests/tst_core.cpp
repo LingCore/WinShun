@@ -3682,10 +3682,11 @@ private slots:
         for (const auto access : {ntfs::VolumeAccess::Kind::None, ntfs::VolumeAccess::Kind::Direct, ntfs::VolumeAccess::Kind::Service}) {
             QTemporaryDir tree;
             QTemporaryDir store;
+            MadeLinks made;
             QVERIFY(makeScopeTree(tree.path()));
             const QString t = QDir::toNativeSeparators(tree.path());
             const QString target = t + u"\\other"_s;
-            const QString alias = t + u"\\docs\\工作链接"_s;
+            const QString alias = made << t + u"\\docs\\工作链接"_s;
             QVERIFY2(makeJunction(alias, target), qPrintable(QString::number(::GetLastError())));
             QVERIFY(hasDirectoryLink(alias.toStdWString()));
             QVERIFY(hasDirectoryLink((alias + u"\\o.txt"_s).toStdWString()));
@@ -3837,6 +3838,7 @@ private slots:
             QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
         QTemporaryDir tree;
         QTemporaryDir store;
+        MadeLinks made;
         QVERIFY(makeScopeTree(tree.path()));
         const QString t = QDir::toNativeSeparators(tree.path());
         const std::wstring root = t.left(2).toStdWString();
@@ -3859,7 +3861,7 @@ private slots:
         // A fallback walk would otherwise make a broken MFT path look successful.
         QTest::failOnWarning(QRegularExpression(u"^WinShun: cannot read the MFT.*"_s));
         const QString target = t + u"\\other"_s;
-        const QString alias = t + u"\\docs\\MFT链接"_s;
+        const QString alias = made << t + u"\\docs\\MFT链接"_s;
         QVERIFY(makeJunction(alias, target));
         auto rules = branchRules(t);
         rules.excludedPaths.push_back(target.toStdWString());
@@ -4013,6 +4015,7 @@ private slots:
         auto options = walkedOptions(std::nullopt, rules);
         options.selectedDrives = std::vector<std::wstring>{root};
         options.volumeAccess = access;
+        options.followIndexedLinks = true;
         // GitHub #364: what was found and why, in the diagnostics, without paths.
         QTemporaryDir profile;
         diagnostics::initialize(profile.path());
@@ -4116,6 +4119,7 @@ private slots:
         std::erase_if(rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, away.left(2).toStdWString()); });
         auto options = walkedOptions(std::nullopt, rules);
         options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = true;
         IndexService service(store.path(), options);
         service.start();
         QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
@@ -4205,6 +4209,29 @@ private slots:
         rules.lowPriorityNames.push_back(L"node_modules"); // the app's own default
         auto options = walkedOptions(std::nullopt, rules);
         options.selectedDrives = std::vector<std::wstring>{root.toStdWString()};
+        // GitHub #532: default off leaves links to indexed disks at their real
+        // path only (no duplicates, verdict disk-indexed).
+        {
+            QTemporaryDir defaultStore;
+            QVERIFY(defaultStore.isValid());
+            IndexService service(defaultStore.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+            QVERIFY(indexedIn(service, other + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, ok + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, inDotFolder + u"\\o.txt"_s));
+            // The link entry itself is still indexed and not marked empty (#460).
+            {
+                const auto index = service.index();
+                const auto lock = index->readLock();
+                const EntryId id = index->findPath(ok.toStdWString());
+                QVERIFY(id != kNoEntry);
+                const Entry e = index->entry(id);
+                QVERIFY(e.isDir() && e.firstChild() == kNoEntry && (e.flags & EntryFlag::Offline));
+            }
+            service.shutdown();
+        }
+        options.followIndexedLinks = true;
         {
             IndexService service(store.path(), options);
             service.start();
@@ -4251,7 +4278,7 @@ private slots:
         QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
         const QByteArray text = events.readAll();
         QVERIFY2(!text.contains(QDir(tree.path()).dirName().toUtf8()), "a path in the diagnostics");
-        QVERIFY2(!text.contains("disk-indexed"), text.constData());
+        bool sawDiskIndexed = false;
         bool read = false;
         bool madeSince = false;
         for (const QByteArray& line : text.split('\n')) {
@@ -4266,8 +4293,12 @@ private slots:
             }
             if (!details.value(u"read"_s).toArray().contains(root))
                 continue;
-            read = true;
             const int wholeDisk = scratch.isEmpty() ? 0 : 1; // made on a scratch volume only
+            if (results.value(u"disk-indexed"_s).toInteger() == 7 + wholeDisk) {
+                sawDiskIndexed = true;
+                continue;
+            }
+            read = true;
             QCOMPARE(details.value(u"found"_s).toInteger(), 7 + wholeDisk);
             // Each one for its own reason, not for another's.
             QCOMPARE(results.value(u"walked"_s).toInteger(), 2);
@@ -4277,7 +4308,7 @@ private slots:
             QCOMPARE(results.value(u"tool-folder"_s).toInteger(), 1);
             QCOMPARE(results.size(), 4 + wholeDisk);
         }
-        QVERIFY2(read && madeSince, text.constData());
+        QVERIFY2(sawDiskIndexed && read && madeSince, text.constData());
     }
 
     // GitHub #460: a folder of links (.skills, a link itself, to the folder
@@ -4306,6 +4337,7 @@ private slots:
 
         auto options = walkedOptions(std::nullopt, branchRules(t));
         options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = true;
         IndexService service(store.path(), options);
         service.start();
         QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
@@ -4324,9 +4356,55 @@ private slots:
         service.shutdown();
     }
 
-    // GitHub #460: the links an older Win顺 chose (its scope.json without
-    // links_rules: none in a dot-folder) are chosen again once the disks are
-    // read; a walked one, a while after startup, whatever the rescan setting.
+    // GitHub #532: with followIndexedLinks off (default), adding a link folder
+    // explicitly (.skills -> .agents\skills) still expands nested links inside
+    // it (skipping loops), and removing it from extraFolders drops those nested
+    // links cleanly.
+    void directoryLinksNestedUnderExplicitFolder()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        QVERIFY(QDir(t).mkpath(u".agents/skills"_s));
+        for (const QString& skill : {u"甲"_s, u"乙"_s})
+            QVERIFY(QDir(t).mkpath(u"pool/"_s + skill) && writeBytes(t + u"\\pool\\"_s + skill + u"\\SKILL.md"_s, 10));
+        const QString skills = t + u"\\.agents\\skills"_s;
+        const QString a = made << skills + u"\\技能甲"_s;
+        QVERIFY(makeJunction(a, t + u"\\pool\\甲"_s));
+        QVERIFY(makeJunction(made << skills + u"\\技能乙"_s, t + u"\\pool\\乙"_s));
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\更深"_s, t + u"\\other"_s));
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\回去"_s, t + u"\\.agents"_s));
+        const QString dotSkills = made << t + u"\\.skills"_s;
+        QVERIFY(makeJunction(dotSkills, skills));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = false;
+        options.extraFolders = {dotSkills.toStdWString()};
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, dotSkills + u"\\技能甲\\更深\\o.txt"_s), 30'000);
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能甲\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能乙\\SKILL.md"_s));
+        QVERIFY(!indexedIn(service, dotSkills + u"\\技能甲\\回去\\skills"_s)); // loop skipped
+        QVERIFY(!indexedIn(service, a + u"\\SKILL.md"_s)); // outside explicit .skills: not duplicated
+
+        // Removing the explicit folder removes both its entries and its nested auto-links.
+        options.extraFolders.clear();
+        service.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, dotSkills + u"\\技能甲\\SKILL.md"_s) && allReady(service), 30'000);
+        QVERIFY(!indexedIn(service, dotSkills + u"\\技能乙\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, t + u"\\pool\\甲\\SKILL.md"_s)); // real files remain
+        service.shutdown();
+    }
+
+    // GitHub #460 & #532: upgrading from an older scope.json (no links_rules,
+    // or rules v2 with followIndexedLinks now off) and toggling followIndexedLinks
+    // live via setOptions().
     void directoryLinksChosenAgainAfterUpdate()
     {
         QTemporaryDir tree;
@@ -4342,20 +4420,23 @@ private slots:
         auto options = walkedOptions(std::nullopt, branchRules(t));
         options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
         options.rescanDelayMs = 200;
+        options.followIndexedLinks = true;
         {
             IndexService service(store.path(), options);
             service.start();
             QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
             service.shutdown();
         }
-        // As an older Win顺 left it: the link in .agents not chosen.
+        // As an older Win顺 (before #460) left it: no links_rules, empty links.
         QFile scopeFile(indexfolder::scopePath(store.path()));
         QVERIFY(scopeFile.open(QIODevice::ReadOnly));
         QJsonObject root = QJsonDocument::fromJson(scopeFile.readAll()).object();
         scopeFile.close();
-        QCOMPARE(root.value(u"links_rules"_s).toInt(), 2);
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), true);
         QVERIFY(root.value(u"links"_s).toArray().contains(a));
         root.remove(u"links_rules"_s);
+        root.remove(u"links_indexed"_s);
         root[u"links"_s] = QJsonArray {};
         QVERIFY(scopeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
         QVERIFY(scopeFile.write(QJsonDocument(root).toJson()) > 0);
@@ -4363,12 +4444,312 @@ private slots:
         // Seen under the link only if it is walked again.
         QVERIFY(writeBytes(t + u"\\pool\\甲\\后来.md"_s, 10));
 
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            service.shutdown();
+        }
+        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
+        root = QJsonDocument::fromJson(scopeFile.readAll()).object();
+        scopeFile.close();
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), true);
+
+        // GitHub #532: upgrading from 0.59 (links_rules = 2, no links_indexed)
+        // with default followIndexedLinks = false prunes indexed-disk links
+        // immediately on startup without losing the real files.
+        root[u"links_rules"_s] = 2;
+        root.remove(u"links_indexed"_s);
+        QVERIFY(scopeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(scopeFile.write(QJsonDocument(root).toJson()) > 0);
+        scopeFile.close();
+
+        options.followIndexedLinks = false;
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && !indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            QVERIFY(indexedIn(service, t + u"\\pool\\甲\\后来.md"_s));
+            // Toggling followIndexedLinks on and back off live updates the index.
+            options.followIndexedLinks = true;
+            service.setOptions(options);
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            options.followIndexedLinks = false;
+            service.setOptions(options);
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            service.shutdown();
+        }
+        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
+        root = QJsonDocument::fromJson(scopeFile.readAll()).object();
+        scopeFile.close();
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), false);
+        QVERIFY(root.value(u"links"_s).toArray().isEmpty());
+    }
+
+    // GitHub #532: pure unit test for translating target-volume changes into
+    // alias paths and re-walk triggers.
+    void translateLinkChangesCases()
+    {
+        using Kind = FsChange::Kind;
+        const std::vector<LinkTarget> targets {
+            {L"C:\\work\\alias1", L"D:\\real\\proj", L"D:", {}},
+            {L"C:\\work\\alias2", L"D:\\real\\proj", L"D:", {L"C:\\mid\\link"}},
+        };
+        const std::vector<FsChange> batch {
+            {Kind::Added, L"D:\\real\\proj\\a.txt"},
+            {Kind::Modified, L"D:\\real\\proj\\a.txt"},
+            {Kind::RenamedFrom, L"D:\\real\\proj\\a.txt"},
+            {Kind::RenamedTo, L"D:\\real\\proj\\b.txt"},
+            {Kind::RenamedFrom, L"D:\\real\\proj\\b.txt"},
+            {Kind::RenamedTo, L"D:\\outside\\b.txt"}, // moved out -> Removed
+            {Kind::RenamedFrom, L"D:\\outside\\c.txt"},
+            {Kind::RenamedTo, L"D:\\real\\proj\\c.txt"}, // moved in -> Added
+            {Kind::Removed, L"D:\\real\\proj\\c.txt"},
+            {Kind::Added, L"D:\\unrelated\\x.txt"},
+        };
+        const TranslatedLinkChanges res = translateLinkChanges(batch, targets);
+        QVERIFY(res.owed.empty());
+        QVERIFY(!res.lost);
+        // 7 FsChange entries per target (Added, Modified, RenamedFrom, RenamedTo,
+        // Removed, Added, Removed) * 2 targets = 14.
+        QCOMPARE(res.apply.size(), std::size_t(14));
+        QCOMPARE(res.apply[0].kind, Kind::Added);
+        QCOMPARE(QString::fromStdWString(res.apply[0].path), u"C:\\work\\alias1\\a.txt"_s);
+        QCOMPARE(res.apply[1].kind, Kind::Modified);
+        QCOMPARE(res.apply[2].kind, Kind::RenamedFrom);
+        QCOMPARE(res.apply[3].kind, Kind::RenamedTo);
+        QCOMPARE(QString::fromStdWString(res.apply[3].path), u"C:\\work\\alias1\\b.txt"_s);
+        QCOMPARE(res.apply[4].kind, Kind::Removed);
+        QCOMPARE(res.apply[5].kind, Kind::Added);
+        QCOMPARE(QString::fromStdWString(res.apply[5].path), u"C:\\work\\alias1\\c.txt"_s);
+        QCOMPARE(res.apply[6].kind, Kind::Removed);
+        QCOMPARE(res.apply[7].kind, Kind::Added); // alias2 starts at index 7
+        QCOMPARE(QString::fromStdWString(res.apply[7].path), u"C:\\work\\alias2\\a.txt"_s);
+
+        // Case-only rename of target or ancestor does not owe a re-walk.
+        const TranslatedLinkChanges caseOnly = translateLinkChanges(
+            {{Kind::RenamedFrom, L"D:\\real"}, {Kind::RenamedTo, L"D:\\REAL"}}, targets);
+        QVERIFY(caseOnly.owed.empty());
+        QVERIFY(caseOnly.apply.empty());
+
+        // Renaming target or an ancestor owes both aliases.
+        const TranslatedLinkChanges targetRenamed = translateLinkChanges(
+            {{Kind::RenamedFrom, L"D:\\real\\proj"}, {Kind::RenamedTo, L"D:\\real\\proj2"}}, targets);
+        QCOMPARE(targetRenamed.owed.size(), std::size_t(2));
+        QVERIFY(!targetRenamed.lost);
+
+        // Renaming an intermediate hop owes only alias2.
+        const TranslatedLinkChanges hopChanged = translateLinkChanges({{Kind::Removed, L"C:\\mid\\link"}}, targets);
+        QCOMPARE(hopChanged.owed.size(), std::size_t(1));
+        QCOMPARE(QString::fromStdWString(hopChanged.owed[0]), u"C:\\work\\alias2"_s);
+
+        // Overflow on target volume owes both aliases with lost = true.
+        const TranslatedLinkChanges overflowed = translateLinkChanges({{Kind::Overflow, L"D:"}}, targets);
+        QCOMPARE(overflowed.owed.size(), std::size_t(2));
+        QVERIFY(overflowed.lost);
+    }
+
+    // GitHub #532: watching an indexed directory link (both explicit extraFolders
+    // and auto-indexed when followIndexedLinks = true) must NOT hold a handle on
+    // the target directory or its ancestors, so renaming/moving/deleting them
+    // succeeds while Win顺 is running and the alias updates automatically.
+    void directoryLinkTargetNotLocked()
+    {
+        for (const bool followAuto : {false, true}) {
+            QTemporaryDir tree;
+            QTemporaryDir store;
+            QVERIFY(tree.isValid() && store.isValid());
+            MadeLinks made;
+            QVERIFY(makeScopeTree(tree.path()));
+            const QString t = QDir::toNativeSeparators(tree.path());
+            const QString parent = t + u"\\holder"_s;
+            const QString parentMoved = t + u"\\holder_moved"_s;
+            const QString target = parent + u"\\target"_s;
+            const QString targetMoved = parent + u"\\target_moved"_s;
+            QVERIFY(QDir().mkpath(target));
+            QVERIFY(writeBytes(target + u"\\doc.txt"_s, 42));
+            const QString alias = made << t + u"\\docs\\工作别名"_s;
+            QVERIFY2(makeJunction(alias, target), qPrintable(QString::number(::GetLastError())));
+
+            auto options = walkedOptions(std::nullopt, branchRules(t));
+            options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+            options.followIndexedLinks = followAuto;
+            if (!followAuto)
+                options.extraFolders = {alias.toStdWString()};
+
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\doc.txt"_s), 60'000);
+
+            // Live file changes inside the target still appear under the alias.
+            QVERIFY(writeBytes(target + u"\\live.txt"_s, 10));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\live.txt"_s), 20'000);
+            QVERIFY(QFile::remove(target + u"\\live.txt"_s));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\live.txt"_s), 20'000);
+
+            // 1. Target directory itself can be renamed while IndexService runs (no handle lock).
+            QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+                qPrintable(QStringLiteral("rename target failed, error %1").arg(::GetLastError())));
+            // Dangling link's stale children are removed while the link entry itself stays.
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+            QVERIFY(indexedIn(service, alias));
+
+            // 2. Renaming target back restores its contents under the alias automatically.
+            QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+                qPrintable(QStringLiteral("restore target failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            // 3. Parent directory of the target can ALSO be renamed (a subdirectory
+            //    ReadDirectoryChangesW handle would reject this with ERROR_ACCESS_DENIED).
+            QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+                qPrintable(QStringLiteral("rename target parent failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+            QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+                qPrintable(QStringLiteral("restore target parent failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            // 4. Target directory can be deleted while IndexService runs.
+            QVERIFY(QFile::remove(target + u"\\doc.txt"_s));
+            QVERIFY2(::RemoveDirectoryW(target.toStdWString().c_str()),
+                qPrintable(QStringLiteral("remove target failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            service.shutdown();
+        }
+    }
+
+    // GitHub #532: live NTFS USN journal mirrors target changes into aliases
+    // with zero handles on the target directory or its parents (elevated opt-in).
+    void directoryLinkTargetNotLockedWithLiveMft()
+    {
+        if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
+            QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+        const QString pipe = qEnvironmentVariable("WINSHUN_TEST_LINK_PIPE");
+        std::shared_ptr<ntfs::VolumeAccess> access;
+        if (pipe.isEmpty()) {
+            access = std::make_shared<ntfs::DirectVolumeAccess>();
+        } else {
+            auto throughService = pipe == u"default"
+                ? std::make_shared<ntfs::ServiceVolumeAccess>()
+                : std::make_shared<ntfs::ServiceVolumeAccess>(pipe.toStdWString());
+            QVERIFY2(throughService->probe(), qPrintable(QString::fromStdWString(throughService->lastError())));
+            access = std::move(throughService);
+        }
+        const auto volumes = listLocalVolumes(false, {}, std::vector<std::wstring>{root});
+        QVERIFY(!volumes.empty() && volumes.front().ntfs);
+        if (!access->queryJournal(root, volumes.front().serial) && pipe.isEmpty())
+            QSKIP("Direct NTFS journal access requires an elevated test process");
+
+        const QString parent = t + u"\\holder"_s;
+        const QString parentMoved = t + u"\\holder_moved"_s;
+        const QString target = parent + u"\\target"_s;
+        const QString targetMoved = parent + u"\\target_moved"_s;
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeBytes(target + u"\\doc.txt"_s, 42));
+        const QString alias = made << t + u"\\docs\\实时别名"_s;
+        QVERIFY(makeJunction(alias, target));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{root};
+        options.volumeAccess = access;
+        options.extraFolders = {alias.toStdWString()};
+
         IndexService service(store.path(), options);
         service.start();
-        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, a + u"\\后来.md"_s), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\doc.txt"_s), 180'000);
+        // Live create, rename and delete inside target flow through the USN journal.
+        QVERIFY(writeBytes(target + u"\\usn.txt"_s, 10));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\usn.txt"_s), 20'000);
+        QVERIFY(QFile::rename(target + u"\\usn.txt"_s, target + u"\\usn2.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\usn2.txt"_s) && !indexedIn(service, alias + u"\\usn.txt"_s), 20'000);
+        QVERIFY(QFile::remove(target + u"\\usn2.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\usn2.txt"_s), 20'000);
+
+        // Renaming target and its parent both succeed with zero handles held.
+        QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename target failed, error %1").arg(::GetLastError())));
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore target failed, error %1").arg(::GetLastError())));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename parent failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore parent failed, error %1").arg(::GetLastError())));
         service.shutdown();
-        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(scopeFile.readAll()).object().value(u"links_rules"_s).toInt(), 2);
+    }
+
+    // GitHub #532: a link to an unselected local drive watches that drive's root
+    // (never locking target or target's parent), exposes the target drive in
+    // heldVolumeRoots() for VolumeNotifier, and releases it on suspendVolume().
+    void directoryLinkCrossDiskNoLockAndSuspend()
+    {
+        const QString otherDisk = qEnvironmentVariable("WINSHUN_TEST_OTHER_DISK_DIR");
+        if (otherDisk.isEmpty())
+            QSKIP("Set WINSHUN_TEST_OTHER_DISK_DIR to a folder on another disk than %TEMP%");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QTemporaryDir elsewhere(otherDisk + u"/nolock-XXXXXX"_s);
+        QVERIFY(tree.isValid() && store.isValid() && elsewhere.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString awayBase = QDir::toNativeSeparators(elsewhere.path());
+        QVERIFY(awayBase.left(2).compare(t.left(2), Qt::CaseInsensitive) != 0);
+        const QString parent = awayBase + u"\\holder"_s;
+        const QString parentMoved = awayBase + u"\\holder_moved"_s;
+        const QString target = parent + u"\\target"_s;
+        const QString targetMoved = parent + u"\\target_moved"_s;
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeBytes(target + u"\\away.txt"_s, 20));
+        const QString alias = made << t + u"\\docs\\跨盘别名"_s;
+        QVERIFY(makeJunction(alias, target));
+
+        auto rules = branchRules(t);
+        const std::wstring otherRoot = awayBase.left(2).toStdWString();
+        std::erase_if(rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, otherRoot); });
+        auto options = walkedOptions(std::nullopt, rules);
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        // Default followIndexedLinks = false STILL auto-indexes links to unselected drives (#350).
+        QCOMPARE(options.followIndexedLinks, false);
+
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\away.txt"_s), 60'000);
+        // volumeRoots() has only C:; heldVolumeRoots() also includes the target drive for VolumeNotifier.
+        QCOMPARE(service.volumeRoots(), std::vector<std::wstring>{t.left(2).toStdWString()});
+        const auto held = service.heldVolumeRoots();
+        QVERIFY(std::ranges::any_of(held, [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }));
+
+        // Live tracking works without locking target or target's parent on the other drive.
+        QVERIFY(writeBytes(target + u"\\added.txt"_s, 10));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\added.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename cross-disk target failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore cross-disk target failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename cross-disk parent failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore cross-disk parent failed, error %1").arg(::GetLastError())));
+
+        // Suspending the target drive drops its watch handle cleanly (for safe ejection).
+        service.suspendVolume(otherRoot);
+        const auto heldSuspended = service.heldVolumeRoots();
+        QVERIFY(std::ranges::none_of(heldSuspended, [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }));
+        service.resumeVolume(otherRoot);
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(service.heldVolumeRoots(),
+            [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }), 20'000);
+        service.shutdown();
     }
 
     void chosenFoldersOnly()

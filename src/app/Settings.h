@@ -584,6 +584,11 @@ struct Settings {
     // folderVerifyEvery, at least 60 times as long as the last one took); 0:
     // only when Win顺 starts.
     int folderVerifyHours = 24;
+    // GitHub #532: whether directory links pointing to a folder already on an
+    // indexed disk are automatically walked under their link paths too. False
+    // by default so files appear once at their real path (links to unindexed
+    // drives/volumes/shares and folders explicitly added to indexFolders still work).
+    bool followIndexedLinks = false;
     // The note under the results that only the chosen folders are indexed
     // (Launcher) was closed with 不再提示, or its button taken: not shown again.
     bool folderHintDismissed = false;

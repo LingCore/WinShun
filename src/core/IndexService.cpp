@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -110,6 +111,142 @@ bool inToolFolder(std::wstring_view path, const Crawler& crawler)
     return false;
 }
 
+// "C:" of "C:\a\b" (and of "C:"); empty for a share.
+std::wstring_view volumeOf(std::wstring_view path)
+{
+    return path.size() >= 2 && path[1] == L':' ? path.substr(0, 2) : std::wstring_view {};
+}
+
+// "C:" of "C:\a\b", or "\\?\Volume{...}" of "\\?\Volume{...}\a"; empty for UNC.
+std::wstring_view volumeOrGuidOf(std::wstring_view path)
+{
+    if (const std::wstring_view drive = volumeOf(path); !drive.empty())
+        return drive;
+    if (path.starts_with(LR"(\\?\Volume{)")) {
+        if (const std::size_t brace = path.find(L'}', 11); brace != std::wstring_view::npos)
+            return path.substr(0, brace + 1);
+    }
+    return {};
+}
+
+// Normalizes a resolved filesystem path: no trailing backslash (except drive root
+// stored as "C:"), uppercase drive letter, DOS form for local/UNC paths.
+std::wstring normalizeTargetPath(std::wstring path)
+{
+    if (path.starts_with(LR"(\\?\UNC\)"))
+        path.replace(0, 8, LR"(\\)");
+    else if (path.starts_with(LR"(\\?\)") && path.size() >= 6 && path[5] == L':')
+        path.erase(0, 4);
+    while (path.size() > 2 && path.back() == L'\\')
+        path.pop_back();
+    if (path.size() >= 2 && path[1] == L':')
+        path[0] = static_cast<wchar_t>(std::towupper(path[0]));
+    return path;
+}
+
+// Where `path` really resolves to, following all directory links and substs,
+// closing the handle immediately. Handles drive-less volumes via VOLUME_NAME_GUID.
+std::wstring finalPathOf(std::wstring_view path)
+{
+    const win32::UniqueHandle h(::CreateFileW(win32::longPath(path).c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!h.valid())
+        return {};
+    const auto query = [&](DWORD flags) -> std::wstring {
+        std::wstring real(MAX_PATH, L'\0');
+        for (;;) {
+            const DWORD n = ::GetFinalPathNameByHandleW(h.get(), real.data(), static_cast<DWORD>(real.size()), flags);
+            if (n == 0)
+                return {};
+            const bool fits = n < real.size();
+            real.resize(n);
+            if (fits)
+                return normalizeTargetPath(std::move(real));
+        }
+    };
+    if (std::wstring dos = query(FILE_NAME_NORMALIZED | VOLUME_NAME_DOS); !dos.empty())
+        return dos;
+    return query(FILE_NAME_NORMALIZED | VOLUME_NAME_GUID);
+}
+
+// One hop through the first directory link along `path` (from drive root down).
+// Works even when the target does not exist (dangling link).
+std::wstring stepDirectoryLink(std::wstring_view path)
+{
+    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\')
+        return {};
+    std::size_t at = 2;
+    while (at < path.size()) {
+        const std::size_t slash = path.find(L'\\', at + 1);
+        const std::size_t end = slash == std::wstring_view::npos ? path.size() : slash;
+        const std::wstring_view prefix = path.substr(0, end);
+        if (std::wstring target = directoryLinkTarget(prefix); !target.empty()) {
+            target = normalizeTargetPath(std::move(target));
+            if (slash != std::wstring_view::npos)
+                target.append(path.substr(slash));
+            return target;
+        }
+        if (slash == std::wstring_view::npos)
+            break;
+        at = slash;
+    }
+    return {};
+}
+
+// GitHub #532: resolves an indexed alias path to its canonical target, target
+// volume root, and any intermediate hop targets (for chained links). Works even
+// for dangling links so recreating the target wakes the alias again.
+LinkTarget resolveLinkTarget(std::wstring_view alias)
+{
+    LinkTarget out;
+    out.alias.assign(alias);
+    out.target = finalPathOf(alias);
+    std::wstring cur(alias);
+    for (int hop = 0; hop < 8; ++hop) {
+        std::wstring next = stepDirectoryLink(cur);
+        if (next.empty() || win32::equalsIgnoreCase(next, cur))
+            break;
+        cur = std::move(next);
+        if (!out.target.empty() && win32::equalsIgnoreCase(cur, out.target))
+            break;
+        if (std::ranges::none_of(out.hops, [&](const std::wstring& h) { return win32::equalsIgnoreCase(h, cur); }))
+            out.hops.push_back(cur);
+    }
+    if (out.target.empty() && !win32::equalsIgnoreCase(cur, alias)) {
+        out.target = cur;
+        if (!out.hops.empty() && win32::equalsIgnoreCase(out.hops.back(), out.target))
+            out.hops.pop_back();
+    }
+    if (out.target.empty() || win32::equalsIgnoreCase(out.target, alias)) {
+        out.target.clear();
+        out.hops.clear();
+        return out;
+    }
+    out.targetRoot.assign(volumeOrGuidOf(out.target));
+    return out;
+}
+
+// Whether a directory link cannot reach its target because the target is gone
+// (as opposed to access denied). Closes its handle immediately if it opens.
+bool linkTargetMissing(const std::wstring& path)
+{
+    const win32::UniqueHandle h(::CreateFileW(win32::longPath(path).c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (h.valid())
+        return false;
+    switch (::GetLastError()) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_CANT_RESOLVE_FILENAME:
+    case ERROR_INVALID_REPARSE_DATA:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Where `path` really is: its folder's final path, the links above it gone
 // through (C:\Users\me\.skills\a is D:\repo\a when .skills leads to D:\repo).
 // Empty when that folder does not open.
@@ -120,26 +257,9 @@ std::wstring realLocation(std::wstring_view path)
         return {};
     // "C:\" for a drive's own folders, not "C:", the current folder there.
     const std::wstring_view folder = path.substr(0, slash == 2 ? 3 : slash);
-    const win32::UniqueHandle h(::CreateFileW(win32::longPath(folder).c_str(), FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-    if (!h.valid())
+    std::wstring real = finalPathOf(folder);
+    if (real.empty())
         return {};
-    std::wstring real(MAX_PATH, L'\0');
-    for (;;) {
-        const DWORD n = ::GetFinalPathNameByHandleW(h.get(), real.data(), static_cast<DWORD>(real.size()), FILE_NAME_NORMALIZED);
-        if (n == 0)
-            return {};
-        const bool fits = n < real.size();
-        real.resize(n); // n counts the ending null when it did not fit
-        if (fits)
-            break;
-    }
-    if (real.starts_with(LR"(\\?\UNC\)"))
-        real.replace(0, 8, LR"(\\)");
-    else if (real.starts_with(LR"(\\?\)"))
-        real.erase(0, 4);
-    if (real.ends_with(L'\\'))
-        real.pop_back();
     real += path.substr(slash);
     return real;
 }
@@ -204,12 +324,6 @@ std::size_t dropStaleRoots(FileIndex& index, const std::vector<VolumeInfo>& volu
 }
 
 // ---- GitHub #52: only the chosen folders ------------------------------------
-
-// "C:" of "C:\a\b" (and of "C:"); empty for a share.
-std::wstring_view volumeOf(std::wstring_view path)
-{
-    return path.size() >= 2 && path[1] == L':' ? path.substr(0, 2) : std::wstring_view {};
-}
 
 // What "包括 U 盘和移动硬盘" is about: external hard disks too (GitHub #266).
 bool isRemovableDrive(std::wstring_view root)
@@ -398,10 +512,13 @@ struct ScopeFile {
     // ... chosen by the rules of now (kLinkRules); else kept until the disks
     // are read again, which chooses anew.
     bool linksCurrent = false;
+    // ... with followIndexedLinks on (GitHub #532): rules v2 always had it on.
+    bool linksIndexed = false;
 };
 
-// Which links are walked: 2, those in dot-folders and in link folders too (GitHub #460).
-constexpr int kLinkRules = 2;
+// Which links are walked: 2, dot-folders and link folders (#460); 3, records
+// links_indexed for followIndexedLinks (#532).
+constexpr int kLinkRules = 3;
 
 std::optional<std::pair<std::uint64_t, std::int64_t>> stampOf(const QString& path)
 {
@@ -440,8 +557,10 @@ bool writeScopeFile(const QString& snapshotPath, const ScopeFile& file)
         for (const std::wstring& link : *file.links)
             links.append(QString::fromStdWString(link));
         root.insert(u"links"_s, links);
-        if (file.linksCurrent)
+        if (file.linksCurrent) {
             root.insert(u"links_rules"_s, kLinkRules);
+            root.insert(u"links_indexed"_s, file.linksIndexed);
+        }
     }
     const QByteArray json = QJsonDocument(root).toJson();
     QSaveFile out(scopeFileOf(snapshotPath));
@@ -476,7 +595,9 @@ std::optional<ScopeFile> readScopeFile(const QString& snapshotPath, bool& stale)
         file.links.emplace();
         for (const QJsonValue& v : root.value(u"links"_s).toArray())
             file.links->push_back(v.toString().toStdWString());
-        file.linksCurrent = root.value(u"links_rules"_s).toInt() >= kLinkRules;
+        const int rules = root.value(u"links_rules"_s).toInt();
+        file.linksCurrent = rules >= 2;
+        file.linksIndexed = rules >= 3 ? root.value(u"links_indexed"_s).toBool() : (rules == 2);
     }
     for (const QJsonValue& v : root.value(u"folders"_s).toArray()) {
         const QJsonObject o = v.toObject();
@@ -649,6 +770,95 @@ ScopedChanges changesInScope(std::vector<FsChange> changes,
     return out;
 }
 
+TranslatedLinkChanges translateLinkChanges(const std::vector<FsChange>& changes, std::span<const LinkTarget> targets,
+    const std::function<bool(const std::wstring&)>& stillThere)
+{
+    using Kind = FsChange::Kind;
+    TranslatedLinkChanges out;
+    if (changes.empty() || targets.empty())
+        return out;
+    const auto owe = [&](const std::wstring& alias) {
+        if (!contains(out.owed, alias))
+            out.owed.push_back(alias);
+    };
+    enum class Place { Inside, AtOrAbove, Outside };
+    const auto placeOf = [](std::wstring_view path, std::wstring_view base) {
+        if (base.empty())
+            return Place::Outside;
+        if (isUnder(path, base))
+            return Place::Inside;
+        if (win32::equalsIgnoreCase(path, base) || isUnder(base, path))
+            return Place::AtOrAbove;
+        return Place::Outside;
+    };
+    const auto hitsHop = [&](std::wstring_view path, const LinkTarget& lt) {
+        return std::ranges::any_of(lt.hops, [&](const std::wstring& hop) {
+            return win32::equalsIgnoreCase(path, hop) || isUnder(hop, path);
+        });
+    };
+
+    for (const LinkTarget& lt : targets) {
+        for (std::size_t k = 0; k < changes.size(); ++k) {
+            const FsChange& c = changes[k];
+            if (c.kind == Kind::Overflow) {
+                if (!lt.targetRoot.empty() && win32::equalsIgnoreCase(c.path, lt.targetRoot)) {
+                    owe(lt.alias);
+                    out.lost = true;
+                }
+                continue;
+            }
+            if (c.kind == Kind::RenamedFrom && k + 1 < changes.size() && changes[k + 1].kind == Kind::RenamedTo) {
+                const FsChange& to = changes[k + 1];
+                const bool caseOnly = win32::equalsIgnoreCase(c.path, to.path);
+                if (!caseOnly && (hitsHop(c.path, lt) || hitsHop(to.path, lt)))
+                    owe(lt.alias);
+                const Place pf = placeOf(c.path, lt.target);
+                const Place pt = placeOf(to.path, lt.target);
+                if (pf == Place::AtOrAbove || pt == Place::AtOrAbove) {
+                    if (!caseOnly)
+                        owe(lt.alias);
+                } else if (pf == Place::Inside && pt == Place::Inside) {
+                    out.apply.push_back({Kind::RenamedFrom, lt.alias + c.path.substr(lt.target.size())});
+                    out.apply.push_back({Kind::RenamedTo, lt.alias + to.path.substr(lt.target.size())});
+                } else if (pf == Place::Inside) {
+                    out.apply.push_back({Kind::Removed, lt.alias + c.path.substr(lt.target.size())});
+                } else if (pt == Place::Inside) {
+                    out.apply.push_back({Kind::Added, lt.alias + to.path.substr(lt.target.size())});
+                }
+                ++k;
+                continue;
+            }
+            if (c.kind != Kind::Modified && hitsHop(c.path, lt)) {
+                if (!(c.kind == Kind::Removed && stillThere && stillThere(c.path)))
+                    owe(lt.alias);
+            }
+            const Place p = placeOf(c.path, lt.target);
+            if (p == Place::Inside) {
+                const std::wstring mapped = lt.alias + c.path.substr(lt.target.size());
+                switch (c.kind) {
+                case Kind::Added:
+                case Kind::RenamedTo:
+                    out.apply.push_back({Kind::Added, mapped});
+                    break;
+                case Kind::Removed:
+                case Kind::RenamedFrom:
+                    out.apply.push_back({Kind::Removed, mapped});
+                    break;
+                case Kind::Modified:
+                    out.apply.push_back({Kind::Modified, mapped});
+                    break;
+                case Kind::Overflow:
+                    break;
+                }
+            } else if (p == Place::AtOrAbove && c.kind != Kind::Modified) {
+                if (!(c.kind == Kind::Removed && stillThere && stillThere(c.path)))
+                    owe(lt.alias);
+            }
+        }
+    }
+    return out;
+}
+
 IndexService::Scope::Scope(std::optional<std::vector<std::wstring>> folders, const std::vector<std::wstring>& extra)
     : m_set(folders.has_value())
 {
@@ -724,6 +934,7 @@ std::shared_ptr<const HiddenFolders> hiddenOf(const CrawlRules& rules)
 
 struct IndexService::Followed {
     std::size_t volume = 0;
+    std::wstring root; // "C:"
     std::int64_t usn = 0; // the next record to read
     std::shared_ptr<FileIndex> index;
     std::shared_ptr<const Crawler> crawler; // the applier's rules
@@ -732,6 +943,54 @@ struct IndexService::Followed {
     std::vector<ntfs::UsnRecord> records; // of the last read
     bool reading = false;
     std::chrono::steady_clock::time_point resumeAt {}; // the next read starts then
+};
+
+struct IndexService::LinkWatchTable {
+    std::vector<LinkTarget> byJournal; // target changes come from target volume's USN journal
+    std::vector<LinkTarget> byVolumeWatch; // target changes come from target volume root's ChangeWatcher
+    std::vector<std::wstring> directAliases; // watched directly via ChangeWatcher (UNC or root-access fallback)
+    std::vector<std::wstring> targetOnlyRoots; // ChangeWatcher roots watched ONLY for link targets (not walked volumes)
+
+    bool hasJournalTargetsOn(std::wstring_view root) const
+    {
+        const auto hopOn = [&](const LinkTarget& lt) {
+            return std::ranges::any_of(lt.hops, [&](const std::wstring& h) { return win32::equalsIgnoreCase(volumeOf(h), root); });
+        };
+        return std::ranges::any_of(byJournal, [&](const LinkTarget& lt) {
+            return win32::equalsIgnoreCase(lt.targetRoot, root) || hopOn(lt);
+        }) || std::ranges::any_of(byVolumeWatch, hopOn);
+    }
+
+    std::vector<LinkTarget> journalTargetsFor(std::wstring_view root) const
+    {
+        std::vector<LinkTarget> out;
+        const auto hopOn = [&](const LinkTarget& lt) {
+            return std::ranges::any_of(lt.hops, [&](const std::wstring& h) { return win32::equalsIgnoreCase(volumeOf(h), root); });
+        };
+        for (const LinkTarget& lt : byJournal) {
+            if (win32::equalsIgnoreCase(lt.targetRoot, root) || hopOn(lt))
+                out.push_back(lt);
+        }
+        // A ByVolumeWatch link whose intermediate hop is on this USN volume:
+        // watch only the hop so changes at/above the hop re-sync the alias.
+        for (const LinkTarget& lt : byVolumeWatch) {
+            if (hopOn(lt))
+                out.push_back({lt.alias, {}, {}, lt.hops});
+        }
+        return out;
+    }
+
+    bool isTargetOnlyRoot(std::wstring_view root) const
+    {
+        return !root.empty() && contains(targetOnlyRoots, root);
+    }
+
+    bool isDirectPath(std::wstring_view path) const
+    {
+        return std::ranges::any_of(directAliases, [&](const std::wstring& a) {
+            return win32::equalsIgnoreCase(path, a) || isUnder(path, a);
+        });
+    }
 };
 
 IndexService::IndexService(QString folder, Options options, QObject* parent)
@@ -743,6 +1002,7 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
     m_hidden.store(hiddenOf(m_options.hidden));
     m_crawler.store(std::make_shared<const Crawler>(m_options.rules));
     m_scope.store(std::make_shared<const Scope>(m_options.folders, m_options.extraFolders));
+    m_linkTable.store(std::make_shared<const LinkWatchTable>());
     resetFolderStatuses();
     m_index.store(std::make_shared<FileIndex>());
     m_content = std::make_shared<ContentIndex>(indexfolder::contentPath(m_folder));
@@ -913,7 +1173,8 @@ void IndexService::setOptions(Options options)
     const bool drivesChanged = options.includeRemovable != m_options.includeRemovable
         || options.selectedDrives != m_options.selectedDrives;
     const bool foldersChanged = options.folders != m_options.folders || options.extraFolders != m_options.extraFolders;
-    if (!rulesChanged && !drivesChanged && !foldersChanged)
+    const bool followLinksChanged = options.followIndexedLinks != m_options.followIndexedLinks;
+    if (!rulesChanged && !drivesChanged && !foldersChanged && !followLinksChanged)
         return;
     // Stop the worker, which reads the options, before replacing them. The
     // watcher thread keeps the old rules until its current batch is done.
@@ -923,15 +1184,30 @@ void IndexService::setOptions(Options options)
         if (!m_rulesBefore)
             m_rulesBefore = m_options.rules; // what the index reflects; the next run applies the difference
     }
+    const bool followLinksTurnedOn = options.followIndexedLinks && !m_options.followIndexedLinks;
     m_options.rules = std::move(options.rules);
     m_options.includeRemovable = options.includeRemovable;
     m_options.selectedDrives = std::move(options.selectedDrives);
+    m_options.followIndexedLinks = options.followIndexedLinks;
     m_crawler.store(std::make_shared<const Crawler>(m_options.rules));
+    bool scopeNeedsReplace = false;
     if (foldersChanged) {
         m_options.folders = std::move(options.folders);
         m_options.extraFolders = std::move(options.extraFolders);
-        replaceScope();
+        scopeNeedsReplace = true;
     }
+    if (followLinksChanged) {
+        if (followLinksTurnedOn) {
+            std::lock_guard lock(m_journalMutex);
+            m_linksKnown = false; // read volumes once to discover links targeting indexed disks
+        } else {
+            scopeNeedsReplace = true;
+        }
+    }
+    if ((foldersChanged || (followLinksChanged && !followLinksTurnedOn)) && pruneUnwantedAutoLinks())
+        scopeNeedsReplace = true;
+    if (scopeNeedsReplace)
+        replaceScope();
     launch(Pass::Volumes);
 }
 
@@ -1035,8 +1311,13 @@ void IndexService::verifyDueFolders()
 void IndexService::walkOwedFolders()
 {
     // A pass under way takes them up once its walks are done (walkFolders),
-    // or right after it (ranOut): never cut short for them.
-    if (!m_stopped && !m_running.load())
+    // while following journals (m_linksWake -> takeLinksMade), or right after
+    // it (ranOut): never cut short for them.
+    if (m_stopped)
+        return;
+    if (m_running.load())
+        ::SetEvent(m_linksWake.get());
+    else
         launch(Pass::Volumes);
 }
 
@@ -1200,6 +1481,19 @@ std::vector<std::wstring> IndexService::volumeRoots() const
     return roots;
 }
 
+std::vector<std::wstring> IndexService::heldVolumeRoots() const
+{
+    std::lock_guard lock(m_journalMutex);
+    std::vector<std::wstring> roots;
+    for (const VolumeInfo& v : m_volumes)
+        roots.push_back(v.root);
+    for (const std::wstring& root : m_watchedTargetDrives) {
+        if (!contains(roots, root))
+            roots.push_back(root);
+    }
+    return roots;
+}
+
 void IndexService::shutdown()
 {
     if (m_stopped)
@@ -1262,7 +1556,7 @@ void IndexService::ranOut()
 {
     const bool owed = passOver(m_running, [this] {
         std::lock_guard lock(m_journalMutex);
-        return !m_verifyOwed.empty() || !m_linksMade.empty();
+        return !m_verifyOwed.empty() || !m_linksMade.empty() || m_linksPruneOwed;
     });
     if (owed) // asked for after this pass's walks were done
         QMetaObject::invokeMethod(this, [this] { walkOwedFolders(); }, Qt::QueuedConnection);
@@ -1298,10 +1592,16 @@ void IndexService::run(std::stop_token stop, Pass pass)
     for (const std::wstring& root : suspended) {
         const auto it = std::find_if(previous.begin(), previous.end(),
             [&](const VolumeInfo& v) { return win32::equalsIgnoreCase(v.root, root); });
-        if (it != previous.end() && driveLetterExists(root) && volumeSelected(root, m_options.selectedDrives))
-            volumes.push_back(*it);
-        else
+        if (!driveLetterExists(root)) {
             gone.push_back(root);
+        } else if (it != previous.end()) {
+            if (volumeSelected(root, m_options.selectedDrives))
+                volumes.push_back(*it);
+            else
+                gone.push_back(root);
+        }
+        // Else: an unselected drive suspended for ejection (e.g. a link target
+        // drive, #532): keep it suspended until resumeVolume() or it is gone.
     }
     // A whole drive excluded ("X:\" in the list, GitHub #17: a cloud drive
     // mounted as a local disk) is not a volume of ours: its root and entries
@@ -1388,7 +1688,14 @@ void IndexService::run(std::stop_token stop, Pass pass)
                 m_rulesBefore = *snapshotRules; // the rules were edited while we were not running
             m_scopedVolumes = scopeFile ? std::move(scopeFile->scoped) : std::vector<std::wstring> {};
             // Chosen by older rules: walked until the disks are read again (GitHub #460).
-            m_linksKnown = scopeFile && scopeFile->links && scopeFile->linksCurrent;
+            // Rules v2 always indexed links to indexed disks; with followIndexedLinks
+            // now off (#532), those are a superset so we prune them once m_volumes is
+            // known without re-reading any MFT. Turning it on from false reads once.
+            const bool haveLinks = scopeFile && scopeFile->links && scopeFile->linksCurrent;
+            const bool savedIndexed = haveLinks && scopeFile->linksIndexed;
+            m_linksKnown = haveLinks && (savedIndexed || !m_options.followIndexedLinks);
+            m_linksIndexed = m_linksKnown ? m_options.followIndexedLinks : savedIndexed;
+            m_linksPruneOwed = haveLinks && savedIndexed && !m_options.followIndexedLinks;
             m_autoLinks = scopeFile && scopeFile->links ? std::move(*scopeFile->links) : std::vector<std::wstring> {};
         } else {
             m_content->restore({}, 0); // clears out segment files nothing refers to
@@ -1531,7 +1838,7 @@ void IndexService::run(std::stop_token stop, Pass pass)
             // GitHub #52: whole again, after it held its chosen folders only.
             const bool wasScoped = contains(scopedBefore, volumes[i].root);
             const bool walkNow = !known[i] || pass == Pass::Full || pass == Pass::Walked || timesMissing
-                || contains(rewalk, volumes[i].root) || wasScoped;
+                || contains(rewalk, volumes[i].root) || wasScoped || (linksOwed && pass != Pass::Startup);
             // A scope.json that does not go with the snapshot cannot tell
             // whether it held its chosen folders only (GitHub #52 review):
             // walked as after a startup rescan.
@@ -1590,6 +1897,19 @@ void IndexService::run(std::stop_token stop, Pass pass)
     }
     if (!m_volumesKnown.exchange(true))
         m_contentIndexer->wake();
+    bool pruneLinks = false;
+    {
+        std::lock_guard lock(m_journalMutex);
+        pruneLinks = std::exchange(m_linksPruneOwed, false) || (listChanged && !m_autoLinks.empty());
+    }
+    if (pruneLinks && !scope->set()) {
+        const bool removedUnwanted = pruneUnwantedAutoLinks();
+        const bool removedGone = pruneGoneAutoLinks({}, false);
+        if (removedUnwanted || removedGone) {
+            replaceScope();
+            scope = this->scope();
+        }
+    }
     if (listChanged)
         QMetaObject::invokeMethod(this, [this] { emit volumesChanged(); }, Qt::QueuedConnection);
     ensureWatcher(); // watch before walking so nothing slips through
@@ -2046,11 +2366,21 @@ bool IndexService::walkFolders(std::stop_token stop, FileIndex& index, const Cra
             const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
             State state = State::Ready;
             if (stats.listed == 0 && stats.failed > 0) {
-                // Not read at all: gone meanwhile (its entries go), or not for this account (they stay).
-                if (presenceOf(path) == Presence::Missing && driveLetterExists(volumeOf(path))) {
+                // Not read at all: gone meanwhile (its entries go), a dangling link
+                // (the link entry stays on its volume, its stale children go: #532),
+                // or not for this account (they stay).
+                const bool missing = presenceOf(path) == Presence::Missing;
+                const bool brokenLink = !missing && hasDirectoryLink(path) && linkTargetMissing(path);
+                if ((missing || brokenLink) && driveLetterExists(volumeOf(path))) {
                     auto lock = index.writeLock();
-                    if (const EntryId e = findFolder(index, path); e != kNoEntry)
-                        index.remove(e);
+                    if (const EntryId e = findFolder(index, path); e != kNoEntry) {
+                        if (missing) {
+                            index.remove(e);
+                        } else {
+                            while (index.entry(e).firstChild() != kNoEntry)
+                                index.remove(index.entry(e).firstChild());
+                        }
+                    }
                     state = State::NotFound;
                 } else {
                     state = State::Unreadable;
@@ -2390,6 +2720,7 @@ std::unique_ptr<IndexService::Followed> IndexService::follow(std::size_t volume)
     }
     auto f = std::make_unique<Followed>();
     f->volume = volume;
+    f->root = v.root;
     f->usn = position.usn;
     f->index = m_index.load();
     f->crawler = crawler();
@@ -2410,13 +2741,19 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
     if (!f.reader->finish(f.records, next))
         return false;
     std::vector<std::wstring> links;
+    std::vector<FsChange> targetChanges;
+    bool checkAutoLinks = false;
     {
         std::lock_guard lock(m_journalMutex); // keeps compaction out
         if (!f.records.empty()) {
-            f.applier->apply(f.records, stop);
+            const auto table = m_linkTable.load();
+            const bool watchTargets = table && table->hasJournalTargetsOn(f.root);
+            f.applier->apply(f.records, stop, watchTargets);
             m_replayed = true; // what the next start reads again by itself: saved once it is a lot (SaveDue.h)
             if (stop.stop_requested())
                 return true; // applied in part: the position stays, a replay redoes it
+            checkAutoLinks = std::ranges::any_of(m_autoLinks,
+                [&](const std::wstring& link) { return win32::equalsIgnoreCase(volumeOf(link), f.root); });
         }
         // A position is how far into the journal it is, in bytes: what the
         // file's positions are behind by, records left out counted.
@@ -2426,14 +2763,51 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
         if (f.volume < m_journals.size())
             m_journals[f.volume].usn = f.applier->safePosition(next);
         links = f.applier->takeLinks();
+        targetChanges = f.applier->takeChanges();
     }
+    // GitHub #532: mirror target-volume journal events into directory link
+    // aliases without opening any handle on the target directory.
+    if (!targetChanges.empty()) {
+        const auto table = m_linkTable.load();
+        const std::vector<LinkTarget> targets = table ? table->journalTargetsFor(f.root) : std::vector<LinkTarget> {};
+        TranslatedLinkChanges translated = translateLinkChanges(targetChanges, targets);
+        std::erase_if(translated.apply, [&](const FsChange& c) {
+            return c.kind == FsChange::Kind::Overflow || f.crawler->isExcludedPath(c.path);
+        });
+        if (!translated.apply.empty() || !translated.owed.empty()) {
+            std::lock_guard lock(m_journalMutex);
+            if (!translated.owed.empty()) {
+                for (const std::wstring& alias : translated.owed) {
+                    if (!contains(m_overflowed, alias))
+                        m_overflowed.push_back(alias);
+                }
+                QMetaObject::invokeMethod(this, [this] { resyncFoldersSoon(false); }, Qt::QueuedConnection);
+            }
+            if (!translated.apply.empty())
+                applyChanges(*f.index, translated.apply, *f.crawler, stop, {}, &links);
+        }
+    }
+    if (checkAutoLinks)
+        pruneGoneAutoLinks(f.root);
     // GitHub #350: a directory link made since, walked now if it is wanted.
     if (!links.empty() && !scope()->set())
         takeLinks(stop, {}, links, true);
     return true;
 }
 
-LinkCheck IndexService::checkLink(std::wstring_view link, const Crawler& crawler, std::span<const std::wstring> outer) const
+bool IndexService::underExplicitExtra(std::wstring_view link) const
+{
+    for (std::wstring_view extra : m_options.extraFolders) {
+        while (extra.size() > 2 && extra.back() == L'\\')
+            extra.remove_suffix(1);
+        if (extra.size() > 2 && isUnder(link, extra))
+            return true;
+    }
+    return false;
+}
+
+LinkCheck IndexService::checkLink(
+    std::wstring_view link, const Crawler& crawler, std::span<const std::wstring> outer, bool allowIndexedDisk) const
 {
     LinkCheck check;
     if (crawler.isExcludedPath(link)) {
@@ -2482,6 +2856,12 @@ LinkCheck IndexService::checkLink(std::wstring_view link, const Crawler& crawler
         check.verdict = LinkVerdict::Wanted; // a disk the index does not hold (removable, not chosen)
         return check;
     }
+    if (!allowIndexedDisk) {
+        // GitHub #532: default off so files already indexed at their real path
+        // are not duplicated under every junction/symlink alias.
+        check.verdict = LinkVerdict::DiskIndexed;
+        return check;
+    }
     // GitHub #364: a disk the index holds lists the target at its real path
     // only, so the link's path finds nothing: walked under it, as when its
     // folder is added by hand, unless it would only be noise. The names
@@ -2502,6 +2882,87 @@ LinkCheck IndexService::checkLink(std::wstring_view link, const Crawler& crawler
     return check;
 }
 
+bool IndexService::pruneUnwantedAutoLinks()
+{
+    std::vector<std::wstring> before;
+    {
+        std::lock_guard lock(m_journalMutex);
+        before = m_autoLinks;
+    }
+    if (before.empty()) {
+        std::lock_guard lock(m_journalMutex);
+        m_linksIndexed = m_options.followIndexedLinks;
+        return false;
+    }
+    const auto crawler = this->crawler();
+    std::vector<std::wstring> kept;
+    for (const std::wstring& link : before) {
+        std::vector<std::wstring> outer;
+        for (const auto* list : {&kept, &m_options.extraFolders})
+            std::ranges::copy_if(*list, std::back_inserter(outer), [&](const std::wstring& o) { return isUnder(link, o); });
+        const bool allowIndexed = m_options.followIndexedLinks || underExplicitExtra(link);
+        const LinkCheck check = checkLink(link, *crawler, outer, allowIndexed);
+        // Keep unreadable links whose drive is currently offline/unmounted;
+        // drop anything explicitly rejected by current rules or volume list.
+        const bool offlineUnreadable = check.verdict == LinkVerdict::Unreadable && !driveLetterExists(volumeOf(link));
+        if (check.verdict == LinkVerdict::Wanted || offlineUnreadable)
+            kept.push_back(link);
+    }
+    std::ranges::sort(kept);
+    std::lock_guard lock(m_journalMutex);
+    m_linksIndexed = m_options.followIndexedLinks;
+    if (kept == m_autoLinks)
+        return false;
+    m_autoLinks = std::move(kept);
+    m_dirty = true;
+    return true;
+}
+
+bool IndexService::pruneGoneAutoLinks(std::wstring_view root, bool updateWatcher)
+{
+    std::vector<std::wstring> before;
+    {
+        std::lock_guard lock(m_journalMutex);
+        before = m_autoLinks;
+    }
+    if (before.empty())
+        return false;
+    const auto index = m_index.load();
+    std::vector<std::wstring> gone;
+    {
+        const auto lock = index->readLock();
+        for (const std::wstring& link : before) {
+            if (!root.empty() && !win32::equalsIgnoreCase(volumeOf(link), root))
+                continue;
+            if (findFolder(*index, link) == kNoEntry)
+                gone.push_back(link);
+        }
+    }
+    if (gone.empty())
+        return false;
+    std::erase_if(gone, [&](const std::wstring& link) {
+        if (!driveLetterExists(volumeOf(link)))
+            return true; // drive offline: keep until it returns
+        return hasDirectoryLink(link);
+    });
+    if (gone.empty())
+        return false;
+    bool changed = false;
+    {
+        std::lock_guard lock(m_journalMutex);
+        const std::size_t erased = std::erase_if(
+            m_autoLinks, [&](const std::wstring& link) { return contains(gone, link); });
+        changed = erased > 0;
+        if (changed)
+            m_dirty = true;
+    }
+    if (changed && updateWatcher) {
+        replaceScope();
+        ensureWatcher();
+    }
+    return changed;
+}
+
 namespace {
 
 QString verdictName(LinkVerdict verdict)
@@ -2517,6 +2978,8 @@ QString verdictName(LinkVerdict verdict)
         return u"target-excluded"_s;
     case LinkVerdict::ShareIndexed:
         return u"share-indexed"_s;
+    case LinkVerdict::DiskIndexed:
+        return u"disk-indexed"_s;
     case LinkVerdict::SystemLink:
         return u"system-link"_s;
     case LinkVerdict::WholeDisk:
@@ -2590,9 +3053,10 @@ bool IndexService::takeLinks(
             continue;
         // The links it was met in, walking them (GitHub #460).
         std::vector<std::wstring> outer;
-        for (const auto* list : {&before, &wanted})
+        for (const auto* list : {&before, &wanted, &m_options.extraFolders})
             std::ranges::copy_if(*list, std::back_inserter(outer), [&](const std::wstring& o) { return isUnder(link, o); });
-        const LinkCheck check = checkLink(link, *crawler, outer);
+        const bool allowIndexed = m_options.followIndexedLinks || underExplicitExtra(link);
+        const LinkCheck check = checkLink(link, *crawler, outer, allowIndexed);
         const QString name = verdictName(check.verdict);
         counts.insert(name, counts.value(name).toInteger() + 1);
         if (described.size() < kMostDescribed)
@@ -2622,7 +3086,8 @@ bool IndexService::takeLinks(
     std::erase_if(next, [&](const std::wstring& link) {
         if (!onRead(link))
             return false;
-        if (std::ranges::none_of(kept, [&](const std::wstring& outer) { return isUnder(link, outer); }))
+        if (!underExplicitExtra(link)
+            && std::ranges::none_of(kept, [&](const std::wstring& outer) { return isUnder(link, outer); }))
             return true;
         const PathProbe probe = probePath(link);
         return !Crawler::isDirectoryLink(probe.attributes, probe.reparseTag);
@@ -2649,8 +3114,10 @@ bool IndexService::takeLinks(
     std::ranges::sort(next);
     {
         std::lock_guard lock(m_journalMutex);
-        if (!read.empty())
+        if (!read.empty()) {
             m_linksKnown = true;
+            m_linksIndexed = m_options.followIndexedLinks;
+        }
         if (next == m_autoLinks)
             return false;
         m_autoLinks = std::move(next);
@@ -2704,6 +3171,22 @@ void IndexService::recover(std::unique_ptr<Followed>& f, std::stop_token stop)
         m_journals[volume] = journal ? JournalPosition {journal->id, journal->nextUsn} : JournalPosition {};
     }
     contentUnsureOf(v.root); // changes the journal lost
+    // GitHub #532: aliases mirrored from this volume's journal may have missed
+    // changes while the journal wrapped; queue them to walk again.
+    if (const auto table = m_linkTable.load()) {
+        std::vector<std::wstring> affected;
+        for (const LinkTarget& lt : table->journalTargetsFor(v.root)) {
+            if (!contains(affected, lt.alias))
+                affected.push_back(lt.alias);
+        }
+        if (!affected.empty()) {
+            std::lock_guard lock(m_journalMutex);
+            for (std::wstring& alias : affected) {
+                if (!contains(m_verifyOwed, alias))
+                    m_verifyOwed.push_back(std::move(alias));
+            }
+        }
+    }
     if (!journal)
         ensureWatcher(); // walked and watched from now on
     if (!syncWithDisk(stop, {volume}) || !journal)
@@ -2771,68 +3254,180 @@ void IndexService::followJournals(
 void IndexService::ensureWatcher()
 {
     const auto chosen = scope();
+    const auto crawler = this->crawler();
+    const bool foldersOnly = this->foldersOnly(*chosen);
     std::vector<std::wstring> roots;
+    std::vector<std::wstring> walkedVolumes;
+    std::vector<std::wstring> journalVolumes;
+    std::vector<std::wstring> suspended;
     {
         std::lock_guard lock(m_journalMutex);
+        suspended = m_suspended;
         for (std::size_t i = 0; i < m_volumes.size(); ++i) {
-            if ((i >= m_journals.size() || m_journals[i].journalId == 0) && !contains(m_suspended, m_volumes[i].root))
+            if (contains(suspended, m_volumes[i].root))
+                continue;
+            if (i >= m_journals.size() || m_journals[i].journalId == 0) {
                 roots.push_back(m_volumes[i].root);
+                walkedVolumes.push_back(m_volumes[i].root);
+            } else {
+                journalVolumes.push_back(m_volumes[i].root);
+            }
         }
-    }
-    for (const std::wstring& path : chosen->all()) {
-        if (!hasDirectoryLink(path) || crawler()->isExcludedPath(path))
-            continue;
-        std::lock_guard lock(m_journalMutex);
-        if (diskHere(path) && !contains(roots, path))
-            roots.push_back(path); // watching a volume does not follow its junction targets
     }
     // GitHub #52: a volume walked for its chosen folders whose root cannot be
     // watched (this account may not list it, as some D:\ are set up): the
     // folders themselves in its place.
     std::vector<ChangeWatcher::Fallback> instead;
-    if (const auto scope = this->scope(); foldersOnly(*scope)) {
-        for (const std::wstring& root : roots) {
-            if (const std::vector<std::wstring>& chosen = scope->on(root); !chosen.empty())
-                instead.push_back({root, chosen});
+    if (foldersOnly) {
+        for (const std::wstring& root : walkedVolumes) {
+            if (const std::vector<std::wstring>& dirs = chosen->on(root); !dirs.empty())
+                instead.push_back({root, dirs});
         }
     }
-    if (!m_watcher) {
-        if (roots.empty())
-            return;
-        m_watcher = std::make_unique<ChangeWatcher>(
-            [this](std::vector<FsChange>&& changes) { onChanges(std::move(changes)); });
-    }
-    // Only when something changes, or is not watched (a root that may open
-    // now, a folder made since): the rest stay watched without a gap.
-    const std::vector<std::wstring> current = m_watcher->roots();
-    const auto covered = [&] {
-        for (const std::wstring& root : roots) {
-            if (contains(current, root))
-                continue;
-            const auto fallback = std::find_if(
-                instead.begin(), instead.end(), [&](const ChangeWatcher::Fallback& f) { return f.root == root; });
-            if (fallback == instead.end()
-                || !std::all_of(fallback->folders.begin(), fallback->folders.end(),
-                    [&](const std::wstring& d) { return contains(current, d); }))
-                return false;
-        }
-        return true;
+    const auto addFallback = [&](const std::wstring& root, const std::wstring& alias) {
+        const auto it = std::ranges::find_if(instead, [&](const ChangeWatcher::Fallback& f) {
+            return win32::equalsIgnoreCase(f.root, root);
+        });
+        if (it == instead.end())
+            instead.push_back({root, {alias}});
+        else if (!contains(it->folders, alias))
+            it->folders.push_back(alias);
     };
-    if (roots != m_watchRoots || instead != m_watchInstead || !covered()) {
-        m_watchRoots = roots;
-        m_watchInstead = instead;
-        m_watcher->setRoots(std::move(roots), std::move(instead));
+
+    // GitHub #532: follow directory links through their target's volume (its
+    // USN journal, or a watch on its volume root) rather than opening a handle
+    // on the target directory itself, which blocks renaming or deleting it and
+    // its ancestors. Fall back to watching the link directly only for UNC
+    // shares or when the target volume root cannot be opened.
+    auto table = std::make_shared<LinkWatchTable>();
+    for (const std::wstring& path : chosen->all()) {
+        if (!hasDirectoryLink(path) || crawler->isExcludedPath(path))
+            continue;
+        {
+            std::lock_guard lock(m_journalMutex);
+            if (!diskHere(path))
+                continue;
+        }
+        LinkTarget lt = resolveLinkTarget(path);
+        if (!lt.targetRoot.empty() && contains(suspended, lt.targetRoot))
+            continue; // target volume is being ejected or locked: hold no handle on it
+
+        const bool targetIsDrive = isDriveRoot(lt.targetRoot);
+        if (targetIsDrive && contains(journalVolumes, lt.targetRoot) && !crawler->isExcludedPath(lt.target)) {
+            table->byJournal.push_back(std::move(lt));
+            continue;
+        }
+        if (!lt.targetRoot.empty() && (!targetIsDrive || driveLetterExists(lt.targetRoot))) {
+            if (!contains(roots, lt.targetRoot))
+                roots.push_back(lt.targetRoot);
+            if (!contains(walkedVolumes, lt.targetRoot) && !contains(table->targetOnlyRoots, lt.targetRoot))
+                table->targetOnlyRoots.push_back(lt.targetRoot);
+            addFallback(lt.targetRoot, path);
+            table->byVolumeWatch.push_back(std::move(lt));
+            continue;
+        }
+        if (!contains(roots, path))
+            roots.push_back(path);
+        if (!contains(table->directAliases, path))
+            table->directAliases.push_back(path);
     }
 
+    // Publish before setRoots() so any early event on a newly opened target
+    // volume root is already recognized and translated; refine below if a root
+    // fell back to watching its link path directly.
+    m_linkTable.store(table);
+
+    if (m_watcher || !roots.empty()) {
+        if (!m_watcher) {
+            m_watcher = std::make_unique<ChangeWatcher>(
+                [this](std::vector<FsChange>&& changes) { onChanges(std::move(changes)); });
+        }
+        // Only when something changes, or is not watched (a root that may open
+        // now, a folder made since): the rest stay watched without a gap.
+        const std::vector<std::wstring> current = m_watcher->roots();
+        const auto covered = [&] {
+            for (const std::wstring& root : roots) {
+                if (contains(current, root))
+                    continue;
+                const auto fallback = std::find_if(
+                    instead.begin(), instead.end(), [&](const ChangeWatcher::Fallback& f) { return f.root == root; });
+                if (fallback == instead.end()
+                    || !std::all_of(fallback->folders.begin(), fallback->folders.end(),
+                        [&](const std::wstring& d) { return contains(current, d); }))
+                    return false;
+            }
+            return true;
+        };
+        if (roots != m_watchRoots || instead != m_watchInstead || !covered()) {
+            m_watchRoots = roots;
+            m_watchInstead = instead;
+            m_watcher->setRoots(std::move(roots), std::move(instead));
+        }
+    }
+
+    const std::vector<std::wstring> watched = m_watcher ? m_watcher->roots() : std::vector<std::wstring> {};
+    // If a target volume root could not be opened and fell back to watching
+    // the link path itself, treat its events as direct alias events instead of
+    // translating from target.
+    bool fellBack = false;
+    for (const LinkTarget& lt : table->byVolumeWatch) {
+        if (!contains(watched, lt.targetRoot) && contains(watched, lt.alias)) {
+            fellBack = true;
+            break;
+        }
+    }
+    if (fellBack) {
+        auto refined = std::make_shared<LinkWatchTable>(*table);
+        std::erase_if(refined->byVolumeWatch, [&](const LinkTarget& lt) {
+            if (!contains(watched, lt.targetRoot) && contains(watched, lt.alias)) {
+                if (!contains(refined->directAliases, lt.alias))
+                    refined->directAliases.push_back(lt.alias);
+                return true;
+            }
+            return false;
+        });
+        table = std::move(refined);
+        m_linkTable.store(table);
+    }
+
+    // Track unselected local drives watched for link targets so VolumeNotifier
+    // releases them on safe ejection or volume lock (#532).
+    std::vector<std::wstring> targetDrives;
+    for (const std::wstring& root : table->targetOnlyRoots) {
+        if (isDriveRoot(root) && contains(watched, root) && !contains(targetDrives, root))
+            targetDrives.push_back(root);
+    }
+    std::ranges::sort(targetDrives);
+    bool heldChanged = false;
+    {
+        std::lock_guard lock(m_journalMutex);
+        if (targetDrives != m_watchedTargetDrives) {
+            m_watchedTargetDrives = std::move(targetDrives);
+            heldChanged = true;
+        }
+    }
+    if (heldChanged)
+        QMetaObject::invokeMethod(this, [this] { emit volumesChanged(); }, Qt::QueuedConnection);
+
     // GitHub #52: which chosen folders are watched (through their volume's
-    // root, or by themselves).
-    const std::vector<std::wstring> watched = m_watcher->roots();
+    // root, target volume's journal/root, or by themselves).
     bool changed = false;
     {
         std::lock_guard lock(m_foldersMutex);
         for (FolderStatus& s : m_folderStatus) {
-            const bool watching = contains(m_watchRoots, s.path) ? contains(watched, s.path)
-                : contains(watched, volumeOf(s.path)) || contains(watched, s.path);
+            bool watching = false;
+            if (std::ranges::any_of(table->byJournal, [&](const LinkTarget& lt) { return win32::equalsIgnoreCase(lt.alias, s.path); })) {
+                watching = true;
+            } else if (const auto it = std::ranges::find_if(table->byVolumeWatch,
+                           [&](const LinkTarget& lt) { return win32::equalsIgnoreCase(lt.alias, s.path); });
+                       it != table->byVolumeWatch.end()) {
+                watching = contains(watched, it->targetRoot);
+            } else if (contains(table->directAliases, s.path)) {
+                watching = contains(watched, s.path);
+            } else {
+                watching = contains(m_watchRoots, s.path) ? contains(watched, s.path)
+                    : contains(watched, volumeOf(s.path)) || contains(watched, s.path);
+            }
             changed = changed || s.watching != watching;
             s.watching = watching;
         }
@@ -2846,27 +3441,64 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
     using Kind = FsChange::Kind;
     const auto crawler = this->crawler();
     const auto scope = this->scope();
+    const auto table = m_linkTable.load();
+    const auto stillThere = [](const std::wstring& path) { return presenceOf(path) == Presence::Folder; };
+
+    // GitHub #532: translate target-volume events into alias paths BEFORE
+    // isExcludedPath() and BEFORE dropping target-only volume roots (an
+    // explicit link may target an excluded folder or an unselected disk).
+    TranslatedLinkChanges translated;
+    if (table && !table->byVolumeWatch.empty())
+        translated = translateLinkChanges(changes, table->byVolumeWatch, stillThere);
+
+    if (table && !table->targetOnlyRoots.empty()) {
+        std::erase_if(changes, [&](const FsChange& c) {
+            if (table->isDirectPath(c.path))
+                return false;
+            return table->isTargetOnlyRoot(volumeOrGuidOf(c.path));
+        });
+    }
+
     bool overflow = false; // of a volume walked whole
     std::vector<std::wstring> owed; // GitHub #52: chosen folders to walk again in a moment
     bool lost = false; // ... some because their watcher lost events
     if (!foldersOnly(*scope)) {
-        overflow = std::any_of(changes.begin(), changes.end(), [](const FsChange& c) { return c.kind == Kind::Overflow; });
+        for (const FsChange& c : changes) {
+            if (c.kind != Kind::Overflow)
+                continue;
+            if (table && table->isDirectPath(c.path)) {
+                if (!contains(owed, c.path))
+                    owed.push_back(c.path);
+                lost = true;
+            } else {
+                overflow = true;
+            }
+        }
         if (scope->supplemental()) {
             const ScopedChanges extra = changesInScope(changes,
-                [&](std::wstring_view root) -> const std::vector<std::wstring>& { return scope->on(root); },
-                [](const std::wstring& path) { return presenceOf(path) == Presence::Folder; });
-            owed = extra.owed;
-            lost = extra.lost;
+                [&](std::wstring_view root) -> const std::vector<std::wstring>& { return scope->on(root); }, stillThere);
+            for (const std::wstring& f : extra.owed) {
+                if (!contains(owed, f))
+                    owed.push_back(f);
+            }
+            lost = lost || extra.lost;
         }
     } else {
         ScopedChanges scoped = changesInScope(
             std::move(changes), [&](std::wstring_view root) -> const std::vector<std::wstring>& { return scope->on(root); },
-            [](const std::wstring& path) { return presenceOf(path) == Presence::Folder; });
+            stillThere);
         changes = std::move(scoped.apply);
         owed = std::move(scoped.owed);
         lost = scoped.lost;
         overflow = scoped.wholeLost;
     }
+    for (FsChange& c : translated.apply)
+        changes.push_back(std::move(c));
+    for (std::wstring& f : translated.owed) {
+        if (!contains(owed, f))
+            owed.push_back(std::move(f));
+    }
+    lost = lost || translated.lost;
     std::erase_if(changes, [&](const FsChange& c) { return c.kind == Kind::Overflow || crawler->isExcludedPath(c.path); });
 
     std::unique_lock lock(m_journalMutex);
@@ -2895,15 +3527,33 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
         }
         return;
     }
+    bool autoLinkTouched = false;
+    if (!m_autoLinks.empty()) {
+        for (const FsChange& c : changes) {
+            if (c.kind != Kind::Removed && c.kind != Kind::RenamedFrom)
+                continue;
+            if (std::ranges::any_of(m_autoLinks, [&](const std::wstring& link) {
+                    return win32::equalsIgnoreCase(link, c.path) || isUnder(link, c.path);
+                })) {
+                autoLinkTouched = true;
+                break;
+            }
+        }
+    }
     std::vector<std::wstring> links; // made since, on a volume walked (GitHub #364)
     applyChanges(*m_index.load(), changes, *crawler, m_shutdown.get_token(), {}, &links);
     m_dirty = true;
-    if (links.empty() || scope->set())
+    const bool wakeForPrune = autoLinkTouched && !scope->set();
+    const bool wakeForLinks = !links.empty() && !scope->set();
+    if (!wakeForLinks && !wakeForPrune)
         return;
-    // Not here: walking them changes what is watched (ensureWatcher), which
-    // the worker's thread does. One following journals wakes for them; with
-    // none running, a pass is started that takes them (ranOut, followJournals).
-    m_linksMade.insert(m_linksMade.end(), std::make_move_iterator(links.begin()), std::make_move_iterator(links.end()));
+    // Not here: walking or pruning them changes what is watched (ensureWatcher),
+    // which the worker's thread does. One following journals wakes for them;
+    // with none running, a pass is started that takes them (ranOut, followJournals).
+    if (wakeForLinks)
+        m_linksMade.insert(m_linksMade.end(), std::make_move_iterator(links.begin()), std::make_move_iterator(links.end()));
+    if (wakeForPrune)
+        m_linksPruneOwed = true;
     lock.unlock();
     ::SetEvent(m_linksWake.get());
     QMetaObject::invokeMethod(this, [this] { walkOwedFolders(); }, Qt::QueuedConnection);
@@ -2912,12 +3562,34 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
 void IndexService::takeLinksMade(std::stop_token stop)
 {
     std::vector<std::wstring> links;
+    std::vector<std::wstring> verify;
+    bool prune = false;
     {
         std::lock_guard lock(m_journalMutex);
         links.swap(m_linksMade);
+        prune = std::exchange(m_linksPruneOwed, false);
+        verify = m_verifyOwed;
     }
+    if (prune && !scope()->set())
+        pruneGoneAutoLinks();
     if (!links.empty() && !scope()->set())
         takeLinks(stop, {}, links, true);
+    if (!verify.empty() && !stop.stop_requested()) {
+        const auto curScope = scope();
+        const auto curCrawler = crawler();
+        std::vector<std::wstring> roots;
+        for (const std::wstring& path : verify) {
+            if (std::wstring root(volumeOf(path)); !root.empty() && !contains(roots, root))
+                roots.push_back(std::move(root));
+        }
+        std::vector<std::wstring> folders = prepareScope(stop, *curScope, roots, *curCrawler, false);
+        std::vector<std::wstring> nested;
+        if (!stop.stop_requested() && walkFolders(stop, *m_index.load(), *curCrawler, std::move(folders), false, &nested)) {
+            ensureWatcher();
+            if (!nested.empty() && !curScope->set())
+                takeLinks(stop, {}, nested, true);
+        }
+    }
 }
 
 bool IndexService::saveSnapshot(bool wait)
@@ -3007,6 +3679,7 @@ IndexService::Save IndexService::writeSnapshot(const QString& path, std::vector<
             if (m_linksKnown || !m_autoLinks.empty()) {
                 scope.links = m_autoLinks;
                 scope.linksCurrent = m_linksKnown;
+                scope.linksIndexed = m_linksIndexed;
             }
         }
         scope.folders = folderStatuses();

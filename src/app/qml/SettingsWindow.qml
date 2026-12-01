@@ -4160,6 +4160,23 @@ Window {
                     ]
                 }
 
+                SettingRow { // GitHub #532
+                    id: followIndexedLinksRow
+                    shown: !window.editor.foldersInEffect
+                    title: qsTr("自动收录指向已索引磁盘的目录链接")
+                    description: qsTr("默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可")
+                    tip: qsTr("打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄")
+                    keywords: qsTr("链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse").split(";")
+
+                    ToggleSwitch {
+                        objectName: "followIndexedLinksToggle"
+                        dpr: window.dpr
+                        checked: window.editor.followIndexedLinks
+                        Accessible.name: qsTr("自动收录指向已索引磁盘的目录链接")
+                        onToggled: (on) => window.editor.followIndexedLinks = on
+                    }
+                }
+
                 SettingRow {
                     id: folderVerifyRow
                     sub: true

@@ -4150,6 +4150,14 @@ void SettingsEditor::setFolderVerifyHours(int hours)
     commit();
 }
 
+void SettingsEditor::setFollowIndexedLinks(bool on)
+{
+    if (on == m_settings.followIndexedLinks)
+        return;
+    m_settings.followIndexedLinks = on;
+    commit();
+}
+
 QVariantList SettingsEditor::folders() const
 {
     using State = IndexService::FolderStatus::State;
