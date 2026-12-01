@@ -33,14 +33,21 @@ public:
     // A malformed request (see valid) changes nothing. Empty releases.
     QJsonObject replace(const QString& owner, const QStringList& keys);
     void remove(const QString& owner);
+    // Temporarily release all held shortcuts (e.g. while recording a shortcut
+    // in settings), then re-register them on resume. Returns per-owner Windows
+    // error maps for any shortcut that could not be re-registered on resume.
+    std::map<QString, QJsonObject> setSuspended(bool suspended);
+    bool suspended() const { return m_suspended; }
 
 private:
     struct Key { QString owner, text, normalized; };
+    int allocateId();
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM w, LPARAM l);
     HWND m_window = nullptr;
     Pressed m_pressed;
     std::map<int, Key> m_keys;
     int m_nextId = 1;
+    bool m_suspended = false;
 };
 
 } // namespace ws

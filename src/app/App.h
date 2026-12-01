@@ -466,6 +466,7 @@ private:
     // (PluginSettings::setCommandHotkeyErrors). commandHotkey: one was
     // pressed: the launcher with the command's keyword typed, the words to
     // go after it; pressed again with that still there, it closes.
+    void applyPluginHotkeysSuspended();
     void applyCommandHotkeys();
     void commandHotkey(const QString& keys);
     // The settings' list of them (SettingsEditor::clipboardEntryHotkeys):

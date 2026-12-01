@@ -171,6 +171,54 @@ private slots:
         }
         QVERIFY(available(key));
     }
+
+    // Recording a shortcut in settings suspends held plugin hotkeys so the user
+    // can press them into the recorder, then resumes them cleanly (reporting
+    // any conflict that appeared while suspended).
+    void suspendAndResume()
+    {
+        const QString first = freeKey();
+        QVERIFY(!first.isEmpty());
+        int calls = 0;
+        PluginHotkeys registry([&](const QString&, const QString&) { ++calls; });
+        QVERIFY(registry.replace(u"topmost"_s, {first}).isEmpty());
+        QVERIFY(!available(first));
+        QVERIFY(!registry.suspended());
+
+        // Suspending frees the shortcut in Windows and ignores stale WM_HOTKEY.
+        QVERIFY(registry.setSuspended(true).empty());
+        QVERIFY(registry.suspended());
+        QVERIFY(available(first));
+        const HWND window = ::FindWindowExW(HWND_MESSAGE, nullptr, L"WinShun.PluginHotkeys", nullptr);
+        QVERIFY(window);
+        QVERIFY(::PostMessageW(window, WM_HOTKEY, 1, 0));
+        QCoreApplication::processEvents();
+        QCOMPARE(calls, 0);
+
+        // Resuming takes the shortcut back without error.
+        QVERIFY(registry.setSuspended(false).empty());
+        QVERIFY(!registry.suspended());
+        QVERIFY(!available(first));
+
+        // If another holder grabs the key while suspended, resume reports 1409.
+        QVERIFY(registry.setSuspended(true).empty());
+        UINT modifiers = 0, vk = 0;
+        ws::hotkeys::parse(first, &modifiers, &vk);
+        QVERIFY(::RegisterHotKey(nullptr, 0x7102, modifiers, vk));
+        const auto releaseOther = qScopeGuard([] { ::UnregisterHotKey(nullptr, 0x7102); });
+        const auto failed = registry.setSuspended(false);
+        QVERIFY(failed.contains(u"topmost"_s));
+        QCOMPARE(failed.at(u"topmost"_s).value(first).toInt(), int(ERROR_HOTKEY_ALREADY_REGISTERED));
+
+        // Replacing while suspended defers Windows registration until resume.
+        const QString second = freeKey();
+        QVERIFY(!second.isEmpty());
+        QVERIFY(registry.setSuspended(true).empty());
+        QVERIFY(registry.replace(u"topmost"_s, {second}).isEmpty());
+        QVERIFY(available(second));
+        QVERIFY(registry.setSuspended(false).empty());
+        QVERIFY(!available(second));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPluginHotkeys)

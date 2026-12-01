@@ -3564,6 +3564,18 @@ void App::applyEntryHotkeys()
         m_messages->showNotification(tr("剪贴板条目的快捷键不可用"), fresh.join(u'\n'));
 }
 
+void App::applyPluginHotkeysSuspended()
+{
+    if (!m_pluginKeyRelay)
+        return;
+    const bool recording = m_settingsEditor && m_settingsEditor->recordingHotkey();
+    const auto failed = m_pluginKeyRelay->setSuspended(recording);
+    for (const auto& [owner, errors] : failed) {
+        if (owner != kCommandKeysOwner)
+            setPluginHotkeyErrors(owner, errors);
+    }
+}
+
 void App::applyCommandHotkeys()
 {
     if (!m_pluginHost || !m_pluginKeyRelay)
@@ -4931,6 +4943,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyTaskbarHotkeys);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyFolderMenuHotkey);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyPastePlainHotkey);
+        connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyPluginHotkeysSuspended);
         connect(editor, &SettingsEditor::recordingHotkeyChanged, this, &App::applyCommandHotkeys);
         editor->plugins()->setCommandHotkeyErrors(m_commandHotkeyErrors);
         editor->plugins()->setSettingHotkeyErrors(m_settingHotkeyErrors);
