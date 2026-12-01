@@ -66,7 +66,7 @@
 | 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开：按类型、时间、大小、位置、名称筛选，常用条件可存成一点就用的快捷筛选，按列排序，大图浏览 |
 | 👀 | [预览](docs/使用说明.md#预览文件) | `Alt+P` 看图片、文档、PDF，展开搜索面板时在面板内并排预览 |
 | 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到；解压就用的便携软件也能加进来，应用可以起别名；可以加一个把应用排成图标网格的“应用”标签，还能切换已打开的窗口 |
-| 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览和单条快捷键 |
+| 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览、单条快捷键与自定义面板快捷键 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框；`Ctrl+G` 转到文件管理器正开着的文件夹 |
 | 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹，可一层层走进子文件夹；在文件列表里直接打字就搜 |
 | ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
@@ -105,7 +105,7 @@
 | [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
 | 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 
-想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，见 [插件文档](docs/plugins.md)。
+想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，并支持零依赖的主程序原生界面（`hostUi`），见 [插件文档](docs/plugins.md)。
 
 交给 AI 助手：`npx skills add LingCore/WinShun` 给 Claude Code、Codex、Cursor 这类助手装上 Win顺 的 Skill，一共三个：`winshun`（用 `ws` 命令搜文件、装插件）、`winshun-plugin-dev`（写插件）、`winshun-dev`（改 Win顺 本身）。装插件也可以让它来：`ws plugin search 翻译`、`ws plugin install winshun.translate`，要你点头的地方（插件要的权限等）Win顺 会弹窗问你，见 [命令行 ws](docs/使用说明.md#命令行-ws)。
 
@@ -202,6 +202,15 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.60.0**
+
+- 📄 **exFAT / FAT32 / ReFS 移动盘与遍历模式现均支持建立本机内容索引**并实时更新；📂 对话框搜索栏新增**「收藏」（`Alt+B`）与「最近」（`Alt+R`）快捷视图**，跳转目录即时置顶。
+- 📋 剪贴板支持**自定义面板与条目快捷键**（`Ctrl+T`、`F3` 等均可重设，#530）；⭐ 收藏夹新增**按搜索批量挑应用并支持便携软件**（#533）；📸 截图识别文字卡片支持**钉住、拖动和自动消失时长设置**（#531）。
+- 🔎 **任务栏搜索框支持 Windows 10（1809+）**；🧩 新增**插件零 SDK 原生界面（`hostUi`）**，以及插件启动失败一键重试与错误 5 诊断；🔴 托盘图标新增**更新红点提醒**。
+- 🔗 目录链接**不再占用目标文件夹**且默认跳过已索引磁盘的重复结果（#532）；⚙️ 设置页始终显示**实时索引服务状态与一键修复**，改进 WinToGo 与开机未就绪磁盘恢复；📌 窗口置顶 1.2.1、休息提醒 1.1.6 等官方插件同步更新。
+
+详见 [0.60.0 发布说明](docs/release-notes/v0.60.0.md)。
+
 **0.59.0**
 
 - 🔎 搜索框可以**限定文件夹、直接打开收藏**。展开面板后，`Alt+P` **在结果旁预览**。本地内容搜索可设置独立的文件夹范围。
@@ -222,15 +231,7 @@ winget install LingCore.WinShun
 - ⏸️ 建内容索引可以**暂停、下次接着读**，也可以设成**只在电脑空闲时建立**；🤖 **本地模型**多了几个可选的模型，能**在浏览器里和它对话、给别的软件当接口**；🌐 翻译、按意思找**一点就用上本地模型**，没填密钥也能离线翻译。
 - 🛡️ Program Files 或 C 盘的权限改过时也**能装上索引服务**（#424 #426 #504）；Win顺 自己的插件**不再一个个要你点同意**，截图与录屏也会自己更新了。
 
-详见 [0.57.0 发布说明](docs/release-notes/v0.57.0.md)。
-
-**0.56.0**
-
-- 📋 剪贴板可以换成**简洁样式**，像 Windows 自带的一样只显示内容；🔎 搜索框右下角 ⓘ 里**一点就看到搜索语法**，点例子直接填进去（#516）；💽 **什么都没找到时说哪个盘没收录**，还能当场搜一遍。
-- 🧩 **插件跟着 Win顺 一起更新**，正在用的插件趁你走开时换上新版；🛡️ Win顺 以管理员身份运行时，**长截图能自动滚动管理员程序、结束进程也能结束它们**（#517）；🧮 公式识别复制的公式在剪贴板历史里**显示成公式**（#514）。
-- 🛠️ **修复** 点一下就“未响应”；收藏的插件功能越开越多；长截图里的黑块（#519）；打码互相串（#521）。改善复制截图后另存为 BMP 的兼容性（#497）。
-
-详见 [0.56.0 发布说明](docs/release-notes/v0.56.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.57.0 发布说明](docs/release-notes/v0.57.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 ### 常见问题
@@ -349,7 +350,7 @@ No installer, or Scoop and WinGet? See [Download and install](#download-and-inst
 | 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it: filter by kind, date, size, folder and name, save your own quick filters, sort by column, large icons |
 | 👀 | [Preview](docs/features.en.md#file-search) | `Alt+P` shows pictures, documents and PDFs alongside results in the expanded panel |
 | 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages; portable programs you only unzipped too, and apps under names of your own; an optional Apps tab shows the apps as a grid of icons and switches to open windows |
-| 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews and per-entry shortcuts |
+| 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews, per-entry shortcuts and customizable panel shortcuts |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog; `Ctrl+G` jumps to the folder open in your file manager |
 | 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders and the folders inside them; type in a file list to search |
 | ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; sort them by name, date, type or size with a click; your own commands too, also in the right-click menu of files, key combinations pressed by a keyword, and plugins' functions |
@@ -388,7 +389,7 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
 | Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 
-Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++. See [docs/plugins.en.md](docs/plugins.en.md).
+Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++ plus zero-SDK host-rendered native UI (`hostUi`). See [docs/plugins.en.md](docs/plugins.en.md).
 
 Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's skills for Claude Code, Codex, Cursor and the like. There are three: `winshun` (search files and install plugins with the `ws` command), `winshun-plugin-dev` (write a plugin) and `winshun-dev` (work on WinShun itself). It can install plugins too: `ws plugin search translate`, `ws plugin install winshun.translate`; where your yes is needed (the permissions a plugin asks for), WinShun asks you in its own window.
 
@@ -485,6 +486,15 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.60.0**
+
+- 📄 **Local content indexing on exFAT / FAT32 / ReFS drives and walked folders** with live write updates; 📂 **Favorites (`Alt+B`) and Recent (`Alt+R`) quick views** in the dialog search bar with visited folders bubbling to the top.
+- 📋 **Customizable clipboard panel and item shortcuts** (`Ctrl+T`, `F3` and more, #530); ⭐ **searchable app picker and portable app favorites** with polished icon tiles (#533); 📸 **pin, drag and configure auto-hide** on the screenshot OCR result card (#531).
+- 🔎 **Taskbar search box on Windows 10 (1809+)**; 🧩 **zero-SDK host-rendered native plugin UI (`hostUi`)**, plus one-click plugin retry and Error 5 diagnostics; 🔴 **rollout-aware red update badge** on the tray icon.
+- 🔗 Directory links **no longer lock target folders** and skip duplicate indexed-drive aliases by default (#532); ⚙️ Settings always shows **live index service status and one-click recovery**, with improved WinToGo / boot volume recovery; 📌 Always on top 1.2.1, Break reminder 1.1.6 and other official plugins updated.
+
+See the [0.60.0 release notes](docs/release-notes/v0.60.0.md).
+
 **0.59.0**
 
 - 🔎 **Choose a folder or open favorites from the search box**. Press `Alt+P` in the expanded panel to preview a file **alongside the results**. Local text search can use its own set of folders.
@@ -505,15 +515,7 @@ See the [0.58.0 release notes](docs/release-notes/v0.58.0.md).
 - ⏸️ The content index can be **paused and picks up where it stopped**, or **built only while the PC is idle**; 🤖 **Local model** has more models to choose, and you can **chat with it in the browser or give its address to other programs**; 🌐 Translate and Search by meaning **use the local model in one click**, translating offline with no key.
 - 🛡️ The **index service installs** even where Program Files' or C:'s permissions were changed (#424 #426 #504); WinShun's own plugins **no longer ask one by one**, and Screenshot and recording updates by itself again.
 
-See the [0.57.0 release notes](docs/release-notes/v0.57.0.md).
-
-**0.56.0**
-
-- 📋 A **simple look** for the clipboard, showing only what was copied, as Windows' own does; 🔎 the **search syntax a click away** under ⓘ at the bottom right of the search box, examples that fill the box (#516); 💽 when nothing is found, **the disk that was not looked at is named** and can be searched on the spot.
-- 🧩 **Plugins update along with WinShun**, and a running one takes its new version while you are away; 🛡️ with WinShun run as administrator, **long screenshots auto-scroll and End process ends programs run as administrator** (#517); 🧮 formulas copied from formula recognition **look like formulas** in the clipboard history (#514).
-- 🛠️ **Fixed** freezing after a click, plugin favorites multiplying, black blocks in long screenshots (#519), and redactions changing each other (#521). Improved compatibility when saving a copied screenshot as BMP (#497).
-
-See the [0.56.0 release notes](docs/release-notes/v0.56.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.57.0 release notes](docs/release-notes/v0.57.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 ### FAQ
