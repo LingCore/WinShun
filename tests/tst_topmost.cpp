@@ -801,6 +801,17 @@ private slots:
             QCOMPARE(setPinned(target, false), Result::Done);
             QVERIFY(!pinned(target));
         }
+
+        // Pinning an owner window keeps its visible owned dialog in the same
+        // topmost band so dialogs are never buried behind their owner.
+        const HWND visibleOwner = fx.get("visibleOwner");
+        QVERIFY(visibleOwner);
+        QCOMPARE(setPinned(visibleOwner, true), Result::Done);
+        QVERIFY(pinned(visibleOwner));
+        QTRY_VERIFY(pinned(modelessOwned));
+        QCOMPARE(setPinned(visibleOwner, false), Result::Done);
+        QVERIFY(!pinned(visibleOwner));
+        QTRY_VERIFY(!pinned(modelessOwned));
     }
 
     // The switch: on, off, asked twice, owned windows, and a window that has gone.

@@ -121,6 +121,24 @@ std::string asciiClass(std::wstring_view cls)
     return out;
 }
 
+void syncOwnedTopmost(HWND owner, bool on)
+{
+    struct Ctx {
+        HWND owner;
+        bool on;
+    } ctx {owner, on};
+    ::EnumWindows(
+        [](HWND w, LPARAM lp) -> BOOL {
+            const auto* c = reinterpret_cast<const Ctx*>(lp);
+            if (w != c->owner && ::IsWindowVisible(w) && ::GetWindow(w, GW_OWNER) == c->owner && pinned(w) != c->on) {
+                ::SetWindowPos(w, c->on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+}
+
 } // namespace
 
 bool listed(const Facts& f) noexcept
@@ -344,32 +362,45 @@ Result setPinned(HWND hwnd, bool on)
         return Result::Done;
     const HWND insertAfter = on ? HWND_TOPMOST : HWND_NOTOPMOST;
     constexpr UINT kBaseFlags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
-    // Asked without waiting for its program (SWP_ASYNCWINDOWPOS): one that
-    // does not answer would hold this plugin up with it.
+    constexpr DWORD kOwnerRetryAfterMs = 100;
+    // First try without SWP_NOOWNERZORDER so visible owned dialogs travel with
+    // their owner. SWP_ASYNCWINDOWPOS avoids waiting on a hung program.
     if (!::SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, kBaseFlags)) {
         const DWORD err = ::GetLastError();
         if (!::IsWindow(hwnd))
             return Result::Gone;
         return (err == ERROR_ACCESS_DENIED || isElevatedWindow(hwnd)) ? Result::Elevated : Result::Refused;
     }
-    // Hidden windows below another window on a desktop with no topmost band
-    // (such as headless tests) can ignore Z-order promotion unless owner
-    // Z-ordering is bypassed; only do this while the window is not visible so
-    // visible owned dialogs always travel with their owner.
-    if (pinned(hwnd) != on && !::IsWindowVisible(hwnd))
-        ::SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, kBaseFlags | SWP_NOOWNERZORDER);
 
-    const ULONGLONG until = ::GetTickCount64() + kWait;
+    const ULONGLONG start = ::GetTickCount64();
+    const ULONGLONG until = start + kWait;
+    bool retriedNoOwner = false;
     while (pinned(hwnd) != on) {
         if (!::IsWindow(hwnd))
             return Result::Gone;
-        if (::GetTickCount64() >= until) {
+        const ULONGLONG now = ::GetTickCount64();
+        // On non-foreground windows with a hidden sibling/root above them in
+        // Z-order (seen on withdrawn-root Tk Toplevels, hidden-owner apps, and
+        // headless tests), win32k can return TRUE while silently ignoring the
+        // topmost change unless SWP_NOOWNERZORDER is set. Retry with it and
+        // then bring visible owned dialogs into the same band.
+        if (!retriedNoOwner && (!::IsWindowVisible(hwnd) || now - start >= kOwnerRetryAfterMs)) {
+            retriedNoOwner = true;
+            if (!::IsHungAppWindow(hwnd) && !isElevatedWindow(hwnd)) {
+                ::SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, kBaseFlags | SWP_NOOWNERZORDER);
+                if (pinned(hwnd) == on)
+                    break;
+            }
+        }
+        if (now >= until) {
             if (::IsHungAppWindow(hwnd))
                 return Result::Hung;
             return isElevatedWindow(hwnd) ? Result::Elevated : Result::Refused;
         }
         ::Sleep(5);
     }
+    if (retriedNoOwner && ::IsWindowVisible(hwnd))
+        syncOwnedTopmost(hwnd, on);
     return Result::Done;
 }
 
