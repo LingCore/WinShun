@@ -30,6 +30,8 @@ class FavoritesSettings : public QObject {
     // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QVariantList systemLocations READ systemLocations NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(int availableAppCount READ availableAppCount NOTIFY availableAppsChanged FINAL)
+    Q_PROPERTY(int favoriteAppCount READ favoriteAppCount NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged FINAL) // what came of the last add, import or export
     // GitHub #397: the column they are sorted by ("name", "modified", "type",
     // "size"; "" none, by hand), which way, and whether the order from
@@ -49,6 +51,8 @@ public:
 
     QVariantList items() const { return m_items; }
     QVariantList systemLocations() const;
+    int availableAppCount() const;
+    int favoriteAppCount() const;
     QString message() const { return m_message; }
     QString sort() const;
     bool sortDescending() const;
@@ -82,6 +86,11 @@ public:
     Q_INVOKABLE bool move(int from, int to);
     Q_INVOKABLE void addFolder(); // asks for it
     Q_INVOKABLE void addFile();
+    Q_INVOKABLE void addAppFile(); // asks for a program (.exe/.lnk/...) to keep as an app favorite
+    Q_INVOKABLE bool addAppProgram(const QString& path); // same without a dialog (also used in previews/tests)
+    Q_INVOKABLE QVariantList filterApps(const QString& query) const; // installed & portable apps for 添加应用
+    Q_INVOKABLE bool contains(const QString& path) const;
+    Q_INVOKABLE bool toggleApp(const QString& path); // adds or removes an app from the picker
     Q_INVOKABLE void addSystemLocation(const QString& key);
     Q_INVOKABLE void addPaths(const QVariantList& urls); // dropped on the page: "file:///D:/x" or paths
     Q_INVOKABLE void repick(int index); // one that is gone: where it is now
@@ -97,6 +106,7 @@ public:
 
 signals:
     void itemsChanged();
+    void availableAppsChanged();
     void messageChanged();
     void orderChanged();
     void commandIconReady(int request, const QString& icon, const QString& error);

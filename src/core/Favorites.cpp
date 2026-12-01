@@ -26,7 +26,7 @@ namespace ws {
 namespace {
 
 constexpr auto kFileFormat = "winshun-favorites";
-constexpr int kFileVersion = 5;
+constexpr int kFileVersion = 6;
 constexpr qint64 kMaxFile = 16 << 20;
 constexpr QStringView kPluginPrefix = u"winshun-plugin:"; // plugin::pluginPath's
 
@@ -67,11 +67,12 @@ std::optional<Favorite::Kind> kindNamed(const QString& name)
 }
 
 // Whether a path suits a kind: an app's and a place's are theirs alone.
+// A portable/program app (#505, #533) is kept by its absolute program path.
 bool fits(Favorite::Kind kind, const QString& path)
 {
     switch (kind) {
     case Favorite::Kind::App:
-        return isAppLaunchPath(path);
+        return isAppLaunchPath(path) || (QDir::isAbsolutePath(path) && isListedProgram(path));
     case Favorite::Kind::Place:
         return isPlacePath(path);
     case Favorite::Kind::Command:
@@ -81,6 +82,15 @@ bool fits(Favorite::Kind kind, const QString& path)
     default:
         return !isAppLaunchPath(path) && !isPlacePath(path) && !isWebPath(path) && !path.startsWith(u"winshun-");
     }
+}
+
+QString appStemName(const QString& path)
+{
+    const QString stem = QFileInfo(path).completeBaseName();
+    if (!stem.isEmpty())
+        return stem;
+    const QString name = path.mid(path.lastIndexOf(u'\\') + 1);
+    return name.isEmpty() ? path : name;
 }
 
 QString lastName(const QString& path)
@@ -174,6 +184,11 @@ SearchResult pluginFavoriteRow(const Favorite& favorite)
     return r;
 }
 
+bool Favorite::isPortableApp() const noexcept
+{
+    return kind == Kind::App && !isAppLaunchPath(path);
+}
+
 bool Favorite::pressesKeys() const noexcept
 {
     return kind == Kind::Command && keychord::isCommand(command);
@@ -256,14 +271,17 @@ std::optional<Favorite> favoriteOf(const SearchResult& row)
         f.icon = row.icon;
         f.silent = row.silent;
         f.runAsAdmin = row.runAsAdmin;
-    } else if (row.isPlace())
+    } else if (row.isPlace()) {
         f.kind = Favorite::Kind::Place;
-    else if (row.isApp())
+    } else if (row.isApp()) {
         f.kind = Favorite::Kind::App;
-    else if (row.isDir)
+        if (!isAppLaunchPath(f.path))
+            f.path = QDir::toNativeSeparators(f.path);
+    } else if (row.isDir) {
         f.kind = Favorite::Kind::Folder;
-    else
+    } else {
         f.kind = Favorite::Kind::File;
+    }
     if (!fits(f.kind, f.path))
         return std::nullopt;
     if (f.isFileOrFolder()) {
@@ -509,7 +527,7 @@ QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrde
             if (f.fileMenu) // as searchFiles: an older copy drops it and runs the command as before
                 entry.insert(u"fileMenu"_s, true);
             if (f.silent || f.runAsAdmin) { // version 4: an older copy would drop them on its next save
-                version = kFileVersion;
+                version = std::max(version, 4);
                 if (f.silent)
                     entry.insert(u"silent"_s, true);
                 if (f.runAsAdmin)
@@ -521,11 +539,13 @@ QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrde
             }
         }
         if (f.kind == Favorite::Kind::Plugin) { // version 5: an older copy would drop it on its next save
-            version = kFileVersion;
+            version = std::max(version, 5);
             entry.insert(u"item"_s, f.pluginItem);
             if (!f.pluginAction.isEmpty())
                 entry.insert(u"action"_s, f.pluginAction);
         }
+        if (f.isPortableApp()) // version 6: older copies reject non-shell:AppsFolder app paths
+            version = kFileVersion;
         list.append(entry);
     }
     QJsonObject file {
@@ -600,7 +620,7 @@ std::optional<FavoritesFile> readFavoritesFile(QByteArrayView json, bool* newer)
                 continue;
             }
         }
-        if (f.isFileOrFolder()) {
+        if (f.isFileOrFolder() || f.isPortableApp()) {
             f.path = QDir::toNativeSeparators(f.path);
             if (f.path.size() > 3 && f.path.endsWith(u'\\'))
                 f.path.chop(1);
@@ -611,7 +631,7 @@ std::optional<FavoritesFile> readFavoritesFile(QByteArrayView json, bool* newer)
         }
         f.name = entry.value(u"name"_s).toString().trimmed();
         if (f.name.isEmpty())
-            f.name = f.isFileOrFolder() ? lastName(f.path) : f.path;
+            f.name = f.isFileOrFolder() ? lastName(f.path) : f.isPortableApp() ? appStemName(f.path) : f.path;
         const QString keyword = entry.value(u"keyword"_s).toString().trimmed();
         if (isValidFavoriteKeyword(keyword) && typedFavoriteKeyword(result.favorites, keyword) < 0)
             f.keyword = keyword;
@@ -686,11 +706,15 @@ void Favorites::load()
 
 bool Favorites::insert(Favorite favorite, qsizetype at)
 {
+    if (favorite.isPortableApp())
+        favorite.path = QDir::toNativeSeparators(favorite.path);
     if (favorite.path.isEmpty() || contains(favorite.path))
         return false;
     if (favorite.name.isEmpty()) {
         if (favorite.isFileOrFolder())
             favorite.name = lastName(favorite.path);
+        else if (favorite.isPortableApp())
+            favorite.name = appStemName(favorite.path);
         else if (favorite.kind == Favorite::Kind::Plugin) // its title as the plugin gave it: the path says nothing
             favorite.name = favorite.pluginItem.value(u"title"_s).toString();
         else

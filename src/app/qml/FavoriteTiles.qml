@@ -18,6 +18,7 @@ Item {
     id: block
 
     required property Launcher launcher
+    property NameTip nameTip: null
     property real dpr: 1 // the window's, passed by the launcher (GitHub #111)
     // Where the block's top is in the window, for tiles on whole device pixels.
     property real viewY: 0
@@ -30,10 +31,12 @@ Item {
     signal menuRequested(int index, point globalPos, int modifiers)
     signal previewRequested(int index)
     signal hoverMoved(int index, point globalPos)
+    signal addRequested()
 
     // Tiles, icons and words on multiples of 4 logical pixels: whole device
-    // pixels at 125-200 % (as the 应用 grid's).
-    readonly property int tileHeight: 76
+    // pixels at 125-200 % (as the 应用 grid's). Taller at larger UI sizes so
+    // the caption never crowds the current tile's accent pill.
+    readonly property int tileHeight: [76, 76, 80, 84][Theme.metrics.level]
     readonly property int iconSize: 32
     readonly property int count: tiles.count
     readonly property int columns: Math.max(1, Math.floor((width - 32) / 88))
@@ -51,10 +54,18 @@ Item {
     property int dragFrom: -1
     property int dropAt: -1
     property point dragPoint // the held tile's top left, in the tiles' area
+    property point dragGrip // where inside the tile it was held
+    property point dragInArea: Qt.point(-1, -1) // latest pointer position inside `area`, for edge scrolling
     property int firstLine: 0 // scrolled by whole lines
     onLinesChanged: firstLine = Math.max(0, Math.min(firstLine, lines - shownLines))
+    onShownLinesChanged: firstLine = Math.max(0, Math.min(firstLine, Math.max(0, lines - shownLines)))
     onCurrentRowChanged: reveal(currentRow)
+    onFirstLineChanged: if (nameTip && nameTip.source && nameTip.source.parent === content) nameTip.dismiss()
 
+    function resetScroll() {
+        firstLine = 0
+        area.wheelRest = 0
+    }
     function reveal(index) { // its line in view
         if (index < 0 || index >= count)
             return
@@ -92,8 +103,8 @@ Item {
     }
     Text { // some on lines out of view: how many, and how to get to them
         objectName: "favoriteTilesMore"
-        anchors.right: parent.right
-        anchors.rightMargin: 20
+        anchors.right: addButton.left
+        anchors.rightMargin: 8
         height: Theme.labelRowHeight
         verticalAlignment: Text.AlignVCenter
         visible: block.outOfView > 0
@@ -101,6 +112,69 @@ Item {
         textFormat: Text.PlainText
         color: Theme.faint
         font.pixelSize: Theme.uiCaption
+    }
+    Item { // quick entry to Settings › 收藏夹 to add apps, files or folders
+        id: addButton
+        objectName: "favoriteTilesAddButton"
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        y: Theme.snap((Theme.labelRowHeight - height) / 2, block.dpr)
+        width: 24
+        height: Math.min(24, Theme.labelRowHeight)
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("添加或管理收藏")
+        Accessible.onPressAction: block.addRequested()
+
+        Hook {
+            id: addKey
+            anchors.fill: parent
+            part: Theme.keySurface
+            hovered: addArea.containsMouse
+            pressed: addArea.pressed
+            flat: true
+            corner: Theme.chipRadius
+            role: "toolbar"
+            dpr: block.dpr
+        }
+        Glyph {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: addKey.out("contentOffsetY", 0)
+            inkScale: addKey.out("contentScale", 1)
+            glyph: "ph:plus"
+            size: 14
+            color: addKey.out("foreground", addArea.containsMouse ? Theme.text : Theme.faint)
+        }
+        MouseArea {
+            id: addArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: block.addRequested()
+        }
+        HoverTip {
+            target: addArea.containsMouse ? addButton : null
+            dpr: block.dpr
+            text: qsTr("添加或管理收藏")
+        }
+    }
+
+    Timer { // while dragging a tile near the top or bottom edge, scroll one line at a time
+        id: dragScrollTimer
+        interval: 260
+        repeat: true
+        readonly property int direction: block.dragFrom < 0 || block.lines <= block.shownLines || block.dragInArea.y < 0 ? 0
+            : block.dragInArea.y < 24 && block.firstLine > 0 ? -1
+            : block.dragInArea.y > area.height - 24 && block.firstLine < block.lines - block.shownLines ? 1 : 0
+        running: direction !== 0
+        onTriggered: {
+            const nextLine = Math.max(0, Math.min(block.lines - block.shownLines, block.firstLine + direction))
+            if (nextLine === block.firstLine)
+                return
+            block.firstLine = nextLine
+            const contentY = block.dragInArea.y + block.firstLine * block.tileHeight
+            block.dragPoint = Qt.point(block.dragInArea.x - block.dragGrip.x, contentY - block.dragGrip.y)
+            block.dropAt = block.slotAt(block.dragInArea.x, contentY)
+        }
     }
 
     Item {
@@ -116,6 +190,8 @@ Item {
             enabled: block.lines > block.shownLines
             acceptedModifiers: Qt.NoModifier
             onWheel: (event) => {
+                if (block.nameTip)
+                    block.nameTip.dismiss()
                 area.wheelRest += event.angleDelta.y
                 const steps = area.wheelRest > 0 ? Math.floor(area.wheelRest / 120) : Math.ceil(area.wheelRest / 120)
                 if (steps === 0)
@@ -140,13 +216,45 @@ Item {
 
                     required property int index
                     required property string name
+                    required property string folder
                     required property string path
                     required property string icon
+                    required property string size
+                    required property string modifiedDate
+                    required property string favoriteKeyword
+                    required property bool isApp
+                    required property bool offline
                     required property bool missing
                     readonly property bool held: block.dragFrom === index
                     readonly property bool current: block.currentRow === index
                     readonly property bool picked: block.selectedCount > 0 && block.launcher.results.isSelected(index)
                     readonly property int slot: block.slotOf(index)
+                    readonly property bool wantsTip: tileArea.containsMouse && !tileArea.pressed && block.dragFrom < 0
+                    readonly property string tipFolder: favoriteKeyword.length > 0
+                        ? (folder.length > 0 ? folder + "  ·  " + qsTr("关键词 %1").arg(favoriteKeyword)
+                                             : qsTr("关键词 %1").arg(favoriteKeyword))
+                        : folder
+
+                    function dropTip() {
+                        if (block.nameTip && block.nameTip.source === tile)
+                            block.nameTip.dismiss()
+                    }
+                    function offerTip() {
+                        if (!block.nameTip)
+                            return
+                        if (!wantsTip) {
+                            block.nameTip.withdraw(tile)
+                            return
+                        }
+                        block.nameTip.offer(tile, tileLabel, {
+                            name: name, folder: tipFolder, path: path, size: size, modified: modifiedDate,
+                            onDisk: !isApp && !offline && !missing,
+                            at: tileArea.mapToGlobal(tileArea.mouseX, tileArea.mouseY)
+                        })
+                    }
+                    onWantsTipChanged: offerTip()
+                    onPathChanged: dropTip()
+                    Component.onDestruction: dropTip()
 
                     width: block.tileWidth
                     height: block.tileHeight
@@ -203,6 +311,7 @@ Item {
                         opacity: tile.missing ? 0.45 : 1
                     }
                     Text {
+                        id: tileLabel
                         x: 6
                         y: 48
                         width: parent.width - 12
@@ -211,6 +320,7 @@ Item {
                         textFormat: Text.PlainText
                         color: tile.missing ? Theme.faint : Theme.text
                         font.pixelSize: Theme.uiCaption
+                        font.preferTypoLineMetrics: true
                         elide: Text.ElideRight
                         maximumLineCount: 1
                     }
@@ -218,28 +328,40 @@ Item {
                         id: tileArea
                         anchors.fill: parent
                         hoverEnabled: true
+                        cursorShape: tile.held ? Qt.ClosedHandCursor : Qt.ArrowCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         pressAndHoldInterval: 350
-                        property point grip // where in the tile it was held
                         property bool wasHeld // the release ends a drag, it opens nothing
-                        onPressed: wasHeld = false
+                        onPressed: {
+                            tile.dropTip()
+                            wasHeld = false
+                        }
+                        onWheel: (wheel) => {
+                            tile.dropTip()
+                            wheel.accepted = false
+                        }
                         onPressAndHold: (mouse) => {
                             if (mouse.button !== Qt.LeftButton || block.count < 2)
                                 return
+                            tile.dropTip()
                             wasHeld = true
-                            grip = Qt.point(mouse.x, mouse.y)
+                            block.dragGrip = Qt.point(mouse.x, mouse.y)
+                            block.dragInArea = mapToItem(area, mouse.x, mouse.y)
                             block.dragPoint = Qt.point(tile.x, tile.y)
                             block.dropAt = tile.index
                             block.dragFrom = tile.index
                         }
                         onPositionChanged: (mouse) => {
                             if (!tile.held) {
-                                if (!pressed)
+                                if (!pressed) {
+                                    tile.offerTip()
                                     block.hoverMoved(tile.index, mapToGlobal(mouse.x, mouse.y))
+                                }
                                 return
                             }
+                            block.dragInArea = mapToItem(area, mouse.x, mouse.y)
                             const p = mapToItem(content, mouse.x, mouse.y)
-                            block.dragPoint = Qt.point(p.x - grip.x, p.y - grip.y)
+                            block.dragPoint = Qt.point(p.x - block.dragGrip.x, p.y - block.dragGrip.y)
                             block.dropAt = block.slotAt(p.x, p.y)
                         }
                         onReleased: {
@@ -249,12 +371,14 @@ Item {
                             const to = block.dropAt
                             block.dragFrom = -1
                             block.dropAt = -1
+                            block.dragInArea = Qt.point(-1, -1)
                             if (to >= 0 && to !== from)
                                 block.launcher.moveFavoriteTile(from, to)
                         }
                         onCanceled: {
                             block.dragFrom = -1
                             block.dropAt = -1
+                            block.dragInArea = Qt.point(-1, -1)
                         }
                         onClicked: (mouse) => {
                             if (wasHeld)

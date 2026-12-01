@@ -14,6 +14,7 @@ GridView {
     id: grid
 
     required property Launcher launcher
+    property NameTip nameTip: null
     property real dpr: 1 // the window's, passed by the launcher (GitHub #111)
     // Where the grid's top is in the window, for tiles on whole device pixels.
     property real viewY: 0
@@ -23,7 +24,7 @@ GridView {
 
     // Tiles, icons and words on multiples of 4 logical pixels: whole device
     // pixels at 125-200 % (as the row of apps over the taskbar).
-    readonly property int tileHeight: 96
+    readonly property int tileHeight: Theme.metrics.level >= 3 ? 104 : 96
     readonly property int iconSize: 40
     readonly property int columns: Math.max(1, Math.floor((width - 32) / 104))
     readonly property int tileWidth: Math.max(8, Math.floor((width - 32) / columns / 8) * 8)
@@ -66,6 +67,8 @@ GridView {
         target: null
         acceptedModifiers: Qt.NoModifier
         onWheel: (event) => {
+            if (grid.nameTip)
+                grid.nameTip.dismiss()
             grid.wheelRest += event.angleDelta.y
             const steps = grid.wheelRest > 0 ? Math.floor(grid.wheelRest / 120) : Math.ceil(grid.wheelRest / 120)
             if (steps === 0)
@@ -82,10 +85,33 @@ GridView {
 
         required property int index
         required property string name
+        required property string folder
+        required property string path
         required property string icon
         required property bool favorite
         required property bool windowResult
         readonly property bool current: GridView.isCurrentItem
+        readonly property bool wantsTip: tileArea.containsMouse && !tileArea.pressed && appLabel.truncated
+
+        function dropTip() {
+            if (grid.nameTip && grid.nameTip.source === tile)
+                grid.nameTip.dismiss()
+        }
+        function offerTip() {
+            if (!grid.nameTip)
+                return
+            if (!wantsTip) {
+                grid.nameTip.withdraw(tile)
+                return
+            }
+            grid.nameTip.offer(tile, appLabel, {
+                name: name, folder: folder, path: path, onDisk: false,
+                at: tileArea.mapToGlobal(tileArea.mouseX, tileArea.mouseY)
+            })
+        }
+        onWantsTipChanged: offerTip()
+        onPathChanged: dropTip()
+        Component.onDestruction: dropTip()
 
         width: grid.tileWidth
         height: grid.tileHeight
@@ -130,6 +156,7 @@ GridView {
             fillMode: Image.PreserveAspectFit
         }
         Text {
+            id: appLabel
             x: 6
             y: 58
             width: parent.width - 12
@@ -138,6 +165,7 @@ GridView {
             textFormat: Text.PlainText
             color: Theme.text
             font.pixelSize: Theme.uiCaption
+            font.preferTypoLineMetrics: true
             elide: Text.ElideRight
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -147,6 +175,9 @@ GridView {
             anchors.fill: parent
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: tile.dropTip()
+            onWheel: (wheel) => { tile.dropTip(); wheel.accepted = false }
+            onPositionChanged: if (!pressed) tile.offerTip()
             onClicked: (mouse) => {
                 if (mouse.button === Qt.RightButton)
                     grid.menuRequested(tile.index, mapToGlobal(mouse.x, mouse.y))

@@ -9,6 +9,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -490,7 +492,7 @@ private slots:
                                            "{'kind': 'file', 'path': ''},"
                                            "{'kind': 'shortcut', 'path': 'D:||x.lnk'},"
                                            "{'kind': 'file', 'path': 'shell:AppsFolder||x!App'},"
-                                           "{'kind': 'app', 'path': 'D:||x.exe'},"
+                                           "{'kind': 'app', 'path': 'D:||x.txt'},"
                                            "{'kind': 'file', 'path': 'D:||a.txt', 'keyword': 'GZ'},"
                                            "{'kind': 'file', 'path': 'D:||b.txt', 'keyword': 'a b'},"
                                            "{'kind': 'folder', 'path': 'E:||', 'keyword': 'e:'}"
@@ -515,7 +517,7 @@ private slots:
         QVERIFY(!newer);
         QVERIFY(!readFavoritesFile("{\"format\": \"something\", \"version\": 1, \"favorites\": []}", &newer));
         QVERIFY(!newer);
-        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 6, \"favorites\": []}", &newer));
+        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 7, \"favorites\": []}", &newer));
         QVERIFY(newer);
     }
 
@@ -1086,6 +1088,81 @@ private slots:
         unnamed.keyword.clear();
         QVERIFY(store.add(unnamed));
         QCOMPARE(store.items().constFirst().name, u"截图翻译"_s);
+    }
+
+    // Portable programs (#505, #533): kept as Kind::App with their file path
+    // and clean display name, written as version 6 only when present, and still
+    // runnable even after leaving portable folders.
+    void portableAppsKeptAsFavorites()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString exe = QDir::toNativeSeparators(dir.filePath(u"WindTerm.exe"_s));
+        QVERIFY(writeAll(exe, "MZ"));
+        AppInfo portable = programApp(exe);
+        QVERIFY(portable.portable);
+        portable.giveName(u"终端工具"_s);
+        const SearchResult row = appResult(portable);
+        QVERIFY(row.isApp());
+        QCOMPARE(row.path, exe);
+
+        const std::optional<Favorite> kept = favoriteOf(row);
+        QVERIFY(kept);
+        QCOMPARE(kept->kind, Favorite::Kind::App);
+        QCOMPARE(kept->path, exe);
+        QCOMPARE(kept->name, u"终端工具"_s);
+
+        // Non-program or relative paths are not accepted as Kind::App.
+        const QByteArray written = writeFavoritesFile({folder(u"D:\\工作"_s), *kept});
+        QVERIFY(written.contains("\"version\": 6"));
+        QVERIFY(!writeFavoritesFile({folder(u"D:\\工作"_s)}).contains("\"version\": 6"));
+        const auto loaded = readFavoritesFile(written);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->skipped, 0);
+        QCOMPARE(loaded->favorites, (FavoriteList {folder(u"D:\\工作"_s, u"工作"_s), *kept}));
+
+        // Forward slashes normalize to native separators; invalid app paths are skipped.
+        QString slashPath = exe;
+        slashPath.replace(u'\\', u'/');
+        QByteArray slashes = written;
+        slashes.replace(QJsonDocument(QJsonArray {exe}).toJson(QJsonDocument::Compact).mid(1, QJsonDocument(QJsonArray {exe}).toJson(QJsonDocument::Compact).size() - 2),
+            QJsonDocument(QJsonArray {slashPath}).toJson(QJsonDocument::Compact).mid(1, QJsonDocument(QJsonArray {slashPath}).toJson(QJsonDocument::Compact).size() - 2));
+        const auto fromSlashes = readFavoritesFile(slashes);
+        QVERIFY(fromSlashes);
+        QCOMPARE(fromSlashes->favorites.size(), 2);
+        QCOMPARE(fromSlashes->favorites[1].path, exe);
+
+        const QByteArray badJson = "{\"format\":\"winshun-favorites\",\"version\":6,\"favorites\":["
+                                   "{\"kind\":\"app\",\"path\":\"D:\\\\Docs\\\\notes.txt\",\"name\":\"notes\"},"
+                                   "{\"kind\":\"app\",\"path\":\"relative.exe\",\"name\":\"rel\"}]}";
+        const auto badLoaded = readFavoritesFile(badJson);
+        QVERIFY(badLoaded);
+        QCOMPARE(badLoaded->favorites.size(), 0);
+        QCOMPARE(badLoaded->skipped, 2);
+
+        // Store: case-insensitive deduplication and clean stem fallback when unnamed.
+        Favorites store(dir.filePath(u"favorites.json"_s));
+        Favorite unnamed {Favorite::Kind::App, exe, {}, u"wt"_s};
+        QVERIFY(store.add(unnamed));
+        QCOMPARE(store.items().constFirst().name, u"WindTerm"_s);
+        QVERIFY(store.contains(exe.toUpper()));
+        QVERIFY(!store.add(Favorite {Favorite::Kind::App, exe.toUpper(), u"dup"_s, {}}));
+
+        // SearchEngine: resolved through AppCatalog when listed, and still runnable if removed from portableFolders.
+        AppList catalog {portable};
+        const SearchResult listed = favoriteResult(*kept, &catalog, nullptr);
+        QVERIFY(listed.isApp() && !listed.missing && listed.favorite);
+        QCOMPARE(listed.path, exe);
+        QCOMPARE(listed.target, exe);
+        QCOMPARE(listed.name, u"终端工具"_s);
+
+        const AppList emptyCatalog;
+        const SearchResult standalone = favoriteResult(*kept, &emptyCatalog, nullptr);
+        QVERIFY(standalone.isApp() && !standalone.missing && standalone.favorite);
+        QCOMPARE(standalone.path, exe);
+        QCOMPARE(standalone.target, exe);
+        QVERIFY(standalone.elevatable);
+        QCOMPARE(standalone.name, u"终端工具"_s);
     }
 };
 

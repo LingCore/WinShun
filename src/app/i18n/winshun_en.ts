@@ -2873,12 +2873,20 @@
         <source>另有 %1 个，滚轮翻看</source>
         <translation>%1 more: scroll with the wheel</translation>
     </message>
+    <message>
+        <source>添加或管理收藏</source>
+        <translation>Add or manage favorites</translation>
+    </message>
+    <message>
+        <source>关键词 %1</source>
+        <translation>Keyword %1</translation>
+    </message>
 </context>
 <context>
     <name>FavoritesSection</name>
     <message>
-        <source>什么都不输入时，收藏排在最前；只输入关键词再按 Enter 就打开。在搜索结果上右键可以加入收藏，也可以把文件或文件夹拖到这里。</source>
-        <translation>Favorites come first when nothing is typed. Type a keyword and press Enter to open it. Right-click a search result to add it, or drop files and folders here.</translation>
+        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令和系统位置，也可以把文件或文件夹拖到这里。</source>
+        <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands and system locations, or drop files and folders here.</translation>
     </message>
     <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·）。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
@@ -2957,16 +2965,12 @@
         <translation>Favorites in the search bar</translation>
     </message>
     <message>
-        <source>不输入时以%1显示 · 选中收藏文件夹按 Tab %2</source>
-        <translation>Shown as %1 when empty · Tab on a favorite folder: %2</translation>
+        <source>不输入时以图标平铺显示（最多 %1 行）· 选中收藏文件夹按 Tab %2</source>
+        <translation>Shown as icon tiles when empty (up to %1 lines) · Tab on a favorite folder: %2</translation>
     </message>
     <message>
-        <source>图标样式</source>
-        <translation>icons</translation>
-    </message>
-    <message>
-        <source>列表样式</source>
-        <translation>list</translation>
+        <source>不输入时以列表显示（可切换为图标平铺）· 选中收藏文件夹按 Tab %1</source>
+        <translation>Shown as a list when empty (can switch to icon tiles) · Tab on a favorite folder: %1</translation>
     </message>
     <message>
         <source>进入文件夹</source>
@@ -2977,8 +2981,8 @@
         <translation>switch scope</translation>
     </message>
     <message>
-        <source>不输入时不显示收藏；仍可用名称或关键词搜到</source>
-        <translation>Hidden when empty; still searchable by name or keyword</translation>
+        <source>不输入时不显示收藏（开启后可切换为列表或图标平铺）；仍可用名称或关键词搜到</source>
+        <translation>Hidden when empty (can show as a list or icon tiles once enabled); still searchable by name or keyword</translation>
     </message>
     <message>
         <source>结果列表 › 显示与预览</source>
@@ -3009,12 +3013,56 @@
         <translation>Add file</translation>
     </message>
     <message>
+        <source>添加应用</source>
+        <translation>Add app</translation>
+    </message>
+    <message>
+        <source>按名称、拼音或缩写筛选应用</source>
+        <translation>Filter apps by name, pinyin or abbreviation</translation>
+    </message>
+    <message>
+        <source>选择程序…</source>
+        <translation>Choose program…</translation>
+    </message>
+    <message>
+        <source>找到 %1 个应用，收藏夹已有 %2 个应用；点击加入或移出</source>
+        <translation>%1 matching apps · %2 apps in favorites; click to add or remove</translation>
+    </message>
+    <message>
+        <source>共 %1 个应用，收藏夹已有 %2 个应用；点击加入或移出</source>
+        <translation>%1 apps · %2 apps in favorites; click to add or remove</translation>
+    </message>
+    <message>
+        <source>没有匹配的应用；绿色软件可点右上角“选择程序…”添加</source>
+        <translation>No matching apps; click “Choose program…” above for portable programs</translation>
+    </message>
+    <message>
+        <source>正在读取应用列表…</source>
+        <translation>Loading apps…</translation>
+    </message>
+    <message>
+        <source>已收藏</source>
+        <translation>Favorited</translation>
+    </message>
+    <message>
+        <source>添加</source>
+        <translation>Add</translation>
+    </message>
+    <message>
+        <source>从收藏夹移除 %1</source>
+        <translation>Remove %1 from favorites</translation>
+    </message>
+    <message>
+        <source>将 %1 加入收藏夹</source>
+        <translation>Add %1 to favorites</translation>
+    </message>
+    <message>
         <source>重新选择</source>
         <translation>Choose again</translation>
     </message>
     <message>
-        <source>在搜索结果上右键“加入收藏夹”，或点“添加文件夹”，或把文件、文件夹拖到这里</source>
-        <translation>Right-click a search result → Add to favorites, click “Add folder”, or drop files and folders here</translation>
+        <source>在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里</source>
+        <translation>Right-click a search result → Add to favorites, click “Add app” or “Add folder”, or drop files and folders here</translation>
     </message>
     <message>
         <source>拖文件时按 ` 键，弹出收藏圆盘</source>
@@ -14695,6 +14743,38 @@ Content index: %5</translation>
     <message>
         <source>应用</source>
         <translation>App</translation>
+    </message>
+    <message>
+        <source>应用 · %1</source>
+        <translation>App · %1</translation>
+    </message>
+    <message>
+        <source>Microsoft Store 或 Windows 自带的应用</source>
+        <translation>Microsoft Store or Windows app</translation>
+    </message>
+    <message>
+        <source>开始菜单里的应用</source>
+        <translation>Start menu app</translation>
+    </message>
+    <message>
+        <source>已把“%1”加入收藏夹</source>
+        <translation>Added “%1” to favorites</translation>
+    </message>
+    <message>
+        <source>已从收藏夹移除“%1”</source>
+        <translation>Removed “%1” from favorites</translation>
+    </message>
+    <message>
+        <source>选择要收藏的程序</source>
+        <translation>Choose a program to add to favorites</translation>
+    </message>
+    <message>
+        <source>程序和快捷方式</source>
+        <translation>Programs and shortcuts</translation>
+    </message>
+    <message>
+        <source>请选择 .exe、.lnk、.bat、.cmd 或 .com 程序文件</source>
+        <translation>Choose a .exe, .lnk, .bat, .cmd or .com program</translation>
     </message>
     <message>
         <source>系统</source>

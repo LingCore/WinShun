@@ -833,8 +833,12 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
                 break;
             case Favorite::Kind::App: {
                 const AppInfo* app = apps ? findApp(*apps, f.path) : nullptr;
-                const bool packaged = app && (app->kind == AppKind::Store || app->kind == AppKind::System || app->kind == AppKind::Package);
-                icon = FileIconProvider::appIconUrl(appIdOf(f.path), packaged, dark);
+                if (f.isPortableApp()) {
+                    icon = FileIconProvider::iconUrl(f.path, false);
+                } else {
+                    const bool packaged = app && (app->kind == AppKind::Store || app->kind == AppKind::System || app->kind == AppKind::Package);
+                    icon = FileIconProvider::appIconUrl(appIdOf(f.path), packaged, dark);
+                }
                 break;
             }
             case Favorite::Kind::Place:

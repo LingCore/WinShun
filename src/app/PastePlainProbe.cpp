@@ -1614,17 +1614,21 @@ bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output)
     app.showLauncher(QString());
     QQuickItem* tiles = nullptr;
     QQuickItem* more = nullptr;
+    QQuickItem* addButton = nullptr;
     const bool up = waitFor([&] {
         tiles = window ? window->findChild<QQuickItem*>(u"favoriteTiles"_s) : nullptr; // a Window root: its items are its children
         more = tiles ? tiles->findChild<QQuickItem*>(u"favoriteTilesMore"_s) : nullptr;
-        return window && window->isVisible() && tiles && more && tiles->property("count").toInt() == kTileFavorites;
+        addButton = tiles ? tiles->findChild<QQuickItem*>(u"favoriteTilesAddButton"_s) : nullptr;
+        return window && window->isVisible() && tiles && more && addButton && tiles->property("count").toInt() == kTileFavorites;
     }, 8000);
     report.insert(u"window_shown"_s, window && window->isVisible());
     report.insert(u"tiles_found"_s, tiles != nullptr);
     report.insert(u"caption_found"_s, more != nullptr);
+    report.insert(u"add_button_found"_s, addButton != nullptr && addButton->isVisible());
     report.insert(u"tile_rows"_s, launcher.tileRows());
     report.insert(u"tiles_count"_s, tiles ? tiles->property("count").toInt() : -1);
     check(up, "the launcher did not show the favorites as tiles");
+    check(addButton && addButton->isVisible(), "the favorite tiles header add button is missing");
     const auto state = [&](const QString& name) {
         pump(400); // the window settles at its new height
         const QRect work = window->screen() ? window->screen()->availableGeometry() : QRect();
@@ -1662,6 +1666,15 @@ bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output)
         const QJsonObject three = state(u"low3"_s);
         check(three[u"shown_lines"_s].toInt() == std::min(3, ten[u"max_lines"_s].toInt()),
             "three lines asked for: not the fewer of three and the room's");
+
+        // With NoStartList (no recent rows below), the tiles get the freed vertical room.
+        launcher.setFavoriteTileLines(10);
+        launcher.setStartList(Launcher::NoStartList);
+        const QJsonObject noStart = state(u"low_nostart"_s);
+        check(noStart[u"max_lines"_s].toInt() >= ten[u"max_lines"_s].toInt(),
+            "NoStartList did not reclaim room for favorite tiles");
+        check(noStart[u"work_bottom"_s].toInt() > 0 && noStart[u"window_bottom"_s].toInt() <= noStart[u"work_bottom"_s].toInt(),
+            "NoStartList favorite tiles ran past the bottom of the screen");
     }
     if (ok && !low) {
         const QJsonObject three = state(u"lines3"_s);
@@ -1699,6 +1712,17 @@ bool checkFavoriteTiles(App& app, const QStringList& args, const QDir& output)
             "scrolled a line, the caption does not count the first line's");
         check(downMany == lines - 3, "the wheel does not stop at the last line");
         check(backUp == 0, "the wheel up does not go back to the first line");
+
+        // Scroll down, hide, and reopen: scroll resets to top so tile 0 is in view.
+        check(wheel(1) == 1, "could not scroll down before reopen");
+        app.hideLauncher();
+        pump(150);
+        app.showLauncher(QString());
+        const bool reopened = waitFor([&] { return window && window->isVisible(); }, 3000);
+        pump(200);
+        const int afterReopen = tiles->property("firstLine").toInt();
+        report.insert(u"first_line_after_reopen"_s, afterReopen);
+        check(reopened && afterReopen == 0, "reopening the launcher did not reset favorite tiles scroll");
 
         launcher.setFavoriteTileLines(10);
         const QJsonObject ten = state(u"lines10"_s);

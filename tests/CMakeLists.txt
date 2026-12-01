@@ -169,6 +169,13 @@ add_test(NAME tst_favoriteslocations_scaled COMMAND $<TARGET_FILE:WinShun>
     --renderer d3d11 --scale 1.75 --dark --english)
 set_tests_properties(tst_favoriteslocations tst_favoriteslocations_scaled PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+add_test(NAME tst_favoriteappspicker COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/favorite-apps-picker" --favorite-apps-picker --renderer d3d11)
+add_test(NAME tst_favoriteappspicker_scaled COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/favorite-apps-picker-scaled" --favorite-apps-picker
+    --renderer d3d11 --scale 1.75 --dark --english)
+set_tests_properties(tst_favoriteappspicker tst_favoriteappspicker_scaled PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 add_test(NAME tst_searchfavoritesmenu COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/search-favorites-menu" --search-favorites-menu --renderer d3d11)
 add_test(NAME tst_searchfavoritesmenu_scaled COMMAND $<TARGET_FILE:WinShun>

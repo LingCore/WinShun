@@ -4676,6 +4676,141 @@ int runSettings(const QStringList& args)
         return finish(window, okay);
     }
 
+    if (args.contains(u"--favorite-apps-picker"_s)) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(favoritesPage)), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 3);
+        const QString portableExe = QDir::toNativeSeparators(favoritesDir.filePath(u"WindTerm.exe"_s));
+        const QString extraExe = QDir::toNativeSeparators(favoritesDir.filePath(u"QuickNote.exe"_s));
+        const QString plainTxt = QDir::toNativeSeparators(favoritesDir.filePath(u"notes.txt"_s));
+        for (const QString& p : {portableExe, extraExe, plainTxt}) {
+            QFile f(p);
+            if (!f.open(QIODevice::WriteOnly) || f.write("MZ") != 2) {
+                qWarning("preview: could not seed program fixture %ls", qUtf16Printable(p));
+                return finish(window, false);
+            }
+        }
+        AppCatalog apps;
+        auto list = std::make_shared<AppList>();
+        AppInfo vscode;
+        vscode.name = u"Visual Studio Code"_s;
+        vscode.id = u"Microsoft.VSCode"_s;
+        vscode.target = u"C:\\Program Files\\Microsoft VS Code\\Code.exe"_s;
+        vscode.kind = AppKind::Desktop;
+        vscode.elevatable = true;
+        vscode.prepare();
+        list->push_back(vscode);
+
+        AppInfo calc;
+        calc.name = u"计算器"_s;
+        calc.id = u"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"_s;
+        calc.kind = AppKind::Store;
+        calc.prepare();
+        list->push_back(calc);
+
+        AppInfo portableApp = programApp(portableExe);
+        portableApp.giveName(u"终端工具"_s);
+        list->push_back(portableApp);
+
+        AppInfo aux;
+        aux.name = u"Uninstall Example"_s;
+        aux.id = u"Example.Uninstall"_s;
+        aux.auxiliary = true;
+        aux.prepare();
+        list->push_back(aux);
+        apps.setApps(list);
+        editor->favorites()->setCatalogs(&apps, nullptr);
+        settle(window, 3);
+
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        const auto click = [&](const QString& name) {
+            auto* button = named(name);
+            return button && button->isVisible() && button->isEnabled() && QMetaObject::invokeMethod(button, "clicked");
+        };
+        bool okay = true;
+        const auto check = [&](bool condition, const char* problem) {
+            if (!condition)
+                qWarning("preview: favorite apps picker: %s", problem);
+            return condition;
+        };
+        const qsizetype before = favorites.items().size();
+        const QString toggle = u"addFavoriteApps"_s;
+        okay = check(editor->favorites()->availableAppCount() == 3, "auxiliary apps should be excluded from count") && okay;
+        okay = check(click(toggle), "could not open the app picker") && okay;
+        settle(window, 4);
+        auto* picker = named(u"favoriteAppPicker"_s);
+        okay = check(picker && picker->isVisible(), "app picker did not open") && okay;
+        if (picker) {
+            const QRectF rect = picker->mapRectToScene(QRectF(QPointF(), picker->size()));
+            okay = check(rect.top() >= 0 && rect.bottom() <= window->height(), "app picker did not scroll into view") && okay;
+        }
+        okay = saveGrab(window, out.filePath(u"favorite-apps-picker.png"_s)) && okay;
+
+        // Filter by pinyin ("jsq" -> 计算器) and add it.
+        auto* filter = named(u"favoriteAppFilter"_s);
+        okay = check(filter != nullptr, "filter box missing") && okay;
+        if (filter) {
+            filter->setProperty("text", u"jsq"_s);
+            settle(window, 3);
+            const QVariantList filtered = editor->favorites()->filterApps(u"jsq"_s);
+            okay = check(filtered.size() == 1 && filtered.first().toMap().value(u"path"_s).toString() == calc.launchPath(),
+                "pinyin filter did not narrow to Calculator") && okay;
+            okay = check(click(u"favoriteAppToggle-0"_s), "could not add filtered app") && okay;
+            settle(window, 3);
+            const qsizetype at = favorites.indexOf(calc.launchPath());
+            okay = check(at >= 0 && favorites.items()[at].kind == Favorite::Kind::App,
+                "Store app was not added as Favorite::Kind::App") && okay;
+            filter->setProperty("text", QString());
+            settle(window, 3);
+        }
+
+        // Toggle portable app and verify it is kept as Kind::App with file path and repickable metadata.
+        okay = check(editor->favorites()->toggleApp(portableApp.launchPath()), "could not add portable app") && okay;
+        settle(window, 3);
+        const qsizetype portAt = favorites.indexOf(portableApp.launchPath());
+        okay = check(portAt >= 0 && favorites.items()[portAt].isPortableApp(),
+            "portable app was not saved as portable Kind::App") && okay;
+        okay = check(editor->favorites()->addAppProgram(extraExe), "could not add standalone exe as app") && okay;
+        okay = check(!editor->favorites()->addAppProgram(plainTxt), "non-program file was accepted as app") && okay;
+        settle(window, 3);
+        okay = check(favorites.items().size() == before + 3, "unexpected favorites count after adding apps") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-apps-picker-added.png"_s)) && okay;
+
+        // Reload from disk and confirm FolderMenu lists installed and portable apps under its apps filter.
+        {
+            Favorites reloaded(favoritesDir.filePath(u"favorites.json"_s));
+            reloaded.load();
+            okay = check(reloaded.indexOf(calc.launchPath()) >= 0 && reloaded.indexOf(portableApp.launchPath()) >= 0
+                    && reloaded.indexOf(extraExe) >= 0,
+                "reloaded favorites lost added apps") && okay;
+            FolderMenu menu(nullptr, &reloaded);
+            menu.setCatalogs(&apps, nullptr);
+            menu.setGroups(true, false, false);
+            menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+            menu.previewMenu();
+            const auto hasText = [&](const QString& text) {
+                return std::ranges::any_of(menu.entries(), [&](const QVariant& v) {
+                    return v.toMap().value(u"text"_s).toString() == text;
+                });
+            };
+            okay = check(hasText(u"计算器"_s) && hasText(u"终端工具"_s) && hasText(u"QuickNote"_s),
+                "folder menu did not list added installed and portable apps") && okay;
+            menu.setFavoriteKinds({true, true, false, true, true}); // apps off
+            menu.previewMenu();
+            okay = check(!hasText(u"计算器"_s) && !hasText(u"终端工具"_s) && !hasText(u"QuickNote"_s),
+                "folder menu did not filter portable apps under apps kind") && okay;
+        }
+
+        // Toggle off removes cleanly.
+        okay = check(!editor->favorites()->toggleApp(portableApp.launchPath()), "second toggle did not remove portable app") && okay;
+        settle(window, 3);
+        okay = check(favorites.indexOf(portableApp.launchPath()) < 0, "portable app still present after toggle off") && okay;
+        okay = check(click(toggle), "could not close app picker") && okay;
+        settle(window, 2);
+        say(u"favorite apps picker: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
     // Every page, every tab: the window as tall as the page, so the
     // picture has all of it.
     bool saved = true;

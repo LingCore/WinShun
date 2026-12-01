@@ -2872,11 +2872,11 @@ void Launcher::showApps()
             QHash<QString, std::size_t> byPath;
             byPath.reserve(static_cast<qsizetype>(apps->size()));
             for (std::size_t i = 0; i < apps->size(); ++i)
-                byPath.insert((*apps)[i].launchPath(), i);
+                byPath.insert(pathtext::pathKey((*apps)[i].launchPath()), i);
             for (const Favorite& f : m_favorites->items()) {
                 if (f.kind != Favorite::Kind::App)
                     continue;
-                if (const auto it = byPath.constFind(f.path); it != byPath.cend())
+                if (const auto it = byPath.constFind(pathtext::pathKey(f.path)); it != byPath.cend())
                     favorites.push_back(*it);
             }
         }
@@ -5892,6 +5892,11 @@ bool Launcher::clearContentWords()
 }
 
 void Launcher::editFolderChips()
+{
+    emit favoriteSettingsRequested(QString());
+}
+
+void Launcher::openFavoritesSettings()
 {
     emit favoriteSettingsRequested(QString());
 }

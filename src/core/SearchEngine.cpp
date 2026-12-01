@@ -1346,6 +1346,8 @@ SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceL
     case Favorite::Kind::App:
         if (const AppInfo* app = apps ? findApp(*apps, f.path) : nullptr)
             r = fromApp(*app, false);
+        else if (f.isPortableApp())
+            r = {.path = f.path, .app = AppKind::Desktop, .elevatable = true, .target = f.path};
         else
             r = {.path = f.path, .missing = true, .app = AppKind::Desktop};
         break;

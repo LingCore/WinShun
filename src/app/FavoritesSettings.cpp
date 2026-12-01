@@ -5,6 +5,7 @@
 #include "AppCatalog.h"
 #include "FileIconProvider.h"
 #include "KeyChord.h"
+#include "NameSearch.h"
 #include "SiteIconImage.h"
 #include "SvgIcon.h"
 #include "SettingsEditor.h"
@@ -13,8 +14,9 @@
 #include "Unc.h"
 #include "platform/Shell.h"
 
-#include <QCoreApplication>
 #include <QBuffer>
+#include <QCollator>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -85,11 +87,24 @@ QString keptTitle(const Favorite& f)
     return title.isEmpty() ? f.name : title;
 }
 
-const AppInfo* findApp(const AppList& apps, const QString& path)
+bool isPackaged(const AppInfo& app)
 {
-    const QString id = appIdOf(path);
-    const auto it = std::find_if(apps.begin(), apps.end(), [&](const AppInfo& a) { return a.id == id; });
-    return id.isEmpty() || it == apps.end() ? nullptr : &*it;
+    return app.kind == AppKind::Store || app.kind == AppKind::System || app.kind == AppKind::Package;
+}
+
+QString appIconOf(const AppInfo& app, bool isDark)
+{
+    return app.portable ? FileIconProvider::iconUrl(app.target, false)
+                        : FileIconProvider::appIconUrl(app.id, isPackaged(app), isDark);
+}
+
+QString appSubtitleOf(const AppInfo& app)
+{
+    if (isPackaged(app))
+        return FavoritesSettings::tr("Microsoft Store 或 Windows 自带的应用");
+    if (app.target.isEmpty())
+        return FavoritesSettings::tr("开始菜单里的应用");
+    return QDir::toNativeSeparators(app.target);
 }
 
 const PlaceInfo* findPlace(const PlaceList& places, const QString& path)
@@ -152,7 +167,10 @@ FavoritesSettings::FavoritesSettings(SettingsEditor* editor, QObject* parent)
     : QObject(parent)
     , m_editor(editor)
 {
-    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &FavoritesSettings::refresh);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        refresh();
+        emit availableAppsChanged();
+    });
 }
 
 void FavoritesSettings::setStore(Favorites* favorites)
@@ -229,13 +247,22 @@ void FavoritesSettings::applyPendingSort()
 
 void FavoritesSettings::setCatalogs(AppCatalog* apps, SystemCatalog* places)
 {
+    if (m_apps)
+        disconnect(m_apps, nullptr, this, nullptr);
+    if (m_places)
+        disconnect(m_places, nullptr, this, nullptr);
     m_apps = apps;
     m_places = places;
-    if (apps)
-        connect(apps, &AppCatalog::changed, this, &FavoritesSettings::refresh);
+    if (apps) {
+        connect(apps, &AppCatalog::changed, this, [this] {
+            refresh();
+            emit availableAppsChanged();
+        });
+    }
     if (places)
         connect(places, &SystemCatalog::changed, this, &FavoritesSettings::refresh);
     refresh();
+    emit availableAppsChanged();
 }
 
 void FavoritesSettings::setPluginNames(std::function<QString(const QString& pluginId)> names)
@@ -246,10 +273,14 @@ void FavoritesSettings::setPluginNames(std::function<QString(const QString& plug
 
 QString FavoritesSettings::ownName(const Favorite& f) const
 {
-    if (f.kind == Favorite::Kind::App && m_apps) {
-        if (const auto apps = m_apps->apps(); apps) {
+    if (f.kind == Favorite::Kind::App) {
+        if (const auto apps = m_apps ? m_apps->apps() : nullptr; apps) {
             if (const AppInfo* app = findApp(*apps, f.path))
                 return app->name;
+        }
+        if (f.isPortableApp()) {
+            const QString stem = QFileInfo(f.path).completeBaseName();
+            return stem.isEmpty() ? lastName(f.path) : stem;
         }
     }
     if (f.kind == Favorite::Kind::Place && m_places) {
@@ -274,10 +305,15 @@ void FavoritesSettings::refresh()
         bool missing = m_missing.contains(pathtext::pathKey(f.path));
         if (f.kind == Favorite::Kind::App) {
             const AppInfo* app = apps ? findApp(*apps, f.path) : nullptr;
-            const bool packaged = app && (app->kind == AppKind::Store || app->kind == AppKind::System || app->kind == AppKind::Package);
-            icon = FileIconProvider::appIconUrl(appIdOf(f.path), packaged, dark());
-            shownPath = tr("应用");
-            missing = apps && !apps->empty() && !app;
+            if (f.isPortableApp()) {
+                icon = FileIconProvider::iconUrl(f.path, false);
+                shownPath = tr("应用 · %1").arg(f.path);
+            } else {
+                const bool packaged = app && isPackaged(*app);
+                icon = FileIconProvider::appIconUrl(appIdOf(f.path), packaged, dark());
+                shownPath = tr("应用");
+                missing = apps && !apps->empty() && !app;
+            }
         } else if (f.kind == Favorite::Kind::Place) {
             const PlaceInfo* place = places ? findPlace(*places, f.path) : nullptr;
             if (place) {
@@ -317,6 +353,7 @@ void FavoritesSettings::refresh()
             {u"icon"_s, icon},
             {u"shownPath"_s, shownPath},
             {u"missing"_s, missing},
+            {u"repickable"_s, f.isFileOrFolder() || f.isPortableApp()},
             {u"command"_s, f.command},
             {u"workingDirectory"_s, f.workingDirectory},
             {u"commandIcon"_s, f.icon},
@@ -341,7 +378,7 @@ void FavoritesSettings::lookForMissing()
     QStringList local;
     QStringList network;
     for (const Favorite& f : m_store ? m_store->items() : FavoriteList()) {
-        if (!f.isFileOrFolder())
+        if (!f.isFileOrFolder() && !f.isPortableApp())
             continue;
         const Where where = whereIs(f.path);
         if (where == Where::Local)
@@ -639,6 +676,138 @@ void FavoritesSettings::addFile()
         addPicked({path});
 }
 
+int FavoritesSettings::availableAppCount() const
+{
+    const std::shared_ptr<const AppList> apps = m_apps ? m_apps->apps() : nullptr;
+    if (!apps)
+        return 0;
+    return static_cast<int>(std::ranges::count_if(*apps, [](const AppInfo& a) { return !a.auxiliary; }));
+}
+
+int FavoritesSettings::favoriteAppCount() const
+{
+    if (!m_store)
+        return 0;
+    return static_cast<int>(std::ranges::count_if(m_store->items(), [](const Favorite& f) { return f.kind == Favorite::Kind::App; }));
+}
+
+QVariantList FavoritesSettings::filterApps(const QString& query) const
+{
+    const std::shared_ptr<const AppList> apps = m_apps ? m_apps->apps() : nullptr;
+    if (!apps || apps->empty())
+        return {};
+
+    std::vector<std::size_t> order;
+    const QString trimmed = query.trimmed();
+    if (trimmed.isEmpty()) {
+        order.reserve(apps->size());
+        for (std::size_t i = 0; i < apps->size(); ++i) {
+            if (!(*apps)[i].auxiliary)
+                order.push_back(i);
+        }
+        QCollator byName;
+        byName.setCaseSensitivity(Qt::CaseInsensitive);
+        byName.setNumericMode(true);
+        std::stable_sort(order.begin(), order.end(),
+            [&](std::size_t a, std::size_t b) { return byName.compare((*apps)[a].name, (*apps)[b].name) < 0; });
+    } else {
+        QSet<std::size_t> seenIndex;
+        if (const ParsedQuery parsed = parseQuery(trimmed, false); parsed.error.isEmpty()) {
+            const NameMatcher matcher(parsed, false);
+            for (const AppHit& hit : searchApps(*apps, parsed, matcher, {}, {}, FuzzyMode::Off)) {
+                if ((*apps)[hit.index].auxiliary || seenIndex.contains(hit.index))
+                    continue;
+                seenIndex.insert(hit.index);
+                order.push_back(hit.index);
+            }
+        }
+        // Also match by file path / folder for portable or desktop apps.
+        const QString needle = QString(trimmed).replace(u'/', u'\\');
+        for (std::size_t i = 0; i < apps->size(); ++i) {
+            const AppInfo& app = (*apps)[i];
+            if (app.auxiliary || seenIndex.contains(i))
+                continue;
+            if (app.target.contains(needle, Qt::CaseInsensitive) || app.name.contains(trimmed, Qt::CaseInsensitive)
+                || app.ownName.contains(trimmed, Qt::CaseInsensitive)) {
+                seenIndex.insert(i);
+                order.push_back(i);
+            }
+        }
+    }
+
+    const bool isDark = dark();
+    QVariantList result;
+    result.reserve(static_cast<qsizetype>(order.size()));
+    for (const std::size_t i : order) {
+        const AppInfo& app = (*apps)[i];
+        const QString path = app.launchPath();
+        result.append(QVariantMap {
+            {u"path"_s, path},
+            {u"name"_s, app.name},
+            {u"subtitle"_s, appSubtitleOf(app)},
+            {u"icon"_s, appIconOf(app, isDark)},
+            {u"added"_s, m_store && m_store->contains(path)},
+        });
+    }
+    return result;
+}
+
+bool FavoritesSettings::contains(const QString& path) const
+{
+    return m_store && m_store->contains(path);
+}
+
+bool FavoritesSettings::toggleApp(const QString& path)
+{
+    if (!m_store || path.isEmpty())
+        return false;
+    if (const qsizetype existing = m_store->indexOf(path); existing >= 0) {
+        const QString name = m_store->items()[existing].name;
+        m_store->remove(path);
+        setMessage(tr("已从收藏夹移除“%1”").arg(name));
+        return false;
+    }
+    const std::shared_ptr<const AppList> apps = m_apps ? m_apps->apps() : nullptr;
+    if (const AppInfo* app = apps ? findApp(*apps, path) : nullptr) {
+        Favorite f {Favorite::Kind::App, app->launchPath(), app->name, {}};
+        if (m_store->add(f)) {
+            setMessage(tr("已把“%1”加入收藏夹").arg(f.name));
+            return true;
+        }
+        return false;
+    }
+    return addAppProgram(path);
+}
+
+void FavoritesSettings::addAppFile()
+{
+    const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
+    const QString path = shell::pickFile(owner, tr("选择要收藏的程序"),
+        {{tr("程序和快捷方式"), u"*.exe;*.lnk;*.bat;*.cmd;*.com"_s}});
+    if (!path.isEmpty())
+        addAppProgram(path);
+}
+
+bool FavoritesSettings::addAppProgram(const QString& path)
+{
+    if (!m_store || path.isEmpty())
+        return false;
+    const QString native = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+    if (!isListedProgram(native)) {
+        setMessage(tr("请选择 .exe、.lnk、.bat、.cmd 或 .com 程序文件"));
+        return false;
+    }
+    const AppInfo app = programApp(native);
+    const QString name = app.name.isEmpty() ? QFileInfo(native).completeBaseName() : app.name;
+    Favorite f {Favorite::Kind::App, native, name, {}};
+    if (!m_store->add(f)) {
+        setMessage(tr("它已经在收藏夹里了"));
+        return false;
+    }
+    setMessage(tr("已把“%1”加入收藏夹").arg(f.name));
+    return true;
+}
+
 QVariantList FavoritesSettings::systemLocations() const
 {
     QVariantList choices;
@@ -677,22 +846,30 @@ void FavoritesSettings::repick(int index)
     if (!m_store || index < 0 || index >= m_store->items().size())
         return;
     Favorite f = m_store->items()[index];
-    if (!f.isFileOrFolder())
+    if (!f.isFileOrFolder() && !f.isPortableApp())
         return;
     const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
     const QString path = f.kind == Favorite::Kind::Folder
         ? shell::pickFolder(owner, tr("“%1”现在在哪里？").arg(f.name))
+        : f.isPortableApp()
+        ? shell::pickFile(owner, tr("“%1”现在在哪里？").arg(f.name),
+            {{tr("程序和快捷方式"), u"*.exe;*.lnk;*.bat;*.cmd;*.com"_s}})
         : shell::pickFile(owner, tr("“%1”现在在哪里？").arg(f.name), {{tr("所有文件"), u"*.*"_s}});
     if (path.isEmpty())
         return;
-    const bool ownNamed = f.name == lastName(f.path); // not renamed: the new one's name then
-    f.path = QDir::toNativeSeparators(path);
+    const bool ownNamed = f.name == ownName(f); // not renamed: the new one's name then
+    const QString native = QDir::toNativeSeparators(path);
+    if (f.isPortableApp() && !isListedProgram(native)) {
+        setMessage(tr("请选择 .exe、.lnk、.bat、.cmd 或 .com 程序文件"));
+        return;
+    }
+    f.path = native;
     if (f.path.size() > 3 && f.path.endsWith(u'\\'))
         f.path.chop(1);
     if (ownNamed)
-        f.name = lastName(f.path);
+        f.name = f.isPortableApp() ? programApp(f.path).name : lastName(f.path);
     if (!m_store->update(index, f))
-        setMessage(tr("“%1”已经在收藏夹里了").arg(lastName(f.path)));
+        setMessage(tr("“%1”已经在收藏夹里了").arg(f.isPortableApp() ? programApp(f.path).name : lastName(f.path)));
 }
 
 void FavoritesSettings::open(int index)

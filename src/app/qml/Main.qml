@@ -64,9 +64,13 @@ Window {
     readonly property int chromeBesideTiles: searchBar.implicitHeight + (fullHeight || folderMode ? 0 : typeStrip.fullHeight) + 1 + 8
                                              + footer.implicitHeight + (showScopeBar ? scopeBar.implicitHeight : 0)
     // The favorites' lines as icons: the user's number (Settings::favoriteTileLines),
-    // fewer where the screen would not leave the fewest rows under them.
+    // fewer where the screen would not leave the fewest rows under them. When no
+    // start list is shown below (NoStartList), only reserve room for rows that
+    // actually exist (e.g. a keep-awake status row) so the icon grid gets full room.
+    readonly property int reservedRowsBelow: launcher.startList === Launcher.NoStartList
+        ? Math.min(minRows, Math.max(0, launcher.results.count - tileRows)) : minRows
     readonly property int favoriteTileLines: placement.room <= 0 ? launcher.favoriteTileLines
-        : Math.max(1, Math.min(launcher.favoriteTileLines, Math.floor((placement.room - chromeBesideTiles - minRows * rowHeight
+        : Math.max(1, Math.min(launcher.favoriteTileLines, Math.floor((placement.room - chromeBesideTiles - reservedRowsBelow * rowHeight
                                                                        - Theme.labelRowHeight - 4) / favoriteTiles.tileHeight)))
     // TypeStrip's animated height sizes this window through the column, so
     // its outer edge, rows and footer follow the same animation. At the
@@ -1061,6 +1065,12 @@ Window {
                 next = at + columns < tileRows ? at + columns
                      : Math.floor(at / columns) < Math.floor((tileRows - 1) / columns) ? tileRows - 1 // the last line is short
                      : view.count > tileRows ? tileRows : at
+            } else if (key === Qt.Key_PageDown) {
+                const page = Math.max(1, favoriteTiles.shownLines) * columns
+                next = Math.min(tileRows - 1, at + page)
+            } else if (key === Qt.Key_PageUp) {
+                const page = Math.max(1, favoriteTiles.shownLines) * columns
+                next = Math.max(0, at - page)
             }
             if (next >= 0) {
                 window.launcher.keyboardMoved()
@@ -1263,8 +1273,11 @@ Window {
     function selectFirst() {
         hintIndex = -1
         view.stopScrolling()
+        favoriteTiles.resetScroll()
         if (view.count > 0 && homeIndex < 0)
             view.currentIndex = launcher.results.defaultRow() // not keep awake's row above the recent ones
+        if (isTileRow(view.currentIndex))
+            favoriteTiles.reveal(view.currentIndex)
         view.positionViewAtBeginning()
         // ListView may stop at originY, leaving the top margin scrolled
         // off. A later resultsReplaced would then move a view already at
@@ -1623,6 +1636,7 @@ Window {
             height: shown ? implicitHeight : 0
             visible: shown
             launcher: window.launcher
+            nameTip: nameTip
             dpr: window.dpr
             maxLines: window.favoriteTileLines
             viewY: layout.y + y
@@ -1633,6 +1647,7 @@ Window {
             onMenuRequested: (index, globalPos, modifiers) => window.rowMenuRequested(index, globalPos, modifiers)
             onPreviewRequested: (index) => window.rowPreviewRequested(index)
             onHoverMoved: (index, globalPos) => window.rowHoverMoved(index, globalPos)
+            onAddRequested: window.launcher.openFavoritesSettings()
         }
 
         Item {
@@ -1791,6 +1806,7 @@ Window {
                 visible: window.appsMode
                 model: window.appsMode ? window.launcher.results : null
                 launcher: window.launcher
+                nameTip: nameTip
                 dpr: window.dpr
                 viewY: layout.y + listArea.y
                 opacity: window.dimRows ? 0.45 : 1
