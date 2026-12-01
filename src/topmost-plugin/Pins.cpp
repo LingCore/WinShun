@@ -287,12 +287,23 @@ HWND resolveForeground(HWND front, HWND fallback)
         if (root && ::IsWindow(root)) {
             const Facts f = factsOf(root);
             if (pinnable(f)) {
-                // A modal dialog disables its visible owner: pin the owner so
-                // the main window (and its dialog above it) stays on top even
-                // after the dialog closes.
+                // A modal dialog disables its visible owner: pin the outermost
+                // usable owner so the main window (and its dialog above it)
+                // stays on top even after the dialog closes. Walk GW_OWNER
+                // rather than GA_ROOTOWNER, which skips owners of WS_OVERLAPPED windows.
                 if (f.owned && f.ownerVisible && f.ownerDisabled) {
-                    if (const HWND owner = ::GetAncestor(root, GA_ROOTOWNER); owner && owner != root && usable(owner))
-                        return owner;
+                    HWND topOwner = nullptr;
+                    HWND walk = root;
+                    for (int depth = 0; depth < 8; ++depth) {
+                        const HWND next = ::GetWindow(walk, GW_OWNER);
+                        if (!next || next == walk)
+                            break;
+                        if (usable(next))
+                            topOwner = next;
+                        walk = next;
+                    }
+                    if (topOwner)
+                        return topOwner;
                 }
                 return root;
             }

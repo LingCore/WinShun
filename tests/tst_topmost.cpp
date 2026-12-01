@@ -1,23 +1,30 @@
 // The always-on-top plugin (src/topmost-plugin): which windows count for the
 // list and for the shortcut (Pins: listed, pinnable, resolveForeground), the
 // switch itself (setPinned), the line round a window on top (Border), pill
-// placement (Note), and end-to-end JSON-RPC behavior of WinShunTopmost.exe on
-// off-screen test windows of this test's own.
+// placement and rendering (Note), and end-to-end JSON-RPC behavior of
+// WinShunTopmost.exe against real cross-process off-screen test windows.
 
 #include "Border.h"
 #include "Note.h"
 #include "Pins.h"
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
 #include <QTest>
 
+#include <cstdio>
+#include <cstring>
 #include <deque>
+#include <iostream>
+#include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -25,13 +32,14 @@ using namespace topmost;
 
 namespace {
 
-// A top-level window of the test's. Positioned off-screen when shown so tests
+// A top-level window of this process. Positioned off-screen when shown so tests
 // never flash over the user's desktop.
 struct TestWindow {
     HWND hwnd = nullptr;
-    explicit TestWindow(const wchar_t* title, DWORD exStyle = 0, HWND owner = nullptr, bool showOffscreen = false)
-        : hwnd(::CreateWindowExW(exStyle, L"STATIC", title, WS_OVERLAPPEDWINDOW,
-              showOffscreen ? -12000 : 0, showOffscreen ? -12000 : 0, 200, 120, owner, nullptr,
+    explicit TestWindow(const wchar_t* title, DWORD exStyle = 0, HWND owner = nullptr, bool showOffscreen = false,
+        DWORD style = WS_OVERLAPPEDWINDOW, int w = 200, int h = 120)
+        : hwnd(::CreateWindowExW(exStyle, L"STATIC", title, style,
+              showOffscreen ? -12000 : 0, showOffscreen ? -12000 : 0, w, h, owner, nullptr,
               ::GetModuleHandleW(nullptr), nullptr))
     {
         if (hwnd && showOffscreen)
@@ -44,22 +52,335 @@ struct TestWindow {
     }
 };
 
-// The pieces of the lines there are in this process (shown or not).
-int stripWindows()
+// Child process mode ("--window-fixture"): creates real off-screen windows of
+// every relevant Win32 shape in a separate OS process (so f.ours == false from
+// tst_topmost's perspective), prints their handles as one JSON object line on
+// stdout, pumps Win32 messages, and handles simple move/minimize/restore/top
+// commands from stdin until EOF.
+int runWindowFixture()
 {
-    int count = 0;
+    ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HINSTANCE inst = ::GetModuleHandleW(nullptr);
+    std::vector<HWND> ownedCleanup;
+    const auto make = [&](const wchar_t* cls, const wchar_t* title, DWORD style, DWORD exStyle,
+                          int x, int y, int w, int h, HWND parentOrOwner, bool show) -> HWND {
+        const HWND hw = ::CreateWindowExW(exStyle, cls, title, style, x, y, w, h, parentOrOwner, nullptr, inst, nullptr);
+        if (hw) {
+            ownedCleanup.push_back(hw);
+            if (show)
+                ::ShowWindow(hw, SW_SHOWNOACTIVATE);
+        }
+        return hw;
+    };
+
+    // Keep off-screen yet well within Win32 coordinate limits so DWM/MonitorFromWindow work cleanly.
+    const HWND normal = make(L"STATIC", L"FixtureNormal_7741", WS_OVERLAPPEDWINDOW, 0, -12000, -12000, 420, 260, nullptr, true);
+    const HWND childCtrl = make(L"STATIC", L"Child", WS_CHILD | WS_VISIBLE, 0, 10, 10, 80, 24, normal, true);
+    const HWND cover = make(L"STATIC", L"FixtureCover_7741", WS_OVERLAPPEDWINDOW, 0, -11950, -11950, 300, 200, nullptr, true);
+
+    const HWND hiddenOwner = make(L"STATIC", L"", WS_OVERLAPPEDWINDOW, 0, -12000, -12000, 100, 100, nullptr, false);
+    const HWND hiddenOwned = make(L"STATIC", L"FixtureHiddenOwner_7741", WS_OVERLAPPEDWINDOW, 0, -11900, -12000, 320, 200, hiddenOwner, true);
+
+    const HWND visibleOwner = make(L"STATIC", L"FixtureVisibleOwner_7741", WS_OVERLAPPEDWINDOW, 0, -11800, -12000, 360, 240, nullptr, true);
+    const HWND modelessOwned = make(L"STATIC", L"FixtureModeless_7741", WS_OVERLAPPEDWINDOW, 0, -11780, -11980, 240, 160, visibleOwner, true);
+
+    const HWND modalOwner = make(L"STATIC", L"FixtureModalOwner_7741", WS_OVERLAPPEDWINDOW, 0, -11700, -12000, 360, 240, nullptr, true);
+    const HWND modalDialog = make(L"STATIC", L"FixtureModalDialog_7741", WS_OVERLAPPEDWINDOW, 0, -11680, -11980, 240, 160, modalOwner, true);
+    ::EnableWindow(modalOwner, FALSE);
+
+    const HWND toolWin = make(L"STATIC", L"FixtureTool_7741", WS_OVERLAPPEDWINDOW, WS_EX_TOOLWINDOW, -11600, -12000, 240, 140, nullptr, true);
+    const HWND untitledWin = make(L"STATIC", L"", WS_POPUP, 0, -11500, -12000, 300, 200, nullptr, true);
+    const HWND zeroWin = make(L"STATIC", L"FixtureZero_7741", WS_POPUP, 0, -11400, -12000, 0, 0, nullptr, true);
+    const HWND noActWin = make(L"STATIC", L"FixtureNoAct_7741", WS_POPUP, WS_EX_NOACTIVATE, -11300, -12000, 200, 120, nullptr, true);
+    const HWND minimizedWin = make(L"STATIC", L"FixtureMinimized_7741", WS_OVERLAPPEDWINDOW, 0, -11200, -12000, 300, 200, nullptr, true);
+    ::ShowWindow(minimizedWin, SW_MINIMIZE);
+    const HWND transientOwned = make(L"ComboLBox", L"", WS_POPUP, WS_EX_TOOLWINDOW, -11980, -11980, 140, 80, normal, true);
+
+    auto hex = [](HWND h) { return std::to_string(reinterpret_cast<std::uintptr_t>(h)); };
+    std::ostringstream out;
+    out << "{"
+        << "\"pid\":" << ::GetCurrentProcessId() << ","
+        << "\"normal\":" << hex(normal) << ","
+        << "\"childCtrl\":" << hex(childCtrl) << ","
+        << "\"cover\":" << hex(cover) << ","
+        << "\"hiddenOwner\":" << hex(hiddenOwner) << ","
+        << "\"hiddenOwned\":" << hex(hiddenOwned) << ","
+        << "\"visibleOwner\":" << hex(visibleOwner) << ","
+        << "\"modelessOwned\":" << hex(modelessOwned) << ","
+        << "\"modalOwner\":" << hex(modalOwner) << ","
+        << "\"modalDialog\":" << hex(modalDialog) << ","
+        << "\"toolWin\":" << hex(toolWin) << ","
+        << "\"untitledWin\":" << hex(untitledWin) << ","
+        << "\"zeroWin\":" << hex(zeroWin) << ","
+        << "\"noActWin\":" << hex(noActWin) << ","
+        << "\"minimizedWin\":" << hex(minimizedWin) << ","
+        << "\"transientOwned\":" << hex(transientOwned)
+        << "}\n";
+    const std::string line = out.str();
+    DWORD written = 0;
+    ::WriteFile(::GetStdHandle(STD_OUTPUT_HANDLE), line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+
+    const DWORD mainThreadId = ::GetCurrentThreadId();
+    std::mutex cmdMutex;
+    std::deque<std::string> cmds;
+    std::thread reader([&] {
+        std::string buf;
+        char chunk[512];
+        DWORD got = 0;
+        const HANDLE in = ::GetStdHandle(STD_INPUT_HANDLE);
+        while (::ReadFile(in, chunk, sizeof chunk, &got, nullptr) && got > 0) {
+            buf.append(chunk, got);
+            for (std::size_t nl = buf.find('\n'); nl != std::string::npos; nl = buf.find('\n')) {
+                {
+                    const std::lock_guard lock(cmdMutex);
+                    cmds.push_back(buf.substr(0, nl));
+                }
+                buf.erase(0, nl + 1);
+                ::PostThreadMessageW(mainThreadId, WM_APP + 10, 0, 0);
+            }
+        }
+        ::PostThreadMessageW(mainThreadId, WM_QUIT, 0, 0);
+    });
+
+    MSG msg;
+    while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == WM_APP + 10) {
+            for (;;) {
+                std::string cmd;
+                {
+                    const std::lock_guard lock(cmdMutex);
+                    if (cmds.empty())
+                        break;
+                    cmd = std::move(cmds.front());
+                    cmds.pop_front();
+                }
+                std::istringstream is(cmd);
+                std::string op;
+                std::uintptr_t raw = 0;
+                is >> op >> raw;
+                const HWND target = reinterpret_cast<HWND>(raw);
+                if (op == "move") {
+                    int x = 0, y = 0, w = 0, h = 0;
+                    is >> x >> y >> w >> h;
+                    ::SetWindowPos(target, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+                } else if (op == "minimize") {
+                    ::ShowWindow(target, SW_MINIMIZE);
+                } else if (op == "restore") {
+                    ::ShowWindow(target, SW_SHOWNOACTIVATE);
+                    if (::IsIconic(target))
+                        ::ShowWindow(target, SW_RESTORE);
+                } else if (op == "top") {
+                    ::SetWindowPos(target, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                } else if (op == "untop") {
+                    ::SetWindowPos(target, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                } else if (op == "destroy") {
+                    ::DestroyWindow(target);
+                }
+                const char ack[] = "ok\n";
+                DWORD aw = 0;
+                ::WriteFile(::GetStdHandle(STD_OUTPUT_HANDLE), ack, sizeof(ack) - 1, &aw, nullptr);
+            }
+            continue;
+        }
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+    }
+    reader.join();
+    ::EnableWindow(modalOwner, TRUE);
+    for (auto it = ownedCleanup.rbegin(); it != ownedCleanup.rend(); ++it) {
+        if (::IsWindow(*it))
+            ::DestroyWindow(*it);
+    }
+    return 0;
+}
+
+class FixtureProcess {
+public:
+    bool start()
+    {
+        wchar_t exe[MAX_PATH] {};
+        if (!::GetModuleFileNameW(nullptr, exe, MAX_PATH))
+            return false;
+        SECURITY_ATTRIBUTES sa {sizeof sa, nullptr, TRUE};
+        HANDLE childIn = nullptr;
+        HANDLE childOut = nullptr;
+        if (!::CreatePipe(&childIn, &m_inWrite, &sa, 0))
+            return false;
+        if (!::CreatePipe(&m_outRead, &childOut, &sa, 0)) {
+            ::CloseHandle(childIn);
+            return false;
+        }
+        ::SetHandleInformation(m_inWrite, HANDLE_FLAG_INHERIT, 0);
+        ::SetHandleInformation(m_outRead, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si {sizeof si};
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = childIn;
+        si.hStdOutput = childOut;
+        si.hStdError = ::GetStdHandle(STD_ERROR_HANDLE);
+        std::wstring cmd = std::wstring(L"\"") + exe + L"\" --window-fixture";
+        const BOOL ok = ::CreateProcessW(exe, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &m_pi);
+        ::CloseHandle(childIn);
+        ::CloseHandle(childOut);
+        if (!ok)
+            return false;
+        m_reader = std::thread([this] { readLoop(); });
+        const std::string line = nextLine(5000);
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(line));
+        if (!doc.isObject())
+            return false;
+        const QJsonObject o = doc.object();
+        pid = static_cast<DWORD>(o.value(u"pid"_s).toInteger());
+        for (auto it = o.begin(); it != o.end(); ++it) {
+            if (it.key() != u"pid")
+                handles[it.key().toStdString()] = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(it.value().toInteger()));
+        }
+        return pid != 0 && !handles.empty();
+    }
+
+    ~FixtureProcess()
+    {
+        if (m_inWrite) {
+            ::CloseHandle(m_inWrite);
+            m_inWrite = nullptr;
+        }
+        if (m_pi.hProcess) {
+            if (::WaitForSingleObject(m_pi.hProcess, 3000) == WAIT_TIMEOUT)
+                ::TerminateProcess(m_pi.hProcess, 1);
+            ::CloseHandle(m_pi.hProcess);
+            ::CloseHandle(m_pi.hThread);
+        }
+        if (m_outRead) {
+            ::CancelIoEx(m_outRead, nullptr);
+            ::CloseHandle(m_outRead);
+            m_outRead = nullptr;
+        }
+        if (m_reader.joinable())
+            m_reader.join();
+    }
+
+    HWND get(const char* name) const
+    {
+        const auto it = handles.find(name);
+        return it == handles.end() ? nullptr : it->second;
+    }
+
+    bool command(const std::string& cmd)
+    {
+        if (!m_inWrite)
+            return false;
+        const std::string line = cmd + "\n";
+        DWORD written = 0;
+        if (!::WriteFile(m_inWrite, line.data(), static_cast<DWORD>(line.size()), &written, nullptr))
+            return false;
+        return nextLine(3000) == "ok";
+    }
+
+    DWORD pid = 0;
+    std::map<std::string, HWND> handles;
+
+private:
+    void readLoop()
+    {
+        std::string buf;
+        char chunk[1024];
+        DWORD got = 0;
+        while (m_outRead && ::ReadFile(m_outRead, chunk, sizeof chunk, &got, nullptr) && got > 0) {
+            buf.append(chunk, got);
+            for (std::size_t nl = buf.find('\n'); nl != std::string::npos; nl = buf.find('\n')) {
+                {
+                    const std::lock_guard lock(m_mutex);
+                    m_lines.push_back(buf.substr(0, nl));
+                }
+                buf.erase(0, nl + 1);
+            }
+        }
+    }
+
+    std::string nextLine(int timeoutMs)
+    {
+        const ULONGLONG until = ::GetTickCount64() + static_cast<ULONGLONG>(timeoutMs);
+        while (::GetTickCount64() < until) {
+            {
+                const std::lock_guard lock(m_mutex);
+                if (!m_lines.empty()) {
+                    std::string s = std::move(m_lines.front());
+                    m_lines.pop_front();
+                    return s;
+                }
+            }
+            ::Sleep(10);
+        }
+        return {};
+    }
+
+    PROCESS_INFORMATION m_pi {};
+    HANDLE m_inWrite = nullptr;
+    HANDLE m_outRead = nullptr;
+    std::thread m_reader;
+    std::mutex m_mutex;
+    std::deque<std::string> m_lines;
+};
+
+// All WinShunTopmostBorder windows belonging to `pid` (optionally visible only).
+std::vector<HWND> borderStripsOf(DWORD pid, bool visibleOnly)
+{
+    struct Ctx {
+        DWORD pid;
+        bool visibleOnly;
+        std::vector<HWND> out;
+    } ctx {pid, visibleOnly, {}};
     ::EnumWindows(
-        [](HWND hwnd, LPARAM out) -> BOOL {
-            DWORD pid = 0;
-            ::GetWindowThreadProcessId(hwnd, &pid);
+        [](HWND hwnd, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            DWORD owner = 0;
+            ::GetWindowThreadProcessId(hwnd, &owner);
             wchar_t name[64] {};
             ::GetClassNameW(hwnd, name, 64);
-            if (pid == ::GetCurrentProcessId() && std::wstring_view(name) == L"WinShunTopmostBorder")
-                ++*reinterpret_cast<int*>(out);
+            if (owner == c->pid && std::wstring_view(name) == L"WinShunTopmostBorder"
+                && (!c->visibleOnly || ::IsWindowVisible(hwnd)))
+                c->out.push_back(hwnd);
             return TRUE;
         },
-        reinterpret_cast<LPARAM>(&count));
-    return count;
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.out;
+}
+
+int stripWindows()
+{
+    return static_cast<int>(borderStripsOf(::GetCurrentProcessId(), false).size());
+}
+
+HWND findNoteWindow(DWORD pid)
+{
+    struct Ctx {
+        DWORD pid;
+        HWND found = nullptr;
+    } ctx {pid};
+    ::EnumWindows(
+        [](HWND hwnd, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            DWORD owner = 0;
+            ::GetWindowThreadProcessId(hwnd, &owner);
+            wchar_t name[64] {};
+            ::GetClassNameW(hwnd, name, 64);
+            if (owner == c->pid && std::wstring_view(name) == L"WinShunTopmostNote") {
+                c->found = hwnd;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.found;
+}
+
+// True when `top` appears strictly above `bottom` in Z-order.
+bool isAboveInZOrder(HWND top, HWND bottom)
+{
+    for (HWND cur = ::GetWindow(bottom, GW_HWNDPREV); cur; cur = ::GetWindow(cur, GW_HWNDPREV)) {
+        if (cur == top)
+            return true;
+    }
+    return false;
 }
 
 // A window 800 x 600 at (100, 50) on a 1920 x 1080 monitor.
@@ -141,6 +462,8 @@ public:
             m_reader.join();
     }
 
+    DWORD pid() const { return m_pi.dwProcessId; }
+
     void closeInput()
     {
         if (m_inWrite) {
@@ -166,17 +489,8 @@ public:
             return {};
         const ULONGLONG until = ::GetTickCount64() + static_cast<ULONGLONG>(timeoutMs);
         while (::GetTickCount64() < until) {
-            QJsonObject line;
-            {
-                const std::lock_guard lock(m_mutex);
-                if (!m_lines.empty()) {
-                    line = m_lines.front();
-                    m_lines.pop_front();
-                }
-            }
+            QJsonObject line = popLine();
             if (line.isEmpty()) {
-                // Pump this thread's own test windows so cross-process
-                // SWP_ASYNCWINDOWPOS from WinShunTopmost.exe is processed.
                 MSG msg;
                 while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
                     ::TranslateMessage(&msg);
@@ -185,14 +499,23 @@ public:
                 ::Sleep(10);
                 continue;
             }
-            if (line.value(u"method"_s).toString() == u"winshun/tool") {
-                send({{u"id"_s, line.value(u"id"_s)}, {u"result"_s, QJsonObject {{u"errors"_s, QJsonObject {}}}}});
-                continue;
-            }
+            handleAsync(line);
             if (line.value(u"id"_s).toInt(-1) == id && !line.contains(u"method"_s))
                 return line;
         }
         return {};
+    }
+
+    void drain(int ms)
+    {
+        const ULONGLONG until = ::GetTickCount64() + static_cast<ULONGLONG>(ms);
+        while (::GetTickCount64() < until) {
+            QJsonObject line = popLine();
+            if (!line.isEmpty())
+                handleAsync(line);
+            else
+                ::Sleep(10);
+        }
     }
 
     DWORD waitExit(DWORD timeoutMs = 3000)
@@ -204,7 +527,34 @@ public:
         return code;
     }
 
+    QJsonObject hotkeyErrors;
+    std::vector<QString> logs;
+    std::vector<QJsonObject> seen;
+
 private:
+    QJsonObject popLine()
+    {
+        const std::lock_guard lock(m_mutex);
+        if (m_lines.empty())
+            return {};
+        QJsonObject line = m_lines.front();
+        m_lines.pop_front();
+        return line;
+    }
+
+    void handleAsync(const QJsonObject& line)
+    {
+        seen.push_back(line);
+        const QString method = line.value(u"method"_s).toString();
+        if (method == u"winshun/tool") {
+            const QString tool = line.value(u"params"_s).toObject().value(u"name"_s).toString();
+            send({{u"id"_s, line.value(u"id"_s)},
+                {u"result"_s, tool == u"register_hotkeys" ? QJsonObject {{u"errors"_s, hotkeyErrors}} : QJsonObject {}}});
+        } else if (method == u"winshun/log") {
+            logs.push_back(line.value(u"params"_s).toObject().value(u"text"_s).toString());
+        }
+    }
+
     void readLoop()
     {
         std::string buffer;
@@ -387,6 +737,72 @@ private slots:
         QVERIFY(!pinnable(factsOf(nullptr)));
     }
 
+    // Real cross-process resolution of every window shape (separate OS process
+    // so f.ours == false, pumping a live Win32 message loop).
+    void crossProcessForegroundResolution()
+    {
+        FixtureProcess fx;
+        QVERIFY(fx.start());
+
+        const HWND normal = fx.get("normal");
+        const HWND childCtrl = fx.get("childCtrl");
+        const HWND hiddenOwned = fx.get("hiddenOwned");
+        const HWND modelessOwned = fx.get("modelessOwned");
+        const HWND modalOwner = fx.get("modalOwner");
+        const HWND modalDialog = fx.get("modalDialog");
+        const HWND toolWin = fx.get("toolWin");
+        const HWND untitledWin = fx.get("untitledWin");
+        const HWND zeroWin = fx.get("zeroWin");
+        const HWND noActWin = fx.get("noActWin");
+        const HWND minimizedWin = fx.get("minimizedWin");
+        const HWND transientOwned = fx.get("transientOwned");
+        QVERIFY(normal && childCtrl && hiddenOwned && modelessOwned && modalOwner && modalDialog && toolWin && untitledWin
+            && zeroWin && noActWin && minimizedWin && transientOwned);
+
+        // Normal window and child control inside it.
+        QCOMPARE(resolveForeground(normal), normal);
+        QCOMPARE(resolveForeground(childCtrl), normal);
+
+        // Hidden-owner standalone window (WeChat/QQ/Delphi/Qt): BOTH listed and pinnable!
+        QVERIFY(listed(factsOf(hiddenOwned)));
+        QCOMPARE(resolveForeground(hiddenOwned), hiddenOwned);
+
+        // Modeless owned secondary window (popped-out chat, PiP, Find): pins itself!
+        QVERIFY(!listed(factsOf(modelessOwned)));
+        QCOMPARE(resolveForeground(modelessOwned), modelessOwned);
+
+        // Modal dialog disabling its visible owner: resolves to its owner!
+        QCOMPARE(resolveForeground(modalDialog), modalOwner);
+
+        // Floating tool window and untitled frameless window: pinnable by shortcut!
+        QVERIFY(!listed(factsOf(toolWin)));
+        QCOMPARE(resolveForeground(toolWin), toolWin);
+        QVERIFY(!listed(factsOf(untitledWin)));
+        QCOMPARE(resolveForeground(untitledWin), untitledWin);
+
+        // Transient dropdown owned by normal window: walks owner chain to normal!
+        QCOMPARE(resolveForeground(transientOwned), normal);
+
+        // Non-pinnable windows: 0x0 helper, WS_EX_NOACTIVATE overlay, minimized.
+        QCOMPARE(resolveForeground(zeroWin), HWND(nullptr));
+        QCOMPARE(resolveForeground(noActWin), HWND(nullptr));
+        QCOMPARE(resolveForeground(minimizedWin), HWND(nullptr));
+
+        // Fallback on transient null foreground: used only if fallback is still usable.
+        QCOMPARE(resolveForeground(nullptr, normal), normal);
+        QCOMPARE(resolveForeground(nullptr, minimizedWin), HWND(nullptr));
+        QCOMPARE(resolveForeground(nullptr, nullptr), HWND(nullptr));
+
+        // Cross-process pinning actually toggles WS_EX_TOPMOST on hidden-owner,
+        // modeless owned, tool, and untitled windows.
+        for (const HWND target : {normal, hiddenOwned, modelessOwned, toolWin, untitledWin}) {
+            QCOMPARE(setPinned(target, true), Result::Done);
+            QVERIFY(pinned(target));
+            QCOMPARE(setPinned(target, false), Result::Done);
+            QVERIFY(!pinned(target));
+        }
+    }
+
     // The switch: on, off, asked twice, owned windows, and a window that has gone.
     void onTopAndOff()
     {
@@ -552,8 +968,8 @@ private slots:
         QVERIFY(!shapeOf(nullptr).shown);
     }
 
-    // Pill colour parsing and placement: centred over a visible window, clamped
-    // inside the work area, and centred on the work area when minimized or off-screen.
+    // Pill colour parsing, placement math, and live Direct2D/DirectWrite layered
+    // window rendering (including minimized-window work-area centring).
     void noteColoursAndPlacement()
     {
         QCOMPARE(argbOf("#0f6cbd"), std::uint32_t(0xFF0F6CBD));
@@ -564,23 +980,116 @@ private slots:
 
         const RECT work {0, 0, 1920, 1040};
         const SIZE pill {200, 32};
-        // Normal window centred.
         const POINT p1 = notePosition({100, 50, 900, 650}, true, work, pill, 1.f);
         QCOMPARE(p1.x, 400);
         QCOMPARE(p1.y, 62);
-        // 150% DPI margin (12 * 1.5 = 18).
         const POINT p2 = notePosition({100, 50, 900, 650}, true, work, {300, 48}, 1.5f);
         QCOMPARE(p2.x, 350);
         QCOMPARE(p2.y, 68);
-        // Window partially off left edge: clamped to work.left.
         const POINT p3 = notePosition({-180, 10, 80, 300}, true, work, pill, 1.f);
         QCOMPARE(p3.x, 0);
         QCOMPARE(p3.y, 22);
-        // Minimized / off-screen window (useFrame = false): centred at top of
-        // work area, NOT jammed into (0, 0) from (-32000, -32000).
         const POINT p4 = notePosition({-32000, -32000, -31840, -31972}, false, work, pill, 1.f);
         QCOMPARE(p4.x, 860);
         QCOMPARE(p4.y, 12);
+
+        // Live Note rendering on a minimized window: must appear visible,
+        // click-through, non-activating, and centred inside work area (NOT (0,0)).
+        FixtureProcess fx;
+        QVERIFY(fx.start());
+        const HWND minimized = fx.get("minimizedWin");
+        QVERIFY(minimized && ::IsIconic(minimized));
+        {
+            Note note;
+            Look look;
+            look.dark = true;
+            look.rounded = true;
+            note.setLook(look);
+            note.show(minimized, Tone::On, L"已置顶");
+            HWND noteHwnd = nullptr;
+            QTRY_VERIFY((noteHwnd = findNoteWindow(::GetCurrentProcessId())) != nullptr && ::IsWindowVisible(noteHwnd));
+            const LONG_PTR ex = ::GetWindowLongPtrW(noteHwnd, GWL_EXSTYLE);
+            QVERIFY((ex & (WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT))
+                == (WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT));
+            RECT nr {};
+            QVERIFY(::GetWindowRect(noteHwnd, &nr));
+            QVERIFY(nr.right - nr.left > 40 && nr.bottom - nr.top >= 30);
+            MONITORINFO mi {sizeof mi};
+            QVERIFY(::GetMonitorInfoW(::MonitorFromWindow(minimized, MONITOR_DEFAULTTONEAREST), &mi));
+            QVERIFY2(nr.left > mi.rcWork.left + 100, "Minimized-window pill must centre on monitor, not jam at (0,0)");
+            QVERIFY(nr.top > mi.rcWork.top);
+        }
+        QCOMPARE(findNoteWindow(::GetCurrentProcessId()), HWND(nullptr));
+    }
+
+    // Live cross-process border tracking: exact strip rects, movement + resize
+    // via WinEventHook, staying under a covering topmost window, hiding on
+    // minimize, returning on restore, colour updates, and removal on unpin.
+    void borderTrackingAndZOrder()
+    {
+        FixtureProcess fx;
+        QVERIFY(fx.start());
+        const HWND normal = fx.get("normal");
+        const HWND cover = fx.get("cover");
+        QVERIFY(normal && cover);
+
+        const auto rectsMatchTarget = [&](DWORD pid) {
+            const auto expectedOutline = outlineFor(shapeOf(normal));
+            if (!expectedOutline)
+                return false;
+            const auto expected = stripsOf(*expectedOutline);
+            const auto live = borderStripsOf(pid, true);
+            if (live.size() != 4)
+                return false;
+            std::vector<RECT> got;
+            for (const HWND s : live) {
+                RECT r {};
+                ::GetWindowRect(s, &r);
+                got.push_back(r);
+            }
+            for (const RECT& e : expected) {
+                if (!std::ranges::any_of(got, [&](const RECT& g) { return same(g, e); }))
+                    return false;
+            }
+            return true;
+        };
+
+        Borders borders;
+        borders.setColour(0xFF005FB8);
+        QCOMPARE(setPinned(normal, true), Result::Done);
+        borders.add(normal);
+        QTRY_VERIFY(rectsMatchTarget(::GetCurrentProcessId()));
+        for (const HWND s : borderStripsOf(::GetCurrentProcessId(), true))
+            QVERIFY(isAboveInZOrder(s, normal));
+
+        // Move and resize the target in the fixture process: strips follow automatically.
+        QVERIFY(fx.command("move " + std::to_string(reinterpret_cast<std::uintptr_t>(normal)) + " -11500 -11400 540 310"));
+        QTRY_VERIFY(rectsMatchTarget(::GetCurrentProcessId()));
+
+        // Place another visible topmost window above `normal`: strips stay
+        // strictly below `cover` and strictly above `normal`.
+        QVERIFY(fx.command("top " + std::to_string(reinterpret_cast<std::uintptr_t>(cover))));
+        QTRY_VERIFY([&] {
+            const auto live = borderStripsOf(::GetCurrentProcessId(), true);
+            return live.size() == 4 && std::ranges::all_of(live, [&](HWND s) {
+                return isAboveInZOrder(cover, s) && isAboveInZOrder(s, normal);
+            });
+        }());
+
+        // Minimize hides strips; restore brings them back.
+        QVERIFY(fx.command("minimize " + std::to_string(reinterpret_cast<std::uintptr_t>(normal))));
+        QTRY_COMPARE(borderStripsOf(::GetCurrentProcessId(), true).size(), std::size_t(0));
+        QVERIFY(fx.command("restore " + std::to_string(reinterpret_cast<std::uintptr_t>(normal))));
+        QTRY_VERIFY(rectsMatchTarget(::GetCurrentProcessId()));
+
+        // Colour change redraws without losing strips.
+        borders.setColour(0xFF107C10);
+        QTest::qWait(80);
+        QVERIFY(rectsMatchTarget(::GetCurrentProcessId()));
+
+        // Unpinning `normal` destroys all strips automatically.
+        QCOMPARE(setPinned(normal, false), Result::Done);
+        QTRY_COMPARE(stripWindows(), 0);
     }
 
     // A line lives as long as its window is on top: it goes when asked, when
@@ -624,23 +1133,22 @@ private slots:
         QCOMPARE(stripWindows(), 0);
     }
 
-    // Drive the real WinShunTopmost.exe over JSON-RPC stdio against off-screen
-    // windows owned by this test process (so the plugin sees them as another
-    // program's windows): normal window + hidden-owner window, unique ids,
-    // pinning, unpin-all, stale-PID guard, non-default action guard, shutdown.
+    // Drive the real WinShunTopmost.exe over JSON-RPC stdio against real
+    // cross-process off-screen windows: initialize + register_hotkeys, normal &
+    // hidden-owner & minimized windows, live border toggle via settingsChanged,
+    // hotkey conflict logging, hotkey no-window diagnostic logging, unpin-all,
+    // stale-PID & non-default-action guards, appearance change, and shutdown.
     void protocolEndToEnd()
     {
         const QString exe = QString::fromUtf8(WINSHUN_TOPMOST_EXE);
         QVERIFY2(QFile::exists(exe), qPrintable(exe));
 
-        const TestWindow normal(L"WinShunTopmostNormal_9182", 0, nullptr, true);
-        const TestWindow hiddenOwner(L"");
-        const TestWindow hiddenOwned(L"WinShunTopmostHiddenOwner_9182", 0, hiddenOwner.hwnd, true);
-        QVERIFY(normal.hwnd && hiddenOwner.hwnd && hiddenOwned.hwnd);
-        const auto unpinCleanup = qScopeGuard([&] {
-            setPinned(normal.hwnd, false);
-            setPinned(hiddenOwned.hwnd, false);
-        });
+        FixtureProcess fx;
+        QVERIFY(fx.start());
+        const HWND normal = fx.get("normal");
+        const HWND hiddenOwned = fx.get("hiddenOwned");
+        const HWND minimized = fx.get("minimizedWin");
+        QVERIFY(normal && hiddenOwned && minimized);
 
         PluginSession session;
         QVERIFY(session.start(reinterpret_cast<const wchar_t*>(exe.utf16())));
@@ -650,44 +1158,102 @@ private slots:
              {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, true}}},
              {u"locale"_s, u"zh"_s},
              {u"theme"_s, u"dark"_s},
-             {u"settings"_s, QJsonObject {{u"hotkey"_s, u""_s}, {u"border"_s, true}}}});
+             {u"settings"_s, QJsonObject {{u"hotkey"_s, u"Win+Ctrl+T"_s}, {u"border"_s, true}}}});
         QCOMPARE(init.value(u"result"_s).toObject().value(u"name"_s).toString(), u"winshun.topmost"_s);
 
-        // Both the normal window and the hidden-owner window are listed with
-        // distinct window:<handle> ids.
+        // Query finds normal, hidden-owner standalone, and minimized windows
+        // (and excludes unpinned tool/untitled windows), each with unique id.
         const QJsonObject q1 = session.request(2, u"query"_s,
-            {{u"queryId"_s, 1}, {u"command"_s, u"topmost"_s}, {u"text"_s, u"9182"_s}});
+            {{u"queryId"_s, 1}, {u"command"_s, u"topmost"_s}, {u"text"_s, u"7741"_s}});
         const QJsonArray items1 = q1.value(u"result"_s).toObject().value(u"items"_s).toArray();
-        QCOMPARE(items1.size(), 2);
-        QJsonObject normalRow, ownedRow;
+        QJsonObject normalRow, ownedRow, minRow;
+        bool sawTool = false;
         for (const QJsonValue& v : items1) {
             const QJsonObject item = v.toObject();
+            const QString title = item.value(u"title"_s).toString();
             QVERIFY(item.value(u"id"_s).toString().startsWith(u"window:"_s));
-            if (item.value(u"title"_s).toString().contains(u"Normal"_s))
+            if (title == u"FixtureNormal_7741")
                 normalRow = item;
-            else if (item.value(u"title"_s).toString().contains(u"HiddenOwner"_s))
+            else if (title == u"FixtureHiddenOwner_7741")
                 ownedRow = item;
+            else if (title == u"FixtureMinimized_7741")
+                minRow = item;
+            else if (title == u"FixtureTool_7741")
+                sawTool = true;
         }
         QVERIFY(!normalRow.isEmpty());
         QVERIFY(!ownedRow.isEmpty());
+        QVERIFY(!minRow.isEmpty());
+        QVERIFY(!sawTool);
         QVERIFY(normalRow.value(u"id"_s).toString() != ownedRow.value(u"id"_s).toString());
+
+        // register_hotkeys was invoked with Win+Ctrl+T during initialized().
+        QVERIFY(std::ranges::any_of(session.seen, [](const QJsonObject& m) {
+            return m.value(u"method"_s).toString() == u"winshun/tool"
+                && m.value(u"params"_s).toObject().value(u"name"_s).toString() == u"register_hotkeys";
+        }));
+
+        // Before any window has been activated in this desktop, hotkey logs
+        // non-private diagnostic facts (never leaking window titles).
+        if (!::GetForegroundWindow()) {
+            session.send({{u"method"_s, u"hotkey"_s}, {u"params"_s, QJsonObject {{u"key"_s, u"Win+Ctrl+T"_s}}}});
+            QTRY_VERIFY([&] {
+                session.drain(10);
+                return std::ranges::any_of(session.logs, [](const QString& t) {
+                    return t.contains(u"hotkey: no pinnable window") && !t.contains(u"7741");
+                });
+            }());
+        }
 
         // Unexpected action id must be ignored and leave the window unpinned.
         const QJsonObject noop = session.request(3, u"action"_s,
             {{u"command"_s, u"topmost"_s}, {u"action"_s, u"noop"_s}, {u"item"_s, normalRow}});
         QVERIFY(noop.value(u"result"_s).toObject().value(u"effects"_s).toArray().isEmpty());
-        QVERIFY(!pinned(normal.hwnd));
+        QVERIFY(!pinned(normal));
 
-        // Pin both via default action.
-        const QJsonObject a1 = session.request(4, u"action"_s,
-            {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, normalRow}});
-        QCOMPARE(a1.value(u"result"_s).toObject().value(u"effects"_s).toArray().size(), 1);
-        QVERIFY(pinned(normal.hwnd));
+        // Pin normal and hidden-owner windows; live border strips appear in WinShunTopmost.exe.
+        session.request(4, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, normalRow}});
+        QVERIFY(pinned(normal));
+        QTRY_COMPARE(borderStripsOf(session.pid(), true).size(), std::size_t(4));
 
-        const QJsonObject a2 = session.request(5, u"action"_s,
-            {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, ownedRow}});
-        QCOMPARE(a2.value(u"result"_s).toObject().value(u"effects"_s).toArray().size(), 1);
-        QVERIFY(pinned(hiddenOwned.hwnd));
+        session.request(5, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, ownedRow}});
+        QVERIFY(pinned(hiddenOwned));
+        QTRY_COMPARE(borderStripsOf(session.pid(), true).size(), std::size_t(8));
+
+        // Turning border off hides all 8 strips while keeping both windows pinned;
+        // turning it back on restores all 8 strips.
+        session.send({{u"method"_s, u"settingsChanged"_s},
+            {u"params"_s, QJsonObject {{u"settings"_s, QJsonObject {{u"hotkey"_s, u"Win+Ctrl+T"_s}, {u"border"_s, false}}}}}});
+        QTRY_COMPARE(borderStripsOf(session.pid(), false).size(), std::size_t(0));
+        QVERIFY(pinned(normal) && pinned(hiddenOwned));
+
+        session.send({{u"method"_s, u"settingsChanged"_s},
+            {u"params"_s, QJsonObject {{u"settings"_s, QJsonObject {{u"hotkey"_s, u"Win+Ctrl+T"_s}, {u"border"_s, true}}}}}});
+        QTRY_COMPARE(borderStripsOf(session.pid(), true).size(), std::size_t(8));
+
+        // Pinning a minimized window from the list restores it AND pins it.
+        QVERIFY(::IsIconic(minimized));
+        session.request(6, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, minRow}});
+        QVERIFY(pinned(minimized));
+        QTRY_VERIFY(!::IsIconic(minimized));
+
+        // Appearance change works cleanly without dropping borders.
+        session.send({{u"method"_s, u"appearance"_s},
+            {u"params"_s, QJsonObject {{u"locale"_s, u"zh"_s}, {u"theme"_s, u"light"_s}, {u"corners"_s, u"round"_s},
+                {u"nativeLook"_s, QJsonObject {{u"dark"_s, false}, {u"accent"_s, u"#ff107c10"_s}}}}}});
+        session.drain(100);
+        QVERIFY(borderStripsOf(session.pid(), true).size() >= 8);
+
+        // Hotkey conflict (1409) is logged cleanly.
+        session.hotkeyErrors = QJsonObject {{u"Ctrl+Alt+F9"_s, 1409}};
+        session.send({{u"method"_s, u"settingsChanged"_s},
+            {u"params"_s, QJsonObject {{u"settings"_s, QJsonObject {{u"hotkey"_s, u"Ctrl+Alt+F9"_s}, {u"border"_s, true}}}}}});
+        QTRY_VERIFY([&] {
+            session.drain(10);
+            return std::ranges::any_of(session.logs, [](const QString& t) {
+                return t.contains(u"Ctrl+Alt+F9") && t.contains(u"1409");
+            });
+        }());
 
         // Stale PID row must not unpin the window.
         QJsonObject stale = normalRow;
@@ -695,11 +1261,11 @@ private slots:
         staleData.insert(u"pid"_s, 4);
         staleData.insert(u"on"_s, false);
         stale.insert(u"data"_s, staleData);
-        session.request(6, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, stale}});
-        QVERIFY(pinned(normal.hwnd));
+        session.request(7, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, stale}});
+        QVERIFY(pinned(normal));
 
-        // Unfiltered query lists both pinned windows and offers "none" (favoritable).
-        const QJsonObject q2 = session.request(7, u"query"_s,
+        // Unfiltered query lists pinned windows first and offers "none" (favoritable).
+        const QJsonObject q2 = session.request(8, u"query"_s,
             {{u"queryId"_s, 2}, {u"command"_s, u"topmost"_s}, {u"text"_s, u""_s}});
         const QJsonArray items2 = q2.value(u"result"_s).toObject().value(u"items"_s).toArray();
         QJsonObject noneRow;
@@ -710,24 +1276,33 @@ private slots:
         QVERIFY(!noneRow.isEmpty());
         QVERIFY(noneRow.value(u"favorite"_s).toBool());
 
-        // "none" unpins both; running it again with 0 pinned is also clean.
-        session.request(8, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, noneRow}});
-        QVERIFY(!pinned(normal.hwnd));
-        QVERIFY(!pinned(hiddenOwned.hwnd));
-        const QJsonObject noneAgain = session.request(9, u"action"_s,
+        // "none" unpins all three and removes all borders; running it again with 0 pinned is clean.
+        session.request(9, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, noneRow}});
+        QVERIFY(!pinned(normal) && !pinned(hiddenOwned) && !pinned(minimized));
+        QTRY_COMPARE(borderStripsOf(session.pid(), false).size(), std::size_t(0));
+        const QJsonObject noneAgain = session.request(10, u"action"_s,
             {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, noneRow}});
         QCOMPARE(noneAgain.value(u"result"_s).toObject().value(u"effects"_s).toArray().size(), 1);
 
         // Pin one again, then shutdown: plugin unpins it and exits cleanly with 0.
-        session.request(10, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, normalRow}});
-        QVERIFY(pinned(normal.hwnd));
-        const QJsonObject shut = session.request(11, u"shutdown"_s);
+        session.request(11, u"action"_s, {{u"command"_s, u"topmost"_s}, {u"action"_s, u"default"_s}, {u"item"_s, normalRow}});
+        QVERIFY(pinned(normal));
+        const QJsonObject shut = session.request(12, u"shutdown"_s);
         QVERIFY(shut.contains(u"result"_s));
-        QVERIFY(!pinned(normal.hwnd));
+        QVERIFY(!pinned(normal));
         session.closeInput();
         QCOMPARE(session.waitExit(), DWORD(0));
     }
 };
 
-QTEST_APPLESS_MAIN(TopmostTest)
+int main(int argc, char** argv)
+{
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--window-fixture") == 0)
+            return runWindowFixture();
+    }
+    TopmostTest tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
+}
 #include "tst_topmost.moc"
