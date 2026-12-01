@@ -196,6 +196,9 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
     ocr::setComponentsRoot(Settings::dataDir() + u"/components"_s);
     useOcrPackage(new OcrPackage(this));
     connect(this, &SettingsEditor::changed, this, &SettingsEditor::drivesChanged);
+    connect(this, &SettingsEditor::changed, this, &SettingsEditor::clipboardKeysChanged);
+    connect(this, &SettingsEditor::clipboardEntryHotkeysChanged, this, &SettingsEditor::clipboardKeysChanged);
+    connect(this, &SettingsEditor::screenshotPluginChanged, this, &SettingsEditor::clipboardKeysChanged);
     connect(siteicons::notifier(), &siteicons::Notifier::fetched, this, [this] {
         ++m_siteIconsArrived;
         emit siteIconArrived();
@@ -2667,6 +2670,126 @@ void SettingsEditor::setClipboardEntryHotkeys(const QVariantList& rows)
         return;
     m_clipboardEntryHotkeys = rows;
     emit clipboardEntryHotkeysChanged();
+}
+
+QVariantMap SettingsEditor::clipboardKeys() const
+{
+    const ClipboardKeys& keys = m_settings.clipboardKeys;
+    const ClipboardKeys defaults;
+    QVariantMap map;
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        map.insert(QString::fromLatin1(a.id), QVariantMap {
+            {u"text"_s, keys.text(a.action)},
+            {u"changed"_s, keys.key(a.action) != a.key},
+            {u"defaultText"_s, defaults.text(a.action)},
+            {u"conflict"_s, keys.has(a.action) ? clipboardKeyConflict(keys.key(a.action), false) : QString()},
+        });
+    }
+    return map;
+}
+
+QString SettingsEditor::setClipboardKey(const QString& id, int key, int modifiers, int)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a || key == 0 || key == Qt::Key_unknown || clipkeys::isModifierKey(key))
+        return {};
+    if (modifiers & Qt::KeypadModifier)
+        return tr("请使用主键盘区的按键");
+    const auto mods = Qt::KeyboardModifiers(modifiers)
+        & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    const QKeyCombination candidate = ClipboardKeys::normalized(QKeyCombination(mods, Qt::Key(key)));
+    if (const auto why = m_settings.clipboardKeys.problem(a->action, candidate, m_settings.clipboardNumberKeys))
+        return *why;
+    if (const QString why = clipboardKeyConflict(candidate, true); !why.isEmpty())
+        return why;
+    if (m_settings.clipboardKeys.key(a->action) == candidate)
+        return {};
+    m_settings.clipboardKeys.set(a->action, candidate);
+    commit();
+    return {};
+}
+
+void SettingsEditor::clearClipboardKey(const QString& id)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a || !m_settings.clipboardKeys.has(a->action))
+        return;
+    m_settings.clipboardKeys.set(a->action, {});
+    commit();
+}
+
+void SettingsEditor::resetClipboardKey(const QString& id)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a)
+        return;
+    const QKeyCombination fallback = m_settings.clipboardKeys.problem(a->action, a->key, m_settings.clipboardNumberKeys)
+        ? QKeyCombination() : a->key;
+    if (m_settings.clipboardKeys.key(a->action) == fallback)
+        return;
+    m_settings.clipboardKeys.set(a->action, fallback);
+    commit();
+}
+
+void SettingsEditor::resetAllClipboardKeys()
+{
+    const ClipboardKeys defaults;
+    if (m_settings.clipboardKeys == defaults)
+        return;
+    m_settings.clipboardKeys = defaults;
+    commit();
+}
+
+QString SettingsEditor::clipboardKeyConflict(QKeyCombination key, bool askSystem) const
+{
+    key = ClipboardKeys::normalized(key);
+    if (key.key() == Qt::Key_unknown)
+        return {};
+    if (const auto numberClash = ClipboardKeys::numberKeyConflict(key, m_settings.clipboardNumberKeys))
+        return *numberClash;
+    const Qt::KeyboardModifiers mods = key.keyboardModifiers();
+    const bool ctrl = mods.testFlag(Qt::ControlModifier);
+    const bool alt = mods.testFlag(Qt::AltModifier);
+    const bool shift = mods.testFlag(Qt::ShiftModifier);
+    if (key.key() >= Qt::Key_1 && key.key() <= Qt::Key_9 && !shift) {
+        if ((m_settings.clipboardQuickPaste == u"ctrl" && ctrl && !alt)
+            || (m_settings.clipboardQuickPaste == u"alt" && alt && !ctrl))
+            return tr("和“不打开面板直接粘贴”的全局快捷键相同，按下时会先被它用掉");
+    }
+    const QString normal = hotkeys::normalized(ClipboardKeys::format(key));
+    if (!normal.isEmpty()) {
+        const std::pair<QString, QString> own[] {
+            {m_settings.hotkey, tr("打开搜索框")},
+            {m_settings.panelHotkey, tr("直接打开完整搜索面板")},
+            {m_settings.settingsHotkey, tr("打开 Win顺 设置")},
+            {m_settings.clipboardHotkey, tr("打开剪贴板")},
+            {m_settings.folderMenuHotkey, tr("弹出文件夹快捷菜单")},
+            {m_settings.pastePlainHotkey, tr("粘贴为纯文本")},
+        };
+        for (const auto& [hotkey, name] : own) {
+            if (!hotkey.isEmpty() && hotkeys::normalized(hotkey) == normal)
+                return tr("和“%1”的快捷键相同，按下时会先被它用掉").arg(name);
+        }
+        for (const QVariant& entry : m_clipboardEntryHotkeys) {
+            const QVariantMap row = entry.toMap();
+            const QString hk = row.value(u"hotkey"_s).toString();
+            if (!hk.isEmpty() && hotkeys::normalized(hk) == normal)
+                return tr("和剪贴板单条内容的快捷键相同，按下时会先被它用掉");
+        }
+        for (const Settings::CommandHotkey& cmd : m_settings.commandHotkeys()) {
+            if (!cmd.keys.isEmpty() && hotkeys::normalized(cmd.keys) == normal)
+                return tr("和插件的全局快捷键相同，按下时会先被它用掉");
+        }
+        for (const QString& hk : m_screenshotHotkeys) {
+            if (!hk.isEmpty() && hotkeys::normalized(hk) == normal)
+                return tr("和截图插件的全局快捷键相同，按下时会先被它用掉");
+        }
+    }
+    if (askSystem && m_hotkeyProbe) {
+        if (const auto vk = ClipboardKeys::toVirtualKey(key); vk && !m_hotkeyProbe(vk->modifiers, vk->vk))
+            return tr("其他程序或 Win顺 已把它设为全局快捷键，按下时这里收不到");
+    }
+    return {};
 }
 
 void SettingsEditor::setClipboardOpenTabs(const QVariantList& tabs)

@@ -2166,6 +2166,18 @@ add_test(NAME tst_capturekeys COMMAND tst_capturekeys -o -,txt)
 set_tests_properties(tst_capturekeys PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Customizable clipboard panel shortcuts (#530): defaults, parsing, shifted
+# matching, validation rules, virtual-key conversion, and INI persistence.
+qt_add_executable(tst_clipboardkeys tst_clipboardkeys.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/Settings.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/IniStore.cpp)
+target_include_directories(tst_clipboardkeys PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_clipboardkeys PRIVATE wscore Qt6::Gui Qt6::Test)
+set_target_properties(tst_clipboardkeys PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_clipboardkeys COMMAND tst_clipboardkeys -o -,txt)
+set_tests_properties(tst_clipboardkeys PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # PrtScn taken from the Snipping Tool and kept (#322, src/capture/PrintScreen and
 # the registry watch the screenshot plugin keeps it with): on a key of its own
 # under HKCU\Software\WinShunTest, never the real Control Panel\Keyboard.

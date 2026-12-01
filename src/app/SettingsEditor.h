@@ -356,6 +356,10 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QString clipboardNumberKeysNote READ clipboardNumberKeysNote NOTIFY numberKeysNoteChanged FINAL)
     Q_PROPERTY(QString clipboardQuickPaste READ clipboardQuickPaste WRITE setClipboardQuickPaste NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardQuickPasteError READ clipboardQuickPasteError NOTIFY hotkeyErrorChanged FINAL)
+    // Customizable keys inside the clipboard panel (#530), keyed by clipkeys::ActionInfo::id:
+    // {text, changed, defaultText, conflict}.
+    Q_PROPERTY(QVariantMap clipboardKeys READ clipboardKeys NOTIFY clipboardKeysChanged FINAL)
+    Q_PROPERTY(bool clipboardKeysCustomized READ clipboardKeysCustomized NOTIFY clipboardKeysChanged FINAL)
     // Optional Windows search shortcuts (taskbar::)
     Q_PROPERTY(bool taskbarWinS READ taskbarWinS WRITE setTaskbarWinS NOTIFY changed FINAL)
     Q_PROPERTY(QString winSState READ winSState NOTIFY winSStateChanged FINAL) // as winVState, for Win+S
@@ -931,6 +935,15 @@ public:
     void setClipboardQuickPaste(const QString& keys);
     QString clipboardQuickPasteError() const { return m_clipboardQuickPasteError; }
     void setClipboardQuickPasteError(const QString& error);
+    QVariantMap clipboardKeys() const;
+    bool clipboardKeysCustomized() const { return m_settings.clipboardKeys != ClipboardKeys::defaults(); }
+    Q_INVOKABLE QString setClipboardKey(const QString& id, int key, int modifiers, int scanCode = 0);
+    Q_INVOKABLE void clearClipboardKey(const QString& id);
+    Q_INVOKABLE void resetClipboardKey(const QString& id);
+    Q_INVOKABLE void resetAllClipboardKeys();
+    // Checks whether another program holds this chord as a global hotkey (RegisterHotKey).
+    void setHotkeyProbe(std::function<bool(unsigned modifiers, unsigned vk)> probe) { m_hotkeyProbe = std::move(probe); }
+    QString clipboardKeyConflict(QKeyCombination key, bool askSystem) const;
 
     bool foldersFirst() const { return m_settings.foldersFirst; }
     void setFoldersFirst(bool on);
@@ -1392,6 +1405,7 @@ signals:
     void clipboardCountChanged();
     void clipboardOpenTabsChanged();
     void clipboardEntryHotkeysChanged();
+    void clipboardKeysChanged();
     void clipboardEntryHotkeyRequested(qint64 id, const QString& hotkey);
     void numberKeysNoteChanged();
     void doubleCtrlClashChanged();
@@ -1491,6 +1505,7 @@ private:
     int m_clipboardCount = 0;
     QVariantList m_clipboardOpenTabs;
     QVariantList m_clipboardEntryHotkeys;
+    std::function<bool(unsigned, unsigned)> m_hotkeyProbe;
     bool m_clipboardImporting = false;
     QString m_clipboardImportMessage;
     bool m_clipboardBackupBusy = false;

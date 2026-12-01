@@ -2167,6 +2167,14 @@
         <translation>Paste into %1</translation>
     </message>
     <message>
+        <source>取消钉住</source>
+        <translation>Unpin</translation>
+    </message>
+    <message>
+        <source>钉住：一直显示在最上面，粘贴后也不收起</source>
+        <translation>Pin: stays on top and stays open after pasting</translation>
+    </message>
+    <message>
         <source>取消钉住（Ctrl+T）</source>
         <translation>Unpin (Ctrl+T)</translation>
     </message>
@@ -11116,6 +11124,70 @@ Double-click grip: expand/collapse search panel</translation>
         <source>选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。</source>
         <translation>Choose a ZIP backup, then what of it to restore; the present settings are saved to backups in this PC&apos;s data folder first, then WinShun restarts.</translation>
     </message>
+    <message>
+        <source>面板内快捷键</source>
+        <translation>In-panel shortcuts</translation>
+    </message>
+    <message>
+        <source>打开剪贴板面板后使用。支持带 Ctrl 或 Alt 的组合键，或 F1–F24 功能键；清除后仍可从窗口按钮或右键菜单操作。</source>
+        <translation>Used while the clipboard panel is open. Supports combinations with Ctrl or Alt, or F1–F24; once cleared, you can still use the window buttons or context menu.</translation>
+    </message>
+    <message>
+        <source>快捷键;按键;自定义;贴图;贴到屏幕;F3;钉住;Ctrl+T;预览;Alt+P;分组;Ctrl+G;固定;Ctrl+P;编辑;Ctrl+E;保存;Ctrl+S;备注;遮住;clipboard;shortcut;hotkey</source>
+        <translation>shortcut;hotkey;custom;pin;F3;Ctrl+T;preview;Alt+P;group;Ctrl+G;Ctrl+P;edit;Ctrl+E;save;Ctrl+S;note;mask;clipboard</translation>
+    </message>
+    <message>
+        <source>一直显示在最上面，粘贴后也不收起</source>
+        <translation>Keep the window on top and open after pasting</translation>
+    </message>
+    <message>
+        <source>光标在搜索框末尾时，按 → 也能打开预览</source>
+        <translation>Pressing → at the end of the search box also opens the preview</translation>
+    </message>
+    <message>
+        <source>输入分组名称，回车进入</source>
+        <translation>Type a group name and press Enter to open it</translation>
+    </message>
+    <message>
+        <source>把选中的图片或文字贴到屏幕（需安装截图插件）</source>
+        <translation>Pin the selected image or text to the screen (requires the screenshot plugin)</translation>
+    </message>
+    <message>
+        <source>固定后的条目不会过期</source>
+        <translation>Pinned entries never expire</translation>
+    </message>
+    <message>
+        <source>图片打开编辑器，文字在预览区直接修改</source>
+        <translation>Opens the editor for images, or edits text in the preview</translation>
+    </message>
+    <message>
+        <source>把选中的条目导出为文件</source>
+        <translation>Export the selected entries as files</translation>
+    </message>
+    <message>
+        <source>给当前条目添加或修改备注，搜索备注也能找到</source>
+        <translation>Add or edit a note on the current entry; notes are searchable too</translation>
+    </message>
+    <message>
+        <source>在列表和预览里用圆点隐藏敏感内容</source>
+        <translation>Hide sensitive content behind dots in the list and preview</translation>
+    </message>
+    <message>
+        <source>请按下按键…</source>
+        <translation>Press a key…</translation>
+    </message>
+    <message>
+        <source>恢复所有面板内快捷键</source>
+        <translation>Reset all in-panel shortcuts</translation>
+    </message>
+    <message>
+        <source>将上方按键全部恢复为默认设置</source>
+        <translation>Restore every shortcut above to its default</translation>
+    </message>
+    <message>
+        <source>全部恢复默认</source>
+        <translation>Reset all</translation>
+    </message>
 </context>
 <context>
     <name>ShareCard</name>
@@ -11486,6 +11558,14 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>在任何程序里粘贴为纯文本</source>
         <translation>Paste as plain text, in any program</translation>
+    </message>
+    <message>
+        <source>加备注或改备注</source>
+        <translation>Add or edit a note</translation>
+    </message>
+    <message>
+        <source>遮住或显示内容</source>
+        <translation>Mask or reveal content</translation>
     </message>
 </context>
 <context>
@@ -19061,6 +19141,50 @@ Content index: %5</translation>
         <source>暂不可用：打开截图历史</source>
         <translation>Unavailable: Open screenshot history</translation>
     </message>
+    <message>
+        <source>请使用主键盘区的按键</source>
+        <translation>Use a key on the main keyboard</translation>
+    </message>
+    <message>
+        <source>和“不打开面板直接粘贴”的全局快捷键相同，按下时会先被它用掉</source>
+        <translation>Same as the global shortcut for pasting without opening the panel, which takes it first</translation>
+    </message>
+    <message>
+        <source>直接打开完整搜索面板</source>
+        <translation>Open the full search panel directly</translation>
+    </message>
+    <message>
+        <source>打开 Win顺 设置</source>
+        <translation>Open WinShun settings</translation>
+    </message>
+    <message>
+        <source>弹出文件夹快捷菜单</source>
+        <translation>Open the folder menu</translation>
+    </message>
+    <message>
+        <source>粘贴为纯文本</source>
+        <translation>Paste as plain text</translation>
+    </message>
+    <message>
+        <source>和“%1”的快捷键相同，按下时会先被它用掉</source>
+        <translation>Same as the shortcut for &quot;%1&quot;, which takes it first</translation>
+    </message>
+    <message>
+        <source>和剪贴板单条内容的快捷键相同，按下时会先被它用掉</source>
+        <translation>Same as an entry&apos;s global shortcut, which takes it first</translation>
+    </message>
+    <message>
+        <source>和插件的全局快捷键相同，按下时会先被它用掉</source>
+        <translation>Same as a plugin&apos;s global shortcut, which takes it first</translation>
+    </message>
+    <message>
+        <source>和截图插件的全局快捷键相同，按下时会先被它用掉</source>
+        <translation>Same as a screenshot plugin global shortcut, which takes it first</translation>
+    </message>
+    <message>
+        <source>其他程序或 Win顺 已把它设为全局快捷键，按下时这里收不到</source>
+        <translation>Another program or WinShun already registered this as a global hotkey, so the clipboard will not receive it</translation>
+    </message>
 </context>
 <context>
     <name>ws::SwitchAudio</name>
@@ -19718,6 +19842,69 @@ Content index: %5</translation>
     <message>
         <source>执行电源操作时出错</source>
         <translation>Could not carry out the power action</translation>
+    </message>
+</context>
+<context>
+    <name>ws::ClipboardKeys</name>
+    <message>
+        <source>钉住窗口</source>
+        <translation>Pin window</translation>
+    </message>
+    <message>
+        <source>打开 / 关闭预览</source>
+        <translation>Toggle preview</translation>
+    </message>
+    <message>
+        <source>查找分组</source>
+        <translation>Find group</translation>
+    </message>
+    <message>
+        <source>贴到屏幕</source>
+        <translation>Pin to screen</translation>
+    </message>
+    <message>
+        <source>固定 / 取消固定</source>
+        <translation>Pin / unpin entry</translation>
+    </message>
+    <message>
+        <source>编辑图片 / 修改文字</source>
+        <translation>Edit image / edit text</translation>
+    </message>
+    <message>
+        <source>保存为文件</source>
+        <translation>Save as files</translation>
+    </message>
+    <message>
+        <source>加备注 / 改备注</source>
+        <translation>Add / edit note</translation>
+    </message>
+    <message>
+        <source>遮住 / 显示内容</source>
+        <translation>Mask / reveal content</translation>
+    </message>
+    <message>
+        <source>已被面板内数字键粘贴（Alt+1–9）使用</source>
+        <translation>Already used by in-panel number-key pasting (Alt+1–9)</translation>
+    </message>
+    <message>
+        <source>已被面板内数字键粘贴（Ctrl+1–9）使用</source>
+        <translation>Already used by in-panel number-key pasting (Ctrl+1–9)</translation>
+    </message>
+    <message>
+        <source>已被“%1”使用</source>
+        <translation>Already used by &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>剪贴板里不支持这个键</source>
+        <translation>This key is not supported in the clipboard</translation>
+    </message>
+    <message>
+        <source>剪贴板里这个键已经有用处</source>
+        <translation>This key already has a use in the clipboard</translation>
+    </message>
+    <message>
+        <source>剪贴板里直接打字用于搜索，请带上 Ctrl 或 Alt，或使用功能键</source>
+        <translation>Plain typing searches the clipboard; include Ctrl or Alt, or use a function key</translation>
     </message>
 </context>
 </TS>

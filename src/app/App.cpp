@@ -2387,6 +2387,10 @@ void App::applySettings(bool initial)
     m_preview->setTextExtensions(m_settings.contentExtensions);
     m_clipboard->filePreview()->setTextExtensions(m_settings.contentExtensions);
     m_clipboard->setNumberKeys(m_settings.clipboardNumberKeys);
+    const bool clipKeysChanged = m_clipboard->keys() != m_settings.clipboardKeys;
+    m_clipboard->setActionKeys(m_settings.clipboardKeys);
+    if (clipKeysChanged && m_keyRouter && m_keyRouterTarget)
+        startKeyRouting(m_keyRouterTarget);
     m_launcher->setNumberHints(m_settings.numberHints);
     m_launcher->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
     m_launcher->setLetterJumpOnOpen(m_settings.letterJumpLauncherOnOpen);
@@ -4951,6 +4955,13 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         // Queued: the recorder that sent the keys stops first, then its list is made again.
         connect(editor, &SettingsEditor::clipboardEntryHotkeyRequested, this, &App::setEntryHotkey, Qt::QueuedConnection);
         editor->setClipboardEntryHotkeys(entryHotkeyRows());
+        editor->setHotkeyProbe([](unsigned modifiers, unsigned vk) {
+            constexpr int kProbeId = 0xBF02;
+            if (!::RegisterHotKey(nullptr, kProbeId, modifiers | MOD_NOREPEAT, vk))
+                return ::GetLastError() != ERROR_HOTKEY_ALREADY_REGISTERED;
+            ::UnregisterHotKey(nullptr, kProbeId);
+            return true;
+        });
         connect(editor, &SettingsEditor::explorerRestartRequested, this, &App::restartExplorer);
         connect(editor, &SettingsEditor::giveBackRequested, this, &App::giveBackWinKey);
         connect(editor, &SettingsEditor::autostartRequested, this, &App::setAutostart);
@@ -7466,9 +7477,15 @@ bool App::startKeyRouting(HWND target)
     const Qt::KeyboardModifier numberKeys = m_settings.clipboardNumberKeys == u"ctrl" ? Qt::ControlModifier
         : m_settings.clipboardNumberKeys == u"off"                                    ? Qt::NoModifier
                                                                                       : Qt::AltModifier;
+    std::vector<KeyRouter::Chord> clipChords;
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        if (const auto vk = ClipboardKeys::toVirtualKey(m_settings.clipboardKeys.key(a.action)))
+            clipChords.push_back(KeyRouter::Chord {vk->vk, vk->qtModifiers});
+    }
     auto router = std::make_unique<KeyRouter>(
         target, m_clipDisplayWanted ? m_clipDisplay->handle() : reinterpret_cast<HWND>(m_clipWindow->winId()),
-        std::move(callbacks), numberKeys, ownNumberDigits(m_settings.clipboardNumberKeys));
+        std::move(callbacks), numberKeys, ownNumberDigits(m_settings.clipboardNumberKeys),
+        KeyRouter::Policy::Clipboard, std::move(clipChords));
     diagnostics::record(u"clipboard-key-routing-start"_s,
         {{u"session"_s, static_cast<qint64>(run)}, {u"router"_s, router->diagnosticStatus()}});
     if (!router->isActive()) {

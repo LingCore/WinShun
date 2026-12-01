@@ -23,6 +23,12 @@ import QtQuick
 // every entry (`all`), and give the keys that open Win顺 (`openKeys`,
 // `clipboardHotkey`), and `captureKeys` (the screenshot plugin's).
 QtObject {
+    function clipKey(c, id, fallback) {
+        if (c.clipKeys && c.clipKeys[id] !== undefined)
+            return c.clipKeys[id].text ?? ""
+        return fallback
+    }
+
     readonly property var table: [
         // what opens them (the settings only)
         { where: "global", group: qsTr("打开"), keys: c => c.openKeys, text: qsTr("打开搜索框"), setting: { page: "keys", tab: 0, part: "hotkeyRow" } },
@@ -76,16 +82,29 @@ QtObject {
           when: c => c.holdKey.includes("+") && !c.intoField, setting: { page: "clipboard", tab: 1, part: "clipboardHoldRow" } },
         { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "↑ ↓", text: qsTr("上下移动，PgUp PgDn 翻页") },
         { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "Shift+Tab", text: qsTr("上一个分类") },
-        { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "Ctrl+G", text: qsTr("查找分组：输入名称，Enter 进入，Esc 返回内容搜索") },
+        { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: c => clipKey(c, "FindGroup", "Ctrl+G"),
+          text: qsTr("查找分组：输入名称，Enter 进入，Esc 返回内容搜索"),
+          when: c => clipKey(c, "FindGroup", "Ctrl+G").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "Shift+↑ ↓", text: qsTr("选中多条，也可 Ctrl+单击、Shift+单击；按选的顺序一起粘贴") },
-        { where: "clipboard", group: qsTr("移动与选择"), brief: true, keys: "→  Alt+P", text: qsTr("打开或关闭预览") },
-        { where: "clipboard", group: qsTr("管理"), brief: true, keys: "Ctrl+P", text: qsTr("固定或取消固定") },
+        { where: "clipboard", group: qsTr("移动与选择"), brief: true,
+          keys: c => { const k = clipKey(c, "TogglePreview", "Alt+P"); return k.length > 0 ? "→  " + k : "→" },
+          text: qsTr("打开或关闭预览"), setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), brief: true, keys: c => clipKey(c, "Pin", "Ctrl+P"), text: qsTr("固定或取消固定"),
+          when: c => clipKey(c, "Pin", "Ctrl+P").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("管理"), brief: true, keys: "Delete", text: qsTr("删除，Ctrl+Z 撤销") },
         { where: "clipboard", group: qsTr("管理"), keys: "Ctrl+C", text: qsTr("复制；预览里选中了文字时，复制那一段（Enter 粘贴那一段）") },
-        { where: "clipboard", group: qsTr("管理"), keys: "Ctrl+S", text: qsTr("保存为文件") },
-        { where: "clipboard", group: qsTr("管理"), keys: "Ctrl+E", text: qsTr("编辑图片，或修改文字") },
-        { where: "clipboard", group: qsTr("管理"), keys: "F3", text: qsTr("图片或文字贴到屏幕（截图插件）") },
-        { where: "clipboard", group: qsTr("管理"), keys: "Ctrl+T", text: qsTr("钉住窗口：一直显示在最上面，粘贴后也不收起") },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "SaveFiles", "Ctrl+S"), text: qsTr("保存为文件"),
+          when: c => clipKey(c, "SaveFiles", "Ctrl+S").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "Edit", "Ctrl+E"), text: qsTr("编辑图片，或修改文字"),
+          when: c => clipKey(c, "Edit", "Ctrl+E").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "PinImage", "F3"), text: qsTr("图片或文字贴到屏幕（截图插件）"),
+          when: c => clipKey(c, "PinImage", "F3").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "EditNote", ""), text: qsTr("加备注或改备注"),
+          when: c => clipKey(c, "EditNote", "").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "Mask", ""), text: qsTr("遮住或显示内容"),
+          when: c => clipKey(c, "Mask", "").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
+        { where: "clipboard", group: qsTr("管理"), keys: c => clipKey(c, "ToggleWindowPin", "Ctrl+T"), text: qsTr("钉住窗口：一直显示在最上面，粘贴后也不收起"),
+          when: c => clipKey(c, "ToggleWindowPin", "Ctrl+T").length > 0, setting: { page: "clipboard", tab: 1, part: "clipboardKeysSection" } },
         { where: "clipboard", group: qsTr("管理"), keys: "Ctrl++ / - / 0", text: qsTr("放大、缩小或恢复剪贴板大小（看大图时缩放图片）"), setting: { page: "clipboard", tab: 0, part: "clipboardUiSizeRow" } },
         { where: "clipboard", group: qsTr("管理"), keys: "Shift+F10", text: qsTr("右键菜单") },
         { where: "clipboard", group: qsTr("管理"), keys: "Esc", text: qsTr("关闭；选中了多条时先取消选择") }

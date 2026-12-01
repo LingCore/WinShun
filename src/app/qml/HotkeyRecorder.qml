@@ -22,7 +22,7 @@ Rectangle {
     readonly property bool recording: activeFocus
     property string partial // modifiers held so far, or a hint
     property bool partialIsHint: false
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
 
     signal recorded(string hotkey)
     signal keyPressed(int key, int modifiers, int scanCode)

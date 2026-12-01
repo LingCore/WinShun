@@ -195,6 +195,55 @@ private slots:
         }
     }
 
+    // Customizable clipboard shortcuts (#530): custom chords route while the
+    // panel is unfocused, and cleared/replaced defaults pass through to the app behind.
+    void customClipboardChords()
+    {
+        const std::vector<KeyRouter::Chord> custom {
+            {UINT('Q'), Qt::AltModifier},
+            {UINT('C'), Qt::ControlModifier | Qt::ShiftModifier},
+            {UINT('P'), Qt::ControlModifier | Qt::AltModifier},
+            {UINT(VK_OEM_2), Qt::ControlModifier},
+            {UINT(VK_F2), Qt::NoModifier},
+            {UINT(VK_F3), Qt::ShiftModifier},
+        };
+        const auto wants = [&](int qtKey, Qt::KeyboardModifiers mods, UINT vk) {
+            const KeyRouter::Key k {.key = qtKey, .modifiers = mods, .vk = vk};
+            return KeyRouter::wantsKey(k, Qt::AltModifier, KeyRouter::Policy::Clipboard, &custom);
+        };
+
+        // Custom bindings are intercepted.
+        QVERIFY(wants(Qt::Key_Q, Qt::AltModifier, 'Q'));
+        QVERIFY(wants(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier, 'C'));
+        QVERIFY(wants(Qt::Key_P, Qt::ControlModifier | Qt::AltModifier, 'P'));
+        QVERIFY(wants(Qt::Key_Slash, Qt::ControlModifier, VK_OEM_2));
+        QVERIFY(wants(Qt::Key_F2, Qt::NoModifier, VK_F2));
+        QVERIFY(wants(Qt::Key_F3, Qt::ShiftModifier, VK_F3));
+
+        // Win + custom chord must never be intercepted.
+        QVERIFY(!wants(Qt::Key_Q, Qt::AltModifier | Qt::MetaModifier, 'Q'));
+        QVERIFY(!wants(Qt::Key_F2, Qt::MetaModifier, VK_F2));
+
+        // Defaults no longer in customChords pass through to the foreground app.
+        QVERIFY(!wants(Qt::Key_F3, Qt::NoModifier, VK_F3));
+        QVERIFY(!wants(Qt::Key_T, Qt::ControlModifier, 'T'));
+        QVERIFY(!wants(Qt::Key_P, Qt::AltModifier, 'P'));
+        QVERIFY(!wants(Qt::Key_G, Qt::ControlModifier, 'G'));
+        QVERIFY(!wants(Qt::Key_P, Qt::ControlModifier, 'P'));
+        QVERIFY(!wants(Qt::Key_E, Qt::ControlModifier, 'E'));
+        QVERIFY(!wants(Qt::Key_S, Qt::ControlModifier, 'S'));
+
+        // Fixed clipboard keys still route as before.
+        QVERIFY(wants(Qt::Key_C, Qt::ControlModifier, 'C'));
+        QVERIFY(wants(Qt::Key_V, Qt::ControlModifier, 'V'));
+        QVERIFY(wants(Qt::Key_A, Qt::ControlModifier, 'A'));
+        QVERIFY(wants(Qt::Key_Z, Qt::ControlModifier, 'Z'));
+        QVERIFY(wants(Qt::Key_F4, Qt::AltModifier, VK_F4));
+        QVERIFY(wants(Qt::Key_F10, Qt::ShiftModifier, VK_F10));
+        QVERIFY(wants(Qt::Key_1, Qt::AltModifier, '1'));
+        QVERIFY(wants(Qt::Key_Down, Qt::NoModifier, VK_DOWN));
+    }
+
     // The names of the keys routed, and of those TypeToSearch hands over to
     // the launcher (GitHub #203): Qt's, as its own key events have them.
     void qtKeyNames()

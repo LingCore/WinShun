@@ -136,6 +136,20 @@ DisplayReplica::DisplayReplica(QQmlEngine* engine) : QQmlPropertyMap(this, nullp
     insert(u"letterJump"_s, false);
     insert(u"letterJumpKey"_s, u"auto"_s);
     insert(u"letterJumpKeys"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+    {
+        const ClipboardKeys defaults;
+        QVariantMap keysMap;
+        for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+            const QKeyCombination k = defaults.key(a.action);
+            const bool set = k.key() != Qt::Key_unknown;
+            keysMap.insert(QString::fromLatin1(a.id), QVariantMap {
+                {u"text"_s, set ? defaults.text(a.action) : QString()},
+                {u"key"_s, set ? int(k.key()) : 0},
+                {u"modifiers"_s, set ? int(k.keyboardModifiers().toInt()) : 0},
+            });
+        }
+        insert(u"actionKeys"_s, keysMap);
+    }
     insert(u"items"_s, QVariant::fromValue<QObject*>(&m_rows));
     insert(u"field"_s, QVariant::fromValue<QObject*>(nullptr));
     insert(u"filePreview"_s, QVariant::fromValue<QObject*>(nullptr)); // none here: a copied file keeps the light look

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ClipboardKeys.h"
 #include "ClipModel.h"
 #include "ClipStore.h"
 #include "FilePreview.h"
@@ -101,6 +102,9 @@ class Clipboard : public QObject {
     // Bits 1 << n of the digits n left to one of Win顺's own shortcuts
     // (App::ownNumberDigits): their rows show the chord struck through.
     Q_PROPERTY(int numberKeysLeft READ numberKeysLeft NOTIFY numberKeysChanged FINAL)
+    // Customizable window and entry shortcuts inside the clipboard panel (#530):
+    // keyed by clipkeys::ActionInfo::id -> {text, key, modifiers}.
+    Q_PROPERTY(QVariantMap actionKeys READ actionKeys NOTIFY actionKeysChanged FINAL)
     // A click pastes the row, as Windows' own history does (forum #137: the
     // PC driven from a phone, where a double click is hard to hit); off, it
     // picks the row and a double click pastes (Settings::clipboardClickToPaste).
@@ -219,6 +223,9 @@ public:
     void setNumberKeys(const QString& keys); // "alt", "ctrl" or "off"
     int numberKeysLeft() const { return static_cast<int>(m_numberKeysLeft); }
     void setNumberKeysLeft(unsigned digits);
+    QVariantMap actionKeys() const;
+    const ClipboardKeys& keys() const { return m_keys; }
+    void setActionKeys(const ClipboardKeys& keys);
     bool clickToPaste() const { return m_clickToPaste; }
     QString pictureSize() const { return m_pictureSize; }
     QString uiSize() const { return m_uiSize; }
@@ -463,6 +470,7 @@ signals:
     void quickPasteFailed(const QString& message); // no panel to show a failure in: App's notification
     void saveProblem(const QString& message); // saveAsFiles, the panel gone: App's notification
     void numberKeysChanged();
+    void actionKeysChanged();
     void rowOptionsChanged();
     void layoutOptionsChanged();
     void holdChanged();
@@ -651,6 +659,7 @@ private:
     QString m_letterJumpKey = QStringLiteral("auto");
     QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     unsigned m_numberKeysLeft = 0;
+    ClipboardKeys m_keys;
     bool m_clickToPaste = false;
     bool m_pastePlain = false;
     QString m_pictureSize = QStringLiteral("standard");

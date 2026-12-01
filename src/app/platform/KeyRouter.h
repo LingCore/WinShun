@@ -13,8 +13,10 @@
 #include <bitset>
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace ws {
 
@@ -100,11 +102,18 @@ public:
         std::function<void()> shiftTapped;
     };
 
+    struct Chord {
+        UINT vk = 0;
+        Qt::KeyboardModifiers modifiers;
+        bool operator==(const Chord&) const = default;
+    };
+
     // Which keys it takes: the clipboard's (above), or a menu's (the folder
     // menu, GitHub #22): arrows, Home, End, Page Up and Down, Enter, Esc and
     // what types a character, without Ctrl or Alt.
     enum class Policy { Clipboard, Menu };
-    static bool wantsKey(const Key& key, Qt::KeyboardModifier numberKeys = Qt::AltModifier, Policy policy = Policy::Clipboard);
+    static bool wantsKey(const Key& key, Qt::KeyboardModifier numberKeys = Qt::AltModifier, Policy policy = Policy::Clipboard,
+        const std::vector<Chord>* customChords = nullptr);
 
     // Keys are taken while `target` (top level) is in front and `window` is
     // shown. The callbacks run on the router's thread: post to the GUI thread.
@@ -112,7 +121,7 @@ public:
     // or none: Settings::clipboardNumberKeys); `ownDigits`: 1 << n for each
     // digit n whose chord with it is one of Win顺's own shortcuts.
     KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::KeyboardModifier numberKeys = Qt::AltModifier,
-        unsigned ownDigits = 0, Policy policy = Policy::Clipboard);
+        unsigned ownDigits = 0, Policy policy = Policy::Clipboard, std::optional<std::vector<Chord>> customChords = std::nullopt);
     ~KeyRouter();
 
     KeyRouter(const KeyRouter&) = delete;
@@ -172,6 +181,7 @@ private:
     const Qt::KeyboardModifier m_numberKeys;
     const unsigned m_ownDigits;
     const Policy m_policy;
+    const std::optional<std::vector<Chord>> m_customChords;
     const DWORD m_process;
     DWORD m_windowProcess = 0;
     Callbacks m_callbacks;

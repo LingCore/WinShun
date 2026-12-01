@@ -626,7 +626,7 @@ Item {
             event.accepted = true
             return
         }
-        if (ctrl && !alt && !shift && event.key === Qt.Key_G) {
+        if (matchesActionKey("FindGroup", event)) {
             findingGroup ? cancelGroupSearch() : beginGroupSearch()
             event.accepted = true
             return
@@ -654,8 +654,13 @@ Item {
             event.accepted = true
             return
         }
-        if (alt && !ctrl && event.key === Qt.Key_P) {
+        if (matchesActionKey("TogglePreview", event)) {
             togglePreview(list.currentIndex)
+            event.accepted = true
+            return
+        }
+        if (matchesActionKey("ToggleWindowPin", event)) {
+            clipboard.pinned = !clipboard.pinned
             event.accepted = true
             return
         }
@@ -720,27 +725,23 @@ Item {
             // in a preview (a picture's words, a file's lines; the one beside
             // the list or the one the pointer brought up, GitHub #439);
             // otherwise the entry.
-            if (!ctrl || (input.selectedText.length > 0 && selectedCount === 0))
-                return
+            if (!ctrl || shift || alt || (input.selectedText.length > 0 && selectedCount === 0)) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
             if (selectedCount > 0 || !copyPreviewSelection())
                 clipboard.copy(targetRow())
-            break
-        case Qt.Key_P:
-            if (!ctrl)
-                return
-            clipboard.togglePin(targetRow())
-            break
-        case Qt.Key_T: // the window's own pin, top right, as Ctrl+T pins the search box (GitHub #379)
-            if (!ctrl || shift || alt)
-                return
-            clipboard.pinned = !clipboard.pinned
             break
         case Qt.Key_A:
             // The field's own first: Ctrl+A selects its text. With no text, or
             // all of it selected already, it picks the listed rows (not what
             // is in a group, unless this is a group's tab).
-            if (!ctrl || shift || alt || (input.text.length > 0 && input.selectedText.length < input.text.length))
-                return
+            if (!ctrl || shift || alt || (input.text.length > 0 && input.selectedText.length < input.text.length)) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
             if (clipboard.selectAll() === 0)
                 return
             selectionAnchor = -1
@@ -754,33 +755,90 @@ Item {
             clipboard.remove(targetRow())
             break
         case Qt.Key_Z:
-            if (!ctrl || shift || !clipboard.canUndo)
-                return
+            if (!ctrl || shift || alt || !clipboard.canUndo) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
             clipboard.undo()
             break
         default:
-            if (!menuShortcut(event))
+            if (!triggerActionShortcut(event))
                 return
         }
         event.accepted = true
     }
 
-    // F3, Ctrl+E, Ctrl+S…: what the row's menu shows that key beside, done
-    // without the menu (GitHub #379). The menu decides what applies (a
-    // picture is pinned or edited only with the screenshot plugin).
-    function menuShortcut(event): bool {
-        const modifiers = event.modifiers & ~Qt.KeypadModifier
-        const letter = event.key >= Qt.Key_A && event.key <= Qt.Key_Z
-        const function_ = event.key >= Qt.Key_F1 && event.key <= Qt.Key_F12
-        if (list.count === 0 || !((letter && modifiers === Qt.ControlModifier) || (function_ && modifiers === Qt.NoModifier)))
+    // Folds US shifted symbols back to their unshifted base key, matching ClipboardKeys::normalized.
+    function unshiftedKey(key: int, modifiers: int): int {
+        if (key === Qt.Key_Enter)
+            return Qt.Key_Return
+        if ((modifiers & Qt.ShiftModifier) === 0)
+            return key
+        switch (key) {
+        case Qt.Key_Exclam: return Qt.Key_1
+        case Qt.Key_At: return Qt.Key_2
+        case Qt.Key_NumberSign: return Qt.Key_3
+        case Qt.Key_Dollar: return Qt.Key_4
+        case Qt.Key_Percent: return Qt.Key_5
+        case Qt.Key_AsciiCircum: return Qt.Key_6
+        case Qt.Key_Ampersand: return Qt.Key_7
+        case Qt.Key_Asterisk: return Qt.Key_8
+        case Qt.Key_ParenLeft: return Qt.Key_9
+        case Qt.Key_ParenRight: return Qt.Key_0
+        case Qt.Key_AsciiTilde: return Qt.Key_QuoteLeft
+        case Qt.Key_Less: return Qt.Key_Comma
+        case Qt.Key_Greater: return Qt.Key_Period
+        case Qt.Key_Question: return Qt.Key_Slash
+        case Qt.Key_Colon: return Qt.Key_Semicolon
+        case Qt.Key_QuoteDbl: return Qt.Key_Apostrophe
+        case Qt.Key_BraceLeft: return Qt.Key_BracketLeft
+        case Qt.Key_BraceRight: return Qt.Key_BracketRight
+        case Qt.Key_Bar: return Qt.Key_Backslash
+        default: return key
+        }
+    }
+
+    function actionKeyText(id: string): string {
+        return clipboard.actionKeys?.[id]?.text ?? ""
+    }
+
+    function matchesActionKey(id: string, event): bool {
+        const entry = clipboard.actionKeys?.[id]
+        if (!entry || !entry.key)
             return false
-        const key = letter ? "Ctrl+" + String.fromCharCode(event.key) : "F" + (event.key - Qt.Key_F1 + 1)
+        const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
+        return entry.modifiers === mods && entry.key === unshiftedKey(event.key, mods)
+    }
+
+    // Customizable entry shortcuts (#530, #379): PinImage (F3), Pin (Ctrl+P),
+    // Edit (Ctrl+E), SaveFiles (Ctrl+S), EditNote, Mask. The menu decides what
+    // applies to the selected row(s) (e.g. PinImage requires the screenshot plugin).
+    function triggerActionShortcut(event): bool {
+        if (list.count === 0)
+            return false
         const row = targetRow()
-        const item = clipboard.menuItems(row).find(i => i.shortcut === key)
-        if (!item)
-            return false
-        clipboard.trigger(row, item.action)
-        return true
+        if (matchesActionKey("Pin", event)) {
+            clipboard.togglePin(row)
+            return true
+        }
+        const pairs = [
+            { id: "PinImage", actions: [Clipboard.PinImage] },
+            { id: "Edit", actions: [Clipboard.EditImage, Clipboard.EditText] },
+            { id: "SaveFiles", actions: [Clipboard.SaveFiles] },
+            { id: "EditNote", actions: [Clipboard.EditNote] },
+            { id: "Mask", actions: [Clipboard.Mask] }
+        ]
+        for (const pair of pairs) {
+            if (!matchesActionKey(pair.id, event))
+                continue
+            const item = clipboard.menuItems(row).find(i => pair.actions.includes(i.action))
+            if (!item)
+                return false
+            clipboard.trigger(row, item.action)
+            return true
+        }
+        return false
     }
 
     // The preview follows the current row and any change to it.
@@ -1050,7 +1108,8 @@ Item {
                 glyph: page.clipboard.pinned ? "" : "" // PinnedFill, Pin
                 glyphOverlay: page.clipboard.pinned ? "" : "" // Pin: the needle (lines up with PinnedFill in Fluent and MDL2)
                 checked: page.clipboard.pinned
-                tip: page.clipboard.pinned ? qsTr("取消钉住（Ctrl+T）") : qsTr("钉住：一直显示在最上面，粘贴后也不收起（Ctrl+T）")
+                tip: page.clipboard.pinned ? qsTr("取消钉住") : qsTr("钉住：一直显示在最上面，粘贴后也不收起")
+                tipShortcut: page.actionKeyText("ToggleWindowPin")
                 onClicked: page.clipboard.pinned = !page.clipboard.pinned
             }
 
@@ -1069,7 +1128,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: page.previewOpen ? "" : "" // View, Hide
                 checked: page.previewOpen
-                tip: page.previewOpen ? qsTr("关闭预览（Alt+P）") : qsTr("预览（Alt+P）")
+                tip: page.previewOpen ? qsTr("关闭预览") : qsTr("预览")
+                tipShortcut: page.actionKeyText("TogglePreview")
                 onClicked: page.togglePreview(list.currentIndex)
             }
 
@@ -1085,7 +1145,7 @@ Item {
                 glyph: "\uE8B7"
                 checked: page.findingGroup
                 tip: page.findingGroup ? qsTr("返回内容搜索") : qsTr("查找分组")
-                tipShortcut: "Ctrl+G"
+                tipShortcut: page.actionKeyText("FindGroup")
                 onClicked: page.findingGroup ? page.cancelGroupSearch() : page.beginGroupSearch()
             }
 
@@ -1296,6 +1356,8 @@ Item {
                         hintModifier: page.numberKey === Qt.Key_Control ? "Ctrl" : "Alt"
                         hintTaken: clipRow.hint > 0 && !page.numberUsable(clipRow.hint)
                         pasteTip: page.pasteLabel
+                        previewShortcut: page.actionKeyText("TogglePreview")
+                        pinShortcut: page.actionKeyText("Pin")
                         clickToPaste: page.clipboard.clickToPaste
                         pictureSize: page.clipboard.pictureSize
                         simple: page.simple
@@ -1781,7 +1843,8 @@ Item {
                     numberModifier: page.numberKey < 0 ? "" : modifier, // the numbers in the rows' left column
                     intoField: page.intoField,
                     plainByDefault: page.clipboard.pastePlain,
-                    holdKey: page.clipboard.holdToStep ? page.clipboard.shortcut : ""
+                    holdKey: page.clipboard.holdToStep ? page.clipboard.shortcut : "",
+                    clipKeys: page.clipboard.actionKeys
                 })
             }
         }
@@ -1795,6 +1858,7 @@ Item {
     HoverTip {
         target: pinButton.tipWanted ? pinButton : null
         text: pinButton.tip
+        shortcut: pinButton.tipShortcut
     }
     HoverTip {
         target: groupButton.tipWanted ? groupButton : null
@@ -1805,6 +1869,7 @@ Item {
     HoverTip {
         target: eyeButton.tipWanted ? eyeButton : null
         text: eyeButton.tip
+        shortcut: eyeButton.tipShortcut
     }
 
     // While the menu is open, a click anywhere on the page closes it (a right

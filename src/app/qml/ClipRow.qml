@@ -44,6 +44,8 @@ Item {
     property bool hintArmed: false // true after tapping the jump key (renders keycap); false while previewing passively
     property string hintJumpKey: "Ctrl" // modifier tapped to arm letter jump, for the HoverTip
     property string pasteTip: qsTr("粘贴") // where the paste button pastes ("粘贴到搜索框")
+    property string previewShortcut: "Alt+P"
+    property string pinShortcut: "Ctrl+P"
     property bool clickToPaste: false // a click pastes (Clipboard::clickToPaste)
     property string pictureSize: "standard" // a picture's thumbnail: "small", "standard", "large" (Clipboard::pictureSize)
     // 简洁样式 (Clipboard::simple), as Windows' own history: what was copied

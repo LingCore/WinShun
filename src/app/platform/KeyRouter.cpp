@@ -126,37 +126,45 @@ int numberDigit(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys)
     return static_cast<int>(key.vk - '0');
 }
 
-bool wanted(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys)
+bool wanted(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys, const std::vector<KeyRouter::Chord>* customChords)
 {
     const UINT vk = key.vk;
     const bool shift = key.modifiers.testFlag(Qt::ShiftModifier);
     const bool ctrl = key.modifiers.testFlag(Qt::ControlModifier);
     const bool alt = key.modifiers.testFlag(Qt::AltModifier);
+    if (customChords) {
+        const Qt::KeyboardModifiers mods = key.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+        for (const KeyRouter::Chord& chord : *customChords) {
+            if (chord.vk == vk && chord.modifiers == mods)
+                return true;
+        }
+    }
     if (ctrl && alt) // AltGr: a character of the layout (€ on a German keyboard); else another program's hotkey
         return !key.text.isEmpty() && key.text.at(0).isPrint();
     const bool digit = vk >= '1' && vk <= '9';
-    if (alt) // pastes the nth row (Shift: as plain text), the preview, closes
-        return (digit && numberKeys == Qt::AltModifier) || vk == 'P' || vk == VK_F4;
+    if (alt) // pastes the nth row (Shift: as plain text), the preview (default), closes
+        return (digit && numberKeys == Qt::AltModifier) || (!customChords && vk == 'P') || vk == VK_F4;
     if (ctrl) {
         if (digit)
             return numberKeys == Qt::ControlModifier; // likewise
         switch (vk) {
-        case 'A': // select all, copy, paste, cut, redo; Ctrl+C and Ctrl+P act on the row
+        case 'A': // select all, copy, paste, cut, redo
         case 'C':
         case 'V':
         case 'X':
         case 'Y':
-        case 'P':
-        case 'G': // find a clipboard group
-        case 'E': // the menu's keys without the menu (GitHub #379): edit, save as files, the window's own pin
-        case 'S':
-        case 'T':
         case '0': // Ctrl+0 / Ctrl+Numpad 0: reset UI or picture zoom
         case VK_NUMPAD0:
         case VK_OEM_MINUS: // Ctrl+- / Ctrl+Numpad -: smaller UI or picture zoom out
         case VK_SUBTRACT:
         case VK_ADD: // Ctrl+Numpad +: larger UI or picture zoom in
             return !shift; // Ctrl+Shift+V and the like stay free for other programs' hotkeys
+        case 'P': // default clipboard/launcher shortcuts when customChords is not supplied
+        case 'G':
+        case 'E':
+        case 'S':
+        case 'T':
+            return !customChords && !shift;
         case VK_OEM_PLUS: // Ctrl+= and Ctrl+Shift+= (Ctrl++): larger UI or picture zoom in
             return true;
         case 'Z':
@@ -197,8 +205,8 @@ bool wanted(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys)
         return true;
     case VK_F10:
         return shift; // the context menu
-    case VK_F3: // 贴到屏幕, as the menu says (GitHub #379, #388)
-        return !shift;
+    case VK_F3: // default 贴到屏幕 when customChords is not supplied
+        return !customChords && !shift;
     default:
         return typesCharacter(vk);
     }
@@ -225,18 +233,19 @@ void sendMask(ULONG_PTR mark = kOwnInput)
 
 } // namespace
 
-bool KeyRouter::wantsKey(const Key& key, Qt::KeyboardModifier numberKeys, Policy policy)
+bool KeyRouter::wantsKey(const Key& key, Qt::KeyboardModifier numberKeys, Policy policy, const std::vector<Chord>* customChords)
 {
-    return policy == Policy::Menu ? wantedByMenu(key) : wanted(key, numberKeys);
+    return policy == Policy::Menu ? wantedByMenu(key) : wanted(key, numberKeys, customChords);
 }
 
-KeyRouter::KeyRouter(
-    HWND target, HWND window, Callbacks callbacks, Qt::KeyboardModifier numberKeys, unsigned ownDigits, Policy policy)
+KeyRouter::KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::KeyboardModifier numberKeys, unsigned ownDigits,
+    Policy policy, std::optional<std::vector<Chord>> customChords)
     : m_target(target)
     , m_window(window)
     , m_numberKeys(numberKeys)
     , m_ownDigits(ownDigits)
     , m_policy(policy)
+    , m_customChords(std::move(customChords))
     , m_process(::GetCurrentProcessId())
     , m_callbacks(std::move(callbacks))
 {
@@ -649,7 +658,7 @@ LRESULT KeyRouter::handleKey(int code, WPARAM message, LPARAM lParam)
         return next();
     }
     const Key key = translate(event, true, false);
-    if (!wantsKey(key, m_numberKeys, m_policy)) {
+    if (!wantsKey(key, m_numberKeys, m_policy, m_customChords ? &*m_customChords : nullptr)) {
         count(NotWanted);
         return next();
     }

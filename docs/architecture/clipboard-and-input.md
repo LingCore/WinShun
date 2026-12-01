@@ -61,7 +61,7 @@
 
 ### 3.2 无焦点路由（`KeyRouter`）与钉住
 
-- **`KeyRouter`**：外部打开用 `_q_showWithoutActivating` + `WindowFrame::setNoActivate`（`WS_EX_NOACTIVATE`/`MA_NOACTIVATE`/`SC_MOVE`）保宿主焦点。开窗期独立线程挂 `WH_KEYBOARD_LL` 与鼠标观察，先 `CallNextHookEx` 让位改键工具，再经 `ToUnicodeEx`（标志 4）派给 `scopedFocusItem`（中文单按 `Shift` 触发 `shiftTapped`）。
+- **`KeyRouter`**：外部打开用 `_q_showWithoutActivating` + `WindowFrame::setNoActivate`（`WS_EX_NOACTIVATE`/`MA_NOACTIVATE`/`SC_MOVE`）保宿主焦点。开窗期独立线程挂 `WH_KEYBOARD_LL` 与鼠标观察，先 `CallNextHookEx` 让位改键工具，再经 `ToUnicodeEx`（标志 4）派给 `scopedFocusItem`（中文单按 `Shift` 触发 `shiftTapped`）。剪贴板面板内快捷键（`ClipboardKeys`，`Clipboard/Keys/<id>`，涵盖钉住窗口、预览、查找分组、贴到屏幕、固定、编辑、保存、备注、遮住内容）支持在 设置 › 剪贴板 › 快捷键 自定义；`App::startKeyRouting` 将生效的虚拟键组合表传入 `KeyRouter::customChords`，改键或清除后旧默认键自动放行回宿主窗口，界面按钮提示、右键菜单与 UIAccess 显示进程同步刷新。
 - **掩码与钉住**：放行 `Win`/`Alt+Tab`/媒体键/`kOwnInput`；截留组合或单松 `Shift`/`Alt` 前补 `vkE8`（`Ctrl` 不补），收起留钩 ≤ 2 s 吞抬起；仅需 IME、开外部目标、Shell 弹出层或装钩失败才激活。钉住（`Clipboard::pinned`）置顶常驻，收起转 `releaseClipboard` 停 `KeyRouter`，双击实时取前台作 `m_target`，热键/点框经 `engageClipboard` 临时接管，不存盘。
 
 ### 3.3 UIAccess 独立显示进程（`ClipboardDisplay`）
@@ -121,6 +121,6 @@
 - **诊断键**：`trigger`（`tap_from`/`listener_ms`/`queued_ms`）、`double-tap-near-miss`、`double-tap-dropped`、`idle-trim`、`key-helper`、`clipboard-hold-end`/`skipped`、`favorite-keys`（`outcome`/`reason`/`front_class`）、`Launcher: lost the front ...`。
 - 剪贴板诊断包的近期读取记录打开耗时、累计持锁耗时与耗时至少 25 ms 的读取阶段，图片锁外解码从持锁计时排除。`clipboard-paste` 记录写入版本，普通发键和版本变化中止还记录发送前的版本。两处都不记录剪贴板正文或文件路径。
 - **实跑探针**：`WinShun.exe --probe-runtime <dir> --favorite-keys-check`（隔离配置，`Ctrl+Alt+Shift+F17`，另一进程的 WinForms 窗记录收到的键）；`--preview-settings <dir> --keys-form` 录制与保存表单。
-- **CTest（输入/剪贴板）**：`tst_favorites`（`keyChords*`/`shortcutFavorites`）、`tst_core`（`hotkeySteps`/`pasteKeys`/`pasteGuard`）、`tst_keylistener`、`tst_keyrouter`、`tst_winkeys`、`tst_admintaphint`、`tst_service`、`tst_clipboard`、`tst_cliplifecycle`、`tst_clipselect`、`tst_clipimage`、`tst_clipfiles`、`tst_pinclipboard`、`tst_clipboarddisplay`、`tst_capturesurface`。
+- **CTest（输入/剪贴板）**：`tst_favorites`（`keyChords*`/`shortcutFavorites`）、`tst_core`（`hotkeySteps`/`pasteKeys`/`pasteGuard`）、`tst_keylistener`、`tst_keyrouter`、`tst_clipboardkeys`、`tst_winkeys`、`tst_admintaphint`、`tst_service`、`tst_clipboard`、`tst_cliplifecycle`、`tst_clipselect`、`tst_clipimage`、`tst_clipfiles`、`tst_pinclipboard`、`tst_clipboarddisplay`、`tst_capturesurface`。
 - **CTest（粘贴/OCR/下载）**：`tst_paster`、`tst_servicepaste`、`tst_servicedialognav`、`tst_pastefile`、`WINSHUN_TEST_NATIVE_DIALOG=1 tst_filepaste`（默认跳过）、`tst_ocr`、`tst_ocrpackage`、`tst_download`、`tst_download_cmake`。
 - **实时验证夹具**：`docs/validation/issue277-20261111/`（管理员代按粘贴）、`docs/validation/issue287-20261111/`（按住连按粘贴）；其余早期验证与审计记录存于 Git 历史。

@@ -63,7 +63,7 @@ Item {
             small: host !== null && host.metrics.dense
             glyph: host !== null && host.clickToPaste ? "" : "" // View, Paste
             tip: host === null ? "" : host.clickToPaste ? qsTranslate("ClipRow", "预览") : host.pasteTip
-            tipShortcut: host !== null && host.clickToPaste ? "Alt+P" : "Enter"
+            tipShortcut: host !== null && host.clickToPaste ? host.previewShortcut : "Enter"
             onClicked: host.clickToPaste ? host.previewRequested(host.index) : host.pasteRequested(host.index)
         }
         RowAction {
@@ -74,7 +74,7 @@ Item {
             small: host !== null && host.metrics.dense
             glyph: host !== null && host.pinned ? "" : "" // Unpin, Pin
             tip: host !== null && host.pinned ? qsTranslate("ClipRow", "取消固定") : qsTranslate("ClipRow", "固定（不会过期）")
-            tipShortcut: "Ctrl+P"
+            tipShortcut: host !== null ? host.pinShortcut : ""
             onClicked: host.actionRequested(host.index, Clipboard.Pin)
         }
         RowAction {

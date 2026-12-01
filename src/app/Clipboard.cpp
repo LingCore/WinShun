@@ -431,6 +431,29 @@ void Clipboard::setNumberKeys(const QString& keys)
     emit numberKeysChanged();
 }
 
+QVariantMap Clipboard::actionKeys() const
+{
+    QVariantMap map;
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        const QKeyCombination k = m_keys.key(a.action);
+        const bool set = k.key() != Qt::Key_unknown;
+        map.insert(QString::fromLatin1(a.id), QVariantMap {
+            {u"text"_s, set ? m_keys.text(a.action) : QString()},
+            {u"key"_s, set ? int(k.key()) : 0},
+            {u"modifiers"_s, set ? int(k.keyboardModifiers().toInt()) : 0},
+        });
+    }
+    return map;
+}
+
+void Clipboard::setActionKeys(const ClipboardKeys& keys)
+{
+    if (m_keys == keys)
+        return;
+    m_keys = keys;
+    emit actionKeysChanged();
+}
+
 void Clipboard::setRowOptions(bool clickToPaste, const QString& pictureSize, const QString& uiSize)
 {
     if (clickToPaste == m_clickToPaste && pictureSize == m_pictureSize && uiSize == m_uiSize)
@@ -2300,23 +2323,26 @@ QVariantList Clipboard::menuItems(int row) const
         const QString title = count == 1 ? (shown.front().animated ? tr("贴首帧到屏幕") : tr("贴到屏幕"))
             : count <= kPinAtOnce ? tr("贴 %Ln 张到屏幕", nullptr, count)
                                   : tr("贴前 %Ln 张到屏幕", nullptr, kPinAtOnce);
-        items.append(entry(PinImage, title, u"F3"_s, u"\uE718"_s));
+        items.append(entry(PinImage, title, m_keys.text(ClipKeyAction::PinImage), u"\uE718"_s));
     } else if (!many && m_pictureVerbs.pin && clips.front()->kind != ClipKind::Image
                && clips.front()->kind != ClipKind::Files && !clips.front()->masked) {
         // Words as a card on the screen (GitHub #388), by the same plugin; not what is kept from view.
-        items.append(entry(PinImage, tr("贴到屏幕"), u"F3"_s, u"\uE718"_s));
+        items.append(entry(PinImage, tr("贴到屏幕"), m_keys.text(ClipKeyAction::PinImage), u"\uE718"_s));
     }
     if (shown.size() == 1 && m_pictureVerbs.edit)
-        items.append(entry(EditImage, shown.front().animated ? tr("编辑首帧") : tr("编辑"), u"Ctrl+E"_s, u"\uE70F"_s));
+        items.append(entry(EditImage, shown.front().animated ? tr("编辑首帧") : tr("编辑"),
+            m_keys.text(ClipKeyAction::Edit), u"\uE70F"_s));
     if (!many && clips.front()->kind == ClipKind::Image)
         items.append(entry(OpenImage, tr("打开图片"), QString(), u""_s));
     {
         // Kept from view: a password copied, a screen being shared or recorded (GitHub #260).
         const bool masked = std::all_of(clips.begin(), clips.end(), [](const Clip* c) { return c->masked; });
-        items.append(entry(Mask, masked ? tr("显示内容") : tr("遮住内容"), QString(), masked ? u"\uE890"_s : u"\uED1A"_s)); // View, Hide
+        items.append(entry(Mask, masked ? tr("显示内容") : tr("遮住内容"),
+            m_keys.text(ClipKeyAction::Mask), masked ? u"\uE890"_s : u"\uED1A"_s)); // View, Hide
     }
     if (!many) // a line of the user's own before it, found by the search
-        items.append(entry(EditNote, clips.front()->note.isEmpty() ? tr("加备注…") : tr("改备注…"), QString(), u"\uE70F"_s)); // Edit
+        items.append(entry(EditNote, clips.front()->note.isEmpty() ? tr("加备注…") : tr("改备注…"),
+            m_keys.text(ClipKeyAction::EditNote), u"\uE70F"_s)); // Edit
     // Its own shortcut, pressed in any program (as Ditto's), recorded in the
     // settings. Its keys in the words, not as the menu's shortcut: pressed
     // here those would act on the current row (ClipboardPage.menuShortcut).
@@ -2330,9 +2356,9 @@ QVariantList Clipboard::menuItems(int row) const
     // Its own words changed where the preview is: text all of which is listed, not kept from view.
     if (!many && clips.front()->kind != ClipKind::Files && clips.front()->kind != ClipKind::Image
         && !clips.front()->truncated() && !clips.front()->masked)
-        items.append(entry(EditText, tr("修改文字…"), u"Ctrl+E"_s, u"\uE70F"_s)); // Edit
-    items.append(entry(SaveFiles, many ? tr("保存 %Ln 条为文件…", nullptr, n) : tr("保存为文件…"), u"Ctrl+S"_s,
-        u"\uE74E"_s));
+        items.append(entry(EditText, tr("修改文字…"), m_keys.text(ClipKeyAction::Edit), u"\uE70F"_s)); // Edit
+    items.append(entry(SaveFiles, many ? tr("保存 %Ln 条为文件…", nullptr, n) : tr("保存为文件…"),
+        m_keys.text(ClipKeyAction::SaveFiles), u"\uE74E"_s));
     items.append(entry(SendLan, m_lanSendAvailable ? tr("用局域网发送…")
         : m_lanSendUpdate ? tr("更新局域网传输…") : tr("启用局域网传输…"), QString(), u"\uE724"_s));
     if (many && std::all_of(clips.begin(), clips.end(), [](const Clip* c) {
@@ -2341,7 +2367,7 @@ QVariantList Clipboard::menuItems(int row) const
         items.append(entry(SaveMerged, tr("合并保存为一个文件…"), QString(), QString()));
     items.append(separator);
     const bool pinned = std::all_of(clips.begin(), clips.end(), [](const Clip* c) { return c->group == ClipStore::kPinned; });
-    items.append(entry(Pin, pinned ? tr("取消固定") : tr("固定"), u"Ctrl+P"_s, pinned ? u""_s : u""_s));
+    items.append(entry(Pin, pinned ? tr("取消固定") : tr("固定"), m_keys.text(ClipKeyAction::Pin), pinned ? u""_s : u""_s));
     if (!many && canMove(row, row - 1))
         items.append(entry(MoveUp, tr("上移"), u"Ctrl+↑"_s, u""_s));
     if (!many && canMove(row, row + 1))

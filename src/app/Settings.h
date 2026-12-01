@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ClipboardKeys.h"
 #include "ContentIndex.h"
 #include "Crawler.h"
 #include "RowActions.h"
@@ -695,6 +696,9 @@ struct Settings {
     // Into a program run as administrator, the index service's helper
     // presses the paste keys (GitHub #277); needs that service.
     bool clipboardPasteElevated = true;
+    // Customizable keys inside the clipboard window (GitHub #530):
+    // Clipboard/Keys/<id>, only those not at their default; empty is no key.
+    ClipboardKeys clipboardKeys;
 
     // [Taskbar]: Win顺 in the place of Windows' search (see taskbar::)
     bool taskbarWinS = false; // Win+S opens it over the taskbar, instead of Windows' search (see winv::)

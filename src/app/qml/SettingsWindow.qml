@@ -94,7 +94,8 @@ Window {
             captureKeys: window.editor.screenshotHotkeys.join(" / "),
             folderTyping: true,
             intoField: false,
-            plainByDefault: window.editor.clipboardPlainByDefault
+            plainByDefault: window.editor.clipboardPlainByDefault,
+            clipKeys: window.editor.clipboardKeys
         }
         const sections = []
         for (const where of ["global", "launcher", "clipboard"]) {
@@ -7670,13 +7671,16 @@ Window {
                         clipboardHoldRow: clipboardHoldRow,
                         clipboardNumberKeysRow: clipboardNumberKeysRow,
                         clipboardDuplicatesRow: clipboardDuplicatesRow,
+                        clipboardKeysSection: clipboardKeysSection,
                         clipEntryHotkeysSection: clipEntryHotkeysSection
                     })
                     recordingHotkey: clipHotkeyRecorder.recording || pastePlainHotkeyRecorder.recording
+                                     || clipboardKeysSection.recording
                                      || clipEntryHotkeysSection.recordingId !== 0
                     onResetForReopen: {
                         clipHotkeyRecorder.stop()
                         pastePlainHotkeyRecorder.stop()
+                        clipboardKeysSection.stopRecording()
                         clipEntryHotkeysSection.stopRecording()
                         appInput.clear()
                         captureKeywordBox.text = Qt.binding(() => window.editor.captureKeyword)
@@ -8357,6 +8361,154 @@ Window {
                     destination: qsTr("结果列表 › 操作习惯")
                     targetPage: "results"
                     targetPart: "letterJumpRow"
+                }
+            }
+
+            SettingsSection {
+                id: clipboardKeysSection
+                objectName: "clipboardKeysSection"
+                page: window.clipboardPage
+                tab: 1
+                width: parent.width
+                title: qsTr("面板内快捷键")
+                glyph: "\uE765" // Keyboard
+                note: qsTr("打开剪贴板面板后使用。支持带 Ctrl 或 Alt 的组合键，或 F1–F24 功能键；清除后仍可从窗口按钮或右键菜单操作。")
+
+                property Item recordingRow: null
+                readonly property bool recording: recordingRow !== null
+                readonly property list<string> words: qsTr("快捷键;按键;自定义;贴图;贴到屏幕;F3;钉住;Ctrl+T;预览;Alt+P;分组;Ctrl+G;固定;Ctrl+P;编辑;Ctrl+E;保存;Ctrl+S;备注;遮住;clipboard;shortcut;hotkey").split(";")
+
+                function stopRecording() {
+                    if (recordingRow)
+                        recordingRow.stop()
+                    recordingRow = null
+                    for (let i = 0; i < clipActionKeyRows.count; ++i) {
+                        const r = clipActionKeyRows.itemAt(i)
+                        if (r)
+                            r.error = ""
+                    }
+                }
+
+                Repeater {
+                    id: clipActionKeyRows
+                    model: [
+                        { id: "ToggleWindowPin", title: qsTranslate("ws::ClipboardKeys", "钉住窗口"),
+                          desc: qsTr("一直显示在最上面，粘贴后也不收起") },
+                        { id: "TogglePreview", title: qsTranslate("ws::ClipboardKeys", "打开 / 关闭预览"),
+                          desc: qsTr("光标在搜索框末尾时，按 → 也能打开预览") },
+                        { id: "FindGroup", title: qsTranslate("ws::ClipboardKeys", "查找分组"),
+                          desc: qsTr("输入分组名称，回车进入") },
+                        { id: "PinImage", title: qsTranslate("ws::ClipboardKeys", "贴到屏幕"),
+                          desc: qsTr("把选中的图片或文字贴到屏幕（需安装截图插件）") },
+                        { id: "Pin", title: qsTranslate("ws::ClipboardKeys", "固定 / 取消固定"),
+                          desc: qsTr("固定后的条目不会过期") },
+                        { id: "Edit", title: qsTranslate("ws::ClipboardKeys", "编辑图片 / 修改文字"),
+                          desc: qsTr("图片打开编辑器，文字在预览区直接修改") },
+                        { id: "SaveFiles", title: qsTranslate("ws::ClipboardKeys", "保存为文件"),
+                          desc: qsTr("把选中的条目导出为文件") },
+                        { id: "EditNote", title: qsTranslate("ws::ClipboardKeys", "加备注 / 改备注"),
+                          desc: qsTr("给当前条目添加或修改备注，搜索备注也能找到") },
+                        { id: "Mask", title: qsTranslate("ws::ClipboardKeys", "遮住 / 显示内容"),
+                          desc: qsTr("在列表和预览里用圆点隐藏敏感内容") }
+                    ]
+
+                    delegate: SettingRow {
+                        id: clipKeyRow
+
+                        required property var modelData
+                        readonly property var info: window.editor.clipboardKeys[modelData.id]
+                                                    ?? ({ text: "", changed: false, defaultText: "", conflict: "" })
+                        property string error
+
+                        function stop() { clipKeyRecorder.stop() }
+
+                        title: modelData.title
+                        description: modelData.desc
+                        keywords: clipboardKeysSection.words
+                        values: [info.text]
+
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: clipKeyRow.info.text.length > 0 && (clipKeyRow.hovered || clipKeyRecorder.recording || activeFocus)
+                            flat: true
+                            text: qsTr("清除")
+                            onClicked: {
+                                clipKeyRecorder.stop()
+                                clipKeyRow.error = ""
+                                window.editor.clearClipboardKey(clipKeyRow.modelData.id)
+                            }
+                        }
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: clipKeyRow.info.changed
+                            flat: true
+                            text: qsTr("恢复默认")
+                            onClicked: {
+                                clipKeyRecorder.stop()
+                                clipKeyRow.error = ""
+                                window.editor.resetClipboardKey(clipKeyRow.modelData.id)
+                            }
+                        }
+                        HotkeyRecorder {
+                            id: clipKeyRecorder
+                            objectName: "clipboardKey" + clipKeyRow.modelData.id
+                            dpr: window.dpr
+                            keyMode: true
+                            keyMinimumWidth: 180
+                            hotkey: clipKeyRow.info.text
+                            prompt: qsTr("请按下按键…")
+                            placeholder: qsTr("未设置")
+                            onKeyPressed: (key, modifiers, scanCode) => {
+                                if (key === Qt.Key_Escape && modifiers === Qt.NoModifier) {
+                                    clipKeyRow.error = ""
+                                    stop()
+                                    return
+                                }
+                                clipKeyRow.error = window.editor.setClipboardKey(clipKeyRow.modelData.id, key, modifiers, scanCode)
+                                if (clipKeyRow.error.length === 0)
+                                    stop()
+                            }
+                            onRecordingChanged: {
+                                if (recording) {
+                                    clipKeyRow.error = ""
+                                    clipboardKeysSection.recordingRow = clipKeyRow
+                                } else if (clipboardKeysSection.recordingRow === clipKeyRow) {
+                                    clipboardKeysSection.recordingRow = null
+                                }
+                            }
+                        }
+
+                        bodyShown: clipKeyRow.error.length > 0 || clipKeyRow.info.conflict.length > 0
+                        body: Text {
+                            width: parent.width
+                            text: clipKeyRow.error.length > 0 ? clipKeyRow.error : clipKeyRow.info.conflict
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+
+                        Component.onDestruction: {
+                            if (clipboardKeysSection.recordingRow === clipKeyRow)
+                                clipboardKeysSection.recordingRow = null
+                        }
+                    }
+                }
+
+                SettingRow {
+                    shown: window.editor.clipboardKeysCustomized
+                    title: qsTr("恢复所有面板内快捷键")
+                    description: qsTr("将上方按键全部恢复为默认设置")
+                    keywords: clipboardKeysSection.words
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        text: qsTr("全部恢复默认")
+                        onClicked: {
+                            clipboardKeysSection.stopRecording()
+                            window.editor.resetAllClipboardKeys()
+                        }
+                    }
                 }
             }
 

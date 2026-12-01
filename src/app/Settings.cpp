@@ -1459,6 +1459,22 @@ void Settings::load()
     clipboardQuickPaste = readOrDefault(s, u"Clipboard/QuickPaste"_s, d.clipboardQuickPaste).trimmed().toLower();
     if (clipboardQuickPaste != u"ctrl" && clipboardQuickPaste != u"alt")
         clipboardQuickPaste = d.clipboardQuickPaste;
+    // Customizable keys inside the clipboard panel (#530): missing -> default,
+    // empty -> none, invalid or clashing -> default (or none if taken too).
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions)
+        clipboardKeys.set(a.action, {});
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        const QString name = u"Clipboard/Keys/"_s + QLatin1StringView(a.id);
+        QKeyCombination key = a.key;
+        if (s.contains(name)) {
+            const QVariant raw = s.value(name);
+            const QString text = raw.metaType().id() == QMetaType::QStringList ? raw.toStringList().join(u',') : raw.toString();
+            key = ClipboardKeys::parse(text).value_or(a.key);
+        }
+        if (clipboardKeys.problem(a.action, key, clipboardNumberKeys))
+            key = clipboardKeys.problem(a.action, a.key, clipboardNumberKeys) ? QKeyCombination() : a.key;
+        clipboardKeys.set(a.action, key);
+    }
 
     taskbarWinS = readOrDefault(s, u"Taskbar/WinS"_s, d.taskbarWinS);
     taskbarStartTyping = readOrDefault(s, u"Taskbar/StartMenuTyping"_s, d.taskbarStartTyping);
@@ -1840,6 +1856,13 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/ExcludedApps"_s, clipboardExcludedApps);
     s.setValue(u"Clipboard/NumberKeys"_s, clipboardNumberKeys);
     s.setValue(u"Clipboard/QuickPaste"_s, clipboardQuickPaste);
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        const QString name = u"Clipboard/Keys/"_s + QLatin1StringView(a.id);
+        if (clipboardKeys.key(a.action) == a.key)
+            s.remove(name);
+        else
+            s.setValue(name, clipboardKeys.portable(a.action));
+    }
     s.setValue(u"Taskbar/WinS"_s, taskbarWinS);
     s.setValue(u"Taskbar/StartMenuTyping"_s, taskbarStartTyping);
     s.setValue(u"Taskbar/SearchBox"_s, taskbarSearchBox);
