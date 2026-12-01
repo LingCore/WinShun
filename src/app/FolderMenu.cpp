@@ -251,7 +251,7 @@ void FolderMenu::setRecordHistory(bool on)
     if (!on || !m_history)
         return;
     // The recent folders gathered now, in the background: the first menu comes with them.
-    m_worker.post([this, history = m_history->items()] {
+    m_worker.post([this, history = recentfolders::fromHistory(*m_history)] {
         if (!m_recentKnown) {
             m_recent = recentfolders::recent(history, kMaxRecent + 1);
             m_recentKnown = true;
@@ -467,7 +467,8 @@ void FolderMenu::doubleClicked(HWND window, POINT pt)
         const int ask = ++m_asks;
         const bool yield = m_yieldToListary;
         const bool recordHistory = m_recordHistory;
-        const QStringList history = recordHistory && m_history ? m_history->items() : QStringList();
+        const QList<recentfolders::TimedPath> history
+            = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
         m_worker.post([this, hit, ask, yield, recordHistory, history] {
             if (ask != m_asks)
                 return;
@@ -558,7 +559,8 @@ void FolderMenu::requested(const QString& folder)
         return;
     const int ask = ++m_asks;
     const bool recordHistory = m_recordHistory;
-    const QStringList history = recordHistory && m_history ? m_history->items() : QStringList();
+    const QList<recentfolders::TimedPath> history
+        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
     m_worker.post([this, ask, folder, recordHistory, history] {
         if (ask != m_asks)
             return;
@@ -633,7 +635,8 @@ void FolderMenu::hotkeyPressed()
     const int ask = ++m_asks;
     m_toggle.asked(ask);
     const bool recordHistory = m_recordHistory;
-    const QStringList history = recordHistory && m_history ? m_history->items() : QStringList();
+    const QList<recentfolders::TimedPath> history
+        = recordHistory && m_history ? recentfolders::fromHistory(*m_history) : QList<recentfolders::TimedPath>();
     qInfo().noquote() << u"Folder menu: hotkey over %1 at %2,%3"_s.arg(QLatin1StringView(nameOf(hit.surface)))
                              .arg(hit.pt.x).arg(hit.pt.y);
     m_worker.post([this, hit, ask, recordHistory, history] {
@@ -710,7 +713,7 @@ QString FolderMenu::explorerFolder(const folderview::Hit& hit) const
 
 // On the worker: the rest of what the menu shows, then the menu.
 void FolderMenu::gatherHere(const folderview::Hit& hit, int ask, const QString& folder, bool recordHistory,
-    const QStringList& history)
+    const QList<recentfolders::TimedPath>& history)
 {
     QElapsedTimer clock;
     clock.start();

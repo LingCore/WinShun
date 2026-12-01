@@ -6649,6 +6649,196 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
         check(!bar.folderFirst() && toggleText().isEmpty(),
             u"#507: the whole PC, no dialog folder: nothing to narrow to"_s);
     }
+    {
+        // DialogBar Favorites / Recent quick views, Alt+B / Alt+R shortcuts,
+        // navigation history bubbling to row 0 of Recent, privacy gating, and
+        // narrow-width layout check.
+        wchar_t prevRecentEnv[32] {};
+        const DWORD hadPrevRecentEnv = ::GetEnvironmentVariableW(L"WINSHUN_RECENT", prevRecentEnv, 32);
+        ::SetEnvironmentVariableW(L"WINSHUN_RECENT", L"own");
+        const auto restoreRecentEnv = qScopeGuard([&] {
+            ::SetEnvironmentVariableW(L"WINSHUN_RECENT", hadPrevRecentEnv > 0 ? prevRecentEnv : nullptr);
+        });
+
+        QTemporaryDir quickDir;
+        History quickHistory(quickDir.filePath(u"history.tsv"_s));
+        Favorites quickFavorites(quickDir.filePath(u"favorites.json"_s));
+        QStringList favPaths;
+        for (int i = 1; i <= 7; ++i) {
+            const QString folder = QDir::toNativeSeparators(quickDir.filePath(u"收藏目录_%1"_s.arg(i)));
+            QDir().mkpath(folder);
+            favPaths.append(folder);
+            Favorite fav;
+            fav.kind = Favorite::Kind::Folder;
+            fav.path = folder;
+            fav.name = u"收藏目录_%1"_s.arg(i);
+            if (i == 1)
+                fav.keyword = u"sc"_s;
+            quickFavorites.add(fav);
+        }
+        QStringList recentPaths;
+        const qint64 baseTime = QDateTime::currentMSecsSinceEpoch() - 60'000;
+        for (int i = 1; i <= 12; ++i) {
+            const QString folder = QDir::toNativeSeparators(quickDir.filePath(u"最近目录_%1"_s.arg(i)));
+            QDir().mkpath(folder);
+            recentPaths.append(folder);
+            quickHistory.record(folder, baseTime + i * 1000); // 12 is newest
+        }
+        const QString jumpedFolder = QDir::toNativeSeparators(quickDir.filePath(u"刚跳转的项目目录"_s));
+        QDir().mkpath(jumpedFolder);
+
+        QString movedTo;
+        DialogBar quickBar(&search, &quickHistory, &quickFavorites,
+            [&](HWND, std::wstring path, filedialog::Destination) { movedTo = QString::fromStdWString(path); });
+        QQmlComponent quickComp(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> quickObj(quickComp.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&quickBar)}}));
+        auto* quickWin = qobject_cast<QQuickWindow*>(quickObj.get());
+        check(quickWin != nullptr, u"quick-view production DialogBarWindow builds"_s);
+        if (quickWin) {
+            quickBar.setWindow(quickWin);
+            quickWin->resize(760, quickBar.barHeight() + 9 + 5 * quickBar.rowHeight());
+            showOffScreen(quickWin);
+            quickBar.refreshSuggestions();
+            timeout.restart();
+            while ((!quickBar.hasFavorites() || !quickBar.hasRecent()) && timeout.elapsed() < 2000)
+                pump(10);
+            settle(quickWin);
+
+            auto* quickField = visualNamed(quickWin->contentItem(), u"dialogSearchField"_s);
+            auto* quickList = visualNamed(quickWin->contentItem(), u"dialogResults"_s);
+            auto* favBtn = visualNamed(quickWin->contentItem(), u"dialogFavoritesButton"_s);
+            auto* recentBtn = visualNamed(quickWin->contentItem(), u"dialogRecentButton"_s);
+            auto* moreBtn = visualNamed(quickWin->contentItem(), u"dialogMoreButton"_s);
+            check(quickBar.hasFavorites() && quickBar.hasRecent() && favBtn && favBtn->isVisible()
+                    && recentBtn && recentBtn->isVisible() && moreBtn && moreBtn->isVisible(),
+                u"dialog quick-view Favorites and Recent buttons show when sources are populated"_s);
+            if (favBtn && recentBtn && moreBtn && quickList && quickField) {
+                const auto clickBtn = [&](QQuickItem* btn) {
+                    const QPointF at = btn->mapToScene({btn->width() / 2, btn->height() / 2});
+                    const QPointF global = quickWin->mapToGlobal(at);
+                    QMouseEvent move(QEvent::MouseMove, at, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                    QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(quickWin, &move);
+                    QCoreApplication::sendEvent(quickWin, &press);
+                    QCoreApplication::sendEvent(quickWin, &release);
+                    pump(20);
+                };
+                const auto moveAway = [&] {
+                    const QPointF at(4, 4);
+                    QMouseEvent away(QEvent::MouseMove, at, quickWin->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(quickWin, &away);
+                    pump(20);
+                };
+                const QPointF favPos = favBtn->mapToScene({0, 0});
+                const QPointF recentPos = recentBtn->mapToScene({0, 0});
+                const QPointF morePos = moreBtn->mapToScene({0, 0});
+                check(favPos.x() + favBtn->width() <= recentPos.x() && recentPos.x() + recentBtn->width() <= morePos.x()
+                        && std::abs(favPos.y() - morePos.y()) < 0.5 && std::abs(recentPos.y() - morePos.y()) < 0.5,
+                    u"Favorites and Recent buttons sit cleanly aligned left of More"_s);
+
+                quickList->setVisible(true);
+                quickList->setHeight(5 * quickBar.rowHeight());
+
+                // Click Favorites button -> isolates all 7 favorites; tip stays muted post-click.
+                clickBtn(favBtn);
+                settle(quickWin);
+                auto* barTip = quickWin->findChild<QObject*>(u"dialogBarTip"_s);
+                check(quickBar.quickView() == DialogBar::FavoritesView && quickBar.results()->count() == 7
+                        && !quickBar.tags().isEmpty() && quickBar.tags().first() == DialogBar::tr("收藏 · %1").arg(u"sc"_s)
+                        && (!barTip || !barTip->property("shown").toBool()),
+                    u"clicking Favorites shows only favorites with their tags and keeps tooltip muted"_s);
+                moveAway();
+                settle(quickWin);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-favorites.png"_s)),
+                    u"render dialog bar in Favorites quick view"_s);
+
+                // Click Recent button -> switches directly to all 12 recent folders (newest first).
+                clickBtn(recentBtn);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::RecentView && quickBar.results()->count() == 12
+                        && quickBar.results()->pathAt(0).compare(recentPaths.last(), Qt::CaseInsensitive) == 0,
+                    u"clicking Recent shows all 12 recent folders newest first"_s);
+                moveAway();
+                settle(quickWin);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-recent.png"_s)),
+                    u"render dialog bar in Recent quick view"_s);
+
+                // Click Recent button again -> toggles back to All view (7 favorites + 10 capped recent + any open explorer/clipboard).
+                clickBtn(recentBtn);
+                moveAway();
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView && quickBar.results()->count() >= 17,
+                    u"clicking active Recent toggles back to mixed All suggestions"_s);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-all.png"_s)),
+                    u"render dialog bar in All view with quick-view buttons"_s);
+
+                // Keyboard Alt+B / Alt+R toggle views cleanly.
+                quickField->forceActiveFocus();
+                const auto quickKey = [&](int code, Qt::KeyboardModifiers mods = {}) {
+                    QKeyEvent ev(QEvent::KeyPress, code, mods);
+                    QCoreApplication::sendEvent(quickWin, &ev);
+                };
+                quickKey(Qt::Key_B, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::FavoritesView, u"Alt+B activates Favorites view"_s);
+                quickKey(Qt::Key_R, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::RecentView, u"Alt+R switches to Recent view"_s);
+                quickKey(Qt::Key_R, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView, u"Alt+R again returns to All view"_s);
+
+                // Typing exits quick view immediately (no modal trap); clicking Favorites clears query.
+                quickBar.toggleQuickView(DialogBar::RecentView);
+                quickBar.setQuery(u"测试"_s);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView && quickBar.query() == u"测试"_s,
+                    u"typing exits quick view into normal search"_s);
+                clickBtn(favBtn);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::FavoritesView && quickBar.query().isEmpty(),
+                    u"clicking Favorites while typed clears query and opens Favorites"_s);
+
+                // Navigating to a folder via DialogBar records History and immediately bubbles it to row 0 of Recent.
+                QWindow dummyDialogWin;
+                dummyDialogWin.create(); // never shown: follow() leaves quickWin offscreen
+                quickBar.setDialog(reinterpret_cast<HWND>(dummyDialogWin.winId()));
+                quickBar.setQuery(jumpedFolder + u"\\"_s);
+                timeout.restart();
+                while ((quickBar.results()->count() == 0
+                           || quickBar.results()->pathAt(0).compare(jumpedFolder, Qt::CaseInsensitive) != 0)
+                    && timeout.elapsed() < 2000)
+                    pump(10);
+                quickBar.choose(0);
+                check(movedTo.compare(jumpedFolder, Qt::CaseInsensitive) == 0,
+                    u"DialogBar choose invokes mover with target folder"_s);
+                quickBar.setDialog(nullptr);
+                showOffScreen(quickWin);
+                quickBar.toggleQuickView(DialogBar::RecentView);
+                settle(quickWin);
+                check(quickBar.results()->count() > 0
+                        && quickBar.results()->pathAt(0).compare(jumpedFolder, Qt::CaseInsensitive) == 0
+                        && quickHistory.items().constFirst().compare(jumpedFolder, Qt::CaseInsensitive) == 0,
+                    u"navigating via DialogBar records History and places the folder at row 0 of Recent"_s);
+
+                // Narrow bar width (480 px): buttons stay inside and input keeps generous width.
+                quickWin->resize(480, quickBar.barHeight() + 9 + 5 * quickBar.rowHeight());
+                settle(quickWin);
+                check(quickField->width() >= 140
+                        && moreBtn->mapToScene({moreBtn->width(), 0}).x() <= quickWin->width(),
+                    u"narrow 480 px dialog bar preserves input width and keeps buttons inside"_s);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-narrow.png"_s)),
+                    u"render narrow 480 px dialog bar with quick-view buttons"_s);
+
+                // Privacy: disabling Recent hides its button and leaves RecentView.
+                quickBar.setSuggestionSources({true, true, true, false});
+                settle(quickWin);
+                check(!quickBar.hasRecent() && !recentBtn->isVisible() && quickBar.quickView() == DialogBar::AllView,
+                    u"disabling Recent source hides Recent button and exits Recent view"_s);
+            }
+        }
+    }
     QFile report(output.filePath(u"dialog-navigation.json"_s));
     check(report.open(QIODevice::WriteOnly), u"write the dialog regression report"_s);
     if (report.isOpen()) {

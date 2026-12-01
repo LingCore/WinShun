@@ -2525,6 +2525,30 @@
         <translation>More</translation>
     </message>
     <message>
+        <source>收藏</source>
+        <translation>Favorites</translation>
+    </message>
+    <message>
+        <source>收藏 · 再点返回全部</source>
+        <translation>Favorites · Click again for all</translation>
+    </message>
+    <message>
+        <source>最近</source>
+        <translation>Recent</translation>
+    </message>
+    <message>
+        <source>最近 · 再点返回全部</source>
+        <translation>Recent · Click again for all</translation>
+    </message>
+    <message>
+        <source>收藏 · 直接打字即可搜索</source>
+        <translation>Favorites · Type to search</translation>
+    </message>
+    <message>
+        <source>最近 · 直接打字即可搜索</source>
+        <translation>Recent · Type to search</translation>
+    </message>
+    <message>
         <source>Enter 打开 · Ctrl+Enter 转到</source>
         <translation>Enter opens · Ctrl+Enter goes there</translation>
     </message>

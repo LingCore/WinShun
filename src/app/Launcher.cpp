@@ -7411,6 +7411,12 @@ void Launcher::clearHistory()
     flash(tr("已清除搜索和最近使用记录"));
 }
 
+void Launcher::markHistoryDirty()
+{
+    m_historyDirty = true;
+    emit historyChanged();
+}
+
 void Launcher::markOpened(const SearchResult& r)
 {
     const QString words = searchText();

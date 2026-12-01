@@ -725,6 +725,7 @@ public:
     QList<int> appCounts() const { return m_appCounts; }
     bool canClearHistory() const;
     Q_INVOKABLE void clearHistory();
+    void markHistoryDirty(); // History was updated outside Launcher (e.g., DialogBar)
     QVariantList frequentApps() const;
     Q_INVOKABLE void openFrequentApp(int index);
     // Nothing typed, 全部, no folder chosen in 内容: as at the first opening

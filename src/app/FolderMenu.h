@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MenuHotkey.h"
+#include "RecentFolders.h"
 #include "platform/ComWorker.h"
 #include "platform/FolderViewHit.h"
 
@@ -245,7 +246,7 @@ private:
     struct Found; // what the worker gathered
 
     void gatherHere(const folderview::Hit& hit, int ask, const QString& folder, bool recordHistory,
-        const QStringList& history);
+        const QList<recentfolders::TimedPath>& history);
     void show(const folderview::Hit& hit, const Found& found);
     void startKeys(HWND target);
     void stopKeys();

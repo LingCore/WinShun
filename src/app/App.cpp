@@ -5116,6 +5116,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
         connect(editor, &SettingsEditor::restartRequested, this, [this] { restart({u"--settings"_s}); });
         connect(editor, &SettingsEditor::historyClearRequested, this, [this, editor] {
             m_launcher->clearHistory();
+            if (m_dialogBar)
+                m_dialogBar->historyCleared();
             editor->setHistoryCount(0);
         });
         editor->setLauncherWidthSet(m_placement->customWidth());
@@ -6263,6 +6265,13 @@ void App::applyDialogs()
         connect(m_dialogBar.get(), &DialogBar::settingsRequested, this, [this] { showSettings(); });
         connect(m_dialogBar.get(), &DialogBar::uiSizeStepRequested, this, [this](int delta) { stepUiSize(delta, true); });
         connect(m_dialogBar.get(), &DialogBar::autoJumpAnswered, this, &App::answerAutoJump);
+        connect(m_dialogBar.get(), &DialogBar::historyRecorded, this, [this] {
+            if (m_launcher)
+                m_launcher->markHistoryDirty();
+            if (m_settingsEditor && m_history && m_launcher)
+                m_settingsEditor->setHistoryCount(
+                    static_cast<int>(m_history->items().size()) + m_launcher->queryHistoryCount());
+        });
     } else if (!m_settings.dialogBar && m_dialogBar) {
         delete m_barWindow;
         m_dialogBar.reset();

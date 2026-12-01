@@ -122,6 +122,11 @@ class DialogBar : public QObject {
     Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKey READ letterJumpKey NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys NOTIFY resultOptionsChanged FINAL)
+    // Focused empty-query view toggled from the toolbar's Favorites / Recent
+    // buttons (or Alt+B / Alt+R); resets to AllView on typing or losing focus.
+    Q_PROPERTY(QuickView quickView READ quickView NOTIFY quickViewChanged FINAL)
+    Q_PROPERTY(bool hasFavorites READ hasFavorites NOTIFY quickViewsChanged FINAL)
+    Q_PROPERTY(bool hasRecent READ hasRecent NOTIFY quickViewsChanged FINAL)
 
 public:
     static constexpr int kListChrome = 9; // the divider and the list's margins (logical pixels)
@@ -152,6 +157,14 @@ public:
     };
     Q_ENUM(Action)
 
+    // Empty-query quick view mode (key names unique within DialogBar for QML).
+    enum QuickView {
+        AllView = static_cast<int>(dialogbar::QuickView::All),
+        FavoritesView = static_cast<int>(dialogbar::QuickView::Favorites),
+        RecentView = static_cast<int>(dialogbar::QuickView::Recent),
+    };
+    Q_ENUM(QuickView)
+
     // Where the bar goes by the dialog. Auto: below while the bar fits there
     // (over the taskbar where the work area ends, #362), its list opening
     // upward; else on the right or left. The dialog is made shorter where
@@ -170,7 +183,9 @@ public:
     void setWindow(QQuickWindow* window); // DialogBarWindow.qml, created by the app
     QQuickWindow* window() const { return m_window; }
     // Off: what was opened lately is neither offered nor ranks first.
-    void setRecordHistory(bool on) { m_recordHistory = on; }
+    void setRecordHistory(bool on);
+    void historyCleared(); // Settings cleared History: refresh cached recent folders
+    void refreshSuggestions(); // reload open folders, favorites, clipboard and recent in the background
     void setFuzzyMode(const QString& mode) { m_fuzzyMode = fuzzyModeFromName(mode); }
     void setExcludedFiles(const QStringList& types, const QStringList& names) // Settings::excludedTypes, excludedFileNames
     {
@@ -222,6 +237,10 @@ public:
     void setLetterJumpOnOpenDelayMs(int delayMs);
     QString letterJumpKey() const { return m_letterJumpKey; }
     QString letterJumpKeys() const { return m_letterJumpKeys; }
+    QuickView quickView() const { return static_cast<QuickView>(m_quickView); }
+    bool hasFavorites() const { return m_suggestSources.favorites && !m_favoritesThere.isEmpty(); }
+    bool hasRecent() const { return m_recordHistory && m_suggestSources.recent && !m_recent.isEmpty(); }
+    Q_INVOKABLE void toggleQuickView(QuickView view);
     // Ctrl+n (or Alt+n): the nth row shown takes the dialog there
     // (numberPressed), once the rows are those of what was typed.
     Q_INVOKABLE void pressNumber(int number);
@@ -315,6 +334,9 @@ signals:
     // toggleFocus() into the box: the bar's opening for 打开即直达
     // (Settings::letterJumpDialogBarOnOpen); a click into it is not one.
     void enteredByKey();
+    void quickViewChanged();
+    void quickViewsChanged();
+    void historyRecorded(); // a path was added to History through the bar
 
 private:
     static inline uisize::Metrics s_metrics = uisize::metrics(uisize::Size::Standard);
@@ -329,14 +351,16 @@ private:
     void search();
     void browse(const pathtext::TypedPath& typed); // in the background
     void showSuggestions(bool refresh = false); // nothing typed; `refresh`: the list was already up
-    bool suggesting() const { return dialogbar::shouldSuggest(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked); }
+    bool suggesting() const { return dialogbar::shouldSuggest(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_quickView); }
+    void resetQuickView();
+    void ensureQuickViewAvailable();
     // The rows to show and the tag of each; `refresh`: keep the selection if nothing changed.
     void setRows(SearchResults rows, QStringList tags, const QStringList& highlights, bool refresh = false,
         const QStringList& fuzzyHighlights = {});
     void lookAround(); // the file managers' folders, the recent ones and the rest, in the background
     void onResults(quint64 id, const SearchResults& results);
     bool ofFileType(const SearchResult& r) const; // one the Open dialog shows
-    void goTo(QString path, filedialog::Destination destination); // a copy: the rows change on the way
+    void goTo(QString path, filedialog::Destination destination, bool record = true); // a copy: the rows change on the way
     bool canRevealFile() const;
     bool hidden() const; // not under this dialog: HideHere, HideInApp
     void setFavorite(const QString& path, bool isDir, bool on); // into the favorites, or out
@@ -415,10 +439,12 @@ private:
     bool m_suggestOnFocus = true; // see setSuggestOnFocus
     SuggestionSources m_suggestSources; // see setSuggestionSources
     bool m_suggestionsAsked = false; // ... and askSuggestions
+    dialogbar::QuickView m_quickView = dialogbar::QuickView::All;
     int m_rows = 0;
     bool m_listAbove = false;
     bool m_listHeld = false; // just made active: no list until a click is through
     bool m_clickSeen = false;
+    bool m_releaseQueued = false;
     QTimer m_listHold; // no click came
     QString m_statusFlash;
     QTimer m_flashTimer;

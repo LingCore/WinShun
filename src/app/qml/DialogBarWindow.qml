@@ -38,6 +38,7 @@ Window {
         } else {
             closeMenu()
             nameTip.dismiss()
+            barTip.dismiss()
         }
     }
     // Hidden: also free the menu window until it is needed again.
@@ -47,16 +48,46 @@ Window {
             closeMenu()
             menuLoader.active = false
             nameTip.dismiss()
+            barTip.dismiss()
         }
     }
     // Moved with the dialog: the tip would stay behind.
-    onXChanged: nameTip.dismiss()
-    onYChanged: nameTip.dismiss()
+    onXChanged: { nameTip.dismiss(); barTip.dismiss() }
+    onYChanged: { nameTip.dismiss(); barTip.dismiss() }
 
     // The whole name and folder of a row that shows them cut (NameTip).
     NameTip {
         id: nameTip
         host: window.bar
+    }
+
+    // Shared tooltip for the toolbar's icon buttons; detaches cleanly when the
+    // list is collapsed and the window is only barHeight tall. Clicking a
+    // button suppresses its tip until the pointer leaves so it does not cover
+    // the top result row right after toggling a view.
+    HoverTip {
+        id: barTip
+        objectName: "dialogBarTip"
+        dpr: window.dpr
+        host: window.bar
+        property Item mutedButton: null
+        function mute(button) {
+            mutedButton = button
+            dismiss()
+        }
+        readonly property Item hoveredButton: window.menuOpen ? null
+            : favButton.visible && favButton.hovered && !favButton.pressed && mutedButton !== favButton ? favButton
+            : recentButton.visible && recentButton.hovered && !recentButton.pressed && mutedButton !== recentButton ? recentButton
+            : moreButton.visible && moreButton.hovered && !moreButton.pressed && mutedButton !== moreButton ? moreButton
+            : null
+        target: hoveredButton
+        text: hoveredButton === favButton
+              ? (window.bar.quickView === DialogBar.FavoritesView ? qsTr("收藏 · 再点返回全部") : qsTr("收藏"))
+            : hoveredButton === recentButton
+              ? (window.bar.quickView === DialogBar.RecentView ? qsTr("最近 · 再点返回全部") : qsTr("最近"))
+            : hoveredButton === moreButton ? qsTr("更多") : ""
+        shortcut: hoveredButton === favButton ? "Alt+B"
+                : hoveredButton === recentButton ? "Alt+R" : ""
     }
 
     Binding {
@@ -78,6 +109,7 @@ Window {
     // A row's menu, or the bar's own (index -1). `globalPos` is where the
     // mouse was; without it (Menu key, Shift+F10) under the row or the "⋯".
     function openMenu(index, globalPos) {
+        barTip.dismiss()
         const fromKeyboard = globalPos === undefined
         if (index >= 0) {
             if (index >= list.count)
@@ -241,6 +273,7 @@ Window {
 
     function handleKey(event) {
         nameTip.dismiss() // as Windows' tips go on a key
+        barTip.dismiss()
         if (menuOpen && contextMenu.handleKey(event)) {
             event.accepted = true
             return
@@ -258,6 +291,20 @@ Window {
             window.bar.pressNumber(event.key - Qt.Key_0)
             event.accepted = true
             return
+        }
+        if (input.preeditText.length === 0 && (event.modifiers & ~Qt.KeypadModifier) === Qt.AltModifier) {
+            if (event.key === Qt.Key_B && window.bar.hasFavorites) {
+                if (!event.isAutoRepeat)
+                    window.bar.toggleQuickView(DialogBar.FavoritesView)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_R && window.bar.hasRecent) {
+                if (!event.isAutoRepeat)
+                    window.bar.toggleQuickView(DialogBar.RecentView)
+                event.accepted = true
+                return
+            }
         }
         const zoom = input.preeditText.length === 0 ? SearchKeys.uiZoomAction(event.key, event.modifiers) : SearchKeys.zoomNone
         if (zoom !== SearchKeys.zoomNone) {
@@ -387,7 +434,7 @@ Window {
             anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             visible: window.bar.scopeName.length > 0
-            width: Math.min(implicitWidth, Math.round(window.width * 0.3))
+            width: Math.min(implicitWidth, Math.round(window.width * (window.width < 560 && (favButton.visible || recentButton.visible) ? 0.24 : 0.3)))
             text: qsTr("%1 ›").arg(window.bar.scopeName)
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
@@ -447,6 +494,8 @@ Window {
                       : window.bar.elevatedJump ? qsTr("管理员窗口：转过去并填好文件名，由你点打开")
                       : window.bar.scopeName.length > 0 ? (window.bar.folderFirst ? qsTr("只搜这个文件夹，Ctrl+Shift+D 也搜其他位置")
                                                                                    : qsTr("只搜这个文件夹，Ctrl+Shift+D 搜索整个电脑"))
+                      : window.bar.quickView === DialogBar.FavoritesView ? qsTr("收藏 · 直接打字即可搜索")
+                      : window.bar.quickView === DialogBar.RecentView ? qsTr("最近 · 直接打字即可搜索")
                       : window.bar.foldersOnly ? qsTr("搜索文件夹，或输入路径") : qsTr("搜索文件或文件夹，或输入路径")
                 color: Theme.faint
                 font: input.font
@@ -549,7 +598,9 @@ Window {
                     Text {
                         id: chipText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.max(80, window.width * 0.3))
+                        width: Math.min(implicitWidth,
+                               window.width < 560 && (favButton.visible || recentButton.visible)
+                               ? Math.max(64, window.width * 0.22) : Math.max(80, window.width * 0.3))
                         text: chip.toOrigin ? qsTr("回到“%1”").arg(window.bar.originName) : window.bar.explorerName
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
@@ -601,47 +652,64 @@ Window {
                 }
             }
 
-            Item {
-                id: moreButton
+            ToolIconButton {
+                id: favButton
+                objectName: "dialogFavoritesButton"
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32
-                height: 32
-
-                Hook { // the style's key, flat until hovered; lit too while its menu is open
-                    id: moreKey
-                    anchors.fill: parent
-                    part: Theme.keySurface
-                    hovered: moreArea.containsMouse
-                    pressed: moreArea.pressed
-                    flat: true
-                    corner: Theme.largeControlRadius
-                    role: "dialog"
-                    current: window.menuOpen && window.contextMenu.row < 0
-                    dpr: window.dpr
+                visible: window.bar.hasFavorites
+                dpr: window.dpr
+                glyph: "ph:star"
+                activeGlyph: "ph-fill:star"
+                active: window.bar.quickView === DialogBar.FavoritesView
+                onHoveredChanged: if (!hovered && barTip.mutedButton === favButton) barTip.mutedButton = null
+                Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: active
+                Accessible.name: qsTr("收藏")
+                Accessible.onPressAction: clicked()
+                onClicked: {
+                    barTip.mute(favButton)
+                    window.bar.toggleQuickView(DialogBar.FavoritesView)
                 }
+            }
 
-                Glyph {
-                    anchors.centerIn: parent
-                    glyph: "" // More
-                    inkScale: moreKey.out("contentScale", 1)
-                    size: 18
+            ToolIconButton {
+                id: recentButton
+                objectName: "dialogRecentButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.bar.hasRecent
+                dpr: window.dpr
+                glyph: "ph:clock"
+                activeGlyph: "ph-fill:clock"
+                active: window.bar.quickView === DialogBar.RecentView
+                onHoveredChanged: if (!hovered && barTip.mutedButton === recentButton) barTip.mutedButton = null
+                Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: active
+                Accessible.name: qsTr("最近")
+                Accessible.onPressAction: clicked()
+                onClicked: {
+                    barTip.mute(recentButton)
+                    window.bar.toggleQuickView(DialogBar.RecentView)
                 }
+            }
 
-                function press() {
-                    window.openMenu(-1, mapToGlobal(width - 240, height + 2))
-                }
-
+            ToolIconButton {
+                id: moreButton
+                objectName: "dialogMoreButton"
+                anchors.verticalCenter: parent.verticalCenter
+                dpr: window.dpr
+                glyph: "ph:dots-three"
+                active: window.menuOpen && window.contextMenu.row < 0
+                onHoveredChanged: if (!hovered && barTip.mutedButton === moreButton) barTip.mutedButton = null
                 Accessible.role: Accessible.ButtonMenu
                 Accessible.name: qsTr("更多")
                 Accessible.onPressAction: press()
-
-                MouseArea {
-                    id: moreArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: moreButton.press()
+                function press() {
+                    barTip.mute(moreButton)
+                    window.openMenu(-1, mapToGlobal(width - 240, height + 2))
                 }
+                onClicked: press()
             }
         }
     }
@@ -876,5 +944,51 @@ Window {
     WindowEdge {
         id: windowEdge
         fill: Theme.background
+    }
+
+    component ToolIconButton : Item {
+        id: btn
+
+        required property real dpr
+        property string glyph
+        property string activeGlyph
+        property bool active: false
+        readonly property bool hovered: btnArea.containsMouse
+        readonly property bool pressed: btnArea.pressed
+
+        signal clicked()
+
+        width: 32
+        height: 32
+
+        Hook { // the style's key, flat until hovered; lit while its view or menu is open
+            id: btnKey
+            anchors.fill: parent
+            part: Theme.keySurface
+            hovered: btnArea.containsMouse
+            pressed: btnArea.pressed
+            flat: true
+            corner: Theme.largeControlRadius
+            role: "dialog"
+            current: btn.active
+            dpr: btn.dpr
+        }
+
+        Glyph {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: btnKey.out("contentOffsetY", 0)
+            inkScale: btnKey.out("contentScale", 1)
+            glyph: btn.active && btn.activeGlyph.length > 0 ? btn.activeGlyph : btn.glyph
+            size: 18
+            color: btnKey.out("foreground", btnArea.containsMouse ? Theme.text : Theme.subtext)
+        }
+
+        MouseArea {
+            id: btnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.clicked()
+        }
     }
 }

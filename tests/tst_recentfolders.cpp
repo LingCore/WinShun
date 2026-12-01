@@ -64,6 +64,43 @@ private slots:
         QVERIFY(shortcutsNewestFirst(dir.path(), 0).empty());
         QVERIFY(shortcutsNewestFirst(dir.filePath(u"missing"_s), 10).empty());
     }
+
+    void mergeRecentOrdersByTimestampAndDeduplicates()
+    {
+        const QList<TimedPath> windows {
+            {u"C:\\WinNewest"_s, 2000},
+            {u"D:\\Shared\\"_s, 1500},
+            {u"C:\\WinOlder"_s, 1000},
+        };
+        const QList<TimedPath> ours {
+            {u"E:\\JustJumped\\"_s, 3000}, // just navigated via DialogBar -> must lead
+            {u"d:\\shared"_s, 2500}, // same folder as Windows with newer WinShun visit
+            {u"F:\\LegacyNoTime"_s, 0}, // legacy entry without timestamp
+        };
+
+        const QStringList merged = mergeRecent(windows, ours, 10);
+        QCOMPARE(merged, (QStringList {
+            u"E:\\JustJumped"_s,
+            u"d:\\shared"_s,
+            u"C:\\WinNewest"_s,
+            u"C:\\WinOlder"_s,
+            u"F:\\LegacyNoTime"_s,
+        }));
+
+        // Equal timestamps prefer WinShun's own entry so a folder just visited in WinShun leads.
+        const QStringList tied = mergeRecent({{u"C:\\WinTie"_s, 5000}}, {{u"D:\\OwnTie"_s, 5000}}, 5);
+        QCOMPARE(tied, (QStringList {u"D:\\OwnTie"_s, u"C:\\WinTie"_s}));
+
+        // Newer Windows entry still beats older WinShun entry for true chronological recency.
+        const QStringList winNewer = mergeRecent({{u"C:\\WinJustSaved"_s, 9000}}, {{u"D:\\OwnEarlier"_s, 4000}}, 5);
+        QCOMPARE(winNewer, (QStringList {u"C:\\WinJustSaved"_s, u"D:\\OwnEarlier"_s}));
+
+        // Drive root keeps its trailing backslash and max limit is respected.
+        const QStringList capped = mergeRecent({{u"C:\\"_s, 100}}, {{u"D:\\A"_s, 300}, {u"D:\\B"_s, 200}}, 2);
+        QCOMPARE(capped, (QStringList {u"D:\\A"_s, u"D:\\B"_s}));
+        QCOMPARE(mergeRecent({{u"C:\\"_s, 100}}, {}, 1), (QStringList {u"C:\\"_s}));
+        QVERIFY(mergeRecent(windows, ours, 0).isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestRecentFolders)

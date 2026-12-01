@@ -211,6 +211,66 @@ private slots:
         arrangeFound(none, {}, true);
         QVERIFY(none.isEmpty());
     }
+
+    void quickViewsIsolateSourcesAndRespectPrivacy()
+    {
+        SuggestionInputs in = sampleInputs();
+        // Add 12 distinct recent folders (plus duplicate d:\work\alpha) to verify All cap vs full Recent view.
+        in.recent = {u"d:\\work\\alpha"_s};
+        for (int i = 1; i <= 12; ++i)
+            in.recent.append(u"C:\\Temp\\Recent%1"_s.arg(i));
+        in.maxAllRecent = 10;
+
+        const SuggestionSources all;
+        const SuggestionList mixed = buildSuggestions(in, all, leafName, QuickView::All);
+        // 2 explorer + 1 clipboard + 2 non-dup favorites + 10 capped non-dup recent = 15.
+        QCOMPARE(mixed.rows.size(), 15);
+
+        // Favorites quick view lists all favorites (including Beta that Explorer also shows).
+        const SuggestionList favOnly = buildSuggestions(in, all, leafName, QuickView::Favorites);
+        QCOMPARE(favOnly.rows.size(), 3);
+        QCOMPARE(favOnly.rows[0].path, u"D:\\Work\\Beta"_s);
+        QCOMPARE(favOnly.rows[0].name, u"Beta Fav"_s);
+        QCOMPARE(favOnly.rows[1].path, u"E:\\Archive"_s);
+        QCOMPARE(favOnly.rows[2].path, u"E:\\Notes\\todo.md"_s);
+
+        // Recent quick view lists all gathered recent folders (including Alpha that Explorer also shows) without the All cap.
+        const SuggestionList recentOnly = buildSuggestions(in, all, leafName, QuickView::Recent);
+        QCOMPARE(recentOnly.rows.size(), 13);
+        QCOMPARE(recentOnly.rows[0].path, u"d:\\work\\alpha"_s);
+        QCOMPARE(recentOnly.rows[12].path, u"C:\\Temp\\Recent12"_s);
+
+        // Privacy: disabling a source in settings blocks its quick view completely.
+        const SuggestionSources noRecent {.open = true, .clipboard = true, .favorites = true, .recent = false};
+        QVERIFY(!shouldSuggest(noRecent, true, false, QuickView::Recent));
+        QVERIFY(buildSuggestions(in, noRecent, leafName, QuickView::Recent).rows.isEmpty());
+
+        // With suggestOnFocus off, explicit Favorites / Recent quick views still open, and toggling back closes.
+        QVERIFY(!shouldSuggest(all, false, false, QuickView::All));
+        QVERIFY(shouldSuggest(all, false, false, QuickView::Favorites));
+        QVERIFY(shouldSuggest(all, false, false, QuickView::Recent));
+        QVERIFY(!canAskSuggestions(all, false, false, u""_s, QuickView::Favorites));
+    }
+
+    void toggleQuickViewAndPrependRecent()
+    {
+        QCOMPARE(toggleQuickView(QuickView::All, QuickView::Favorites, true), QuickView::Favorites);
+        QCOMPARE(toggleQuickView(QuickView::Favorites, QuickView::Favorites, true), QuickView::All);
+        QCOMPARE(toggleQuickView(QuickView::Favorites, QuickView::Recent, true), QuickView::Recent);
+        QCOMPARE(toggleQuickView(QuickView::Recent, QuickView::Recent, true), QuickView::All);
+        QCOMPARE(toggleQuickView(QuickView::All, QuickView::Recent, false), QuickView::All);
+        QCOMPARE(toggleQuickView(QuickView::Favorites, QuickView::All, true), QuickView::All);
+
+        QStringList recent {u"D:\\Old"_s, u"E:\\Work\\Project"_s, u"C:\\"_s};
+        prependRecent(recent, u"e:\\work\\project\\"_s, 3);
+        QCOMPARE(recent, (QStringList {u"e:\\work\\project"_s, u"D:\\Old"_s, u"C:\\"_s}));
+
+        prependRecent(recent, u"C:\\"_s, 3);
+        QCOMPARE(recent, (QStringList {u"C:\\"_s, u"e:\\work\\project"_s, u"D:\\Old"_s}));
+
+        prependRecent(recent, u"F:\\BrandNew\\"_s, 3);
+        QCOMPARE(recent, (QStringList {u"F:\\BrandNew"_s, u"C:\\"_s, u"e:\\work\\project"_s}));
+    }
 };
 
 QTEST_GUILESS_MAIN(DialogBarSuggestionsTest)

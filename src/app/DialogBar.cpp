@@ -48,7 +48,8 @@ constexpr int kTaskbarWidth = 800; // at most, over the taskbar: the tray and th
 constexpr int kMinDialogHeight = 400; // made shorter down to this (logical pixels), then moved up
 constexpr int kMinDialogWidth = 640; // made narrower down to this, then moved aside
 constexpr int kMaxExplorer = 5; // suggestions of each kind
-constexpr int kMaxRecent = 10;
+constexpr int kMaxAllRecent = 10; // recent folders shown in the mixed All view
+constexpr int kMaxRecent = 20; // recent folders gathered for the dedicated Recent view (matches FolderMenu)
 constexpr int kMaxListed = 200; // of a folder whose path is typed
 
 int minimumPanelHeight()
@@ -245,9 +246,8 @@ DialogBar::DialogBar(SearchEngine* engine, History* history, Favorites* favorite
         connect(m_favorites, &Favorites::changed, this, [this] {
             if (!m_window || !m_window->isVisible())
                 return;
-            if (m_query.trimmed().isEmpty())
-                lookAround(); // which are there, then the list
-            else
+            lookAround(); // refresh hasFavorites / m_favoritesThere even while searching
+            if (!m_query.trimmed().isEmpty())
                 relist(); // the favorites first
         });
     }
@@ -306,8 +306,11 @@ void DialogBar::setWindow(QQuickWindow* window)
         // the window is active; without one, the list opens a moment later.
         m_listHeld = m_window->isActive();
         m_clickSeen = false;
-        if (!m_window->isActive())
+        m_releaseQueued = false;
+        if (!m_window->isActive()) {
             m_suggestionsAsked = false; // asked for this time (↓), not the next
+            resetQuickView();
+        }
         if (m_listHeld)
             m_listHold.start();
         else
@@ -320,6 +323,44 @@ void DialogBar::setWindow(QQuickWindow* window)
             place();
     });
     window->installEventFilter(this); // the button coming up
+}
+
+void DialogBar::setRecordHistory(bool on)
+{
+    if (m_recordHistory == on)
+        return;
+    const bool hadRecent = hasRecent();
+    m_recordHistory = on;
+    if (!m_recordHistory) {
+        m_recent.clear();
+        ensureQuickViewAvailable();
+    }
+    if (hasRecent() != hadRecent)
+        emit quickViewsChanged();
+    if (m_recordHistory && m_dialog)
+        lookAround();
+    if (m_window && m_window->isActive() && m_query.trimmed().isEmpty())
+        showSuggestions();
+}
+
+void DialogBar::historyCleared()
+{
+    if (!m_recent.isEmpty()) {
+        const bool hadRecent = hasRecent();
+        m_recent.clear();
+        ensureQuickViewAvailable();
+        if (hasRecent() != hadRecent)
+            emit quickViewsChanged();
+        if (m_window && m_window->isActive() && m_query.trimmed().isEmpty())
+            showSuggestions();
+    }
+    if (m_dialog && !hidden())
+        lookAround();
+}
+
+void DialogBar::refreshSuggestions()
+{
+    lookAround();
 }
 
 void DialogBar::setExcludedApps(const QStringList& apps)
@@ -355,9 +396,13 @@ bool DialogBar::eventFilter(QObject* watched, QEvent* event)
         if (event->type() == QEvent::MouseButtonPress) {
             m_clickSeen = true;
             m_listHold.stop();
-        } else if (event->type() == QEvent::MouseButtonRelease) {
-            m_listHeld = false;
+        } else if (event->type() == QEvent::MouseButtonRelease && !m_releaseQueued) {
+            m_releaseQueued = true;
             QMetaObject::invokeMethod(this, [this] { // once the click is through
+                m_releaseQueued = false;
+                if (!m_listHeld)
+                    return;
+                m_listHeld = false;
                 if (m_window && m_window->isVisible())
                     place();
             }, Qt::QueuedConnection);
@@ -409,6 +454,7 @@ void DialogBar::setDialog(HWND dialog)
             m_query.clear();
             emit queryChanged();
         }
+        resetQuickView();
         m_results.clear();
         m_tags.clear();
         m_nothingFound = false;
@@ -611,9 +657,67 @@ void DialogBar::setQuery(const QString& query)
     if (query == m_query)
         return;
     m_query = query;
+    if (!m_query.trimmed().isEmpty())
+        resetQuickView();
     emit queryChanged();
     m_held.reset(); // typed on: a key held for the rows before is not for these
     relist();
+}
+
+void DialogBar::resetQuickView()
+{
+    if (m_quickView == dialogbar::QuickView::All)
+        return;
+    m_quickView = dialogbar::QuickView::All;
+    emit quickViewChanged();
+}
+
+void DialogBar::ensureQuickViewAvailable()
+{
+    if ((m_quickView == dialogbar::QuickView::Favorites && !hasFavorites())
+        || (m_quickView == dialogbar::QuickView::Recent && !hasRecent()))
+        resetQuickView();
+}
+
+void DialogBar::toggleQuickView(QuickView view)
+{
+    const auto requested = static_cast<dialogbar::QuickView>(view);
+    const bool available = requested == dialogbar::QuickView::Favorites ? hasFavorites()
+        : requested == dialogbar::QuickView::Recent                     ? hasRecent()
+                                                                        : true;
+    const dialogbar::QuickView next = dialogbar::toggleQuickView(m_quickView, requested, available);
+    // Keyboard toggle (Alt+B / Alt+R) right after double-Ctrl opens immediately
+    // without waiting out the mouse-click hold; a mouse click on the button from
+    // an unfocused bar lets the queued post-release place() expand smoothly.
+    if (m_listHeld && !m_clickSeen) {
+        m_listHeld = false;
+        m_listHold.stop();
+    }
+    const bool queryWasNonEmpty = !m_query.isEmpty();
+    if (next == m_quickView && !queryWasNonEmpty)
+        return;
+    if (next != m_quickView) {
+        m_quickView = next;
+        emit quickViewChanged();
+    }
+    if (queryWasNonEmpty) {
+        ++m_listings;
+        m_requestId = 0;
+        m_held.reset();
+        m_query.clear();
+        if (!m_browsed.isEmpty()) {
+            m_browsed.clear();
+            emit browsedFolderChanged();
+        }
+        emit queryChanged();
+    }
+    if (m_inFront && isShown() && !m_window->isActive() && !m_window->flags().testFlag(Qt::WindowDoesNotAcceptFocus)) {
+        win::bringToFront(m_window);
+        m_window->requestActivate();
+    }
+    showSuggestions();
+    if (m_quickView != dialogbar::QuickView::All)
+        lookAround();
 }
 
 void DialogBar::setResultOptions(bool showModified, bool thumbnails, const QString& numberKeys)
@@ -717,12 +821,21 @@ void DialogBar::setSuggestionSources(SuggestionSources sources)
 {
     if (m_suggestSources == sources)
         return;
+    const bool hadFavorites = hasFavorites();
+    const bool hadRecent = hasRecent();
     const bool newlyEnabled = (sources.clipboard && !m_suggestSources.clipboard)
         || (sources.favorites && !m_suggestSources.favorites)
         || (sources.recent && !m_suggestSources.recent);
     m_suggestSources = sources;
+    if (!m_suggestSources.favorites)
+        m_favoritesThere.clear();
+    if (!m_suggestSources.recent)
+        m_recent.clear();
     if (!m_suggestSources.any())
         m_suggestionsAsked = false;
+    ensureQuickViewAvailable();
+    if (hasFavorites() != hadFavorites || hasRecent() != hadRecent)
+        emit quickViewsChanged();
     if (newlyEnabled && m_dialog)
         lookAround(); // scan sources skipped while disabled
     if (m_window && m_window->isActive() && m_query.trimmed().isEmpty())
@@ -731,7 +844,7 @@ void DialogBar::setSuggestionSources(SuggestionSources sources)
 
 bool DialogBar::askSuggestions()
 {
-    if (!dialogbar::canAskSuggestions(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_query))
+    if (!dialogbar::canAskSuggestions(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_query, m_quickView))
         return false;
     m_suggestionsAsked = true;
     showSuggestions();
@@ -795,8 +908,11 @@ void DialogBar::search()
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     request.fuzzyMode = m_fuzzyMode;
-    if (m_recordHistory)
-        request.history = m_history->items();
+    if (m_recordHistory && m_history) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        request.history = m_history->ranked(m_query, now);
+        request.historyAffinity = m_history->affinities(m_query, now);
+    }
     if (m_favorites)
         request.favorites = m_favorites->items();
     m_requestId = m_engine->submit(std::move(request));
@@ -913,7 +1029,8 @@ void DialogBar::showSuggestions(bool refresh)
     inputs.recentTag = tr("最近");
     inputs.foldersOnly = foldersOnly();
     inputs.maxExplorer = kMaxExplorer;
-    dialogbar::SuggestionList list = dialogbar::buildSuggestions(inputs, m_suggestSources, nameOf);
+    inputs.maxAllRecent = kMaxAllRecent;
+    dialogbar::SuggestionList list = dialogbar::buildSuggestions(inputs, m_suggestSources, nameOf, m_quickView);
     setRows(std::move(list.rows), std::move(list.tags), {}, refresh);
 }
 
@@ -933,7 +1050,9 @@ void DialogBar::lookAround()
     const bool foldersOnly = this->foldersOnly();
     const bool recordHistory = m_recordHistory;
     const SuggestionSources sources = m_suggestSources;
-    QStringList history = recordHistory && sources.recent ? m_history->items() : QStringList();
+    QList<recentfolders::TimedPath> history = recordHistory && sources.recent && m_history
+        ? recentfolders::fromHistory(*m_history)
+        : QList<recentfolders::TimedPath>();
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
     m_worker.post([this, lookup, dialog, foldersOnly, recordHistory, sources, history = std::move(history),
                       favorites = std::move(favorites)] {
@@ -981,6 +1100,8 @@ void DialogBar::lookAround()
         QMetaObject::invokeMethod(this, [this, lookup, dialog, found = std::move(found)] {
             if (lookup != m_lookups)
                 return;
+            const bool hadFavorites = hasFavorites();
+            const bool hadRecent = hasRecent();
             const bool changed = found.explorer != m_explorer || found.explorerKinds != m_explorerKinds;
             m_explorer = found.explorer;
             m_explorerKinds = found.explorerKinds;
@@ -990,6 +1111,9 @@ void DialogBar::lookAround()
             m_clipboardIsDir = found.clipboardIsDir;
             if (dialog == m_dialog)
                 m_extensions = found.extensions;
+            ensureQuickViewAvailable();
+            if (hasFavorites() != hadFavorites || hasRecent() != hadRecent)
+                emit quickViewsChanged();
             if (changed) {
                 emit explorerChanged();
                 updateAsking();
@@ -1079,7 +1203,7 @@ void DialogBar::goBack()
         return;
     const QString origin = std::exchange(m_origin, QString());
     emit originChanged();
-    goTo(origin, filedialog::Destination::Folder);
+    goTo(origin, filedialog::Destination::Folder, false);
 }
 
 void DialogBar::copyPathFallback(HWND dialog, const QString& path)
@@ -1103,18 +1227,42 @@ bool DialogBar::canRevealFile() const
     return m_dialog && !m_copyOnly && !foldersOnly() && m_kind != filedialog::Kind::None && !filedialog::byRule(m_dialog);
 }
 
-void DialogBar::goTo(QString path, filedialog::Destination destination)
+void DialogBar::goTo(QString path, filedialog::Destination destination, bool record)
 {
     const HWND dialog = m_dialog;
     if (!dialog || !::IsWindow(dialog) || !m_mover)
         return;
+    const QString native = QDir::toNativeSeparators(path);
+    if (record && m_recordHistory && !native.isEmpty()) {
+        QString recorded = native;
+        if (destination == filedialog::Destination::FileLocation) {
+            const QString parent = parentOf(native);
+            if (!parent.isEmpty())
+                recorded = parent;
+        } else if (destination == filedialog::Destination::Folder) {
+            while (recorded.size() > 3 && recorded.endsWith(u'\\'))
+                recorded.chop(1);
+        }
+        if (m_history) {
+            const QString typed = m_browsed.isEmpty() ? m_query : QString();
+            m_history->record(recorded, typed, QDateTime::currentMSecsSinceEpoch());
+            emit historyRecorded();
+        }
+        const QString recentFolder = destination == filedialog::Destination::Folder ? recorded : parentOf(native);
+        if (m_suggestSources.recent && recentFolder.size() >= 3 && recentFolder[1] == u':') {
+            const bool hadRecent = hasRecent();
+            dialogbar::prependRecent(m_recent, recentFolder, kMaxRecent);
+            if (hasRecent() != hadRecent)
+                emit quickViewsChanged();
+        }
+    }
     if (m_copyOnly) {
         copyPathFallback(dialog, path);
         return;
     }
     setQuery({}); // as it was before typing; the list closes as the dialog takes the focus
     ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
-    m_mover(dialog, QDir::toNativeSeparators(path).toStdWString(), destination);
+    m_mover(dialog, native.toStdWString(), destination);
 }
 
 // The list follows (Favorites::changed): the favorites first.
@@ -1306,6 +1454,7 @@ void DialogBar::showWindow()
 
 void DialogBar::hideWindow()
 {
+    resetQuickView();
     m_visibility.hide();
 }
 

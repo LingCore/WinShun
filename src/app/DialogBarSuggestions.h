@@ -25,6 +25,15 @@ struct SuggestionSources {
     constexpr bool operator==(const SuggestionSources&) const = default;
 };
 
+// Focused empty-query view toggled from the dialog bar's Favorites / Recent
+// buttons (or Alt+B / Alt+R). All shows the combined suggestion list; Favorites
+// and Recent isolate their own source without cross-source deduplication.
+enum class QuickView {
+    All,
+    Favorites,
+    Recent,
+};
+
 struct SuggestionInputs {
     QStringList explorer;
     QStringList explorerTags;
@@ -37,6 +46,7 @@ struct SuggestionInputs {
     QString recentTag;
     bool foldersOnly = false;
     qsizetype maxExplorer = 5;
+    qsizetype maxAllRecent = 10; // cap recent rows in the mixed All view; Recent view shows all gathered rows
 };
 
 struct SuggestionList {
@@ -44,31 +54,79 @@ struct SuggestionList {
     QStringList tags;
 };
 
-[[nodiscard]] constexpr bool shouldSuggest(SuggestionSources sources, bool suggestOnFocus, bool asked) noexcept
+[[nodiscard]] constexpr SuggestionSources effectiveSources(SuggestionSources sources, QuickView view) noexcept
 {
+    switch (view) {
+    case QuickView::Favorites:
+        return {.open = false, .clipboard = false, .favorites = sources.favorites, .recent = false};
+    case QuickView::Recent:
+        return {.open = false, .clipboard = false, .favorites = false, .recent = sources.recent};
+    case QuickView::All:
+        break;
+    }
+    return sources;
+}
+
+[[nodiscard]] constexpr bool shouldSuggest(
+    SuggestionSources sources, bool suggestOnFocus, bool asked, QuickView view = QuickView::All) noexcept
+{
+    if (view == QuickView::Favorites)
+        return sources.favorites;
+    if (view == QuickView::Recent)
+        return sources.recent;
     return sources.any() && (suggestOnFocus || asked);
 }
 
 [[nodiscard]] inline bool canAskSuggestions(
-    SuggestionSources sources, bool suggestOnFocus, bool asked, QStringView query) noexcept
+    SuggestionSources sources, bool suggestOnFocus, bool asked, QStringView query, QuickView view = QuickView::All) noexcept
 {
-    return sources.any() && !shouldSuggest(sources, suggestOnFocus, asked) && query.trimmed().isEmpty();
+    return sources.any() && !shouldSuggest(sources, suggestOnFocus, asked, view) && query.trimmed().isEmpty();
 }
 
-// Assemble the empty-query suggestions according to `sources`, deduplicating
-// paths case-insensitively in priority order: open file managers, clipboard,
-// favorites, recent folders.
-[[nodiscard]] inline SuggestionList buildSuggestions(
-    const SuggestionInputs& in, SuggestionSources sources, const std::function<QString(const QString&)>& nameOf)
+[[nodiscard]] constexpr QuickView toggleQuickView(QuickView current, QuickView requested, bool available) noexcept
 {
+    if (!available || requested == QuickView::All || current == requested)
+        return QuickView::All;
+    return requested;
+}
+
+// Keep a newly visited folder at the top of the cached recent list immediately
+// (before the background refresh completes), deduplicating case-insensitively
+// and normalizing trailing backslashes outside drive roots ("C:\").
+inline void prependRecent(QStringList& recent, QString folder, qsizetype max)
+{
+    if (max <= 0)
+        return;
+    while (folder.size() > 3 && (folder.endsWith(u'\\') || folder.endsWith(u'/')))
+        folder.chop(1);
+    if (folder.isEmpty())
+        return;
+    recent.removeIf([&](const QString& existing) {
+        QString norm = existing;
+        while (norm.size() > 3 && (norm.endsWith(u'\\') || norm.endsWith(u'/')))
+            norm.chop(1);
+        return norm.compare(folder, Qt::CaseInsensitive) == 0;
+    });
+    recent.prepend(folder);
+    while (recent.size() > max)
+        recent.removeLast();
+}
+
+// Assemble the empty-query suggestions according to `sources` and `view`,
+// deduplicating paths case-insensitively in priority order: open file
+// managers, clipboard, favorites, recent folders.
+[[nodiscard]] inline SuggestionList buildSuggestions(const SuggestionInputs& in, SuggestionSources sources,
+    const std::function<QString(const QString&)>& nameOf, QuickView view = QuickView::All)
+{
+    const SuggestionSources active = effectiveSources(sources, view);
     SuggestionList out;
-    if (!sources.any())
+    if (!active.any())
         return out;
     QStringList seen;
     const auto add = [&](const QString& path, bool isDir, const QString& tag, bool recent = false,
-                         const QString& name = {}) {
+                         const QString& name = {}) -> bool {
         if (path.isEmpty() || seen.contains(path, Qt::CaseInsensitive))
-            return;
+            return false;
         seen.append(path);
         SearchResult row;
         row.path = path;
@@ -77,24 +135,31 @@ struct SuggestionList {
         row.recent = recent;
         out.rows.append(std::move(row));
         out.tags.append(tag);
+        return true;
     };
-    if (sources.open) {
+    if (active.open) {
         const qsizetype count = std::min<qsizetype>(in.explorer.size(), std::max<qsizetype>(0, in.maxExplorer));
         for (qsizetype i = 0; i < count; ++i)
             add(in.explorer[i], true, in.explorerTags.value(i));
     }
-    if (sources.clipboard && !in.clipboard.isEmpty())
+    if (active.clipboard && !in.clipboard.isEmpty())
         add(in.clipboard, in.clipboardIsDir, in.clipboardTag);
-    if (sources.favorites) {
+    if (active.favorites) {
         for (qsizetype i = 0; i < in.favorites.size(); ++i) {
             const SearchResult& f = in.favorites[i];
             if (!in.foldersOnly || f.isDir)
                 add(f.path, f.isDir, in.favoriteTags.value(i), false, f.name);
         }
     }
-    if (sources.recent) {
-        for (const QString& folder : in.recent)
-            add(folder, true, in.recentTag, true);
+    if (active.recent) {
+        const qsizetype limit = view == QuickView::Recent ? in.recent.size() : std::max<qsizetype>(0, in.maxAllRecent);
+        qsizetype added = 0;
+        for (const QString& folder : in.recent) {
+            if (added >= limit)
+                break;
+            if (add(folder, true, in.recentTag, true))
+                ++added;
+        }
     }
     return out;
 }
