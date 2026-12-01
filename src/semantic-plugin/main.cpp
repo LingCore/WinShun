@@ -251,7 +251,7 @@ private:
     enum class Phase { Starting, NoService, NoContentIndex, Counting, WaitingForYes, Indexing, Ready, Failed };
     // Why Win顺 listed no file at all, as its index_status tells (0.57.0):
     // its content index has none of this PC's files (建立内容索引 off, only
-    // the network places'; or no disk it can follow: walked, not NTFS), it
+    // the network places'; or no local disk or folder in scope), it
     // reads no documents, none in the folders chosen here, none of the types.
     // Unknown: a Win顺 that does not say.
     enum class Empty { Unknown, NoLocalIndex, NoDisks, NoDocuments, NotInFolders, NoneOfTypes };
@@ -489,8 +489,8 @@ private:
                 zh("打开 设置 → 搜索范围 → 文件内容 →“建立内容索引”", "Turn on Settings → Search scope → File contents → “Build a content index”")};
         case Empty::NoDisks:
             return {zh("内容索引没收录这台电脑上的文件", "The content index holds no file of this PC"),
-                zh("它只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读：设置 → 搜索范围 → 磁盘 → 索引方式",
-                    "It takes in NTFS disks only, read through the index service or as administrator: Settings → Search scope → Drives → Index access")};
+                zh("没有在索引范围内的磁盘或文件夹：设置 → 搜索范围 → 磁盘",
+                    "No local disk or folder is in the index scope: Settings → Search scope → Drives")};
         case Empty::NoDocuments:
             return {zh("Win顺 没在读 Word、PDF 这些文档", "Win顺 does not read Word, PDF and such documents"),
                 zh("打开 设置 → 搜索范围 → 文件内容 →“搜索文档”", "Turn on Settings → Search scope → File contents → “Search documents”")};
@@ -499,7 +499,7 @@ private:
                 zh("看看文件夹写得对不对；新放进去的文件，内容索引读完后会自己加进来", "Check the folders; new files join once the content index has read them")};
         case Empty::NoneOfTypes:
             return {zh("内容索引里没有 Word、PDF 这些文档", "The content index has no Word, PDF or such documents"),
-                zh("系统和程序文件夹里的、不在 NTFS 磁盘上的都不算", "Those in system and program folders or on disks other than NTFS do not count")
+                zh("系统和程序文件夹里的不算", "Those in system and program folders do not count")
                     + (notes ? std::string() : zh("；txt、md 也要算的话，把“文件类型”换成“文档和笔记”", "; for txt and md too, set “File types” to “Documents and notes”"))};
         case Empty::Unknown:
             break;

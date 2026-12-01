@@ -212,6 +212,12 @@ public:
         // The directory links met on the way, not gone into (GitHub #364: a
         // walk finds them as reading the MFT does, GitHub #350).
         std::vector<std::wstring> links;
+        // When set by the caller before sync(), records existing files whose
+        // size or modified time changed (or was unknown) and newly added files,
+        // with zero extra disk probes, for ContentIndex::markChanged().
+        bool trackContent = false;
+        std::vector<EntryId> changedFiles;
+        std::vector<EntryId> addedFiles;
     };
     // Lets fewer of the `threads` work at a time, as the pass goes
     // (share::Width). A thread enters before it takes a folder (false: the
@@ -277,11 +283,21 @@ struct PathProbe {
 };
 PathProbe probePath(const std::wstring& path);
 
+// Content-index notifications collected during applyChanges(), handed to
+// ContentIndex::markChanged() after all FileIndex / IndexService locks are
+// released. When `watchWrites` is set, Modified events on entries it rejects
+// are skipped without probing the disk.
+struct ChangeNotification {
+    std::function<bool(const FileIndex&, const EntryScan&)> watchWrites;
+    std::vector<EntryId> written;
+    std::vector<EntryId> closed;
+};
+
 // Applies what a ChangeWatcher reported, a batch per write lock. New folders
 // are walked with `list` (the disk when empty). The caller keeps compaction
 // out meanwhile: new folders are walked by their entry ids. The directory
 // links made go into `links`, when given (GitHub #364).
 void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const Crawler& crawler, std::stop_token stop,
-    const Crawler::Lister& list = {}, std::vector<std::wstring>* links = nullptr);
+    const Crawler::Lister& list = {}, std::vector<std::wstring>* links = nullptr, ChangeNotification* notify = nullptr);
 
 } // namespace ws

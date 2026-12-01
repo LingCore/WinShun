@@ -170,6 +170,17 @@ void ChangeWatcher::setRoots(std::vector<std::wstring> roots, std::vector<Fallba
     m_applied.wait(lock, [&] { return m_done >= ticket; });
 }
 
+void ChangeWatcher::setTell(Tell tell)
+{
+    std::unique_lock lock(m_mutex);
+    if (m_tell == tell)
+        return;
+    m_tell = tell;
+    const std::uint64_t ticket = ++m_requested;
+    ::SetEvent(m_wake);
+    m_applied.wait(lock, [&] { return m_done >= ticket; });
+}
+
 std::vector<std::wstring> ChangeWatcher::roots() const
 {
     std::lock_guard lock(m_mutex);
@@ -196,13 +207,17 @@ void ChangeWatcher::run(std::stop_token stop)
     const auto apply = [&] {
         std::vector<std::wstring> wanted;
         std::vector<Fallback> instead;
+        Tell tell = Tell::Names;
         std::uint64_t ticket = 0;
         {
             std::lock_guard lock(m_mutex);
             wanted = m_wanted;
             instead = m_instead;
+            tell = m_tell;
             ticket = m_requested;
         }
+        const bool writes = tell == Tell::Writes;
+        const DWORD wantedFilter = writes ? kNotifyFilter | kWriteFilter : kNotifyFilter;
         // What is not asked for any more goes first, before anything is
         // opened (which may take a while on a share): a volume being ejected
         // is let go of at once.
@@ -218,7 +233,8 @@ void ChangeWatcher::run(std::stop_token stop)
             w->cancel(); // then the handle closes: the volume can go
             return true;
         });
-        // In the order wanted, those watched already kept as they are.
+        // In the order wanted, those watched already kept as they are (re-armed
+        // in place if the filter changed between Names and Writes).
         std::vector<std::unique_ptr<Watch>> next;
         const auto take = [&](const std::wstring& path) {
             if (std::any_of(next.begin(), next.end(), [&](const auto& w) { return w->root == path; }))
@@ -227,11 +243,19 @@ void ChangeWatcher::run(std::stop_token stop)
                 return false;
             for (auto& w : watches) {
                 if (w && w->root == path) {
+                    if (w->filter != wantedFilter) {
+                        // ReadDirectoryChangesW binds CompletionFilter to the
+                        // directory handle on the first call; switching
+                        // between Names and Writes requires a fresh handle.
+                        w->cancel();
+                        w.reset();
+                        break;
+                    }
                     next.push_back(std::move(w));
                     return true;
                 }
             }
-            if (auto w = openWatch(path, m_tell == Tell::Writes)) {
+            if (auto w = openWatch(path, writes)) {
                 next.push_back(std::move(w));
                 return true;
             }

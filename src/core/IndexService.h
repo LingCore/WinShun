@@ -177,6 +177,7 @@ public:
         bool rescanOnStartup = true; // walked volumes only: NTFS always catches up
         int rescanDelayMs = 15000;
         ContentIndexer::Options content;
+        ContentIndexer::Timing contentTiming; // tests may shorten start / settle / gather / cooldown
         // The user's 暂停 of the content index (ContentIndexer::setUserPaused),
         // and its large rounds only while the computer is idle (setIdleOnly):
         // apart from `content`, whose changes make a pass look at every file.
@@ -316,10 +317,10 @@ public:
     // Options::hidden, for searches to ask of what they find; null: none.
     std::shared_ptr<const HiddenFolders> hiddenFolders() const { return m_hidden.load(); }
     bool readingContent() const noexcept { return m_contentIndexer->reading(); }
-    // This PC's disks whose files the content index can take in: those
-    // followed through their NTFS change journal (none when every disk is
-    // walked: no index service, no administrator rights). Unset until the
-    // volumes are known, a little after the start.
+    // This PC's indexed disks whose files the content index can take in
+    // (all indexed local volumes: NTFS, exFAT, FAT32, ReFS, or chosen
+    // folders when walking). Unset until the volumes are known, a little
+    // after the start.
     std::optional<std::size_t> contentDisks() const;
     // Content searches hand it what they read (ContentIndexer::Intake).
     ContentIndexer* contentIndexer() const noexcept { return m_contentIndexer.get(); }
@@ -493,6 +494,8 @@ private:
     // Files on the volume may have changed without the journal saying so:
     // the content index checks them again.
     void contentUnsureOf(const std::wstring& root);
+    ChangeNotification makeContentNotify() const;
+    void notifyContent(std::span<const EntryId> written, std::span<const EntryId> closed) const;
     std::vector<ContentIndexer::Volume> contentVolumes() const;
     static std::shared_ptr<const std::vector<std::wstring>> contentSharesOf(const ShareIndexer::Options& shares);
     void compactIfWasteful(bool always = false); // drops removed items once they add up
@@ -590,6 +593,8 @@ private:
     std::vector<Reading> m_reading; // readingVolumes()
 
     std::shared_ptr<ContentIndex> m_content;
+    std::atomic<bool> m_watchWrites {false}; // local content indexing is on: watch non-USN volumes for writes
+    std::atomic<std::shared_ptr<const ContentFilter>> m_contentFilter;
     // The shares whose contents are indexed (ShareConfig::content): for
     // contentVolumes(), on the indexer's and searches' threads.
     std::atomic<std::shared_ptr<const std::vector<std::wstring>>> m_contentShares;
@@ -604,7 +609,8 @@ private:
     std::atomic<bool> m_moving {false};
     std::atomic<bool> m_saving {false};
     std::stop_source m_shutdown;
-    std::unique_ptr<ChangeWatcher> m_watcher; // worker thread, or GUI thread while no worker runs
+    std::mutex m_watchTellMutex; // serializes m_watcher creation & setTell between ensureWatcher and setOptions; never taken in onChanges
+    std::atomic<std::shared_ptr<ChangeWatcher>> m_watcher; // created in ensureWatcher; setTell may be called from GUI thread
     // What m_watcher was last asked to watch (ensureWatcher), like it.
     std::vector<std::wstring> m_watchRoots;
     std::vector<ChangeWatcher::Fallback> m_watchInstead;

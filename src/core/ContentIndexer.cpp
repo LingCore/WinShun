@@ -403,14 +403,14 @@ private:
     std::array<Slot, 4096> m_cache {};
 };
 
+} // namespace
+
 // The files a pass reads, as far as their names and flags tell (plan(), readsAny()).
-ContentFilter filterOf(const ContentIndexer::Options& options)
+ContentFilter ContentIndexer::filterOf(const Options& options)
 {
     return {ExtensionFilter(options.documents ? options.extensions + documentExtensions() : options.extensions),
         options.includeLowPriority};
 }
-
-} // namespace
 
 ContentIndexer::ContentIndexer(std::shared_ptr<ContentIndex> content, Source source, Options options, Timing timing)
     : m_content(std::move(content))
@@ -1241,7 +1241,8 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
         std::size_t candidates = 0;
         std::size_t recent = 0;
         for (const Work& w : work) {
-            if (w.again || (w.document && !w.checkOnly) || volumes[w.volume].suspended || rootOf[w.volume] == kNoEntry
+            if (w.again || (w.document && !w.checkOnly) || volumes[w.volume].suspended
+                || !volumes[w.volume].journaled || rootOf[w.volume] == kNoEntry
                 || (w.checkOnly && !bulkChecks()))
                 continue;
             // Written lately (the time is the journal's, so it is current):
@@ -1358,6 +1359,7 @@ bool ContentIndexer::pass(const Options& options, std::stop_token stop)
         docCount += file.document;
     for (std::size_t v = 0; v < volumes.size(); ++v)
         diskInfo.append(QJsonObject {{u"volume"_s, QString::fromStdString(volumes[v].root)},
+            {u"journaled"_s, volumes[v].journaled},
             {u"hard_disk"_s, hardDiskQueue[v] != nullptr},
             {u"file_readers"_s, hardDiskQueue[v] ? hardDiskRoom(away) : readers(away)}});
     QJsonArray sizeLimits;

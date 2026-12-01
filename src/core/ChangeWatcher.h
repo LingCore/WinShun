@@ -68,6 +68,10 @@ public:
     // events lost). Never call it while holding a lock the handler takes: it
     // waits for the handler.
     void setRoots(std::vector<std::wstring> roots, std::vector<Fallback> instead = {});
+    // Switches between name-only events and name+write events (Modified),
+    // reopening existing watches with the new filter. Never call while holding
+    // a lock the handler takes.
+    void setTell(Tell tell);
     std::vector<std::wstring> roots() const; // those being watched, folders in a root's place too
 
     // How many bytes a watch on `root` collects between two reads: 1 MB for a
@@ -86,10 +90,10 @@ private:
     void run(std::stop_token stop);
 
     Handler m_handler;
-    const Tell m_tell;
     mutable std::mutex m_mutex;
     std::condition_variable m_applied;
-    std::vector<std::wstring> m_wanted; // guarded by m_mutex, like the four below
+    Tell m_tell; // guarded by m_mutex, like the five below
+    std::vector<std::wstring> m_wanted;
     std::vector<Fallback> m_instead;
     std::vector<std::wstring> m_watching;
     std::uint64_t m_requested = 0;

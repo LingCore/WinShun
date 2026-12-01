@@ -5336,7 +5336,7 @@ Window {
                     title: qsTr("建立内容索引")
                     keywords: qsTr("索引;加速;暂停;继续;发热;index;pause").split(";")
                     unlocks: [idleIndexRow]
-                    description: qsTr("在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
+                    description: qsTr("在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
                     bodyShown: window.editor.contentIndex && window.editor.contentIndexStatus.length > 0
 
                     ToggleSwitch {

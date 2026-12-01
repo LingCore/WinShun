@@ -776,7 +776,8 @@ void removeChildren(FileIndex& index, EntryId dir, const Remover& remove)
 
 // Applies one directory listing to the index. Caller holds the write lock.
 void reconcile(FileIndex& index, const Crawler::Root& dir, const DirListing& listing, ChildMap& existing,
-    std::vector<EntryId>& matched, std::vector<Crawler::Root>& subdirs, const Remover& remove)
+    std::vector<EntryId>& matched, std::vector<Crawler::Root>& subdirs, const Remover& remove,
+    std::vector<EntryId>* changedFiles = nullptr, std::vector<EntryId>* addedFiles = nullptr)
 {
     if (dir.id >= index.slotCount() || index.scan(dir.id).isDeleted())
         return;
@@ -807,13 +808,28 @@ void reconcile(FileIndex& index, const Crawler::Root& dir, const DirListing& lis
                     removeChildren(index, id, remove); // turned into a junction
             }
         }
-        if (id == kNoEntry)
+        const bool existed = id != kNoEntry;
+        bool fileChanged = false;
+        if (existed && !isDir && changedFiles) {
+            const FileTime oldModified = index.modified(id);
+            const FileSize oldSize = index.size(id);
+            fileChanged = (oldModified == 0 && item.modified != 0)
+                || (item.modified != 0 && oldModified != item.modified)
+                || (item.size != kUnknownSize && (oldSize == kUnknownSize || oldSize != item.size));
+        }
+        if (!existed)
             id = item.stored != DirListing::kNotStored ? index.addStored(dir.id, item.stored, item.flags)
                                                        : index.add(dir.id, name, item.flags);
         index.setModified(id, item.modified);
         index.setCreated(id, item.created);
         if (!isDir && item.size != kUnknownSize)
             index.setSize(id, item.size); // not known here (an old service): what the index has stays
+        if (!isDir) {
+            if (!existed && addedFiles)
+                addedFiles->push_back(id);
+            else if (fileChanged && changedFiles)
+                changedFiles->push_back(id);
+        }
         if (isDir && dir.volume != kNoEntry && item.record != 0)
             index.setFolderRecord(dir.volume, item.record, id);
         if (item.descend) {
@@ -845,6 +861,8 @@ bool Crawler::sync(FileIndex& index, std::vector<Root> roots, int threads, bool 
         int busy = 0;
         SyncStats stats;
     } shared;
+    const bool trackContent = stats && stats->trackContent;
+    shared.stats.trackContent = trackContent;
     const Remover remove {index, deferRemovals}; // used under the write lock only
     shared.stack = std::move(roots);
 
@@ -856,6 +874,8 @@ bool Crawler::sync(FileIndex& index, std::vector<Root> roots, int threads, bool 
         ChildMap existing;
         std::vector<EntryId> matched; // scratch of reconcile(), kept for its capacity
         std::vector<Root> subdirs;
+        std::vector<EntryId> changedFiles;
+        std::vector<EntryId> addedFiles;
         for (;;) {
             if (gate && !gate->enter(stop))
                 break;
@@ -880,7 +900,8 @@ bool Crawler::sync(FileIndex& index, std::vector<Root> roots, int threads, bool 
             const bool listed = list ? list(task, listing) : listDirectory(task, listing);
             if (listed) {
                 auto lock = index.writeLock();
-                reconcile(index, task, listing, existing, matched, subdirs, remove);
+                reconcile(index, task, listing, existing, matched, subdirs, remove,
+                    trackContent ? &changedFiles : nullptr, trackContent ? &addedFiles : nullptr);
             }
 
             {
@@ -893,9 +914,17 @@ bool Crawler::sync(FileIndex& index, std::vector<Root> roots, int threads, bool 
                 if (listed && stats) {
                     for (std::wstring& link : listing.links)
                         shared.stats.links.push_back(std::move(link));
+                    if (!changedFiles.empty())
+                        shared.stats.changedFiles.insert(
+                            shared.stats.changedFiles.end(), changedFiles.begin(), changedFiles.end());
+                    if (!addedFiles.empty())
+                        shared.stats.addedFiles.insert(
+                            shared.stats.addedFiles.end(), addedFiles.begin(), addedFiles.end());
                 }
             }
             subdirs.clear();
+            changedFiles.clear();
+            addedFiles.clear();
             shared.cv.notify_all();
             if (gate)
                 gate->leave(listed ? listing.items.size() : 0);
@@ -914,7 +943,7 @@ bool Crawler::sync(FileIndex& index, std::vector<Root> roots, int threads, bool 
             pool.emplace_back(worker);
     } // joins
     if (stats)
-        *stats = shared.stats;
+        *stats = std::move(shared.stats);
     return !stop.stop_requested();
 }
 
@@ -956,13 +985,13 @@ bool isUnder(std::wstring_view path, std::wstring_view dir)
 } // namespace
 
 void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const Crawler& crawler, std::stop_token stop,
-    const Crawler::Lister& list, std::vector<std::wstring>* links)
+    const Crawler::Lister& list, std::vector<std::wstring>* links, ChangeNotification* notify)
 {
     using Kind = FsChange::Kind;
-    // Written to (GitHub #114: a share's watcher tells of writes): a file's
-    // size and time once, as told last. Not a folder's own (each name change
-    // in it brings one), nor of what the index has not got (its Added does
-    // it): over the network each probe is a round trip.
+    // Written to (GitHub #114: a share's watcher tells of writes, and local
+    // non-USN volumes when content indexing is on): a file's size and time
+    // once, as told last. Not a folder's own (each name change in it brings
+    // one), nor of what the index has not got (its Added does it).
     std::vector<bool> lastWrite(changes.size(), false); // the last Modified of its path
     if (std::ranges::any_of(changes, [](const FsChange& c) { return c.kind == Kind::Modified; })) {
         std::unordered_set<std::wstring_view> later;
@@ -986,7 +1015,14 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
                 if (!lastWrite[k])
                     continue;
                 const EntryId id = index.findPath(changes[k].path);
-                written[k - i] = id != kNoEntry && !(index.scan(id).flags & (EntryFlag::Directory | EntryFlag::Root));
+                if (id == kNoEntry)
+                    continue;
+                const EntryScan& e = index.scan(id);
+                if (e.flags & (EntryFlag::Directory | EntryFlag::Root))
+                    continue;
+                if (notify && notify->watchWrites && !notify->watchWrites(index, e))
+                    continue;
+                written[k - i] = true;
             }
         }
 
@@ -1036,6 +1072,8 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
                     newDirs.push_back({id, path, static_cast<std::uint8_t>(flags & EntryFlag::Inherited)});
                 else if (links && Crawler::isDirectoryLink(p.attributes, p.reparseTag))
                     links->push_back(path);
+                else if (notify && !(flags & EntryFlag::Directory))
+                    notify->closed.push_back(id);
             };
 
             const auto movePath = [&](const std::wstring& from, const std::wstring& to) {
@@ -1053,14 +1091,20 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
                 return index.move(id, parent, utf8);
             };
 
-            const auto writtenTo = [&](const std::wstring& path, const PathProbe& p) {
+            const auto writtenTo = [&](const std::wstring& path, const PathProbe& p, bool fromRename) {
                 if (p.attributes == INVALID_FILE_ATTRIBUTES || (p.attributes & FILE_ATTRIBUTE_DIRECTORY))
                     return; // gone again (its Removed comes), or a folder after all
                 const EntryId id = index.pathForUpdate(path);
                 if (id == kNoEntry || (index.scan(id).flags & (EntryFlag::Directory | EntryFlag::Root)))
                     return;
+                const bool changed = !fromRename || index.modified(id) != p.modified || index.size(id) != p.size;
                 index.setModified(id, p.modified);
                 index.setSize(id, p.size);
+                if (notify) {
+                    if (changed)
+                        notify->written.push_back(id);
+                    notify->closed.push_back(id);
+                }
             };
 
             for (std::size_t k = i; k < end; ++k) {
@@ -1075,7 +1119,7 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
                         ++k;
                         // A file saved by a rename (a temporary file, a
                         // download's .part): its size and time as it is now.
-                        writtenTo(changes[k].path, probes[k - i]);
+                        writtenTo(changes[k].path, probes[k - i], true);
                         break;
                     }
                     removePath(c.path);
@@ -1087,7 +1131,7 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
                     break;
                 case Kind::Modified:
                     if (written[k - i])
-                        writtenTo(c.path, probes[k - i]);
+                        writtenTo(c.path, probes[k - i], false);
                     break;
                 case Kind::Overflow:
                     break;
@@ -1103,9 +1147,15 @@ void applyChanges(FileIndex& index, const std::vector<FsChange>& changes, const 
             }
             // A folder moved in or copied may hold links too.
             Crawler::SyncStats stats;
-            crawler.sync(index, std::move(newDirs), 1, !list, stop, list, nullptr, links ? &stats : nullptr);
+            stats.trackContent = notify != nullptr;
+            crawler.sync(index, std::move(newDirs), 1, !list, stop, list, nullptr, (links || notify) ? &stats : nullptr);
             if (links)
                 links->insert(links->end(), std::make_move_iterator(stats.links.begin()), std::make_move_iterator(stats.links.end()));
+            if (notify) {
+                notify->written.insert(notify->written.end(), stats.changedFiles.begin(), stats.changedFiles.end());
+                notify->closed.insert(notify->closed.end(), stats.changedFiles.begin(), stats.changedFiles.end());
+                notify->closed.insert(notify->closed.end(), stats.addedFiles.begin(), stats.addedFiles.end());
+            }
             // A junction is a folder first and a link a moment later (mklink
             // /j): seen in between, it was gone into. What came through it
             // goes, and it is a link (GitHub #364).

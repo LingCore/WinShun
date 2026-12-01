@@ -5584,10 +5584,12 @@ void App::refreshContentIndexStatus()
             if (pass.total > 0)
                 progress = std::min(1.0, static_cast<double>(pass.done) / static_cast<double>(pass.total));
         } else if (files == 0 && m_index->contentDisks() == std::optional<std::size_t>(0)) {
-            // Every disk walked (no index service, no administrator rights)
-            // or none of them NTFS: it would wait for good (IndexService::contentDisks).
+            // No local disk or folder is in the index scope (all drives
+            // unchecked, or folder-only walk mode with no folders chosen).
             tone = u"warn"_s;
-            status = tr("没有能建立内容索引的磁盘：只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读（磁盘 → 索引方式）");
+            status = m_foldersInEffect
+                ? tr("没有已收录的文件夹，先在“磁盘”里添加要索引的文件夹")
+                : tr("没有已勾选的本机磁盘，先在“磁盘”里勾选要索引的磁盘");
         } else if (files == 0) {
             tone = u"idle"_s;
             status = tr("文件索引一建好，就开始建立");

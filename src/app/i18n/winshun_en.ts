@@ -9252,8 +9252,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>You can set “Search” to “Hide” in taskbar settings</translation>
     </message>
     <message>
-        <source>在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
-        <translation>Notes the text in files in the background, which makes searches much faster. NTFS disks only; takes about 100–200 MB. Turning it off clears the index; while it is being built you can pause it and carry on later</translation>
+        <source>在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读</source>
+        <translation>Notes the text in files in the background, which makes searches much faster; takes about 100–200 MB. Turning it off clears the index; while it is being built you can pause it and carry on later</translation>
     </message>
     <message>
         <source>只在电脑空闲时建立索引</source>
@@ -11880,8 +11880,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Notes the text in files in the background, which makes content searches much faster. Turning it off clears the content index of this PC&apos;s files</translation>
     </message>
     <message>
-        <source>打开后在后台记下文件里的文字，内容搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。网络位置在设置里另有开关</source>
-        <translation>Turned on, it notes the text in files in the background, which makes content searches much faster. NTFS disks only; takes about 100–200 MB. Network locations have their own switch in the settings</translation>
+        <source>打开后在后台记下文件里的文字，内容搜索快得多，约占一两百 MB。网络位置在设置里另有开关</source>
+        <translation>Turned on, it notes the text in files in the background, which makes content searches much faster; takes about 100–200 MB. Network locations have their own switch in the settings</translation>
     </message>
     <message>
         <source>内容索引</source>
@@ -12460,8 +12460,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Starts building as soon as the file index is ready</translation>
     </message>
     <message>
-        <source>没有能建立内容索引的磁盘：只收录 NTFS 磁盘，而且要用索引服务或管理员身份来读（磁盘 → 索引方式）</source>
-        <translation>No drive can be content-indexed: only NTFS drives are, read through the index service or as administrator (Drives → Index access)</translation>
+        <source>没有已收录的文件夹，先在“磁盘”里添加要索引的文件夹</source>
+        <translation>No folders are indexed yet; add folders to index under Drives first</translation>
+    </message>
+    <message>
+        <source>没有已勾选的本机磁盘，先在“磁盘”里勾选要索引的磁盘</source>
+        <translation>No local drives are selected; select drives to index under Drives first</translation>
     </message>
     <message>
         <source>Windows 没能打开它。请稍后再试，或按 Ctrl+Shift+Enter 以管理员身份运行。</source>

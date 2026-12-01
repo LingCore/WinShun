@@ -3604,6 +3604,72 @@ private slots:
         QCOMPARE(ChangeWatcher::bufferAfter(small, true, ERROR_SUCCESS), small);
     }
 
+    // Switching ChangeWatcher from Names to Writes must reopen the directory
+    // handle so ReadDirectoryChangesW picks up FILE_NOTIFY_CHANGE_LAST_WRITE
+    // and reports live in-place file edits.
+    void changeWatcherSetTellSwitchesToWrites()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::wstring root = QDir::toNativeSeparators(dir.path()).toStdWString();
+        const QString filePath = dir.filePath(u"note.txt"_s);
+        {
+            QFile f(filePath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("before"), qint64 {6});
+        }
+
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<FsChange> seen;
+        ChangeWatcher watcher(
+            [&](std::vector<FsChange>&& changes) {
+                std::lock_guard lock(mutex);
+                seen.insert(seen.end(), changes.begin(), changes.end());
+                cv.notify_all();
+            },
+            ChangeWatcher::Tell::Names);
+        watcher.setRoots({root});
+        QCOMPARE(watcher.roots(), std::vector {root});
+
+        // Switch live to Tell::Writes and overwrite the existing file.
+        watcher.setTell(ChangeWatcher::Tell::Writes);
+        QCOMPARE(watcher.roots(), std::vector {root});
+        {
+            QFile f(filePath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(f.write("after-edit-12345"), qint64 {16});
+        }
+        const std::wstring nativeFile = QDir::toNativeSeparators(filePath).toStdWString();
+        {
+            std::unique_lock lock(mutex);
+            QVERIFY(cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return std::any_of(seen.begin(), seen.end(), [&](const FsChange& c) {
+                    return c.kind == FsChange::Kind::Modified && win32::equalsIgnoreCase(c.path, nativeFile);
+                });
+            }));
+        }
+
+        // Switch back to Tell::Names and confirm name events still arrive.
+        watcher.setTell(ChangeWatcher::Tell::Names);
+        QCOMPARE(watcher.roots(), std::vector {root});
+        const QString addedPath = dir.filePath(u"added.txt"_s);
+        {
+            QFile f(addedPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("new"), qint64 {3});
+        }
+        const std::wstring nativeAdded = QDir::toNativeSeparators(addedPath).toStdWString();
+        {
+            std::unique_lock lock(mutex);
+            QVERIFY(cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return std::any_of(seen.begin(), seen.end(), [&](const FsChange& c) {
+                    return c.kind == FsChange::Kind::Added && win32::equalsIgnoreCase(c.path, nativeAdded);
+                });
+            }));
+        }
+    }
+
     // GitHub #266: "包括 U 盘和移动硬盘" off leaves out external hard disks
     // too (they say DRIVE_FIXED), so nothing of ours holds them; never the
     // volume Windows runs from. WINSHUN_EXTERNAL stands in for a USB disk.
@@ -4015,21 +4081,119 @@ private slots:
     // With no way to the journals and folders chosen, only they are indexed,
     // with the folders on the way to them by name; nothing else of their
     // disk, and no other disk.
-    // Every disk walked (no index service, no administrator rights): the
-    // content index follows none of them, and says so once the volumes are
-    // known (index_status' disks: 0, so that the semantic plugin and the
-    // settings name the index access rather than wait for good).
-    void contentDisksNoneWhenWalked()
+    // Walked volumes and chosen folders participate in local content indexing:
+    // contentDisks() reports the number of indexed local disks (0 when no
+    // folders are chosen in folder-only mode or no drives are selected).
+    void contentDisksReflectsWalkedScope()
     {
         QTemporaryDir tree;
         QTemporaryDir store;
         QVERIFY(makeScopeTree(tree.path()));
         const QString t = QDir::toNativeSeparators(tree.path());
-        IndexService service(store.path(), walkedOptions(std::vector{t.toStdWString()}));
+        IndexService service(store.path(), walkedOptions(std::vector {t.toStdWString()}));
         QVERIFY(!service.contentDisks()); // not known before the start
         service.start();
         QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.contentDisks() == std::optional<std::size_t>(1), 10'000);
+
+        // No chosen folders in folder-only mode -> 0 local content disks.
+        auto noFolders = walkedOptions(std::vector<std::wstring> {});
+        service.setOptions(noFolders);
         QTRY_VERIFY_WITH_TIMEOUT(service.contentDisks() == std::optional<std::size_t>(0), 10'000);
+        service.shutdown();
+    }
+
+    // Local content indexing works on walked/non-USN volumes (exFAT/FAT32/ReFS
+    // or folder-only walk mode): builds initially, updates on live in-place
+    // writes and atomic rename-replace saves via ChangeWatcher::Tell::Writes,
+    // and picks up live edits when enabled at runtime via setOptions().
+    void walkedVolumeBuildsAndUpdatesContentIndex()
+    {
+        using namespace std::chrono_literals;
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        QVERIFY(QDir(tree.path()).mkpath(u"docs"_s));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString alphaPath = t + u"\\docs\\alpha.wswalk"_s;
+        const auto writeText = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(writeText(alphaPath, "exfat_initial_token_7711"));
+
+        // Start with content indexing OFF, then turn it ON live to verify
+        // setOptions() switches ChangeWatcher from Names to Writes.
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.content.enabled = false;
+        options.content.local = true;
+        options.content.documents = false;
+        options.content.includeLowPriority = true; // QTemporaryDir sits under %LOCALAPPDATA%\Temp
+        options.content.extensions = {u"wswalk"_s};
+        options.contentTiming.start = 0ms;
+        options.contentTiming.gather = 0ms;
+        options.contentTiming.interval = 1h;
+        options.contentTiming.cooldown = 0ms;
+        options.contentTiming.settle = 20ms;
+
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QCOMPARE(service.contentIndex()->stats().documents, std::size_t {0});
+
+        const auto matchesFile = [&](const QString& path, const QString& word) {
+            const auto index = service.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*service.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+
+        // Enable local content indexing while running -> initial build indexes alpha.wswalk.
+        options.content.enabled = true;
+        service.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(alphaPath, u"exfat_initial_token_7711"_s), 15'000);
+        QCOMPARE(service.contentDisks(), std::optional<std::size_t>(1));
+
+        // Live in-place overwrite -> ChangeWatcher::Tell::Writes triggers re-index.
+        QVERIFY(writeText(alphaPath, "exfat_updated_token_8822"));
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(alphaPath, u"exfat_updated_token_8822"_s), 15'000);
+        QVERIFY(!matchesFile(alphaPath, u"exfat_initial_token_7711"_s));
+
+        // Atomic save by rename (.tmp -> .wswalk) -> indexed via RenamedFrom/RenamedTo.
+        const QString betaPath = t + u"\\docs\\beta.wswalk"_s;
+        const QString tmpPath = betaPath + u".tmp"_s;
+        QVERIFY(writeText(tmpPath, "exfat_renamed_token_9933"));
+        QVERIFY(::MoveFileExW(reinterpret_cast<LPCWSTR>(tmpPath.utf16()), reinterpret_cast<LPCWSTR>(betaPath.utf16()),
+            MOVEFILE_REPLACE_EXISTING));
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(betaPath, u"exfat_renamed_token_9933"_s), 15'000);
+
+        service.shutdown();
+
+        // Offline edit while stopped -> next start's walked rescan detects the
+        // changed size/mtime via Crawler::sync(trackContent) and updates content.
+        QVERIFY(writeText(alphaPath, "exfat_offline_rescan_token_445566"));
+        auto rescanOptions = options;
+        rescanOptions.rescanOnStartup = true;
+        rescanOptions.rescanDelayMs = 50;
+        IndexService restarted(store.path(), rescanOptions);
+        restarted.start();
+        const auto matchesRestarted = [&](const QString& path, const QString& word) {
+            const auto index = restarted.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*restarted.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(matchesRestarted(alphaPath, u"exfat_offline_rescan_token_445566"_s), 15'000);
+        QVERIFY(!matchesRestarted(alphaPath, u"exfat_updated_token_8822"_s));
+        restarted.shutdown();
     }
 
     void selectedDrivesRespectAnEmptySelection()

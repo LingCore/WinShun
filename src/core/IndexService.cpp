@@ -756,7 +756,7 @@ ScopedChanges changesInScope(std::vector<FsChange> changes,
                     out.lost = true;
                 }
             }
-        } else if (places[k] == Place::Above && owes[k]) {
+        } else if (places[k] == Place::Above && owes[k] && c.kind != Kind::Modified) {
             for (const std::wstring& f : chosen) {
                 if (win32::equalsIgnoreCase(c.path, f) || isUnder(f, c.path))
                     owe(f);
@@ -1006,6 +1006,8 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
     resetFolderStatuses();
     m_index.store(std::make_shared<FileIndex>());
     m_content = std::make_shared<ContentIndex>(indexfolder::contentPath(m_folder));
+    m_watchWrites.store(m_options.content.enabled && m_options.content.local);
+    m_contentFilter.store(std::make_shared<const ContentFilter>(ContentIndexer::filterOf(m_options.content)));
     m_contentShares.store(contentSharesOf(m_options.shares));
     ContentIndexer::Source source;
     source.index = [this] { return m_index.load(); };
@@ -1015,7 +1017,7 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
     // before that, and a content pass then found no volume to read and slept
     // for 15 minutes (after an upgrade that rebuilds the content index).
     source.ready = [this] { return state() == State::Ready && !m_refreshing.load() && m_volumesKnown.load(); };
-    m_contentIndexer = std::make_unique<ContentIndexer>(m_content, std::move(source), m_options.content);
+    m_contentIndexer = std::make_unique<ContentIndexer>(m_content, std::move(source), m_options.content, m_options.contentTiming);
     m_contentIndexer->setUserPaused(m_options.contentPaused); // before its first pass: that waits for the file index
     m_contentIndexer->setIdleOnly(m_options.contentWhenIdle);
     m_contentIndexer->setActivityCallback(
@@ -1142,8 +1144,16 @@ void IndexService::setOptions(Options options)
         return;
     if (!(options.content == m_options.content)) {
         const bool scopeChanged = options.content.localFolders != m_options.content.localFolders;
+        const bool watchWrites = options.content.enabled && options.content.local;
+        const bool watchChanged = m_watchWrites.exchange(watchWrites) != watchWrites;
+        m_contentFilter.store(std::make_shared<const ContentFilter>(ContentIndexer::filterOf(options.content)));
         m_options.content = options.content;
         m_contentIndexer->setOptions(std::move(options.content));
+        if (watchChanged) {
+            std::lock_guard lock(m_watchTellMutex);
+            if (auto watcher = m_watcher.load())
+                watcher->setTell(m_watchWrites.load() ? ChangeWatcher::Tell::Writes : ChangeWatcher::Tell::Names);
+        }
         m_shareContent->wake(); // turned on, other types or limits: shares' files to read
         if (scopeChanged)
             emit contentScopeChanged();
@@ -1643,7 +1653,7 @@ void IndexService::shutdown()
     m_shares->requestStop();
     m_shareContent->requestStop(); // the indexer takes nothing more from them (stop() above)
     stopWorker();
-    m_watcher.reset();
+    m_watcher.store(nullptr);
     if (m_pendingSave.valid())
         m_pendingSave.wait();
     if (unsaved().any())
@@ -2107,8 +2117,10 @@ void IndexService::run(std::stop_token stop, Pass pass)
             scope = this->scope();
         }
     }
-    if (listChanged)
+    if (listChanged) {
+        m_contentIndexer->volumesChanged();
         QMetaObject::invokeMethod(this, [this] { emit volumesChanged(); }, Qt::QueuedConnection);
+    }
     ensureWatcher(); // watch before walking so nothing slips through
 
     // GitHub #52: the volumes walked for their chosen folders, brought in line with them.
@@ -2275,40 +2287,50 @@ IndexService::RuleChange IndexService::applyRuleChanges(
     }
 
     const auto index = m_index.load();
-    std::lock_guard journalLock(m_journalMutex); // keeps compaction out while entry ids are held
-    std::vector<Crawler::Root> walks;
+    Crawler::SyncStats ruleStats;
+    ruleStats.trackContent = m_watchWrites.load();
     {
-        auto lock = index->writeLock();
+        std::lock_guard journalLock(m_journalMutex); // keeps compaction out while entry ids are held
+        std::vector<Crawler::Root> walks;
+        {
+            auto lock = index->writeLock();
 
-        removeExcluded(*index, CrawlRules {newPaths, newNames, {}, {}}); // what is excluded now
+            removeExcluded(*index, CrawlRules {newPaths, newNames, {}, {}}); // what is excluded now
 
-        // Add the folders excluded no more, to be walked below.
-        for (const Freed& f : freed) {
-            const auto [parentPath, name] = splitPath(f.path);
-            const EntryId parent = index->pathForUpdate(parentPath);
-            const std::string utf8 = toUtf8(name);
-            if (parent == kNoEntry || name.empty() || index->childForUpdate(parent, utf8, false) != kNoEntry)
-                continue;
-            const auto inherited = static_cast<std::uint8_t>(index->scan(parent).flags & EntryFlag::Inherited);
-            const auto flags = static_cast<std::uint8_t>(
-                Crawler::attributeFlags(f.probe.attributes) | inherited | crawler.dirPriorityFlags(f.path, name));
-            const EntryId id = index->add(parent, utf8, flags);
-            // On a volume followed through its journal, the walk records the folders' numbers.
-            EntryId volume = kNoEntry;
-            for (std::size_t v = 0; v < m_volumes.size(); ++v) {
-                if (m_journals[v].journalId != 0 && isUnder(f.path, m_volumes[v].root))
-                    volume = index->findPath(m_volumes[v].root);
+            // Add the folders excluded no more, to be walked below.
+            for (const Freed& f : freed) {
+                const auto [parentPath, name] = splitPath(f.path);
+                const EntryId parent = index->pathForUpdate(parentPath);
+                const std::string utf8 = toUtf8(name);
+                if (parent == kNoEntry || name.empty() || index->childForUpdate(parent, utf8, false) != kNoEntry)
+                    continue;
+                const auto inherited = static_cast<std::uint8_t>(index->scan(parent).flags & EntryFlag::Inherited);
+                const auto flags = static_cast<std::uint8_t>(
+                    Crawler::attributeFlags(f.probe.attributes) | inherited | crawler.dirPriorityFlags(f.path, name));
+                const EntryId id = index->add(parent, utf8, flags);
+                // On a volume followed through its journal, the walk records the folders' numbers.
+                EntryId volume = kNoEntry;
+                for (std::size_t v = 0; v < m_volumes.size(); ++v) {
+                    if (m_journals[v].journalId != 0 && isUnder(f.path, m_volumes[v].root))
+                        volume = index->findPath(m_volumes[v].root);
+                }
+                if (volume != kNoEntry && f.record != 0)
+                    index->setFolderRecord(volume, f.record, id);
+                if (Crawler::shouldDescend(f.probe.attributes, f.probe.reparseTag))
+                    walks.push_back({id, f.path, static_cast<std::uint8_t>(flags & EntryFlag::Inherited), volume, f.record});
             }
-            if (volume != kNoEntry && f.record != 0)
-                index->setFolderRecord(volume, f.record, id);
-            if (Crawler::shouldDescend(f.probe.attributes, f.probe.reparseTag))
-                walks.push_back({id, f.path, static_cast<std::uint8_t>(flags & EntryFlag::Inherited), volume, f.record});
         }
+        if (!walks.empty()
+            && !crawler.sync(*index, std::move(walks), crawlThreads(), true, stop, {}, nullptr, &ruleStats))
+            return RuleChange::Stopped;
+        m_rulesBefore.reset();
+        m_dirty = true;
     }
-    if (!walks.empty() && !crawler.sync(*index, std::move(walks), crawlThreads(), true, stop))
-        return RuleChange::Stopped;
-    m_rulesBefore.reset();
-    m_dirty = true;
+    if (!ruleStats.changedFiles.empty() || !ruleStats.addedFiles.empty()) {
+        std::vector<EntryId> closed = ruleStats.changedFiles;
+        closed.insert(closed.end(), ruleStats.addedFiles.begin(), ruleStats.addedFiles.end());
+        notifyContent(ruleStats.changedFiles, closed);
+    }
     return RuleChange::Applied;
 }
 
@@ -2554,10 +2576,16 @@ bool IndexService::walkFolders(std::stop_token stop, FileIndex& index, const Cra
             setFolderStates({{path, State::Verifying}});
             const auto began = std::chrono::steady_clock::now();
             Crawler::SyncStats stats;
+            stats.trackContent = m_watchWrites.load() && !firstBuild;
             setReading(path, true);
             const bool done = crawler.sync(index, {{id, path, inherited}}, threadsFor(volumeOf(path)), !firstBuild, stop,
                 {}, nullptr, &stats);
             setReading(path, false);
+            if (!stats.changedFiles.empty() || !stats.addedFiles.empty()) {
+                std::vector<EntryId> closed = stats.changedFiles;
+                closed.insert(closed.end(), stats.addedFiles.begin(), stats.addedFiles.end());
+                notifyContent(stats.changedFiles, closed);
+            }
             if (links)
                 links->insert(links->end(), std::make_move_iterator(stats.links.begin()), std::make_move_iterator(stats.links.end()));
             if (!done) {
@@ -2749,9 +2777,15 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
             setReading(root, true);
         // The directory links the walk passes by, as the MFT's (GitHub #364).
         Crawler::SyncStats walkStats;
+        walkStats.trackContent = m_watchWrites.load() && !firstBuild;
         completed = crawler->sync(*index, std::move(walks), crawlThreads(), !firstBuild, stop, {}, nullptr, &walkStats);
         for (const std::wstring& root : walked)
             setReading(root, false);
+        if (!walkStats.changedFiles.empty() || !walkStats.addedFiles.empty()) {
+            std::vector<EntryId> closed = walkStats.changedFiles;
+            closed.insert(closed.end(), walkStats.addedFiles.begin(), walkStats.addedFiles.end());
+            notifyContent(walkStats.changedFiles, closed);
+        }
         if (completed) {
             linksRead.insert(linksRead.end(), walked.begin(), walked.end());
             links.insert(links.end(), std::make_move_iterator(walkStats.links.begin()), std::make_move_iterator(walkStats.links.end()));
@@ -2790,9 +2824,12 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
         index->setInterning(false); // frees the lookup table
     }
     std::vector<std::wstring> linksMade; // in what is replayed (GitHub #364)
+    ChangeNotification replayNotify = makeContentNotify();
+    const bool trackReplay = m_watchWrites.load() && !firstBuild;
     {
         std::lock_guard lock(m_journalMutex);
-        applyChanges(*index, m_journal, *crawler, m_shutdown.get_token(), {}, &linksMade); // replay what changed on watched volumes during the walk
+        applyChanges(*index, m_journal, *crawler, m_shutdown.get_token(), {}, &linksMade,
+            trackReplay ? &replayNotify : nullptr); // replay what changed on watched volumes during the walk
         m_journal = decltype(m_journal)(); // releases the capacity, unlike `= {}`
         m_journaling = false;
         for (const std::size_t i : which) {
@@ -2814,6 +2851,7 @@ bool IndexService::syncWithDisk(std::stop_token stop, const std::vector<std::siz
             QMetaObject::invokeMethod(this, [this] { m_resyncTimer.start(); }, Qt::QueuedConnection);
         }
     }
+    notifyContent(replayNotify.written, replayNotify.closed);
     setRefreshing(false);
     if (!completed)
         return false; // stopped: a half-built index is never marked ready or saved
@@ -2977,16 +3015,21 @@ bool IndexService::readJournal(Followed& f, std::stop_token stop)
             return c.kind == FsChange::Kind::Overflow || f.crawler->isExcludedPath(c.path);
         });
         if (!translated.apply.empty() || !translated.owed.empty()) {
-            std::lock_guard lock(m_journalMutex);
-            if (!translated.owed.empty()) {
-                for (const std::wstring& alias : translated.owed) {
-                    if (!contains(m_overflowed, alias))
-                        m_overflowed.push_back(alias);
+            ChangeNotification linkNotify = makeContentNotify();
+            const bool trackLink = m_watchWrites.load();
+            {
+                std::lock_guard lock(m_journalMutex);
+                if (!translated.owed.empty()) {
+                    for (const std::wstring& alias : translated.owed) {
+                        if (!contains(m_overflowed, alias))
+                            m_overflowed.push_back(alias);
+                    }
+                    QMetaObject::invokeMethod(this, [this] { resyncFoldersSoon(false); }, Qt::QueuedConnection);
                 }
-                QMetaObject::invokeMethod(this, [this] { resyncFoldersSoon(false); }, Qt::QueuedConnection);
+                if (!translated.apply.empty())
+                    applyChanges(*f.index, translated.apply, *f.crawler, stop, {}, &links, trackLink ? &linkNotify : nullptr);
             }
-            if (!translated.apply.empty())
-                applyChanges(*f.index, translated.apply, *f.crawler, stop, {}, &links);
+            notifyContent(linkNotify.written, linkNotify.closed);
         }
     }
     if (checkAutoLinks)
@@ -3539,14 +3582,23 @@ void IndexService::ensureWatcher()
     // fell back to watching its link path directly.
     m_linkTable.store(table);
 
-    if (m_watcher || !roots.empty()) {
-        if (!m_watcher) {
-            m_watcher = std::make_unique<ChangeWatcher>(
-                [this](std::vector<FsChange>&& changes) { onChanges(std::move(changes)); });
+    std::shared_ptr<ChangeWatcher> watcher;
+    if (m_watcher.load() || !roots.empty()) {
+        {
+            std::lock_guard lock(m_watchTellMutex);
+            watcher = m_watcher.load();
+            const ChangeWatcher::Tell tell = m_watchWrites.load() ? ChangeWatcher::Tell::Writes : ChangeWatcher::Tell::Names;
+            if (!watcher) {
+                watcher = std::make_shared<ChangeWatcher>(
+                    [this](std::vector<FsChange>&& changes) { onChanges(std::move(changes)); }, tell);
+                m_watcher.store(watcher);
+            } else {
+                watcher->setTell(tell);
+            }
         }
         // Only when something changes, or is not watched (a root that may open
         // now, a folder made since): the rest stay watched without a gap.
-        const std::vector<std::wstring> current = m_watcher->roots();
+        const std::vector<std::wstring> current = watcher->roots();
         const auto covered = [&] {
             for (const std::wstring& root : roots) {
                 if (contains(current, root))
@@ -3563,11 +3615,11 @@ void IndexService::ensureWatcher()
         if (roots != m_watchRoots || instead != m_watchInstead || !covered()) {
             m_watchRoots = roots;
             m_watchInstead = instead;
-            m_watcher->setRoots(std::move(roots), std::move(instead));
+            watcher->setRoots(std::move(roots), std::move(instead));
         }
     }
 
-    const std::vector<std::wstring> watched = m_watcher ? m_watcher->roots() : std::vector<std::wstring> {};
+    const std::vector<std::wstring> watched = watcher ? watcher->roots() : std::vector<std::wstring> {};
     // If a target volume root could not be opened and fell back to watching
     // the link path itself, treat its events as direct alias events instead of
     // translating from target.
@@ -3743,12 +3795,13 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
         }
     }
     std::vector<std::wstring> links; // made since, on a volume walked (GitHub #364)
-    applyChanges(*m_index.load(), changes, *crawler, m_shutdown.get_token(), {}, &links);
+    ChangeNotification contentNotify = makeContentNotify();
+    const bool trackContent = m_watchWrites.load();
+    applyChanges(*m_index.load(), changes, *crawler, m_shutdown.get_token(), {}, &links,
+        trackContent ? &contentNotify : nullptr);
     m_dirty = true;
     const bool wakeForPrune = autoLinkTouched && !scope->set();
     const bool wakeForLinks = !links.empty() && !scope->set();
-    if (!wakeForLinks && !wakeForPrune)
-        return;
     // Not here: walking or pruning them changes what is watched (ensureWatcher),
     // which the worker's thread does. One following journals wakes for them;
     // with none running, a pass is started that takes them (ranOut, followJournals).
@@ -3757,6 +3810,9 @@ void IndexService::onChanges(std::vector<FsChange>&& changes)
     if (wakeForPrune)
         m_linksPruneOwed = true;
     lock.unlock();
+    notifyContent(contentNotify.written, contentNotify.closed);
+    if (!wakeForLinks && !wakeForPrune)
+        return;
     ::SetEvent(m_linksWake.get());
     QMetaObject::invokeMethod(this, [this] { walkOwedFolders(); }, Qt::QueuedConnection);
 }
@@ -4090,6 +4146,22 @@ void IndexService::contentUnsureOf(const std::wstring& root)
     });
 }
 
+ChangeNotification IndexService::makeContentNotify() const
+{
+    ChangeNotification notify;
+    const auto filter = m_contentFilter.load();
+    notify.watchWrites = [filter](const FileIndex& index, const EntryScan& e) {
+        return filter && filter->accepts(index, e);
+    };
+    return notify;
+}
+
+void IndexService::notifyContent(std::span<const EntryId> written, std::span<const EntryId> closed) const
+{
+    if (m_content && (!written.empty() || !closed.empty()))
+        m_content->markChanged(written, closed);
+}
+
 std::shared_ptr<const std::vector<std::wstring>> IndexService::contentSharesOf(const ShareIndexer::Options& shares)
 {
     auto out = std::make_shared<std::vector<std::wstring>>();
@@ -4104,10 +4176,16 @@ std::optional<std::size_t> IndexService::contentDisks() const
 {
     if (!m_volumesKnown.load())
         return std::nullopt;
+    const auto s = scope();
+    const bool scoped = foldersOnly(*s);
     std::lock_guard lock(m_journalMutex);
+    if (!scoped)
+        return m_volumes.size();
     std::size_t disks = 0;
-    for (std::size_t i = 0; i < m_volumes.size() && i < m_journals.size(); ++i)
-        disks += m_journals[i].journalId != 0 ? 1 : 0;
+    for (const VolumeInfo& v : m_volumes) {
+        if (!s->on(v.root).empty())
+            ++disks;
+    }
     return disks;
 }
 
@@ -4132,9 +4210,11 @@ std::vector<ContentIndexer::Volume> IndexService::contentVolumes() const
     }
     std::lock_guard lock(m_journalMutex);
     std::vector<ContentIndexer::Volume> out;
-    for (std::size_t i = 0; i < m_volumes.size() && i < m_journals.size(); ++i) {
-        if (m_journals[i].journalId != 0)
-            out.push_back({toUtf8(m_volumes[i].root), contains(m_suspended, m_volumes[i].root), m_volumes[i].serial});
+    out.reserve(m_volumes.size() + shares.size());
+    for (std::size_t i = 0; i < m_volumes.size(); ++i) {
+        const bool journaled = i < m_journals.size() && m_journals[i].journalId != 0;
+        out.push_back({toUtf8(m_volumes[i].root), contains(m_suspended, m_volumes[i].root),
+            journaled ? m_volumes[i].serial : 0u, false, journaled});
     }
     out.insert(out.end(), std::make_move_iterator(shares.begin()), std::make_move_iterator(shares.end()));
     return out;

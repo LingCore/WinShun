@@ -3028,8 +3028,8 @@ void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
         content.insert(u"paused"_s, service->contentIndexer()->userPaused()); // the user's 暂停: nothing read until 继续
         // What it takes in, for a plugin that lists nothing to say why
         // (winshun.semantic): this PC's files at all (建立内容索引, not only
-        // the network places'), on how many disks (none: all walked), and
-        // whether documents are read (搜索文档).
+        // the network places'), on how many disks (none: no local disk or
+        // folder in scope), and whether documents are read (搜索文档).
         const bool local = service->contentIndexer()->options().local;
         content.insert(u"local"_s, local);
         if (const std::optional<std::size_t> disks = service->contentDisks())

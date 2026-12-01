@@ -86,6 +86,10 @@ public:
         // indexed: its documents are kept, and its own thread reads its
         // files (RemoteContent), not a pass. Suspended while offline.
         bool remote = false;
+        // True for NTFS volumes followed through their USN change journal
+        // (eligible for MFT bulk reads). False for exFAT / FAT32 / ReFS and
+        // walked local volumes, which are read through regular Win32 handles.
+        bool journaled = true;
 
         bool operator==(const Volume&) const = default;
     };
@@ -238,6 +242,10 @@ public:
     void setIdleOnly(bool on);
     bool idleOnly() const noexcept { return m_idleOnly.load(); }
     void stop(); // idempotent; nothing is taken (Intake) from when it starts
+
+    // Builds the file-eligibility filter matching `options` (extensions,
+    // document types, and low-priority folder rule).
+    static ContentFilter filterOf(const Options& options);
 
     // For the threads of network shares and WSL folders, which read their
     // files' contents themselves (RemoteContent; GitHub #114).

@@ -764,7 +764,7 @@ Item {
 
         readonly property bool indexOn: strip.launcher.contentIndex
         readonly property string tip: indexOn ? qsTr("在后台记下文件里的文字，内容搜索快得多。关掉会清空本机文件的内容索引")
-                                         : qsTr("打开后在后台记下文件里的文字，内容搜索快得多。只用于 NTFS 磁盘，约占一两百 MB。网络位置在设置里另有开关")
+                                         : qsTr("打开后在后台记下文件里的文字，内容搜索快得多，约占一两百 MB。网络位置在设置里另有开关")
         readonly property bool tipWanted: indexHover.hovered || indexToggle.hovered
         // Its room with the gap before it, whole pixels: the chips scroll and
         // the hint goes before they reach it.
