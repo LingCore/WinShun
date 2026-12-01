@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "winshun.topmost",
   "name": {"zh": "窗口置顶", "en": "Always on top"},
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": {"zh": "按一下快捷键，当前窗口就一直显示在其他窗口上面，再按一下取消；也可以在搜索框里输入“置顶”挑一个窗口。Win顺 以管理员身份运行时，管理员窗口也能置顶", "en": "One shortcut keeps the window in front above the others, and takes it off again; or type “top” in the search box and pick a window. With WinShun running as administrator, administrator windows can be kept on top too"},
   "author": "LingCore",
   "homepage": "https://github.com/LingCore/WinShun",

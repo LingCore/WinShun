@@ -186,6 +186,8 @@ int runWindowFixture()
                         ::ShowWindow(target, SW_RESTORE);
                 } else if (op == "top") {
                     ::SetWindowPos(target, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                } else if (op == "raise") {
+                    ::SetWindowPos(target, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 } else if (op == "untop") {
                     ::SetWindowPos(target, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 } else if (op == "destroy") {
@@ -939,39 +941,63 @@ private slots:
     }
 
     // Which window gets a line, how thick and how round, by the scale and by
-    // the corners Windows gives it.
+    // the corners Windows gives it. Floating windows expand outward by
+    // thickness (with concentric outer corners) so clicking the title bar never
+    // occludes the line; edges flush with the work area stay inside `work`.
     void theLineOfAWindow()
     {
         const auto at100 = outlineFor(plain());
         QVERIFY(at100);
-        QVERIFY(same(at100->frame, plain().frame));
+        QVERIFY(same(at100->frame, RECT {98, 48, 902, 652}));
         QCOMPARE(at100->thickness, 2);
-        QCOMPARE(at100->radius, 8);
+        QCOMPARE(at100->radius, 10); // 8 + 2 concentric outer radius
 
         Shape s = plain();
         s.scale = 1.5f;
+        QVERIFY(same(outlineFor(s)->frame, RECT {97, 47, 903, 653}));
         QCOMPARE(outlineFor(s)->thickness, 3);
-        QCOMPARE(outlineFor(s)->radius, 12);
+        QCOMPARE(outlineFor(s)->radius, 15); // 12 + 3
         s.scale = 1.25f;
+        QVERIFY(same(outlineFor(s)->frame, RECT {97, 47, 903, 653}));
         QCOMPARE(outlineFor(s)->thickness, 3);
-        QCOMPARE(outlineFor(s)->radius, 10);
+        QCOMPARE(outlineFor(s)->radius, 13); // 10 + 3
         s.scale = 1.75f;
+        QVERIFY(same(outlineFor(s)->frame, RECT {96, 46, 904, 654}));
         QCOMPARE(outlineFor(s)->thickness, 4);
-        QCOMPARE(outlineFor(s)->radius, 14);
+        QCOMPARE(outlineFor(s)->radius, 18); // 14 + 4
 
         s = plain();
         s.corners = Corners::Small;
-        QCOMPARE(outlineFor(s)->radius, 4);
+        QCOMPARE(outlineFor(s)->radius, 6); // 4 + 2
         s.corners = Corners::Square;
         QCOMPARE(outlineFor(s)->radius, 0);
         s.corners = Corners::Round;
         s.framed = false;
-        QCOMPARE(outlineFor(s)->radius, 8);
+        QCOMPARE(outlineFor(s)->radius, 10); // 8 + 2
         s.corners = Corners::Default; // no frame: Windows 11 leaves it square
         QCOMPARE(outlineFor(s)->radius, 0);
         s = plain();
         s.roundsCorners = false; // Windows 10
         QCOMPARE(outlineFor(s)->radius, 0);
+
+        // Snapped to left/top/bottom of work area: flush edges stay inside
+        // `work` (never clipped off-screen or bleeding onto another monitor),
+        // while the free right edge still expands outward.
+        s = plain();
+        s.frame = {0, 0, 960, 1040};
+        const auto snapped = outlineFor(s);
+        QVERIFY(snapped);
+        QVERIFY(same(snapped->frame, RECT {0, 0, 962, 1040}));
+        QCOMPARE(snapped->radius, 8);
+
+        // Straddling a monitor boundary or partially off-screen: edges already
+        // past `work` expand naturally instead of being clipped back to `work`.
+        s = plain();
+        s.frame = {1700, 100, 2100, 400};
+        const auto straddle = outlineFor(s);
+        QVERIFY(straddle);
+        QVERIFY(same(straddle->frame, RECT {1698, 98, 2102, 402}));
+        QCOMPARE(straddle->radius, 10);
 
         s = plain();
         s.shown = false; // minimized, hidden, on another desktop
@@ -1137,6 +1163,15 @@ private slots:
         QTRY_VERIFY(rectsMatchTarget(::GetCurrentProcessId()));
         for (const HWND s : borderStripsOf(::GetCurrentProcessId(), true))
             QVERIFY(isAboveInZOrder(s, normal));
+
+        // Raising the pinned window to HWND_TOP (as clicking its title bar does
+        // even when already foreground) must restack all strips above `normal`
+        // immediately via EVENT_OBJECT_REORDER — well under the 250 ms timer.
+        QVERIFY(fx.command("raise " + std::to_string(reinterpret_cast<std::uintptr_t>(normal))));
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            const auto live = borderStripsOf(::GetCurrentProcessId(), true);
+            return live.size() == 4 && std::ranges::all_of(live, [&](HWND s) { return isAboveInZOrder(s, normal); });
+        }(), 80);
 
         // Move and resize the target in the fixture process: strips follow automatically.
         QVERIFY(fx.command("move " + std::to_string(reinterpret_cast<std::uintptr_t>(normal)) + " -11500 -11400 540 310"));

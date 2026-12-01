@@ -73,14 +73,41 @@ std::optional<Outline> outlineFor(const Shape& shape) noexcept
         && !(shape.maximized && taskbarHidden))
         return std::nullopt;
     Outline outline;
-    outline.frame = f;
-    // Maximized, a window reaches past the work area by its frame (and by a
-    // pixel under the taskbar at some scales).
-    if (shape.maximized && !::IntersectRect(&outline.frame, &f, &shape.work))
-        return std::nullopt;
     outline.thickness = std::max(1, static_cast<int>(std::lround(kThickness * scale)));
+    if (shape.maximized) {
+        // Maximized, a window reaches past the work area by its frame (and by a
+        // pixel under the taskbar at some scales): stay inside the work area.
+        if (!::IntersectRect(&outline.frame, &f, &shape.work))
+            return std::nullopt;
+        outline.radius = 0;
+        return outline;
+    }
+
+    // Place the line just outside the window's visible edge so clicking the
+    // title bar (which momentarily raises the target to HWND_TOP) never covers
+    // the border and the line never eats into tabs, scrollbars, or buttons.
+    // Any edge flush with the work-area boundary stays inside `work` so it
+    // never clips off-screen, hides under the taskbar, or bleeds onto another
+    // monitor; edges already extending past `work` (straddling monitors or
+    // dragged off-screen) expand naturally.
+    const int t = outline.thickness;
+    const RECT& w = shape.work;
+    const auto expand = [&](LONG edge, LONG bound, bool high) -> LONG {
+        if (::IsRectEmpty(&w))
+            return high ? edge + t : edge - t;
+        if (!high)
+            return (edge >= bound && edge - t < bound) ? bound : edge - t;
+        return (edge <= bound && edge + t > bound) ? bound : edge + t;
+    };
+    outline.frame = {
+        expand(f.left, w.left, false),
+        expand(f.top, w.top, false),
+        expand(f.right, w.right, true),
+        expand(f.bottom, w.bottom, true),
+    };
+
     float radius = 0;
-    if (shape.roundsCorners && !shape.maximized) {
+    if (shape.roundsCorners) {
         switch (shape.corners) {
         case Corners::Default:
             radius = shape.framed ? kRadius : 0;
@@ -95,7 +122,10 @@ std::optional<Outline> outlineFor(const Shape& shape) noexcept
             break;
         }
     }
-    outline.radius = static_cast<int>(std::lround(radius * scale));
+    const int baseRadius = static_cast<int>(std::lround(radius * scale));
+    const bool expandedAll = outline.frame.left == f.left - t && outline.frame.top == f.top - t
+        && outline.frame.right == f.right + t && outline.frame.bottom == f.bottom + t;
+    outline.radius = baseRadius > 0 ? (expandedAll ? baseRadius + t : baseRadius) : 0;
     return outline;
 }
 
@@ -249,6 +279,10 @@ private:
             ::UnhookWinEvent(m_foregroundHook);
             m_foregroundHook = nullptr;
         }
+        if (m_reorderHook) {
+            ::UnhookWinEvent(m_reorderHook);
+            m_reorderHook = nullptr;
+        }
         while (!m_borders.empty())
             drop(m_borders.size() - 1);
     }
@@ -305,6 +339,17 @@ private:
             t_self->check();
     }
 
+    // Top-level Z-order changes arrive on the desktop window with OBJID_CLIENT
+    // (including clicking the title bar of an already-active pinned window,
+    // which does not emit EVENT_SYSTEM_FOREGROUND). WINEVENT_SKIPOWNPROCESS
+    // ensures our own DeferWindowPos never loops back here.
+    static void CALLBACK reorderEvent(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD)
+    {
+        if (t_self && !t_self->m_borders.empty() && object == OBJID_CLIENT && child == CHILDID_SELF
+            && (!hwnd || hwnd == ::GetDesktopWindow()))
+            t_self->ensureZOrder();
+    }
+
     void recordForeground(HWND front)
     {
         if (!front || !::IsWindow(front))
@@ -341,17 +386,27 @@ private:
         Border border;
         border.target = target;
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
-        for (HWND& strip : border.strips)
+        for (HWND& strip : border.strips) {
             strip = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, kStripClass,
                 L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+            if (strip) {
+                const BOOL yes = TRUE;
+                ::DwmSetWindowAttribute(strip, DWMWA_EXCLUDED_FROM_PEEK, &yes, sizeof yes);
+                ::DwmSetWindowAttribute(strip, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof yes);
+            }
+        }
         DWORD process = 0;
         const DWORD thread = ::GetWindowThreadProcessId(target, &process);
         for (std::size_t i = 0; i < kEvents.size(); ++i)
             border.hooks[i] = ::SetWinEventHook(kEvents[i].first, kEvents[i].second, nullptr, &Impl::event, process, thread,
                 WINEVENT_OUTOFCONTEXT);
         m_borders.push_back(border);
-        if (m_borders.size() == 1)
+        if (m_borders.size() == 1) {
             ::SetTimer(m_control, kTimer, kCheckMs, nullptr);
+            if (!m_reorderHook)
+                m_reorderHook = ::SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, nullptr,
+                    &Impl::reorderEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        }
         changed(target, false);
     }
 
@@ -367,8 +422,14 @@ private:
             if (strip)
                 ::DestroyWindow(strip);
         }
-        if (m_borders.empty() && m_control && ::IsWindow(m_control))
-            ::KillTimer(m_control, kTimer);
+        if (m_borders.empty()) {
+            if (m_control && ::IsWindow(m_control))
+                ::KillTimer(m_control, kTimer);
+            if (m_reorderHook) {
+                ::UnhookWinEvent(m_reorderHook);
+                m_reorderHook = nullptr;
+            }
+        }
     }
 
     // The window's line as the window is now; gone with `gone`, or once the
@@ -387,6 +448,22 @@ private:
         for (std::size_t i = m_borders.size(); i-- > 0;) {
             if (!follow(m_borders[i]))
                 drop(i);
+        }
+    }
+
+    void ensureZOrder()
+    {
+        for (std::size_t i = m_borders.size(); i-- > 0;) {
+            Border& b = m_borders[i];
+            if (!b.visible || b.colour == 0)
+                continue;
+            if (!::IsWindow(b.target) || !pinned(b.target)) {
+                drop(i);
+                continue;
+            }
+            const std::array<RECT, 4> rects = stripsOf(b.drawn);
+            if (!inPlace(b, rects))
+                place(b, rects, true);
         }
     }
 
@@ -461,17 +538,28 @@ private:
         return nullptr;
     }
 
-    static bool placeAfter(const Border& border, const std::array<RECT, 4>& rects, HWND after)
+    static bool placeAfter(const Border& border, const std::array<RECT, 4>& rects, HWND after, bool zOnly)
     {
-        HDWP all = ::BeginDeferWindowPos(static_cast<int>(rects.size()));
+        int count = 0;
+        for (const RECT& r : rects) {
+            if (!zOnly || !::IsRectEmpty(&r))
+                ++count;
+        }
+        if (count == 0)
+            return true;
+        HDWP all = ::BeginDeferWindowPos(count);
         for (std::size_t i = 0; all && i < rects.size(); ++i) {
             const RECT& r = rects[i];
-            if (::IsRectEmpty(&r))
-                all = ::DeferWindowPos(all, border.strips[i], nullptr, 0, 0, 0, 0,
-                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            else
+            if (::IsRectEmpty(&r)) {
+                if (!zOnly)
+                    all = ::DeferWindowPos(all, border.strips[i], nullptr, 0, 0, 0, 0,
+                        SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            } else if (zOnly) {
+                all = ::DeferWindowPos(all, border.strips[i], after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            } else {
                 all = ::DeferWindowPos(all, border.strips[i], after, r.left, r.top, width(r), height(r),
                     SWP_SHOWWINDOW | SWP_NOACTIVATE);
+            }
         }
         return all && ::EndDeferWindowPos(all) != FALSE;
     }
@@ -479,12 +567,12 @@ private:
     // All four at once, right above the window: under whatever visible topmost
     // window is above it. Falls back to HWND_TOPMOST if `above` closed or lives
     // in a higher Z-band that rejects DeferWindowPos.
-    static void place(const Border& border, const std::array<RECT, 4>& rects)
+    static void place(const Border& border, const std::array<RECT, 4>& rects, bool zOnly = false)
     {
         const HWND above = visibleTopmostAbove(border);
-        if (above && placeAfter(border, rects, above))
+        if (above && placeAfter(border, rects, above, zOnly))
             return;
-        placeAfter(border, rects, HWND_TOPMOST);
+        placeAfter(border, rects, HWND_TOPMOST, zOnly);
     }
 
     // One piece: the part of the whole line that falls in `rect`.
@@ -567,6 +655,7 @@ private:
     DWORD m_lastActivePid = 0;
     // The window thread's.
     HWINEVENTHOOK m_foregroundHook = nullptr;
+    HWINEVENTHOOK m_reorderHook = nullptr;
     ID2D1Factory* m_d2d = nullptr;
     ID2D1DCRenderTarget* m_target = nullptr;
     std::vector<Border> m_borders;
