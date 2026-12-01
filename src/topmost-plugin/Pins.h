@@ -12,20 +12,29 @@
 
 namespace topmost {
 
-// What decides whether a top-level window is one of the user's (as Alt+Tab
-// lists them): plain facts, so tests/tst_topmost.cpp can go through them.
+// What decides whether a top-level window belongs in the search list or can be
+// pinned by shortcut: plain facts, so tests/tst_topmost.cpp can go through them.
 struct Facts {
     bool visible = false;
-    bool cloaked = false; // on another virtual desktop, or a suspended app's
-    bool owned = false; // has an owner (a dialog of another window)
-    bool toolWindow = false; // WS_EX_TOOLWINDOW
-    bool appWindow = false; // WS_EX_APPWINDOW: on the taskbar whatever else it is
-    bool noActivate = false; // WS_EX_NOACTIVATE: never in front (an overlay)
-    bool titled = false;
-    bool shell = false; // the desktop or a taskbar
-    bool ours = false; // a window of this plugin's
+    bool cloaked = false;       // on another virtual desktop, or a suspended app's
+    bool iconic = false;        // minimized
+    bool owned = false;         // has an owner (a dialog or secondary window)
+    bool ownerVisible = false;  // its owner is visible (not a hidden dummy / tray owner)
+    bool ownerDisabled = false; // modal dialog: visible owner is disabled by this window
+    bool toolWindow = false;    // WS_EX_TOOLWINDOW
+    bool appWindow = false;     // WS_EX_APPWINDOW: on the taskbar whatever else it is
+    bool noActivate = false;    // WS_EX_NOACTIVATE: never in front (an overlay)
+    bool titled = false;        // non-empty window title
+    bool sized = false;         // non-empty window rectangle
+    bool shell = false;         // desktop, taskbar, Start menu, Windows Search, shell flyouts
+    bool transient = false;     // popup menu, tooltip, dropdown, IME, XAML popup, WinShun tool popup
+    bool ours = false;          // a window of this plugin's
 };
+
+// Whether a window belongs in the "置顶" / "top" window list.
 bool listed(const Facts& facts) noexcept;
+// Whether a foreground window can be kept on top when the user presses the shortcut.
+bool pinnable(const Facts& facts) noexcept;
 
 struct Window {
     HWND hwnd = nullptr;
@@ -38,19 +47,29 @@ struct Window {
 
 Facts factsOf(HWND hwnd);
 bool pinned(HWND hwnd);
+bool isTaskbar(HWND hwnd);
+bool isDesktop(HWND hwnd);
+bool isWinShunTransient(HWND hwnd);
+bool isElevatedWindow(HWND hwnd);
+
 // The user's windows, front to back.
 std::vector<Window> windows();
-// The window the keyboard is in: its top-level window, or the one that owns
-// it (a dialog's program). None when that is no window of the user's (the
-// desktop, the taskbar, nothing).
-HWND current();
+// Pick the window to pin from `front` (falling back to `fallback` only when
+// focus moved to the taskbar/tray, WinShun's transient popup, or briefly
+// became null — never when the user explicitly focused the desktop or Start).
+HWND resolveForeground(HWND front, HWND fallback = nullptr);
+// The window the keyboard is in, or `fallback` for tray/popup triggers.
+HWND current(HWND fallback = nullptr);
 Window describe(HWND hwnd);
+// Non-private diagnostic summary (class name and flags, never the window title).
+std::string describeFacts(HWND hwnd);
 
 enum class Result {
     Done,
-    Gone, // no such window any more
-    Refused, // Windows will not let this program change it: it runs as administrator
-    Hung, // its program does not answer
+    Gone,     // no such window any more
+    Elevated, // higher integrity / UIAccess: Windows will not let this program change it
+    Hung,     // its program does not answer
+    Refused,  // Windows or the window itself did not accept the topmost change
 };
 // On top, or no longer. Never waits for a program that does not answer.
 Result setPinned(HWND hwnd, bool on);

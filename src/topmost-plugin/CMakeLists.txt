@@ -14,5 +14,5 @@ add_executable(WinShunTopmost
     ${PROJECT_SOURCE_DIR}/resources/WinShunTopmost.rc
 )
 target_include_directories(WinShunTopmost PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(WinShunTopmost PRIVATE winshun_options user32 gdi32 dwmapi d2d1 dwrite shcore)
+target_link_libraries(WinShunTopmost PRIVATE winshun_options user32 gdi32 dwmapi d2d1 dwrite shcore advapi32)
 set_target_properties(WinShunTopmost PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

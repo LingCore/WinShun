@@ -33,6 +33,10 @@ enum class Tone {
 // "#RRGGBB" or "#AARRGGBB" as 0xAARRGGBB; 0 for anything else.
 std::uint32_t argbOf(const std::string& name);
 
+// Physical top-left of a pill of `pill` anchored at the top of `frame` (when
+// `useFrame` is true) or `work` (otherwise), clamped inside `work`.
+POINT notePosition(const RECT& frame, bool useFrame, const RECT& work, SIZE pill, float scale) noexcept;
+
 class Note {
 public:
     Note();

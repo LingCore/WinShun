@@ -58,6 +58,22 @@ struct Request {
 
 } // namespace
 
+POINT notePosition(const RECT& frame, bool useFrame, const RECT& work, SIZE pill, float scale) noexcept
+{
+    const float s = scale > 0 ? scale : 1.f;
+    const RECT& anchor = useFrame ? frame : work;
+    const int marginTop = static_cast<int>(std::lround(kFromTop * s));
+    int x = anchor.left + ((anchor.right - anchor.left) - pill.cx) / 2;
+    int y = anchor.top + marginTop;
+    const int left = static_cast<int>(work.left);
+    const int top = static_cast<int>(work.top);
+    const int maxX = std::max(left, static_cast<int>(work.right) - static_cast<int>(pill.cx));
+    const int maxY = std::max(top, static_cast<int>(work.bottom) - static_cast<int>(pill.cy));
+    x = std::clamp(x, left, maxX);
+    y = std::clamp(y, top, maxY);
+    return {x, y};
+}
+
 class Note::Impl {
 public:
     Impl()
@@ -167,33 +183,45 @@ private:
     }
 
     // Where the pill goes, and at which scale: the top of `window`, on the
-    // monitor it is on (physical pixels).
+    // monitor it is on (physical pixels). Minimized, hidden or off-screen
+    // windows fall back to the top centre of their monitor's work area.
     struct Place {
         RECT frame {};
         RECT work {};
         float scale = 1;
+        bool useFrame = false;
     };
     static Place placeFor(HWND window)
     {
         Place place;
         HMONITOR monitor = nullptr;
         if (window && ::IsWindow(window)) {
-            if (FAILED(::DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &place.frame, sizeof place.frame)))
-                ::GetWindowRect(window, &place.frame);
             monitor = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+            if (::IsWindowVisible(window) && !::IsIconic(window)) {
+                if (FAILED(::DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &place.frame, sizeof place.frame)))
+                    ::GetWindowRect(window, &place.frame);
+                place.useFrame = !::IsRectEmpty(&place.frame);
+            }
         } else {
             POINT pointer {};
             ::GetCursorPos(&pointer);
             monitor = ::MonitorFromPoint(pointer, MONITOR_DEFAULTTONEAREST);
         }
         MONITORINFO info {sizeof info};
-        ::GetMonitorInfoW(monitor, &info);
-        place.work = info.rcWork;
-        if (!window || ::IsRectEmpty(&place.frame))
-            place.frame = info.rcWork;
+        if (monitor && ::GetMonitorInfoW(monitor, &info)) {
+            place.work = info.rcWork;
+            if (place.useFrame) {
+                RECT overlap {};
+                if (!::IntersectRect(&overlap, &place.frame, &info.rcMonitor))
+                    place.useFrame = false;
+            }
+        } else {
+            place.work = {0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+            place.useFrame = false;
+        }
         UINT dpiX = 96;
         UINT dpiY = 96;
-        if (SUCCEEDED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX > 0)
+        if (monitor && SUCCEEDED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX > 0)
             place.scale = static_cast<float>(dpiX) / 96.f;
         return place;
     }
@@ -235,6 +263,12 @@ private:
         const float textWidth = std::ceil(std::min(measured.width, std::max(most, 1.f)));
         const int width = static_cast<int>(textWidth + 2 * px(kPadding));
         const int tall = static_cast<int>(height);
+        if (width <= 0 || tall <= 0) {
+            release(ellipsis);
+            release(layout);
+            release(format);
+            return;
+        }
 
         // The colours: white words on the accent (or the danger colour);
         // coming off, the quiet window colours with a hairline round them.
@@ -265,7 +299,7 @@ private:
         info.bmiHeader.biCompression = BI_RGB;
         void* bits = nullptr;
         m_dc = ::CreateCompatibleDC(nullptr);
-        m_bitmap = ::CreateDIBSection(m_dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        m_bitmap = m_dc ? ::CreateDIBSection(m_dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
         ID2D1DCRenderTarget* target = nullptr;
         // In software: a few hundred pixels once in a while are not worth a
         // graphics driver in this process.
@@ -305,19 +339,14 @@ private:
         if (!drawn)
             return;
 
-        // Centred at the top of the window, inside the work area.
-        int x = place.frame.left + ((place.frame.right - place.frame.left) - width) / 2;
-        int y = place.frame.top + static_cast<int>(px(kFromTop));
-        x = std::clamp(x, static_cast<int>(place.work.left), std::max(static_cast<int>(place.work.left), static_cast<int>(place.work.right) - width));
-        y = std::clamp(y, static_cast<int>(place.work.top), std::max(static_cast<int>(place.work.top), static_cast<int>(place.work.bottom) - tall));
-        m_position = {x, y};
         m_size = {width, tall};
+        m_position = notePosition(place.frame, place.useFrame, place.work, m_size, place.scale);
         m_began = ::GetTickCount64();
         m_stay = request.tone == Tone::Problem ? kProblemStayMs : kStayMs;
         m_alpha = 0;
         paint(hwnd, 0);
         // Above the window it speaks of, which may be on top itself now.
-        ::SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, tall, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        ::SetWindowPos(hwnd, HWND_TOPMOST, m_position.x, m_position.y, width, tall, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ::SetTimer(hwnd, kTimer, kFrameMs, nullptr);
     }
 

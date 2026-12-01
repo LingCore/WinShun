@@ -1829,9 +1829,12 @@ set_tests_properties(tst_expander PROPERTIES
 # itself and the line's pieces, on windows of the test's own.
 qt_add_executable(tst_topmost tst_topmost.cpp
     ${PROJECT_SOURCE_DIR}/src/topmost-plugin/Pins.cpp
-    ${PROJECT_SOURCE_DIR}/src/topmost-plugin/Border.cpp)
+    ${PROJECT_SOURCE_DIR}/src/topmost-plugin/Border.cpp
+    ${PROJECT_SOURCE_DIR}/src/topmost-plugin/Note.cpp)
 target_include_directories(tst_topmost PRIVATE ${PROJECT_SOURCE_DIR}/src/topmost-plugin)
-target_link_libraries(tst_topmost PRIVATE winshun_options Qt6::Test user32 gdi32 dwmapi d2d1 shcore)
+target_link_libraries(tst_topmost PRIVATE winshun_options Qt6::Test user32 gdi32 dwmapi d2d1 dwrite shcore advapi32)
+target_compile_definitions(tst_topmost PRIVATE WINSHUN_TOPMOST_EXE="$<TARGET_FILE:WinShunTopmost>")
+add_dependencies(tst_topmost WinShunTopmost)
 set_target_properties(tst_topmost PROPERTIES WIN32_EXECUTABLE FALSE)
 add_test(NAME tst_topmost COMMAND tst_topmost)
 set_tests_properties(tst_topmost PROPERTIES

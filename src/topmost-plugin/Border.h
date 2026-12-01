@@ -74,6 +74,9 @@ public:
     void add(HWND window);
     void remove(HWND window);
     void clear();
+    // Last active user window seen before focus moved to the taskbar/tray or
+    // WinShun's transient popup; null if none or if it closed / changed process.
+    HWND lastActive() const;
 
 private:
     class Impl;
