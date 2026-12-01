@@ -35,6 +35,13 @@ def on_query(q, plugin):
         return [winshun.item("inline", json.dumps(plugin.tool("index_status"), sort_keys=True))]
     elif q.text == "settings":
         plugin.update_settings({"speed": 3})
+    elif q.text == "openui":
+        res = plugin.open_ui("Demo", [winshun.ui_node("text", id="out", text="hi")], width=500)
+        say(plugin, "opened", json.dumps(res, sort_keys=True))
+    elif q.text == "patchui":
+        plugin.ui_patch({"out": {"text": "updated"}})
+        plugin.ui_notice("saved", tone="ok")
+        plugin.close_ui()
     return [winshun.item("q", q.text)]
 
 def on_settings(settings, plugin):
@@ -48,6 +55,7 @@ winshun.serve(
     on_tray_menu=lambda p: [{"id": "pause", "title": "Pause", "checked": True}, {}],
     on_menu=lambda menu_id, p: say(p, "menu", menu_id),
     on_hotkey=lambda key, p: say(p, "hotkey", key),
+    on_ui_event=lambda ev, p: say(p, "uievent", ev.get("type"), ev.get("id"), ev.get("value")),
     on_shutdown=lambda p: say(p, "shutdown"))
 '''
 
@@ -187,6 +195,40 @@ class PythonSdk(unittest.TestCase):
         h.proc.stdin.close()  # Win顺 went away before answering the tool
         self.assertEqual(h.log(), 'refused {"Ctrl+Alt+T": 50, "F8": 50}')
         self.assertEqual(h.proc.wait(10), 0)
+
+    def test_host_ui_helpers_and_events(self):
+        h = self.host
+        h.initialize({"hostUi": True})
+        self.assertEqual(h.log(), 'initialized {"hostUi": true} brand')
+
+        h.send(id=2, method="query", params={"queryId": 2, "text": "openui"})
+        call = h.next()
+        self.assertEqual(call["method"], "winshun/tool")
+        self.assertEqual(call["params"]["name"], "ui_open")
+        self.assertEqual(call["params"]["arguments"]["title"], "Demo")
+        self.assertEqual(call["params"]["arguments"]["width"], 500)
+        self.assertEqual(call["params"]["arguments"]["body"][0], {"type": "text", "id": "out", "text": "hi"})
+        h.send(id=call["id"], result={"windowId": "main", "open": True})
+        self.assertEqual(h.log(), 'opened {"open": true, "windowId": "main"}')
+        self.assertEqual(h.next()["id"], 2)
+
+        h.send(method="ui/event", params={"windowId": "main", "type": "click", "id": "go", "value": "ok", "values": {}})
+        self.assertEqual(h.log(), "uievent click go ok")
+
+        h.send(id=3, method="query", params={"queryId": 3, "text": "patchui"})
+        c1 = h.next()
+        self.assertEqual(c1["params"]["name"], "ui_update")
+        self.assertEqual(c1["params"]["arguments"]["patch"], {"out": {"text": "updated"}})
+        h.send(id=c1["id"], result={"windowId": "main", "open": True})
+        c2 = h.next()
+        self.assertEqual(c2["params"]["name"], "ui_update")
+        self.assertEqual(c2["params"]["arguments"]["notice"]["tone"], "ok")
+        h.send(id=c2["id"], result={"windowId": "main", "open": True})
+        c3 = h.next()
+        self.assertEqual(c3["params"]["name"], "ui_close")
+        self.assertEqual(c3["params"]["arguments"]["id"], "main")
+        h.send(id=c3["id"], result={"closed": 1})
+        self.assertEqual(h.next()["id"], 3)
 
 
 if __name__ == "__main__":

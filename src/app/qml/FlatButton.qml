@@ -12,6 +12,7 @@ Rectangle {
     property int glyphSize: 16
     property real contentSpacing: 6 // icon to text; a round icon (arrow-clockwise) fills its box and wants a bit more
     property bool highlighted: false
+    property bool danger: false
     property bool flat: false // no background until hovered
     // false: Tab skips it and Space and Enter do nothing; only a click works
     // (for a button that a key meant for another window must not press).
@@ -22,7 +23,7 @@ Rectangle {
     // Screen.* only when no host passed it: a default binding to it would make a
     // Screen object even where the host's value replaces it.
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
-    readonly property color foreground: surface.out("foreground", highlighted ? Theme.accentText : Theme.text)
+    readonly property color foreground: surface.out("foreground", (highlighted || danger) ? Theme.accentText : Theme.text)
 
     signal clicked()
 
@@ -40,6 +41,7 @@ Rectangle {
         hovered: area.containsMouse
         pressed: area.pressed
         highlighted: button.highlighted
+        danger: button.danger
         flat: button.flat
         corner: button.corner
         role: button.role

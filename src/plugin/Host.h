@@ -105,6 +105,16 @@ public:
             run;
     };
     void setAppTools(std::vector<AppTool> tools) { m_appTools = std::move(tools); }
+    // Whether the host currently holds a visible host-rendered UI window for
+    // `id` (PluginUiManager): keeps the resident process from idle exit,
+    // eviction and background quiet updates while the user is using it.
+    void setHasHostWindow(std::function<bool(const QString&)> query) { m_hasHostWindow = std::move(query); }
+    bool hasHostWindow(const QString& id) const;
+    // Records an explicit user interaction with `id` (action, settings button,
+    // tray menu, hotkey, status button, host UI interaction), used to gate
+    // foreground activation of host-rendered plugin windows.
+    void noteUserTrigger(const QString& id);
+    bool userRecentlyTriggered(const QString& id, qint64 withinMs = 15000) const;
 
     // What Win顺 asks of a resident plugin besides queries, for what its
     // manifest declares (trayMenu, pictures, settingsWindow): only
@@ -397,6 +407,7 @@ private:
     Catalog m_catalog;
     ToolBridge m_bridge;
     std::vector<AppTool> m_appTools;
+    std::function<bool(const QString&)> m_hasHostWindow;
     std::unique_ptr<Runner> m_runner;
     std::unique_ptr<Runner> m_elevatedRunner; // made when a plugin first starts elevated
     bool m_hostElevated = false;

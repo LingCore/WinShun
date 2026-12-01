@@ -4652,8 +4652,16 @@
         <translation>%1 ms</translation>
     </message>
     <message>
-        <source>模板;新建;创建;PowerShell;Python;零代码;template;new</source>
-        <translation>template;new;create;PowerShell;Python;zero-code</translation>
+        <source>模板;新建;创建;PowerShell;Python;界面;零代码;template;new;ui</source>
+        <translation>template;new;create;PowerShell;Python;UI;zero-code</translation>
+    </message>
+    <message>
+        <source>按模板在插件文件夹里建一个，SDK 文件一起放进去：PowerShell、Python、Python 主程序界面、C++ 常驻，Python 一次性，或零代码</source>
+        <translation>Create a runnable plugin in your plugins folder with the SDK included: resident PowerShell, Python, Python Host UI, or C++, one-shot Python, or zero-code</translation>
+    </message>
+    <message>
+        <source>Python 界面</source>
+        <translation>Python (Host UI)</translation>
     </message>
     <message>
         <source>名字，如 hello</source>
@@ -19985,6 +19993,90 @@ Content index: %5</translation>
     <message>
         <source>剪贴板里直接打字用于搜索，请带上 Ctrl 或 Alt，或使用功能键</source>
         <translation>Plain typing searches the clipboard; include Ctrl or Alt, or use a function key</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiWindow</name>
+    <message>
+        <source>插件 · %1</source>
+        <translation>Plugin · %1</translation>
+    </message>
+    <message>
+        <source>工具栏</source>
+        <translation>Toolbar</translation>
+    </message>
+    <message>
+        <source>状态栏</source>
+        <translation>Status bar</translation>
+    </message>
+    <message>
+        <source>支持的文件 (%1)</source>
+        <translation>Supported files (%1)</translation>
+    </message>
+    <message>
+        <source>所有文件</source>
+        <translation>All files</translation>
+    </message>
+    <message>
+        <source>已复制到剪贴板</source>
+        <translation>Copied to clipboard</translation>
+    </message>
+    <message>
+        <source>选择文件</source>
+        <translation>Choose file</translation>
+    </message>
+    <message>
+        <source>选择文件夹</source>
+        <translation>Choose folder</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiCode</name>
+    <message>
+        <source>代码内容</source>
+        <translation>Code</translation>
+    </message>
+    <message>
+        <source>输出</source>
+        <translation>Output</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiList</name>
+    <message>
+        <source>列表</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>筛选列表…</source>
+        <translation>Filter list…</translation>
+    </message>
+    <message>
+        <source>没有匹配的项</source>
+        <translation>No matching items</translation>
+    </message>
+    <message>
+        <source>暂无内容</source>
+        <translation>No items</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiNode</name>
+    <message>
+        <source>选择文件…</source>
+        <translation>Choose a file…</translation>
+    </message>
+    <message>
+        <source>选择文件夹…</source>
+        <translation>Choose a folder…</translation>
+    </message>
+    <message>
+        <source>选择…</source>
+        <translation>Browse…</translation>
     </message>
 </context>
 </TS>

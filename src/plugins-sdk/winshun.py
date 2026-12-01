@@ -32,7 +32,7 @@ import sys
 import threading
 
 __all__ = ["Query", "ActionRequest", "item", "action", "query", "settings", "reply", "effects",
-           "is_action", "action_request", "serve", "Plugin", "debug",
+           "is_action", "action_request", "serve", "Plugin", "debug", "ui_node",
            "hide", "keep", "notify", "copy", "set_query", "open_path", "open_url", "replace"]
 
 _out = sys.stdout.buffer
@@ -120,6 +120,15 @@ def open_url(url):
 
 def replace(items):
     return {"type": "replace", "items": list(items)}
+
+
+def ui_node(kind, **props):
+    """A declarative node for Win顺's host-rendered plugin UI (ui_open / ui_update)."""
+    node = {"type": str(kind)}
+    for k, v in props.items():
+        if v is not None:
+            node[k] = v
+    return node
 
 
 # ---- requests --------------------------------------------------------------------
@@ -272,7 +281,7 @@ class Plugin:
 
     def __init__(self, on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
                  on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
-                 on_appearance=None, on_shutdown=None):
+                 on_appearance=None, on_shutdown=None, on_ui_event=None):
         self._on_query = on_query
         self._on_action = on_action
         self._on_settings = on_settings
@@ -285,6 +294,7 @@ class Plugin:
         self._on_initialized = on_initialized
         self._on_appearance = on_appearance
         self._on_shutdown = on_shutdown
+        self._on_ui_event = on_ui_event
         self._name = name
         self._next_id = 1
         self._id_lock = threading.Lock()
@@ -387,6 +397,37 @@ class Plugin:
         if not isinstance(answer, dict) or "error" in answer:
             return {key: _ERROR_NOT_SUPPORTED for key in keys}
         return {str(key): int(code) for key, code in (answer.get("errors") or {}).items()}
+
+    def open_ui(self, title, body, id="main", **options):
+        """Opens (or replaces) a host-rendered Win顺 native UI window (needs
+        the "ui" permission and capabilities.hostUi). Zero GUI SDK required:
+        Win顺 renders `body` with its real controls and active theme, and
+        delivers interactions to on_ui_event(event, plugin)."""
+        args = {"id": str(id), "title": str(title), "body": body}
+        args.update({k: v for k, v in options.items() if v is not None})
+        return self.tool("ui_open", **args)
+
+    def update_ui(self, id="main", **options):
+        """Updates an open host-rendered UI window (patch, values, footer,
+        notice, toolbar, body, title, subtitle, focus, activate)."""
+        args = {"id": str(id)}
+        args.update({k: v for k, v in options.items() if v is not None})
+        return self.tool("ui_update", **args)
+
+    def ui_patch(self, patch, id="main", **more):
+        """Patches specific nodes by id in an open host UI window without
+        rebuilding the tree or disturbing scroll/focus."""
+        return self.update_ui(id=id, patch=dict(patch), **more)
+
+    def ui_notice(self, text, tone="info", id="main", duration_ms=2500):
+        """Flashes a transient status notice in the footer of an open host UI window."""
+        return self.update_ui(id=id, notice={"text": str(text), "tone": str(tone), "durationMs": int(duration_ms)})
+
+    def close_ui(self, id="main", all_windows=False):
+        """Closes one host-rendered UI window, or all of this plugin's windows."""
+        if all_windows:
+            return self.tool("ui_close", all=True)
+        return self.tool("ui_close", id=str(id))
 
     def tool(self, name, **arguments):
         """One of Win顺's tools (search_files, search_content, recent_files,
@@ -539,6 +580,8 @@ class Plugin:
             self._call(self._on_menu, params.get("id", ""), self)
         elif method == "hotkey":
             self._call(self._on_hotkey, params.get("key", ""), self)
+        elif method == "ui/event":
+            self._call(self._on_ui_event, dict(params), self)
         elif method == "shutdown":
             self._call(self._on_shutdown, self)
             self._send({"id": msg_id, "result": {}})
@@ -550,7 +593,7 @@ class Plugin:
 
 def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plugin", on_details=None,
           on_show_settings=None, on_tray_menu=None, on_menu=None, on_hotkey=None, on_initialized=None,
-          on_appearance=None, on_shutdown=None):
+          on_appearance=None, on_shutdown=None, on_ui_event=None):
     """Runs a resident plugin: on_query(query, plugin) returns a list of
     items (or {"items": [...], "rerun": s, "cache": s}); on_action(request,
     plugin) returns a list of effects (default: copy the item); on_settings
@@ -559,12 +602,13 @@ def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plug
     answers for an item(..., details=True) that is no file: {"text": "..."},
     {"file": a file in plugin.data_dir}, or a string (the text).
 
-    For a plugin with its own window (the "ui" permission):
+    For a plugin with UI (the "ui" permission):
     on_initialized(plugin) runs once plugin.settings, .appearance and
     .capabilities are there; on_appearance(appearance, plugin) hears a new
     look (plugin.theme and .locale too); on_show_settings(plugin) hears the
-    card's settings button (the manifest's settingsWindow) and returns at
-    once, its window on a thread of its own; on_tray_menu(plugin) returns
+    card's settings button (the manifest's settingsWindow); on_ui_event
+    (event, plugin) hears interactions from Win顺's host-rendered plugin UI
+    windows opened via plugin.open_ui(...); on_tray_menu(plugin) returns
     the tray submenu's items [{"id", "title", "checked", "enabled",
     "children"}, {} a separator] from memory, and on_menu(id, plugin) hears
     the one chosen; on_hotkey(key, plugin) hears a key of register_hotkeys;
@@ -572,4 +616,4 @@ def serve(on_query, on_action=None, on_settings=None, on_cancel=None, name="plug
     goes to the log. Returns when Win顺 says shutdown."""
     return Plugin(on_query, on_action, on_settings, on_cancel, name, on_details,
                   on_show_settings, on_tray_menu, on_menu, on_hotkey, on_initialized,
-                  on_appearance, on_shutdown).serve()
+                  on_appearance, on_shutdown, on_ui_event).serve()

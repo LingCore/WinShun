@@ -2255,3 +2255,69 @@ set_target_properties(tst_dialogbarsuggestions PROPERTIES WIN32_EXECUTABLE FALSE
 add_test(NAME tst_dialogbarsuggestions COMMAND tst_dialogbarsuggestions -o -,txt)
 set_tests_properties(tst_dialogbarsuggestions PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+# Host-rendered plugin UI (PluginUiSpec, PluginUiManager, native QML controls,
+# and end-to-end Python SDK round trip through WinShunPluginHost).
+set(pluginui_app_dir "${PROJECT_SOURCE_DIR}/src/app")
+set(pluginui_qml)
+foreach(name IN ITEMS Theme Hook UiScale WindowEdge TitleBar FlatButton FocusRing InputBox Caret ToggleSwitch ToggleGlow
+    ChoiceBox ComboPopup SettingSlider PageTabs Glyph GlyphFont Tag HoverTip DropMenu ListScrollBar ListWheelScroll
+    ScrollPixelAlignment PluginReport PluginUiWindow PluginUiSlot PluginUiNode PluginUiList PluginUiSplit PluginUiCode)
+    list(APPEND pluginui_qml "${pluginui_app_dir}/qml/${name}.qml")
+endforeach()
+foreach(file IN LISTS pluginui_qml)
+    get_filename_component(name "${file}" NAME)
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+endforeach()
+set_source_files_properties("${pluginui_app_dir}/qml/Theme.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+file(GLOB pluginui_theme_qml CONFIGURE_DEPENDS "${pluginui_app_dir}/qml/themes/*/*.qml")
+foreach(file IN LISTS pluginui_theme_qml)
+    file(RELATIVE_PATH alias "${pluginui_app_dir}/qml" "${file}")
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${alias}" QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+endforeach()
+list(APPEND pluginui_qml ${pluginui_theme_qml})
+file(GLOB pluginui_theme_images CONFIGURE_DEPENDS "${pluginui_app_dir}/qml/themes/*/*.png")
+foreach(file IN LISTS pluginui_theme_images)
+    file(RELATIVE_PATH alias "${pluginui_app_dir}/qml" "${file}")
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${alias}")
+endforeach()
+
+qt_add_executable(tst_pluginui tst_pluginui.cpp
+    ${pluginui_app_dir}/Phosphor.cpp ${pluginui_app_dir}/Phosphor.h
+    ${pluginui_app_dir}/platform/WindowEffects.cpp ${pluginui_app_dir}/platform/WindowEffects.h
+    ${pluginui_app_dir}/platform/Foreground.cpp ${pluginui_app_dir}/platform/Foreground.h
+    ${pluginui_app_dir}/platform/DragOut.cpp ${pluginui_app_dir}/platform/DragOut.h
+    ${pluginui_app_dir}/platform/ShellDialogs.cpp
+    ${pluginui_app_dir}/platform/IniStore.cpp ${pluginui_app_dir}/platform/IniStore.h)
+qt_add_qml_module(tst_pluginui
+    URI WinShun
+    VERSION 1.0
+    NO_PLUGIN
+    NO_IMPORT_SCAN
+    NO_GENERATE_EXTRA_QMLDIRS
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tst_pluginui_qml/WinShun"
+    QML_FILES ${pluginui_qml}
+    RESOURCES ${pluginui_theme_images}
+    SOURCES
+        ${pluginui_app_dir}/PluginUiManager.cpp ${pluginui_app_dir}/PluginUiManager.h
+        ${pluginui_app_dir}/SystemTheme.cpp ${pluginui_app_dir}/SystemTheme.h
+        ${pluginui_app_dir}/PhosphorGlyph.cpp ${pluginui_app_dir}/PhosphorGlyph.h
+        ${pluginui_app_dir}/WindowFrame.cpp ${pluginui_app_dir}/WindowFrame.h
+        ${pluginui_app_dir}/SavedWindowSize.cpp ${pluginui_app_dir}/SavedWindowSize.h)
+qt_add_resources(tst_pluginui "pluginui_phosphor"
+    PREFIX /fonts
+    BASE "${PROJECT_SOURCE_DIR}/third_party/phosphor"
+    FILES "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor.ttf"
+          "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
+target_include_directories(tst_pluginui PRIVATE ${pluginui_app_dir})
+target_compile_definitions(tst_pluginui PRIVATE
+    WINSHUN_PLUGIN_HOST="$<TARGET_FILE:WinShunPluginHost>"
+    WINSHUN_PY_SDK_FILE="${PROJECT_SOURCE_DIR}/src/plugins-sdk/winshun.py")
+target_link_libraries(tst_pluginui PRIVATE wsplugin wscore Qt6::Quick Qt6::Test
+    advapi32 comctl32 dwmapi gdi32 imm32 ole32 oleaut32 shell32 shcore shlwapi user32 uxtheme)
+add_dependencies(tst_pluginui WinShunPluginHost)
+set_target_properties(tst_pluginui PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_pluginui COMMAND tst_pluginui -o -,txt)
+set_tests_properties(tst_pluginui PROPERTIES
+    ENVIRONMENT "QT_QUICK_BACKEND=software"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../plugins")

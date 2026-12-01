@@ -12,7 +12,7 @@ SettingsSection {
 
     required property PluginSettings plugins
 
-    readonly property var templateKinds: ["powershell", "python", "python-resident", "cpp", "zero"]
+    readonly property var templateKinds: ["powershell", "python", "python-resident", "python-ui", "cpp", "zero"]
 
     // Shown only in developer mode: for the switch's search hint.
     readonly property var lockedRows: [newRow, logRow]
@@ -21,7 +21,7 @@ SettingsSection {
     function resetForReopen() {
         newRow.problem = ""
         nameBox.clear()
-        kindTabs.current = 0
+        kindSlot.current = 0
     }
 
     note: qsTr("每一条发给插件和插件回来的消息都记在这里；改了脚本，常驻插件会自动重新加载。")
@@ -38,16 +38,47 @@ SettingsSection {
             glyph: "\uE8C8"
             onClicked: devSection.plugins.copyDevelopmentPrompt()
         }
-        keywords: qsTr("模板;新建;创建;PowerShell;Python;零代码;template;new").split(";")
-        description: qsTr("按模板在插件文件夹里建一个，SDK 文件一起放进去：PowerShell、Python、C++ 的常驻插件，Python 的一次性插件，或只有 plugin.json 的零代码")
+        keywords: qsTr("模板;新建;创建;PowerShell;Python;界面;零代码;template;new;ui").split(";")
+        description: qsTr("按模板在插件文件夹里建一个，SDK 文件一起放进去：PowerShell、Python、Python 主程序界面、C++ 常驻，Python 一次性，或零代码")
         shown: devSection.plugins.developerMode
 
         body: [
-            ScopeTabs { // the language and kind, on a line of its own: five of them do not fit beside the name
-                id: kindTabs
-                labels: [qsTr("PowerShell 常驻"), qsTr("Python 一次性"), qsTr("Python 常驻"), qsTr("C++ 常驻"), qsTr("零代码")]
-                current: 0
-                onActivated: (index) => current = index
+            Item {
+                id: kindSlot
+
+                readonly property var labels: [qsTr("PowerShell 常驻"), qsTr("Python 一次性"), qsTr("Python 常驻"), qsTr("Python 界面"), qsTr("C++ 常驻"), qsTr("零代码")]
+                property int current: 0
+                readonly property bool asList: kindTabs.implicitWidth > width
+
+                width: parent.width
+                height: asList ? kindBox.height : kindTabs.height
+
+                ScopeTabs {
+                    id: kindTabs
+                    visible: !kindSlot.asList
+                    labels: kindSlot.labels
+                    current: kindSlot.current
+                    onActivated: (index) => kindSlot.current = index
+                }
+                ChoiceBox {
+                    id: kindBox
+                    visible: kindSlot.asList
+                    width: Math.min(parent.width, 280)
+                    implicitHeight: 36
+                    dpr: devSection.dpr
+                    model: kindSlot.labels
+                    currentIndex: kindSlot.current
+                    onActivated: (index) => kindSlot.current = index
+                    Accessible.name: newRow.title
+                    leftPadding: 12
+                    contentItem: Text {
+                        text: kindBox.displayText
+                        font: kindBox.font
+                        color: kindBox.palette.buttonText
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                }
             },
             Row {
                 spacing: 8
@@ -73,7 +104,7 @@ SettingsSection {
                     highlighted: true
                     enabled: nameBox.text.trim().length > 0
                     onClicked: {
-                        newRow.problem = devSection.plugins.createFromTemplate(devSection.templateKinds[kindTabs.current], nameBox.text)
+                        newRow.problem = devSection.plugins.createFromTemplate(devSection.templateKinds[kindSlot.current], nameBox.text)
                         if (newRow.problem.length === 0)
                             nameBox.clear()
                     }

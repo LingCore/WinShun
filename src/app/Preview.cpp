@@ -1,4 +1,5 @@
 #include "Preview.h"
+#include "PluginUiPreview.h"
 #include "PreviewInteractionProbe.h"
 #include "NavigationProbe.h"
 #include "ForegroundMemoryProbe.h"
@@ -184,6 +185,7 @@ constexpr auto kFlag = u"--preview-plugins";
 constexpr auto kSettingsFlag = u"--preview-settings";
 constexpr auto kResultsFlag = u"--preview-results";
 constexpr auto kAiCardsFlag = u"--preview-ai-cards";
+constexpr auto kPluginUiFlag = u"--preview-plugin-ui";
 constexpr auto kRuntimeFlag = u"--probe-runtime";
 constexpr int kFolderTypingMany = 40; // --folder-typing's many_NN.txt: more rows than its box shows
 
@@ -21154,7 +21156,8 @@ int runRuntime(const QStringList& args)
 
 bool wanted(const QStringList& args)
 {
-    return args.contains(kFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag);
+    return args.contains(kFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag) || args.contains(kAiCardsFlag)
+        || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag);
 }
 
 void note(const QString& line)
@@ -21169,7 +21172,12 @@ void prepare(const QStringList& args)
     if (args.contains(kRuntimeFlag))
         qputenv("QT_D3D_NO_VBLANK_THREAD", "1"); // the production startup's renderer setting
     const bool resultsMode = args.contains(kResultsFlag);
-    const QString folder = valueAfter(args, args.contains(kRuntimeFlag) ? kRuntimeFlag : resultsMode ? kResultsFlag : args.contains(kAiCardsFlag) ? kAiCardsFlag : kSettingsFlag);
+    const QString folder = valueAfter(args,
+        args.contains(kRuntimeFlag) ? kRuntimeFlag
+            : resultsMode ? kResultsFlag
+            : args.contains(kAiCardsFlag) ? kAiCardsFlag
+            : args.contains(kPluginUiFlag) ? kPluginUiFlag
+            : kSettingsFlag);
     if (!folder.isEmpty()) {
         QDir().mkpath(folder);
         g_logPath = QDir(folder).filePath(u"preview.log"_s);
@@ -21186,7 +21194,8 @@ void prepare(const QStringList& args)
     }
     const bool webForm = args.contains(u"--web-form"_s);
     // --renderer d3d11: the window as the desktop shows it (for counting edge pixels), not the software renderer's.
-    const bool nativeWeb = (webForm || args.contains(kFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag))
+    const bool nativeWeb = (webForm || args.contains(kFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag)
+        || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag))
         && valueAfter(args, u"--renderer") == u"d3d11";
     if (nativeWeb)
         qputenv("QSG_RHI_BACKEND", "d3d11");
@@ -21211,6 +21220,7 @@ int run(const QStringList& args)
     const bool settingsMode = args.contains(kSettingsFlag);
     const bool resultsMode = args.contains(kResultsFlag);
     const bool cardsMode = args.contains(kAiCardsFlag);
+    const bool pluginUiMode = args.contains(kPluginUiFlag);
     const bool runtimeMode = args.contains(kRuntimeFlag);
     // --style fluent|brand|tactile: every preview in that 界面风格.
     SystemTheme::setUiStyle(valueAfter(args, u"--style", u"fluent"_s));
@@ -21223,7 +21233,7 @@ int run(const QStringList& args)
             && QDir::cleanPath(folder.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
             QDir(profile).removeRecursively();
     });
-    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
+    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open] [--gallery-check]\n"
                              "       WinShun --preview-settings <folder> [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
@@ -21232,7 +21242,7 @@ int run(const QStringList& args)
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
     SystemTheme::setBackdropAvailable(false); // plain colours, as a window without Mica
-    return runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : settingsMode ? runSettings(args) : runPlugins(args);
+    return runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : pluginUiMode ? runPluginUi(args) : settingsMode ? runSettings(args) : runPlugins(args);
 }
 
 } // namespace ws::preview

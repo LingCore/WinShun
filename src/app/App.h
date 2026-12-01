@@ -62,6 +62,7 @@ class ClipImportJob;
 class ClipStore;
 class Clipboard;
 class ClipboardDisplay;
+class PluginUiManager;
 class ServiceCaptureSurface;
 class OcrPackage;
 class PluginCommands;
@@ -974,6 +975,7 @@ private:
     std::unique_ptr<Updater> m_updater;
     std::unique_ptr<PluginUpdates> m_pluginUpdates; // after m_updater; goes before the plugin host
     std::unique_ptr<PluginCommands> m_pluginCommands; // ws plugin; goes before the updates and the host
+    std::unique_ptr<PluginUiManager> m_pluginUi; // host-rendered plugin windows; closes before m_qml/m_pluginHost
     std::unique_ptr<Backup> m_backup; // of the settings, into a folder chosen
     bool m_clipRestoreTold = false; // a clipboard backup put in place at start: said in the settings once
     std::unique_ptr<VolumeNotifier> m_volumeNotifier; // after m_messages, whose window it uses

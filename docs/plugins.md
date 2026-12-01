@@ -114,9 +114,9 @@ Start-WinShunPlugin -Name 'me.ps' -OnQuery {
 
 | 文件 | 一次性 | 常驻 |
 |---|---|---|
-| `winshun.py` | `query()`、`settings()`、`item(...)`、`reply(items)`、`is_action()` / `action_request()` / `effects(...)` | `serve(on_query, on_action=None, on_settings=None, on_details=None)`；处理函数收到 `(q, plugin)`，`plugin.partial()`、`plugin.log()`、`plugin.notify_user()`、`plugin.toast()`、`plugin.progress()`、`plugin.refresh()`、`plugin.status()`、`plugin.tool(name, **args)`（别的线程里也能调，比如自己窗口的线程：`serve()` 把回答交给它）、`plugin.update_settings(values)`、`plugin.settings`、`plugin.capabilities`；有自己窗口的插件再给 `serve()` 传 `on_initialized`、`on_appearance`（`plugin.appearance`）、`on_show_settings`、`on_tray_menu` / `on_menu`、`on_hotkey`（配 `plugin.register_hotkeys(keys)`；自己注册的报给 `plugin.hotkeys(keys)`）、`on_shutdown`，见下面“有自己窗口的常驻插件” |
-| `WinShun.psm1` | `Get-WinShunQuery`、`Get-WinShunSettings`、`New-WinShunItem`、`Send-WinShunReply`、`Send-WinShunEffects` | `Start-WinShunPlugin -OnQuery {…} -OnAction {…} -OnDetails {…}`、`Send-WinShunPartial`、`Write-WinShunLog`、`Send-WinShunNotify`、`Send-WinShunToast`、`Send-WinShunProgress`、`Invoke-WinShunTool` |
-| `winshun.h` | `winshun::onceQuery()`、`onceSettings()`、`once(items)`、`onceAction()` / `onceEffects()` | 派生 `winshun::Plugin`，重写 `query()`（和 `queryResult()`、`action()`、`settingsChanged()`、`showSettings()`、`initialized()`、`shuttingDown()`、`appearanceChanged()`、`details()`、`hotkey(key)`），`serve()`；成员 `partial()`、`log()`、`notifyUser()`、`toast()`、`progress()`、`refresh()`、`status()`、`updateSettings()`、`tool()`、`settings()`、`capabilities()`（0.46.0 起，`initialize` 给的能力表：`hostHotkeys`、`details`，0.49.0 起还有 `settingsLinks`，见下面 item 的 `open.url`，0.54.0 起还有 `statusLinks`，0.57.0 起还有 `statusCards`、`statusCopy`，见 `winshun/status`）；这些成员可以在别的线程里调（发送有锁；`tool()` 在别的线程里调时由 `serve()` 所在的线程把回答交给它，可以给一个 `canceled` 标志，插件要停时置位，调用马上返回错误）；让 Win顺 代注册快捷键用 `registerHotkeys(keys)`（0.46.0 起，要在 `serve()` 所在的线程里调，比如 `initialized()`、`settingsChanged()`），按下时回调 `hotkey(key)`，见下面“有自己窗口的常驻插件”里的 `register_hotkeys` |
+| `winshun.py` | `query()`、`settings()`、`item(...)`、`reply(items)`、`is_action()` / `action_request()` / `effects(...)` | `serve(on_query, on_action=None, on_settings=None, on_details=None, on_ui_event=None)`；处理函数收到 `(q, plugin)`，`plugin.partial()`、`plugin.log()`、`plugin.notify_user()`、`plugin.toast()`、`plugin.progress()`、`plugin.refresh()`、`plugin.status()`、`plugin.tool(name, **args)`（别的线程里也能调，比如自己窗口的线程：`serve()` 把回答交给它）、`plugin.update_settings(values)`、`plugin.settings`、`plugin.capabilities`；用主程序渲染原生窗口调 `plugin.open_ui(title, body, …)`、`plugin.update_ui(…)`、`plugin.ui_patch(patch)`、`plugin.ui_notice(text)`、`plugin.close_ui()`（构造节点可用 `winshun.ui_node(type, **props)`），交互回调 `on_ui_event(event, plugin)`；有自己窗口的插件再给 `serve()` 传 `on_initialized`、`on_appearance`（`plugin.appearance`）、`on_show_settings`、`on_tray_menu` / `on_menu`、`on_hotkey`（配 `plugin.register_hotkeys(keys)`；自己注册的报给 `plugin.hotkeys(keys)`）、`on_shutdown`，见下面“使用主程序原生界面”与“有自己窗口的常驻插件” |
+| `WinShun.psm1` | `Get-WinShunQuery`、`Get-WinShunSettings`、`New-WinShunItem`、`Send-WinShunReply`、`Send-WinShunEffects` | `Start-WinShunPlugin -OnQuery {…} -OnAction {…} -OnDetails {…} -OnShowSettings {…} -OnUiEvent {…}`、`Send-WinShunPartial`、`Write-WinShunLog`、`Send-WinShunNotify`、`Send-WinShunToast`、`Send-WinShunProgress`、`Invoke-WinShunTool`、`Open-WinShunUi`、`Update-WinShunUi`、`Close-WinShunUi` |
+| `winshun.h` | `winshun::onceQuery()`、`onceSettings()`、`once(items)`、`onceAction()` / `onceEffects()` | 派生 `winshun::Plugin`，重写 `query()`（和 `queryResult()`、`action()`、`settingsChanged()`、`showSettings()`、`uiEvent(const Json&)`、`initialized()`、`shuttingDown()`、`appearanceChanged()`、`details()`、`hotkey(key)`），`serve()`；成员 `partial()`、`log()`、`notifyUser()`、`toast()`、`progress()`、`refresh()`、`status()`、`updateSettings()`、`tool()`、`hasHostUi()`、`openUi()`、`updateUi()`、`closeUi()`、`settings()`、`capabilities()`（`initialize` 给的能力表：`hostHotkeys`、`details`、`hostUi`，0.49.0 起还有 `settingsLinks`，见下面 item 的 `open.url`，0.54.0 起还有 `statusLinks`，0.57.0 起还有 `statusCards`、`statusCopy`，见 `winshun/status`）；这些成员可以在别的线程里调（发送有锁；`tool()` 在别的线程里调时由 `serve()` 所在的线程把回答交给它，可以给一个 `canceled` 标志，插件要停时置位，调用马上返回错误）；让 Win顺 代注册快捷键用 `registerHotkeys(keys)`（0.46.0 起，要在 `serve()` 所在的线程里调，比如 `initialized()`、`settingsChanged()`），按下时回调 `hotkey(key)`，见下面“有自己窗口的常驻插件”里的 `register_hotkeys` |
 
 effects 的辅助：Python `winshun.hide() / keep() / notify(text) / copy(text) / set_query(text) / open_path(path) / open_url(url) / replace(items)`；PowerShell `New-WinShunEffect -Hide / -Keep / -Notify / -Copy / -SetQuery / -OpenPath / -OpenUrl / -Replace`；C++ `winshun::effect::hide()` 等。
 
@@ -281,6 +281,57 @@ C++ SDK 的 `initialized()` 在回答完 `initialize` 后调一次：`eager` 插
 
 超时：每次查询一个计时器（`timeoutMs`），到点这次的结果作废；常驻插件连续 3 次超时当挂死，结束后退避重启（1 → 5 → 30 秒）；5 分钟内崩 3 次就停用，卡片上红字说明。空闲 `idleExitSec` 后收到 `shutdown`。每条响应最多 200 条结果，一行最多 16 MB。
 
+### 使用主程序原生界面（零 UI SDK，`hostUi`）
+
+需要独立设置窗、工具窗或双栏浏览器的常驻插件，**不必再自带 Qt / Electron / Tkinter / WinUI 等任何界面 SDK**。只要清单声明 `ui` 权限，并在 `initialize.capabilities.hostUi == true` 时通过 `winshun/tool` 调用 `ui_open` / `ui_update` / `ui_close`，Win顺 主程序就会用自身原生 QML 控件直接渲染窗口：自动跟随全部 4 套视觉风格（`fluent` / `brand` / `tactile` / `liquid`）、浅/深色、圆角/直角、界面缩放、Mica/Acrylic 窗口框架、阿里巴巴普惠体与 Phosphor 图标，而插件代码继续以独立进程运行，支持 Python / PowerShell / Node / C++ / Go / Rust 等任意语言，安装包体积仅几 KB。
+
+在 **设置 → 插件 → 开发者 → 新建插件…** 中选择 **Python 界面** 模板即可生成带完整交互窗口的可运行示例。
+
+**最小示例（Python）：**
+
+```python
+import winshun
+
+def open_tool(plugin, initial=""):
+    if not plugin.capabilities.get("hostUi"):
+        plugin.notify_user("当前 Win顺 版本不支持主程序渲染插件界面")
+        return
+    plugin.open_ui(
+        "文本转换器",
+        [
+            {"type": "input", "id": "src", "label": "原文", "value": initial, "live": True, "clearable": True},
+            {"type": "code", "id": "out", "language": "TEXT", "text": initial.upper()},
+        ],
+        width=620,
+        height=440,
+        footer={"actions": [
+            {"type": "button", "text": "复制结果", "icon": "ph:copy", "copyFrom": "out", "variant": "primary"},
+            {"type": "button", "text": "关闭", "close": True},
+        ]},
+    )
+
+def on_ui_event(ev, plugin):
+    if ev.get("type") == "change" and ev.get("id") == "src":
+        plugin.ui_patch({"out": {"text": str(ev.get("value", "")).upper()}})
+```
+
+**声明式组件（26 种白名单控件）：**
+
+| 类别 | 组件 `type` | 常用属性 |
+|---|---|---|
+| 布局 | `column`、`row`、`card`、`section`、`split`、`tabs`、`spacer`、`divider` | `children`、`spacing`、`padding`、`align`、`wrap`、`fill`、`title`、`subtitle`/`note`、`inset`、`orientation`、`ratio`、`first`/`second`、`tabs`（`[{id, title, body}]`）、`current` |
+| 展示 | `text`、`code`、`badge`、`banner`、`progress`、`kv`、`image`、`empty` | `text`、`variant`（`display`/`title`/`body`/`caption`/`mono`）、`tone`（`default`/`muted`/`faint`/`accent`/`ok`/`warn`/`error`）、`selectable`、`language`、`copyable`、`value`（0–1）、`items`（`[{label, value, mono, tone, copyable}]`）、`source`、`fit`、`icon`、`action` |
+| 交互 | `button`、`input`、`textarea`、`toggle`、`checkbox`、`choice`、`slider`、`file`、`folder`、`settingRow`、`list` | `id`、`label`/`title`/`description`、`value`、`placeholder`、`disabled`、`visible`、`live`、`variant`（`default`/`primary`/`danger`/`subtle`）、`options`、`min`/`max`/`step`/`decimals`/`unit`、`extensions`、`control`（`settingRow` 右侧控件）、`items`/`searchable`/`selected`（虚拟化列表，支持行 `badge` 与行内 `actions`） |
+
+- **零往返本地按钮动作**：`button` 支持 `copy`（复制固定文本）、`copyFrom`（复制窗口内指定 `id` 控件的当前值或 `code`/`text` 内容）、`openUrl`（打开 `http`/`https`/`mailto` 链接）和 `close: true`（关闭当前窗口），点击由主程序立即执行；若同时给了 `id`，仍会照常通知插件。
+- **原位更新（不丢滚动与焦点）**：推荐用 `ui_update` 的 `patch`（`{"节点id": {"text": …, "disabled": …, "items": …, "visible": …}}`）和 `values`（`{"控件id": 新值}`）更新界面，只在界面结构变化时传 `body` / `toolbar`。`notice` 可在底栏短暂显示 `{"text", "tone", "durationMs"}` 提示。
+- **事件通知（`ui/event`）**：用户交互经单向通知 `ui/event` 发给插件，格式为 `{"windowId", "type", "id", "value", "values", ...}`，其中 `values` 是当前窗口全部具名控件的实时值快照。`type` 包括：`click`（按钮）、`change`（控件值变化）、`submit`（输入框回车）、`select` / `activate` / `rowAction`（列表单击、双击/回车、行内按钮，附 `item` 与 `action`）、`tab`（切换页签）、`closed`（用户关闭窗口）。
+- **安全边界与生命周期**：
+  - 窗口标题栏固定带有不可隐藏的插件来源徽章（第三方插件标为「插件 · 名称」，悬停显示插件 ID），防止冒充主程序对话框。
+  - 每个插件最多同时打开 4 个窗口、全宿主最多 16 个；组件树深度 ≤ 12、节点总数 ≤ 500、列表项 ≤ 2000、KV ≤ 100、下拉选项 ≤ 200、页签 ≤ 12。
+  - `image` 只允许插件目录或 `<id>.data` 内的常规无链接栅格图片（≤ 8 MiB）或经校验的 `data:image/(png|jpeg|webp|gif);base64,…`（≤ 512 KiB），拒绝 SVG、UNC 与外链；`openUrl` 仅允许 `http` / `https` / `mailto`；文字统一按纯文本渲染并清理控制/双向字符。
+  - 仅在用户近期刚触发该插件（`action`、`showSettings`、`menu`、`picture`、`hotkey` 或窗口交互）时允许激活到前台；有宿主窗口打开期间插件不会因空闲退出、常驻淘汰或后台静默更新被中断；插件停用、退出或崩溃时宿主自动关闭其全部窗口。
+
 ### 有自己窗口的常驻插件（#138）
 
 截图插件 `winshun.capture` 就是这样一个插件：它自己开窗口、自己注册快捷键，Win顺 只在几个地方把事情交给它。下面这些都要常驻（`runtime.mode` 是 `resident`）并要 `ui` 权限，否则 manifest 校验不过。
@@ -316,6 +367,9 @@ C++ SDK 的 `initialized()` 在回答完 `initialize` 后调一次：`eager` 插
 
 | 工具 | 权限 | 参数 | 做什么 |
 |---|---|---|---|
+| `ui_open` | `ui` | `id`（默认 `"main"`）、`title`、`body`，可选 `subtitle`、`icon`、`width`、`height`、`minWidth`、`minHeight`、`resizable`、`scrollable`、`padding`、`closeOnEscape`、`toolbar`、`footer`、`focus` | 打开或替换由 Win顺 主程序直接渲染的原生窗口（见下面“使用主程序原生界面”），返回 `{windowId, open}` |
+| `ui_update` | `ui` | `id`（默认 `"main"`），可选 `patch`、`values`、`title`、`subtitle`、`icon`、`toolbar`、`body`、`footer`、`notice`、`focus`、`activate` | 原位更新已打开的宿主界面窗口：`patch`（按节点 `id` 局部更新属性）与 `values` 不重建界面树、不打断滚动和焦点；`notice` 在底栏短暂提示 |
+| `ui_close` | `ui` | `id`（默认 `"main"`）或 `all: true` | 关闭指定或全部本插件的宿主界面窗口，返回 `{closed}` |
 | `register_hotkeys` | `ui` | `keys` | 代注册本插件的全局快捷键；支持录制器接受的组合及 PrintScreen，返回逐键的注册错误 |
 | `clipboard_add_image` | `clipboard:write` | `file`、`project`（可选）、`copy`（默认 true）、`screenshot`、`origin`（可选）、`words`（可选） | 把插件数据文件夹里的一张图（和标注工程）放进剪贴板历史；`copy` 为 false 时只记下、不放到剪贴板。Win顺 读完就删掉这两个文件。回 `{kept}`：剪贴板历史关着或暂停时是 false；`screenshot` 为 true 时按 `[Clipboard] Screenshots`（`all` / `copied` / `off`）独立决定，其余按 `[Clipboard] Images` 决定。`origin` 是至多 96 UTF-8 字节、不含 NUL 的图片来源标识，随实际图片一同写入剪贴板；截图插件用它保留最近截图的可编辑标注，不依赖异步调用返回时的剪贴板序号。`words` 是插件已经用 Win顺 的文字识别组件读出的图中文字（至多 100 万字符，空字符串表示读过、没有字）：给了就作为这张图的文字保存，Win顺 不再识别一遍；不给则照常由 Win顺 识别 |
 | `clipboard_copy` | `clipboard:write` | `text`，可选 `formula`、`look` | 文字放到剪贴板（最多 100 万字），像平常复制一样进历史。`formula`（`latex`、`markdown`、`word`、`typst`，0.56.0 起）说明这段文字是哪种格式的公式：`word` 是 MathML，同时放成 Word 认的公式格式；`look` 是画好的公式（PNG 的 base64，按 3 倍大小画、每边不超过 4096 像素），历史里这一条就显示这张图并写明格式（只在记录图片时保存）。认得 `formula` 的 Win顺 回复 `{"formula": true}`，更早的版本只复制文字 |

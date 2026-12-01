@@ -327,6 +327,7 @@ struct Host::Plugin {
     bool elevated = false; // the resident process is the elevated runner's
     bool inProcess = false; // it runs inside the runner (pid: the runner's)
     std::optional<Host::Report> report; // winshun/status: how its work stands, while the process runs
+    QElapsedTimer lastUserTrigger; // monotonic: last explicit user interaction for foreground gating
 };
 
 static bool processElevated()
@@ -586,7 +587,7 @@ Host::Plugin& Host::plugin(const QString& id)
         });
         connect(&raw->idle, &QTimer::timeout, this, [this, raw] {
             if (raw->phase == Plugin::Phase::Ready && !raw->inflight && raw->actions.empty()
-                && (!raw->session || raw->session->pending() == 0)) {
+                && (!raw->session || raw->session->pending() == 0) && !hasHostWindow(raw->id)) {
                 log(u"%1: 空闲，退出"_s.arg(raw->id));
                 stopResident(*raw, false);
             } else if (raw->phase == Plugin::Phase::Ready)
@@ -681,8 +682,11 @@ bool Host::request(const QString& id, const QString& method, const QJsonObject& 
         return false;
     }
     touch(*p);
-    if (foreground && p->pid)
-        ::AllowSetForegroundWindow(p->pid);
+    if (foreground) {
+        p->lastUserTrigger.restart();
+        if (p->pid)
+            ::AllowSetForegroundWindow(p->pid);
+    }
     // Answered or timed out, whichever is first; the other finds it taken.
     auto pending = std::make_shared<Reply>(std::move(reply));
     const std::uint64_t instance = p->instance;
@@ -742,8 +746,11 @@ bool Host::notify(const QString& id, const QString& method, const QJsonObject& p
     if (it == m_plugins.end() || it->second->phase != Plugin::Phase::Ready || !it->second->session)
         return false;
     touch(*it->second);
-    if (foreground && it->second->pid)
-        ::AllowSetForegroundWindow(it->second->pid);
+    if (foreground) {
+        it->second->lastUserTrigger.restart();
+        if (it->second->pid)
+            ::AllowSetForegroundWindow(it->second->pid);
+    }
     it->second->session->notify(method, params);
     return true;
 }
@@ -773,6 +780,7 @@ void Host::sendSettings(Plugin& p)
     const int timeoutMs = e->manifest->runtime->timeoutMs;
     auto replies = std::exchange(p.settingsPending, {});
     touch(p);
+    p.lastUserTrigger.restart();
     if (p.pid)
         ::AllowSetForegroundWindow(p.pid);
     const std::uint64_t instance = p.instance;
@@ -1247,6 +1255,7 @@ void Host::statusAction(const QString& pluginId, const QString& actionId)
             return;
     }
     touch(p);
+    p.lastUserTrigger.restart();
     const QJsonObject params {{u"command"_s, QString()}, {u"action"_s, actionId}, {u"trigger"_s, u"status"_s},
         {u"item"_s, QJsonObject()}, {u"text"_s, QString()}};
     p.session->request(u"action"_s, params, [this, pluginId](const jsonrpc::Message& response) {
@@ -1429,7 +1438,7 @@ void Host::evictIfCrowded(const QString& starting)
                 continue;
             ++running;
             if (id == starting || p->inflight || !p->actions.empty() || !p->settingsPending.empty()
-                || (p->session && p->session->pending() > 0))
+                || (p->session && p->session->pending() > 0) || hasHostWindow(id))
                 continue;
             const Entry* e = entry(id);
             if (e && e->manifest->runtime && e->manifest->runtime->start == StartWhen::Eager)
@@ -1559,10 +1568,13 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     const bool hostHotkeys = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
         return tool.name == u"register_hotkeys" && bool(tool.run);
     });
+    const bool hostUi = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
+        return tool.name == u"ui_open" && bool(tool.run);
+    });
     const QJsonObject params {{u"protocolVersion"_s, QString::fromLatin1(kProtocolVersion)}, {u"winshun"_s, m_options.version},
-        {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"details"_s, true}, {u"settingsLinks"_s, true},
-                                          {u"statusLinks"_s, true}, {u"statusCards"_s, true}, {u"statusCopy"_s, true},
-                                          {u"statusChoiceAction"_s, true}}},
+        {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"hostUi"_s, hostUi}, {u"details"_s, true},
+                                          {u"settingsLinks"_s, true}, {u"statusLinks"_s, true}, {u"statusCards"_s, true},
+                                          {u"statusCopy"_s, true}, {u"statusChoiceAction"_s, true}}},
         {u"pluginDir"_s, e->dir}, {u"dataDir"_s, dataDirFor(*e)}, {u"locale"_s, m_options.locale}, {u"theme"_s, m_options.theme},
         {u"appearance"_s, m_options.appearance}, {u"settings"_s, pluginSettings(p.id)}};
     p.initAppearance = m_options.appearance;
@@ -2266,6 +2278,7 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
         return;
     }
     touch(p);
+    p.lastUserTrigger.restart();
     // The user just chose it (Enter, a click on a row): the plugin may bring
     // a window of its own to the front, as for a menu's or showSettings.
     // Without this it depended on luck, Windows refusing a background
@@ -2532,6 +2545,28 @@ void Host::shutdown(bool grace)
     failCommandCalls({}, u"Win顺 正在退出"_s);
 }
 
+bool Host::hasHostWindow(const QString& id) const
+{
+    return m_hasHostWindow && m_hasHostWindow(id);
+}
+
+void Host::noteUserTrigger(const QString& id)
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return;
+    it->second->lastUserTrigger.restart();
+    touch(*it->second);
+}
+
+bool Host::userRecentlyTriggered(const QString& id, qint64 withinMs) const
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return false;
+    return it->second->lastUserTrigger.isValid() && it->second->lastUserTrigger.elapsed() <= withinMs;
+}
+
 bool Host::quiet(const QString& id) const
 {
     const auto it = m_plugins.find(id);
@@ -2541,7 +2576,7 @@ bool Host::quiet(const QString& id) const
     const bool calls = std::ranges::any_of(m_commandCalls, [&id](const auto& call) { return call.second->pluginId == id; });
     return p.phase == Plugin::Phase::Ready && !p.inflight && !p.pending && !p.waiting && p.actions.empty() && p.toolCalls.empty()
         && p.settingsPending.empty() && p.settingsInFlight.empty() && p.runs.empty() && !(p.session && p.session->pending() > 0)
-        && !calls && !(p.report && p.report->tone == u"busy");
+        && !calls && !(p.report && p.report->tone == u"busy") && !hasHostWindow(id);
 }
 
 Host::State Host::state(const QString& id) const

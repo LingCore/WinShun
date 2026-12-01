@@ -13,7 +13,7 @@ A plugin is a folder with a `plugin.json` (the manifest). It adds keyword comman
 | `once` script | any language; the query comes in environment variables, rows go to stdout | small tools used now and then |
 | `resident` | any language; JSON-RPC 2.0 on stdio, one message a line | every-keystroke queries, caches, PowerShell (slow to start) |
 
-Pick the simplest kind that does the job. Do not guess the protocol: read the reference first.
+Pick the simplest kind that does the job. Do not guess the protocol: read the reference first. If a resident plugin needs a settings or tool window, prefer WinShun's host-rendered native UI (`capabilities.hostUi` via `ui_open` / `ui_update` / `ui_close` and `ui/event`, needing only the `ui` permission and zero GUI SDK) over bundling Tkinter/Qt/Electron.
 
 ## Read these before writing code
 

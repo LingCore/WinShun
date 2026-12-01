@@ -40,6 +40,7 @@ qt_add_library(wsplugin STATIC
     Items.cpp Items.h
     Manifest.cpp Manifest.h
     Merge.cpp Merge.h
+    PluginUiSpec.cpp PluginUiSpec.h
     Programs.cpp Programs.h
     Runner.cpp Runner.h
     Secrets.cpp Secrets.h

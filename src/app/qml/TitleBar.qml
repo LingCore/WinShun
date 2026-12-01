@@ -11,6 +11,8 @@ Item {
 
     required property WindowFrame frame
     property string title
+    property string iconSource
+    property string iconGlyph
     property real iconX: 16
     property color foreground: Theme.text
     // The close button asks (closeRequested) instead of closing the window, for a window that
@@ -47,7 +49,7 @@ Item {
 
     Image {
         id: icon
-        visible: bar.labelled
+        visible: bar.labelled && bar.iconGlyph.length === 0
 
         // On whole device pixels and sampled unsmoothed, so it stays sharp
         // (see ResultRow).
@@ -58,11 +60,21 @@ Item {
         y: Math.round((bar.height - 16) / 2)
         width: pixels / dpr
         height: pixels / dpr
-        source: bar.frame.icon
+        source: bar.iconGlyph.length > 0 ? "" : (bar.iconSource.length > 0 ? bar.iconSource : bar.frame.icon)
         sourceSize.width: pixels / dpr
         sourceSize.height: pixels / dpr
         smooth: false
         asynchronous: true
+    }
+
+    Glyph {
+        id: glyphIcon
+        visible: bar.labelled && bar.iconGlyph.length > 0
+        x: bar.iconX
+        y: Math.round((bar.height - 16) / 2)
+        glyph: bar.iconGlyph
+        size: 16
+        color: bar.Window.active ? Theme.accent : bar.ink
     }
 
     Text {

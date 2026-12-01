@@ -1036,6 +1036,21 @@ public:
         }
         return gone();
     }
+    // Host-rendered native UI windows (needs "ui" permission and
+    // capabilities()["hostUi"]): open/update/close a window rendered by Win顺
+    // with its own QML controls and active theme, zero GUI SDK needed.
+    bool hasHostUi() const { return m_capabilities["hostUi"].toBool(); }
+    Json openUi(Json spec, const std::atomic_bool* canceled = nullptr) { return tool("ui_open", std::move(spec), canceled); }
+    Json updateUi(Json spec, const std::atomic_bool* canceled = nullptr) { return tool("ui_update", std::move(spec), canceled); }
+    Json closeUi(const std::string& id = "main", bool all = false, const std::atomic_bool* canceled = nullptr)
+    {
+        Json::Object args;
+        if (all)
+            args["all"] = true;
+        else
+            args["id"] = id;
+        return tool("ui_close", Json(std::move(args)), canceled);
+    }
 
 protected:
     // The plugin's answers. query() must be answered; the rest have defaults.
@@ -1054,6 +1069,10 @@ protected:
     // A shortcut of registerHotkeys() was pressed: `key` as it was given.
     // Win顺 allows the plugin a window of its own in front for it.
     virtual void hotkey(const std::string& key) { (void)key; }
+    // User interacted with a host-rendered UI window opened via openUi():
+    // `event` carries windowId, type (click|change|submit|select|activate|
+    // itemAction|tab|close), id, value, item, action, and values.
+    virtual void uiEvent(const Json& event) { (void)event; }
     // An item made withDetails() shown in the content pane or the preview
     // (GitHub #202): Json::Object {{"text", …}} or {{"file", a file in
     // dataDir()}}. Without it (nullopt): "method not found", and the pane
@@ -1234,9 +1253,11 @@ private:
             appearanceChanged();
         } else if (method == "hotkey") {
             hotkey(params["key"].toString());
+        } else if (method == "ui/event") {
+            uiEvent(params);
         } else if (method == "showSettings") {
-            showSettings();
             answer(Json::Object {});
+            showSettings();
         } else if (method == "shutdown") {
             shuttingDown();
             answer(Json::Object {});

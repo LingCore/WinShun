@@ -330,7 +330,8 @@ public:
     Q_INVOKABLE void copyDevelopmentPrompt();
     static QStringList templateKinds()
     {
-        return {QStringLiteral("powershell"), QStringLiteral("python"), QStringLiteral("python-resident"), QStringLiteral("cpp"), QStringLiteral("zero")};
+        return {QStringLiteral("powershell"), QStringLiteral("python"), QStringLiteral("python-resident"),
+            QStringLiteral("python-ui"), QStringLiteral("cpp"), QStringLiteral("zero")};
     }
     // The wording of the permission dialog (the plugin design, §3.3).
     Q_INVOKABLE QString permissionsNote() const;

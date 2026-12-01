@@ -1684,6 +1684,74 @@ std::vector<TemplateFile> templateFiles(const QString& kind, const QString& id, 
             "winshun.serve(on_query, name=\"%1\")\n"_s.arg(id)});
         files.push_back({u"README.md"_s,
             u"# %1\n\n用 Python 写的 Win顺 常驻插件：输入 `%1 文字` 看效果。需要 Python 3。\n\n- `plugin.json`：清单。\n- `main.py`：脚本。\n- `winshun.py`：SDK（随 Win顺 提供，新版本可以直接覆盖）。\n"_s.arg(name) + readmeTail});
+    } else if (kind == u"python-ui") {
+        files.push_back({u"plugin.json"_s,
+            u"{\n  \"manifest\": 1,\n  \"id\": \"%1\",\n  \"name\": {\"zh\": \"%2\", \"en\": \"%2\"},\n  \"version\": \"0.1.0\",\n"
+            "  \"description\": \"使用 Win顺 主程序界面的 Python 常驻插件（零 GUI SDK）\",\n"
+            "  \"runtime\": {\"mode\": \"resident\", \"program\": \"python\", \"script\": \"main.py\"},\n"
+            "  \"permissions\": [\"ui\"],\n"
+            "  \"settingsWindow\": true,\n"
+            "  \"commands\": [{\n    \"id\": \"main\",\n    \"keyword\": \"%2\",\n    \"title\": {\"zh\": \"%2\", \"en\": \"%2\"},\n"
+            "    \"hint\": {\"zh\": \"输入文字，Enter 打开主程序界面\", \"en\": \"Type text, Enter to open host UI\"}\n  }]\n}\n"_s.arg(id, name)});
+        files.push_back({u"main.py"_s,
+            u"# Win顺 界面插件（Python）：零 GUI 依赖，直接复用 Win顺 主程序控件与 4 套主题。\n"
+            "import winshun\n\n\n"
+            "def transform(text, mode, trim):\n"
+            "    s = text.strip() if trim else text\n"
+            "    if mode == \"upper\":\n"
+            "        return s.upper()\n"
+            "    if mode == \"lower\":\n"
+            "        return s.lower()\n"
+            "    return s[::-1]\n\n\n"
+            "def open_window(plugin, initial=\"\"):\n"
+            "    if not plugin.capabilities.get(\"hostUi\"):\n"
+            "        plugin.notify_user(\"当前 Win顺 版本不支持主程序插件界面\")\n"
+            "        return\n"
+            "    out = transform(initial, \"upper\", True)\n"
+            "    plugin.open_ui(\n"
+            "        \"%2\",\n"
+            "        [\n"
+            "            {\"type\": \"banner\", \"tone\": \"info\", \"title\": \"零依赖原生界面\",\n"
+            "             \"text\": \"此窗口由 Win顺 主程序直接渲染，自动跟随主题、深浅色与界面缩放。\"},\n"
+            "            {\"type\": \"section\", \"title\": \"转换选项\", \"children\": [\n"
+            "                {\"type\": \"input\", \"id\": \"source\", \"label\": \"输入文本\", \"value\": initial,\n"
+            "                 \"placeholder\": \"输入或粘贴任意内容…\", \"clearable\": True, \"live\": True},\n"
+            "                {\"type\": \"settingRow\", \"title\": \"转换方式\", \"control\": {\n"
+            "                    \"type\": \"choice\", \"id\": \"mode\", \"value\": \"upper\", \"options\": [\n"
+            "                        {\"value\": \"upper\", \"title\": \"转大写\"},\n"
+            "                        {\"value\": \"lower\", \"title\": \"转小写\"},\n"
+            "                        {\"value\": \"reverse\", \"title\": \"反转文字\"},\n"
+            "                    ]}},\n"
+            "                {\"type\": \"settingRow\", \"title\": \"去除首尾空白\", \"control\": {\n"
+            "                    \"type\": \"toggle\", \"id\": \"trim\", \"value\": True}},\n"
+            "            ]},\n"
+            "            {\"type\": \"code\", \"id\": \"result\", \"language\": \"结果\", \"text\": out},\n"
+            "        ],\n"
+            "        icon=\"ph:sparkle\",\n"
+            "        width=620,\n"
+            "        height=520,\n"
+            "        focus=\"source\",\n"
+            "        footer={\n"
+            "            \"text\": \"输入内容实时更新\",\n"
+            "            \"actions\": [\n"
+            "                {\"type\": \"button\", \"text\": \"复制结果\", \"icon\": \"ph:copy\", \"copyFrom\": \"result\", \"variant\": \"primary\"},\n"
+            "                {\"type\": \"button\", \"text\": \"关闭\", \"close\": True},\n"
+            "            ],\n"
+            "        },\n"
+            "    )\n\n\n"
+            "def on_query(q, plugin):\n"
+            "    return [winshun.item(\"open\", f\"打开 %2 窗口\", q.text or \"按 Enter 使用主程序界面\", icon=\"ph:app-window\", data=q.text)]\n\n\n"
+            "def on_action(a, plugin):\n"
+            "    open_window(plugin, a.text or (a.item.get(\"data\") or \"\"))\n"
+            "    return [winshun.hide()]\n\n\n"
+            "def on_ui_event(event, plugin):\n"
+            "    if event.get(\"type\") in (\"change\", \"submit\"):\n"
+            "        v = event.get(\"values\") or {}\n"
+            "        out = transform(str(v.get(\"source\", \"\")), str(v.get(\"mode\", \"upper\")), bool(v.get(\"trim\", True)))\n"
+            "        plugin.ui_patch({\"result\": {\"text\": out}})\n\n\n"
+            "winshun.serve(on_query, on_action=on_action, on_show_settings=lambda p: open_window(p), on_ui_event=on_ui_event, name=\"%1\")\n"_s.arg(id, name)});
+        files.push_back({u"README.md"_s,
+            u"# %1\n\n使用 Win顺 主程序原生界面的 Python 常驻插件：零 GUI SDK 依赖，自动适配 4 套主题与浅深色。输入 `%1 文字` 按 Enter 或点插件卡片的「设置」即可打开窗口。\n\n- `plugin.json`：清单（声明 `ui` 权限与 `settingsWindow`）。\n- `main.py`：脚本（调用 `plugin.open_ui` / `plugin.ui_patch` 并处理 `on_ui_event`）。\n- `winshun.py`：SDK（随 Win顺 提供，新版本可以直接覆盖）。\n"_s.arg(name) + readmeTail});
     } else if (kind == u"cpp") {
         files.push_back({u"plugin.json"_s, manifestText(id, name, u"用 C++ 写的常驻插件（winshun.h 单头文件 SDK）"_s, u"{\"mode\": \"resident\", \"program\": \"%1.exe\", \"sandbox\": \"strict\"}"_s.arg(name))});
         files.push_back({u"main.cpp"_s,
@@ -1746,7 +1814,7 @@ QString sdkFileFor(const QString& kind)
 {
     if (kind == u"powershell")
         return u"WinShun.psm1"_s;
-    if (kind == u"python" || kind == u"python-resident")
+    if (kind == u"python" || kind == u"python-resident" || kind == u"python-ui")
         return u"winshun.py"_s;
     if (kind == u"cpp")
         return u"winshun.h"_s;

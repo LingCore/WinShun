@@ -85,6 +85,7 @@ qt_add_executable(WinShun WIN32
     PieGeometry.cpp PieGeometry.h
     PieLabels.cpp PieLabels.h
     Phosphor.cpp Phosphor.h PhosphorAliases.h PhosphorIcons.generated.h
+    PluginUiPreview.cpp PluginUiPreview.h
     Preview.cpp Preview.h
     PreviewInteractionProbe.cpp PreviewInteractionProbe.h
     NavigationProbe.cpp NavigationProbe.h
@@ -329,6 +330,12 @@ set(qml_files
     qml/PluginGallerySection.qml
     qml/PluginGalleryEntry.qml
     qml/PluginsPreview.qml
+    qml/PluginUiWindow.qml
+    qml/PluginUiSlot.qml
+    qml/PluginUiNode.qml
+    qml/PluginUiList.qml
+    qml/PluginUiSplit.qml
+    qml/PluginUiCode.qml
     qml/BuiltinCard.qml
     qml/PasteFileCard.qml
     qml/ScreenshotConfirm.qml
@@ -431,6 +438,7 @@ qt_add_qml_module(WinShun
         PluginGallery.cpp PluginGallery.h
         PluginInstalled.h
         PluginSettings.cpp PluginSettings.h
+        PluginUiManager.cpp PluginUiManager.h
         PluginReadme.cpp PluginReadme.h
         PluginUpdates.cpp PluginUpdates.h # the installed plugins kept up to date in the background
         MovedPlugins.cpp MovedPlugins.h # the plugins that came with 0.16.0, from the library now (GitHub #138)

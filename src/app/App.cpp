@@ -52,6 +52,7 @@
 #include "Placement.h"
 #include "PluginCommands.h"
 #include "PluginSettings.h"
+#include "PluginUiManager.h"
 #include "PluginUpdates.h"
 #include "ProxyAddress.h"
 #include "SavedFile.h"
@@ -507,6 +508,10 @@ App::~App()
     // the members those tools use were gone (a crash on the way out wherever
     // aboutToQuit had not ended them first: the onboarding probe with the
     // screenshot installed). Nothing more to do where aboutToQuit did.
+    if (m_pluginUi) {
+        m_pluginUi->closeAll();
+        m_pluginUi.reset();
+    }
     if (m_pluginHost)
         m_pluginHost->shutdown(::GetSystemMetrics(SM_SHUTTINGDOWN) == 0);
     m_clipDisplay.reset();
@@ -1993,6 +1998,8 @@ void App::applyTheme()
         m_preview->setDark(dark);
     if (m_settingsWindow)
         styleWindow(m_settingsWindow, SystemTheme::backdropAvailable());
+    if (m_pluginUi)
+        m_pluginUi->restyleAll(SystemTheme::backdropAvailable(), dark);
     if (m_barWindow)
         styleWindow(m_barWindow);
     updateSearchBoxLook(); // the accent
@@ -3217,6 +3224,39 @@ void App::setUpAppTools()
             if (m_captureSurface)
                 m_captureSurface->close();
             done({QJsonObject {{u"ok"_s, true}}});
+        }});
+    // Host-rendered native UI windows (`ui_open`, `ui_update`, `ui_close`):
+    // plugins in any language get WinShun's real QML controls and all 4 themes
+    // with zero GUI SDK dependencies while staying out-of-process.
+    tools.push_back({u"ui_open"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!m_pluginUi) {
+                done(toolError(u"Host UI is not available"_s));
+                return;
+            }
+            QString error;
+            const QJsonObject result = m_pluginUi->openWindow(pluginId, dataDir, arguments, &error);
+            done(error.isEmpty() ? mcp::ToolResult {result} : toolError(error));
+        }});
+    tools.push_back({u"ui_update"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString& dataDir, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!m_pluginUi) {
+                done(toolError(u"Host UI is not available"_s));
+                return;
+            }
+            QString error;
+            const QJsonObject result = m_pluginUi->updateWindow(pluginId, dataDir, arguments, &error);
+            done(error.isEmpty() ? mcp::ToolResult {result} : toolError(error));
+        }});
+    tools.push_back({u"ui_close"_s, plugin::Permission::Ui,
+        [this](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+            if (!m_pluginUi) {
+                done(toolError(u"Host UI is not available"_s));
+                return;
+            }
+            QString error;
+            const QJsonObject result = m_pluginUi->closeWindow(pluginId, arguments, &error);
+            done(error.isEmpty() ? mcp::ToolResult {result} : toolError(error));
         }});
     m_pluginHost->setAppTools(std::move(tools));
 }
@@ -10295,10 +10335,64 @@ void App::createPluginHost()
         m_pluginCommands = std::make_unique<PluginCommands>(std::move(environment));
     }
     connect(&m_pluginHost->catalog(), &plugin::Catalog::changed, this, &App::pluginsChanged);
+    {
+        PluginUiManager::Options uiOpts;
+        uiOpts.engine = m_qml.get();
+        uiOpts.stateFile = statePath();
+        uiOpts.sendEvent = [this](const QString& id, const QJsonObject& event) {
+            if (m_pluginHost)
+                m_pluginHost->notify(id, u"ui/event"_s, event);
+        };
+        uiOpts.onUserInteraction = [this](const QString& id) {
+            if (m_pluginHost)
+                m_pluginHost->noteUserTrigger(id);
+        };
+        uiOpts.mayActivateForeground = [this](const QString& id) {
+            if (!m_pluginHost)
+                return false;
+            return m_pluginHost->userRecentlyTriggered(id)
+                || (m_pluginUi && m_pluginUi->hasVisibleWindow(id));
+        };
+        uiOpts.pluginDisplayName = [this](const QString& id) {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;
+            return e && e->manifest ? e->manifest->name.pick(m_language) : id;
+        };
+        uiOpts.pluginDefaultIcon = [this](const QString& id) -> QString {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;
+            if (!e || !e->manifest || e->manifest->icon.isEmpty())
+                return {};
+            const plugin::ui::Context ctx {e->dir, {}};
+            if (isDarkMode()) {
+                const QFileInfo fi(e->manifest->icon);
+                const QString darkRel = (fi.path() == u"." ? QString() : fi.path() + u'/')
+                    + fi.completeBaseName() + u".dark."_s + fi.suffix();
+                if (const QString darkUrl = plugin::ui::resolveSafeImage(darkRel, ctx); !darkUrl.isEmpty())
+                    return darkUrl;
+            }
+            return plugin::ui::resolveSafeImage(e->manifest->icon, ctx);
+        };
+        uiOpts.pluginIsOfficial = [this](const QString& id) {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;
+            return (e && e->source == plugin::Entry::Source::Bundled) || id.startsWith(u"winshun."_s);
+        };
+        uiOpts.pluginDir = [this](const QString& id) {
+            const plugin::Entry* e = m_pluginHost ? m_pluginHost->catalog().find(id) : nullptr;
+            return e ? e->dir : QString();
+        };
+        uiOpts.isDarkMode = [this] { return isDarkMode(); };
+        uiOpts.openUrl = [](const QString& url) { shell::openUrl(url); };
+        uiOpts.copyText = [](const QString& text) { shell::copyText(text); };
+        m_pluginUi = std::make_unique<PluginUiManager>(std::move(uiOpts), this);
+        m_pluginHost->setHasHostWindow([this](const QString& id) {
+            return m_pluginUi && m_pluginUi->hasVisibleWindow(id);
+        });
+    }
     connect(m_pluginHost.get(), &plugin::Host::stateChanged, this, [this](const QString& id) {
         if (!m_pluginHost->catalog().enabled(id)) {
             m_pluginKeyRelay->remove(id);
             setPluginHotkeyErrors(id, {});
+            if (m_pluginUi)
+                m_pluginUi->closePluginWindows(id);
         }
         // A deferred install completed later from the regular plugin page.
         if (!m_onboarding && id == u"winshun.capture" && m_settings.onboardingCapturePending
@@ -10330,6 +10424,8 @@ void App::createPluginHost()
         m_pluginKeyRelay->remove(id);
         setPluginHotkeyErrors(id, {});
         m_pluginTapActions.erase(id);
+        if (m_pluginUi)
+            m_pluginUi->closePluginWindows(id);
         if (id == kScreenshotPlugin && m_captureSurface)
             m_captureSurface->close();
         updateDoubleTapActions();
@@ -10411,6 +10507,8 @@ void App::createPluginHost()
     // Not the two seconds when Windows ends the session (Qt says aboutToQuit
     // then too): they are the seconds the index needs to be saved.
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        if (m_pluginUi)
+            m_pluginUi->closeAll();
         if (m_pluginHost)
             m_pluginHost->shutdown(::GetSystemMetrics(SM_SHUTTINGDOWN) == 0);
     });
