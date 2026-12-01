@@ -8688,10 +8688,12 @@ void App::adminTapCheck()
     f.shownThisRun = m_adminTapShownThisRun;
     f.shown = m_settings.adminTapHinted;
     const Verdict verdict = decide(f);
-    // Only a portable copy's settings install the service (the row under
-    // 索引方式); an installed one's have no button for it.
-    const bool canInstall = userIsAdministrator() && !Settings::portableFolder().isEmpty()
-        && QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
+    // Both a portable copy and an all-users installed copy with WinShunService.exe
+    // beside it offer to install the service from the row under 索引方式; only a
+    // portable copy's own service offers an in-place update from there.
+    const bool shipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
+    const bool canInstall = userIsAdministrator() && shipped
+        && (f.listener != Listener::Old || !Settings::portableFolder().isEmpty());
     const Advice advice = advise(m_settings.doubleTapAction == u"launcher" && m_hotkeyOverAdmin,
         fixFor(f.listener, canInstall));
     // Each program and verdict once a run, in the log and the journal.
@@ -8769,8 +8771,9 @@ void App::adminDialogFront(HWND dialog)
         : reach == ServiceDialogNav::Reach::OtherCopy     ? Reach::OtherCopy
                                                           : Reach::NoService;
     f.serviceInstalled = ntfs::ServiceVolumeAccess::state() != ntfs::ServiceState::NotInstalled;
-    // Only a portable copy's settings install the service (as for the double tap).
-    f.canInstall = userIsAdministrator() && !Settings::portableFolder().isEmpty()
+    // Any copy with WinShunService.exe beside it (portable or all-users install)
+    // offers the install button under 索引方式 on an administrator's account.
+    f.canInstall = userIsAdministrator()
         && QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
     f.administrator = userIsAdministrator();
     f.program = foreground::programOf(dialog);
@@ -9541,6 +9544,8 @@ void App::applyIndexAccess()
     m_serviceWhy = choice.why;
     m_serviceState = choice.state;
     const bool none = choice.access->kind() == ntfs::VolumeAccess::Kind::None;
+    if (const auto service = std::dynamic_pointer_cast<ntfs::ServiceVolumeAccess>(choice.access))
+        m_serviceVersionSeen = QString::fromStdWString(service->serviceVersion());
     m_index->setVolumeAccess(std::move(choice.access));
     m_serviceRetry.stop();
     if (m_serviceWanted) {
@@ -9734,11 +9739,11 @@ void App::refreshFolderStatuses()
         m_settingsEditor->setFolderStatuses(m_index->folderStatuses());
 }
 
-QString App::serviceProblem() const
+QString App::serviceProblem(ntfs::ServiceState state) const
 {
     // What is indexed meanwhile (GitHub #52): the chosen folders, or every disk, walked.
     const bool folders = m_foldersInEffect;
-    switch (m_serviceState) {
+    switch (state) {
     case ntfs::ServiceState::NotInstalled:
         // An account that cannot install it is not told to (GitHub #52).
         if (!userIsAdministrator())
@@ -9756,6 +9761,8 @@ QString App::serviceProblem() const
     case ntfs::ServiceState::Running:
         break;
     }
+    if (m_serviceProbing)
+        return tr("正在等索引服务启动…");
     if (m_serviceWhy.contains(u"another version") || m_serviceWhy.contains(u"run the installer again"))
         return tr("索引服务的版本和 Win顺 不配，请重新运行安装程序");
     if (m_serviceWhy.contains(u"not running"))
@@ -9770,22 +9777,40 @@ void App::refreshIndexAccess()
         return;
     SettingsEditor::IndexAccessState state;
     const ntfs::VolumeAccess::Kind kind = m_index->volumeAccessKind();
+    // Query the SCM once for both installed status and live state so the row
+    // stays accurate even in direct/walk mode or after an external change.
+    const ntfs::ServiceState scmState = ntfs::ServiceVolumeAccess::state();
+    // If the service came up externally while we were waiting on the slow retry,
+    // probe it right away (one-way transition from absent -> running).
+    if (scmState == ntfs::ServiceState::Running && m_serviceWanted && kind == ntfs::VolumeAccess::Kind::None
+        && !m_serviceProbing && serviceAbsent(m_serviceState)) {
+        m_serviceState = scmState;
+        probeService();
+    }
     state.elevated = integrity::processElevated();
     state.administrator = userIsAdministrator();
     state.portable = !Settings::portableFolder().isEmpty();
-    state.serviceInstalled = ntfs::ServiceVolumeAccess::installed();
+    state.serviceInstalled = scmState != ntfs::ServiceState::NotInstalled && scmState != ntfs::ServiceState::Unknown;
     state.serviceShipped = QFile::exists(QCoreApplication::applicationDirPath() + u"/WinShunService.exe"_s);
-    state.serviceState = QString::fromLatin1(ntfs::ServiceVolumeAccess::stateName(m_serviceState));
+    state.serviceState = QString::fromLatin1(ntfs::ServiceVolumeAccess::stateName(scmState));
     state.serviceInstallable = state.administrator;
     // An older portable copy may have registered the service from a
     // user-writable folder, where a non-administrator could replace it and run
     // as SYSTEM (a local privilege escalation). The settings offer to repair it
     // (reinstall, which now copies into a protected folder).
     state.serviceUnsafeLocation = state.serviceInstalled && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
+    state.serviceUnreachable = state.serviceInstalled && scmState == ntfs::ServiceState::Running
+        && m_serviceWanted && kind == ntfs::VolumeAccess::Kind::None && !m_serviceProbing && !m_serviceWhy.isEmpty();
     state.serviceBusy = m_serviceBusy;
     state.serviceMessage = m_serviceMessage;
     state.serviceUpdate = state.serviceInstalled && !state.serviceUnsafeLocation && serviceUpdateDue();
-    state.serviceVersion = m_serviceVersionSeen;
+    const auto activeService = kind == ntfs::VolumeAccess::Kind::Service
+        ? std::dynamic_pointer_cast<ntfs::ServiceVolumeAccess>(m_index->volumeAccess())
+        : nullptr;
+    const QString version = !m_serviceVersionSeen.isEmpty() ? m_serviceVersionSeen
+        : activeService                                     ? QString::fromStdWString(activeService->serviceVersion())
+                                                            : QString();
+    state.serviceVersion = state.serviceInstalled ? version : QString();
     switch (kind) {
     case ntfs::VolumeAccess::Kind::Direct:
         state.effective = u"direct"_s;
@@ -9793,18 +9818,13 @@ void App::refreshIndexAccess()
         break;
     case ntfs::VolumeAccess::Kind::Service: {
         state.effective = u"service"_s;
-        // The last look's: the one in use keeps the version it was made with (an updated service restarted under it).
-        const auto service = std::dynamic_pointer_cast<ntfs::ServiceVolumeAccess>(m_index->volumeAccess());
-        const QString version = !m_serviceVersionSeen.isEmpty() ? m_serviceVersionSeen
-            : service                                           ? QString::fromStdWString(service->serviceVersion())
-                                                                : QString();
         state.status = version.isEmpty() ? tr("现在：通过索引服务读取磁盘的主文件表和变更日志")
                                          : tr("现在：通过索引服务读取磁盘的主文件表和变更日志（服务版本 %1）").arg(version);
         break;
     }
     case ntfs::VolumeAccess::Kind::None:
         state.effective = u"walk"_s;
-        state.status = m_serviceWanted ? tr("现在：%1").arg(serviceProblem())
+        state.status = m_serviceWanted ? tr("现在：%1").arg(serviceProblem(scmState))
             : m_foldersInEffect        ? tr("现在：按文件夹遍历，只索引你选的文件夹")
                                        : tr("现在：按文件夹遍历，不读取主文件表");
         break;
@@ -9812,7 +9832,7 @@ void App::refreshIndexAccess()
     // 索引哪些地方 (GitHub #52): with the disks read whole, the chosen folders
     // cannot be; nor while the index service is on its way (Settings::foldersInEffect).
     const bool serviceOnItsWay
-        = kind == ntfs::VolumeAccess::Kind::None && m_serviceWanted && !serviceLongAbsent(m_serviceState);
+        = kind == ntfs::VolumeAccess::Kind::None && m_serviceWanted && !serviceLongAbsent(scmState);
     state.foldersInEffect = m_foldersInEffect;
     state.foldersPossible = kind == ntfs::VolumeAccess::Kind::None && !serviceOnItsWay;
     state.scopeStatus = m_foldersInEffect                ? tr("现在：只索引选中的文件夹")
@@ -9847,37 +9867,117 @@ void App::installIndexService(bool install)
         refreshIndexAccess();
         return;
     }
+    enum class ServiceAction { Install, Update, Repair, Enable, Start, Uninstall };
+    ServiceAction action = ServiceAction::Uninstall;
+    if (install) {
+        const ntfs::ServiceState scmState = ntfs::ServiceVolumeAccess::state();
+        const bool installed = scmState != ntfs::ServiceState::NotInstalled && scmState != ntfs::ServiceState::Unknown;
+        const bool unsafe = installed && ntfs::ServiceVolumeAccess::registeredInUnsafeLocation();
+        const bool unreachable = installed && scmState == ntfs::ServiceState::Running
+            && m_serviceWanted && m_index && m_index->volumeAccessKind() == ntfs::VolumeAccess::Kind::None
+            && !m_serviceWhy.isEmpty();
+        if (unsafe || unreachable)
+            action = ServiceAction::Repair;
+        else if (installed && scmState == ntfs::ServiceState::Disabled)
+            action = ServiceAction::Enable;
+        else if (installed && scmState == ntfs::ServiceState::Stopped)
+            action = ServiceAction::Start;
+        else if (serviceUpdateDue())
+            action = ServiceAction::Update;
+        else
+            action = ServiceAction::Install;
+    }
     m_serviceBusy = true;
-    // Over this copy's own older one, --install upgrades it in place (stops it,
-    // copies the new executable into the protected folder, starts it).
-    const bool update = install && serviceUpdateDue();
-    m_serviceMessage = update ? tr("正在更新索引服务…") : install ? tr("正在安装索引服务…") : tr("正在卸载索引服务…");
+    // Over an existing service, --install upgrades, repairs, re-enables and
+    // starts it in place (stops it, copies the executable into the protected
+    // folder if needed, sets SERVICE_AUTO_START, and starts it).
+    switch (action) {
+    case ServiceAction::Update:
+        m_serviceMessage = tr("正在更新索引服务…");
+        break;
+    case ServiceAction::Repair:
+        m_serviceMessage = tr("正在修复索引服务…");
+        break;
+    case ServiceAction::Enable:
+        m_serviceMessage = tr("正在启用并启动索引服务…");
+        break;
+    case ServiceAction::Start:
+        m_serviceMessage = tr("正在启动索引服务…");
+        break;
+    case ServiceAction::Install:
+        m_serviceMessage = tr("正在安装索引服务…");
+        break;
+    case ServiceAction::Uninstall:
+        m_serviceMessage = tr("正在卸载索引服务…");
+        break;
+    }
     refreshIndexAccess();
     // Registered from where this copy is: moved, it has to be installed again.
     // SW_HIDE: WinShunService.exe is a console binary, so hide its window and
     // surface any failure here (and in service.log) instead of flashing stderr.
+    const bool portable = !Settings::portableFolder().isEmpty();
     shell::runElevated(
         exe.toStdWString(), install ? L"--install" : L"--uninstall",
-        [this, install, update, exe](std::optional<unsigned long> code) {
+        [this, install, action, portable](std::optional<unsigned long> code) {
             QMetaObject::invokeMethod(
                 this,
-                [this, install, update, exe, code] {
+                [this, install, action, portable, code] {
                     m_serviceBusy = false;
                     if (!code) {
                         m_serviceMessage = tr("没有进行：需要管理员权限（在 UAC 里选“是”）");
                     } else if (*code != 0) {
-                        m_serviceMessage = (update ? tr("更新索引服务失败（错误 %1）")
-                                : install          ? tr("安装索引服务失败（错误 %1）")
-                                                   : tr("卸载索引服务失败（错误 %1）"))
-                                               .arg(*code);
+                        QString failure;
+                        switch (action) {
+                        case ServiceAction::Update:
+                            failure = tr("更新索引服务失败（错误 %1）");
+                            break;
+                        case ServiceAction::Repair:
+                            failure = tr("修复索引服务失败（错误 %1）");
+                            break;
+                        case ServiceAction::Enable:
+                            failure = tr("启用索引服务失败（错误 %1）");
+                            break;
+                        case ServiceAction::Start:
+                            failure = tr("启动索引服务失败（错误 %1）");
+                            break;
+                        case ServiceAction::Install:
+                            failure = tr("安装索引服务失败（错误 %1）");
+                            break;
+                        case ServiceAction::Uninstall:
+                            failure = tr("卸载索引服务失败（错误 %1）");
+                            break;
+                        }
+                        m_serviceMessage = failure.arg(*code);
                     } else if (install) {
-                        m_serviceMessage = update ? tr("索引服务已更新。")
-                                                  : tr("索引服务已安装并启动。以后换了新版本的 Win顺，会提醒你点一下更新它。");
-                        if (update)
-                            m_serviceVersionSeen.clear(); // the old one's: the next look says the new one
-                        probeService(); // taken into use as soon as it answers; the new version seen
+                        switch (action) {
+                        case ServiceAction::Update:
+                            m_serviceMessage = tr("索引服务已更新。");
+                            break;
+                        case ServiceAction::Repair:
+                            m_serviceMessage = tr("索引服务已修复并启动。");
+                            break;
+                        case ServiceAction::Enable:
+                            m_serviceMessage = tr("索引服务已启用并启动。");
+                            break;
+                        case ServiceAction::Start:
+                            m_serviceMessage = tr("索引服务已启动。");
+                            break;
+                        case ServiceAction::Install:
+                            m_serviceMessage = portable
+                                ? tr("索引服务已安装并启动。以后换了新版本的 Win顺，会提醒你点一下更新它。")
+                                : tr("索引服务已安装并启动。");
+                            break;
+                        case ServiceAction::Uninstall:
+                            break;
+                        }
+                        m_serviceVersionSeen.clear(); // re-read fresh version from the started/updated/repaired service
+                        m_serviceWhy.clear();
+                        m_serviceState = ntfs::ServiceVolumeAccess::state();
+                        if (m_serviceWanted)
+                            probeService(); // taken into use as soon as it answers; the new version seen
                     } else {
                         m_serviceMessage = tr("索引服务已卸载。");
+                        m_serviceVersionSeen.clear();
                         m_serviceState = ntfs::ServiceVolumeAccess::state();
                         if (m_index->volumeAccessKind() == ntfs::VolumeAccess::Kind::Service)
                             m_index->setVolumeAccess(std::make_shared<ntfs::NoVolumeAccess>()); // walked and watched from here on

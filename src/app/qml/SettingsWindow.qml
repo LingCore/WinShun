@@ -4693,66 +4693,197 @@ Window {
                     objectName: "indexServiceRow"
                     sub: true
 
-                    // A portable copy has no installer to register the service:
-                    // done from here, as administrator (UAC asks once).
-                    // An account that cannot install it (not an administrator's,
-                    // GitHub #52) gets the reason instead of the buttons. An
-                    // installed copy's comes with the installer; where it is not
-                    // there after all (no folder safe enough for it, GitHub
-                    // #504), in an unsafe place or older, the row is here too.
-                    shown: window.editor.isPortable || window.editor.indexServiceShipped
-                           && (!window.editor.indexServiceInstalled || window.editor.indexServiceUnsafeLocation
-                               || window.editor.indexServiceUpdatable)
-                    title: qsTr("索引服务")
-                    keywords: qsTr("便携;安装服务;更新服务;卸载服务;索引服务;没有管理员权限;装不了;portable;service").split(";")
-                    description: window.editor.indexServiceInstalled && window.editor.indexServiceUnsafeLocation
-                                 ? (window.editor.indexServiceInstallable
-                                    ? qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。点“修复”把它移到受保护的位置（需要管理员权限一次）")
-                                    : qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请让管理员打开 Win顺 的设置，点“修复”。"))
-                                 : !window.editor.indexServiceInstallable
-                                 ? (window.editor.indexServiceInstalled
-                                    ? qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表。这个账户不是管理员，不能卸载它")
-                                    : window.editor.foldersInEffect
-                                    ? qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对")
-                                    : qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 按文件夹遍历整个磁盘"))
-                                 : window.editor.indexServiceUpdatable
-                                 ? qsTr("索引服务还是 %1 版，比这份 Win顺 旧，有些功能用不上。点“更新索引服务”，Windows 会请你确认一次").arg(window.editor.indexServiceVersion)
-                                 : window.editor.indexServiceInstalled
-                                 ? qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表")
-                                 : qsTr("安装一个 Windows 服务，替普通权限的 Win顺 读取主文件表，建索引快得多；需要管理员权限一次")
-                    bodyShown: window.editor.indexServiceMessage.length > 0
+                    // Always shown under 索引方式 so every install mode sees
+                    // whether the Windows index service is installed, running,
+                    // stopped, disabled, unreachable, outdated or absent, with
+                    // one-click recovery whenever WinShunService.exe ships here
+                    // and the account is an administrator (GitHub #21, #52, #504).
+                    readonly property bool installed: window.editor.indexServiceInstalled
+                    readonly property bool shipped: window.editor.indexServiceShipped
+                    readonly property bool canManage: window.editor.indexServiceInstallable && shipped
+                    readonly property bool unsafe: installed && window.editor.indexServiceUnsafeLocation
+                    readonly property bool disabled: installed && !unsafe && window.editor.indexServiceState === "disabled"
+                    readonly property bool stopped: installed && !unsafe && window.editor.indexServiceState === "stopped"
+                    readonly property bool starting: installed && !unsafe && window.editor.indexServiceState === "starting"
+                    readonly property bool unreachable: installed && !unsafe && !disabled && !stopped && !starting
+                                                        && window.editor.indexServiceUnreachable
+                    readonly property bool updatable: installed && !unsafe && !disabled && !stopped && !starting
+                                                      && !unreachable && window.editor.indexServiceUpdatable
+                    readonly property bool healthy: installed && !unsafe && !disabled && !stopped && !starting
+                                                    && !unreachable && !updatable
+                    readonly property bool active: healthy && window.editor.indexAccessEffective === "service"
+                    readonly property string ver: window.editor.indexServiceVersion
 
-                    FlatButton {
-                        dpr: window.dpr
-                        // Install, or, when the service is in a place a non-administrator
-                        // could change, repair it (reinstall into a protected folder).
-                        visible: window.editor.indexServiceInstallable
-                                 && (!window.editor.indexServiceInstalled || window.editor.indexServiceUnsafeLocation)
-                        text: window.editor.indexServiceInstalled && window.editor.indexServiceUnsafeLocation
-                              ? qsTr("修复") : qsTr("安装索引服务…")
-                        enabled: !window.editor.indexServiceBusy
-                        onClicked: window.editor.installIndexService()
+                    readonly property string statusTone: window.editor.indexServiceBusy || starting || updatable ? "busy"
+                                                       : unsafe || disabled || stopped || unreachable ? "warn"
+                                                       : installed ? "ok"
+                                                       : "idle"
+                    readonly property string statusLabel: window.editor.indexServiceBusy ? qsTr("处理中…")
+                                                        : unsafe ? qsTr("位置不安全")
+                                                        : disabled ? qsTr("已停用")
+                                                        : stopped ? qsTr("未运行")
+                                                        : starting ? qsTr("正在启动…")
+                                                        : unreachable ? qsTr("连接异常")
+                                                        : updatable ? qsTr("有新版本")
+                                                        : installed ? qsTr("已安装 · 运行中")
+                                                        : qsTr("未安装")
+                    readonly property color statusDotColor: statusTone === "ok" ? Theme.success
+                                                          : statusTone === "warn" ? Theme.caution
+                                                          : statusTone === "busy" ? Theme.accent
+                                                          : Theme.faint
+                    readonly property color statusTextColor: statusTone === "ok" ? Theme.success
+                                                           : statusTone === "warn" ? Theme.caution
+                                                           : statusTone === "busy" ? Theme.accent
+                                                           : Theme.subtext
+
+                    readonly property string primaryActionText: !canManage ? ""
+                                                              : unsafe ? qsTr("修复")
+                                                              : disabled ? qsTr("启用并启动")
+                                                              : stopped ? qsTr("启动服务")
+                                                              : unreachable ? qsTr("修复并重启")
+                                                              : updatable ? qsTr("更新索引服务")
+                                                              : !installed ? qsTr("安装索引服务…")
+                                                              : ""
+                    readonly property bool showPrimaryAction: primaryActionText.length > 0
+                    // An installed copy's service goes with Win顺 when uninstalled.
+                    readonly property bool showUninstallAction: window.editor.isPortable && canManage
+                                                                && installed && !unsafe
+                    readonly property bool hasActionButton: showPrimaryAction || showUninstallAction
+
+                    title: qsTr("索引服务")
+                    keywords: qsTr("便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service").split(";")
+                    values: {
+                        const list = [statusLabel]
+                        if (showPrimaryAction)
+                            list.push(primaryActionText)
+                        if (showUninstallAction)
+                            list.push(qsTr("卸载索引服务"))
+                        return list
                     }
-                    FlatButton {
-                        dpr: window.dpr
-                        // This copy's own service, older than it: --install upgrades it in place.
-                        visible: window.editor.indexServiceUpdatable
-                        text: qsTr("更新索引服务")
-                        enabled: !window.editor.indexServiceBusy
-                        onClicked: window.editor.installIndexService()
+                    description: {
+                        if (unsafe) {
+                            if (canManage)
+                                return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。点“修复”把它移到受保护的位置（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请从安装该服务的 Win顺 点“修复”，或改用为所有用户安装")
+                            return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请让管理员打开 Win顺 的设置，点“修复”。")
+                        }
+                        if (disabled) {
+                            if (canManage)
+                                return qsTr("“Win顺 索引服务”已被停用（可能被优化或安全软件关闭）。点“启用并启动”恢复它（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("“Win顺 索引服务”已被停用。可在 Windows“服务”里改回自动启动并启动它")
+                            return qsTr("“Win顺 索引服务”已被停用。需要管理员重新启用它")
+                        }
+                        if (stopped) {
+                            if (canManage)
+                                return qsTr("已安装“Win顺 索引服务”，但当前未运行。点“启动服务”重新启动（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("已安装“Win顺 索引服务”，但当前未运行。可在 Windows“服务”里启动它")
+                            return qsTr("已安装“Win顺 索引服务”，但当前未运行。需要管理员启动它")
+                        }
+                        if (starting)
+                            return qsTr("“Win顺 索引服务”正在启动，就绪后自动接管磁盘索引")
+                        if (unreachable) {
+                            if (canManage)
+                                return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。点“修复并重启”重新注册并启动（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请重新运行安装程序修复")
+                            return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请让管理员修复或重装 Win顺")
+                        }
+                        if (updatable)
+                            return qsTr("索引服务还是 %1 版，比这份 Win顺 旧，有些功能用不上。点“更新索引服务”，Windows 会请你确认一次").arg(ver)
+                        if (installed) {
+                            if (!window.editor.isPortable && shipped) {
+                                if (!active)
+                                    return qsTr("已随安装版装好并运行，无需手动安装；上方选“自动”或“索引服务”时生效")
+                                return ver.length > 0
+                                    ? qsTr("已随安装版装好并运行（%1），无需手动安装；随 Win顺 卸载时一并移除").arg(ver)
+                                    : qsTr("已随安装版装好并运行，无需手动安装；随 Win顺 卸载时一并移除")
+                            }
+                            if (window.editor.isPortable && !window.editor.indexServiceInstallable)
+                                return qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表。这个账户不是管理员，不能卸载它")
+                            return qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表")
+                        }
+                        if (!window.editor.indexServiceInstallable) {
+                            return window.editor.foldersInEffect
+                                ? qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对")
+                                : qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 按文件夹遍历整个磁盘")
+                        }
+                        if (!shipped) {
+                            return window.editor.isPortable
+                                ? qsTr("当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版")
+                                : qsTr("当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”")
+                        }
+                        return qsTr("安装一个 Windows 服务，替普通权限的 Win顺 读取主文件表，建索引快得多；需要管理员权限一次")
                     }
-                    FlatButton {
-                        dpr: window.dpr
-                        // An installed copy's goes with it, when it is uninstalled.
-                        visible: window.editor.isPortable && window.editor.indexServiceInstallable
-                                 && window.editor.indexServiceInstalled && !window.editor.indexServiceUnsafeLocation
-                        text: qsTr("卸载索引服务")
-                        enabled: !window.editor.indexServiceBusy
-                        onClicked: window.editor.uninstallIndexService()
+                    bodyShown: indexServiceRow.hasActionButton || window.editor.indexServiceMessage.length > 0
+
+                    Item {
+                        id: indexServiceStatus
+                        objectName: "indexServiceStatus"
+                        readonly property string label: indexServiceRow.statusLabel
+                        readonly property string tone: indexServiceRow.statusTone
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: indexServiceRow.statusLabel.length > 0
+                        width: Theme.snapUp(serviceStatusRow.implicitWidth, window.dpr)
+                        height: Theme.snapUp(serviceStatusRow.implicitHeight, window.dpr)
+
+                        Row {
+                            id: serviceStatusRow
+                            spacing: 6
+
+                            Rectangle {
+                                y: Theme.snap((serviceStatusText.implicitHeight - height) / 2, window.dpr)
+                                width: 8
+                                height: 8
+                                radius: Theme.pillRadius(width)
+                                color: indexServiceRow.statusDotColor
+
+                                SequentialAnimation on opacity {
+                                    running: (window.editor.indexServiceBusy || indexServiceRow.starting)
+                                             && SystemTheme.animations && window.visible
+                                    loops: Animation.Infinite
+                                    alwaysRunToEnd: true
+                                    NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                                }
+                            }
+                            Text {
+                                id: serviceStatusText
+                                text: indexServiceRow.statusLabel
+                                textFormat: Text.PlainText
+                                color: indexServiceRow.statusTextColor
+                                font.pixelSize: Theme.fontCaption
+                            }
+                        }
                     }
 
                     body: [
+                        Flow {
+                            visible: indexServiceRow.hasActionButton
+                            width: parent.width
+                            spacing: 8
+
+                            FlatButton {
+                                dpr: window.dpr
+                                objectName: "indexServicePrimaryButton"
+                                visible: indexServiceRow.showPrimaryAction
+                                text: indexServiceRow.primaryActionText
+                                enabled: !window.editor.indexServiceBusy
+                                onClicked: window.editor.installIndexService()
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                objectName: "indexServiceUninstallButton"
+                                visible: indexServiceRow.showUninstallAction
+                                text: qsTr("卸载索引服务")
+                                enabled: !window.editor.indexServiceBusy
+                                onClicked: window.editor.uninstallIndexService()
+                            }
+                        },
                         Text {
+                            visible: window.editor.indexServiceMessage.length > 0
                             width: parent.width
                             text: window.editor.indexServiceMessage
                             textFormat: Text.PlainText

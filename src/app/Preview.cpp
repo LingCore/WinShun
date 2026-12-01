@@ -4148,37 +4148,209 @@ int runSettings(const QStringList& args)
         return finish(window, saved);
     }
 
-    // --service-blocked: 搜索范围 › 磁盘 for an installed copy (#504).
+    // --service-blocked: 搜索范围 › 磁盘 索引服务 row across install modes & states (#504).
     if (args.contains(u"--service-blocked"_s)) {
+        bool passed = true;
         bool saved = true;
+        const auto check = [&](bool condition, const QString& message) {
+            passed = passed && condition;
+            if (!condition)
+                qWarning().noquote() << u"service-row:"_s << message;
+        };
+        const auto trRow = [](const char* text) { return QCoreApplication::translate("SettingsWindow", text); };
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 560) : QSize(920, 720));
         QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
         settle(window, 3);
-        // An installed copy (#504): its service not there after all, the row
-        // is there to install it; there and running, the installer's, it is
-        // not. An install for one user ships no service: nothing to install
-        // from here.
-        const auto rowShown = [&](bool installed, bool shipped) {
-            SettingsEditor::IndexAccessState state;
-            state.effective = u"walk"_s;
-            state.administrator = state.serviceInstallable = true;
-            state.serviceShipped = shipped;
-            state.serviceInstalled = installed;
-            state.serviceState = installed ? u"running"_s : u"not_installed"_s;
-            editor->setIndexAccessState(state);
-            settle(window, 2);
-            const QObject* row = partOf(window, u"scope"_s, "indexServiceRow");
-            return row && row->property("shown").toBool();
+        const auto scrollBottom = [&] {
+            flick->setProperty("contentY",
+                std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
+            settle(window, 3);
         };
-        const bool missing = rowShown(false, true);
-        saved = saveGrab(window, out.filePath(u"service-installed-missing.png"_s)) && saved;
-        const bool running = rowShown(true, true);
-        const bool perUser = rowShown(false, false);
-        say(u"installed copy: service row shown when missing %1, when running %2, with no service shipped %3"_s
-                .arg(missing).arg(running).arg(perUser));
-        if (!missing || running || perUser)
-            qWarning("preview: the index service row is wrong for an installed copy");
-        return finish(window, saved && missing && !running && !perUser);
+        struct Expect {
+            QString tone;
+            QString statusLabel;
+            QString primaryText; // empty = hidden
+            bool uninstallVisible = false;
+            bool buttonsEnabled = true;
+            QString descriptionMustContain;
+        };
+        const auto verifyState = [&](const QString& tag, const SettingsEditor::IndexAccessState& state,
+                                     const Expect& expect, const QString& screenshot = {}) {
+            editor->setIndexAccessState(state);
+            settle(window, 3);
+            scrollBottom();
+            auto* row = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "indexServiceRow"));
+            check(row != nullptr, tag + u": indexServiceRow missing"_s);
+            if (!row)
+                return;
+            check(row->property("shown").toBool() && row->isVisible(), tag + u": row should be visible"_s);
+            auto* status = visualNamed(row, u"indexServiceStatus"_s);
+            auto* primary = visualNamed(row, u"indexServicePrimaryButton"_s);
+            auto* uninstall = visualNamed(row, u"indexServiceUninstallButton"_s);
+            check(status && status->isVisible(), tag + u": status indicator should be visible"_s);
+            if (status) {
+                check(status->property("tone").toString() == expect.tone,
+                    u"%1: status tone expected %2, got %3"_s.arg(tag, expect.tone, status->property("tone").toString()));
+                check(status->property("label").toString() == expect.statusLabel,
+                    u"%1: status label expected '%2', got '%3'"_s.arg(
+                        tag, expect.statusLabel, status->property("label").toString()));
+            }
+            const bool wantPrimary = !expect.primaryText.isEmpty();
+            check(primary && primary->isVisible() == wantPrimary,
+                u"%1: primary button visibility mismatch (want %2)"_s.arg(tag).arg(wantPrimary));
+            if (primary && wantPrimary) {
+                check(primary->property("text").toString() == expect.primaryText,
+                    u"%1: primary button text expected '%2', got '%3'"_s.arg(
+                        tag, expect.primaryText, primary->property("text").toString()));
+                check(primary->isEnabled() == expect.buttonsEnabled,
+                    u"%1: primary button enabled mismatch"_s.arg(tag));
+            }
+            check(uninstall && uninstall->isVisible() == expect.uninstallVisible,
+                u"%1: uninstall button visibility mismatch (want %2)"_s.arg(tag).arg(expect.uninstallVisible));
+            if (uninstall && expect.uninstallVisible)
+                check(uninstall->isEnabled() == expect.buttonsEnabled,
+                    u"%1: uninstall button enabled mismatch"_s.arg(tag));
+            if (!expect.descriptionMustContain.isEmpty()) {
+                const QString desc = row->property("description").toString();
+                check(desc.contains(expect.descriptionMustContain),
+                    u"%1: description '%2' did not contain '%3'"_s.arg(tag, desc, expect.descriptionMustContain));
+            }
+            // Geometry check: visible trailing items must stay within row bounds and not overlap.
+            QList<QQuickItem*> trailing;
+            for (QQuickItem* item : {status, primary, uninstall}) {
+                if (item && item->isVisible())
+                    trailing.push_back(item);
+            }
+            const QRectF rowBox(0, 0, row->width(), row->height());
+            QList<QRectF> boxes;
+            for (QQuickItem* item : trailing) {
+                const QPointF topLeft = item->mapToItem(row, QPointF(0, 0));
+                const QRectF box(topLeft, QSizeF(item->width(), item->height()));
+                check(box.left() >= -1.0 && box.right() <= rowBox.right() + 1.0
+                        && box.top() >= -1.0 && box.bottom() <= rowBox.bottom() + 1.0,
+                    u"%1: %2 out of row bounds (%3,%4 %5x%6 vs %7x%8)"_s
+                        .arg(tag, item->objectName())
+                        .arg(box.left()).arg(box.top()).arg(box.width()).arg(box.height())
+                        .arg(rowBox.width()).arg(rowBox.height()));
+                for (const QRectF& prev : boxes)
+                    check(!prev.intersects(box.adjusted(0.5, 0.5, -0.5, -0.5)),
+                        u"%1: %2 overlaps another control"_s.arg(tag, item->objectName()));
+                boxes.push_back(box);
+            }
+            if (!screenshot.isEmpty())
+                saved = saveGrab(window, out.filePath(screenshot)) && saved;
+        };
+
+        auto baseState = [](bool portable, bool shipped, bool installed, const QString& svcState) {
+            SettingsEditor::IndexAccessState s;
+            s.administrator = s.serviceInstallable = true;
+            s.portable = portable;
+            s.serviceShipped = shipped;
+            s.serviceInstalled = installed;
+            s.serviceState = svcState;
+            s.effective = installed && svcState == u"running"_s ? u"service"_s : u"walk"_s;
+            s.status = installed && svcState == u"running"_s
+                ? QCoreApplication::translate("ws::App", "现在：通过索引服务读取磁盘的主文件表和变更日志（服务版本 %1）").arg(u"0.59.0"_s)
+                : QCoreApplication::translate("ws::App", "现在：按文件夹遍历，不读取主文件表");
+            if (installed && svcState == u"running"_s)
+                s.serviceVersion = u"0.59.0"_s;
+            return s;
+        };
+
+        // 1. All-users installed copy, service installed and running (auto mode).
+        verifyState(u"installed-running"_s, baseState(false, true, true, u"running"_s),
+            {u"ok"_s, trRow("已安装 · 运行中"), {}, false, true, u"0.59.0"_s},
+            u"service-installed-running.png"_s);
+
+        // 2. All-users installed copy, service running while indexAccess is walk.
+        {
+            auto s = baseState(false, true, true, u"running"_s);
+            s.effective = u"walk"_s;
+            s.serviceVersion.clear();
+            verifyState(u"installed-running-walk"_s, s,
+                {u"ok"_s, trRow("已安装 · 运行中"), {}, false, true,
+                    trRow("已随安装版装好并运行，无需手动安装；上方选“自动”或“索引服务”时生效")});
+        }
+
+        // 3. All-users installed copy, service missing (#504): one-click install.
+        verifyState(u"installed-missing"_s, baseState(false, true, false, u"not_installed"_s),
+            {u"idle"_s, trRow("未安装"), trRow("安装索引服务…"), false, true, {}},
+            u"service-installed-missing.png"_s);
+
+        // 4. All-users installed copy, service disabled: one-click enable & start.
+        verifyState(u"installed-disabled"_s, baseState(false, true, true, u"disabled"_s),
+            {u"warn"_s, trRow("已停用"), trRow("启用并启动"), false, true, {}},
+            u"service-installed-disabled.png"_s);
+
+        // 5. All-users installed copy, service stopped: one-click start.
+        verifyState(u"installed-stopped"_s, baseState(false, true, true, u"stopped"_s),
+            {u"warn"_s, trRow("未运行"), trRow("启动服务"), false, true, {}});
+
+        // 6. All-users installed copy, service starting: calm progress status.
+        verifyState(u"installed-starting"_s, baseState(false, true, true, u"starting"_s),
+            {u"busy"_s, trRow("正在启动…"), {}, false, true, {}});
+
+        // 7. All-users installed copy, service running but unreachable / version mismatch.
+        {
+            auto s = baseState(false, true, true, u"running"_s);
+            s.effective = u"walk"_s;
+            s.serviceUnreachable = true;
+            verifyState(u"installed-unreachable"_s, s,
+                {u"warn"_s, trRow("连接异常"), trRow("修复并重启"), false, true, {}});
+        }
+
+        // 8. Per-user installed copy (no WinShunService.exe): clear explanation, no button.
+        verifyState(u"per-user"_s, baseState(false, false, false, u"not_installed"_s),
+            {u"idle"_s, trRow("未安装"), {}, false, true,
+                trRow("当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”")},
+            u"service-per-user.png"_s);
+
+        // 9. Portable copy, service installed and running: status + uninstall button.
+        verifyState(u"portable-running"_s, baseState(true, true, true, u"running"_s),
+            {u"ok"_s, trRow("已安装 · 运行中"), {}, true, true, {}},
+            u"service-portable-running.png"_s);
+
+        // 10. Portable copy, service stopped: both start and uninstall buttons.
+        verifyState(u"portable-stopped"_s, baseState(true, true, true, u"stopped"_s),
+            {u"warn"_s, trRow("未运行"), trRow("启动服务"), true, true, {}},
+            u"service-portable-stopped.png"_s);
+
+        // 11. Portable copy, unsafe location: repair button only (no uninstall).
+        {
+            auto s = baseState(true, true, true, u"running"_s);
+            s.serviceUnsafeLocation = true;
+            verifyState(u"portable-unsafe"_s, s,
+                {u"warn"_s, trRow("位置不安全"), trRow("修复"), false, true, {}});
+        }
+
+        // 12. Standard (non-administrator) account, not installed: no buttons.
+        {
+            auto s = baseState(false, false, false, u"not_installed"_s);
+            s.administrator = s.serviceInstallable = false;
+            verifyState(u"non-admin"_s, s,
+                {u"idle"_s, trRow("未安装"), {}, false, true, {}});
+        }
+
+        // 13. Busy state: status switches to Working and buttons disable.
+        {
+            auto s = baseState(true, true, true, u"stopped"_s);
+            s.serviceBusy = true;
+            s.serviceMessage = QCoreApplication::translate("ws::App", "正在启动索引服务…");
+            verifyState(u"busy"_s, s,
+                {u"busy"_s, trRow("处理中…"), trRow("启动服务"), true, false, {}});
+        }
+
+        // 14. Settings search finds indexServiceRow even on an installed running copy.
+        editor->setIndexAccessState(baseState(false, true, true, u"running"_s));
+        settle(window, 2);
+        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, QVariant(u"scope"_s)),
+            Q_ARG(QVariant, QVariant(2)), Q_ARG(QVariant, QVariant(trRow("索引服务"))));
+        settle(window, 4);
+        auto* rowAfterSearch = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "indexServiceRow"));
+        check(rowAfterSearch && rowAfterSearch->isVisible(), u"search for 索引服务 did not keep row visible"_s);
+
+        say(u"index service row states verified: passed=%1"_s.arg(passed));
+        return finish(window, saved && passed);
     }
 
     if (args.contains(u"--file-types"_s)) {

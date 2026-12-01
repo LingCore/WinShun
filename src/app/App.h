@@ -602,8 +602,8 @@ private:
     void probeService(); // on a thread of its own; serviceProbed() on the GUI thread
     void serviceProbed(std::shared_ptr<ntfs::ServiceVolumeAccess> service, bool reached, ntfs::ServiceState state);
     void refreshIndexAccess(); // shown in the settings window
-    QString serviceProblem() const; // why the index service is not in use and what happens instead, a sentence for the user
-    void installIndexService(bool install); // WinShunService.exe --install / --uninstall, elevated (a portable copy)
+    QString serviceProblem(ntfs::ServiceState state) const; // why the index service is not in use and what happens instead, a sentence for the user
+    void installIndexService(bool install); // WinShunService.exe --install / --uninstall, elevated
     // A portable copy's own service older than it (ServiceUpdate.h, GitHub
     // #243): offered in the settings row, and said once a version.
     bool serviceUpdateDue() const;

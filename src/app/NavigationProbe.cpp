@@ -1129,7 +1129,8 @@ bool checkOptimizationSettings(QQuickWindow* window, SettingsEditor* editor, con
     settle(window);
     check(section->property("installedShown").toInt() == all && !filter->isVisible(), u"the filter cleared restores the list"_s);
     SettingsEditor::IndexAccessState access;
-    access.administrator = access.portable = access.serviceInstalled = access.serviceInstallable = true;
+    access.administrator = access.portable = access.serviceInstalled = access.serviceShipped = access.serviceInstallable = true;
+    access.serviceState = u"running"_s;
     editor->setIndexAccessState(access);
     editor->setIndexAccess(u"direct"_s);
     QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"scope"_s), Q_ARG(QVariant, 2), // 搜索范围 › 磁盘

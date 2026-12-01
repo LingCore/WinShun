@@ -162,6 +162,13 @@ add_test(NAME tst_appvisibility COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/app-visibility" --app-visibility --renderer d3d11)
 set_tests_properties(tst_appvisibility PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+add_test(NAME tst_settingsindexservice COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-index-service" --service-blocked --renderer d3d11)
+add_test(NAME tst_settingsindexservice_scaled COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-index-service-scaled" --service-blocked
+    --renderer d3d11 --scale 1.75 --dark --english --compact)
+set_tests_properties(tst_settingsindexservice tst_settingsindexservice_scaled PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 add_test(NAME tst_favoriteslocations COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/favorite-system-locations" --favorite-system-locations --renderer d3d11)
 add_test(NAME tst_favoriteslocations_scaled COMMAND $<TARGET_FILE:WinShun>

@@ -8202,8 +8202,120 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Restart as administrator</translation>
     </message>
     <message>
-        <source>便携;安装服务;更新服务;卸载服务;索引服务;没有管理员权限;装不了;portable;service</source>
-        <translation>portable;install service;update service;uninstall service;index service;no administrator rights;cannot install</translation>
+        <source>便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service</source>
+        <translation>portable;install service;update service;uninstall service;index service;start service;disabled;repair;service status;running;for me only;no administrator rights;cannot install</translation>
+    </message>
+    <message>
+        <source>处理中…</source>
+        <translation>Working…</translation>
+    </message>
+    <message>
+        <source>位置不安全</source>
+        <translation>Unsafe location</translation>
+    </message>
+    <message>
+        <source>已停用</source>
+        <translation>Disabled</translation>
+    </message>
+    <message>
+        <source>未运行</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>正在启动…</source>
+        <translation>Starting…</translation>
+    </message>
+    <message>
+        <source>连接异常</source>
+        <translation>Connection issue</translation>
+    </message>
+    <message>
+        <source>有新版本</source>
+        <translation>Update available</translation>
+    </message>
+    <message>
+        <source>已安装 · 运行中</source>
+        <translation>Installed · Running</translation>
+    </message>
+    <message>
+        <source>未安装</source>
+        <translation>Not installed</translation>
+    </message>
+    <message>
+        <source>启用并启动</source>
+        <translation>Enable &amp; start</translation>
+    </message>
+    <message>
+        <source>启动服务</source>
+        <translation>Start service</translation>
+    </message>
+    <message>
+        <source>修复并重启</source>
+        <translation>Repair &amp; restart</translation>
+    </message>
+    <message>
+        <source>索引服务装在一个别的程序能改动的位置，有安全风险。请从安装该服务的 Win顺 点“修复”，或改用为所有用户安装</source>
+        <translation>The index service is installed in a folder another program could change, which is a security risk. Click Repair from the copy of WinShun that installed it, or switch to an all-users install</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”已被停用（可能被优化或安全软件关闭）。点“启用并启动”恢复它（需要管理员权限一次）</source>
+        <translation>The &quot;WinShun Index Service&quot; is disabled (often turned off by optimizer or security software). Click Enable &amp; start to restore it (asks for administrator rights once)</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”已被停用。可在 Windows“服务”里改回自动启动并启动它</source>
+        <translation>The &quot;WinShun Index Service&quot; is disabled. Set it back to Automatic and start it in Windows Services</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”已被停用。需要管理员重新启用它</source>
+        <translation>The &quot;WinShun Index Service&quot; is disabled. An administrator is needed to re-enable it</translation>
+    </message>
+    <message>
+        <source>已安装“Win顺 索引服务”，但当前未运行。点“启动服务”重新启动（需要管理员权限一次）</source>
+        <translation>The &quot;WinShun Index Service&quot; is installed but not running. Click Start service to start it again (asks for administrator rights once)</translation>
+    </message>
+    <message>
+        <source>已安装“Win顺 索引服务”，但当前未运行。可在 Windows“服务”里启动它</source>
+        <translation>The &quot;WinShun Index Service&quot; is installed but not running. You can start it in Windows Services</translation>
+    </message>
+    <message>
+        <source>已安装“Win顺 索引服务”，但当前未运行。需要管理员启动它</source>
+        <translation>The &quot;WinShun Index Service&quot; is installed but not running. An administrator is needed to start it</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”正在启动，就绪后自动接管磁盘索引</source>
+        <translation>The &quot;WinShun Index Service&quot; is starting and will take over disk indexing once ready</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”正在运行，但无法连接或版本不匹配。点“修复并重启”重新注册并启动（需要管理员权限一次）</source>
+        <translation>The &quot;WinShun Index Service&quot; is running, but cannot be reached or its version does not match. Click Repair &amp; restart to re-register and start it (asks for administrator rights once)</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请重新运行安装程序修复</source>
+        <translation>The &quot;WinShun Index Service&quot; is running, but cannot be reached or its version does not match. Run the installer again to repair it</translation>
+    </message>
+    <message>
+        <source>“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请让管理员修复或重装 Win顺</source>
+        <translation>The &quot;WinShun Index Service&quot; is running, but cannot be reached or its version does not match. Ask an administrator to repair or reinstall WinShun</translation>
+    </message>
+    <message>
+        <source>已随安装版装好并运行，无需手动安装；上方选“自动”或“索引服务”时生效</source>
+        <translation>Installed and running with WinShun; no manual setup needed. Used when Index access above is Auto or Index service</translation>
+    </message>
+    <message>
+        <source>已随安装版装好并运行（%1），无需手动安装；随 Win顺 卸载时一并移除</source>
+        <translation>Installed and running with WinShun (%1); no manual setup needed. Removed automatically when WinShun is uninstalled</translation>
+    </message>
+    <message>
+        <source>已随安装版装好并运行，无需手动安装；随 Win顺 卸载时一并移除</source>
+        <translation>Installed and running with WinShun; no manual setup needed. Removed automatically when WinShun is uninstalled</translation>
+    </message>
+    <message>
+        <source>当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版</source>
+        <translation>WinShunService.exe is missing from this folder, so the index service cannot be installed. Extract the full portable archive again</translation>
+    </message>
+    <message>
+        <source>当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”</source>
+        <translation>Installed for you only, without the index service. For fast whole-disk indexing, uninstall this copy first, then run Setup again and choose Install for all users</translation>
     </message>
     <message>
         <source>已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表</source>
@@ -12756,6 +12868,18 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Updating the index service…</translation>
     </message>
     <message>
+        <source>正在修复索引服务…</source>
+        <translation>Repairing the index service…</translation>
+    </message>
+    <message>
+        <source>正在启用并启动索引服务…</source>
+        <translation>Enabling and starting the index service…</translation>
+    </message>
+    <message>
+        <source>正在启动索引服务…</source>
+        <translation>Starting the index service…</translation>
+    </message>
+    <message>
         <source>正在卸载索引服务…</source>
         <translation>Uninstalling the index service…</translation>
     </message>
@@ -12772,8 +12896,36 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Updating the index service failed (error %1)</translation>
     </message>
     <message>
+        <source>修复索引服务失败（错误 %1）</source>
+        <translation>Repairing the index service failed (error %1)</translation>
+    </message>
+    <message>
+        <source>启用索引服务失败（错误 %1）</source>
+        <translation>Enabling the index service failed (error %1)</translation>
+    </message>
+    <message>
+        <source>启动索引服务失败（错误 %1）</source>
+        <translation>Starting the index service failed (error %1)</translation>
+    </message>
+    <message>
         <source>卸载索引服务失败（错误 %1）</source>
         <translation>Uninstalling the index service failed (error %1)</translation>
+    </message>
+    <message>
+        <source>索引服务已安装并启动。</source>
+        <translation>The index service is installed and running.</translation>
+    </message>
+    <message>
+        <source>索引服务已修复并启动。</source>
+        <translation>The index service has been repaired and started.</translation>
+    </message>
+    <message>
+        <source>索引服务已启用并启动。</source>
+        <translation>The index service has been enabled and started.</translation>
+    </message>
+    <message>
+        <source>索引服务已启动。</source>
+        <translation>The index service has been started.</translation>
     </message>
     <message>
         <source>索引服务已安装并启动。以后换了新版本的 Win顺，会提醒你点一下更新它。</source>
