@@ -1437,8 +1437,11 @@ quint64 SearchEngine::submit(Request request)
     const Lane lane = laneOf(request);
     leaveBehind(now);
     m_latest.store(id);
-    if (lane == Lane::Names && request.nameSet == NameSet::Shown)
+    if ((lane == Lane::Names && request.nameSet == NameSet::Shown)
+        || (lane == Lane::Scans && request.scope == Scope::Content && !request.contentIndexedOnly
+            && request.contentSet == ContentSet::Listed)) {
         m_latestNames.store(id);
+    }
     for (std::optional<Job>& pending : m_pending)
         pending.reset(); // one waiting on the other lane is old now too
     m_pending[static_cast<std::size_t>(lane)] = Job {id, std::move(request), now};
@@ -3404,6 +3407,12 @@ void SearchEngine::runContentSearch(const Job& job)
         }
     }
     flush(true);
+    if (!request.contentIndexedOnly && request.contentSet == ContentSet::Listed && !isStale(job.id)
+        && found.load() < request.maxContentResults) {
+        std::lock_guard lock(m_mutex);
+        m_drivesFor = job.id;
+        m_cv.notify_all();
+    }
     enter("giving its memory back");
     candidates = decltype(candidates)(); // free them before compacting (`= {}` keeps the capacity)
     ::HeapCompact(::GetProcessHeap(), 0); // return the scan's scratch memory to the OS

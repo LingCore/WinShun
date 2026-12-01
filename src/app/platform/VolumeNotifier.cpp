@@ -12,7 +12,13 @@ namespace ws {
 VolumeNotifier::VolumeNotifier(HWND window, Callbacks callbacks)
     : m_window(window)
     , m_callbacks(std::move(callbacks))
+    , m_lastDriveMask(currentDriveMask())
 {
+}
+
+DWORD VolumeNotifier::currentDriveMask() const
+{
+    return m_callbacks.driveMask ? m_callbacks.driveMask() : ::GetLogicalDrives();
 }
 
 VolumeNotifier::~VolumeNotifier()
@@ -95,8 +101,22 @@ LRESULT VolumeNotifier::handle(WPARAM event, LPARAM data)
     const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(data);
     if ((event == DBT_DEVICEARRIVAL || event == DBT_DEVICEREMOVECOMPLETE) && header
         && header->dbch_devicetype == DBT_DEVTYP_VOLUME) {
+        m_lastDriveMask = currentDriveMask();
         if (m_callbacks.volumesChanged)
             m_callbacks.volumesChanged(); // a drive letter came or went
+        return TRUE;
+    }
+    if (event == DBT_DEVNODES_CHANGED) {
+        // Some volumes (e.g. secondary partitions on Windows To Go disks,
+        // BitLocker auto-unlock, or VHD mounts) finish mounting via PnP without
+        // sending DBT_DEVTYP_VOLUME. Checking the drive-letter bitmask costs no
+        // disk I/O and catches silent drive arrivals or removals immediately.
+        const DWORD mask = currentDriveMask();
+        if (mask != m_lastDriveMask) {
+            m_lastDriveMask = mask;
+            if (m_callbacks.volumesChanged)
+                m_callbacks.volumesChanged();
+        }
         return TRUE;
     }
     if (!header || header->dbch_devicetype != DBT_DEVTYP_HANDLE)
@@ -130,6 +150,7 @@ LRESULT VolumeNotifier::handle(WPARAM event, LPARAM data)
     case DBT_DEVICEREMOVECOMPLETE:
         unwatch(v);
         m_volumes.erase(it);
+        m_lastDriveMask = currentDriveMask();
         if (m_callbacks.released)
             m_callbacks.released(root);
         if (m_callbacks.volumesChanged)

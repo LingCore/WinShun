@@ -408,9 +408,10 @@ private:
     std::optional<quint64> m_drivesFor;
     quint64 m_counter = 0;
     std::atomic<quint64> m_latest {0};
-    // The newest name search (0: cancelled since). Its drives are told even
-    // after the content scan that follows it in 全部, as the launcher keeps
-    // them for the names' request.
+    // The newest search whose unindexed drives may be reported (0: cancelled
+    // since): a Shown name search, or an explicit Content-tab scan (never the
+    // automatic contentIndexedOnly follow-up in 全部, so 全部 keeps its name
+    // search's drives).
     std::atomic<quint64> m_latestNames {0};
     // For the log, how long a content scan left behind took to stop: the one
     // running (0: none; under m_mutex), and when the request came that left

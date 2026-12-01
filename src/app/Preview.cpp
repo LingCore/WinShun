@@ -72,6 +72,7 @@
 #include "platform/WindowEffects.h"
 #include "platform/Foreground.h"
 #include "platform/MessageWindow.h"
+#include "platform/VolumeNotifier.h"
 #include "platform/OcrFiles.h"
 #include "platform/OcrPackage.h"
 #include "miniz.h"
@@ -143,6 +144,7 @@
 #include <thread>
 
 #include <windows.h>
+#include <dbt.h>
 #include <psapi.h>
 #include <winioctl.h>
 #include <tlhelp32.h>
@@ -15613,6 +15615,52 @@ bool checkUnindexedDrives(QQmlEngine* qml, const QDir& output)
     check(u"walk_screenshot"_s, saveGrab(window, output.filePath(u"unindexed-drive-walking.png"_s)));
     launcher.stopLeftOut();
     check(u"walk_stopped"_s, waitFor([&] { return !launcher.busy(); }, 5000));
+
+    // 7. Content scope empty search also surfaces unindexed local disks (e.g.
+    // D: missing at boot), pointing to 搜索范围… without a name-only walk button.
+    launcher.setContentOptions(true, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    launcher.setScope(Launcher::Content);
+    launcher.setExcludedFolders({}, {}, false, QStringList {});
+    check(u"content_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    const QString expectedContentDisk = u"%1 盘没收录"_s.arg(disk.left(1));
+    const auto findContentDiskHint = [&]() -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"text"_s).toString() == expectedContentDisk)
+                return m;
+        }
+        return {};
+    };
+    check(u"content_disk_named"_s, waitFor([&] { return !findContentDiskHint().isEmpty(); }, 5000));
+    const QVariantMap contentHint = findContentDiskHint();
+    report.insert(u"content_disk_hint"_s, QJsonObject::fromVariantMap(contentHint));
+    check(u"content_disk_to_settings"_s, contentHint.value(u"kind"_s).toString() == u"scope-settings"_s
+        && contentHint.value(u"action"_s).toString() == u"搜索范围…"_s
+        && contentHint.value(u"kind2"_s).toString().isEmpty());
+    check(u"content_disk_in_empty_state"_s, waitFor([&] {
+        const QVariantList shown = window->property("emptyShownHints").toList();
+        return std::ranges::any_of(shown, [&](const QVariant& h) {
+            return h.toMap().value(u"text"_s).toString() == expectedContentDisk;
+        });
+    }, 3000));
+
+    // 8. VolumeNotifier catches silent drive arrivals via DBT_DEVNODES_CHANGED
+    // when GetLogicalDrives() changes, and ignores unrelated PnP events.
+    {
+        DWORD fakeMask = 1u << 2; // C: only
+        int changes = 0;
+        VolumeNotifier::Callbacks cb;
+        cb.volumesChanged = [&] { ++changes; };
+        cb.driveMask = [&] { return fakeMask; };
+        VolumeNotifier notifier(nullptr, std::move(cb));
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_unchanged_ignored"_s, changes == 0);
+        fakeMask |= (1u << 3); // D: mounts without DBT_DEVTYP_VOLUME
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_arrival_detected"_s, changes == 1);
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_repeat_ignored"_s, changes == 1);
+    }
 
     window->hide();
     index.shutdown();

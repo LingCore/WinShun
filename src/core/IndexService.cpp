@@ -1769,6 +1769,37 @@ void IndexService::run(std::stop_token stop, Pass pass)
                     }
                 }
             }
+            // Boot-time recovery: a local volume present in the saved snapshot
+            // may not have received its drive letter or finished mounting yet
+            // when WinShun autostarts at logon (e.g. a secondary partition on a
+            // Windows To Go USB drive). Track it for bounded background probing
+            // even if it was absent from GetLogicalDrives() during this pass.
+            bool addedMissing = false;
+            for (const VolumeInfo& saved : contents->volumes) {
+                if (saved.root.size() != 2 || saved.root[1] != L':')
+                    continue;
+                if (!volumeSelected(saved.root, m_options.selectedDrives)
+                    || crawler->isExcludedDir(saved.root, saved.root) || contains(suspended, saved.root))
+                    continue;
+                const bool present = std::any_of(volumes.begin(), volumes.end(),
+                    [&](const VolumeInfo& v) { return win32::equalsIgnoreCase(v.root, saved.root); });
+                const bool alreadyUnready = std::any_of(unready.begin(), unready.end(),
+                    [&](const UnreadyVolume& u) { return win32::equalsIgnoreCase(u.root, saved.root); });
+                if (present || alreadyUnready)
+                    continue;
+                const bool hasLetter = driveLetterExists(saved.root);
+                if (hasLetter && !(m_options.includeRemovable || listedForScope) && isExternalVolume(saved.root)
+                    && volumeReadyNow(saved.root))
+                    continue; // present and ready external drive now excluded by settings
+                unready.push_back({saved.root,
+                    hasLetter ? static_cast<unsigned long>(ERROR_NOT_READY)
+                              : static_cast<unsigned long>(ERROR_PATH_NOT_FOUND)});
+                addedMissing = true;
+            }
+            if (addedMissing) {
+                std::sort(unready.begin(), unready.end(),
+                    [](const UnreadyVolume& a, const UnreadyVolume& b) { return a.root < b.root; });
+            }
             // Drives that are gone (or hold another disk now) leave the snapshot.
             FileIndex& loaded = *contents->index;
             m_content->restore(contents->attachment, loaded.slotCount());

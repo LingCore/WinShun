@@ -1620,6 +1620,34 @@ QVariantList Launcher::leftOutHints() const
         }
         if (m_scope == Content && m_leftOut.remote > 0)
             add(kRemoteHint, tr("网络位置上还有 %Ln 个文件没建内容索引", nullptr, m_leftOut.remote), tr("设置…"));
+        // Nothing found in 内容 either: still tell the user when a local disk
+        // (or external drive) is not in the index, rather than only saying no
+        // document matched (no 这次也搜它 here: drive walks only match names).
+        if (m_scope == Content && noLocalResults && m_queryError.isEmpty() && !searchesOneFolder()
+            && m_contentFolder.isEmpty()
+            && std::ranges::none_of(m_contentScope.places,
+                [](const ContentScope::Place& p) { return p.status != ContentScope::Status::Words; })) {
+            for (const LeftOutDrive& drive : m_drives) {
+                if (!drive.removable) {
+                    const QString text = tr("%1 盘没收录", "a disk of this computer, as D").arg(drive.root.left(1));
+                    const std::wstring root = drive.root.toStdWString();
+                    const bool excluded = m_excludedCrawler && m_excludedCrawler->isExcludedDir(root, root);
+                    const bool unchecked = m_selectedDrives && !m_selectedDrives->contains(drive.root, Qt::CaseInsensitive);
+                    const bool addable = !excluded && !unchecked && m_foldersOnly;
+                    const QString kind2 = excluded ? QString(kExcludedSettingsHint)
+                        : addable                  ? kAddFolderHint + drive.root + u'\\'
+                                                   : QString(kScopeSettingsHint);
+                    const QString action2 = excluded ? tr("排除设置…") : addable ? tr("加入索引") : tr("搜索范围…");
+                    if (!m_hintsTaken.contains(kind2))
+                        add(kind2, text, action2);
+                } else {
+                    const QString text = drive.label.isEmpty()
+                        ? tr("U 盘 %1 没收录").arg(drive.root)
+                        : tr("U 盘 %1（%2）没收录").arg(drive.root, drive.label);
+                    add(kScopeSettingsHint, text, tr("搜索范围…"));
+                }
+            }
+        }
     }
     if (m_scope != Content && !m_moreNames && !onlyTypingFolder) {
         for (const LeftOutDrive& drive : m_drives) {
@@ -4165,7 +4193,8 @@ void Launcher::onContentLeftOut(quint64 id, const ContentLeftOut& leftOut)
 
 void Launcher::onLeftOutDrives(quint64 id, const LeftOutDrives& drives)
 {
-    if (id != m_nameRequestId || drives == m_drives)
+    const quint64 expected = m_scope == Content ? m_requestId : m_nameRequestId;
+    if (id == 0 || id != expected || drives == m_drives)
         return;
     m_drives = drives;
     refreshStatus();

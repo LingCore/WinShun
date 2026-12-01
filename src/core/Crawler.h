@@ -64,6 +64,21 @@ struct VolumeExternalFacts {
 };
 bool classifyExternalVolume(const VolumeExternalFacts& facts) noexcept;
 
+// Tri-state locality used by listLocalVolumes(): Unknown means the volume looks
+// USB/removable, yet its physical disk extents could not be queried yet (e.g. a
+// second partition on a Windows To Go USB disk still mounting at login).
+// listLocalVolumes() probes readiness and records Unknown+unready volumes for
+// retry rather than silently dropping them as external.
+enum class VolumeLocality { Local, External, Unknown };
+struct VolumeLocalityFacts {
+    unsigned int driveType = 0;
+    bool sameLetterAsSystem = false;
+    std::optional<bool> samePhysicalDiskAsSystem; // nullopt when extents could not be queried yet
+    bool removableBusOrMedia = false;
+    bool portableOs = false;
+};
+VolumeLocality classifyVolumeLocality(const VolumeLocalityFacts& facts) noexcept;
+
 // Whether `root` ("C:") is the volume Windows runs from, or another partition
 // on the same physical disk (e.g. a Windows To Go drive).
 bool isSystemDiskVolume(std::wstring_view root);

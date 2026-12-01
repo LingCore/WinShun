@@ -21,6 +21,8 @@ public:
         // The removal or lock is over: it failed, or the volume is gone.
         std::function<void(const std::wstring& root)> released;
         std::function<void()> volumesChanged; // a drive arrived or went
+        // Optional override for GetLogicalDrives() (used by unit tests).
+        std::function<DWORD()> driveMask;
     };
 
     // `window` receives WM_DEVICECHANGE and passes it to handle().
@@ -44,10 +46,12 @@ private:
     bool watch(Volume& v);
     void unwatch(Volume& v);
     void release(Volume& v);
+    DWORD currentDriveMask() const;
 
     HWND m_window;
     Callbacks m_callbacks;
     std::vector<Volume> m_volumes;
+    DWORD m_lastDriveMask = 0;
 };
 
 } // namespace ws

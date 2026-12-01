@@ -3655,6 +3655,121 @@ private slots:
         QVERIFY(!indexfolder::onExternalDisk(QString::fromStdWString(system + L"\\")));
     }
 
+    // Tri-state locality prevents listLocalVolumes() from misclassifying an
+    // unready secondary USB/WTG partition as external before it mounts, while
+    // keeping ordinary empty card readers and other-disk USB drives external.
+    void volumeLocalityHandlesUnreadyUsbPartitions()
+    {
+        // System drive letter or same physical disk -> always Local.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, true, std::nullopt, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, true, std::nullopt, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, true, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, true, true, false}), VolumeLocality::Local);
+        // USB DRIVE_FIXED whose extents failed (still mounting) -> Unknown, not External!
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, true, false}), VolumeLocality::Unknown);
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, true, true}), VolumeLocality::Unknown);
+        // USB DRIVE_FIXED proven on another physical disk -> External.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, false, true, true}), VolumeLocality::External);
+        // DRIVE_REMOVABLE with unknown extents: Unknown on Portable OS (WTG), External on normal PC (card reader).
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, std::nullopt, true, true}), VolumeLocality::Unknown);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, std::nullopt, true, false}), VolumeLocality::External);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, false, true, true}), VolumeLocality::External);
+        // Non-removable fixed disk -> Local.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, false, false}), VolumeLocality::Local);
+    }
+
+    // A volume saved in index.bin that is absent from GetLogicalDrives() at
+    // Pass::Startup (e.g. WTG secondary partition mounting after logon) is still
+    // tracked in unreadyVolumes() for bounded background probing.
+    void snapshotMissingVolumeTrackedAtStartup()
+    {
+        // Pick an unused drive letter that does not exist on this machine.
+        const DWORD mask = ::GetLogicalDrives();
+        std::wstring missing;
+        for (int i = 25; i >= 6; --i) { // Z: down to G:
+            if (!(mask & (1u << i))) {
+                missing = {static_cast<wchar_t>(L'A' + i), L':'};
+                break;
+            }
+        }
+        QVERIFY(!missing.empty());
+        QVERIFY(!volumeReadyNow(missing));
+
+        QTemporaryDir store;
+        FileIndex saved;
+        {
+            const auto lock = saved.writeLock();
+            const EntryId root = saved.addRoot(QString::fromStdWString(missing).toStdString());
+            saved.add(root, "wtg-doc.txt", 0);
+        }
+        const std::vector<VolumeInfo> vols {{missing, 12345, true}};
+        const std::vector<JournalPosition> journals {{1, 10}};
+        const CrawlRules rules;
+        const QString snap = indexfolder::snapshotPath(store.path());
+        {
+            const auto lock = saved.readLock();
+            QVERIFY(snapshot::save(saved, vols, journals, rules, snap));
+        }
+
+        IndexService::Options options;
+        options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+        options.selectedDrives = std::vector<std::wstring> {missing};
+        options.rescanOnStartup = false;
+        options.content.enabled = false;
+        options.unreadyRetryMs = 20;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1, 10'000);
+        QCOMPARE(service.unreadyVolumes()[0].root, missing);
+        QCOMPARE(service.unreadyVolumes()[0].error, static_cast<unsigned long>(ERROR_PATH_NOT_FOUND));
+        service.shutdown();
+    }
+
+    // Explicit Content-tab searches emit leftOutDrives so unindexed disks are
+    // surfaced even in 内容 scope; automatic contentIndexedOnly scans in 全部
+    // must not clobber the name search's drive report.
+    void contentSearchEmitsLeftOutDrives()
+    {
+        QTemporaryDir store;
+        IndexService::Options options;
+        options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+        options.selectedDrives = std::vector<std::wstring> {}; // leave every local disk unindexed
+        options.rescanOnStartup = false;
+        options.content.enabled = false;
+        IndexService index(store.path(), options);
+        index.start();
+        QTRY_COMPARE_WITH_TIMEOUT(index.state(), IndexService::State::Ready, 15'000);
+
+        AppCatalog apps;
+        SystemCatalog places;
+        SearchEngine engine(&index, &apps, &places);
+        std::vector<std::pair<quint64, LeftOutDrives>> reports;
+        QObject::connect(&engine, &SearchEngine::leftOutDrives, &engine,
+            [&](quint64 id, const LeftOutDrives& drives) { reports.emplace_back(id, drives); });
+
+        // 1. Explicit Content-tab scan -> emits leftOutDrives with non-empty local drives.
+        SearchEngine::Request contentReq;
+        contentReq.text = u"wintogo-unlikely-word-xyz"_s;
+        contentReq.scope = Scope::Content;
+        contentReq.contentIndexedOnly = false;
+        contentReq.contentExtensions = {u"txt"_s};
+        const quint64 contentId = engine.submit(contentReq);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            std::ranges::any_of(reports, [&](const auto& p) { return p.first == contentId; }), 10'000);
+        const auto it = std::ranges::find_if(reports, [&](const auto& p) { return p.first == contentId; });
+        QVERIFY(it != reports.end() && !it->second.isEmpty());
+
+        // 2. Automatic contentIndexedOnly scan (全部 follow-up) -> does NOT emit leftOutDrives.
+        reports.clear();
+        contentReq.contentIndexedOnly = true;
+        const quint64 autoId = engine.submit(contentReq);
+        QTest::qWait(400);
+        QVERIFY(std::ranges::none_of(reports, [&](const auto& p) { return p.first == autoId; }));
+
+        index.shutdown();
+    }
+
     void unreadyVolumeRetryScheduleIsBounded()
     {
         using namespace std::chrono_literals;
