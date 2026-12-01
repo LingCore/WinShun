@@ -215,9 +215,14 @@ private:
         else if (done > 0)
             say(nullptr, topmost::Tone::Problem,
                 zh ? L"已取消部分窗口置顶，仍有窗口无法修改" : L"Took some windows off the top; others could not be changed");
-        else
+        else {
+            const bool elevated = topmost::ownProcessElevated();
             say(nullptr, topmost::Tone::Problem,
-                zh ? L"没能取消置顶（可能是管理员窗口或程序无响应）" : L"Could not take windows off the top (administrator or not responding)");
+                elevated ? (zh ? L"没能取消置顶（可能是系统保护窗口或程序无响应）"
+                               : L"Could not take windows off the top (protected system window or not responding)")
+                         : (zh ? L"没能取消置顶（可能是管理员窗口或程序无响应）"
+                               : L"Could not take windows off the top (administrator or not responding)"));
+        }
     }
 
     topmost::Look look() const
@@ -315,11 +320,16 @@ private:
             say(hwnd, topmost::Tone::Problem, zh ? L"这个程序没有响应，没能改" : L"The program is not responding; nothing changed");
             log("warning", "the window's program does not answer (" + topmost::describeFacts(hwnd) + ")");
             return false;
-        case topmost::Result::Elevated:
+        case topmost::Result::Elevated: {
+            const bool elevated = topmost::ownProcessElevated();
             say(hwnd, topmost::Tone::Problem,
-                zh ? L"以管理员身份运行的窗口，Windows 不让改它的置顶" : L"A window run as administrator: Windows will not let it be changed");
+                elevated ? (zh ? L"系统保护窗口，Windows 不让改它的置顶"
+                               : L"Protected system window: Windows will not let it be changed")
+                         : (zh ? L"管理员窗口改不了（以管理员身份运行 Win顺 后就能置顶）"
+                               : L"Run as administrator: start WinShun as administrator to keep it on top"));
             log("warning", "Windows refused the change: higher integrity / UIAccess (" + topmost::describeFacts(hwnd) + ")");
             return false;
+        }
         case topmost::Result::Refused:
             say(hwnd, topmost::Tone::Problem,
                 zh ? L"这个窗口没有接受置顶更改" : L"This window did not accept the topmost change");

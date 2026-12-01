@@ -51,6 +51,10 @@ bool isTaskbar(HWND hwnd);
 bool isDesktop(HWND hwnd);
 bool isWinShunTransient(HWND hwnd);
 bool isElevatedWindow(HWND hwnd);
+bool ownProcessElevated();
+// For UWP ApplicationFrameWindow hosts, returns the inner app window's PID
+// (for real program name and icon display); otherwise returns `windowPid`.
+unsigned long contentPidOf(HWND hwnd, unsigned long windowPid);
 
 // The user's windows, front to back.
 std::vector<Window> windows();

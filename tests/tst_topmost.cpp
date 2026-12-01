@@ -15,9 +15,11 @@
 #include <QScopeGuard>
 #include <QTest>
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -44,6 +46,11 @@ struct TestWindow {
     {
         if (hwnd && showOffscreen)
             ::ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        // Drain messages on the appless test thread so Windows never flags our
+        // own TestWindow as hung on slower machines.
+        MSG msg;
+        while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+            ::DispatchMessageW(&msg);
     }
     ~TestWindow()
     {
@@ -96,6 +103,13 @@ int runWindowFixture()
     ::ShowWindow(minimizedWin, SW_MINIMIZE);
     const HWND transientOwned = make(L"ComboLBox", L"", WS_POPUP, WS_EX_TOOLWINDOW, -11980, -11980, 140, 80, normal, true);
 
+    WNDCLASSEXW uwpClass {sizeof uwpClass};
+    uwpClass.lpfnWndProc = ::DefWindowProcW;
+    uwpClass.hInstance = inst;
+    uwpClass.lpszClassName = L"ApplicationFrameWindow";
+    ::RegisterClassExW(&uwpClass);
+    const HWND uwpFrame = make(L"ApplicationFrameWindow", L"FixtureUwpFrame_7741", WS_OVERLAPPEDWINDOW, 0, -11100, -12000, 320, 220, nullptr, true);
+
     auto hex = [](HWND h) { return std::to_string(reinterpret_cast<std::uintptr_t>(h)); };
     std::ostringstream out;
     out << "{"
@@ -114,7 +128,8 @@ int runWindowFixture()
         << "\"zeroWin\":" << hex(zeroWin) << ","
         << "\"noActWin\":" << hex(noActWin) << ","
         << "\"minimizedWin\":" << hex(minimizedWin) << ","
-        << "\"transientOwned\":" << hex(transientOwned)
+        << "\"transientOwned\":" << hex(transientOwned) << ","
+        << "\"uwpFrame\":" << hex(uwpFrame)
         << "}\n";
     const std::string line = out.str();
     DWORD written = 0;
@@ -812,6 +827,56 @@ private slots:
         QCOMPARE(setPinned(visibleOwner, false), Result::Done);
         QVERIFY(!pinned(visibleOwner));
         QTRY_VERIFY(!pinned(modelessOwned));
+
+        // UWP ApplicationFrameWindow resolves its inner child window's PID for
+        // program/icon display while keeping w.pid equal to the frame's own PID.
+        // Create and destroy the child on a short-lived thread with a message
+        // pump so cross-process SetParent never leaves unread messages on the
+        // appless test main thread (which would make IsHungAppWindow true).
+        const HWND uwpFrame = fx.get("uwpFrame");
+        QVERIFY(uwpFrame);
+        QCOMPARE(contentPidOf(normal, fx.pid), fx.pid);
+        QCOMPARE(contentPidOf(uwpFrame, fx.pid), fx.pid); // no different-PID child yet
+        {
+            std::promise<HWND> ready;
+            std::promise<void> done;
+            auto doneFuture = done.get_future();
+            std::thread childThread([&] {
+                const HWND inner = ::CreateWindowExW(0, L"STATIC", L"Core", WS_POPUP, -11100, -12000, 100, 80, nullptr, nullptr,
+                    ::GetModuleHandleW(nullptr), nullptr);
+                if (inner)
+                    ::SetParent(inner, uwpFrame);
+                ready.set_value(inner);
+                while (doneFuture.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready) {
+                    MSG msg;
+                    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+                        ::DispatchMessageW(&msg);
+                }
+                if (inner) {
+                    ::SetParent(inner, nullptr);
+                    ::DestroyWindow(inner);
+                }
+            });
+            const HWND inner = ready.get_future().get();
+            const auto finishThread = qScopeGuard([&] {
+                done.set_value();
+                childThread.join();
+            });
+            QVERIFY(inner);
+            QCOMPARE(contentPidOf(uwpFrame, fx.pid), ::GetCurrentProcessId());
+            const Window described = describe(uwpFrame);
+            QCOMPARE(described.pid, fx.pid); // preserved for stale-handle checks
+            QCOMPARE(QString::fromStdWString(described.program).toLower(), u"tst_topmost.exe"_s);
+        }
+
+        // ownProcessElevated() matches TokenElevation on this process.
+        HANDLE token = nullptr;
+        QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+        TOKEN_ELEVATION elev {};
+        DWORD size = 0;
+        QVERIFY(::GetTokenInformation(token, TokenElevation, &elev, sizeof elev, &size));
+        ::CloseHandle(token);
+        QCOMPARE(ownProcessElevated(), elev.TokenIsElevated != 0);
     }
 
     // The switch: on, off, asked twice, owned windows, and a window that has gone.
@@ -1308,6 +1373,7 @@ private slots:
 
 int main(int argc, char** argv)
 {
+    ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--window-fixture") == 0)
             return runWindowFixture();

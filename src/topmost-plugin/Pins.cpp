@@ -19,25 +19,36 @@ std::wstring classNameOf(HWND hwnd)
     return std::wstring(name.data(), static_cast<std::size_t>(n > 0 ? n : 0));
 }
 
+bool processImageOf(DWORD pid, std::wstring* fullPath, std::wstring* program)
+{
+    if (!pid)
+        return false;
+    const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process)
+        return false;
+    std::array<wchar_t, 1024> path {};
+    DWORD size = static_cast<DWORD>(path.size());
+    const bool ok = ::QueryFullProcessImageNameW(process, 0, path.data(), &size) != FALSE && size > 0;
+    ::CloseHandle(process);
+    if (!ok)
+        return false;
+    const std::wstring_view full(path.data(), size);
+    const std::size_t slash = full.find_last_of(L'\\');
+    if (fullPath)
+        fullPath->assign(full);
+    if (program)
+        program->assign(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+    return true;
+}
+
 std::wstring processNameLower(HWND hwnd)
 {
     DWORD pid = 0;
     ::GetWindowThreadProcessId(hwnd, &pid);
-    if (!pid)
-        return {};
-    const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!process)
-        return {};
-    std::array<wchar_t, 1024> path {};
-    DWORD size = static_cast<DWORD>(path.size());
     std::wstring name;
-    if (::QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
-        const std::wstring_view full(path.data(), size);
-        const std::size_t slash = full.find_last_of(L'\\');
-        name = lowered(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
-    }
-    ::CloseHandle(process);
-    return name;
+    if (!processImageOf(pid, nullptr, &name))
+        return {};
+    return lowered(name);
 }
 
 bool isShellHostProcess(HWND hwnd)
@@ -213,6 +224,46 @@ bool isElevatedWindow(HWND hwnd)
     return target->integrity > own.integrity || (!own.uiAccess && target->uiAccess);
 }
 
+bool ownProcessElevated()
+{
+    static const bool elevated = [] {
+        HANDLE token = nullptr;
+        if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+            return false;
+        TOKEN_ELEVATION info {};
+        DWORD size = 0;
+        const bool ok = ::GetTokenInformation(token, TokenElevation, &info, sizeof info, &size) != FALSE
+            && info.TokenIsElevated != 0;
+        ::CloseHandle(token);
+        return ok;
+    }();
+    return elevated;
+}
+
+unsigned long contentPidOf(HWND hwnd, unsigned long windowPid)
+{
+    if (!hwnd || !windowPid || !::IsWindow(hwnd) || classNameOf(hwnd) != L"ApplicationFrameWindow")
+        return windowPid;
+    struct Ctx {
+        DWORD hostPid;
+        DWORD contentPid;
+    } ctx {windowPid, windowPid};
+    ::EnumChildWindows(
+        hwnd,
+        [](HWND child, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<Ctx*>(lp);
+            DWORD pid = 0;
+            ::GetWindowThreadProcessId(child, &pid);
+            if (pid && pid != c->hostPid) {
+                c->contentPid = pid;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.contentPid;
+}
+
 Facts factsOf(HWND hwnd)
 {
     Facts f;
@@ -254,16 +305,12 @@ Window describe(HWND hwnd)
     w.title = titleOf(hwnd);
     w.pinned = pinned(hwnd);
     ::GetWindowThreadProcessId(hwnd, &w.pid);
-    if (const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, w.pid)) {
-        std::array<wchar_t, 1024> path {};
-        DWORD size = static_cast<DWORD>(path.size());
-        if (::QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
-            w.path.assign(path.data(), size);
-            const std::size_t slash = w.path.find_last_of(L'\\');
-            w.program = slash == std::wstring::npos ? w.path : w.path.substr(slash + 1);
-        }
-        ::CloseHandle(process);
-    }
+    // Keep w.pid as the top-level window's own PID for stale-handle validation,
+    // while resolving UWP ApplicationFrameWindow's inner app process for icon
+    // and program-name display/filtering.
+    const DWORD imagePid = contentPidOf(hwnd, w.pid);
+    if (!processImageOf(imagePid, &w.path, &w.program) && imagePid != w.pid)
+        processImageOf(w.pid, &w.path, &w.program);
     return w;
 }
 
