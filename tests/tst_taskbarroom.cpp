@@ -114,6 +114,142 @@ private slots:
         const auto cappedLabel = fitShape(300, Form::Box, Form::Label, limits);
         QVERIFY(cappedLabel && cappedLabel->form == Form::Label && cappedLabel->width == 78);
     }
+
+    // Windows 10 native layout: Start, Windows search box, Task View on the left;
+    // News & Interests, optional DeskBand / overflow pager, and tray on the right.
+    void classicWindows10Layouts()
+    {
+        constexpr RECT bar {0, 1040, 1920, 1080}; // 1080p 100% DPI, 40 px bar
+        constexpr RECT start {0, 1040, 48, 1080};
+        constexpr RECT winSearch {48, 1040, 392, 1080};
+        constexpr RECT taskView {392, 1040, 440, 1080};
+        constexpr RECT icons {440, 1040, 740, 1080};
+        constexpr RECT news {1560, 1040, 1710, 1080}; // DynamicContent1
+        constexpr RECT tray {1710, 1040, 1920, 1080};
+        constexpr RECT deskBand {1420, 1040, 1560, 1080}; // e.g. TrafficMonitor in ReBarWindow32
+
+        const Stretch normal = stretchFor(bar, icons, false, std::array {start, winSearch, taskView, news, tray}, Side::Auto);
+        QVERIFY(!normal.leftOfIcons);
+        QCOMPARE(normal.from, 740.0);
+        QCOMPARE(normal.to, 1560.0);
+
+        const Stretch withBand = stretchFor(
+            bar, icons, false, std::array {start, winSearch, taskView, deskBand, news, tray}, Side::Auto);
+        QVERIFY(!withBand.leftOfIcons);
+        QCOMPARE(withBand.from, 740.0);
+        QCOMPARE(withBand.to, 1420.0);
+
+        // Overflow pager right of a full task list leaves zero room.
+        constexpr RECT fullIcons {440, 1040, 1540, 1080};
+        constexpr RECT pager {1540, 1040, 1560, 1080};
+        const Stretch overflowed = stretchFor(
+            bar, fullIcons, false, std::array {start, winSearch, taskView, pager, news, tray}, Side::Auto);
+        QVERIFY(!overflowed.leftOfIcons);
+        QCOMPARE(overflowed.to - overflowed.from, 0.0);
+
+        // Empty classic task list (zero-width anchor at listRect.left): box still fits beside tray.
+        constexpr RECT emptyIcons {440, 1040, 440, 1080};
+        const Stretch empty = stretchFor(bar, emptyIcons, false, std::array {start, winSearch, taskView, tray}, Side::Auto);
+        QVERIFY(!empty.leftOfIcons);
+        QCOMPARE(empty.from, 440.0);
+        QCOMPARE(empty.to, 1710.0);
+
+        // StartIsBack++ with centred icons on Windows 10: Auto goes left of icons, clear of Start.
+        constexpr RECT centred {800, 1040, 1120, 1080};
+        const Stretch centredAuto = stretchFor(bar, centred, true, std::array {start, tray}, Side::Auto);
+        QVERIFY(centredAuto.leftOfIcons);
+        QCOMPARE(centredAuto.from, 48.0);
+        QCOMPARE(centredAuto.to, 800.0);
+
+        const Stretch centredTray = stretchFor(bar, centred, true, std::array {start, tray}, Side::Tray);
+        QVERIFY(!centredTray.leftOfIcons);
+        QCOMPARE(centredTray.from, 1120.0);
+        QCOMPARE(centredTray.to, 1710.0);
+    }
+
+    void boxAndButtonHeights()
+    {
+        // Windows 11 48 DIP taskbar across scales.
+        QCOMPARE(boxHeight(48, 1.0), 32L);
+        QCOMPARE(boxHeight(60, 1.25), 40L);
+        QCOMPARE(boxHeight(72, 1.5), 48L);
+        QCOMPARE(boxHeight(84, 1.75), 56L);
+        QCOMPARE(buttonPlate(48, 1.0), 40L);
+        QCOMPARE(buttonGlyph(48, 1.0), 24);
+
+        // Windows 10 40 DIP default taskbar.
+        QCOMPARE(boxHeight(40, 1.0), 27L);
+        QCOMPARE(boxHeight(50, 1.25), 33L);
+        QCOMPARE(boxHeight(60, 1.5), 40L);
+        QCOMPARE(boxHeight(70, 1.75), 47L);
+        QCOMPARE(buttonPlate(40, 1.0), 32L);
+        QCOMPARE(buttonGlyph(40, 1.0), 19);
+
+        // Windows 10 30 DIP small taskbar: box keeps at least 24 DIPs (not 20),
+        // button plate uses 2 DIP margin -> 26 DIPs and 16 DIP glyph.
+        QCOMPARE(boxHeight(30, 1.0), 24L);
+        QCOMPARE(boxHeight(38, 1.25), 30L);
+        QCOMPARE(boxHeight(45, 1.5), 35L);
+        QCOMPARE(boxHeight(53, 1.75), 42L);
+        QCOMPARE(buttonPlate(30, 1.0), 26L);
+        QCOMPARE(buttonGlyph(30, 1.0), 16);
+        QCOMPARE(buttonPlate(45, 1.5), 39L);
+        QCOMPARE(buttonGlyph(45, 1.5), 23);
+
+        // Multi-row Windows 10 taskbar (80 / 120 DIPs): capped at 32 DIPs.
+        QCOMPARE(boxHeight(80, 1.0), 32L);
+        QCOMPARE(boxHeight(120, 1.0), 32L);
+        QCOMPARE(boxHeight(120, 1.5), 48L);
+        QCOMPARE(buttonPlate(80, 1.0), 40L);
+        QCOMPARE(buttonGlyph(80, 1.0), 24);
+
+        // Degenerate tiny bar stays positive and within bounds.
+        QVERIFY(boxHeight(10, 1.0) >= 1 && boxHeight(10, 1.0) <= 10);
+        QVERIFY(buttonPlate(10, 1.0) >= 1 && buttonPlate(10, 1.0) <= 10);
+    }
+
+    void tooltipVerticalPlacement()
+    {
+        constexpr RECT monitor {0, 0, 1920, 1080};
+        // Bottom taskbar: tooltip sits above it.
+        constexpr RECT bottomBar {0, 1040, 1920, 1080};
+        QCOMPARE(tooltipY(bottomBar, monitor, 28, 12), 1000L);
+
+        // Top taskbar (Windows 10): tooltip sits below it, never negative / off-screen.
+        constexpr RECT topBar {0, 0, 1920, 40};
+        QCOMPARE(tooltipY(topBar, monitor, 28, 12), 52L);
+
+        // Negative-coordinate secondary monitor above primary, top taskbar there.
+        constexpr RECT upperMonitor {0, -1080, 1920, 0};
+        constexpr RECT upperTopBar {0, -1080, 1920, -1040};
+        QCOMPARE(tooltipY(upperTopBar, upperMonitor, 28, 12), -1028L);
+
+        // Clamped onto monitor if gap + tipHeight would exceed it.
+        constexpr RECT tinyMonitor {0, 0, 800, 60};
+        QCOMPARE(tooltipY(RECT {0, 0, 800, 40}, tinyMonitor, 28, 12), 32L);
+    }
+
+    void horizontalClamping()
+    {
+        constexpr RECT list {440, 1040, 1560, 1080};
+
+        // Normal button inside list stays unchanged.
+        const auto normal = clampHorizontal(RECT {450, 1040, 500, 1080}, list);
+        QVERIFY(normal && normal->left == 450 && normal->right == 500);
+
+        // Vertically scrolled page-2 button still preserves its horizontal span.
+        const auto page2 = clampHorizontal(RECT {450, 1080, 1500, 1120}, list);
+        QVERIFY(page2 && page2->left == 450 && page2->right == 1500);
+
+        // Button bleeding past listRect is clamped to list bounds.
+        const auto bleeding = clampHorizontal(RECT {1500, 1040, 1700, 1080}, list);
+        QVERIFY(bleeding && bleeding->left == 1500 && bleeding->right == 1560);
+
+        // Completely off-list / bogus / empty coordinates are dropped.
+        QVERIFY(!clampHorizontal(RECT {-32000, -32000, -31950, -31960}, list).has_value());
+        QVERIFY(!clampHorizontal(RECT {1600, 1040, 1700, 1080}, list).has_value());
+        QVERIFY(!clampHorizontal(RECT {500, 1040, 500, 1080}, list).has_value());
+    }
 };
 
 QTEST_APPLESS_MAIN(TaskbarRoomTest)

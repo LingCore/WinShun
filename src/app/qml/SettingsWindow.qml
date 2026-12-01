@@ -6427,7 +6427,7 @@ Window {
 
                 SettingRow {
                     id: taskbarButtonRow
-                    unlocks: [taskbarStyleRow]
+                    unlocks: window.editor.searchBoxCanChooseSide ? [taskbarStyleRow, taskbarSideRow] : [taskbarStyleRow]
 
                     property bool missing: false // no WinShunSearch.exe next to Win顺
                     // The tab last clicked here, while Windows does not show it
@@ -6435,10 +6435,10 @@ Window {
                     // button still pinned (2). Win顺 can ask Windows to pin its
                     // button; unpinning is left to the user.
                     property int chosen: -1
-                    readonly property bool boxes: window.editor.searchBoxSupported // Windows 11; else the button alone
+                    readonly property bool boxes: window.editor.searchBoxSupported // Windows 10 (1809+) and 11; else the button alone
                     readonly property bool boxOn: window.editor.taskbarSearchBox
                     readonly property bool pinned: window.editor.taskbarButtonPinned
-                    // Windows 11: 0 the box, 1 the pinned button, 2 neither.
+                    // 0 the box, 1 the pinned button, 2 neither.
                     readonly property int way: boxOn ? 0 : chosen === 2 ? 2 : pinned || chosen === 1 ? 1 : 2
                     // The box can't be put on this taskbar: the pinned button instead.
                     readonly property bool unreadable: boxes && boxOn && window.editor.searchBoxHidden === "unreadable"
@@ -6465,10 +6465,10 @@ Window {
                         switch (window.editor.searchBoxHidden) {
                         case "":
                             if (window.editor.searchBoxForm === "box")
-                                return window.editor.taskbarSearchBoxSide === "tray"
+                                return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
                                     ? qsTr("已放到托盘图标左边，点它直接打字")
                                     : qsTr("已放到任务栏上，点它直接打字")
-                            return window.editor.taskbarSearchBoxSide === "tray"
+                            return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
                                 ? qsTr("已放到托盘图标左边，点它打开搜索")
                                 : qsTr("已放到任务栏上，点它打开搜索")
                         case "noroom":
@@ -6528,7 +6528,7 @@ Window {
                     description: {
                         if (narrowed) {
                             const shownName = window.editor.searchBoxForm === "icon" ? qsTr("仅图标") : qsTr("图标和标签")
-                            return window.editor.taskbarSearchBoxSide === "tray"
+                            return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
                                 ? qsTr("当前托盘旁空隙不够，已自动收窄为“%1”；可改选“自动”位置或减少任务栏图标").arg(shownName)
                                 : qsTr("当前任务栏空隙不够，已自动收窄为“%1”；减少几个任务栏图标后会自动展开").arg(shownName)
                         }
@@ -6553,8 +6553,9 @@ Window {
                     // Which end of the taskbar (GitHub #271): Windows lays
                     // its icons out centred or at the left, and 自动 keeps
                     // out of their way; 托盘旁 for a pointer that lives at
-                    // that end, with centred icons too.
-                    shown: taskbarStyleRow.shown
+                    // that end, with centred icons too. Hidden on native
+                    // Windows 10 where icons are always at the left.
+                    shown: taskbarStyleRow.shown && window.editor.searchBoxCanChooseSide
                     title: qsTr("搜索框位置")
                     keywords: qsTr("位置;停靠;左侧;最左;托盘;右侧;居中;任务栏对齐;position;tray").split(";")
                     description: window.editor.taskbarSearchBoxSide === "tray"
@@ -6573,12 +6574,17 @@ Window {
                 SettingRow {
                     title: qsTr("隐藏任务栏上的 Windows 搜索")
                     keywords: qsTr("隐藏;任务栏;搜索框;taskbar").split(";")
-                    description: window.editor.windowsSearchShown
-                                 ? qsTr("可在任务栏设置里把“搜索”选成“隐藏”")
-                                 : qsTr("已隐藏；可在任务栏设置中恢复")
+                    description: window.editor.windowsTaskbarSearchInSettings
+                                 ? (window.editor.windowsSearchShown
+                                    ? qsTr("可在任务栏设置里把“搜索”选成“隐藏”")
+                                    : qsTr("已隐藏；可在任务栏设置中恢复"))
+                                 : (window.editor.windowsSearchShown
+                                    ? qsTr("右键任务栏空白处，在“搜索”里选“隐藏”")
+                                    : qsTr("已隐藏；右键任务栏空白处，在“搜索”里可恢复"))
 
                     FlatButton {
                         dpr: window.dpr
+                        visible: window.editor.windowsTaskbarSearchInSettings
                         text: qsTr("打开任务栏设置")
                         onClicked: window.editor.openUrl("ms-settings:taskbar")
                     }

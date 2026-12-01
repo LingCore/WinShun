@@ -375,6 +375,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(QVariantList trayLeftActions READ trayLeftActions NOTIFY trayActionsChanged FINAL)
     Q_PROPERTY(QVariantList trayMiddleActions READ trayMiddleActions NOTIFY trayActionsChanged FINAL)
     Q_PROPERTY(bool searchBoxSupported READ searchBoxSupported CONSTANT FINAL)
+    Q_PROPERTY(bool searchBoxCanChooseSide READ searchBoxCanChooseSide NOTIFY taskbarStateChanged FINAL)
     Q_PROPERTY(bool searchBoxShown READ searchBoxShown NOTIFY searchBoxShownChanged FINAL)
     Q_PROPERTY(QString searchBoxHidden READ searchBoxHidden NOTIFY searchBoxShownChanged FINAL)
     Q_PROPERTY(QString searchBoxForm READ searchBoxForm NOTIFY searchBoxFormChanged FINAL) // "" | box | label | icon
@@ -382,6 +383,7 @@ class SettingsEditor : public QObject {
     // user pins the button and hides Windows' search outside Win顺.
     Q_PROPERTY(bool taskbarButtonPinned READ taskbarButtonPinned NOTIFY taskbarStateChanged FINAL)
     Q_PROPERTY(bool windowsSearchShown READ windowsSearchShown NOTIFY taskbarStateChanged FINAL)
+    Q_PROPERTY(bool windowsTaskbarSearchInSettings READ windowsTaskbarSearchInSettings NOTIFY taskbarStateChanged FINAL)
     // 网页搜索: for each, {keyword, name, url, home, searches, shownUrl, shownHome, homeUrl}
     Q_PROPERTY(QVariantList webShortcuts READ webShortcuts NOTIFY changed FINAL)
     // The kinds of file 文件 narrows to: [{name, extensions: [..]}], named
@@ -1110,6 +1112,7 @@ public:
     QVariantList trayLeftActions() const;
     QVariantList trayMiddleActions() const;
     bool searchBoxSupported() const;
+    bool searchBoxCanChooseSide() const { return m_searchBoxCanChooseSide; }
     bool searchBoxShown() const { return m_searchBoxHidden.isEmpty(); }
     QString searchBoxHidden() const { return m_searchBoxHidden; } // why not: "pending", "noroom"... (App)
     void setSearchBoxShown(const QString& hidden); // set by the app: empty when shown
@@ -1120,6 +1123,7 @@ public:
     void setClassicTaskbar(bool classic);
     bool taskbarButtonPinned() const { return m_taskbarButtonPinned; }
     bool windowsSearchShown() const { return m_windowsSearchShown; }
+    bool windowsTaskbarSearchInSettings() const { return m_windowsTaskbarSearchInSettings; }
     Q_INVOKABLE void refreshTaskbarState();
     // Has the taskbar button ask Windows to pin it (WinShunSearch.exe --pin):
     // the user says yes in Windows' own dialog. Where Windows does not ask,
@@ -1498,6 +1502,8 @@ private:
     bool m_canRestartExplorer = false;
     bool m_taskbarButtonPinned = false;
     bool m_windowsSearchShown = true;
+    bool m_windowsTaskbarSearchInSettings = true;
+    bool m_searchBoxCanChooseSide = true;
     QString m_searchBoxHidden = QStringLiteral("pending");
     QString m_searchBoxForm;
     bool m_classicTaskbar = false;

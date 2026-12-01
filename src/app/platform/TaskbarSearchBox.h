@@ -46,17 +46,17 @@ namespace ws::taskbar {
 // the screen's compositor draws (DwmFlush), with the curves of Windows 11's
 // own motion; not when the system's animation effects are off.
 //
-// On Windows 10's taskbar, as StartAllBack and ExplorerPatcher bring it back
-// on Windows 11 (classicTaskList), the same way: the task buttons measured,
-// the rest of the taskbar windows in the way (classicChanged).
+// On Windows 10 (and when StartAllBack / ExplorerPatcher bring Windows 10's
+// taskbar back on Windows 11, classicTaskList), the same way: the task buttons
+// in MSTaskListWClass are measured, the rest of the taskbar windows and rebar
+// bands in the way (classicChanged).
 //
 // Its window lives on a thread of its own: a child of another program's
 // window shares that program's input queue, and a hung Explorer must not
 // take the launcher with it. Measuring is on a third thread: UI Automation
 // asks the windows on the taskbar, this one among them; a fourth paces the
-// box's animations to the compositor's frames. Windows 11 only (Windows 10
-// itself has the pinned button; its taskbar is measured as above, but
-// untried there).
+// box's animations to the compositor's frames. Supported on Windows 10 (1809+)
+// and Windows 11.
 class SearchBox {
 public:
     // A left button press on the box (on its icon: a click, on release).
@@ -141,7 +141,7 @@ public:
     std::optional<RECT> caret() const; // ... the caret while active
     bool underPointer() const; // the mouse pointer is on it
 
-    static bool supported(); // Windows 11
+    static bool supported(); // Windows 10 (1809+) and Windows 11
 
 private:
     struct Impl;

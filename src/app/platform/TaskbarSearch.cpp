@@ -105,12 +105,7 @@ bool iconsCentred(HWND bar)
             L"TaskbarAl", RRF_RT_REG_DWORD, nullptr, &value, &size)
         == ERROR_SUCCESS)
         return value != 0;
-    wchar_t build[16] {};
-    DWORD bytes = sizeof build - sizeof(wchar_t);
-    return ::RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber",
-               RRF_RT_REG_SZ, nullptr, build, &bytes)
-            == ERROR_SUCCESS
-        && std::wcstol(build, nullptr, 10) >= 22000;
+    return isWindows11();
 }
 
 std::optional<Spot> spotOf(HWND bar, const std::optional<POINT>& pointer)
@@ -139,6 +134,22 @@ std::optional<Spot> spotOf(HWND bar, const std::optional<POINT>& pointer)
 
 } // namespace
 
+DWORD windowsBuild()
+{
+    static const DWORD build = [] {
+        wchar_t text[16] {};
+        DWORD bytes = sizeof text - sizeof(wchar_t);
+        if (::RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+                L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, text, &bytes)
+            != ERROR_SUCCESS)
+            return DWORD {0};
+        return static_cast<DWORD>(std::wcstol(text, nullptr, 10));
+    }();
+    return build;
+}
+
+bool isWindows11() { return windowsBuild() >= 22000; }
+
 bool isTaskbar(HWND window)
 {
     wchar_t name[32] {};
@@ -150,10 +161,14 @@ HWND classicTaskList(HWND bar)
 {
     if (!bar)
         return nullptr;
-    // Windows 11's own: its XAML in a bridge window (not in a classic one).
-    const HWND xaml = ::FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
-    if (xaml && ::IsWindowVisible(xaml))
-        return nullptr;
+    // Windows 11's own taskbar puts its XAML in a bridge window while keeping
+    // MSTaskListWClass hidden. Windows 10 has no XAML taskbar: skip the bridge
+    // check there so any Win10 XAML island on the bar cannot hide the classic list.
+    if (isWindows11()) {
+        const HWND xaml = ::FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+        if (xaml && ::IsWindowVisible(xaml))
+            return nullptr;
+    }
     const HWND rebar = ::FindWindowExW(bar, nullptr, L"ReBarWindow32", nullptr);
     const HWND buttons = rebar ? ::FindWindowExW(rebar, nullptr, L"MSTaskSwWClass", nullptr) : nullptr;
     const HWND list = buttons ? ::FindWindowExW(buttons, nullptr, L"MSTaskListWClass", nullptr) : nullptr;
@@ -210,12 +225,17 @@ std::optional<Spot> locateAt(POINT button)
 
 bool windowsSearchShown()
 {
-    // A classic taskbar shows Windows' search box as a window of its own, or
-    // not at all (StartAllBack's has none), whatever the setting says.
-    if (const HWND bar = ::FindWindowW(L"Shell_TrayWnd", nullptr); classicTaskList(bar)) {
-        const HWND box = ::FindWindowExW(bar, nullptr, L"TrayDummySearchControl", nullptr);
-        RECT r {};
-        return box && ::IsWindowVisible(box) && ::GetWindowRect(box, &r) && r.right > r.left;
+    // On Windows 11 with a classic taskbar (StartAllBack, ExplorerPatcher),
+    // StartAllBack ignores SearchboxTaskbarMode and removes Windows' search
+    // box altogether; check the search control window itself there. Native
+    // Windows 10 follows the registry modes (0 hidden, 1 icon as TrayButton
+    // with TrayDummySearchControl hidden, 2 search box).
+    if (isWindows11()) {
+        if (const HWND bar = ::FindWindowW(L"Shell_TrayWnd", nullptr); classicTaskList(bar)) {
+            const HWND box = ::FindWindowExW(bar, nullptr, L"TrayDummySearchControl", nullptr);
+            RECT r {};
+            return box && ::IsWindowVisible(box) && ::GetWindowRect(box, &r) && r.right > r.left;
+        }
     }
     // The policy ("Configure search on the taskbar") wins over the user's
     // choice; either way 0 is hidden. Without a value Windows shows it.
@@ -231,6 +251,11 @@ bool windowsSearchShown()
         != ERROR_SUCCESS)
         return true;
     return mode != 0;
+}
+
+bool windowsSearchInSettings()
+{
+    return isWindows11() && !classicTaskList(::FindWindowW(L"Shell_TrayWnd", nullptr));
 }
 
 std::wstring buttonShortcut(const std::wstring& button, const std::wstring& name)

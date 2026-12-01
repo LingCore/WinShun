@@ -225,7 +225,7 @@ std::vector<Entry> buildCatalog()
 
     // ---- 系统整合: 任务栏 ----
     add(boolean({"Taskbar/SearchBox", QT_TRANSLATE_NOOP("AiSettings", "在任务栏使用 Win顺"), "taskbar", 0,
-                    "Shows Win顺's own search box on the taskbar (Windows 11 only), in the place of Windows' search."},
+                    "Shows Win顺's own search box on the taskbar (Windows 10 1809+ and Windows 11), alongside or in the place of Windows' search."},
         &Settings::taskbarSearchBox));
     add(choice({"Taskbar/SearchBoxStyle", QT_TRANSLATE_NOOP("AiSettings", "搜索框样式"), "taskbar", 0,
                    "The widest form the taskbar search box takes."},

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <span>
 
@@ -92,6 +93,65 @@ constexpr std::optional<Shape> fitShape(double width, Form style, Form widest, c
     if (limits.button > 0 && width + 2 * limits.buttonGap >= limits.button)
         return Shape {Form::Icon, limits.button};
     return std::nullopt;
+}
+
+// Height of the box / label pill, in physical pixels: 2/3 of the taskbar
+// (32 DIPs on Windows 11's 48 DIP bar), capped at 32 DIPs so multi-row
+// Windows 10 taskbars do not stretch it, and floored at 24 DIPs (within 3
+// DIPs of the bar's edges) so 16 DIP icons and 14 DIP text still fit on
+// Windows 10's 30 DIP small taskbar.
+inline LONG boxHeight(LONG barHeight, double scale) noexcept
+{
+    const LONG maxH = std::lround(32.0 * scale);
+    const LONG fitH = std::max<LONG>(1, barHeight - 2 * std::lround(3.0 * scale));
+    const LONG minH = std::min(fitH, std::lround(24.0 * scale));
+    return std::clamp<LONG>(std::lround(barHeight * 2.0 / 3.0), minH, std::min(maxH, fitH));
+}
+
+// The icon form's plate, in physical pixels: 4 DIPs off the taskbar's edges
+// normally (40 DIPs on Windows 11, 32 on Windows 10's 40 DIP bar), or 2 DIPs
+// on Windows 10's 30 DIP small taskbar so the plate stays 26 DIPs (16 DIP
+// glyph, matching native small taskbar icons).
+inline LONG buttonPlate(LONG barHeight, double scale) noexcept
+{
+    const double edgeDip = barHeight <= std::lround(34.0 * scale) ? 2.0 : 4.0;
+    return std::max<LONG>(1, std::min<LONG>(std::lround(40.0 * scale), barHeight - 2 * std::lround(edgeDip * scale)));
+}
+
+// The icon form's glyph, in physical pixels: 24 DIPs as Windows' own, no
+// more than 3/5 of a lower plate.
+inline int buttonGlyph(LONG barHeight, double scale) noexcept
+{
+    const long full = std::lround(24.0 * scale);
+    return static_cast<int>(barHeight > 0 ? std::min(full, std::lround(buttonPlate(barHeight, scale) * 0.6)) : full);
+}
+
+// Vertical position of the taskbar box's tooltip, in physical pixels: above a
+// bottom taskbar, below a top taskbar (Windows 10 / classic taskbars), clamped
+// onto its monitor.
+constexpr LONG tooltipY(const RECT& bar, const RECT& monitor, LONG tipHeight, LONG gap) noexcept
+{
+    const bool atTop = bar.top + bar.bottom < monitor.top + monitor.bottom;
+    const LONG y = atTop ? bar.bottom + gap : bar.top - gap - tipHeight;
+    const LONG maxY = std::max(monitor.top, monitor.bottom - tipHeight);
+    return std::clamp(y, monitor.top, maxY);
+}
+
+// Clamp a task button's horizontal extent to its list window when `span` has
+// positive width, keeping off-screen/stale coordinates from bleeding over
+// obstacles while preserving multi-page vertical overflow width.
+constexpr std::optional<RECT> clampHorizontal(const RECT& item, const RECT& span) noexcept
+{
+    if (item.right <= item.left || item.bottom <= item.top)
+        return std::nullopt;
+    if (span.right <= span.left)
+        return item;
+    RECT clamped = item;
+    clamped.left = std::max(clamped.left, span.left);
+    clamped.right = std::min(clamped.right, span.right);
+    if (clamped.right <= clamped.left)
+        return std::nullopt;
+    return clamped;
 }
 
 } // namespace ws::taskbar

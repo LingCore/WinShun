@@ -224,6 +224,8 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
                 refreshTaskbarState();
         });
     }
+    m_windowsTaskbarSearchInSettings = taskbar::windowsSearchInSettings();
+    m_searchBoxCanChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
 }
 
 SettingsEditor::~SettingsEditor() = default; // here, where ShortcutCapture and TaskbarWatch are complete
@@ -2530,10 +2532,15 @@ void SettingsEditor::refreshTaskbarState()
 {
     const bool pinned = taskbar::buttonPinned(taskbarButton());
     const bool shown = taskbar::windowsSearchShown();
-    if (pinned == m_taskbarButtonPinned && shown == m_windowsSearchShown)
+    const bool inSettings = taskbar::windowsSearchInSettings();
+    const bool canChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
+    if (pinned == m_taskbarButtonPinned && shown == m_windowsSearchShown
+        && inSettings == m_windowsTaskbarSearchInSettings && canChooseSide == m_searchBoxCanChooseSide)
         return;
     m_taskbarButtonPinned = pinned;
     m_windowsSearchShown = shown;
+    m_windowsTaskbarSearchInSettings = inSettings;
+    m_searchBoxCanChooseSide = canChooseSide;
     emit taskbarStateChanged();
 }
 

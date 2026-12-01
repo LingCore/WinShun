@@ -7363,6 +7363,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Hidden; you can restore it in taskbar settings</translation>
     </message>
     <message>
+        <source>右键任务栏空白处，在“搜索”里选“隐藏”</source>
+        <translation>Right-click an empty spot on the taskbar and pick “Search” › “Hidden”</translation>
+    </message>
+    <message>
+        <source>已隐藏；右键任务栏空白处，在“搜索”里可恢复</source>
+        <translation>Hidden; right-click an empty spot on the taskbar and pick “Search” to restore it</translation>
+    </message>
+    <message>
         <source>打开任务栏设置</source>
         <translation>Taskbar settings</translation>
     </message>

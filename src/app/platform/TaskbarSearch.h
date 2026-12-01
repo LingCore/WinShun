@@ -47,21 +47,30 @@ std::optional<Spot> locate(bool atPointer);
 // centred on it, over the taskbar it is on.
 std::optional<Spot> locateAt(POINT button);
 
+// Current Windows build number (CurrentBuildNumber); cached per process.
+DWORD windowsBuild();
+bool isWindows11(); // build >= 22000
+
 // Windows' own search box or button is on the taskbar. Read only, see above.
 bool windowsSearchShown();
+// Windows Settings (ms-settings:taskbar) has the toggle to hide Windows' own
+// search (native Windows 11; on Windows 10 and classic taskbars it is in the
+// taskbar's right-click menu instead).
+bool windowsSearchInSettings();
 
 // `window` is a taskbar (Shell_TrayWnd, or another monitor's).
 bool isTaskbar(HWND window);
 
-// The task buttons' window (MSTaskListWClass) of `bar`, when it is Windows
-// 10's taskbar, as StartAllBack and ExplorerPatcher bring it back on Windows
+// The task buttons' window (MSTaskListWClass) of `bar`, on Windows 10 or when
+// StartAllBack / ExplorerPatcher bring Windows 10's taskbar back on Windows
 // 11: Start, ReBarWindow32 › MSTaskSwWClass › MSTaskListWClass and
-// TrayNotifyWnd, windows of their own, no XAML. Windows 11's own taskbar
-// keeps these windows too, the task buttons' hidden, and has its XAML in a
-// visible DesktopWindowContentBridge: null there.
+// TrayNotifyWnd, windows of their own, no XAML taskbar. Windows 11's own
+// taskbar keeps these windows too, the task buttons' hidden, and has its XAML
+// in a visible DesktopWindowContentBridge: null there.
 HWND classicTaskList(HWND bar);
-// The icons of such a taskbar are centred (StartAllBack's "Centered task
-// icons"; ExplorerPatcher's Windows 10 taskbar has them at the start).
+// The icons of such a taskbar are centred (StartAllBack / StartIsBack++'s
+// "Centered task icons"; native Windows 10 and ExplorerPatcher have them at
+// the start).
 bool classicIconsCentred();
 
 // The button's AppUserModelID: the program sets it for itself, and its Start
