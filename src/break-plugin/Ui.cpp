@@ -1,6 +1,7 @@
 #include "Ui.h"
 
 #include "Keys.h"
+#include "Layout.h"
 #include "Sense.h"
 
 #include <windows.h>
@@ -15,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -23,6 +25,7 @@ namespace {
 
 constexpr UINT kWake = WM_APP + 1;
 constexpr UINT kEsc = WM_APP + 2; // wParam 1: Esc went down, 0: up
+constexpr UINT kDisplayRefresh = WM_APP + 3; // DPI or work-area change, handled off the window message stack
 constexpr UINT_PTR kTickTimer = 1;
 constexpr UINT_PTR kAnimTimer = 2;
 constexpr UINT kTickMs = 250;
@@ -307,7 +310,80 @@ int hitAt(const std::vector<Hit>& hits, POINT p)
 UINT monitorDpi(HMONITOR monitor)
 {
     UINT x = 96, y = 96;
-    return SUCCEEDED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) ? x : 96;
+    return monitor && SUCCEEDED(::GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)) && x > 0 ? x : 96;
+}
+
+Rect toRect(const RECT& r)
+{
+    return {static_cast<std::int32_t>(r.left), static_cast<std::int32_t>(r.top), static_cast<std::int32_t>(r.right),
+        static_cast<std::int32_t>(r.bottom)};
+}
+
+std::string describeRect(const RECT& r, UINT dpi)
+{
+    return "[" + std::to_string(r.left) + "," + std::to_string(r.top) + ".." + std::to_string(r.right) + "," + std::to_string(r.bottom) + "]@"
+        + std::to_string(dpi) + "dpi";
+}
+
+bool isDesktopWindow(HWND hwnd)
+{
+    if (!hwnd)
+        return false;
+    if (hwnd == ::GetShellWindow())
+        return true;
+    wchar_t cls[32] {};
+    const int n = ::GetClassNameW(hwnd, cls, 32);
+    if (n <= 0)
+        return false;
+    const std::wstring_view name(cls, static_cast<std::size_t>(n));
+    return name == L"Progman" || name == L"WorkerW";
+}
+
+struct MonitorTarget {
+    HMONITOR handle = nullptr;
+    RECT monitor {};
+    RECT work {};
+    UINT dpi = 96;
+};
+
+MonitorTarget queryMonitor(HMONITOR monitor)
+{
+    MonitorTarget out;
+    MONITORINFO info {sizeof info};
+    if (!monitor || !::GetMonitorInfoW(monitor, &info)) {
+        monitor = ::MonitorFromPoint(POINT {0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        if (!monitor || !::GetMonitorInfoW(monitor, &info)) {
+            RECT work {};
+            if (!::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) || toRect(work).empty())
+                work = {0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+            out.monitor = work;
+            out.work = work;
+            out.dpi = 96;
+            return out;
+        }
+    }
+    out.handle = monitor;
+    out.monitor = info.rcMonitor;
+    out.work = toRect(info.rcWork).empty() ? info.rcMonitor : info.rcWork;
+    out.dpi = monitorDpi(monitor);
+    return out;
+}
+
+MonitorTarget noticeMonitor()
+{
+    const HWND fg = ::GetForegroundWindow();
+    const bool visible = fg && ::IsWindowVisible(fg);
+    const bool iconic = fg && ::IsIconic(fg);
+    const bool desktop = fg && isDesktopWindow(fg);
+    HMONITOR monitor = nullptr;
+    if (shouldPreferCursorMonitor(fg != nullptr, visible, iconic, desktop)) {
+        POINT cursor {};
+        if (::GetCursorPos(&cursor))
+            monitor = ::MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    }
+    if (!monitor)
+        monitor = ::MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY);
+    return queryMonitor(monitor);
 }
 
 // One monitor's part of the break screen: the dimmed backdrop and, owned by
@@ -494,20 +570,26 @@ private:
         }
 
         if (!m_pill) {
-            const HMONITOR monitor = ::MonitorFromWindow(::GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFO info {sizeof info};
-            ::GetMonitorInfoW(monitor, &info);
-            m_pillWork = info.rcWork;
-            m_pillDpi = monitorDpi(monitor);
-            m_pill = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kPillClass, L"", WS_POPUP, 0, 0, 0, 0,
-                nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+            const MonitorTarget target = noticeMonitor();
+            if (toRect(target.work).empty())
+                return;
+            m_pillWork = target.work;
+            m_pillDpi = target.dpi;
+            if (m_core.log)
+                m_core.log("break notice on " + describeRect(m_pillWork, m_pillDpi));
+            m_pill = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kPillClass, L"", WS_POPUP,
+                m_pillWork.left, m_pillWork.top, 0, 0, nullptr, nullptr, ::GetModuleHandleW(nullptr), this);
+            if (!m_pill)
+                return;
             m_pillHover = m_pillPressed = kNone;
             m_pillKey.clear();
             m_pillShown = false;
         }
         std::wstring key = text + L'|' + std::to_wstring(m_pillHover) + L'|' + std::to_wstring(m_light) + L'|'
             + std::to_wstring(m_look.rounded) + L'|' + std::to_wstring(m_look.background) + L'|' + std::to_wstring(m_look.edge) + L'|'
-            + std::to_wstring(m_look.ink) + L'|' + std::to_wstring(m_look.button);
+            + std::to_wstring(m_look.ink) + L'|' + std::to_wstring(m_look.button) + L'|' + std::to_wstring(m_pillDpi) + L'|'
+            + std::to_wstring(m_pillWork.left) + L',' + std::to_wstring(m_pillWork.top) + L',' + std::to_wstring(m_pillWork.right) + L','
+            + std::to_wstring(m_pillWork.bottom);
         for (const auto& [id, label] : buttons)
             key += L'|' + label;
         if (key == m_pillKey)
@@ -518,7 +600,10 @@ private:
 
     void drawPill(const std::wstring& text, const std::vector<std::pair<int, std::wstring>>& buttons)
     {
-        const float s = m_pillDpi / 96.f;
+        const Rect work = toRect(m_pillWork);
+        if (work.empty())
+            return;
+        const float s = dpiScaleOf(m_pillDpi);
         const auto px = [s](float logical) { return std::round(logical * s); };
         // Win顺's 界面风格 (Look): its window's background, edge and text,
         // the buttons on its tagFill, stronger hovered; else fluent's own.
@@ -530,7 +615,6 @@ private:
         const float hoverAlpha = m_light ? 0.10f : 0.13f;
         const D2D1_COLOR_F buttonFill = argb(look.button, rgba(m_light ? 0x000000 : 0xFFFFFF, buttonAlpha));
         const D2D1_COLOR_F buttonHot = argb(look.button, rgba(m_light ? 0x000000 : 0xFFFFFF, hoverAlpha), hoverAlpha / buttonAlpha);
-        const auto corner = [&look](float pill) { return look.rounded ? pill : 0.f; };
 
         IDWriteTextLayout* label = m_graphics.layout(text, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(15)), 4000.f);
         if (!label)
@@ -539,9 +623,7 @@ private:
         label->GetMetrics(&lm);
         std::vector<IDWriteTextLayout*> layouts;
         std::vector<float> widths;
-        float buttonsWidth = 0;
         const float buttonPad = px(14);
-        const float gap = px(8);
         for (const auto& b : buttons) {
             IDWriteTextLayout* l = m_graphics.layout(b.second, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(14)), 4000.f);
             DWRITE_TEXT_METRICS m {};
@@ -549,50 +631,64 @@ private:
                 l->GetMetrics(&m);
             layouts.push_back(l);
             widths.push_back(std::ceil(m.widthIncludingTrailingWhitespace) + 2 * buttonPad);
-            buttonsWidth += widths.back();
         }
-        if (!buttons.empty())
-            buttonsWidth += gap * (buttons.size() - 1) + px(16);
-        const float height = px(48);
-        const float padLeft = px(20);
-        const float padRight = buttons.empty() ? padLeft : px(8);
-        const float width = padLeft + std::ceil(lm.widthIncludingTrailingWhitespace) + buttonsWidth + padRight;
-        const float margin = px(16); // room for the shadow
-        const int w = static_cast<int>(width + 2 * margin);
-        const int h = static_cast<int>(height + 2 * margin);
-        m_pillPos = {m_pillWork.left + (m_pillWork.right - m_pillWork.left - w) / 2, m_pillWork.top + static_cast<LONG>(px(16) - margin)};
+
+        const bool singleRow = pillFitsSingleRow(work, m_pillDpi, lm.widthIncludingTrailingWhitespace, widths);
+        if (!singleRow) {
+            release(label);
+            label = m_graphics.layout(text, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(15)), pillMaxTextWidth(work, m_pillDpi), true);
+            if (!label) {
+                for (IDWriteTextLayout* l : layouts)
+                    release(l);
+                return;
+            }
+            label->GetMetrics(&lm);
+        }
+
+        const PillLayout layout = layoutPill(
+            work, m_pillDpi, lm.widthIncludingTrailingWhitespace, lm.height, widths, look.rounded, !singleRow);
+        if (layout.surfaceWidth <= 0 || layout.surfaceHeight <= 0) {
+            release(label);
+            for (IDWriteTextLayout* l : layouts)
+                release(l);
+            return;
+        }
+        if (layout.stacked)
+            label->SetMaxWidth(layout.textWidth);
+        m_pillPos = {layout.pos.x, layout.pos.y};
 
         m_pillHits.clear();
-        if (m_pillSurface.ensure(w, h)) {
+        if (m_pillSurface.ensure(layout.surfaceWidth, layout.surfaceHeight)) {
             if (ID2D1RenderTarget* rt = m_graphics.begin(m_pillSurface)) {
-                const D2D1_RECT_F body = D2D1::RectF(margin, margin, margin + width, margin + height);
-                const float radius = corner(height / 2);
+                const D2D1_RECT_F body = D2D1::RectF(layout.body.left, layout.body.top, layout.body.right, layout.body.bottom);
+                const float radius = layout.bodyRadius;
                 for (int i = 8; i >= 1; --i) { // a soft shadow, a little below
-                    const float grow = i * s * 1.5f;
+                    const float grow = std::min(layout.margin, i * s * 1.5f);
+                    if (grow <= 0.f)
+                        continue;
                     const D2D1_RECT_F r = D2D1::RectF(body.left - grow, body.top - grow + px(2), body.right + grow, body.bottom + grow + px(2));
                     m_graphics.fill(rt, r, radius + grow, rgba(0x000000, m_light ? 0.016f : 0.04f));
                 }
                 m_graphics.fill(rt, body, radius, background);
                 m_graphics.stroke(rt, body, radius, std::max(1.f, std::floor(s)), edgeColor);
-                m_graphics.draw(rt, label, body.left + padLeft, std::round(body.top + (height - lm.height) / 2), ink);
-                float x = body.left + padLeft + std::ceil(lm.widthIncludingTrailingWhitespace) + px(16);
-                const float bh = px(32);
-                const float by = body.top + std::round((height - bh) / 2);
-                for (std::size_t i = 0; i < buttons.size(); ++i) {
-                    const D2D1_RECT_F r = D2D1::RectF(x, by, x + widths[i], by + bh);
+                m_graphics.draw(rt, label, layout.textX, layout.textY, ink);
+                for (std::size_t i = 0; i < buttons.size() && i < layout.buttons.size(); ++i) {
+                    const RectF& br = layout.buttons[i];
+                    const D2D1_RECT_F r = D2D1::RectF(br.left, br.top, br.right, br.bottom);
                     const bool hot = m_pillHover == buttons[i].first;
-                    m_graphics.fill(rt, r, corner(bh / 2), hot ? buttonHot : buttonFill);
+                    m_graphics.fill(rt, r, layout.buttonRadius, hot ? buttonHot : buttonFill);
                     DWRITE_TEXT_METRICS m {};
                     if (layouts[i])
                         layouts[i]->GetMetrics(&m);
-                    m_graphics.draw(rt, layouts[i], x + buttonPad, std::round(by + (bh - m.height) / 2), ink);
-                    m_pillHits.push_back({buttons[i].first, {static_cast<LONG>(r.left), static_cast<LONG>(r.top), static_cast<LONG>(r.right), static_cast<LONG>(r.bottom)}});
-                    x += widths[i] + gap;
+                    const float labelX = br.left + std::max(0.f, std::round((br.width() - m.widthIncludingTrailingWhitespace) / 2.f));
+                    m_graphics.draw(rt, layouts[i], labelX, std::round(br.top + (br.height() - m.height) / 2.f), ink);
+                    m_pillHits.push_back({buttons[i].first,
+                        {static_cast<LONG>(r.left), static_cast<LONG>(r.top), static_cast<LONG>(r.right), static_cast<LONG>(r.bottom)}});
                 }
                 m_graphics.end();
             }
         }
-        label->Release();
+        release(label);
         for (IDWriteTextLayout* l : layouts)
             release(l);
         present(m_pill, m_pillSurface, m_pillPos, 255);
@@ -656,22 +752,35 @@ private:
     void buildScreens()
     {
         destroyScreens();
-        std::vector<RECT> monitors;
-        ::EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, LPRECT r, LPARAM list) -> BOOL {
-            reinterpret_cast<std::vector<RECT>*>(list)->push_back(*r);
+        std::vector<MonitorTarget> monitors;
+        ::EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR handle, HDC, LPRECT fallbackRect, LPARAM list) -> BOOL {
+            MONITORINFO info {sizeof info};
+            RECT bounds {};
+            if (::GetMonitorInfoW(handle, &info))
+                bounds = info.rcMonitor;
+            else if (fallbackRect)
+                bounds = *fallbackRect;
+            if (!toRect(bounds).empty())
+                reinterpret_cast<std::vector<MonitorTarget>*>(list)->push_back({handle, bounds, info.rcWork, monitorDpi(handle)});
             return TRUE;
         }, reinterpret_cast<LPARAM>(&monitors));
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
-        for (const RECT& r : monitors) {
+        std::string summary;
+        for (const MonitorTarget& m : monitors) {
+            const RECT& r = m.monitor;
             auto screen = std::make_unique<Screen>();
             screen->monitor = r;
-            screen->dpi = monitorDpi(::MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST));
+            screen->dpi = m.dpi;
             const DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             screen->dim = ::CreateWindowExW(ex, kDimClass, L"", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance, this);
             if (!screen->dim)
                 continue;
+            ::SetWindowPos(screen->dim, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
             ::SetLayeredWindowAttributes(screen->dim, 0, 0, LWA_ALPHA);
-            screen->content = ::CreateWindowExW(ex, kContentClass, L"", WS_POPUP, 0, 0, 0, 0, screen->dim, nullptr, instance, this);
+            screen->content = ::CreateWindowExW(ex, kContentClass, L"", WS_POPUP, r.left, r.top, 0, 0, screen->dim, nullptr, instance, this);
+            if (!summary.empty())
+                summary += ", ";
+            summary += describeRect(r, m.dpi);
             m_screens.push_back(std::move(screen));
         }
         for (auto& screen : m_screens) {
@@ -682,7 +791,7 @@ private:
         }
         m_raisedAt = 0;
         if (m_core.log)
-            m_core.log("break screen on " + std::to_string(m_screens.size()) + " monitor(s)");
+            m_core.log("break screen on " + std::to_string(m_screens.size()) + " monitor(s)" + (summary.empty() ? "" : ": " + summary));
     }
 
     void destroyScreens()
@@ -713,17 +822,16 @@ private:
     {
         if (!screen.content)
             return;
+        const Rect mon = toRect(screen.monitor);
+        if (mon.empty())
+            return;
         const bool zh = m_zh;
         const State& st = m_state;
-        const float s = screen.dpi / 96.f;
+        BreakScreenFrame frame = layoutBreakScreen(mon, screen.dpi);
+        if (frame.surfaceWidth <= 0 || frame.surfaceHeight <= 0)
+            return;
+        const float s = frame.scale;
         const auto px = [s](float logical) { return std::round(logical * s); };
-        const int w = static_cast<int>(px(640)); // the words
-        const int h = static_cast<int>(px(380));
-        const int ex = static_cast<int>(std::lround(w * 0.3)); // around them, the backing fades out
-        const int ey = static_cast<int>(std::lround(h * 0.3));
-        const LONG mw = screen.monitor.right - screen.monitor.left;
-        const LONG mh = screen.monitor.bottom - screen.monitor.top;
-        screen.pos = {screen.monitor.left + (mw - w) / 2 - ex, screen.monitor.top + (mh - h) / 2 - static_cast<LONG>(px(40)) - ey};
 
         const bool longBreak = st.next == Kind::Long;
         const std::wstring title = longBreak ? (zh ? L"起来走走" : L"Long break") : (zh ? L"小休一下" : L"Short break");
@@ -751,25 +859,50 @@ private:
             ? static_cast<int>(std::clamp<std::int64_t>(Core::now() - m_escSince, 0, kEscHoldMs) * 100 / kEscHoldMs)
             : -1;
         std::wstring key = std::to_wstring(secondsLeft) + L'|' + std::to_wstring(held) + L'|' + std::to_wstring(screen.hover) + L'|'
-            + std::to_wstring(alpha) + L'|' + std::to_wstring(m_look.rounded) + L'|' + title + L'|' + hint;
+            + std::to_wstring(alpha) + L'|' + std::to_wstring(m_look.rounded) + L'|' + std::to_wstring(screen.dpi) + L'|'
+            + std::to_wstring(mon.left) + L',' + std::to_wstring(mon.top) + L',' + std::to_wstring(mon.right) + L','
+            + std::to_wstring(mon.bottom) + L'|' + title + L'|' + hint;
         for (const auto& [id, label] : buttons)
             key += L'|' + label;
         if (key == screen.drawn)
             return;
         screen.drawn = key;
 
+        std::vector<IDWriteTextLayout*> buttonLayouts;
+        std::vector<float> buttonWidths;
+        const float pad = px(20);
+        buttonLayouts.reserve(buttons.size());
+        buttonWidths.reserve(buttons.size());
+        for (const auto& b : buttons) {
+            IDWriteTextLayout* l = m_graphics.layout(b.second, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(15)), 4000.f);
+            DWRITE_TEXT_METRICS m {};
+            if (l)
+                l->GetMetrics(&m);
+            buttonLayouts.push_back(l);
+            buttonWidths.push_back(std::ceil(m.widthIncludingTrailingWhitespace) + 2 * pad);
+        }
+        const BreakButtonsLayout btnLayout = layoutBreakButtons(static_cast<float>(frame.width), s, buttonWidths);
+        if (btnLayout.bottomNeeded > static_cast<float>(frame.height))
+            frame = layoutBreakScreen(mon, screen.dpi, btnLayout.bottomNeeded);
+
+        const int w = frame.width;
+        const int ex = frame.ex;
+        const int ey = frame.ey;
+        screen.pos = {frame.pos.x, frame.pos.y};
+
         screen.hits.clear();
-        if (screen.surface.ensure(w + 2 * ex, h + 2 * ey)) {
+        if (screen.surface.ensure(frame.surfaceWidth, frame.surfaceHeight)) {
             if (ID2D1RenderTarget* rt = m_graphics.begin(screen.surface)) {
                 // Behind the words the dim's colour, solid: through the dim
                 // the desktop still shows a little, and a line of the page
                 // under the time read as crossed out.
-                m_graphics.glow(rt, D2D1::RectF(0, 0, static_cast<float>(w + 2 * ex), static_cast<float>(h + 2 * ey)), 0.62f, rgba(kDimRgb));
+                m_graphics.glow(rt, D2D1::RectF(0, 0, static_cast<float>(frame.surfaceWidth), static_cast<float>(frame.surfaceHeight)), 0.62f, rgba(kDimRgb));
                 rt->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(ex), static_cast<float>(ey)));
                 const float width = static_cast<float>(w);
+                const float sidePad = std::min(px(40), std::round(width * 0.06f));
                 const auto line = [&](const std::wstring& text, IDWriteTextFormat* format, float top, D2D1_COLOR_F color) {
-                    IDWriteTextLayout* l = m_graphics.layout(text, format, width - px(80), true);
-                    m_graphics.draw(rt, l, px(40), top, color);
+                    IDWriteTextLayout* l = m_graphics.layout(text, format, std::max(1.f, width - 2 * sidePad), true);
+                    m_graphics.draw(rt, l, sidePad, top, color);
                     release(l);
                 };
                 line(title, m_graphics.text(DWRITE_FONT_WEIGHT_SEMI_BOLD, px(30)), px(24), rgba(0xFFFFFF));
@@ -777,7 +910,7 @@ private:
                 line(countdown(st.breakLeftMs), m_graphics.digits(DWRITE_FONT_WEIGHT_SEMI_LIGHT, px(80)), px(132), rgba(0xFFFFFF));
 
                 // How much of the break is over: a thin track under the time.
-                const float barWidth = px(240);
+                const float barWidth = std::min(px(240), std::max(1.f, width - 2 * sidePad));
                 const float barHeight = std::max(1.f, px(2));
                 const float barRadius = m_look.rounded ? barHeight / 2 : 0.f; // the 直角 setting: square
                 const float barLeft = std::round((width - barWidth) / 2);
@@ -787,52 +920,34 @@ private:
                 m_graphics.fill(rt, D2D1::RectF(barLeft, barTop, barLeft + std::round(barWidth * static_cast<float>(std::clamp(done, 0.0, 1.0))), barTop + barHeight),
                     barRadius, rgba(0xFFFFFF, 0.7f));
 
-                float hintTop = px(288);
-                if (!buttons.empty()) {
-                    const float bh = px(36);
-                    const float pad = px(20);
-                    const float gap = px(12);
-                    std::vector<IDWriteTextLayout*> layouts;
-                    std::vector<float> widths;
-                    float total = gap * (buttons.size() - 1);
-                    for (const auto& b : buttons) {
-                        IDWriteTextLayout* l = m_graphics.layout(b.second, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(15)), 4000.f);
-                        DWRITE_TEXT_METRICS m {};
-                        if (l)
-                            l->GetMetrics(&m);
-                        layouts.push_back(l);
-                        widths.push_back(std::ceil(m.widthIncludingTrailingWhitespace) + 2 * pad);
-                        total += widths.back();
-                    }
-                    float x = std::round((width - total) / 2);
-                    const float top = px(282);
-                    for (std::size_t i = 0; i < buttons.size(); ++i) {
-                        const D2D1_RECT_F r = D2D1::RectF(x, top, x + widths[i], top + bh);
-                        const bool hot = screen.hover == buttons[i].first;
-                        m_graphics.fill(rt, r, m_look.rounded ? bh / 2 : 0.f, rgba(0xFFFFFF, hot ? 0.24f : 0.14f));
-                        DWRITE_TEXT_METRICS m {};
-                        if (layouts[i])
-                            layouts[i]->GetMetrics(&m);
-                        m_graphics.draw(rt, layouts[i], x + pad, std::round(top + (bh - m.height) / 2), rgba(0xFFFFFF));
-                        screen.hits.push_back({buttons[i].first, {static_cast<LONG>(r.left) + ex, static_cast<LONG>(r.top) + ey,
-                                                                     static_cast<LONG>(r.right) + ex, static_cast<LONG>(r.bottom) + ey}});
-                        x += widths[i] + gap;
-                        release(layouts[i]);
-                    }
-                    hintTop = px(334);
+                for (std::size_t i = 0; i < buttons.size() && i < btnLayout.buttons.size(); ++i) {
+                    const RectF& br = btnLayout.buttons[i];
+                    const D2D1_RECT_F r = D2D1::RectF(br.left, br.top, br.right, br.bottom);
+                    const bool hot = screen.hover == buttons[i].first;
+                    m_graphics.fill(rt, r, m_look.rounded ? br.height() / 2 : 0.f, rgba(0xFFFFFF, hot ? 0.24f : 0.14f));
+                    DWRITE_TEXT_METRICS m {};
+                    if (buttonLayouts[i])
+                        buttonLayouts[i]->GetMetrics(&m);
+                    const float labelX = br.left + std::max(0.f, std::round((br.width() - m.widthIncludingTrailingWhitespace) / 2.f));
+                    m_graphics.draw(rt, buttonLayouts[i], labelX, std::round(br.top + (br.height() - m.height) / 2), rgba(0xFFFFFF));
+                    screen.hits.push_back({buttons[i].first,
+                        {static_cast<LONG>(r.left) + ex, static_cast<LONG>(r.top) + ey, static_cast<LONG>(r.right) + ex, static_cast<LONG>(r.bottom) + ey}});
                 }
+                const float hintTop = btnLayout.hintTop;
                 line(hint, m_graphics.text(DWRITE_FONT_WEIGHT_NORMAL, px(13)), hintTop, rgba(0xFFFFFF, 0.5f));
                 if (st.strict && m_escDown) {
-                    const float held = static_cast<float>(std::clamp<std::int64_t>(Core::now() - m_escSince, 0, kEscHoldMs)) / kEscHoldMs;
-                    const float holdWidth = px(160);
+                    const float heldRatio = static_cast<float>(std::clamp<std::int64_t>(Core::now() - m_escSince, 0, kEscHoldMs)) / kEscHoldMs;
+                    const float holdWidth = std::min(px(160), std::max(1.f, width - 2 * sidePad));
                     const float holdLeft = std::round((width - holdWidth) / 2);
                     const float holdTop = hintTop + px(28);
                     m_graphics.fill(rt, D2D1::RectF(holdLeft, holdTop, holdLeft + holdWidth, holdTop + barHeight), barRadius, rgba(0xFFFFFF, 0.18f));
-                    m_graphics.fill(rt, D2D1::RectF(holdLeft, holdTop, holdLeft + std::round(holdWidth * held), holdTop + barHeight), barRadius, rgba(0xFFFFFF, 0.8f));
+                    m_graphics.fill(rt, D2D1::RectF(holdLeft, holdTop, holdLeft + std::round(holdWidth * heldRatio), holdTop + barHeight), barRadius, rgba(0xFFFFFF, 0.8f));
                 }
                 m_graphics.end();
             }
         }
+        for (IDWriteTextLayout* l : buttonLayouts)
+            release(l);
         present(screen.content, screen.surface, screen.pos, alpha);
     }
 
@@ -1011,12 +1126,22 @@ private:
                 result = TRUE;
                 return true;
             case WM_DISPLAYCHANGE:
+            case kDisplayRefresh:
+                m_refreshQueued = false;
                 if (!m_screens.empty() && !m_fadingOut) {
                     buildScreens();
                     animate(true); // the new ones dimmed as the old were (they start clear)
                 }
                 destroyPill(); // made again where it belongs at the next tick
+                if (m == kDisplayRefresh)
+                    tick();
                 return true;
+            case WM_SETTINGCHANGE:
+                if (w == SPI_SETWORKAREA && !m_refreshQueued) {
+                    m_refreshQueued = true;
+                    ::PostMessageW(h, kDisplayRefresh, 0, 0);
+                }
+                return false;
             case WM_CLOSE:
                 ::DestroyWindow(h);
                 return true;
@@ -1029,6 +1154,20 @@ private:
             }
         }
         switch (m) {
+        case WM_DPICHANGED: {
+            const UINT newDpi = HIWORD(w);
+            bool changed = false;
+            if (h == m_pill && newDpi && newDpi != m_pillDpi)
+                changed = true;
+            else if (Screen* screen = screenOf(h); screen && newDpi && newDpi != screen->dpi)
+                changed = true;
+            if (changed && m_hidden && !m_refreshQueued) {
+                m_refreshQueued = true;
+                ::PostMessageW(m_hidden, kDisplayRefresh, 0, 0);
+            }
+            result = 0;
+            return true;
+        }
         case WM_MOUSEACTIVATE:
             result = MA_NOACTIVATE; // clicks never take the focus from the program underneath
             return true;
@@ -1145,6 +1284,7 @@ private:
     std::int64_t m_fadeStart = 0;
     std::int64_t m_raisedAt = 0;
     bool m_animating = false;
+    bool m_refreshQueued = false;
 
     HHOOK m_hook = nullptr;
     KeyGate m_keys;

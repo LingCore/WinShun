@@ -6,6 +6,7 @@
 
 #include "Core.h"
 #include "Keys.h"
+#include "Layout.h"
 #include "Schedule.h"
 
 #include <QJsonDocument>
@@ -422,6 +423,152 @@ private slots:
         QCOMPARE(other.ink, 0u);
         // nativeLook's own rounded wins over corners.
         QVERIFY(!parse(R"({"corners":"round","nativeLook":{"rounded":false,"dark":true}})", false).rounded);
+    }
+
+    // Multi-monitor & mixed-DPI notice bar layout: always stays strictly
+    // inside the single target monitor (including negative left-monitor
+    // coordinates), never straddling a bezel between side-by-side screens.
+    void pillStaysInsideSingleMonitorAcrossDualScreens()
+    {
+        const struct Case {
+            Rect work;
+            std::uint32_t dpi;
+        } cases[] {
+            {{0, 0, 1920, 1040}, 96}, // primary left, 100%
+            {{1920, 0, 3840, 1040}, 96}, // secondary right, 100%
+            {{-1920, 0, 0, 1040}, 96}, // secondary left (negative X), 100%
+            {{-2560, 0, 0, 1380}, 144}, // secondary left 2K, 150%
+            {{0, 0, 2560, 1540}, 144}, // primary 2560x1600, 150%
+            {{2560, 0, 6400, 2100}, 192}, // secondary right 4K, 200%
+            {{2560, 0, 4480, 1040}, 120}, // mixed 125%
+            {{0, 0, 1920, 1040}, 168}, // 175%
+        };
+        for (const auto& c : cases) {
+            const float s = dpiScaleOf(c.dpi);
+            const std::vector<float> buttons {100.f * s, 56.f * s, 104.f * s};
+            const PillLayout l = layoutPill(c.work, c.dpi, 180.f * s, 20.f * s, buttons, true);
+            QVERIFY(!l.stacked);
+            QVERIFY(l.surfaceWidth > 0 && l.surfaceHeight > 0);
+            QVERIFY(l.pos.x >= c.work.left);
+            QVERIFY(l.pos.x + l.surfaceWidth <= c.work.right);
+            QVERIFY(l.pos.y >= c.work.top);
+            QVERIFY(l.pos.y + l.surfaceHeight <= c.work.bottom);
+            QCOMPARE(l.buttons.size(), buttons.size());
+            for (const RectF& b : l.buttons) {
+                QVERIFY(b.left >= l.body.left);
+                QVERIFY(b.right <= l.body.right);
+                QVERIFY(b.top >= l.body.top);
+                QVERIFY(b.bottom <= l.body.bottom);
+                // Absolute screen coordinates of every button stay inside the single monitor.
+                QVERIFY(l.pos.x + static_cast<int>(std::floor(b.left)) >= c.work.left);
+                QVERIFY(l.pos.x + static_cast<int>(std::ceil(b.right)) <= c.work.right);
+            }
+        }
+        // Empty work area (e.g. failed GetMonitorInfoW) produces an empty layout
+        // instead of placing at x = -w/2 across x = 0.
+        const PillLayout empty = layoutPill({}, 96, 180.f, 20.f, {100.f, 56.f, 104.f}, true);
+        QCOMPARE(empty.surfaceWidth, 0);
+        QCOMPARE(empty.surfaceHeight, 0);
+    }
+
+    // Narrow / portrait / high-DPI monitors: the notice switches cleanly to a
+    // stacked card and wraps buttons into centered rows so nothing spills onto
+    // an adjacent monitor.
+    void pillWrapsCleanlyOnNarrowOrPortraitMonitors()
+    {
+        // Right-side portrait 1080x1920 at 200% DPI next to a 1920px primary monitor.
+        const Rect portrait {1920, 0, 3000, 1860};
+        const std::uint32_t dpi = 192;
+        const float s = dpiScaleOf(dpi);
+        const std::vector<float> buttons {110.f * s, 60.f * s, 114.f * s};
+        QVERIFY(!pillFitsSingleRow(portrait, dpi, 240.f * s, buttons));
+        const PillLayout l = layoutPill(portrait, dpi, 420.f, 44.f, buttons, true, true);
+        QVERIFY(l.stacked);
+        QVERIFY(l.pos.x >= portrait.left);
+        QVERIFY(l.pos.x + l.surfaceWidth <= portrait.right);
+        QVERIFY(l.pos.y >= portrait.top);
+        QVERIFY(l.pos.y + l.surfaceHeight <= portrait.bottom);
+        QCOMPARE(l.buttons.size(), buttons.size());
+        for (const RectF& b : l.buttons) {
+            QVERIFY(b.left >= l.body.left);
+            QVERIFY(b.right <= l.body.right);
+            QVERIFY(b.top >= l.body.top);
+            QVERIFY(b.bottom <= l.body.bottom);
+        }
+
+        // Extra-narrow monitor forces buttons themselves onto two rows without overlap.
+        const Rect narrow {0, 0, 520, 900};
+        const PillLayout twoRows = layoutPill(narrow, 144, 300.f, 32.f, {180.f, 140.f, 200.f}, false, true);
+        QVERIFY(twoRows.stacked);
+        QCOMPARE(twoRows.bodyRadius, 0.f);
+        QCOMPARE(twoRows.buttonRadius, 0.f);
+        QVERIFY(twoRows.pos.x >= narrow.left);
+        QVERIFY(twoRows.pos.x + twoRows.surfaceWidth <= narrow.right);
+        QVERIFY(twoRows.buttons[2].top > twoRows.buttons[0].bottom);
+    }
+
+    // Break screen content + glow always stay strictly inside each monitor,
+    // even at 200% on 1080p or on portrait / compact screens.
+    void breakScreenStaysInsideMonitorAcrossScalesAndLayouts()
+    {
+        // Standard 1920x1080 @ 100%: keeps exact 640x380 + 30% glow proportions.
+        const Rect fullHd {0, 0, 1920, 1080};
+        const BreakScreenFrame stdFrame = layoutBreakScreen(fullHd, 96);
+        QCOMPARE(stdFrame.scale, 1.f);
+        QCOMPARE(stdFrame.width, 640);
+        QCOMPARE(stdFrame.height, 380);
+        QCOMPARE(stdFrame.ex, 192);
+        QCOMPARE(stdFrame.ey, 114);
+        QVERIFY(stdFrame.pos.x >= fullHd.left);
+        QVERIFY(stdFrame.pos.x + stdFrame.surfaceWidth <= fullHd.right);
+
+        // Tricky monitors that previously overflowed onto neighboring screens.
+        const struct Case {
+            Rect monitor;
+            std::uint32_t dpi;
+        } cases[] {
+            {{0, 0, 1920, 1080}, 192}, // 1080p @ 200% (previously 2048 > 1920)
+            {{1920, 0, 3000, 1920}, 144}, // right portrait 1080x1920 @ 150% (previously 1536 > 1080)
+            {{1920, 0, 3000, 1920}, 192}, // right portrait 1080x1920 @ 200% (previously 2048 > 1080)
+            {{-1366, 0, 0, 768}, 144}, // left compact laptop @ 150% (previously 1536 > 1366)
+            {{-2560, 0, 0, 1440}, 144}, // left 2K @ 150%
+            {{0, 0, 800, 600}, 96}, // small 800x600
+        };
+        for (const auto& c : cases) {
+            BreakScreenFrame f = layoutBreakScreen(c.monitor, c.dpi);
+            const std::vector<float> btns {140.f * f.scale, 80.f * f.scale, 145.f * f.scale};
+            const BreakButtonsLayout bl = layoutBreakButtons(static_cast<float>(f.width), f.scale, btns);
+            if (bl.bottomNeeded > static_cast<float>(f.height))
+                f = layoutBreakScreen(c.monitor, c.dpi, bl.bottomNeeded);
+            QVERIFY(f.surfaceWidth > 0 && f.surfaceWidth <= c.monitor.width());
+            QVERIFY(f.surfaceHeight > 0 && f.surfaceHeight <= c.monitor.height());
+            QVERIFY(f.pos.x >= c.monitor.left);
+            QVERIFY(f.pos.x + f.surfaceWidth <= c.monitor.right);
+            QVERIFY(f.pos.y >= c.monitor.top);
+            QVERIFY(f.pos.y + f.surfaceHeight <= c.monitor.bottom);
+            QCOMPARE(bl.buttons.size(), btns.size());
+            for (const RectF& b : bl.buttons) {
+                QVERIFY(b.left >= 0.f && b.right <= static_cast<float>(f.width));
+                QVERIFY(f.pos.x + f.ex + static_cast<int>(std::floor(b.left)) >= c.monitor.left);
+                QVERIFY(f.pos.x + f.ex + static_cast<int>(std::ceil(b.right)) <= c.monitor.right);
+            }
+            QVERIFY(bl.hintTop > bl.buttons.back().bottom);
+        }
+
+        // Narrow content wraps buttons into 2 centered rows cleanly.
+        const BreakButtonsLayout wrapped = layoutBreakButtons(300.f, 1.f, {150.f, 120.f, 160.f});
+        QCOMPARE(wrapped.buttons.size(), 3u);
+        QVERIFY(wrapped.buttons[1].top > wrapped.buttons[0].bottom);
+        QVERIFY(wrapped.hintTop > wrapped.buttons[2].bottom);
+    }
+
+    void noticeMonitorSelectionPrefersCursorForDesktopOrHiddenForeground()
+    {
+        QVERIFY(!shouldPreferCursorMonitor(true, true, false, false)); // normal visible app window
+        QVERIFY(shouldPreferCursorMonitor(false, false, false, false)); // no foreground window
+        QVERIFY(shouldPreferCursorMonitor(true, false, false, false)); // hidden foreground window
+        QVERIFY(shouldPreferCursorMonitor(true, true, true, false)); // minimized foreground window
+        QVERIFY(shouldPreferCursorMonitor(true, true, false, true)); // spanning desktop (Progman/WorkerW)
     }
 
 private:
