@@ -4609,6 +4609,10 @@
         <source>确认</source>
         <translation>Confirm</translation>
     </message>
+    <message>
+        <source>重试启动</source>
+        <translation>Retry</translation>
+    </message>
 </context>
 <context>
     <name>PluginDevSection</name>
@@ -5223,6 +5227,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>设置</source>
         <translation>Settings</translation>
+    </message>
+    <message>
+        <source>重试启动</source>
+        <translation>Retry</translation>
     </message>
 </context>
 <context>

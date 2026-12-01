@@ -126,6 +126,7 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case StatusRole: return c.status;
     case ToneRole: return c.tone;
     case ErrorRole: return c.error;
+    case CrashedRole: return c.crashed;
     case ResidentRole: return c.resident;
     case KeywordsRole: return c.keywords;
     case PermissionsRole: return c.permissions;
@@ -153,7 +154,7 @@ QHash<int, QByteArray> PluginListModel::roleNames() const
 {
     return {{IdRole, "pluginId"}, {NameRole, "name"}, {VersionRole, "version"}, {AuthorRole, "author"}, {HomepageRole, "homepage"},
         {DescriptionRole, "description"}, {BundledRole, "bundled"}, {IconRole, "icon"}, {EnabledRole, "pluginEnabled"}, {UsableRole, "usable"},
-        {StatusRole, "status"}, {ToneRole, "tone"}, {ErrorRole, "error"}, {ResidentRole, "resident"}, {KeywordsRole, "keywords"},
+        {StatusRole, "status"}, {ToneRole, "tone"}, {ErrorRole, "error"}, {CrashedRole, "crashed"}, {ResidentRole, "resident"}, {KeywordsRole, "keywords"},
         {PermissionsRole, "permissions"}, {SettingsRole, "settings"}, {HasReadmeRole, "hasReadme"}, {SettingsWindowRole, "settingsWindow"}, {HasDataRole, "hasData"},
         {AiExposeRole, "aiExpose"}, {AiEnabledRole, "aiEnabled"}, {AiNoteRole, "aiNote"}, {WebSearchRole, "webSearch"},
         {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
@@ -182,6 +183,7 @@ bool PluginListModel::setCards(std::vector<Card> cards)
         compared.status = old.status;
         compared.tone = old.tone;
         compared.error = old.error;
+        compared.crashed = old.crashed;
         compared.report = old.report;
         compared.reportTone = old.reportTone;
         compared.progress = old.progress;
@@ -190,7 +192,7 @@ bool PluginListModel::setCards(std::vector<Card> cards)
         old = std::move(fresh);
         const QModelIndex at = index(static_cast<int>(i));
         if (stateOnly)
-            emit dataChanged(at, at, {StatusRole, ToneRole, ErrorRole, ReportRole, ReportToneRole, ProgressRole, ReportActionsRole});
+            emit dataChanged(at, at, {StatusRole, ToneRole, ErrorRole, CrashedRole, ReportRole, ReportToneRole, ProgressRole, ReportActionsRole});
         else
             emit dataChanged(at, at);
     }
@@ -779,6 +781,7 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
         break;
     case Status::Crashed:
         c.error = state.error;
+        c.crashed = true;
         c.status = state.startFailed ? tr("启动不了，已停用：%1").arg(state.error) : tr("连续崩溃，已停用：%1").arg(state.error);
         c.tone = u"error"_s;
         break;
@@ -1500,6 +1503,7 @@ void PluginSettings::confirmUninstall(const QString& id, bool withData)
 
 void PluginSettings::reload(const QString& id)
 {
+    clearMessage();
     if (m_host)
         m_host->reload(id);
 }
@@ -2008,6 +2012,7 @@ void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
         c.icon = glyph(u"U+E8EF"_s);
         c.enabled = true;
         c.resident = true;
+        c.crashed = true;
         c.error = tr("崩溃（退出码 %1）").arg(3);
         c.status = tr("连续崩溃，已停用：%1").arg(c.error);
         c.tone = u"error"_s;

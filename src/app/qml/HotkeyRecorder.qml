@@ -215,13 +215,13 @@ Rectangle {
                 required property int index
                 required property string modelData
 
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 spacing: 4
 
                 Text {
                     visible: index > 0
                     width: Theme.snapUp(implicitWidth, recorder.dpr)
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     horizontalAlignment: Text.AlignHCenter
                     text: "+"
                     color: Theme.subtext
@@ -229,7 +229,7 @@ Rectangle {
                 }
 
                 Item {
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     width: Math.max(24, Theme.snapUp(keyPartText.implicitWidth + 12, recorder.dpr))
                     height: 24
 

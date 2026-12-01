@@ -36,6 +36,26 @@ private slots:
         qInfo().noquote() << QJsonDocument(products).toJson(QJsonDocument::Compact);
     }
 
+    void extractWinShunFilesMatchesOwnAndPluginBinariesOnly()
+    {
+        const QString ownXml = uR"(<Event><EventData><Data Name="Path">C:\Users\Administrator\AppData\Local\WinShun\plugins\winshun.capture\WinShunCapture.exe</Data></EventData></Event>)"_s;
+        QCOMPARE(ws::diagnostics::extractWinShunFiles(ownXml), QStringList {u"WinShunCapture.exe"_s});
+
+        const QString thirdPartyXml = uR"(<Event><EventData><Data Name="Path">C:\Users\Administrator\AppData\Local\WinShun\plugins\iuuuuuuuu.screenshot-translate\ScreenshotTranslate.exe</Data></EventData></Event>)"_s;
+        const QStringList thirdParty = ws::diagnostics::extractWinShunFiles(thirdPartyXml);
+        QCOMPARE(thirdParty, QStringList {u"winshun-plugin:iuuuuuuuu.screenshot-translate:ScreenshotTranslate.exe"_s});
+        QVERIFY(!thirdParty[0].contains(u"Administrator"_s, Qt::CaseInsensitive));
+        QVERIFY(!thirdParty[0].contains(u'\\') && !thirdParty[0].contains(u'/'));
+
+        const QString elevatedXml = uR"(<Event><EventData><Data Name="Path">C:\Program Files\WinShun Elevated Plugins\S-1-5-21-4205725192-581462942-383467588-500\iuuuuuuuu.screenshot-translate-e305aedc\423ba5ae00827805\ScreenshotTranslate.exe</Data></EventData></Event>)"_s;
+        const QStringList elevated = ws::diagnostics::extractWinShunFiles(elevatedXml);
+        QCOMPARE(elevated, QStringList {u"winshun-plugin:iuuuuuuuu.screenshot-translate:ScreenshotTranslate.exe"_s});
+        QVERIFY(!elevated[0].contains(u"S-1-5-21"_s));
+
+        const QString unrelatedXml = uR"(<Event><EventData><Data Name="Path">C:\Users\Administrator\Downloads\OtherApp.exe</Data></EventData></Event>)"_s;
+        QVERIFY(ws::diagnostics::extractWinShunFiles(unrelatedXml).isEmpty());
+    }
+
     // Nothing about other programs is ever written out.
     void blocksNameOnlyWinShunFiles()
     {

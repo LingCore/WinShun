@@ -258,7 +258,7 @@ public:
     int pendingRequestsForTests(const QString& id) const;
     static int backoffDelayMs(int step); // 1000, 5000, 30000, 30000 …
     // What a refused start (error 5) says, by the runner's cause
-    // ("permissions", "imageRule", "blocked"); empty for any other cause.
+    // ("permissions", "imageRule", "deleting", "blocked"); empty for any other cause.
     static QString refusedStartText(const QString& cause, const QString& program);
     static constexpr int kToastGapMs = 2000;
     // A final answer's `rerun` (seconds): the same query is sent again then,
@@ -369,6 +369,7 @@ private:
     void onQueryReply(const QString& id, std::uint64_t queryId, const jsonrpc::Message& response);
     void onQueryTimeout(const QString& id);
     void stopResident(Plugin& p, bool restartAfter);
+    static QString disabledReason(const Plugin& p);
     void crashed(Plugin& p, const QString& why);
     void evictIfCrowded(const QString& starting);
     void dropInflight(Plugin& p, bool tellPlugin);

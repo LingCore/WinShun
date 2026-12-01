@@ -6459,15 +6459,22 @@ private slots:
             QCOMPARE(f.disabled, QStringList {u"test.fake"_s});
             const QString logs = f.logs.join(u'\n');
             QVERIFY2(logs.contains(u"NT status 0xC0000022"_s) && logs.contains(u"on a fixed drive, label low"_s)
-                    && logs.contains(u"its permissions let the plugin run it: yes"_s) && logs.contains(u"it opens: yes"_s),
+                    && logs.contains(u"its permissions let the plugin run it: yes"_s) && logs.contains(u"it opens: yes"_s)
+                    && logs.contains(u"image section: yes"_s) && logs.contains(u"启动失败 3 次，已停用"_s),
                 qPrintable(logs));
-            // Switched on again: a clean slate, as after a crash.
+            // Switched on again: a clean slate, including clearing startFailed and the old error.
             f.host->setEnabled(u"test.fake"_s, true);
-            QCOMPARE(f.host->state(u"test.fake"_s).status, Host::State::Status::Ready);
+            const Host::State afterEnable = f.host->state(u"test.fake"_s);
+            QCOMPARE(afterEnable.status, Host::State::Status::Ready);
+            QVERIFY(!afterEnable.startFailed);
+            QVERIFY(afterEnable.error.isEmpty());
         }
         {
             Fixture f;
-            const QString folder = f.install(Spec {});
+            Spec denied;
+            denied.permissions = {u"ui"_s};
+            denied.extra = {{u"settingsWindow"_s, true}};
+            const QString folder = f.install(denied);
             QVERIFY(!folder.isEmpty());
             std::wstring exe = QDir::toNativeSeparators(folder + u"/fake.exe"_s).toStdWString();
             HANDLE token = nullptr;
@@ -6492,17 +6499,142 @@ private slots:
             QCOMPARE(::SetEntriesInAclW(1, &deny, dacl, &denying), DWORD(ERROR_SUCCESS));
             const DWORD set = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, denying, nullptr);
             ::LocalFree(denying);
-            ::LocalFree(descriptor);
             QCOMPARE(set, DWORD(ERROR_SUCCESS));
             QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
             QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
             const Host::State s = f.host->state(u"test.fake"_s);
             QVERIFY2(s.error.contains(u"没有运行 fake.exe 的权限"_s), qPrintable(s.error + u'\n' + f.logs.join(u'\n')));
             const QString logs = f.logs.join(u'\n');
-            QVERIFY2(logs.contains(u"label none"_s) && logs.contains(u"its permissions let the plugin run it: no"_s), qPrintable(logs));
+            QVERIFY2(logs.contains(u"label none"_s) && logs.contains(u"its permissions let the plugin run it: no"_s)
+                    && logs.contains(u"启动失败 3 次，已停用"_s),
+                qPrintable(logs));
+            // Clicking 设置 or invoking commands on a refused-start plugin says 启动不了, not 连续崩溃.
+            QString settingsError;
+            QVERIFY(!f.host->requestSettings(u"test.fake"_s, [&](bool ok, const QString& err) {
+                QVERIFY(!ok);
+                settingsError = err;
+            }));
+            QVERIFY2(settingsError.contains(u"启动不了，已停用"_s) && !settingsError.contains(u"连续崩溃"_s), qPrintable(settingsError));
+            QString commandError;
+            f.host->callCommand(u"test.fake"_s, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& err) {
+                QVERIFY(!ok);
+                commandError = err;
+            });
+            QVERIFY2(commandError.contains(u"启动不了，已停用"_s) && !commandError.contains(u"连续崩溃"_s), qPrintable(commandError));
+            QString actionError;
+            const auto actionConn = QObject::connect(f.host.get(), &Host::actionDone, f.host.get(),
+                [&](std::uint64_t, const QString&, const Effects&, bool ok, const QString& err) {
+                    QVERIFY(!ok);
+                    actionError = err;
+                });
+            f.host->action(99, u"test.fake"_s, u"main"_s, u"default"_s, QJsonObject {}, u"x"_s);
+            QObject::disconnect(actionConn);
+            QVERIFY2(actionError.contains(u"启动不了，已停用"_s) && !actionError.contains(u"连续崩溃"_s), qPrintable(actionError));
+            // Restoring permissions and clicking 重试启动 (reload) starts the plugin right away.
+            const DWORD restore = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, dacl, nullptr);
+            ::LocalFree(descriptor);
+            QCOMPARE(restore, DWORD(ERROR_SUCCESS));
+            f.host->reload(u"test.fake"_s);
+            QVERIFY2(QTest::qWaitFor([&] { return f.host->state(u"test.fake"_s).status == Host::State::Status::Running; }, 5000),
+                qPrintable(f.logs.join(u'\n')));
+            QVERIFY(!f.host->state(u"test.fake"_s).startFailed);
         }
+        QVERIFY(Host::refusedStartText(u"deleting"_s, u"x.exe"_s).contains(u"正在被删除"_s));
         QVERIFY(Host::refusedStartText(u"blocked"_s, u"x.exe"_s).contains(u"安全软件"_s));
         QVERIFY(Host::refusedStartText({}, u"x.exe"_s).isEmpty());
+    }
+
+    // Refused starts (error 5) are reported as 启动不了 everywhere (never 连续崩溃),
+    // and reload() (the card's 重试启动) brings a disabled plugin right back once unblocked.
+    void refusedStartMessagesAndReload()
+    {
+        const auto refusedFor = [](Fixture& f) {
+            return QTest::qWaitFor([&] {
+                const Host::State s = f.host->state(u"test.fake"_s);
+                return s.startFailed && s.status == Host::State::Status::Crashed;
+            }, 10000);
+        };
+        {
+            Fixture f;
+            Spec strict;
+            strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+            const QString folder = f.install(strict);
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"NT status 0xC0000022"_s) && logs.contains(u"image section: yes"_s)
+                    && logs.contains(u"启动失败 3 次，已停用"_s),
+                qPrintable(logs));
+            f.host->setEnabled(u"test.fake"_s, true);
+            const Host::State afterEnable = f.host->state(u"test.fake"_s);
+            QCOMPARE(afterEnable.status, Host::State::Status::Ready);
+            QVERIFY(!afterEnable.startFailed);
+            QVERIFY(afterEnable.error.isEmpty());
+        }
+        {
+            Fixture f;
+            Spec denied;
+            denied.permissions = {u"ui"_s};
+            denied.extra = {{u"settingsWindow"_s, true}};
+            const QString folder = f.install(denied);
+            QVERIFY(!folder.isEmpty());
+            std::wstring exe = QDir::toNativeSeparators(folder + u"/fake.exe"_s).toStdWString();
+            HANDLE token = nullptr;
+            QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+            DWORD size = 0;
+            ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+            std::vector<BYTE> user(size);
+            QVERIFY(::GetTokenInformation(token, TokenUser, user.data(), size, &size));
+            ::CloseHandle(token);
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            QCOMPARE(::GetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                         &descriptor),
+                DWORD(ERROR_SUCCESS));
+            EXPLICIT_ACCESS_W deny {};
+            deny.grfAccessPermissions = FILE_EXECUTE;
+            deny.grfAccessMode = DENY_ACCESS;
+            deny.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            deny.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            deny.Trustee.ptstrName = static_cast<LPWSTR>(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid);
+            PACL denying = nullptr;
+            QCOMPARE(::SetEntriesInAclW(1, &deny, dacl, &denying), DWORD(ERROR_SUCCESS));
+            const DWORD set = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, denying, nullptr);
+            ::LocalFree(denying);
+            QCOMPARE(set, DWORD(ERROR_SUCCESS));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            QString settingsError;
+            QVERIFY(!f.host->requestSettings(u"test.fake"_s, [&](bool ok, const QString& err) {
+                QVERIFY(!ok);
+                settingsError = err;
+            }));
+            QVERIFY2(settingsError.contains(u"启动不了，已停用"_s) && !settingsError.contains(u"连续崩溃"_s), qPrintable(settingsError));
+            QString commandError;
+            f.host->callCommand(u"test.fake"_s, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& err) {
+                QVERIFY(!ok);
+                commandError = err;
+            });
+            QVERIFY2(commandError.contains(u"启动不了，已停用"_s) && !commandError.contains(u"连续崩溃"_s), qPrintable(commandError));
+            QString actionError;
+            const auto actionConn = QObject::connect(f.host.get(), &Host::actionDone, f.host.get(),
+                [&](std::uint64_t, const QString&, const Effects&, bool ok, const QString& err) {
+                    QVERIFY(!ok);
+                    actionError = err;
+                });
+            f.host->action(99, u"test.fake"_s, u"main"_s, u"default"_s, QJsonObject {}, u"x"_s);
+            QObject::disconnect(actionConn);
+            QVERIFY2(actionError.contains(u"启动不了，已停用"_s) && !actionError.contains(u"连续崩溃"_s), qPrintable(actionError));
+            const DWORD restore = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, dacl, nullptr);
+            ::LocalFree(descriptor);
+            QCOMPARE(restore, DWORD(ERROR_SUCCESS));
+            f.host->reload(u"test.fake"_s);
+            QVERIFY2(QTest::qWaitFor([&] { return f.host->state(u"test.fake"_s).status == Host::State::Status::Running; }, 5000),
+                qPrintable(f.logs.join(u'\n')));
+            QVERIFY(!f.host->state(u"test.fake"_s).startFailed);
+        }
     }
 
     void runnerCrashRecovers()
@@ -6553,6 +6685,11 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 1; }, 5000));
         f.host->setEnabled(spec.id, true);
         QVERIFY(QTest::qWaitFor([&] { return f.startedPids.size() == 2; }, 5000));
+        // Stopped eager plugin: reload() brings it right back so its hotkeys work again.
+        f.host->stop(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 2 && f.host->state(spec.id).status == Host::State::Status::Ready; }, 5000));
+        f.host->reload(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return f.startedPids.size() == 3 && f.host->state(spec.id).status == Host::State::Status::Running; }, 5000));
     }
 
     void settingsRequestStartsResidentAndCoalescesDuringInitialize()

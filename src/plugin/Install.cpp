@@ -292,8 +292,21 @@ QString place(const Candidate& candidate, const QString& userDir, QString* error
     const bool had = QFileInfo::exists(target);
     if (had && !QDir().rename(target, aside))
         return fail(u"换不掉原来的 %1：它的程序可能还在运行"_s.arg(QDir::toNativeSeparators(target)));
+    // Move directly only when the unpacked folder already sits inside the same
+    // app-data hierarchy as `userDir`; renaming from %TEMP% (e.g. C:\Windows\Temp
+    // under an elevated host) preserves the temp folder's DACL on NTFS instead
+    // of inheriting `userDir`'s, which can deny a restricted plugin runner error 5.
+    const auto underFolder = [](const QString& path, const QString& root) {
+        const QString cleanPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+        const QString cleanRoot = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
+        return !cleanRoot.isEmpty() && cleanPath.size() > cleanRoot.size()
+            && cleanPath.startsWith(cleanRoot, Qt::CaseInsensitive) && cleanPath[cleanRoot.size()] == u'/';
+    };
+    const QString appRoot = QFileInfo(QDir::cleanPath(userDir)).absolutePath();
+    const bool sameHierarchy = underFolder(candidate.dir, userDir)
+        || (QFileInfo(userDir).fileName().compare(u"plugins"_s, Qt::CaseInsensitive) == 0 && underFolder(candidate.dir, appRoot));
     QString why;
-    if (candidate.archive && QDir().rename(candidate.dir, target))
+    if (candidate.archive && sameHierarchy && QDir().rename(candidate.dir, target))
         why.clear(); // moved in one go
     else
         why = copyTree(candidate.dir, target);

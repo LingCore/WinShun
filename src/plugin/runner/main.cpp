@@ -448,19 +448,42 @@ std::string hex(unsigned long value)
 
 // What Windows says when it would not start a plugin's program (error 5),
 // told in plugins.log, and the cause the card gives in words:
-//   "permissions"  the file's permissions do not let the plugin run it
+//   "permissions"  the file's or folder's permissions do not let the plugin run it
 //   "imageRule"    a strict plugin's: our image-load rules above refuse it,
 //                  a network place, a low label
-//   "blocked"      neither: something outside Win顺 stops it, a security
-//                  program most often (2026-11-30: a reporter's screenshot
-//                  plugin refused at every start for days, other plugins
-//                  fine, gone with the next version's file)
+//   "deleting"     the file is pending deletion (STATUS_DELETE_PENDING)
+//   "blocked"      none of the above: something outside Win顺 stops it, a
+//                  security program most often (2026-11-30: a reporter's
+//                  screenshot plugin refused at every start for days, other
+//                  plugins fine, gone with the next version's file)
 struct Denial {
     std::string cause;
     std::string facts;
 };
 
-Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long createStatus)
+std::optional<bool> accessAllowed(const std::wstring& path, HANDLE impersonation, DWORD desired)
+{
+    if (!impersonation || path.empty())
+        return std::nullopt;
+    DWORD needed = 0;
+    const SECURITY_INFORMATION what = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    ::GetFileSecurityW(path.c_str(), what, nullptr, 0, &needed);
+    if (!needed)
+        return std::nullopt;
+    std::vector<BYTE> sd(needed);
+    if (!::GetFileSecurityW(path.c_str(), what, sd.data(), needed, &needed))
+        return std::nullopt;
+    GENERIC_MAPPING mapping {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
+    PRIVILEGE_SET privileges {};
+    DWORD privilegesSize = sizeof privileges;
+    DWORD granted = 0;
+    BOOL allowed = FALSE;
+    if (!::AccessCheck(sd.data(), impersonation, desired, &mapping, &privileges, &privilegesSize, &granted, &allowed))
+        return std::nullopt;
+    return allowed != FALSE;
+}
+
+Denial explainDenial(const std::wstring& exe, const std::wstring& cwd, HANDLE strictToken, unsigned long createStatus)
 {
     Denial d;
     std::string& f = d.facts;
@@ -511,13 +534,10 @@ Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long 
         f += ", label " + label;
     }
 
-    // Whether the file's permissions let the plugin's token run it.
+    // Whether the file's (and working folder's) permissions let the plugin's token run it.
     std::optional<bool> mayRun;
+    std::optional<bool> cwdMayEnter;
     {
-        DWORD needed = 0;
-        const SECURITY_INFORMATION what = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-        ::GetFileSecurityW(exe.c_str(), what, nullptr, 0, &needed);
-        std::vector<BYTE> sd(needed);
         HANDLE source = strictToken;
         Handle own;
         if (!source) {
@@ -527,23 +547,19 @@ Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long 
             source = own.get();
         }
         HANDLE impersonation = nullptr;
-        if (needed && source && ::GetFileSecurityW(exe.c_str(), what, sd.data(), needed, &needed)
-            && ::DuplicateTokenEx(source, TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &impersonation)) {
+        if (source && ::DuplicateTokenEx(source, TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &impersonation)) {
             const Handle check(impersonation);
-            GENERIC_MAPPING mapping {FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
-            PRIVILEGE_SET privileges {};
-            DWORD privilegesSize = sizeof privileges;
-            DWORD granted = 0;
-            BOOL allowed = FALSE;
-            if (::AccessCheck(sd.data(), check.get(), FILE_EXECUTE | FILE_READ_DATA, &mapping, &privileges, &privilegesSize,
-                    &granted, &allowed))
-                mayRun = allowed != FALSE;
+            mayRun = accessAllowed(exe, check.get(), FILE_EXECUTE | FILE_READ_DATA);
+            if (!cwd.empty())
+                cwdMayEnter = accessAllowed(cwd, check.get(), FILE_TRAVERSE);
         }
         f += std::string("; its permissions let the plugin run it: ") + (mayRun ? (*mayRun ? "yes" : "no") : "unknown");
+        if (cwdMayEnter == false)
+            f += "; its folder lets the plugin enter it: no";
     }
 
-    // Whether it opens as a program is loaded (a filter that refuses that
-    // shows here; a file being deleted too: NT status 0xC0000056), and
+    // Whether it opens as a program is loaded, whether Windows lets an image
+    // section be made from it (code integrity, SmartScreen, minifilters), and
     // whether the file system serving it is a network one, as the rule sees
     // it (a drive letter mapped by some cloud drive says "fixed").
     {
@@ -557,15 +573,26 @@ Denial explainDenial(const std::wstring& exe, HANDLE strictToken, unsigned long 
                 remote = true;
                 f += ", over a network protocol";
             }
-            ::CloseHandle(file);
             f += "; it opens: yes";
+            const HANDLE section = ::CreateFileMappingW(file, nullptr, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, nullptr);
+            if (section) {
+                ::CloseHandle(section);
+                f += "; image section: yes";
+            } else {
+                const DWORD mapError = ::GetLastError();
+                f += "; image section: error " + std::to_string(mapError) + " (NT status " + hex(lastNtStatus()) + ")";
+            }
+            ::CloseHandle(file);
         } else {
             const DWORD error = ::GetLastError();
             f += "; it opens: error " + std::to_string(error) + " (NT status " + hex(lastNtStatus()) + ")";
         }
     }
 
-    if (mayRun == false)
+    constexpr unsigned long kStatusDeletePending = 0xC0000056UL;
+    if (createStatus == kStatusDeletePending)
+        d.cause = "deleting";
+    else if (mayRun == false || cwdMayEnter == false)
         d.cause = "permissions";
     else if (strictToken && (low || remote))
         d.cause = "imageRule";
@@ -764,7 +791,7 @@ void start(const json::Value& m)
         // the folder would not do; a 5, who refused (explainDenial).
         Denial denial;
         if (createError == ERROR_ACCESS_DENIED)
-            denial = explainDenial(exe, strict ? token.get() : nullptr, createStatus);
+            denial = explainDenial(exe, cwd, strict ? token.get() : nullptr, createStatus);
         log("cannot start " + lite::utf8(exe) + " in " + (cwd.empty() ? std::string("(no folder)") : lite::utf8(cwd))
             + ": error " + std::to_string(createError) + denial.facts);
         const std::size_t slash = exe.find_last_of(L"\\/");

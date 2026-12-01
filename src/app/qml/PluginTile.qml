@@ -26,6 +26,7 @@ Rectangle {
     required property bool usable
     required property string status
     required property string tone
+    required property bool crashed
     required property bool resident
     required property var keywords
     required property var permissions
@@ -254,39 +255,53 @@ Rectangle {
             }
         }
 
-        Item { // where it stands, only when that needs a look (the tip says it otherwise)
+        Column { // where it stands, only when that needs a look (the tip says it otherwise)
             visible: tile.noteworthy
             width: parent.width
-            height: Theme.snapUp(Math.max(16, statusText.implicitHeight), tile.dpr)
+            spacing: 6
 
-            Rectangle {
-                id: dot
-                y: Math.round(statusText.y + statusText.fontInfo.pixelSize * 0.62 - height / 2)
-                width: 8
-                height: 8
-                radius: Theme.pillRadius(width)
-                color: tile.toneColor
+            Item {
+                width: parent.width
+                height: Theme.snapUp(Math.max(16, statusText.implicitHeight), tile.dpr)
 
-                SequentialAnimation on opacity { // starting
-                    running: tile.tone === "busy" && SystemTheme.animations && (tile.Window.window?.visible ?? false)
-                    loops: Animation.Infinite
-                    alwaysRunToEnd: true
-                    NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                Rectangle {
+                    id: dot
+                    y: Math.round(statusText.y + statusText.fontInfo.pixelSize * 0.62 - height / 2)
+                    width: 8
+                    height: 8
+                    radius: Theme.pillRadius(width)
+                    color: tile.toneColor
+
+                    SequentialAnimation on opacity { // starting
+                        running: tile.tone === "busy" && SystemTheme.animations && (tile.Window.window?.visible ?? false)
+                        loops: Animation.Infinite
+                        alwaysRunToEnd: true
+                        NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                    }
+                }
+                Text {
+                    id: statusText
+                    anchors.left: dot.right
+                    anchors.leftMargin: 8
+                    anchors.right: parent.right
+                    text: tile.status
+                    textFormat: Text.PlainText
+                    color: tile.tone === "error" ? Theme.danger : tile.tone === "warn" ? Theme.caution : Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
                 }
             }
-            Text {
-                id: statusText
-                anchors.left: dot.right
-                anchors.leftMargin: 8
-                anchors.right: parent.right
-                text: tile.status
-                textFormat: Text.PlainText
-                color: tile.tone === "error" ? Theme.danger : tile.tone === "warn" ? Theme.caution : Theme.subtext
-                font.pixelSize: Theme.fontCaption
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
+
+            FlatButton { // one click to try starting again after a crash or security-program refusal
+                dpr: tile.dpr
+                objectName: "retryPlugin-" + tile.pluginId
+                visible: tile.crashed
+                implicitHeight: 28
+                text: qsTr("重试启动")
+                onClicked: tile.plugins.reload(tile.pluginId)
             }
         }
 
@@ -387,7 +402,7 @@ Rectangle {
             FlatButton { // the plugin's own settings window
                 objectName: "pluginSettings-" + tile.pluginId
                 dpr: tile.dpr
-                visible: tile.settingsWindow && tile.usable && tile.pluginEnabled
+                visible: tile.settingsWindow && tile.usable && tile.pluginEnabled && !tile.crashed
                 implicitHeight: 32
                 flat: true
                 text: qsTr("设置")

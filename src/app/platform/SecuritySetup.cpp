@@ -84,6 +84,43 @@ QJsonArray securityProducts()
     return out;
 }
 
+QStringList extractWinShunFiles(const QString& xml)
+{
+    static const QRegularExpression ownFile(u"[^\\\\/\"'<>|:*?\\s]*winshun[^\\\\/\"'<>|:*?\\s]*\\.(?:exe|dll)"_s,
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression pluginFile(
+        u"winshun[\\\\/]plugins[\\\\/]([^\\\\/\"'<>|:*?\\s]+)[\\\\/](?:[^\\\\/\"'<>|:*?\\s]+[\\\\/])*([^\\\\/\"'<>|:*?\\s]+\\.(?:exe|dll))"_s,
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression elevatedPluginFile(
+        u"winshun elevated plugins[\\\\/][^\\\\/\"'<>|:*?\\s]+[\\\\/]([^\\\\/\"'<>|:*?\\s]+)[\\\\/](?:[^\\\\/\"'<>|:*?\\s]+[\\\\/])*([^\\\\/\"'<>|:*?\\s]+\\.(?:exe|dll))"_s,
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression elevatedHashSuffix(u"-[0-9a-f]{8}$"_s, QRegularExpression::CaseInsensitiveOption);
+
+    QSet<QString> files;
+    for (auto it = ownFile.globalMatch(xml); it.hasNext();)
+        files.insert(it.next().captured(0));
+    const auto addPluginMatches = [&](const QRegularExpression& re, bool stripHash) {
+        for (auto it = re.globalMatch(xml); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            const QString fileName = m.captured(2);
+            if (fileName.contains(u"winshun"_s, Qt::CaseInsensitive)) {
+                files.insert(fileName);
+                continue;
+            }
+            QString pluginId = m.captured(1);
+            if (stripHash)
+                pluginId.remove(elevatedHashSuffix);
+            files.insert(u"winshun-plugin:"_s + pluginId + u':' + fileName);
+        }
+    };
+    addPluginMatches(pluginFile, false);
+    addPluginMatches(elevatedPluginFile, true);
+
+    QStringList names(files.cbegin(), files.cend());
+    names.sort(Qt::CaseInsensitive);
+    return names;
+}
+
 QJsonArray programBlocks(int days, int most)
 {
     struct Source {
@@ -92,12 +129,10 @@ QJsonArray programBlocks(int days, int most)
         const char* ids;
     };
     const std::array<Source, 3> sources {{
-        {L"Microsoft-Windows-Windows Defender/Operational", u"Defender"_s, "1116 1117 1121"},
+        {L"Microsoft-Windows-Windows Defender/Operational", u"Defender"_s, "1116 1117 1121 1123"},
         {L"Microsoft-Windows-CodeIntegrity/Operational", u"CodeIntegrity"_s, "3033 3077"},
         {L"Microsoft-Windows-AppLocker/EXE and DLL", u"AppLocker"_s, "8004"},
     }};
-    static const QRegularExpression ownFile(u"[^\\\\/\"'<>|:*?\\s]*winshun[^\\\\/\"'<>|:*?\\s]*\\.(?:exe|dll)"_s,
-        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression systemTime(u"SystemTime=['\"]([^'\"]+)['\"]"_s);
     QJsonArray out;
     std::vector<wchar_t> buffer(16384);
@@ -131,14 +166,10 @@ QJsonArray programBlocks(int days, int most)
                 if (!rendered || out.size() >= most)
                     continue;
                 const QString xml = QString::fromWCharArray(buffer.data());
-                QSet<QString> files;
-                for (auto it = ownFile.globalMatch(xml); it.hasNext();)
-                    files.insert(it.next().captured(0));
-                if (files.isEmpty())
-                    continue; // not about Win顺: never written out
+                const QStringList names = extractWinShunFiles(xml);
+                if (names.isEmpty())
+                    continue; // not about Win顺 or its plugins: never written out
                 static const QRegularExpression eventId(u"<EventID[^>]*>(\\d+)</EventID>"_s);
-                QStringList names(files.cbegin(), files.cend());
-                names.sort(Qt::CaseInsensitive);
                 out.append(QJsonObject {{u"time"_s, systemTime.match(xml).captured(1)}, {u"log"_s, source.name},
                     {u"id"_s, eventId.match(xml).captured(1).toInt()}, {u"files"_s, QJsonArray::fromStringList(names)}});
             }

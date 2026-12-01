@@ -171,6 +171,7 @@ SettingsSection {
                             required property string status
                             required property string tone
                             required property string error
+                            required property bool crashed
                             required property bool resident
                             required property var keywords
                             required property var permissions
@@ -227,6 +228,7 @@ SettingsSection {
                                     status: slot.status
                                     tone: slot.tone
                                     error: slot.error
+                                    crashed: slot.crashed
                                     resident: slot.resident
                                     keywords: slot.keywords
                                     permissions: slot.permissions

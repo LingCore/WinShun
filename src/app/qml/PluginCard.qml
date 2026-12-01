@@ -37,6 +37,7 @@ Rectangle {
     required property string status
     required property string tone
     required property string error
+    required property bool crashed
     required property bool resident
     required property var keywords
     required property var permissions
@@ -318,45 +319,59 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                 }
-                Item { // where it stands, only when that needs a look (the tip by the name says it otherwise)
-                    id: stateItem
+                Column { // where it stands, only when that needs a look (the tip by the name says it otherwise)
                     visible: card.noteworthy
+                    width: parent.width
+                    spacing: 6
 
-                    // A line as tall as a keycap; a long message wraps under its dot.
-                    readonly property int lineHeight: 24
+                    Item {
+                        id: stateItem
 
-                    width: Math.min(dot.width + 8 + statusText.implicitWidth + 6, texts.width)
-                    height: Math.max(lineHeight, statusText.implicitHeight)
+                        // A line as tall as a keycap; a long message wraps under its dot.
+                        readonly property int lineHeight: 24
 
-                    Rectangle {
-                        id: dot
-                        y: Math.round(statusText.y + statusText.fontInfo.pixelSize * 0.62 - height / 2)
-                        width: 8
-                        height: 8
-                        radius: Theme.pillRadius(width)
-                        color: card.toneColor
+                        width: Math.min(dot.width + 8 + statusText.implicitWidth + 6, parent.width)
+                        height: Math.max(lineHeight, statusText.implicitHeight)
 
-                        SequentialAnimation on opacity { // starting
-                            running: card.tone === "busy" && SystemTheme.animations && (card.Window.window?.visible ?? false) // the hidden settings window kept: no frames to drive
-                            loops: Animation.Infinite
-                            alwaysRunToEnd: true
-                            NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                        Rectangle {
+                            id: dot
+                            y: Math.round(statusText.y + statusText.fontInfo.pixelSize * 0.62 - height / 2)
+                            width: 8
+                            height: 8
+                            radius: Theme.pillRadius(width)
+                            color: card.toneColor
+
+                            SequentialAnimation on opacity { // starting
+                                running: card.tone === "busy" && SystemTheme.animations && (card.Window.window?.visible ?? false) // the hidden settings window kept: no frames to drive
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                            }
+                        }
+                        Text {
+                            id: statusText
+                            anchors.left: dot.right
+                            anchors.leftMargin: 8
+                            anchors.right: parent.right
+                            anchors.rightMargin: 6
+                            y: lineCount > 1 ? 0 : card.onPixel((stateItem.lineHeight - implicitHeight) / 2)
+                            text: card.status
+                            textFormat: Text.PlainText
+                            color: card.tone === "error" ? Theme.danger : card.tone === "warn" ? Theme.caution : Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                            lineHeight: 1.15
                         }
                     }
-                    Text {
-                        id: statusText
-                        anchors.left: dot.right
-                        anchors.leftMargin: 8
-                        anchors.right: parent.right
-                        anchors.rightMargin: 6
-                        y: lineCount > 1 ? 0 : card.onPixel((stateItem.lineHeight - implicitHeight) / 2)
-                        text: card.status
-                        textFormat: Text.PlainText
-                        color: card.tone === "error" ? Theme.danger : card.tone === "warn" ? Theme.caution : Theme.subtext
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                        lineHeight: 1.15
+
+                    FlatButton { // one click to try starting again after a crash or security-program refusal
+                        dpr: card.dpr
+                        objectName: "retryPlugin-" + card.pluginId
+                        visible: card.crashed
+                        implicitHeight: 28
+                        text: qsTr("重试启动")
+                        onClicked: card.plugins.reload(card.pluginId)
                     }
                 }
 
@@ -426,7 +441,7 @@ Rectangle {
                     objectName: "pluginSettings-" + card.pluginId
                     dpr: card.dpr
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: card.settingsWindow && card.usable && card.pluginEnabled && !(card.webSearch && card.expanded)
+                    visible: card.settingsWindow && card.usable && card.pluginEnabled && !card.crashed && !(card.webSearch && card.expanded)
                     implicitHeight: 32
                     text: qsTr("设置")
                     onClicked: card.plugins.showSettings(card.pluginId)
