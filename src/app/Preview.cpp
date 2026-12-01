@@ -7195,7 +7195,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
                 check(ctxMenu->isVisible(), u"launcher: multi-select context menu opens"_s);
                 settle(ctxMenu);
                 saveGrab(ctxMenu, output.filePath(u"context-menu-multi-recycle.png"_s));
-                QMetaObject::invokeMethod(window, "closeContextMenu");
+                QMetaObject::invokeMethod(window, "closeContextMenu", Q_ARG(QVariant, false));
                 settle(window);
             }
             // Footer's clear-history button uses Phosphor's broom at the same icon size
