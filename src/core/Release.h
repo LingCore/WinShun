@@ -52,6 +52,11 @@ inline constexpr int kRolloutSeconds = 24 * 60 * 60;
 // slot is `slotSeconds`: always for Push::Now and when the time of
 // publishing is unknown.
 bool announceDue(const Info& info, int slotSeconds, const QDateTime& now);
+// Whether the tray icon should carry an update badge for `info`: its turn
+// has come (announceDue) or this copy has already shown this version (e.g. a
+// manual check), and the user has not skipped it.
+bool badgeVisible(const Info& info, int slotSeconds, const QDateTime& now,
+    const QString& promptedVersion, const QString& skippedVersion);
 
 // The answer of the releases API; nothing if it is not one.
 std::optional<Info> parse(const QByteArray& json);

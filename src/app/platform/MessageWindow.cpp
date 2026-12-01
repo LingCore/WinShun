@@ -3,6 +3,7 @@
 
 #include "MonoLogo.h"
 #include "PlainHotkeys.h"
+#include "TrayBadge.h"
 
 #include <QDebug>
 #include <QDeadlineTimer>
@@ -110,16 +111,30 @@ void MessageWindow::loadIcon()
     // The tray's icons are at the system's scaling (it changes only when the user signs in again).
     const UINT dpi = ::GetDpiForSystem();
     const int size = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
-    m_icon = m_mono ? monologo::icon(size, monologo::taskbarInk())
-                    : static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), kAppIconResource, IMAGE_ICON, size,
-                          ::GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
+    if (m_mono) {
+        QImage image = monologo::image(size, monologo::taskbarInk());
+        if (m_badge)
+            image = traybadge::apply(image);
+        m_icon = image.toHICON();
+        return;
+    }
+    const auto base = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), kAppIconResource, IMAGE_ICON, size,
+        ::GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
+    if (!m_badge || !base) {
+        m_icon = base;
+        return;
+    }
+    const QImage image = traybadge::apply(QImage::fromHICON(base));
+    if (const HICON badged = image.isNull() ? nullptr : image.toHICON()) {
+        ::DestroyIcon(base);
+        m_icon = badged;
+        return;
+    }
+    m_icon = base;
 }
 
-void MessageWindow::setTrayIconMono(bool mono)
+void MessageWindow::updateTrayIcon()
 {
-    if (m_mono == mono)
-        return;
-    m_mono = mono;
     loadIcon();
     if (!m_trayVisible)
         return;
@@ -129,6 +144,22 @@ void MessageWindow::setTrayIconMono(bool mono)
     nid.uFlags = NIF_ICON;
     nid.hIcon = m_icon;
     ::Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void MessageWindow::setTrayIconMono(bool mono)
+{
+    if (m_mono == mono)
+        return;
+    m_mono = mono;
+    updateTrayIcon();
+}
+
+void MessageWindow::setTrayIconBadge(bool badge)
+{
+    if (m_badge == badge)
+        return;
+    m_badge = badge;
+    updateTrayIcon();
 }
 
 MessageWindow::~MessageWindow()
@@ -152,6 +183,8 @@ void MessageWindow::showTrayIcon(const QString& tooltip)
 
 void MessageWindow::setTrayTooltip(const QString& tooltip)
 {
+    if (m_tooltip == tooltip)
+        return;
     m_tooltip = tooltip;
     if (!m_trayVisible)
         return; // used when the icon is added
@@ -489,10 +522,8 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return ::DefWindowProcW(m_hwnd, msg, wParam, lParam);
     case WM_SETTINGCHANGE: // the taskbar light or dark, high contrast: the one-colour icon in its new ink
-        if (m_mono) {
-            m_mono = false;
-            setTrayIconMono(true);
-        }
+        if (m_mono)
+            updateTrayIcon();
         return ::DefWindowProcW(m_hwnd, msg, wParam, lParam);
     case WM_QUERYENDSESSION:
         return TRUE;

@@ -56,6 +56,9 @@ class Updater : public QObject {
     Q_PROPERTY(bool skipped READ skipped NOTIFY changed FINAL) // the user skipped that version
     // The publisher pushed it at once (release::Push::Now): an important update.
     Q_PROPERTY(bool urgent READ urgent NOTIFY changed FINAL)
+    // Whether the tray icon should carry an update badge (rollout turn arrived
+    // or the user already viewed this version, and not skipped).
+    Q_PROPERTY(bool badge READ badge NOTIFY changed FINAL)
     // From its release notes, in the UI language (see release::summary).
     Q_PROPERTY(QString summary READ summary NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList highlights READ highlights NOTIFY changed FINAL) // [{symbol, text}]
@@ -87,6 +90,7 @@ public:
     QString availableVersion() const { return m_release ? m_release->version : QString(); }
     bool skipped() const;
     bool urgent() const;
+    bool badge() const;
     QString summary() const;
     QVariantList highlights() const;
     QString problem() const { return m_problem; }
@@ -130,6 +134,7 @@ public:
     Q_INVOKABLE void openDownloadPage(); // the release's page on lcstp.com (never another site)
     Q_INVOKABLE void openDownloads(); // the downloads on lcstp.com: the package by hand, when updating here failed
     Q_INVOKABLE void skip(); // no more reminders for this version; manual checks still show it
+    Q_INVOKABLE void noteShown(); // the update dialog opened for the known version: keep the tray badge on until skipped
     Q_INVOKABLE void install(); // download, check and install the newer version
     Q_INVOKABLE void cancelInstall(); // while downloading
     Q_INVOKABLE void copyScoopCommand(); // for a Scoop copy that cannot run it itself
@@ -166,7 +171,7 @@ private:
     void checkIfDue();
     void finishCheck(int status, const QByteArray& body, unsigned long error, const QString& etag, bool manual);
     void announceIfDue();
-    int rolloutSlot();
+    int rolloutSlot() const;
     bool shouldRemind(const QString& version) const;
     void setStage(Stage stage);
     void fail(const QString& problem);

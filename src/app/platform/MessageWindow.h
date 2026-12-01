@@ -75,6 +75,9 @@ public:
     // The tray icon in one colour, the taskbar's (monologo), or Win顺's own
     // colours; the one-colour icon follows the taskbar's light or dark mode.
     void setTrayIconMono(bool mono);
+    // A red dot in the bottom-right corner of the tray icon when an update is
+    // ready to be noticed (Updater::badge).
+    void setTrayIconBadge(bool badge);
     // `onClick`: what a click on this notification does (GitHub #99). Every
     // call replaces the one before it, and none clears it, so a click never
     // runs what an earlier notification asked for. `owner`: whose it is,
@@ -109,13 +112,15 @@ private:
     LRESULT handle(UINT msg, WPARAM wParam, LPARAM lParam);
     bool addTrayIcon();
     void removeTrayIcon();
-    void loadIcon(); // m_icon, as m_mono says
+    void loadIcon(); // m_icon, as m_mono and m_badge say
+    void updateTrayIcon();
 
     Callbacks m_callbacks;
     HWND m_hwnd = nullptr;
     HWND m_searchHere = nullptr;
     HICON m_icon = nullptr;
     bool m_mono = false;
+    bool m_badge = false;
     HPOWERNOTIFY m_powerNotify = nullptr; // so that resuming is told on every kind of standby
     bool m_clipboardWatched = false;
     QString m_tooltip;

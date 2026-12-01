@@ -134,6 +134,14 @@ bool announceDue(const Info& info, int slotSeconds, const QDateTime& now)
     return info.published.addSecs(slot) <= now;
 }
 
+bool badgeVisible(const Info& info, int slotSeconds, const QDateTime& now,
+    const QString& promptedVersion, const QString& skippedVersion)
+{
+    if (info.version.isEmpty() || skippedVersion == info.version)
+        return false;
+    return promptedVersion == info.version || announceDue(info, slotSeconds, now);
+}
+
 Answer judge(int status, const QByteArray& body, const QString& current, std::optional<Info>* newer)
 {
     if (newer)

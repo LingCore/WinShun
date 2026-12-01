@@ -2121,6 +2121,18 @@ add_test(NAME tst_updater COMMAND tst_updater)
 set_tests_properties(tst_updater PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The tray icon's update badge (platform/TrayBadge): red dot + transparent cutout across DPIs.
+qt_add_executable(tst_traybadge tst_traybadge.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/TrayBadge.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/MonoLogo.cpp)
+target_include_directories(tst_traybadge PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_compile_definitions(tst_traybadge PRIVATE WINSHUN_APP_ICO="${PROJECT_SOURCE_DIR}/resources/app.ico")
+target_link_libraries(tst_traybadge PRIVATE winshun_options Qt6::Gui Qt6::Test advapi32 user32)
+set_target_properties(tst_traybadge PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_traybadge COMMAND tst_traybadge)
+set_tests_properties(tst_traybadge PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Delta updates (app/UpdateDelta): made with the release tool's code, applied
 # with Win顺's, and refused cleanly when anything does not fit.
 qt_add_executable(tst_updatedelta tst_updatedelta.cpp ${PROJECT_SOURCE_DIR}/src/app/UpdateDelta.cpp

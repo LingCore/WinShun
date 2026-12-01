@@ -41,6 +41,7 @@ Item {
     function show() {
         copied = false
         open = true
+        dialog.updater.noteShown()
         card.forceActiveFocus()
     }
     function close() { open = false }

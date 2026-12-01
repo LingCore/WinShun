@@ -106,7 +106,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 
 完整发布步骤、插件库同步与实测门禁见 [docs/releasing.md](../releasing.md)。
 
-- **检查与推送（`Updater` / `core/Release`）**：WinHTTP 请求 `https://lcstp.com/updates/winshun/stable.json`（每 10 分钟，支持 `ETag` / `304`；便携版加 `&package=portable`；`WINSHUN_UPDATE_FEED` 仅允许本机 HTTP 测试）。推送模式由发布说明隐藏标记控制：`<!-- winshun-push now -->` 为立即推送（`Push::Now`，每日提醒）；默认为正常推送（`Push::Normal`，按 `update.ini` 固定随机槽 `RolloutSlot` 在 24 小时内分批提醒，最多每 3 天一次）。
+- **检查与推送（`Updater` / `core/Release`）**：WinHTTP 请求 `https://lcstp.com/updates/winshun/stable.json`（每 10 分钟，支持 `ETag` / `304`；便携版加 `&package=portable`；`WINSHUN_UPDATE_FEED` 仅允许本机 HTTP 测试）。推送模式由发布说明隐藏标记控制：`<!-- winshun-push now -->` 为立即推送（`Push::Now`，每日提醒）；默认为正常推送（`Push::Normal`，按 `update.ini` 固定随机槽 `RolloutSlot` 在 24 小时内分批提醒，最多每 3 天一次）。轮到本机提醒或用户手动查看更新且未跳过该版本时（`release::badgeVisible` / `Updater::badge`），托盘图标右下角叠加带透明挖空的红点角标（`platform/TrayBadge`，兼容彩色与单色图标）并在悬停提示中标明新版本号，点击“跳过此版本”或升级后清除。
 - **信任链与防篡改（`UpdatePackage` / `HeldFile`）**：无 Authenticode 签名，信任链建立在 **HTTPS 直连 `lcstp.com` + SHA-256 + PE 版本资源匹配**。优先镜像源再原站，单步 30 秒超时、低速切源、上限 400 MB；执行前由 `HeldFile` 禁止写删锁定句柄并复算 SHA-256 至安装/解包结束；安全软件扫描新文件时的短暂占用（打开、改名）最多等 `kHoldWait` 30 秒，仍被占用、删除、隔离或拒绝运行时归为“被这台电脑上的程序拦下”（对话框给“打开下载页”），与哈希/版本不符的“没有通过检查”分开提示。
 - **增量更新（`UpdateDelta` / `tools/delta`）**：发布脚本对最近至多 3 个兼容旧版用 zstd level-19 `--patch-from` 生成增量包（<60% 全量体积且经完整还原逐文件校验），清单通过隐藏注释 `<!-- winshun-delta 1 ... -->` 随同一可信链下发；客户端逐文件验旧哈希与新哈希，任一失败静默回退全量包（`WINSHUN_UPDATE_NODELTA` 可关闭增量）。
 - **按安装形态执行**：

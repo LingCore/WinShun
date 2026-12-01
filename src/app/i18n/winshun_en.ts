@@ -12586,6 +12586,10 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>%1 · Keep awake</translation>
     </message>
     <message>
+        <source>%1 · 有新版本 %2</source>
+        <translation>%1 · %2 available</translation>
+    </message>
+    <message>
         <source>保持唤醒（到 %1）</source>
         <translation>Keep awake (until %1)</translation>
     </message>

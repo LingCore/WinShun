@@ -452,11 +452,11 @@ void Updater::finishCheck(int status, const QByteArray& body, unsigned long erro
         return;
     }
     m_release = latest;
-    emit changed();
     // The whole chain without a click, for tools/verify-installed-upgrade.ps1:
     // only from a fake service on this computer (WINSHUN_UPDATE_FEED on the
     // loopback), never the real one.
     if (loopbackHttpAllowed() && qEnvironmentVariableIsSet("WINSHUN_UPDATE_AUTOINSTALL")) {
+        emit changed();
         qWarning().noquote() << "Update: installing" << latest->version << "at once (WINSHUN_UPDATE_AUTOINSTALL)";
         install();
         return;
@@ -465,9 +465,11 @@ void Updater::finishCheck(int status, const QByteArray& body, unsigned long erro
         ini::Store& s = state();
         s.setValue(u"PromptedVersion"_s, latest->version);
         s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
+        emit changed();
         emit found(true);
         return;
     }
+    emit changed();
     announceIfDue();
 }
 
@@ -476,9 +478,18 @@ bool Updater::urgent() const
     return m_release && release::push(m_release->notes) == release::Push::Now;
 }
 
+bool Updater::badge() const
+{
+    if (!m_release)
+        return false;
+    const ini::Store& s = state();
+    return release::badgeVisible(*m_release, rolloutSlot(), QDateTime::currentDateTimeUtc(),
+        s.value(u"PromptedVersion"_s).toString(), s.value(u"SkippedVersion"_s).toString());
+}
+
 // This copy's moment within a day of a normal version's publishing
 // (release::announceDue): drawn once, kept beside the checks.
-int Updater::rolloutSlot()
+int Updater::rolloutSlot() const
 {
     ini::Store& s = state();
     bool ok = false;
@@ -548,6 +559,18 @@ void Updater::skip()
     if (!m_release)
         return;
     state().setValue(u"SkippedVersion"_s, m_release->version);
+    emit changed();
+}
+
+void Updater::noteShown()
+{
+    if (!m_release)
+        return;
+    ini::Store& s = state();
+    if (s.value(u"PromptedVersion"_s).toString() == m_release->version)
+        return;
+    s.setValue(u"PromptedVersion"_s, m_release->version);
+    s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
     emit changed();
 }
 

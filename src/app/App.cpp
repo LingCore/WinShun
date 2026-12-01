@@ -1237,6 +1237,12 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         });
     });
     m_updater->setChinese(m_language == u"zh");
+    connect(m_updater.get(), &Updater::changed, this, [this] {
+        if (!m_messages)
+            return;
+        m_messages->setTrayIconBadge(m_updater->badge());
+        m_messages->setTrayTooltip(trayTooltip());
+    });
     connect(m_updater.get(), &Updater::found, this, [this](bool manual) {
         // Asked for, or the settings window is open: show it there. Otherwise
         // a tray notification, which does not take the keyboard from anyone.
@@ -2158,13 +2164,15 @@ void App::stepClipboardUiSize(int delta)
 
 QString App::trayTooltip() const
 {
-    const QString name = m_settings.doubleCtrl && m_settings.doubleTapAction == u"launcher"
+    QString tip = m_settings.doubleCtrl && m_settings.doubleTapAction == u"launcher"
         ? tr("Win顺 — %1 打开").arg(doubleCtrlName()) : tr("Win顺");
     const SwitchState awake = m_switches ? m_switches->state(u"keep-awake") : SwitchState {};
-    if (awake.on != SwitchState::Value::On)
-        return name;
-    return awake.until.isValid() ? tr("%1 · 保持唤醒到 %2").arg(name, awake.until.time().toString(u"HH:mm"_s))
-                                 : tr("%1 · 保持唤醒").arg(name);
+    if (awake.on == SwitchState::Value::On)
+        tip = awake.until.isValid() ? tr("%1 · 保持唤醒到 %2").arg(tip, awake.until.time().toString(u"HH:mm"_s))
+                                    : tr("%1 · 保持唤醒").arg(tip);
+    if (m_updater && m_updater->badge())
+        tip = tr("%1 · 有新版本 %2").arg(tip, m_updater->availableVersion());
+    return tip;
 }
 
 // "双击 Ctrl", "双击左 Alt", "双击 Shift": the key as set.
@@ -9272,7 +9280,7 @@ void App::showTrayMenu()
     }
     if (m_pluginUpdates && m_pluginUpdates->count() > 0) // under the line for Win顺's own update, if there is one
         items.insert(items.begin(), {{PluginUpdatesCommand, tr("%n 个插件有新版本…", "", m_pluginUpdates->count())}, shell::MenuItem::separator()});
-    if (m_updater->available() && !m_updater->skipped()) // at the top, where it is seen
+    if (m_updater->badge()) // at the top, where it is seen
         items.insert(items.begin(),
             {{UpdateCommand, tr("Win顺 %1 可以更新了…").arg(m_updater->availableVersion())}, shell::MenuItem::separator()});
     POINT pos {};

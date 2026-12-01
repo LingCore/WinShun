@@ -419,6 +419,37 @@ private slots:
         QVERIFY(release::announceDue(info, 3600, published));
     }
 
+    void trayBadgeFollowsRolloutAndSkip()
+    {
+        QJsonObject feed = QJsonDocument::fromJson(kFeed).object();
+        feed.insert(u"published_at"_s, u"2026-11-17T08:45:01.000Z"_s);
+        release::Info info = *release::parse(QJsonDocument(feed).toJson());
+        const QDateTime published(QDate(2026, 11, 17), QTime(8, 45, 1), QTimeZone::UTC);
+
+        // Normal rollout: off before this copy's slot, on once the slot arrives.
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(3599), {}, {}));
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(3600), {}, {}));
+
+        // Manual check (PromptedVersion matches): on even before the rollout slot;
+        // an older prompted version does not unlock the newer one early.
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(60), u"0.15.0"_s, {}));
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(60), u"0.14.9"_s, {}));
+
+        // Skipping this version always clears the badge, even after rollout or manual check.
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(3600), u"0.15.0"_s, u"0.15.0"_s));
+        // Skipping an older version does not hide the newer version.
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(3600), {}, u"0.14.9"_s));
+
+        // Push::Now: on right away, still cleared by skip.
+        info.notes += u"\n\n<!-- winshun-push now -->"_s;
+        QVERIFY(release::badgeVisible(info, 3600, published, {}, {}));
+        QVERIFY(!release::badgeVisible(info, 3600, published, {}, u"0.15.0"_s));
+
+        // Missing version never shows a badge.
+        release::Info empty;
+        QVERIFY(!release::badgeVisible(empty, 0, published, {}, {}));
+    }
+
     void releasePageOnlyOnLcstp()
     {
         const QString fixed = QString::fromLatin1(release::kProjectPage);
