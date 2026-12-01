@@ -156,6 +156,13 @@ struct LinkCheck {
     unsigned long error = 0; // GetLastError when the link could not be read
 };
 
+// Backoff delays for re-probing local volumes that were not ready yet during
+// an indexing pass (e.g. slow USB/WinToGo partitions or BitLocker auto-unlock
+// at login). Bounded so empty card readers or permanently locked drives stop
+// being probed: 5 attempts (base * 2^attempt = 3s, 6s, 12s, 24s, 48s by default).
+std::optional<std::chrono::milliseconds> unreadyVolumeRetryDelay(
+    int attempt, std::chrono::milliseconds base = std::chrono::milliseconds(3000)) noexcept;
+
 class IndexService : public QObject {
     Q_OBJECT
 
@@ -214,6 +221,9 @@ public:
         // 0: only at startup, as rescanOnStartup says.
         std::chrono::hours folderVerifyEvery {24};
         int folderVerifyCheckMs = 60'000; // how often what is due is looked at (tests: sooner)
+        // Base delay for re-probing local volumes skipped as not ready (unreadyVolumeRetryDelay).
+        // 0 disables automatic retries; tests may set a smaller value.
+        int unreadyRetryMs = 3000;
     };
 
     // GitHub #52: a chosen folder (Options::folders) as it stands.
@@ -291,6 +301,10 @@ public:
     void suspendVolume(const std::wstring& root); // "E:"
     void resumeVolume(const std::wstring& root);
     void refreshVolumes(); // drives were added or removed (handled a moment later, all at once)
+    // Restarts bounded re-probing for local volumes that were unready during
+    // the last indexing pass (e.g. after resuming from sleep/hibernate). GUI thread.
+    void recheckUnreadyVolumes();
+    std::vector<UnreadyVolume> unreadyVolumes() const;
     std::vector<std::wstring> volumeRoots() const; // the indexed volumes, suspended ones included
     // Indexed volumes plus any unselected local drives watched for link targets
     // (for VolumeNotifier, so safe ejection releases those handles too, #532).
@@ -415,6 +429,10 @@ private:
     // `lost`: their watcher lost events, which backs off (LostEventsBackoff).
     void resyncFoldersSoon(bool lost);
     void verifyDueFolders(); // GUI thread, every Options::folderVerifyCheckMs: those foldersDue() says
+    void scheduleUnreadyRetry(std::vector<std::wstring> roots); // GUI thread
+    void armUnreadyTimer(); // GUI thread
+    void probeUnreadyVolumes(); // GUI thread: launches off-thread probe
+    void onUnreadyProbeFinished(std::uint64_t generation, bool anyReady); // GUI thread
     // m_journalMutex held: the chosen folder's disk is here and not being
     // ejected (one that comes back is walked anyway).
     bool diskHere(std::wstring_view path) const;
@@ -566,6 +584,7 @@ private:
     std::vector<std::wstring> m_watchedTargetDrives; // unselected drive roots watched only for link targets (#532)
     std::vector<std::wstring> m_verifyOwed; // chosen folders owed a walk as soon as can be
     std::vector<std::wstring> m_overflowed; // ... whose watcher lost events: walked a moment later (resyncFoldersSoon)
+    std::vector<UnreadyVolume> m_unreadyVolumes; // eligible local volumes that failed GetVolumeInformationW last pass
 
     mutable std::mutex m_readingMutex;
     std::vector<Reading> m_reading; // readingVolumes()
@@ -601,6 +620,14 @@ private:
     std::atomic<std::uint64_t> m_garbageAfterSave {0}; // ContentIndex::obsoleteBytes() after the last save
     QTimer m_resyncTimer;
     QTimer m_volumesTimer;
+    QTimer m_unreadyTimer; // re-probes local volumes that were unready during the last pass
+    std::vector<std::wstring> m_unreadyRetryRoots; // GUI thread: sorted roots being retried
+    int m_unreadyAttempt = 0; // GUI thread
+    std::uint64_t m_unreadyGeneration = 0; // GUI thread
+    bool m_unreadyAwaitingPass = false; // GUI thread: ready probe triggered a pass
+    bool m_unreadyReprobePending = false; // GUI thread: re-probe requested while prior probe was still running
+    std::atomic<bool> m_unreadyProbeRunning {false};
+    std::jthread m_unreadyProbe; // off-thread GetVolumeInformationW probes; joined in shutdown()
     QTimer m_folderResyncTimer; // resyncFoldersSoon
     LostEventsBackoff m_lostBackoff; // GUI thread
     QTimer m_verifyTimer; // verifyDueFolders

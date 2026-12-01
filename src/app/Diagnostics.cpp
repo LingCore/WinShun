@@ -1,5 +1,6 @@
 #include "Diagnostics.h"
 
+#include "Crawler.h"
 #include "SystemCatalog.h"
 
 #include <QCoreApplication>
@@ -41,7 +42,7 @@ QJsonObject environment()
         {u"kernel"_s, QSysInfo::kernelVersion()}, {u"architecture"_s, QSysInfo::currentCpuArchitecture()},
         {u"logical_processors"_s, static_cast<int>(std::thread::hardware_concurrency())},
         {u"memory_mb"_s, static_cast<qint64>(memory.ullTotalPhys >> 20)}, {u"administrator"_s, userIsAdministrator()},
-        {u"rights"_s, rightsOf(0)}};
+        {u"portable_os"_s, isPortableOperatingSystem()}, {u"rights"_s, rightsOf(0)}};
 }
 
 QJsonObject rightsOf(unsigned long pid)

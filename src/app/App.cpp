@@ -285,11 +285,10 @@ IndexService::Options indexOptions(const Settings& settings, bool folders)
 
 // The index service (GitHub #21) comes up a moment after the user's Win顺 at
 // login: the index waits this long for it (IndexService::Options::accessWaitMs)
-// rather than walk a volume whose journal position it has, looking every
-// kServiceRetry meanwhile, and every kServiceRecheck after that (the service
-// installed later, stopped and started again).
+// rather than walk a volume whose journal position it has, probing on the
+// graduated schedule in ntfs::serviceRetryDelay() meanwhile and every
+// kServiceRecheck once healthy in use.
 constexpr auto kServiceWait = 30s;
-constexpr auto kServiceRetry = 2s;
 constexpr auto kServiceRecheck = 5min;
 // A program run as administrator stays in front this long before it is told
 // of (AdminTapHint): Alt+Tab past Task Manager says nothing.
@@ -1382,6 +1381,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     callbacks.clipboardChanged = [this] { copyNoticed(); };
     callbacks.resumed = [this] {
         m_index->prewarmSoon(30s);
+        m_index->recheckUnreadyVolumes(); // slow-mounting or BitLocker drives may be ready now
         m_index->shares().networkChanged(); // the servers may have gone, or come back, meanwhile
         if (m_switches)
             m_switches->refresh(); // keep awake whose end time passed while asleep ends now
@@ -5228,7 +5228,8 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                         && std::wstring_view(device).starts_with(L"\\??\\");
                     drives.append(QJsonObject {{u"root"_s, QString::fromWCharArray(root, 2)},
                         {u"type"_s, type == DRIVE_REMOVABLE ? u"removable"_s : u"fixed"_s},
-                        {u"external"_s, type == DRIVE_FIXED && isExternalVolume(letter)},
+                        {u"external"_s, isExternalVolume(letter)},
+                        {u"system_disk"_s, isSystemDiskVolume(letter)},
                         {u"subst"_s, subst},
                         {u"file_system"_s, QString::fromWCharArray(fileSystem)},
                         {u"not_ready_error"_s, static_cast<qint64>(notReady)},
@@ -5236,6 +5237,13 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                                            [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); })}});
                 }
                 context[u"drives"_s] = drives;
+                QJsonArray unready;
+                for (const UnreadyVolume& v : index->unreadyVolumes()) {
+                    unready.append(QJsonObject {{u"root"_s, QString::fromStdWString(v.root)},
+                        {u"error"_s, static_cast<qint64>(v.error)}});
+                }
+                if (!unready.isEmpty())
+                    context[u"unready_volumes"_s] = unready;
                 // How the displays are set up, off the UI thread (the event log, the drivers' keys).
                 QJsonObject display = context[u"display"_s].toObject();
                 display[u"monitors"_s] = diagnostics::monitors();
@@ -5732,11 +5740,10 @@ QString App::indexFolderProblem(const QString& folder) const
     const QString external = tr("U 盘、移动硬盘这类外接的磁盘拔下或弹出后就用不了索引了，请选择电脑内置的硬盘");
     switch (driveType(folder)) {
     case DRIVE_FIXED: // 移动硬盘 as well
+    case DRIVE_REMOVABLE: // Windows To Go may report DRIVE_REMOVABLE for its system disk
         return indexfolder::onExternalDisk(folder) ? external : QString();
     case DRIVE_NO_ROOT_DIR:
         return tr("找不到 %1 盘").arg(folder.left(1).toUpper());
-    case DRIVE_REMOVABLE:
-        return external;
     case DRIVE_REMOTE:
         return tr("网络位置不能存放索引，请选择这台电脑硬盘上的文件夹");
     default:
@@ -9491,8 +9498,8 @@ void App::applyIndexAccess()
 void App::startServiceRetry()
 {
     m_serviceRetrySince.start();
-    // Not installed or switched off: no hurry, it is looked for every few minutes.
-    m_serviceRetry.start(serviceLongAbsent(m_serviceState) ? kServiceRecheck : kServiceRetry);
+    // Not installed or switched off: no hurry; Starting or booting: graduated retry.
+    m_serviceRetry.start(ntfs::serviceRetryDelay(false, m_serviceState, 0ms));
 }
 
 void App::probeService()
@@ -9542,10 +9549,11 @@ void App::serviceProbed(std::shared_ptr<ntfs::ServiceVolumeAccess> service, bool
             m_index->setVolumeAccess(std::make_shared<ntfs::NoVolumeAccess>());
         }
     }
-    const bool none = m_index->volumeAccessKind() == ntfs::VolumeAccess::Kind::None;
-    const bool soon = none && !serviceLongAbsent(state) && m_serviceRetrySince.isValid()
-        && m_serviceRetrySince.elapsed() < std::chrono::milliseconds(kServiceWait).count();
-    m_serviceRetry.start(soon ? kServiceRetry : kServiceRecheck);
+    const bool healthy = reached && m_index->volumeAccessKind() != ntfs::VolumeAccess::Kind::None;
+    const auto elapsed = m_serviceRetrySince.isValid()
+        ? std::chrono::milliseconds(m_serviceRetrySince.elapsed())
+        : std::chrono::milliseconds::max();
+    m_serviceRetry.start(ntfs::serviceRetryDelay(healthy, state, elapsed));
     applyIndexScope(true);
     if (reached)
         serviceUpdateHint();

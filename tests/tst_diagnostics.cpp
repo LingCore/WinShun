@@ -214,7 +214,9 @@ private slots:
         QVERIFY(own.value(u"elevated"_s).isBool());
         QVERIFY(own.value(u"ui_access"_s).isBool());
         QCOMPARE(diagnostics::rightsOf(::GetCurrentProcessId()), own);
-        QCOMPARE(diagnostics::environment().value(u"rights"_s).toObject(), own);
+        const QJsonObject env = diagnostics::environment();
+        QCOMPARE(env.value(u"rights"_s).toObject(), own);
+        QVERIFY(env.value(u"portable_os"_s).isBool());
         // A process that cannot be asked (gone): just that, nothing made up.
         QCOMPARE(diagnostics::rightsOf(0xFFFFFFF0), (QJsonObject {{u"integrity"_s, u"unknown"_s}}));
     }

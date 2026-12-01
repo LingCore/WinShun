@@ -57,7 +57,60 @@ bool listedIn(const wchar_t* variable, wchar_t letter)
     return false;
 }
 
+// Same physical disk as Windows' system volume (or that volume itself).
+// `volume` may be null: opened only when the drive letter differs from Windows'.
+bool onSystemDisk(wchar_t letter, HANDLE volume)
+{
+    wchar_t windows[MAX_PATH] {};
+    if (::GetSystemWindowsDirectoryW(windows, MAX_PATH) < 2 || windows[1] != L':')
+        return false;
+    const auto system = static_cast<wchar_t>(std::towupper(windows[0]));
+    if (system == letter)
+        return true;
+    win32::UniqueHandle owned;
+    if (!volume || volume == INVALID_HANDLE_VALUE) {
+        owned = openVolume(letter);
+        if (!owned.valid())
+            return false;
+        volume = owned.get();
+    }
+    const std::optional<DWORD> disk = diskOf(volume);
+    if (!disk)
+        return false;
+    const win32::UniqueHandle systemVolume = openVolume(system);
+    return systemVolume.valid() && diskOf(systemVolume.get()) == disk;
+}
+
 } // namespace
+
+bool classifyExternalVolume(const VolumeExternalFacts& facts) noexcept
+{
+    if (facts.driveType != DRIVE_FIXED && facts.driveType != DRIVE_REMOVABLE)
+        return false;
+    if (facts.onSystemDisk)
+        return false;
+    if (facts.driveType == DRIVE_REMOVABLE)
+        return true;
+    return facts.removableBusOrMedia;
+}
+
+bool isSystemDiskVolume(std::wstring_view root)
+{
+    if (root.size() < 2 || root[1] != L':')
+        return false;
+    const auto letter = static_cast<wchar_t>(std::towupper(root[0]));
+    return onSystemDisk(letter, nullptr);
+}
+
+bool isPortableOperatingSystem()
+{
+    DWORD value = 0;
+    DWORD size = sizeof value;
+    return ::RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control", L"PortableOperatingSystem",
+               RRF_RT_REG_DWORD, nullptr, &value, &size)
+        == ERROR_SUCCESS
+        && value != 0;
+}
 
 bool isExternalVolume(std::wstring_view root)
 {
@@ -68,10 +121,10 @@ bool isExternalVolume(std::wstring_view root)
         return true;
     const wchar_t dir[] = {letter, L':', L'\\', 0};
     const UINT type = ::GetDriveTypeW(dir);
-    if (type == DRIVE_REMOVABLE)
-        return true;
-    if (type != DRIVE_FIXED)
+    if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
         return false;
+    if (type == DRIVE_REMOVABLE)
+        return classifyExternalVolume({type, onSystemDisk(letter, nullptr), true});
     const win32::UniqueHandle volume = openVolume(letter);
     if (!volume.valid())
         return false;
@@ -88,19 +141,11 @@ bool isExternalVolume(std::wstring_view root)
     // Not SD or MMC: a tablet's own storage is eMMC, and cards say removable.
     // Nor NVMe in a Thunderbolt enclosure: it says nothing of where it is, and
     // the controllers above some laptops' own disks say they can be unplugged.
-    if (device->BusType != BusTypeUsb && device->BusType != BusType1394 && !device->RemovableMedia)
+    const bool removableBusOrMedia
+        = device->BusType == BusTypeUsb || device->BusType == BusType1394 || device->RemovableMedia != FALSE;
+    if (!removableBusOrMedia)
         return false;
-    wchar_t windows[MAX_PATH] {};
-    if (::GetSystemWindowsDirectoryW(windows, MAX_PATH) >= 2 && windows[1] == L':') {
-        const auto system = static_cast<wchar_t>(std::towupper(windows[0]));
-        if (system == letter)
-            return false;
-        const std::optional<DWORD> disk = diskOf(volume.get());
-        const win32::UniqueHandle systemVolume = openVolume(system);
-        if (disk && systemVolume.valid() && diskOf(systemVolume.get()) == disk)
-            return false;
-    }
-    return true;
+    return classifyExternalVolume({type, onSystemDisk(letter, volume.get()), removableBusOrMedia});
 }
 
 bool volumeSelected(std::wstring_view root, const std::optional<std::vector<std::wstring>>& selected)
@@ -110,14 +155,17 @@ bool volumeSelected(std::wstring_view root, const std::optional<std::vector<std:
 }
 
 std::vector<VolumeInfo> listLocalVolumes(bool includeRemovable, const std::vector<std::wstring>& untouched,
-    const std::optional<std::vector<std::wstring>>& selected)
+    const std::optional<std::vector<std::wstring>>& selected, std::vector<UnreadyVolume>* unready)
 {
     std::vector<VolumeInfo> volumes;
+    if (unready)
+        unready->clear();
     const DWORD mask = ::GetLogicalDrives();
     for (int i = 0; i < 26; ++i) {
         if (!(mask & (1u << i)))
             continue;
-        const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
+        const auto letter = static_cast<wchar_t>(L'A' + i);
+        const wchar_t root[] = {letter, L':', L'\\', 0};
         if (!volumeSelected(std::wstring_view(root, 2), selected))
             continue; // do not open or wake a disk the user left out
         if (std::any_of(untouched.begin(), untouched.end(),
@@ -128,13 +176,34 @@ std::vector<VolumeInfo> listLocalVolumes(bool includeRemovable, const std::vecto
             continue;
         if (!includeRemovable && isExternalVolume(std::wstring_view(root, 2)))
             continue; // nothing of ours holds it then: it ejects as it would without Win顺
+        if (listedIn(L"WINSHUN_UNREADY", letter)) {
+            if (unready)
+                unready->push_back({std::wstring(root, 2), ERROR_NOT_READY});
+            continue;
+        }
         DWORD serial = 0;
         wchar_t fileSystem[MAX_PATH + 1] = {};
-        if (!::GetVolumeInformationW(root, nullptr, 0, &serial, nullptr, nullptr, fileSystem, MAX_PATH + 1))
+        if (!::GetVolumeInformationW(root, nullptr, 0, &serial, nullptr, nullptr, fileSystem, MAX_PATH + 1)) {
+            if (unready)
+                unready->push_back({std::wstring(root, 2), ::GetLastError()});
             continue; // no media, or not ready
+        }
         volumes.push_back({std::wstring(root, 2), serial, std::wstring_view(fileSystem) == L"NTFS"});
     }
     return volumes;
+}
+
+bool volumeReadyNow(std::wstring_view root)
+{
+    if (root.size() < 2 || root[1] != L':')
+        return false;
+    const auto letter = static_cast<wchar_t>(std::towupper(root[0]));
+    if (listedIn(L"WINSHUN_UNREADY", letter))
+        return false;
+    const wchar_t dir[] = {letter, L':', L'\\', 0};
+    DWORD serial = 0;
+    wchar_t fileSystem[MAX_PATH + 1] = {};
+    return ::GetVolumeInformationW(dir, nullptr, 0, &serial, nullptr, nullptr, fileSystem, MAX_PATH + 1) != FALSE;
 }
 
 bool driveLetterExists(std::wstring_view root)

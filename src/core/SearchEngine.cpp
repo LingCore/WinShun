@@ -2465,7 +2465,7 @@ LeftOutDrives SearchEngine::unindexedDrives()
         const std::wstring_view letter(root, 2);
         if (std::any_of(indexed.begin(), indexed.end(), [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); }))
             continue;
-        if (type == DRIVE_FIXED && !isExternalVolume(letter)) {
+        if (!isExternalVolume(letter)) {
             // Not its label: reading it could wake a disk asleep, with every
             // few keys. Not a subst drive's letter: a folder of another
             // drive ("\??\C:\work"), not a disk.

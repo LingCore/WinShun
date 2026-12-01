@@ -3630,6 +3630,271 @@ private slots:
         QVERIFY(listed(true));
     }
 
+    // Windows To Go drives can report DRIVE_REMOVABLE or BusTypeUsb for C: (and
+    // other partitions on the same physical disk): never treat the OS disk as
+    // external, while non-system removable/USB drives stay external.
+    void systemDiskNeverClassifiedExternal()
+    {
+        QVERIFY(!classifyExternalVolume({DRIVE_REMOVABLE, true, true})); // WTG flash drive reporting removable
+        QVERIFY(classifyExternalVolume({DRIVE_REMOVABLE, false, true})); // ordinary USB stick
+        QVERIFY(!classifyExternalVolume({DRIVE_FIXED, true, true})); // WTG USB SSD/HDD
+        QVERIFY(classifyExternalVolume({DRIVE_FIXED, false, true})); // external USB HDD
+        QVERIFY(!classifyExternalVolume({DRIVE_FIXED, false, false})); // internal fixed disk
+        QVERIFY(!classifyExternalVolume({DRIVE_REMOTE, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_CDROM, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_NO_ROOT_DIR, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_RAMDISK, false, true}));
+
+        wchar_t windows[MAX_PATH] {};
+        QVERIFY(::GetSystemWindowsDirectoryW(windows, MAX_PATH) >= 2 && windows[1] == L':');
+        const std::wstring system(windows, 2);
+        QVERIFY(isSystemDiskVolume(system));
+        QVERIFY(!isSystemDiskVolume(L""));
+        QVERIFY(!isSystemDiskVolume(L"relative"));
+        QVERIFY(!isExternalVolume(system));
+        QVERIFY(!indexfolder::onExternalDisk(QString::fromStdWString(system + L"\\")));
+    }
+
+    void unreadyVolumeRetryScheduleIsBounded()
+    {
+        using namespace std::chrono_literals;
+        QCOMPARE(unreadyVolumeRetryDelay(-1), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0), std::optional(3000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(1), std::optional(6000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(2), std::optional(12000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(3), std::optional(24000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(4), std::optional(48000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(5), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, 0ms), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, -10ms), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, 50ms), std::optional(50ms));
+        QCOMPARE(unreadyVolumeRetryDelay(4, 50ms), std::optional(800ms));
+        QCOMPARE(unreadyVolumeRetryDelay(5, 50ms), std::nullopt);
+    }
+
+    void serviceBootRetryScheduleGraduates()
+    {
+        using namespace std::chrono_literals;
+        using ntfs::ServiceState;
+        // Healthy in use or absent/disabled -> quiet 5-minute recheck.
+        QCOMPARE(ntfs::serviceRetryDelay(true, ServiceState::Running, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(true, ServiceState::Starting, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::NotInstalled, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Disabled, 0s), 5min);
+        // Actively starting keeps 2s polling even past slow-boot windows.
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 0s), 2s);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 30s), 2s);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 10min), 2s);
+        // Other states graduate 2s (<30s) -> 10s (<3min) -> 5min.
+        for (const ServiceState s : {ServiceState::Stopped, ServiceState::Running, ServiceState::Unknown}) {
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 0s), 2s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 29s), 2s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 30s), 10s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 179s), 10s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 180s), 5min);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 10min), 5min);
+        }
+    }
+
+    // A local volume whose drive letter exists at boot/login but fails
+    // GetVolumeInformationW (slow USB/WinToGo mount, BitLocker auto-unlock)
+    // must be re-probed automatically without needing a restart or DBT_DEVICEARRIVAL.
+    void unreadyLocalVolumeRecoversAutomatically()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+
+        qputenv("WINSHUN_UNREADY", QString::fromStdWString(root).toLatin1());
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_UNREADY"); });
+
+        std::vector<UnreadyVolume> unready;
+        QVERIFY(listLocalVolumes(true, {}, std::vector<std::wstring> {root}, &unready).empty());
+        QCOMPARE(unready.size(), std::size_t {1});
+        QCOMPARE(unready[0].root, root);
+        QCOMPARE(unready[0].error, static_cast<unsigned long>(ERROR_NOT_READY));
+        QVERIFY(!volumeReadyNow(root));
+
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.unreadyRetryMs = 50;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1 && service.unreadyVolumes()[0].root == root, 10'000);
+        QVERIFY(service.volumeRoots().empty());
+        QVERIFY(!indexedIn(service, t + u"\\docs\\a.txt"_s));
+
+        // Drive finishes mounting/unlocking without any manual refreshVolumes():
+        // bounded background probe detects it and indexes the drive automatically.
+        qunsetenv("WINSHUN_UNREADY");
+        QVERIFY(volumeReadyNow(root));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            service.unreadyVolumes().empty() && indexedIn(service, t + u"\\docs\\a.txt"_s), 20'000);
+        QVERIFY(allReady(service));
+        service.shutdown();
+    }
+
+    // Bounded retries stop when a drive stays unready, and recheckUnreadyVolumes()
+    // (called on sleep/hibernate resume) restarts probing and recovers it later.
+    void unreadyVolumeRetryStopsThenRecoversOnRecheck()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+
+        qputenv("WINSHUN_UNREADY", QString::fromStdWString(root).toLatin1());
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_UNREADY"); });
+
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.unreadyRetryMs = 20; // 20 + 40 + 80 + 160 + 320 = 620 ms total
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1, 10'000);
+        // Let all 5 bounded retries exhaust while the drive stays unready.
+        QTest::qWait(900);
+        QCOMPARE(service.unreadyVolumes().size(), std::size_t {1});
+        QVERIFY(service.volumeRoots().empty());
+
+        // Drive becomes ready after retries already stopped: recheckUnreadyVolumes()
+        // restarts probing and recovers it.
+        qunsetenv("WINSHUN_UNREADY");
+        service.recheckUnreadyVolumes();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            service.unreadyVolumes().empty() && indexedIn(service, t + u"\\docs\\a.txt"_s), 20'000);
+        service.shutdown();
+    }
+
+    // ServiceVolumeAccess must record lastError() when the pipe breaks AFTER
+    // HelloOk (queryJournal, openMft, openJournal, or mid-MFT stream), so
+    // App::serviceProbed() replaces it when the service recovers; protocol-level
+    // volume refusals (Type::Error) must NOT taint lastError().
+    void serviceTransportErrorAfterHelloSetsLastError()
+    {
+        using namespace volproto;
+        const auto runCase = [](const std::wstring& suffix, const std::function<void(Channel&)>& serve,
+                                 const std::function<void(ntfs::ServiceVolumeAccess&)>& exercise) {
+            const std::wstring pipeName = L"WinShun.Test.Transport." + std::to_wstring(::GetCurrentProcessId()) + L"." + suffix;
+            const std::wstring full = fullPipePath(pipeName);
+            HANDLE pipe = ::CreateNamedPipeW(full.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 65536, 65536, 0, nullptr);
+            QVERIFY(pipe != INVALID_HANDLE_VALUE);
+            std::jthread server([pipe, serve](std::stop_token) {
+                try {
+                    OVERLAPPED ov {};
+                    ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                    bool connected = ::ConnectNamedPipe(pipe, &ov) != FALSE;
+                    if (!connected && ::GetLastError() == ERROR_IO_PENDING) {
+                        DWORD unused = 0;
+                        connected = ::WaitForSingleObject(ov.hEvent, 5000) == WAIT_OBJECT_0
+                            && ::GetOverlappedResult(pipe, &ov, &unused, FALSE) != FALSE;
+                    } else if (!connected && ::GetLastError() == ERROR_PIPE_CONNECTED) {
+                        connected = true;
+                    }
+                    if (ov.hEvent)
+                        ::CloseHandle(ov.hEvent);
+                    if (!connected) {
+                        ::CloseHandle(pipe);
+                        return;
+                    }
+                    Channel channel(pipe); // takes ownership of pipe
+                    Type t {};
+                    std::vector<std::byte> payload;
+                    if (channel.read(t, payload, 5000) && t == Type::Hello) {
+                        Writer w;
+                        encode(w, HelloOk {kMajor, kMinor, {0, 59, 0}, 0});
+                        if (channel.write(w.finish(Type::HelloOk), 5000))
+                            serve(channel);
+                    }
+                    ::FlushFileBuffers(channel.handle());
+                    ::DisconnectNamedPipe(channel.handle());
+                } catch (...) {
+                }
+            });
+            ntfs::ServiceVolumeAccess access(pipeName);
+            exercise(access);
+        };
+
+        // 1. Broken pipe after HelloOk on queryJournal -> lastError() set.
+        runCase(L"queryDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000); // read request, disconnect without replying
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                QVERIFY(!access.queryJournal(L"C:", 0).has_value());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 2. Protocol-level Error reply on queryJournal -> lastError() stays empty.
+        runCase(L"queryRefused",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                if (ch.read(t, payload, 5000)) {
+                    Writer w;
+                    encode(w, Error {ERROR_NOT_SUPPORTED, L"no journal on exFAT"});
+                    (void)ch.write(w.finish(Type::Error), 5000);
+                }
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                QVERIFY(!access.queryJournal(L"C:", 0).has_value());
+                QVERIFY(access.lastError().empty());
+            });
+
+        // 3. Broken pipe after HelloOk on openMft -> lastError() set.
+        runCase(L"mftDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000);
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto records = access.openMft(L"C:", 0, false);
+                QVERIFY(records && !records->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 4. Broken pipe mid-MFT stream (after MftInfo) -> PipeRecordSource::next() sets lastError().
+        runCase(L"mftMidStreamDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                if (ch.read(t, payload, 5000)) {
+                    Writer w;
+                    encode(w, MftInfo {{512, 4096, 1024}, 100, 100 * 1024});
+                    (void)ch.write(w.finish(Type::MftInfo), 5000); // disconnect before MftDone
+                }
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto records = access.openMft(L"C:", 0, false);
+                QVERIFY(records && records->valid());
+                QVERIFY(access.lastError().empty());
+                QVERIFY(!records->next());
+                QVERIFY(!records->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 5. Broken pipe after HelloOk on openJournal -> lastError() set.
+        runCase(L"journalOpenDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000);
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto journal = access.openJournal(L"C:", 0, 1);
+                QVERIFY(journal && !journal->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+    }
+
     // ---- GitHub #52: only the chosen folders ---------------------------------
 
     // With no way to the journals and folders chosen, only they are indexed,

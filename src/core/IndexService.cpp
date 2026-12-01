@@ -1077,6 +1077,12 @@ IndexService::IndexService(QString folder, Options options, QObject* parent)
             launch(Pass::Volumes);
     });
 
+    // Local volumes whose drive letter existed at boot/resume but failed
+    // GetVolumeInformationW (slow USB/WinToGo mount, BitLocker auto-unlock):
+    // re-probed off the UI thread on a bounded backoff schedule.
+    m_unreadyTimer.setSingleShot(true);
+    connect(&m_unreadyTimer, &QTimer::timeout, this, &IndexService::probeUnreadyVolumes);
+
     // GitHub #52: whether chosen folders are due to be walked again.
     m_verifyTimer.setInterval(m_options.folderVerifyCheckMs);
     connect(&m_verifyTimer, &QTimer::timeout, this, &IndexService::verifyDueFolders);
@@ -1447,6 +1453,116 @@ void IndexService::refreshVolumes()
         m_volumesTimer.start();
 }
 
+void IndexService::recheckUnreadyVolumes()
+{
+    if (m_stopped || m_unreadyRetryRoots.empty())
+        return;
+    m_unreadyAttempt = 0;
+    ++m_unreadyGeneration;
+    m_unreadyAwaitingPass = false;
+    m_unreadyReprobePending = false;
+    armUnreadyTimer();
+}
+
+std::vector<UnreadyVolume> IndexService::unreadyVolumes() const
+{
+    std::lock_guard lock(m_journalMutex);
+    return m_unreadyVolumes;
+}
+
+void IndexService::scheduleUnreadyRetry(std::vector<std::wstring> roots)
+{
+    if (m_stopped)
+        return;
+    if (roots.empty()) {
+        m_unreadyTimer.stop();
+        m_unreadyRetryRoots.clear();
+        m_unreadyAttempt = 0;
+        ++m_unreadyGeneration;
+        m_unreadyAwaitingPass = false;
+        m_unreadyReprobePending = false;
+        return;
+    }
+    // Keep the backoff counter when the same drives stay unready across
+    // unrelated passes, so empty card readers still stop after bounded retries.
+    if (roots == m_unreadyRetryRoots) {
+        if (std::exchange(m_unreadyAwaitingPass, false))
+            armUnreadyTimer();
+        return;
+    }
+    m_unreadyRetryRoots = std::move(roots);
+    m_unreadyAttempt = 0;
+    ++m_unreadyGeneration;
+    m_unreadyAwaitingPass = false;
+    m_unreadyReprobePending = false;
+    armUnreadyTimer();
+}
+
+void IndexService::armUnreadyTimer()
+{
+    if (m_stopped || m_unreadyRetryRoots.empty())
+        return;
+    const auto delay
+        = unreadyVolumeRetryDelay(m_unreadyAttempt, std::chrono::milliseconds(m_options.unreadyRetryMs));
+    if (!delay) {
+        m_unreadyTimer.stop();
+        return;
+    }
+    m_unreadyTimer.start(*delay);
+}
+
+void IndexService::probeUnreadyVolumes()
+{
+    if (m_stopped || m_unreadyRetryRoots.empty())
+        return;
+    if (m_unreadyProbeRunning.load()) {
+        m_unreadyReprobePending = true;
+        return;
+    }
+    const std::vector<std::wstring> roots = m_unreadyRetryRoots;
+    const std::uint64_t generation = m_unreadyGeneration;
+    m_unreadyProbeRunning = true;
+    m_unreadyProbe = std::jthread([this, roots, generation](std::stop_token stop) {
+        bool anyReady = false;
+        try {
+            for (const std::wstring& root : roots) {
+                if (stop.stop_requested())
+                    break;
+                if (volumeReadyNow(root)) {
+                    anyReady = true;
+                    break;
+                }
+            }
+        } catch (...) {
+        }
+        m_unreadyProbeRunning = false;
+        if (stop.stop_requested())
+            return;
+        QMetaObject::invokeMethod(
+            this, [this, generation, anyReady] { onUnreadyProbeFinished(generation, anyReady); }, Qt::QueuedConnection);
+    });
+}
+
+void IndexService::onUnreadyProbeFinished(std::uint64_t generation, bool anyReady)
+{
+    if (m_stopped)
+        return;
+    if (std::exchange(m_unreadyReprobePending, false)) {
+        if (!m_unreadyRetryRoots.empty())
+            probeUnreadyVolumes();
+        return;
+    }
+    if (generation != m_unreadyGeneration || m_unreadyRetryRoots.empty())
+        return;
+    ++m_unreadyAttempt;
+    if (anyReady) {
+        m_unreadyAwaitingPass = true;
+        m_volumesTimer.start();
+        return;
+    }
+    armUnreadyTimer();
+}
+
 std::vector<IndexService::Reading> IndexService::readingVolumes() const
 {
     std::lock_guard lock(m_readingMutex);
@@ -1502,9 +1618,14 @@ void IndexService::shutdown()
     m_saveTimer.stop();
     m_resyncTimer.stop();
     m_volumesTimer.stop();
+    m_unreadyTimer.stop();
     m_folderResyncTimer.stop();
     m_verifyTimer.stop();
     m_shutdown.request_stop();
+    if (m_unreadyProbe.joinable()) {
+        m_unreadyProbe.request_stop();
+        m_unreadyProbe.join();
+    }
     if (m_mover.joinable()) {
         m_mover.request_stop(); // a move cut short leaves the files where they were
         m_mover.join();
@@ -1552,6 +1673,14 @@ bool passOver(std::atomic<bool>& running, const std::function<bool()>& owed)
     return owed();
 }
 
+std::optional<std::chrono::milliseconds> unreadyVolumeRetryDelay(int attempt, std::chrono::milliseconds base) noexcept
+{
+    constexpr int kMaxAttempts = 5;
+    if (attempt < 0 || attempt >= kMaxAttempts || base.count() <= 0)
+        return std::nullopt;
+    return base * (1 << attempt);
+}
+
 void IndexService::ranOut()
 {
     const bool owed = passOver(m_running, [this] {
@@ -1587,7 +1716,9 @@ void IndexService::run(std::stop_token stop, Pass pass)
     // chance (below), and those not wanted then go.
     const bool listedForScope = !m_options.includeRemovable && !m_options.selectedDrives
         && scope->set() && scope->onRemovable();
-    std::vector<VolumeInfo> volumes = listLocalVolumes(m_options.includeRemovable || listedForScope, suspended, m_options.selectedDrives);
+    std::vector<UnreadyVolume> unready;
+    std::vector<VolumeInfo> volumes
+        = listLocalVolumes(m_options.includeRemovable || listedForScope, suspended, m_options.selectedDrives, &unready);
     std::vector<std::wstring> gone;
     for (const std::wstring& root : suspended) {
         const auto it = std::find_if(previous.begin(), previous.end(),
@@ -1609,6 +1740,8 @@ void IndexService::run(std::stop_token stop, Pass pass)
     // excluded no more.
     std::erase_if(volumes, [&](const VolumeInfo& v) { return crawler->isExcludedDir(v.root, v.root); });
     std::sort(volumes.begin(), volumes.end(), [](const VolumeInfo& a, const VolumeInfo& b) { return a.root < b.root; });
+    std::erase_if(unready, [&](const UnreadyVolume& v) { return crawler->isExcludedDir(v.root, v.root); });
+    std::sort(unready.begin(), unready.end(), [](const UnreadyVolume& a, const UnreadyVolume& b) { return a.root < b.root; });
     const auto isSuspended = [&](const VolumeInfo& v) { return contains(suspended, v.root) && !contains(gone, v.root); };
 
     // Where each volume's entries stand: in the index already (`known`), and
@@ -1759,6 +1892,39 @@ void IndexService::run(std::stop_token stop, Pass pass)
             auto lock = index->writeLock();
             dropStaleRoots(*index, volumes, known);
         }
+        std::erase_if(unready, [&](const UnreadyVolume& v) {
+            return foldersOnly
+                ? !scope->touches(v.root) && !(m_options.includeRemovable && isRemovableDrive(v.root))
+                : listedForScope && isRemovableDrive(v.root) && !contains(suspended, v.root);
+        });
+    }
+    {
+        bool unreadyChanged = false;
+        {
+            std::lock_guard lock(m_journalMutex);
+            unreadyChanged = m_unreadyVolumes != unready;
+            m_unreadyVolumes = unready;
+        }
+        if (unreadyChanged && !unready.empty()) {
+            QString summary;
+            QJsonArray entries;
+            for (const UnreadyVolume& v : unready) {
+                const QString root = QString::fromStdWString(v.root);
+                if (!summary.isEmpty())
+                    summary += u", "_s;
+                summary += u"%1 (error %2)"_s.arg(root).arg(v.error);
+                entries.append(QJsonObject {{u"root"_s, root}, {u"error"_s, static_cast<qint64>(v.error)}});
+            }
+            qWarning("WinShun: unready local volumes skipped during indexing: %ls", qUtf16Printable(summary));
+            diagnostics::record(u"unready-volumes"_s, {{u"volumes"_s, entries}});
+        }
+        std::vector<std::wstring> unreadyRoots;
+        unreadyRoots.reserve(unready.size());
+        for (const UnreadyVolume& v : unready)
+            unreadyRoots.push_back(v.root);
+        QMetaObject::invokeMethod(
+            this, [this, roots = std::move(unreadyRoots)]() mutable { scheduleUnreadyRetry(std::move(roots)); },
+            Qt::QueuedConnection);
     }
     if (foldersOnly || scope->supplemental()) {
         // A chosen folder whose disk is not here keeps nothing (as a drive
@@ -2019,8 +2185,13 @@ void IndexService::awaitAccess(std::stop_token stop, const std::vector<VolumeInf
         return;
     std::unique_lock lock(m_accessMutex);
     m_accessAwaited = true;
-    m_accessCv.wait_until(lock, stop, m_accessDeadline, readsJournals);
+    const bool arrived = m_accessCv.wait_until(lock, stop, m_accessDeadline, readsJournals);
     m_accessAwaited = false; // before the access is loaded (setVolumeAccess relies on that order)
+    if (!arrived && !stop.stop_requested()) {
+        qWarning(
+            "WinShun: timed out waiting for index service access (%d ms); falling back to walking volumes until the service connects",
+            m_options.accessWaitMs);
+    }
 }
 
 IndexService::RuleChange IndexService::applyRuleChanges(

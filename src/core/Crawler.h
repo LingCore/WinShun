@@ -40,6 +40,13 @@ struct VolumeInfo {
     bool operator==(const VolumeInfo&) const = default;
 };
 
+struct UnreadyVolume {
+    std::wstring root; // "D:"
+    unsigned long error = 0; // GetLastError() from GetVolumeInformationW
+
+    bool operator==(const UnreadyVolume&) const = default;
+};
+
 // How far a volume's NTFS change journal has been applied to the index.
 struct JournalPosition {
     std::uint64_t journalId = 0; // 0: the volume is not followed through its journal
@@ -47,6 +54,23 @@ struct JournalPosition {
 
     bool operator==(const JournalPosition&) const = default;
 };
+
+// Inputs to isExternalVolume(), split out so every combination of drive type,
+// bus/media and system-disk placement can be tested without hardware.
+struct VolumeExternalFacts {
+    unsigned int driveType = 0; // DRIVE_FIXED, DRIVE_REMOVABLE, ...
+    bool onSystemDisk = false; // Windows' system volume, or another partition on its physical disk
+    bool removableBusOrMedia = false; // USB / FireWire bus, or driver reports RemovableMedia
+};
+bool classifyExternalVolume(const VolumeExternalFacts& facts) noexcept;
+
+// Whether `root` ("C:") is the volume Windows runs from, or another partition
+// on the same physical disk (e.g. a Windows To Go drive).
+bool isSystemDiskVolume(std::wstring_view root);
+
+// Whether Windows reports running as a Portable Operating System (Windows To Go):
+// HKLM\SYSTEM\CurrentControlSet\Control\PortableOperatingSystem != 0.
+bool isPortableOperatingSystem();
 
 // A volume on a disk that is carried around: what Windows calls removable
 // (USB sticks, memory cards), and disks that say "fixed" but hang on USB or
@@ -62,7 +86,10 @@ bool isExternalVolume(std::wstring_view root);
 // Unset: all eligible disks. An empty selection means no local disks.
 bool volumeSelected(std::wstring_view root, const std::optional<std::vector<std::wstring>>& selected);
 std::vector<VolumeInfo> listLocalVolumes(bool includeRemovable, const std::vector<std::wstring>& untouched = {},
-    const std::optional<std::vector<std::wstring>>& selected = {});
+    const std::optional<std::vector<std::wstring>>& selected = {}, std::vector<UnreadyVolume>* unready = nullptr);
+// Whether `root` ("D:") is mounted and ready to report its volume info now.
+// For tests: WINSHUN_UNREADY=D:,E: treats those letters as not ready yet.
+bool volumeReadyNow(std::wstring_view root);
 bool driveLetterExists(std::wstring_view root); // "E:"
 // A junction/symlink/mount point on the way to `path`, after `ancestor`.
 // Cloud placeholders are not directory links. No link is followed while probing.

@@ -18,7 +18,7 @@
 
 - **分列压缩格式**：`ws::snapshot::save` / `load` 当前版本 `kVersion = 10`（兼容读 v2–v10，缺时间列的旧快照立即可搜并后台补读 MFT）。先序遍历写出：去重名表 → 按 `kGroup = 65536` 分列存放父偏移、标志、名字号、修改时间差、大小、创建时间差 → zigzag 差分 `RecordTable` → 扫描规则（v10 含 `keptPaths`）→ 内容索引文档表附件。
 - **并行压缩与保存节律**：主体按 1 MB 块用 Windows Compression API（XPRESS + Huffman）并行压／解压并附字节校验和（魔数 `QFINDEZX`），经 `QSaveFile` 原子替换 `index.bin`。退出时有改动必存；运行中的保存只为意外结束（闪退、断电）准备，按“丢了这次保存、下次启动要补多少”决定（`core/SaveDue.h` 的 `savedue::reason`，最多每 30 分钟一次）：只有重新遍历才补得回的改动（遍历、网络共享、文件夹监视、规则与范围）到 30 分钟就存；USN 日志能补回的改动攒到日志累计 8 MB 或新读文档满 100 份才存，否则一直等；内容索引滞留旧段达 32 MB 立即保存，有滞留即到 30 分钟保存。每次后台保存记一条 `index-save`。普通用户遍历模式的范围与核对状态独立存于 `scope.json`。
-- **自定义索引位置与 HDD 预热**：`[Index] Folder` 经 `indexfolder::onExternalDisk` 仅接受内置盘（拒绝可移动盘、USB/SD/MMC/1394 总线及控制器可热拔的外置盒）。`IndexService::moveTo` 后台复制刷盘并切换段文件，失败自动回退。机械硬盘上的内容索引段文件由 `IndexService::prewarmSoon` 在启动 90 秒、搬迁后、休眠唤醒 30 秒或单次查询超 50 ms 后以 `IoPriorityHintLow` 分片预读（不进 `THREAD_MODE_BACKGROUND_BEGIN` 避免内存页被优先回收）。
+- **自定义索引位置与 HDD 预热**：`[Index] Folder` 经 `indexfolder::onExternalDisk` 仅接受本机盘（拒绝非系统盘的可移动盘、USB/SD/MMC/1394 总线及控制器可热拔的外置盒；Windows 系统盘所在物理盘经 `isSystemDiskVolume` 豁免，支持 Windows To Go）。`IndexService::moveTo` 后台复制刷盘并切换段文件，失败自动回退。机械硬盘上的内容索引段文件由 `IndexService::prewarmSoon` 在启动 90 秒、搬迁后、休眠唤醒 30 秒或单次查询超 50 ms 后以 `IoPriorityHintLow` 分片预读（不进 `THREAD_MODE_BACKGROUND_BEGIN` 避免内存页被优先回收）。
 
 ### 1.3 `Pinyin`、`AppCatalog` 与 `SystemCatalog`
 
@@ -40,7 +40,7 @@
 - `ws::volproto`（无 Qt）当前版本 `kMajor = 1`、`kMinor = 10`。每操作一条管道连接，服务端按 `GetNamedPipeClientProcessId` 认证（每进程 ≤16 连接、单卷同时仅 1 次 MFT 读取，帧载荷 ≤4 MiB）。
 - **直读字节走共享内存环（minor 10）**：两端都 ≥10 时，`OpenBulkRead::ring` 请求后服务为该会话建 8 MB 页面文件区段，`DuplicateHandle` 只以 `FILE_MAP_READ` 交给客户端进程（先开进程句柄、再确认管道仍连着，防 PID 复用），`BulkReady` 带回 `BulkRingReady`。文件按位置顺序写入、不跨环尾；管道只传 `BulkRing` 位置通知（约 1 MB 或 256 个文件一批）和客户端逐帧的 `BulkRingFree` 回执，服务等回执腾出空间，未回执帧过多（>64）也先收回执，越界回执按协议错误断开。服务只写不读环，客户端改它只影响自己的副本。超过环一半的文件、老版本任一端或建环失败仍走 `BulkData` 帧；`WINSHUN_BULK_RING=0` 强制帧路径以便对比，服务日志记“经环多少 MB”。
 - **能力位分层**：`kCapabilityBulkRead`（内容直读）；`kCapabilityKeyListener`（UIAccess 双击监听，仅回传心跳与修饰键双击）；`kCapabilityDialogNav` / `DialogNavName` / `HotkeyRelay` / `PasteRelay`（仅授予同目录或 `--installed-from` 匹配的同会话 `WinShun.exe`）；`kCapabilityClipboardDisplay`（仅授予同目录受保护 `WinShun.exe`）。UIAccess 助手均以非提权用户令牌（`TokenIsElevated=0`）+ uiAccess + 高完整性在净化环境中运行。
-- **访问模式与重连**：`Index/Access=auto|service|direct|walk`。开机服务晚到时含快照卷最多等 30 秒，之后每 5 分钟重试，连上无缝接续 USN。服务空闲零卷句柄；日志断线后在 30 秒窗口内从同一 USN 重连，服务重启/升级不触发 MFT 重扫。开发测试支持 `WinShunService.exe --console --pipe NAME [--no-privileges] [--no-bulk]` 配 `WINSHUN_PIPE=NAME`。
+- **访问模式与重连**：`Index/Access=auto|service|direct|walk`。开机服务晚到时含快照卷最多等 30 秒（超时记告警），探测按 `ntfs::serviceRetryDelay` 阶梯重试（SCM 报 `Starting` 始终 2 秒，其余前 30 秒 2 秒、3 分钟内 10 秒、之后 5 分钟），连上无缝接续 USN；`ServiceVolumeAccess` 的握手后管道断线、MFT 流中断与日志重连超时均记入 `lastError()` 供下轮探测自动替换恢复。服务空闲零卷句柄；日志断线后在 30 秒窗口内从同一 USN 重连，服务重启/升级不触发 MFT 重扫。开发测试支持 `WinShunService.exe --console --pipe NAME [--no-privileges] [--no-bulk]` 配 `WINSHUN_PIPE=NAME`。
 
 ### 2.3 `Ntfs`、`NtfsIndexer`、`UsnApplier` 与 HDD 串行化
 
@@ -52,7 +52,7 @@
 
 ### 2.4 磁盘范围、热插拔、目录链接与普通用户模式
 
-- **磁盘筛选与热插拔**：`selectedDrives`（`std::optional`）区分全盘与空选；`isExternalVolume` 识别外接盘，未勾选时不持句柄防阻塞弹出。收到弹出/锁定通知时 `IndexService::suspendVolume` 发 `CloseVolume` 等服务释放句柄（≤2 秒），服务自身也监听设备通知主动放行。
+- **磁盘筛选、未就绪卷恢复与热插拔**：`selectedDrives`（`std::optional`）区分全盘与空选；`isExternalVolume`（`classifyExternalVolume` + `isSystemDiskVolume`）识别外接盘（Windows 系统盘及其同物理盘分区永不判外接，兼容 Windows To Go），未勾选时不持句柄防阻塞弹出。开机或唤醒时盘符已存在但 `GetVolumeInformationW` 暂报未就绪的本地卷由 `listLocalVolumes` 记入 `unready`，`IndexService` 记 `unready-volumes` 诊断事件并在后台线程按 `unreadyVolumeRetryDelay`（3/6/12/24/48 秒有界退避）探测 `volumeReadyNow`，就绪即自动触发 `Pass::Volumes`（休眠唤醒调 `recheckUnreadyVolumes`；测试用 `WINSHUN_UNREADY`）。收到弹出/锁定通知时 `IndexService::suspendVolume` 发 `CloseVolume` 等服务释放句柄（≤2 秒），服务自身也监听设备通知主动放行。
 - **目录链接**：整盘 MFT 与遍历默认不跨重解析点；`IndexService::checkLink` 自动收录指向未索引位置（未勾选磁盘、无盘符卷、未添加网络共享）的链接，指向已索引磁盘的链接默认判 `DiskIndexed` 不重复展开（减少重复结果与内存），可在设置中开启 `[Index] FollowIndexedLinks`（或将个别链接目录手动加入 `Index/Folders` / `extraFolders`，其下的嵌套链接一并展开；筛除排除路径、已索引共享、整盘目标、环路、低优先工具目录与系统隐藏联接，总数受 256 上限）。已收录的链接经 `resolveLinkTarget` + `LinkWatchTable` 改为通过**目标所在卷**跟踪实时变化（已跟随的 NTFS 卷直接复用 `UsnApplier` 镜像、其余本地卷监听目标卷根并用 `ChangeWatcher::Fallback` 兜底、且将未选目标盘纳入 `heldVolumeRoots()` 供 `VolumeNotifier` 安全弹出），不再对目标子目录持 `ReadDirectoryChangesW` 句柄，从而不阻止用户改名、移动或删除目标目录及其上级；目标消失形成悬空链接时 `walkFolders` 保留链接条目本身并清空陈旧子项，目标恢复时自动重建。`scope.json`（`links_rules = 3`、`links_indexed`）记录收录策略，从旧版升级默认关闭时原地裁剪重复子项、无需重读 MFT。
 - **普通用户遍历模式**：无 USN 访问且非等待服务启动时启用 `IndexService::Options::folders`，仅索引选定目录（祖先仅存路径名），定期核对按用户空闲节流（`THREAD_MODE_BACKGROUND_BEGIN`）；卷根 `ChangeWatcher` 1 MB 缓冲（失败降 64 KB），事件丢失退避重核，卷根不可打开时降级逐目录监视（≤62 个）。
 
@@ -73,7 +73,7 @@
   - `RankBy::Match` 按历史匹配 → 完全同名 → 匹配分排序；`PreferredTypes`（默认 `exe, bat, cmd, ps1, msi`）在同名组置前并加分（非对话框/MCP 生效）。
   - `History` 按 14 天半衰期衰减，请求带不可变快照供工作线程读取；含汉字零命中时 `homophoneQueries` 展开最多 8 个拼音查询复搜并标 `approximate`。
   - 结果不满一屏时 `Launcher::leftOutHints` 统一挂出单次补搜入口（超大文件、系统目录、未列文本类型、未收录外接盘、普通用户范围外、自动内容搜索延迟项及排除项）。
-  - 一条都没找到时，另外逐个列出不在索引里的本机磁盘（“D 盘没收录”：未勾选、普通用户模式下没有选中文件夹在上面、整盘排除），`这次也搜它` 走 `Request::walkFolder` 现场遍历，第二个入口按原因给 搜索范围… / 加入索引（整盘作为选中文件夹）/ 排除设置…；输入了文件夹或面板按文件夹筛选时不列。来源是 `SearchEngine::unindexedDrives`（drives 线程，3 秒缓存）：外接盘照旧读卷标，本机盘不读卷标（免得每敲几个键唤醒休眠硬盘），跳过 `subst` 盘符，且要等 `IndexService` 进入 `Ready`（卷已规划）才列，避免启动、首次建立时把所有盘都报成没收录。诊断包 `drives` 列出每个本地盘符的类型、外接、文件系统、未就绪错误码与是否在索引里，配合 `index_drives_setting`、`index_scope` 判断“某盘文件搜不到”。
+  - 一条都没找到时，另外逐个列出不在索引里的本机磁盘（“D 盘没收录”：未勾选、普通用户模式下没有选中文件夹在上面、整盘排除），`这次也搜它` 走 `Request::walkFolder` 现场遍历，第二个入口按原因给 搜索范围… / 加入索引（整盘作为选中文件夹）/ 排除设置…；输入了文件夹或面板按文件夹筛选时不列。来源是 `SearchEngine::unindexedDrives`（drives 线程，3 秒缓存）：外接盘照旧读卷标，本机盘不读卷标（免得每敲几个键唤醒休眠硬盘），跳过 `subst` 盘符，且要等 `IndexService` 进入 `Ready`（卷已规划）才列，避免启动、首次建立时把所有盘都报成没收录。诊断包 `drives` 列出每个本地盘符的类型、外接、是否系统盘（`system_disk`）、文件系统、未就绪错误码与是否在索引里，并附 `unready_volumes` 与 `environment.portable_os`（`isPortableOperatingSystem`），配合 `index_drives_setting`、`index_scope` 判断“某盘文件搜不到”。
   - 可选 `EverythingIpc` 响应 Everything 1.4 `WM_COPYDATA`/`WM_USER` 子集查询。
 
 ## 5. 内容索引与文档提取
