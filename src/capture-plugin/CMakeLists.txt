@@ -58,6 +58,7 @@ endforeach()
 qt_add_library(WinShunCaptureApp SHARED
     PluginMain.cpp
     CaptureApp.cpp CaptureApp.h
+    OcrBubbleWatch.cpp OcrBubbleWatch.h
     PinImage.cpp PinImage.h
     CapturePreview.cpp CapturePreview.h LongCapturePreview.cpp CaptureSavePreview.cpp OverlayPixelsPreview.cpp PinKeyLook.h
     RawClicks.cpp RawClicks.h

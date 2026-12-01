@@ -4,6 +4,7 @@
 // and its keys, so that the settings moved over read as they were.
 
 #include "CaptureSettings.h"
+#include "OcrBubbleWatch.h"
 #include "platform/IniStore.h"
 
 #include <QFile>
@@ -730,6 +731,64 @@ private slots:
         QVERIFY(!settings.pinGroupHotkeyClash().isEmpty());
         settings.setCapturePinGroupHotkey(u"Ctrl+Alt+Shift+G"_s);
         QVERIFY(settings.pinGroupHotkeyClash().isEmpty());
+    }
+
+    // OCR result card settings & dismissal rules (#531): show switch, auto-hide
+    // duration (0 / 2 / 4 seconds, default 2), INI round-trip, and outside-click /
+    // foreground-change decision helpers.
+    void ocrBubbleOptions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        const CaptureOptions fresh = CaptureOptions::load(file);
+        QVERIFY(fresh.ocrBubble);
+        QCOMPARE(fresh.ocrBubbleSeconds, 2);
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(settings.captureOcrBubble());
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 2);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+
+        settings.setCaptureOcrBubbleSeconds(4);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 4);
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 4);
+
+        settings.setCaptureOcrBubbleSeconds(4); // no-op
+        QCOMPARE(changed.count(), 1);
+        settings.setCaptureOcrBubbleSeconds(9); // invalid ignored
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 4);
+
+        settings.setCaptureOcrBubbleSeconds(0); // never auto-hide until outside click / close
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 0);
+
+        settings.setCaptureOcrBubble(false);
+        QCOMPARE(changed.count(), 3);
+        QVERIFY(!CaptureOptions::load(file).ocrBubble);
+
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/OcrBubbleSeconds"_s, 99);
+        }
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 2);
+
+        // Outside-click rising edge and foreground switch rules.
+        using W = ws::captureplugin::OcrBubbleWatch;
+        QVERIFY(W::shouldDismissOnClick(false, true, false));
+        QVERIFY(!W::shouldDismissOnClick(true, true, false));   // held drag/button: no repeat fire
+        QVERIFY(!W::shouldDismissOnClick(false, false, false)); // no click
+        QVERIFY(!W::shouldDismissOnClick(false, true, true));   // click inside bubble (pin/edit/drag)
+
+        const HWND bubble = reinterpret_cast<HWND>(std::uintptr_t {0x100});
+        const HWND appA = reinterpret_cast<HWND>(std::uintptr_t {0x200});
+        const HWND appB = reinterpret_cast<HWND>(std::uintptr_t {0x300});
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, nullptr));
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, bubble));
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, appA));
+        QVERIFY(W::shouldDismissOnForeground(bubble, appA, appB));
     }
 };
 

@@ -4,6 +4,7 @@
 #include "platform/OcrFiles.h"
 #include "platform/PaddleOcr.h"
 
+#include "OcrBubbleWatch.h"
 #include "Protocol.h"
 
 #include "Capture.h"
@@ -295,6 +296,7 @@ CaptureApp::~CaptureApp()
     m_editFrame.reset();
     closeCaptureOcr(true);
     closeFormula(true);
+    m_bubbleWatch.reset();
     delete m_bubbleWindow.data();
     m_bubbleFrame.reset();
     delete m_settingsWindow.data();
@@ -750,6 +752,8 @@ void CaptureApp::apply()
         m_editor->setKeys(o.keys);
         m_editor->setSaveDirect(!o.saveFolder.isEmpty());
     }
+    if (m_bubbleWindow)
+        m_bubbleWindow->setProperty("hideSeconds", o.ocrBubbleSeconds);
 
     // PrtScn: taken from the Snipping Tool while it is wanted, the value
     // found then kept in PrintScreenBefore and put back after. GitHub #322:
@@ -1559,6 +1563,7 @@ void CaptureApp::showOcrBubble(const QString& phase, const QString& words, const
         QObject* object = component.createWithInitialProperties({
             {u"frame"_s, QVariant::fromValue(m_bubbleFrame.get())},
             {u"host"_s, QVariant::fromValue<QObject*>(this)},
+            {u"hideSeconds"_s, m_settings.options().ocrBubbleSeconds},
         });
         auto* window = qobject_cast<QQuickWindow*>(object);
         if (!window) {
@@ -1573,26 +1578,62 @@ void CaptureApp::showOcrBubble(const QString& phase, const QString& words, const
         m_bubbleFrame->setWindow(window);
         m_bubbleFrame->setNoActivate(true);
         m_bubbleWindow = window;
+        m_bubbleWatch = std::make_unique<OcrBubbleWatch>(this);
+        connect(m_bubbleWatch.get(), &OcrBubbleWatch::outsideActivated, this, [this] { closeOcrBubble(); });
+        connect(window, SIGNAL(dismissOnOutsideChanged()), this, SLOT(syncOcrBubbleWatch()));
+        const auto markMoved = [this, window] {
+            if (!m_placingBubble && window->isVisible())
+                m_bubbleMoved = true;
+        };
+        connect(window, &QWindow::xChanged, window, markMoved);
+        connect(window, &QWindow::yChanged, window, markMoved);
         // Its size follows the words a frame later (the Column lays out on
         // polish): placed again then, so it stays on the work area and off the region.
         const auto place = [this, window] {
-            if (window->isVisible())
-                placeNear(window, m_quickOcrWhere);
+            if (window->isVisible() && !m_bubbleMoved)
+                placeOcrBubble();
         };
         connect(window, &QWindow::heightChanged, window, place);
         connect(window, &QWindow::widthChanged, window, place);
     }
     QQuickWindow* window = m_bubbleWindow;
+    window->setProperty("hideSeconds", m_settings.options().ocrBubbleSeconds);
+    if (!window->isVisible() || phase == u"reading")
+        m_bubbleMoved = false;
     QMetaObject::invokeMethod(window, "present", Q_ARG(QVariant, phase), Q_ARG(QVariant, words), Q_ARG(QVariant, detail));
-    placeNear(window, m_quickOcrWhere);
+    if (!m_bubbleMoved)
+        placeOcrBubble();
     window->setProperty("_q_showWithoutActivating", true);
     window->show();
     window->setProperty("_q_showWithoutActivating", QVariant());
     ::SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    syncOcrBubbleWatch();
+}
+
+void CaptureApp::placeOcrBubble()
+{
+    if (!m_bubbleWindow)
+        return;
+    m_placingBubble = true;
+    placeNear(m_bubbleWindow, m_quickOcrWhere);
+    m_placingBubble = false;
+}
+
+void CaptureApp::syncOcrBubbleWatch()
+{
+    if (!m_bubbleWatch)
+        return;
+    if (m_bubbleWindow && m_bubbleWindow->property("dismissOnOutside").toBool())
+        m_bubbleWatch->start(reinterpret_cast<HWND>(m_bubbleWindow->winId()));
+    else
+        m_bubbleWatch->stop();
 }
 
 bool CaptureApp::closeOcrBubble()
 {
+    if (m_bubbleWatch)
+        m_bubbleWatch->stop();
+    m_bubbleMoved = false;
     if (!m_bubbleWindow || !m_bubbleWindow->isVisible())
         return false;
     QMetaObject::invokeMethod(m_bubbleWindow.data(), "dismiss");

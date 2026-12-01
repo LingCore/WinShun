@@ -44,6 +44,7 @@ namespace recording { class ClickStream; }
 
 namespace ws::captureplugin {
 
+class OcrBubbleWatch;
 class Protocol;
 class RawClicks;
 
@@ -115,6 +116,7 @@ private:
     void startPinCapture();
     void readScreenText(const QImage& image, double dpr, const QRect& where);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
+    void placeOcrBubble();
     bool closeOcrBubble(); // whether it was up
     // `window` (logical size) beside `where` (physical, virtual desktop) on its monitor.
     void placeNear(QQuickWindow* window, const QRect& where);
@@ -150,6 +152,7 @@ private:
 private slots:
     void onGroupPromptSubmitted(const QString& name);
     void onGroupPromptCancelled();
+    void syncOcrBubbleWatch();
 
 private:
 
@@ -196,6 +199,9 @@ private:
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
     std::unique_ptr<WindowFrame> m_bubbleFrame;
     QPointer<QQuickWindow> m_bubbleWindow;
+    std::unique_ptr<OcrBubbleWatch> m_bubbleWatch;
+    bool m_bubbleMoved = false;
+    bool m_placingBubble = false;
     std::unique_ptr<WindowFrame> m_ocrFrame;
     QPointer<QQuickWindow> m_ocrWindow;
     bool m_resumeOcr = false; // the original picture waits while the settings window installs OCR

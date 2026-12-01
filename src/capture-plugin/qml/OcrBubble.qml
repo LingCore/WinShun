@@ -6,10 +6,12 @@ import WinShun
 // 识别屏幕文字's answer (#198, CaptureApp::readScreenText): a small card by the
 // region read, while it reads (正在识别…), then 已复制 with the first lines,
 // or 没识别到文字. It never takes the focus, so Ctrl+V goes on into the window
-// in front (WindowFrame::setNoActivate, Qt::WindowDoesNotAcceptFocus); it
-// goes after a few seconds, and stays while the mouse is on it. 编辑 opens the
-// words in the OCR window (OcrPanel), which takes the focus and closes on Esc.
-// `host` is the CaptureApp: editOcrText.
+// in front (WindowFrame::setNoActivate, Qt::WindowDoesNotAcceptFocus). Unless
+// pinned (#531), clicking outside or switching windows dismisses it at once,
+// moving the mouse off dismisses it briefly after, and an untouched card hides
+// after hideSeconds (0: no timer). Dragging moves it without activating.
+// 编辑 opens the words in the OCR window (OcrPanel), which takes the focus and
+// closes on Esc. `host` is the CaptureApp: editOcrText.
 Window {
     id: bubble
 
@@ -20,39 +22,88 @@ Window {
     property string phase: "reading"
     property string words
     property string detail // why nothing was read, when it is not just no words
+    property int hideSeconds: 2 // 0: no timer; 2 or 4 seconds (CaptureOptions::ocrBubbleSeconds)
+    property bool pinned: false
+    property bool hadHover: false
 
     readonly property int padding: 14
     readonly property real dpr: Screen.devicePixelRatio
+    readonly property bool hovered: hover.hovered || (frame.pointer.x >= 0 && frame.pointer.y >= 0)
+    // Watched by CaptureApp (OcrBubbleWatch): outside click or foreground change dismisses it.
+    readonly property bool dismissOnOutside: visible && phase !== "reading" && !pinned
     readonly property real headerWidth: (mark.visible ? mark.width + 8 : 0) + headline.implicitWidth + 8 + buttons.implicitWidth
 
     // Called by the app with each change, before it places the window.
     function present(newPhase, newWords, newDetail) {
+        pinned = false
+        hadHover = false
+        leaveTimer.stop()
         phase = newPhase
         words = newWords
         detail = newDetail
-        hideTimer.restart()
+        if (phase !== "reading" && hideSeconds > 0)
+            hideTimer.restart()
+        else
+            hideTimer.stop()
     }
 
     function dismiss() {
         hideTimer.stop()
+        leaveTimer.stop()
+        pinned = false
+        hadHover = false
         visible = false
+    }
+
+    onHoveredChanged: {
+        if (!visible || phase === "reading")
+            return
+        if (hovered) {
+            hadHover = true
+            leaveTimer.stop()
+        } else if (!pinned && hadHover && hideSeconds > 0) {
+            leaveTimer.restart()
+        }
+    }
+
+    onPinnedChanged: {
+        if (pinned) {
+            hideTimer.stop()
+            leaveTimer.stop()
+        } else if (visible && phase !== "reading" && !hovered && hideSeconds > 0) {
+            if (hadHover)
+                leaveTimer.restart()
+            else
+                hideTimer.restart()
+        }
     }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: Theme.backdrop && SystemTheme.materials ? "transparent" : Theme.background
     title: qsTr("识别文字") // Qt adds " - Win顺"
-    width: Math.min(420, Math.max(320 + 16 * Theme.step, Math.ceil(headerWidth) + 2 * padding))
+    width: Math.min(480, Math.max(320 + 16 * Theme.step, Math.ceil(headerWidth) + 2 * padding))
     height: body.implicitHeight + 2 * padding
 
     Timer {
         id: hideTimer
-        interval: bubble.phase === "copied" ? 4000 : 3000
-        running: bubble.visible && bubble.phase !== "reading" && !hover.hovered
+        interval: (bubble.phase === "copied" ? bubble.hideSeconds : Math.max(bubble.hideSeconds, 3)) * 1000
+        running: bubble.visible && bubble.phase !== "reading" && !bubble.pinned
+                 && !bubble.hovered && !bubble.hadHover && bubble.hideSeconds > 0
         onTriggered: bubble.dismiss()
     }
 
-    Item { // the whole window: the timer waits while the mouse is anywhere on it
+    Timer {
+        id: leaveTimer
+        interval: 300
+        onTriggered: if (!bubble.hovered && !bubble.pinned) bubble.dismiss()
+    }
+
+    // Whole window is draggable without activating (WindowFrame::setNoActivate + HTCAPTION);
+    // hover is observed both via HoverHandler and frame.pointer over the drag surface.
+    Item {
+        id: dragSurface
         anchors.fill: parent
+        Component.onCompleted: bubble.frame.addDragArea(dragSurface)
 
         HoverHandler {
             id: hover
@@ -65,6 +116,7 @@ Window {
         y: bubble.padding
         width: parent.width - 2 * bubble.padding
         spacing: 8
+        Accessible.role: Accessible.Grouping
 
         Item {
             width: parent.width
@@ -100,6 +152,29 @@ Window {
                 spacing: 4
 
                 FlatButton {
+                    id: pinButton
+                    objectName: "ocrBubblePin"
+                    dpr: bubble.dpr
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: bubble.phase === "copied"
+                    flat: !bubble.pinned
+                    highlighted: bubble.pinned
+                    role: "toolbar"
+                    keyboardActivation: false
+                    corner: Theme.smallControlRadius
+                    width: 28
+                    height: 28
+                    glyphSize: 14
+                    glyph: bubble.pinned ? "ph-fill:push-pin" : "ph:push-pin"
+                    Accessible.role: Accessible.Button
+                    Accessible.checkable: true
+                    Accessible.checked: bubble.pinned
+                    Accessible.name: bubble.pinned ? qsTr("取消钉住") : qsTr("钉住")
+                    onClicked: bubble.pinned = !bubble.pinned
+                    Component.onCompleted: bubble.frame.addControl(pinButton)
+                }
+                FlatButton {
+                    id: editButton
                     objectName: "ocrBubbleEdit"
                     dpr: bubble.dpr
                     visible: bubble.phase === "copied"
@@ -112,12 +187,16 @@ Window {
                     glyphSize: 2 * Math.round(Math.min(16, Theme.uiCaption + 2) / 2)
                     glyph: String.fromCharCode(0xE70F) // Edit
                     text: qsTr("编辑")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
                     onClicked: {
                         bubble.host.editOcrText(bubble.words)
                         bubble.dismiss()
                     }
+                    Component.onCompleted: bubble.frame.addControl(editButton)
                 }
                 FlatButton {
+                    id: closeButton
                     objectName: "ocrBubbleClose"
                     dpr: bubble.dpr
                     anchors.verticalCenter: parent.verticalCenter
@@ -132,6 +211,7 @@ Window {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("关闭")
                     onClicked: bubble.dismiss()
+                    Component.onCompleted: bubble.frame.addControl(closeButton)
                 }
             }
         }

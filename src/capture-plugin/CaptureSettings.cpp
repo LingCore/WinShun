@@ -164,6 +164,8 @@ CaptureOptions CaptureOptions::load(const QString& file)
     o.magnifier = readOrDefault(s, u"Capture/Magnifier"_s, d.magnifier);
     o.keyHints = readOrDefault(s, u"Capture/KeyHints"_s, d.keyHints);
     o.ocrBubble = readOrDefault(s, u"Capture/OcrBubble"_s, d.ocrBubble);
+    const int bubbleSeconds = readOrDefault(s, u"Capture/OcrBubbleSeconds"_s, d.ocrBubbleSeconds);
+    o.ocrBubbleSeconds = bubbleSeconds == 0 || bubbleSeconds == 2 || bubbleSeconds == 4 ? bubbleSeconds : d.ocrBubbleSeconds;
     o.pinOnCopy = readOrDefault(s, u"Capture/PinOnCopy"_s, d.pinOnCopy);
     const auto mouse = [&](const QString& key, const QString& fallback, bool allowBack) {
         const QString v = readOrDefault(s, key, fallback).trimmed().toLower();
@@ -269,6 +271,7 @@ void CaptureOptions::writeTo(QSettings& s) const
     s.setValue(u"Capture/Magnifier"_s, magnifier);
     s.setValue(u"Capture/KeyHints"_s, keyHints);
     s.setValue(u"Capture/OcrBubble"_s, ocrBubble);
+    s.setValue(u"Capture/OcrBubbleSeconds"_s, ocrBubbleSeconds);
     s.setValue(u"Capture/PinOnCopy"_s, pinOnCopy);
     s.setValue(u"Capture/MouseDoubleLeft"_s, mouseDoubleLeft);
     s.setValue(u"Capture/MouseRight"_s, mouseRight);
@@ -359,6 +362,12 @@ void CaptureSettings::setCaptureDelay(int seconds)
 {
     if (seconds == 3 || seconds == 5 || seconds == 10)
         change(m_options.delay, seconds);
+}
+
+void CaptureSettings::setCaptureOcrBubbleSeconds(int seconds)
+{
+    if (seconds == 0 || seconds == 2 || seconds == 4)
+        change(m_options.ocrBubbleSeconds, seconds);
 }
 
 void CaptureSettings::setCapturePinDoubleClick(const QString& action)

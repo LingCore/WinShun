@@ -284,6 +284,21 @@ int runSettings(const QStringList& args)
         say(u"captureOcrBubbleSwitch: not found"_s);
         ok = false;
     }
+    if (QObject* secs = window->findChild<QObject*>(u"captureOcrBubbleSecondsTabs"_s)) {
+        bool switched = editor.captureOcrBubbleSeconds() == 2 && secs->property("current").toInt() == 0;
+        for (const auto [index, value] : std::array {std::pair {1, 4}, std::pair {2, 0}, std::pair {0, 2}}) {
+            QMetaObject::invokeMethod(secs, "activated", Q_ARG(int, index));
+            settle(window);
+            switched = switched && editor.captureOcrBubbleSeconds() == value
+                && CaptureOptions::load(temporary.filePath(u"capture.ini"_s)).ocrBubbleSeconds == value
+                && secs->property("current").toInt() == index;
+        }
+        say(u"captureOcrBubbleSecondsTabs: %1"_s.arg(switched ? u"ok"_s : u"WRONG"_s));
+        ok = ok && switched;
+    } else {
+        say(u"captureOcrBubbleSecondsTabs: not found"_s);
+        ok = false;
+    }
     // The choices drawn as segmented tabs (ScopeTabs): each one reaches the
     // editor and the isolated file, and the tabs show it as current; each
     // ends on its default again, for the pictures.
@@ -691,6 +706,7 @@ int runOcr(const QStringList& args)
             settle(window);
             if (state == u"copied"_s) {
                 const auto* headline = window->findChild<QQuickItem*>(u"ocrBubbleHeadline"_s);
+                const auto* pin = window->findChild<QQuickItem*>(u"ocrBubblePin"_s);
                 const auto* edit = window->findChild<QQuickItem*>(u"ocrBubbleEdit"_s);
                 const auto* closeBtn = window->findChild<QQuickItem*>(u"ocrBubbleClose"_s);
                 const auto* edge = window->findChild<QQuickItem*>(u"ocrBubbleEdge"_s);
@@ -698,14 +714,26 @@ int runOcr(const QStringList& args)
                 const int editPx = edit ? edit->property("fontSize").toInt() : 0;
                 const bool truncated = headline ? headline->property("truncated").toBool() : true;
                 const QColor edgeFill = edge ? edge->property("fill").value<QColor>() : QColor();
-                const bool ok = headline && edit && closeBtn && edge && headlinePx > editPx && !truncated && edgeFill.alpha() > 0;
-                say(u"bubble checks: headline=%1px edit=%2px truncated=%3 edgeAlpha=%4 -> %5"_s
+                const bool dismissWatch = window->property("dismissOnOutside").toBool();
+                const bool ok = headline && pin && edit && closeBtn && edge && headlinePx > editPx && !truncated
+                    && edgeFill.alpha() > 0 && dismissWatch;
+                say(u"bubble checks: headline=%1px edit=%2px truncated=%3 edgeAlpha=%4 watch=%5 -> %6"_s
                         .arg(headlinePx).arg(editPx).arg(truncated ? u"yes"_s : u"no"_s).arg(edgeFill.alpha())
-                        .arg(ok ? u"ok"_s : u"FAIL"_s));
+                        .arg(dismissWatch ? u"yes"_s : u"no"_s).arg(ok ? u"ok"_s : u"FAIL"_s));
                 all = all && ok;
             }
             say(u"bubble %1: %2 x %3"_s.arg(state).arg(window->width()).arg(window->height()));
             all = saveGrab(window, out.filePath(u"ocr-bubble-%1.png"_s.arg(state))) && all;
+            if (state == u"copied"_s) {
+                window->setProperty("pinned", true);
+                settle(window);
+                const bool pinStoppedWatch = window->property("pinned").toBool() && !window->property("dismissOnOutside").toBool();
+                say(u"bubble pinned check: %1"_s.arg(pinStoppedWatch ? u"ok"_s : u"FAIL"_s));
+                all = all && pinStoppedWatch;
+                all = saveGrab(window, out.filePath(u"ocr-bubble-pinned.png"_s)) && all;
+                window->setProperty("pinned", false);
+                settle(window);
+            }
         }
         return finish(window, all);
     }

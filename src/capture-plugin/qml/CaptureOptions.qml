@@ -437,13 +437,30 @@ Column {
 
                     SettingRow {
                         title: qsTr("识别后显示结果卡片")
-                        description: qsTr("在选区旁显示识别出的文字，可点“编辑”修改。关闭后识别完直接复制，不弹出任何窗口；没识别到文字时仍会提示")
+                        unlocks: [ocrBubbleSecondsRow]
+                        description: qsTr("识别屏幕文字，或截图、贴图按 Shift+C 复制文字后，在选区旁显示结果卡片（可编辑或钉住）。关闭后直接复制不弹窗口；没识别到文字时仍会提示")
 
                         ToggleSwitch {
                             dpr: card.dpr
                             objectName: "captureOcrBubbleSwitch"
                             checked: card.editor.captureOcrBubble
                             onToggled: (on) => card.editor.captureOcrBubble = on
+                        }
+                    }
+
+                    SettingRow {
+                        id: ocrBubbleSecondsRow
+                        sub: true
+                        shown: card.editor.captureOcrBubble
+                        title: qsTr("结果卡片自动消失")
+                        description: qsTr("点卡片外部或切换窗口时立即消失，移开鼠标后短暂消失；点卡片上的钉住按钮可一直保持显示")
+
+                        ScopeTabs {
+                            objectName: "captureOcrBubbleSecondsTabs"
+                            readonly property var seconds: [2, 4, 0]
+                            labels: [qsTr("2 秒"), qsTr("4 秒"), qsTr("不限时")]
+                            current: Math.max(0, seconds.indexOf(card.editor.captureOcrBubbleSeconds))
+                            onActivated: (index) => card.editor.captureOcrBubbleSeconds = seconds[index]
                         }
                     }
                 }
