@@ -104,10 +104,12 @@ public:
     void setInlineCounts(int favorites, int recent, int windows);
     // Pure menu presentation: keeps action IDs intact across the direct rows and More page.
     static QVariantList groupEntries(const QString& title, const QString& glyph, const QVariantList& children, int inlineCount = 0);
-    // Pure menu presentation for favorites: places apps under a collapsible
-    // section ("apps") when present and counts actual favorites for badges.
+    // Pure menu presentation for favorites: places ungrouped items first,
+    // custom groups as submenus, and ungrouped apps under a collapsible section
+    // ("apps") when present, counting actual favorites for badges.
     static QVariantList favoriteGroupEntries(const QString& title, const QString& glyph,
-        const QVariantList& primary, const QVariantList& apps, bool appsExpanded, int inlineCount = 0);
+        const QVariantList& primary, const QVariantList& apps, bool appsExpanded, int inlineCount = 0,
+        const QVariantList& customGroups = {});
     // Combines rendered group lists, adding a separator wherever an inline group
     // meets another group while keeping collapsed-only groups adjacent.
     static QVariantList assembleGroups(const QList<QVariantList>& groups);
@@ -159,6 +161,7 @@ public:
         m_hasFavorites = false;
         m_favoritePrimary.clear();
         m_favoriteApps.clear();
+        m_favoriteCustomGroups.clear();
         m_afterFavoriteGroups.clear();
         m_folderActionEntries.clear();
         m_settingsEntries.clear();
@@ -302,6 +305,7 @@ private:
     bool m_hasFavorites = false;
     QVariantList m_favoritePrimary;
     QVariantList m_favoriteApps;
+    QVariantList m_favoriteCustomGroups;
     QList<QVariantList> m_afterFavoriteGroups;
     QVariantList m_folderActionEntries;
     QVariantList m_settingsEntries;

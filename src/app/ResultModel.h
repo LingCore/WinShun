@@ -81,6 +81,7 @@ public:
         SourceRole, // ... the plugin's name, for its badge; empty otherwise
         FavoriteRole, // one of its user's favorites
         FavoriteKeywordRole, // ... its keyword; empty: none
+        FavoriteGroupRole, // ... its group display name; empty: ungrouped
         MissingRole, // a favorite no longer there
         EmptyRole, // a folder with nothing in it, or a file of 0 bytes (GitHub #391)
         OpenedRole, // opened from this list already (markOpened): tagged 已打开

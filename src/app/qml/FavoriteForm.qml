@@ -15,6 +15,8 @@ Item {
     required property int index
     required property var favorite // as FavoritesSettings.items has it
     required property int count // of favorites
+    property int prevTarget: index - 1
+    property int nextTarget: index + 1
     // What was typed and not saved yet, {name, keyword}, when the form is
     // made again (moved with 上移, the list redone): null for none.
     property var draft: null
@@ -34,6 +36,9 @@ Item {
     readonly property bool runsCommand: command && !pressesKeys // a command line, its folder and options
     // A shortcut's keys, as KeyChord writes them ("Ctrl+Shift+N").
     property string keys
+    property string groupId
+    property bool creatingGroup: false
+    property string groupError
     // The drop pie (拖文件时按 ` 键) is on: a folder's form shows how the pie
     // will write its name when it gets shortened.
     property bool dropPie: false
@@ -41,30 +46,60 @@ Item {
                                       ? (nameField.text.trim().length > 0 ? nameField.text : favorite.ownName).trim()
                                       : ""
     readonly property string pieLabel: pieName.length > 0 ? DropPieText.label(pieName) : ""
+    readonly property var groupOptions: {
+        const list = [{ id: "", name: qsTr("未分组") }]
+        const groups = form.favorites ? form.favorites.groups : []
+        for (let i = 0; i < groups.length; ++i)
+            list.push({ id: groups[i].id, name: groups[i].name })
+        return list
+    }
+    readonly property int selectedGroupIndex: {
+        for (let i = 0; i < groupOptions.length; ++i) {
+            if (groupOptions[i].id === form.groupId)
+                return i
+        }
+        return 0
+    }
 
     signal finished()
-    signal edited(string name, string keyword, string commandLine, string directory, string icon, bool silent, bool administrator, bool searchFiles, bool fileMenu, string keys)
+    signal edited(string name, string keyword, string commandLine, string directory, string icon, bool silent, bool administrator, bool searchFiles, bool fileMenu, string keys, string groupId)
     signal moveRequested(int to) // 上移 or 下移: the form goes with it
 
     function save() {
         if (form.iconLoading)
             return
         form.error = form.pressesKeys
-            ? form.favorites.saveKeys(form.index, nameField.text, keywordField.text, form.keys, form.iconData)
+            ? form.favorites.saveKeys(form.index, nameField.text, keywordField.text, form.keys, form.iconData, form.groupId)
             : form.command
-            ? form.favorites.saveCommand(form.index, nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu)
-            : form.favorites.save(form.index, nameField.text, keywordField.text)
+            ? form.favorites.saveCommand(form.index, nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.groupId)
+            : form.favorites.save(form.index, nameField.text, keywordField.text, form.groupId)
         if (form.error.length === 0)
             form.finished()
+    }
+
+    function commitNewGroup() {
+        const text = newGroupInput.text.trim()
+        const err = form.favorites.createGroup(text, false)
+        if (err.length > 0) {
+            form.groupError = err
+            return
+        }
+        const createdId = form.favorites.groupIdByName(text)
+        form.groupError = ""
+        form.creatingGroup = false
+        newGroupInput.text = ""
+        if (createdId.length > 0)
+            form.groupId = createdId
     }
 
     function changed() {
         error = ""
         if (ready)
-            edited(nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.keys)
+            edited(nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.keys, form.groupId)
     }
 
     onKeysChanged: form.changed()
+    onGroupIdChanged: form.changed()
     onIconDataChanged: form.changed()
     onSilentChanged: form.changed()
     onAdministratorChanged: form.changed()
@@ -103,6 +138,9 @@ Item {
         commandField.text = form.pressesKeys ? "" : form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
         directoryField.text = form.draft ? form.draft.directory ?? "" : form.favorite.workingDirectory ?? ""
         form.keys = form.draft ? form.draft.keys ?? "" : form.favorite.keys ?? ""
+        const defaultGroup = form.index < 0 && form.favorites.selectedGroup.length > 0
+            && form.favorites.selectedGroup !== form.favorites.ungroupedKey ? form.favorites.selectedGroup : ""
+        form.groupId = form.draft ? form.draft.groupId ?? "" : (form.favorite.group ?? defaultGroup)
         form.iconData = form.draft ? form.draft.icon ?? "" : form.favorite.commandIcon ?? ""
         form.silent = form.draft ? form.draft.silent ?? false : form.favorite.silent ?? false
         form.administrator = form.draft ? form.draft.administrator ?? false : form.favorite.administrator ?? false
@@ -253,6 +291,91 @@ Item {
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             wrapMode: Text.Wrap
+        }
+
+        Column {
+            width: parent.width
+            spacing: 6
+
+            Text {
+                text: qsTr("分组")
+                color: Theme.text
+                font.pixelSize: Theme.fontCaption
+            }
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                ChoiceBox {
+                    id: groupChoice
+                    objectName: "favoriteGroupChoice"
+                    dpr: form.dpr
+                    width: 220
+                    model: form.groupOptions.map(o => o.name)
+                    currentIndex: form.selectedGroupIndex
+                    Accessible.name: qsTr("分组")
+                    onActivated: (idx) => {
+                        if (idx >= 0 && idx < form.groupOptions.length)
+                            form.groupId = form.groupOptions[idx].id
+                    }
+                }
+                FlatButton {
+                    dpr: form.dpr
+                    visible: !form.creatingGroup && form.favorites.groups.length < form.favorites.maxGroups
+                    flat: true
+                    glyph: "ph:plus"
+                    text: qsTr("新建分组")
+                    onClicked: {
+                        form.groupError = ""
+                        form.creatingGroup = true
+                        Qt.callLater(() => newGroupInput.takeFocus())
+                    }
+                }
+                Row {
+                    visible: form.creatingGroup
+                    spacing: 6
+
+                    InputBox {
+                        id: newGroupInput
+                        objectName: "favoriteFormNewGroupInput"
+                        dpr: form.dpr
+                        width: 180
+                        placeholder: qsTr("分组名称，如：工作")
+                        onTextChanged: form.groupError = ""
+                        onAccepted: form.commitNewGroup()
+                        Keys.onEscapePressed: (event) => {
+                            form.creatingGroup = false
+                            form.groupError = ""
+                            event.accepted = true
+                        }
+                    }
+                    FlatButton {
+                        dpr: form.dpr
+                        highlighted: true
+                        text: qsTr("创建")
+                        onClicked: form.commitNewGroup()
+                    }
+                    FlatButton {
+                        dpr: form.dpr
+                        flat: true
+                        text: qsTr("取消")
+                        onClicked: {
+                            form.creatingGroup = false
+                            form.groupError = ""
+                            newGroupInput.text = ""
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: form.groupError.length > 0
+                width: parent.width
+                text: form.groupError
+                textFormat: Text.PlainText
+                color: Theme.danger
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+            }
         }
 
         Column {
@@ -508,18 +631,18 @@ Item {
                 FlatButton {
                     dpr: form.dpr
                     flat: true
-                    enabled: form.index > 0 && !form.iconLoading
+                    enabled: form.prevTarget >= 0 && !form.iconLoading
                     text: qsTr("上移")
                     glyph: "\uE74A" // Up
-                    onClicked: form.moveRequested(form.index - 1)
+                    onClicked: form.moveRequested(form.prevTarget)
                 }
                 FlatButton {
                     dpr: form.dpr
                     flat: true
-                    enabled: form.index < form.count - 1 && !form.iconLoading
+                    enabled: form.nextTarget >= 0 && form.nextTarget < form.count && !form.iconLoading
                     text: qsTr("下移")
                     glyph: "\uE74B" // Down
-                    onClicked: form.moveRequested(form.index + 1)
+                    onClicked: form.moveRequested(form.nextTarget)
                 }
             }
         }

@@ -2890,6 +2890,37 @@
         <source>这个键不能用，换一个试试</source>
         <translation>This key can’t be used, try another</translation>
     </message>
+    <message>
+        <source>未分组</source>
+        <translation>Ungrouped</translation>
+    </message>
+    <message>
+        <source>分组</source>
+        <translation>Group</translation>
+    </message>
+    <message>
+        <source>新建分组</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>分组名称，如：工作</source>
+        <translation>Group name, e.g. Work</translation>
+    </message>
+    <message>
+        <source>创建</source>
+        <translation>Create</translation>
+    </message>
+</context>
+<context>
+    <name>FavoriteGroupStrip</name>
+    <message>
+        <source>%1，%2 项</source>
+        <translation>%1, %2 items</translation>
+    </message>
+    <message>
+        <source>%1 · %2 项</source>
+        <translation>%1 · %2 items</translation>
+    </message>
 </context>
 <context>
     <name>FavoriteTiles</name>
@@ -2909,12 +2940,16 @@
         <source>关键词 %1</source>
         <translation>Keyword %1</translation>
     </message>
+    <message>
+        <source>这个分组还没有收藏，可拖动图标到分组名，或点右侧 + 添加</source>
+        <translation>No favorites in this group yet — drag a tile onto a group name, or click + on the right to add</translation>
+    </message>
 </context>
 <context>
     <name>FavoritesSection</name>
     <message>
-        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令和系统位置，也可以把文件或文件夹拖到这里。</source>
-        <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands and system locations, or drop files and folders here.</translation>
+        <source>什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。</source>
+        <translation>Favorites come first when nothing is typed (can switch to icon tiles). Type a keyword and press Enter to open it. Supports apps, files, folders, commands, system locations and lightweight single-level groups, or drop files and folders here.</translation>
     </message>
     <message>
         <source>在文件上按住左键（不用拖动），再按数字 1 左边那个键（一般是 `，中文输入法下是 ·）。朝文件夹的方向拖，松开就放进去：同一个盘里移动，到别的盘复制，按住 Ctrl 复制、按住 Shift 移动。拖到“收藏”上，就把它们加进收藏（都已收藏时是取消收藏）</source>
@@ -3156,12 +3191,84 @@
         <translation>Add command</translation>
     </message>
     <message>
-        <source>收藏;常用;书签;固定;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;icon;shortcut;keys</source>
-        <translation>favorites;bookmark;pin;keyword;custom command;command;arguments;command icon;custom icon;icon;shortcut;key combination;keys</translation>
+        <source>收藏;常用;书签;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;group;category;icon;shortcut;keys</source>
+        <translation>favorites;bookmark;pin;group;category;keyword;custom command;command;arguments;command icon;custom icon;icon;shortcut;key combination;keys</translation>
     </message>
     <message>
         <source>添加快捷键</source>
         <translation>Add shortcut</translation>
+    </message>
+    <message>
+        <source>%1，%2 项</source>
+        <translation>%1, %2 items</translation>
+    </message>
+    <message>
+        <source>%1 项，%2 个分组，拖动把手或点列头排序</source>
+        <translation>%1 items in %2 groups; drag handles or click a column header to reorder</translation>
+    </message>
+    <message>
+        <source>新建分组</source>
+        <translation>New group</translation>
+    </message>
+    <message>
+        <source>分组名称，如：工作、常用工具</source>
+        <translation>Group name, e.g. Work, Tools</translation>
+    </message>
+    <message>
+        <source>创建</source>
+        <translation>Create</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>单层轻分组：删除分组时里面的收藏会回到未分组，不会丢失；在搜索框打字始终搜全部收藏</source>
+        <translation>Lightweight single-level groups: deleting a group moves its items back to Ungrouped without losing anything; typing in the search box always searches all favorites</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>未分组</source>
+        <translation>Ungrouped</translation>
+    </message>
+    <message>
+        <source>添加或拖入的收藏将自动归入“%1”</source>
+        <translation>Favorites added or dropped here join “%1”</translation>
+    </message>
+    <message>
+        <source>分组名称</source>
+        <translation>Group name</translation>
+    </message>
+    <message>
+        <source>保存</source>
+        <translation>Save</translation>
+    </message>
+    <message>
+        <source>前移分组</source>
+        <translation>Move group left</translation>
+    </message>
+    <message>
+        <source>后移分组</source>
+        <translation>Move group right</translation>
+    </message>
+    <message>
+        <source>重命名</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>删除分组</source>
+        <translation>Delete group</translation>
+    </message>
+    <message>
+        <source>仅删除这个分组，里面的收藏会保留在未分组中</source>
+        <translation>Deletes only this group; its favorites stay under Ungrouped</translation>
+    </message>
+    <message>
+        <source>“%1”分组里还没有收藏。点上方按钮添加或拖入文件会自动归入此分组，也可在“全部”中编辑已有收藏并选择分组</source>
+        <translation>No favorites in “%1” yet. Items added or dropped here join this group automatically, or edit existing favorites under All to assign them.</translation>
     </message>
 </context>
 <context>
@@ -3743,6 +3850,10 @@
     <message>
         <source>点应用图标右上角的星标，它就留在这里</source>
         <translation>Click the star at the corner of an app&apos;s icon to keep it here</translation>
+    </message>
+    <message>
+        <source>添加或管理收藏</source>
+        <translation>Add or manage favorites</translation>
     </message>
     <message>
         <source>打开过的应用会出现在这里</source>
@@ -5918,6 +6029,10 @@ Send suggestions and problems on our website</translation>
     <message>
         <source>收藏 · %1</source>
         <translation>Favorite · %1</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
     </message>
     <message>
         <source>收藏</source>
@@ -14918,6 +15033,18 @@ Content index: %5</translation>
         <source>只搜“%1”里面</source>
         <translation>Only inside “%1”</translation>
     </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>未分组</source>
+        <translation>Ungrouped</translation>
+    </message>
 </context>
 <context>
     <name>ws::DialogRuleStore</name>
@@ -15135,11 +15262,66 @@ Content index: %5</translation>
         <translation>Cannot read the icon. Choose a valid PNG, ICO, SVG, program or shortcut.</translation>
     </message>
     <message numerus="yes">
-        <source>其中 %n 项补上了名称、关键词或图标</source>
+        <source>其中 %n 项补上了名称、关键词、分组或图标</source>
         <translation>
-            <numerusform>%n existing favorite had its name, keyword or icon filled in</numerusform>
-            <numerusform>%n existing favorites had their names, keywords or icons filled in</numerusform>
+            <numerusform>%n existing favorite had its name, keyword, group or icon filled in</numerusform>
+            <numerusform>%n existing favorites had their names, keywords, groups or icons filled in</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>请填写分组名称</source>
+        <translation>Enter a group name</translation>
+    </message>
+    <message>
+        <source>分组名称最多 %1 个字</source>
+        <translation>Group name can be at most %1 characters</translation>
+    </message>
+    <message>
+        <source>分组名称里不能有换行或控制字符</source>
+        <translation>Group name can&apos;t contain line breaks or control characters</translation>
+    </message>
+    <message>
+        <source>已经有“%1”这个分组了</source>
+        <translation>A group named “%1” already exists</translation>
+    </message>
+    <message>
+        <source>收藏夹还没准备好</source>
+        <translation>Favorites are not ready yet</translation>
+    </message>
+    <message>
+        <source>最多建 %1 个分组</source>
+        <translation>Up to %1 groups allowed</translation>
+    </message>
+    <message>
+        <source>创建分组失败</source>
+        <translation>Could not create group</translation>
+    </message>
+    <message>
+        <source>已新建分组“%1”</source>
+        <translation>Created group “%1”</translation>
+    </message>
+    <message>
+        <source>这个分组已经不在了</source>
+        <translation>This group no longer exists</translation>
+    </message>
+    <message>
+        <source>重命名分组失败</source>
+        <translation>Could not rename group</translation>
+    </message>
+    <message>
+        <source>分组已改名为“%1”</source>
+        <translation>Group renamed to “%1”</translation>
+    </message>
+    <message numerus="yes">
+        <source>已删除分组“%1”，原有 %n 项收藏已移至未分组</source>
+        <translation>
+            <numerusform>Deleted group “%1”; %n favorite moved to Ungrouped</numerusform>
+            <numerusform>Deleted group “%1”; %n favorites moved to Ungrouped</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>已删除分组“%1”</source>
+        <translation>Deleted group “%1”</translation>
     </message>
     <message numerus="yes">
         <source>%n 个图标读不了，已恢复自动提取</source>
@@ -16623,6 +16805,30 @@ Content index: %5</translation>
     <message>
         <source>收藏所在的文件夹</source>
         <translation>Add its folder to favorites</translation>
+    </message>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>未分组</source>
+        <translation>Ungrouped</translation>
+    </message>
+    <message>
+        <source>已移至“%1”</source>
+        <translation>Moved to “%1”</translation>
+    </message>
+    <message>
+        <source>已加入“%1”</source>
+        <translation>Added to “%1”</translation>
+    </message>
+    <message>
+        <source>已把“%1”加入“%2”</source>
+        <translation>Added “%1” to “%2”</translation>
+    </message>
+    <message>
+        <source>已加入“%1” %2 项</source>
+        <translation>Added %2 items to “%1”</translation>
     </message>
     <message>
         <source>正在等 %1…</source>

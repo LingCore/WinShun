@@ -80,9 +80,16 @@ class Launcher : public QObject {
     // rows are the first tileRows rows, drawn as tiles over the list
     // (Main.qml), which leaves them out; favoriteTiles holds their copies.
     Q_PROPERTY(ws::ResultModel* favoriteTiles READ favoriteTiles CONSTANT FINAL)
+    Q_PROPERTY(bool favoriteTilesOn READ favoriteTilesOn NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(bool favoritesOnStart READ favoritesOnStart NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(int tileRows READ tileRows NOTIFY tileRowsChanged FINAL)
     // How many lines of those tiles show at once (Settings::favoriteTileLines).
     Q_PROPERTY(int favoriteTileLines READ favoriteTileLines NOTIFY resultOptionsChanged FINAL)
+    // Single-level favorite groups for the empty-query view: empty when the
+    // user has not created any groups (zero visual footprint).
+    Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
+    Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
+    Q_PROPERTY(QString ungroupedFavoriteKey READ ungroupedFavoriteKey CONSTANT FINAL)
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
@@ -492,10 +499,18 @@ public:
     QVariantMap keyHints() const { return m_keyHints; }
     ResultModel* results() { return &m_results; }
     ResultModel* favoriteTiles() { return &m_tiles; }
+    bool favoriteTilesOn() const { return m_favoriteTilesOn; }
+    bool favoritesOnStart() const { return m_favoritesOnStart; }
     void setFavoriteTiles(bool on);
     int favoriteTileLines() const { return m_favoriteTileLines; }
     void setFavoriteTileLines(int lines);
     int tileRows() const { return m_tileRows; }
+    QVariantList favoriteGroups() const;
+    QString favoriteGroup() const { return m_favoriteGroup; }
+    void setFavoriteGroup(const QString& groupId);
+    QString ungroupedFavoriteKey() const { return kUngroupedFavoriteFilter.toString(); }
+    Q_INVOKABLE bool assignFavoriteGroup(const QString& path, const QString& groupId);
+    Q_INVOKABLE void cycleFavoriteGroup(int delta);
     // A tile held and dropped on another's place: the favorites' order
     // changed so (Favorites::move).
     Q_INVOKABLE void moveFavoriteTile(int from, int to);
@@ -1095,6 +1110,8 @@ signals:
     void fileChoiceChanged();
     void favoriteSettingsRequested(const QString& path); // ... on its 收藏夹 page, at this favorite
     void favoritesChanged();
+    void favoriteGroupsChanged();
+    void favoriteGroupChanged();
     void tileRowsChanged();
     // The settings window, on the 插件 page at this plugin's card: a plugin
     // row opening "winshun:settings" (its own card only; performPlugin).
@@ -1469,6 +1486,10 @@ private:
     bool m_favoriteTilesOn = false;
     int m_favoriteTileLines = 3;
     int m_tileRows = 0;
+    QString m_favoriteGroup;
+    QString m_shownFavoriteGroup;
+    void normalizeFavoriteGroup();
+    QString activeEmptyAddGroup() const;
     std::unique_ptr<ContentPane> m_contentPane;
     QPointer<QWindow> m_window;
     std::function<bool(const QString& folder)> m_folderOpener; // setFolderOpener

@@ -219,6 +219,7 @@ struct SearchResult {
     // With `recent`, what a plugin's rows never go above.
     bool favorite = false;
     QString favoriteKeyword; // the favorite's keyword, shown beside it; empty: none
+    QString favoriteGroup; // the favorite's group display name; empty: ungrouped
     bool missing = false; // a favorite no longer there (deleted, moved, uninstalled): shown dimmed
 
     // Installed apps and places only. `path` stands for them in History.

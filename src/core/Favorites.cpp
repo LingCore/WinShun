@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QUuid>
 #include <QtEndian>
 
 #include <algorithm>
@@ -26,7 +27,7 @@ namespace ws {
 namespace {
 
 constexpr auto kFileFormat = "winshun-favorites";
-constexpr int kFileVersion = 6;
+constexpr int kFileVersion = 7;
 constexpr qint64 kMaxFile = 16 << 20;
 constexpr QStringView kPluginPrefix = u"winshun-plugin:"; // plugin::pluginPath's
 
@@ -132,7 +133,70 @@ QJsonObject keptItem(const PluginRow& p)
     return item;
 }
 
+bool isValidGroupId(QStringView id) noexcept
+{
+    if (id.isEmpty() || id.size() > 64 || id == kUngroupedFavoriteFilter)
+        return false;
+    return std::ranges::all_of(id, [](QChar c) { return c.isLetterOrNumber() || c == u'-' || c == u'_'; });
+}
+
+QString makeGroupId(const FavoriteGroupList& existing)
+{
+    for (int tries = 0; tries < 64; ++tries) {
+        const QString id = QUuid::createUuid().toString(QUuid::Id128).left(12);
+        if (isValidGroupId(id) && indexOfFavoriteGroup(existing, id) < 0)
+            return id;
+    }
+    return QUuid::createUuid().toString(QUuid::Id128);
+}
+
 } // namespace
+
+bool isValidFavoriteGroupName(QStringView name) noexcept
+{
+    const QStringView trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed.size() > kMaxFavoriteGroupName)
+        return false;
+    return std::ranges::all_of(trimmed, [](QChar c) { return c.isPrint(); });
+}
+
+qsizetype indexOfFavoriteGroup(const FavoriteGroupList& groups, QStringView id)
+{
+    if (id.isEmpty())
+        return -1;
+    for (qsizetype i = 0; i < groups.size(); ++i) {
+        if (groups[i].id == id)
+            return i;
+    }
+    return -1;
+}
+
+qsizetype indexOfFavoriteGroupName(const FavoriteGroupList& groups, QStringView name)
+{
+    const QStringView trimmed = name.trimmed();
+    if (trimmed.isEmpty())
+        return -1;
+    for (qsizetype i = 0; i < groups.size(); ++i) {
+        if (groups[i].name.compare(trimmed, Qt::CaseInsensitive) == 0)
+            return i;
+    }
+    return -1;
+}
+
+QString favoriteGroupName(const FavoriteGroupList& groups, QStringView id)
+{
+    const qsizetype at = indexOfFavoriteGroup(groups, id);
+    return at >= 0 ? groups[at].name : QString();
+}
+
+bool favoriteMatchesGroupFilter(const Favorite& favorite, QStringView filter) noexcept
+{
+    if (filter.isEmpty())
+        return true;
+    if (filter == kUngroupedFavoriteFilter)
+        return favorite.group.isEmpty();
+    return favorite.group == filter;
+}
 
 bool isPluginFavoritePath(QStringView path) noexcept
 {
@@ -504,8 +568,19 @@ QByteArray favoriteIconPng(QStringView icon)
     return width > 0 && height > 0 && width <= 128 && height <= 128 ? png : QByteArray();
 }
 
-QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrder& order)
+QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrder& order, const FavoriteGroupList& groups)
 {
+    FavoriteGroupList cleanGroups;
+    cleanGroups.reserve(std::min(groups.size(), kMaxFavoriteGroups));
+    for (const FavoriteGroup& g : groups) {
+        const QString id = g.id.trimmed();
+        const QString name = g.name.trimmed();
+        if (cleanGroups.size() >= kMaxFavoriteGroups || !isValidGroupId(id) || !isValidFavoriteGroupName(name)
+            || indexOfFavoriteGroup(cleanGroups, id) >= 0 || indexOfFavoriteGroupName(cleanGroups, name) >= 0) {
+            continue;
+        }
+        cleanGroups.append({id, name});
+    }
     QJsonArray list;
     int version = 1;
     for (const Favorite& f : favorites) {
@@ -516,6 +591,10 @@ QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrde
         };
         if (!f.keyword.isEmpty())
             entry.insert(u"keyword"_s, f.keyword);
+        if (!f.group.isEmpty() && indexOfFavoriteGroup(cleanGroups, f.group) >= 0) {
+            version = std::max(version, 7);
+            entry.insert(u"group"_s, f.group);
+        }
         if (f.kind == Favorite::Kind::Command) {
             version = std::max(version, 2);
             entry.insert(u"command"_s, f.command);
@@ -545,14 +624,22 @@ QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrde
                 entry.insert(u"action"_s, f.pluginAction);
         }
         if (f.isPortableApp()) // version 6: older copies reject non-shell:AppsFolder app paths
-            version = kFileVersion;
+            version = std::max(version, 6);
         list.append(entry);
+    }
+    QJsonArray groupArray;
+    if (!cleanGroups.isEmpty()) {
+        version = std::max(version, 7);
+        for (const FavoriteGroup& g : cleanGroups)
+            groupArray.append(QJsonObject {{u"id"_s, g.id}, {u"name"_s, g.name}});
     }
     QJsonObject file {
         {u"format"_s, QLatin1StringView(kFileFormat)},
         {u"version"_s, version},
         {u"favorites"_s, list},
     };
+    if (!groupArray.isEmpty())
+        file.insert(u"groups"_s, groupArray);
     // GitHub #397. No new version: an older copy reads the favorites as
     // ever and drops these on its next save.
     if (order.sort != FavoriteSort::None) {
@@ -580,6 +667,19 @@ std::optional<FavoritesFile> readFavoritesFile(QByteArrayView json, bool* newer)
         return std::nullopt;
     }
     FavoritesFile result;
+    for (const QJsonValue& value : file.value(u"groups"_s).toArray()) {
+        if (result.groups.size() >= kMaxFavoriteGroups)
+            break;
+        const QJsonObject obj = value.toObject();
+        const QString id = obj.value(u"id"_s).toString().trimmed();
+        const QString name = obj.value(u"name"_s).toString().trimmed();
+        if (!isValidGroupId(id) || !isValidFavoriteGroupName(name)
+            || indexOfFavoriteGroup(result.groups, id) >= 0
+            || indexOfFavoriteGroupName(result.groups, name) >= 0) {
+            continue;
+        }
+        result.groups.append({id, name});
+    }
     for (const QJsonValue& value : file.value(u"favorites"_s).toArray()) {
         const QJsonObject entry = value.toObject();
         const std::optional<Favorite::Kind> kind = kindNamed(entry.value(u"kind"_s).toString());
@@ -635,6 +735,9 @@ std::optional<FavoritesFile> readFavoritesFile(QByteArrayView json, bool* newer)
         const QString keyword = entry.value(u"keyword"_s).toString().trimmed();
         if (isValidFavoriteKeyword(keyword) && typedFavoriteKeyword(result.favorites, keyword) < 0)
             f.keyword = keyword;
+        const QString group = entry.value(u"group"_s).toString().trimmed();
+        if (!group.isEmpty() && indexOfFavoriteGroup(result.groups, group) >= 0)
+            f.group = group;
         result.favorites.append(f);
     }
     result.order.sort = favoriteSortNamed(file.value(u"sort"_s).toString());
@@ -671,6 +774,7 @@ Favorites::Favorites(QString filePath, QString pinsFile, QObject* parent)
 void Favorites::load()
 {
     m_items.clear();
+    m_groups.clear();
     m_order = {};
     m_readOnly = false;
     QFile file(m_filePath);
@@ -680,6 +784,7 @@ void Favorites::load()
         bool newer = false;
         if (const std::optional<FavoritesFile> read = readFavoritesFile(bytes, &newer)) {
             m_items = read->favorites;
+            m_groups = read->groups;
             m_order = read->order;
         } else if (newer) {
             m_readOnly = true; // a newer Win顺's: kept as it is, for when that one runs again
@@ -722,6 +827,8 @@ bool Favorites::insert(Favorite favorite, qsizetype at)
     }
     if (!favorite.keyword.isEmpty() && (!isValidFavoriteKeyword(favorite.keyword) || typedFavoriteKeyword(m_items, favorite.keyword) >= 0))
         favorite.keyword.clear();
+    if (!favorite.group.isEmpty() && indexOfGroup(favorite.group) < 0)
+        favorite.group.clear();
     m_items.insert(at < 0 || at > m_items.size() ? m_items.size() : at, favorite);
     return true;
 }
@@ -769,13 +876,31 @@ int Favorites::addAll(const FavoriteList& favorites)
     return added;
 }
 
-Favorites::Merged Favorites::merge(const FavoriteList& favorites)
+Favorites::Merged Favorites::merge(const FavoriteList& favorites, const FavoriteGroupList& groups)
 {
     Merged merged;
+    bool groupsAdded = false;
+    QHash<QString, QString> groupMap;
+    for (const FavoriteGroup& g : groups) {
+        const QString name = g.name.trimmed();
+        if (g.id.isEmpty() || !isValidFavoriteGroupName(name))
+            continue;
+        if (const qsizetype existing = indexOfGroupName(name); existing >= 0) {
+            groupMap.insert(g.id, m_groups[existing].id);
+        } else if (m_groups.size() < kMaxFavoriteGroups) {
+            const QString id = isValidGroupId(g.id) && indexOfGroup(g.id) < 0 ? g.id : makeGroupId(m_groups);
+            m_groups.append({id, name});
+            groupMap.insert(g.id, id);
+            groupsAdded = true;
+        }
+    }
     for (const Favorite& f : favorites) {
+        const QString mappedGroup = f.group.isEmpty() ? QString() : groupMap.value(f.group);
         const qsizetype i = indexOf(f.path);
         if (i < 0) {
-            if (insert(f, -1))
+            Favorite copy = f;
+            copy.group = mappedGroup;
+            if (insert(std::move(copy), -1))
                 ++merged.added;
             continue;
         }
@@ -794,10 +919,14 @@ Favorites::Merged Favorites::merge(const FavoriteList& favorites)
             there.icon = f.icon;
             completed = true;
         }
+        if (there.group.isEmpty() && !mappedGroup.isEmpty()) {
+            there.group = mappedGroup;
+            completed = true;
+        }
         if (completed)
             ++merged.completed;
     }
-    if (merged.added > 0 || merged.completed > 0) {
+    if (merged.added > 0 || merged.completed > 0 || groupsAdded) {
         keepSorted(merged.added > 0);
         save();
         emit changed();
@@ -849,12 +978,17 @@ Favorites::Applied Favorites::apply(const FavoriteRequest& request)
 
 bool Favorites::update(qsizetype index, const Favorite& favorite)
 {
-    if (index < 0 || index >= m_items.size() || favorite.path.isEmpty() || m_items[index] == favorite)
+    if (index < 0 || index >= m_items.size() || favorite.path.isEmpty())
         return false;
-    const qsizetype there = indexOf(favorite.path);
+    Favorite copy = favorite;
+    if (!copy.group.isEmpty() && indexOfGroup(copy.group) < 0)
+        copy.group.clear();
+    if (m_items[index] == copy)
+        return false;
+    const qsizetype there = indexOf(copy.path);
     if (there >= 0 && there != index)
         return false;
-    m_items[index] = favorite;
+    m_items[index] = std::move(copy);
     keepSorted(false);
     save();
     emit changed();
@@ -867,6 +1001,80 @@ bool Favorites::move(qsizetype from, qsizetype to)
         return false;
     m_items.move(from, to);
     m_order.sort = FavoriteSort::None; // by hand now; the order before the first sort still kept
+    save();
+    emit changed();
+    return true;
+}
+
+QString Favorites::addGroup(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    if (m_groups.size() >= kMaxFavoriteGroups || !isValidFavoriteGroupName(trimmed) || indexOfGroupName(trimmed) >= 0)
+        return {};
+    const QString id = makeGroupId(m_groups);
+    m_groups.append({id, trimmed});
+    save();
+    emit changed();
+    return id;
+}
+
+bool Favorites::renameGroup(QStringView groupId, const QString& name)
+{
+    const qsizetype at = indexOfGroup(groupId);
+    const QString trimmed = name.trimmed();
+    if (at < 0 || !isValidFavoriteGroupName(trimmed))
+        return false;
+    if (m_groups[at].name == trimmed)
+        return false;
+    const qsizetype existing = indexOfGroupName(trimmed);
+    if (existing >= 0 && existing != at)
+        return false;
+    m_groups[at].name = trimmed;
+    save();
+    emit changed();
+    return true;
+}
+
+bool Favorites::moveGroup(qsizetype from, qsizetype to)
+{
+    if (from < 0 || from >= m_groups.size() || to < 0 || to >= m_groups.size() || from == to)
+        return false;
+    m_groups.move(from, to);
+    save();
+    emit changed();
+    return true;
+}
+
+bool Favorites::removeGroup(QStringView groupId)
+{
+    const qsizetype at = indexOfGroup(groupId);
+    if (at < 0)
+        return false;
+    const QString removedId = m_groups[at].id;
+    m_groups.removeAt(at);
+    for (Favorite& f : m_items) {
+        if (f.group == removedId)
+            f.group.clear();
+    }
+    save();
+    emit changed();
+    return true;
+}
+
+bool Favorites::setItemGroup(QStringView path, const QString& groupId)
+{
+    return setItemGroupAt(indexOf(path), groupId);
+}
+
+bool Favorites::setItemGroupAt(qsizetype index, const QString& groupId)
+{
+    if (index < 0 || index >= m_items.size())
+        return false;
+    if (!groupId.isEmpty() && indexOfGroup(groupId) < 0)
+        return false;
+    if (m_items[index].group == groupId)
+        return false;
+    m_items[index].group = groupId;
     save();
     emit changed();
     return true;
@@ -924,7 +1132,7 @@ void Favorites::save()
         return;
     QDir().mkpath(QFileInfo(m_filePath).absolutePath());
     QSaveFile file(m_filePath);
-    if (!file.open(QIODevice::WriteOnly) || file.write(writeFavoritesFile(m_items, m_order)) < 0 || !file.commit())
+    if (!file.open(QIODevice::WriteOnly) || file.write(writeFavoritesFile(m_items, m_order, m_groups)) < 0 || !file.commit())
         qWarning("WinShun: the favorites could not be saved to %ls", qUtf16Printable(m_filePath));
 }
 

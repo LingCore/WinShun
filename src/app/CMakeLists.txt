@@ -194,6 +194,7 @@ set(qml_files
     qml/TypeStrip.qml
     qml/ResultRow.qml
     qml/ElsewhereCaption.qml
+    qml/FavoriteGroupStrip.qml
     qml/FavoriteTiles.qml
     qml/ScopeBar.qml
     qml/Panel.qml

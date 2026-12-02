@@ -285,6 +285,10 @@ public:
         // Listed first with nothing typed, the first few that match first
         // when typed, a favorite's keyword alone on top (after a web one).
         FavoriteList favorites;
+        FavoriteGroupList favoriteGroups;
+        // Empty-query filter: "" = all, kUngroupedFavoriteFilter = ungrouped,
+        // or a group id. Ignored as soon as any search text is typed.
+        QString favoriteGroupFilter;
         bool favoritesOnStart = true; // visibility before typing; still searched by name/keyword
         int recentItems = 5; // recently opened items before typing, bounded to 1..200
         // 全部, nothing typed: these places (as History has them,
@@ -429,7 +433,8 @@ private:
 SearchResult appResult(const AppInfo& app, bool recent = false, int otherName = -1);
 
 // A saved favorite as a result, without probing its file or folder.
-SearchResult favoriteResult(const Favorite& favorite, const AppList* apps, const PlaceList* places, QStringView typed = {});
+SearchResult favoriteResult(const Favorite& favorite, const AppList* apps, const PlaceList* places,
+    QStringView typed = {}, const FavoriteGroupList* groups = nullptr);
 
 } // namespace ws
 

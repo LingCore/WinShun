@@ -5576,7 +5576,10 @@ void App::showQuickFilterSettings(const QString& draft)
 
 void App::showFavoriteSettings(const QString& path)
 {
-    showSettings([path](QQuickWindow* window) {
+    const QString group = path.isEmpty() && m_launcher ? m_launcher->favoriteGroup() : QString();
+    showSettings([this, path, group](QQuickWindow* window) {
+        if (m_settingsEditor && !group.isEmpty() && group != kUngroupedFavoriteFilter)
+            m_settingsEditor->favorites()->setSelectedGroup(group);
         QMetaObject::invokeMethod(window, "showFavoritesPage", Q_ARG(QVariant, QVariant(path)));
     });
 }

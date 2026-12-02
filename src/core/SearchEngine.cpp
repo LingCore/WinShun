@@ -1118,11 +1118,13 @@ private:
 };
 
 constexpr qsizetype kFavoritesPromoted = 5; // of those that match, the first put first
+constexpr qsizetype kFavoriteGroupPromoted = 24; // when searching by a group's name
 
-void markFavorite(SearchResult& r, const Favorite& f)
+void markFavorite(SearchResult& r, const Favorite& f, const FavoriteGroupList* groups = nullptr)
 {
     r.favorite = true;
     r.favoriteKeyword = f.keyword;
+    r.favoriteGroup = groups && !f.group.isEmpty() ? favoriteGroupName(*groups, f.group) : QString();
 }
 
 // Favorites' rows as things are now, in their order: their app or place, or
@@ -1131,14 +1133,14 @@ void markFavorite(SearchResult& r, const Favorite& f)
 // (the apps or places not read yet) is left out. On a share that cannot be
 // reached now: `offline`, the disk not asked.
 SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppList& apps, const PlaceList& places,
-    RecentOnDisk& onDisk, const IndexService* index, QStringView typed = {})
+    RecentOnDisk& onDisk, const IndexService* index, QStringView typed = {}, const FavoriteGroupList* groups = nullptr)
 {
     std::vector<std::optional<SearchResult>> rows(static_cast<std::size_t>(favorites.size()));
     QStringList paths;
     std::vector<std::size_t> asked;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const Favorite& f = *favorites[static_cast<qsizetype>(i)];
-        SearchResult r = favoriteResult(f, &apps, &places, typed);
+        SearchResult r = favoriteResult(f, &apps, &places, typed, groups);
         if (r.missing && ((f.kind == Favorite::Kind::App && apps.empty())
             || (f.kind == Favorite::Kind::Place && !windowsPlacesRead(places))))
             continue; // its catalog has not been read yet
@@ -1202,12 +1204,13 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
     const FavoriteList& favorites = request.favorites;
     if (favorites.isEmpty())
         return;
+    const FavoriteGroupList& groups = request.favoriteGroups;
     const auto nameMatches = [&](const QString& name) { return matcher.matchName(wtf8::fromUtf16(wtf8::view(name))) >= 0; };
     for (SearchResult& r : results) {
         const qsizetype i = r.isWeb() || r.isPlugin() ? -1 : indexOfFavorite(favorites, r.path);
         if (i < 0)
             continue;
-        markFavorite(r, favorites[i]);
+        markFavorite(r, favorites[i], &groups);
         if (nameMatches(favorites[i].name))
             r.name = favorites[i].name; // its user's name for it, when that is what was typed
     }
@@ -1231,18 +1234,30 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
             && f.keyword.startsWith(text, Qt::CaseInsensitive);
     };
     const auto typedName = [&](const QString& name) { return typed.matchName(wtf8::fromUtf16(wtf8::view(name))) >= 0; };
-    for (qsizetype i = 0; promote && i < favorites.size() && wanted.size() < kFavoritesPromoted + (keyed ? 1 : 0); ++i) {
+    QList<const Favorite*> groupWanted;
+    const qsizetype directLimit = kFavoritesPromoted + (keyed ? 1 : 0);
+    for (qsizetype i = 0; promote && i < favorites.size(); ++i) {
         const Favorite& f = favorites[i];
         if (i == keyword || !favoriteShown(request.scope, f, types))
             continue;
         const bool found = std::any_of(results.cbegin(), results.cend(), [&](const SearchResult& r) {
             return r.favorite && !(guesses && r.fuzzy) && pathtext::samePath(r.path, f.path);
         });
-        if (found || typedName(f.name) || keywordStarts(f)
-            || (f.isFileOrFolder() && typed.matchPath(f.path, f.kind == Favorite::Kind::Folder) >= 0)) {
-            wanted.push_back(&f);
+        const bool direct = found || typedName(f.name) || keywordStarts(f)
+            || (f.isFileOrFolder() && typed.matchPath(f.path, f.kind == Favorite::Kind::Folder) >= 0);
+        if (direct) {
+            if (wanted.size() < directLimit)
+                wanted.push_back(&f);
+            continue;
+        }
+        if (!f.group.isEmpty() && groupWanted.size() < kFavoriteGroupPromoted) {
+            const QString groupName = favoriteGroupName(groups, f.group);
+            if (!groupName.isEmpty() && typedName(groupName))
+                groupWanted.push_back(&f);
         }
     }
+    for (const Favorite* f : std::as_const(groupWanted))
+        wanted.push_back(f);
     if (wanted.isEmpty())
         return;
 
@@ -1264,7 +1279,7 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
         }
     }
     const SearchResults looked = favoriteRows(unfound, apps, places, onDisk, index,
-        request.commandPath.isEmpty() ? request.text : request.commandText);
+        request.commandPath.isEmpty() ? request.text : request.commandText, &groups);
     SearchResults put;
     for (qsizetype i = 0, k = 0; i < rows.size(); ++i) {
         if (k < std::ssize(unfoundAt) && unfoundAt[static_cast<std::size_t>(k)] == i) {
@@ -1321,7 +1336,8 @@ SearchResult appResult(const AppInfo& app, bool recent, int otherName)
     return fromApp(app, recent, otherName);
 }
 
-SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceList* places, QStringView typed)
+SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceList* places, QStringView typed,
+    const FavoriteGroupList* groups)
 {
     SearchResult r;
     switch (f.kind) {
@@ -1359,7 +1375,7 @@ SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceL
         break;
     }
     r.name = f.name;
-    markFavorite(r, f);
+    markFavorite(r, f, groups);
     return r;
 }
 
@@ -1646,7 +1662,8 @@ void SearchEngine::runNameSearch(const Job& job)
                     // file to ask the disk about. One removed since is gone.
                     const qsizetype at = indexOfFavorite(request.favorites, path);
                     if (at >= 0 && favoriteShown(request.scope, request.favorites[at], types)) {
-                        SearchResults rows = favoriteRows({&request.favorites[at]}, *apps, *places, *m_onDisk, m_index);
+                        SearchResults rows = favoriteRows({&request.favorites[at]}, *apps, *places, *m_onDisk, m_index,
+                            {}, &request.favoriteGroups);
                         if (!rows.isEmpty()) {
                             rows.first().recent = true;
                             round.emplace_back(std::move(rows.first()));
@@ -2356,15 +2373,15 @@ void SearchEngine::runNameSearch(const Job& job)
         }
     }
 
-    // Nothing typed: every favorite first, in its user's order; the recent
-    // items after them (not twice).
+    // Nothing typed: every favorite (or those in the chosen group) first, in
+    // its user's order; the recent items after them (not twice).
     if (query.isEmpty() && !listing && request.favoritesOnStart && !request.favorites.isEmpty() && !isStale(job.id)) {
         QList<const Favorite*> shown;
         for (const Favorite& f : request.favorites) {
-            if (favoriteShown(request.scope, f, types))
+            if (favoriteShown(request.scope, f, types) && favoriteMatchesGroupFilter(f, request.favoriteGroupFilter))
                 shown.push_back(&f);
         }
-        SearchResults rows = favoriteRows(shown, *apps, *places, *m_onDisk, m_index);
+        SearchResults rows = favoriteRows(shown, *apps, *places, *m_onDisk, m_index, {}, &request.favoriteGroups);
         results.removeIf([&](const SearchResult& r) { return indexOfFavorite(request.favorites, r.path) >= 0; });
         total = rows.size() + results.size();
         rows.append(std::move(results));

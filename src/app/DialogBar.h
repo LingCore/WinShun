@@ -127,9 +127,13 @@ class DialogBar : public QObject {
     Q_PROPERTY(QuickView quickView READ quickView NOTIFY quickViewChanged FINAL)
     Q_PROPERTY(bool hasFavorites READ hasFavorites NOTIFY quickViewsChanged FINAL)
     Q_PROPERTY(bool hasRecent READ hasRecent NOTIFY quickViewsChanged FINAL)
+    Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
+    Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
+    Q_PROPERTY(int groupStripHeight READ groupStripHeight NOTIFY layoutChanged FINAL)
 
 public:
     static constexpr int kListChrome = 9; // the divider and the list's margins (logical pixels)
+    static constexpr int kGroupStripHeight = 30; // favorite group pills strip in FavoritesView
     static constexpr int kMaxRows = 5;
     // The heights of the box, a row and the line under the box that asks
     // (asking), in logical pixels: as 界面大小 says. One bar, one size.
@@ -240,6 +244,10 @@ public:
     QuickView quickView() const { return static_cast<QuickView>(m_quickView); }
     bool hasFavorites() const { return m_suggestSources.favorites && !m_favoritesThere.isEmpty(); }
     bool hasRecent() const { return m_recordHistory && m_suggestSources.recent && !m_recent.isEmpty(); }
+    QVariantList favoriteGroups() const { return m_favoriteGroups; }
+    QString favoriteGroup() const { return m_favoriteGroup; }
+    void setFavoriteGroup(const QString& groupId);
+    int groupStripHeight() const { return m_groupStripHeight; }
     Q_INVOKABLE void toggleQuickView(QuickView view);
     // Ctrl+n (or Alt+n): the nth row shown takes the dialog there
     // (numberPressed), once the rows are those of what was typed.
@@ -336,6 +344,8 @@ signals:
     void enteredByKey();
     void quickViewChanged();
     void quickViewsChanged();
+    void favoriteGroupsChanged();
+    void favoriteGroupChanged();
     void historyRecorded(); // a path was added to History through the bar
 
 private:
@@ -354,6 +364,8 @@ private:
     bool suggesting() const { return dialogbar::shouldSuggest(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_quickView); }
     void resetQuickView();
     void ensureQuickViewAvailable();
+    void rebuildFavoriteGroups();
+    bool showFavoriteGroupStrip() const noexcept;
     // The rows to show and the tag of each; `refresh`: keep the selection if nothing changed.
     void setRows(SearchResults rows, QStringList tags, const QStringList& highlights, bool refresh = false,
         const QStringList& fuzzyHighlights = {});
@@ -431,6 +443,9 @@ private:
     // The favorite files and folders still there (on a network: unasked),
     // in their order; the files left out in a folder picker.
     SearchResults m_favoritesThere;
+    QStringList m_favoriteGroupIds; // parallel to m_favoritesThere
+    QVariantList m_favoriteGroups;
+    QString m_favoriteGroup;
     QString m_clipboard; // a file or folder whose path was copied
     bool m_clipboardIsDir = false;
     QStringList m_extensions; // the Open dialog's file type: these first
@@ -441,6 +456,7 @@ private:
     bool m_suggestionsAsked = false; // ... and askSuggestions
     dialogbar::QuickView m_quickView = dialogbar::QuickView::All;
     int m_rows = 0;
+    int m_groupStripHeight = 0;
     bool m_listAbove = false;
     bool m_listHeld = false; // just made active: no list until a click is through
     bool m_clickSeen = false;

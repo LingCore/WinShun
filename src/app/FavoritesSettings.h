@@ -26,9 +26,15 @@ class FavoritesSettings : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the settings editor")
     // {path, name, keyword, kind ("folder", "file", "app", "place", "command", "plugin"), icon,
-    // shownPath, missing, modifiedText, sizeText; a command's command, …, and
+    // shownPath, missing, modifiedText, sizeText, group, groupName, storeIndex; a command's command, …, and
     // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(QVariantList visibleItems READ visibleItems NOTIFY visibleItemsChanged FINAL)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged FINAL)
+    Q_PROPERTY(QString selectedGroup READ selectedGroup WRITE setSelectedGroup NOTIFY selectedGroupChanged FINAL)
+    Q_PROPERTY(int ungroupedCount READ ungroupedCount NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(int maxGroups READ maxGroups CONSTANT FINAL)
+    Q_PROPERTY(QString ungroupedKey READ ungroupedKey CONSTANT FINAL)
     Q_PROPERTY(QVariantList systemLocations READ systemLocations NOTIFY itemsChanged FINAL)
     Q_PROPERTY(int availableAppCount READ availableAppCount NOTIFY availableAppsChanged FINAL)
     Q_PROPERTY(int favoriteAppCount READ favoriteAppCount NOTIFY itemsChanged FINAL)
@@ -50,6 +56,13 @@ public:
     void setPluginNames(std::function<QString(const QString& pluginId)> names);
 
     QVariantList items() const { return m_items; }
+    QVariantList visibleItems() const { return m_visibleItems; }
+    QVariantList groups() const { return m_groups; }
+    QString selectedGroup() const { return m_selectedGroup; }
+    void setSelectedGroup(const QString& groupId);
+    int ungroupedCount() const { return m_ungroupedCount; }
+    int maxGroups() const noexcept { return static_cast<int>(kMaxFavoriteGroups); }
+    QString ungroupedKey() const { return kUngroupedFavoriteFilter.toString(); }
     QVariantList systemLocations() const;
     int availableAppCount() const;
     int favoriteAppCount() const;
@@ -67,14 +80,22 @@ public:
 
     // The favorite's name and keyword: why they cannot be saved, or empty
     // once they are. An empty name: its own (the file's, the app's).
-    Q_INVOKABLE QString save(int index, const QString& name, const QString& keyword);
+    // Pass a string in `group` to update its group id ("" for ungrouped); omit
+    // or pass invalid QVariant to keep its current group.
+    Q_INVOKABLE QString save(int index, const QString& name, const QString& keyword, const QVariant& group = {});
     Q_INVOKABLE QString saveCommand(int index, const QString& name, const QString& keyword,
         const QString& command, const QString& directory, const QString& icon = {}, bool silent = false,
-        bool administrator = false, bool searchFiles = false, bool fileMenu = false);
+        bool administrator = false, bool searchFiles = false, bool fileMenu = false, const QVariant& group = {});
     // A shortcut to press (添加快捷键, Favorite::pressesKeys): its keys as
     // keysOf() wrote them. Index -1 adds one.
     Q_INVOKABLE QString saveKeys(int index, const QString& name, const QString& keyword, const QString& keys,
-        const QString& icon = {});
+        const QString& icon = {}, const QVariant& group = {});
+    Q_INVOKABLE QString createGroup(const QString& name, bool select = true); // empty on success, else error message
+    Q_INVOKABLE QString renameGroup(const QString& groupId, const QString& name); // empty on success, else error
+    Q_INVOKABLE bool moveGroup(int from, int to);
+    Q_INVOKABLE void removeGroup(const QString& groupId);
+    Q_INVOKABLE bool setItemGroup(int index, const QString& groupId);
+    Q_INVOKABLE QString groupIdByName(const QString& name) const;
     // A key pressed in the recorder (HotkeyRecorder, keyMode): as a shortcut
     // keeps it ("Win+Shift+S"), or empty for one that cannot be pressed.
     Q_INVOKABLE QString keysOf(int key, int modifiers) const;
@@ -106,6 +127,9 @@ public:
 
 signals:
     void itemsChanged();
+    void visibleItemsChanged();
+    void groupsChanged();
+    void selectedGroupChanged();
     void availableAppsChanged();
     void messageChanged();
     void orderChanged();
@@ -113,7 +137,10 @@ signals:
 
 private:
     QString validateKeyword(int index, const QString& word) const;
-    void refresh(); // m_items from the store as it is
+    QString validateGroupName(const QString& name, const QString& ignoreId = {}) const;
+    QString activeAddGroup() const;
+    void refresh(); // m_items, m_groups and m_visibleItems from the store as it is
+    void rebuildVisibleItems();
     // Which are gone, and the others' dates and sizes: in the background,
     // then refresh() and the sort asked for meanwhile.
     void lookForMissing();
@@ -128,6 +155,10 @@ private:
     SystemCatalog* m_places = nullptr;
     std::function<QString(const QString&)> m_pluginNames;
     QVariantList m_items;
+    QVariantList m_visibleItems;
+    QVariantList m_groups;
+    QString m_selectedGroup;
+    int m_ungroupedCount = 0;
     QSet<QString> m_missing; // case-folded paths known not to be there
     FavoriteFactsMap m_facts; // the others' dates and sizes, as the disk last said
     int m_looks = 0; // the newest lookForMissing() wins

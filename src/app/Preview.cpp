@@ -4991,6 +4991,94 @@ int runSettings(const QStringList& args)
         return finish(window, okay);
     }
 
+    if (args.contains(u"--favorite-groups"_s)) {
+        bool okay = true;
+        const auto check = [&](bool condition, const char* why) {
+            if (!condition) {
+                qWarning("preview: favorite groups: %s", why);
+                okay = false;
+            }
+            return condition;
+        };
+        QTemporaryDir sampleDir;
+        const QString workDir = QDir::toNativeSeparators(sampleDir.filePath(u"项目资料"_s));
+        const QString docFile = QDir::toNativeSeparators(sampleDir.filePath(u"季度规划.txt"_s));
+        const QString toolDir = QDir::toNativeSeparators(sampleDir.filePath(u"脚本工具"_s));
+        const QString plainDir = QDir::toNativeSeparators(sampleDir.filePath(u"日常下载"_s));
+        const QString extraDir = QDir::toNativeSeparators(sampleDir.filePath(u"新增项目"_s));
+        QDir().mkpath(workDir);
+        QDir().mkpath(toolDir);
+        QDir().mkpath(plainDir);
+        QDir().mkpath(extraDir);
+        if (QFile f(docFile); f.open(QIODevice::WriteOnly))
+            f.write("plan");
+
+        const QString workId = favorites.addGroup(u"工作"_s);
+        const QString toolsId = favorites.addGroup(u"常用工具"_s);
+        const QString studyId = favorites.addGroup(u"学习"_s);
+        check(!workId.isEmpty() && !toolsId.isEmpty() && !studyId.isEmpty(), "initial groups created");
+        Favorite f1 = favoriteForPath(workDir, true);
+        f1.keyword = u"xm"_s;
+        f1.group = workId;
+        Favorite f2 = favoriteForPath(docFile, false);
+        f2.group = workId;
+        Favorite f3 = favoriteForPath(toolDir, true);
+        f3.keyword = u"gj"_s;
+        f3.group = toolsId;
+        Favorite f4 = favoriteForPath(plainDir, true);
+        favorites.addAll({f1, f2, f3, f4});
+
+        QMetaObject::invokeMethod(window, "showFavoritesPage", Q_ARG(QVariant, QVariant(QString())));
+        window->resize(920, 1080);
+        settle(window, 4);
+        QQuickItem* section = visualNamed(window->contentItem(), u"favoritesSection"_s);
+        QQuickItem* groupBar = section ? visualNamed(section, u"favoriteGroupBar"_s) : nullptr;
+        check(section && groupBar && groupBar->isVisible(), "group bar visible in settings");
+        if (groupBar && flick) {
+            const qreal top = groupBar->mapToItem(flick->property("contentItem").value<QQuickItem*>(), QPointF()).y();
+            flick->setProperty("contentY", std::max(0.0, top - 160));
+            settle(window, 3);
+        }
+        okay = saveGrab(window, out.filePath(u"settings-groups-all.png"_s)) && okay;
+
+        // Select "工作": shows management bar and filters list; contextual add joins "工作".
+        editor->favorites()->setSelectedGroup(workId);
+        settle(window, 3);
+        QQuickItem* manageRow = section ? visualNamed(section, u"favoriteGroupManageRow"_s) : nullptr;
+        check(manageRow && manageRow->isVisible() && editor->favorites()->visibleItems().size() == 2,
+            "selected group filters list and shows management bar");
+        editor->favorites()->addPaths({extraDir});
+        settle(window, 3);
+        const qsizetype extraAt = favorites.indexOf(extraDir);
+        check(extraAt >= 0 && favorites.items()[extraAt].group == workId && editor->favorites()->visibleItems().size() == 3,
+            "contextual add assigns item to active group");
+        okay = saveGrab(window, out.filePath(u"settings-groups-work.png"_s)) && okay;
+
+        // Edit form shows group selector with current group selected.
+        section->setProperty("editing", static_cast<int>(favorites.indexOf(workDir)));
+        settle(window, 3);
+        QQuickItem* choice = section ? visualNamed(section, u"favoriteGroupChoice"_s) : nullptr;
+        check(choice && choice->isVisible() && choice->property("currentIndex").toInt() == 1,
+            "edit form selects item's current group");
+        okay = saveGrab(window, out.filePath(u"settings-groups-form.png"_s)) && okay;
+        section->setProperty("editing", -1);
+        settle(window, 2);
+
+        // Rename, reorder and delete group without losing any items.
+        check(editor->favorites()->renameGroup(studyId, u"阅读"_s).isEmpty(), "rename group succeeds");
+        check(editor->favorites()->moveGroup(2, 0), "move group succeeds");
+        check(favorites.groups().first().id == studyId && favorites.groups().first().name == u"阅读"_s,
+            "group order and name persisted");
+        const qsizetype itemsBeforeDelete = favorites.items().size();
+        editor->favorites()->removeGroup(workId);
+        settle(window, 2);
+        check(favorites.items().size() == itemsBeforeDelete && favorites.indexOfGroup(workId) < 0
+                && favorites.items()[favorites.indexOf(workDir)].group.isEmpty(),
+            "deleting group preserves items as ungrouped");
+        say(u"settings favorite groups: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
     // Every page, every tab: the window as tall as the page, so the
     // picture has all of it.
     bool saved = true;
@@ -8208,6 +8296,200 @@ bool checkSearchFavoritesMenu(QQuickWindow* window, Launcher& launcher, const QT
     shortcut();
     check(!button->isVisible() && menu->isVisible(), u"Minimal search keeps the shortcut"_s);
     key(Qt::Key_Escape);
+    return passed;
+}
+
+bool checkFavoriteGroups(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid())
+        return false;
+    const QString workDir = QDir::toNativeSeparators(temporary.filePath(u"项目方案"_s));
+    const QString designDir = QDir::toNativeSeparators(temporary.filePath(u"设计素材"_s));
+    const QString toolDir = QDir::toNativeSeparators(temporary.filePath(u"脚本工具"_s));
+    const QString plainDir = QDir::toNativeSeparators(temporary.filePath(u"日常下载"_s));
+    QDir().mkpath(workDir);
+    QDir().mkpath(designDir);
+    QDir().mkpath(toolDir);
+    QDir().mkpath(plainDir);
+
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    const QString workId = favorites.addGroup(u"工作"_s);
+    const QString toolsId = favorites.addGroup(u"常用工具"_s);
+    const QString emptyId = favorites.addGroup(u"归档"_s);
+    Favorite fWork = favoriteForPath(workDir, true);
+    fWork.keyword = u"xm"_s;
+    fWork.group = workId;
+    Favorite fDesign = favoriteForPath(designDir, true);
+    fDesign.group = workId;
+    Favorite fTool = favoriteForPath(toolDir, true);
+    fTool.keyword = u"gj"_s;
+    fTool.group = toolsId;
+    Favorite fPlain = favoriteForPath(plainDir, true);
+    favorites.addAll({fPlain, fWork, fDesign, fTool});
+
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, temporary.filePath(u"state.ini"_s));
+    launcher.setStartOptions(5, true);
+    launcher.setFavoriteTiles(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window)
+        return false;
+    window->create();
+    launcher.setWindow(window);
+    showOffScreen(window);
+    launcher.handleShown();
+
+    bool passed = true;
+    const auto check = [&](bool ok, const QString& what) {
+        say(u"favorite groups: %1: %2"_s.arg(what, ok ? u"passed"_s : u"FAILED"_s));
+        passed = ok && passed;
+    };
+    const auto waitFor = [&](const auto& pred) {
+        QElapsedTimer t;
+        t.start();
+        while (!pred() && t.elapsed() < 3000)
+            pump(15);
+        settle(window, 2);
+        return pred();
+    };
+
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 4; }), u"tiles show all 4 favorites initially"_s);
+    auto* tilesStrip = visualNamed(window->contentItem(), u"favoriteTilesGroupStrip"_s);
+    check(tilesStrip && tilesStrip->isVisible(), u"tiles header shows group strip"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-all.png"_s)), u"capture tiles all"_s);
+
+    // Filter tiles to "工作" (2 items).
+    launcher.setFavoriteGroup(workId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 2; }), u"tiles filter to 工作 (2 items)"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-work.png"_s)), u"capture tiles work"_s);
+
+    // Filter tiles to empty group "归档" (0 items): tiles header stays visible with friendly hint.
+    launcher.setFavoriteGroup(emptyId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 0; }), u"tiles filter to empty group"_s);
+    auto* tilesItem = visualNamed(window->contentItem(), u"favoriteTiles"_s);
+    check(tilesItem && tilesItem->isVisible() && tilesItem->height() > 40, u"empty group keeps tiles header visible"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-empty.png"_s)), u"capture tiles empty group"_s);
+
+    // Assign ungrouped item into "常用工具" (simulating drag-to-group-pill drop).
+    launcher.setFavoriteGroup(toolsId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 1; }), u"tools group starts with 1 item"_s);
+    check(launcher.assignFavoriteGroup(plainDir, toolsId), u"assignFavoriteGroup moves item to tools"_s);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 2; }), u"tools group now has 2 items"_s);
+    // Move plainDir back to ungrouped for menu/dialog tests.
+    check(launcher.assignFavoriteGroup(plainDir, kUngroupedFavoriteFilter.toString()), u"assignFavoriteGroup moves item back to ungrouped"_s);
+
+    // Typing ignores active group filter and finds items by group name.
+    launcher.setFavoriteGroup(toolsId);
+    launcher.setQuery(u"工作"_s);
+    check(waitFor([&] {
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            if (const SearchResult* r = launcher.results()->at(i); r && r->path == workDir)
+                return true;
+        }
+        return false;
+    }), u"typing group name finds its favorites regardless of active pill"_s);
+    launcher.setQuery({});
+
+    // List mode (favoriteTiles off): shows favoriteListGroups strip and group badges on rows.
+    launcher.setFavoriteTiles(false);
+    launcher.setFavoriteGroup({});
+    check(waitFor([&] { return launcher.results()->count() >= 4; }), u"list mode shows favorites"_s);
+    auto* listGroupBar = visualNamed(window->contentItem(), u"favoriteListGroups"_s);
+    check(listGroupBar && listGroupBar->isVisible(), u"list mode shows group bar"_s);
+    check(saveGrab(window, output.filePath(u"launcher-list-groups.png"_s)), u"capture list mode groups"_s);
+
+    // Alt+B star menu: ungrouped first, then separator + non-clickable group headings + items.
+    const QVariantList menuItems = launcher.favoriteMenuItems();
+    check(menuItems.size() == 8 && menuItems[0].toMap().value(u"text"_s) == u"日常下载"_s
+            && menuItems[1].toMap().value(u"separator"_s).toBool()
+            && menuItems[2].toMap().value(u"heading"_s).toBool()
+            && menuItems[2].toMap().value(u"text"_s) == u"工作"_s,
+        u"favoriteMenuItems sections ungrouped items and custom group headings"_s);
+    QString opened;
+    launcher.setFolderOpener([&opened](const QString& path) { opened = path; return true; });
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    if (field)
+        field->forceActiveFocus();
+    const auto sendKey = [&](int code, Qt::KeyboardModifiers mods = {}) {
+        QKeyEvent press(QEvent::KeyPress, code, mods);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, code, mods);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window, 2);
+    };
+    sendKey(Qt::Key_Alt, Qt::AltModifier);
+    sendKey(Qt::Key_B, Qt::AltModifier);
+    auto* menu = window->findChild<QQuickWindow*>(u"searchFavoritesMenu"_s);
+    check(menu && menu->isVisible(), u"Alt+B opens grouped favorites menu"_s);
+    if (menu && menu->isVisible()) {
+        check(saveGrab(menu, output.filePath(u"launcher-favorites-menu-groups.png"_s)), u"capture grouped star menu"_s);
+        // Down skips separator (1) and heading (2) directly to index 3 (项目方案).
+        sendKey(Qt::Key_Down);
+        check(menu->property("highlighted").toInt() == 3, u"Down skips separator and group heading"_s);
+        sendKey(Qt::Key_Return);
+        check(!menu->isVisible() && opened == workDir, u"Enter opens the item under the group heading"_s);
+    }
+
+    // DialogBar Favorites quick view: shows group strip and filters visible favorites.
+    DialogBar bar(&search, &history, &favorites, [](HWND, std::wstring, filedialog::Destination) {});
+    QQmlComponent dialogComp(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+    std::unique_ptr<QObject> dialogObj(dialogComp.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+    auto* dialogWin = qobject_cast<QQuickWindow*>(dialogObj.get());
+    check(dialogWin != nullptr, u"DialogBarWindow creates cleanly"_s);
+    if (dialogWin) {
+        bar.setWindow(dialogWin);
+        dialogWin->resize(760, bar.barHeight() + DialogBar::kGroupStripHeight + DialogBar::kListChrome + 4 * bar.rowHeight());
+        showOffScreen(dialogWin);
+        bar.refreshSuggestions();
+        QElapsedTimer dt;
+        dt.start();
+        while (!bar.hasFavorites() && dt.elapsed() < 2000)
+            pump(15);
+        bar.toggleQuickView(DialogBar::FavoritesView);
+        settle(dialogWin, 3);
+        check(!bar.favoriteGroups().isEmpty() && bar.results()->count() == 4, u"DialogBar FavoritesView exposes groups"_s);
+        check(bar.tags().contains(u"工作 · xm"_s) && bar.tags().contains(u"收藏 · 工作"_s),
+            u"DialogBar favorite tags show group name"_s);
+        bar.setFavoriteGroup(workId);
+        if (auto* groupBar = visualNamed(dialogWin->contentItem(), u"dialogFavoriteGroupBar"_s)) {
+            groupBar->setVisible(true);
+            groupBar->setY(bar.barHeight() + 1);
+            groupBar->setHeight(DialogBar::kGroupStripHeight);
+        }
+        if (auto* dialogList = visualNamed(dialogWin->contentItem(), u"dialogResults"_s)) {
+            dialogList->setVisible(true);
+            dialogList->setY(bar.barHeight() + 1 + DialogBar::kGroupStripHeight);
+            dialogList->setHeight(bar.results()->count() * bar.rowHeight() + DialogBar::kListChrome - 1);
+        }
+        dialogWin->resize(760,
+            bar.barHeight() + DialogBar::kGroupStripHeight + DialogBar::kListChrome + bar.results()->count() * bar.rowHeight());
+        settle(dialogWin, 3);
+        check(bar.results()->count() == 2, u"DialogBar group pill filters FavoritesView"_s);
+        check(saveGrab(dialogWin, output.filePath(u"dialog-favorites-groups.png"_s)), u"capture dialog bar groups"_s);
+        dialogWin->close();
+    }
+
+    window->close();
     return passed;
 }
 
@@ -17931,6 +18213,8 @@ int runResults(const QStringList& args)
         return checkSearchHeader(&engine, out, SearchHeaderProbe::Folder) ? 0 : 4;
     if (args.contains(u"--search-favorites-menu"_s))
         return checkSearchHeader(&engine, out, SearchHeaderProbe::Favorites) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--favorite-groups"_s))
+        return checkFavoriteGroups(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--menu-first-frame"_s))
         return checkMenuFirstFrame(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--foreground-memory"_s))

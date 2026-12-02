@@ -2101,6 +2101,105 @@ private slots:
 
         QCOMPARE(warnings.count(), 0);
     }
+
+    void favoriteCustomGroups()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString plainDir = QDir::toNativeSeparators(dir.filePath(u"日常目录"_s));
+        const QString workDir = QDir::toNativeSeparators(dir.filePath(u"项目资料"_s));
+        const QString workDoc = QDir::toNativeSeparators(dir.filePath(u"方案.txt"_s));
+        QVERIFY(QDir().mkpath(plainDir) && QDir().mkpath(workDir));
+        QFile doc(workDoc);
+        QVERIFY(doc.open(QIODevice::WriteOnly));
+        doc.write("ok");
+        doc.close();
+
+        Favorites favorites(dir.filePath(u"favorites.json"_s));
+        const QString workId = favorites.addGroup(u"工作"_s);
+        const QString appGroupId = favorites.addGroup(u"常用软件"_s);
+        const QString emptyId = favorites.addGroup(u"空白组"_s);
+        QVERIFY(!workId.isEmpty() && !appGroupId.isEmpty() && !emptyId.isEmpty());
+
+        Favorite fPlain = favoriteForPath(plainDir, true);
+        Favorite fWorkDir = favoriteForPath(workDir, true);
+        fWorkDir.group = workId;
+        Favorite fWorkDoc = favoriteForPath(workDoc, false);
+        fWorkDoc.group = workId;
+        Favorite fWorkApp {Favorite::Kind::App, u"shell:AppsFolder\\Work.App!App"_s, u"工作软件"_s, {}};
+        fWorkApp.group = workId;
+        Favorite fGroupedApp {Favorite::Kind::App, u"shell:AppsFolder\\Only.App!App"_s, u"独立软件"_s, {}};
+        fGroupedApp.group = appGroupId;
+        Favorite fUngroupedApp {Favorite::Kind::App, u"shell:AppsFolder\\Free.App!App"_s, u"未分组软件"_s, {}};
+        QCOMPARE(favorites.addAll({fPlain, fWorkDir, fWorkDoc, fWorkApp, fGroupedApp, fUngroupedApp}), 6);
+
+        FolderMenu menu(nullptr, &favorites);
+        menu.setGroups(true, false, false);
+        menu.setItems(false, false, false, false, false, false);
+        menu.setAppsExpanded(false);
+
+        // Submenu mode (inlineCount = 0): 收藏夹(6) contains ungrouped 日常目录,
+        // custom group submenus 工作(3) & 常用软件(1) (empty 空白组 omitted),
+        // then separator + collapsed ungrouped 应用(1).
+        menu.setInlineCounts(0, 0, 0);
+        menu.previewMenu();
+        QCOMPARE(menu.entries().size(), 1);
+        const QVariantMap favRoot = menu.entries().first().toMap();
+        QCOMPARE(favRoot.value(u"detail"_s).toString(), u"6"_s);
+        const QVariantList children = favRoot.value(u"children"_s).toList();
+        QCOMPARE(children.size(), 5); // 日常目录, 工作›, 常用软件›, separator, 应用 toggle
+        QCOMPARE(children[0].toMap().value(u"text"_s).toString(), u"日常目录"_s);
+        QCOMPARE(children[1].toMap().value(u"text"_s).toString(), u"工作"_s);
+        QCOMPARE(children[1].toMap().value(u"glyph"_s).toString(), u"ph:folders"_s);
+        QCOMPARE(children[1].toMap().value(u"detail"_s).toString(), u"3"_s);
+        const QVariantList workChildren = children[1].toMap().value(u"children"_s).toList();
+        QCOMPARE(workChildren.size(), 3);
+        QCOMPARE(workChildren[0].toMap().value(u"text"_s).toString(), u"项目资料"_s);
+        QCOMPARE(workChildren[1].toMap().value(u"text"_s).toString(), u"方案.txt"_s);
+        QCOMPARE(workChildren[2].toMap().value(u"text"_s).toString(), u"工作软件"_s); // stays inside user's group
+        QCOMPARE(children[2].toMap().value(u"text"_s).toString(), u"常用软件"_s);
+        QCOMPARE(children[2].toMap().value(u"detail"_s).toString(), u"1"_s);
+        QVERIFY(children[3].toMap().value(u"separator"_s).toBool());
+        QCOMPARE(children[4].toMap().value(u"toggle"_s).toString(), u"apps"_s);
+        QCOMPARE(children[4].toMap().value(u"detail"_s).toString(), u"1"_s); // only ungrouped app
+
+        // Inline-all mode (-1): heading(6), 日常目录, 工作›, 常用软件›, 应用 toggle(1).
+        menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+        menu.previewMenu();
+        QCOMPARE(menu.entries().size(), 5);
+        QCOMPARE(menu.entries()[0].toMap().value(u"detail"_s).toString(), u"6"_s);
+        QCOMPARE(menu.entries()[1].toMap().value(u"text"_s).toString(), u"日常目录"_s);
+        QCOMPARE(menu.entries()[2].toMap().value(u"text"_s).toString(), u"工作"_s);
+        QCOMPARE(menu.entries()[3].toMap().value(u"text"_s).toString(), u"常用软件"_s);
+        QCOMPARE(menu.entries()[4].toMap().value(u"toggle"_s).toString(), u"apps"_s);
+
+        // Top-N inline mode (2): heading(6), 日常目录, 工作›, 更多›(2 actual items: 常用软件(1) + 未分组软件(1)).
+        menu.setInlineCounts(2, 0, 0);
+        menu.previewMenu();
+        QCOMPARE(menu.entries().size(), 4);
+        QCOMPARE(menu.entries()[3].toMap().value(u"text"_s).toString(), FolderMenu::tr("更多…"));
+        QCOMPARE(menu.entries()[3].toMap().value(u"detail"_s).toString(), u"2"_s);
+
+        // Kind filter hiding apps removes 常用软件 group (now empty) and 未分组软件 toggle,
+        // while keeping 工作 with its 2 non-app items.
+        menu.setInlineCounts(0, 0, 0);
+        menu.setFavoriteKinds({true, true, false, true, true});
+        menu.previewMenu();
+        const QVariantMap noAppsRoot = menu.entries().first().toMap();
+        QCOMPARE(noAppsRoot.value(u"detail"_s).toString(), u"3"_s);
+        const QVariantList noAppsChildren = noAppsRoot.value(u"children"_s).toList();
+        QCOMPARE(noAppsChildren.size(), 2); // 日常目录, 工作›(2)
+        QCOMPARE(noAppsChildren[1].toMap().value(u"text"_s).toString(), u"工作"_s);
+        QCOMPARE(noAppsChildren[1].toMap().value(u"detail"_s).toString(), u"2"_s);
+
+        // Triggering an action inside a custom group opens that favorite cleanly.
+        QString opened;
+        menu.setOpener([&opened](const QString& path) { opened = path; });
+        const int docAction = entry(menu, u"方案.txt"_s);
+        QVERIFY(docAction >= 0);
+        menu.trigger(docAction);
+        QCOMPARE(opened, workDoc);
+    }
 };
 
 QTEST_MAIN(FolderMenuTest)

@@ -59,6 +59,8 @@ struct Favorite {
     // (plugin::favoriteRow).
     QJsonObject pluginItem;
     QString pluginAction;
+    // Optional single-level group (FavoriteGroup::id); empty: ungrouped.
+    QString group;
 
     bool isFileOrFolder() const noexcept { return kind == Kind::Folder || kind == Kind::File; }
     bool isPortableApp() const noexcept; // an app kept by its program file path rather than shell:AppsFolder
@@ -67,6 +69,25 @@ struct Favorite {
 };
 
 using FavoriteList = QList<Favorite>; // in the order shown
+
+// Single-level user group for favorites (optional; empty list means flat
+// favorites as before).
+struct FavoriteGroup {
+    QString id; // opaque stable id; empty is reserved for ungrouped
+    QString name; // trimmed display name, unique ignoring case
+    friend bool operator==(const FavoriteGroup&, const FavoriteGroup&) = default;
+};
+using FavoriteGroupList = QList<FavoriteGroup>;
+
+inline constexpr qsizetype kMaxFavoriteGroups = 32;
+inline constexpr qsizetype kMaxFavoriteGroupName = 32;
+inline constexpr QStringView kUngroupedFavoriteFilter = u"__ungrouped__";
+
+bool isValidFavoriteGroupName(QStringView name) noexcept;
+qsizetype indexOfFavoriteGroup(const FavoriteGroupList& groups, QStringView id);
+qsizetype indexOfFavoriteGroupName(const FavoriteGroupList& groups, QStringView name);
+QString favoriteGroupName(const FavoriteGroupList& groups, QStringView id);
+bool favoriteMatchesGroupFilter(const Favorite& favorite, QStringView filter) noexcept;
 
 // The favorite a row stands for: a file's or folder's (a content match's:
 // its file), an app's or a place's, a plugin row's that can be kept
@@ -158,7 +179,7 @@ FavoriteSort favoriteSortNamed(QStringView name); // None for any other
 // favorites.json in the data folder, also used for export. Version 1 for
 // ordinary favorites, 2 for commands, 3 for commands with embedded icons,
 // 4 for commands run silently or as administrator, 5 for plugin favorites,
-// 6 for portable/program-file apps.
+// 6 for portable/program-file apps, 7 for single-level favorite groups.
 // Older builds keep newer files read-only rather than dropping their data.
 
 // How they were put in order (the store's own file only, never an export):
@@ -171,11 +192,13 @@ struct FavoritesOrder {
     bool operator==(const FavoritesOrder&) const = default;
 };
 
-QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrder& order = {});
+QByteArray writeFavoritesFile(const FavoriteList& favorites, const FavoritesOrder& order = {},
+    const FavoriteGroupList& groups = {});
 
 struct FavoritesFile {
     FavoriteList favorites;
     FavoritesOrder order;
+    FavoriteGroupList groups;
     int skipped = 0; // entries with no path, of no kind known, or there twice
     int badIcons = 0; // commands kept with automatic icons instead
 };
@@ -203,19 +226,23 @@ public:
     void load();
 
     const FavoriteList& items() const noexcept { return m_items; }
+    const FavoriteGroupList& groups() const noexcept { return m_groups; }
+    QString groupName(QStringView groupId) const { return favoriteGroupName(m_groups, groupId); }
+    qsizetype indexOfGroup(QStringView groupId) const { return indexOfFavoriteGroup(m_groups, groupId); }
+    qsizetype indexOfGroupName(QStringView name) const { return indexOfFavoriteGroupName(m_groups, name); }
     qsizetype indexOf(QStringView path) const { return indexOfFavorite(m_items, path); }
     bool contains(QStringView path) const { return indexOf(path) >= 0; }
 
     bool add(Favorite favorite, qsizetype at = -1); // false: already there (or no path); at -1: at the end
     int addAll(const FavoriteList& favorites); // how many were not there yet
     // Brought in from a file (导入): the new ones added; one there already
-    // given the keyword it lacks (if free) and the name its user gave it
-    // there (if its own here). How many were added, and how many completed.
+    // given the keyword it lacks (if free), the name its user gave it
+    // there (if its own here), and its group if ungrouped here.
     struct Merged {
         int added = 0;
         int completed = 0;
     };
-    Merged merge(const FavoriteList& favorites);
+    Merged merge(const FavoriteList& favorites, const FavoriteGroupList& groups = {});
     bool remove(QStringView path);
     int removeAll(const QStringList& paths);
     // The drop pie's 收藏 (GitHub #505): its files and folders added, and
@@ -226,12 +253,21 @@ public:
         int removed = 0;
     };
     Applied apply(const FavoriteRequest& request);
-    // Its name, keyword or path ("重新选择"); false if the path is another
+    // Its name, keyword, group or path ("重新选择"); false if the path is another
     // favorite's or nothing changed.
     bool update(qsizetype index, const Favorite& favorite);
     // Put by hand into another place: no longer in a column's order (the
     // order before the first sort is still kept to go back to).
     bool move(qsizetype from, qsizetype to);
+
+    // Single-level groups: deleting a group moves its items back to ungrouped
+    // and never deletes any favorites.
+    QString addGroup(const QString& name); // returns new group id, or empty if invalid/duplicate/full
+    bool renameGroup(QStringView groupId, const QString& name);
+    bool moveGroup(qsizetype from, qsizetype to);
+    bool removeGroup(QStringView groupId);
+    bool setItemGroup(QStringView path, const QString& groupId);
+    bool setItemGroupAt(qsizetype index, const QString& groupId);
 
     // Sorted by a column, as it is to be everywhere (the launcher's list,
     // the drop pie, the dialog box's). The first sort keeps the order they
@@ -257,6 +293,7 @@ private:
     QString m_filePath;
     QString m_pinsFile;
     FavoriteList m_items;
+    FavoriteGroupList m_groups;
     FavoritesOrder m_order;
     bool m_readOnly = false; // a newer Win顺's file
 };

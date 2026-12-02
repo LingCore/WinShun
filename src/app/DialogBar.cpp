@@ -80,8 +80,12 @@ QString managerName(filemanager::Kind kind)
     return DialogBar::tr("资源管理器");
 }
 
-QString favoriteTag(const QString& keyword)
+QString favoriteTag(const QString& keyword, const QString& group = {})
 {
+    if (!group.isEmpty() && !keyword.isEmpty())
+        return DialogBar::tr("%1 · %2").arg(group, keyword);
+    if (!group.isEmpty())
+        return DialogBar::tr("收藏 · %1").arg(group);
     return keyword.isEmpty() ? DialogBar::tr("收藏") : DialogBar::tr("收藏 · %1").arg(keyword);
 }
 
@@ -666,10 +670,15 @@ void DialogBar::setQuery(const QString& query)
 
 void DialogBar::resetQuickView()
 {
-    if (m_quickView == dialogbar::QuickView::All)
-        return;
-    m_quickView = dialogbar::QuickView::All;
-    emit quickViewChanged();
+    const bool groupChanged = !m_favoriteGroup.isEmpty();
+    if (groupChanged)
+        m_favoriteGroup.clear();
+    if (m_quickView != dialogbar::QuickView::All) {
+        m_quickView = dialogbar::QuickView::All;
+        emit quickViewChanged();
+    }
+    if (groupChanged)
+        emit favoriteGroupChanged();
 }
 
 void DialogBar::ensureQuickViewAvailable()
@@ -677,6 +686,84 @@ void DialogBar::ensureQuickViewAvailable()
     if ((m_quickView == dialogbar::QuickView::Favorites && !hasFavorites())
         || (m_quickView == dialogbar::QuickView::Recent && !hasRecent()))
         resetQuickView();
+}
+
+bool DialogBar::showFavoriteGroupStrip() const noexcept
+{
+    return m_window && m_window->isActive() && !m_listHeld && m_query.trimmed().isEmpty()
+        && m_quickView == dialogbar::QuickView::Favorites && !m_favoriteGroups.isEmpty();
+}
+
+void DialogBar::rebuildFavoriteGroups()
+{
+    QVariantList next;
+    const FavoriteGroupList storeGroups = m_favorites ? m_favorites->groups() : FavoriteGroupList();
+    if (!storeGroups.isEmpty() && !m_favoritesThere.isEmpty()) {
+        QHash<QString, int> counts;
+        int ungrouped = 0;
+        for (const QString& gid : std::as_const(m_favoriteGroupIds)) {
+            if (gid.isEmpty())
+                ++ungrouped;
+            else
+                ++counts[gid];
+        }
+        bool anyGrouped = false;
+        for (const FavoriteGroup& g : storeGroups) {
+            if (counts.value(g.id, 0) > 0) {
+                anyGrouped = true;
+                break;
+            }
+        }
+        if (anyGrouped) {
+            next.append(QVariantMap {{u"id"_s, QString()}, {u"name"_s, tr("全部")}, {u"count"_s, static_cast<int>(m_favoritesThere.size())}});
+            for (const FavoriteGroup& g : storeGroups) {
+                const int c = counts.value(g.id, 0);
+                if (c > 0)
+                    next.append(QVariantMap {{u"id"_s, g.id}, {u"name"_s, g.name}, {u"count"_s, c}});
+            }
+            if (ungrouped > 0)
+                next.append(QVariantMap {{u"id"_s, kUngroupedFavoriteFilter.toString()}, {u"name"_s, tr("未分组")}, {u"count"_s, ungrouped}});
+        }
+    }
+    QString nextSelected = m_favoriteGroup;
+    if (next.isEmpty()) {
+        nextSelected.clear();
+    } else if (!nextSelected.isEmpty()) {
+        const bool stillThere = std::ranges::any_of(next, [&](const QVariant& item) {
+            return item.toMap().value(u"id"_s).toString() == nextSelected;
+        });
+        if (!stillThere)
+            nextSelected.clear();
+    }
+    const bool groupsChanged = next != m_favoriteGroups;
+    const bool selChanged = nextSelected != m_favoriteGroup;
+    m_favoriteGroups = std::move(next);
+    m_favoriteGroup = std::move(nextSelected);
+    if (groupsChanged)
+        emit favoriteGroupsChanged();
+    if (selChanged)
+        emit favoriteGroupChanged();
+}
+
+void DialogBar::setFavoriteGroup(const QString& groupId)
+{
+    QString next;
+    if (!m_favoriteGroups.isEmpty() && !groupId.isEmpty()) {
+        const bool valid = std::ranges::any_of(m_favoriteGroups, [&](const QVariant& item) {
+            return item.toMap().value(u"id"_s).toString() == groupId;
+        });
+        if (valid)
+            next = groupId;
+    }
+    if (next == m_favoriteGroup)
+        return;
+    m_favoriteGroup = next;
+    emit favoriteGroupChanged();
+    if (m_quickView == dialogbar::QuickView::Favorites && m_query.trimmed().isEmpty()) {
+        showSuggestions();
+        if (m_window && m_window->isVisible())
+            place();
+    }
 }
 
 void DialogBar::toggleQuickView(QuickView view)
@@ -698,6 +785,10 @@ void DialogBar::toggleQuickView(QuickView view)
         return;
     if (next != m_quickView) {
         m_quickView = next;
+        if (m_quickView != dialogbar::QuickView::Favorites && !m_favoriteGroup.isEmpty()) {
+            m_favoriteGroup.clear();
+            emit favoriteGroupChanged();
+        }
         emit quickViewChanged();
     }
     if (queryWasNonEmpty) {
@@ -827,8 +918,11 @@ void DialogBar::setSuggestionSources(SuggestionSources sources)
         || (sources.favorites && !m_suggestSources.favorites)
         || (sources.recent && !m_suggestSources.recent);
     m_suggestSources = sources;
-    if (!m_suggestSources.favorites)
+    if (!m_suggestSources.favorites) {
         m_favoritesThere.clear();
+        m_favoriteGroupIds.clear();
+        rebuildFavoriteGroups();
+    }
     if (!m_suggestSources.recent)
         m_recent.clear();
     if (!m_suggestSources.any())
@@ -913,8 +1007,10 @@ void DialogBar::search()
         request.history = m_history->ranked(m_query, now);
         request.historyAffinity = m_history->affinities(m_query, now);
     }
-    if (m_favorites)
+    if (m_favorites) {
         request.favorites = m_favorites->items();
+        request.favoriteGroups = m_favorites->groups();
+    }
     m_requestId = m_engine->submit(std::move(request));
 }
 
@@ -945,7 +1041,7 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
     dialogbar::arrangeFound(rows, shownType, m_kind == filedialog::Kind::Save);
     QStringList tags;
     for (const SearchResult& r : std::as_const(rows))
-        tags.append(r.favorite ? favoriteTag(r.favoriteKeyword) : QString());
+        tags.append(r.favorite ? favoriteTag(r.favoriteKeyword, r.favoriteGroup) : QString());
     const ParsedQuery parsed = parseQuery(m_query);
     setRows(std::move(rows), std::move(tags), parsed.highlights, false, parsed.fuzzyHighlights);
 }
@@ -1021,10 +1117,20 @@ void DialogBar::showSuggestions(bool refresh)
     inputs.clipboard = m_clipboard;
     inputs.clipboardIsDir = m_clipboardIsDir;
     inputs.clipboardTag = tr("剪贴板");
-    inputs.favorites = m_favoritesThere;
+    const bool filterByGroup = m_quickView == dialogbar::QuickView::Favorites && !m_favoriteGroup.isEmpty();
+    inputs.favorites.reserve(m_favoritesThere.size());
     inputs.favoriteTags.reserve(m_favoritesThere.size());
-    for (const SearchResult& f : std::as_const(m_favoritesThere))
-        inputs.favoriteTags.append(favoriteTag(f.favoriteKeyword));
+    for (qsizetype i = 0; i < m_favoritesThere.size(); ++i) {
+        if (filterByGroup) {
+            const QString gid = m_favoriteGroupIds.value(i);
+            const bool match = m_favoriteGroup == kUngroupedFavoriteFilter ? gid.isEmpty() : gid == m_favoriteGroup;
+            if (!match)
+                continue;
+        }
+        const SearchResult& f = m_favoritesThere[i];
+        inputs.favorites.append(f);
+        inputs.favoriteTags.append(favoriteTag(f.favoriteKeyword, f.favoriteGroup));
+    }
     inputs.recent = m_recent;
     inputs.recentTag = tr("最近");
     inputs.foldersOnly = foldersOnly();
@@ -1032,6 +1138,8 @@ void DialogBar::showSuggestions(bool refresh)
     inputs.maxAllRecent = kMaxAllRecent;
     dialogbar::SuggestionList list = dialogbar::buildSuggestions(inputs, m_suggestSources, nameOf, m_quickView);
     setRows(std::move(list.rows), std::move(list.tags), {}, refresh);
+    if (m_window && m_window->isVisible() && showFavoriteGroupStrip() != (m_groupStripHeight > 0))
+        place();
 }
 
 void DialogBar::lookAround()
@@ -1042,6 +1150,7 @@ void DialogBar::lookAround()
         QList<filemanager::Kind> explorerKinds;
         QStringList recent;
         SearchResults favorites;
+        QStringList favoriteGroupIds;
         QString clipboard;
         bool clipboardIsDir = false;
         QStringList extensions;
@@ -1054,8 +1163,9 @@ void DialogBar::lookAround()
         ? recentfolders::fromHistory(*m_history)
         : QList<recentfolders::TimedPath>();
     FavoriteList favorites = m_favorites && sources.favorites ? m_favorites->items() : FavoriteList();
+    FavoriteGroupList favoriteGroups = m_favorites && sources.favorites ? m_favorites->groups() : FavoriteGroupList();
     m_worker.post([this, lookup, dialog, foldersOnly, recordHistory, sources, history = std::move(history),
-                      favorites = std::move(favorites)] {
+                      favorites = std::move(favorites), favoriteGroups = std::move(favoriteGroups)] {
         if (lookup != m_lookups)
             return; // another is on its way
         Found found;
@@ -1077,13 +1187,16 @@ void DialogBar::lookAround()
                     if (attributes == INVALID_FILE_ATTRIBUTES || bool(attributes & FILE_ATTRIBUTE_DIRECTORY) != isDir)
                         continue;
                 }
+                const QString groupName = favoriteGroupName(favoriteGroups, f.group);
                 SearchResult r;
                 r.path = f.path;
                 r.name = f.name;
                 r.isDir = isDir;
                 r.favorite = true;
                 r.favoriteKeyword = f.keyword;
+                r.favoriteGroup = groupName;
                 found.favorites.append(r);
+                found.favoriteGroupIds.append(groupName.isEmpty() ? QString() : f.group);
             }
         }
         if (sources.clipboard) {
@@ -1107,10 +1220,12 @@ void DialogBar::lookAround()
             m_explorerKinds = found.explorerKinds;
             m_recent = found.recent;
             m_favoritesThere = found.favorites;
+            m_favoriteGroupIds = found.favoriteGroupIds;
             m_clipboard = found.clipboard;
             m_clipboardIsDir = found.clipboardIsDir;
             if (dialog == m_dialog)
                 m_extensions = found.extensions;
+            rebuildFavoriteGroups();
             ensureQuickViewAvailable();
             if (hasFavorites() != hadFavorites || hasRecent() != hadRecent)
                 emit quickViewsChanged();
@@ -1515,8 +1630,9 @@ void DialogBar::place()
         barTop = std::max<int>(work.top, std::min<int>(frame.top, work.bottom - physical(panelHeight())));
     }
 
+    const int groupBar = showFavoriteGroupStrip() ? kGroupStripHeight : 0;
     const int wanted = m_window->isActive() && !m_listHeld ? std::min(m_results.count(), kMaxRows) : 0;
-    const auto fit = [](int room) { return std::max(0, (room - kListChrome) / s_metrics.barRow); };
+    const auto fit = [groupBar](int room) { return std::max(0, (room - kListChrome - groupBar) / s_metrics.barRow); };
     // Over the taskbar: topmost, and down to the screen's bottom edge.
     const bool overTaskbar = barTop + bar > work.bottom;
     const int bottom = overTaskbar ? at->monitor.bottom : work.bottom;
@@ -1528,13 +1644,16 @@ void DialogBar::place()
         rows = std::min(wanted, fitAbove);
         above = true;
     }
-    // The list, or the line that asks (asking): below, else above.
-    const int list = rows > 0 ? kListChrome + rows * s_metrics.barRow : m_asking ? s_metrics.askHeight : 0;
-    if (rows == 0 && m_asking)
+    const int shownGroupBar = rows > 0 ? groupBar : 0;
+    // The list (with optional group strip), or the line that asks (asking): below, else above.
+    const int list = (rows > 0 ? kListChrome + rows * s_metrics.barRow : 0) + shownGroupBar;
+    const int extra = list > 0 ? list : m_asking ? s_metrics.askHeight : 0;
+    if (list == 0 && m_asking)
         above = barTop + bar + physical(s_metrics.askHeight) > work.bottom;
-    const int top = above ? barTop - physical(list) : barTop;
-    if (rows != m_rows || above != m_listAbove) {
+    const int top = above ? barTop - physical(extra) : barTop;
+    if (rows != m_rows || shownGroupBar != m_groupStripHeight || above != m_listAbove) {
         m_rows = rows;
+        m_groupStripHeight = shownGroupBar;
         m_listAbove = above;
         emit layoutChanged();
     }
@@ -1542,7 +1661,7 @@ void DialogBar::place()
     // scaled. Qt rounds the position and the size to physical pixels each,
     // which may put an edge a pixel past the work area's: moved in by one.
     QRect geometry(origin.x() + qRound((x - origin.x()) / scale), origin.y() + qRound((top - origin.y()) / scale),
-        qRound(width / scale), s_metrics.barHeight + list);
+        qRound(width / scale), s_metrics.barHeight + extra);
     const auto start = [scale](int from, int at) { return from + qRound((at - from) * scale); };
     const auto end = [&](int from, int at, int size) { return start(from, at) + qRound(size * scale); };
     for (int i = 0; i < 2 && end(origin.x(), geometry.x(), geometry.width()) > work.right; ++i)

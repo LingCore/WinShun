@@ -333,6 +333,19 @@ QVariantList combineFavoriteRows(const QVariantList& primary, const QVariantList
     }
     return rows;
 }
+qsizetype actualItemCount(const QVariantList& rows)
+{
+    qsizetype count = 0;
+    for (const QVariant& item : rows) {
+        const QVariantMap map = item.toMap();
+        if (map.contains(u"children"_s))
+            count += map.value(u"children"_s).toList().size();
+        else
+            ++count;
+    }
+    return count;
+}
+
 } // namespace
 
 void FolderMenu::setInlineCounts(int favorites, int recent, int windows)
@@ -366,45 +379,66 @@ QVariantList FolderMenu::groupEntries(const QString& title, const QString& glyph
 }
 
 QVariantList FolderMenu::favoriteGroupEntries(const QString& title, const QString& glyph, const QVariantList& primary,
-    const QVariantList& apps, bool appsExpanded, int inlineCount)
+    const QVariantList& apps, bool appsExpanded, int inlineCount, const QVariantList& customGroups)
 {
     inlineCount = clampInline(inlineCount);
+    QVariantList topItems = primary;
+    topItems.append(customGroups);
+    const qsizetype total = actualItemCount(topItems) + apps.size();
     if (apps.isEmpty()) {
-        QVariantList rows = groupEntries(title, glyph, primary, inlineCount);
-        if (!rows.isEmpty()) {
-            QVariantMap first = rows.first().toMap();
-            if (first.contains(u"children"_s)) {
-                first.insert(u"group"_s, u"favorites"_s);
-                rows[0] = first;
+        if (customGroups.isEmpty()) {
+            QVariantList rows = groupEntries(title, glyph, primary, inlineCount);
+            if (!rows.isEmpty()) {
+                QVariantMap first = rows.first().toMap();
+                if (first.contains(u"children"_s)) {
+                    first.insert(u"group"_s, u"favorites"_s);
+                    rows[0] = first;
+                }
             }
+            return rows;
+        }
+        if (inlineCount == 0 || topItems.isEmpty()) {
+            return {QVariantMap {{u"text"_s, title}, {u"glyph"_s, glyph}, {u"group"_s, u"favorites"_s},
+                {u"children"_s, topItems}, {u"detail"_s, QString::number(total)}, {u"disabled"_s, topItems.isEmpty()}}};
+        }
+        QVariantList rows {QVariantMap {{u"text"_s, title}, {u"detail"_s, QString::number(total)},
+            {u"heading"_s, true}, {u"disabled"_s, true}}};
+        const qsizetype count = inlineCount == kInlineAll
+            ? topItems.size()
+            : std::min<qsizetype>(inlineCount, topItems.size());
+        rows.append(topItems.first(count));
+        if (count < topItems.size()) {
+            const QVariantList rest = topItems.sliced(count);
+            rows.append(QVariantMap {{u"text"_s, tr("更多…")}, {u"pageTitle"_s, title}, {u"glyph"_s, glyph},
+                {u"group"_s, u"favorites-more"_s}, {u"children"_s, rest},
+                {u"detail"_s, QString::number(actualItemCount(rest))}, {u"disabled"_s, false}});
         }
         return rows;
     }
-    const qsizetype total = primary.size() + apps.size();
     if (inlineCount == 0) {
         return {QVariantMap {{u"text"_s, title}, {u"glyph"_s, glyph}, {u"group"_s, u"favorites"_s},
-            {u"children"_s, combineFavoriteRows(primary, apps, appsExpanded, true)},
+            {u"children"_s, combineFavoriteRows(topItems, apps, appsExpanded, true)},
             {u"detail"_s, QString::number(total)}, {u"disabled"_s, false}}};
     }
     QVariantList rows {QVariantMap {{u"text"_s, title}, {u"detail"_s, QString::number(total)},
         {u"heading"_s, true}, {u"disabled"_s, true}}};
     if (inlineCount == kInlineAll) {
-        rows.append(combineFavoriteRows(primary, apps, appsExpanded, false));
+        rows.append(combineFavoriteRows(topItems, apps, appsExpanded, false));
         return rows;
     }
-    if (primary.size() >= inlineCount) {
-        rows.append(primary.first(inlineCount));
-        const QVariantList restPrimary = primary.sliced(inlineCount);
+    if (topItems.size() >= inlineCount) {
+        rows.append(topItems.first(inlineCount));
+        const QVariantList restPrimary = topItems.sliced(inlineCount);
         rows.append(QVariantMap {{u"text"_s, tr("更多…")}, {u"pageTitle"_s, title}, {u"glyph"_s, glyph},
             {u"group"_s, u"favorites-more"_s},
             {u"children"_s, combineFavoriteRows(restPrimary, apps, appsExpanded, true)},
-            {u"detail"_s, QString::number(restPrimary.size() + apps.size())}, {u"disabled"_s, false}});
+            {u"detail"_s, QString::number(actualItemCount(restPrimary) + apps.size())}, {u"disabled"_s, false}});
         return rows;
     }
-    rows.append(primary);
+    rows.append(topItems);
     rows.append(appsToggleRow(apps.size(), appsExpanded));
     if (appsExpanded) {
-        const qsizetype directApps = std::min(inlineCount - primary.size(), apps.size());
+        const qsizetype directApps = std::min(inlineCount - topItems.size(), apps.size());
         rows.append(apps.first(directApps));
         if (directApps < apps.size()) {
             rows.append(QVariantMap {{u"text"_s, tr("更多…")}, {u"pageTitle"_s, tr("应用")}, {u"glyph"_s, glyph},
@@ -798,6 +832,7 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
     m_hasFavorites = false;
     m_favoritePrimary.clear();
     m_favoriteApps.clear();
+    m_favoriteCustomGroups.clear();
     m_afterFavoriteGroups.clear();
     m_folderActionEntries.clear();
     m_settingsEntries.clear();
@@ -817,6 +852,8 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
         const auto apps = m_apps ? m_apps->apps() : nullptr;
         const auto places = m_places ? m_places->places() : nullptr;
         const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+        const FavoriteGroupList customGroups = m_favorites ? m_favorites->groups() : FavoriteGroupList();
+        QHash<QString, QVariantList> groupedRows;
         for (const Favorite& f : m_favorites ? m_favorites->items() : FavoriteList()) {
             if (!includesKind(m_favoriteKinds, f.kind))
                 continue;
@@ -861,10 +898,26 @@ void FolderMenu::populate(const QString& folder, const QStringList& recent, cons
                 glyph, icon, tooltip);
             if (f.kind == Favorite::Kind::Folder)
                 row.insert(u"folder"_s, f.path);
-            if (f.kind == Favorite::Kind::App)
+            if (!customGroups.isEmpty() && !f.group.isEmpty() && indexOfFavoriteGroup(customGroups, f.group) >= 0) {
+                groupedRows[f.group].append(row);
+            } else if (f.kind == Favorite::Kind::App) {
                 m_favoriteApps.append(row);
-            else
+            } else {
                 m_favoritePrimary.append(row);
+            }
+        }
+        for (const FavoriteGroup& g : customGroups) {
+            const QVariantList children = groupedRows.value(g.id);
+            if (children.isEmpty())
+                continue;
+            m_favoriteCustomGroups.append(QVariantMap {
+                {u"text"_s, g.name},
+                {u"glyph"_s, u"ph:folders"_s},
+                {u"group"_s, u"favorite-group:"_s + g.id},
+                {u"children"_s, children},
+                {u"detail"_s, QString::number(children.size())},
+                {u"disabled"_s, false},
+            });
         }
     }
     const auto addList = [&](const QString& text, const QStringList& folders, qsizetype max, const QString& glyph, int inlineCount,
@@ -923,7 +976,8 @@ void FolderMenu::rebuildEntries()
     };
     QList<QVariantList> groups;
     if (m_hasFavorites)
-        groups.append(favoriteGroupEntries(tr("收藏夹"), u"\uE734"_s, m_favoritePrimary, m_favoriteApps, m_appsExpanded, m_favoritesInline));
+        groups.append(favoriteGroupEntries(tr("收藏夹"), u"\uE734"_s, m_favoritePrimary, m_favoriteApps, m_appsExpanded,
+            m_favoritesInline, m_favoriteCustomGroups));
     groups.append(m_afterFavoriteGroups);
     m_entries = assembleGroups(groups);
     appendSection(m_folderActionEntries);
@@ -1063,7 +1117,10 @@ void FolderMenu::trigger(int index)
             goTo(favorite.path);
             break;
         case Favorite::Kind::File:
-            shell::open(favorite.path);
+            if (m_opener)
+                m_opener(favorite.path);
+            else
+                shell::open(favorite.path);
             break;
         case Favorite::Kind::App:
             shell::launchApp(favorite.path);

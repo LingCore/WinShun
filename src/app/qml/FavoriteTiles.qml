@@ -39,6 +39,7 @@ Item {
     readonly property int tileHeight: [76, 76, 80, 84][Theme.metrics.level]
     readonly property int iconSize: 32
     readonly property int count: tiles.count
+    readonly property bool hasGroups: launcher.favoriteGroups.length > 0
     readonly property int columns: Math.max(1, Math.floor((width - 32) / 88))
     readonly property int tileWidth: Math.max(8, Math.floor((width - 32) / columns / 8) * 8)
     readonly property int sideMargin: Math.max(0, Math.floor((width - columns * tileWidth) / 8) * 4)
@@ -48,11 +49,13 @@ Item {
     readonly property int outOfView: lines > shownLines
                                      ? count - Math.min(count, (firstLine + shownLines) * columns) + firstLine * columns : 0
 
-    implicitHeight: count > 0 ? Theme.labelRowHeight + shownLines * tileHeight + 4 : 0
+    implicitHeight: count > 0 ? Theme.labelRowHeight + shownLines * tileHeight + 4
+                  : hasGroups ? Theme.labelRowHeight + 44 : 0
 
-    // Dragging: the tile held, and the place it would go to.
+    // Dragging: the tile held, and the place it would go to (or a group pill hovered).
     property int dragFrom: -1
     property int dropAt: -1
+    property string dragGroupTarget: ""
     property point dragPoint // the held tile's top left, in the tiles' area
     property point dragGrip // where inside the tile it was held
     property point dragInArea: Qt.point(-1, -1) // latest pointer position inside `area`, for edge scrolling
@@ -107,6 +110,7 @@ Item {
     }
 
     Text {
+        visible: !block.hasGroups
         x: 20
         height: Theme.labelRowHeight
         verticalAlignment: Text.AlignVCenter
@@ -114,7 +118,25 @@ Item {
         color: Theme.subtext
         font.pixelSize: Theme.uiCaption
     }
+    FavoriteGroupStrip {
+        id: groupStrip
+        objectName: "favoriteTilesGroupStrip"
+        visible: block.hasGroups
+        x: 16
+        y: 0
+        width: Math.max(0, (moreLabel.visible ? moreLabel.x - 8 : addButton.x - 8) - x)
+        height: Theme.labelRowHeight
+        groups: block.launcher.favoriteGroups
+        current: block.launcher.favoriteGroup
+        dropTargetId: block.dragGroupTarget
+        dpr: block.dpr
+        onSelected: (groupId) => {
+            block.resetScroll()
+            block.launcher.favoriteGroup = groupId
+        }
+    }
     Text { // some on lines out of view: how many, and how to get to them
+        id: moreLabel
         objectName: "favoriteTilesMore"
         anchors.right: addButton.left
         anchors.rightMargin: 8
@@ -190,11 +212,30 @@ Item {
         }
     }
 
+    Item { // friendly empty-group note so switching to an empty group never traps the user
+        visible: block.hasGroups && block.count === 0
+        y: Theme.labelRowHeight
+        width: parent.width
+        height: visible ? 44 : 0
+
+        Text {
+            anchors.centerIn: parent
+            width: parent.width - 40
+            horizontalAlignment: Text.AlignHCenter
+            text: qsTr("这个分组还没有收藏，可拖动图标到分组名，或点右侧 + 添加")
+            textFormat: Text.PlainText
+            color: Theme.faint
+            font.pixelSize: Theme.uiCaption
+            elide: Text.ElideRight
+        }
+    }
+
     Item {
         id: area
         y: Theme.labelRowHeight
         width: parent.width
         height: block.shownLines * block.tileHeight
+        visible: block.count > 0
         clip: block.lines > block.shownLines
 
         property real wheelRest: 0
@@ -235,6 +276,7 @@ Item {
                     required property string size
                     required property string modifiedDate
                     required property string favoriteKeyword
+                    required property string favoriteGroup
                     required property bool isApp
                     required property bool offline
                     required property bool missing
@@ -243,10 +285,16 @@ Item {
                     readonly property bool picked: block.selectedCount > 0 && block.launcher.results.isSelected(index)
                     readonly property int slot: block.slotOf(index)
                     readonly property bool wantsTip: tileArea.containsMouse && !tileArea.pressed && block.dragFrom < 0
-                    readonly property string tipFolder: favoriteKeyword.length > 0
-                        ? (folder.length > 0 ? folder + "  ·  " + qsTr("关键词 %1").arg(favoriteKeyword)
-                                             : qsTr("关键词 %1").arg(favoriteKeyword))
-                        : folder
+                    readonly property string tipFolder: {
+                        const parts = []
+                        if (favoriteGroup.length > 0)
+                            parts.push(favoriteGroup)
+                        if (folder.length > 0)
+                            parts.push(folder)
+                        if (favoriteKeyword.length > 0)
+                            parts.push(qsTr("关键词 %1").arg(favoriteKeyword))
+                        return parts.join("  ·  ")
+                    }
 
                     function dropTip() {
                         if (block.nameTip && block.nameTip.source === tile)
@@ -271,6 +319,7 @@ Item {
 
                     width: block.tileWidth
                     height: block.tileHeight
+                    opacity: tile.held && block.dragGroupTarget.length > 0 ? 0.65 : 1
                     x: held ? block.dragPoint.x : block.sideMargin + (slot % block.columns) * block.tileWidth
                     y: held ? block.dragPoint.y : Math.floor(slot / block.columns) * block.tileHeight
                     z: held ? 1 : 0
@@ -354,13 +403,14 @@ Item {
                             wheel.accepted = false
                         }
                         onPressAndHold: (mouse) => {
-                            if (mouse.button !== Qt.LeftButton || block.count < 2)
+                            if (mouse.button !== Qt.LeftButton || (block.count < 2 && !block.hasGroups))
                                 return
                             tile.dropTip()
                             wasHeld = true
                             block.dragGrip = Qt.point(mouse.x, mouse.y)
                             block.dragInArea = mapToItem(area, mouse.x, mouse.y)
                             block.dragPoint = Qt.point(tile.x, tile.y)
+                            block.dragGroupTarget = ""
                             block.dropAt = tile.index
                             block.dragFrom = tile.index
                         }
@@ -372,25 +422,39 @@ Item {
                                 }
                                 return
                             }
-                            block.dragInArea = mapToItem(area, mouse.x, mouse.y)
-                            const p = mapToItem(content, mouse.x, mouse.y)
-                            block.dragPoint = Qt.point(p.x - block.dragGrip.x, p.y - block.dragGrip.y)
-                            block.dropAt = block.slotAt(p.x, p.y)
+                            const globalPt = mapToGlobal(mouse.x, mouse.y)
+                            const hit = block.hasGroups ? groupStrip.groupAtGlobal(globalPt.x, globalPt.y) : null
+                            if (hit !== null && hit.id.length > 0 && hit.id !== block.launcher.favoriteGroup) {
+                                block.dragGroupTarget = hit.id
+                                block.dropAt = -1
+                                block.dragInArea = Qt.point(-1, -1)
+                            } else {
+                                block.dragGroupTarget = ""
+                                block.dragInArea = mapToItem(area, mouse.x, mouse.y)
+                                const p = mapToItem(content, mouse.x, mouse.y)
+                                block.dragPoint = Qt.point(p.x - block.dragGrip.x, p.y - block.dragGrip.y)
+                                block.dropAt = block.count > 1 ? block.slotAt(p.x, p.y) : -1
+                            }
                         }
                         onReleased: {
                             if (!tile.held)
                                 return
                             const from = block.dragFrom
                             const to = block.dropAt
+                            const targetGroup = block.dragGroupTarget
                             block.dragFrom = -1
                             block.dropAt = -1
+                            block.dragGroupTarget = ""
                             block.dragInArea = Qt.point(-1, -1)
-                            if (to >= 0 && to !== from)
+                            if (targetGroup.length > 0)
+                                block.launcher.assignFavoriteGroup(tile.path, targetGroup)
+                            else if (to >= 0 && to !== from)
                                 block.launcher.moveFavoriteTile(from, to)
                         }
                         onCanceled: {
                             block.dragFrom = -1
                             block.dropAt = -1
+                            block.dragGroupTarget = ""
                             block.dragInArea = Qt.point(-1, -1)
                         }
                         onClicked: (mouse) => {

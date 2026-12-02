@@ -19,10 +19,11 @@ Window {
 
     // The window's, read once here and passed down (GitHub #111).
     readonly property real dpr: Screen.devicePixelRatio
+    readonly property int groupStripHeight: bar.groupStripHeight
     readonly property int listHeight: bar.rows > 0 ? bar.rows * bar.rowHeight + 9 : 0
-    readonly property bool asking: bar.asking && bar.rows === 0
-    // What is above or below the box: the list, or the line that asks.
-    readonly property int extraHeight: bar.rows > 0 ? listHeight : asking ? bar.askHeight : 0
+    readonly property bool asking: bar.asking && bar.rows === 0 && groupStripHeight === 0
+    // What is above or below the box: the list (and optional group pills), or the line that asks.
+    readonly property int extraHeight: (listHeight + groupStripHeight) > 0 ? listHeight + groupStripHeight : asking ? bar.askHeight : 0
     readonly property bool typed: bar.query.trim().length > 0
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
     readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
@@ -749,12 +750,33 @@ Window {
     }
 
     Hook { // between the box and the list (the style's seam)
-        visible: window.bar.rows > 0 || window.asking
+        visible: window.bar.rows > 0 || window.groupStripHeight > 0 || window.asking
         y: window.bar.listAbove ? window.extraHeight - height : window.bar.barHeight
         width: window.width
         height: Theme.edge(window.dpr)
         part: Theme.separator
         dpr: window.dpr
+    }
+
+    Item { // compact group pills while in Favorites quick view (only when grouped favorites exist)
+        id: dialogGroupBar
+        objectName: "dialogFavoriteGroupBar"
+        visible: window.groupStripHeight > 0
+        y: window.bar.listAbove ? 0 : window.bar.barHeight + 1
+        width: window.width
+        height: window.groupStripHeight
+
+        FavoriteGroupStrip {
+            objectName: "dialogFavoriteGroupStrip"
+            x: 12
+            y: 2
+            width: Math.max(0, parent.width - 24)
+            height: Math.max(0, parent.height - 4)
+            groups: window.bar.favoriteGroups
+            current: window.bar.favoriteGroup
+            dpr: window.dpr
+            onSelected: (groupId) => window.bar.favoriteGroup = groupId
+        }
     }
 
     Item { // asks once: go by itself as a dialog opens, as the user comes back to it, or not
@@ -836,7 +858,7 @@ Window {
         id: list
         objectName: "dialogResults"
         visible: window.bar.rows > 0
-        y: window.bar.listAbove ? 0 : window.bar.barHeight + 1
+        y: window.bar.listAbove ? window.groupStripHeight : window.bar.barHeight + 1 + window.groupStripHeight
         width: window.width
         height: Math.max(0, window.listHeight - 1)
         topMargin: 4

@@ -604,6 +604,8 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return r->favorite;
     case FavoriteKeywordRole:
         return r->favoriteKeyword;
+    case FavoriteGroupRole:
+        return r->favoriteGroup;
     case MissingRole:
         return r->missing;
     case OpenedRole:
@@ -708,6 +710,7 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {WindowResultRole, "windowResult"},
         {FavoriteRole, "favorite"},
         {FavoriteKeywordRole, "favoriteKeyword"},
+        {FavoriteGroupRole, "favoriteGroup"},
         {MissingRole, "missing"},
         {EmptyRole, "empty"},
         {OpenedRole, "opened"},

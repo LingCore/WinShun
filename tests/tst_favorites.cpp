@@ -517,7 +517,7 @@ private slots:
         QVERIFY(!newer);
         QVERIFY(!readFavoritesFile("{\"format\": \"something\", \"version\": 1, \"favorites\": []}", &newer));
         QVERIFY(!newer);
-        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 7, \"favorites\": []}", &newer));
+        QVERIFY(!readFavoritesFile("{\"format\": \"winshun-favorites\", \"version\": 8, \"favorites\": []}", &newer));
         QVERIFY(newer);
     }
 
@@ -868,7 +868,7 @@ private slots:
     {
         QTemporaryDir dir;
         const QString path = dir.filePath(u"favorites.json"_s);
-        const QByteArray newer = "{\"format\": \"winshun-favorites\", \"version\": 7, \"favorites\": [], \"groups\": []}";
+        const QByteArray newer = "{\"format\": \"winshun-favorites\", \"version\": 8, \"favorites\": [], \"groups\": []}";
         QVERIFY(writeAll(path, newer));
         Favorites store(path);
         store.load();
@@ -1163,6 +1163,184 @@ private slots:
         QCOMPARE(standalone.target, exe);
         QVERIFY(standalone.elevatable);
         QCOMPARE(standalone.name, u"终端工具"_s);
+    }
+
+    // Single-level favorite groups: version 7 only when groups exist, safe
+    // cleanup on corrupt/unknown group ids, group CRUD without deleting items,
+    // import merge semantics, and SearchEngine empty-query filtering + group
+    // name search.
+    void favoriteGroupsRoundTripAndStore()
+    {
+        // Without groups: file stays version 1 and omits "groups".
+        const Favorite plain = folder(u"D:\\日常"_s, u"日常"_s);
+        const QByteArray plainJson = writeFavoritesFile({plain});
+        QVERIFY(plainJson.contains("\"version\": 1"));
+        QVERIFY(!plainJson.contains("\"groups\""));
+
+        // With groups: version 7 round-trips cleanly.
+        const FavoriteGroupList groups {{u"g_work"_s, u"工作"_s}, {u"g_tools"_s, u"常用工具"_s}};
+        Favorite inWork = folder(u"D:\\项目A"_s, u"项目A"_s, u"xma"_s);
+        inWork.group = u"g_work"_s;
+        Favorite inTools = {Favorite::Kind::File, u"D:\\notes.txt"_s, u"笔记"_s, {}};
+        inTools.group = u"g_tools"_s;
+        Favorite dangling = folder(u"D:\\孤立"_s, u"孤立"_s);
+        dangling.group = u"g_missing"_s;
+        const QByteArray groupedJson = writeFavoritesFile({plain, inWork, inTools, dangling}, {}, groups);
+        QVERIFY(groupedJson.contains("\"version\": 7"));
+        QVERIFY(groupedJson.contains("\"groups\""));
+        bool newer = true;
+        const auto read = readFavoritesFile(groupedJson, &newer);
+        QVERIFY(read);
+        QVERIFY(!newer);
+        QCOMPARE(read->groups, groups);
+        QCOMPARE(read->favorites.size(), 4);
+        QCOMPARE(read->favorites[0].group, QString());
+        QCOMPARE(read->favorites[1].group, u"g_work"_s);
+        QCOMPARE(read->favorites[2].group, u"g_tools"_s);
+        QCOMPARE(read->favorites[3].group, QString()); // unknown group dropped on write/read
+
+        // Corrupt JSON with duplicate group names/ids and dangling item reference is cleaned safely.
+        const QByteArray dirty = QByteArray("{'format':'winshun-favorites','version':7,"
+                                            "'groups':[{'id':'g1','name':'工作'},{'id':'g2','name':'工作'},"
+                                            "{'id':'g1','name':'工具'},{'id':'__ungrouped__','name':'保留'},{'id':'g3','name':''}],"
+                                            "'favorites':[{'kind':'folder','path':'D:||a','name':'a','group':'g1'},"
+                                            "{'kind':'folder','path':'D:||b','name':'b','group':'g2'}]}")
+                                     .replace('\'', '"')
+                                     .replace('|', '\\');
+        const auto cleaned = readFavoritesFile(dirty);
+        QVERIFY(cleaned);
+        QCOMPARE(cleaned->groups.size(), 1);
+        QCOMPARE(cleaned->groups.first().id, u"g1"_s);
+        QCOMPARE(cleaned->favorites[0].group, u"g1"_s);
+        QCOMPARE(cleaned->favorites[1].group, QString());
+
+        // Store CRUD: create, reject duplicates/invalid, rename, move, assign, delete without losing items.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(u"favorites.json"_s);
+        Favorites store(filePath);
+        store.load();
+        const QString workId = store.addGroup(u"工作"_s);
+        const QString devId = store.addGroup(u"开发"_s);
+        QVERIFY(!workId.isEmpty() && !devId.isEmpty() && workId != devId);
+        QVERIFY(store.addGroup(u"工作"_s).isEmpty()); // duplicate
+        QVERIFY(store.addGroup(u"   "_s).isEmpty()); // blank
+        QVERIFY(store.addGroup(QString(kMaxFavoriteGroupName + 1, u'a')).isEmpty()); // too long
+        QVERIFY(store.renameGroup(devId, u"研发"_s));
+        QCOMPARE(store.groupName(devId), u"研发"_s);
+        QVERIFY(!store.renameGroup(devId, u"工作"_s)); // duplicate name
+        QVERIFY(store.moveGroup(1, 0));
+        QCOMPARE(store.groups()[0].id, devId);
+        QCOMPARE(store.groups()[1].id, workId);
+
+        Favorite a = folder(u"D:\\alpha"_s, u"Alpha"_s);
+        a.group = workId;
+        Favorite b = folder(u"D:\\beta"_s, u"Beta"_s);
+        b.group = devId;
+        Favorite c = folder(u"D:\\gamma"_s, u"Gamma"_s);
+        QVERIFY(store.add(a));
+        QVERIFY(store.add(b));
+        QVERIFY(store.add(c));
+        QVERIFY(store.setItemGroup(c.path, workId));
+        QVERIFY(!store.setItemGroup(c.path, u"no-such-group"_s));
+        QCOMPARE(store.items()[2].group, workId);
+
+        // Reload persists groups and item assignments.
+        {
+            Favorites reloaded(filePath);
+            reloaded.load();
+            QCOMPARE(reloaded.groups(), store.groups());
+            QCOMPARE(reloaded.items(), store.items());
+        }
+
+        // Deleting a group preserves all favorites and moves its items back to ungrouped.
+        QVERIFY(store.removeGroup(workId));
+        QCOMPARE(store.groups().size(), 1);
+        QCOMPARE(store.items().size(), 3);
+        QCOMPARE(store.items()[0].group, QString());
+        QCOMPARE(store.items()[1].group, devId);
+        QCOMPARE(store.items()[2].group, QString());
+    }
+
+    void favoriteGroupsMergeAndSearch()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString workDir = QDir::toNativeSeparators(dir.filePath(u"项目资料"_s));
+        const QString lifeDir = QDir::toNativeSeparators(dir.filePath(u"个人照片"_s));
+        const QString plainDir = QDir::toNativeSeparators(dir.filePath(u"临时目录"_s));
+        QVERIFY(QDir().mkpath(workDir) && QDir().mkpath(lifeDir) && QDir().mkpath(plainDir));
+
+        Favorites store(dir.filePath(u"favorites.json"_s));
+        const QString localWork = store.addGroup(u"工作"_s);
+        QVERIFY(!localWork.isEmpty());
+        Favorite existingPlain = folder(plainDir, u"临时目录"_s);
+        Favorite existingGrouped = folder(workDir, u"项目资料"_s);
+        existingGrouped.group = localWork;
+        QVERIFY(store.add(existingPlain));
+        QVERIFY(store.add(existingGrouped));
+
+        // Import carries a same-name group ("工作" under another id) and a new group ("生活").
+        const FavoriteGroupList importedGroups {{u"ext_work"_s, u"工作"_s}, {u"ext_life"_s, u"生活"_s}};
+        Favorite impPlain = folder(plainDir, u"临时目录"_s);
+        impPlain.group = u"ext_work"_s; // completes ungrouped local item
+        Favorite impExisting = folder(workDir, u"项目资料"_s);
+        impExisting.group = u"ext_life"_s; // must NOT overwrite local item's existing group
+        Favorite impNew = folder(lifeDir, u"个人照片"_s);
+        impNew.group = u"ext_life"_s;
+        const auto merged = store.merge({impPlain, impExisting, impNew}, importedGroups);
+        QCOMPARE(merged.added, 1);
+        QCOMPARE(merged.completed, 1);
+        QCOMPARE(store.groups().size(), 2);
+        QCOMPARE(store.items()[0].group, localWork); // completed with local "工作" id
+        QCOMPARE(store.items()[1].group, localWork); // preserved
+        const QString localLife = store.groups()[1].id;
+        QCOMPARE(store.items()[2].group, localLife);
+
+        // Make one item ungrouped again for empty-query filter tests.
+        QVERIFY(store.setItemGroup(plainDir, {}));
+
+        IndexService service(dir.filePath(u"index"_s), {});
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto query = [&](const QString& text, const QString& groupFilter) {
+            SearchEngine::Request req;
+            req.text = text;
+            req.favorites = store.items();
+            req.favoriteGroups = store.groups();
+            req.favoriteGroupFilter = groupFilter;
+            spy.clear();
+            engine.submit(req);
+            return spy.wait(5000) ? spy.first().at(1).value<SearchResults>() : SearchResults {};
+        };
+
+        // Empty query respects group filter: all, specific group, ungrouped.
+        const SearchResults all = query({}, {});
+        QCOMPARE(all.size(), 3);
+        const SearchResults workOnly = query({}, localWork);
+        QCOMPARE(workOnly.size(), 1);
+        QCOMPARE(workOnly.first().path, workDir);
+        QCOMPARE(workOnly.first().favoriteGroup, u"工作"_s);
+        const SearchResults ungroupedOnly = query({}, kUngroupedFavoriteFilter.toString());
+        QCOMPARE(ungroupedOnly.size(), 1);
+        QCOMPARE(ungroupedOnly.first().path, plainDir);
+        QCOMPARE(ungroupedOnly.first().favoriteGroup, QString());
+
+        // Typing always ignores the active group filter and finds items in other groups.
+        const SearchResults typedOther = query(u"个人照片"_s, localWork);
+        QVERIFY(std::ranges::any_of(typedOther, [&](const SearchResult& r) {
+            return r.path == lifeDir && r.favoriteGroup == u"生活"_s;
+        }));
+
+        // Typing a group's name (Chinese or pinyin initials) surfaces its favorites.
+        const SearchResults byGroupName = query(u"工作"_s, localLife);
+        QVERIFY(std::ranges::any_of(byGroupName, [&](const SearchResult& r) {
+            return r.path == workDir && r.favoriteGroup == u"工作"_s;
+        }));
+        const SearchResults byGroupPinyin = query(u"sh"_s, localWork);
+        QVERIFY(std::ranges::any_of(byGroupPinyin, [&](const SearchResult& r) {
+            return r.path == lifeDir && r.favoriteGroup == u"生活"_s;
+        }));
     }
 };
 

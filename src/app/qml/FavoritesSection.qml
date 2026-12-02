@@ -27,13 +27,28 @@ SettingsSection {
     property bool addingCommand: false
     property bool addingKeys: false // a shortcut: keys pressed by its keyword
     property bool addingSystemLocation: false
+    property bool addingGroup: false
+    property string newGroupError
+    property bool renamingGroup: false
+    property string renameGroupError
     // A shortcut's keys being recorded (FavoriteForm): the settings window
     // takes the keyboard's keys, Win+… too (SettingsEditor.recordingHotkey).
     readonly property bool recordingKeys: Window.activeFocusItem?.objectName === "favoriteKeysRecorder"
-    // While a row is dragged by its grip: from where, to where it would go.
+    // While a row is dragged by its grip: from where, to where it would go (in visibleItems).
     property int dragFrom: -1
     property int dragTo: -1
     readonly property int rowHeight: 58
+    readonly property int selectedGroupIndex: {
+        const id = favorites ? favorites.selectedGroup : ""
+        if (id.length === 0 || id === favorites.ungroupedKey)
+            return -1
+        for (let i = 0; i < favorites.groups.length; ++i) {
+            if (favorites.groups[i].id === id)
+                return i
+        }
+        return -1
+    }
+    readonly property var selectedGroupObj: selectedGroupIndex >= 0 ? favorites.groups[selectedGroupIndex] : null
 
     // The page opened for a favorite (a row's 编辑收藏 in the launcher): its form open.
     function edit(path) {
@@ -42,7 +57,17 @@ SettingsSection {
         addingCommand = false
         addingKeys = false
         addingSystemLocation = false
-        editing = favorites.indexOf(path)
+        addingGroup = false
+        renamingGroup = false
+        const storeIdx = favorites.indexOf(path)
+        if (storeIdx >= 0 && favorites.selectedGroup.length > 0) {
+            const item = favorites.items[storeIdx]
+            const sel = favorites.selectedGroup
+            const matches = sel === favorites.ungroupedKey ? item.group.length === 0 : item.group === sel
+            if (!matches)
+                favorites.selectedGroup = ""
+        }
+        editing = storeIdx
     }
 
     // A column header over the list (GitHub #397), as Explorer's: its name,
@@ -106,7 +131,81 @@ SettingsSection {
         }
     }
 
-    note: qsTr("什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令和系统位置，也可以把文件或文件夹拖到这里。")
+    component GroupPill: Item {
+        id: pill
+
+        required property string label
+        required property int count
+        required property bool active
+        property bool isAll: false
+        signal activated()
+
+        readonly property real lead: surface.out("leadingInset", 0) > 0 ? surface.out("leadingInset", 0) : 10
+        implicitWidth: Theme.snapUp(lead + pillRow.implicitWidth + 10, section.dpr)
+        implicitHeight: 28
+        activeFocusOnTab: true
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: qsTr("%1，%2 项").arg(label).arg(count)
+        Accessible.checked: active
+        Accessible.onPressAction: activated()
+        Keys.onSpacePressed: activated()
+        Keys.onReturnPressed: activated()
+        Keys.onEnterPressed: activated()
+
+        Hook {
+            id: surface
+            anchors.fill: parent
+            part: Theme.chipSurface
+            checked: pill.active
+            hovered: pillArea.containsMouse
+            pressed: pillArea.pressed
+            isAll: pill.isAll
+            role: "group"
+            dpr: section.dpr
+        }
+        Row {
+            id: pillRow
+            x: pill.lead
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: surface.out("contentOffsetY", 0)
+            spacing: 5
+
+            Text {
+                id: pillLabel
+                text: pill.label
+                textFormat: Text.PlainText
+                color: surface.out("foreground", pill.active && !pill.isAll ? Theme.accentText
+                                                : pill.active || pillArea.containsMouse ? Theme.text : Theme.subtext)
+                font.pixelSize: Theme.fontCaption
+                font.weight: surface.out("fontWeight", pill.active ? Theme.fontStrong : Font.Normal)
+            }
+            Text {
+                text: pill.count
+                textFormat: Text.PlainText
+                color: pill.active ? pillLabel.color : Theme.faint
+                opacity: pill.active ? 0.8 : 1
+                font.pixelSize: Theme.fontCaption
+            }
+        }
+        Rectangle {
+            visible: pill.activeFocus
+            anchors.fill: parent
+            anchors.margins: -2
+            radius: Theme.chipRadius + 2
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.text
+        }
+        MouseArea {
+            id: pillArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: pill.activated()
+        }
+    }
+
+    note: qsTr("什么都不输入时，收藏排在最前（可切换为图标平铺）；只输入关键词再按 Enter 就打开。支持应用、文件、文件夹、命令、系统位置和单层分组，也可以把文件或文件夹拖到这里。")
 
     onVisibleChanged: if (!visible) {
         editing = -1
@@ -114,8 +213,20 @@ SettingsSection {
         addingCommand = false
         addingKeys = false
         addingSystemLocation = false
+        addingGroup = false
+        newGroupError = ""
+        renamingGroup = false
+        renameGroupError = ""
         draft = null
         favorites.clearMessage()
+    }
+
+    Connections {
+        target: section.favorites
+        function onSelectedGroupChanged() {
+            section.renamingGroup = false
+            section.renameGroupError = ""
+        }
     }
 
     // The drop pie (DropPie): the key under Esc, with files held or dragged,
@@ -187,15 +298,19 @@ SettingsSection {
         id: listRow
 
         title: qsTr("收藏")
-        keywords: qsTr("收藏;常用;书签;固定;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;icon;shortcut;keys").split(";")
+        keywords: qsTr("收藏;常用;书签;固定;分组;分类;关键词;自定义命令;命令;参数;命令图标;自定义图标;快捷键;组合键;按键;command;favorites;bookmark;pin;group;category;icon;shortcut;keys").split(";")
         values: {
             const words = []
+            for (const g of section.favorites.groups)
+                words.push(g.name)
             for (const f of section.favorites.items)
                 words.push(f.name, f.keyword, f.shownPath)
             return words
         }
         description: section.favorites.items.length > 0
-                     ? qsTr("%n 项，拖动把手或点列头排序", "", section.favorites.items.length)
+                     ? (section.favorites.groups.length > 0
+                        ? qsTr("%1 项，%2 个分组，拖动把手或点列头排序").arg(section.favorites.items.length).arg(section.favorites.groups.length)
+                        : qsTr("%n 项，拖动把手或点列头排序", "", section.favorites.items.length))
                      : qsTr("还没有收藏")
 
         FlatButton {
@@ -240,6 +355,7 @@ SettingsSection {
                     section.addingCommand = false
                     section.addingKeys = false
                     section.addingSystemLocation = false
+                    section.addingGroup = false
                     section.addingApps = !section.addingApps
                 }
             }
@@ -253,6 +369,7 @@ SettingsSection {
                     section.addingApps = false
                     section.addingKeys = false
                     section.addingSystemLocation = false
+                    section.addingGroup = false
                     section.addingCommand = !section.addingCommand
                 }
             }
@@ -267,6 +384,7 @@ SettingsSection {
                     section.addingApps = false
                     section.addingCommand = false
                     section.addingSystemLocation = false
+                    section.addingGroup = false
                     section.addingKeys = !section.addingKeys
                 }
             }
@@ -282,7 +400,116 @@ SettingsSection {
                     section.addingApps = false
                     section.addingCommand = false
                     section.addingKeys = false
+                    section.addingGroup = false
                     section.addingSystemLocation = !section.addingSystemLocation
+                }
+            }
+            FlatButton {
+                objectName: "addFavoriteGroup"
+                dpr: section.dpr
+                text: qsTr("新建分组")
+                glyph: "ph:folder-plus"
+                enabled: section.favorites.groups.length < section.favorites.maxGroups
+                onClicked: {
+                    section.editing = -1
+                    section.draft = null
+                    section.addingApps = false
+                    section.addingCommand = false
+                    section.addingKeys = false
+                    section.addingSystemLocation = false
+                    section.newGroupError = ""
+                    section.addingGroup = !section.addingGroup
+                }
+            }
+        }, Loader {
+            id: newGroupLoader
+            objectName: "favoriteNewGroupLoader"
+            active: section.addingGroup
+            visible: active
+            width: parent.width
+            sourceComponent: Item {
+                width: newGroupLoader.width
+                implicitHeight: newGroupBox.implicitHeight + 8
+
+                Rectangle {
+                    id: newGroupBox
+                    width: parent.width
+                    implicitHeight: newGroupCol.implicitHeight + 24
+                    radius: Theme.controlRadius
+                    color: Theme.navHover
+                    border.width: Theme.edge(section.dpr)
+                    border.color: Theme.cardBorder
+
+                    Column {
+                        id: newGroupCol
+                        x: 12
+                        y: 12
+                        width: parent.width - 24
+                        spacing: 8
+
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                id: createGroupInput
+                                objectName: "favoriteNewGroupInput"
+                                dpr: section.dpr
+                                width: Math.min(260, parent.width - createBtn.width - cancelCreateBtn.width - 16)
+                                placeholder: qsTr("分组名称，如：工作、常用工具")
+                                Component.onCompleted: Qt.callLater(() => takeFocus())
+                                onTextChanged: section.newGroupError = ""
+                                onAccepted: createBtn.clicked()
+                                Keys.onEscapePressed: (event) => {
+                                    section.addingGroup = false
+                                    section.newGroupError = ""
+                                    event.accepted = true
+                                }
+                            }
+                            FlatButton {
+                                id: createBtn
+                                objectName: "favoriteNewGroupConfirm"
+                                dpr: section.dpr
+                                highlighted: true
+                                text: qsTr("创建")
+                                onClicked: {
+                                    const err = section.favorites.createGroup(createGroupInput.text, true)
+                                    if (err.length > 0) {
+                                        section.newGroupError = err
+                                    } else {
+                                        section.newGroupError = ""
+                                        section.addingGroup = false
+                                    }
+                                }
+                            }
+                            FlatButton {
+                                id: cancelCreateBtn
+                                dpr: section.dpr
+                                flat: true
+                                text: qsTr("取消")
+                                onClicked: {
+                                    section.newGroupError = ""
+                                    section.addingGroup = false
+                                }
+                            }
+                        }
+                        Text {
+                            visible: section.newGroupError.length > 0
+                            width: parent.width
+                            text: section.newGroupError
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                        Text {
+                            width: parent.width
+                            text: qsTr("单层轻分组：删除分组时里面的收藏会回到未分组，不会丢失；在搜索框打字始终搜全部收藏")
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    }
                 }
             }
         }, Loader {
@@ -556,7 +783,7 @@ SettingsSection {
             border.color: Theme.cardBorder
 
             Text {
-                visible: section.favorites.items.length === 0
+                visible: section.favorites.items.length === 0 && section.favorites.groups.length === 0
                 anchors.centerIn: parent
                 width: parent.width - 32
                 horizontalAlignment: Text.AlignHCenter
@@ -570,9 +797,244 @@ SettingsSection {
                 id: favoriteList
                 width: parent.width
 
+                Item { // group tabs and selected group actions (hidden until at least one group exists)
+                    id: groupBar
+                    objectName: "favoriteGroupBar"
+                    visible: section.favorites.groups.length > 0
+                    width: favoriteList.width
+                    height: visible ? groupBarCol.implicitHeight : 0
+
+                    Column {
+                        id: groupBarCol
+                        width: parent.width
+
+                        Flow {
+                            id: groupPillsFlow
+                            x: 10
+                            width: parent.width - 20
+                            topPadding: 8
+                            bottomPadding: 8
+                            spacing: 6
+
+                            GroupPill {
+                                objectName: "favoriteGroupTab-all"
+                                label: qsTr("全部")
+                                count: section.favorites.items.length
+                                active: section.favorites.selectedGroup.length === 0
+                                isAll: true
+                                onActivated: {
+                                    section.editing = -1
+                                    section.draft = null
+                                    section.favorites.selectedGroup = ""
+                                }
+                            }
+                            Repeater {
+                                model: section.favorites.groups
+
+                                delegate: GroupPill {
+                                    required property int index
+                                    required property var modelData
+                                    objectName: "favoriteGroupTab-" + modelData.id
+                                    label: modelData.name
+                                    count: modelData.count
+                                    active: section.favorites.selectedGroup === modelData.id
+                                    onActivated: {
+                                        section.editing = -1
+                                        section.draft = null
+                                        section.favorites.selectedGroup = modelData.id
+                                    }
+                                }
+                            }
+                            GroupPill {
+                                objectName: "favoriteGroupTab-ungrouped"
+                                visible: section.favorites.ungroupedCount > 0
+                                label: qsTr("未分组")
+                                count: section.favorites.ungroupedCount
+                                active: section.favorites.selectedGroup === section.favorites.ungroupedKey
+                                onActivated: {
+                                    section.editing = -1
+                                    section.draft = null
+                                    section.favorites.selectedGroup = section.favorites.ungroupedKey
+                                }
+                            }
+                        }
+
+                        Item { // selected custom group management bar
+                            id: groupManageRow
+                            objectName: "favoriteGroupManageRow"
+                            visible: section.selectedGroupObj !== null
+                            width: parent.width
+                            height: visible ? Math.max(36, renameCol.implicitHeight + 12) : 0
+
+                            Rectangle {
+                                anchors.top: parent.top
+                                x: 12
+                                width: parent.width - 24
+                                height: Theme.edge(section.dpr)
+                                color: Theme.divider
+                            }
+
+                            Column {
+                                id: renameCol
+                                x: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: section.renamingGroup ? parent.width - 24 : Math.max(0, parent.width - groupActionButtons.width - 28)
+                                spacing: 4
+
+                                Text {
+                                    visible: !section.renamingGroup
+                                    width: parent.width
+                                    text: section.selectedGroupObj
+                                          ? qsTr("添加或拖入的收藏将自动归入“%1”").arg(section.selectedGroupObj.name)
+                                          : ""
+                                    textFormat: Text.PlainText
+                                    color: Theme.subtext
+                                    font.pixelSize: Theme.fontCaption
+                                    elide: Text.ElideRight
+                                }
+                                Row {
+                                    visible: section.renamingGroup
+                                    spacing: 6
+
+                                    InputBox {
+                                        id: renameGroupInput
+                                        objectName: "favoriteRenameGroupInput"
+                                        dpr: section.dpr
+                                        width: Math.min(240, Math.max(120, renameCol.width - saveRenameBtn.width - cancelRenameBtn.width - 12))
+                                        placeholder: qsTr("分组名称")
+                                        onTextChanged: section.renameGroupError = ""
+                                        onAccepted: saveRenameBtn.clicked()
+                                        Keys.onEscapePressed: (event) => {
+                                            section.renamingGroup = false
+                                            section.renameGroupError = ""
+                                            event.accepted = true
+                                        }
+                                    }
+                                    FlatButton {
+                                        id: saveRenameBtn
+                                        objectName: "favoriteRenameGroupConfirm"
+                                        dpr: section.dpr
+                                        highlighted: true
+                                        text: qsTr("保存")
+                                        onClicked: {
+                                            if (!section.selectedGroupObj)
+                                                return
+                                            const err = section.favorites.renameGroup(section.selectedGroupObj.id, renameGroupInput.text)
+                                            if (err.length > 0) {
+                                                section.renameGroupError = err
+                                            } else {
+                                                section.renameGroupError = ""
+                                                section.renamingGroup = false
+                                            }
+                                        }
+                                    }
+                                    FlatButton {
+                                        id: cancelRenameBtn
+                                        dpr: section.dpr
+                                        flat: true
+                                        text: qsTr("取消")
+                                        onClicked: {
+                                            section.renamingGroup = false
+                                            section.renameGroupError = ""
+                                        }
+                                    }
+                                }
+                                Text {
+                                    visible: section.renamingGroup && section.renameGroupError.length > 0
+                                    width: parent.width
+                                    text: section.renameGroupError
+                                    textFormat: Text.PlainText
+                                    color: Theme.danger
+                                    font.pixelSize: Theme.fontCaption
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
+                            Row {
+                                id: groupActionButtons
+                                visible: !section.renamingGroup
+                                anchors.right: parent.right
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+
+                                FlatButton {
+                                    id: moveLeftBtn
+                                    objectName: "favoriteGroupMoveLeft"
+                                    dpr: section.dpr
+                                    implicitHeight: 28
+                                    flat: true
+                                    glyph: "ph:arrow-left"
+                                    enabled: section.selectedGroupIndex > 0
+                                    Accessible.name: qsTr("前移分组")
+                                    onClicked: section.favorites.moveGroup(section.selectedGroupIndex, section.selectedGroupIndex - 1)
+                                    HoverHandler { id: leftHover }
+                                    HoverTip { target: leftHover.hovered ? moveLeftBtn : null; dpr: section.dpr; text: qsTr("前移分组") }
+                                }
+                                FlatButton {
+                                    id: moveRightBtn
+                                    objectName: "favoriteGroupMoveRight"
+                                    dpr: section.dpr
+                                    implicitHeight: 28
+                                    flat: true
+                                    glyph: "ph:arrow-right"
+                                    enabled: section.selectedGroupIndex >= 0 && section.selectedGroupIndex < section.favorites.groups.length - 1
+                                    Accessible.name: qsTr("后移分组")
+                                    onClicked: section.favorites.moveGroup(section.selectedGroupIndex, section.selectedGroupIndex + 1)
+                                    HoverHandler { id: rightHover }
+                                    HoverTip { target: rightHover.hovered ? moveRightBtn : null; dpr: section.dpr; text: qsTr("后移分组") }
+                                }
+                                FlatButton {
+                                    objectName: "favoriteGroupRename"
+                                    dpr: section.dpr
+                                    implicitHeight: 28
+                                    flat: true
+                                    glyph: "ph:pencil-simple"
+                                    text: qsTr("重命名")
+                                    onClicked: {
+                                        if (!section.selectedGroupObj)
+                                            return
+                                        section.renameGroupError = ""
+                                        section.renamingGroup = true
+                                        renameGroupInput.text = section.selectedGroupObj.name
+                                        Qt.callLater(() => renameGroupInput.takeFocus())
+                                    }
+                                }
+                                FlatButton {
+                                    id: deleteGroupBtn
+                                    objectName: "favoriteGroupDelete"
+                                    dpr: section.dpr
+                                    implicitHeight: 28
+                                    flat: true
+                                    glyph: "ph:trash"
+                                    text: qsTr("删除分组")
+                                    onClicked: {
+                                        if (section.selectedGroupObj)
+                                            section.favorites.removeGroup(section.selectedGroupObj.id)
+                                    }
+                                    HoverHandler { id: delGroupHover }
+                                    HoverTip {
+                                        target: delGroupHover.hovered ? deleteGroupBtn : null
+                                        dpr: section.dpr
+                                        maxWidth: 280
+                                        text: qsTr("仅删除这个分组，里面的收藏会保留在未分组中")
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            x: 12
+                            width: parent.width - 24
+                            height: Theme.edge(section.dpr)
+                            color: Theme.divider
+                        }
+                    }
+                }
+
                 Item { // the column headers, and 恢复默认 while an order from before is kept
                     id: sortHeader
-                    visible: section.favorites.items.length > 1
+                    visible: section.favorites.visibleItems.length > 1 || (section.favorites.visibleItems.length > 0 && section.favorites.canRestoreOrder)
                     width: favoriteList.width
                     height: visible ? 36 : 0
 
@@ -618,15 +1080,35 @@ SettingsSection {
                     }
                 }
 
+                Item {
+                    visible: section.favorites.visibleItems.length === 0 && section.favorites.groups.length > 0
+                    width: favoriteList.width
+                    height: visible ? Math.max(56, emptyGroupHint.implicitHeight + 24) : 0
+
+                    Text {
+                        id: emptyGroupHint
+                        anchors.centerIn: parent
+                        width: parent.width - 32
+                        horizontalAlignment: Text.AlignHCenter
+                        text: section.selectedGroupObj
+                              ? qsTr("“%1”分组里还没有收藏。点上方按钮添加或拖入文件会自动归入此分组，也可在“全部”中编辑已有收藏并选择分组").arg(section.selectedGroupObj.name)
+                              : qsTr("在搜索结果上右键“加入收藏夹”，或点“添加应用”“添加文件夹”，或把文件、文件夹拖到这里")
+                        color: Theme.faint
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 Repeater {
-                    model: section.favorites.items
+                    model: section.favorites.visibleItems
 
                     delegate: Item {
                         id: favRow
 
                         required property int index
                         required property var modelData
-                        readonly property bool editing: section.editing === index
+                        readonly property int storeIndex: modelData.storeIndex
+                        readonly property bool editing: section.editing === storeIndex
                         readonly property bool dragged: section.dragFrom === index
                         // Making way for the row dragged: a row's height up or down.
                         readonly property real shift: {
@@ -693,7 +1175,7 @@ SettingsSection {
                                 id: dragger
                                 target: null
                                 xAxis.enabled: false
-                                enabled: section.editing < 0 && section.favorites.items.length > 1
+                                enabled: section.editing < 0 && section.favorites.visibleItems.length > 1
                                 onActiveChanged: {
                                     if (active) {
                                         section.dragFrom = favRow.index
@@ -704,14 +1186,15 @@ SettingsSection {
                                     const to = section.dragTo
                                     section.dragFrom = -1
                                     section.dragTo = -1
-                                    if (from >= 0 && to >= 0 && to !== from)
-                                        section.favorites.move(from, to)
+                                    const vis = section.favorites.visibleItems
+                                    if (from >= 0 && to >= 0 && to !== from && from < vis.length && to < vis.length)
+                                        section.favorites.move(vis[from].storeIndex, vis[to].storeIndex)
                                 }
                                 onActiveTranslationChanged: {
                                     if (!active)
                                         return
                                     const steps = Math.round(activeTranslation.y / section.rowHeight)
-                                    section.dragTo = Math.max(0, Math.min(section.favorites.items.length - 1, favRow.index + steps))
+                                    section.dragTo = Math.max(0, Math.min(section.favorites.visibleItems.length - 1, favRow.index + steps))
                                 }
                             }
                         }
@@ -767,13 +1250,22 @@ SettingsSection {
                                 font.pixelSize: Theme.fontCaption
                             }
                         }
+                        Tag { // shown in 全部 when the favorite belongs to a group
+                            id: groupTag
+                            visible: !favRow.editing && section.favorites.selectedGroup.length === 0 && favRow.modelData.groupName.length > 0
+                            anchors.right: keycap.visible ? keycap.left : favButtons.left
+                            anchors.rightMargin: keycap.visible ? 8 : 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: favRow.modelData.groupName
+                            dpr: section.dpr
+                        }
                         Column {
                             visible: !favRow.editing
                             opacity: favRow.modelData.missing ? 0.6 : 1
                             anchors.left: favIcon.right
                             anchors.leftMargin: 10
-                            anchors.right: keycap.visible ? keycap.left : favButtons.left
-                            anchors.rightMargin: keycap.visible ? 12 : 8
+                            anchors.right: groupTag.visible ? groupTag.left : keycap.visible ? keycap.left : favButtons.left
+                            anchors.rightMargin: groupTag.visible || keycap.visible ? 12 : 8
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
@@ -830,7 +1322,7 @@ SettingsSection {
                                 implicitHeight: 32
                                 flat: true
                                 text: qsTr("重新选择")
-                                onClicked: section.favorites.repick(favRow.index)
+                                onClicked: section.favorites.repick(favRow.storeIndex)
                             }
                             FlatButton {
                                 dpr: section.dpr
@@ -839,7 +1331,7 @@ SettingsSection {
                                 implicitHeight: 32
                                 flat: true
                                 text: qsTr("打开")
-                                onClicked: section.favorites.open(favRow.index)
+                                onClicked: section.favorites.open(favRow.storeIndex)
                             }
                             FlatButton {
                                 dpr: section.dpr
@@ -851,8 +1343,9 @@ SettingsSection {
                                     section.addingCommand = false
                                     section.addingKeys = false
                                     section.addingSystemLocation = false
+                                    section.addingGroup = false
                                     section.draft = null
-                                    section.editing = favRow.index
+                                    section.editing = favRow.storeIndex
                                 }
                             }
                             FlatButton {
@@ -861,7 +1354,7 @@ SettingsSection {
                                 flat: true
                                 text: qsTr("移除")
                                 onClicked: {
-                                    const removed = favRow.index
+                                    const removed = favRow.storeIndex
                                     if (section.editing === removed)
                                         section.editing = -1
                                     else if (section.editing > removed)
@@ -878,23 +1371,25 @@ SettingsSection {
                             sourceComponent: FavoriteForm {
                                 dpr: section.dpr
                                 favorites: section.favorites
-                                index: favRow.index
-                                favorite: favRow.modelData
+                                index: favRow.storeIndex
                                 count: section.favorites.items.length
+                                prevTarget: favRow.index > 0 ? section.favorites.visibleItems[favRow.index - 1].storeIndex : -1
+                                nextTarget: favRow.index + 1 < section.favorites.visibleItems.length ? section.favorites.visibleItems[favRow.index + 1].storeIndex : -1
+                                favorite: favRow.modelData
                                 dropPie: section.editor.dropPie
                                 draft: section.draft && section.draft.path === favRow.modelData.path ? section.draft : null
                                 onFinished: {
                                     section.draft = null
                                     section.editing = -1
                                 }
-                                onEdited: (name, keyword, commandLine, directory, icon, silent, administrator, searchFiles, fileMenu, keys) => section.draft = {
+                                onEdited: (name, keyword, commandLine, directory, icon, silent, administrator, searchFiles, fileMenu, keys, groupId) => section.draft = {
                                     path: favRow.modelData.path, name: name, keyword: keyword,
                                     commandLine: commandLine, directory: directory, icon: icon,
                                     silent: silent, administrator: administrator, searchFiles: searchFiles, fileMenu: fileMenu,
-                                    keys: keys
+                                    keys: keys, groupId: groupId
                                 }
                                 onMoveRequested: (to) => {
-                                    const from = favRow.index
+                                    const from = favRow.storeIndex
                                     if (section.favorites.move(from, to))
                                         section.editing = to // the draft goes with it: it is by path
                                 }

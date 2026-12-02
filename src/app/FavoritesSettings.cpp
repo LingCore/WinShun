@@ -294,12 +294,61 @@ QString FavoritesSettings::ownName(const Favorite& f) const
     return f.isFileOrFolder() ? lastName(f.path) : f.name;
 }
 
+void FavoritesSettings::setSelectedGroup(const QString& groupId)
+{
+    QString normalized;
+    if (m_store && !m_store->groups().isEmpty()) {
+        if (groupId == kUngroupedFavoriteFilter)
+            normalized = kUngroupedFavoriteFilter.toString();
+        else if (!groupId.isEmpty() && m_store->indexOfGroup(groupId) >= 0)
+            normalized = groupId;
+    }
+    if (normalized == m_selectedGroup)
+        return;
+    m_selectedGroup = normalized;
+    rebuildVisibleItems();
+    emit selectedGroupChanged();
+}
+
+QString FavoritesSettings::activeAddGroup() const
+{
+    if (!m_store || m_selectedGroup.isEmpty() || m_selectedGroup == kUngroupedFavoriteFilter)
+        return {};
+    return m_store->indexOfGroup(m_selectedGroup) >= 0 ? m_selectedGroup : QString();
+}
+
+void FavoritesSettings::rebuildVisibleItems()
+{
+    QVariantList visible;
+    if (m_selectedGroup.isEmpty()) {
+        visible = m_items;
+    } else {
+        visible.reserve(m_items.size());
+        const bool ungroupedOnly = m_selectedGroup == kUngroupedFavoriteFilter;
+        for (const QVariant& entry : std::as_const(m_items)) {
+            const QString g = entry.toMap().value(u"group"_s).toString();
+            if (ungroupedOnly ? g.isEmpty() : g == m_selectedGroup)
+                visible.append(entry);
+        }
+    }
+    if (visible == m_visibleItems)
+        return;
+    m_visibleItems = std::move(visible);
+    emit visibleItemsChanged();
+}
+
 void FavoritesSettings::refresh()
 {
     QVariantList items;
+    QHash<QString, int> groupCounts;
+    int ungroupedCount = 0;
     const std::shared_ptr<const AppList> apps = m_apps ? m_apps->apps() : nullptr;
     const std::shared_ptr<const PlaceList> places = m_places ? m_places->places() : nullptr;
-    for (const Favorite& f : m_store ? m_store->items() : FavoriteList()) {
+    const FavoriteList storeItems = m_store ? m_store->items() : FavoriteList();
+    const FavoriteGroupList storeGroups = m_store ? m_store->groups() : FavoriteGroupList();
+    items.reserve(storeItems.size());
+    for (qsizetype i = 0; i < storeItems.size(); ++i) {
+        const Favorite& f = storeItems[i];
         QString icon;
         QString shownPath = f.path;
         bool missing = m_missing.contains(pathtext::pathKey(f.path));
@@ -344,6 +393,12 @@ void FavoritesSettings::refresh()
             if (f.kind == Favorite::Kind::File && facts.size >= 0)
                 sizeText = ws::sizeText(static_cast<std::uint64_t>(facts.size));
         }
+        const QString groupName = favoriteGroupName(storeGroups, f.group);
+        const QString validGroup = groupName.isEmpty() ? QString() : f.group;
+        if (validGroup.isEmpty())
+            ++ungroupedCount;
+        else
+            ++groupCounts[validGroup];
         items.append(QVariantMap {
             {u"path"_s, f.path},
             {u"name"_s, f.name},
@@ -365,12 +420,43 @@ void FavoritesSettings::refresh()
             {u"keys"_s, f.pressesKeys() ? f.command.mid(keychord::kCommandPrefix.size()) : QString()},
             {u"modifiedText"_s, modifiedText},
             {u"sizeText"_s, sizeText},
+            {u"group"_s, validGroup},
+            {u"groupName"_s, groupName},
+            {u"storeIndex"_s, static_cast<int>(i)},
         });
     }
-    if (items == m_items)
-        return;
+    QVariantList groups;
+    groups.reserve(storeGroups.size());
+    for (const FavoriteGroup& g : storeGroups) {
+        groups.append(QVariantMap {
+            {u"id"_s, g.id},
+            {u"name"_s, g.name},
+            {u"count"_s, groupCounts.value(g.id, 0)},
+        });
+    }
+    QString nextSelected = m_selectedGroup;
+    if (storeGroups.isEmpty()) {
+        nextSelected.clear();
+    } else if (!nextSelected.isEmpty() && nextSelected != kUngroupedFavoriteFilter
+        && indexOfFavoriteGroup(storeGroups, nextSelected) < 0) {
+        nextSelected.clear();
+    } else if (nextSelected == kUngroupedFavoriteFilter && ungroupedCount == 0) {
+        nextSelected.clear();
+    }
+    const bool itemsDiff = items != m_items || ungroupedCount != m_ungroupedCount;
+    const bool groupsDiff = groups != m_groups;
+    const bool selectedDiff = nextSelected != m_selectedGroup;
     m_items = std::move(items);
-    emit itemsChanged();
+    m_ungroupedCount = ungroupedCount;
+    m_groups = std::move(groups);
+    m_selectedGroup = std::move(nextSelected);
+    rebuildVisibleItems();
+    if (groupsDiff)
+        emit groupsChanged();
+    if (selectedDiff)
+        emit selectedGroupChanged();
+    if (itemsDiff)
+        emit itemsChanged();
 }
 
 void FavoritesSettings::lookForMissing()
@@ -470,7 +556,93 @@ QString FavoritesSettings::validateKeyword(int index, const QString& word) const
     return {};
 }
 
-QString FavoritesSettings::save(int index, const QString& name, const QString& keyword)
+QString FavoritesSettings::validateGroupName(const QString& name, const QString& ignoreId) const
+{
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty())
+        return tr("请填写分组名称");
+    if (trimmed.size() > kMaxFavoriteGroupName)
+        return tr("分组名称最多 %1 个字").arg(kMaxFavoriteGroupName);
+    if (!isValidFavoriteGroupName(trimmed))
+        return tr("分组名称里不能有换行或控制字符");
+    if (m_store) {
+        const qsizetype existing = m_store->indexOfGroupName(trimmed);
+        if (existing >= 0 && m_store->groups()[existing].id != ignoreId)
+            return tr("已经有“%1”这个分组了").arg(m_store->groups()[existing].name);
+    }
+    return {};
+}
+
+QString FavoritesSettings::createGroup(const QString& name, bool select)
+{
+    if (!m_store)
+        return tr("收藏夹还没准备好");
+    if (m_store->groups().size() >= kMaxFavoriteGroups)
+        return tr("最多建 %1 个分组").arg(kMaxFavoriteGroups);
+    if (const QString error = validateGroupName(name); !error.isEmpty())
+        return error;
+    const QString id = m_store->addGroup(name.trimmed());
+    if (id.isEmpty())
+        return tr("创建分组失败");
+    if (select)
+        setSelectedGroup(id);
+    setMessage(tr("已新建分组“%1”").arg(name.trimmed()));
+    return {};
+}
+
+QString FavoritesSettings::renameGroup(const QString& groupId, const QString& name)
+{
+    if (!m_store || m_store->indexOfGroup(groupId) < 0)
+        return tr("这个分组已经不在了");
+    if (const QString error = validateGroupName(name, groupId); !error.isEmpty())
+        return error;
+    const QString trimmed = name.trimmed();
+    if (m_store->groupName(groupId) == trimmed)
+        return {};
+    if (!m_store->renameGroup(groupId, trimmed))
+        return tr("重命名分组失败");
+    setMessage(tr("分组已改名为“%1”").arg(trimmed));
+    return {};
+}
+
+bool FavoritesSettings::moveGroup(int from, int to)
+{
+    return m_store && m_store->moveGroup(from, to);
+}
+
+void FavoritesSettings::removeGroup(const QString& groupId)
+{
+    if (!m_store)
+        return;
+    const QString name = m_store->groupName(groupId);
+    if (name.isEmpty())
+        return;
+    const int moved = static_cast<int>(std::ranges::count_if(m_store->items(),
+        [&](const Favorite& f) { return f.group == groupId; }));
+    if (!m_store->removeGroup(groupId))
+        return;
+    if (moved > 0)
+        setMessage(tr("已删除分组“%1”，原有 %n 项收藏已移至未分组", "", moved).arg(name));
+    else
+        setMessage(tr("已删除分组“%1”").arg(name));
+}
+
+bool FavoritesSettings::setItemGroup(int index, const QString& groupId)
+{
+    if (!m_store)
+        return false;
+    return m_store->setItemGroupAt(index, groupId);
+}
+
+QString FavoritesSettings::groupIdByName(const QString& name) const
+{
+    if (!m_store)
+        return {};
+    const qsizetype at = m_store->indexOfGroupName(name);
+    return at >= 0 ? m_store->groups()[at].id : QString();
+}
+
+QString FavoritesSettings::save(int index, const QString& name, const QString& keyword, const QVariant& group)
 {
     if (!m_store || index < 0 || index >= m_store->items().size())
         return tr("这一项已经不在了");
@@ -480,12 +652,17 @@ QString FavoritesSettings::save(int index, const QString& name, const QString& k
         return error;
     f.keyword = word;
     f.name = name.trimmed().isEmpty() ? ownName(f) : name.trimmed();
+    if (group.isValid() && !group.isNull()) {
+        const QString g = group.toString();
+        f.group = g.isEmpty() || m_store->indexOfGroup(g) >= 0 ? g : QString();
+    }
     m_store->update(index, f);
     return {};
 }
 
 QString FavoritesSettings::saveCommand(int index, const QString& name, const QString& keyword,
-    const QString& command, const QString& directory, const QString& icon, bool silent, bool administrator, bool searchFiles, bool fileMenu)
+    const QString& command, const QString& directory, const QString& icon, bool silent, bool administrator,
+    bool searchFiles, bool fileMenu, const QVariant& group)
 {
     if (!m_store || index < -1 || index >= m_store->items().size()
         || (index >= 0 && m_store->items()[index].kind != Favorite::Kind::Command))
@@ -522,6 +699,12 @@ QString FavoritesSettings::saveCommand(int index, const QString& name, const QSt
     f.runAsAdmin = administrator;
     f.searchFiles = searchFiles && line.contains(u"{query}"); // nothing to hand a file to otherwise
     f.fileMenu = fileMenu && line.contains(u"{query}"); // nor here
+    if (group.isValid() && !group.isNull()) {
+        const QString g = group.toString();
+        f.group = g.isEmpty() || m_store->indexOfGroup(g) >= 0 ? g : QString();
+    } else if (index < 0) {
+        f.group = activeAddGroup();
+    }
     if (index < 0)
         m_store->add(f);
     else
@@ -530,7 +713,7 @@ QString FavoritesSettings::saveCommand(int index, const QString& name, const QSt
 }
 
 QString FavoritesSettings::saveKeys(int index, const QString& name, const QString& keyword, const QString& keys,
-    const QString& icon)
+    const QString& icon, const QVariant& group)
 {
     if (!m_store || index < -1 || index >= m_store->items().size()
         || (index >= 0 && !m_store->items()[index].pressesKeys()))
@@ -555,6 +738,12 @@ QString FavoritesSettings::saveKeys(int index, const QString& name, const QStrin
     f.keyword = word;
     f.command = keychord::command(*chord);
     f.icon = icon;
+    if (group.isValid() && !group.isNull()) {
+        const QString g = group.toString();
+        f.group = g.isEmpty() || m_store->indexOfGroup(g) >= 0 ? g : QString();
+    } else if (index < 0) {
+        f.group = activeAddGroup();
+    }
     if (index < 0)
         m_store->add(f);
     else
@@ -647,10 +836,13 @@ void FavoritesSettings::addPicked(const QStringList& paths)
 {
     if (!m_store || paths.isEmpty())
         return;
+    const QString targetGroup = activeAddGroup();
     FavoriteList favorites;
     for (const QString& picked : paths) {
         const QFileInfo info(picked);
-        favorites.append(favoriteForPath(info.absoluteFilePath(), info.isDir()));
+        Favorite f = favoriteForPath(info.absoluteFilePath(), info.isDir());
+        f.group = targetGroup;
+        favorites.append(std::move(f));
     }
     const int added = m_store->addAll(favorites);
     const int there = static_cast<int>(favorites.size()) - added;
@@ -770,6 +962,7 @@ bool FavoritesSettings::toggleApp(const QString& path)
     const std::shared_ptr<const AppList> apps = m_apps ? m_apps->apps() : nullptr;
     if (const AppInfo* app = apps ? findApp(*apps, path) : nullptr) {
         Favorite f {Favorite::Kind::App, app->launchPath(), app->name, {}};
+        f.group = activeAddGroup();
         if (m_store->add(f)) {
             setMessage(tr("已把“%1”加入收藏夹").arg(f.name));
             return true;
@@ -800,6 +993,7 @@ bool FavoritesSettings::addAppProgram(const QString& path)
     const AppInfo app = programApp(native);
     const QString name = app.name.isEmpty() ? QFileInfo(native).completeBaseName() : app.name;
     Favorite f {Favorite::Kind::App, native, name, {}};
+    f.group = activeAddGroup();
     if (!m_store->add(f)) {
         setMessage(tr("它已经在收藏夹里了"));
         return false;
@@ -823,7 +1017,9 @@ void FavoritesSettings::addSystemLocation(const QString& key)
     const auto location = std::ranges::find(kSystemLocations, QStringView(key), &SystemLocation::key);
     if (!m_store || location == std::end(kSystemLocations))
         return;
-    const bool added = m_store->add({Favorite::Kind::Place, placePath(key), tr(location->label), {}});
+    Favorite f {Favorite::Kind::Place, placePath(key), tr(location->label), {}};
+    f.group = activeAddGroup();
+    const bool added = m_store->add(f);
     setMessage(added ? tr("已添加 %n 项", "", 1) : tr("它已经在收藏夹里了"));
 }
 
@@ -942,13 +1138,13 @@ void FavoritesSettings::importFile()
             }
         }
     }
-    const Favorites::Merged merged = m_store->merge(favorites);
+    const Favorites::Merged merged = m_store->merge(favorites, read->groups);
     QStringList parts;
     parts.append(tr("新增 %n 项", "", merged.added));
     if (const int there = static_cast<int>(favorites.size()) - merged.added; there > 0)
         parts.append(tr("%n 项本来就有", "", there));
     if (merged.completed > 0)
-        parts.append(tr("其中 %n 项补上了名称、关键词或图标", "", merged.completed));
+        parts.append(tr("其中 %n 项补上了名称、关键词、分组或图标", "", merged.completed));
     if (read->skipped > 0)
         parts.append(tr("%n 项用不了，跳过了", "", read->skipped));
     if (keywordsTaken > 0)
@@ -968,7 +1164,7 @@ void FavoritesSettings::exportFile()
     const QString path = shell::pickSaveFile(owner, tr("导出收藏夹"), tr("Win顺 收藏夹.json"), tr("收藏夹（JSON）"), u"json"_s);
     if (path.isEmpty())
         return;
-    const QByteArray json = writeFavoritesFile(m_store->items());
+    const QByteArray json = writeFavoritesFile(m_store->items(), {}, m_store->groups());
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit()) {
         setMessage(tr("写不了这个文件：%1").arg(QDir::toNativeSeparators(path)));

@@ -78,8 +78,14 @@ Item {
     required property bool pluginFile // ... that stands for a file: copied and dragged out as that file (GitHub #448)
     readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property string folderAway // ... its second line while the keyboard is on another row; "": the folder line
-    required property bool favorite // one of its user's favorites: tagged 收藏 (with its keyword)
+    required property bool favorite // one of its user's favorites: tagged 收藏 (with its group/keyword)
     required property string favoriteKeyword
+    required property string favoriteGroup
+    readonly property string favoriteBadgeText: !favorite ? ""
+        : favoriteGroup.length > 0 && favoriteKeyword.length > 0 ? qsTr("%1 · %2").arg(favoriteGroup).arg(favoriteKeyword)
+        : favoriteGroup.length > 0 ? qsTr("收藏 · %1").arg(favoriteGroup)
+        : favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(favoriteKeyword)
+        : qsTr("收藏")
     required property bool missing // a favorite no longer there: dimmed, tagged
     required property bool empty // a folder with nothing in it, a file of 0 bytes: tagged, not to be gone into for nothing (GitHub #391)
     readonly property string emptyTag: !empty ? "" : isDir ? qsTr("空文件夹") : qsTr("空文件")
@@ -566,7 +572,7 @@ Item {
         width: Math.min(implicitWidth, 200)
         elide: Text.ElideMiddle
         readonly property string tag: row.adminRun ? qsTr("管理员")
-            : row.favorite ? (row.favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(row.favoriteKeyword) : qsTr("收藏"))
+            : row.favorite ? row.favoriteBadgeText
             : row.recent ? qsTr("最近") : ""
         text: row.contentMode ? row.location
             : row.offline ? qsTr("离线")
@@ -594,7 +600,7 @@ Item {
             y: row.onPixel((badge.height - height) / 2)
             text: row.plugin ? row.source : row.missing ? qsTr("已不存在")
                 : row.adminRun ? qsTr("管理员")
-                : row.favorite ? (row.favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(row.favoriteKeyword) : qsTr("收藏"))
+                : row.favorite ? row.favoriteBadgeText
                 : row.recent ? qsTr("最近") : row.suggestion ? qsTr("建议") : row.web ? qsTr("网页")
                 : row.place ? qsTr("系统") : row.source
             color: Theme.accent
