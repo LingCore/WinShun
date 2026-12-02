@@ -276,7 +276,7 @@ void Recorder::createPanel()
         delete object;
         return;
     }
-    releaseIdleGraphics(m_panel);
+    releaseIdleGraphics(m_panel, std::chrono::seconds(20), m_hooks.graphicsReleased);
     m_panel->create();
     win::styleFramelessWindow(m_panel, false);
     // Out of the frames only while it is in them: recording, over the region.

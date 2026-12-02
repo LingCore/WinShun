@@ -22,8 +22,9 @@
 - **配置持久化（`CaptureSettings` / `CaptureOptions`）**：读写 `%APPDATA%\WinShun\plugins\winshun.capture.data\capture.ini` 的 `[Capture]` 段，涵盖热键、全屏暂停热键、保存目录、工具条隐藏项、鼠标动作、智能打码开关与自定义词、选区尺寸预设（`SizePresets`）、录屏参数与 `Capture/Keys/<id>` 自定义键位（`CaptureKeys`）。
 - **独立热键与 PrtScn 接管**：`CaptureApp` 持有独立消息窗口管理全局热键。接管 PrtScn 时修改 `Control Panel\Keyboard` 并广播 `WM_SETTINGCHANGE`，原值记入 `PrintScreenBefore` 以便关闭时恢复，并经 `RegistryWatch` 与 `printscreen::RetakeLimit` 防止外部覆盖引发死循环。
 - **运行期健康与内存策略**：
-  - **`IdleGraphics`（`releaseIdleGraphics`）**：编辑、OCR、设置、长截图、录屏、演示窗口在隐藏满 20 秒后关闭 `persistentSceneGraph` / `persistentGraphics` 并调用 `releaseResources()` 释放 GPU 设备与交换链，保留原生窗口及 QML/模型状态；截图遮罩始终保持预热以维持低延迟唤起。
-  - 配合 `IdleTrim`、`HotPages`、`UiStallWatch`、`CaptureDiagnostics`、`GraphicsLoss`（统计渲染线程 `sceneGraphInvalidated` / TDR）与 `DisplayPulse`（独立线程追踪 D3DKMT 垂直同步与 `DwmFlush` 间隔）定位卡顿与驱动异常。
+  - **按需初始化与段堆（`resources/plugin.manifest`）**：插件启动时仅建立协议与热键监听，不预加载字体（`Alibaba PuHuiTi` / `Phosphor`）、不预建 `Grabber` 与各屏遮罩 D3D11 交换链（未用时约 13 MB 提交内存、空闲整理后 ~1 MB 专用工作集）；首次截图先冻结各屏再建遮罩以免漏拍悬停菜单，此后遮罩隐藏复用保持低延迟唤起。可执行桩嵌入 `SegmentHeap` 清单（同 `WinShunOcrSearch` / `WinShunDevTools` / `WinShunGestures`），释放大块图像/OCR/QML 内存后可归还提交内存。
+  - **`IdleGraphics`（`releaseIdleGraphics`）与设置页卸载**：编辑、OCR、公式、设置、长截图、录屏、演示窗口在隐藏满 20 秒后关闭 `persistentSceneGraph` / `persistentGraphics`、调用 `releaseResources()` 并回调 `collectGarbage()` + `IdleTrim::freed()`；设置窗同时卸载各标签页（`CaptureOptions.unloadTabs()`），再次打开时按当前页重建；截图遮罩始终保持预热以维持低延迟唤起。
+  - **`IdleTrim` 与 `HotPages`**：插件 `IdleTrim` 阈值设为 `4 MiB`（`setTrimAbove`，避免 1080p 下 ~28 MB 达不到主程序 32 MiB 门槛而不整理）；`HotPages::learn` 排除 `Capture::transientBlocks()` 中的冻结屏 DIB 与最近截图，系统内存紧张（≥70%）时常驻热页上限收紧至 `24 MiB`。配合 `UiStallWatch`、`CaptureDiagnostics`、`GraphicsLoss` 与 `DisplayPulse`（解除布防即关闭 `D3DKMT` 适配器句柄）定位卡顿与驱动异常。
 
 ## 2. 框选遮罩与多屏捕获
 
@@ -37,7 +38,7 @@
 
 ### 2.2 遮罩渲染、整像素对齐与弹出面板处理（`CaptureOverlay`）
 
-- **每屏独立遮罩与整像素对齐**：每台显示器预热一个无边框置顶 `QQuickWindow`，用原生 `SetWindowPos`（`placeOverlay`）放到显示器物理矩形的左上角，窗口尺寸取 Qt 缓冲区的尺寸（`wholeBufferSize`：150% 下 2560 像素是逻辑 1707、缓冲区 2561），多出显示器的一两行像素用窗口区域裁掉，既不显示在相邻显示器上也不接它的点击；遮罩是拷贝呈现，窗口与缓冲区差 1 像素就会被整体拉伸，冻结图中线右下全部错开 1 像素、截图一开始画面发糊（#510）。显示前先 DWM cloak，待首次 `frameSwapped` 排队回调后 uncloak。`CaptureScreen` 以物理像素存状态，QML 经 `scaleX` / `scaleY` 映射回逻辑坐标。显示器增减或 DPI 变化经 300 ms 去抖重建遮罩。
+- **每屏独立遮罩与整像素对齐**：首次截图在冻结各屏后按需为每台显示器创建无边框置顶 `QQuickWindow`（之后隐藏复用），用原生 `SetWindowPos`（`placeOverlay`）放到显示器物理矩形的左上角，窗口尺寸取 Qt 缓冲区的尺寸（`wholeBufferSize`：150% 下 2560 像素是逻辑 1707、缓冲区 2561），多出显示器的一两行像素用窗口区域裁掉，既不显示在相邻显示器上也不接它的点击；遮罩是拷贝呈现，窗口与缓冲区差 1 像素就会被整体拉伸，冻结图中线右下全部错开 1 像素、截图一开始画面发糊（#510）。显示前先 DWM cloak，待首次 `frameSwapped` 排队回调后 uncloak。`CaptureScreen` 以物理像素存状态，QML 经 `scaleX` / `scaleY` 映射回逻辑坐标。显示器增减或 DPI 变化经 300 ms 去抖销毁旧遮罩，留待下次截图重建。
 - **冻结图、指针与放大镜**：`CaptureImage`（`QSGImageNode`，Nearest）1:1 渲染；`CapturePointer` 按 DPR 缓存黑白 RGBA 十字光标（子 `MouseArea` 必须 `cursorShape: undefined`），遮罩与编辑窗口（`EditWindow`）共用；画笔、自由荧光笔与打码画刷在可落笔处把十字换成笔尖圆点（`brushCursor`：直径等于屏幕上的笔画宽度，颜色同笔迹，白/暗双环，小于 12 逻辑像素时加四个刻度），数据来自 `AnnotationModel::brushTipAt`，粗细或颜色变了由 `panelChanged` 刷新，编辑窗口按缩放换算（#461）；`CaptureLoupe`（`QQuickPaintedItem`）按需刷新 15×15 放大像素，支持 `hex` / `rgb` / `hsl`（单按 `Shift` 切换）。`CaptureScreen::dimmed` 压暗选区外四块区域及其余非活动屏幕。
 - **开始菜单与任务栏弹出层**：检测到弹出面板在前台时先抓图，发带 `kOwnInput` 的 Esc 等前台切换（最多 300 ms）再显遮罩；随后 `Capture::findFlyout` 重抓该屏与冻结图做帧差，将弹出面板与任务栏矩形插入悬停候选前端。
 - **商店应用全屏（媒体播放器等）**：前台为 `ApplicationFrameWindow` 且 `GetWindowBand` 不为桌面带（1）、窗口盖满所在显示器时，先抓图并保留普通权限遮罩不激活显示，再经宿主工具 `capture_surface_open`（`App` 仅放行 `winshun.capture` 并代入宿主记录的真实插件 PID）向受保护的 `WinShunService.exe` 租约拉起高完整性 + UIAccess 表面助手（`--capture-surface`，无 Qt/Shell/SendInput 依赖；`winshun.capture` 自身始终保持用户可写目录的 Medium IL）。助手在校验同会话、插件非提权、目标仍为前台非提权 Band>1 商店窗及双端管道 PID 后，在 Z 序带 2 建每屏镜像窗并以跨 IL `DwmRegisterThumbnail`（`rcSource` 限定为遮罩左上角显示器大小的一块，遮罩窗口比显示器多出的像素不参与缩放）1:1 实时镜像被遮挡的带 1 `CaptureOverlay`，首帧 `DwmFlush` 后揭罩拿焦；鼠标、滚轮、按键与中文 IME（按 `Qt::ImEnabled` 动态开关，平时禁 IME 防中文输入法吞快捷键）经私有二进制管道（`CaptureSurfaceProtocol.h` / `CaptureSurfaceBridge`）转发至遮罩（通过纯 Qt `FocusIn` 驱动非激活 `QQuickWindow` 的 `Keys.onPressed` / `TextEdit`），并反向同步标准与 RGBA 自定义指针及光标位置。取消、复制、直接保存、快捷取字与延时结束时直接先关带 2 镜像再清纹理，播放器全程不退全屏、不出控制条、不露任务栏；仅需弹出带 1 窗口的动作（另存为对话框、贴图、OCR/二维码面板、长截图、录屏、快捷浮窗）才在释放镜像后发 `Win+Shift+Enter` 切出带 8。服务不可用、便携版或启动失败时自动回退至既有 `Win+Shift+Enter` 退出/恢复链路（`Capture::fullScreenTick` / `putBackTick`），并记日志与诊断 `capture-full-screen-app`。
@@ -52,7 +53,7 @@
 ### 2.4 状态机、尺寸预设、选区记忆与画面历史
 
 - **状态机（`CaptureSession`）**：在 `Hover` → `Pressed` → `Dragging` → `Selected` / `Adjusting` / `Annotating` 间流转，支持 `WASD` 1/10 物理像素微移指针、方向键微调选区、`KeyHintPolicy` 停顿提示卡（`CaptureKeyHints.qml`）以及按 `F` 编辑物理尺寸/管理最多 12 个预设（`CaptureSizeBox.qml` / `SizePresets.h`）。
-- **最近选区与画面历史（`CaptureHistory`）**：内存记最近 10 个虚拟桌面选区（`R` / `Shift+R` 恢复）；每次出图后在串行 `std::jthread` 上原子写入各屏冻结图、选区及 `doc.json` 到 `<插件数据目录>\capture-history\<ms>\`（默认保留 10 份），遮罩中用 `,` / `.` 翻回历史整屏继续编辑，未出图退出前先 `restoreLive`。
+- **最近选区与画面历史（`CaptureHistory` / `PinHistory`）**：内存记最近 10 个虚拟桌面选区（`R` / `Shift+R` 恢复）；每次出图后在低优先级串行 `std::jthread` 上原子写入各屏冻结图、选区及 `doc.json` 到 `<插件数据目录>\capture-history\<ms>\`（默认保留 10 份，落盘完回调 `IdleTrim::poke()`），遮罩中仅在按下 `,` / `.` 时按需解码历史整屏（不再每次截图预读磁盘），未出图退出前先 `restoreLive`。内存贴图历史（`PinHistory`）受 48 MiB 预算约束（超限时按排序淘汰最旧条目并至少留最新 1 条），启用时关闭 `Capture::m_last` 避免重复驻留未压缩位图。
 - **延时、复制并贴图与保存**：延时由原生 `CountdownWindow`（`WS_EX_NOACTIVATE`）倒数并在销毁后 `DwmFlush` 两次再抓图；`CopyPin` / `PinOnCopy` 共用同一合成图与标注项目创建贴图并复制，历史只记一条；配置 `SaveFolder` 时直接落盘，否则弹原生 `IFileSaveDialog`（`ChoosingSave` 期间冻结重复热键并推迟屏重建）。
 
 ## 3. 标注、智能打码、贴图与编辑器
@@ -81,7 +82,7 @@
 
 ### 3.5 OCR、表格复制、二维码与原地翻译
 
-- **OCR 与表格（`CaptureOcr` / `OcrPanel.qml` / `OcrBubble.qml` / `OcrBubbleWatch`）**：单低优先级线程运行 `PaddleOcr`（`clamp(核数/2, 1, 4)` 线程，空闲 60 秒卸载模型）；屏 DPR < 1.5 时预放大（最多 2× 且宽 ≤2000 px）。快捷识字与贴图/截图 `Shift+C` 按 `Capture/OcrBubble` 决定是否弹出不抢焦点的 `OcrBubble.qml`；卡片支持拖拽、钉住（`pinned`）与可配自动消失时长（`Capture/OcrBubbleSeconds`：2 秒 / 4 秒 / 不限时），未钉住时悬停移出后 300 ms 收起，并由 `OcrBubbleWatch` 仅在显示期监听外部点击与前台切换（`EVENT_SYSTEM_FOREGROUND` + 25 ms 键态上升沿，不装全局鼠标钩子）实现即时关闭。
+- **OCR 与表格（`CaptureOcr` / `OcrPanel.qml` / `OcrBubble.qml` / `OcrBubbleWatch`）**：单低优先级线程运行 `PaddleOcr`（`clamp(核数/2, 1, 4)` 线程，空闲 30 秒卸载模型并触发 `modelUnloaded` 归还内存）；屏 DPR < 1.5 时预放大（最多 2× 且宽 ≤2000 px）。快捷识字、复制/搜索（`CaptureOcr::readText`，跳过表格结构模型 `slanet-plus.onnx`）、原地贴图翻译与贴图自动识字统一复用同一个 `CaptureOcr` 实例，避免并行加载多份 ONNX 模型。快捷识字与贴图/截图 `Shift+C` 按 `Capture/OcrBubble` 决定是否弹出不抢焦点的 `OcrBubble.qml`；卡片支持拖拽、钉住（`pinned`）与可配自动消失时长（`Capture/OcrBubbleSeconds`：2 秒 / 4 秒 / 不限时），未钉住时悬停移出后 300 ms 收起，并由 `OcrBubbleWatch` 仅在显示期监听外部点击与前台切换（`EVENT_SYSTEM_FOREGROUND` + 25 ms 键态上升沿，不装全局鼠标钩子）实现即时关闭。
 - **复制为表格（`PaddleOcr::readTable` / `platform/OcrTable`）**：文字按放大后的图识别，表格结构在原图上找，三级依次尝试，前一级不成立才用后一级：① `table::ruledStructure` 按像素找框线（相邻两行/两列像素亮度差 ≥10 且沿线两侧各自颜色不变的长直段；竖线两端须落在横线上，横线须有一段从一条竖线伸到另一条，文字笔画、链接下划线、色块边缘都过不了），线间方格无线相隔即合并为一格，选区落在外框以内时补上隐含的外边；② 表格模型 SLANet_plus（`table\slanet-plus.onnx`，7.4 MB，随插件包，首次读表格时才加载；长边缩到 488，暗底先反色）给出行列与合并，把握度 < 0.98 或把同一行文字拆进两行（`tornLines`）时不用；③ 原有的按文字空隙分列（`ocrTable`）。`table::filled` 把识别出的行放进格子：跨两格的一行按字符位置切开，格内多行自上而下拼接，表格上下方的文字各占一行。`standsAsTable`（至少两列各有两行字）不成立就不算表格。结果以 `QMimeData` 同时写入制表符文本和 HTML（`rowspan`/`colspan`，前导 0、超过 11 位的数字、`3-4`、`1E5` 加 `mso-number-format:"\@"`），由插件直接放剪贴板。
 - **二维码（`QrCode`）**：静态链接 `zxing-cpp`（仅 QRCode/MicroQRCode，最多 8 个；未检出时 2×/3× 重试且不超过 1200 万像素）。
 - **原地贴图翻译（`TranslateOverlay`）**：`ocrBlocks` 按行高、对齐与段宽合段（跳过倾角 >3°），经宿主 `translate_text` 调 `winshun.translate`。`translatedPicture` 按底色中位数、最远像素字色、字重门槛（深字 `0.085`、浅字深底 `0.105`）与居中边距覆盖重排，经 `PinWindow::setTranslation` 支持 `Tab` 翻面切换；行数不匹配且 ≤24 块时逐块降级重试，超限或未配置服务时新建翻译贴图回退至 OCR 窗口译文区；`translate_text` 答复 `service` 时带 `message`（服务拒绝密钥的 `setup` 行标题），OCR 窗口把它写在“设置翻译服务…”上方，旧宿主没有 `message` 则退回原来的措辞（#444）。
@@ -90,7 +91,7 @@
 
 - **入口**：截图选区 `Shift+F`（`CaptureSession::Action::Formula`，`F` 单按仍是尺寸面板）、工具条与编辑窗口的“公式”（`formula` 按钮 id）、贴图 `Shift+F`（`KeyAction::PinFormula`，可改）与右键“识别公式”。三处都把合成后的图和它在屏幕上的物理矩形交给 `CaptureApp::showFormula`，窗口摆在图旁。截图时 `Shift`+字母不能设为用户键（`CaptureKeys::problem`）。
 - **读（`FormulaReader`，`src/app/platform`）**：Pix2Text MFR 1.5（TrOCR：编码器 384×384，解码器逐 token 贪心），跑在增强 OCR 带来的 ONNX Runtime 上（`wsonnx` / `onnx::load`，和 `PaddleOcr` 共用）。预处理与 Pillow 逐像素一致：深底先反色，裁到内容并四周留出三分之一高度，再按 Pillow 双三次缩放。`score` 是各 token 概率的几何平均，低于 `kSure`（0.9）时窗口提示对照原图。语料 480 张（40 个公式 × 3 种字体 × 2 种字号 × 深浅）读对 405 张。
-- **线程（`CaptureFormula`）**：一个低于正常优先级的线程，读完一分钟不用就卸载模型。新图片在同一把锁里放进 `m_job` 并置 `m_newer`，旧的读一半即停；窗口关闭 `discard()` 丢掉排队的和正在读的。模型不在时图先留着，装好后接着读。
+- **线程（`CaptureFormula`）**：一个低于正常优先级的线程，读完 30 秒不用就卸载模型并触发 `modelUnloaded` 归还内存。新图片在同一把锁里放进 `m_job` 并置 `m_newer`，旧的读一半即停；窗口关闭 `discard()` 同步清空 `m_picture` 与待识别图。模型不在时图先留着，装好后接着读。
 - **模型（`FormulaModel`，主程序）**：组件目录 `formula-mfr-1.5`，三个文件固定 Hugging Face 提交，先 hf-mirror.com 后 huggingface.co，逐个按大小与 SHA256 校验，暂存目录齐了才改名并写 `.ready`；`QLockFile` 防两个窗口同时装。没有 ONNX Runtime 时先装增强 OCR。插件经宿主工具 `formula_model`（`status`/`install`/`cancel`，仅 `winshun.capture`）问状态和下载，下载中每 400 ms 再问；插件本身不联网。设置 › 剪贴板 › 记录 里的 `FormulaModelRow` 可下载、移除、从本地文件夹安装。
 - **显示与格式（`FormulaPicture` / `FormulaView` / `latex`）**：模型输出先经 `latex::tidyModel` 整理成人写的样子；源码每次改动由 MicroTeX（`third_party/microtex`，Latin Modern Math 的 `.clm2` 轮廓画成路径，不依赖系统字体）重画，画不出（如多出的 `}`）时显示中文提示、禁用导出。复制格式：LaTeX 原样、Markdown 包 `$$`、Typst 与 MathML 由 `latex::toTypst` / `latex::toMathMl` 从解析树转写、Word 为 MathML。Word 公式同时写入文本、`MathML` 与 `MathML Presentation` 三种剪贴板格式（Word 认后两种和文本里的 MathML，只给 `application/mathml+xml` 时拒绝粘贴，见 `docs/validation/formula-ocr`）。选中的格式存 `Formula/Format`。导出：复制为图片或存 PNG（白底黑字，30 px 字号画 3 倍，供文档用），存 SVG（透明底）。
 

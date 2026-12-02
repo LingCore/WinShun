@@ -163,6 +163,45 @@ private slots:
         QCOMPARE(history.record({.image = solidImage({8, 8}, Qt::white), .createdMs = 999}), 0ULL);
     }
 
+    void memoryBudgetEvictsOldestButKeepsNewest()
+    {
+        PinHistory history;
+        history.setLimit(10);
+        history.setMaxBytes(2000);
+        history.setOrder(PinHistoryOrder::RecentClosed);
+
+        const quint64 a = history.record({.png = QByteArray(900, 'a'), .createdMs = 100});
+        const quint64 b = history.record({.png = QByteArray(900, 'b'), .createdMs = 200});
+        QCOMPARE(history.count(), 2);
+        QCOMPARE(history.totalBytes(), std::size_t {1800});
+
+        // Adding C pushes total over 2000 bytes: oldest (A) is evicted, B & C stay.
+        const quint64 c = history.record({.png = QByteArray(900, 'c'), .createdMs = 300});
+        QCOMPARE(history.count(), 2);
+        QVERIFY(history.find(a) == nullptr);
+        QVERIFY(history.find(b) != nullptr);
+        QVERIFY(history.find(c) != nullptr);
+        QCOMPARE(history.totalBytes(), std::size_t {1800});
+
+        // A single entry larger than the budget still stays as the sole newest entry.
+        const quint64 huge = history.record({.png = QByteArray(3000, 'h'), .createdMs = 400});
+        QCOMPARE(history.count(), 1);
+        QVERIFY(history.find(huge) != nullptr);
+        QCOMPARE(history.totalBytes(), std::size_t {3000});
+
+        // Encoding an uncompressed image down to PNG reduces totalBytes and respects budget.
+        history.clear();
+        history.setMaxBytes(2000);
+        const quint64 x = history.record({.png = QByteArray(1200, 'x'), .createdMs = 500});
+        const quint64 y = history.record({.image = solidImage({16, 16}, Qt::red), .createdMs = 600});
+        // 16x16 RGB32 = 1024 bytes + 1200 = 2224 > 2000 -> x evicted, y kept.
+        QCOMPARE(history.count(), 1);
+        QVERIFY(history.find(x) == nullptr);
+        QVERIFY(history.find(y) != nullptr);
+        history.setEncodedPng(y, history.generationOf(y), QByteArray(200, 'y'));
+        QCOMPARE(history.totalBytes(), std::size_t {200});
+    }
+
     void deduplicatesCaptureHistoryIdAndLooksUpClipboard()
     {
         PinHistory history;

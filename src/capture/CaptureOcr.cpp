@@ -23,7 +23,7 @@ namespace ws::capture {
 namespace {
 
 // How long the reader stays loaded after the last picture.
-constexpr auto kKeepLoaded = 60s;
+constexpr auto kKeepLoaded = 30s;
 // The search box takes one line; longer text is cut there.
 constexpr int kMaxQuery = 256;
 
@@ -86,6 +86,34 @@ void CaptureOcr::read(const QImage& image, double dpr, bool thenTranslate)
         m_job = Job {m_round, image, ocrUpscale(image.size(), dpr)}; // an older one not started yet is dropped
     }
     m_wake.notify_all();
+}
+
+void CaptureOcr::readText(const QImage& image, double dpr, std::function<void(QString text, QString error)> done)
+{
+    const int ticket = ++m_textTicket;
+    m_textDone = std::move(done);
+    if (image.isNull()) {
+        QMetaObject::invokeMethod(this, [this, ticket] { textDone(ticket, {}, tr("没有图片可以识别。")); }, Qt::QueuedConnection);
+        return;
+    }
+    if (!available()) {
+        QMetaObject::invokeMethod(this, [this, ticket] { textDone(ticket, {}, tr("增强文字识别尚未安装。")); }, Qt::QueuedConnection);
+        return;
+    }
+    {
+        std::lock_guard lock(m_mutex);
+        m_textJob = TextJob {ticket, image, ocrUpscale(image.size(), dpr)}; // a newer request replaces any pending one
+    }
+    m_wake.notify_all();
+}
+
+void CaptureOcr::textDone(int ticket, const QString& text, const QString& error)
+{
+    if (ticket != m_textTicket || !m_textDone)
+        return;
+    std::function<void(QString, QString)> cb = std::move(m_textDone);
+    m_textDone = nullptr;
+    cb(text, error);
 }
 
 void CaptureOcr::retry()
@@ -333,21 +361,28 @@ void CaptureOcr::work(const std::stop_token& stop)
     std::unique_ptr<PaddleOcr> reader;
     for (;;) {
         Job job;
+        std::optional<TextJob> textJob;
         std::optional<ScanJob> scan;
         std::optional<LineJob> lineJob;
         {
             std::unique_lock lock(m_mutex);
             const bool woke = m_wake.wait_for(lock, stop, kKeepLoaded,
-                [this] { return m_job.has_value() || m_scan.has_value() || !m_lineQueue.empty(); });
+                [this] { return m_job.has_value() || m_textJob.has_value() || m_scan.has_value() || !m_lineQueue.empty(); });
             if (stop.stop_requested())
                 break;
             if (!woke) {
-                reader.reset(); // a minute without a picture: its memory goes
+                if (reader) {
+                    reader.reset(); // 30 s without a picture: its memory goes
+                    QMetaObject::invokeMethod(this, [this] { emit modelUnloaded(); }, Qt::QueuedConnection);
+                }
                 continue;
             }
             if (m_job) {
                 job = std::move(*m_job);
                 m_job.reset();
+            } else if (m_textJob) {
+                textJob = std::move(*m_textJob);
+                m_textJob.reset();
             } else if (m_scan) {
                 scan = std::move(m_scan);
                 m_scan.reset();
@@ -367,6 +402,30 @@ void CaptureOcr::work(const std::stop_token& stop)
         if (!reader) {
             reader = PaddleOcr::load(folder, threads, &error);
             loadMs = clock.elapsed();
+        }
+        if (textJob) {
+            QStringList lines;
+            if (reader) {
+                QImage picture = textJob->image;
+                if (textJob->scale > 1.0)
+                    picture = picture.scaled(std::max(1, static_cast<int>(std::lround(picture.width() * textJob->scale))),
+                        std::max(1, static_cast<int>(std::lround(picture.height() * textJob->scale))), Qt::IgnoreAspectRatio,
+                        Qt::SmoothTransformation);
+                if (!reader->read(picture, &lines, &error))
+                    lines.clear();
+            }
+            qInfo().noquote() << u"Screen capture: quick text read in %1 ms (loading %2 ms), %3x%4 at %5x, %6 lines"_s.arg(clock.elapsed())
+                                     .arg(loadMs)
+                                     .arg(textJob->image.width())
+                                     .arg(textJob->image.height())
+                                     .arg(textJob->scale, 0, 'f', 2)
+                                     .arg(lines.size());
+            if (!error.isEmpty())
+                qWarning().noquote() << "Screen capture: quick text recognition failed:" << error;
+            QMetaObject::invokeMethod(this,
+                [this, ticket = textJob->ticket, text = lines.join(u'\n'), error] { textDone(ticket, text, error); },
+                Qt::QueuedConnection);
+            continue;
         }
         if (lineJob) {
             if (lineJob->cancelled && lineJob->cancelled->load(std::memory_order_acquire)) {

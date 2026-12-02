@@ -302,8 +302,20 @@ Column {
 
     readonly property list<GroupSlot> slots: [group0, group1, group2, group3, group4, group5, group6]
     property bool allMade: false
-    Component.onCompleted: slots[currentGroup].make()
-    onCurrentGroupChanged: slots[currentGroup].make()
+    function ensureCurrentTab() {
+        slots[currentGroup].make()
+    }
+    function unloadTabs() {
+        for (let i = 0; i < slots.length; ++i) {
+            if (slots[i].page) {
+                slots[i].page.destroy()
+                slots[i].page = null
+            }
+        }
+        allMade = false
+    }
+    Component.onCompleted: ensureCurrentTab()
+    onCurrentGroupChanged: ensureCurrentTab()
 
     Timer { // fill: the tabs not made yet, once the window shows
         interval: 100

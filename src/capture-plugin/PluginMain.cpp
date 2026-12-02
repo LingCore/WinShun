@@ -201,13 +201,9 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     ws::SystemTheme::setBackdropAvailable(!software && ws::win::backdropSupported());
-    applyUiFont(appDir);
-    if (ws::SystemTheme::backdropAvailable()) { // grey-scale text over Mica (App::start, GitHub #12)
-        QFont font = QGuiApplication::font();
-        font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
-        QGuiApplication::setFont(font);
-    }
-    ws::phosphor::loadFonts();
+    // UI and icon fonts (Alibaba PuHuiTi + Phosphor) are loaded lazily by
+    // CaptureApp::ensureUiFonts() on first UI use so an unused background run
+    // avoids mapping font files and building FreeType caches.
     ws::WindowFrame::setIcon(u"image://winshunicon/app"_s);
 
     const QString dataDir = params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"));

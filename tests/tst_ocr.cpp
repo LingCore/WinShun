@@ -116,6 +116,33 @@ private slots:
         QVERIFY(!skippedCalled);
     }
 
+    void readTextSkipsWindowStateAndSupersedesPending()
+    {
+        using namespace ws::capture;
+        const QImage first = drawn({u"Alpha111"_s}, 24, Qt::black, Qt::white);
+        const QImage second = drawn({u"Beta222"_s}, 24, Qt::black, Qt::white);
+        CaptureOcr reader;
+        bool firstCalled = false;
+        QString gotText;
+        QString gotError;
+        bool secondDone = false;
+        reader.readText(first, 1.5, [&](QString, QString) { firstCalled = true; });
+        reader.readText(second, 1.5, [&](QString text, QString error) {
+            QCOMPARE(QThread::currentThread(), reader.thread());
+            gotText = std::move(text);
+            gotError = std::move(error);
+            secondDone = true;
+        });
+        QVERIFY(!reader.busy());
+        QVERIFY(reader.text().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(secondDone, 15000);
+        QVERIFY(!firstCalled);
+        QVERIFY(gotError.isEmpty());
+        QVERIFY(gotText.contains(u"Beta222"_s));
+        QVERIFY(!reader.busy());
+        QVERIFY(reader.text().isEmpty());
+    }
+
     // 翻译 (GitHub #191): asked with a ticket, answered once; an answer for
     // words no longer shown, or to an older request, is dropped.
     void translationOfTheWords()

@@ -399,7 +399,7 @@ QQuickWindow* LongCapture::panel()
         delete object;
         return nullptr;
     }
-    releaseIdleGraphics(window);
+    releaseIdleGraphics(window, std::chrono::seconds(20), m_hooks.graphicsReleased);
     window->create();
     win::styleFramelessWindow(window, false);
     win::disableTransitions(window); // no fade-out for the engine's last frames to catch
@@ -416,7 +416,7 @@ QQuickWindow* LongCapture::panel()
         connect(shown, &QWindow::visibleChanged, this, &LongCapture::updateExclusion);
     }
     if (m_previewWindow) {
-        releaseIdleGraphics(m_previewWindow);
+        releaseIdleGraphics(m_previewWindow, std::chrono::seconds(20), m_hooks.graphicsReleased);
         m_previewWindow->create();
         win::styleFramelessWindow(m_previewWindow, false);
         win::disableTransitions(m_previewWindow);

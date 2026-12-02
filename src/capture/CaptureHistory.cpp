@@ -13,6 +13,8 @@
 #include <QPainter>
 #include <QSaveFile>
 
+#include <windows.h>
+
 #include <algorithm>
 #include <future>
 
@@ -75,7 +77,10 @@ void CaptureHistory::setLimit(int count)
         m_writer = std::jthread([before = std::move(m_writer), folder = m_folder, count]() mutable {
             if (before.joinable())
                 before.join();
-            prune(folder, count, {});
+            try {
+                prune(folder, count, {});
+            } catch (...) {
+            }
         });
     }
 }
@@ -95,11 +100,18 @@ void CaptureHistory::add(HistoryShot shot, const QString& replaces)
     if (!enabled() || shot.screens.empty())
         return;
     m_writer = std::jthread([before = std::move(m_writer), folder = m_folder, limit = m_limit, shot = std::move(shot),
-                                replaces]() mutable {
+                                replaces, onWritten = m_onWritten]() mutable {
         if (before.joinable())
             before.join();
-        write(folder, shot);
-        prune(folder, limit, replaces);
+        ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        try {
+            write(folder, shot);
+            prune(folder, limit, replaces);
+        } catch (...) {
+        }
+        shot = {}; // release full-screen QImages before notifying IdleTrim
+        if (onWritten)
+            onWritten();
     });
 }
 

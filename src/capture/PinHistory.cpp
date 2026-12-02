@@ -35,6 +35,27 @@ void PinHistory::setLimit(int count)
     prune();
 }
 
+void PinHistory::setMaxBytes(std::size_t bytes)
+{
+    m_maxBytes = bytes;
+    prune();
+}
+
+std::size_t PinHistory::entryBytes(const PinHistoryEntry& entry)
+{
+    return static_cast<std::size_t>(entry.png.size())
+        + static_cast<std::size_t>(entry.project.size())
+        + static_cast<std::size_t>(entry.image.isNull() ? 0 : entry.image.sizeInBytes());
+}
+
+std::size_t PinHistory::totalBytes() const
+{
+    std::size_t total = 0;
+    for (const PinHistoryEntry& entry : m_entries)
+        total += entryBytes(entry);
+    return total;
+}
+
 quint64 PinHistory::record(PinHistoryEntry entry)
 {
     if (!enabled() || (entry.image.isNull() && entry.png.isEmpty()))
@@ -93,6 +114,7 @@ void PinHistory::markClosed(quint64 id, qint64 closedMs, const QImage& image, co
     }
     if (sourcePath)
         entry->sourcePath = *sourcePath;
+    prune();
 }
 
 quint64 PinHistory::updateImage(quint64 id, const QImage& image, const QByteArray& project)
@@ -103,7 +125,9 @@ quint64 PinHistory::updateImage(quint64 id, const QImage& image, const QByteArra
     entry->image = image;
     entry->png.clear();
     entry->project = project;
-    return ++entry->generation;
+    const quint64 gen = ++entry->generation;
+    prune();
+    return gen;
 }
 
 void PinHistory::setEncodedPng(quint64 id, quint64 generation, QByteArray png)
@@ -115,6 +139,7 @@ void PinHistory::setEncodedPng(quint64 id, quint64 generation, QByteArray png)
         return;
     entry->png = std::move(png);
     entry->image = {};
+    prune();
 }
 
 quint64 PinHistory::generationOf(quint64 id) const
@@ -199,14 +224,27 @@ void PinHistory::prune()
         m_entries.clear();
         return;
     }
-    if (std::ssize(m_entries) <= m_limit)
+    const bool overCount = std::ssize(m_entries) > m_limit;
+    std::size_t used = 0;
+    const bool checkBytes = m_maxBytes > 0 && m_entries.size() > 1;
+    if (checkBytes)
+        used = totalBytes();
+    if (!overCount && (!checkBytes || used <= m_maxBytes))
         return;
     std::ranges::sort(m_entries, [this](const PinHistoryEntry& a, const PinHistoryEntry& b) {
         const qint64 ka = sortKey(a);
         const qint64 kb = sortKey(b);
         return ka != kb ? ka > kb : a.id > b.id;
     });
-    m_entries.resize(static_cast<std::size_t>(m_limit));
+    if (overCount)
+        m_entries.resize(static_cast<std::size_t>(m_limit));
+    if (m_maxBytes > 0 && m_entries.size() > 1) {
+        used = totalBytes();
+        while (m_entries.size() > 1 && used > m_maxBytes) {
+            used -= entryBytes(m_entries.back());
+            m_entries.pop_back();
+        }
+    }
 }
 
 QByteArray PinHistory::encodePng(const QImage& image)

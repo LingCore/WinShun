@@ -85,6 +85,7 @@ public:
         std::function<bool(std::shared_ptr<recording::ClickStream>)> clicks;
         // Win顺's hotkeys that end a recording: never shown in it.
         std::function<std::vector<keycaps::Hotkey>()> ownKeys;
+        std::function<void()> graphicsReleased;
     };
 
     Recorder(QQmlEngine* engine, Hooks hooks, QObject* parent = nullptr);

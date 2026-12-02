@@ -13,6 +13,7 @@
 #include "CaptureHistory.h"
 #include "CaptureOcr.h"
 #include "DiagnosticLog.h"
+#include "FontFile.h"
 #include "Geometry.h"
 #include "HotkeyText.h"
 #include "IdleTrim.h"
@@ -20,6 +21,7 @@
 #include "IdleGraphics.h"
 #include "ImageOrigin.h"
 #include "Keycaps.h"
+#include "Phosphor.h"
 #include "PictureFile.h"
 #include "PictureWrite.h"
 #include "PinKeyLook.h"
@@ -48,6 +50,8 @@
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonArray>
@@ -243,11 +247,15 @@ CaptureApp::CaptureApp(Protocol& protocol, QString appDir, QString dataDir, QObj
     }, [] { return false; }, [this](IdleTrim::Keep keep) {
         // With room, everything goes: what a capture needs is read back as
         // the next one starts (callbacks.starting). Windows short of memory,
-        // it would be another program's by then and come from the disk under
-        // the hotkey, so that much stays; the pictures put away go all the
-        // same (GitHub #500: 420 MB of them stayed for hours).
-        return keep == IdleTrim::Keep::ShortOfMemory ? HotPages::kept({m_hotPages.get()}) : PageSet();
+        // keep a compact cap (24 MiB) of hot UI/code pages so overlays stay
+        // snappy without pinning 64+ MiB of standby RAM on busy machines.
+        return keep == IdleTrim::Keep::ShortOfMemory
+            ? HotPages::kept({m_hotPages.get()}, std::size_t {24} << 20)
+            : PageSet();
     });
+    // Trim even modest idle working sets (e.g. 28 MB on 1080p monitors) instead
+    // of inheriting the main launcher's 32 MiB threshold.
+    m_idleTrim->setTrimAbove(std::size_t {4} << 20);
 
     m_applyLater.setSingleShot(true);
     m_applyLater.setInterval(0);
@@ -340,7 +348,8 @@ void CaptureApp::requested(const QJsonValue& id, const QString& method, const QJ
         const QString text = params.value(u"text"_s).toString().trimmed();
         QJsonArray items;
         if (text == u"__selftest") { // whether each window's QML loads on this Win顺's Qt (made hidden, then let go of)
-            for (const QString& type : {u"EditWindow"_s, u"OcrPanel"_s, u"FormulaPanel"_s, u"OcrBubble"_s, u"CaptureSettingsWindow"_s, u"LongCapturePanel"_s, u"RecordingPanel"_s,
+            ensureUiFonts();
+            for (const QString& type : {u"CaptureOverlay"_s, u"EditWindow"_s, u"OcrPanel"_s, u"FormulaPanel"_s, u"OcrBubble"_s, u"CaptureSettingsWindow"_s, u"LongCapturePanel"_s, u"RecordingPanel"_s,
                      u"PresenterOverlay"_s, u"PresenterToolbar"_s, u"PinGroupPrompt"_s}) {
                 QQmlComponent component(&m_qml, u"WinShun"_s, type);
                 const QString problem = component.isError() ? component.errorString().trimmed() : QString();
@@ -621,6 +630,7 @@ void CaptureApp::apply()
         // Not in the frozen picture: hidden, and one composition waited for, so
         // the grab right after does not still find it on the screen.
         callbacks.starting = [this] {
+            ensureUiFonts();
             watchStalls();
             // What the last capture after an emptying needed, read back while
             // this one starts (HotPages, as the launcher's, GitHub #265): the
@@ -635,10 +645,17 @@ void CaptureApp::apply()
         };
         callbacks.shown = [this] {
             if (std::exchange(m_recordPages, false)) {
-                std::thread([pages = m_hotPages] {
-                    const PageSet resident = PageSet::resident();
-                    pages->pruneUncommitted();
-                    pages->learn(resident.without(pages->pages()));
+                auto exclude = m_capture ? m_capture->transientBlocks()
+                                         : std::vector<std::pair<const void*, std::size_t>> {};
+                std::thread([pages = m_hotPages, exclude = std::move(exclude)] {
+                    try {
+                        PageSet resident = PageSet::resident();
+                        if (!exclude.empty())
+                            resident = resident.without(PageSet::within(exclude));
+                        pages->pruneUncommitted();
+                        pages->learn(resident.without(pages->pages()));
+                    } catch (...) {
+                    }
                 }).detach();
             }
         };
@@ -716,6 +733,11 @@ void CaptureApp::apply()
             ensureTheme();
             return SystemTheme::nativeReal("menuRadius", win::roundedCorners() ? 8 : 0);
         };
+        callbacks.historyWritten = [this] {
+            if (m_idleTrim)
+                m_idleTrim->poke();
+        };
+        callbacks.graphicsReleased = [this] { reclaimMemory(); };
         m_capture = std::make_unique<capture::Capture>(&m_qml, std::move(callbacks));
     }
     m_capture->setCopyOnSelect(o.copyOnSelect);
@@ -738,6 +760,7 @@ void CaptureApp::apply()
     m_capture->setSaveDirect(!o.saveFolder.isEmpty());
     m_pinHistory.setLimit(o.pinHistoryCount);
     m_pinHistory.setOrder(capture::pinHistoryOrderFromName(o.pinHistoryOrder));
+    m_capture->setKeepLast(!m_pinHistory.enabled());
     if (!m_pinHistory.enabled())
         m_lastPinnedClipboardSeq = 0;
     if (m_pins) {
@@ -985,12 +1008,48 @@ void CaptureApp::reportHotkeyProblems(const CaptureSettings::Problems& problems)
     }
 }
 
+void CaptureApp::ensureUiFonts()
+{
+    if (m_fontsLoaded)
+        return;
+    m_fontsLoaded = true;
+    const QString fontDir = m_appDir + u"/fonts/"_s;
+    bool ascii = true;
+    for (const QChar c : fontDir)
+        ascii = ascii && c.unicode() < 128;
+    const QString path = fontDir + u"AlibabaPuHuiTi-3-55-Regular.ttf"_s;
+    const int id = ascii ? QFontDatabase::addApplicationFont(path) : ws::addFontFromFile(path);
+    const QStringList families = QFontDatabase::applicationFontFamilies(id);
+    if (!families.isEmpty()) {
+        QFont font(families.first());
+        font.setHintingPreference(QFont::PreferVerticalHinting); // vertical only: full hinting moves glyphs sideways
+        if (SystemTheme::backdropAvailable()) // grey-scale text over Mica (App::start, GitHub #12)
+            font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
+        QGuiApplication::setFont(font);
+    } else {
+        qWarning("UI font: nothing loaded from %s, using the system font", qUtf8Printable(QDir::toNativeSeparators(fontDir)));
+    }
+    ws::phosphor::loadFonts();
+}
+
 void CaptureApp::ensureTheme()
 {
+    ensureUiFonts();
     if (m_themeMade)
         return;
     m_themeMade = true;
     m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+}
+
+void CaptureApp::reclaimMemory()
+{
+    m_qml.collectGarbage();
+    if (!m_idleTrim)
+        return;
+    if ((m_capture && m_capture->busy()) || QGuiApplication::focusWindow() != nullptr)
+        m_idleTrim->poke();
+    else
+        m_idleTrim->freed();
 }
 
 // Win顺's look, as it says it (initialize, then appearance as it changes).
@@ -1135,6 +1194,7 @@ capture::CaptureOcr& CaptureApp::captureOcr()
             // here). open_item takes files and folders only (GitHub #225).
             m_protocol.tool(u"open_url"_s, {{u"url"_s, url}});
         });
+        connect(m_captureOcr.get(), &capture::CaptureOcr::modelUnloaded, this, [this] { reclaimMemory(); });
     }
     return *m_captureOcr;
 }
@@ -1168,9 +1228,18 @@ capture::SmartHooks CaptureApp::smartHooks()
     return hooks;
 }
 
-void CaptureApp::prepareWindow(QQuickWindow* window, bool backdrop)
+void CaptureApp::prepareWindow(QQuickWindow* window, bool backdrop, std::function<void()> onIdleRelease)
 {
-    capture::releaseIdleGraphics(window);
+    capture::releaseIdleGraphics(window, 20s, [this, onIdleRelease = std::move(onIdleRelease)] {
+        if (onIdleRelease)
+            onIdleRelease();
+        else
+            reclaimMemory();
+    });
+    connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
+        if (!visible && m_idleTrim)
+            m_idleTrim->poke();
+    });
     if (backdrop)
         prepareBackdrop(window);
     window->create();
@@ -1184,6 +1253,7 @@ void CaptureApp::prepareWindow(QQuickWindow* window, bool backdrop)
 void CaptureApp::showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts, bool translate)
 {
     m_resumeOcr = false;
+    ensureUiFonts();
     if (!m_ocrWindow) {
         captureOcr();
         m_ocrFrame = std::make_unique<WindowFrame>(false);
@@ -1261,9 +1331,12 @@ void CaptureApp::closeCaptureOcr(bool destroy)
             m_ocrWindow->hide();
     }
     if (destroy) {
+        ++m_quickOcrTicket;
+        if (m_translateCancel) {
+            m_translateCancel->store(true, std::memory_order_release);
+            m_translateCancel.reset();
+        }
         m_ocrFrame.reset();
-        m_quickOcr.reset();
-        m_translateOcr.reset();
         m_captureOcr.reset(); // its thread, and the reader if still loaded
     }
 }
@@ -1300,6 +1373,7 @@ capture::CaptureFormula& CaptureApp::captureFormula()
     connect(formula, &capture::CaptureFormula::copyImageRequested, this,
         [this](const QImage& image) { copyImage(image, {}, true, false); });
     connect(formula, &capture::CaptureFormula::closeRequested, this, [this] { closeFormula(); });
+    connect(formula, &capture::CaptureFormula::modelUnloaded, this, [this] { reclaimMemory(); });
     return *formula;
 }
 
@@ -1307,6 +1381,7 @@ capture::CaptureFormula& CaptureApp::captureFormula()
 // focus (the LaTeX is edited there).
 void CaptureApp::showFormula(const QImage& image, const QRect& where)
 {
+    ensureUiFonts();
     if (!m_formulaWindow) {
         captureFormula();
         m_formulaFrame = std::make_unique<WindowFrame>(false);
@@ -1395,12 +1470,12 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own)
         }
         showCaptureOcr(image, dpr, where, nullptr, true);
     };
-    if (!m_translateOcr)
-        m_translateOcr = std::make_unique<capture::CaptureOcr>();
-    m_translateOcr->scan(image, dpr, [this, ticket, still, instead, image](QList<capture::RedactLine> lines) {
+    if (m_translateCancel)
+        m_translateCancel->store(true, std::memory_order_release);
+    m_translateCancel = std::make_shared<std::atomic<bool>>(false);
+    captureOcr().scan(image, dpr, [this, ticket, still, instead, image](QList<capture::RedactLine> lines) {
         if (ticket != m_translateTicket)
             return; // another translation was asked for: this pin stays as the picture
-        m_translateOcr.release()->deleteLater(); // its thread and reader go with it
         const QList<capture::TextBlock> blocks = capture::ocrBlocks(lines);
         QStringList words;
         for (const capture::TextBlock& block : blocks)
@@ -1420,6 +1495,7 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own)
             capture::PinWindow* p = still();
             if (!self || !p)
                 return;
+            self->ensureUiFonts();
             const QImage translated = capture::translatedPicture(image, blocks, translations, QGuiApplication::font());
             if (p->setTranslation(translated, translations.join(u'\n'), p->revision()))
                 p->note(CaptureApp::tr("Tab 看原文")); // static: lupdate reads no tr() through self
@@ -1466,60 +1542,46 @@ void CaptureApp::translatePin(capture::PinWindow* pin, bool own)
                 };
                 (*next)();
             });
-    });
+    }, m_translateCancel);
 }
 
-// 识别文字并复制 (readScreenText) and the mouse buttons' 搜索 / 网页搜索: read on a reader of its
-// own, so the OCR window is left alone. Without the models the window opens
-// instead, which says so.
+// 识别文字并复制 (readScreenText) and the mouse buttons' 搜索 / 网页搜索: reuse
+// the single shared CaptureOcr via readText() so we never spin up a second
+// PaddleOcr / ONNX Runtime instance or run table structure detection.
 void CaptureApp::captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then)
 {
     if (!capture::CaptureOcr::available()) {
         showCaptureOcr(image, dpr, where);
         return;
     }
-    if (!m_quickOcr) {
-        m_quickOcr = std::make_unique<capture::CaptureOcr>();
-        connect(m_quickOcr.get(), &capture::CaptureOcr::changed, this, [this] { quickOcrDone(); });
-    }
-    m_quickOcrThen = then;
-    m_quickOcr->read(image, dpr);
-}
-
-void CaptureApp::quickOcrDone()
-{
-    if (!m_quickOcr || m_quickOcr->busy())
-        return;
-    const QString text = m_quickOcr->text();
-    const QString message = m_quickOcr->message();
-    const OcrThen then = m_quickOcrThen;
-    m_quickOcr.release()->deleteLater(); // its thread and reader go with it
-    m_idleTrim->poke();
-    if (then == OcrThen::Bubble) {
-        // Said in the card, not a toast: a toast stays in the Action Center, the words too.
-        if (text.trimmed().isEmpty()) {
-            showOcrBubble(u"none"_s, {}, message);
-        } else {
-            copyText(text);
-            if (m_settings.options().ocrBubble)
-                showOcrBubble(u"copied"_s, text, {});
+    const int ticket = ++m_quickOcrTicket;
+    QPointer<CaptureApp> self(this);
+    captureOcr().readText(image, dpr, [self, ticket, then](const QString& text, const QString& error) {
+        if (!self || ticket != self->m_quickOcrTicket)
+            return;
+        self->m_idleTrim->poke();
+        const QString message = !error.isEmpty() ? CaptureApp::tr("识别失败：%1").arg(error)
+                                                 : CaptureApp::tr("图片里没有找到文字。");
+        if (then == OcrThen::Bubble) {
+            // Said in the card, not a toast: a toast stays in the Action Center, the words too.
+            if (text.trimmed().isEmpty()) {
+                self->showOcrBubble(u"none"_s, {}, message);
+            } else {
+                self->copyText(text);
+                if (self->m_settings.options().ocrBubble)
+                    self->showOcrBubble(u"copied"_s, text, {});
+            }
+            return;
         }
-        return;
-    }
-    if (text.trimmed().isEmpty()) {
-        notify(tr("识别文字"), message.isEmpty() ? tr("图片里没有找到文字。") : message);
-        return;
-    }
-    switch (then) {
-    case OcrThen::Search:
-        searchText(capture::CaptureOcr::oneLine(text), false);
-        break;
-    case OcrThen::Web:
-        searchText(capture::CaptureOcr::oneLine(text), true);
-        break;
-    case OcrThen::Bubble:
-        break;
-    }
+        if (text.trimmed().isEmpty()) {
+            self->notify(CaptureApp::tr("识别文字"), message);
+            return;
+        }
+        if (then == OcrThen::Search)
+            self->searchText(capture::CaptureOcr::oneLine(text), false);
+        else if (then == OcrThen::Web)
+            self->searchText(capture::CaptureOcr::oneLine(text), true);
+    });
 }
 
 // 识别屏幕文字 (#198): the capture with only the shade, the region's words
@@ -1548,7 +1610,7 @@ void CaptureApp::readScreenText(const QImage& image, double dpr, const QRect& wh
         return;
     }
     m_quickOcrWhere = where;
-    if (m_settings.options().ocrBubble) // off: only a failure is said (quickOcrDone)
+    if (m_settings.options().ocrBubble) // off: only a failure is said
         showOcrBubble(u"reading"_s, {}, {});
     captureOcrThen(image, dpr, where, OcrThen::Bubble);
 }
@@ -1557,6 +1619,7 @@ void CaptureApp::readScreenText(const QImage& image, double dpr, const QRect& wh
 // focus (as Win顺's SettingsNotice), so Ctrl+V still goes to the window in front.
 void CaptureApp::showOcrBubble(const QString& phase, const QString& words, const QString& detail)
 {
+    ensureUiFonts();
     if (!m_bubbleWindow) {
         m_bubbleFrame = std::make_unique<WindowFrame>(false);
         QQmlComponent component(&m_qml, u"WinShun"_s, u"OcrBubble"_s);
@@ -1677,18 +1740,26 @@ void CaptureApp::saveToSource(capture::PinWindow* pin, const QImage& image, cons
                 pin->note(error.isEmpty() ? CaptureApp::tr("已保存到 %1").arg(capture::shortFileName(saved))
                                           : CaptureApp::tr("保存失败"));
             }
+            if (self->m_idleTrim)
+                self->m_idleTrim->poke();
         },
         m_settings.options().saveFolder);
 }
 
 capture::PinManager& CaptureApp::pins()
 {
+    ensureUiFonts();
     if (!m_pins) {
         capture::PinManager::Callbacks callbacks;
         callbacks.copy = [this](const QImage& image, bool screenshot) { copyImage(image, {}, true, screenshot); };
         callbacks.save = [this](const QImage& image, const QString& path) {
             capture::saveImage(m_pinSaver, this, image, path,
-                [this](const QString& saved, const QString& error) { notifySaved(saved, error); }, m_settings.options().saveFolder);
+                [this](const QString& saved, const QString& error) {
+                    notifySaved(saved, error);
+                    if (m_idleTrim)
+                        m_idleTrim->poke();
+                },
+                m_settings.options().saveFolder);
         };
         callbacks.saveSource = [this](capture::PinWindow* pin, const QImage& image, const QString& path) {
             saveToSource(pin, image, path);
@@ -1715,6 +1786,7 @@ capture::PinManager& CaptureApp::pins()
             return SystemTheme::nativeReal("controlRadius", win::roundedCorners() ? 4 : 0);
         };
         callbacks.popupMenu = [this](HWND owner, const std::vector<shell::MenuItem>& items, POINT at) {
+            ensureTheme();
             QObject* theme = m_qml.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
             return traymenu::popup(owner, items, at, theme);
         };
@@ -1748,9 +1820,15 @@ capture::PinManager& CaptureApp::pins()
 // The presenter (#189, PresenterHost): made the first time it is asked for.
 PresenterHost& CaptureApp::presenter()
 {
+    ensureUiFonts();
     if (!m_presenter) {
         m_presenter = std::make_unique<PresenterHost>(m_qml, m_dataDir + u"/presenter.ini"_s);
         m_presenter->setHotkeyText(m_settings.options().presentHotkey);
+        m_presenter->setOnGraphicsReleased([this] { reclaimMemory(); });
+        connect(m_presenter.get(), &PresenterHost::closed, this, [this] {
+            if (m_idleTrim)
+                m_idleTrim->poke();
+        });
     }
     return *m_presenter;
 }
@@ -1770,6 +1848,7 @@ void CaptureApp::togglePresenter()
 
 capture::CaptureEditor* CaptureApp::editor()
 {
+    ensureUiFonts();
     if (m_editor)
         return m_editor.get();
     auto editor = std::make_unique<capture::CaptureEditor>();
@@ -1790,7 +1869,12 @@ capture::CaptureEditor* CaptureApp::editor()
     hooks.record = [this](const QImage& image, const QByteArray& project) { copyImage(image, project, false, true); };
     hooks.save = [this](const QImage& image, const QString& path) {
         capture::saveImage(m_pinSaver, this, image, path,
-            [this](const QString& saved, const QString& error) { notifySaved(saved, error); }, m_settings.options().saveFolder);
+            [this](const QString& saved, const QString& error) {
+                notifySaved(saved, error);
+                if (m_idleTrim)
+                    m_idleTrim->poke();
+            },
+            m_settings.options().saveFolder);
     };
     hooks.saveSource = [this](const QImage& image, const QString& path) { saveToSource(nullptr, image, path); };
     hooks.chooseSavePath = capture::chooseScreenshotSavePath;
@@ -2341,6 +2425,7 @@ void CaptureApp::pinCurrentImage()
 
 void CaptureApp::showSettings()
 {
+    ensureUiFonts();
     if (!m_settingsWindow) {
         m_settingsFrame = std::make_unique<WindowFrame>(true); // its own title bar
         QQmlComponent component(&m_qml, u"WinShun"_s, u"CaptureSettingsWindow"_s);
@@ -2355,7 +2440,17 @@ void CaptureApp::showSettings()
             m_settingsFrame.reset();
             return;
         }
-        prepareWindow(window, true);
+        prepareWindow(window, true, [this, window = QPointer<QQuickWindow>(window)] {
+            if (!window || window->isVisible())
+                return;
+            QMetaObject::invokeMethod(window, "unloadTabs");
+            // destroy() schedules deleteLater; collect JS wrappers & trim once the tabs are gone.
+            QTimer::singleShot(1s, this, [this, window] {
+                if (window && !window->isVisible())
+                    window->releaseResources();
+                reclaimMemory();
+            });
+        });
         m_settingsFrame->setWindow(window);
         m_settings.setWindow(window);
         window->installEventFilter(this);
@@ -2418,6 +2513,7 @@ void CaptureApp::cyclePinGroup()
 
 void CaptureApp::ensureGroupPrompt()
 {
+    ensureUiFonts();
     if (m_groupPromptWindow)
         return;
     m_groupPromptFrame = std::make_unique<WindowFrame>(false);
@@ -2638,12 +2734,17 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
     QPointer<CaptureApp> self(this);
     std::thread([self, image, project, copy, screenshot, base, imageOrigin, words] {
         const QString file = base + u".wimg"_s;
-        bool ok = capture::writeClipboardImageFile(file, image);
+        bool ok = false;
         QString projectFile;
-        if (ok && !project.isEmpty()) {
-            projectFile = base + u".wsproj"_s;
-            QFile out(projectFile);
-            ok = out.open(QIODevice::WriteOnly) && out.write(project) == project.size();
+        try {
+            ok = capture::writeClipboardImageFile(file, image);
+            if (ok && !project.isEmpty()) {
+                projectFile = base + u".wsproj"_s;
+                QFile out(projectFile);
+                ok = out.open(QIODevice::WriteOnly) && out.write(project) == project.size();
+            }
+        } catch (...) {
+            ok = false;
         }
         QMetaObject::invokeMethod(qApp, [self, image, copy, screenshot, file, projectFile, ok, imageOrigin, words] {
             if (!self)
@@ -2663,6 +2764,8 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
             if (!ok) {
                 qWarning() << "Screen capture: could not write the picture for Win顺" << file;
                 fallback();
+                if (self->m_idleTrim)
+                    self->m_idleTrim->poke();
                 return;
             }
             QJsonObject arguments {{u"file"_s, QDir::toNativeSeparators(file)}, {u"copy"_s, copy}, {u"screenshot"_s, screenshot}};
@@ -2672,9 +2775,11 @@ void CaptureApp::copyImage(const QImage& image, const QByteArray& project, bool 
                 arguments.insert(u"project"_s, QDir::toNativeSeparators(projectFile));
             if (words)
                 arguments.insert(u"words"_s, *words);
-            self->m_protocol.tool(u"clipboard_add_image"_s, arguments, [fallback](const QJsonValue&, const QString& error) {
+            self->m_protocol.tool(u"clipboard_add_image"_s, arguments, [self, fallback](const QJsonValue&, const QString& error) {
                 if (!error.isEmpty())
                     fallback();
+                if (self && self->m_idleTrim)
+                    self->m_idleTrim->poke();
             });
         }, Qt::QueuedConnection);
     }).detach();

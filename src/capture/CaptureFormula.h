@@ -106,6 +106,9 @@ signals:
     // What became of a copy or an export, for the window's header: "已复制", "已保存", or why not.
     void noticed(const QString& text, bool failed);
     void closeRequested();
+    // Emitted after the idle formula ONNX reader is unloaded (~30 s) so the
+    // host can return reclaimed pages to Windows.
+    void modelUnloaded();
 
 private:
     struct Job {

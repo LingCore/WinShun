@@ -18,6 +18,8 @@
 
 #include <windows.h>
 
+#include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <thread>
@@ -83,7 +85,9 @@ private:
     void applyAppearance(const QJsonObject& appearance);
     // The Theme made, the first time C++ draws by its look (the pins, the
     // countdown, the tray menu): it writes SystemTheme::nativeLook.
+    void ensureUiFonts();
     void ensureTheme();
+    void reclaimMemory();
     capture::PinManager& pins();
     capture::CaptureEditor* editor();
     PresenterHost& presenter();
@@ -108,7 +112,6 @@ private:
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.
     enum class OcrThen { Search, Web, Bubble };
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
-    void quickOcrDone();
     // 识别屏幕文字 (#198): the hotkey, the search box, the tray menu; 截图翻译
     // (#356) with `translate`.
     void startOcr(bool translate = false);
@@ -147,7 +150,7 @@ private:
     void ensureGroupPrompt();
     QJsonArray trayMenu() const;
     void menuChosen(const QString& id);
-    void prepareWindow(QQuickWindow* window, bool backdrop);
+    void prepareWindow(QQuickWindow* window, bool backdrop, std::function<void()> onIdleRelease = {});
 
 private slots:
     void onGroupPromptSubmitted(const QString& name);
@@ -192,10 +195,9 @@ private:
     std::unique_ptr<WindowFrame> m_editFrame;
     QPointer<QQuickWindow> m_editWindow;
     std::unique_ptr<capture::CaptureOcr> m_captureOcr;
-    std::unique_ptr<capture::CaptureOcr> m_quickOcr;
-    OcrThen m_quickOcrThen = OcrThen::Bubble;
-    std::unique_ptr<capture::CaptureOcr> m_translateOcr; // translateInPlace's reader, while it reads
+    int m_quickOcrTicket = 0; // the latest quick OCR request
     int m_translateTicket = 0; // the latest translateInPlace: an older one's answers are dropped
+    std::shared_ptr<std::atomic<bool>> m_translateCancel; // cancels superseded translateInPlace scans on m_captureOcr
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
     std::unique_ptr<WindowFrame> m_bubbleFrame;
     QPointer<QQuickWindow> m_bubbleWindow;
@@ -251,6 +253,7 @@ private:
     QStringList m_diskHistoryTried;
     std::jthread m_historyEncoder;
     QString m_uiFont; // the family of Win顺's words (its look's resolvedUiFont): copied words pinned
+    bool m_fontsLoaded = false; // ensureUiFonts
     bool m_themeMade = false; // ensureTheme
 };
 

@@ -77,6 +77,10 @@ public:
     // Reads `image`, taken on a monitor at `dpr` (its text's size);
     // `thenTranslate`: and asks for the words' translation once they are read.
     void read(const QImage& image, double dpr, bool thenTranslate = false);
+    // Plain text read without touching the OCR window or running table
+    // structure detection (slanet-plus.onnx): used by quick OCR copy/search.
+    // Single-slot: a newer readText() supersedes any pending one.
+    void readText(const QImage& image, double dpr, std::function<void(QString text, QString error)> done);
     void retry(); // continue the original picture after an OCR package is installed
     void discardPending() { m_pendingImage = {}; }
     bool needsPackage() const { return !m_pendingImage.isNull(); }
@@ -158,11 +162,19 @@ signals:
     void closeRequested();
     void openLinkRequested(const QString& url);
     void setupRequested();
+    // Emitted after the idle OCR reader is unloaded (~30 s) so the host can
+    // return reclaimed pages to Windows.
+    void modelUnloaded();
 
 private:
     static inline QString s_programFolder;
     struct Job {
         int round = 0;
+        QImage image;
+        double scale = 1.0;
+    };
+    struct TextJob {
+        int ticket = 0;
         QImage image;
         double scale = 1.0;
     };
@@ -186,6 +198,7 @@ private:
     void enqueueScan(const QImage& image, const QRect& region, double dpr, bool grayscale, std::function<void(RedactScan)> done);
     void work(const std::stop_token& stop);
     void done(int round, const QString& text, const OcrTable& table, const QString& error);
+    void textDone(int ticket, const QString& text, const QString& error);
     void clearTranslation();
     void scanDone(int ticket, RedactScan scan);
     void lineScanDone(int ticket, QList<RedactLine> lines);
@@ -210,8 +223,11 @@ private:
     std::mutex m_mutex;
     std::condition_variable_any m_wake;
     std::optional<Job> m_job;
+    std::optional<TextJob> m_textJob;
     std::optional<ScanJob> m_scan;
     std::deque<LineJob> m_lineQueue;
+    int m_textTicket = 0;
+    std::function<void(QString, QString)> m_textDone;
     int m_scanTicket = 0; // the GUI thread's: the scan whose result is wanted
     std::function<void(RedactScan)> m_scanDone;
     int m_lineTicket = 0;

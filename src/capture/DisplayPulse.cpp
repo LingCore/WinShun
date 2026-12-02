@@ -104,6 +104,12 @@ void DisplayPulse::followVerticalBlanks(std::shared_ptr<State> state)
     int failures = 0;
     std::unique_lock lock(state->mutex);
     for (;;) {
+        if (adapter && (!state->armed || state->vblank.failed)) {
+            lock.unlock();
+            closeAdapter(adapter);
+            opened.clear();
+            lock.lock();
+        }
         state->wake.wait(lock, [&] { return state->stopping || (state->armed && !state->vblank.failed); });
         if (state->stopping)
             break;
@@ -188,8 +194,11 @@ void DisplayPulse::arm(const QString& gdiDeviceName)
 
 void DisplayPulse::disarm()
 {
-    const std::lock_guard lock(m_state->mutex);
-    m_state->armed = false;
+    {
+        const std::lock_guard lock(m_state->mutex);
+        m_state->armed = false;
+    }
+    m_state->wake.notify_all();
 }
 
 DisplayPulse::Gaps DisplayPulse::take()

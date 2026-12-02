@@ -212,7 +212,7 @@ void PresenterHost::makeWindows()
             ::SetWindowPos(handleOf(window), nullptr, r->x(), r->y(), r->width(), r->height(),
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         win::disableTransitions(window);
-        capture::releaseIdleGraphics(window);
+        capture::releaseIdleGraphics(window, std::chrono::seconds {20}, m_onGraphicsReleased);
         m_inks.emplace_back(window);
     }
     QQmlComponent component(&m_engine, u"WinShun"_s, u"PresenterToolbar"_s);
@@ -228,7 +228,7 @@ void PresenterHost::makeWindows()
     m_toolbar->setFormat(format);
     m_toolbar->create();
     win::disableTransitions(m_toolbar);
-    capture::releaseIdleGraphics(m_toolbar);
+    capture::releaseIdleGraphics(m_toolbar, std::chrono::seconds {20}, m_onGraphicsReleased);
     // Clicks only where the toolbar shows (QML inputRects): its mask follows it.
     const QMetaObject* meta = m_toolbar->metaObject();
     if (const int index = meta->indexOfProperty("inputRects"); index >= 0) {
@@ -311,6 +311,7 @@ void PresenterHost::modeChanged()
         }
         if (m_toolbar)
             m_toolbar->hide();
+        emit closed();
         break;
     }
 }

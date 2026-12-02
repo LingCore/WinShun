@@ -30,7 +30,7 @@ namespace ws::capture {
 namespace {
 
 // How long the reader stays loaded after the last picture.
-constexpr auto kKeepLoaded = 60s;
+constexpr auto kKeepLoaded = 30s;
 // The formula as a picture: drawn this large, then this many times over
 // (a 2560-pixel-wide picture for a long formula, sharp in a document).
 constexpr qreal kPictureSize = 30;
@@ -124,6 +124,8 @@ void CaptureFormula::refresh()
 void CaptureFormula::discard()
 {
     ++m_round; // what is still being read is for nobody
+    const bool hadPicture = !m_picture.isNull();
+    m_picture = {};
     m_pending = {};
     m_poll.stop();
     {
@@ -131,7 +133,7 @@ void CaptureFormula::discard()
         m_job.reset();
         m_newer.store(true); // the next job taken clears it
     }
-    if (m_busy) {
+    if (m_busy || hadPicture) {
         m_busy = false;
         emit changed();
     }
@@ -151,7 +153,10 @@ void CaptureFormula::work(const std::stop_token& stop)
             if (stop.stop_requested())
                 break;
             if (!woke) {
-                reader.reset(); // a minute without a picture: its memory goes
+                if (reader) {
+                    reader.reset(); // 30 s without a picture: its memory goes
+                    QMetaObject::invokeMethod(this, [this] { emit modelUnloaded(); }, Qt::QueuedConnection);
+                }
                 continue;
             }
             job = std::move(*m_job);

@@ -49,10 +49,18 @@ class PinHistory {
 public:
     static constexpr int kDefaultLimit = 20;
     static constexpr int kMaxLimit = 100;
+    // Upper bound on RAM held across all remembered entries (compressed PNGs,
+    // editable projects, and any pending uncompressed bitmaps). At least the
+    // newest entry is always kept so even a single huge screenshot recalls.
+    static constexpr std::size_t kDefaultMaxBytes = std::size_t {48} << 20;
 
     void setLimit(int count);
     int limit() const { return m_limit; }
     bool enabled() const { return m_limit > 0; }
+
+    void setMaxBytes(std::size_t bytes);
+    std::size_t maxBytes() const { return m_maxBytes; }
+    std::size_t totalBytes() const;
 
     void setOrder(PinHistoryOrder order) { m_order = order; }
     PinHistoryOrder order() const { return m_order; }
@@ -97,11 +105,13 @@ public:
     static QImage resolveImage(const PinHistoryEntry& entry);
 
 private:
+    static std::size_t entryBytes(const PinHistoryEntry& entry);
     qint64 sortKey(const PinHistoryEntry& entry) const;
     void prune();
     PinHistoryEntry* findMutable(quint64 id);
 
     int m_limit = kDefaultLimit;
+    std::size_t m_maxBytes = kDefaultMaxBytes;
     PinHistoryOrder m_order = PinHistoryOrder::RecentClosed;
     quint64 m_nextId = 1;
     std::vector<PinHistoryEntry> m_entries;

@@ -143,34 +143,52 @@ Result supervise(const WorkerProgram& program, QJsonObject request, const Option
         ::CloseHandle(child);
     }
     process.write(line(request));
-    QElapsedTimer lastProgress, stopping;
+    QElapsedTimer lastProgress, stopping, lastCommand;
     lastProgress.start();
+    lastCommand.start();
     QByteArray received;
     bool complete = false;
     bool wasPaused = false;
+    bool sentInitial = false;
+    bool lastStop = false;
+    bool lastDiscard = false;
+    bool lastPaused = false;
     QString reason;
     while (!complete) {
-        QJsonObject command {{u"stop"_s, control.stop.load()}, {u"discard"_s, control.discard.load()},
-            {u"paused"_s, control.paused.load()}};
-        if (capturing && control.stop && !stopping.isValid()) stopping.start();
+        const bool stopNow = control.stop.load();
+        const bool discardNow = control.discard.load();
+        const bool pausedNow = control.paused.load();
+        if (capturing && stopNow && !stopping.isValid()) stopping.start();
+        QJsonArray clicks;
         if (inputs && inputs->clickInput) {
-            QJsonArray clicks;
             const auto batch = inputs->clickInput->take();
             for (const Click& click : batch.view())
                 clicks.append(QJsonArray {click.point.x(), click.point.y(), click.time, click.secondary});
-            command.insert(u"clicks"_s, clicks);
         }
+        QJsonArray keys;
         if (inputs && inputs->keyInput) {
-            QJsonArray keys;
             const auto batch = inputs->keyInput->take();
             for (const keycaps::Key& key : batch.view())
                 keys.append(QJsonArray {key.time, key.vk, key.mods, key.down, key.repeat, key.inside,
                     int(key.legend), int(key.text[0]), int(key.text[1])});
-            command.insert(u"keys"_s, keys);
         }
-        if (process.bytesToWrite() > kMaxMessage || process.write(line(command)) < 0) {
-            reason = u"control pipe"_s;
-            break;
+        const bool stateChanged = !sentInitial || stopNow != lastStop || discardNow != lastDiscard || pausedNow != lastPaused;
+        const bool hasInput = !clicks.isEmpty() || !keys.isEmpty();
+        if (stateChanged || hasInput || lastCommand.elapsed() >= 250) {
+            QJsonObject command {{u"stop"_s, stopNow}, {u"discard"_s, discardNow}, {u"paused"_s, pausedNow}};
+            if (!clicks.isEmpty())
+                command.insert(u"clicks"_s, clicks);
+            if (!keys.isEmpty())
+                command.insert(u"keys"_s, keys);
+            if (process.bytesToWrite() > kMaxMessage || process.write(line(command)) < 0) {
+                reason = u"control pipe"_s;
+                break;
+            }
+            sentInitial = true;
+            lastStop = stopNow;
+            lastDiscard = discardNow;
+            lastPaused = pausedNow;
+            lastCommand.restart();
         }
         process.waitForReadyRead(16);
         received += process.readAllStandardOutput();
@@ -328,7 +346,10 @@ static int runWorker()
     options.clickInput = std::make_shared<ClickStream>(options.region);
     options.keyInput = std::make_shared<KeyStream>();
     Control control;
-    std::jthread commands([&](std::stop_token stop) {
+    const auto pollInterval = (options.clickHighlights || options.keys.mode != keycaps::Mode::Off)
+        ? std::chrono::milliseconds(8)
+        : std::chrono::milliseconds(16);
+    std::jthread commands([&, pollInterval](std::stop_token stop) {
         while (!stop.stop_requested()) {
             QJsonObject command;
             while (input.next(command)) {
@@ -349,7 +370,7 @@ static int runWorker()
                 }
             }
             if (input.closed) { control.stop = true; control.discard = true; return; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(pollInterval);
         }
     });
     const auto update = [](const Progress& p) { send(progressJson(p)); };

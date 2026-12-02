@@ -55,14 +55,13 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
 QString chooseScreenshotSavePath(QQuickWindow* owner);
 
 // The screen capture (docs/design-capture.md; docs/architecture.md, 截图):
-// exists while it is turned on in the settings, and holds everything it
-// needs warm meanwhile, so a hotkey shows the frozen screens in a few
-// frames: the grabber's D3D device and capture items, and one overlay
-// window per monitor (CaptureOverlay.qml), made and drawn once hidden. A
-// capture freezes every monitor, lists the windows, shows the overlays and
-// hands the picture taken to the app; then the pictures, textures and the
-// window list are let go of at once (the windows stay, hidden). Destroying
-// it gives back the rest.
+// stays lightweight until the first capture in a run: the grabber thread and
+// per-monitor overlay windows (CaptureOverlay.qml) are created on first use
+// after freezing the screens, then kept warm (hidden) for subsequent captures
+// so repeated hotkeys show in a few frames. A capture freezes every monitor,
+// lists the windows, shows the overlays and hands the picture taken to the
+// app; then the pictures, textures and the window list are let go of at once.
+// Destroying it gives back the rest.
 class Capture : public QObject {
     Q_OBJECT
 
@@ -156,6 +155,11 @@ public:
         // An overlay window was made (named "capture-overlay-<i>"), before it
         // shows: the app watches its graphics (diagnostics).
         std::function<void(QQuickWindow*, const QString& name)> windowCreated;
+        // Full-screen history PNGs finished writing off the GUI thread, or an
+        // idle secondary window (long-capture / recording panel) released its
+        // graphics resources: memory can be returned to Windows.
+        std::function<void()> historyWritten;
+        std::function<void()> graphicsReleased;
     };
 
     Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent = nullptr);
@@ -230,9 +234,15 @@ public:
     bool pinByHotkey();
     bool busy() const { return m_state != State::Idle || m_countdown || (m_long && m_long->running()) || (m_recorder && m_recorder->active()); }
 
-    // 贴上最近一次截图 (the tray menu).
+    // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
+    // already keeps a compressed history and never calls pinLast(), so the
+    // uncompressed QImage copy does not need to stay resident here.
+    void setKeepLast(bool on);
     bool hasLast() const { return !m_last.isNull(); }
     void pinLast(); // the last capture taken, where it was
+    // Transient large pixel buffers currently held by Capture (m_shots, m_last)
+    // so HotPages::learn can exclude them instead of pinning screen DIBs.
+    std::vector<std::pair<const void*, std::size_t>> transientBlocks() const;
     // The clipboard before this capture's asynchronous copy, plus an identity
     // carried with that copy's pixels when they actually reach the clipboard.
     quint32 lastClipboardSequence() const { return m_lastClipboardSequence; }
@@ -255,6 +265,7 @@ private:
         CaptureScreen* model = nullptr;
         QPointer<QQuickWindow> window;
         bool cloaked = false; // shown cloaked until its first frame is drawn
+        bool initialized = false; // graphics/swapchain created (at least one frame swapped)
         // The first, hidden show that sets up its graphics: frames still to
         // come, the first with a picture of the monitor (its texture, the
         // swap chain at the monitor's size), the last without it again.
@@ -264,7 +275,8 @@ private:
 
     enum class QuickPurpose { None, ReadText, Translate, Pin };
 
-    void buildOverlays();
+    Grabber& grabber();
+    void buildOverlays(bool warmWithGrab = false);
     void destroyOverlays();
     void screensChanged(); // monitors came, went or changed: everything made again
     void triggerQuick(QuickPurpose purpose);
@@ -312,7 +324,7 @@ private:
 
     QQmlEngine* m_engine;
     Callbacks m_callbacks;
-    Grabber m_grabber;
+    std::unique_ptr<Grabber> m_grabber;
     // After the grabber: its thread streams the frames, so it goes first.
     std::unique_ptr<LongCapture> m_long;
     struct LongRegion {
@@ -374,6 +386,7 @@ private:
     qint64 m_putBackSentMs = 0; // the last, on m_fullScreenClock
     qint64 m_putBackReadyMs = -1; // since when it has had the foreground with the keys up
     std::unique_ptr<CaptureSurfaceBridge> m_surface;
+    bool m_keepLast = true;
     QImage m_last; // the last capture taken (copied, saved, pinned, read), for 贴上最近一次截图
     QPoint m_lastOrigin; // where it was, physical
     QByteArray m_lastProject;

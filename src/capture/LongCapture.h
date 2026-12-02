@@ -100,6 +100,7 @@ public:
         std::function<void(const QString&)> copyText; // 复制诊断信息
         std::function<void()> ended; // over and the memory let go of
         std::function<void(const QString&)> failed;
+        std::function<void()> graphicsReleased;
     };
 
     LongCapture(QQmlEngine* engine, Grabber& grabber, Hooks hooks, QObject* parent = nullptr);

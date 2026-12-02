@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -58,6 +59,9 @@ public:
 
     // Their ids, newest first, as on the disk now.
     QStringList ids() const;
+    // Optional notification once a background write (and its HistoryShot
+    // pixel buffers) has finished. Called on the writer thread.
+    void setOnWritten(std::function<void()> callback) { m_onWritten = std::move(callback); }
     // Kept, the oldest beyond the limit deleted; `replaces`, a capture brought
     // back and taken again (the same pictures), goes too.
     void add(HistoryShot shot, const QString& replaces = {});
@@ -73,6 +77,7 @@ private:
 
     QString m_folder;
     int m_limit = 10;
+    std::function<void()> m_onWritten;
     std::jthread m_writer; // each write joins the one before it
 };
 

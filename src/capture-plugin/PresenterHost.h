@@ -9,6 +9,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -36,12 +37,16 @@ public:
     void hotkey() { m_presenter.hotkey(); }
     void setHotkeyText(const QString& text) { m_presenter.setHotkeyText(text); }
     bool isOpen() const { return m_presenter.isOpen(); }
+    void setOnGraphicsReleased(std::function<void()> cb) { m_onGraphicsReleased = std::move(cb); }
 
     // The hook's: a program came to the front; ours go above it again.
     void raiseAll();
     // The other hook's: windows changed places (a program made its window
     // topmost without coming to the front); ours go above it again, a moment later.
     void reordered();
+
+signals:
+    void closed();
 
 private:
     void modeChanged();
@@ -61,6 +66,7 @@ private:
     capture::Presenter m_presenter;
     std::vector<QPointer<QQuickWindow>> m_inks; // one per presenter screen, in its order
     QPointer<QQuickWindow> m_toolbar;
+    std::function<void()> m_onGraphicsReleased;
     void* m_hook = nullptr; // HWINEVENTHOOK: the foreground
     void* m_reorderHook = nullptr; // HWINEVENTHOOK: the windows' order
     QTimer* m_reorderTimer = nullptr;

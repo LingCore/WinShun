@@ -15,7 +15,8 @@ if(NOT EXISTS "${WS_TABLE_MODEL}")
     winshun_download("https://www.modelscope.cn/models/RapidAI/RapidTable/resolve/v2.0.0/slanet-plus.onnx"
         "${WS_TABLE_MODEL}" "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b")
 endif()
-add_executable(WinShunCapture stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunCapture.rc)
+add_executable(WinShunCapture stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunCapture.rc
+    ${PROJECT_SOURCE_DIR}/resources/plugin.manifest)
 target_link_libraries(WinShunCapture PRIVATE winshun_options)
 set_target_properties(WinShunCapture PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

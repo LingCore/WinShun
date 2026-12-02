@@ -417,6 +417,13 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
     m_hideTimeout.setInterval(kHideTimeout);
     connect(&m_hideTimeout, &QTimer::timeout, this, &Capture::hideAll);
 
+    m_history.setOnWritten([this] {
+        QMetaObject::invokeMethod(this, [this] {
+            if (m_callbacks.historyWritten)
+                m_callbacks.historyWritten();
+        }, Qt::QueuedConnection);
+    });
+
     m_rebuild.setSingleShot(true);
     m_rebuild.setInterval(300ms);
     connect(&m_rebuild, &QTimer::timeout, this, [this] {
@@ -430,13 +437,19 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
             m_rebuild.start(); // once the capture is over
             return;
         }
+        if (m_overlays.empty()) {
+            if (m_grabber)
+                m_grabber->refresh();
+            return;
+        }
         destroyOverlays();
-        m_grabber.refresh();
-        buildOverlays();
+        if (m_grabber)
+            m_grabber->refresh();
+        // Rebuild lazily on the next capture instead of recreating full-screen
+        // swapchains in the background when monitors change topology.
     });
     connect(qApp, &QGuiApplication::screenAdded, this, &Capture::screensChanged);
     connect(qApp, &QGuiApplication::screenRemoved, this, &Capture::screensChanged);
-    buildOverlays();
 }
 
 Capture::~Capture()
@@ -446,12 +459,41 @@ Capture::~Capture()
     destroyOverlays();
 }
 
+Grabber& Capture::grabber()
+{
+    if (!m_grabber)
+        m_grabber = std::make_unique<Grabber>();
+    return *m_grabber;
+}
+
+void Capture::setKeepLast(bool on)
+{
+    m_keepLast = on;
+    if (!on) {
+        m_last = {};
+        m_lastProject.clear();
+    }
+}
+
+std::vector<std::pair<const void*, std::size_t>> Capture::transientBlocks() const
+{
+    std::vector<std::pair<const void*, std::size_t>> blocks;
+    blocks.reserve(m_shots.size() + 1);
+    for (const Grabber::Shot& shot : m_shots) {
+        if (!shot.image.isNull() && shot.image.sizeInBytes() > 0)
+            blocks.emplace_back(shot.image.constBits(), static_cast<std::size_t>(shot.image.sizeInBytes()));
+    }
+    if (!m_last.isNull() && m_last.sizeInBytes() > 0)
+        blocks.emplace_back(m_last.constBits(), static_cast<std::size_t>(m_last.sizeInBytes()));
+    return blocks;
+}
+
 void Capture::screensChanged()
 {
     m_rebuild.start();
 }
 
-void Capture::buildOverlays()
+void Capture::buildOverlays(bool warmWithGrab)
 {
     const QList<QScreen*> screens = QGuiApplication::screens();
     // The overlays present by copying, not by flipping (read when a window's
@@ -468,11 +510,11 @@ void Capture::buildOverlays()
         qputenv("QT_D3D_NO_FLIP", "1");
         m_legacySwapSet = true;
     }
-    // A picture of each monitor for the hidden first show: the grab, the
-    // texture's upload and the swap chain at the monitor's size are then
-    // behind the first real capture (150-650 ms measured for it, 60 after).
-    m_warmClock.start();
-    const std::vector<Grabber::Shot> shots = m_grabber.grab();
+    std::vector<Grabber::Shot> shots;
+    if (warmWithGrab) {
+        m_warmClock.start();
+        shots = grabber().grab();
+    }
     for (int i = 0; i < screens.size(); ++i) {
         QScreen* screen = screens[i];
         // A monitor changing size or scale changes everything about its overlay.
@@ -509,20 +551,20 @@ void Capture::buildOverlays()
         connect(window, &QQuickWindow::frameSwapped, this, [this, window] { frameDrawn(window); }, Qt::QueuedConnection);
         m_graphicsLoss.watch(window);
         window->create();
-        // Its graphics set up now, out of sight: a first show costs 130–170 ms,
-        // later ones 3–6 ms (stage 0).
-        overlay.warming = 1;
-        overlay.cloaked = true;
-        win::setCloaked(window, true);
-        if (const auto shot = std::ranges::find(shots, overlay.monitor, &Grabber::Shot::monitor);
-            shot != shots.end() && !shot->image.isNull()) {
-            const QRect& rect = shot->rect;
-            placeOverlay(window, rect, nullptr, SWP_NOACTIVATE | SWP_NOZORDER);
-            model->setGeometry(rect, window->devicePixelRatio(), window->size());
-            model->setImage(shot->image);
-            overlay.warming = 2;
+        if (warmWithGrab) {
+            overlay.warming = 1;
+            overlay.cloaked = true;
+            win::setCloaked(window, true);
+            if (const auto shot = std::ranges::find(shots, overlay.monitor, &Grabber::Shot::monitor);
+                shot != shots.end() && !shot->image.isNull()) {
+                const QRect& rect = shot->rect;
+                placeOverlay(window, rect, nullptr, SWP_NOACTIVATE | SWP_NOZORDER);
+                model->setGeometry(rect, window->devicePixelRatio(), window->size());
+                model->setImage(shot->image);
+                overlay.warming = 2;
+            }
+            window->show();
         }
-        window->show();
         m_overlays.push_back(overlay);
     }
     if (m_overlays.empty())
@@ -541,6 +583,8 @@ void Capture::warmed()
 
 void Capture::destroyOverlays()
 {
+    if (std::exchange(m_legacySwapSet, false))
+        qunsetenv("QT_D3D_NO_FLIP");
     for (Overlay& overlay : m_overlays) {
         delete overlay.window;
         delete overlay.model;
@@ -646,7 +690,7 @@ QString Capture::quickNotice() const
 void Capture::start(QuickPurpose purpose)
 {
     const bool quiet = std::exchange(m_quietStart, false);
-    if (m_overlays.empty())
+    if (QGuiApplication::screens().isEmpty())
         return;
     if (m_callbacks.starting)
         m_callbacks.starting();
@@ -679,7 +723,7 @@ void Capture::start(QuickPurpose purpose)
     m_fullScreen = nullptr;
     m_fullScreenSent = false;
     m_fullScreenMs = -1;
-    m_shots = m_grabber.grab(&m_grabReport, m_hdrFile);
+    m_shots = grabber().grab(&m_grabReport, m_hdrFile);
     if (m_includeCursor)
         drawCursorInShots();
     m_grabMs = m_clock.elapsed();
@@ -693,6 +737,18 @@ void Capture::start(QuickPurpose purpose)
             overlayWindows.push_back(reinterpret_cast<HWND>(overlay.window->winId()));
     m_snapshot = WindowSnapshot::take(overlayWindows);
     m_listMs = m_clock.elapsed();
+
+    // Build overlays lazily on the first capture after freezing the screens,
+    // so unused runs allocate zero overlay QML trees or D3D11 swapchains while
+    // never missing transient tooltips/menus on the first hotkey press.
+    if (m_overlays.empty()) {
+        buildOverlays(false);
+        if (m_overlays.empty()) {
+            m_shots.clear();
+            m_snapshot.clear();
+            return;
+        }
+    }
 
     std::vector<CaptureScreen*> screens;
     for (Overlay& overlay : m_overlays) {
@@ -996,6 +1052,17 @@ void Capture::onSurfaceClosedExternally(capsurface::CloseReason reason)
 void Capture::show()
 {
     m_state = State::Showing;
+    // Ensure QT_D3D_NO_FLIP is active whenever an uninitialized overlay creates
+    // its D3D11 swapchain (#510), even if an earlier first capture was aborted
+    // before show().
+    const bool needsCopySwap = std::ranges::any_of(m_overlays, [](const Overlay& o) {
+        return o.window && !o.model->image().isNull() && !o.initialized;
+    });
+    if (needsCopySwap && !qEnvironmentVariableIsSet("QT_D3D_NO_FLIP")
+        && !qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP")) {
+        qputenv("QT_D3D_NO_FLIP", "1");
+        m_legacySwapSet = true;
+    }
     POINT cursor {};
     ::GetCursorPos(&cursor);
     QQuickWindow* under = nullptr;
@@ -1047,12 +1114,12 @@ void Capture::show()
 void Capture::afterUp()
 {
     m_pointerFacts = diag::pointerFacts(); // the registry, the system's cursors
-    // The capture before, read meanwhile: , shows it at once (regular capture only).
+    // List available history ids cheaply; decode full-screen PNGs only if the
+    // user actually presses , (stepHistory) instead of churning disk & RAM on
+    // every screenshot.
     const bool regular = m_quickPurpose == QuickPurpose::None;
-    if (m_history.enabled() && regular) {
-        m_historyIds = m_history.ids(); // a folder listed
-        prefetchHistory(0);
-    }
+    if (m_history.enabled() && regular)
+        m_historyIds = m_history.ids();
     m_session.setHistoryAvailable(m_history.enabled() && regular && !m_historyIds.isEmpty()); // the key hints' , .
     if (m_callbacks.shown)
         m_callbacks.shown();
@@ -1251,7 +1318,10 @@ void Capture::frameDrawn(QQuickWindow* window)
         m_gestureFrameOpen = false;
     }
     const auto overlay = std::ranges::find(m_overlays, window, [](const Overlay& o) { return o.window.data(); });
-    if (overlay == m_overlays.end() || !overlay->cloaked)
+    if (overlay == m_overlays.end())
+        return;
+    overlay->initialized = true;
+    if (!overlay->cloaked)
         return;
     if (overlay->warming > 0) {
         if (--overlay->warming > 0) { // drawn with the picture: once more without, its texture gone
@@ -1560,9 +1630,14 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
         }
         return;
     }
-    m_last = picture;
-    m_lastOrigin = origin;
-    m_lastProject = project;
+    if (m_keepLast) {
+        m_last = picture;
+        m_lastOrigin = origin;
+        m_lastProject = project;
+    } else {
+        m_last = {};
+        m_lastProject.clear();
+    }
     m_lastClipboardSequence = ::GetClipboardSequenceNumber();
     m_lastClipboardId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     PinWindow* pinned = nullptr;
@@ -1735,7 +1810,6 @@ void Capture::showLive()
 {
     restoreLive();
     m_session.notify(tr("回到当前画面"));
-    prefetchHistory(0);
 }
 
 void Capture::restoreLive()
@@ -1776,9 +1850,14 @@ void Capture::restoreDraft()
     PinWindow* pinned = nullptr;
     if (PinManager* pins = m_callbacks.pins ? m_callbacks.pins() : nullptr)
         pinned = pins->pin(picture, draft.origin, true, project);
-    m_last = picture;
-    m_lastOrigin = draft.origin;
-    m_lastProject = project;
+    if (m_keepLast) {
+        m_last = picture;
+        m_lastOrigin = draft.origin;
+        m_lastProject = project;
+    } else {
+        m_last = {};
+        m_lastProject.clear();
+    }
     m_lastClipboardSequence = ::GetClipboardSequenceNumber();
     m_lastClipboardId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (m_callbacks.captured) {
@@ -1817,7 +1896,7 @@ void Capture::findFlyout()
     QRect region;
     int grabs = 0;
     for (QRect last; clock.elapsed() < kFlyoutSettleMs; last = region) {
-        std::vector<Grabber::Shot> again = m_grabber.grab();
+        std::vector<Grabber::Shot> again = grabber().grab();
         ++grabs;
         const auto after = std::ranges::find(again, m_flyoutMonitor, &Grabber::Shot::monitor);
         if (after == again.end())
@@ -1842,6 +1921,8 @@ void Capture::hideAll()
     if (m_state != State::Closing)
         return;
     m_hideTimeout.stop();
+    if (std::exchange(m_legacySwapSet, false))
+        qunsetenv("QT_D3D_NO_FLIP");
     for (Overlay& overlay : m_overlays) {
         overlay.closingFrames = 0;
         if (overlay.window && overlay.window->isVisible())
@@ -1876,8 +1957,12 @@ void Capture::hideAll()
 
 Recorder& Capture::recorder()
 {
-    if (!m_recorder)
-        m_recorder = std::make_unique<Recorder>(m_engine, m_callbacks.recording, this);
+    if (!m_recorder) {
+        Recorder::Hooks hooks = m_callbacks.recording;
+        if (!hooks.graphicsReleased)
+            hooks.graphicsReleased = m_callbacks.graphicsReleased;
+        m_recorder = std::make_unique<Recorder>(m_engine, std::move(hooks), this);
+    }
     return *m_recorder;
 }
 
@@ -1922,7 +2007,8 @@ LongCapture& Capture::longCapture()
             if (m_callbacks.ended)
                 m_callbacks.ended();
         };
-        m_long = std::make_unique<LongCapture>(m_engine, m_grabber, std::move(hooks));
+        hooks.graphicsReleased = m_callbacks.graphicsReleased;
+        m_long = std::make_unique<LongCapture>(m_engine, grabber(), std::move(hooks));
     }
     return *m_long;
 }
@@ -1993,7 +2079,7 @@ void Capture::uiaAnswered(const UiaProbe::Answer& answer)
 
 void Capture::startDelayed(int seconds)
 {
-    if (m_state != State::Idle || m_countdown || m_overlays.empty() || (m_long && m_long->running()))
+    if (m_state != State::Idle || m_countdown || QGuiApplication::screens().isEmpty() || (m_long && m_long->running()))
         return;
     if (seconds > 0)
         m_delay = normalizedDelay(seconds);
