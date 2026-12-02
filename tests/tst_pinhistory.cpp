@@ -189,17 +189,24 @@ private slots:
         QVERIFY(history.find(huge) != nullptr);
         QCOMPARE(history.totalBytes(), std::size_t {3000});
 
-        // Encoding an uncompressed image down to PNG reduces totalBytes and respects budget.
+        // A picture still being encoded is the pin's own and not counted: a
+        // big capture does not push the others out before it is a PNG.
         history.clear();
         history.setMaxBytes(2000);
         const quint64 x = history.record({.png = QByteArray(1200, 'x'), .createdMs = 500});
-        const quint64 y = history.record({.image = solidImage({16, 16}, Qt::red), .createdMs = 600});
-        // 16x16 RGB32 = 1024 bytes + 1200 = 2224 > 2000 -> x evicted, y kept.
-        QCOMPARE(history.count(), 1);
+        const quint64 y = history.record({.image = solidImage({64, 64}, Qt::red), .createdMs = 600});
+        QCOMPARE(history.count(), 2);
+        QCOMPARE(history.totalBytes(), std::size_t {1200});
+        history.setEncodedPng(y, history.generationOf(y), QByteArray(200, 'y'));
+        QCOMPARE(history.count(), 2);
+        QCOMPARE(history.totalBytes(), std::size_t {1400});
+        // Encoded larger than what is left: the older entry goes then.
+        const quint64 z = history.record({.image = solidImage({64, 64}, Qt::blue), .createdMs = 700});
+        history.setEncodedPng(z, history.generationOf(z), QByteArray(900, 'z'));
         QVERIFY(history.find(x) == nullptr);
         QVERIFY(history.find(y) != nullptr);
-        history.setEncodedPng(y, history.generationOf(y), QByteArray(200, 'y'));
-        QCOMPARE(history.totalBytes(), std::size_t {200});
+        QVERIFY(history.find(z) != nullptr);
+        QCOMPARE(history.totalBytes(), std::size_t {1100});
     }
 
     void deduplicatesCaptureHistoryIdAndLooksUpClipboard()

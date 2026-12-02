@@ -41,11 +41,12 @@ void PinHistory::setMaxBytes(std::size_t bytes)
     prune();
 }
 
+// What an entry keeps for itself: its PNG and project. A picture not encoded
+// yet is the pin's own (shared, and soon a PNG): counted, one full-screen
+// capture of 3 monitors (100 MB) would push every other entry out.
 std::size_t PinHistory::entryBytes(const PinHistoryEntry& entry)
 {
-    return static_cast<std::size_t>(entry.png.size())
-        + static_cast<std::size_t>(entry.project.size())
-        + static_cast<std::size_t>(entry.image.isNull() ? 0 : entry.image.sizeInBytes());
+    return static_cast<std::size_t>(entry.png.size()) + static_cast<std::size_t>(entry.project.size());
 }
 
 std::size_t PinHistory::totalBytes() const

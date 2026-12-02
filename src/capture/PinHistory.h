@@ -49,9 +49,9 @@ class PinHistory {
 public:
     static constexpr int kDefaultLimit = 20;
     static constexpr int kMaxLimit = 100;
-    // Upper bound on RAM held across all remembered entries (compressed PNGs,
-    // editable projects, and any pending uncompressed bitmaps). At least the
-    // newest entry is always kept so even a single huge screenshot recalls.
+    // Upper bound on what the remembered entries hold (their PNGs and
+    // editable projects; a picture still being encoded is not counted). The
+    // newest entry always stays, so even a single huge screenshot recalls.
     static constexpr std::size_t kDefaultMaxBytes = std::size_t {48} << 20;
 
     void setLimit(int count);

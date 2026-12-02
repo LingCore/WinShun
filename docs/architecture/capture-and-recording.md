@@ -53,7 +53,7 @@
 ### 2.4 状态机、尺寸预设、选区记忆与画面历史
 
 - **状态机（`CaptureSession`）**：在 `Hover` → `Pressed` → `Dragging` → `Selected` / `Adjusting` / `Annotating` 间流转，支持 `WASD` 1/10 物理像素微移指针、方向键微调选区、`KeyHintPolicy` 停顿提示卡（`CaptureKeyHints.qml`）以及按 `F` 编辑物理尺寸/管理最多 12 个预设（`CaptureSizeBox.qml` / `SizePresets.h`）。
-- **最近选区与画面历史（`CaptureHistory` / `PinHistory`）**：内存记最近 10 个虚拟桌面选区（`R` / `Shift+R` 恢复）；每次出图后在低优先级串行 `std::jthread` 上原子写入各屏冻结图、选区及 `doc.json` 到 `<插件数据目录>\capture-history\<ms>\`（默认保留 10 份，落盘完回调 `IdleTrim::poke()`），遮罩中仅在按下 `,` / `.` 时按需解码历史整屏（不再每次截图预读磁盘），未出图退出前先 `restoreLive`。内存贴图历史（`PinHistory`）受 48 MiB 预算约束（超限时按排序淘汰最旧条目并至少留最新 1 条），启用时关闭 `Capture::m_last` 避免重复驻留未压缩位图。
+- **最近选区与画面历史（`CaptureHistory` / `PinHistory`）**：内存记最近 10 个虚拟桌面选区（`R` / `Shift+R` 恢复）；每次出图后在低优先级串行 `std::jthread` 上原子写入各屏冻结图、选区及 `doc.json` 到 `<插件数据目录>\capture-history\<ms>\`（默认保留 10 份，落盘完回调 `IdleTrim::poke()`），遮罩中仅在按下 `,` / `.` 时按需解码历史整屏（不再每次截图预读磁盘），未出图退出前先 `restoreLive`。内存贴图历史（`PinHistory`）受 48 MiB 预算约束（只计已编码的 PNG 与工程，正在编码的位图归贴图本身、不计入，以免一张三屏整图把其余条目全挤掉；超限时按排序淘汰最旧条目并至少留最新 1 条），启用时关闭 `Capture::m_last` 避免重复驻留未压缩位图。
 - **延时、复制并贴图与保存**：延时由原生 `CountdownWindow`（`WS_EX_NOACTIVATE`）倒数并在销毁后 `DwmFlush` 两次再抓图；`CopyPin` / `PinOnCopy` 共用同一合成图与标注项目创建贴图并复制，历史只记一条；配置 `SaveFolder` 时直接落盘，否则弹原生 `IFileSaveDialog`（`ChoosingSave` 期间冻结重复热键并推迟屏重建）。
 
 ## 3. 标注、智能打码、贴图与编辑器
