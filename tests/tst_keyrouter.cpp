@@ -325,7 +325,7 @@ private slots:
         std::atomic<int> notes {0};
         std::atomic<int> drained {0};
         constexpr unsigned all = hotkeysteps::kCtrl | hotkeysteps::kAlt | hotkeysteps::kShift | hotkeysteps::kWin;
-        HoldWatch watch(all, VK_F9, {.note = [&](auto, auto) { ++notes; }, .drained = [&] { ++drained; }});
+        HoldWatch watch(all, VK_F9, hotkeysteps::kCtrl, {.note = [&](auto, auto) { ++notes; }, .drained = [&] { ++drained; }});
         QVERIFY(!watch.isActive());
         QCOMPARE(QString::fromLatin1(watch.inactiveReason()), u"keys-up"_s);
         QCOMPARE(watch.setupError(), 0ul);

@@ -16,6 +16,12 @@ namespace ws::hotkeysteps {
 // GitHub #199). Esc while held: nothing pasted. A press and a quick release
 // opens the window as ever.
 //
+// A row chosen while it is held, by its number key (Ctrl+4 of the number
+// keys, Clipboard.numberKeys) or the mouse (a click, Ctrl+click for several),
+// is picked, not pasted at once: letting go pastes it, as Enter would
+// (GitHub #539). So a number key's chord is no other key here (Note::Number)
+// and Hold::pick() makes letting go paste.
+//
 // Two halves, both pure: Watch decides on the hook's thread, key by key and
 // at once (HoldWatch), and tells the GUI thread what it saw (Note); Hold
 // takes those notes and the hotkey's own presses (WM_HOTKEY) in the order
@@ -79,6 +85,15 @@ constexpr unsigned modifierOf(unsigned vk) noexcept
     default:
         return 0;
     }
+}
+
+// A number key's chord (GitHub #539): 1–9, the keypad's too, with the number
+// keys' modifier (`mask`: kCtrl or kAlt; 0, none) and no other among those
+// `held` but Shift (the other way of pasting, as the clipboard page takes it).
+constexpr bool numberChord(unsigned vk, unsigned held, unsigned mask) noexcept
+{
+    const bool digit = (vk >= 0x31 && vk <= 0x39) || (vk >= 0x61 && vk <= 0x69); // '1'..'9', VK_NUMPAD1..9
+    return digit && mask != 0 && (held & kModifiers & ~kShift) == mask;
 }
 
 // The row a step goes to from the one the hold is on (`from`; -1: its entry
@@ -152,6 +167,7 @@ enum class Note : std::uint8_t {
     AllUp, // the key and its modifiers all up (once): the hold is over
     Escape, // Esc pressed while it was held (taken from the program)
     Other, // another key pressed: the hold means nothing any more (once)
+    Number, // a number key's chord (numberChord): the window's, to pick a row with; the hold goes on
 };
 
 // The hook's side (HoldWatch's thread): every key event in the system, in
@@ -165,10 +181,12 @@ public:
     };
 
     // `sides`: the modifiers' sides down as the hook went in
-    // (GetAsyncKeyState); `keyDown`: the hotkey's key too.
-    Watch(unsigned mask, unsigned vk, Sides sides, bool keyDown, std::uint32_t now) noexcept
+    // (GetAsyncKeyState); `keyDown`: the hotkey's key too; `numberMask`:
+    // the number keys' modifier (numberChord), 0 when they are off.
+    Watch(unsigned mask, unsigned vk, Sides sides, bool keyDown, std::uint32_t now, unsigned numberMask = 0) noexcept
         : m_mask(mask & kModifiers)
         , m_vk(vk)
+        , m_numberMask(numberMask & kModifiers)
         , m_sides(sides)
         , m_keyDown(keyDown)
         , m_keyAt(now)
@@ -248,6 +266,10 @@ public:
             return answer;
         }
         if (down && !m_done) {
+            if (numberChord(vk, m_sides.held(), m_numberMask)) {
+                answer.note = Note::Number; // on to the window, which picks its row
+                return answer;
+            }
             m_done = true;
             answer.note = Note::Other;
         }
@@ -266,6 +288,7 @@ private:
 
     unsigned m_mask;
     unsigned m_vk;
+    unsigned m_numberMask;
     Sides m_sides;
     bool m_keyDown;
     std::uint32_t m_keyAt; // its last press or repeat (the hook's clock)
@@ -283,9 +306,11 @@ private:
 // The same notes come of it. Esc is the window's own there (it closes).
 class OwnWatch {
 public:
-    OwnWatch(unsigned mask, unsigned vk) noexcept
+    // `numberMask`: the number keys' modifier (numberChord), 0 when off.
+    OwnWatch(unsigned mask, unsigned vk, unsigned numberMask = 0) noexcept
         : m_mask(mask & kModifiers)
         , m_vk(vk)
+        , m_numberMask(numberMask & kModifiers)
     {
     }
 
@@ -324,12 +349,23 @@ public:
         }
         return answer;
     }
-    // A key's press in the window: not a modifier, not the hotkey's key.
-    Note other() noexcept { return std::exchange(m_done, true) ? Note::None : Note::Other; }
+    // A key's press in the window (`vk`, the modifiers `held`): not a
+    // modifier, not the hotkey's key. A number key's chord is the window's
+    // to pick a row with; any other ends the hold.
+    Note other(unsigned vk = 0, unsigned held = 0) noexcept
+    {
+        if (m_done)
+            return Note::None;
+        if (numberChord(vk, held, m_numberMask))
+            return Note::Number;
+        m_done = true;
+        return Note::Other;
+    }
 
 private:
     unsigned m_mask;
     unsigned m_vk;
+    unsigned m_numberMask;
     bool m_seen = false;
     bool m_lifted = false; // one of the modifiers was let go
     bool m_done = false;
@@ -374,6 +410,7 @@ public:
         case Note::None:
         case Note::Step:
         case Note::Fresh:
+        case Note::Number: // the window picks the row, if it has one (pick)
             return Outcome::None;
         case Note::Lifted:
             if (!m_liftedAt)
@@ -427,9 +464,18 @@ public:
         return Poll::None;
     }
 
-    // Letting go would paste: a step made, or the modifiers held a second.
+    // A row picked in the window while held (its number key, the mouse):
+    // letting go pastes it, as a step would. Not once Esc said nothing.
+    void pick() noexcept
+    {
+        if (!m_over && !m_cancelled)
+            m_picked = true;
+    }
+
+    // Letting go would paste: a step made, a row picked, or the modifiers held a second.
     bool hint(std::uint64_t now) const noexcept { return !m_over && !m_cancelled && pending(now); }
     bool cancelled() const noexcept { return m_cancelled; }
+    bool picked() const noexcept { return m_picked; }
     int steps() const noexcept { return m_steps; }
     // How long its modifiers were all down from the opening press, by `now`.
     std::uint64_t heldFor(std::uint64_t now) const noexcept
@@ -439,12 +485,13 @@ public:
     }
 
 private:
-    bool pending(std::uint64_t now) const noexcept { return m_steps > 0 || heldFor(now) >= kHoldMs; }
+    bool pending(std::uint64_t now) const noexcept { return m_steps > 0 || m_picked || heldFor(now) >= kHoldMs; }
 
     std::uint64_t m_openedAt;
     std::optional<std::uint64_t> m_liftedAt;
     std::optional<std::uint64_t> m_upSince; // poll: all of it up since
     int m_steps = 0;
+    bool m_picked = false;
     bool m_stepNoted = false;
     bool m_cancelled = false;
     bool m_over = false;

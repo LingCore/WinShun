@@ -137,9 +137,12 @@ class Clipboard : public QObject {
     // Its hotkey held after it opened the window (GitHub #107, App,
     // Settings::clipboardHoldToStep): the key pressed again moves to the next
     // older row (stepped), letting go of the hotkey pastes that row as Enter
-    // would. holdHint: letting go pastes now (a step made, or its modifiers held a second),
-    // and the footer says so; holdKeys: what to let go of ("Ctrl").
+    // would. holdHint: letting go pastes now (a step made, a row picked, or
+    // its modifiers held a second), and the footer says so; holdKeys: what
+    // to let go of ("Ctrl"). holding: the hold is on, and a row chosen with
+    // its number key or the mouse is picked for it (pickHeld), not pasted.
     Q_PROPERTY(bool holdToStep READ holdToStep NOTIFY holdChanged FINAL)
+    Q_PROPERTY(bool holding READ holding NOTIFY holdChanged FINAL)
     Q_PROPERTY(bool holdHint READ holdHint NOTIFY holdChanged FINAL)
     Q_PROPERTY(QString holdKeys READ holdKeys NOTIFY holdChanged FINAL)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged FINAL)
@@ -248,6 +251,7 @@ public:
     // Into a program run as administrator, the index service presses the
     // paste keys (GitHub #277); off: the user is told to press them.
     void setPasteElevated(bool on);
+    bool holding() const { return m_holding; }
     bool holdHint() const { return m_holdHint; }
     QString holdKeys() const { return m_holdKeys; }
     // The hold (App), on an entry rather than a row: a copy coming in moves
@@ -255,12 +259,20 @@ public:
     // entry once it shows (handleShown); a step; held a second without one
     // (that entry, the hint); let go (pasted as Enter, its keys past `guard`,
     // the hold's hook; false: the entry is gone, nothing pasted); over
-    // without a paste (Esc, a click, another key).
+    // without a paste (Esc, a click elsewhere, another key; a paste or a
+    // drag of its own: holdInterrupted).
     void beginSteps(const QString& keys);
     void step();
     void holdFirst();
     bool finishSteps(std::unique_ptr<paste::Guard> guard = nullptr);
     void endSteps();
+    // `row` chosen while held (GitHub #539): its number key (`other`: with
+    // Shift, the other way of pasting), a click, Ctrl+click or Shift+click
+    // (the rows picked stay picked). Letting go pastes as Enter would: the
+    // picked rows if any, else this one (heldClips).
+    Q_INVOKABLE void pickHeld(int row, bool other = false);
+    // What letting go of the hold pastes now; nothing while it is not on.
+    std::vector<const Clip*> heldClips() const;
     // The row of the entry the hold is on; -1 without one (the list empty as it opened).
     Q_INVOKABLE int heldRow() const;
     QString query() const { return m_query; }
@@ -475,6 +487,8 @@ signals:
     void layoutOptionsChanged();
     void holdChanged();
     void stepped(int row); // the hold moved on to this row: the current one now
+    void holdPicked(); // pickHeld: letting go pastes (App)
+    void holdInterrupted(); // a paste or a drag of its own while held: the hold is over (App)
     void browseStepRequested(); // own-window hotkey: next row, no paste on release
     void activeChanged();
     void keysRoutedChanged();
@@ -672,6 +686,8 @@ private:
     bool m_pasteElevated = true;
     bool m_holding = false; // beginSteps .. endSteps
     bool m_holdHint = false;
+    bool m_holdPicked = false; // pickHeld: the rows picked (if any) are what letting go pastes
+    bool m_heldOther = false; // picked with Shift: the other way of pasting
     QString m_holdKeys;
     qint64 m_heldId = 0; // the entry the hold is on; 0: none (the list empty as it opened)
     QString m_query;

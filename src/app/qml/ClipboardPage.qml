@@ -649,7 +649,13 @@ Item {
             const row = shownRows.rowOf(event.key - Qt.Key_0)
             if (row >= 0 && numberUsable(event.key - Qt.Key_0)) {
                 list.currentIndex = row
-                clipboard.quickPaste(row, shift)
+                if (clipboard.holding) { // its hotkey held: picked, letting go pastes it (GitHub #539)
+                    clipboard.clearSelection()
+                    selectionAnchor = -1
+                    clipboard.pickHeld(row, shift)
+                } else {
+                    clipboard.quickPaste(row, shift)
+                }
             }
             event.accepted = true
             return
@@ -1395,6 +1401,11 @@ Item {
                                 page.selectTo(index, ctrl)
                             } else if (ctrl) {
                                 page.toggleRow(index)
+                            } else if (page.clipboard.holding) {
+                                // Its hotkey held: the row chosen, as Enter's (below).
+                                if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
+                                    page.clipboard.clearSelection()
+                                list.currentIndex = index
                             } else if (page.clipboard.clickToPaste) {
                                 // As Enter: a picked row pastes all the picked ones; another, just itself.
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
@@ -1404,6 +1415,10 @@ Item {
                             } else {
                                 page.requestRowPreview(index)
                             }
+                            // Picked while its hotkey is held: letting go pastes the
+                            // rows picked, or this one (GitHub #539).
+                            if (page.clipboard.holding)
+                                page.clipboard.pickHeld(index, false)
                         }
                         onPreviewRequested: (index) => page.togglePreview(index)
                         onPasteRequested: (index) => {

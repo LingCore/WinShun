@@ -343,6 +343,12 @@ add_test(NAME tst_clipboardfile COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-file" --clipboard-file --renderer d3d11)
 set_tests_properties(tst_clipboardfile PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# #539: the clipboard's hotkey held, a number key or a click picks a row and
+# letting go pastes it (Ctrl+click several); unheld, Ctrl+2 pastes at once.
+add_test(NAME tst_clipboardholdpick COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-hold-pick" --clipboard-hold-pick --renderer d3d11)
+set_tests_properties(tst_clipboardholdpick PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # #414: a copied picture large beside the window; its words folded until asked for.
 add_test(NAME tst_clipboardpictureview COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-picture-view" --clipboard-picture-view --renderer d3d11)

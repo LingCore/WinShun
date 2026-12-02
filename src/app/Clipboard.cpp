@@ -507,6 +507,8 @@ void Clipboard::beginSteps(const QString& keys)
     m_holding = true;
     m_heldId = 0;
     m_holdHint = false;
+    m_holdPicked = false;
+    m_heldOther = false;
     m_holdKeys = keys;
     emit holdChanged();
 }
@@ -520,6 +522,7 @@ void Clipboard::step()
     const int row = hotkeysteps::stepRow(m_heldId ? m_model.rowOf(m_heldId) : 0, m_model.count());
     if (row >= 0) {
         m_heldId = m_model.idAt(row);
+        m_heldOther = false;
         emit stepped(row);
     }
     if (!m_holdHint) {
@@ -540,22 +543,50 @@ void Clipboard::holdFirst()
     emit holdChanged();
 }
 
+void Clipboard::pickHeld(int row, bool other)
+{
+    if (!m_holding || row < 0 || row >= m_model.count())
+        return;
+    m_heldId = m_model.idAt(row);
+    m_heldOther = other;
+    m_holdPicked = true;
+    if (!m_holdHint) {
+        m_holdHint = true;
+        emit holdChanged();
+    }
+    emit holdPicked();
+}
+
+std::vector<const Clip*> Clipboard::heldClips() const
+{
+    if (!m_holding)
+        return {};
+    // As Enter: the rows picked during the hold, if any are; else the entry
+    // it is on. On no entry: the list was empty as it opened; the first row,
+    // if one came in since.
+    if (m_holdPicked && m_model.selectedCount() > 0)
+        return m_model.selection();
+    const int row = m_heldId ? m_model.rowOf(m_heldId) : (m_model.count() > 0 ? 0 : -1);
+    if (const Clip* c = row >= 0 ? m_model.at(row) : nullptr)
+        return {c};
+    return {};
+}
+
 bool Clipboard::finishSteps(std::unique_ptr<paste::Guard> guard)
 {
     if (!m_holding)
         return false;
-    // On no entry: the list was empty as it opened; the first row, if one
-    // came in since.
-    const qint64 held = m_heldId;
-    const int row = held ? m_model.rowOf(held) : (m_model.count() > 0 ? 0 : -1);
+    const std::vector<const Clip*> clips = heldClips();
+    const bool gone = m_heldId != 0 && clips.empty();
+    const bool other = m_heldOther;
     endSteps();
-    if (row < 0) {
-        if (held) // nothing to say for an empty list
+    if (clips.empty() || m_pasting) {
+        if (gone) // nothing to say for an empty list
             flash(tr("那一条已不在列表里，没有粘贴"));
         return false;
     }
     m_nextGuard = std::move(guard);
-    paste(row, false);
+    pasteClips(clips, other);
     m_nextGuard.reset(); // not taken: no paste keys (a field of Win顺's own, one in progress)
     return true;
 }
@@ -567,6 +598,8 @@ void Clipboard::endSteps()
     m_holding = false;
     m_heldId = 0;
     m_holdHint = false;
+    m_holdPicked = false;
+    m_heldOther = false;
     emit holdChanged();
 }
 
@@ -1262,6 +1295,13 @@ ClipWrite Clipboard::writeFor(
 
 void Clipboard::startPaste(ClipWrite write, Into into, std::vector<qint64> touched, QString done)
 {
+    // A paste of its own while the hotkey is held (a double click, a row's
+    // button, Ctrl+C): letting go has nothing left to paste (finishSteps
+    // ends the hold before it pastes).
+    if (m_holding) {
+        endSteps();
+        emit holdInterrupted();
+    }
     m_pasting = true;
     m_reactivated = false;
     m_route = "";
@@ -1562,6 +1602,10 @@ void Clipboard::dragOut(int row)
 {
     if (m_pasting || m_dragging || !m_window || !m_model.at(row))
         return;
+    if (m_holding) { // dragged while the hotkey is held: letting go mid-drag pastes nothing
+        endSteps();
+        emit holdInterrupted();
+    }
     const std::vector<const Clip*> clips = targets(row);
     const bool onlyImages = std::ranges::all_of(clips, [](const Clip* c) { return c->kind == ClipKind::Image; });
     QStringList paths;

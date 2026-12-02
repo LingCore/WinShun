@@ -98,9 +98,9 @@
 
 ### 4.4 按住快捷键连按，松开粘贴（`HoldToStep`）
 
-- **交互与状态**：开 `[Clipboard] HoldToStep`（默认关）后，按住修饰键连按主键下移（忽略重复与方向键），全松粘贴；未步进满 `kHoldMs`（1 s）贴首项；`Esc` 取消。`HotkeySteps.h` 分 `Watch`（钩子线程按 `Sides` 产 `Note`）与 `Hold`（GUI 线程按序配对 `WM_HOTKEY`）。
+- **交互与状态**：开 `[Clipboard] HoldToStep`（默认关）后，按住修饰键连按主键下移（忽略重复与方向键），全松粘贴；未步进满 `kHoldMs`（1 s）贴首项；`Esc` 取消。按住期间数字键组合（`hotkeysteps::numberChord`，钩子给 `Note::Number` 不结束按住）、单击行、`Ctrl/Shift+单击` 只挑不贴：页面调 `Clipboard::pickHeld`，`holdPicked` → `Hold::pick()`，松开按 Enter 的规则贴（`heldClips`：挑过且有多选贴多选，否则贴所在行）；左键按下未挑中行（松开后排队核对 `m_holdPicks`）、右键/中键、自身粘贴或拖出（`holdInterrupted`）结束按住（#539）。`HotkeySteps.h` 分 `Watch`（钩子线程按 `Sides` 产 `Note`）与 `Hold`（GUI 线程按序配对 `WM_HOTKEY`）。
 - **`HoldWatch` 与 `PasteKeys/Guard`**：按住期于 `THREAD_PRIORITY_HIGHEST` 线程挂 `WH_KEYBOARD_LL`（不等 GUI、不写日志），吞 `Esc` 与主键重复，含 `Alt`/`Shift`/`Win` 时异步补 `vkE8`（`kOwnMask`），`drain()` ≤ 2 s。松开发键经 `paste::Guard`/`guardPaste`（`pastekeys::Guard`）协调手部按键（中途再按拦合成抬起并经 `agrees` 复核，无关修饰键先补 `vkE8` 抬起再按回，待 `pastePassing` 完卸钩）。
-- **范围与兜底**：仅新开外部普通窗且首条 `WM_HOTKEY` ≤ 50 ms（`kArmWithinMs`）时装钩；管理员窗在前且开 `PasteElevated` 时面板拿焦走 `OwnWatch` + `checkClipboardHold` 经服务代按（未开或自身框退 `m_browseHotkey`）。`Clipboard` 用 `m_heldId`/`heldRow` 锚定；50 ms `Hold::poll` 管 1 s 提示与 150 ms 静默兜底。
+- **范围与兜底**：仅新开外部普通窗且首条 `WM_HOTKEY` ≤ 50 ms（`kArmWithinMs`）时装钩；管理员窗在前且开 `PasteElevated` 时、或从 Win顺 自己的输入框（`focusedField`）打开时，面板拿焦走 `OwnWatch` + `checkClipboardHold`，前者经服务代按，后者粘回那个框（`m_holdIntoField`，不另行收起面板）；管理员窗未开代按或无处可贴（资源管理器空白处）退 `m_browseHotkey`。`Clipboard` 用 `m_heldId`/`heldRow` 锚定；50 ms `Hold::poll` 管 1 s 提示与 150 ms 静默兜底。
 
 ### 4.5 收藏快捷键（`KeyChord` / `KeyPresser`）
 

@@ -402,6 +402,7 @@ private:
     void clipboardHoldNote(hotkeysteps::Note note, std::uint64_t at);
     void checkClipboardHold(); // m_holdTimer: the hint a second in; the hook gone quiet
     void endClipboardHold(const char* why); // nothing pasted (any more); the window as it is
+    unsigned clipboardNumberMask() const; // the number keys' modifier, as hotkeysteps::numberChord takes it
     void capDrainingWatch(std::uint64_t run); // its drain not over in time (kDrainCapMs)
     // A Shift pressed alone meanwhile (KeyRouter::Callbacks::shiftTapped),
     // meant for a Chinese input method, which none of the routed keys reach:
@@ -1062,14 +1063,20 @@ private:
     std::uint64_t m_drainingWatchRun = 0;
     std::optional<hotkeysteps::Hold> m_hold;
     // No hook where the clipboard has the keyboard itself, over an
-    // administrator's program (GitHub #287): what its own window sees.
+    // administrator's program (GitHub #287) or a field of Win顺's own
+    // (GitHub #539): what its own window sees.
     std::optional<hotkeysteps::OwnWatch> m_ownWatch;
+    bool m_holdIntoField = false; // that field: the paste goes back into it, which hides the window
     std::uint64_t m_holdPressedAt = 0; // the opening press
     int m_holdHotkey = 0;
     unsigned m_holdModifiers = 0; // hotkeysteps::kAlt...
     unsigned m_holdVk = 0;
-    // Nothing to paste into, or a field of Win顺's own: browse by repeated
-    // hotkey, without a paste on release (GitHub #137).
+    // A left click in the window while held: the rows picked (Clipboard::
+    // holdPicked) before it, to tell whether it picked one (GitHub #539).
+    int m_holdPicks = 0;
+    std::optional<int> m_holdClickFrom;
+    // Nothing to paste into (Explorer's blank space, the taskbar): browse by
+    // repeated hotkey, without a paste on release (GitHub #137).
     int m_browseHotkey = 0;
     unsigned m_browseModifiers = 0;
     unsigned m_browseVk = 0;

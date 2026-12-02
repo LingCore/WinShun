@@ -179,6 +179,7 @@ struct PasteWriteProbe {
         clipboard.m_pasteGuard.reset();
         return std::exchange(clipboard.m_write, {});
     }
+    static bool pending(const Clipboard& clipboard) { return !clipboard.m_write.empty(); } // a paste on its way
 };
 
 namespace {
@@ -13168,6 +13169,132 @@ bool checkClipboardPastePlain(QQmlEngine* engine, const QDir& output)
     return ok;
 }
 
+// --clipboard-hold-pick (GitHub #539): the clipboard's hotkey held (Clipboard::
+// beginSteps, as App begins it on the opening press), a row chosen by its
+// number key or the mouse is picked, not pasted; letting go (finishSteps)
+// pastes it, or the rows Ctrl+click picked, as Enter would. Without the hold
+// the number key pastes at once, as ever; a paste of its own while held ends
+// the hold. A temporary history; what each paste would write is caught
+// before the native clipboard (PasteWriteProbe).
+bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard hold pick regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    // Newest first: row 0 is 第 1 条.
+    const QStringList words {u"第 1 条：会议室在三楼"_s, u"第 2 条：下午三点开会"_s, u"第 3 条：带上笔记本"_s,
+        u"第 4 条：记得订午饭"_s, u"第 5 条：周五交周报"_s};
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (qsizetype i = words.size() - 1; i >= 0; --i)
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = words[i], .source = u"记事本"_s}, now - 1000 * i);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setNumberKeys(u"ctrl"_s);
+    clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard hold pick regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    if (!page || !visualNamed(window->contentItem(), u"clipboardRow-4"_s)) { check(false, "production clipboard rows missing"); return false; }
+
+    int picks = 0;
+    int interrupted = 0;
+    QObject::connect(&clipboard, &Clipboard::holdPicked, &clipboard, [&picks] { ++picks; });
+    QObject::connect(&clipboard, &Clipboard::holdInterrupted, &clipboard, [&interrupted] { ++interrupted; });
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers) {
+        QMetaObject::invokeMethod(page, "focusSearch"); // the keys go to the search field, as the window's do
+        QKeyEvent down(QEvent::KeyPress, code, modifiers), up(QEvent::KeyRelease, code, modifiers);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        settle(window);
+    };
+    const auto click = [&](int row, Qt::KeyboardModifiers modifiers) {
+        auto* item = visualNamed(window->contentItem(), u"clipboardRow-%1"_s.arg(row));
+        if (!item)
+            return false;
+        const QPointF at = item->mapToScene({item->width() * 0.3, item->height() / 2});
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, modifiers);
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, modifiers);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+        return true;
+    };
+    const auto pasting = [&] { return PasteWriteProbe::pending(clipboard); };
+    const auto state = [&](const char* when) {
+        qInfo("clipboard hold pick %s: picks %d, held row %d, picked rows %d, pasting %d, holding %d", when, picks,
+            clipboard.heldRow(), clipboard.items()->selectedCount(), int(pasting()), int(clipboard.holding()));
+    };
+    const auto taken = [&] { return PasteWriteProbe::takeWrite(clipboard).text; };
+
+    // Not held: Ctrl+2 pastes the second row at once, as ever.
+    check(!clipboard.holding(), "held before the hotkey was");
+    key(Qt::Key_2, Qt::ControlModifier);
+    check(taken() == words[1], "Ctrl+2 without the hold did not paste the second row at once");
+
+    // Held: Ctrl+3 picks the third row; nothing goes until it is let go.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(clipboard.holding(), "the hold is not said to the page");
+    key(Qt::Key_3, Qt::ControlModifier);
+    state("after Ctrl+3");
+    check(picks == 1 && !pasting() && clipboard.heldRow() == 2 && clipboard.holdHint(),
+        "held, Ctrl+3 pasted at once or did not pick the third row");
+    check(saveGrab(window, output.filePath(u"clipboard-hold-pick.png"_s)), "the window did not render");
+    check(clipboard.finishSteps() && taken() == words[2] && !clipboard.holding(), "letting go did not paste the row Ctrl+3 picked");
+
+    // Held: Ctrl+click two rows, then let go: both, joined as Enter joins them.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(click(1, Qt::ControlModifier) && click(3, Qt::ControlModifier), "the rows could not be clicked");
+    state("after two Ctrl+clicks");
+    check(picks == 3 && !pasting() && clipboard.items()->selectedCount() == 2, "held, Ctrl+click did not pick the rows");
+    const QString joined = clipboard.finishSteps() ? taken() : QString();
+    check(joined.contains(words[1]) && joined.contains(words[3]) && !joined.contains(words[0]),
+        "letting go did not paste the two rows Ctrl+click picked");
+    clipboard.clearSelection();
+
+    // Held: a plain click, which pastes at once with 单击粘贴, picks the row instead.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(click(4, {}), "the row could not be clicked");
+    state("after a click");
+    check(picks == 4 && !pasting() && clipboard.heldRow() == 4, "held, a click pasted at once or did not pick its row");
+    check(clipboard.finishSteps() && taken() == words[4], "letting go did not paste the clicked row");
+
+    // Held: a step after a pick goes on from the picked row; a paste of its
+    // own (a double click, the row's button) ends the hold.
+    clipboard.beginSteps(u"Ctrl"_s);
+    key(Qt::Key_2, Qt::ControlModifier);
+    clipboard.step();
+    check(clipboard.heldRow() == 2, "a step after Ctrl+2 did not go on to the next row");
+    clipboard.paste(0, false);
+    check(interrupted == 1 && !clipboard.holding() && taken() == words[0], "a paste of its own did not end the hold");
+    check(!clipboard.finishSteps(), "letting go after a paste of its own pasted again");
+
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them; Ctrl+2 unheld pastes at once; native clipboard untouched"_s);
+    return ok;
+}
+
 // --clipboard-picture-view (GitHub #414): a copied picture's words folded
 // under their heading until asked for (remembered); a click on the picture,
 // or Space with nothing typed, shows it large beside the window
@@ -17298,6 +17425,8 @@ int runResults(const QStringList& args)
         return checkClipboardPinFiles(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-paste-plain"_s))
         return checkClipboardPastePlain(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-hold-pick"_s))
+        return checkClipboardHoldPick(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-entry-hotkey"_s))
         return checkClipboardEntryHotkey(&engine, out, args.contains(u"--entry-hotkey-poster"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-picture-view"_s))

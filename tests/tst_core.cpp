@@ -19931,6 +19931,28 @@ private slots:
             QVERIFY(noted(w.key(kA, true, 1200), N::None));
             QVERIFY(noted(w.key(kLCtrl, false, 1300), N::None));
         }
+        { // GitHub #539: a number key's chord (Ctrl+4 of the number keys) is the
+          // window's, to pick a row with; the hold goes on, steps too.
+            constexpr unsigned k4 = 0x34, kNumpad4 = 0x64, k0 = 0x30, kLAlt = 0xA4;
+            QVERIFY(numberChord(k4, kCtrl, kCtrl));
+            QVERIFY(numberChord(kNumpad4, kCtrl | kShift, kCtrl)); // Shift: the other way of pasting
+            QVERIFY(!numberChord(k0, kCtrl, kCtrl)); // 1–9 only
+            QVERIFY(!numberChord(k4, kCtrl | kAlt, kCtrl));
+            QVERIFY(!numberChord(k4, kCtrl, kAlt));
+            QVERIFY(!numberChord(k4, kCtrl, 0)); // the number keys off
+            Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000, kCtrl);
+            QVERIFY(noted(w.key(kBackquote, false, 1050), N::None));
+            QVERIFY(noted(w.key(k4, true, 1100), N::Number)); // not taken: on to the window
+            QVERIFY(noted(w.key(k4, true, 1130), N::Number)); // its repeat picks the same row
+            QVERIFY(noted(w.key(k4, false, 1150), N::None));
+            QVERIFY(noted(w.key(kBackquote, true, 1200), N::Step));
+            QVERIFY(noted(w.key(kBackquote, false, 1250), N::None));
+            QVERIFY(noted(w.key(kLAlt, true, 1300), N::None));
+            QVERIFY(noted(w.key(k4, true, 1350), N::Other)); // Ctrl+Alt+4: another chord
+            QVERIFY(noted(w.key(kLCtrl, false, 1400), N::None)); // over already
+            Watch off(kCtrl, kBackquote, sides({kLCtrl}), true, 1000); // no number keys: another key
+            QVERIFY(noted(off.key(k4, true, 1100), N::Other));
+        }
         { // A release that went by unseen (the secure desktop): a press long after is a press.
             Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000);
             QVERIFY(noted(w.key(kBackquote, true, 1000 + kRepeatWithinMs - 1), N::None, N::None, true));
@@ -20038,6 +20060,27 @@ private slots:
             Hold h(10'000);
             QCOMPARE(h.note(N::Escape, 11'200), Hold::Outcome::Cancel);
             QCOMPARE(h.note(N::AllUp, 11'300), Hold::Outcome::End);
+        }
+        { // GitHub #539: a row picked (its number key, a click) and let go at
+          // once: pasted, a second or not; the number key's own note changes nothing.
+            Hold h(10'000);
+            QCOMPARE(h.note(N::Number, 10'100), Hold::Outcome::None);
+            QVERIFY(!h.hint(10'150));
+            h.pick();
+            QVERIFY(h.picked());
+            QVERIFY(h.hint(10'160));
+            QCOMPARE(h.note(N::Lifted, 10'300), Hold::Outcome::None);
+            QCOMPARE(h.note(N::AllUp, 10'310), Hold::Outcome::Paste);
+            QCOMPARE(h.steps(), 0);
+        }
+        { // ... not after Esc said nothing: let go, nothing pasted.
+            Hold h(10'000);
+            QCOMPARE(h.note(N::Step, 10'100), Hold::Outcome::None);
+            QCOMPARE(h.press(), Hold::Press::Step);
+            QCOMPARE(h.note(N::Escape, 10'200), Hold::Outcome::Cancel);
+            h.pick();
+            QVERIFY(!h.picked());
+            QCOMPARE(h.note(N::AllUp, 10'300), Hold::Outcome::End);
         }
         { // Another key: over, nothing pasted; later notes change nothing.
             Hold h(10'000);
@@ -20195,6 +20238,20 @@ private slots:
             QCOMPARE(watch.other(), N::None);
             QCOMPARE(watch.keys(0, false).note, N::None);
             QCOMPARE(watch.pressed(), N::None);
+        }
+        { // GitHub #539, in a field of Win顺's own: Ctrl+4 of the number keys
+          // picks its row (the window's), letting go pastes it at once.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV, kCtrl);
+            watch.keys(kCtrl, true);
+            QCOMPARE(watch.other(0x34, kCtrl), N::Number);
+            QCOMPARE(hold.note(N::Number, t0 + 150), O::None);
+            hold.pick(); // the page picked row 4 (Clipboard::pickHeld)
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 300), O::Paste);
+            OwnWatch letter(kCtrl, kV, kCtrl);
+            QCOMPARE(letter.other(0x41, kCtrl), N::Other); // Ctrl+A: another key
+            OwnWatch alt(kCtrl, kV, kAlt);
+            QCOMPARE(alt.other(0x34, kCtrl), N::Other); // Alt+4 are the number keys
         }
         { // More modifiers than the hotkey's are not its business.
             OwnWatch watch(kCtrl, kV);

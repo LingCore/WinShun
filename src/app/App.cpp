@@ -148,6 +148,7 @@
 #include <QInputMethod>
 #include <QJsonDocument>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QLocale>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -1170,6 +1171,17 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     connect(m_clipboard.get(), &Clipboard::noteRequested, this, &App::activateClipboard);
     connect(m_clipboard.get(), &Clipboard::textEditRequested, this, &App::activateClipboard);
     connect(m_clipboard.get(), &Clipboard::fieldRequested, this, &App::returnToField);
+    // Its hotkey held: a row picked makes letting go paste; a paste or a
+    // drag of its own ends the hold (GitHub #539).
+    connect(m_clipboard.get(), &Clipboard::holdPicked, this, [this] {
+        ++m_holdPicks;
+        if (m_hold)
+            m_hold->pick();
+    });
+    connect(m_clipboard.get(), &Clipboard::holdInterrupted, this, [this] {
+        if (m_hold)
+            endClipboardHold("own-paste");
+    });
     connect(m_clipboard.get(), &Clipboard::turnOnRequested, this, [this] {
         Settings settings = m_settings;
         settings.clipboard = true;
@@ -1882,10 +1894,29 @@ bool App::eventFilter(QObject* watched, QEvent* event)
     // #120), and then applyTheme does not run.
     if (event->type() == QEvent::ApplicationPaletteChange)
         guardDarkFrames();
-    // A click in the clipboard window while its hotkey is held (#107): the
-    // mouse picks the row now, letting go pastes nothing.
-    if (m_hold && watched == m_clipWindow && event->type() == QEvent::MouseButtonPress)
-        endClipboardHold("click");
+    // A click in the clipboard window while its hotkey is held: one on a row
+    // picks it (Ctrl+click several), and letting go pastes them (GitHub
+    // #539, Clipboard::pickHeld); any other press ends the hold, the mouse
+    // taking over (#107). Told once Qt is through with the release (the
+    // row's click comes with it).
+    if (m_hold && watched == m_clipWindow) {
+        const QEvent::Type type = event->type();
+        const bool mouse = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick
+            || type == QEvent::MouseButtonRelease;
+        const Qt::MouseButton button = mouse ? static_cast<QMouseEvent*>(event)->button() : Qt::NoButton;
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+            if (button == Qt::LeftButton)
+                m_holdClickFrom = m_holdPicks;
+            else
+                endClipboardHold("click");
+        } else if (type == QEvent::MouseButtonRelease && button == Qt::LeftButton && m_holdClickFrom) {
+            QMetaObject::invokeMethod(this, [this, from = *m_holdClickFrom] {
+                if (m_hold && m_holdPicks == from)
+                    endClipboardHold("click");
+            }, Qt::QueuedConnection);
+            m_holdClickFrom.reset();
+        }
+    }
     // Held over an administrator's program: the window's own keys tell what
     // a hook would (m_ownWatch). Once Qt is through with this one.
     if (m_ownWatch && watched == m_clipWindow) {
@@ -1894,8 +1925,12 @@ bool App::eventFilter(QObject* watched, QEvent* event)
         } else if (event->type() == QEvent::KeyPress) {
             const auto* key = static_cast<QKeyEvent*>(event);
             const unsigned vk = key->nativeVirtualKey();
+            const Qt::KeyboardModifiers qt = key->modifiers();
+            const unsigned held = (qt & Qt::ControlModifier ? hotkeysteps::kCtrl : 0u)
+                | (qt & Qt::AltModifier ? hotkeysteps::kAlt : 0u) | (qt & Qt::ShiftModifier ? hotkeysteps::kShift : 0u)
+                | (qt & Qt::MetaModifier ? hotkeysteps::kWin : 0u);
             if (!key->isAutoRepeat() && vk != m_ownWatch->vk() && hotkeysteps::modifierOf(vk) == 0)
-                clipboardHoldNote(m_ownWatch->other(), ::GetTickCount64()); // the key itself goes on to the window
+                clipboardHoldNote(m_ownWatch->other(vk, held), ::GetTickCount64()); // the key itself goes on to the window
         }
     }
     if (m_browseHotkey && watched == m_clipWindow) {
@@ -7874,11 +7909,16 @@ void App::armClipboardHold(int hotkey, std::uint64_t pressedAt)
         diagnostics::record(u"clipboard-hold-skipped"_s, {{u"reason"_s, u"late"_s}, {u"ms"_s, static_cast<qint64>(late)}});
         return;
     }
-    // An administrator's program, pasted into through the index service:
-    // the window takes the keyboard there, and watches the keys itself.
-    if (target && integrity::higherThanOurs(target) && m_settings.clipboardPasteElevated) {
+    // An administrator's program, pasted into through the index service, or
+    // a field of Win顺's own, which takes the paste as a click gives it
+    // (GitHub #539): the window takes the keyboard there, and watches the
+    // keys itself.
+    const bool elevated = target && integrity::higherThanOurs(target) && m_settings.clipboardPasteElevated;
+    const bool ownField = !target && focusedField();
+    if (elevated || ownField) {
         m_hold.emplace(pressedAt);
-        m_ownWatch.emplace(modifiers, vk);
+        m_ownWatch.emplace(modifiers, vk, clipboardNumberMask());
+        m_holdIntoField = ownField;
         m_holdPressedAt = pressedAt;
         m_holdHotkey = hotkey;
         m_holdModifiers = modifiers & hotkeysteps::kModifiers;
@@ -7907,7 +7947,8 @@ void App::armClipboardHold(int hotkey, std::uint64_t pressedAt)
                 m_drainingWatch.reset();
         }, Qt::QueuedConnection);
     };
-    auto watch = std::make_unique<HoldWatch>(modifiers & hotkeysteps::kModifiers, vk, std::move(callbacks));
+    auto watch = std::make_unique<HoldWatch>(
+        modifiers & hotkeysteps::kModifiers, vk, clipboardNumberMask(), std::move(callbacks));
     if (!watch->isActive()) { // let go already, or no hook
         diagnostics::record(u"clipboard-hold-skipped"_s,
             {{u"reason"_s, QString::fromLatin1(watch->inactiveReason())},
@@ -7954,7 +7995,7 @@ void App::clipboardHoldNote(hotkeysteps::Note note, std::uint64_t at)
     case Outcome::None:
         return;
     case Outcome::Paste: { // as Enter on that row: the window goes, the paste keys to the program, past the hook
-        const bool own = m_ownWatch.has_value();
+        const bool own = m_ownWatch.has_value() && !m_holdIntoField; // a field's window takes the front back itself
         const bool pasted = m_clipboard->finishSteps(m_holdWatch ? m_holdWatch->guardPaste() : nullptr);
         endClipboardHold(pasted ? "paste" : "gone");
         // Let go before Windows let the window to the front: it has no
@@ -8043,9 +8084,17 @@ void App::checkClipboardHold()
     }
 }
 
+unsigned App::clipboardNumberMask() const
+{
+    const QString& keys = m_settings.clipboardNumberKeys;
+    return keys == u"ctrl" ? hotkeysteps::kCtrl : keys == u"alt" ? hotkeysteps::kAlt : 0u;
+}
+
 void App::endClipboardHold(const char* why)
 {
     m_browseHotkey = 0;
+    m_holdIntoField = false;
+    m_holdClickFrom.reset();
     m_holdTimer.stop();
     if (m_hold) {
         diagnostics::record(u"clipboard-hold-end"_s,

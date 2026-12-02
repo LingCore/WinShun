@@ -105,9 +105,10 @@ private:
     const std::shared_ptr<Paste> m_paste;
 };
 
-HoldWatch::HoldWatch(unsigned modifiers, unsigned vk, Callbacks callbacks)
+HoldWatch::HoldWatch(unsigned modifiers, unsigned vk, unsigned numberMask, Callbacks callbacks)
     : m_modifiers(modifiers & hotkeysteps::kModifiers)
     , m_vk(vk)
+    , m_numberMask(numberMask & hotkeysteps::kModifiers)
     , m_callbacks(std::move(callbacks))
     , m_paste(std::make_shared<Paste>())
 {
@@ -156,7 +157,7 @@ HoldWatch::HoldWatch(unsigned modifiers, unsigned vk, Callbacks callbacks)
                 }
             }
             const DWORD now = ::GetTickCount();
-            m_watch.emplace(m_modifiers, m_vk, sides, down(static_cast<int>(m_vk)), now);
+            m_watch.emplace(m_modifiers, m_vk, sides, down(static_cast<int>(m_vk)), now, m_numberMask);
             m_guard = pastekeys::Guard(user);
             m_active = m_watch->holding();
             if (m_active)
