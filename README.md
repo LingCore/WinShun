@@ -205,7 +205,7 @@ winget install LingCore.WinShun
 **0.62.0**
 
 - ⭐ 收藏夹可以**分组**：搜索框、文件夹菜单和对话框搜索栏都按分组显示，图标可直接拖进分组；🔎 任务栏搜索框的**那排应用可以选“最常打开 / 收藏的应用 / 不显示”**，也能把某个应用拿掉。
-- 📂 新支持 **Arke 文件管理器**：`Ctrl+G`、对话框建议和自动跳转能读到它的当前文件夹，也可设为默认文件管理器（#542）；“打开 / 另存为”窗口的跳转会**核对是否真的到了**。
+- 📂 新支持 **Arke 文件管理器**：`Ctrl+G`、对话框建议和自动跳转能读到它的当前文件夹，也可设为默认文件管理器（#542）；Windows 10 上资源管理器窗口没被系统报出来时，`Ctrl+G` 和自动跳转**改从地址栏读文件夹**。
 - 📸 截图尺寸**不再挡住要标注的地方**（#540），识别文字窗口 `Ctrl+C` 复制全部并关闭；⌨️ “打开即直达”**不再打断输入法组字**（PR #541）；🌙 修复深色下部分文字和图标看不清、悬停提示开关漏掉图块的问题。
 
 详见 [0.62.0 发布说明](docs/release-notes/v0.62.0.md)。
@@ -492,7 +492,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 **0.62.0**
 
 - ⭐ **Favorite groups**: the search box, the folder menu and the dialog bar show favorites by group, and a tile can be dragged onto one; 🔎 the taskbar search box's **row of apps can be the most opened, your favorite apps or none**, and a single app can be taken out.
-- 📂 **Arke file manager**: `Ctrl+G`, dialog suggestions and automatic jumps read its current folder, and it can be the default file manager (#542); jumps in Open and Save dialogs are now **checked to have arrived**.
+- 📂 **Arke file manager**: `Ctrl+G`, dialog suggestions and automatic jumps read its current folder, and it can be the default file manager (#542); when Windows 10 does not report an Explorer window, `Ctrl+G` and automatic jumps **read its address bar instead**.
 - 📸 The capture size label **stays out of the selection** (#540), and `Ctrl+C` in the text window copies all and closes; ⌨️ opening with the letters **no longer interrupts an input method** (PR #541); 🌙 dark-on-dark text and icons and tiles that ignored the hover tips switch are fixed.
 
 See the [0.62.0 release notes](docs/release-notes/v0.62.0.md).
