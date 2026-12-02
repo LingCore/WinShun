@@ -26,7 +26,7 @@
 
 ### 2.1 监听、自写隔离与隐私
 
-- **`ClipboardWatcher`**：独立线程 + 隐藏窗调 `AddClipboardFormatListener`，等 40 ms 聚合；无文字才读图避延迟渲染，解码转 PNG 在同线程。粘贴写入同在监听线程记序号，跳过自身通知（仅置顶，合并粘贴不入库）、不回读防争锁，附 `WinShun.ClipboardEntry`。
+- **`ClipboardWatcher`**：独立线程 + 隐藏窗调 `AddClipboardFormatListener`，等 40 ms 聚合；无文字才读图避延迟渲染，解码转 PNG 在同线程。单独复制的图片（无文字、无文件，`pictureAlone` 只用 `IsClipboardFormatAvailable` 判断、不开剪贴板）等 `kPictureWaitMs`（1.5 s）再读，让紧跟的粘贴先用剪贴板（#538）；打开面板或从历史粘贴时 `recordHeldNow` 立即读，等待中被新复制替换的图片不收录，诊断分别记 `picture_waited_ms`、`picture_replaced`。粘贴写入同在监听线程记序号，跳过自身通知（仅置顶，合并粘贴不入库）、不回读防争锁，附 `WinShun.ClipboardEntry`。
 - **快捷指令借用剪贴板**：`selected_text(copy: true)` 快照后确认剪贴板和目标窗口仍有效才模拟复制。读取确认所有者属于目标进程，放回时在剪贴板锁内复核借来的序列号与所有者。监听等借用结束后只跳过借用产生的版本，新复制可照常收录。
 - 文本超过 **65,536 个 UTF-16 码元**时，历史只保存纯文字。请求 HTML、RTF 或 OLE 对象可能让来源应用在界面线程上同步生成整份内容。字节上限只能在生成后检查，因此先用文字长度判断是否请求这些格式。
 - Word 的文档选区即使只有少量文字，也可能为大量图片生成数百 MiB 的 RTF。剪贴板所有者为 `WINWORD.EXE` 且提供文字时，历史只收录纯文字。带 MathML 的独立公式和独立图片继续走原有格式读取。Win顺 监听时只读系统剪贴板，直接 `Ctrl+V` 可使用 Word 提供的原始格式。

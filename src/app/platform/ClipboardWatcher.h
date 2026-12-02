@@ -77,6 +77,14 @@ struct ClipWrite {
 // 有道 reads it as soon as it is there and puts the old back at once, before
 // the read here (kSettleMs).
 //
+// A picture copied alone (no text, no files) is read only a moment after
+// the copy (GitHub #538). Programs often draw what they copied when it is
+// first asked for, a big picture taking a second or more, and while that
+// is drawn for a reader no other program can open the clipboard: read at
+// once, a paste right after the copy found it held and pasted nothing. So
+// the paste goes first, and the picture is mostly there already when it is
+// read. Opening the history, or a paste from it, reads it at once.
+//
 // An equation (Word offers MathML for one copied alone) or an embedded
 // object (Equation 3.0, MathType, WPS's 公式编辑器) is recorded as a
 // picture, drawn from its metafile if there is no other, together with the
@@ -113,7 +121,7 @@ public:
     // no sequence.
     void write(ClipWrite data, std::function<void(std::optional<DWORD>)> done);
     // The history is about to be looked at: a copy held back (see above)
-    // goes into it now. Any thread.
+    // goes into it now, a picture waiting to be read is read. Any thread.
     void recordHeldNow();
 
 private:
@@ -123,8 +131,16 @@ private:
         ClipCapture capture;
         DWORD writer = 0;
     };
+    // A picture copied alone, waiting to be read (see above).
+    struct PictureWait {
+        DWORD sequence = 0; // 0: none
+        bool due = false; // its wait is over: read it
+        DWORD pid = 0; // whose copy it was, then
+        std::chrono::steady_clock::time_point since;
+    };
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     void read();
+    void readWaitingPicture(); // its wait over, or wanted now
     void releaseHeld(bool record); // the held copy into the history, or dropped
     std::optional<DWORD> writeNow(const ClipWrite& data);
     bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr);
@@ -153,6 +169,8 @@ private:
     std::chrono::steady_clock::time_point m_lastTextAt;
     std::unordered_map<std::wstring, QString> m_programNames;
     std::optional<Held> m_held;
+    PictureWait m_picture;
+    bool m_pictureReplaced = false; // for the next read's diagnostic record
 };
 
 } // namespace ws

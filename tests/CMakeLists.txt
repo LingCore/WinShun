@@ -2158,15 +2158,17 @@ set_tests_properties(tst_scoopinstall PROPERTIES
 
 # Clipboard pinning: real native formats on a private window station, WIC
 # file decoding, asynchronous provenance and physical multi-monitor placement.
+# The history's watcher and winshun.sync's (ClipboardWin) on the same station.
 qt_add_executable(tst_pinclipboard tst_pinclipboard.cpp
     ${PROJECT_SOURCE_DIR}/src/capture-plugin/PinImage.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PictureFile.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ClipImage.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/ClipboardWatcher.cpp
-    ${PROJECT_SOURCE_DIR}/src/app/platform/Paster.cpp)
+    ${PROJECT_SOURCE_DIR}/src/app/platform/Paster.cpp
+    ${PROJECT_SOURCE_DIR}/src/sync-plugin/ClipboardWin.cpp)
 target_include_directories(tst_pinclipboard PRIVATE ${PROJECT_SOURCE_DIR}/src/capture-plugin ${PROJECT_SOURCE_DIR}/src/capture ${PROJECT_SOURCE_DIR}/src/app)
 target_compile_definitions(tst_pinclipboard PRIVATE WINSHUN_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
-target_link_libraries(tst_pinclipboard PRIVATE wscore Qt6::Gui Qt6::Test user32 gdi32 shell32 shcore ole32 windowscodecs version)
+target_link_libraries(tst_pinclipboard PRIVATE wscore wsshunsync Qt6::Gui Qt6::Test user32 gdi32 shell32 shcore ole32 windowscodecs version)
 set_target_properties(tst_pinclipboard PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME tst_pinclipboard COMMAND tst_pinclipboard -o -,txt)
 set_tests_properties(tst_pinclipboard PROPERTIES

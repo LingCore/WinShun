@@ -12,9 +12,13 @@
 //
 // Read in this order: files copied in Explorer (CF_HDROP), text
 // (CF_UNICODETEXT), a picture ("PNG" as browsers and Office put it, else the
-// bitmap encoded as PNG). Written: text as CF_UNICODETEXT with "\r\n"; a
-// picture as "PNG" and a CF_DIB on white (for programs that know no
-// transparency); files as CF_HDROP with "Preferred DropEffect" copy.
+// bitmap encoded as PNG, once the clipboard is closed again). Not read at
+// all while no other device is online (`wanted`); a picture copied alone
+// only a moment after the copy, so that a paste right after it goes first
+// (GitHub #538: a program drawing a big picture for us held the clipboard).
+// Written: text as CF_UNICODETEXT with "\r\n"; a picture as "PNG" and a
+// CF_DIB on white (for programs that know no transparency); files as
+// CF_HDROP with "Preferred DropEffect" copy.
 
 #include "Engine.h"
 
@@ -44,7 +48,9 @@ struct Copied {
 class ClipboardWin final : public ClipboardSink {
 public:
     using CopiedHandler = std::function<void(Copied)>;
-    ClipboardWin(CopiedHandler copied, std::function<void(const std::string&)> log);
+    // `wanted`: whether a copy goes anywhere now (another device online);
+    // asked on the clipboard's thread before each copy is read.
+    ClipboardWin(CopiedHandler copied, std::function<void(const std::string&)> log, std::function<bool()> wanted = {});
     ~ClipboardWin() override;
     ClipboardWin(const ClipboardWin&) = delete;
     ClipboardWin& operator=(const ClipboardWin&) = delete;
@@ -74,11 +80,13 @@ private:
     bool onWindow(std::function<bool()> work); // on the window's thread, waited for
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     void changedNow();
+    bool pictureAlone() const;
     std::optional<Copied> read(bool skipOurs, bool* busy);
     bool write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId);
 
     CopiedHandler m_copied;
     std::function<void(const std::string&)> m_log;
+    std::function<bool()> m_wanted;
     std::thread m_thread;
     HWND m_hwnd = nullptr;
     DWORD m_threadId = 0;
@@ -94,6 +102,7 @@ private:
     bool m_watching = true;
     DWORD m_ownSequence = 0; // after our last write
     DWORD m_lastSequence = 0; // the last one read
+    DWORD m_pictureSequence = 0; // a picture copied alone, waited for (changedNow)
     int m_retries = 0;
 };
 

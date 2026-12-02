@@ -37,11 +37,16 @@ constexpr UINT kRecordHeldMessage = WM_APP + 3;
 constexpr UINT_PTR kReadTimer = 1;
 constexpr UINT_PTR kIdleTimer = 2;
 constexpr UINT_PTR kHoldTimer = 3;
+constexpr UINT_PTR kPictureTimer = 4;
 constexpr UINT kIdleMs = 1000; // an off module needs a worker only while a copy is being written
 constexpr UINT kSettleMs = 40; // programs often put their formats up one after another
 // A copy with no text, before it goes into the history: 有道词典 puts the old
 // clipboard back about 1.1 s after its Ctrl+C (measured with 11.3).
 constexpr UINT kHoldMs = 1500;
+// A picture copied alone, before it is read (GitHub #538): a paste right
+// after the copy goes first. As long as the hold above, which it took the
+// place of for pictures: listed in the history as soon as before.
+constexpr UINT kPictureWaitMs = kHoldMs;
 constexpr qsizetype kMaxText = 2 * 1024 * 1024; // characters: 4 MB, Windows' own limit for its history
 // Word may build a whole second representation on its UI thread when asked
 // for HTML, RTF or an OLE descriptor. The byte limit only applies afterwards.
@@ -297,6 +302,29 @@ bool isObject(const Formats& f)
         || (::IsClipboardFormatAvailable(f.embedSource) && equationClass(readBytes(f.objectDescriptor, 64 * 1024)));
 }
 
+// The picture formats read, in order: an original (an animated GIF, a
+// JPEG's own bytes, a PNG), then the bitmaps.
+const QList<UINT>& imageFormats()
+{
+    static const QList<UINT> ids = [] {
+        QList<UINT> list;
+        for (const ClipImageOffer& offer : clipImageOffers())
+            list.append(::RegisterClipboardFormatW(qUtf16Printable(offer.name.toString())));
+        return list << CF_DIBV5 << CF_DIB;
+    }();
+    return ids;
+}
+
+// Whether what is on the clipboard is a picture copied alone: no text, no
+// files, a picture format (CF_BITMAP has Windows offer the DIBs). Known
+// without opening the clipboard.
+bool pictureAlone()
+{
+    if (::IsClipboardFormatAvailable(CF_UNICODETEXT) || ::IsClipboardFormatAvailable(CF_HDROP))
+        return false;
+    return std::ranges::any_of(imageFormats(), [](UINT format) { return ::IsClipboardFormatAvailable(format) != FALSE; });
+}
+
 // A registered format's name; empty for a standard one.
 QString registeredName(UINT format)
 {
@@ -470,6 +498,8 @@ void ClipboardWatcher::startWorker(bool captureInitial)
         m_lastSequence = 0;
         m_startSequence = 0;
         m_readRetries = 0;
+        m_picture = {};
+        m_pictureReplaced = false;
         const HINSTANCE instance = ::GetModuleHandleW(nullptr);
         WNDCLASSEXW wc {sizeof(WNDCLASSEXW)};
         wc.lpfnWndProc = &ClipboardWatcher::wndProc;
@@ -496,6 +526,7 @@ void ClipboardWatcher::startWorker(bool captureInitial)
             ::SendMessageW(hwnd, WM_CLOSE, 0, 0);
         m_programNames = decltype(m_programNames){};
         m_held.reset();
+        m_picture = {};
     });
     ready.wait();
 }
@@ -543,6 +574,8 @@ void ClipboardWatcher::configureWatching(HWND window)
         if (m_listening.exchange(false))
             ::RemoveClipboardFormatListener(window);
         releaseHeld(false); // copied before recording stopped, but not kept yet
+        ::KillTimer(window, kPictureTimer); // a picture waiting to be read: never read
+        m_picture = {};
         ::KillTimer(window, kReadTimer);
         ::SetTimer(window, kIdleTimer, kIdleMs, nullptr);
     }
@@ -571,6 +604,17 @@ void ClipboardWatcher::recordHeldNow()
         ::PostMessageW(hwnd, kRecordHeldMessage, 0, 0);
 }
 
+void ClipboardWatcher::readWaitingPicture()
+{
+    if (const HWND hwnd = m_window.load())
+        ::KillTimer(hwnd, kPictureTimer);
+    if (!m_picture.sequence || m_picture.due)
+        return; // none, or being read (a retry of a busy clipboard is on its way)
+    m_picture.due = true;
+    if (m_listening)
+        read();
+}
+
 void ClipboardWatcher::releaseHeld(bool record)
 {
     if (const HWND hwnd = m_window.load())
@@ -596,8 +640,10 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
             self->configureWatching(hwnd);
         return 0;
     case kRecordHeldMessage:
-        if (self)
+        if (self) {
             self->releaseHeld(true);
+            self->readWaitingPicture();
+        }
         return 0;
     case WM_CLIPBOARDUPDATE:
         if (self && self->m_listening)
@@ -610,6 +656,8 @@ LRESULT CALLBACK ClipboardWatcher::wndProc(HWND hwnd, UINT msg, WPARAM wParam, L
                 self->read();
         } else if (wParam == kHoldTimer && self) {
             self->releaseHeld(true); // nobody put the clipboard back: the copy is the user's
+        } else if (wParam == kPictureTimer && self) {
+            self->readWaitingPicture(); // a paste right after the copy has had its turn
         } else if (wParam == kIdleTimer && self) {
             std::unique_lock lock(self->m_lifecycleMutex, std::try_to_lock);
             if (lock.owns_lock() && !self->recordingEnabled() && self->m_pendingWrites == 0) {
@@ -728,7 +776,7 @@ void ClipboardWatcher::read()
     };
     // Publish even on an early return. Snapshots take only this small mutex;
     // exporting never waits for clipboard rendering or image decoding.
-    const auto publish = qScopeGuard([&] {
+    auto publish = qScopeGuard([&] {
         if (!diagnostic.contains(u"sequence_after"_s))
             diagnostic[u"sequence_after"_s] = static_cast<qint64>(::GetClipboardSequenceNumber());
         if (!slowReads.isEmpty())
@@ -736,6 +784,8 @@ void ClipboardWatcher::read()
         const std::lock_guard lock(m_diagnosticsMutex);
         ++m_readAttempts;
         // Repeated waits for the same copy do not push other reads out of the ring.
+        if (std::exchange(m_pictureReplaced, false))
+            diagnostic[u"picture_replaced"_s] = true;
         const auto outcome = diagnostic.value(u"outcome"_s);
         if (!m_recentReads.isEmpty() && (outcome == u"open-failed"_s || outcome == u"borrow-pending"_s)) {
             const QJsonObject last = m_recentReads.last().toObject();
@@ -749,6 +799,13 @@ void ClipboardWatcher::read()
             m_recentReads.removeFirst();
         m_recentReads.append(std::move(diagnostic));
     });
+    // A picture waiting to be read (below) has had another copy take its
+    // place: never read, never in the history (the next record says so).
+    if (m_picture.sequence && m_picture.sequence != sequence) {
+        ::KillTimer(m_window.load(), kPictureTimer);
+        m_picture = {};
+        m_pictureReplaced = true;
+    }
     // A real copy can replace the borrowed data before selected_text finishes.
     // Revisit the current sequence once the borrow releases it.
     if (clipboard_borrow::active()) {
@@ -805,6 +862,10 @@ void ClipboardWatcher::read()
     if (const HWND owner = ::GetClipboardOwner())
         ::GetWindowThreadProcessId(owner, &pid);
     const bool fromOwner = pid != 0;
+    // A picture read after its wait (below): the program in front when it
+    // was copied, not the one now (where it is pasted, perhaps).
+    if (pid == 0 && m_picture.sequence == sequence)
+        pid = m_picture.pid;
     if (pid == 0) {
         if (const HWND foreground = ::GetForegroundWindow())
             ::GetWindowThreadProcessId(foreground, &pid);
@@ -820,6 +881,30 @@ void ClipboardWatcher::read()
             diagnostic[u"outcome"_s] = u"app-excluded"_s;
             return;
         }
+    }
+    // GitHub #538: a picture copied alone is read a moment later, not at
+    // once. Many programs draw what they copied only when it is asked for
+    // (Qt's clipboard, which screenshot tools are built on, makes its PNG
+    // then: a second or more for a big picture), and one program at a time
+    // has the clipboard open: a paste right after the copy found it ours
+    // while the picture was drawn for us, and pasted nothing. Now the paste
+    // goes first and has the picture drawn; read after, it is there already.
+    // Text and files are read at once: quick to give, and a copy right
+    // after them never loses them. A picture replaced before its read is
+    // lost to the history, as a copy borrowed and put back is (see m_held).
+    const bool initial = sequence == m_startSequence;
+    const bool pictureDue = m_picture.sequence == sequence && m_picture.due;
+    if (!ours && !initial && options.images && !pictureDue && pictureAlone()) {
+        if (m_picture.sequence != sequence) {
+            m_picture = {sequence, false, pid, Clock::now()};
+            ::SetTimer(m_window.load(), kPictureTimer, kPictureWaitMs, nullptr);
+        }
+        publish.dismiss(); // read in a moment, recorded then
+        return;
+    }
+    if (pictureDue) {
+        const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - m_picture.since);
+        diagnostic[u"picture_waited_ms"_s] = qint64(waited.count());
     }
     DWORD openError = ERROR_SUCCESS;
     int openAttempts = 0;
@@ -840,7 +925,8 @@ void ClipboardWatcher::read()
     }
     m_readRetries = 0;
     m_lastSequence = sequence;
-    const bool initial = sequence == m_startSequence;
+    if (m_picture.sequence == sequence)
+        m_picture = {}; // read now
     ClipboardLock lock(true);
     Clock::duration lockedFor {};
     diagnostic[u"sequence_opened"_s] = static_cast<qint64>(::GetClipboardSequenceNumber());
@@ -957,14 +1043,9 @@ void ClipboardWatcher::read()
     DecodedClipImage picture;
     bool imageTooBig = false;
     if ((capture.text.isEmpty() || !object.isEmpty()) && readRichFormats && tooBig == 0 && options.images) {
-        static const QList<UINT> imageFormats = [] {
-            QList<UINT> ids;
-            for (const ClipImageOffer& offer : clipImageOffers())
-                ids.append(::RegisterClipboardFormatW(qUtf16Printable(offer.name.toString())));
-            return ids << CF_DIBV5 << CF_DIB;
-        }();
+        const QList<UINT>& candidates = imageFormats();
         SIZE_T remaining = kMaxImageBytes;
-        for (auto candidate = imageFormats.cbegin(); candidate != imageFormats.cend(); ++candidate) {
+        for (auto candidate = candidates.cbegin(); candidate != candidates.cend(); ++candidate) {
             const UINT format = *candidate;
             if (!::IsClipboardFormatAvailable(format))
                 continue;
@@ -979,7 +1060,7 @@ void ClipboardWatcher::read()
             picture = format == CF_DIBV5 || format == CF_DIB ? encodeClipImage(imageFromDib(bytes))
                                                             : decodeClipImage(std::move(bytes));
             imageTooBig = imageTooBig || picture.tooBig;
-            if (!picture.firstFrame.isNull() || remaining == 0 || candidate + 1 == imageFormats.cend()
+            if (!picture.firstFrame.isNull() || remaining == 0 || candidate + 1 == candidates.cend()
                 || !lock.reopenIfCurrent(m_window.load(), imageSequence, imageOwner))
                 break;
             lockedAt = Clock::now();
@@ -1060,7 +1141,8 @@ void ClipboardWatcher::read()
     capture.sourcePath = QString::fromStdWString(path);
     capture.source = programName(path);
     capture.initial = initial;
-    if (!hasText && !initial) { // perhaps 有道词典's (see the class)
+    // Perhaps 有道词典's (see the class); not a picture that waited as long already.
+    if (!hasText && !initial && !pictureDue) {
         diagnostic[u"outcome"_s] = u"held"_s;
         m_held = Held {std::move(capture), pid};
         ::SetTimer(m_window.load(), kHoldTimer, kHoldMs, nullptr);
@@ -1077,8 +1159,9 @@ std::optional<DWORD> ClipboardWatcher::writeNow(const ClipWrite& data)
         return std::nullopt; // an empty request must never erase the user's clipboard
     // A copy held back was the user's (it is the user pasting now), and goes
     // in first: what is pasted is the newer, and moves above it. This write is
-    // never read back to release it.
+    // never read back to release it. So too a picture waiting to be read.
     releaseHeld(true);
+    readWaitingPicture();
     const Formats& f = formats();
     std::vector<std::pair<UINT, HANDLE>> items; // memory, a metafile for CF_ENHMETAFILE
     const auto add = [&](UINT format, const void* bytes, std::size_t size) {

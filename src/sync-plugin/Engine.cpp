@@ -1058,6 +1058,7 @@ void Engine::adopt(const std::shared_ptr<Conn>& conn)
         }
         fresh = m_peers.count(conn->peerId) == 0;
         m_links[conn->peerId] = conn;
+        m_linkCount = static_cast<int>(m_links.size());
         notePeerLocked(conn->peerId, conn->peerName, conn->peerPlatform, conn->host, conn->peerPort);
         if (auto peer = m_peers.find(conn->peerId); peer != m_peers.end())
             peer->second.failures = 0;
@@ -1107,6 +1108,7 @@ void Engine::dropped(const std::shared_ptr<Conn>& conn)
         const std::lock_guard lock(m_mutex);
         if (const auto it = m_links.find(conn->peerId); it != m_links.end() && it->second == conn) {
             m_links.erase(it);
+            m_linkCount = static_cast<int>(m_links.size());
             was = true;
             if (auto peer = m_peers.find(conn->peerId); peer != m_peers.end()) {
                 peer->second.lastSeenMs = nowMs();

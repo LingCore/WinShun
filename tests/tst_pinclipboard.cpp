@@ -6,8 +6,11 @@
 #include "platform/ClipboardWatcher.h"
 #include "platform/Paster.h"
 
+#include "ClipboardWin.h" // winshun.sync's
+
 #include <QClipboard>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -23,6 +26,7 @@
 #include <cmath>
 #include <cstring>
 #include <future>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -549,6 +553,200 @@ private slots:
         QCOMPARE(copy.animated, validGif);
         QCOMPARE(offer.rendered, 1);
         QCOMPARE(offer.unexpectedRenders, 0);
+    }
+
+    // GitHub #538: a picture copied by a program that draws it only when
+    // asked (Qt's own clipboard, which screenshot tools are built on, makes
+    // its PNG then), pasted a moment later. The paste has the clipboard to
+    // itself: the history reads the picture after, as it was drawn for the
+    // paste, not drawn twice.
+    void pasteRightAfterPictureCopyIsNotBlocked()
+    {
+        const QByteArray png = encodeClipImage(m_image).data;
+        DelayedClipboardData offer {png, ::RegisterClipboardFormatW(L"PNG")};
+        offer.renderDelayMs = 600; // a big picture
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        std::promise<ClipCapture> promise;
+        auto captured = promise.get_future();
+        ClipboardWatcher watcher({}, {.captured = [&](ClipCapture capture) { promise.set_value(std::move(capture)); }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+
+        writeFormats({{offer.format, {}}}, window);
+        QElapsedTimer copied;
+        copied.start();
+        // A program pasting 0.1 s after the copy: a few tries to open the
+        // clipboard, then the picture (drawn on this thread, which pumps).
+        std::atomic<int> pasted = -1;
+        std::thread paster([&] {
+            ::Sleep(100);
+            bool open = false;
+            for (int attempt = 0; attempt < 5 && !open; ++attempt) {
+                open = ::OpenClipboard(nullptr);
+                if (!open)
+                    ::Sleep(10);
+            }
+            if (!open) {
+                pasted = 0;
+                return;
+            }
+            const HANDLE data = ::GetClipboardData(offer.format);
+            pasted = data && ::GlobalSize(data) == static_cast<SIZE_T>(png.size()) ? 1 : 2;
+            ::CloseClipboard();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(pasted.load() >= 0, 5000);
+        paster.join();
+        QCOMPARE(pasted.load(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(captured.wait_for(0ms) == std::future_status::ready, 5000);
+        QVERIFY(copied.elapsed() >= 1000); // read once a paste right after had its turn
+        const ClipCapture copy = captured.get();
+        QCOMPARE(copy.kind, ClipKind::Image);
+        QCOMPARE(copy.imageData, png);
+        QCOMPARE(offer.rendered, 1);
+        QCOMPARE(offer.unexpectedRenders, 0);
+        const auto event = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject();
+        QCOMPARE(event[u"outcome"_s].toString(), u"captured"_s);
+        QVERIFY(event[u"picture_waited_ms"_s].toInteger() >= 1000);
+    }
+
+    // The history looked at (or a paste from it) right after a picture was
+    // copied: read at once, not when the wait is over. Another copy before
+    // that replaces it: the picture was never read, the new copy is.
+    void waitingPictureIsReadWhenWanted()
+    {
+        const QByteArray png = encodeClipImage(m_image).data;
+        QList<ClipCapture> captures;
+        ClipboardWatcher watcher({}, {.captured = [this, &captures](ClipCapture capture) {
+            QMetaObject::invokeMethod(
+                this, [&captures, capture = std::move(capture)] { captures.append(capture); }, Qt::QueuedConnection);
+        }});
+        watcher.setOptions({true, true});
+        QTRY_VERIFY_WITH_TIMEOUT(watcher.listening(), 2000);
+
+        writeFormats({{::RegisterClipboardFormatW(L"PNG"), png}});
+        QElapsedTimer copied;
+        copied.start();
+        QTest::qWait(200);
+        QVERIFY(captures.isEmpty());
+        watcher.recordHeldNow();
+        QTRY_COMPARE_WITH_TIMEOUT(captures.size(), 1, 3000);
+        QVERIFY(copied.elapsed() < 1000);
+        QCOMPARE(captures[0].kind, ClipKind::Image);
+        QCOMPARE(captures[0].imageData, png);
+
+        // Replaced while it waits: only the text that replaced it.
+        const QImage other = m_image.flipped(Qt::Horizontal);
+        writeFormats({{::RegisterClipboardFormatW(L"PNG"), encodeClipImage(other).data}});
+        QTest::qWait(200);
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(u"复制的文字"_s)}});
+        QTRY_COMPARE_WITH_TIMEOUT(captures.size(), 2, 3000);
+        QTest::qWait(1800); // past the wait: the picture replaced never comes
+        QCOMPARE(captures.size(), 2);
+        QCOMPARE(captures[1].kind, ClipKind::Text);
+        QCOMPARE(captures[1].text, u"复制的文字"_s);
+        const auto event = watcher.diagnosticStatus()[u"recent_reads"_s].toArray().last().toObject();
+        QVERIFY(event[u"picture_replaced"_s].toBool());
+    }
+
+    // winshun.sync (shunsync::ClipboardWin) with no other device online:
+    // what is copied goes nowhere, and the clipboard is not even opened for
+    // it (a picture drawn only when asked is never drawn for it).
+    void syncReadsNothingWhileNoDeviceIsOnline()
+    {
+        DelayedClipboardData offer {encodeClipImage(m_image).data, ::RegisterClipboardFormatW(L"PNG")};
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        std::atomic<int> copies = 0;
+        std::atomic<int> asked = 0;
+        shunsync::ClipboardWin sync([&](shunsync::Copied) { ++copies; }, {}, [&] {
+            ++asked;
+            return false;
+        });
+        QVERIFY(sync.start());
+
+        writeFormats({{offer.format, {}}}, window);
+        QTRY_COMPARE_WITH_TIMEOUT(asked.load(), 1, 3000);
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(u"复制的文字"_s)}});
+        QTRY_COMPARE_WITH_TIMEOUT(asked.load(), 2, 3000);
+        QTest::qWait(300);
+        QCOMPARE(copies.load(), 0);
+        QCOMPARE(offer.rendered, 0);
+    }
+
+    // GitHub #538 in winshun.sync: text is sent on at once; a picture copied
+    // alone, drawn only when asked, waits for a paste right after the copy
+    // (once the sync had read it in 0.15 s, the paste found the clipboard
+    // held), and a bitmap with no PNG is made one, the clipboard closed.
+    void syncLetsAPasteRightAfterAPictureCopyGoFirst()
+    {
+        std::mutex mutex;
+        std::vector<shunsync::Copied> copies;
+        const auto count = [&] {
+            const std::lock_guard lock(mutex);
+            return copies.size();
+        };
+        shunsync::ClipboardWin sync([&](shunsync::Copied copy) {
+            const std::lock_guard lock(mutex);
+            copies.push_back(std::move(copy));
+        }, {}, [] { return true; });
+        QVERIFY(sync.start());
+
+        QElapsedTimer copied;
+        writeFormats({{CF_UNICODETEXT, unicodeBytes(u"复制的文字"_s)}});
+        copied.start();
+        QTRY_COMPARE_WITH_TIMEOUT(count(), std::size_t(1), 3000);
+        QVERIFY(copied.elapsed() < 1000);
+        QCOMPARE(copies[0].kind, shunsync::Copied::Kind::Text);
+        QCOMPARE(QString::fromStdString(copies[0].text), u"复制的文字"_s);
+
+        const QByteArray png = encodeClipImage(m_image).data;
+        DelayedClipboardData offer {png, ::RegisterClipboardFormatW(L"PNG")};
+        offer.renderDelayMs = 600; // a big picture
+        const HWND window = offer.createOwner();
+        QVERIFY(window);
+        const auto destroy = qScopeGuard([window] { ::DestroyWindow(window); });
+        writeFormats({{offer.format, {}}}, window);
+        copied.restart();
+        std::atomic<int> pasted = -1;
+        std::thread paster([&] {
+            ::Sleep(300); // past the sync's 0.15 s settle
+            bool open = false;
+            for (int attempt = 0; attempt < 5 && !open; ++attempt) {
+                open = ::OpenClipboard(nullptr);
+                if (!open)
+                    ::Sleep(10);
+            }
+            if (!open) {
+                pasted = 0;
+                return;
+            }
+            const HANDLE data = ::GetClipboardData(offer.format);
+            pasted = data && ::GlobalSize(data) == static_cast<SIZE_T>(png.size()) ? 1 : 2;
+            ::CloseClipboard();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(pasted.load() >= 0, 5000);
+        paster.join();
+        QCOMPARE(pasted.load(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(count(), std::size_t(2), 5000);
+        QVERIFY(copied.elapsed() >= 1000);
+        QCOMPARE(copies[1].kind, shunsync::Copied::Kind::Image);
+        QCOMPARE(QByteArray::fromStdString(copies[1].png), png);
+        QCOMPARE(copies[1].width, m_image.width());
+        QCOMPARE(copies[1].height, m_image.height());
+        QCOMPARE(offer.rendered, 1);
+        QCOMPARE(offer.unexpectedRenders, 0);
+
+        writeFormats({{CF_DIB, dib(false)}}); // CF_BITMAP is made of it
+        QTRY_COMPARE_WITH_TIMEOUT(count(), std::size_t(3), 5000);
+        QCOMPARE(copies[2].kind, shunsync::Copied::Kind::Image);
+        QCOMPARE(copies[2].width, 2);
+        QCOMPARE(copies[2].height, 1);
+        const QImage made = QImage::fromData(QByteArray::fromStdString(copies[2].png), "PNG");
+        QCOMPARE(made.size(), QSize(2, 1));
+        QCOMPARE(made.pixelColor(0, 0), QColor(220, 60, 30));
     }
 
     void bitmapBeforeAnyCapture()

@@ -178,6 +178,9 @@ public:
     Snapshot snapshot() const;
     std::uint16_t port() const noexcept { return m_port.load(); }
     std::string deviceId() const;
+    // A member online: what is copied here goes somewhere. Any thread, no lock
+    // (the clipboard's thread asks it before reading a copy).
+    bool linked() const noexcept { return m_linkCount.load() > 0; }
 
     void openPairing(std::chrono::seconds length = std::chrono::seconds(120));
     void closePairing();
@@ -343,6 +346,7 @@ private:
     std::vector<std::string> m_revoked;
     std::map<std::string, Peer> m_peers; // members known, by id (not this PC)
     std::map<std::string, std::shared_ptr<Conn>> m_links; // online members
+    std::atomic<int> m_linkCount {0}; // m_links.size(), for linked()
     std::set<std::shared_ptr<Conn>> m_conns; // every open connection
     std::map<std::string, Nearby> m_nearby;
     std::map<std::string, std::int64_t> m_dialing; // "host:port" being dialed -> since

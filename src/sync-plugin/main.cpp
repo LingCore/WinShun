@@ -239,7 +239,8 @@ void SyncPlugin::start()
             else
                 m_engine->localFiles(std::move(c.files));
         },
-        [this](const std::string& line) { log("info", line); });
+        [this](const std::string& line) { log("info", line); },
+        [this] { return m_engine && m_engine->linked(); });
     m_engine = std::make_unique<Engine>(options, *m_clipboard, std::move(events));
     std::string problem;
     if (!m_engine->start(&problem)) {
