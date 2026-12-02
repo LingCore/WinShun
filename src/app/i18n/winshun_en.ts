@@ -7479,12 +7479,12 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Windows’ Win+S and Win+Shift+S are still switched off (maybe by an older WinShun or another program)</translation>
     </message>
     <message>
-        <source>位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住</source>
-        <translation>position;mouse;pointer;caret;follow;popup;text field;fixed;last;remember</translation>
+        <source>位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住;居中;中间</source>
+        <translation>position;mouse;pointer;caret;follow;popup;text field;fixed;last;remember;center;centre;middle</translation>
     </message>
     <message>
-        <source>开在上次拖到的地方，大小也不变；有鼠标的那块屏幕上</source>
-        <translation>Opens where you last dragged it, at the same size, on the screen with the pointer</translation>
+        <source>每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上</source>
+        <translation>Always opens in the same place at the same size: upper middle of the screen until you drag it, then wherever you left it; on the screen with the pointer</translation>
     </message>
     <message>
         <source>上次的位置</source>

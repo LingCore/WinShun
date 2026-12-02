@@ -8156,9 +8156,9 @@ Window {
                     title: qsTr("剪贴板打开位置")
                     id: clipboardOpenAtRow
                     readonly property var places: ["caret", "pointer", "last"]
-                    keywords: qsTr("位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住").split(";")
+                    keywords: qsTr("位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住;居中;中间").split(";")
                     description: window.editor.clipboardOpenAt === "last"
-                                 ? qsTr("开在上次拖到的地方，大小也不变；有鼠标的那块屏幕上")
+                                 ? qsTr("每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上")
                                  : qsTr("每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内")
 
                     ScopeTabs {
