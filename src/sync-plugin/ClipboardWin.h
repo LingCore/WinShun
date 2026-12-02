@@ -13,9 +13,10 @@
 // Read in this order: files copied in Explorer (CF_HDROP), text
 // (CF_UNICODETEXT), a picture ("PNG" as browsers and Office put it, else the
 // bitmap encoded as PNG, once the clipboard is closed again). Not read at
-// all while no other device is online (`wanted`); a picture copied alone
-// only a moment after the copy, so that a paste right after it goes first
-// (GitHub #538: a program drawing a big picture for us held the clipboard).
+// all while no other device is online (`wanted`). A picture a program
+// copied through OLE is asked of the program, the clipboard closed, its
+// bitmap first (GitHub #538: drawing a big picture's PNG for us, it held
+// the clipboard, and a paste right after the copy found it busy).
 // Written: text as CF_UNICODETEXT with "\r\n"; a picture as "PNG" and a
 // CF_DIB on white (for programs that know no transparency); files as
 // CF_HDROP with "Preferred DropEffect" copy.
@@ -80,7 +81,7 @@ private:
     bool onWindow(std::function<bool()> work); // on the window's thread, waited for
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     void changedNow();
-    bool pictureAlone() const;
+    std::optional<Copied> olePicture() const;
     std::optional<Copied> read(bool skipOurs, bool* busy);
     bool write(const std::vector<std::pair<UINT, HGLOBAL>>& formats, const std::string& originDeviceId);
 
@@ -102,7 +103,6 @@ private:
     bool m_watching = true;
     DWORD m_ownSequence = 0; // after our last write
     DWORD m_lastSequence = 0; // the last one read
-    DWORD m_pictureSequence = 0; // a picture copied alone, waited for (changedNow)
     int m_retries = 0;
 };
 

@@ -41,6 +41,7 @@ qt_add_library(wscore STATIC
     Ntfs.cpp Ntfs.h
     NtfsBulk.cpp NtfsBulk.h
     NtfsIndexer.cpp NtfsIndexer.h
+    OleClipboard.h # also included by winshun.sync (src/sync-plugin), without Qt
     OwnInput.h
     PasteFile.cpp PasteFile.h # also built into WinShunSearch.exe (src/stub), without Qt
     PasteOffer.h
