@@ -53,6 +53,9 @@ public:
         // drawn where words show their first line (ImageRole: its look).
         FormulaWidthRole,
         FormulaHeightRole,
+        // What a screen reader says for the row (ClipRow's Accessible.name):
+        // its note, then the words the title shows, plain; a formula's code.
+        SpokenRole,
     };
 
     // Which rows can be moved in their group's order: none (a search, the
@@ -125,7 +128,9 @@ signals:
     void highlightColorChanged();
 
 private:
-    QString title(const Clip& clip) const;
+    // The first line (or where the query matched): `marked`, StyledText with
+    // the words found highlighted; else plain, as a screen reader says it.
+    QString title(const Clip& clip, bool marked) const;
     QString noteHtml(const Clip& clip) const; // the note leading the title: bold, in its colour
     QString detail(const Clip& clip) const;
     QString groupName(qint64 group) const;

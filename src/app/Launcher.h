@@ -956,12 +956,6 @@ public:
     // The same for Ctrl+Enter on one file or folder (not a drive): true when
     // its folder was shown in that tab with the item selected (GitHub #60).
     void setRevealer(std::function<bool(const QString& path)> revealer) { m_revealer = std::move(revealer); }
-    // Which row Alt+P is for: the one under the pointer when the mouse moved
-    // there after the keyboard last moved (keyboardMoved, the arrows), else
-    // the keyboard's. pointerIfMoved: the pointer (global, logical) in the
-    // first case, undefined in the second.
-    Q_INVOKABLE void keyboardMoved();
-    Q_INVOKABLE QVariant pointerIfMoved() const;
 
     // The search panel (see the properties above).
     bool panel() const { return m_panel; }
@@ -1901,7 +1895,6 @@ private:
     std::uint64_t m_pluginRequest = 0; // actions sent
 
     QPointer<FilePreview> m_preview;
-    QPoint m_pointerAtKeys {-1, -1}; // where the pointer was when the keyboard last moved (keyboardMoved)
     // Power/session confirmation state (GitHub #428): disruptive commands require
     // a second Enter or click within 5 s to execute.
     QString m_armedPowerCommand;

@@ -31,6 +31,10 @@ bool checkNameFilterPoster(QQmlEngine* engine, const QDir& output);
 // the third under the pointer, in the --style and scheme given: how the two
 // read on real rows (--row-states, GitHub #474); writes row-states.png.
 bool checkRowStatesPoster(QQmlEngine* engine, const QDir& output);
+// The keys for a row go to the one under the pointer when the mouse moved
+// there after the keyboard last did (--pointer-row-keys): the search window,
+// its panel, the clipboard and the dialog bar; writes pointer-row-keys.json.
+bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output);
 bool checkNavigationSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 bool checkOptimizationSettings(QQuickWindow* window, SettingsEditor* editor, const QDir& output);
 bool checkClipboardAlignment(QQmlEngine* engine, const QDir& output, bool flipped);

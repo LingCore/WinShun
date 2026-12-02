@@ -34,6 +34,7 @@ Item {
     // 0 for anything else. `image` is its look, black on white.
     required property real formulaWidth
     required property real formulaHeight
+    required property string spoken // what a screen reader says (ClipModel::SpokenRole)
     property int hint: 0 // the number that pastes this row (Alt+1...); 0 for none
     property bool reserveHintSpace: false // keep one shared gutter, including rows beyond the nine numbered entries
     property string hintModifier: "Alt" // ... with this held
@@ -166,6 +167,14 @@ Item {
     signal menuRequested(int index, point globalPos)
     signal actionRequested(int index, int action)
     signal hoverMoved(int index, point globalPos) // the mouse moved over it (not pressed)
+
+    // For screen readers: its words (its note first), where and when it was
+    // copied; pressed, it pastes, as Enter would.
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.spoken
+    Accessible.description: row.detail
+    Accessible.selected: row.current || row.order > 0
+    Accessible.onPressAction: row.pasteRequested(row.index)
 
     // The window's, passed by the list (GitHub #111): a row that read Screen.*
     // would have a Screen attached object of its own, and each row the list

@@ -2095,16 +2095,12 @@
         <translation>Cancel</translation>
     </message>
     <message>
-        <source>关闭预览（Alt+P）</source>
-        <translation>Close the preview (Alt+P)</translation>
-    </message>
-    <message>
-        <source>预览（Alt+P）</source>
-        <translation>Preview (Alt+P)</translation>
-    </message>
-    <message>
         <source>已暂停记录</source>
         <translation>Paused</translation>
+    </message>
+    <message>
+        <source>剪贴板历史</source>
+        <translation>Clipboard history</translation>
     </message>
     <message>
         <source>剪贴板历史没有打开</source>
@@ -2173,14 +2169,6 @@
     <message>
         <source>钉住：一直显示在最上面，粘贴后也不收起</source>
         <translation>Pin: stays on top and stays open after pasting</translation>
-    </message>
-    <message>
-        <source>取消钉住（Ctrl+T）</source>
-        <translation>Unpin (Ctrl+T)</translation>
-    </message>
-    <message>
-        <source>钉住：一直显示在最上面，粘贴后也不收起（Ctrl+T）</source>
-        <translation>Pin: stays on top and stays open after pasting (Ctrl+T)</translation>
     </message>
     <message numerus="yes">
         <source>已选 %Ln 条，合在一起，用</source>
@@ -3837,6 +3825,10 @@
         <translation>Recently modified</translation>
     </message>
     <message>
+        <source>搜索结果</source>
+        <translation>Search results</translation>
+    </message>
+    <message>
         <source>输入名称或拼音，搜索文件、应用和设置</source>
         <translation>Type a name to search files, apps and settings</translation>
     </message>
@@ -4586,10 +4578,6 @@
         <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, opens the search box with the keyword typed (Backspace while recording clears it)</translation>
     </message>
     <message>
-        <source>再试一次</source>
-        <translation>Try again</translation>
-    </message>
-    <message>
         <source>设置</source>
         <translation>Settings</translation>
     </message>
@@ -4628,10 +4616,6 @@
     <message>
         <source>卸载</source>
         <translation>Uninstall</translation>
-    </message>
-    <message>
-        <source>确认</source>
-        <translation>Confirm</translation>
     </message>
     <message>
         <source>重试启动</source>
@@ -4706,10 +4690,6 @@
     <message>
         <source>新建插件</source>
         <translation>New plugin</translation>
-    </message>
-    <message>
-        <source>按模板在插件文件夹里建一个，SDK 文件一起放进去：PowerShell、Python、C++ 的常驻插件，Python 的一次性插件，或只有 plugin.json 的零代码</source>
-        <translation>Makes one from a template in the plugins folder, its SDK file alongside: a resident plugin in PowerShell, Python or C++, a once plugin in Python, or a zero-code one with only plugin.json</translation>
     </message>
     <message>
         <source>Python 一次性</source>
@@ -5217,14 +5197,6 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
         <translation>Bundled</translation>
     </message>
     <message>
-        <source>再试一次</source>
-        <translation>Try again</translation>
-    </message>
-    <message>
-        <source>确认</source>
-        <translation>Confirm</translation>
-    </message>
-    <message>
         <source>以管理员身份重新启动</source>
         <translation>Restart as administrator</translation>
     </message>
@@ -5255,6 +5227,94 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>重试启动</source>
         <translation>Retry</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiCode</name>
+    <message>
+        <source>代码内容</source>
+        <translation>Code</translation>
+    </message>
+    <message>
+        <source>输出</source>
+        <translation>Output</translation>
+    </message>
+    <message>
+        <source>复制</source>
+        <translation>Copy</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiList</name>
+    <message>
+        <source>列表</source>
+        <translation>List</translation>
+    </message>
+    <message>
+        <source>筛选列表…</source>
+        <translation>Filter list…</translation>
+    </message>
+    <message>
+        <source>没有匹配的项</source>
+        <translation>No matching items</translation>
+    </message>
+    <message>
+        <source>暂无内容</source>
+        <translation>No items</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiNode</name>
+    <message>
+        <source>进度</source>
+        <translation>Progress</translation>
+    </message>
+    <message>
+        <source>选择文件…</source>
+        <translation>Choose a file…</translation>
+    </message>
+    <message>
+        <source>选择文件夹…</source>
+        <translation>Choose a folder…</translation>
+    </message>
+    <message>
+        <source>选择…</source>
+        <translation>Browse…</translation>
+    </message>
+</context>
+<context>
+    <name>PluginUiWindow</name>
+    <message>
+        <source>插件 · %1</source>
+        <translation>Plugin · %1</translation>
+    </message>
+    <message>
+        <source>工具栏</source>
+        <translation>Toolbar</translation>
+    </message>
+    <message>
+        <source>状态栏</source>
+        <translation>Status bar</translation>
+    </message>
+    <message>
+        <source>支持的文件 (%1)</source>
+        <translation>Supported files (%1)</translation>
+    </message>
+    <message>
+        <source>所有文件</source>
+        <translation>All files</translation>
+    </message>
+    <message>
+        <source>已复制到剪贴板</source>
+        <translation>Copied to clipboard</translation>
+    </message>
+    <message>
+        <source>选择文件</source>
+        <translation>Choose file</translation>
+    </message>
+    <message>
+        <source>选择文件夹</source>
+        <translation>Choose folder</translation>
     </message>
 </context>
 <context>
@@ -6527,10 +6587,6 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>还原并重启</source>
         <translation>Restore and restart</translation>
-    </message>
-    <message>
-        <source>复制命令</source>
-        <translation>Copy commands</translation>
     </message>
     <message>
         <source>搜索“%1”</source>
@@ -13622,6 +13678,15 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Picture %1 × %2</translation>
     </message>
     <message>
+        <source>已遮住的内容</source>
+        <translation>Hidden content</translation>
+    </message>
+    <message>
+        <source>%1，%2</source>
+        <comment>a clipboard entry read aloud: its note, its words</comment>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
         <source>图片：</source>
         <translation>Picture: </translation>
     </message>
@@ -14277,6 +14342,69 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>剪贴板里没有文字，无法粘贴为纯文本</source>
         <translation>There is no text on the clipboard to paste as plain text</translation>
+    </message>
+</context>
+<context>
+    <name>ws::ClipboardKeys</name>
+    <message>
+        <source>钉住窗口</source>
+        <translation>Pin window</translation>
+    </message>
+    <message>
+        <source>打开 / 关闭预览</source>
+        <translation>Toggle preview</translation>
+    </message>
+    <message>
+        <source>查找分组</source>
+        <translation>Find group</translation>
+    </message>
+    <message>
+        <source>贴到屏幕</source>
+        <translation>Pin to screen</translation>
+    </message>
+    <message>
+        <source>固定 / 取消固定</source>
+        <translation>Pin / unpin entry</translation>
+    </message>
+    <message>
+        <source>编辑图片 / 修改文字</source>
+        <translation>Edit image / edit text</translation>
+    </message>
+    <message>
+        <source>保存为文件</source>
+        <translation>Save as files</translation>
+    </message>
+    <message>
+        <source>加备注 / 改备注</source>
+        <translation>Add / edit note</translation>
+    </message>
+    <message>
+        <source>遮住 / 显示内容</source>
+        <translation>Mask / reveal content</translation>
+    </message>
+    <message>
+        <source>已被面板内数字键粘贴（Alt+1–9）使用</source>
+        <translation>Already used by in-panel number-key pasting (Alt+1–9)</translation>
+    </message>
+    <message>
+        <source>已被面板内数字键粘贴（Ctrl+1–9）使用</source>
+        <translation>Already used by in-panel number-key pasting (Ctrl+1–9)</translation>
+    </message>
+    <message>
+        <source>已被“%1”使用</source>
+        <translation>Already used by &quot;%1&quot;</translation>
+    </message>
+    <message>
+        <source>剪贴板里不支持这个键</source>
+        <translation>This key is not supported in the clipboard</translation>
+    </message>
+    <message>
+        <source>剪贴板里这个键已经有用处</source>
+        <translation>This key already has a use in the clipboard</translation>
+    </message>
+    <message>
+        <source>剪贴板里直接打字用于搜索，请带上 Ctrl 或 Alt，或使用功能键</source>
+        <translation>Plain typing searches the clipboard; include Ctrl or Alt, or use a function key</translation>
     </message>
 </context>
 <context>
@@ -16180,10 +16308,6 @@ Content index: %5</translation>
         <translation>Could not get details: the plugin did not answer</translation>
     </message>
     <message>
-        <source>“%1”没有“启动程序”权限，没能打开 %2</source>
-        <translation>“%1” lacks the “Start programs” permission, so %2 was not opened</translation>
-    </message>
-    <message>
         <source>、</source>
         <translation>, </translation>
     </message>
@@ -17609,10 +17733,6 @@ Content index: %5</translation>
         <translation>Installed %1 %2. The new version asks for more permissions, so it is paused; turn it on and allow them to use it</translation>
     </message>
     <message>
-        <source>这些由 Windows 强制：不是管理员、内存上限、子进程、剪贴板、窗口。这些只是插件自己的说明，Win顺 挡不住：联网、开端口、读哪些文件、写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。</source>
-        <translation>These are enforced by Windows: not administrator, the memory limit, child processes, the clipboard, windows. These are only the plugin&apos;s own word, which WinShun cannot enforce: going online, opening ports, which files it reads, which files it writes (except for plugins in the strict sandbox). Only install plugins from sources you trust.</translation>
-    </message>
-    <message>
         <source>不运行自己的程序：Win顺 按它的清单打开网址、程序或文件夹，用你的普通权限，不是管理员</source>
         <translation>Runs no program of its own: WinShun opens the addresses, programs or folders its manifest names, with your normal rights, not as administrator</translation>
     </message>
@@ -17840,14 +17960,6 @@ Content index: %5</translation>
         <translation>Your plugins folder</translation>
     </message>
     <message>
-        <source>没能确认，再试一次</source>
-        <translation>Couldn&apos;t confirm. Try again.</translation>
-    </message>
-    <message>
-        <source>没能确认：%1</source>
-        <translation>Couldn&apos;t confirm: %1</translation>
-    </message>
-    <message>
         <source>选择文件夹</source>
         <translation>Choose a folder</translation>
     </message>
@@ -17870,6 +17982,10 @@ Content index: %5</translation>
     <message>
         <source>所有文件</source>
         <translation>All files</translation>
+    </message>
+    <message>
+        <source>这些由 Windows 强制：不是管理员、内存上限。其余是插件自己的说明，Win顺 不拦：启动程序、剪贴板、窗口、联网、开端口、读写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。</source>
+        <translation>These are enforced by Windows: not administrator, the memory limit. The rest is the plugin&apos;s own word, which WinShun does not block: starting programs, the clipboard, windows, going online, opening ports, which files it reads and writes (except for plugins in the strict sandbox). Only install plugins from sources you trust.</translation>
     </message>
     <message>
         <source>找不到 %1</source>
@@ -18052,32 +18168,8 @@ Content index: %5</translation>
         <translation>Runs as administrator</translation>
     </message>
     <message>
-        <source>要以管理员身份运行，需要你确认一次。确认前用普通权限运行</source>
-        <translation>Confirm once to let it run as administrator. Until then it runs with normal rights</translation>
-    </message>
-    <message>
         <source>Win顺 现在以普通权限运行，这个插件也一样。要让它以管理员身份运行，先以管理员身份重新启动 Win顺；想每次都这样，在“搜索范围 › 磁盘 › 索引方式”里选“管理员直读”</source>
         <translation>WinShun is running with normal rights, and so is this plugin. To let it run as administrator, restart WinShun as administrator; to have that every time, choose “Direct (administrator)” under Search scope › Drives › Index access</translation>
-    </message>
-    <message>
-        <source>不能以管理员身份运行：%1</source>
-        <translation>Cannot run as administrator: %1</translation>
-    </message>
-    <message>
-        <source>插件的文件被改过，和你确认时不一样，现在用普通权限运行。不确定是谁改的就别确认</source>
-        <translation>The plugin&apos;s files were changed since you confirmed them, so it runs with normal rights. If you don&apos;t know who changed them, don&apos;t confirm</translation>
-    </message>
-    <message>
-        <source>正在确认，复制插件的文件……</source>
-        <translation>Confirming: copying the plugin&apos;s files…</translation>
-    </message>
-    <message>
-        <source>插件库里现在是 %1 版，先把它更新到这一版，再确认</source>
-        <translation>The library has version %1 now: update to it first, then confirm</translation>
-    </message>
-    <message>
-        <source>从插件库下载没成功，联网后再试</source>
-        <translation>Could not download it from the library. Try again when you are online</translation>
     </message>
     <message>
         <source>。原来的文件夹改名为 %1，留在旁边</source>
@@ -18427,42 +18519,6 @@ Content index: %5</translation>
     <message>
         <source>正在检查备份…</source>
         <translation>Checking the backup…</translation>
-    </message>
-    <message>
-        <source>无法安装索引服务：%1 的所有者是“%2”，不是管理员，普通程序也能改动它，服务放进去不安全。把所有者改回管理员组就能装：复制下面的命令，在“命令提示符（管理员）”里运行，再点一次安装。</source>
-        <translation>Cannot install the index service: %1 is owned by “%2”, not by an administrator, so ordinary programs can change it and the service would not be safe there. Give it back to the Administrators group: copy the command below, run it in Command Prompt (Admin), then choose Install again.</translation>
-    </message>
-    <message>
-        <source>无法安装索引服务：“%2”可以修改 %1（正常只有管理员能改），服务放进去不安全。收回这项权限就能装：复制下面的命令，在“命令提示符（管理员）”里运行，再点一次安装。“%2”仍然可以读取和运行里面的程序。</source>
-        <translation>Cannot install the index service: “%2” may change %1 (normally only administrators can), so the service would not be safe there. Take that permission back: copy the commands below, run them in Command Prompt (Admin), then choose Install again. “%2” can still read and run the programs in it.</translation>
-    </message>
-    <message>
-        <source>无法安装索引服务：不能确认 %1 只有管理员能改，服务放进去不安全。请恢复它的默认权限后再试。</source>
-        <translation>Cannot install the index service: %1 could not be confirmed as changeable by administrators only, so the service would not be safe there. Restore its default permissions and try again.</translation>
-    </message>
-    <message>
-        <source>无法安装索引服务：下面几处普通程序也能改动（正常只有管理员能改），服务放进去不安全：</source>
-        <translation>Cannot install the index service: ordinary programs may change these places (normally only administrators can), so the service would not be safe there:</translation>
-    </message>
-    <message>
-        <source>· %1 的所有者是“%2”，不是管理员</source>
-        <translation>· %1 is owned by “%2”, not by administrators</translation>
-    </message>
-    <message>
-        <source>· “%2”可以修改 %1</source>
-        <translation>· “%2” may change %1</translation>
-    </message>
-    <message>
-        <source>· 不能确认 %1 只有管理员能改</source>
-        <translation>· %1 could not be confirmed as changeable by administrators only</translation>
-    </message>
-    <message>
-        <source>复制下面的命令，在“命令提示符（管理员）”里一次运行完，再点一次安装；原来能读取和运行的，仍然可以。</source>
-        <translation>Copy the commands below, run them all in Command Prompt (Admin), then choose Install again. Whoever could read and run things there still can.</translation>
-    </message>
-    <message>
-        <source>不能确认的那几处，请恢复它们的默认权限后再试。</source>
-        <translation>For the places that could not be confirmed, restore their default permissions and try again.</translation>
     </message>
     <message>
         <source>这个快捷键已用来打开结果，请换一个</source>
@@ -20130,153 +20186,6 @@ Content index: %5</translation>
     <message>
         <source>执行电源操作时出错</source>
         <translation>Could not carry out the power action</translation>
-    </message>
-</context>
-<context>
-    <name>ws::ClipboardKeys</name>
-    <message>
-        <source>钉住窗口</source>
-        <translation>Pin window</translation>
-    </message>
-    <message>
-        <source>打开 / 关闭预览</source>
-        <translation>Toggle preview</translation>
-    </message>
-    <message>
-        <source>查找分组</source>
-        <translation>Find group</translation>
-    </message>
-    <message>
-        <source>贴到屏幕</source>
-        <translation>Pin to screen</translation>
-    </message>
-    <message>
-        <source>固定 / 取消固定</source>
-        <translation>Pin / unpin entry</translation>
-    </message>
-    <message>
-        <source>编辑图片 / 修改文字</source>
-        <translation>Edit image / edit text</translation>
-    </message>
-    <message>
-        <source>保存为文件</source>
-        <translation>Save as files</translation>
-    </message>
-    <message>
-        <source>加备注 / 改备注</source>
-        <translation>Add / edit note</translation>
-    </message>
-    <message>
-        <source>遮住 / 显示内容</source>
-        <translation>Mask / reveal content</translation>
-    </message>
-    <message>
-        <source>已被面板内数字键粘贴（Alt+1–9）使用</source>
-        <translation>Already used by in-panel number-key pasting (Alt+1–9)</translation>
-    </message>
-    <message>
-        <source>已被面板内数字键粘贴（Ctrl+1–9）使用</source>
-        <translation>Already used by in-panel number-key pasting (Ctrl+1–9)</translation>
-    </message>
-    <message>
-        <source>已被“%1”使用</source>
-        <translation>Already used by &quot;%1&quot;</translation>
-    </message>
-    <message>
-        <source>剪贴板里不支持这个键</source>
-        <translation>This key is not supported in the clipboard</translation>
-    </message>
-    <message>
-        <source>剪贴板里这个键已经有用处</source>
-        <translation>This key already has a use in the clipboard</translation>
-    </message>
-    <message>
-        <source>剪贴板里直接打字用于搜索，请带上 Ctrl 或 Alt，或使用功能键</source>
-        <translation>Plain typing searches the clipboard; include Ctrl or Alt, or use a function key</translation>
-    </message>
-</context>
-<context>
-    <name>PluginUiWindow</name>
-    <message>
-        <source>插件 · %1</source>
-        <translation>Plugin · %1</translation>
-    </message>
-    <message>
-        <source>工具栏</source>
-        <translation>Toolbar</translation>
-    </message>
-    <message>
-        <source>状态栏</source>
-        <translation>Status bar</translation>
-    </message>
-    <message>
-        <source>支持的文件 (%1)</source>
-        <translation>Supported files (%1)</translation>
-    </message>
-    <message>
-        <source>所有文件</source>
-        <translation>All files</translation>
-    </message>
-    <message>
-        <source>已复制到剪贴板</source>
-        <translation>Copied to clipboard</translation>
-    </message>
-    <message>
-        <source>选择文件</source>
-        <translation>Choose file</translation>
-    </message>
-    <message>
-        <source>选择文件夹</source>
-        <translation>Choose folder</translation>
-    </message>
-</context>
-<context>
-    <name>PluginUiCode</name>
-    <message>
-        <source>代码内容</source>
-        <translation>Code</translation>
-    </message>
-    <message>
-        <source>输出</source>
-        <translation>Output</translation>
-    </message>
-    <message>
-        <source>复制</source>
-        <translation>Copy</translation>
-    </message>
-</context>
-<context>
-    <name>PluginUiList</name>
-    <message>
-        <source>列表</source>
-        <translation>List</translation>
-    </message>
-    <message>
-        <source>筛选列表…</source>
-        <translation>Filter list…</translation>
-    </message>
-    <message>
-        <source>没有匹配的项</source>
-        <translation>No matching items</translation>
-    </message>
-    <message>
-        <source>暂无内容</source>
-        <translation>No items</translation>
-    </message>
-</context>
-<context>
-    <name>PluginUiNode</name>
-    <message>
-        <source>选择文件…</source>
-        <translation>Choose a file…</translation>
-    </message>
-    <message>
-        <source>选择文件夹…</source>
-        <translation>Choose a folder…</translation>
-    </message>
-    <message>
-        <source>选择…</source>
-        <translation>Browse…</translation>
     </message>
 </context>
 </TS>

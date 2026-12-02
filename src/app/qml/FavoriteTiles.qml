@@ -78,6 +78,19 @@ Item {
     function tileAt(index) { // the tile of a row, for what is put over it (renaming)
         return tiles.itemAt(index)
     }
+    // The row of the tile under a point of the screen (logical), -1 for none:
+    // the keys go to it when the pointer moved there last (Main.qml takePointerRow).
+    function indexAtGlobal(x, y) {
+        const p = area.mapFromGlobal(x, y)
+        if (!visible || p.x < 0 || p.y < 0 || p.x >= area.width || p.y >= area.height)
+            return -1
+        for (let i = 0; i < tiles.count; ++i) {
+            const tile = tiles.itemAt(i)
+            if (tile && tile.contains(tile.mapFromGlobal(x, y)))
+                return i
+        }
+        return -1
+    }
     function slotAt(x, y) { // the place under a point of the tiles' area
         const column = Math.max(0, Math.min(columns - 1, Math.floor((x - sideMargin) / tileWidth)))
         const line = Math.max(0, Math.floor(y / tileHeight))

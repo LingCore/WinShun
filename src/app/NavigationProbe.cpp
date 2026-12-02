@@ -11,6 +11,7 @@
 #include "IndexService.h"
 #include "Launcher.h"
 #include "Placement.h"
+#include "PointerAfterKeys.h"
 #include "PluginReadme.h"
 #include "PluginSettings.h"
 #include "Host.h"
@@ -37,6 +38,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -940,6 +942,282 @@ bool checkRowStatesPoster(QQmlEngine* engine, const QDir& output)
     check(window->grabWindow().save(output.filePath(u"row-states.png"_s)), u"row states: picture saved"_s);
     window->hide();
     return writeChecks(check, output, u"row-states.json"_s);
+}
+
+namespace {
+// The pointer of --pointer-row-keys: a stand-in the windows read in place of
+// the real one (PointerAfterKeys::setSource), moved onto a row with a mouse
+// move sent there, as a hand moves it. The real mouse is never touched.
+struct StandInPointer {
+    StandInPointer() { PointerAfterKeys::setSource([this] { return at; }); }
+    ~StandInPointer() { PointerAfterKeys::setSource({}); }
+    StandInPointer(const StandInPointer&) = delete;
+    StandInPointer& operator=(const StandInPointer&) = delete;
+
+    // Onto `row` of `window` (its middle, left of the buttons at its end).
+    void moveOnto(QQuickWindow* window, QQuickItem* row)
+    {
+        const QPointF scene = row->mapToScene({row->width() * 0.3, row->height() / 2});
+        const QPointF global = window->mapToGlobal(scene);
+        at = global.toPoint();
+        QMouseEvent move(QEvent::MouseMove, scene, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        settle(window);
+    }
+
+    QPoint at {0, 0}; // global, logical
+};
+
+// A row of a list (ListView or GridView) as drawn.
+QQuickItem* rowOf(QObject* view, int index)
+{
+    QQuickItem* row = nullptr;
+    if (view)
+        QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
+    return row;
+}
+} // namespace
+
+// --pointer-row-keys: with the keyboard on one row and the pointer moved onto
+// another, the keys for a row (Ctrl+Enter, F2, Ctrl+O; Delete in the
+// clipboard) take the pointer's; the arrows, typing, a hand's tremor and
+// picked rows leave them the keyboard's. The search window, its panel, the
+// clipboard and the dialog bar, on made-up files and an isolated history.
+bool checkPointerRowKeys(QQmlEngine* engine, const QDir& output)
+{
+    Checks check;
+    StandInPointer pointer;
+    // Files that are there (Ctrl+Enter shows only those), the newest first:
+    // the made-up reports would be forgotten as gone.
+    QTemporaryDir folder;
+    QStringList made;
+    for (int i = 1; i <= 6; ++i) {
+        QFile file(folder.filePath(u"指针行 %1.txt"_s.arg(i)));
+        if (file.open(QIODevice::WriteOnly))
+            made.append(QDir::toNativeSeparators(file.fileName()));
+    }
+    check(folder.isValid() && made.size() == 6, u"six files to point at"_s);
+    if (made.size() != 6) return false;
+    for (const bool panel : {false, true}) {
+        const QString where = panel ? u"panel: "_s : u"search window: "_s;
+        DemoSearch demo(engine, panel);
+        check(demo.window != nullptr, where + u"loads: "_s + demo.error);
+        if (!demo.window) return false;
+        QQuickWindow* window = demo.window;
+        Launcher& launcher = demo.launcher;
+        {
+            const auto files = demo.index.index();
+            const auto lock = files->writeLock();
+            const QStringList parts = QDir::toNativeSeparators(folder.path()).split(u'\\', Qt::SkipEmptyParts);
+            EntryId parent = files->addRoot(parts.first().toStdString());
+            for (const QString& part : parts.mid(1))
+                parent = files->add(parent, part.toStdString(), EntryFlag::Directory);
+            const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+            for (int i = 0; i < made.size(); ++i)
+                files->setModified(files->add(parent, QFileInfo(made[i]).fileName().toStdString(), 0), now - i * 60);
+        }
+        launcher.setQuery(u"指针行"_s);
+        settle(window);
+        QString revealed;
+        launcher.setRevealer([&revealed](const QString& path) { revealed = path; return true; }); // never Explorer
+        auto* field = item(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
+        QObject* view = window->property("view").value<QObject*>();
+        check(field && view && launcher.results()->count() == 6 && launcher.results()->pathAt(0) == made[0],
+            where + u"the six files are listed, the newest first"_s);
+        if (!field || !view || launcher.results()->count() != 6) return false;
+        field->forceActiveFocus();
+        const auto onto = [&](int row) {
+            if (QQuickItem* drawn = rowOf(view, row))
+                pointer.moveOnto(window, drawn);
+            else
+                check(false, where + u"row %1 is drawn"_s.arg(row));
+        };
+        // Ctrl+Enter: the row whose folder it showed (-1 for none) and the
+        // current row after it, as `what` expects.
+        const auto reveal = [&](int shown, int current, const QString& what) {
+            revealed.clear();
+            key(field, Qt::Key_Return, Qt::ControlModifier);
+            settle(window);
+            int got = -1;
+            for (int row = 0; row < launcher.results()->count() && got < 0 && !revealed.isEmpty(); ++row)
+                got = launcher.results()->pathAt(row) == revealed ? row : -1;
+            check(got == shown && launcher.currentRow() == current,
+                where + u"%1 (row %2 shown, row %3 current)"_s.arg(what).arg(got).arg(launcher.currentRow()));
+        };
+        check(launcher.currentRow() == 0, where + u"the keyboard starts on the first row"_s);
+
+        onto(2); // the issue: the keyboard on row 1, the pointer on row 3
+        reveal(2, 2, u"Ctrl+Enter shows the folder of the row under the pointer, and that row is the current one"_s);
+        key(field, Qt::Key_Up); // the pointer stays on row 3
+        reveal(1, 1, u"after an arrow, Ctrl+Enter is the keyboard's row again"_s);
+        pointer.at += QPoint(1, 1); // a hand resting on the mouse
+        reveal(1, 1, u"a tremor of the pointer leaves the keys the keyboard's"_s);
+
+        onto(0);
+        key(field, Qt::Key_F2);
+        settle(window);
+        auto* rename = item(window->contentItem(), u"renameBox"_s);
+        check(launcher.currentRow() == 0 && rename && rename->isVisible(), where + u"F2 renames the row under the pointer"_s);
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier); // through the window: up to the box's Keys
+        QCoreApplication::sendEvent(window, &escape);
+        settle(window);
+        check(!rename || !rename->isVisible(), where + u"Esc leaves the name as it was"_s);
+        field->forceActiveFocus();
+
+        onto(2);
+        key(field, Qt::Key_O, Qt::ControlModifier);
+        settle(window);
+        check(window->property("menuOpen").toBool() && launcher.currentRow() == 2, where + u"Ctrl+O opens the menu of the row under the pointer"_s);
+        key(field, Qt::Key_Escape);
+        settle(window);
+        onto(0);
+        QMetaObject::invokeMethod(field, "deselect");
+        field->setProperty("cursorPosition", field->property("length")); // Right at the end of the words
+        key(field, Qt::Key_Right);
+        settle(window);
+        check(window->property("menuOpen").toBool() && launcher.currentRow() == 2,
+            where + u"Right, an arrow, opens the keyboard's row's menu"_s);
+        key(field, Qt::Key_Escape);
+        settle(window);
+
+        onto(1);
+        launcher.setQuery(u"指针行 txt"_s); // typed: the rows it brings, under a pointer that stayed
+        settle(window);
+        check(launcher.results()->count() == 6, where + u"typed: the six files again"_s);
+        reveal(0, 0, u"after typing, Ctrl+Enter is the first row's"_s);
+
+        launcher.toggleSelected(0); // picked, by Ctrl+click
+        onto(2);
+        reveal(0, 0, u"with rows picked, the keys stay theirs"_s);
+        check(launcher.results()->selectedCount() == 1, where + u"the picked row stays picked"_s);
+        launcher.clearSelection();
+
+        if (!panel) { // nothing typed: the six files kept as favorites, drawn as tiles
+            Favorites favorites(demo.profile.filePath(u"favorites.json"_s));
+            favorites.load();
+            for (const QString& file : made)
+                favorites.add(favoriteForPath(file, false));
+            launcher.setFavorites(&favorites);
+            launcher.setStartOptions(5, true);
+            launcher.setFavoriteTiles(true);
+            launcher.setScope(Launcher::All); // the start list, with the favorites
+            launcher.setQuery({});
+            launcher.handleShown();
+            settle(window);
+            QVariant tile;
+            QQuickItem* tiles = item(window->contentItem(), u"favoriteTiles"_s);
+            if (tiles)
+                QMetaObject::invokeMethod(tiles, "tileAt", Q_RETURN_ARG(QVariant, tile), Q_ARG(QVariant, 3));
+            auto* fourth = tile.value<QQuickItem*>();
+            check(launcher.tileRows() == 6 && fourth && fourth->isVisible(),
+                where + u"the favorites are tiles (%1 tile rows, tiles shown %2)"_s.arg(launcher.tileRows()).arg(tiles && tiles->isVisible()));
+            if (fourth) {
+                pointer.moveOnto(window, fourth);
+                reveal(3, 3, u"Ctrl+Enter shows the folder of the tile under the pointer"_s);
+            }
+            launcher.setFavorites(nullptr); // before they go
+        }
+        window->hide();
+    }
+
+    // The clipboard: Delete on the entry under the pointer.
+    {
+        QTemporaryDir profile;
+        ClipStore store(profile.filePath(u"clipboard"_s));
+        check(store.open(QDateTime::currentMSecsSinceEpoch()), u"clipboard: an isolated history opens"_s);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QList<qint64> ids; // the newest first, as listed
+        for (int i = 0; i < 4; ++i)
+            ids.prepend(store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第 %1 段文字"_s.arg(4 - i), .source = u"记事本"_s}, now + i));
+        ClipboardWatcher watcher({.record = false}, {});
+        Clipboard clipboard(&store, &watcher);
+        clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setState(true, false, u"Win+V"_s);
+        clipboard.setActive(true);
+        Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
+        WindowFrame frame(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({
+            {u"clipboard"_s, QVariant::fromValue(&clipboard)}, {u"placement"_s, QVariant::fromValue(&placement)},
+            {u"frame"_s, QVariant::fromValue(&frame)}}));
+        auto* window = qobject_cast<QQuickWindow*>(root.get());
+        check(window != nullptr, u"clipboard: loads: "_s + component.errorString());
+        if (!window) return false;
+        window->create();
+        frame.setWindow(window);
+        clipboard.handleShown();
+        showOffscreen(window);
+        auto* field = item(window->contentItem(), u"clipboardSearchField"_s);
+        auto* list = item(window->contentItem(), u"clipboardEntries"_s);
+        check(field && list && clipboard.items()->count() == 4, u"clipboard: the four entries are listed"_s);
+        if (!field || !list || clipboard.items()->count() != 4) return false;
+        field->forceActiveFocus();
+        const auto listed = [&] {
+            QList<qint64> now;
+            for (int i = 0; i < clipboard.items()->count(); ++i)
+                now.append(clipboard.items()->idAt(i));
+            return now;
+        };
+        if (QQuickItem* row = rowOf(list, 2))
+            pointer.moveOnto(window, row);
+        key(field, Qt::Key_Delete);
+        settle(window);
+        check(listed() == QList<qint64> {ids[0], ids[1], ids[3]}, u"clipboard: Delete removes the entry under the pointer"_s);
+        const int first = list->property("currentIndex").toInt(); // the row of the entry deleted, the pointer still on it
+        key(field, Qt::Key_Up);
+        const int after = list->property("currentIndex").toInt();
+        pointer.at += QPoint(1, 0);
+        key(field, Qt::Key_Delete);
+        settle(window);
+        QStringList left;
+        for (const qint64 id : listed())
+            left.append(QString::number(ids.indexOf(id)));
+        check(first == 2 && after == 1 && listed() == QList<qint64> {ids[0], ids[3]},
+            u"clipboard: after an arrow, Delete is the keyboard's entry (row %1 → %2, left %3)"_s.arg(first).arg(after).arg(left.join(u',')));
+        window->hide();
+    }
+
+    // The dialog bar: Ctrl+O on the row under the pointer.
+    {
+        DemoSearch demo(engine, false);
+        demo.window->hide();
+        QTemporaryDir profile;
+        Favorites favorites(profile.filePath(u"favorites.json"_s));
+        DialogBar bar(&demo.search, &demo.history, &favorites, {});
+        bar.results()->setThumbnails(false); // made-up paths
+        QQmlComponent component(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+        auto* window = qobject_cast<QQuickWindow*>(root.get());
+        check(window != nullptr, u"dialog bar: loads: "_s + component.errorString());
+        if (!window) return false;
+        bar.setWindow(window);
+        window->resize(760, 360);
+        showOffscreen(window);
+        bar.setQuery(u"报告"_s);
+        settle(window);
+        auto* field = item(window->contentItem(), u"dialogSearchField"_s);
+        auto* list = item(window->contentItem(), u"dialogResults"_s);
+        check(field && list, u"dialog bar: its field and list"_s);
+        if (!field || !list) return false;
+        // Open, as in front of a dialog (DialogBar::place gives it rows only
+        // then; off screen it never is): visible, three rows high.
+        list->setProperty("visible", true);
+        list->setHeight(3 * bar.rowHeight());
+        settle(window);
+        field->forceActiveFocus();
+        if (QQuickItem* row = rowOf(list, 2))
+            pointer.moveOnto(window, row);
+        else
+            check(false, u"dialog bar: its third row is drawn"_s);
+        key(field, Qt::Key_O, Qt::ControlModifier);
+        settle(window);
+        check(window->property("menuOpen").toBool() && list->property("currentIndex").toInt() == 2,
+            u"dialog bar: Ctrl+O opens the menu of the row under the pointer (row %1 current)"_s
+                .arg(list->property("currentIndex").toInt()));
+        key(field, Qt::Key_Escape);
+        window->hide();
+    }
+    return writeChecks(check, output, u"pointer-row-keys.json"_s);
 }
 
 bool checkClipboardAlignment(QQmlEngine* engine, const QDir& output, bool flipped)

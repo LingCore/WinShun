@@ -4,6 +4,7 @@
 #include "ClipThumbnailProvider.h"
 #include "ColorText.h"
 #include "FileIconProvider.h"
+#include "Query.h"
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -132,6 +133,7 @@ QHash<int, QByteArray> ClipModel::roleNames() const
         {HotkeyRole, "hotkey"},
         {FormulaWidthRole, "formulaWidth"},
         {FormulaHeightRole, "formulaHeight"},
+        {SpokenRole, "spoken"},
     };
 }
 
@@ -149,6 +151,8 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
             const QString dots = u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s;
             return c->note.isEmpty() ? dots : noteHtml(*c) + u"\u2002"_s + dots;
         }
+        case SpokenRole:
+            return c->note.isEmpty() ? tr("已遮住的内容") : c->note;
         case IconRole:
         case ImageRole:
         case ColorRole:
@@ -173,10 +177,17 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         // The user's note first, in bold (the words found in it marked as in
         // the entry's own line). A formula shows drawn (FormulaWidthRole), not
         // its code: only its note here.
-        const QString line = drawnFormula(*c) ? QString() : title(*c);
+        const QString line = drawnFormula(*c) ? QString() : title(*c, true);
         if (c->note.isEmpty())
             return line;
         return line.isEmpty() ? noteHtml(*c) : noteHtml(*c) + u"\u2002"_s + line;
+    }
+    case SpokenRole: {
+        // As the title, plain; a formula drawn, by its code (what it pastes).
+        const QString line = drawnFormula(*c) ? oneLine(c->text) : title(*c, false);
+        if (c->note.isEmpty())
+            return line;
+        return line.isEmpty() ? c->note : tr("%1，%2", "a clipboard entry read aloud: its note, its words").arg(c->note, line);
     }
     case DetailRole:
         return detail(*c);
@@ -255,9 +266,12 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
     }
 }
 
-QString ClipModel::title(const Clip& clip) const
+QString ClipModel::title(const Clip& clip, bool marked) const
 {
     const ClipMatcher& matcher = m_matcher;
+    const auto mark = [&](const QString& line) {
+        return marked ? highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600) : line;
+    };
     switch (clip.kind) {
     case ClipKind::Image: {
         // Found by the words in it (an equation: its own text): those, from
@@ -271,7 +285,7 @@ QString ClipModel::title(const Clip& clip) const
             first = std::min(first, span.first);
         const qsizetype from = std::max<qsizetype>(0, first - kLeadIn);
         const QString line = (from > 0 ? u"…"_s : QString()) + oneLine(QStringView(words).mid(from));
-        return tr("图片：") + highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+        return tr("图片：") + mark(line);
     }
     case ClipKind::Files: {
         const QStringList files = clip.files();
@@ -290,7 +304,7 @@ QString ClipModel::title(const Clip& clip) const
         }
         if (names.size() > 1)
             line = tr("%1 等 %Ln 个文件", nullptr, static_cast<int>(names.size())).arg(line);
-        return highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+        return mark(line);
     }
     default:
         break;
@@ -314,7 +328,7 @@ QString ClipModel::title(const Clip& clip) const
         const qsizetype from = std::max(firstChar, first - kLeadIn);
         line = (from > firstChar ? u"…"_s : QString()) + oneLine(text.mid(from));
     }
-    return highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+    return mark(line);
 }
 
 QString ClipModel::detail(const Clip& clip) const
@@ -338,7 +352,7 @@ QString ClipModel::detail(const Clip& clip) const
     case ClipKind::Image:
         parts.append(clip.animated ? tr("%1 动图").arg(clipImageExtension(clip.imageFormat).toUpper())
                                    : clipImageExtension(clip.imageFormat).toUpper());
-        parts.append(QLocale().formattedDataSize(clip.bytes, 1, QLocale::DataSizeTraditionalFormat));
+        parts.append(sizeText(static_cast<std::uint64_t>(std::max<qint64>(clip.bytes, 0))));
         break;
     case ClipKind::Files: {
         const auto files = static_cast<int>(clip.files().size());
@@ -541,7 +555,7 @@ void ClipModel::refreshTimes()
     m_now = QDateTime::currentMSecsSinceEpoch();
     m_missing.clear();
     if (count() > 0)
-        emit dataChanged(index(0), index(count() - 1), {TitleRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
+        emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
 }
 
 void ClipModel::pictureSaved(qint64 id)
@@ -560,7 +574,7 @@ void ClipModel::pictureRead(qint64 id)
 {
     const int row = rowOf(id);
     if (row >= 0)
-        emit dataChanged(index(row), index(row), {TitleRole});
+        emit dataChanged(index(row), index(row), {TitleRole, SpokenRole});
 }
 
 bool ClipModel::isSelected(int row) const

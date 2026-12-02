@@ -13296,6 +13296,207 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     return ok;
 }
 
+// --list-row-names: what a screen reader (UI Automation, through
+// QAccessible) is told of the clipboard's rows and the launcher's results.
+// Each row a list item named by its words, plain (a clipboard entry's note
+// first, one kept from view by its note alone: ClipModel::SpokenRole),
+// described by where it is from; each list named. The row the keyboard is
+// on is said aloud (announceCurrent) only while its window has the
+// keyboard; pressing a clipboard row pastes it. The announcements are
+// caught here, never passed to the system; a temporary history, the
+// native clipboard untouched.
+bool checkListRowNames(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition) qWarning().noquote() << "list row names regression:" << reason;
+    };
+    static QStringList announced;
+    announced.clear();
+    const bool wasActive = QAccessible::isActive();
+    const QAccessible::UpdateHandler previous = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+        if (event->type() == QAccessible::Announcement)
+            announced.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+    });
+    QAccessible::setActive(true);
+    const auto restore = qScopeGuard([&] {
+        QAccessible::installUpdateHandler(previous);
+        QAccessible::setActive(wasActive);
+    });
+    const auto told = [](QQuickItem* item, QAccessible::Text text) {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        return face ? face->text(text) : QString();
+    };
+    const auto roleOf = [](QQuickItem* item) {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        return face ? face->role() : QAccessible::NoRole;
+    };
+    // The row the keyboard comes to (RowAnnouncer): unsaid while the window
+    // does not have the keyboard; said when the keyboard comes; rows passed
+    // quickly (a held key) said once, at the last; quiet again once it goes.
+    const auto announces = [&](QQuickWindow* window, QQuickItem* list, const QStringList& names, const QString& which) {
+        QObject* announcer = window->findChild<QObject*>(which + u"RowAnnouncer"_s);
+        check(announcer, which + u": the list has no RowAnnouncer"_s);
+        if (!announcer || !list || names.size() < 3)
+            return;
+        const auto heard = [&] { return u"["_s + announced.join(u" | "_s) + u"]"_s; };
+        announced.clear();
+        list->setProperty("currentIndex", 1);
+        pump(300);
+        check(announced.isEmpty(), which + u": said "_s + heard() + u" though its window does not have the keyboard"_s);
+        announcer->setProperty("listening", true); // the keyboard comes
+        pump(300);
+        check(announced == QStringList {names[1]}, which + u": the keyboard come, said "_s + heard() + u", not ["_s + names[1] + u"]"_s);
+        announced.clear();
+        for (int row = 0; row < names.size(); ++row) {
+            list->setProperty("currentIndex", row);
+            pump(20);
+        }
+        pump(300);
+        check(announced == QStringList {names.back()}, which + u": rows passed quickly said "_s + heard() + u", not once ["_s + names.back() + u"]"_s);
+        announced.clear();
+        announcer->setProperty("listening", false);
+        list->setProperty("currentIndex", 0);
+        pump(300);
+        check(announced.isEmpty(), which + u": said "_s + heard() + u" after the keyboard went"_s);
+    };
+
+    // The clipboard: newest first.
+    ClipStore store(temporary.filePath(u"history"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, u"temporary history could not open"_s); return false; }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const auto words = [](const QString& text, const QString& source) {
+        return ClipCapture {.kind = ClipKind::Text, .text = text, .source = source};
+    };
+    const qint64 hidden = store.add(words(u"sk-live-51HqTestKey"_s, u"浏览器"_s), now - 4000);
+    store.setNote(hidden, u"支付接口的密钥"_s);
+    store.setMasked(std::array {hidden}, true);
+    ClipCapture picture {.kind = ClipKind::Image, .source = u"截图工具"_s};
+    picture.width = 320;
+    picture.height = 240;
+    {
+        QImage pixels(320, 240, QImage::Format_RGB32);
+        pixels.fill(QColor(u"#2b6f77"_s));
+        QBuffer png(&picture.imageData);
+        png.open(QIODevice::WriteOnly);
+        pixels.save(&png, "PNG");
+    }
+    store.add(picture, now - 3000);
+    store.add(words(u"<b>会议纪要</b> & 待办"_s, u"记事本"_s), now - 2000);
+    const qint64 noted = store.add(words(u"下午三点在三楼开周会"_s, u"微信"_s), now - 1000);
+    store.setNote(noted, u"提醒"_s);
+    const QStringList names {u"提醒，下午三点在三楼开周会"_s, u"<b>会议纪要</b> & 待办"_s, u"图片 320 × 240"_s, u"支付接口的密钥"_s};
+    const QStringList sources {u"微信"_s, u"记事本"_s, u"截图工具"_s, u"浏览器"_s};
+    {
+        ClipboardWatcher watcher({}, {});
+        Clipboard clipboard(&store, &watcher);
+        clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setActive(true);
+        clipboard.handleShown();
+        Placement placement(temporary.filePath(u"clipboard-state.ini"_s), u"Clipboard"_s);
+        WindowFrame frame(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+            {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        if (!window) { qWarning().noquote() << "list row names regression:" << component.errorString(); return false; }
+        window->create();
+        frame.setWindow(window);
+        placement.setWindow(window);
+        placement.enableWindowSizing();
+        showOffScreen(window);
+        clipboard.handlePlaced();
+        clipboard.setSeen(true);
+        settle(window);
+        auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+        check(roleOf(list) == QAccessible::List && told(list, QAccessible::Name) == u"剪贴板历史", u"clipboard: the list is not a named list"_s);
+        for (int i = 0; i < names.size(); ++i) {
+            QQuickItem* row = visualNamed(window->contentItem(), u"clipboardRow-%1"_s.arg(i));
+            const QString name = told(row, QAccessible::Name);
+            const QString description = told(row, QAccessible::Description);
+            say(u"clipboard row %1: [%2] [%3]"_s.arg(i).arg(name, description));
+            check(roleOf(row) == QAccessible::ListItem, u"clipboard: row %1 is not a list item"_s.arg(i));
+            check(name == names[i], u"clipboard: row %1 is named [%2], not [%3]"_s.arg(i).arg(name, names[i]));
+            check(description.startsWith(sources[i]), u"clipboard: row %1 is described as [%2]"_s.arg(i).arg(description));
+        }
+        check(!told(visualNamed(window->contentItem(), u"clipboardRow-3"_s), QAccessible::Name).contains(u"sk-live"_s),
+            u"clipboard: an entry kept from view is said aloud"_s);
+        // A picture under 1 KB: its size as the launcher writes one ("802 B"),
+        // not Qt's untranslated "802 bytes".
+        const QString pictureSize = told(visualNamed(window->contentItem(), u"clipboardRow-2"_s), QAccessible::Description);
+        check(pictureSize.endsWith(u" B"_s), u"clipboard: the picture's size reads [%1]"_s.arg(pictureSize));
+        announces(window, list, names, u"clipboard"_s);
+        // Pressed (a screen reader's default action): it pastes, as Enter.
+        QAccessibleInterface* face = QAccessible::queryAccessibleInterface(visualNamed(window->contentItem(), u"clipboardRow-1"_s));
+        QAccessibleActionInterface* actions = face ? face->actionInterface() : nullptr;
+        check(actions && actions->actionNames().contains(QAccessibleActionInterface::pressAction()), u"clipboard: a row cannot be pressed"_s);
+        if (actions)
+            actions->doAction(QAccessibleActionInterface::pressAction());
+        const QString pasted = PasteWriteProbe::takeWrite(clipboard).text;
+        check(pasted == u"<b>会议纪要</b> & 待办", u"clipboard: pressing the second row pasted [%1]"_s.arg(pasted));
+        check(saveGrab(window, output.filePath(u"list-row-names-clipboard.png"_s)), u"clipboard: the window did not render"_s);
+        check(!watcher.running(), u"fixture must never start the native clipboard writer"_s);
+        window->hide();
+    }
+
+    // The launcher's results.
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    ClipStore launcherStore(temporary.filePath(u"launcher-clipboard"_s));
+    launcherStore.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&launcherStore, &watcher);
+    Placement placement(temporary.filePath(u"launcher-state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "list row names regression:" << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+    const QString folder = QDir::toNativeSeparators(temporary.filePath(u"项目资料"_s));
+    const QStringList files {u"会议纪要.docx"_s, u"报销单.xlsx"_s, u"新版本发布说明.md"_s};
+    QList<SearchResult> results;
+    for (const QString& file : files)
+        results.append(SearchResult {.name = file, .path = folder + u'\\' + file});
+    launcher.setQuery(u"实测"_s);
+    pump(200); // its own (empty) search done first, so it does not replace the rows
+    launcher.results()->assign(results, {});
+    launcher.setCurrentRow(0);
+    settle(window);
+    auto* list = visualNamed(window->contentItem(), u"launcherResults"_s);
+    check(roleOf(list) == QAccessible::List && told(list, QAccessible::Name) == u"搜索结果", u"launcher: the list is not a named list"_s);
+    for (int i = 0; i < files.size(); ++i) {
+        QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(i));
+        const QString name = told(row, QAccessible::Name);
+        const QString description = told(row, QAccessible::Description);
+        say(u"launcher row %1: [%2] [%3]"_s.arg(i).arg(name, description));
+        check(roleOf(row) == QAccessible::ListItem, u"launcher: row %1 is not a list item"_s.arg(i));
+        check(name == files[i], u"launcher: row %1 is named [%2], not [%3]"_s.arg(i).arg(name, files[i]));
+        check(description.contains(u"项目资料"_s), u"launcher: row %1 is described as [%2]"_s.arg(i).arg(description));
+    }
+    announces(window, list, files, u"launcher"_s);
+    check(saveGrab(window, output.filePath(u"list-row-names-launcher.png"_s)), u"launcher: the window did not render"_s);
+    window->hide();
+    say(u"list row names: clipboard and launcher rows are named list items, the current row said aloud, a clipboard row pressed pastes"_s);
+    return ok;
+}
+
 // --clipboard-picture-view (GitHub #414): a copied picture's words folded
 // under their heading until asked for (remembered); a click on the picture,
 // or Space with nothing typed, shows it large beside the window
@@ -17430,6 +17631,8 @@ int runResults(const QStringList& args)
         return checkClipboardPastePlain(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-hold-pick"_s))
         return checkClipboardHoldPick(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--list-row-names"_s))
+        return checkListRowNames(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-entry-hotkey"_s))
         return checkClipboardEntryHotkey(&engine, out, args.contains(u"--entry-hotkey-poster"_s)) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-picture-view"_s))
@@ -17475,6 +17678,8 @@ int runResults(const QStringList& args)
         return checkNameFilterPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--row-states"_s))
         return checkRowStatesPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--pointer-row-keys"_s))
+        return checkPointerRowKeys(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--search-experience"_s))
         return checkSearchExperience(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--pure-search"_s))

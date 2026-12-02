@@ -45,6 +45,7 @@ Window {
     // first frame again at the next dialog's right-click, a second or more on
     // some PCs).
     onVisibleChanged: {
+        pointerKeys.keysMoved() // shown under a pointer that has not moved yet
         if (!visible) {
             numberHints.closed()
             closeMenu()
@@ -103,8 +104,31 @@ Window {
     }
 
     function move(delta) {
+        pointerKeys.keysMoved() // the keys are for this row now, not one under a pointer left where it was
         if (list.count > 0)
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
+    }
+
+    // The keys for a row (Enter, Ctrl+Enter, Tab, Ctrl+Shift+C, Ctrl+O, the
+    // menu key; not the arrows) are for the row under the pointer when the
+    // mouse moved there after the keyboard last moved, else for the
+    // keyboard's; that row becomes the current one first. As the launcher's
+    // rows (Main.qml takePointerRow).
+    PointerAfterKeys {
+        id: pointerKeys
+    }
+    // The row the keys act on, -1 for none.
+    function takeTargetRow() {
+        const pointer = pointerKeys.moved()
+        pointerKeys.keysMoved() // pressed again where it is: the same row
+        if (pointer !== undefined && list.visible) {
+            const p = list.mapFromGlobal(pointer.x, pointer.y)
+            const at = p.x >= 0 && p.y >= 0 && p.x < list.width && p.y < list.height
+                ? list.indexAt(p.x + list.contentX, p.y + list.contentY) : -1
+            if (at >= 0 && at < list.count)
+                list.currentIndex = at
+        }
+        return list.count > 0 ? list.currentIndex : -1
     }
 
     // A row's menu, or the bar's own (index -1). `globalPos` is where the
@@ -135,11 +159,13 @@ Window {
             contextMenu.dismiss()
     }
 
-    function openKeyboardMenu(repeated) {
+    // `pointerRow`: Ctrl+O's, for the row under the pointer when the mouse
+    // moved last (takeTargetRow); Right, an arrow, opens the keyboard's.
+    function openKeyboardMenu(repeated, pointerRow) {
         if (input.preeditText.length > 0 || !list.visible || list.currentIndex < 0 || list.currentIndex >= list.count)
             return false
         if (!repeated)
-            openMenu(list.currentIndex)
+            openMenu(pointerRow ? takeTargetRow() : list.currentIndex)
         return true
     }
 
@@ -316,7 +342,6 @@ Window {
         }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        const row = list.count > 0 ? list.currentIndex : -1
         const key = SearchKeys.navigationKey(event.key, event.modifiers, input.preeditText.length > 0)
         switch (key) {
         case Qt.Key_Down: // with nothing typed and no list (#417): the suggestions
@@ -332,31 +357,37 @@ Window {
                 return
             break
         case Qt.Key_O:
-            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat))
+            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat, true))
                 return
             break
         case Qt.Key_Return:
-        case Qt.Key_Enter:
+        case Qt.Key_Enter: {
             // A file opens where the dialog opens files, as Enter does in the
             // launcher (and in Listary); Ctrl+Enter only goes to it (#353).
             if (window.bar.holdUntilShown(0, !ctrl))
                 break // typed a moment ago: on the rows for it
+            const row = takeTargetRow()
             if (row >= 0)
                 window.bar.choose(row, !ctrl)
             break
-        case Qt.Key_Tab: // into the row's folder; the focus stays in the box
+        }
+        case Qt.Key_Tab: { // into the row's folder; the focus stays in the box
+            const row = takeTargetRow()
             if (row >= 0)
                 window.bar.enter(row)
             break
+        }
         case Qt.Key_Backtab:
             window.bar.up()
             break
-        case Qt.Key_C:
+        case Qt.Key_C: {
             if (!ctrl || !shift)
                 return // Ctrl+C copies the text in the box
+            const row = takeTargetRow()
             if (row >= 0)
                 window.bar.trigger(row, DialogBar.CopyPath)
             break
+        }
         case Qt.Key_D: // only the folder the dialog shows, or everywhere again
             if (!ctrl || !shift)
                 return
@@ -393,17 +424,19 @@ Window {
             if (window.menuOpen)
                 return // its row stays the current one
             list.stopScrolling()
+            pointerKeys.keysMoved() // other rows under a pointer that did not move
             list.currentIndex = list.count > 0 ? 0 : -1
             list.positionViewAtBeginning()
             list.contentY = list.originY - list.topMargin
         }
         function onQueryChanged() {
             nameTip.dismiss()
+            pointerKeys.keysMoved() // typed: Enter is for the rows it brings
             if (input.text !== window.bar.query)
                 input.text = window.bar.query
         }
         function onContextMenuKeyPressed() {
-            window.openMenu(window.bar.rows > 0 && list.currentIndex >= 0 ? list.currentIndex : -1)
+            window.openMenu(window.bar.rows > 0 ? window.takeTargetRow() : -1)
         }
     }
 
