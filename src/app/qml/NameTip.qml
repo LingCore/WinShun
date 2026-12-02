@@ -7,7 +7,8 @@ import WinShun
 // and for a file its size, when it was last written and when it was created.
 // Offered by a row (ResultRow, PanelRow, DialogBarRow) while the mouse is over
 // its text and its name or folder is cut (a row that shows everything has no
-// tip); one per window, for all its rows. As Windows' own tips: it comes once
+// tip), and by a tile (FavoriteTiles, ResultTile), which shows no folder or
+// dates, whenever the mouse is over it; one per window, for all of them. As Windows' own tips: it comes once
 // the mouse has rested for the system's hover time; while it is up, or just
 // after it went, another row's comes at once (moving down a list reads one
 // name after another); it goes as the mouse leaves, and at once on a click, a
@@ -54,9 +55,22 @@ Window {
     property var lastAt: null
     property var quietAt: null
 
+    // A tip that only adds to what its item shows whole (a tile's folder and
+    // dates) is one of 外观 › 悬停提示's 完整路径 tips, and stays down with that
+    // off; the tip of a name or folder shown cut always comes (GitHub #368).
+    readonly property bool extrasAllowed: SystemTheme.hoverTips && SystemTheme.hoverTipsPaths
+    property bool essential: true // the one up, or waiting
+    onExtrasAllowedChanged: if (!extrasAllowed && source && !essential) dismiss()
+
     // The row's facts: {name, folder, path, size, modified, onDisk (a file or
-    // folder: when created is asked), at (the mouse, global)}.
+    // folder: when created is asked), at (the mouse, global), essential
+    // (something of it is shown cut; a row that offers only then leaves it out)}.
     function offer(row: Item, text: Item, facts: var) {
+        const needed = facts.essential ?? true
+        if (!needed && !extrasAllowed) {
+            withdraw(row)
+            return
+        }
         if (quietAt !== null && Math.abs(facts.at.x - quietAt.x) < 1 && Math.abs(facts.at.y - quietAt.y) < 1)
             return
         quietAt = null
@@ -66,6 +80,7 @@ Window {
             return // still the same: nothing new (called as the mouse moves)
         }
         source = row
+        essential = needed
         textItem = text
         name = facts.name
         folder = facts.folder

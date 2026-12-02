@@ -309,7 +309,7 @@ Item {
                         }
                         block.nameTip.offer(tile, tileLabel, {
                             name: name, folder: tipFolder, path: path, size: size, modified: modifiedDate,
-                            onDisk: !isApp && !offline && !missing,
+                            onDisk: !isApp && !offline && !missing, essential: tileLabel.truncated,
                             at: tileArea.mapToGlobal(tileArea.mouseX, tileArea.mouseY)
                         })
                     }

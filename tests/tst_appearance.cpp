@@ -1,8 +1,10 @@
+#include "FileFacts.h"
 #include "Phosphor.h"
 #include "platform/IniStore.h"
 #include "PhosphorIcons.generated.h"
 #include "Settings.h"
 #include "PhosphorGlyph.h"
+#include "PopupReveal.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/WindowEffects.h"
@@ -302,6 +304,85 @@ private slots:
         SystemTheme::setHoverTips(false); // turned off while up: gone at once
         QVERIFY(!shown(plain));
         QVERIFY(shown(essential));
+    }
+
+    // The tip of a favorite or picture tile (NameTip) says what the tile does
+    // not show: one of 悬停提示's 完整路径 tips, down with that off. A name
+    // shown cut, and a row's tip (offered only when cut), come all the same.
+    void tileTipsFollowHoverTips()
+    {
+        const auto restore = qScopeGuard([] {
+            SystemTheme::setHoverTips(true);
+            SystemTheme::setHoverTipKinds(true, true, true);
+        });
+        SystemTheme::setHoverTips(true);
+        SystemTheme::setHoverTipKinds(true, true, true);
+        static const bool registered = [] {
+            qmlFolder();
+            qmlRegisterType<PopupReveal>("WinShun", 1, 0, "PopupReveal");
+            qmlRegisterSingletonType<FileFacts>("WinShun", 1, 0, "FileFacts",
+                [](QQmlEngine*, QJSEngine*) -> QObject* { return new FileFacts; });
+            return true;
+        }();
+        Q_UNUSED(registered)
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    id: root\n"
+            "    x: 12000; y: 12000; width: 320; height: 220; visible: true\n" // off the screen: nothing of it is seen
+            "    property alias tip: nameTip\n"
+            "    property int moves: 0\n"
+            "    QtObject {\n"
+            "        id: stubHost\n"
+            "        function screenArea(at) { return Qt.rect(0, 0, 0, 0) }\n"
+            "        function prepareMenuWindow(window) {}\n"
+            "    }\n"
+            "    Rectangle { id: tile; x: 20; y: 20; width: 80; height: 60; Text { id: label; text: \"QQ\" } }\n"
+            "    NameTip { id: nameTip; host: stubHost }\n"
+            "    function facts() { return { name: \"QQ\", folder: \"E:\\\\QQNT\", path: \"E:\\\\QQNT\\\\QQ.exe\", onDisk: false, at: Qt.point(++moves, 5) } }\n"
+            "    function offerTile(cut) { const f = facts(); f.essential = cut; nameTip.offer(tile, label, f) }\n"
+            "    function offerRow() { nameTip.offer(tile, label, facts()) }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"NameTipTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* tip = window->property("tip").value<QObject*>();
+        QVERIFY(tip);
+        const auto up = [tip] { return tip->property("visible").toBool(); };
+        const auto offerTile = [&window](bool cut) { QMetaObject::invokeMethod(window.get(), "offerTile", Q_ARG(QVariant, cut)); };
+        const auto dismiss = [tip] { QMetaObject::invokeMethod(tip, "dismiss"); };
+        const int rest = SystemTheme::hoverTime() + 200; // had it been taken, it would be up by now
+
+        offerTile(false); // all on: as ever
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        SystemTheme::setHoverTips(false); // turned off while up: gone at once
+        QVERIFY(!up());
+
+        offerTile(false);
+        QTest::qWait(rest);
+        QVERIFY(!up());
+        QVERIFY(!tip->property("source").value<QQuickItem*>());
+
+        offerTile(true); // its name cut: the whole of it, as a row's
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        dismiss();
+        QMetaObject::invokeMethod(window.get(), "offerRow");
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        dismiss();
+
+        SystemTheme::setHoverTips(true); // by its kind: 完整路径
+        SystemTheme::setHoverTipKinds(true, true, false);
+        offerTile(false);
+        QTest::qWait(rest);
+        QVERIFY(!up());
+        SystemTheme::setHoverTipKinds(false, false, true);
+        offerTile(false);
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        SystemTheme::setHoverTipKinds(true, true, false); // unticked while up
+        QVERIFY(!up());
     }
 
     void glassAppearance()

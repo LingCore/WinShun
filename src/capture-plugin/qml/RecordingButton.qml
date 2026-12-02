@@ -92,7 +92,8 @@ Button {
         id: tooltip
         parent: button
         popupType: Popup.Window
-        visible: button.tipsEnabled && button.Window.window && button.Window.window.visible
+        // 外观 › 悬停提示 off (what the app passes is the switch and its 界面与按钮 kind): none
+        visible: SystemTheme.hoverTips && button.tipsEnabled && button.Window.window && button.Window.window.visible
                  && button.tip.length > 0 && (button.hovered || button.visualFocus)
         delay: 450
         timeout: 5000

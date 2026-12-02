@@ -30,6 +30,9 @@ Item {
     readonly property var results: GridView.view ? GridView.view.model : null
     readonly property int selectedCount: results ? results.selectedCount : 0
     readonly property bool wantsTip: area.containsMouse && !area.pressed
+    // The name or folder shown shortened (elidedHtml puts in a "…" of its own):
+    // its tip comes with 外观 › 悬停提示 off too (NameTip).
+    readonly property bool cut: title.truncated || title.text.split("…").length > name.split("…").length || place.truncated
     signal clicked(int index, int modifiers)
     signal doubleClicked(int index, int modifiers)
     signal menuRequested(int index, point globalPos, int modifiers)
@@ -55,7 +58,7 @@ Item {
         }
         nameTip.offer(tile, title, {
             name: name, folder: folder, path: path, size: size, modified: modifiedDate,
-            onDisk: !isApp && !offline && !missing, at: area.mapToGlobal(area.mouseX, area.mouseY)
+            onDisk: !isApp && !offline && !missing, essential: cut, at: area.mapToGlobal(area.mouseX, area.mouseY)
         })
     }
     onWantsTipChanged: offerTip()
@@ -114,6 +117,7 @@ Item {
         color: tile.missing || tile.offline ? Theme.faint : Theme.text
     }
     Text {
+        id: place
         x: title.x
         y: title.y + title.height + 3
         width: title.width

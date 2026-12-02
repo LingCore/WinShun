@@ -1171,9 +1171,12 @@ qt_add_executable(tst_appearance tst_appearance.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
     ${PROJECT_SOURCE_DIR}/src/app/PhosphorGlyph.cpp
     ${PROJECT_SOURCE_DIR}/src/app/Phosphor.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/FileFacts.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/PopupReveal.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/FrameReveal.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp)
-target_include_directories(tst_appearance PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_include_directories(tst_appearance PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
 target_compile_definitions(tst_appearance PRIVATE WINSHUN_QML_DIR="${PROJECT_SOURCE_DIR}/src/app/qml")
 qt_add_resources(tst_appearance "phosphor"
     PREFIX /fonts

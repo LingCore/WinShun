@@ -871,8 +871,8 @@
         <translation>Hover tips: row actions</translation>
     </message>
     <message>
-        <source>悬停提示：文件夹菜单路径</source>
-        <translation>Hover tips: folder menu paths</translation>
+        <source>悬停提示：路径与详情</source>
+        <translation>Hover tips: paths and details</translation>
     </message>
     <message>
         <source>显示哪些悬停提示</source>
@@ -10028,8 +10028,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Shows a tip when the mouse rests on a button, icon, or folder menu item; when on, choose which categories appear below</translation>
     </message>
     <message>
-        <source>关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在行上仍会显示完整名字</source>
-        <translation>Off: the notes behind an &quot;i&quot; in the settings still show, and resting on a row whose name is cut off still shows the whole name</translation>
+        <source>关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字</source>
+        <translation>Off: the notes behind an &quot;i&quot; in the settings still show, and resting on a name that is cut off still shows the whole of it</translation>
     </message>
     <message>
         <source>悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip</source>
@@ -10056,8 +10056,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Row actions</translation>
     </message>
     <message>
-        <source>文件夹菜单路径</source>
-        <translation>Menu paths</translation>
+        <source>路径与详情</source>
+        <translation>Paths and details</translation>
     </message>
     <message>
         <source>索引范围;范围;整个磁盘;选中的文件夹;工作文件夹;普通用户;没有管理员权限;scope</source>

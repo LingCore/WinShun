@@ -550,8 +550,8 @@ std::vector<Entry> buildCatalog()
         e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "显示哪些悬停提示");
     }
     {
-        Entry& e = add(boolean({"Appearance/HoverTipsPaths", QT_TRANSLATE_NOOP("AiSettings", "悬停提示：文件夹菜单路径"), "appearance", -1,
-                                   "Show full-path hover tips on folder menu items while Appearance/HoverTips is on (cut-off names always show). At least one of the three tip categories stays on."},
+        Entry& e = add(boolean({"Appearance/HoverTipsPaths", QT_TRANSLATE_NOOP("AiSettings", "悬停提示：路径与详情"), "appearance", -1,
+                                   "Show full-path hover tips on folder menu items, and the path-and-dates tip over favorite and picture tiles, while Appearance/HoverTips is on (cut-off names always show). At least one of the three tip categories stays on."},
             &Settings::hoverTipsPaths));
         e.rowTitle = QT_TRANSLATE_NOOP("AiSettings", "显示哪些悬停提示");
     }

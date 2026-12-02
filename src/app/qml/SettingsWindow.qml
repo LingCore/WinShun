@@ -3836,7 +3836,7 @@ Window {
                     id: hoverTipsRow
                     title: qsTr("悬停提示")
                     description: qsTr("鼠标停在按钮、图标或文件夹菜单上时弹出说明；开启后可在下方按类别细分")
-                    tip: qsTr("关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在行上仍会显示完整名字")
+                    tip: qsTr("关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字")
                     keywords: qsTr("悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip").split(";")
                     unlocks: [hoverTipKindsRow]
                     ToggleSwitch {
@@ -3861,7 +3861,7 @@ Window {
                         objectName: "hoverTipKindsTabs"
                         multiSelect: true
                         dpr: window.dpr
-                        labels: [qsTr("界面与按钮"), qsTr("结果行操作"), qsTr("文件夹菜单路径")]
+                        labels: [qsTr("界面与按钮"), qsTr("结果行操作"), qsTr("路径与详情")]
                         checkedIndices: {
                             const list = []
                             if (window.editor.hoverTipsInterface) list.push(0)
