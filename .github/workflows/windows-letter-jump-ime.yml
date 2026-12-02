@@ -1,0 +1,112 @@
+name: Windows letter jump IME validation
+
+on:
+  push:
+    branches:
+      - fix/letter-jump-ime-input
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python for aqtinstall
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          arch: win64_msvc2022_64
+          archives: qtbase qtsvg qtdeclarative qttools
+          modules: qttasktree
+          aqtsource: https://github.com/miurahr/aqtinstall/archive/8e4ea786f8a4f9dc578516738a137dec80a0362c.zip
+          setup-python: false
+          cache: true
+
+      - name: Confirm old bindings fail the IME regression
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $qmake = Get-Command qmake.exe -ErrorAction Stop
+          $qtDir = Split-Path (Split-Path $qmake.Source -Parent) -Parent
+          $bindings = @{
+            'src/app/qml/Main.qml' = @{ old = 'composing: searchBar.composition.length > 0'; fixed = 'composing: searchBar.inputMethodComposing' }
+            'src/app/qml/ClipboardPage.qml' = @{ old = 'composing: input.preeditText.length > 0'; fixed = 'composing: input.inputMethodComposing' }
+            'src/app/qml/DialogBarWindow.qml' = @{ old = 'composing: input.preeditText.length > 0'; fixed = 'composing: input.inputMethodComposing' }
+          }
+          $utf8NoBom = [Text.UTF8Encoding]::new($false)
+          $qml = @($bindings.Keys)
+          try {
+            # Keep the current production code and reverse only the three composing bindings.
+            foreach ($entry in $bindings.GetEnumerator()) {
+              $path = Join-Path $env:GITHUB_WORKSPACE $entry.Key
+              $text = [IO.File]::ReadAllText($path)
+              $fixed = $entry.Value.fixed
+              $old = $entry.Value.old
+              if (-not $text.Contains($fixed, [StringComparison]::Ordinal)) { throw "Missing fixed input binding in $($entry.Key)" }
+              [IO.File]::WriteAllText($path, $text.Replace($fixed, $old), $utf8NoBom)
+            }
+            & ./scripts/build.ps1 -QtDir $qtDir -BuildDir build/ime-ci
+            . ./scripts/devshell.ps1
+            ctest --test-dir build/ime-ci -C Release --output-on-failure -R '^tst_letterjumpopen$'
+            $redExit = $LASTEXITCODE
+            if ($redExit -ne 8) { throw "Expected a failing regression test, got ctest exit $redExit" }
+            $report = Get-Content -Raw build/ime-ci/tests/letter-jump-open/letter-jump-open.json | ConvertFrom-Json
+            if ($report.passed -ne $false) { throw 'The old bindings unexpectedly passed' }
+            foreach ($panel in @('clipboard', 'launcher', 'dialog bar')) {
+              $state = @($report.checks | Where-Object { $_.check -eq "${panel}: the input method is composing without preedit text" })
+              $cancel = @($report.checks | Where-Object { $_.check -eq "${panel}: an empty-preedit composition cancels this opening's letters" })
+              if ($state.Count -ne 1 -or $state[0].passed -ne $true -or $cancel.Count -ne 1 -or $cancel[0].passed -ne $false) {
+                throw "The old bindings did not reproduce the intended IME failure in $panel"
+              }
+            }
+            New-Item -ItemType Directory -Force build/ime-ci/evidence | Out-Null
+            Copy-Item build/ime-ci/tests/letter-jump-open/letter-jump-open.json build/ime-ci/evidence/ime-before.json
+            Copy-Item build/ime-ci/Testing/Temporary/LastTest.log build/ime-ci/evidence/ime-before.log
+          } finally {
+            git restore --source=HEAD --worktree -- $qml
+            if ($LASTEXITCODE) { throw 'Could not restore the fixed input bindings' }
+          }
+
+      - name: Build the fix and run touched tests
+        shell: pwsh
+        run: |
+          $qmake = Get-Command qmake.exe -ErrorAction Stop
+          $qtDir = Split-Path (Split-Path $qmake.Source -Parent) -Parent
+          & ./scripts/build.ps1 -QtDir $qtDir -BuildDir build/ime-ci -Tests '^tst_(keylistener|numberhints|settings|letterjumpopen|letterjumpopen_settings|clipboarddisplay|dialogbarvisibility_gpu|dialogbarvisibility_software)$'
+          if ($LASTEXITCODE) { throw 'WinShun build or targeted tests failed' }
+          $report = Get-Content -Raw build/ime-ci/tests/letter-jump-open/letter-jump-open.json | ConvertFrom-Json
+          if ($report.passed -ne $true) { throw 'The fixed production-window probe did not pass' }
+          foreach ($panel in @('clipboard', 'launcher', 'dialog bar')) {
+            $cancel = @($report.checks | Where-Object { $_.check -eq "${panel}: an empty-preedit composition cancels this opening's letters" })
+            if ($cancel.Count -ne 1 -or $cancel[0].passed -ne $true) { throw "Missing passing IME regression in $panel" }
+          }
+          Copy-Item build/ime-ci/tests/letter-jump-open/letter-jump-open.json build/ime-ci/evidence/ime-after.json
+          git diff --exit-code
+          if ($LASTEXITCODE) { throw 'CI did not finish with the committed source restored' }
+
+      - name: Upload regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: letter-jump-ime-evidence
+          if-no-files-found: warn
+          path: |
+            build/ime-ci/evidence/
+            build/ime-ci/Testing/Temporary/LastTest.log
+            build/ime-ci/Testing/Temporary/LastTestsFailed.log
+            build/ime-ci/tests/letter-jump-open/letter-jump-open.json
+            build/ime-ci/tests/letter-jump-open/preview.log
