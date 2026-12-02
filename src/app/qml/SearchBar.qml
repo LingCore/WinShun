@@ -11,6 +11,7 @@ Item {
     property alias text: input.text
     readonly property bool hasSelection: input.selectedText.length > 0
     readonly property string composition: input.preeditText // an input method's, not typed yet
+    readonly property bool inputMethodComposing: input.inputMethodComposing
     readonly property Item field: input // what the clipboard pastes into
     // Opened over Win顺's box on the taskbar: the field is drawn there (its
     // state reported, see Launcher.inTaskbarBox), here only the tabs show.

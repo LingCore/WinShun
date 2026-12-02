@@ -3572,6 +3572,32 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
                 && flag(hints, "jumping") && flag(hints, "jumpedOnOpen"),
             panel + u": the letters enter after the presentation delay"_s);
     };
+    // An IME may own the input before it has any preedit text to show.
+    const auto composedDuringWait = [&](QQuickWindow* window, QQuickItem* hints, QQuickItem* field, const QString& panel) {
+        check(hints->property("openDelayMs").toInt() == 500, panel + u": the IME regression uses a 500 ms wait"_s);
+        check(QMetaObject::invokeMethod(window, "presentNumberHints") && flag(hints, "openPending")
+                && !flag(hints, "jumping"),
+            panel + u": the IME starts while automatic entry is pending"_s);
+        QInputMethodEvent composing(QString(), {QInputMethodEvent::Attribute(QInputMethodEvent::Cursor, 0, 1, QVariant())});
+        QCoreApplication::sendEvent(field, &composing);
+        check(field->property("preeditText").toString().isEmpty() && field->property("inputMethodComposing").toBool(),
+            panel + u": the input method is composing without preedit text"_s);
+        check(flag(hints, "composing") && !flag(hints, "openPending") && !flag(hints, "jumping"),
+            panel + u": an empty-preedit composition cancels this opening's letters"_s);
+        for (int i = 0; i < 3; ++i)
+            settle(window); // at least 630 ms, beyond the original deadline
+        check(field->property("inputMethodComposing").toBool() && !field->property("readOnly").toBool() && !flag(hints, "jumping"),
+            panel + u": the IME retains the input beyond the opening deadline"_s);
+        QInputMethodEvent committed;
+        committed.setCommitString(u"中文"_s);
+        QCoreApplication::sendEvent(field, &committed);
+        check(field->property("text").toString() == u"中文" && !field->property("inputMethodComposing").toBool(),
+            panel + u": the candidate can still be committed after the deadline"_s);
+        field->setProperty("text", QString());
+        settle(window);
+        check(!flag(hints, "openPending") && !flag(hints, "jumping"),
+            panel + u": clearing the committed input does not rearm automatic entry"_s);
+    };
     // Opened again and revealed: a click into the box during the wait is for
     // typing, as a key would be; the letters do not come after it.
     const auto clickedDuringWait = [&](QQuickWindow* window, QQuickItem* hints, QQuickItem* field, const QString& panel) {
@@ -3656,6 +3682,10 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             delayed(window, hints, u"clipboard"_s);
             clipboard.handleShown();
             clickedDuringWait(window, hints, field, u"clipboard"_s);
+            clipboard.setLetterJumpOnOpenDelayMs(500);
+            clipboard.handleShown();
+            composedDuringWait(window, hints, field, u"clipboard"_s);
+            clipboard.setLetterJumpOnOpenDelayMs(120);
             clipboard.handleShown();
             check(QMetaObject::invokeMethod(window, "cancelNumberHints"), u"clipboard: a display peer owns its opening"_s);
             check(QMetaObject::invokeMethod(window, "presentNumberHints"), u"clipboard: a display fallback can reveal the source"_s);
@@ -3701,6 +3731,9 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
             delayed(window, hints, u"launcher"_s);
             launcher.handleShown();
             clickedDuringWait(window, hints, field, u"launcher"_s);
+            launcher.setLetterJumpOnOpenDelayMs(500);
+            launcher.handleShown();
+            composedDuringWait(window, hints, field, u"launcher"_s);
             launcher.setLetterJumpOnOpenDelayMs(0);
         }
 
@@ -3747,10 +3780,14 @@ bool checkLetterJumpOnOpen(QQmlEngine* engine, const QDir& output)
                 emit bar.enteredByKey();
                 delayed(barWindow, barHints, u"dialog bar"_s);
                 emit bar.enteredByKey();
-                if (auto* barField = item(barWindow->contentItem(), u"dialogSearchField"_s))
+                if (auto* barField = item(barWindow->contentItem(), u"dialogSearchField"_s)) {
                     clickedDuringWait(barWindow, barHints, barField, u"dialog bar"_s);
-                else
+                    bar.setLetterJumpOnOpenDelayMs(500);
+                    emit bar.enteredByKey();
+                    composedDuringWait(barWindow, barHints, barField, u"dialog bar"_s);
+                } else {
                     check(false, u"dialog bar: its search field"_s);
+                }
                 bar.setLetterJumpOnOpenDelayMs(0);
             }
             bar.setLetterJumpOnOpen(false);

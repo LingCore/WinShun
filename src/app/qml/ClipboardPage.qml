@@ -205,7 +205,7 @@ Item {
         // anything typed before the letters come is a search.
         startOnOpen: page.clipboard.letterJumpOnOpen && page.clipboard.query.length === 0
         openDelayMs: page.clipboard.letterJumpOnOpenDelayMs
-        composing: input.preeditText.length > 0
+        composing: input.inputMethodComposing
         hasRows: list.count > 0
         trigger: page.clipboard.letterJumpKey
         letters: page.clipboard.letterJumpKeys

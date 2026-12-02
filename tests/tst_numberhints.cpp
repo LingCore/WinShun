@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "platform/IniStore.h"
+#include "OpeningKeys.h"
 #include "platform/NumberKeys.h"
 
 #include <QGuiApplication>
@@ -7,6 +8,7 @@
 #include <QKeyEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <qqml.h>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSettings>
@@ -29,6 +31,12 @@ class NumberHintsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // NumberHints.qml is loaded from the source folder: its C++ part by hand.
+        qmlRegisterType<ws::OpeningKeys>("WinShun", 1, 0, "OpeningKeys");
+    }
+
     void fileSizeSettings()
     {
         QTemporaryDir profile;
@@ -503,17 +511,18 @@ private slots:
         QVERIFY(is("jumping"));
         QVERIFY(is("jumpedOnOpen"));
 
-        // The rows still to come: they bring the letters.
+        // A direct-jump trigger during the wait enters immediately, even before rows arrive.
         set("hasRows", false);
         QVERIFY(open());
         QVERIFY(!is("jumping"));
         QVERIFY(is("openPending"));
-        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier); // a modifier alone is no word
-        send(QEvent::KeyRelease, Qt::Key_Shift);
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
         QVERIFY(is("openPending"));
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        QVERIFY(!is("openPending") && is("jumping"));
         set("hasRows", true);
         QVERIFY(is("jumping"));
-        QVERIFY(is("jumpedOnOpen"));
+        QVERIFY(!is("jumpedOnOpen"));
 
         // A key typed before they come is a word: the panel opens as ever.
         set("hasRows", false);
@@ -600,8 +609,8 @@ private slots:
             hints->setProperty("composing", false);
             return QMetaObject::invokeMethod(hints, "opened");
         };
-        const auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers = {}) {
-            QKeyEvent event(type, key, modifiers);
+        const auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers = {}, bool repeat = false) {
+            QKeyEvent event(type, key, modifiers, {}, repeat);
             QCoreApplication::sendEvent(field, &event);
         };
         const auto tap = [&] {
@@ -657,6 +666,23 @@ private slots:
         hints->setProperty("startOnOpen", false);
         hints->setProperty("startOnOpen", true);
         QTest::qWait(100);
+        QVERIFY(!is("jumping"));
+
+        // The valid direct-jump trigger still enters jump mode; other keys cancel.
+        QVERIFY(prepare(200));
+        QVERIFY(invoke("presented"));
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
+        QVERIFY(is("openPending"));
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        QVERIFY(is("jumping") && !is("openPending"));
+        QVERIFY(prepare(200));
+        QVERIFY(invoke("presented"));
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier, true);
+        QVERIFY(is("openPending")); // held opener repeat is ignored
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier);
+        QVERIFY(!is("openPending"));
+        QTest::qWait(220);
         QVERIFY(!is("jumping"));
 
         // IME composition and text inserted without a key event also choose search.
@@ -1036,6 +1062,86 @@ private slots:
         hints->setProperty("key", key == Qt::Key_Control ? Qt::Key_Alt : Qt::Key_Control);
         QTest::qWait(220);
         QVERIFY(!shown());
+    }
+
+    // Which of a window's messages mean typing while an opening waits (PR #541).
+    void openingKeysTellTyping()
+    {
+        using ws::openingkeys::typing;
+        QVERIFY(typing(WM_KEYDOWN, 'N', false, Qt::Key_Control, Qt::NoModifier));
+        QVERIFY(!typing(WM_KEYDOWN, 'N', true, Qt::Key_Control, Qt::NoModifier)); // held since before the wait
+        QVERIFY(!typing(WM_KEYUP, 'N', false, Qt::Key_Control, Qt::NoModifier));
+        QVERIFY(!typing(WM_CHAR, 'N', false, Qt::Key_Control, Qt::NoModifier));
+        // The jump key by itself is the tap that asks for the letters; with another modifier it is a chord.
+        QVERIFY(!typing(WM_KEYDOWN, VK_CONTROL, false, Qt::Key_Control, Qt::NoModifier));
+        QVERIFY(!typing(WM_KEYDOWN, VK_RCONTROL, false, Qt::Key_Control, Qt::NoModifier));
+        QVERIFY(typing(WM_KEYDOWN, VK_CONTROL, false, Qt::Key_Control, Qt::ShiftModifier));
+        QVERIFY(!typing(WM_SYSKEYDOWN, VK_MENU, false, Qt::Key_Alt, Qt::NoModifier));
+        QVERIFY(!typing(WM_KEYDOWN, VK_LSHIFT, false, Qt::Key_Shift, Qt::NoModifier));
+        // Any other modifier may be the input method's switch (Shift: Chinese and English).
+        QVERIFY(typing(WM_KEYDOWN, VK_SHIFT, false, Qt::Key_Control, Qt::NoModifier));
+        QVERIFY(typing(WM_KEYDOWN, VK_CONTROL, false, 0, Qt::NoModifier)); // no letters here: no tap to spare
+    }
+
+    // The keys an input method takes never come as Qt's key events: the wait
+    // is ended by the window's own messages (OpeningKeys in NumberHints).
+    void inputMethodKeysEndTheWait()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nimport \"../src/app/qml\"\n"
+            "Item { width: 200; height: 60; property alias hints: hints;"
+            " NumberHints { id: hints; key: Qt.Key_Control; jumpEnabled: true; startOnOpen: true; listening: true } }",
+            QUrl::fromLocalFile(QStringLiteral(WINSHUN_TEST_SOURCE) + u"/hints-opening-keys.qml"_s));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.create(); // never shown: the messages below are sent to it
+        qobject_cast<QQuickItem*>(root.get())->setParentItem(window.contentItem());
+        auto* hints = root->property("hints").value<QObject*>();
+        QVERIFY(hints);
+        const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+        const auto is = [&](const char* name) { return hints->property(name).toBool(); };
+        const auto waiting = [&] {
+            QMetaObject::invokeMethod(hints, "closed");
+            hints->setProperty("openDelayMs", 400);
+            return QMetaObject::invokeMethod(hints, "opened") && QMetaObject::invokeMethod(hints, "presented")
+                && is("openPending") && !is("jumping");
+        };
+        const auto keyDown = [&](UINT message, WPARAM vk, UINT scan, bool repeat) {
+            // Posted, as the keyboard's are: Qt's event loop hands them to the filter.
+            ::PostMessageW(hwnd, message, vk, LPARAM(1) | (LPARAM(scan) << 16) | (repeat ? LPARAM(1) << 30 : 0));
+            QCoreApplication::processEvents();
+        };
+        const UINT scanN = ::MapVirtualKeyW('N', MAPVK_VK_TO_VSC);
+        const UINT scanCtrl = ::MapVirtualKeyW(VK_CONTROL, MAPVK_VK_TO_VSC);
+
+        QVERIFY(waiting());
+        keyDown(WM_KEYDOWN, VK_PROCESSKEY, scanN, true); // the opener's key still held: its repeats
+        QVERIFY(is("openPending"));
+        keyDown(WM_KEYDOWN, VK_PROCESSKEY, scanN, false); // "n" into the input method's own candidate window
+        QVERIFY(!is("openPending"));
+        QTest::qWait(450);
+        QVERIFY(!is("jumping")); // the letters do not come over the candidates
+
+        QVERIFY(waiting());
+        keyDown(WM_KEYDOWN, VK_PROCESSKEY, scanCtrl, false); // the jump key, should an input method take it
+        keyDown(WM_KEYDOWN, VK_CONTROL, scanCtrl, false);
+        QVERIFY(is("openPending")); // the tap is NumberHints' own to judge
+        keyDown(WM_KEYDOWN, VK_SHIFT, ::MapVirtualKeyW(VK_SHIFT, MAPVK_VK_TO_VSC), false); // Chinese / English
+        QVERIFY(!is("openPending"));
+
+        // Another window's keys are not this one's; and nothing is watched once the wait is over.
+        QVERIFY(waiting());
+        QQuickWindow other;
+        other.create();
+        ::PostMessageW(reinterpret_cast<HWND>(other.winId()), WM_KEYDOWN, 'N', LPARAM(1) | (LPARAM(scanN) << 16));
+        QCoreApplication::processEvents();
+        QVERIFY(is("openPending"));
+        QTRY_VERIFY_WITH_TIMEOUT(is("jumping"), 2000);
+        keyDown(WM_KEYDOWN, VK_PROCESSKEY, scanN, false);
+        QVERIFY(is("jumping"));
     }
 
     // The digits the hook takes before other programs' global hotkeys

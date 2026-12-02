@@ -419,6 +419,7 @@ qt_add_qml_module(WinShun
         FavoritesSettings.cpp FavoritesSettings.h
         UserAppsSettings.cpp UserAppsSettings.h # 搜索范围 › 应用 (#505)
         FileDropTarget.cpp FileDropTarget.h
+        OpeningKeys.cpp OpeningKeys.h # typing seen during 自动直达延迟, input methods' keys too (PR #541)
         FileFacts.cpp FileFacts.h
         KeyPresser.cpp KeyPresser.h
         FilePreview.cpp FilePreview.h

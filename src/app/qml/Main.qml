@@ -690,7 +690,7 @@ Window {
         // as it was) the next keys are more words; so is anything typed meanwhile.
         startOnOpen: window.launcher.letterJumpOnOpen && window.launcher.query.length === 0
         openDelayMs: window.launcher.letterJumpOnOpenDelayMs
-        composing: searchBar.composition.length > 0
+        composing: searchBar.inputMethodComposing
         hasRows: view.count > window.tileRows // rows of the list, not only the favorites' tiles
         trigger: window.launcher.letterJumpKey
         letters: window.launcher.letterJumpKeys

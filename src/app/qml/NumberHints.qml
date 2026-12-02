@@ -1,4 +1,5 @@
 import QtQuick
+import WinShun
 
 // One timer per window; short Ctrl gestures and other chords must not flash the rows.
 //
@@ -20,10 +21,12 @@ import QtQuick
 // the wait starts once the native window is revealed (the panel's root calls
 // presented(): App's showLauncher/revealLauncher and uncloakClipboard,
 // DialogBarVisibility::reveal, the clipboard display process's own show), once
-// per opening. Meanwhile any key but a modifier, an input method composing, a
-// click (the panels' PointHandler), a tap of the key, the keys going elsewhere
-// or closing cancel this opening's letters (cancelOpen); a pause does not
-// rearm them. 0 enters as before, with no presentation needed.
+// per opening. Meanwhile any key newly pressed but the jump key by itself (an
+// input method's keys too, which Qt never tells of: OpeningKeys), an input
+// method composing, a click (the panels' PointHandler), the keys going
+// elsewhere or closing cancel this opening's letters (cancelOpen); a pause
+// does not rearm them, and a tap of the jump key brings them at once. 0
+// enters as before, with no presentation needed.
 Item {
     id: hints
 
@@ -69,6 +72,15 @@ Item {
     readonly property int tapMs: 350
     // The first row's first; the home row unless the user chose others.
     property string letters: "ASDFGHJKLQWERTYUIOPZXCVBNM"
+
+    // The window's own key messages while this opening waits: Qt tells of no key an input
+    // method takes, nor of a composition that has no text to show in the box yet (PR #541).
+    OpeningKeys {
+        window: hints.Window.window
+        active: hints.openPending
+        trigger: hints.jumpEnabled ? hints.jumpKey : 0
+        onTyped: hints.cancelOpen()
+    }
 
     Behavior on hintOpacity { NumberAnimation { duration: hints.shown ? 80 : 60 } }
 
@@ -146,12 +158,16 @@ Item {
         return c.length > 0 ? letters.indexOf(c) : -1
     }
     function press(event) {
-        if (openPending && ![Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
-            cancelOpen() // typing chooses search for this opening; a later pause does not rearm it
+        const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
+                          : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
+        const tapsJumpKey = jumpEnabled && event.key === jumpKey && (event.modifiers & ~tapModifier) === 0
+        // Any key newly pressed but the jump key by itself chooses search for this opening (Shift
+        // may be switching the input method's language); a later pause does not rearm it. The
+        // repeats of a key held since the panel opened are no typing.
+        if (openPending && !event.isAutoRepeat && !tapsJumpKey)
+            cancelOpen()
         if (!event.isAutoRepeat) {
-            const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
-                              : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
-            tapArmed = jumpEnabled && listening && event.key === jumpKey && (event.modifiers & ~tapModifier) === 0
+            tapArmed = tapsJumpKey && listening
             if (tapArmed)
                 tapAt = Date.now()
         }
