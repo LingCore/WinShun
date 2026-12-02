@@ -135,7 +135,11 @@ constexpr bool leftFullScreenForPanel(const PanelFrontMove& move) noexcept
 }
 
 // Where the panel took the focus over a game in exclusive full screen
-// (panelTakesFocus), the game leaves full screen and minimizes itself; on
+// (panelTakesFocus), the game is to leave full screen and minimize. Not
+// every game does by itself: one stayed on the screen for seconds with the
+// panel in front, unseen behind it (GitHub #452, an Unreal game on Windows
+// 10), so the panel asks the game's window to minimize as it opens
+// (App::showClipboard), which every game answers alike. On
 // Windows 10 the front then moves once more, a moment later (GitHub #452:
 // gone 220-650 ms after it opened, as the display mode came back), to the
 // game itself, minimized, or to what was behind it. Nobody chose that: the
@@ -155,11 +159,34 @@ struct PanelFocusLoss {
     bool focusTaken = false; // it opened with the focus over a game in exclusive full screen
     bool targetMinimized = false; // the game, now
     FrontTaker taker = FrontTaker::Other;
-    bool inputHeld = false; // a mouse button, Alt or the Windows key held: its user went elsewhere
+    bool inputHeld = false; // what is held says its user went elsewhere (heldSaysElsewhere)
     bool openingInputOnly = false; // no input beyond the brief release of the opening chord
     std::uint64_t shownMs = 0; // since it opened
     int takenBack = 0; // times it took the front back in this opening
 };
+
+// What is held as the front moves, and whether it says the user went
+// elsewhere (PanelFocusLoss::inputHeld): a mouse button does (a click on
+// another window), Alt or the Windows key does (Alt+Tab, Win+D) unless the
+// shortcut that opened the panel has that key itself: its user still holds
+// it, or presses it again because nothing came (GitHub #452: 15 losses of
+// 15 had "input held" with nothing pressed but the shortcut).
+using HeldInput = std::uint8_t;
+inline constexpr HeldInput kHeldMouse = 1;
+inline constexpr HeldInput kHeldAlt = 2;
+inline constexpr HeldInput kHeldWin = 4;
+
+constexpr bool heldSaysElsewhere(HeldInput held, HeldInput openingShortcut) noexcept
+{
+    return (held & kHeldMouse) != 0 || (held & ~openingShortcut & (kHeldAlt | kHeldWin)) != 0;
+}
+
+// "alt+win", for the diagnostics; "" for none.
+constexpr const char* heldInputName(HeldInput held) noexcept
+{
+    constexpr const char* names[] {"", "mouse", "alt", "mouse+alt", "win", "mouse+win", "alt+win", "mouse+alt+win"};
+    return names[held & 7];
+}
 
 inline constexpr int kMostFrontTakenBack = 2;
 inline constexpr std::uint64_t kClipboardHotkeyReleaseMs = 150;

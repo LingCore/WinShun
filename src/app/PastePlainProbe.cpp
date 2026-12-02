@@ -227,7 +227,8 @@ bool inFront(HWND target)
 
 void bringToFront(HWND target)
 {
-    ::ShowWindow(target, SW_SHOW);
+    // Minimized (a game that did so by itself when the probe's App started): in front it would stay an icon.
+    ::ShowWindow(target, ::IsIconic(target) ? SW_RESTORE : SW_SHOW);
     if (inFront(target))
         return;
     const DWORD front = ::GetWindowThreadProcessId(::GetForegroundWindow(), nullptr);

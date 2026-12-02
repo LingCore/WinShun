@@ -64,3 +64,40 @@
 - 带分辨率切换的真正独占全屏：本机上替身失去焦点后窗口仍留在原地、系统仍报告独占全屏（`game_left_exclusive=false`），没有发生模式切换；真实游戏失去焦点后退出全屏、面板随后是否稳定留在前台，要等反馈者用新版本确认。
 - Windows 10 实机：虚拟机没有真显卡，系统不报告独占全屏，走不到这条路径。
 - 整份 `tst_core` 在这个工作树里另有两条与本次无关的用例失败（`relocatedPersonalFoldersKeepPriority` 单独运行也失败，`directoryLinksToIndexedDisk` 单独运行通过；主构建目录下两条都通过），未在本次处理。
+
+## 游戏失去焦点后不让出屏幕（0.59.0 反馈）
+
+验证日期 2026-12-02，本机 Windows 11（26200，真显卡）。
+
+### 诊断包说明了什么
+
+反馈者 Windows 10 22H2、Unreal 游戏、独占全屏 1728×1080（桌面 1920×1080），6 次打开：
+
+- 面板每次都拿到了前台（`clipboard-over-exclusive` `front=true`），但 2 s 以上没有 `screens` 变化，游戏也没有最小化：面板在游戏画面后面，看不见。
+- 4 次 `clipboard-hidden` `why=asked`（`active=true`、`front_taker=ours`，打开后 0.8–2.3 s）是又按了一次快捷键：再按一次就是关闭，和面板自己收起记成了同一个原因。
+- 2 次 `why=inactive`：`target_minimized=false`、`input_held=true`，两条都不满足拿回前台的条件。15 次失焦 15 次 `input_held=true`，包里看不出按着的是哪个键。
+
+### 改动
+
+- 面板拿到前台后主动请游戏窗口最小化（`minimize_asked`），不再等游戏自己让出屏幕。
+- Alt、Win 只有在剪贴板快捷键本身不含它时才算“用户切走”；鼠标键照旧算。
+- 诊断：失焦时记下按着的键（`held`）；再按一次快捷键关闭时先记 `clipboard-shortcut-again`。
+
+### 结果
+
+`run-game-check.ps1`，探针的 `bringToFront` 现在会先还原已最小化的替身（探针启动时会抢一次前台，默认模式的替身随即自己最小化，之后一直是图标：改动前的构建同样在“按键前不在独占全屏”这一步失败）。
+
+| 检查 | `-Mode stay`（失焦后不让位） | 默认（自己最小化） |
+|---|---|---|
+| 按键前替身在前台且系统报告独占全屏 | 是 | 是 |
+| 2.5 s 后面板仍在前台 | 是 | 是 |
+| 替身已最小化、系统不再报告独占全屏 | 是（改动前：否，见上一节“没有测到的”） | 是 |
+| `Esc` / `Enter` 后面板收起、替身回到前台 | 是 | 是 |
+| `Enter` 后替身收到 `Ctrl+V` | 是 | 是 |
+
+单元测试：`tst_core` 的 `heldInputAndTheOpeningShortcut`、`panelTakesFrontBackAfterGame`、`panelSurvivesAutomaticFocusTransferAfterGame` 通过。
+
+### 没有测到的
+
+- 反馈者那款游戏和 Windows 10 实机：游戏被最小化后是否立刻让出屏幕，要等反馈者用新版本确认。
+- 权限比 Win顺 高的游戏（管理员运行的游戏、普通权限的 Win顺）：系统不让普通权限的程序最小化它，仍是原来的行为。

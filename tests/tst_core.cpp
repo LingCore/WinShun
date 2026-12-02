@@ -20763,6 +20763,26 @@ private slots:
         }
     }
 
+    // #452, the third package: every loss had "input held", with nothing
+    // pressed but the shortcut. Alt or Win of the shortcut itself, still down
+    // or pressed again, is not the user going elsewhere; a mouse button is,
+    // and so is either key when the shortcut has it not (Alt+Tab, Win+D).
+    void heldInputAndTheOpeningShortcut()
+    {
+        static_assert(!heldSaysElsewhere(0, 0));
+        static_assert(heldSaysElsewhere(kHeldAlt, 0)); // Ctrl+Shift+V opened it, Alt is Alt+Tab's
+        static_assert(heldSaysElsewhere(kHeldWin, 0));
+        static_assert(!heldSaysElsewhere(kHeldAlt, kHeldAlt)); // Alt+V
+        static_assert(!heldSaysElsewhere(kHeldAlt | kHeldWin, kHeldAlt | kHeldWin)); // Win+Alt+V
+        static_assert(heldSaysElsewhere(kHeldWin, kHeldAlt));
+        static_assert(heldSaysElsewhere(kHeldAlt | kHeldWin, kHeldWin));
+        static_assert(heldSaysElsewhere(kHeldMouse, kHeldAlt | kHeldWin)); // a click, whatever the shortcut
+        static_assert(heldSaysElsewhere(kHeldMouse | kHeldAlt, kHeldAlt));
+        QCOMPARE(QLatin1StringView(heldInputName(0)), ""_L1);
+        QCOMPARE(QLatin1StringView(heldInputName(kHeldAlt | kHeldWin)), "alt+win"_L1);
+        QCOMPARE(QLatin1StringView(heldInputName(kHeldMouse | kHeldAlt | kHeldWin)), "mouse+alt+win"_L1);
+    }
+
     void hiddenForTypingRule()
     {
         // A key (not a modifier) went down to this window shortly before the hide.
