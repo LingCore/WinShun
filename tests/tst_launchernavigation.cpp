@@ -71,6 +71,34 @@ private slots:
         QCOMPARE(tabAction(Scope::All, false, true, &folder, true), TabAction::BrowseFolder);
     }
 
+    // GitHub #537: a keyword's hint row away from the keyboard completes
+    // only what was typed, as Catalog::hints offers it. A command kept in the
+    // favorites stands in the start list as such a row: nothing typed, or
+    // words about something else, and Tab keeps to the folder or the scopes.
+    void hintRowsCompleteOnlyWhatWasTyped()
+    {
+        // Nothing typed: the start list with a favorite command in it.
+        QVERIFY(!offersKeyword(QString(), u"传 "_s));
+        QVERIFY(!offersKeyword(u"   "_s, u"传 "_s));
+        // The keyword typed, in any case, with spaces before it.
+        QVERIFY(offersKeyword(u"传"_s, u"传 "_s));
+        QVERIFY(offersKeyword(u"  kill"_s, u"kill "_s));
+        QVERIFY(offersKeyword(u"KILL"_s, u"kill "_s));
+        // What two or more characters begin; an instant command's keyword
+        // completes without the space.
+        QVERIFY(offersKeyword(u"uu"_s, u"uuid "_s));
+        QVERIFY(offersKeyword(u"Em"_s, u"empty"_s));
+        QVERIFY(!offersKeyword(u"u"_s, u"uuid "_s));
+        // Words about something else: the favorite found by its name, a name
+        // with a word after it, a space typed (a name, words to come).
+        QVERIFY(!offersKeyword(u"局域网"_s, u"传 "_s));
+        QVERIFY(!offersKeyword(u"kill note"_s, u"kill "_s));
+        QVERIFY(!offersKeyword(u"kil "_s, u"kill "_s));
+        QVERIFY(!offersKeyword(u"uuidx"_s, u"uuid "_s));
+        // A row with nothing to complete.
+        QVERIFY(!offersKeyword(u"uu"_s, QString()));
+    }
+
     // GitHub #361: a folder the user chose (the arrows, a click), or one
     // completing the path typed, is stepped into; one the list put under the
     // keyboard by itself keeps Tab for the scopes (GitHub #81).

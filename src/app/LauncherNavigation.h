@@ -33,6 +33,22 @@ inline TabAction tabAction(Scope scope, bool keywordMode, bool enterFavoriteFold
     return keywordMode ? TabAction::None : TabAction::SwitchScope;
 }
 
+// Whether a keyword's hint row elsewhere in the list (Launcher::
+// completionRow), its `autocomplete` the keyword (and the space a list
+// command opens with), is one offered for the words typed (`typed`, the
+// box), as Catalog::hints offers them: the keyword typed, or one that a word
+// of two or more characters begins. A command kept in the favorites is such
+// a row in the list with nothing typed, or with words about something else:
+// Tab is no completion of its keyword there (GitHub #537).
+inline bool offersKeyword(const QString& typed, const QString& autocomplete)
+{
+    const QString word = typed.trimmed();
+    const QString keyword = autocomplete.trimmed();
+    if (word.isEmpty() || keyword.isEmpty() || word.contains(u' ') || typed.endsWith(u' '))
+        return false;
+    return keyword.compare(word, Qt::CaseInsensitive) == 0 || (word.size() >= 2 && keyword.startsWith(word, Qt::CaseInsensitive));
+}
+
 // The words that list what `folder` holds: its path and a backslash
 // ("D:\Work" -> "D:\Work\"; "D:\" stays).
 inline QString browseQuery(const QString& folder)

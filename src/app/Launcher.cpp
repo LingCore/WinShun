@@ -8263,7 +8263,9 @@ bool Launcher::clearToKeyword()
 // The row with an autocomplete: `row` itself, else (outside keyword mode,
 // where the row's own is all Tab means) the hint row offering a keyword
 // that begins with what was typed, which sits among the rows, not under
-// the keyboard ("uu": Tab gives "uuid " from the app row above it).
+// the keyboard ("uu": Tab gives "uuid " from the app row above it). A
+// command kept in the favorites is a hint row in the start list too, with
+// nothing typed: only the keyboard on it has Tab complete it (GitHub #537).
 const SearchResult* Launcher::completionRow(int row) const
 {
     const SearchResult* r = m_results.at(row);
@@ -8273,7 +8275,7 @@ const SearchResult* Launcher::completionRow(int row) const
         return nullptr;
     for (int i = 0; i < m_results.count(); ++i) {
         const SearchResult* h = m_results.at(i);
-        if (plugin::isHintRow(*h) && !h->plugin->autocomplete.isEmpty())
+        if (plugin::isHintRow(*h) && navigation::offersKeyword(m_query, h->plugin->autocomplete))
             return h;
     }
     return nullptr;

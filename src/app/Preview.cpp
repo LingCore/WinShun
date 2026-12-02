@@ -16166,6 +16166,61 @@ bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
     report.insert(u"removed_plugin_rows"_s, times(*launcher.results(), pluginPath));
     check(u"removed_gone"_s, times(*launcher.results(), pluginPath) == 0 && times(*launcher.favoriteTiles(), pluginPath) == 0);
 
+    // GitHub #537: a command kept in the favorites, its plugin there (one of
+    // no code, standing for 局域网传输 and its keyword 传). Nothing typed, Tab
+    // on another row is that row's or the scopes', never the keyword; on the
+    // command itself, and with its keyword typed, Tab completes it.
+    {
+        const QString pluginDir = temporary.filePath(u"plugins/test.send"_s);
+        QDir().mkpath(pluginDir);
+        QFile manifest(QDir(pluginDir).filePath(u"plugin.json"_s));
+        check(u"tab_plugin_written"_s, manifest.open(QIODevice::WriteOnly)
+            && manifest.write(R"({"manifest":1,"id":"test.send","name":"局域网传输","version":"1.0.0","commands":[
+                {"id":"send","keyword":"传","title":"局域网传输","run":{"items":[{"id":"r","title":"要发送的文件"}]}}]})") > 0);
+        manifest.close();
+        plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+        host.catalog().scan();
+        host.setEnabled(u"test.send"_s, true);
+        launcher.setPluginHost(&host);
+        const QString sendPath = u"winshun-plugin:test.send/send/#hint"_s;
+        Favorite send {Favorite::Kind::Plugin, sendPath, u"局域网传输"_s, {}};
+        send.pluginItem = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"局域网传输"_s}};
+        check(u"tab_favorite_added"_s, favorites.add(send));
+        check(u"tab_blank_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }, 3000));
+        const int fileRow = launcher.results()->indexOf(file);
+        const int sendRow = launcher.results()->indexOf(sendPath);
+        const SearchResult* sendResult = launcher.results()->at(sendRow);
+        check(u"tab_command_is_hint_row"_s, sendResult && sendResult->isPlugin() && sendResult->plugin->autocomplete == u"传 "_s);
+        launcher.setCurrentRow(fileRow);
+        report.insert(u"tab_blank_hint"_s, launcher.keyHints().value(u"tab"_s).toString());
+        check(u"tab_blank_not_completion"_s, fileRow >= 0 && launcher.keyHints().value(u"tab"_s).toString() != u"补全"_s);
+        check(u"tab_blank_screenshot"_s, saveGrab(window, output.filePath(u"plugin-favorite-tab-blank.png"_s)));
+        // The key itself, as Main.qml takes it: the scopes, the box left as it was.
+        if (QObject* list = window->property("view").value<QObject*>())
+            list->setProperty("currentIndex", fileRow);
+        QKeyEvent tabPress(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &tabPress);
+        QKeyEvent tabRelease(QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &tabRelease);
+        report.insert(u"tab_blank_query"_s, launcher.query());
+        check(u"tab_blank_key_keeps_box"_s, launcher.query().isEmpty() && launcher.scope() != Launcher::All);
+        launcher.setScope(Launcher::All);
+        check(u"tab_blank_back_in_all"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }, 3000));
+        // On the command's own tile, Tab is its keyword.
+        launcher.setCurrentRow(launcher.results()->indexOf(sendPath));
+        check(u"tab_on_command_completes"_s, launcher.keyHints().value(u"tab"_s).toString() == u"补全"_s);
+        // Its keyword typed: completed, as ever.
+        launcher.setQuery(u"传"_s);
+        check(u"tab_typed_settled"_s, settled());
+        report.insert(u"tab_typed_hint"_s, launcher.keyHints().value(u"tab"_s).toString());
+        check(u"tab_typed_completes"_s, launcher.keyHints().value(u"tab"_s).toString() == u"补全"_s
+            && launcher.autocomplete(launcher.currentRow()) && launcher.query() == u"传 "_s);
+        launcher.setQuery(QString());
+        check(u"tab_favorite_removed"_s, favorites.remove(sendPath));
+        launcher.setPluginHost(nullptr);
+        check(u"tab_cleanup_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 1; }, 3000));
+    }
+
     // #527: the volume favorite keeps its live controls below the ordinary tiles.
     PlaceInfo volume;
     volume.key = u"winshun/switch-volume"_s;
