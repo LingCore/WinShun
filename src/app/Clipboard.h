@@ -69,7 +69,8 @@ class Clipboard : public QObject {
     // the front, and takes no focus: a click on an entry pastes into the
     // program in front, again and again. The keys stay that program's until
     // the hotkey is pressed again or the search field clicked (keysWanted),
-    // up to the next paste or Esc. Not while it pastes into a field of Win顺's own.
+    // up to the next paste or the hotkey once more. Esc closes it, as it does
+    // unpinned (close()). Not while it pastes into a field of Win顺's own.
     Q_PROPERTY(bool pinned READ pinned WRITE setPinned NOTIFY pinnedChanged FINAL)
     // The preview beside the list (Alt+P, →): as it was left, next time too
     // when previewRestore is on (Settings::clipboardPreviewRestore).
@@ -443,7 +444,8 @@ public:
     void removeListed();
     Q_INVOKABLE void cycleCategory(int delta);
     Q_INVOKABLE void cycleSeparator();
-    Q_INVOKABLE void dismiss(); // Esc, Win+V again: back to the field it came from, or closed (pinned: the keys given back)
+    Q_INVOKABLE void close(); // Esc, Alt+F4: back to the field it came from, or closed, pinned or not
+    void dismiss(); // Win+V again: as close(), but pinned it stays up and only gives the keys back
     Q_INVOKABLE void wantKeys() { emit keysWanted(); } // the search field clicked: acquire or refresh routing
     // The search field clicked while the keys come from the program in front:
     // typed in from here on, so the window takes the focus after all. Routed
@@ -500,7 +502,7 @@ signals:
     void windowHeightChanged();
     void pinnedFirstChanged();
     void keysWanted(); // a search-field click: acquire or refresh routing (App)
-    void keysReleased(); // pinned, Esc (or the hotkey again): the keys and the focus back to the program (App)
+    void keysReleased(); // pinned, the hotkey again: the keys and the focus back to the program (App)
     // The window takes the focus after all (App), from the program that kept
     // it: before handing over to another program (a link opened), which may
     // come to the front only from the one in front.

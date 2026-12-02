@@ -2139,6 +2139,12 @@ void Clipboard::removeListed()
     flash(tr("已删除 %Ln 条，按 Ctrl+Z 撤销", nullptr, static_cast<int>(ids.size())));
 }
 
+void Clipboard::close()
+{
+    setPinned(false); // closing is not what a pin holds off: that is a paste, a click elsewhere
+    dismiss();
+}
+
 void Clipboard::dismiss()
 {
     if (m_pinned) { // it stays up

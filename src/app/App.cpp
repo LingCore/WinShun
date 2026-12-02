@@ -7666,8 +7666,7 @@ void App::routedKey(const KeyRouter::Key& key)
         return;
     }
     if (key.press && key.vk == VK_F4 && key.modifiers.testFlag(Qt::AltModifier)) {
-        m_clipboard->setPinned(false); // closed, pinned or not
-        m_clipboard->dismiss(); // closes it, not the program behind
+        m_clipboard->close(); // pinned or not; it closes, not the program behind
         return;
     }
     if (m_clipDisplay && m_clipDisplay->active()) {
@@ -8030,7 +8029,7 @@ void App::clipboardHoldNote(hotkeysteps::Note note, std::uint64_t at)
         return;
     case Outcome::Close: // nothing was waiting to be pasted: Esc as ever
         endClipboardHold("escape");
-        m_clipboard->dismiss();
+        m_clipboard->close();
         return;
     case Outcome::End:
         endClipboardHold(note == hotkeysteps::Note::Other ? "other-key"

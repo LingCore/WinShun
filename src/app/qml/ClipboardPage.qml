@@ -764,7 +764,7 @@ Item {
             else if (selectedCount > 0)
                 clipboard.clearSelection()
             else
-                clipboard.dismiss()
+                clipboard.close()
             break
         case Qt.Key_Tab: clipboard.cycleCategory(1); break
         case Qt.Key_Backtab: clipboard.cycleCategory(-1); break

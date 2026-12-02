@@ -349,6 +349,12 @@ add_test(NAME tst_clipboardholdpick COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-hold-pick" --clipboard-hold-pick --renderer d3d11)
 set_tests_properties(tst_clipboardholdpick PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# A pinned clipboard (Ctrl+T, 打开时钉住) closes on Esc; its hotkey again only
+# gives the keys back.
+add_test(NAME tst_clipboardpinnedesc COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-pinned-esc" --clipboard-pinned-esc --renderer d3d11)
+set_tests_properties(tst_clipboardpinnedesc PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # Screen readers: clipboard and launcher rows carry a name, a folder or source,
 # and a press action; the row the keyboard comes to is said aloud.
 add_test(NAME tst_listrownames COMMAND $<TARGET_FILE:WinShun>

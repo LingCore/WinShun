@@ -1246,6 +1246,146 @@ bool checkFieldFocus(App&, const QStringList&, const QDir& output)
     return finish();
 }
 
+// --probe-runtime <folder> --pinned-esc-check
+// The production App beside the Win顺 that runs, 打开时钉住 on in its profile,
+// its clipboard's hotkey Ctrl+Alt+Shift+F21 and two entries in its history
+// (seedFieldFocus). A text box of another process is brought to the front and
+// the chord pressed for real: the clipboard opens over it pinned, without the
+// focus, its keys routed. Esc, pressed for real, closes it. Opened again, the
+// chord once more only gives the keys back (it stays up, pinned), a third
+// time takes them again, and Esc closes it then too. The box keeps the front
+// throughout; every key is sent only while it has it. Nothing is pasted.
+// Into pinned-esc.json.
+bool checkPinnedEscLive(App&, const QStringList&, const QDir& output)
+{
+    QJsonObject report;
+    bool ok = true;
+    const auto check = [&](bool condition, const char* what) {
+        if (!condition) {
+            ok = false;
+            std::fprintf(stderr, "pinned Esc: FAILED: %s\n", what);
+        }
+    };
+    const auto finish = [&] {
+        report.insert(u"passed"_s, ok);
+        QFile file(output.filePath(u"pinned-esc.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;
+        std::fprintf(stderr, "pinned Esc: %s\n", ok ? "passed" : "FAILED");
+        return ok && saved;
+    };
+    const auto waitFor = [](const auto& done, int ms) {
+        QElapsedTimer limit;
+        limit.start();
+        while (!done() && limit.elapsed() < ms)
+            pump(50);
+        return done();
+    };
+    pump(1500); // started, its hotkeys registered
+    const bool ours = chordOurs(kActivationKey);
+    report.insert(u"hotkey_registered"_s, ours);
+    check(ours, "the clipboard's hotkey is not registered");
+    if (!ok)
+        return finish();
+
+    const QString scriptPath = output.filePath(u"target.ps1"_s);
+    {
+        QFile script(scriptPath);
+        check(script.open(QIODevice::WriteOnly) && script.write(kTargetScript) > 0, "the target's script not written");
+    }
+    const auto scriptGone = qScopeGuard([&] { QFile::remove(scriptPath); });
+    qint64 pid = 0;
+    const bool started = ok && QProcess::startDetached(u"powershell.exe"_s,
+        {u"-NoProfile"_s, u"-STA"_s, u"-ExecutionPolicy"_s, u"Bypass"_s, u"-File"_s, QDir::toNativeSeparators(scriptPath),
+            QDir::toNativeSeparators(output.filePath(u"target.json"_s))}, {}, &pid);
+    check(started, "the target did not start");
+    const auto targetGone = qScopeGuard([&] {
+        if (pid <= 0)
+            return;
+        if (const HANDLE process = ::OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
+            ::TerminateProcess(process, 0);
+            ::CloseHandle(process);
+        }
+    });
+    HWND target = nullptr;
+    QElapsedTimer limit;
+    limit.start();
+    while (started && !(target = findTarget(pid)) && limit.elapsed() < 20'000)
+        pump(100);
+    check(target, "the target's window never came");
+    if (!ok)
+        return finish();
+
+    waitForQuietInput();
+    bringToFront(target);
+    pump(600);
+    QQuickWindow* window = nullptr;
+    Clipboard* clipboard = nullptr;
+    const auto shown = [&] {
+        for (QWindow* candidate : QGuiApplication::topLevelWindows()) {
+            if (candidate->isVisible() && QByteArray(candidate->metaObject()->className()).startsWith("ClipboardWindow_"))
+                window = qobject_cast<QQuickWindow*>(candidate);
+        }
+        clipboard = window ? qobject_cast<Clipboard*>(window->property("clipboard").value<QObject*>()) : nullptr;
+        return window && window->isVisible() && clipboard;
+    };
+    // A key only while the box is in front: it goes to nothing else.
+    const auto press = [&](const auto& send, const char* what) {
+        check(inFront(target), what);
+        if (ok)
+            send();
+        return ok;
+    };
+    const auto chord = [&] { return press([] { pressChord(kActivationKey); }, "the target lost the front (no chord sent)"); };
+    const auto escape = [&] { return press([] { pressKey(VK_ESCAPE); }, "the target lost the front (no Esc sent)"); };
+    const auto gone = [&] { return !window->isVisible(); };
+
+    // Opened pinned: Esc closes it.
+    if (chord()) {
+        check(waitFor(shown, 4000), "the clipboard's window did not open");
+        pump(900); // there to be seen
+    }
+    if (ok) {
+        report.insert(u"opened_pinned"_s, clipboard->pinned());
+        report.insert(u"opened_keys_routed"_s, clipboard->keysRouted());
+        check(clipboard->pinned() && clipboard->keysRouted() && inFront(target),
+            "the clipboard did not open pinned over the target with its keys routed");
+        window->grabWindow().save(output.filePath(u"pinned-open.png"_s));
+    }
+    if (ok && escape()) {
+        const bool closed = waitFor(gone, 3000);
+        report.insert(u"escape_closed"_s, closed);
+        check(closed, "Esc did not close the clipboard opened pinned");
+        check(inFront(target), "the target is not in front after Esc");
+        pump(400);
+    }
+
+    // Opened again: the chord gives the keys back and takes them again; Esc then closes it.
+    if (ok && chord()) {
+        check(waitFor([&] { return shown() && clipboard->keysRouted(); }, 4000), "the clipboard did not open a second time");
+        pump(900);
+    }
+    if (ok && chord()) {
+        const bool released = waitFor([&] { return !clipboard->keysRouted(); }, 3000);
+        report.insert(u"chord_again_released"_s, released);
+        check(released && window->isVisible() && clipboard->pinned(),
+            "the chord again did not just give the keys back (it stays up, pinned)");
+    }
+    if (ok && chord()) {
+        const bool taken = waitFor([&] { return clipboard->keysRouted(); }, 3000);
+        report.insert(u"chord_third_engaged"_s, taken);
+        check(taken && window->isVisible(), "the chord a third time did not take the keys again");
+    }
+    if (ok && escape()) {
+        const bool closed = waitFor(gone, 3000);
+        report.insert(u"escape_closed_after_release"_s, closed);
+        check(closed, "Esc did not close the clipboard after its keys were given back and taken again");
+        check(inFront(target), "the target is not in front at the end");
+    }
+    if (window && window->isVisible() && clipboard)
+        clipboard->close(); // failed on the way: not left up
+    return finish();
+}
+
 // --probe-runtime <folder> --full-screen-game-check <window> (WINSHUN_TEST_NO_CLIP_HISTORY set)
 // The production App beside the Win顺 that runs, its clipboard's hotkey
 // Ctrl+Alt+Shift+F21 and two entries in its history (seedFieldFocus).

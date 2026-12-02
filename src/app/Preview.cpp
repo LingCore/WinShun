@@ -13580,6 +13580,79 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     return ok;
 }
 
+// --clipboard-pinned-esc: a pinned clipboard (Ctrl+T, or 打开时钉住) closes on
+// Esc as an unpinned one does, after Esc has first dropped the picked rows;
+// its hotkey pressed again (Clipboard::dismiss) only gives the keys back and
+// leaves it up, pinned. A temporary history; nothing is pasted.
+bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard pinned Esc regression: %s", reason);
+    };
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!store.open(now)) { check(false, "temporary history could not open"); return false; }
+    for (int i = 2; i >= 0; --i)
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第 %1 条"_s.arg(i + 1), .source = u"记事本"_s}, now - 1000 * i);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard pinned Esc regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    if (!page) { check(false, "production clipboard page missing"); return false; }
+
+    int closed = 0;
+    int released = 0;
+    QObject::connect(&clipboard, &Clipboard::dismissRequested, &clipboard, [&closed] { ++closed; });
+    QObject::connect(&clipboard, &Clipboard::keysReleased, &clipboard, [&released] { ++released; });
+    const auto escape = [&] {
+        QMetaObject::invokeMethod(page, "focusSearch"); // the keys go to the search field, as the window's do
+        QKeyEvent down(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        settle(window);
+    };
+
+    // Pinned, its hotkey again: the keys back to the program, the window stays.
+    clipboard.setPinned(true);
+    clipboard.dismiss();
+    check(released == 1 && closed == 0 && clipboard.pinned(), "pinned, the hotkey again did not just give the keys back");
+
+    // Pinned, rows picked: Esc drops the picks first, then closes.
+    clipboard.toggleSelected(0);
+    clipboard.toggleSelected(1);
+    settle(window);
+    escape();
+    check(clipboard.items()->selectedCount() == 0 && closed == 0 && clipboard.pinned(), "pinned, Esc did not drop the picked rows first");
+    escape();
+    check(closed == 1 && released == 1 && !clipboard.pinned(), "pinned, Esc did not close the clipboard");
+
+    // Not pinned: as ever.
+    escape();
+    check(closed == 2 && released == 1, "not pinned, Esc did not close the clipboard");
+
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard pinned Esc: Esc closes it pinned or not, after dropping picked rows; the hotkey again only gives the keys back"_s);
+    return ok;
+}
+
 // --list-row-names: what a screen reader (UI Automation, through
 // QAccessible) is told of the clipboard's rows and the launcher's results.
 // Each row a list item named by its words, plain (a clipboard entry's note
@@ -18240,6 +18313,8 @@ int runResults(const QStringList& args)
         return checkClipboardPastePlain(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-hold-pick"_s))
         return checkClipboardHoldPick(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-pinned-esc"_s))
+        return checkClipboardPinnedEsc(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--list-row-names"_s))
         return checkListRowNames(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-entry-hotkey"_s))
@@ -22035,7 +22110,9 @@ int runRuntime(const QStringList& args)
     }
     const bool activationPaste = args.contains(u"--activation-paste-check"_s);
     const bool gameCheck = args.contains(u"--full-screen-game-check"_s); // GitHub #452
-    const bool fieldFocus = gameCheck || args.contains(u"--field-focus-check"_s);
+    const bool pinnedEsc = args.contains(u"--pinned-esc-check"_s); // 打开时钉住: Esc closes it
+    const bool fieldFocus = gameCheck || pinnedEsc || args.contains(u"--field-focus-check"_s);
+    settings.clipboardKeepPinned = pinnedEsc;
     if (activationPaste || fieldFocus) { // GitHub #432: the clipboard's own chord, nobody else's
         if (!activationPasteChordFree()) {
             qWarning("activation paste: %s is someone else's already", qPrintable(QString(kActivationPasteProbeChord)));
@@ -22184,7 +22261,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
                     || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
                     || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
-                    || args.contains(u"--full-screen-game-check"_s)
+                    || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
                     || args.contains(u"--pinned-stacking-check"_s))
@@ -22266,6 +22343,8 @@ int runRuntime(const QStringList& args)
             return checkFullScreenGame(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--field-focus-check"_s))
             return checkFieldFocus(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--pinned-esc-check"_s))
+            return checkPinnedEscLive(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--entry-hotkey-check"_s))
             return checkEntryHotkey(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--command-hotkey-check"_s))
