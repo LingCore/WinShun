@@ -167,10 +167,14 @@ QPointF CaptureScreen::placeToolbar(const QRect& selection, qreal width, qreal h
     return toLogical(capture::placeToolbar(selection, toPhysical(width, height), bounds(), gap).topLeft);
 }
 
-QPointF CaptureScreen::placeSizeLabel(const QRect& selection, qreal width, qreal height) const
+QPointF CaptureScreen::placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid) const
 {
     const int gap = static_cast<int>(std::lround(6 * m_dpr));
-    return toLogical(capture::placeSizeLabel(selection, toPhysical(width, height), bounds(), gap));
+    // The window's logical px to the monitor's physical ones, as the selection is.
+    const QRect taken = avoid.isEmpty()
+        ? QRect()
+        : QRectF(avoid.x() / m_scaleX, avoid.y() / m_scaleY, avoid.width() / m_scaleX, avoid.height() / m_scaleY).toAlignedRect();
+    return toLogical(capture::placeSizeLabel(selection, toPhysical(width, height), bounds(), gap, taken));
 }
 
 QPointF CaptureScreen::placeMagnifier(const QPoint& cursor, qreal width, qreal height) const

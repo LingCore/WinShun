@@ -1945,6 +1945,60 @@ private slots:
         QVERIFY(pulseWindows(R"({"version":8})").isEmpty());
     }
 
+    // Arke's answer to "state" (GitHub #542), as its docs/integration.md gives it.
+    void arkeState()
+    {
+        using pathtext::arkeWindows;
+        const QByteArray reply = R"({"v":1,"windows":[
+            {"hwnd":"0x1A2B3C","active":true,"future":7,"tabs":[
+                {"active":false,"panes":[{"active":true,"location":{"kind":"folder","path":"D:\\Behind"}}]},
+                {"active":true,"panes":[
+                    {"active":false,"location":{"kind":"folder","path":"E:\\Backup\\"},"selection":[]},
+                    {"active":true,"location":{"kind":"folder","path":"D:\\Work\\文档"}}]},
+                {"active":false,"panes":[{"active":true,"location":{"kind":"home"}},
+                    {"active":false,"location":{"kind":"search","query":"x","path":"D:\\Work"}},
+                    {"active":false,"location":{"kind":"remote","url":"sftp:host"}},
+                    {"active":false,"location":{"kind":"folder","path":"\\\\nas\\share"}}]}]},
+            {"hwnd":"0xFFFFFFFF80001234","active":false,"tabs":[
+                {"active":true,"panes":[{"active":true,"location":{"kind":"recycle_bin"}},
+                    {"active":false,"location":{"kind":"folder","path":"C:"}}]}]}]})";
+        const QList<pathtext::ArkeWindow> windows = arkeWindows(reply);
+        QCOMPARE(windows.size(), 2);
+        QCOMPARE(windows[0].window, quintptr(0x1A2B3C));
+        QCOMPARE(windows[0].folders.size(), 4);
+        QCOMPARE(windows[0].folders[0].path, u"D:\\Work\\文档"_s);
+        QCOMPARE(windows[0].folders[0].state, 1);
+        QCOMPARE(windows[0].folders[1].path, u"E:\\Backup"_s);
+        QCOMPARE(windows[0].folders[1].state, 2);
+        QCOMPARE(windows[0].folders[2].path, u"D:\\Behind"_s);
+        QCOMPARE(windows[0].folders[2].state, 0);
+        QCOMPARE(windows[0].folders[3].path, u"\\\\nas\\share"_s);
+        // The active pane shows no folder: nothing in front, the other pane as it is.
+        QCOMPARE(windows[1].window, quintptr(0xFFFFFFFF80001234ull));
+        QCOMPARE(windows[1].folders.size(), 1);
+        QCOMPARE(windows[1].folders[0].path, u"C:\\"_s);
+        QCOMPARE(windows[1].folders[0].state, 2);
+        QVERIFY(arkeWindows(R"({"v":1,"windows":[]})").isEmpty());
+        QVERIFY(arkeWindows(R"({"v":1,"error":{"code":"bad_request","message":"x"}})").isEmpty());
+        QVERIFY(arkeWindows("not json").isEmpty());
+        QVERIFY(arkeWindows({}).isEmpty());
+
+        QCOMPARE(pathtext::arkeStateRequest(), QByteArray(R"({"v":1,"cmd":"state","selection":false})"));
+        const QJsonObject open = QJsonDocument::fromJson(
+            pathtext::arkeOpenRequest(u"D:\\A \"b\"\\文档"_s, true, {u"报告.docx"_s, u"a b.txt"_s})).object();
+        QCOMPARE(open.value(u"v").toInt(), 1);
+        QCOMPARE(open.value(u"cmd").toString(), u"open"_s);
+        QCOMPARE(open.value(u"path").toString(), u"D:\\A \"b\"\\文档"_s);
+        QCOMPARE(open.value(u"new_tab").toBool(), true);
+        QCOMPARE(open.value(u"select").toArray().toVariantList(), QVariantList({u"报告.docx"_s, u"a b.txt"_s}));
+        const QJsonObject here = QJsonDocument::fromJson(pathtext::arkeOpenRequest(u"C:\\"_s, false)).object();
+        QCOMPARE(here.value(u"new_tab").toBool(true), false);
+        QVERIFY(!here.contains(u"select"));
+        QVERIFY(pathtext::arkeAccepted(R"({"v":1,"ok":true})"));
+        QVERIFY(!pathtext::arkeAccepted(R"({"v":1,"error":{"code":"not_found","message":"x"}})"));
+        QVERIFY(!pathtext::arkeAccepted({}));
+    }
+
     // A command of the user's own for another file manager, with {path}.
     void customFileManagerCommand()
     {

@@ -84,6 +84,7 @@
 | **XYplorer** | 串行 `WM_COPYDATA` 发 `::` 脚本收全标签；无应答回退地址栏 `Edit`（含常见特殊目录名），提权/隐藏地址栏回退窗口标题 | `seltab` / `selectitems` / `focus 'XY'` | 匹配 `XYplorer*.exe`（含 Free/64 位/便携，排除 `XYcopy.exe`）；管理员主程序需 `ChangeWindowMessageFilterEx` |
 | **Pulse** | `FILE_SHARE_DELETE` 读 `session.json` 按位置匹配 | `pulse.exe <路径>` | 会话文件每 ~3 s 刷盘 |
 | **OneCommander** | `ComWorker` UIA 读 `CurrentPathGet` + `Tabs*.json` | `-o <路径> -newtab` / UIA `CurrentPathSet` | 不碰剪贴板与焦点 |
+| **Arke** | 向 `ArkeWindow` 发 `WM_COPYDATA`（`dwData` = `"ARKE"`，UTF-8 JSON `state`，`selection:false`），同步回到我们的消息窗口；一次应答含全部窗口、标签与分栏 | 同一接口的 `open`（`new_tab`、`select`）；没有窗口时 `arke.exe <路径>` | 需 Arke 0.11+；只取 `kind` 为 `folder` 的分栏；便携版按运行过的位置记住；Arke 以管理员运行而 Win顺 不是时系统拒发 |
 
 ## 5. 资源管理器与任务栏集成
 

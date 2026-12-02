@@ -12,7 +12,7 @@
 #include <vector>
 
 // The file managers Win顺 works with: File Explorer, Total Commander,
-// Directory Opus, XYplorer, Pulse, OneCommander and Tessoa. They are asked which
+// Directory Opus, XYplorer, Pulse, OneCommander, Arke and Tessoa. They are asked which
 // folders their windows show (for Open and Save dialogs: Ctrl+G, the bar
 // beside them, going there by themselves), and told to open a folder or to
 // show where an item is (Settings::fileManager, through shell::open and shell::reveal).
@@ -32,6 +32,9 @@
 // selection and current path identify that saved window unambiguously.
 // Tessoa's read-only v1 pipe reports the active location of the exact window;
 // it is queried live, with no cached path for virtual pages or unavailable peers.
+// Arke (GitHub #542) answers JSON requests by WM_COPYDATA, as XYplorer does,
+// to a window of ours: what all its windows show, and showing a folder in
+// one of them with items selected (its docs/integration.md, version 1).
 namespace ws::filemanager {
 
 enum class Kind {
@@ -43,6 +46,7 @@ enum class Kind {
     OneCommander,
     Custom,
     Tessoa, // current-folder queries only; no default-open setting
+    Arke,
 };
 
 // The names Settings::fileManager knows them by.
@@ -53,6 +57,7 @@ inline constexpr std::pair<Kind, const char*> kSettingNames[] {
     {Kind::XYplorer, "xyplorer"},
     {Kind::Pulse, "pulse"},
     {Kind::OneCommander, "onecommander"},
+    {Kind::Arke, "arke"},
     {Kind::Custom, "custom"},
 };
 
@@ -135,7 +140,7 @@ bool goTo(HWND tab, const std::wstring& folder);
 bool goToKeepingFocus(HWND tab, const std::wstring& folder, const std::wstring& select = {});
 
 // The program that takes the commands: TOTALCMD64.EXE (TOTALCMD.EXE),
-// dopusrt.exe, XYplorer.exe, pulse.exe, OneCommander.exe, the custom open
+// dopusrt.exe, XYplorer.exe, pulse.exe, OneCommander.exe, arke.exe, the custom open
 // command's; empty when it is not installed. A running copy (including a
 // portable one) is preferred to the installed copy. Explorer: always empty.
 std::wstring program(Kind kind);
@@ -154,7 +159,7 @@ bool goToInOpus(const std::wstring& folder);
 // The folder shown in front in `window`, one of theirs (kindOf): the tab on
 // top in File Explorer and Directory Opus, the panel with the focus in Total
 // Commander, the tab with the focus in XYplorer, the pane with the focus in
-// the tab on top in Pulse or OneCommander. Empty for a virtual location
+// the tab on top in Pulse, OneCommander or Arke. Empty for a virtual location
 // (Home, This PC, an archive), or another program's window. Needs COM, asks the
 // programs: not on the GUI thread. For the folder menu's hotkey (GitHub #25).
 std::wstring frontFolder(HWND window);
@@ -162,7 +167,7 @@ std::wstring frontFolder(HWND window);
 // looks: Directory Opus's tab in front (goToInOpus), Total Commander's
 // panel with the focus (its current tab), XYplorer's and Pulse's tab
 // showing it already or a new one (openFolder; Pulse may take a new window
-// for it), OneCommander's current pane. Not for Explorer (goTo takes its tab)
+// for it), OneCommander's and Arke's current pane. Not for Explorer (goTo takes its tab)
 // or Custom (openFolder).
 // False when it is not installed.
 bool goToInFront(Kind kind, const std::wstring& folder);

@@ -73,6 +73,8 @@ QString managerName(filemanager::Kind kind)
         return u"OneCommander"_s;
     case filemanager::Kind::Tessoa:
         return u"Tessoa"_s;
+    case filemanager::Kind::Arke:
+        return u"Arke"_s;
     case filemanager::Kind::Custom: // cannot be asked: never among them
     case filemanager::Kind::Explorer:
         break;

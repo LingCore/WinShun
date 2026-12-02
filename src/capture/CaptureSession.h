@@ -120,7 +120,8 @@ public:
     // magnifier, placed by Geometry.h from sizes QML measured (logical),
     // returned in logical units.
     Q_INVOKABLE QPointF placeToolbar(const QRect& selection, qreal width, qreal height) const;
-    Q_INVOKABLE QPointF placeSizeLabel(const QRect& selection, qreal width, qreal height) const;
+    // `avoid`: what the label keeps clear of (the toolbar), logical px in the window; empty: nothing.
+    Q_INVOKABLE QPointF placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid = {}) const;
     Q_INVOKABLE QPointF placeMagnifier(const QPoint& cursor, qreal width, qreal height) const;
 
 signals:

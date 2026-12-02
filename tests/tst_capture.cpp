@@ -388,7 +388,22 @@ private slots:
     {
         const QRect screen(0, 0, 1000, 800);
         QCOMPARE(placeSizeLabel(QRect(100, 100, 50, 50), QSize(80, 20), screen, 6), QPoint(100, 74));
-        QCOMPARE(placeSizeLabel(QRect(100, 0, 50, 50), QSize(80, 20), screen, 6), QPoint(100, 6)); // no room above
+        // GitHub #540: no room above (a title bar at the screen's top): under the
+        // selection, never over what is picked.
+        QCOMPARE(placeSizeLabel(QRect(100, 0, 50, 50), QSize(80, 20), screen, 6), QPoint(100, 56));
+        // The toolbar is under it there: beside it, on the left, level with its top.
+        const QRect toolbar(0, 58, 400, 40);
+        QCOMPARE(placeSizeLabel(QRect(100, 0, 50, 50), QSize(80, 20), screen, 6, toolbar), QPoint(14, 0));
+        // No room on the left either: on the right.
+        QCOMPARE(placeSizeLabel(QRect(40, 0, 50, 50), QSize(80, 20), screen, 6, toolbar), QPoint(96, 0));
+        // The toolbar over a selection at the screen's bottom takes the place above: beside it.
+        QCOMPARE(placeSizeLabel(QRect(100, 700, 300, 100), QSize(80, 20), screen, 6, QRect(0, 652, 400, 40)), QPoint(14, 700));
+        // A strip from top to bottom: beside it; from side to side: under it.
+        QCOMPARE(placeSizeLabel(QRect(300, 0, 200, 800), QSize(80, 20), screen, 6), QPoint(214, 0));
+        QCOMPARE(placeSizeLabel(QRect(0, 0, 1000, 300), QSize(80, 20), screen, 6), QPoint(0, 306));
+        // The whole screen: nowhere outside, so inside its top; and always on the screen.
+        QCOMPARE(placeSizeLabel(screen, QSize(80, 20), screen, 6), QPoint(0, 6));
+        QCOMPARE(placeSizeLabel(QRect(960, 100, 40, 50), QSize(80, 20), screen, 6), QPoint(920, 74));
         QCOMPARE(placeMagnifier({100, 100}, QSize(150, 200), screen, 20), QPoint(121, 121));
         QCOMPARE(placeMagnifier({990, 790}, QSize(150, 200), screen, 20), QPoint(820, 570)); // flipped
     }
