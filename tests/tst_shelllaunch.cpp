@@ -1,4 +1,5 @@
 #include "CommandLaunch.h"
+#include "platform/ComCallLimit.h"
 #include "platform/Integrity.h"
 #include "platform/FileManagers.h"
 #include "platform/OneCommanderTabs.h"
@@ -32,6 +33,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <memory>
+#include <thread>
 #include <future>
 #include <vector>
 
@@ -286,6 +288,107 @@ class TestShellLaunch : public QObject {
     }
 
 private slots:
+    // A call into a COM object whose thread has stopped answering (as a File
+    // Explorer window that is busy) waits for as long as that takes: with a
+    // limit it comes back failed soon after the limit, from a worker's
+    // single-threaded apartment and from the multithreaded one.
+    void comCallLimit_data()
+    {
+        QTest::addColumn<bool>("singleThreaded");
+        QTest::newRow("single-threaded apartment") << true;
+        QTest::newRow("multithreaded apartment") << false;
+    }
+
+    void comCallLimit()
+    {
+        QFETCH(bool, singleThreaded);
+        struct Object : IPersist {
+            std::atomic<ULONG> references {1};
+            HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override
+            {
+                if (iid != IID_IUnknown && iid != IID_IPersist) {
+                    *out = nullptr;
+                    return E_NOINTERFACE;
+                }
+                *out = static_cast<IPersist*>(this);
+                AddRef();
+                return S_OK;
+            }
+            ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+            ULONG STDMETHODCALLTYPE Release() override { return --references; }
+            HRESULT STDMETHODCALLTYPE GetClassID(CLSID* id) override
+            {
+                *id = CLSID_NULL;
+                return S_OK;
+            }
+        };
+        // The object's thread: answers, then stops answering until let go, then answers again.
+        std::promise<IStream*> marshaled;
+        std::atomic<bool> stop {false}, hung {false}, done {false};
+        const HANDLE letGo = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        std::thread server([&] {
+            if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+                marshaled.set_value(nullptr);
+                return;
+            }
+            Object object;
+            IStream* stream = nullptr;
+            ::CoMarshalInterThreadInterfaceInStream(IID_IPersist, &object, &stream);
+            marshaled.set_value(stream);
+            const auto answer = [&](const std::atomic<bool>& until) {
+                while (!until.load()) {
+                    MSG message;
+                    while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                        ::DispatchMessageW(&message);
+                    ::Sleep(2);
+                }
+            };
+            answer(stop);
+            hung = true;
+            ::WaitForSingleObject(letGo, 20'000); // no messages taken: no call answered
+            answer(done);
+            ::CoDisconnectObject(&object, 0);
+            ::CoUninitialize();
+        });
+        HRESULT before = E_FAIL, limited = S_OK;
+        qint64 took = -1;
+        bool passed = false;
+        std::thread client([&] {
+            IStream* stream = marshaled.get_future().get();
+            if (!stream || FAILED(::CoInitializeEx(nullptr, singleThreaded ? COINIT_APARTMENTTHREADED : COINIT_MULTITHREADED)))
+                return;
+            IPersist* object = nullptr;
+            if (SUCCEEDED(::CoGetInterfaceAndReleaseStream(stream, IID_PPV_ARGS(&object))) && object) {
+                CLSID id {};
+                before = object->GetClassID(&id);
+                stop = true;
+                while (!hung.load())
+                    ::Sleep(2);
+                QElapsedTimer timer;
+                timer.start();
+                {
+                    const ws::ComCallLimit limit(std::chrono::milliseconds(300));
+                    limited = object->GetClassID(&id);
+                    took = timer.elapsed();
+                    passed = limit.passed();
+                }
+                ::SetEvent(letGo);
+                object->Release(); // answered again by now
+            }
+            ::CoUninitialize();
+        });
+        client.join();
+        ::SetEvent(letGo);
+        done = true;
+        server.join();
+        ::CloseHandle(letGo);
+        QCOMPARE(before, S_OK);
+        QVERIFY2(FAILED(limited), "the call was answered by a thread that takes no messages");
+        qInfo("given up after %lld ms with 0x%08lx", took, static_cast<unsigned long>(limited));
+        QVERIFY(passed);
+        QVERIFY2(took >= 250 && took < 5000, qPrintable(u"%1 ms"_s.arg(took)));
+    }
+
     // A File Explorer window the shell's list of windows does not tell of
     // (a Windows 10 user's diagnostics: Ctrl+G and the return from Explorer
     // did nothing, and no move was ever tried): its folder is read from its

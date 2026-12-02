@@ -1,6 +1,7 @@
 #include "FileManagers.h"
 #include "SearchTyping.h"
 
+#include "ComCallLimit.h"
 #include "DiagnosticLog.h"
 #include "FolderViewHit.h"
 #include "IniStore.h"
@@ -1042,22 +1043,35 @@ struct ExplorerTab {
 struct ShellListing {
     HRESULT result = S_OK;
     long items = 0;
+    bool gaveUp = false; // a window took longer than kShellListLimit to answer
 };
+
+// How long the shell's list and the windows in it may take to answer, all
+// together (they answer in a few milliseconds). A window that is busy never
+// does; the rest is then left unasked (ComCallLimit: each further call would
+// cost a second), and openFolders() reads the address bars instead.
+constexpr auto kShellListLimit = std::chrono::milliseconds(500);
 
 // Each tab of each Explorer window that shows a folder on disk.
 std::vector<ExplorerTab> explorerTabs(ShellListing* listing = nullptr)
 {
+    const ComCallLimit limit(kShellListLimit);
     ComPtr<IShellWindows> windows;
     long count = 0;
     HRESULT result = ::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows));
     if (SUCCEEDED(result))
         result = windows->get_Count(&count);
     if (listing)
-        *listing = {result, count};
+        *listing = {result, count, limit.passed()};
     if (FAILED(result))
         return {};
     std::vector<ExplorerTab> tabs;
     for (long i = 0; i < count; ++i) {
+        if (limit.passed()) {
+            if (listing)
+                listing->gaveUp = true;
+            break;
+        }
         VARIANT index {};
         index.vt = VT_I4;
         index.lVal = i;
@@ -1073,6 +1087,8 @@ std::vector<ExplorerTab> explorerTabs(ShellListing* listing = nullptr)
         if (!path.empty())
             tabs.push_back({folderview::frameOf(tab), tab, std::move(path)});
     }
+    if (listing && limit.passed())
+        listing->gaveUp = true; // at the last window
     return tabs;
 }
 
@@ -1409,7 +1425,8 @@ void recordExplorerListing(const ExplorerFrames& frames, const ShellListing& lis
     if (!diagnostics::enabled())
         return;
     const QString result = u"0x%1"_s.arg(static_cast<quint32>(listing.result), 8, 16, QLatin1Char('0'));
-    const QString state = u"%1 %2 %3 %4 %5 %6"_s.arg(frames.shown).arg(frames.hung).arg(result).arg(listing.items).arg(told).arg(byAddress);
+    const QString state = u"%1 %2 %3 %4 %5 %6 %7"_s.arg(frames.shown).arg(frames.hung).arg(result).arg(listing.items).arg(told).arg(byAddress)
+        .arg(listing.gaveUp);
     static QMutex mutex;
     static QString last;
     {
@@ -1420,7 +1437,8 @@ void recordExplorerListing(const ExplorerFrames& frames, const ShellListing& lis
     }
     diagnostics::record(u"explorer-folders"_s,
         {{u"windows"_s, frames.shown}, {u"hung"_s, frames.hung}, {u"shell_result"_s, result},
-            {u"shell_items"_s, static_cast<qint64>(listing.items)}, {u"told"_s, told}, {u"by_address"_s, byAddress}});
+            {u"shell_items"_s, static_cast<qint64>(listing.items)}, {u"gave_up"_s, listing.gaveUp}, {u"told"_s, told},
+            {u"by_address"_s, byAddress}});
 }
 
 } // namespace
@@ -1542,7 +1560,8 @@ std::vector<Folder> openFolders()
     // ones already in it).
     for (const ExplorerTab& tab : search.explorer)
         search.behind.push_back({tab.path, Kind::Explorer});
-    if (frames.shown > 0 && (frames.hung || FAILED(listing.result) || listing.items == 0 || search.byAddress > 0))
+    if (frames.shown > 0
+        && (frames.hung || listing.gaveUp || FAILED(listing.result) || listing.items == 0 || search.byAddress > 0))
         recordExplorerListing(frames, listing, static_cast<qsizetype>(search.explorer.size()), search.byAddress);
     // UI Automation can pump window messages. Ask after the User32
     // enumeration returns, retaining the captured windows' front-to-back order.
