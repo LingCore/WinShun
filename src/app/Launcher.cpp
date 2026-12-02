@@ -43,7 +43,6 @@
 #include "platform/WindowSearch.h"
 
 #include <QCollator>
-#include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -6328,17 +6327,6 @@ void Launcher::handOverPreview()
         else if (leavingDetails)
             m_preview->show(*item);
     }
-}
-
-void Launcher::keyboardMoved()
-{
-    m_pointerAtKeys = QCursor::pos();
-}
-
-QVariant Launcher::pointerIfMoved() const
-{
-    const QPoint now = QCursor::pos();
-    return now == m_pointerAtKeys ? QVariant() : QVariant(QPointF(now));
 }
 
 void Launcher::trigger(int row, int action)

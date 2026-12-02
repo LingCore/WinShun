@@ -711,7 +711,7 @@ Window {
                 window.launcher.clearSelection() // that row alone
                 view.currentIndex = row
                 if (event.modifiers & Qt.ShiftModifier) {
-                    window.launcher.keyboardMoved()
+                    pointerKeys.keysMoved()
                     window.launcher.chooseRow(row)
                     view.positionViewAtIndex(row, ListView.Contain)
                     if (!window.folderMode) // the box typed open in a folder: rows without buttons, only selected
@@ -782,8 +782,10 @@ Window {
              : numberKey === Qt.Key_Alt ? modifiers === Qt.AltModifier && !keypad : false
     }
 
-    // On the selection when there is one, else on the current row.
+    // On the selection when there is one, else on the current row (the
+    // pointer's, takePointerRow).
     function act(action) {
+        takePointerRow(false)
         if (selectedCount > 0)
             window.launcher.triggerSelection(action)
         else if (view.count > 0 && view.currentIndex >= 0)
@@ -824,12 +826,17 @@ Window {
             panelPage.closeColumns() // the panel's columns menu goes with it
     }
 
-    function openKeyboardMenu(repeated) {
+    // `pointerRow`: Ctrl+O's, for the row under the pointer when the mouse
+    // moved last (takePointerRow); Right, an arrow, opens the keyboard's.
+    function openKeyboardMenu(repeated, pointerRow) {
         if (clipboardBelow || homeIndex >= 0 || hintIndex >= 0 || searchBar.composition.length > 0
                 || view.currentIndex < 0 || view.currentIndex >= view.count)
             return false
         if (!repeated) {
-            window.launcher.keyboardMoved()
+            if (pointerRow)
+                takePointerRow(false)
+            else
+                pointerKeys.keysMoved()
             openContextMenu(view.currentIndex)
         }
         return true
@@ -845,6 +852,7 @@ Window {
         if (clipboardBelow || homeIndex >= 0 || hintIndex >= 0 || searchBar.composition.length > 0
                 || view.currentIndex < 0 || view.currentIndex >= view.count)
             return false
+        takePointerRow(false)
         const wantSystem = window.launcher.defaultSystemMenu ? !system : system
         if (wantSystem && openSystemMenu(view.currentIndex, rowPoint(view.currentIndex)))
             return true
@@ -1073,7 +1081,7 @@ Window {
                 next = Math.max(0, at - page)
             }
             if (next >= 0) {
-                window.launcher.keyboardMoved()
+                pointerKeys.keysMoved()
                 selectionMoved()
                 view.currentIndex = next
                 selectionAnchor = -1
@@ -1083,7 +1091,7 @@ Window {
             }
         }
         if (key === Qt.Key_Down || key === Qt.Key_Up || key === Qt.Key_PageDown || key === Qt.Key_PageUp) {
-            window.launcher.keyboardMoved() // Alt+P is for this row now, not the one under a pointer left where it was
+            pointerKeys.keysMoved() // the keys are for this row now, not one under a pointer left where it was
             if (((panel && launcher.gallery) || appsMode) && searchBar.composition.length === 0)
                 galleryNavigation = true
         }
@@ -1181,7 +1189,7 @@ Window {
                 return
             break
         case Qt.Key_O:
-            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat))
+            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat, true))
                 return
             break
         case Qt.Key_Menu: // Shift+Menu: swaps with Menu (system menu by default, or Win顺's when defaultSystemMenu is on)
@@ -1214,6 +1222,7 @@ Window {
         case Qt.Key_F2: // the row's file or folder under another name, in place
             if (ctrl || shift || view.currentIndex < 0)
                 return
+            takePointerRow(false)
             startRename(view.currentIndex)
             break
         case Qt.Key_Delete:
@@ -1247,26 +1256,49 @@ Window {
         event.accepted = true
     }
 
-    // Alt+P: the row under the pointer when the mouse went there after the
-    // keyboard last moved (Launcher.pointerIfMoved), else the keyboard's;
-    // either way it becomes the current row, so the highlight says what is
-    // shown and the arrows go on from it.
+    // The keys for a row (Enter and its kin, Ctrl+C, F2, the menu keys,
+    // Alt+P; not the arrows, which go from the keyboard's row) are for the
+    // row under the pointer when the mouse moved there after the keyboard
+    // last moved, else for the keyboard's: the row the hand is on. Either
+    // way that row becomes the current one first, so the highlight says
+    // which row the key took and the arrows go on from it.
+    PointerAfterKeys {
+        id: pointerKeys
+    }
+    // `single`: a key for one row (the preview), which takes the pointer's
+    // row out of the picked ones; the others stay with the picked rows.
+    function takePointerRow(single) {
+        const pointer = pointerKeys.moved()
+        pointerKeys.keysMoved() // pressed again where it is: the same row
+        if (pointer === undefined || homeIndex >= 0 || hintIndex >= 0 || (selectedCount > 0 && !single))
+            return
+        const row = rowAtGlobal(pointer.x, pointer.y)
+        if (row < 0 || row >= view.count)
+            return
+        if (selectedCount > 0)
+            window.launcher.clearSelection()
+        view.currentIndex = row
+        chooseCurrentRow()
+    }
+    // The row under a point of the screen (logical): a result's, a favorite
+    // tile's, the panel's row or picture; -1 for none.
+    function rowAtGlobal(x, y) {
+        if (tileRows > 0 && favoriteTiles.visible) {
+            const tile = favoriteTiles.indexAtGlobal(x, y)
+            if (tile >= 0)
+                return tile
+        }
+        const p = view.mapFromGlobal(x, y)
+        if (!view.visible || p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height)
+            return -1
+        return view.indexAt(p.x + view.contentX, p.y + view.contentY)
+    }
+
     function togglePreview() {
         if (homeIndex >= 0 || hintIndex >= 0)
             return
         spaceTogglesPreview = true
-        const pointer = window.launcher.pointerIfMoved()
-        if (pointer !== undefined && view.count > 0) {
-            const p = view.mapFromGlobal(pointer.x, pointer.y)
-            if (p.x >= 0 && p.y >= 0 && p.x < view.width && p.y < view.height) {
-                const row = view.indexAt(p.x + view.contentX, p.y + view.contentY)
-                if (row >= 0) {
-                    window.launcher.clearSelection()
-                    view.currentIndex = row
-                }
-            }
-        }
-        window.launcher.keyboardMoved() // pressed again where it is: the same row
+        takePointerRow(true)
         window.launcher.togglePreview(view.currentIndex)
     }
 
@@ -1308,7 +1340,7 @@ Window {
         function onShown() {
             nameTip.dismiss()
             // Still cloaked here (App::showLauncher): nobody sees the jump.
-            window.launcher.keyboardMoved() // the pointer is where it was, wherever the window came up
+            pointerKeys.keysMoved() // the pointer is where it was, wherever the window came up
             window.homeIndex = -1
             window.selectFirst()
             searchBar.focusAndSelect()
@@ -1323,7 +1355,7 @@ Window {
         function onResultsReplaced() {
             window.endRename(false) // another list: the row is not where the box is
             nameTip.dismiss() // another row under the pointer, maybe
-            window.launcher.keyboardMoved() // other rows under a pointer that did not move
+            pointerKeys.keysMoved() // other rows under a pointer that did not move
             window.selectionAnchor = -1
             window.closeContextMenu(true) // a result menu's row now holds another result
             window.selectFirst()
@@ -1343,6 +1375,7 @@ Window {
         }
         function onQueryChanged() {
             window.galleryNavigation = false
+            pointerKeys.keysMoved() // typed: Enter is for the rows it brings, not one under a pointer moved before
             nameTip.dismiss() // typed: the keys go to the field, not handleKey
             boxBar.syncQuery()
             if (window.panelPage)
@@ -1533,7 +1566,7 @@ Window {
         window.launcher.togglePreview(index)
         view.currentIndex = index
         window.launcher.chooseRow(index)
-        window.launcher.keyboardMoved() // the pointer is on this row, as on the keyboard's
+        pointerKeys.keysMoved() // the pointer is on this row, as on the keyboard's
     }
     // An open preview shows the row the mouse rests on for a moment (as the
     // clipboard's, GitHub #47 and #186), the current row stays where it is.
