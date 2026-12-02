@@ -170,6 +170,27 @@ QList<PulseWindow> pulseWindows(const QByteArray& session);
 // own: the folder its panes have in common, or the user's.)
 QString pulseTitle(const QString& name);
 
+// Arke (GitHub #542) answers requests in JSON, by WM_COPYDATA or its command
+// line (its docs/integration.md, version 1: fields are only ever added).
+// The windows of its answer to "state", front to back, each with its handle
+// and its folders: the active pane of the active tab (state 1), that tab's
+// other pane (2), the other tabs' panes (0), as XYplorerTab. Only folders on
+// a drive or share: Home, the Recycle Bin, search results and servers
+// (kinds other than "folder") are left out.
+struct ArkeWindow {
+    quintptr window = 0;
+    QList<XYplorerTab> folders;
+};
+QList<ArkeWindow> arkeWindows(const QByteArray& reply);
+// The request for that: without the selected items, which nothing here
+// needs and Arke would take long to list.
+QByteArray arkeStateRequest();
+// The request that shows `folder` in the window asked, in a new tab or in
+// its active pane, with the items named `select` selected there.
+QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList& select = {});
+// Arke's answer to that says it will ({"v":1,"ok":true}).
+bool arkeAccepted(const QByteArray& reply);
+
 // A command line of the user's own for a file manager Win顺 does not know
 // (Settings::fileManagerOpenCommand, fileManagerRevealCommand), to run for
 // `path`: the program, in quotes when its path has spaces, then its

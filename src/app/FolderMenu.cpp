@@ -187,6 +187,8 @@ std::optional<filemanager::Kind> managerOf(folderview::Surface surface)
         return filemanager::Kind::Pulse;
     case folderview::Surface::OneCommander:
         return filemanager::Kind::OneCommander;
+    case folderview::Surface::Arke:
+        return filemanager::Kind::Arke;
     default:
         return std::nullopt;
     }
@@ -209,6 +211,8 @@ const char* nameOf(folderview::Surface surface)
         return "Pulse";
     case folderview::Surface::OneCommander:
         return "OneCommander";
+    case folderview::Surface::Arke:
+        return "Arke";
     case folderview::Surface::Dialog:
         return "a file dialog";
     case folderview::Surface::Other:
@@ -660,6 +664,8 @@ void FolderMenu::hotkeyPressed()
             hit.surface = folderview::Surface::Pulse;
         else if (manager == filemanager::Kind::OneCommander)
             hit.surface = folderview::Surface::OneCommander;
+        else if (manager == filemanager::Kind::Arke)
+            hit.surface = folderview::Surface::Arke;
         else if (filedialog::kind(root) != filedialog::Kind::None)
             hit.surface = folderview::Surface::Dialog;
         else
@@ -689,6 +695,7 @@ void FolderMenu::hotkeyPressed()
         case folderview::Surface::XYplorer:
         case folderview::Surface::Pulse: // may wait for it to save what it shows (filemanager::openFolders)
         case folderview::Surface::OneCommander:
+        case folderview::Surface::Arke:
             folder = QString::fromStdWString(filemanager::frontFolder(hit.root));
             break;
         case folderview::Surface::Dialog:

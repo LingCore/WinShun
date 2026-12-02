@@ -20,6 +20,7 @@ enum class Surface {
     XYplorer, // its window in front: the tab with the focus
     Pulse, // its window in front: the pane with the focus in the tab on top (GitHub #41)
     OneCommander, // its public CurrentPathGet/CurrentPathSet automation elements
+    Arke, // its window in front: the active pane of the tab on top (GitHub #542)
     Dialog, // an Open or Save dialog in front: chosen, it goes there
     Other, // any other window: chosen, the file manager opens it
 };

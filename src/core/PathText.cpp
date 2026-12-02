@@ -513,6 +513,62 @@ QList<PulseWindow> pulseWindows(const QByteArray& session)
     return windows;
 }
 
+QList<ArkeWindow> arkeWindows(const QByteArray& reply)
+{
+    QList<ArkeWindow> windows;
+    const QJsonArray list = QJsonDocument::fromJson(reply).object().value(u"windows").toArray();
+    for (const QJsonValue& value : list) {
+        const QJsonObject object = value.toObject();
+        ArkeWindow window;
+        window.window = static_cast<quintptr>(object.value(u"hwnd").toString().toULongLong(nullptr, 0)); // "0x1A2B3C"
+        QList<XYplorerTab> behind; // the other tabs'
+        const QJsonArray tabs = object.value(u"tabs").toArray();
+        for (const QJsonValue& tabValue : tabs) {
+            const QJsonObject tab = tabValue.toObject();
+            const bool front = tab.value(u"active").toBool();
+            QList<XYplorerTab> others; // this tab's panes without the focus
+            const QJsonArray panes = tab.value(u"panes").toArray();
+            for (const QJsonValue& paneValue : panes) {
+                const QJsonObject pane = paneValue.toObject();
+                const QJsonObject location = pane.value(u"location").toObject();
+                if (location.value(u"kind").toString() != u"folder")
+                    continue;
+                QString path = normalized(location.value(u"path").toString());
+                if (path.isEmpty())
+                    continue;
+                if (!front)
+                    behind.append({std::move(path), 0});
+                else if (pane.value(u"active").toBool())
+                    window.folders.prepend({std::move(path), 1});
+                else
+                    others.append({std::move(path), 2});
+            }
+            window.folders += others;
+        }
+        window.folders += behind;
+        windows.append(std::move(window));
+    }
+    return windows;
+}
+
+QByteArray arkeStateRequest()
+{
+    return QByteArrayLiteral(R"({"v":1,"cmd":"state","selection":false})");
+}
+
+QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList& select)
+{
+    QJsonObject request {{u"v"_s, 1}, {u"cmd"_s, u"open"_s}, {u"path"_s, folder}, {u"new_tab"_s, newTab}};
+    if (!select.isEmpty())
+        request.insert(u"select"_s, QJsonArray::fromStringList(select));
+    return QJsonDocument(request).toJson(QJsonDocument::Compact);
+}
+
+bool arkeAccepted(const QByteArray& reply)
+{
+    return QJsonDocument::fromJson(reply).object().value(u"ok").toBool();
+}
+
 QString pulseTitle(const QString& name)
 {
     return name + u' ' + QChar(0x2014) + u" Pulse"_s; // an em dash
