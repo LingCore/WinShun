@@ -3,6 +3,7 @@
 #include "PreviewInteractionProbe.h"
 #include "NavigationProbe.h"
 #include "ForegroundMemoryProbe.h"
+#include "MenuFirstFrameProbe.h"
 #include "ForegroundUseProbe.h"
 #include "IdleOpenProbe.h"
 #include "ClipboardAnimationProbe.h"
@@ -17404,6 +17405,8 @@ int runResults(const QStringList& args)
         return checkSearchHeader(&engine, out, SearchHeaderProbe::Folder) ? 0 : 4;
     if (args.contains(u"--search-favorites-menu"_s))
         return checkSearchHeader(&engine, out, SearchHeaderProbe::Favorites) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--menu-first-frame"_s))
+        return checkMenuFirstFrame(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--foreground-memory"_s))
         return checkForegroundMemory(&engine, out, args.contains(u"--require-lazy-panel"_s), args.contains(u"--preload-panel"_s))
             ? std::min(g_warnings, 100) : 4;

@@ -7,7 +7,8 @@
 - **D3D11 + FreeType**：内置阿里巴巴普惠体 3.0 常规字库（`fonts/`，无 hinting）。FreeType 将中文横笔画对齐像素网格，但 Qt 软件渲染器会裁剪 FreeType 溢出笔画，因此 FreeType 必须配 D3D11；省内存模式（`software`）切回 GDI。`Settings::defaultRenderer` 按内存择优（≥8 GB 默认 D3D11）。
 - **字体加载与防退化**：Qt 合成粗体（`Theme.fontStrong` 用 `Font.Bold`，FreeType 不合成 `DemiBold`）；非 ASCII 路径先读入内存再 `addApplicationFontFromData`；界面避免普惠体缺失符号防触发系统字体回退；`main()` 首句调用 `_setmaxstdio(8192)` 防 FreeType 耗尽默认 512 句柄。
 - **主题与圆角/直角**：颜色令牌与 4 套风格（`fluent`/`brand`/`tactile`/`liquid`）见 [colors.md](../colors.md) 与 [themes/README.md](../../src/app/qml/themes/README.md)。`[Appearance] Corners` 仅在 Windows 11 生效（Win10 恒为直角）；`WindowEffects::setWindowCorners()` 加锁枚举全部已登记顶层窗口（含菜单、提示与非 Qt 预览页）统一设 `DONOTROUND` 或恢复原 DWM 偏好；任务栏框经 `Look` 消息同步。
-- **窗口预热（Prewarm）**：启动 1 s（启动器）、1.5 s（剪贴板）、2 s（拖放圆盘）后隐身无焦点绘制首帧并隐藏，消除首次呼出冷延迟。
+- **窗口预热（Prewarm）**：启动 1 s（启动器）、1.5 s（剪贴板）、2 s（拖放圆盘）后隐身无焦点绘制首帧并隐藏，消除首次呼出冷延迟；启动器与剪贴板画完后，各自的行菜单也照此画一帧（`prewarmMenus`）。
+- **弹出窗口画好才现身（`PopupReveal`）**：菜单、名称提示、快捷键浮窗各是独立窗口、各有自己的图形设备，第一帧可能很慢；显示时先隐身，等这次显示的新帧画好再现身（2 s 兜底，慢于 150 ms 记 `popup-slow`）。菜单窗口做出来后随宿主窗口隐藏只关不毁（启动器、剪贴板、对话框栏）。
 - **多语言（i18n）**：源码中文走 `tr()`/`qsTr()`，英文译文在 `src/app/i18n/winshun_en.ts`（`--target update_translations`），切换动态 `QQmlEngine::retranslate()` + C++ `retranslate()` 无需重启。
 
 ## 2. 主搜索框、搜索面板与预览

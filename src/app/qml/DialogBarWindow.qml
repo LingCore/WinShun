@@ -25,7 +25,7 @@ Window {
     readonly property int extraHeight: bar.rows > 0 ? listHeight : asking ? bar.askHeight : 0
     readonly property bool typed: bar.query.trim().length > 0
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
-    readonly property bool menuOpen: contextMenu !== null && contextMenu.visible
+    readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
 
     // Native ownership follows the file dialog, including its Z-order band.
     flags: Qt.Tool | Qt.FramelessWindowHint
@@ -41,12 +41,13 @@ Window {
             barTip.dismiss()
         }
     }
-    // Hidden: also free the menu window until it is needed again.
+    // Hidden: its menu closes, its window kept (made anew, it would draw its
+    // first frame again at the next dialog's right-click, a second or more on
+    // some PCs).
     onVisibleChanged: {
         if (!visible) {
             numberHints.closed()
             closeMenu()
-            menuLoader.active = false
             nameTip.dismiss()
             barTip.dismiss()
         }

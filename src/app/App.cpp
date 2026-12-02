@@ -8391,6 +8391,7 @@ void App::finishClipPrewarm()
         return;
     m_clipWindow->hide();
     win::setCloaked(m_clipWindow, false);
+    QMetaObject::invokeMethod(m_clipWindow, "prewarmMenus"); // as the launcher's (finishPrewarm)
 }
 
 QQuickItem* App::focusedField() const
@@ -8523,6 +8524,9 @@ void App::finishPrewarm()
         return;
     m_window->hide();
     win::setCloaked(m_window, false);
+    // Its row menu is a window of its own, with a first frame of its own to
+    // draw: ahead too, or the first right-click shows it blank meanwhile.
+    QMetaObject::invokeMethod(m_window, "prewarmMenus");
 }
 
 // The launcher lost the front just after it was asked for, and goes: said

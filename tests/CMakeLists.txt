@@ -816,6 +816,25 @@ endforeach()
 set_tests_properties(tst_framereveal_gpu PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
 set_tests_properties(tst_framereveal_software PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
 
+# Menus and tips: shown cloaked until their frame is drawn (never white while
+# a first frame sets up the graphics), and drawn ahead unseen (prewarm).
+qt_add_executable(tst_popupreveal tst_popupreveal.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/PopupReveal.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/FrameReveal.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/WindowEffects.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/Foreground.cpp)
+target_include_directories(tst_popupreveal PRIVATE ${PROJECT_SOURCE_DIR}/src/app ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(tst_popupreveal PRIVATE winshun_options wscore Qt6::Quick Qt6::Test comctl32 gdi32 dwmapi ole32 shell32 user32)
+set_target_properties(tst_popupreveal PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+foreach(renderer IN ITEMS gpu software)
+    add_test(NAME tst_popupreveal_${renderer} COMMAND tst_popupreveal -o -,txt)
+    set_tests_properties(tst_popupreveal_${renderer} PROPERTIES
+        RUN_SERIAL TRUE
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+endforeach()
+set_tests_properties(tst_popupreveal_gpu PROPERTIES ENVIRONMENT "QSG_RHI_BACKEND=d3d11;QT_QUICK_BACKEND=")
+set_tests_properties(tst_popupreveal_software PROPERTIES ENVIRONMENT "QT_QUICK_BACKEND=software")
+
 # A right-click on the top-left pixel of a window without an active focus
 # item (our menus) crashed Qt Quick (QTBUG-146671): the guard drops only that event.
 qt_add_executable(tst_contextmenuguard tst_contextmenuguard.cpp ${PROJECT_SOURCE_DIR}/src/app/ContextMenuGuard.cpp)

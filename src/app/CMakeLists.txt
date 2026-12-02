@@ -90,6 +90,7 @@ qt_add_executable(WinShun WIN32
     PreviewInteractionProbe.cpp PreviewInteractionProbe.h
     NavigationProbe.cpp NavigationProbe.h
     ForegroundMemoryProbe.cpp ForegroundMemoryProbe.h
+    MenuFirstFrameProbe.cpp MenuFirstFrameProbe.h
     ClipScrollBench.cpp ClipScrollBench.h
     ContentPaneProbe.cpp ContentPaneProbe.h
     RecentFolders.cpp RecentFolders.h
@@ -466,6 +467,7 @@ qt_add_qml_module(WinShun
         ClipBackupFiles.cpp ClipBackupFiles.h
         WindowFrame.cpp WindowFrame.h
         WindowPlacer.cpp WindowPlacer.h # moved and sized in one go; resized, off the screen until drawn so (GitHub #414)
+        PopupReveal.cpp PopupReveal.h # menus and tips seen once drawn, drawn ahead (prewarm)
 )
 
 # The UI is written in Chinese; English comes from i18n/winshun_en.ts, built

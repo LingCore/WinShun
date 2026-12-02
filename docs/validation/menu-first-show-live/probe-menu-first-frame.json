@@ -1,0 +1,208 @@
+{
+    "checks": [
+        {
+            "check": "isolated clipboard opens",
+            "passed": true
+        },
+        {
+            "check": "production Main loads: ",
+            "passed": true
+        },
+        {
+            "check": "prewarm: drawn, then hidden again",
+            "passed": true
+        },
+        {
+            "check": "prewarm: not taken for an open menu meanwhile",
+            "passed": true
+        },
+        {
+            "check": "first right-click: the menu draws a frame",
+            "passed": true
+        },
+        {
+            "check": "first right-click: the menu is open",
+            "passed": true
+        },
+        {
+            "check": "second right-click: the menu draws a frame",
+            "passed": true
+        },
+        {
+            "check": "second right-click: the menu is open",
+            "passed": true
+        },
+        {
+            "check": "first right-click after the launcher was shown again: the menu draws a frame",
+            "passed": true
+        },
+        {
+            "check": "first right-click after the launcher was shown again: the menu is open",
+            "passed": true
+        },
+        {
+            "check": "second right-click after that: the menu draws a frame",
+            "passed": true
+        },
+        {
+            "check": "second right-click after that: the menu is open",
+            "passed": true
+        },
+        {
+            "check": "a second right-click reuses the drawn menu",
+            "passed": true
+        },
+        {
+            "check": "the first right-click after showing the launcher again reuses the drawn menu",
+            "passed": true
+        },
+        {
+            "check": "the second right-click after that reuses the drawn menu",
+            "passed": true
+        },
+        {
+            "check": "the first right-click of all finds the menu drawn ahead",
+            "passed": true
+        },
+        {
+            "check": "production ClipboardWindow loads: ",
+            "passed": true
+        },
+        {
+            "check": "production clipboard page",
+            "passed": true
+        },
+        {
+            "check": "clipboard prewarm: drawn, then hidden again",
+            "passed": true
+        },
+        {
+            "check": "clipboard prewarm: not taken for an open menu meanwhile",
+            "passed": true
+        },
+        {
+            "check": "clipboard first right-click: the menu draws a frame",
+            "passed": true
+        },
+        {
+            "check": "clipboard first right-click: the menu is open",
+            "passed": true
+        },
+        {
+            "check": "the clipboard's first right-click finds the menu drawn ahead",
+            "passed": true
+        },
+        {
+            "check": "the clipboard, hidden, keeps its menu window",
+            "passed": true
+        },
+        {
+            "check": "probe never takes desktop focus",
+            "passed": true
+        }
+    ],
+    "memory": [
+        {
+            "commit_mb": 108.63671875,
+            "private_working_set_mb": 40.484375,
+            "stage": "launcher_shown_no_menu",
+            "video_dedicated_mb": 10.8359375,
+            "video_shared_mb": 1.1015625
+        },
+        {
+            "commit_mb": 129.23828125,
+            "private_working_set_mb": 49.1796875,
+            "stage": "menu_made_and_closed",
+            "video_dedicated_mb": 20.5703125,
+            "video_shared_mb": 2.63671875
+        },
+        {
+            "commit_mb": 127.76171875,
+            "private_working_set_mb": 47.98046875,
+            "stage": "launcher_hidden",
+            "video_dedicated_mb": 20.0078125,
+            "video_shared_mb": 2.64453125
+        },
+        {
+            "commit_mb": 162.390625,
+            "private_working_set_mb": 67.9609375,
+            "stage": "clipboard_window_drawn_ahead",
+            "video_dedicated_mb": 33.4609375,
+            "video_shared_mb": 5.078125
+        },
+        {
+            "commit_mb": 178.52734375,
+            "private_working_set_mb": 73.6484375,
+            "stage": "clipboard_menu_drawn_ahead",
+            "video_dedicated_mb": 40.421875,
+            "video_shared_mb": 6.11328125
+        }
+    ],
+    "openings": [
+        {
+            "detail": {
+                "first_frame_ms": 29.6602,
+                "hidden_after_ms": 30.7551
+            },
+            "what": "prewarm"
+        },
+        {
+            "device_made_ms": -1,
+            "first_frame_ms": 14.0082,
+            "gui_thread_held_ms": 8.3787,
+            "menu_open": true,
+            "menu_visible": true,
+            "new_window": false,
+            "same_window_as_before": true,
+            "what": "first right-click"
+        },
+        {
+            "device_made_ms": -1,
+            "first_frame_ms": 2.9743,
+            "gui_thread_held_ms": 1.8857,
+            "menu_open": true,
+            "menu_visible": true,
+            "new_window": false,
+            "same_window_as_before": true,
+            "what": "second right-click"
+        },
+        {
+            "device_made_ms": -1,
+            "first_frame_ms": 4.5038,
+            "gui_thread_held_ms": 2.7332,
+            "menu_open": true,
+            "menu_visible": true,
+            "new_window": false,
+            "same_window_as_before": true,
+            "what": "first right-click after the launcher was shown again"
+        },
+        {
+            "device_made_ms": -1,
+            "first_frame_ms": 4.3602,
+            "gui_thread_held_ms": 3.0121,
+            "menu_open": true,
+            "menu_visible": true,
+            "new_window": false,
+            "same_window_as_before": true,
+            "what": "second right-click after that"
+        },
+        {
+            "detail": {
+                "first_frame_ms": 33.9535,
+                "hidden_after_ms": 34.6447
+            },
+            "what": "clipboard prewarm"
+        },
+        {
+            "device_made_ms": -1,
+            "first_frame_ms": 16.6753,
+            "gui_thread_held_ms": 16.1083,
+            "menu_open": true,
+            "menu_visible": true,
+            "new_window": false,
+            "same_window_as_before": true,
+            "what": "clipboard first right-click"
+        }
+    ],
+    "passed": true
+}

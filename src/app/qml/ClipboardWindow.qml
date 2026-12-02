@@ -21,6 +21,7 @@ Window {
     required property var clipboard
     function presentNumberHints() { page.presentNumberHints() }
     function cancelNumberHints() { page.cancelNumberHints() }
+    function prewarmMenus() { page.prewarmMenus() }
     property bool controllerEventsEnabled: true
     required property Placement placement
     required property WindowFrame frame
@@ -132,7 +133,7 @@ Window {
                                                   Screen.desktopAvailableWidth - 32 - 360 - 1))
     }
 
-    // Hidden: also free the menu window until it is needed again.
+    // Hidden: its menu closes, its window kept (page.windowHidden).
     onVisibleChanged: {
         if (!visible) {
             arriving = false

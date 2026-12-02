@@ -218,7 +218,7 @@ Item {
     // Main.qml forwards the keys to it (handleKey) and closes it with the others.
     // Untyped: this file's QtQuick.Controls.Basic import has a ContextMenu of its own, so `as ContextMenu` fails here.
     readonly property var columnMenu: columnLoader.item
-    readonly property bool columnMenuOpen: columnMenu !== null && columnMenu.visible
+    readonly property bool columnMenuOpen: columnMenu !== null && columnMenu.opened
     readonly property int resetColumnsAction: -1 // the other actions are the column's index
 
     // A second call while it is open closes it (the opener toggles what it opened).

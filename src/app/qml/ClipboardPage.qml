@@ -150,8 +150,7 @@ Item {
         closePreview(clipboard.previewRestore) // kept for next time, if asked to (Settings::clipboardPreviewRestore)
         list.stopScrolling()
         numberHints.closed()
-        closeContextMenu()
-        menuLoader.active = false
+        closeContextMenu() // its window kept: made anew, it would draw its first frame again
         tabs.stopNaming()
     }
 
@@ -471,7 +470,7 @@ Item {
     }
 
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
-    readonly property bool menuOpen: contextMenu !== null && contextMenu.visible
+    readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
     property int menuCategory: -1 // >= 0: the menu is a category tab's
 
     // `globalPos` is where the mouse was; without it (Menu key, Shift+F10)
@@ -509,6 +508,13 @@ Item {
     function closeContextMenu() {
         if (contextMenu)
             contextMenu.dismiss()
+    }
+    // The row menu drawn once ahead, unseen (App, after the window's own
+    // prewarm), as the launcher's is (Main.prewarmMenus): its first frame
+    // takes a second or more on some PCs, the first right-click waiting.
+    function prewarmMenus() {
+        menuLoader.active = true
+        contextMenu.prewarm(page.mapToGlobal(0, 0))
     }
 
     // A name for a group: row >= 0 a new group for that row (or the picked

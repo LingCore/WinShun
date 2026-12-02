@@ -23,6 +23,8 @@ Window {
     readonly property real padding: Theme.menuPadding
     readonly property int itemHeight: Theme.menuItemHeight
     readonly property real dpr: Screen.devicePixelRatio
+    // Up for the user: not while it is drawn ahead (prewarm), unseen.
+    readonly property bool opened: visible && !reveal.prewarming
 
     signal triggered(int row, int action)
 
@@ -30,17 +32,39 @@ Window {
     color: Theme.menuBackground
     height: Math.min(content.implicitHeight + 2 * padding, heightLimit)
 
+    // Seen once its frame is drawn: never white while a first frame sets up
+    // the window's graphics, nor with the entries it had when last hidden.
+    PopupReveal {
+        id: reveal
+        window: menu
+    }
+
     // `pos`: global point (logical pixels) for the top-left corner (`upward`:
     // the bottom-left one); the menu flips left / up (down) when it would
     // leave the screen there.
     // With a button anchor, align the right edges and fit on one side of it.
     function popup(row, key, items, pos, fromKeyboard, upward, anchor = null) {
+        if (!place(row, key, items, pos, fromKeyboard, upward, anchor))
+            return
+        reveal.show()
+        raise()
+    }
+
+    // Drawn once ahead, unseen, then hidden again: a window's first frame
+    // sets up its graphics, which takes a second or more on some PCs, and the
+    // first right-click would wait for it. What it draws is never seen.
+    function prewarm(pos) {
+        if (!visible && place(-1, undefined, [{ text: "Win顺" }], pos, false, false))
+            reveal.prewarm()
+    }
+
+    function place(row, key, items, pos, fromKeyboard, upward, anchor = null) {
         menu.row = row
         menu.key = key
         entries = items
         if (entries.length === 0) {
             dismiss()
-            return
+            return false
         }
         let w = 0
         for (let i = 0; i < repeater.count; ++i)
@@ -80,8 +104,7 @@ Window {
         pointerPosition = Qt.point(-1, -1)
         moveHighlight(fromKeyboard ? step(-1, 1) : -1)
         host.prepareMenuWindow(menu)
-        show()
-        raise()
+        return true
     }
 
     function dismiss() {

@@ -43,6 +43,11 @@ Window {
 
     property Item button: null
 
+    PopupReveal { // seen once drawn: never white
+        id: reveal
+        window: tip
+    }
+
     function onPixel(v) { return Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio }
 
     // Over `button` (under it when there is no room above), its right
@@ -55,7 +60,7 @@ Window {
         content.forceLayout()
         place()
         host.prepareMenuWindow(tip)
-        show()
+        reveal.show()
     }
 
     function place() {

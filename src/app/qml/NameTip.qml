@@ -41,6 +41,11 @@ Window {
            | Qt.WindowTransparentForInput
     color: Theme.menuBackground
 
+    PopupReveal { // seen once drawn: never white, nor with the last row's name
+        id: reveal
+        window: tip
+    }
+
     // Dismissed: not back until the mouse really moves. A row that changes
     // under a still mouse (a key moves the current row onto it and its
     // buttons show, the list scrolled) gets hover moves from Qt all the same,
@@ -129,7 +134,7 @@ Window {
             host.prepareMenuWindow(tip)
         tip.setGeometry(x, y, w, h) // one move and resize: no frame of it half there
         if (!visible)
-            show()
+            reveal.show()
     }
 
     Timer {

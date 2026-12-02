@@ -791,7 +791,7 @@ Window {
     }
 
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
-    readonly property bool menuOpen: contextMenu !== null && contextMenu.visible
+    readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
 
     // `globalPos` is where the mouse was; without it (Menu key, Shift+F10)
     // the menu opens under the current row.
@@ -814,6 +814,15 @@ Window {
         // Not a line starting with "(": it would continue the line above, "true(...)".
         const menu = menuLoader.item as ContextMenu
         menu.popup(index, launcher.results.pathAt(index), launcher.menuItems(index), globalPos, fromKeyboard)
+    }
+
+    // The row menu drawn once ahead, unseen (App, after the launcher's own
+    // prewarm): the first right-click is as quick as any other. A window's
+    // first frame sets up its graphics, a second or more on some PCs, with
+    // the menu blank meanwhile. Kept from then on, as the launcher keeps its.
+    function prewarmMenus() {
+        menuLoader.active = true
+        contextMenu.prewarm(Qt.point(window.x, window.y))
     }
 
     function closeContextMenu(keepHeaderMenu = false) {
@@ -872,7 +881,8 @@ Window {
         return view.currentItem.mapToGlobal(56, viewRowHeight - 6)
     }
 
-    // Hidden: also free the menu window until it is needed again.
+    // Hidden: its menu closes, its window kept (made anew, it would draw its
+    // first frame again at the next right-click: see prewarmMenus).
     onVisibleChanged: {
         if (!visible) {
             numberHints.closed()
@@ -882,7 +892,6 @@ Window {
             endRename(false)
             closeContextMenu()
             footer.sortMenuOpen = false // not still open when the launcher comes back
-            menuLoader.active = false
             nameTip.dismiss()
             uiSizeToast.dismiss()
         }
