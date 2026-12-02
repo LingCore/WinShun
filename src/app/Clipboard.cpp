@@ -9,6 +9,7 @@
 #include "FileText.h"
 #include "HotkeySteps.h"
 #include "PictureFile.h"
+#include "Query.h"
 #include "TextField.h"
 #include "platform/ComWorker.h"
 #include "DragPicture.h"
@@ -2238,7 +2239,7 @@ QVariantMap Clipboard::preview(int row) const
         map.insert(u"animated"_s, c->animated);
         map.insert(u"words"_s, c->searchText()); // what the search finds it by (an equation: its text)
         size = u"%1 · %2 × %3 · %4"_s.arg(clipImageExtension(c->imageFormat).toUpper()).arg(c->width).arg(c->height).arg(
-            QLocale().formattedDataSize(c->bytes, 1, QLocale::DataSizeTraditionalFormat));
+            sizeText(static_cast<std::uint64_t>(std::max<qint64>(c->bytes, 0))));
         break;
     case ClipKind::Files:
     case ClipKind::Path: {

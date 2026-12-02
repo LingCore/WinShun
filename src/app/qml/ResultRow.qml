@@ -171,6 +171,17 @@ Item {
     signal previewRequested(int index) // middle click: the preview of this row, the file stays shut
     signal hoverMoved(int index, point globalPos) // the mouse moved over it (not pressed)
 
+    // For screen readers: its name and folder; pressed, it opens, as a
+    // double click (a click only selects with Launcher.doubleClickToOpen).
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.name
+    Accessible.description: row.folder
+    Accessible.selected: row.current || row.selected
+    Accessible.onPressAction: {
+        row.clicked(row.index, Qt.NoModifier)
+        row.doubleClicked(row.index, Qt.NoModifier)
+    }
+
     // Text on whole device pixels. Qt rounds each corner of a glyph's quad to
     // the pixel grid on the GPU, in single precision: on a half pixel (where
     // centring often puts it at 150 %) the rounding goes either way from one

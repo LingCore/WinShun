@@ -8,6 +8,7 @@
 
 #include "FileIconProvider.h"
 #include "PictureFile.h"
+#include "Query.h"
 #include "FileText.h"
 #include "platform/ComWorker.h"
 #include "platform/ExternalPreview.h"
@@ -203,11 +204,6 @@ bool isText(const QString& suffix, const QStringList& more)
         u"gitattributes"_s, u"editorconfig"_s, u"env"_s, u"nfo"_s, u"inf"_s, u"manifest"_s, u"sln"_s, u"vcxproj"_s,
         u"csproj"_s, u"props"_s, u"targets"_s, u"svg"_s};
     return kTypes.contains(suffix) || more.contains(suffix);
-}
-
-QString sizeText(qint64 bytes)
-{
-    return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
 }
 
 QString timeText(const FILETIME& time)
@@ -787,7 +783,7 @@ void FilePreview::load(const Item& item, bool followed)
             const QString modified = timeText(data.ftLastWriteTime);
             QStringList summary {type};
             if (!isDir)
-                summary.append(sizeText(bytes));
+                summary.append(sizeText(static_cast<std::uint64_t>(bytes)));
             summary.append(modified);
             const auto fact = [&](const QString& label, const QString& value) {
                 if (!value.isEmpty())
@@ -920,7 +916,7 @@ void FilePreview::load(const Item& item, bool followed)
                 loaded->kind = Facts;
                 fact(QCoreApplication::translate("ws::FilePreview", "类型"), type);
                 if (!isDir)
-                    fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(bytes) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
+                    fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(static_cast<std::uint64_t>(bytes)) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
                 fact(QCoreApplication::translate("ws::FilePreview", "修改时间"), modified);
                 fact(QCoreApplication::translate("ws::FilePreview", "创建时间"), timeText(data.ftCreationTime));
                 fact(QCoreApplication::translate("ws::FilePreview", "位置"), QFileInfo(item.path).absolutePath().replace(u'/', u'\\'));

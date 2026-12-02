@@ -3,14 +3,18 @@
 #include "FileIconProvider.h"
 #include "HotkeySteps.h"
 
+#include <QBuffer>
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimeZone>
+
+#include <array>
 
 using namespace ws;
 using namespace Qt::StringLiterals;
@@ -279,6 +283,57 @@ private slots:
         f.store.remove(f.model.listedIds(false));
         f.show({});
         QCOMPARE(f.model.selectedCount(), 0);
+    }
+
+    // What a screen reader says for a row (SpokenRole, ClipRow's
+    // Accessible.name): the words the row shows, without the title's markup;
+    // its note first; an entry kept from view by its note alone.
+    void spokenNameIsTheRowsWordsPlain()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.filePath(u"history"_s));
+        QVERIFY(store.open(kStart));
+        const qint64 words = store.add(text(u"  <b>会议纪要</b> & 待办\n第二行"_s), kStart);
+        ClipCapture picture;
+        picture.kind = ClipKind::Image;
+        picture.width = 320;
+        picture.height = 240;
+        picture.source = u"截图工具"_s;
+        QImage pixels(320, 240, QImage::Format_RGB32);
+        pixels.fill(Qt::darkCyan);
+        QBuffer png(&picture.imageData);
+        QVERIFY(png.open(QIODevice::WriteOnly) && pixels.save(&png, "PNG"));
+        const qint64 image = store.add(picture, kStart + 1);
+        const qint64 hidden = store.add(text(u"sk-live-51HqTestKey"_s), kStart + 2);
+        store.setNote(hidden, u"支付接口的密钥"_s);
+        store.setMasked(std::array {hidden}, true);
+        const qint64 hiddenBare = store.add(text(u"Pa55word!"_s), kStart + 3);
+        store.setMasked(std::array {hiddenBare}, true);
+        const qint64 noted = store.add(text(u"下午三点在三楼开周会"_s), kStart + 4);
+        store.setNote(noted, u"提醒"_s);
+
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        const auto spoken = [&](qint64 id) { return model.data(model.index(model.rowOf(id)), ClipModel::SpokenRole).toString(); };
+        const auto title = [&](qint64 id) { return model.data(model.index(model.rowOf(id)), ClipModel::TitleRole).toString(); };
+        QCOMPARE(spoken(words), u"<b>会议纪要</b> & 待办 第二行"_s);
+        QVERIFY(title(words).contains(u"&lt;b&gt;"_s)); // the title is StyledText
+        QCOMPARE(spoken(image), u"图片 320 × 240"_s);
+        QCOMPARE(spoken(hidden), u"支付接口的密钥"_s);
+        QVERIFY(!spoken(hidden).contains(u"sk-live"_s));
+        QCOMPARE(spoken(hiddenBare), u"已遮住的内容"_s);
+        QCOMPARE(spoken(noted), u"提醒，下午三点在三楼开周会"_s);
+
+        // A search marks the words found in the title, not in what is said.
+        model.setRows(store.find({}), u"待办"_s);
+        QVERIFY(title(words).contains(u"<font"_s));
+        QCOMPARE(spoken(words), u"<b>会议纪要</b> & 待办 第二行"_s);
+
+        // Told again when the title may have changed (a picture's words read).
+        QSignalSpy changed(&model, &ClipModel::dataChanged);
+        model.pictureRead(image);
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(changed.front().at(2).value<QList<int>>().contains(ClipModel::SpokenRole));
     }
 
     void manyEntries()

@@ -349,6 +349,12 @@ add_test(NAME tst_clipboardholdpick COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-hold-pick" --clipboard-hold-pick --renderer d3d11)
 set_tests_properties(tst_clipboardholdpick PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# Screen readers: clipboard and launcher rows carry a name, a folder or source,
+# and a press action; the row the keyboard comes to is said aloud.
+add_test(NAME tst_listrownames COMMAND $<TARGET_FILE:WinShun>
+    --preview-results "${CMAKE_CURRENT_BINARY_DIR}/list-row-names" --list-row-names --renderer d3d11)
+set_tests_properties(tst_listrownames PROPERTIES RUN_SERIAL TRUE TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # #414: a copied picture large beside the window; its words folded until asked for.
 add_test(NAME tst_clipboardpictureview COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-picture-view" --clipboard-picture-view --renderer d3d11)

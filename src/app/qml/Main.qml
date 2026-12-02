@@ -1832,6 +1832,14 @@ Window {
 
             ListView {
                 id: boxList
+                objectName: "launcherResults"
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("搜索结果")
+                RowAnnouncer {
+                    objectName: "launcherRowAnnouncer"
+                    view: boxList
+                    listening: window.visible && window.active
+                }
                 anchors.fill: parent
                 anchors.topMargin: (window.showHome ? home.height : 0) + window.headingHeight
                 anchors.bottomMargin: window.detailSpace

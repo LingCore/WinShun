@@ -1246,6 +1246,13 @@ Item {
                     id: list
                     onContentYChanged: page.clearHover()
                     objectName: "clipboardEntries"
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("剪贴板历史")
+                    RowAnnouncer {
+                        objectName: "clipboardRowAnnouncer"
+                        view: list
+                        listening: page.visible && (page.Window.active || page.clipboard.keysRouted)
+                    }
                     anchors.fill: parent
                     topMargin: 4
                     bottomMargin: 4

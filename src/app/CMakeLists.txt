@@ -300,6 +300,7 @@ set(qml_files
     qml/RowHintSlot.qml
     qml/IconNumber.qml
     qml/NumberHints.qml
+    qml/RowAnnouncer.qml
     qml/ShownRows.qml
     qml/ShortcutsButton.qml
     qml/KeyCap.qml
