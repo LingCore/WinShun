@@ -27,7 +27,11 @@
 
 #include <objbase.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+// After shlobj.h: exdisp.h needs what it brings in (docobj.h) under WIN32_LEAN_AND_MEAN.
+#include <exdisp.h>
 #include <tlhelp32.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1381,6 +1385,99 @@ private slots:
         QVERIFY(!ws::filemanager::opusPlace(root)); // the lister itself is no file display
         QVERIFY(go(original));
         restore.dismiss();
+    }
+
+    // Opt-in live check (it opens a real Explorer window, on folders of its
+    // own, and closes the tabs it made): a folder shown in a tab behind
+    // another one is where "open file location" selects, with that tab brought
+    // on top (GitHub #437; Windows' own way leaves the other tab showing, or
+    // opens one more window).
+    void revealInBackgroundExplorerTab()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_EXPLORER_TABS_TEST") != 1)
+            QSKIP("Set WINSHUN_EXPLORER_TABS_TEST=1: opens a File Explorer window for a moment");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString parent = temporary.filePath(u"ws437 上级"_s);
+        const QString other = temporary.filePath(u"ws437 别处"_s);
+        const QString target = parent + u"/要找的文件夹"_s;
+        const QString second = parent + u"/第二项.txt"_s;
+        QVERIFY(QDir().mkpath(target) && QDir().mkpath(other));
+        QVERIFY(QFile(second).open(QIODevice::WriteOnly));
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        const auto activeTab = [](HWND frame) { return ::FindWindowExW(frame, nullptr, L"ShellTabWindowClass", nullptr); };
+        const auto shows = [&](HWND tab, const QString& folder) {
+            return QDir::fromNativeSeparators(QString::fromStdWString(ws::filemanager::explorerFolder(tab)))
+                .compare(folder, Qt::CaseInsensitive) == 0;
+        };
+        // The tab that shows `folder`, in whichever window (the Explorer tabs plugin may merge ours into another).
+        const auto tabShowing = [&](const QString& folder) -> HWND {
+            for (HWND frame = ::FindWindowExW(nullptr, nullptr, L"CabinetWClass", nullptr); frame;
+                frame = ::FindWindowExW(nullptr, frame, L"CabinetWClass", nullptr)) {
+                for (HWND tab = activeTab(frame); tab; tab = ::FindWindowExW(frame, tab, L"ShellTabWindowClass", nullptr)) {
+                    if (shows(tab, folder))
+                        return tab;
+                }
+            }
+            return nullptr;
+        };
+        std::vector<HWND> made;
+        const auto close = qScopeGuard([&] {
+            for (const HWND tab : made) {
+                DWORD_PTR result = 0;
+                if (::IsWindow(tab)) // Explorer's own "close tab" (Ctrl+W)
+                    ::SendMessageTimeoutW(tab, WM_COMMAND, 0xA021, 1, SMTO_ABORTIFHUNG, 2000, &result);
+            }
+        });
+        QVERIFY(QProcess::startDetached(u"explorer.exe"_s, {QDir::toNativeSeparators(parent)}));
+        HWND behind = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((behind = tabShowing(parent)) != nullptr, 10000);
+        made.push_back(behind);
+        const HWND frame = ::GetAncestor(behind, GA_ROOT);
+        QTRY_COMPARE_WITH_TIMEOUT(activeTab(frame), behind, 5000);
+        DWORD_PTR result = 0;
+        ::SendMessageTimeoutW(behind, WM_COMMAND, 0xA21B, 0, SMTO_ABORTIFHUNG, 2000, &result); // Explorer's "new tab" (Ctrl+T)
+        HWND front = nullptr;
+        if (!QTest::qWaitFor([&] { return (front = activeTab(frame)) != behind; }, 5000))
+            QSKIP("This Windows has no tabs in File Explorer");
+        made.push_back(front);
+        QTRY_VERIFY_WITH_TIMEOUT(ws::filemanager::goTo(front, native(other)), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(shows(front, other), 5000);
+        QCOMPARE(activeTab(frame), front);
+
+        QVERIFY(ws::filemanager::revealInExplorerTab(native(parent), {native(target), native(second)}));
+        QTRY_COMPARE_WITH_TIMEOUT(activeTab(frame), behind, 2000);
+        QCOMPARE(::GetAncestor(tabShowing(parent), GA_ROOT), frame); // no further window for it
+        // Both are selected there.
+        Microsoft::WRL::ComPtr<IShellWindows> windows;
+        QVERIFY(SUCCEEDED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))));
+        long count = 0;
+        QVERIFY(SUCCEEDED(windows->get_Count(&count)));
+        int selected = -1;
+        for (long i = 0; i < count; ++i) {
+            VARIANT index {};
+            index.vt = VT_I4;
+            index.lVal = i;
+            Microsoft::WRL::ComPtr<IDispatch> item;
+            Microsoft::WRL::ComPtr<IServiceProvider> services;
+            Microsoft::WRL::ComPtr<IShellBrowser> browser;
+            Microsoft::WRL::ComPtr<IShellView> view;
+            Microsoft::WRL::ComPtr<IFolderView> folderView;
+            HWND tab = nullptr;
+            if (windows->Item(index, &item) == S_OK && item && SUCCEEDED(item.As(&services))
+                && SUCCEEDED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)))
+                && SUCCEEDED(browser->GetWindow(&tab)) && tab == behind && SUCCEEDED(browser->QueryActiveShellView(&view))
+                && SUCCEEDED(view.As(&folderView)))
+                folderView->ItemCount(SVGIO_SELECTION, &selected);
+        }
+        QCOMPARE(selected, 2);
+        // Nothing shows the other folder's parent: Windows' own way is left to it.
+        QVERIFY(!ws::filemanager::revealInExplorerTab(native(temporary.path()), {native(parent)}));
     }
 
     // A program starts through Explorer, a console program not: one whose

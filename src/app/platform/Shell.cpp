@@ -1038,6 +1038,8 @@ void selectInExplorer(const std::vector<std::wstring>& paths)
         it->second.push_back(path);
     }
     for (const auto& [folder, files] : folders) {
+        if (filemanager::revealInExplorerTab(folder, files))
+            continue;
         PIDLIST_ABSOLUTE parent = ::ILCreateFromPathW(folder.c_str());
         if (!parent)
             continue;

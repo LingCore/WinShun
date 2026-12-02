@@ -1670,6 +1670,96 @@ bool selectInExplorer(HWND tab, const std::wstring& folder, const std::wstring& 
     return selected;
 }
 
+namespace {
+
+// Explorer's own command for the tab at a place in the strip (what Ctrl+<n>
+// sends; the Explorer tabs plugin uses the same): lParam is the 1-based place.
+constexpr WPARAM kSelectExplorerTab = 0xA221;
+
+HWND activeExplorerTab(HWND frame)
+{
+    return ::FindWindowExW(frame, nullptr, L"ShellTabWindowClass", nullptr); // the one on top first
+}
+
+// The tab windows are in z-order, not in the strip's: each place is tried
+// until the wanted tab is the one on top. One second in all.
+bool showExplorerTab(HWND frame, HWND tab)
+{
+    const HWND active = activeExplorerTab(frame);
+    if (!active || active == tab)
+        return true;
+    std::size_t count = 0;
+    for (HWND t = active; t; t = ::FindWindowExW(frame, t, L"ShellTabWindowClass", nullptr))
+        ++count;
+    const ULONGLONG until = ::GetTickCount64() + 1000;
+    for (std::size_t place = 1; place <= count; ++place) {
+        const ULONGLONG now = ::GetTickCount64();
+        if (now >= until)
+            break;
+        DWORD_PTR result = 0;
+        ::SendMessageTimeoutW(frame, WM_COMMAND, kSelectExplorerTab, static_cast<LPARAM>(place), SMTO_ABORTIFHUNG,
+            static_cast<UINT>(until - now), &result);
+        if (activeExplorerTab(frame) == tab)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+bool revealInExplorerTab(const std::wstring& folder, const std::vector<std::wstring>& items)
+{
+    const QString wanted = QString::fromStdWString(folder);
+    std::vector<ExplorerTab> shown = explorerTabs();
+    std::erase_if(shown, [&](const ExplorerTab& tab) {
+        return !tab.window || !pathtext::sameFolder(QString::fromStdWString(tab.path), wanted);
+    });
+    if (shown.empty())
+        return false;
+    // The tab its window has on top, else any; among those, the window nearest the front.
+    const auto onTop = [](const ExplorerTab& tab) {
+        const HWND active = activeExplorerTab(tab.window);
+        return !active || active == tab.tab;
+    };
+    const ExplorerTab* chosen = nullptr;
+    for (HWND frame = ::GetTopWindow(nullptr); frame; frame = ::GetWindow(frame, GW_HWNDNEXT)) {
+        for (const ExplorerTab& tab : shown) {
+            if (tab.window != frame)
+                continue;
+            if (onTop(tab)) {
+                chosen = &tab;
+                break;
+            }
+            if (!chosen)
+                chosen = &tab;
+        }
+        if (chosen && onTop(*chosen))
+            break;
+    }
+    if (!chosen || !showExplorerTab(chosen->window, chosen->tab))
+        return false;
+    ComPtr<IWebBrowser2> web;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> view;
+    if (!findTab(chosen->tab, web, browser) || FAILED(browser->QueryActiveShellView(&view)) || !view)
+        return false;
+    bool first = true;
+    for (const std::wstring& item : items) {
+        PIDLIST_ABSOLUTE pidl = ::ILCreateFromPathW(item.c_str());
+        if (!pidl)
+            continue;
+        const UINT flags = first ? SVSI_SELECT | SVSI_DESELECTOTHERS | SVSI_ENSUREVISIBLE | SVSI_FOCUSED : SVSI_SELECT;
+        if (SUCCEEDED(view->SelectItem(::ILFindLastID(pidl), flags)))
+            first = false;
+        ::ILFree(pidl);
+    }
+    if (first)
+        return false; // the view has none of them (yet): Explorer's own way finds them
+    bringToFront(chosen->window);
+    view->UIActivate(SVUIA_ACTIVATE_FOCUS);
+    return true;
+}
+
 bool goToKeepingFocus(HWND tab, const std::wstring& folder, const std::wstring& select)
 {
     const HWND root = folderview::frameOf(tab);

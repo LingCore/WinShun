@@ -115,6 +115,14 @@ std::optional<std::wstring> explorerPlace(HWND tab);
 // taking keyboard focus. `current` is rechecked after blocking COM calls.
 bool selectInExplorer(HWND tab, const std::wstring& folder, const std::wstring& path,
     const std::function<bool()>& current);
+// "Open file location" where an Explorer tab shows `folder` already: that tab
+// comes on top of its window (the one a window has on top is preferred, then
+// the window nearest the front), `items` (paths in the folder) are selected in
+// it and the window comes to the front. Windows' own SHOpenFolderAndSelectItems
+// selects in a tab behind another without showing it, or opens one more window
+// (GitHub #437). False when no tab shows the folder, or it could not be done:
+// Windows' own way is then the one to take. Needs COM, waits on Explorer.
+bool revealInExplorerTab(const std::wstring& folder, const std::vector<std::wstring>& items);
 // The exact Opus file-display tab; not whichever pane became active since
 // its first key. Uses the existing bounded, unelevated dopusrt query.
 // opusPlace: the folder on disk it shows; empty where it shows none (This
