@@ -235,6 +235,7 @@ public:
     void setLetterJumpOnOpen(bool on);
     int letterJumpOnOpenDelayMs() const { return m_letterJumpOnOpenDelayMs; }
     void setLetterJumpOnOpenDelayMs(int delayMs);
+    Q_INVOKABLE void watchOpeningKeys(QObject* hints, bool watching) { emit openingKeysWatchRequested(hints, watching); }
     QString letterJumpKey() const { return m_letterJumpKey; }
     QString letterJumpKeys() const { return m_letterJumpKeys; }
     QuickView quickView() const { return static_cast<QuickView>(m_quickView); }
@@ -309,6 +310,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
+    void openingKeysWatchRequested(QObject* hints, bool watching);
     void metricsChanged();
     void statusFlashChanged();
     void uiSizeStepRequested(int delta); // Ctrl++ / Ctrl+- / Ctrl+0 (App::stepUiSize)

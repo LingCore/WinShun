@@ -655,10 +655,12 @@ Window {
         // as it was) the next keys are more words; so is anything typed meanwhile.
         startOnOpen: window.launcher.letterJumpOnOpen && window.launcher.query.length === 0
         openDelayMs: window.launcher.letterJumpOnOpenDelayMs
-        composing: searchBar.composition.length > 0
+        composing: searchBar.inputMethodComposing
         hasRows: view.count > window.tileRows // rows of the list, not only the favorites' tiles
         trigger: window.launcher.letterJumpKey
         letters: window.launcher.letterJumpKeys
+        onOpenPendingChanged: window.launcher.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
+        onOpenDelayMsChanged: window.launcher.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
     }
     // A click while an opening waits for its letters (自动直达延迟): done by
     // hand, as a key typed; the letters do not come after it. Over everything

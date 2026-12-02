@@ -202,10 +202,12 @@ Item {
         // anything typed before the letters come is a search.
         startOnOpen: page.clipboard.letterJumpOnOpen && page.clipboard.query.length === 0
         openDelayMs: page.clipboard.letterJumpOnOpenDelayMs
-        composing: input.preeditText.length > 0
+        composing: input.inputMethodComposing
         hasRows: list.count > 0
         trigger: page.clipboard.letterJumpKey
         letters: page.clipboard.letterJumpKeys
+        onOpenPendingChanged: page.clipboard.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
+        onOpenDelayMsChanged: page.clipboard.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
     }
     // A click while an opening waits for its letters (自动直达延迟): done by
     // hand, as a key typed; the letters do not come after it. Over everything

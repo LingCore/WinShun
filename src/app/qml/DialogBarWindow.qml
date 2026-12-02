@@ -193,12 +193,14 @@ Window {
         // double Ctrl), with the box empty; a click into the box is for typing.
         startOnOpen: window.bar.letterJumpOnOpen && input.text.length === 0
         openDelayMs: window.bar.letterJumpOnOpenDelayMs
-        composing: input.preeditText.length > 0
+        composing: input.inputMethodComposing
         // The list opens a moment after the bar takes the keys (DialogBar
         // holds it for a click that may come): the rows are there once it shows.
         hasRows: list.visible
         trigger: window.bar.letterJumpKey
         letters: window.bar.letterJumpKeys
+        onOpenPendingChanged: window.bar.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
+        onOpenDelayMsChanged: window.bar.watchOpeningKeys(numberHints, openPending && openDelayMs > 0)
     }
     // A click while an opening waits for its letters (自动直达延迟): a click
     // into the box is for typing, as ever. Over everything (the box takes a

@@ -216,6 +216,7 @@ public:
     void setLetterJumpOnOpen(bool on);
     int letterJumpOnOpenDelayMs() const { return m_letterJumpOnOpenDelayMs; }
     void setLetterJumpOnOpenDelayMs(int delayMs);
+    Q_INVOKABLE void watchOpeningKeys(QObject* hints, bool watching) { emit openingKeysWatchRequested(hints, watching); }
     // Settings::letterJump, letterJumpKey, letterJumpKeys (GitHub #357).
     void setLetterJump(bool on, const QString& key, const QString& keys);
     QString letterJumpKey() const { return m_letterJumpKey; }
@@ -463,6 +464,7 @@ public:
     Q_INVOKABLE void prepareMenuWindow(QWindow* menu) const;
 
 signals:
+    void openingKeysWatchRequested(QObject* hints, bool watching);
     void lanSendRequested(const QString& text, const QStringList& files);
     void lanSendSetupRequested(bool update);
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts

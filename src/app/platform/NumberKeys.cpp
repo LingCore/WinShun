@@ -93,12 +93,14 @@ unsigned heldMask(Modifier modifier)
     return mask;
 }
 
-Hook::Hook(Modifier modifier, unsigned digits, std::function<void(const Key&)> onKey, std::function<void()> drained)
+Hook::Hook(Modifier modifier, unsigned digits, std::function<void(const Key&)> onKey, std::function<void()> drained,
+    Observer observe)
     : m_modifier(modifier)
     , m_digits(digits)
     , m_process(::GetCurrentProcessId())
     , m_onKey(std::move(onKey))
     , m_drained(std::move(drained))
+    , m_observe(std::move(observe))
 {
     std::latch ready(1);
     m_thread = std::jthread([this, &ready] {
@@ -182,9 +184,11 @@ LRESULT Hook::handle(int code, WPARAM message, LPARAM lParam)
             ::PostThreadMessageW(::GetCurrentThreadId(), kDrainMessage, 0, 0); // gone once this call is over
         return 1;
     }
-    if (m_draining || !press || held(static_cast<int>(vk))) // down since before: its repeats go where its press went
+    if (!newKeyPress(press, held(static_cast<int>(vk)), m_draining)) // held opener keys' repeats are not new input
         return next();
     const Qt::KeyboardModifiers modifiers = heldModifiers();
+    if (m_observe)
+        m_observe({0, modifiers, true, false, vk, event.scanCode});
     const int digit = takenDigit(vk, modifiers, m_modifier, m_digits);
     if (!digit)
         return next();

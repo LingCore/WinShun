@@ -685,6 +685,7 @@ public:
     bool keysRouted() const { return m_keysRouted; }
     void setKeysRouted(bool routed);
     // The search field changed (text, caret, selection, composition): fieldReported.
+    Q_INVOKABLE void watchOpeningKeys(QObject* hints, bool watching) { emit openingKeysWatchRequested(hints, watching); }
     Q_INVOKABLE void reportField(
         const QString& text, int cursor, int selectionStart, int selectionEnd, const QString& composition);
     // Ctrl+n (or Alt+n): the nth row shown opens (numberPressed), once the
@@ -1099,6 +1100,7 @@ signals:
     void resultOptionsChanged();
     void inTaskbarBoxChanged();
     void keysRoutedChanged();
+    void openingKeysWatchRequested(QObject* hints, bool watching);
     void fieldReported(const QString& text, int cursor, int selectionStart, int selectionEnd, const QString& composition);
     // Pressed in the box on the taskbar: the field's caret goes there, or
     // its word is selected; dragged there, the text from `anchor` is selected.

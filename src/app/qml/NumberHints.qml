@@ -20,8 +20,8 @@ import QtQuick
 // the wait starts once the native window is revealed (the panel's root calls
 // presented(): App's showLauncher/revealLauncher and uncloakClipboard,
 // DialogBarVisibility::reveal, the clipboard display process's own show), once
-// per opening. Meanwhile any key but a modifier, an input method composing, a
-// click (the panels' PointHandler), a tap of the key, the keys going elsewhere
+// per opening. Meanwhile any new key but the configured jump trigger, an input
+// method composing, a click (the panels' PointHandler), the keys going elsewhere
 // or closing cancel this opening's letters (cancelOpen); a pause does not
 // rearm them. 0 enters as before, with no presentation needed.
 Item {
@@ -146,11 +146,12 @@ Item {
         return c.length > 0 ? letters.indexOf(c) : -1
     }
     function press(event) {
-        if (openPending && ![Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
-            cancelOpen() // typing chooses search for this opening; a later pause does not rearm it
+        const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
+                          : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
+        const isJumpTrigger = jumpEnabled && event.key === jumpKey && (event.modifiers & ~tapModifier) === 0
+        if (openPending && !event.isAutoRepeat && !isJumpTrigger)
+            cancelOpen() // any new press but a valid direct-jump tap chooses search; opener repeats do not
         if (!event.isAutoRepeat) {
-            const tapModifier = jumpKey === Qt.Key_Control ? Qt.ControlModifier
-                              : jumpKey === Qt.Key_Shift ? Qt.ShiftModifier : Qt.AltModifier
             tapArmed = jumpEnabled && listening && event.key === jumpKey && (event.modifiers & ~tapModifier) === 0
             if (tapArmed)
                 tapAt = Date.now()

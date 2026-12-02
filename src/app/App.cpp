@@ -531,6 +531,10 @@ App::~App()
     g_launcherApp = nullptr; // a change of the front queued already finds no one
     m_clipImport.reset(); // its thread joined before the history it fills goes
     siteicons::shutdown(); // an icon arriving now would be told to no one
+    ++m_openingKeyWatchRun;
+    m_openingKeyHints.clear();
+    m_openingKeyWatch.reset();
+    m_drainingOpeningKeyWatches.clear();
     m_keyRouter.reset(); // no keys taken from here on
     m_launcherRouting.router.reset();
     m_numberKeyHook.reset();
@@ -875,6 +879,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     m_engine = std::make_unique<SearchEngine>(m_index.get(), m_apps.get(), m_places.get());
     m_launcher
         = std::make_unique<Launcher>(m_index.get(), m_apps.get(), m_places.get(), m_engine.get(), m_history.get());
+    connect(m_launcher.get(), &Launcher::openingKeysWatchRequested, this, &App::watchOpeningKeys);
     m_launcher->setFavorites(m_favorites.get());
     m_launcher->setSwitches(nullptr, statePath());
     m_preview = std::make_unique<FilePreview>();
@@ -1089,6 +1094,7 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     };
     m_clipWatcher = std::make_unique<ClipboardWatcher>(clipboardOptions(), std::move(clipCallbacks));
     m_clipboard = std::make_unique<Clipboard>(m_clipStore.get(), m_clipWatcher.get());
+    connect(m_clipboard.get(), &Clipboard::openingKeysWatchRequested, this, &App::watchOpeningKeys);
     connect(m_ocrPackage.get(), &OcrPackage::changed, m_clipboard.get(), [this] {
         if (m_ocrPackage->available())
             m_clipboard->refreshRecognition();
@@ -6249,6 +6255,7 @@ void App::applyDialogs()
                 if (m_dialogJump)
                     m_dialogJump->go(dialog, std::move(path), destination);
             });
+        connect(m_dialogBar.get(), &DialogBar::openingKeysWatchRequested, this, &App::watchOpeningKeys);
         connect(m_dialogBar.get(), &DialogBar::excludeAppRequested, this, &App::excludeFromDialogBar);
         connect(m_dialogBar.get(), &DialogBar::folderOnlyRequested, this, [this](bool on) {
             if (std::exchange(m_settings.dialogBarFolderOnly, on) == on)
@@ -6502,6 +6509,67 @@ void App::numberKeyHooked(const numberkeys::Hook::Key& key)
     QKeyEvent event(key.press ? QEvent::KeyPress : QEvent::KeyRelease, Qt::Key_0 + key.digit, key.modifiers,
                     key.scanCode, key.vk, 0, QString(), key.autoRepeat);
     QCoreApplication::sendEvent(window, &event);
+}
+
+void App::watchOpeningKeys(QObject* hints, bool watching)
+{
+    if (!watching) {
+        if (hints) {
+            const auto it = m_openingKeyHints.find(hints);
+            if (it == m_openingKeyHints.end())
+                return;
+            QObject::disconnect(it.value());
+            m_openingKeyHints.erase(it);
+        }
+        if (!m_openingKeyHints.isEmpty())
+            return;
+        const std::uint64_t run = m_openingKeyWatchRun++;
+        if (m_openingKeyWatch) {
+            if (m_openingKeyWatch->isActive()) {
+                m_openingKeyWatch->drain();
+                m_drainingOpeningKeyWatches.emplace(run, std::move(m_openingKeyWatch));
+            } else {
+                m_openingKeyWatch.reset();
+            }
+        }
+        return;
+    }
+    if (!hints)
+        return;
+    if (!m_openingKeyHints.contains(hints)) {
+        const QMetaObject::Connection destroyed = connect(hints, &QObject::destroyed, this, [this, hints] {
+            watchOpeningKeys(hints, false);
+        });
+        m_openingKeyHints.insert(hints, destroyed);
+    }
+    if (m_openingKeyWatch)
+        return;
+
+    const std::uint64_t run = ++m_openingKeyWatchRun;
+    m_openingKeyWatch = std::make_unique<numberkeys::Hook>(numberkeys::Modifier::Ctrl, 0,
+        std::function<void(const numberkeys::Hook::Key&)>{},
+        [this, run] {
+            QMetaObject::invokeMethod(this, [this, run] { m_drainingOpeningKeyWatches.erase(run); }, Qt::QueuedConnection);
+        },
+        [this, run](const numberkeys::Hook::Key& key) {
+            QMetaObject::invokeMethod(this, [this, run, key] {
+                if (m_openingKeyWatchRun != run)
+                    return;
+                for (QObject* target : m_openingKeyHints.keys()) {
+                    if (!target || !target->property("openPending").toBool())
+                        continue;
+                    const bool isTrigger = target->property("jumpEnabled").toBool()
+                        && numberkeys::isModifierTrigger(target->property("jumpKey").toInt(), key.vk, key.modifiers);
+                    if (!isTrigger)
+                        QMetaObject::invokeMethod(target, "cancelOpen", Qt::DirectConnection);
+                }
+            }, Qt::QueuedConnection);
+        });
+    if (!m_openingKeyWatch->isActive()) {
+        const auto pending = m_openingKeyHints.keys();
+        for (QObject* target : pending)
+            watchOpeningKeys(target, false);
+    }
 }
 
 unsigned App::ownNumberDigits(const QString& keys) const

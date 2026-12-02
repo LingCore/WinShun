@@ -503,17 +503,18 @@ private slots:
         QVERIFY(is("jumping"));
         QVERIFY(is("jumpedOnOpen"));
 
-        // The rows still to come: they bring the letters.
+        // A direct-jump trigger during the wait enters immediately, even before rows arrive.
         set("hasRows", false);
         QVERIFY(open());
         QVERIFY(!is("jumping"));
         QVERIFY(is("openPending"));
-        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier); // a modifier alone is no word
-        send(QEvent::KeyRelease, Qt::Key_Shift);
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
         QVERIFY(is("openPending"));
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        QVERIFY(!is("openPending") && is("jumping"));
         set("hasRows", true);
         QVERIFY(is("jumping"));
-        QVERIFY(is("jumpedOnOpen"));
+        QVERIFY(!is("jumpedOnOpen"));
 
         // A key typed before they come is a word: the panel opens as ever.
         set("hasRows", false);
@@ -600,8 +601,8 @@ private slots:
             hints->setProperty("composing", false);
             return QMetaObject::invokeMethod(hints, "opened");
         };
-        const auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers = {}) {
-            QKeyEvent event(type, key, modifiers);
+        const auto send = [&](QEvent::Type type, int key, Qt::KeyboardModifiers modifiers = {}, bool repeat = false) {
+            QKeyEvent event(type, key, modifiers, {}, repeat);
             QCoreApplication::sendEvent(field, &event);
         };
         const auto tap = [&] {
@@ -657,6 +658,23 @@ private slots:
         hints->setProperty("startOnOpen", false);
         hints->setProperty("startOnOpen", true);
         QTest::qWait(100);
+        QVERIFY(!is("jumping"));
+
+        // The valid direct-jump trigger still enters jump mode; other keys cancel.
+        QVERIFY(prepare(200));
+        QVERIFY(invoke("presented"));
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier);
+        QVERIFY(is("openPending"));
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        QVERIFY(is("jumping") && !is("openPending"));
+        QVERIFY(prepare(200));
+        QVERIFY(invoke("presented"));
+        send(QEvent::KeyPress, Qt::Key_Control, Qt::ControlModifier, true);
+        QVERIFY(is("openPending")); // held opener repeat is ignored
+        send(QEvent::KeyRelease, Qt::Key_Control);
+        send(QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier);
+        QVERIFY(!is("openPending"));
+        QTest::qWait(220);
         QVERIFY(!is("jumping"));
 
         // IME composition and text inserted without a key event also choose search.
@@ -1036,6 +1054,22 @@ private slots:
         hints->setProperty("key", key == Qt::Key_Control ? Qt::Key_Alt : Qt::Key_Control);
         QTest::qWait(220);
         QVERIFY(!shown());
+    }
+
+    void openingKeyObservation()
+    {
+        using ws::numberkeys::isModifierTrigger;
+        using ws::numberkeys::newKeyPress;
+        QVERIFY(newKeyPress(true, false, false));
+        QVERIFY(!newKeyPress(true, true, false)); // held opener / auto-repeat
+        QVERIFY(!newKeyPress(false, false, false));
+        QVERIFY(!newKeyPress(true, false, true));
+        QVERIFY(isModifierTrigger(Qt::Key_Control, VK_LCONTROL, Qt::NoModifier));
+        QVERIFY(isModifierTrigger(Qt::Key_Control, VK_RCONTROL, Qt::ControlModifier));
+        QVERIFY(!isModifierTrigger(Qt::Key_Control, VK_CONTROL, Qt::ControlModifier | Qt::ShiftModifier));
+        QVERIFY(isModifierTrigger(Qt::Key_Alt, VK_RMENU, Qt::AltModifier));
+        QVERIFY(isModifierTrigger(Qt::Key_Shift, VK_LSHIFT, Qt::NoModifier));
+        QVERIFY(!isModifierTrigger(Qt::Key_Shift, VK_MENU, Qt::NoModifier));
     }
 
     // The digits the hook takes before other programs' global hotkeys

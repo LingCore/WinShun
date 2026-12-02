@@ -432,6 +432,7 @@ private:
     void updateNumberKeys();
     void updateNumberKeyHook();
     void numberKeyHooked(const numberkeys::Hook::Key& key);
+    void watchOpeningKeys(QObject* hints, bool watching);
     // 1 << n for each digit n whose chord with the number keys `keys`
     // ("ctrl", "alt") is one of Win顺's own shortcuts: the launcher's, the
     // clipboard's, the folder menu's, a plugin's. They stay shortcuts in
@@ -1036,6 +1037,10 @@ private:
     std::unique_ptr<win::TextCaret> m_textCaret; // where another program's caret is: the clipboard opens there
     std::unique_ptr<KeyRouter> m_keyRouter; // while the clipboard is over a program that keeps the focus
     std::unique_ptr<numberkeys::Hook> m_numberKeyHook; // while a window of Win顺's with number keys is in front
+    QHash<QObject*, QMetaObject::Connection> m_openingKeyHints;
+    std::uint64_t m_openingKeyWatchRun = 0;
+    std::unique_ptr<numberkeys::Hook> m_openingKeyWatch;
+    std::map<std::uint64_t, std::unique_ptr<numberkeys::Hook>> m_drainingOpeningKeyWatches;
     std::uint64_t m_numberKeyRun = 0; // which hook a drained note belongs to
     std::unique_ptr<numberkeys::Hook> m_drainingNumberKeyHook; // done, until the digits it took are let go (Hook::drain)
     std::uint64_t m_drainingNumberKeyRun = 0;
