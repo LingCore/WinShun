@@ -1447,9 +1447,20 @@ void Engine::finish(const std::string& gesture, POINT end)
     const Rule* rule = match(s->settings.rules, gesture, m_target.context);
     if (!rule || rule->action.kind == Action::Kind::Nothing || rule->action.kind == Action::Kind::Invalid)
         return;
-    if (heldModifiers() == 0 && !winDown() && m_heldKeysWaiting.empty()) {
+    const Modifiers held = heldModifiers();
+    if (held == 0 && !winDown() && m_heldKeysWaiting.empty()) {
         perform(*rule, m_target);
         return;
+    }
+    // A shortcut that has the keys held itself (Ctrl + a stroke for Ctrl+Up):
+    // the hand holds them for it, the rest is pressed at once.
+    if (rule->action.kind == Action::Kind::Keys && !winDown() && m_heldKeysWaiting.empty()) {
+        if (std::optional<std::vector<std::uint16_t>> rest = keysUnderHeld(rule->action.keys, held)) {
+            Rule under = *rule;
+            under.action.keys = std::move(*rest);
+            perform(under, m_target);
+            return;
+        }
     }
     // Keys still held (those it was drawn with, most likely): it acts once
     // they are let go, after any gesture already waiting for them.

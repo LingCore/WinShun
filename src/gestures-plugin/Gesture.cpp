@@ -1571,6 +1571,19 @@ KeyPresses pressesOf(const std::vector<std::uint16_t>& keys)
     return presses;
 }
 
+std::optional<std::vector<std::uint16_t>> keysUnderHeld(const std::vector<std::uint16_t>& keys, Modifiers held)
+{
+    std::vector<std::uint16_t> rest = keys;
+    for (const auto& [bit, vk] : {std::pair {kModCtrl, std::uint16_t(VK_CONTROL)}, std::pair {kModAlt, std::uint16_t(VK_MENU)},
+             std::pair {kModShift, std::uint16_t(VK_SHIFT)}}) {
+        if ((held & bit) && std::erase(rest, vk) == 0)
+            return std::nullopt;
+    }
+    if (rest.empty())
+        return std::nullopt;
+    return rest;
+}
+
 // ---- mouse button & chord state machine ----
 
 namespace {

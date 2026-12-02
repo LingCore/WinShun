@@ -127,6 +127,28 @@ private slots:
         QVERIFY(refresh.then.empty());
     }
 
+    // GitHub #472, again: Ctrl + a stroke set to Ctrl+Up did nothing until
+    // Ctrl was let go. The keys held that the shortcut has itself are left to
+    // the hand, the rest pressed at once; a key held that it has not still
+    // makes it wait (it would be another shortcut).
+    void shortcutUnderItsOwnHeldKeys()
+    {
+        const std::vector<std::uint16_t> ctrlUp = parseAction(L"Ctrl+Up").keys;
+        QCOMPARE(keysUnderHeld(ctrlUp, kModCtrl), std::optional(std::vector<std::uint16_t> {VK_UP}));
+        QVERIFY(!pressesOf(*keysUnderHeld(ctrlUp, kModCtrl)).held); // Up alone: in one go
+        QCOMPARE(keysUnderHeld(ctrlUp, 0), std::optional(ctrlUp));
+        QVERIFY(!keysUnderHeld(ctrlUp, kModShift)); // Ctrl+Shift+Up selects
+        QVERIFY(!keysUnderHeld(ctrlUp, kModCtrl | kModShift));
+
+        const std::vector<std::uint16_t> reopen = parseAction(L"Ctrl+Shift+T").keys;
+        QCOMPARE(keysUnderHeld(reopen, kModShift), std::optional(std::vector<std::uint16_t> {VK_CONTROL, 'T'}));
+        QCOMPARE(keysUnderHeld(reopen, kModCtrl | kModShift), std::optional(std::vector<std::uint16_t> {'T'}));
+        QVERIFY(!keysUnderHeld(reopen, kModAlt));
+
+        QVERIFY(!keysUnderHeld(parseAction(L"F5").keys, kModCtrl)); // Ctrl+F5 is another key
+        QVERIFY(!keysUnderHeld({VK_CONTROL}, kModCtrl)); // nothing left to press
+    }
+
     void titles()
     {
         QCOMPARE(actionTitle(parseAction(L"close"), true), std::wstring(L"关闭窗口"));

@@ -201,6 +201,13 @@ std::string modifiersId(Modifiers modifiers);
 std::optional<Modifiers> parseModifiers(std::string_view id);
 // "Ctrl+Shift", for the hint and the settings; empty for none.
 std::wstring modifiersTitle(Modifiers modifiers);
+// A shortcut's keys (an action's `keys`) for a hand that still holds `held`:
+// the rest of them, when every key held is one of the shortcut's own. Ctrl
+// held and Ctrl+Up to press: Up alone, at once, as on the keyboard (the
+// gesture drawn with Ctrl needs no letting go first, GitHub #472). Null when
+// a key is held that the shortcut has not (it would change it: Shift under
+// Ctrl+W), or nothing but those held is left.
+std::optional<std::vector<std::uint16_t>> keysUnderHeld(const std::vector<std::uint16_t>& keys, Modifiers held);
 
 // ---- the rules ----
 
