@@ -363,14 +363,27 @@ std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& scre
         QRect(outer.right() + 1 - t, outer.top() + t, t, outer.height() - 2 * t)};
 }
 
-QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap)
+QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap, const QRect& avoid)
 {
     const int screenRight = screen.left() + screen.width();
+    const int screenBottom = screen.top() + screen.height();
+    const int selRight = selection.left() + selection.width();
+    const int selBottom = selection.top() + selection.height();
     const int x = clampStart(selection.left(), label.width(), screen.left(), screenRight);
-    int y = selection.top() - gap - label.height();
-    if (y < screen.top())
-        y = std::min(selection.top() + gap, screen.top() + screen.height() - label.height());
-    return QPoint(x, y);
+    const int y = clampStart(selection.top(), label.height(), screen.top(), screenBottom);
+    // Outside the selection, nearest its top left corner first.
+    const QPoint outside[] {
+        {x, selection.top() - gap - label.height()}, // above
+        {x, selBottom + gap}, // below
+        {selection.left() - gap - label.width(), y}, // on its left
+        {selRight + gap, y}, // on its right
+    };
+    for (const QPoint& at : outside) {
+        const QRect box(at, label);
+        if (screen.contains(box) && !box.intersects(selection) && !box.intersects(avoid))
+            return at;
+    }
+    return QPoint(x, clampStart(selection.top() + gap, label.height(), screen.top(), screenBottom));
 }
 
 QPoint placeMagnifier(QPoint cursor, QSize box, const QRect& screen, int offset)

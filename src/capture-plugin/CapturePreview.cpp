@@ -1833,6 +1833,100 @@ int runSelectionSize(const QStringList& args)
     return ok && g_warnings == 0 ? 0 : 4;
 }
 
+// --size-label: where the size label goes (capture::placeSizeLabel, GitHub
+// #540) in the real overlay over a made-up desktop, by selections dragged
+// with the overlay's own mouse routing: in the open, at the screen's top (a
+// title bar), small in its top left corner, along its bottom, from top to
+// bottom, and the whole screen. Outside the selection and clear of the
+// toolbar wherever there is room; sizelabel-*.png.
+int runSizeLabel(const QStringList& args)
+{
+    using namespace capture;
+    const QDir out(valueAfter(args, kCaptureToolsFlag));
+    QDir().mkpath(out.path());
+    const qreal dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
+    const QSize logical(1280, 800);
+    const QSize pixels(qRound(logical.width() * dpr), qRound(logical.height() * dpr));
+    CaptureScreen screen(0);
+    screen.setGeometry(QRect(QPoint(), pixels), dpr, logical);
+    QImage image(pixels, QImage::Format_RGB32);
+    {
+        QPainter painter(&image);
+        painter.scale(dpr, dpr);
+        painter.fillRect(QRect(QPoint(), logical), QColor(244, 246, 248));
+        painter.fillRect(QRect(0, 0, logical.width(), 40), QColor(226, 232, 240)); // a maximized window's title bar
+        painter.setPen(QColor(37, 48, 71));
+        QFont font(QGuiApplication::font().family());
+        font.setPixelSize(15);
+        painter.setFont(font);
+        painter.drawText(16, 26, u"季度报告 - 文档"_s);
+        for (int line = 0; line < 12; ++line)
+            painter.drawText(48, 96 + line * 40, u"第 %1 行：截图尺寸显示在选区外面，不挡住要标注的地方。"_s.arg(line + 1));
+    }
+    screen.setImage(image);
+    CaptureSession session;
+    session.begin({&screen}, {});
+
+    QQmlApplicationEngine engine;
+    QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
+    auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
+        {u"session"_s, QVariant::fromValue(&session)}, {u"screenModel"_s, QVariant::fromValue(&screen)}}));
+    if (!window) { say(component.errorString()); return 3; }
+    window->resize(logical);
+    showOffScreen(window);
+    settle(window);
+    auto* label = window->findChild<QQuickItem*>(u"captureSizeBox"_s);
+    auto* toolbar = window->findChild<QQuickItem*>(u"captureToolbar"_s);
+    if (!label || !toolbar) { say(u"FAIL: the size label or the toolbar not found"_s); return finish(window, false); }
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        say(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
+    };
+    const auto rectOf = [](const QQuickItem* item) { return QRectF(item->mapToScene(QPointF()), item->size()); };
+    struct Case {
+        const char* name;
+        QPointF from;
+        QPointF to;
+        bool outside; // there is room outside the selection
+    };
+    const Case cases[] {{"open", {300, 200}, {900, 500}, true},
+        {"title-bar", {0, 0}, {1279, 39}, true},
+        {"top-left-small", {0, 0}, {120, 60}, true},
+        {"bottom", {200, 700}, {1000, 799}, true},
+        {"top-to-bottom", {500, 0}, {800, 799}, true},
+        {"whole-screen", {0, 0}, {1279, 799}, false}};
+    for (const Case& c : cases) {
+        session.begin({&screen}, {}); // afresh
+        send(QEvent::MouseMove, c.from, Qt::NoButton, Qt::NoButton);
+        send(QEvent::MouseButtonPress, c.from, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 6; ++i)
+            send(QEvent::MouseMove, c.from + (c.to - c.from) * (i / 6.0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, c.to, Qt::LeftButton, Qt::NoButton);
+        settle(window);
+        const QRect picked = session.selectionRect();
+        const QRectF selection(picked.x() / dpr, picked.y() / dpr, picked.width() / dpr, picked.height() / dpr);
+        const QRectF at = rectOf(label);
+        const QRectF bar = rectOf(toolbar);
+        const QString where = u"%1: label %2,%3 %4x%5, selection %6,%7 %8x%9"_s.arg(QLatin1StringView(c.name))
+            .arg(at.x()).arg(at.y()).arg(at.width()).arg(at.height())
+            .arg(selection.x()).arg(selection.y()).arg(selection.width()).arg(selection.height());
+        check(session.hasSelection() && label->isVisible() && toolbar->isVisible(), u"%1: selected, the label and the toolbar shown"_s.arg(QLatin1StringView(c.name)));
+        check(QRectF(QPointF(), QSizeF(logical)).contains(at), u"on the screen: "_s + where);
+        check(at.intersects(selection) != c.outside, (c.outside ? u"outside the selection: "_s : u"inside, no room outside: "_s) + where);
+        check(!at.intersects(bar), u"%1: clear of the toolbar at %2,%3 %4x%5"_s.arg(QLatin1StringView(c.name))
+            .arg(bar.x()).arg(bar.y()).arg(bar.width()).arg(bar.height()));
+        ok = saveGrab(window, out.filePath(u"sizelabel-%1.png"_s.arg(QLatin1StringView(c.name)))) && ok;
+    }
+    say(u"size label checks: %1"_s.arg(ok ? u"passed"_s : u"failed"_s));
+    return finish(window, ok);
+}
+
 // --key-hints: the shortcut hints (CaptureKeyHints.qml) in the real overlay
 // over a made-up desktop, through the overlay's own mouse routing, on the
 // real clock (KeyHintPolicy): none at first, then by themselves; a press
@@ -2874,6 +2968,8 @@ int runCaptureTools(const QStringList& args)
         return runSelectionKeys(args);
     if (args.contains(u"--selection-size"_s))
         return runSelectionSize(args);
+    if (args.contains(u"--size-label"_s))
+        return runSizeLabel(args);
     if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s))
         return runToolbarDrag(args);
     using namespace capture;

@@ -105,9 +105,13 @@ QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& s
 // Long capture's four click-through strips: outside the selection where
 // there is room, inside the screen edge when the selection touches it.
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness);
-// The size label: over the selection's top left corner, inside it at the
-// top when the screen's edge is in the way.
-QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap);
+// The size label: over the selection's top left corner. Where the screen's
+// edge or `avoid` (the toolbar) is in the way it stays outside the
+// selection, so that what is picked there can still be drawn on (GitHub
+// #540): under that corner, else beside it on the left, else on the right.
+// Inside the selection's top only when none of those has room (a selection
+// that fills the screen).
+QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap, const QRect& avoid = {});
 // The magnifier: right of and below the cursor, flipped to the other side
 // where the screen ends.
 QPoint placeMagnifier(QPoint cursor, QSize box, const QRect& screen, int offset);
