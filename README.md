@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.63.0**
+
+- 📸 截图与录屏插件**不用时少占很多内存**：全屏遮罩和字体在第一次截图时才建，识别模型闲置 30 秒就放掉，图片文字搜索、开发工具和鼠标手势也跟着瘦身（#546）；🖱️ 带键的鼠标手势，动作正好带着这些键时**画完马上执行**（#472）。
+- 📂 打开所在位置会把**资源管理器后面的标签页切到前面**（#437）；📋 剪贴板在**独占全屏的游戏**上能正常显示（#452），钉住时**按 Esc 能关**，从悬停预览点开的大图就是鼠标下那一条（#414）。
+
+详见 [0.63.0 发布说明](docs/release-notes/v0.63.0.md)。
+
 **0.62.0**
 
 - ⭐ 收藏夹可以**分组**：搜索框、文件夹菜单和对话框搜索栏都按分组显示，图标可直接拖进分组；🔎 任务栏搜索框的**那排应用可以选“最常打开 / 收藏的应用 / 不显示”**，也能把某个应用拿掉。
@@ -225,15 +232,8 @@ winget install LingCore.WinShun
 - 🔎 **任务栏搜索框支持 Windows 10（1809+）**；🧩 新增**插件零 SDK 原生界面（`hostUi`）**，以及插件启动失败一键重试与错误 5 诊断；🔴 托盘图标新增**更新红点提醒**。
 - 🔗 目录链接**不再占用目标文件夹**且默认跳过已索引磁盘的重复结果（#532）；⚙️ 设置页始终显示**实时索引服务状态与一键修复**，改进 WinToGo 与开机未就绪磁盘恢复；📌 窗口置顶 1.2.1、休息提醒 1.1.6 等官方插件同步更新。
 
-详见 [0.60.0 发布说明](docs/release-notes/v0.60.0.md)。
+详见 [0.60.0 发布说明](docs/release-notes/v0.60.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
-**0.59.0**
-
-- 🔎 搜索框可以**限定文件夹、直接打开收藏**。展开面板后，`Alt+P` **在结果旁预览**。本地内容搜索可设置独立的文件夹范围。
-- ⚙️ 应用列表可以**筛选、排序和就地保存别名**，已隐藏的应用单独列出（#505）。全局快捷键也可以录入带 `Home`、`End`、`PgUp`、`PgDown` 的组合。
-- 📋 改善长文本、Word 选区和连续复制时的剪贴板体验。📂 Pulse 的原生对话框支持跳转（#528）。📸 截图标注新增**空心箭头**。
-
-详见 [0.59.0 发布说明](docs/release-notes/v0.59.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -489,6 +489,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.63.0**
+
+- 📸 The Screenshot and recording plugin **takes far less memory while unused**: its full-screen overlays and fonts are made at the first capture, and its readers are let go after 30 idle seconds; Image text search, Developer tools and Mouse gestures are leaner too (#546); 🖱️ a gesture drawn with keys held **runs at once** when its action has those very keys (#472).
+- 📂 Showing a file in its folder **brings File Explorer's tab to the front** (#437); 📋 the clipboard **works over exclusive full-screen games** (#452), **Esc closes it when pinned**, and a picture opened large from the hover preview stays that entry's (#414).
+
+See the [0.63.0 release notes](docs/release-notes/v0.63.0.md).
+
 **0.62.0**
 
 - ⭐ **Favorite groups**: the search box, the folder menu and the dialog bar show favorites by group, and a tile can be dragged onto one; 🔎 the taskbar search box's **row of apps can be the most opened, your favorite apps or none**, and a single app can be taken out.
@@ -512,15 +519,8 @@ See the [0.61.0 release notes](docs/release-notes/v0.61.0.md).
 - 🔎 **Taskbar search box on Windows 10 (1809+)**; 🧩 **zero-SDK host-rendered native plugin UI (`hostUi`)**, plus one-click plugin retry and Error 5 diagnostics; 🔴 **rollout-aware red update badge** on the tray icon.
 - 🔗 Directory links **no longer lock target folders** and skip duplicate indexed-drive aliases by default (#532); ⚙️ Settings always shows **live index service status and one-click recovery**, with improved WinToGo / boot volume recovery; 📌 Always on top 1.2.1, Break reminder 1.1.6 and other official plugins updated.
 
-See the [0.60.0 release notes](docs/release-notes/v0.60.0.md).
+See the [0.60.0 release notes](docs/release-notes/v0.60.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
-**0.59.0**
-
-- 🔎 **Choose a folder or open favorites from the search box**. Press `Alt+P` in the expanded panel to preview a file **alongside the results**. Local text search can use its own set of folders.
-- ⚙️ **Filter and sort app lists, edit aliases in place, and see hidden apps in their own section** (#505). Global shortcuts can include `Home`, `End`, `PgUp` and `PgDown`.
-- 📋 Better clipboard handling for long text, Word selections and back-to-back copies. 📂 Jump to folders in native Pulse dialogs (#528). 📸 Use **hollow arrows** to annotate screenshots.
-
-See the [0.59.0 release notes](docs/release-notes/v0.59.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
