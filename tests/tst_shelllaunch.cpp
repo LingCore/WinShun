@@ -878,6 +878,92 @@ private slots:
         QVERIFY(!ws::filemanager::kindOf(popup));
     }
 
+    // Opt-in, against the real Arke (0.11 or newer) with a window open:
+    // WINSHUN_ARKE_TEST_ROOT is a folder made for it, holding 甲 (with 报告.txt
+    // and "a b.txt") and "乙 空格". Arke's tabs are changed and it is closed
+    // and started again: never with the user's own Arke at work.
+    void arkeLive()
+    {
+        using ws::filemanager::Kind;
+        const QString root = qEnvironmentVariable("WINSHUN_ARKE_TEST_ROOT");
+        if (root.isEmpty())
+            QSKIP("Set WINSHUN_ARKE_TEST_ROOT to a prepared folder, with a test copy of Arke open");
+        const HRESULT com = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        QVERIFY(SUCCEEDED(com));
+        auto uninitialize = qScopeGuard([] { ::CoUninitialize(); });
+        QTemporaryDir stateDir;
+        QVERIFY(stateDir.isValid());
+        ws::filemanager::setProgramMemory(stateDir.filePath(u"state.ini"_s));
+        const auto forget = qScopeGuard([] { ws::filemanager::setProgramMemory({}); });
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const QString first = QDir(root).filePath(u"甲"_s);
+        const QString second = QDir(root).filePath(u"乙 空格"_s);
+        const auto arke = [] {
+            for (HWND hwnd = nullptr; (hwnd = ::FindWindowExW(nullptr, hwnd, L"ArkeWindow", nullptr));) {
+                if (::IsWindowVisible(hwnd))
+                    return hwnd;
+            }
+            return HWND(nullptr);
+        };
+        const auto shows = [&](const QString& folder) {
+            const HWND window = arke();
+            return window && ws::filemanager::frontFolder(window) == native(folder);
+        };
+        QVERIFY(arke());
+        QVERIFY(ws::filemanager::kindOf(arke()) == Kind::Arke);
+        const QString exe = QString::fromStdWString(ws::filemanager::program(Kind::Arke));
+        QVERIFY(QFileInfo(exe).isFile());
+        // What its own command line says is selected in the active pane.
+        const auto selected = [&]() -> QStringList {
+            QProcess ask;
+            ask.start(exe, {u"--api"_s, u"-"_s});
+            ask.write(R"({"v":1,"cmd":"state"})");
+            ask.closeWriteChannel();
+            if (!ask.waitForFinished(5000))
+                return {u"<no answer>"_s};
+            const QJsonArray windows = QJsonDocument::fromJson(ask.readAllStandardOutput()).object().value(u"windows").toArray();
+            for (const QJsonValue& w : windows) {
+                if (!w.toObject().value(u"active").toBool())
+                    continue;
+                for (const QJsonValue& t : w.toObject().value(u"tabs").toArray()) {
+                    if (!t.toObject().value(u"active").toBool())
+                        continue;
+                    for (const QJsonValue& p : t.toObject().value(u"panes").toArray()) {
+                        if (p.toObject().value(u"active").toBool())
+                            return p.toObject().value(u"selection").toVariant().toStringList();
+                    }
+                }
+            }
+            return {};
+        };
+
+        QVERIFY(ws::filemanager::goToInFront(Kind::Arke, native(first)));
+        QTRY_VERIFY_WITH_TIMEOUT(shows(first), 5000);
+        QVERIFY(ws::filemanager::openFolder(Kind::Arke, native(second))); // a new tab: the first one is behind now
+        QTRY_VERIFY_WITH_TIMEOUT(shows(second), 5000);
+        QStringList inArke;
+        for (const ws::filemanager::Folder& folder : ws::filemanager::openFolders()) {
+            if (folder.shownIn == Kind::Arke)
+                inArke.append(QString::fromStdWString(folder.path));
+        }
+        QVERIFY2(!inArke.isEmpty() && inArke.first() == QDir::toNativeSeparators(second), qPrintable(inArke.join(u'\n')));
+        QVERIFY2(inArke.contains(QDir::toNativeSeparators(first)), qPrintable(inArke.join(u'\n')));
+
+        const QStringList files {QDir::toNativeSeparators(first + u"/报告.txt"_s), QDir::toNativeSeparators(first + u"/a b.txt"_s)};
+        QVERIFY(ws::filemanager::reveal(Kind::Arke, {files[0].toStdWString(), files[1].toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(shows(first), 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT([&] { QStringList s = selected(); s.sort(); QStringList f = files; f.sort(); return s == f; }(),
+            qPrintable(selected().join(u'\n')), 5000);
+
+        // Closed: known still (seen running), started on the folder, the item selected once its window is there.
+        QCOMPARE(QProcess::execute(exe, {u"--quit"_s}), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!::FindWindowW(L"ArkeWindow", nullptr), 10000);
+        QVERIFY(ws::filemanager::installed(Kind::Arke));
+        QVERIFY(ws::filemanager::reveal(Kind::Arke, {files[0].toStdWString()}));
+        QTRY_VERIFY_WITH_TIMEOUT(shows(first), 10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(selected() == QStringList {files[0]}, qPrintable(selected().join(u'\n')), 5000);
+    }
+
     // A portable Total Commander leaves nothing in the registry: once seen
     // running it is known when closed too, as long as its file is there
     // (a chat report, 2026-11-27).
