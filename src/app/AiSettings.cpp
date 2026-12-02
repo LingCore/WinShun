@@ -711,7 +711,13 @@ std::vector<Entry> buildCatalog()
     add(integer({"Results/RecentItems", QT_TRANSLATE_NOOP("AiSettings", "最近打开的数量"), "results", 1,
                     "How many recently opened items are listed before typing."},
         &Settings::recentItems, 1, 200));
-    add(boolean({"Results/FavoritesOnStart", QT_TRANSLATE_NOOP("AiSettings", "不输入时显示收藏"), "results", 1,
+    add(choice({"Results/HomeApps", QT_TRANSLATE_NOOP("AiSettings", "任务栏搜索框里的常用应用"), "results", 1,
+                   "The row of app icons over the recent items in the search box opened from the taskbar, while nothing is typed."},
+        &Settings::homeApps,
+        {{u"frequent"_s, u"the apps opened most"_s, QT_TRANSLATE_NOOP("AiSettings", "打开最多的")},
+            {u"favorites"_s, u"the user's favorite apps, in the favorites' order"_s, QT_TRANSLATE_NOOP("AiSettings", "收藏的应用")},
+            {u"none"_s, u"no row of apps"_s, QT_TRANSLATE_NOOP("AiSettings", "不显示常用应用")}}));
+    add(boolean({"Results/FavoritesOnStart",QT_TRANSLATE_NOOP("AiSettings", "不输入时显示收藏"), "results", 1,
                     "Show favorites before typing. Turning this off keeps their names and keywords searchable."},
         &Settings::favoritesOnStart));
     add(boolean({"Results/FavoriteTiles", QT_TRANSLATE_NOOP("AiSettings", "收藏显示为图标"), "results", 1,

@@ -279,10 +279,45 @@ Window {
     readonly property int listRows: fullHeight || appsMode ? fitRows : shownRows // the grid keeps its room
     // There, with nothing typed: the apps opened most in a row over the
     // recent ones, as Windows' own search starts out.
-    readonly property bool showHome: fullHeight && !appsMode && trimmedQuery.length === 0 && launcher.frequentApps.length > 0
+    // Which apps, launcher.homeApps says (the row's menu, openHomeMenu): the
+    // favorite ones keep the row while there is none yet, with a line on how
+    // one gets there.
+    readonly property bool showHome: fullHeight && !appsMode && trimmedQuery.length === 0
+                                     && (launcher.frequentApps.length > 0 || launcher.homeApps === Launcher.FavoriteHome)
+    readonly property bool homeHasApps: showHome && launcher.frequentApps.length > 0 // the keyboard can go there
     // The app the keyboard is on (↑ from the first row); -1: in the view.
     property int homeIndex: -1
     onShowHomeChanged: if (!showHome) homeIndex = -1
+    // The row's menu: a right click on an app (`index`) or on the row (-1),
+    // its ⋯, the Menu key on an app. The rows' ContextMenu with a key of its own.
+    readonly property string homeMenuKey: "home:"
+    property int homeMenuIndex: -1
+    function openHomeMenu(index, globalPos) {
+        const fromKeyboard = globalPos === undefined
+        if (fromKeyboard) {
+            const tile = homeTiles.itemAt(index)
+            globalPos = tile ? tile.mapToGlobal(8, tile.height - 4) : homeMore.mapToGlobal(0, homeMore.height + 2)
+        }
+        nameTip.dismiss()
+        menuLoader.active = true
+        homeMenuIndex = index
+        const menu = menuLoader.item as ContextMenu
+        menu.popup(-1, homeMenuKey, launcher.homeMenuItems(index), globalPos, fromKeyboard)
+    }
+    Connections { // other apps in the row: the keyboard stays on one, a menu for one of them goes
+        target: window.launcher
+        function onFrequentAppsChanged() {
+            if (window.menuOpen && window.contextMenu.key === window.homeMenuKey)
+                window.closeContextMenu()
+            const count = window.launcher.frequentApps.length
+            if (window.homeIndex >= count) {
+                if (count > 0)
+                    window.homeIndex = count - 1
+                else
+                    window.leaveHome()
+            }
+        }
+    }
     function enterHome() {
         homeIndex = 0
         view.currentIndex = -1
@@ -838,6 +873,11 @@ Window {
     // `pointerRow`: Ctrl+O's, for the row under the pointer when the mouse
     // moved last (takePointerRow); Right, an arrow, opens the keyboard's.
     function openKeyboardMenu(repeated, pointerRow) {
+        if (homeIndex >= 0 && !clipboardBelow && searchBar.composition.length === 0) { // on the row of apps: its menu
+            if (!repeated)
+                openHomeMenu(homeIndex)
+            return true
+        }
         if (clipboardBelow || homeIndex >= 0 || hintIndex >= 0 || searchBar.composition.length > 0
                 || view.currentIndex < 0 || view.currentIndex >= view.count)
             return false
@@ -858,6 +898,10 @@ Window {
     // has none (an app, a place, a web page, a plugin's): the caller shows
     // Win顺's menu instead.
     function openKeyboardContextMenu(system) {
+        if (homeIndex >= 0 && !clipboardBelow && searchBar.composition.length === 0) { // an app there has Win顺's menu only
+            openHomeMenu(homeIndex)
+            return true
+        }
         if (clipboardBelow || homeIndex >= 0 || hintIndex >= 0 || searchBar.composition.length > 0
                 || view.currentIndex < 0 || view.currentIndex >= view.count)
             return false
@@ -1047,6 +1091,11 @@ Window {
             return
         }
         if (homeIndex >= 0) { // on the row of apps (nothing typed, so ← → move nothing else)
+            if (event.key === Qt.Key_O && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) { // the app's menu
+                openKeyboardMenu(event.isAutoRepeat, false)
+                event.accepted = true
+                return
+            }
             switch (key) {
             case Qt.Key_Left: homeIndex = Math.max(0, homeIndex - 1); break
             case Qt.Key_Right: homeIndex = Math.min(launcher.frequentApps.length - 1, homeIndex + 1); break
@@ -1072,7 +1121,7 @@ Window {
             } else if (event.key === Qt.Key_Right) {
                 next = Math.min(tileRows - 1, at + 1)
             } else if (key === Qt.Key_Up) {
-                if (at < columns && showHome) {
+                if (at < columns && homeHasApps) {
                     enterHome()
                     event.accepted = true
                     return
@@ -1107,7 +1156,7 @@ Window {
         switch (key) {
         case Qt.Key_Down: shift ? extendSelection(gridColumns) : moveSelection(gridColumns); break
         case Qt.Key_Up:
-            if (!shift && showHome && view.currentIndex <= 0)
+            if (!shift && homeHasApps && view.currentIndex <= 0)
                 enterHome()
             else
                 shift ? extendSelection(-gridColumns) : moveSelection(-gridColumns)
@@ -1457,7 +1506,7 @@ Window {
     }
 
     function checkContextMenu() {
-        if (menuOpen && launcher.results.pathAt(contextMenu.row) !== contextMenu.key)
+        if (menuOpen && contextMenu.key !== homeMenuKey && launcher.results.pathAt(contextMenu.row) !== contextMenu.key)
             closeContextMenu()
     }
 
@@ -1719,19 +1768,68 @@ Window {
                 font.pixelSize: Theme.uiCaption
             }
 
-            Column { // the apps opened most (showHome), over the recent ones
+            MouseArea { // a right click on the row of apps, off the apps: the row's menu
+                y: home.y
+                width: home.width
+                height: homeHeading.y + homeHeading.height + tiles.height + homeEmpty.height
+                visible: home.visible
+                acceptedButtons: Qt.RightButton
+                onClicked: (mouse) => window.openHomeMenu(-1, mapToGlobal(mouse.x, mouse.y))
+            }
+
+            Column { // the row of apps (showHome), over the recent ones
                 id: home
                 width: parent.width
                 visible: window.showHome
                 topPadding: 4
 
-                Text {
-                    x: 20
+                Item {
+                    id: homeHeading
+                    width: parent.width
                     height: Theme.labelRowHeight
+
+                    Text {
+                        objectName: "homeAppsHeading"
+                        x: 20
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: window.launcher.homeApps === Launcher.FavoriteHome ? qsTr("收藏的应用") : qsTr("常用应用")
+                        color: Theme.subtext
+                        font.pixelSize: Theme.uiCaption
+                    }
+                    FlatButton { // which apps the row has, or none: the same menu as a right click's
+                        id: homeMore
+                        objectName: "homeAppsMore"
+                        dpr: window.dpr
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: height
+                        height: Math.min(24, homeHeading.height) // the line is 20 high at the dense size
+                        flat: true
+                        keyboardActivation: false // the keys stay the search box's
+                        glyph: "ph:dots-three"
+                        glyphSize: 16
+                        opacity: homeMoreHover.hovered ? 1 : 0.6
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("常用应用的选项")
+                        onClicked: window.openHomeMenu(-1, homeMore.mapToGlobal(homeMore.width, homeMore.height + 2))
+                        HoverHandler { id: homeMoreHover }
+                    }
+                }
+
+                Text { // the favorite apps, and none yet: how one gets here
+                    id: homeEmpty
+                    objectName: "homeAppsEmpty"
+                    x: 20
+                    width: parent.width - 40
+                    height: visible ? 44 : 0
+                    visible: window.launcher.frequentApps.length === 0
                     verticalAlignment: Text.AlignVCenter
-                    text: qsTr("常用应用")
-                    color: Theme.subtext
-                    font.pixelSize: Theme.uiCaption
+                    elide: Text.ElideRight
+                    text: qsTr("还没有收藏应用：在搜到的应用上点右键，选“加入收藏夹”")
+                    color: Theme.faint
+                    font.pixelSize: Theme.uiBody
                 }
 
                 Row {
@@ -1739,10 +1837,12 @@ Window {
                     x: 20 // tiles, icons and text on multiples of 4 logical pixels: whole device pixels at 125–200 %
 
                     Repeater {
+                        id: homeTiles
                         model: window.launcher.frequentApps
 
                         delegate: Item {
                             id: tile
+                            objectName: "homeApp-" + index
 
                             required property int index
                             required property var modelData
@@ -1809,7 +1909,13 @@ Window {
                                 id: tileArea
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: window.launcher.openFrequentApp(tile.index)
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.RightButton)
+                                        window.openHomeMenu(tile.index, tileArea.mapToGlobal(mouse.x, mouse.y))
+                                    else
+                                        window.launcher.openFrequentApp(tile.index)
+                                }
                             }
                         }
                     }
@@ -2289,7 +2395,9 @@ Window {
         sourceComponent: ContextMenu {
             host: window.launcher
             onTriggered: (row, action) => {
-                if (action === Launcher.SystemMenu) // 更多选项: the system's menu where this one was
+                if (window.contextMenu.key === window.homeMenuKey) // the row of apps' (openHomeMenu): a HomeAction
+                    window.launcher.triggerHomeMenu(window.homeMenuIndex, action)
+                else if (action === Launcher.SystemMenu) // 更多选项: the system's menu where this one was
                     window.openSystemMenu(row, Qt.point(x, y))
                 else if (action === Launcher.Rename || action === Launcher.SetAlias)
                     window.startRename(row, action === Launcher.SetAlias)

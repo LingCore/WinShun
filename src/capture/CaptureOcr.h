@@ -129,6 +129,8 @@ public:
     // `text`: the translation (Done; empty: nothing to show, the part closes), or why not (Failed).
     void setTranslation(int ticket, Translated outcome, const QString& text);
     Q_INVOKABLE void setupTranslation() { emit translationSetupRequested(); }
+    // The translation's part closed again (its ✕): the window is the words' alone, an answer on its way dropped.
+    Q_INVOKABLE void closeTranslation() { clearTranslation(); }
 
     bool translating() const { return m_translating; }
     QString translation() const { return m_translation; }

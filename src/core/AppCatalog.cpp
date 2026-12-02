@@ -879,15 +879,20 @@ std::vector<AppUse> windowsAppUses()
 }
 
 std::vector<std::size_t> frequentApps(
-    const AppList& apps, const History& history, const std::vector<AppUse>& windows, qint64 now, std::size_t limit)
+    const AppList& apps, const History& history, const std::vector<AppUse>& windows, qint64 now, std::size_t limit,
+    const QStringList& hidden)
 {
+    QSet<QString> left; // taken out of the list by the user
+    left.reserve(hidden.size());
+    for (const QString& path : hidden)
+        left.insert(path.toCaseFolded());
     // By id, and by program for desktop apps whose id is an AppUserModelID
     // where Windows recorded the program's path.
     QHash<QString, std::size_t> byId;
     QHash<QString, std::size_t> byProgram;
     for (std::size_t i = 0; i < apps.size(); ++i) {
         const AppInfo& app = apps[i];
-        if (app.auxiliary || isWinShun(app))
+        if (app.auxiliary || isWinShun(app) || (!left.isEmpty() && left.contains(app.launchPath().toCaseFolded())))
             continue;
         byId.insert(app.id.toCaseFolded(), i);
         if (app.kind == AppKind::Desktop && !app.target.isEmpty())

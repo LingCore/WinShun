@@ -312,6 +312,13 @@ struct Settings {
     // but the favorites (GitHub #24: nothing of what was done shows).
     QString startList = QStringLiteral("opened");
     int recentItems = 5; // how many recently opened items to list, 1..200 (GitHub #119)
+    // frequent | favorites | none: the row of apps over the recent items in
+    // the search box opened from the taskbar: those opened most, the user's
+    // favorite apps (in the favorites' order), or no row.
+    QString homeApps = QStringLiteral("frequent");
+    // Apps taken out of the ones opened most (the row's menu, 不在常用应用里显示):
+    // their launch paths. Left out of 应用 › 常用 as well.
+    QStringList homeAppsHidden;
     bool mergeFileScope = false;
     bool appsTab = false; // 程序 among the launcher's tabs: the apps as a grid of icons (GitHub #296)
     QString queryHistoryKeys = QStringLiteral("ctrl"); // ctrl | alt | off, local Up/Down navigation

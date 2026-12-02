@@ -68,6 +68,7 @@
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
 #include "platform/Shell.h"
+#include "platform/TaskbarSearch.h"
 #include "platform/FolderViewHit.h"
 #include "platform/TypeToSearch.h"
 #include "platform/WindowEffects.h"
@@ -2752,6 +2753,7 @@ int runSettings(const QStringList& args)
     settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
     settings.folderMenu = u"auto"_s;
     settings.favoriteTiles = true; // 收藏图标最多显示行数 shows only for the icons
+    settings.homeAppsHidden = {uR"(C:\Windows\System32\cmd.exe)"_s, uR"(C:\Windows\regedit.exe)"_s}; // the row that restores them shows
     settings.pluginBuiltinsExpanded = args.contains(u"--builtins"_s); // 内置功能's cards on show
     const bool contentFolders = args.contains(u"--content-folders"_s);
     if (contentFolders) {
@@ -15048,6 +15050,329 @@ bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
     return ok;
 }
 
+// --home-apps: the row of apps in the box opened from the taskbar, with
+// programs of Windows' own standing for the user's apps. Those opened most;
+// the row's menu by a right click, its ⋯ and the Menu key; one app taken out
+// of it and the next moving up; the favorite apps instead, the line that says
+// there is none yet, one unfavorited from the row; no row; the choices handed
+// on for the settings to keep. No app is ever opened: nothing here clicks a
+// tile with the left button or presses Enter on one.
+bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << u"home apps: "_s + reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    const QString windows = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s));
+    const auto program = [&](const QString& name, const QString& file) {
+        AppInfo app;
+        app.name = name;
+        app.id = app.target = windows + u'\\' + file;
+        app.portable = true; // opened by its path, its icon the file's
+        app.prepare();
+        return app;
+    };
+    const AppList list {program(u"记事本"_s, u"System32\\notepad.exe"_s),
+        program(u"Windows PowerShell ISE"_s, u"System32\\WindowsPowerShell\\v1.0\\powershell_ise.exe"_s),
+        program(u"画图"_s, u"System32\\mspaint.exe"_s), program(u"命令提示符"_s, u"System32\\cmd.exe"_s),
+        program(u"注册表编辑器"_s, u"regedit.exe"_s), program(u"任务管理器"_s, u"System32\\Taskmgr.exe"_s),
+        program(u"字符映射表"_s, u"System32\\charmap.exe"_s), program(u"磁盘清理"_s, u"System32\\cleanmgr.exe"_s)};
+    apps.setApps(std::make_shared<const AppList>(list));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (std::size_t i = 0; i < list.size(); ++i) { // the first opened most, and so on down
+        for (std::size_t n = i; n < list.size(); ++n)
+            history.record(list[i].launchPath(), now - 60'000 * static_cast<qint64>(n + 1));
+    }
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    SearchEngine search(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setRecordHistory(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(now), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    // The row shows only in the box standing on the taskbar, which Placement
+    // keeps there: on the screen, then, but unseen and taking no click.
+    window->setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
+    window->setProperty("_q_showWithoutActivating", true);
+    window->setOpacity(0);
+    std::optional<taskbar::Spot> spot = taskbar::locate(false);
+    if (!spot) { // no taskbar here: one along the bottom of the main screen
+        const QRect screen = QGuiApplication::primaryScreen()->geometry();
+        const qreal ratio = QGuiApplication::primaryScreen()->devicePixelRatio();
+        const QPoint corner = screen.topLeft();
+        const LONG right = corner.x() + qRound(screen.width() * ratio);
+        const LONG bottom = corner.y() + qRound(screen.height() * ratio);
+        spot = taskbar::Spot {RECT {corner.x(), bottom - qRound(48 * ratio), right, bottom}, taskbar::Edge::Bottom,
+            POINT {(corner.x() + right) / 2, bottom - qRound(24 * ratio)}};
+    }
+    placement.attachTaskbar(*spot);
+    window->show();
+    launcher.handleShown(true); // not this PC's apps read in place of the ones above, nor Windows' record of the ones started
+    settle(window);
+
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers);
+        QCoreApplication::sendEvent(window, &event);
+        settle(window, 2);
+    };
+    const auto mouse = [&](QQuickItem* item, Qt::MouseButton button) {
+        if (!item)
+            return;
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), button, button, {});
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), button, {}, {});
+        QCoreApplication::sendEvent(window, &release);
+        settle(window, 2);
+    };
+    const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+    const auto shown = [&] {
+        QStringList names;
+        for (const QVariant& app : launcher.frequentApps())
+            names.append(app.toMap().value(u"name"_s).toString());
+        return names;
+    };
+    const auto names = [&](std::initializer_list<int> order) {
+        QStringList out;
+        for (const int i : order)
+            out.append(list[static_cast<std::size_t>(i)].name);
+        return out;
+    };
+    const auto home = [&] { return window->property("showHome").toBool(); };
+    const auto homeIndex = [&] { return window->property("homeIndex").toInt(); };
+    const auto heading = [&] {
+        QQuickItem* text = named(u"homeAppsHeading"_s);
+        return text && text->isVisible() ? text->property("text").toString() : QString();
+    };
+    // The row's menu: its entries' words (— for a line), and the entry of an action.
+    const auto menu = [&]() -> QQuickWindow* { return qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>()); };
+    const auto menuOpen = [&] { return window->property("menuOpen").toBool(); };
+    // An entry as its action's number, ✓ before the one that is on (the words are the language's).
+    QStringList texts; // of the menu read last, to say
+    const auto on = [](Launcher::HomeAction action) { return u"✓"_s + QString::number(action); };
+    const auto entry = [](Launcher::HomeAction action) { return QString::number(action); };
+    const auto entries = [&] {
+        QStringList words;
+        texts.clear();
+        if (QQuickWindow* m = menu(); m && menuOpen()) {
+            for (const QVariant& entry : m->property("entries").toList()) {
+                const QVariantMap e = entry.toMap();
+                words.append(e.value(u"separator"_s).toBool() ? u"—"_s
+                        : (e.value(u"checked"_s).toBool() ? u"✓"_s : QString()) + QString::number(e.value(u"action"_s).toInt()));
+                texts.append(e.value(u"text"_s).toString());
+            }
+        }
+        return words;
+    };
+    const auto entryOf = [&](Launcher::HomeAction action) {
+        const QVariantList all = menu() ? menu()->property("entries").toList() : QVariantList();
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            const QVariantMap e = all[i].toMap();
+            if (!e.value(u"separator"_s).toBool() && e.value(u"action"_s).toInt() == action)
+                return static_cast<int>(i);
+        }
+        return -1;
+    };
+    const auto choose = [&](Launcher::HomeAction action) {
+        const int at = entryOf(action);
+        if (!menuOpen() || at < 0)
+            return false;
+        QMetaObject::invokeMethod(menu(), "activate", Q_ARG(QVariant, at));
+        settle(window, 3);
+        return true;
+    };
+    QStringList kept; // what the settings would be handed
+    QObject::connect(&launcher, &Launcher::homeAppsChanged, window, [&] { kept.append(QString::number(launcher.homeApps())); });
+    int settingsAsked = 0;
+    QObject::connect(&launcher, &Launcher::homeAppsSettingsRequested, window, [&] { ++settingsAsked; });
+
+    QQuickItem* field = named(u"searchField"_s);
+    QQuickItem* more = named(u"homeAppsMore"_s);
+    check(field && more, u"the production field and the row's ⋯"_s);
+    if (!field || !more)
+        return false;
+    field->forceActiveFocus();
+    QMetaObject::invokeMethod(window, "prewarmMenus"); // the menu's window made, unseen: to stay so when it opens
+    settle(window, 2);
+    if (QQuickWindow* m = menu())
+        m->setOpacity(0);
+
+    // As it comes: the six opened most, in that order, under 常用应用.
+    say(u"window %1x%2 at the taskbar %3, opacity %4; row: %5"_s.arg(window->width()).arg(window->height())
+            .arg(placement.atTaskbar()).arg(window->opacity()).arg(shown().join(u", "_s)));
+    check(placement.atTaskbar() && home(), u"the box on the taskbar does not show the row"_s);
+    const QString frequentHeading = heading(); // 常用应用
+    check(launcher.homeApps() == Launcher::FrequentHome && !frequentHeading.isEmpty(), u"the row has no heading"_s);
+    check(shown() == names({0, 1, 2, 3, 4, 5}), u"the row is not the six apps opened most: %1"_s.arg(shown().join(u", "_s)));
+    QQuickItem* first = named(u"homeApp-0"_s);
+    QQuickItem* last = named(u"homeApp-5"_s);
+    check(first && last && !named(u"homeApp-6"_s), u"six tiles"_s);
+    if (!first || !last)
+        return false;
+    {
+        // The ⋯ on the heading's line, its right edge 12 off the window's, clear of the tiles.
+        const QRectF button = more->mapRectToScene(QRectF(0, 0, more->width(), more->height()));
+        const QRectF tile = last->mapRectToScene(QRectF(0, 0, last->width(), last->height()));
+        const QQuickItem* line = more->parentItem();
+        const QRectF lineBox = line->mapRectToScene(QRectF(0, 0, line->width(), line->height()));
+        say(u"⋯ at %1,%2 %3x%4; heading line %5..%6; tiles from %7; window %8 wide"_s.arg(button.x()).arg(button.y()).arg(button.width())
+                .arg(button.height()).arg(lineBox.top()).arg(lineBox.bottom()).arg(tile.top()).arg(window->width()));
+        check(qAbs(button.right() - (window->width() - 12)) < 0.01 && qAbs(button.center().y() - lineBox.center().y()) <= 0.5
+                && button.bottom() <= tile.top() + 0.01 && tile.right() <= window->width(),
+            u"the ⋯ is not on the heading's line at the right, clear of the tiles"_s);
+    }
+    check(saveGrab(window, output.filePath(u"home-frequent.png"_s)), u"render the row"_s);
+
+    // ↑ from the first row goes to the row, → along it; the Menu key there is the app's menu.
+    key(Qt::Key_Up);
+    key(Qt::Key_Right);
+    check(homeIndex() == 1, u"↑ then → is not the second app (%1)"_s.arg(homeIndex()));
+    key(Qt::Key_O, Qt::ControlModifier); // the menu's own key
+    check(menuOpen() && entries().size() == 8, u"Ctrl+O on an app did not open its menu"_s);
+    key(Qt::Key_Escape);
+    check(!menuOpen() && homeIndex() == 1, u"Esc did not close the menu and leave the keyboard on the app"_s);
+    emit launcher.contextMenuKeyPressed(false); // the Menu key, as App hands it on
+    settle(window, 2);
+    check(entries() == QStringList({entry(Launcher::HomeOpen), entry(Launcher::HomeHide), u"—"_s, on(Launcher::HomeShowFrequent),
+                         entry(Launcher::HomeShowFavorites), entry(Launcher::HomeShowNone), u"—"_s, entry(Launcher::HomeSettings)}),
+        u"the Menu key on an app did not open its menu: %1"_s.arg(entries().join(u' ')));
+    say(u"menu of an app: %1"_s.arg(texts.join(u" | "_s)));
+    if (QQuickWindow* m = menu(); m && menuOpen()) {
+        say(u"menu window %1x%2, opacity %3"_s.arg(m->width()).arg(m->height()).arg(m->opacity()));
+        check(saveGrab(m, output.filePath(u"home-menu-app.png"_s)), u"render the app's menu"_s);
+    }
+    check(saveGrab(window, output.filePath(u"home-keyboard.png"_s)), u"render the keyboard on the row"_s);
+    // ↓ to 不在常用应用里显示, and Enter only if that is where it is: never on 打开.
+    key(Qt::Key_Down);
+    const int highlighted = menu() ? menu()->property("highlighted").toInt() : -1;
+    check(highlighted == entryOf(Launcher::HomeHide) && highlighted > 0, u"↓ in the menu is not on 不在常用应用里显示 (%1)"_s.arg(highlighted));
+    if (highlighted == entryOf(Launcher::HomeHide) && highlighted > 0)
+        key(Qt::Key_Return);
+    else
+        key(Qt::Key_Escape);
+    check(!menuOpen(), u"the menu stayed open"_s);
+    check(launcher.homeAppsHidden() == QStringList {list[1].launchPath()}, u"the second app was not taken out of the row"_s);
+    check(shown() == names({0, 2, 3, 4, 5, 6}), u"the next app did not move up: %1"_s.arg(shown().join(u", "_s)));
+    check(launcher.statusText().contains(list[1].name) && homeIndex() == 1, u"taking it out is not said, or the keyboard left the row (%1, %2)"_s
+            .arg(launcher.statusText()).arg(homeIndex()));
+    say(u"said: %1"_s.arg(launcher.statusText()));
+    check(saveGrab(window, output.filePath(u"home-hidden-one.png"_s)), u"render the row without it"_s);
+    key(Qt::Key_Down);
+    check(homeIndex() == -1, u"↓ did not leave the row"_s);
+
+    // A right click on an app: the same menu, for that one; Esc closes it. On
+    // the heading's line, and from the ⋯: the row's alone.
+    first = named(u"homeApp-0"_s);
+    mouse(first, Qt::RightButton);
+    check(entries().value(0) == entry(Launcher::HomeOpen) && entries().size() == 8 && window->property("homeMenuIndex").toInt() == 0,
+        u"a right click on an app is not its menu: %1"_s.arg(entries().join(u' ')));
+    key(Qt::Key_Escape);
+    check(!menuOpen(), u"Esc did not close the menu"_s);
+    mouse(more->parentItem(), Qt::RightButton);
+    check(entries() == QStringList({on(Launcher::HomeShowFrequent), entry(Launcher::HomeShowFavorites), entry(Launcher::HomeShowNone), u"—"_s,
+                         entry(Launcher::HomeSettings)}),
+        u"a right click on the heading's line is not the row's menu: %1"_s.arg(entries().join(u' ')));
+    key(Qt::Key_Escape);
+    mouse(more, Qt::LeftButton);
+    check(entries().size() == 5 && window->property("homeMenuIndex").toInt() == -1, u"the ⋯ did not open the row's menu"_s);
+    if (QQuickWindow* m = menu(); m && menuOpen())
+        check(saveGrab(m, output.filePath(u"home-menu-row.png"_s)), u"render the row's menu"_s);
+
+    // 显示收藏的应用, and none yet: the row stays, with how one gets there; the keyboard has nowhere to go in it.
+    check(choose(Launcher::HomeShowFavorites), u"显示收藏的应用 could not be chosen"_s);
+    check(launcher.homeApps() == Launcher::FavoriteHome && shown().isEmpty() && home() && !heading().isEmpty() && heading() != frequentHeading,
+        u"the favorite apps, none yet: the row is gone or not headed so (%1)"_s.arg(heading()));
+    QQuickItem* empty = named(u"homeAppsEmpty"_s);
+    check(empty && empty->isVisible() && !empty->property("truncated").toBool(), u"the line on how to get one is not there, or cut"_s);
+    key(Qt::Key_Up);
+    check(homeIndex() == -1, u"↑ went to a row with no app"_s);
+    check(saveGrab(window, output.filePath(u"home-favorites-empty.png"_s)), u"render the favorite apps, none"_s);
+
+    // Three favorites, in the favorites' order; the one taken out of the ones opened most is among them all the same.
+    for (const int i : {6, 1, 3}) {
+        Favorite favorite;
+        favorite.kind = Favorite::Kind::App;
+        favorite.path = list[static_cast<std::size_t>(i)].launchPath();
+        favorite.name = list[static_cast<std::size_t>(i)].name;
+        favorites.add(favorite);
+    }
+    settle(window, 3);
+    check(shown() == names({6, 1, 3}) && empty && !empty->isVisible(),
+        u"the row is not the favorite apps in their order: %1"_s.arg(shown().join(u", "_s)));
+    check(saveGrab(window, output.filePath(u"home-favorites.png"_s)), u"render the favorite apps"_s);
+    mouse(named(u"homeApp-1"_s), Qt::RightButton);
+    check(entries().value(1) == entry(Launcher::HomeUnfavorite) && entries().value(4) == on(Launcher::HomeShowFavorites),
+        u"a favorite app's menu: %1"_s.arg(entries().join(u' ')));
+    check(choose(Launcher::HomeUnfavorite), u"从收藏夹移除 could not be chosen"_s);
+    check(shown() == names({6, 3}) && favorites.items().size() == 2, u"the app unfavorited is still in the row: %1"_s.arg(shown().join(u", "_s)));
+    launcher.setRecordHistory(false); // the user's own choice: kept without the history
+    settle(window, 2);
+    check(shown() == names({6, 3}), u"the favorite apps went with the history"_s);
+    launcher.setRecordHistory(true);
+
+    // Words typed: no row; gone again, it is back.
+    launcher.setQuery(u"zz"_s);
+    settle(window, 3);
+    check(!home(), u"the row stayed over what was typed"_s);
+    launcher.setQuery({});
+    settle(window, 3);
+    check(home(), u"the row did not come back"_s);
+
+    // 设置… asks for the settings' row; 不显示这一行: gone, and said where it comes back.
+    mouse(more, Qt::LeftButton);
+    check(choose(Launcher::HomeSettings) && settingsAsked == 1, u"设置… did not ask for the settings"_s);
+    mouse(more, Qt::LeftButton);
+    const QString saidBefore = launcher.statusText();
+    check(choose(Launcher::HomeShowNone), u"不显示这一行 could not be chosen"_s);
+    check(launcher.homeApps() == Launcher::NoHome && !home() && shown().isEmpty() && launcher.statusText() != saidBefore
+            && !launcher.statusText().isEmpty(),
+        u"不显示这一行 left the row, or does not say where it comes back (%1)"_s.arg(launcher.statusText()));
+    say(u"said: %1"_s.arg(launcher.statusText()));
+    check(saveGrab(window, output.filePath(u"home-none.png"_s)), u"render no row"_s);
+
+    // Back from the settings: the ones opened most, still without the one taken out; restored, all six as at first.
+    launcher.setHomeApps(Launcher::FrequentHome);
+    settle(window, 3);
+    check(home() && shown() == names({0, 2, 3, 4, 5, 6}), u"back to the ones opened most: %1"_s.arg(shown().join(u", "_s)));
+    launcher.setHomeAppsHidden({});
+    settle(window, 3);
+    check(shown() == names({0, 1, 2, 3, 4, 5}), u"restored, the app is not back: %1"_s.arg(shown().join(u", "_s)));
+    check(kept == QStringList({u"1"_s, u"2"_s, u"0"_s}), u"the choices were not handed on for the settings: %1"_s.arg(kept.join(u' ')));
+    say(u"window opacity at the end %1"_s.arg(window->opacity()));
+
+    QElapsedTimer settling;
+    settling.start();
+    while (launcher.searching() && settling.elapsed() < 2000)
+        pump(10);
+    window->hide();
+    launcher.setSwitches(nullptr, {});
+    return ok;
+}
+
 bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
 {
     bool ok = true;
@@ -17686,6 +18011,8 @@ int runResults(const QStringList& args)
         return checkPureSearch(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--apps-grid"_s))
         return checkAppsGrid(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--home-apps"_s))
+        return checkHomeApps(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--result-row-spacing"_s))
         return checkResultRowSpacing(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--window-search-menu"_s))

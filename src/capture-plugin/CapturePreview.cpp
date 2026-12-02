@@ -889,6 +889,47 @@ int runOcr(const QStringList& args)
                 QMetaObject::invokeMethod(button, "clicked");
             all = saveGrab(window, out.filePath(u"ocr-translation-%1.png"_s.arg(state))) && all;
         }
+        // Its ✕: the part goes, the window the words' alone again; 翻译 brings it back.
+        QObject* closePart = window->findChild<QObject*>(u"closeTranslation"_s);
+        if (closePart)
+            QMetaObject::invokeMethod(closePart, "clicked");
+        settle(window);
+        const bool partClosed = closePart && window->height() == plain && !reader.translationShown();
+        say(u"translation part closed by its button: %1 (%2, plain %3)"_s.arg(partClosed ? u"ok"_s : u"FAIL"_s).arg(window->height()).arg(plain));
+        all = partClosed && saveGrab(window, out.filePath(u"ocr-translation-closed.png"_s)) && all;
+        if (translate) {
+            QMetaObject::invokeMethod(translate, "clicked");
+            reader.setTranslation(ticket, Translated::Done, u"译文"_s);
+            settle(window);
+            all = window->height() > plain && all;
+        }
+        // Ctrl+C. With words selected it is the field's own (never pressed
+        // here: that copy would go to this computer's clipboard), so the
+        // window's part is asked alone; with nothing selected, the key itself:
+        // all the words, and the window is asked to close.
+        QString copied;
+        int closes = 0;
+        QObject::connect(&reader, &capture::CaptureOcr::copyRequested, &reader, [&](const QString& text) { copied = text; });
+        QObject::connect(&reader, &capture::CaptureOcr::closeRequested, &reader, [&] { ++closes; });
+        QObject* words = window->findChild<QObject*>(u"ocrWords"_s);
+        const QVariantMap ctrlC {{u"key"_s, int(Qt::Key_C)}, {u"modifiers"_s, int(Qt::ControlModifier)}};
+        QVariant taken;
+        bool keys = words != nullptr;
+        if (words) {
+            QMetaObject::invokeMethod(words, "select", Q_ARG(int, 0), Q_ARG(int, 11));
+            QMetaObject::invokeMethod(window, "copyKey", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, ctrlC));
+            keys = !taken.toBool() && copied.isEmpty() && closes == 0; // the selection: left to the field
+            QMetaObject::invokeMethod(words, "deselect");
+            QMetaObject::invokeMethod(window, "copyKey", Q_RETURN_ARG(QVariant, taken),
+                Q_ARG(QVariant, (QVariantMap {{u"key"_s, int(Qt::Key_C)}, {u"modifiers"_s, int(Qt::ControlModifier | Qt::ShiftModifier)}})));
+            keys = keys && !taken.toBool() && closes == 0; // Ctrl+Shift+C is not it
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier, u"\u0003"_s);
+            QCoreApplication::sendEvent(window, &press);
+            settle(window);
+            keys = keys && copied == reader.text() && closes == 1;
+        }
+        say(u"Ctrl+C: %1 (copied %2 of %3 characters, closes %4)"_s.arg(keys ? u"ok"_s : u"FAIL"_s).arg(copied.size()).arg(reader.text().size()).arg(closes));
+        all = keys && all;
         reader.showText(u"other words"_s); // the part closes with the words it was for
         settle(window);
         say(u"translation closed: %1 (plain %2), setup asked %3"_s.arg(window->height()).arg(plain).arg(setup));

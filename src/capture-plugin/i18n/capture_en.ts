@@ -2043,6 +2043,10 @@
         <translation>Copy the translation</translation>
     </message>
     <message>
+        <source>收起译文</source>
+        <translation>Close the translation</translation>
+    </message>
+    <message>
         <source>正在翻译…</source>
         <translation>Translating…</translation>
     </message>

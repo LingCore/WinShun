@@ -9,8 +9,9 @@ import WinShun
 // the history), 用它搜索 takes the selection, else all of it, as one line
 // into the launcher's search box, 网页搜索 into the default web search.
 // 翻译 (GitHub #191) puts their translation under them, the window taller
-// by that part: the translate plugin's, asked through Win顺. Esc or 关闭
-// closes it.
+// by that part: the translate plugin's, asked through Win顺; its ✕ closes
+// that part again. Esc or 关闭 closes the window; so does Ctrl+C with
+// nothing selected, all the words copied (Ctrl+Enter: the selection, else all).
 Window {
     id: window
 
@@ -53,6 +54,21 @@ Window {
             return
         window.ocr.copyAll(chosen)
         window.ocr.close()
+    }
+
+    // Ctrl+C with nothing selected, which would copy nothing: all the words
+    // (all of the translation with the keyboard there), and the window
+    // closes. A selection is the field's own to copy, the window staying.
+    // True when the key was taken.
+    function copyKey(event) {
+        if (event.key !== Qt.Key_C || (event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || window.ocr.busy)
+            return false
+        const field = translation.activeFocus ? translation : words
+        if (field.selectedText.length > 0 || field.text.length === 0)
+            return false
+        window.ocr.copyAll(field.text)
+        window.ocr.close()
+        return true
     }
 
     function toggleMergeLines() {
@@ -103,6 +119,8 @@ Window {
             if ((event.modifiers & Qt.ControlModifier)
                 && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                 window.copyAndClose()
+                event.accepted = true
+            } else if (window.copyKey(event)) {
                 event.accepted = true
             }
         }
@@ -230,6 +248,7 @@ Window {
 
             TextEdit {
                 id: words
+                objectName: "ocrWords"
                 width: flick.width
                 height: Math.max(contentHeight, flick.height) // a click below short text still lands in it
                 textFormat: TextEdit.PlainText
@@ -248,10 +267,13 @@ Window {
                         window.ocr.close()
                 }
                 Keys.onPressed: (event) => {
-                    if (!words.inputMethodComposing
-                        && (event.modifiers & Qt.ControlModifier)
+                    if (words.inputMethodComposing)
+                        return
+                    if ((event.modifiers & Qt.ControlModifier)
                         && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                         window.copyAndClose()
+                        event.accepted = true
+                    } else if (window.copyKey(event)) {
                         event.accepted = true
                     }
                 }
@@ -317,7 +339,8 @@ Window {
             FlatButton {
                 dpr: window.dpr
                 objectName: "copyTranslation"
-                anchors.right: parent.right
+                anchors.right: closeTranslation.left
+                anchors.rightMargin: 2
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 2
                 flat: true
@@ -329,6 +352,26 @@ Window {
                 onClicked: {
                     window.ocr.copyAll(translation.selectedText.length > 0 ? translation.selectedText : translation.text)
                     window.flashCopied()
+                }
+            }
+            FlatButton { // the part closed again: the window is the words' alone, as before 翻译
+                id: closeTranslation
+                dpr: window.dpr
+                objectName: "closeTranslation"
+                anchors.right: parent.right
+                anchors.rightMargin: -6 // its ✕ under the window's own
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: 2
+                flat: true
+                width: 28
+                height: 28
+                glyph: "ph:x"
+                glyphSize: 14
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("收起译文")
+                onClicked: {
+                    window.ocr.closeTranslation()
+                    words.forceActiveFocus()
                 }
             }
         }
@@ -379,6 +422,8 @@ Window {
                         if ((event.modifiers & Qt.ControlModifier)
                             && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             window.copyAndClose()
+                            event.accepted = true
+                        } else if (window.copyKey(event)) {
                             event.accepted = true
                         }
                     }

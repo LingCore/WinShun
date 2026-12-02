@@ -122,10 +122,13 @@ class Launcher : public QObject {
     Q_PROPERTY(bool searchesContent READ searchesContent NOTIFY statusChanged FINAL)
     // History is kept and has something in it (the footer's clear button).
     Q_PROPERTY(bool canClearHistory READ canClearHistory NOTIFY historyChanged FINAL)
-    // The apps opened most, for the launcher over the taskbar with nothing
-    // typed: for each {name, icon}. Read again each time it is shown; none
-    // while history is not kept.
+    // The row of apps for the launcher over the taskbar with nothing typed:
+    // for each {name, icon}. Which apps, homeApps says (Settings::homeApps;
+    // the row's own menu changes it, homeMenuItems): those opened most (read
+    // again each time it is shown; none while history is not kept), the
+    // user's favorite apps in the favorites' order, or none at all.
     Q_PROPERTY(QVariantList frequentApps READ frequentApps NOTIFY frequentAppsChanged FINAL)
+    Q_PROPERTY(HomeApps homeApps READ homeApps WRITE setHomeApps NOTIFY homeAppsChanged FINAL)
     // 程序 (GitHub #296): the apps as a grid of icons, the strip under the box
     // choosing which: those opened most, the favorites among them (in the
     // favorites' order), or all the Start menu lists, by name. Each with how
@@ -389,6 +392,11 @@ public:
     Q_ENUM(Sort)
     enum StartList { RecentlyOpened, RecentlyModified, NoStartList }; // none: only the favorites
     Q_ENUM(StartList)
+    enum HomeApps { FrequentHome, FavoriteHome, NoHome }; // Settings::homeApps: frequent | favorites | none
+    Q_ENUM(HomeApps)
+    // What the menu of the row of apps offers (homeMenuItems, triggerHomeMenu).
+    enum HomeAction { HomeOpen, HomeHide,HomeUnfavorite, HomeShowFrequent, HomeShowFavorites, HomeShowNone, HomeSettings };
+    Q_ENUM(HomeAction)
 
     Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places, SearchEngine* engine, History* history,
         QObject* parent = nullptr);
@@ -728,6 +736,15 @@ public:
     void markHistoryDirty(); // History was updated outside Launcher (e.g., DialogBar)
     QVariantList frequentApps() const;
     Q_INVOKABLE void openFrequentApp(int index);
+    HomeApps homeApps() const { return m_homeApps; }
+    void setHomeApps(HomeApps apps);
+    // The apps taken out of the ones opened most (Settings::homeAppsHidden).
+    QStringList homeAppsHidden() const { return m_homeHidden; }
+    void setHomeAppsHidden(const QStringList& paths);
+    // The row's menu, as ContextMenu takes it, for the app at `index` (-1:
+    // for the row, from its heading), and one of its entries chosen (a HomeAction).
+    Q_INVOKABLE QVariantList homeMenuItems(int index) const;
+    Q_INVOKABLE void triggerHomeMenu(int index, int action);
     // Nothing typed, 全部, no folder chosen in 内容: as at the first opening
     // (Settings::clearOnOpen); the search follows in handleShown.
     void startOver();
@@ -1088,6 +1105,9 @@ signals:
     void keyHintsChanged();
     void sortChanged();
     void startListChanged();
+    void homeAppsChanged();
+    void homeAppsHiddenChanged();
+    void homeAppsSettingsRequested(); // the settings' row for the row of apps
     void regexModeChanged();
     void fuzzyModeChanged();
     void resultOptionsChanged();
@@ -1383,6 +1403,7 @@ private:
     void finishLeftOut(bool stopped); // the one running is over: the hint goes, the footer says what came of it
     void refreshStatus();
     void refreshFrequentApps(bool refreshWindows = true);
+    std::vector<std::size_t> favoriteApps(const AppList& apps) const; // indexes into `apps`
     bool matchesShownRows() const;
     void followPreview(); // the current row's file into the open preview
     // The search panel's details on show (内容, the panel, the pane open):
@@ -1758,6 +1779,8 @@ private:
     QElapsedTimer m_systemMenuAsked; // since showSystemMenu was last called
     std::optional<std::pair<int, int>> m_held; // holdUntilShown(): action, number
     std::vector<FrequentApp> m_frequent;
+    HomeApps m_homeApps = FrequentHome;
+    QStringList m_homeHidden;
     bool m_appsTabWanted = false; // the settings' 程序 tab
     AppsView m_appsView = FrequentApps; // kept in the state file (Search/AppsView)
     AppsView m_shownAppsView = FrequentApps; // of the rows on screen, as m_shownText
