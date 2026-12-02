@@ -2,8 +2,9 @@ import QtQuick
 
 // chipSurface: a chip to pick (the type strip, the clipboard's groups, a
 // filter). Fluent's: nothing at rest, a hover fill, the accent fill when
-// chosen; 不限 (isAll), the resting choice, chosen is neutral. The host
-// writes on it in look.chipText(checked, isAll, hovered).
+// chosen; 不限 (isAll), the resting choice, chosen is neutral. On a filled
+// chip the part itself supplies white foreground and iconColor so no host
+// can ever render dark text or a dark glyph on accentFill.
 Rectangle {
     id: part
 
@@ -14,6 +15,10 @@ Rectangle {
     property bool isAll: false
     property int hueIndex: -1
     property real dpr: 1
+
+    readonly property bool filled: checked && !isAll
+    readonly property var foreground: !look ? undefined : filled ? look.accentText : undefined
+    readonly property var iconColor: foreground
 
     radius: look ? look.chipRadius : 0
     color: !look ? "transparent"

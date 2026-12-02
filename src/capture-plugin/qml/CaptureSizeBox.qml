@@ -478,6 +478,7 @@ Item {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         width: box.rowHeight
         height: box.rowHeight
+        opacity: enabled ? 1 : keyFace.out("disabledOpacity", 0.45)
         hoverEnabled: true
         cursorShape: Qt.ArrowCursor
         Accessible.role: Accessible.Button
@@ -499,7 +500,7 @@ Item {
             anchors.verticalCenterOffset: keyFace.out("contentOffsetY", 0)
             iconName: key.iconName
             size: 18
-            color: key.enabled ? keyFace.out("foreground", Theme.text) : Theme.faint
+            color: keyFace.out("foreground", key.checked ? Theme.accentText : Theme.text)
         }
     }
 

@@ -52,6 +52,8 @@ UserAppsSettings::UserAppsSettings(SettingsEditor* editor, QObject* parent)
     , m_editor(editor)
 {
     connect(editor, &SettingsEditor::changed, this, &UserAppsSettings::refresh);
+    if (QStyleHints* hints = QGuiApplication::styleHints())
+        connect(hints, &QStyleHints::colorSchemeChanged, this, &UserAppsSettings::refresh);
     refresh();
 }
 

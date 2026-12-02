@@ -14,6 +14,7 @@ GlassSurface {
     readonly property bool filled: highlighted || danger || checked
     readonly property color inkFill: !look ? "transparent" : danger ? look.dangerFill : look.accentFill
     readonly property var foreground: !look ? undefined : filled ? look.accentText : current ? look.accent : undefined
+    readonly property var iconColor: foreground
 
     radius: corner >= 0 ? corner : look ? look.controlRadius : 0
     baseColor: !look ? "transparent"

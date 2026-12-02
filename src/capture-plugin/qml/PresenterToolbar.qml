@@ -219,7 +219,7 @@ Window {
                         width: window.laserDot
                         height: width
                         radius: width / 2
-                        color: laserButton.checked ? Theme.accentText : window.presenter.laserColor
+                        color: laserButton.checked ? laserButton.foreground : window.presenter.laserColor
                     }
                 }
 
@@ -240,7 +240,7 @@ Window {
                         radius: width / 2
                         color: window.annot && window.annot.panel.color !== undefined ? window.annot.panel.color : Theme.subtext
                         border.width: Theme.edge(window.dpr)
-                        border.color: colorButton.checked ? Theme.accentText : Theme.windowEdge
+                        border.color: colorButton.checked ? colorButton.foreground : Theme.windowEdge
                     }
                 }
 
@@ -289,7 +289,7 @@ Window {
                         radius: Theme.smallControlRadius
                         color: window.presenter.whiteBoardColor
                         border.width: Theme.edge(window.dpr)
-                        border.color: whiteButton.checked ? Theme.accentText : Theme.controlBorder
+                        border.color: whiteButton.checked ? whiteButton.foreground : Theme.controlBorder
                     }
                 }
                 BarButton { // the black board
@@ -308,7 +308,7 @@ Window {
                         radius: Theme.smallControlRadius
                         color: window.presenter.blackBoardColor
                         border.width: Theme.edge(window.dpr)
-                        border.color: blackButton.checked ? Theme.accentText : Theme.controlBorder
+                        border.color: blackButton.checked ? blackButton.foreground : Theme.controlBorder
                     }
                 }
 

@@ -125,7 +125,7 @@ Hook {
 
 ### 3.1 role 和 extra
 - 纯图标分段选择传 `iconOnly: true`，选中图标用当前风格的 `accent`，配中性选中底面，不画文字标签式下划线。不能按 `role: "switch"` 推断是否纯图标：录屏的文字选项也用这个 role。宿主同时传悬停、按下状态。
-- `keySurface.current` 表示入口对应的预览／菜单仍打开。三套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮（含 `checked`）由部件提供白色 `foreground`，不依赖宿主碰巧选对颜色。
+- `keySurface.current` 表示入口对应的预览／菜单仍打开。三套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮和胶囊（`keySurface` 的 `highlighted`/`danger`/`checked`、`chipSurface` 的非 `isAll` `checked`）必须由部件自身同时提供白色 `foreground` 与 `iconColor`，不依赖宿主碰巧选对颜色。
 - `role`（字符串）告诉部件它在哪：keySurface `"rowAction"|"fieldKey"|"toolbar"|"footer"|"dialog"`；segmented `"scope"|"sort"|"tabs"|"switch"`；
   rowHighlight `"list"|"menu"|"panel"`；chipSurface `"type"|"group"|"filter"`。Hook 还派生旧名：raised（rowAction）、inField（scope/fieldKey）、
   bar（不是 menu）、inMenu、keyed（scope）、checkbox（kind "check"）。部件不要把这些名字声明成 readonly（Hook 要赋值）。

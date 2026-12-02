@@ -482,7 +482,7 @@ Item {
                     radius: Theme.smallControlRadius
                     color: panel.p.strokeColor !== undefined ? panel.p.strokeColor : "transparent"
                     border.width: 1
-                    border.color: strokeColorButton.checked ? Theme.accentText : Theme.windowEdge
+                    border.color: strokeColorButton.checked ? strokeColorButton.foreground : Theme.windowEdge
                 }
             }
         }

@@ -306,8 +306,9 @@ Rectangle {
 
                                 Image { // as a row's icon (ResultRow.qml): its own device pixels, unsmoothed
                                     id: pluginImage
-                                    // A glyph is drawn grey for a row: on the accent fill it is white as the words are (a logo keeps its own).
+                                    // A glyph (Segoe or Phosphor) is drawn grey for a row: on the accent fill it must be white as the words are (a logo keeps its own).
                                     readonly property bool mono: tabs.pluginIcon.startsWith("image://fileicon/glyph/")
+                                                               || tabs.pluginIcon.startsWith("image://fileicon/ph/")
                                     readonly property real dpr: tabs.dpr
                                     readonly property int pixels: Math.round(pluginIconSlot.width * dpr)
 
@@ -330,7 +331,8 @@ Rectangle {
                                     width: pluginImage.width
                                     height: pluginImage.height
                                     source: pluginImage
-                                    brightness: 1 // all the way to white; the shape is the glyph's alpha
+                                    colorization: 1 // exact accentText regardless of source luminance; shape is the glyph's alpha
+                                    colorizationColor: Theme.accentText
                                 }
                             }
 

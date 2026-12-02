@@ -723,6 +723,20 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
         if (m_window && m_window->isVisible() && m_scope == All)
             searchFor("the settings places changed");
     });
+    if (QStyleHints* hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
+            refreshFrequentApps(false);
+            if (m_keyword) {
+                if (const std::optional<KeywordMode> updated = matchKeyword(m_query);
+                    updated && updated->pluginId == m_keyword->pluginId
+                    && updated->commandId == m_keyword->commandId
+                    && updated->icon != m_keyword->icon) {
+                    m_keyword->icon = updated->icon;
+                    emit pluginChanged();
+                }
+            }
+        });
+    }
     refreshStatus();
 }
 

@@ -1409,6 +1409,151 @@ private slots:
             window.hide();
         }
     }
+
+    // Every filled/active chipSurface and keySurface must itself enforce readable
+    // foreground & iconColor contrast (WCAG >= 4.5:1 on solid fills) in every
+    // theme style and in both light and dark modes, even when a host supplies a
+    // plain neutral fallback (look.text).
+    void surfaceForegroundContrast_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<bool>("dark");
+        for (const QString style : {u"fluent"_s, u"brand"_s, u"tactile"_s, u"liquid"_s}) {
+            for (const bool dark : {false, true})
+                QTest::addRow("%s-%s", qPrintable(style), dark ? "dark" : "light") << style << dark;
+        }
+    }
+
+    void surfaceForegroundContrast()
+    {
+        QFETCH(QString, style);
+        QFETCH(bool, dark);
+        const auto restore = qScopeGuard([] {
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+            SystemTheme::setUiStyle(u"fluent"_s);
+            SystemTheme::setBackdropAvailable(false);
+        });
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        SystemTheme::setUiStyle(style);
+        SystemTheme::setBackdropAvailable(false);
+
+        QQmlEngine engine;
+        QQmlComponent source(&engine, qmlFolder().resolved(QUrl(u"themes/%1/Look.qml"_s.arg(style))));
+        std::unique_ptr<QObject> look(source.create());
+        QVERIFY2(look, qPrintable(source.errorString()));
+        const QColor floor = look->property("background").value<QColor>();
+        const QColor neutralFallback = look->property("text").value<QColor>();
+
+        struct Case {
+            const char* label;
+            const char* hook;
+            QVariantMap props;
+            double minText;
+            double minIcon;
+        };
+        const std::vector<Case> cases {
+            {"chip-checked-group", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, false}, {u"hueIndex"_s, -1}, {u"role"_s, u"group"_s}}, 4.5, 4.5},
+            {"chip-checked-type", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, false}, {u"hueIndex"_s, 0}, {u"role"_s, u"type"_s}}, 4.5, 4.5},
+            {"chip-checked-all", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, true}, {u"hueIndex"_s, -1}, {u"role"_s, u"group"_s}}, 4.5, 3.0},
+            {"key-checked", "keySurface", {{u"checked"_s, true}, {u"flat"_s, true}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-highlighted", "keySurface", {{u"highlighted"_s, true}, {u"flat"_s, false}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-danger", "keySurface", {{u"danger"_s, true}, {u"flat"_s, false}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-current", "keySurface", {{u"current"_s, true}, {u"flat"_s, true}, {u"role"_s, u"dialog"_s}}, 3.0, 3.0},
+        };
+
+        const QSize box(88, 32);
+        QQuickWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(box.width() + 40, static_cast<int>(cases.size()) * (box.height() + 8) + 40);
+        window.setColor(floor);
+        std::vector<std::unique_ptr<QObject>> parts;
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            auto* comp = look->property(cases[i].hook).value<QQmlComponent*>();
+            QVERIFY2(comp, cases[i].label);
+            std::unique_ptr<QObject> part(comp->create(comp->creationContext()));
+            QVERIFY2(part, qPrintable(comp->errorString()));
+            auto* item = qobject_cast<QQuickItem*>(part.get());
+            QVERIFY(item);
+            item->setParentItem(window.contentItem());
+            item->setPosition(QPointF(20, 20 + static_cast<qreal>(i) * (box.height() + 8)));
+            item->setSize(box);
+            item->setProperty("dpr", window.devicePixelRatio());
+            for (auto it = cases[i].props.cbegin(); it != cases[i].props.cend(); ++it) {
+                if (part->metaObject()->indexOfProperty(it.key().toUtf8().constData()) >= 0)
+                    part->setProperty(it.key().toUtf8().constData(), it.value());
+            }
+            parts.push_back(std::move(part));
+        }
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::qWait(300); // past color animations
+        const QImage pixels = window.grabWindow();
+        QVERIFY(!pixels.isNull());
+        const qreal dpr = qreal(pixels.width()) / window.width();
+        const auto readInk = [&](QObject* part, const char* name) {
+            const QVariant v = part->property(name);
+            if (!v.isValid() || v.isNull())
+                return neutralFallback;
+            const QColor c = v.value<QColor>();
+            return c.isValid() && c.alpha() > 0 ? c : neutralFallback;
+        };
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const int cx = qRound((20 + box.width() * 0.65) * dpr);
+            const int cy = qRound((20 + static_cast<qreal>(i) * (box.height() + 8) + box.height() * 0.5) * dpr);
+            const QColor face = pixels.pixelColor(cx, cy);
+            const QColor fg = readInk(parts[i].get(), "foreground");
+            const QColor icon = readInk(parts[i].get(), "iconColor");
+            const double fgRatio = contrast(fg, face);
+            const double iconRatio = contrast(icon, face);
+            QVERIFY2(fgRatio >= cases[i].minText,
+                qPrintable(u"%1 %2: foreground %3 on face %4 is %5:1 (< %6:1)"_s
+                               .arg(QString::fromLatin1(QTest::currentDataTag()), QLatin1StringView(cases[i].label),
+                                   fg.name(), face.name())
+                               .arg(fgRatio, 0, 'f', 2)
+                               .arg(cases[i].minText, 0, 'f', 1)));
+            QVERIFY2(iconRatio >= cases[i].minIcon,
+                qPrintable(u"%1 %2: iconColor %3 on face %4 is %5:1 (< %6:1)"_s
+                               .arg(QString::fromLatin1(QTest::currentDataTag()), QLatin1StringView(cases[i].label),
+                                   icon.name(), face.name())
+                               .arg(iconRatio, 0, 'f', 2)
+                               .arg(cases[i].minIcon, 0, 'f', 1)));
+        }
+    }
+
+    // ScopeTabs' plugin chip sits on solid accentFill: monochrome plugin icons
+    // from both glyph/ and ph/ URLs must be treated as mono so they render white
+    // rather than dark grey on dark blue.
+    void scopePluginChipMonoIcon()
+    {
+        QTest::failOnWarning();
+        QQmlEngine engine;
+        QQmlComponent component(&engine, qmlFolder().resolved(QUrl(u"ScopeTabs.qml"_s)));
+        std::unique_ptr<QObject> obj(component.createWithInitialProperties({
+            {u"pluginLabel"_s, u"计算器"_s},
+            {u"pluginIcon"_s, u"image://fileicon/ph/cGg6Y2FsY3VsYXRvcg/light"_s},
+        }));
+        QVERIFY2(obj, qPrintable(component.errorString()));
+        auto* root = qobject_cast<QQuickItem*>(obj.get());
+        QVERIFY(root);
+        std::function<QQuickItem*(QQuickItem*)> findMonoImage = [&](QQuickItem* item) -> QQuickItem* {
+            if (!item)
+                return nullptr;
+            if (item->property("mono").isValid())
+                return item;
+            for (QQuickItem* child : item->childItems()) {
+                if (QQuickItem* hit = findMonoImage(child))
+                    return hit;
+            }
+            return nullptr;
+        };
+        QQuickItem* img = findMonoImage(root);
+        QVERIFY2(img, "ScopeTabs plugin chip image not found");
+        QVERIFY2(img->property("mono").toBool(), "ph: plugin icon must be treated as monochrome on accentFill");
+        obj->setProperty("pluginIcon", u"image://fileicon/glyph/VTArRTczNA/light"_s);
+        QVERIFY(img->property("mono").toBool());
+        obj->setProperty("pluginIcon", u"image://fileicon/plugin/id/logo/light"_s);
+        QVERIFY(!img->property("mono").toBool());
+    }
 };
 
 QTEST_MAIN(AppearanceTest)

@@ -1841,7 +1841,7 @@ Window {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: navItem.found
-                color: Theme.subtext
+                color: window.warm ? WarmPalette.inkSoft : Theme.subtext
                 font.pixelSize: Theme.fontCaption
             }
 
@@ -2216,8 +2216,11 @@ Window {
                 id: noResults
 
                 // What it may be instead: a setting of Windows (as the
-                // launcher finds them), such as 蓝牙 or 显示器.
-                readonly property var windowsSettings: visible ? window.editor.findWindowsSettings(searchBox.query, 3) : []
+                // launcher finds them), such as 蓝牙 or 显示器. Depends on
+                // Theme.dark so place/app icons switch /light <-> /dark live.
+                readonly property var windowsSettings: !visible ? []
+                    : Theme.dark ? window.editor.findWindowsSettings(searchBox.query, 3)
+                                 : window.editor.findWindowsSettings(searchBox.query, 3)
 
                 visible: window.searching && settingsSearch.total === 0
                 width: parent.width
@@ -5219,7 +5222,7 @@ Window {
                                         Layout.fillWidth: true
                                         text: contentPathRow.modelData
                                         textFormat: Text.PlainText
-                                        color: contentFoldersRow.valueFound(text) ? Theme.accentText : Theme.text
+                                        color: contentFoldersRow.valueFound(text) ? Theme.accent : Theme.text
                                         font.pixelSize: Theme.fontBody
                                         elide: Text.ElideMiddle
 

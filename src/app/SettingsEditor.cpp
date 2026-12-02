@@ -5143,7 +5143,7 @@ QVariantList SettingsEditor::findWindowsSettings(const QString& query, int max) 
             continue;
         // As the launcher shows them (ResultModel): the logo of Settings, or the place's own icon.
         const QString icon = place.icon.startsWith(u"app:") ? FileIconProvider::appIconUrl(place.icon.mid(4), true, dark)
-                                                            : FileIconProvider::placeIconUrl(place.icon);
+                                                            : FileIconProvider::placeIconUrl(place.icon, dark);
         found.append(QVariantMap {{u"name"_s, place.name}, {u"icon"_s, icon}, {u"command"_s, place.command}});
     }
     return found;

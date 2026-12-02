@@ -479,7 +479,7 @@ QString FileIconProvider::pluginIconUrl(const QString& pluginId, const QString& 
         if (g_pluginData.size() >= kPluginDataKept)
             g_pluginData.clear();
         g_pluginData.insert(hash, bytes);
-        return u"image://fileicon/pdata/"_s + hash;
+        return u"image://fileicon/pdata/"_s + hash + theme;
     }
     case plugin::IconSpec::Kind::Site:
         return webIconUrl(spec.value, dark); // the browser's until the site's is here
@@ -509,13 +509,18 @@ QImage FileIconProvider::pluginImage(const QString& id, int px)
         return phosphorImage(decode(parts[1]), px, dark);
     if (parts.value(0) == u"color" && parts.size() == 3)
         return colorIcon(decode(parts[1]), px, dark);
-    if (parts.value(0) == u"pdata" && parts.size() == 2) {
+    if (parts.value(0) == u"pdata" && (parts.size() == 2 || parts.size() == 3)) {
         QByteArray bytes;
         {
             QMutexLocker lock(&g_pluginMutex);
             bytes = g_pluginData.value(parts[1]);
         }
-        return fitTo(QImage::fromData(bytes).convertToFormat(QImage::Format_ARGB32_Premultiplied), px);
+        const QImage image = QImage::fromData(bytes).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (image.isNull())
+            return {};
+        if (siteicon::fadesInto(image, dark))
+            return siteicon::drawn(image, px, dark);
+        return fitTo(image, px);
     }
     if (parts.value(0) != u"plugin" || parts.size() != 4)
         return {};
@@ -529,16 +534,22 @@ QImage FileIconProvider::pluginImage(const QString& id, int px)
         return {};
     const QString path = QDir(folder).filePath(QDir::fromNativeSeparators(file));
     QString chosen = path;
+    bool hasVariant = false;
     if (dark) { // "icon.dark.png" beside "icon.png", when there is one
         const QFileInfo info(path);
         const QString variant = info.path() + u'/' + info.completeBaseName() + u".dark."_s + info.suffix();
-        if (QFileInfo::exists(variant))
+        if (QFileInfo::exists(variant)) {
             chosen = variant;
+            hasVariant = true;
+        }
     }
     QImage image(chosen);
     if (image.isNull())
         return {};
-    return fitTo(image.convertToFormat(QImage::Format_ARGB32_Premultiplied), px);
+    const QImage premul = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (!hasVariant && siteicon::fadesInto(premul, dark))
+        return siteicon::drawn(premul, px, dark);
+    return fitTo(premul, px);
 }
 
 FileIconProvider::FileIconProvider()

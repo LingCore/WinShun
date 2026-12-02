@@ -315,6 +315,8 @@ PluginSettings::PluginSettings(SettingsEditor* editor, QObject* parent)
         if (m_host)
             rebuild();
     });
+    if (QStyleHints* hints = QGuiApplication::styleHints())
+        connect(hints, &QStyleHints::colorSchemeChanged, this, &PluginSettings::rebuild);
 }
 
 PluginSettings::~PluginSettings()
