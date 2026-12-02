@@ -12,6 +12,10 @@
 // while this thread takes messages) makes it, shown as by most dialogs, or
 // left hidden as by one that is not DPI aware (docs/pitfalls.md).
 //
+// Or with a text box that closes on Enter and goes nowhere (IgnoresEnter):
+// the dialog then has OK too, which goes to a folder named in the file name
+// box and empties the box, as the real one does.
+//
 // The containers are classes of this module named as the real ones (for the
 // windows a module makes, its own class comes before another of the same
 // name); the boxes are real combo boxes with their edit fields, as there.
@@ -30,6 +34,7 @@ enum class AddressBox {
     Hidden, // made by an earlier edit, closed since
     ShownByClick, // none yet: a click on the crumbs makes it and shows it
     HiddenByClick, // none yet: the click makes it but never shows it
+    IgnoresEnter, // as Hidden, but Enter in it only closes it: the crumbs stay
 };
 
 class OpenDialog {
@@ -56,9 +61,15 @@ public:
             m_crumbsProc = reinterpret_cast<WNDPROC>(
                 ::SetWindowLongPtrW(m_crumbs, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&crumbsProc)));
         }
-        if (box == AddressBox::Hidden)
+        if (box == AddressBox::Hidden || box == AddressBox::IgnoresEnter)
             makeAddressBox(false);
         m_nameBox = editOf(make(L"ComboBox", make(L"ComboBoxEx32", m_dialog, 0, kFileNameCombo), CBS_DROPDOWN));
+        if (box == AddressBox::IgnoresEnter && m_dialog) {
+            make(L"Button", m_dialog, 0, IDOK);
+            ::SetPropW(m_dialog, kSelf, this);
+            m_dialogProc = reinterpret_cast<WNDPROC>(
+                ::SetWindowLongPtrW(m_dialog, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&dialogProc)));
+        }
     }
     ~OpenDialog()
     {
@@ -70,6 +81,10 @@ public:
             ::SetWindowLongPtrW(m_crumbs, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m_crumbsProc));
             ::RemovePropW(m_crumbs, kSelf);
         }
+        if (m_dialogProc) {
+            ::SetWindowLongPtrW(m_dialog, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(m_dialogProc));
+            ::RemovePropW(m_dialog, kSelf);
+        }
         if (m_dialog)
             ::DestroyWindow(m_dialog);
     }
@@ -78,7 +93,8 @@ public:
 
     bool valid() const
     {
-        return m_dialog && m_crumbs && m_nameBox && (m_addressBox || m_boxMode != AddressBox::Hidden);
+        return m_dialog && m_crumbs && m_nameBox
+            && (m_addressBox || m_boxMode == AddressBox::ShownByClick || m_boxMode == AddressBox::HiddenByClick);
     }
     HWND handle() const { return m_dialog; }
     std::wstring address() const { return text(m_crumbs); } // "Address: <folder>"
@@ -86,6 +102,10 @@ public:
     // What the address box held each time Enter was pressed in it.
     const std::vector<std::wstring>& entered() const { return m_entered; }
     int clicks() const { return m_clicks; } // on the crumbs
+    void setFileName(const std::wstring& name) { ::SetWindowTextW(m_nameBox, name.c_str()); }
+    // The folders OK went to (IgnoresEnter), and how often OK took a file name instead.
+    const std::vector<std::wstring>& named() const { return m_named; }
+    int accepted() const { return m_accepted; }
 
 private:
     static constexpr const wchar_t* kSelf = L"WinShunFakeDialog";
@@ -134,6 +154,10 @@ private:
             if (msg == WM_KEYDOWN) {
                 const std::wstring typed = text(hwnd);
                 self->m_entered.push_back(typed);
+                if (self->m_boxMode == AddressBox::IgnoresEnter) {
+                    ::ShowWindow(self->m_addressCombo, SW_HIDE);
+                    return 0;
+                }
                 std::wstring folder = typed;
                 if (folder.size() > 3 && folder.ends_with(L'\\'))
                     folder.pop_back(); // the crumbs name "C:\", but "C:\a" for "C:\a\"
@@ -145,6 +169,26 @@ private:
         return ::CallWindowProcW(self ? self->m_boxProc : ::DefWindowProcW, hwnd, msg, wParam, lParam);
     }
 
+    static LRESULT CALLBACK dialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+    {
+        auto* self = static_cast<OpenDialog*>(::GetPropW(hwnd, kSelf));
+        if (self && msg == WM_COMMAND && LOWORD(wParam) == IDOK) {
+            std::wstring name = text(self->m_nameBox);
+            const DWORD attributes = ::GetFileAttributesW(name.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                ++self->m_accepted;
+                return 0;
+            }
+            self->m_named.push_back(name);
+            if (name.size() > 3 && name.ends_with(L'\\'))
+                name.pop_back();
+            ::SetWindowTextW(self->m_crumbs, (L"Address: " + name).c_str());
+            ::SetWindowTextW(self->m_nameBox, L"");
+            return 0;
+        }
+        return ::CallWindowProcW(self ? self->m_dialogProc : ::DefWindowProcW, hwnd, msg, wParam, lParam);
+    }
+
     AddressBox m_boxMode = AddressBox::Hidden;
     HWND m_dialog = nullptr;
     HWND m_bar = nullptr;
@@ -154,7 +198,10 @@ private:
     HWND m_nameBox = nullptr;
     WNDPROC m_boxProc = nullptr;
     WNDPROC m_crumbsProc = nullptr;
+    WNDPROC m_dialogProc = nullptr;
     std::vector<std::wstring> m_entered;
+    std::vector<std::wstring> m_named;
+    int m_accepted = 0;
     int m_clicks = 0;
 };
 

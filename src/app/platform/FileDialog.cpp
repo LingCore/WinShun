@@ -328,6 +328,10 @@ bool goInPulse(HWND dialog, const std::wstring& folder)
 // in with a trailing backslash, which the address bar resolves only as a
 // folder (a folder named "a.txt" is never taken for a file to open), and is
 // checked again right before, as by the service's helper (DialogNav.cpp).
+// Gone there only if the crumbs then show another place than before: a bar
+// that took the folder and Enter, closed its text box and stayed (reported
+// on Windows 10 as "the window flickers and does not go") has not, and
+// goTo() then takes the file name box.
 bool goByAddress(HWND dialog, const std::wstring& folder)
 {
     const HWND bar = addressBar(dialog);
@@ -373,13 +377,15 @@ bool goByAddress(HWND dialog, const std::wstring& folder)
     // the click put it, and taking it away under the pointer costs the click
     // that was to open the file. Only a focus left in the address bar, or
     // nowhere, is ours to give back.
-    if (!waitFor([&] { return !::IsWindowVisible(box) && caption(crumbs) != shown; }, 1500ms))
+    const bool went = waitFor([&] { return !::IsWindowVisible(box) && caption(crumbs) != shown; }, 1500ms);
+    if (!went)
         qWarning() << "The file dialog had not shown the folder typed into its address bar after 1.5 s";
     const HWND now = focusedControl(dialog);
     if (focus && ::GetForegroundWindow() == dialog && now != focus && (!now || now == bar || ::IsChild(bar, now))
         && !::IsChild(bar, focus) && ::IsChild(dialog, focus) && ::IsWindowVisible(focus))
         send(dialog, WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(focus), TRUE);
-    return true;
+    // Shown by now though the box is still open (a slow folder): gone too.
+    return went || caption(crumbs) != shown;
 }
 
 // The folder into the file name box, and OK opens it; then the name typed

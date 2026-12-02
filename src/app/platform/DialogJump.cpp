@@ -74,24 +74,44 @@ QString className(HWND hwnd)
 // the keyboard focus where? the mouse held by something?). No folder, no
 // name. A report that a file needs several clicks after Ctrl+G could not be
 // repeated here and told none of this; the next one's package does.
-void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::steady_clock::time_point began)
+QLatin1StringView kindName(HWND dialog)
+{
+    using Kind = filedialog::Kind;
+    const Kind kind = filedialog::kind(dialog);
+    return kind == Kind::Open ? "open"_L1 : kind == Kind::Save ? "save"_L1 : kind == Kind::Folder ? "folder"_L1
+        : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : "none"_L1;
+}
+
+// `folder`: where it was to go. Whether the dialog then shows that folder is
+// told too, where the dialog says where it is ("went" is only what the way
+// taken answered): "the window flickers and does not go" on Windows 10 could
+// not be repeated here either.
+void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::steady_clock::time_point began,
+    const std::wstring& folder = {})
 {
     if (!diagnostics::enabled())
         return;
-    using Kind = filedialog::Kind;
-    const Kind kind = filedialog::kind(dialog);
-    const QLatin1StringView kindName = kind == Kind::Open ? "open"_L1 : kind == Kind::Save ? "save"_L1
-        : kind == Kind::Folder ? "folder"_L1 : kind == Kind::Legacy ? "legacy"_L1 : kind == Kind::Browse ? "browse"_L1 : "none"_L1;
     GUITHREADINFO info {sizeof(GUITHREADINFO)};
     const DWORD thread = ::GetWindowThreadProcessId(dialog, nullptr);
     const bool known = thread && ::GetGUIThreadInfo(thread, &info);
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
-    diagnostics::record(u"dialog-move"_s,
-        {{u"how"_s, how}, {u"program"_s, foreground::programOf(dialog)}, {u"kind"_s, kindName},
-            {u"by_rule"_s, filedialog::byRule(dialog)}, {u"went"_s, went}, {u"ms"_s, static_cast<qint64>(took)},
-            {u"in_front"_s, ::GetForegroundWindow() == dialog},
-            {u"focus"_s, known ? className(info.hwndFocus) : u"?"_s},
-            {u"capture"_s, known ? className(info.hwndCapture) : u"?"_s}});
+    QJsonObject details {{u"how"_s, how}, {u"program"_s, foreground::programOf(dialog)}, {u"kind"_s, kindName(dialog)},
+        {u"by_rule"_s, filedialog::byRule(dialog)}, {u"went"_s, went}, {u"ms"_s, static_cast<qint64>(took)},
+        {u"in_front"_s, ::GetForegroundWindow() == dialog},
+        {u"focus"_s, known ? className(info.hwndFocus) : u"?"_s},
+        {u"capture"_s, known ? className(info.hwndCapture) : u"?"_s}};
+    if (const std::wstring here = folder.empty() ? std::wstring() : filedialog::currentFolder(dialog); !here.empty())
+        details.insert(u"arrived"_s, sameFolder(here, folder));
+    diagnostics::record(u"dialog-move"_s, std::move(details));
+}
+
+// A move asked for and not tried, which shows nothing: no file manager
+// folder was found ("no-folder"), or the dialog was not in front ("not-front").
+void recordSkipped(QLatin1StringView how, HWND dialog, QLatin1StringView why)
+{
+    if (diagnostics::enabled())
+        diagnostics::record(u"dialog-move-skipped"_s,
+            {{u"how"_s, how}, {u"program"_s, foreground::programOf(dialog)}, {u"kind"_s, kindName(dialog)}, {u"why"_s, why}});
 }
 
 } // namespace
@@ -463,8 +483,10 @@ void DialogJump::autoJump(HWND dialog, bool first)
     if (elevated && !elevatedNav(dialog))
         return;
     const std::vector<filemanager::Folder> folders = filemanager::openFolders();
-    if (folders.empty())
+    if (folders.empty()) {
+        recordSkipped("auto"_L1, dialog, "no-folder"_L1);
         return;
+    }
     const std::wstring& folder = folders.front().path;
     std::erase_if(m_sentTo, [dialog](const auto& sent) {
         return sent.first != dialog && (!::IsWindow(sent.first) || !::IsWindowVisible(sent.first));
@@ -496,8 +518,10 @@ void DialogJump::autoJump(HWND dialog, bool first)
     filedialog::waitForFront(dialog);
     if (first) // where it opened: to go back to, and not to be gone to after us
         filedialog::waitForLocation(dialog);
-    if (::GetForegroundWindow() != dialog)
+    if (::GetForegroundWindow() != dialog) {
+        recordSkipped("auto"_L1, dialog, "not-front"_L1);
         return; // the user has gone on
+    }
     const std::wstring from = filedialog::currentFolder(dialog);
     if (sameFolder(from, folder)) {
         noteSent(); // there already: as good as sent
@@ -505,7 +529,7 @@ void DialogJump::autoJump(HWND dialog, bool first)
     }
     const auto began = std::chrono::steady_clock::now();
     const bool went = filedialog::goTo(dialog, folder);
-    recordMove("auto"_L1, dialog, went, began);
+    recordMove("auto"_L1, dialog, went, began, folder);
     if (!went) {
         qWarning() << "The file dialog did not go to the file manager's folder by itself";
         return;
@@ -527,8 +551,10 @@ void DialogJump::jump()
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
     m_worker.post([this, dialog, elevated] {
         const std::vector<filemanager::Folder> folders = filemanager::openFolders();
-        if (folders.empty())
+        if (folders.empty()) {
+            recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);
             return;
+        }
         if (elevated) {
             m_callbacks.navigateElevated(dialog, folders.front().path); // the helper drives it
             return;
@@ -536,7 +562,7 @@ void DialogJump::jump()
         filedialog::waitForFront(dialog);
         const auto began = std::chrono::steady_clock::now();
         const bool went = filedialog::goTo(dialog, folders.front().path);
-        recordMove("ctrl+g"_L1, dialog, went, began);
+        recordMove("ctrl+g"_L1, dialog, went, began, folders.front().path);
         if (!went)
             qWarning() << "Ctrl+G: the file dialog did not go to the folder";
     });
@@ -556,7 +582,7 @@ void DialogJump::go(HWND dialog, std::wstring path, filedialog::Destination dest
         }
         if (destination == filedialog::Destination::Folder) {
             const bool went = filedialog::goTo(dialog, path);
-            recordMove("bar-folder"_L1, dialog, went, began);
+            recordMove("bar-folder"_L1, dialog, went, began, path);
             if (!went)
                 qWarning() << "The file dialog did not go to a folder found in it";
             return;
