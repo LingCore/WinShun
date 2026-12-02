@@ -14080,6 +14080,34 @@ bool checkClipboardPictureView(QQmlEngine* engine, const QDir& output, const QSt
     check(waitFor([&] { return viewer() == nullptr && !page->property("pictureViewOpen").toBool(); }, 2000),
         "the large picture stays over a text row");
 
+    // The preview following the pointer to a picture's row (the keyboard's
+    // stays on the text row): a click on that picture shows it large, the row
+    // becomes the current one, and the picture stays when the pointer goes on
+    // (GitHub #414: it went back to the text row, and the picture with it).
+    page->setProperty("hoverIndex", 3); // as the hover timer does beside an open preview
+    settle(window);
+    zoom = named(u"clipboardPictureZoom"_s);
+    check(waitFor([&] { return zoom && zoom->property("enabled").toBool(); }, 5000),
+        "the preview does not follow the pointer to the picture's row");
+    if (zoom) {
+        const QPointF at = zoom->mapToScene(QPointF(zoom->width() / 2, zoom->height() / 2));
+        QMouseEvent down(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent up(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+    }
+    check(waitFor([&] { return viewer() != nullptr; }, 3000), "a click on the pointer's picture did not show it large");
+    check(entries->property("currentIndex").toInt() == 3 && page->property("hoverIndex").toInt() == -1,
+        "the picture shown large is not the current row's");
+    QMetaObject::invokeMethod(page, "clearHover"); // the pointer leaves the row for the picture
+    settle(window);
+    pump(300);
+    check(viewer() != nullptr && page->property("pictureViewOpen").toBool(),
+        "the large picture goes when the pointer moves on to it");
+    entries->setProperty("currentIndex", 1);
+    settle(window);
+    check(waitFor([&] { return viewer() == nullptr; }, 2000), "the large picture stays over a text row the second time");
+
     // Space with nothing typed: on a text row it is typed; on the picture's row it shows it, Esc closes it.
     QMetaObject::invokeMethod(page, "focusSearch");
     press(Qt::Key_Space, u" "_s);

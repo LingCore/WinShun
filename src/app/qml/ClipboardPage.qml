@@ -367,6 +367,12 @@ Item {
             pictureViewOpen = false
             return true
         }
+        // The preview follows the pointer's row: asked for there, the picture
+        // is that row's, which becomes the current one. Left the pointer's
+        // alone, the preview went back to the current row as soon as the
+        // pointer moved on to the picture, and took the picture with it (#414).
+        if (hoverIndex >= 0 && hoverIndex < list.count)
+            list.currentIndex = hoverIndex
         pictureViewOpen = true
         if (viewedSource.length === 0 && !viewedFileLoading)
             pictureViewOpen = false
