@@ -286,6 +286,55 @@ class TestShellLaunch : public QObject {
     }
 
 private slots:
+    // A File Explorer window the shell's list of windows does not tell of
+    // (a Windows 10 user's diagnostics: Ctrl+G and the return from Explorer
+    // did nothing, and no move was ever tried): its folder is read from its
+    // address bar, whose crumbs name it ("Address: <folder>", as a file
+    // dialog's). This PC and the like name no folder; a hidden window is none.
+    void explorerWindowTheShellDoesNotList()
+    {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const QString shown = QDir::toNativeSeparators(fixture.filePath(u"新建文件夹 (2)"_s));
+        QVERIFY(QDir().mkpath(shown));
+        for (const wchar_t* name : {L"CabinetWClass", L"WorkerW", L"ReBarWindow32", L"Address Band Root",
+                 L"msctls_progress32", L"Breadcrumb Parent", L"ToolbarWindow32"}) {
+            WNDCLASSW wc {};
+            wc.lpfnWndProc = ::DefWindowProcW;
+            wc.hInstance = ::GetModuleHandleW(nullptr);
+            wc.lpszClassName = name;
+            ::RegisterClassW(&wc); // this module's, before another of the same name
+        }
+        const HWND frame = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"CabinetWClass", L"", WS_POPUP,
+            -32000, -32000, 0, 0, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        QVERIFY(frame);
+        const auto destroy = qScopeGuard([&] { ::DestroyWindow(frame); });
+        HWND crumbs = frame;
+        for (const wchar_t* name : {L"WorkerW", L"ReBarWindow32", L"Address Band Root", L"msctls_progress32",
+                 L"Breadcrumb Parent", L"ToolbarWindow32"}) {
+            crumbs = ::CreateWindowExW(0, name, L"", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, crumbs, nullptr,
+                ::GetModuleHandleW(nullptr), nullptr);
+            QVERIFY(crumbs);
+        }
+        const auto told = [&] {
+            for (const ws::filemanager::Folder& folder : ws::filemanager::openFolders()) {
+                if (folder.shownIn == ws::filemanager::Kind::Explorer && QString::fromStdWString(folder.path) == shown)
+                    return true;
+            }
+            return false;
+        };
+        ::SetWindowTextW(crumbs, (u"地址: "_s + shown).toStdWString().c_str());
+        QVERIFY(!told()); // not shown: no window of the user's
+        ::ShowWindow(frame, SW_SHOWNOACTIVATE);
+        QVERIFY(ws::filemanager::kindOf(frame) == ws::filemanager::Kind::Explorer);
+        QVERIFY(told());
+        QCOMPARE(QString::fromStdWString(ws::filemanager::explorerAddressFolder(frame)), shown);
+        ::SetWindowTextW(crumbs, L"地址: 此电脑");
+        QVERIFY(!told());
+        ::SetWindowTextW(crumbs, (u"Address: "_s + shown + u"\gone"_s).toStdWString().c_str());
+        QVERIFY(!told()); // no folder on disk
+    }
+
     // Windows' own Open dialog, in another process, taken to a folder through
     // its address bar. After it the keyboard focus is back in the file name
     // box it was in (the address bar's is given back) ...

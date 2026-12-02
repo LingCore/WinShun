@@ -13,7 +13,9 @@
 #include <QString>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <memory>
 #include <utility>
 
 using namespace std::chrono_literals;
@@ -35,6 +37,9 @@ constexpr auto kFirstLook = 30ms;
 constexpr auto kLongestLook = 800ms;
 constexpr auto kBehindLook = 1s;
 constexpr auto kAfterEvent = 15ms;
+// How long the file managers may take to tell their folders before that is
+// written down (Pulse alone may take 3.5 s: FileManagers.h).
+constexpr auto kToldWithin = 6s;
 
 bool hasClass(HWND hwnd, const wchar_t* name)
 {
@@ -106,12 +111,29 @@ void recordMove(QLatin1StringView how, HWND dialog, bool went, std::chrono::stea
 }
 
 // A move asked for and not tried, which shows nothing: no file manager
-// folder was found ("no-folder"), or the dialog was not in front ("not-front").
+// folder was found ("no-folder"), the dialog was not in front ("not-front"),
+// or the file managers have not answered yet ("waiting").
 void recordSkipped(QLatin1StringView how, HWND dialog, QLatin1StringView why)
 {
     if (diagnostics::enabled())
         diagnostics::record(u"dialog-move-skipped"_s,
             {{u"how"_s, how}, {u"program"_s, foreground::programOf(dialog)}, {u"kind"_s, kindName(dialog)}, {u"why"_s, why}});
+}
+
+// For a move about to be asked of the worker: set once the file managers
+// have told their folders. Still unset after kToldWithin, the move waits on
+// a program that does not answer (or on a move before it that does), which
+// shows nothing and so is written down. On the GUI thread; `context` ends the wait.
+std::shared_ptr<std::atomic<bool>> watchTold(QObject* context, QLatin1StringView how, HWND dialog)
+{
+    auto told = std::make_shared<std::atomic<bool>>(false);
+    QTimer::singleShot(kToldWithin, context, [told, how, dialog] {
+        if (told->load())
+            return;
+        qWarning() << "A file dialog's move still waits for the file managers to tell their folders";
+        recordSkipped(how, dialog, "waiting"_L1);
+    });
+    return told;
 }
 
 } // namespace
@@ -431,8 +453,11 @@ void DialogJump::setDialog(HWND dialog, bool fromManager)
         const bool first = std::ranges::find(m_seen, dialog) == m_seen.end();
         if (first)
             m_seen.push_back(dialog);
-        if (fromManager || (first && m_atOpen))
-            m_worker.post([this, dialog, first = first && !fromManager] { autoJump(dialog, first); });
+        if (fromManager || (first && m_atOpen)) {
+            m_worker.post([this, dialog, first = first && !fromManager, told = watchTold(&m_recheck, "auto"_L1, dialog)] {
+                autoJump(dialog, first, *told);
+            });
+        }
     }
 }
 
@@ -477,12 +502,15 @@ void DialogJump::setRegistered(bool on)
         qWarning() << "Ctrl+G is taken by another program: no jumping to the file manager's folder in file dialogs";
 }
 
-void DialogJump::autoJump(HWND dialog, bool first)
+void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
 {
     const bool elevated = integrity::higherThanOurs(dialog);
-    if (elevated && !elevatedNav(dialog))
+    if (elevated && !elevatedNav(dialog)) {
+        told = true; // not asked
         return;
+    }
     const std::vector<filemanager::Folder> folders = filemanager::openFolders();
+    told = true;
     if (folders.empty()) {
         recordSkipped("auto"_L1, dialog, "no-folder"_L1);
         return;
@@ -549,8 +577,9 @@ void DialogJump::jump()
         return;
     if (std::ranges::find(m_companions, ::GetForegroundWindow()) != m_companions.end())
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
-    m_worker.post([this, dialog, elevated] {
+    m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
         const std::vector<filemanager::Folder> folders = filemanager::openFolders();
+        *told = true;
         if (folders.empty()) {
             recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);
             return;

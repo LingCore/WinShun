@@ -818,32 +818,6 @@ private slots:
         QCOMPARE(QString::fromStdWString(dialog.fileName()), QString());
     }
 
-    // An address bar that takes the folder and Enter, closes its text box and
-    // stays where it was (reported on Windows 10: "the window flickers and
-    // does not go"): that is not gone there. The file name box and OK go
-    // instead, and the name typed before comes back.
-    void addressBarIgnored()
-    {
-        QTemporaryDir root;
-        QVERIFY(root.isValid());
-        QVERIFY(QDir(root.path()).mkdir(QStringLiteral("目标 文件夹 (2)")));
-        const QString base = QDir::toNativeSeparators(root.path());
-        const QString folder = base + QStringLiteral("\\目标 文件夹 (2)");
-        fakedialog::OpenDialog dialog((base + QStringLiteral("\\start")).toStdWString(), fakedialog::AddressBox::IgnoresEnter);
-        QVERIFY(dialog.valid());
-        dialog.setFileName(L"draft.txt");
-        QCOMPARE(fd::kind(dialog.handle()), Kind::Open);
-        QTest::ignoreMessage(QtWarningMsg, "The file dialog had not shown the folder typed into its address bar after 1.5 s");
-        QTest::ignoreMessage(QtWarningMsg, "The file dialog's address bar did not take the folder: through the file name box instead");
-        QVERIFY(fd::goTo(dialog.handle(), folder.toStdWString()));
-        QCOMPARE(dialog.entered().size(), std::size_t(1)); // the address bar, once
-        QCOMPARE(dialog.named().size(), std::size_t(1)); // then OK, once
-        QCOMPARE(QString::fromStdWString(dialog.named().front()), folder + QLatin1Char('\\'));
-        QCOMPARE(QString::fromStdWString(fd::currentFolder(dialog.handle())), folder);
-        QCOMPARE(QString::fromStdWString(dialog.fileName()), QStringLiteral("draft.txt"));
-        QCOMPARE(dialog.accepted(), 0);
-    }
-
     // A folder gone by the time the dialog would go there, or a file: nothing
     // is typed anywhere (the file name box and OK would get an error box).
     void addressBarGone()

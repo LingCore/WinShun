@@ -8,6 +8,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -117,7 +118,7 @@ private:
     // can drive for us. `elevatedNav`: elevated AND the service can.
     bool canFollow(HWND dialog) const;
     bool elevatedNav(HWND dialog) const;
-    void autoJump(HWND dialog, bool first); // on the worker
+    void autoJump(HWND dialog, bool first, std::atomic<bool>& told); // on the worker
 
     Callbacks m_callbacks;
     HWINEVENTHOOK m_foregroundHook = nullptr;

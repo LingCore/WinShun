@@ -92,6 +92,13 @@ struct Folder {
 // the GUI thread.
 std::vector<Folder> openFolders();
 
+// The folder on disk an Explorer window (its frame, CabinetWClass) names in
+// its address bar; empty for one that names none (This PC, a search) and on
+// Windows 11, whose address bar is no such window. Windows' own copy of the
+// text is read: no question to Explorer, so a busy one answers too.
+// openFolders() takes it for a window the shell's list does not tell of.
+std::wstring explorerAddressFolder(HWND frame);
+
 // An Explorer tab by its window (ShellTabWindowClass: one per tab, Windows
 // 10 has one; the top-level window should it have none): the folder on disk
 // it shows (empty for Home, This PC, a search and the like), and taking it

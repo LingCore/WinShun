@@ -1,6 +1,7 @@
 #include "FileManagers.h"
 #include "SearchTyping.h"
 
+#include "DiagnosticLog.h"
 #include "FolderViewHit.h"
 #include "IniStore.h"
 #include "Integrity.h"
@@ -1037,13 +1038,23 @@ struct ExplorerTab {
     std::wstring path;
 };
 
+// What the shell's list of windows answered: for the diagnostics.
+struct ShellListing {
+    HRESULT result = S_OK;
+    long items = 0;
+};
+
 // Each tab of each Explorer window that shows a folder on disk.
-std::vector<ExplorerTab> explorerTabs()
+std::vector<ExplorerTab> explorerTabs(ShellListing* listing = nullptr)
 {
     ComPtr<IShellWindows> windows;
     long count = 0;
-    if (FAILED(::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows)))
-        || FAILED(windows->get_Count(&count)))
+    HRESULT result = ::CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows));
+    if (SUCCEEDED(result))
+        result = windows->get_Count(&count);
+    if (listing)
+        *listing = {result, count};
+    if (FAILED(result))
         return {};
     std::vector<ExplorerTab> tabs;
     for (long i = 0; i < count; ++i) {
@@ -1360,8 +1371,82 @@ std::optional<Kind> kindOf(HWND window)
     return std::nullopt;
 }
 
+namespace {
+
+// The Explorer windows on the screen, and whether one of them is not
+// answering: the questions to the shell's list go to each window's own
+// thread and have no time limit, so with a hung one they are not asked.
+struct ExplorerFrames {
+    int shown = 0;
+    bool hung = false;
+};
+
+ExplorerFrames explorerFrames()
+{
+    ExplorerFrames frames;
+    ::EnumWindows(
+        [](HWND hwnd, LPARAM param) -> BOOL {
+            wchar_t name[32] {};
+            if (::IsWindowVisible(hwnd) && ::GetClassNameW(hwnd, name, static_cast<int>(std::size(name))) > 0
+                && ::wcscmp(name, L"CabinetWClass") == 0) {
+                auto& frames = *reinterpret_cast<ExplorerFrames*>(param);
+                ++frames.shown;
+                frames.hung = frames.hung || ::IsHungAppWindow(hwnd);
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&frames));
+    return frames;
+}
+
+// Explorer windows are open and the shell's list did not tell of them all
+// (a Windows 10 user's Ctrl+G did nothing, and the package could not say
+// why): how many windows, what the list answered, how many folders came from
+// it and how many from the address bars. Once for each such state, not at
+// each look; numbers only.
+void recordExplorerListing(const ExplorerFrames& frames, const ShellListing& listing, qsizetype told, int byAddress)
+{
+    if (!diagnostics::enabled())
+        return;
+    const QString result = u"0x%1"_s.arg(static_cast<quint32>(listing.result), 8, 16, QLatin1Char('0'));
+    const QString state = u"%1 %2 %3 %4 %5 %6"_s.arg(frames.shown).arg(frames.hung).arg(result).arg(listing.items).arg(told).arg(byAddress);
+    static QMutex mutex;
+    static QString last;
+    {
+        const QMutexLocker lock(&mutex);
+        if (state == last)
+            return;
+        last = state;
+    }
+    diagnostics::record(u"explorer-folders"_s,
+        {{u"windows"_s, frames.shown}, {u"hung"_s, frames.hung}, {u"shell_result"_s, result},
+            {u"shell_items"_s, static_cast<qint64>(listing.items)}, {u"told"_s, told}, {u"by_address"_s, byAddress}});
+}
+
+} // namespace
+
+std::wstring explorerAddressFolder(HWND frame)
+{
+    for (HWND band = ::FindWindowExW(frame, nullptr, L"WorkerW", nullptr); band;
+        band = ::FindWindowExW(frame, band, L"WorkerW", nullptr)) {
+        HWND crumbs = band;
+        for (const wchar_t* name : {L"ReBarWindow32", L"Address Band Root", L"msctls_progress32", L"Breadcrumb Parent", L"ToolbarWindow32"}) {
+            if (!(crumbs = ::FindWindowExW(crumbs, nullptr, name, nullptr)))
+                break;
+        }
+        if (!crumbs)
+            continue;
+        // "Address: <folder>" in the language of Windows; a search's or a library's names no folder on disk.
+        std::wstring folder = pathtext::folderFromAddress(QString::fromStdWString(caption(crumbs))).toStdWString();
+        return isFolder(folder) ? folder : std::wstring();
+    }
+    return {};
+}
+
 std::vector<Folder> openFolders()
 {
+    const ExplorerFrames frames = explorerFrames();
+    ShellListing listing;
     struct Search {
         std::vector<ExplorerTab> explorer;
         QList<pathtext::OpusTab> opus;
@@ -1370,26 +1455,40 @@ std::vector<Folder> openFolders()
         std::vector<Folder> behind; // the others
         std::vector<std::pair<std::size_t, HWND>> oneCommander;
         std::optional<QList<pathtext::ArkeWindow>> arke; // asked at its first window
-    } search {explorerTabs(), opusTabs(), pulseShown(), {}, {}, {}, {}};
+        int byAddress = 0; // Explorer windows the shell's list did not tell of
+    } search {frames.hung ? std::vector<ExplorerTab>() : explorerTabs(&listing), opusTabs(), pulseShown(), {}, {}, {}, {}};
     // Top-level windows come front to back, and so do a window's children.
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) -> BOOL {
             auto& search = *reinterpret_cast<Search*>(param);
             // Explorer: Windows 11 has a child per tab (all of them visible), the tab on top first.
             bool first = true;
+            bool told = false;
             for (HWND child = ::FindWindowExW(hwnd, nullptr, L"ShellTabWindowClass", nullptr); child;
                 child = ::FindWindowExW(hwnd, child, L"ShellTabWindowClass", nullptr)) {
                 for (const ExplorerTab& tab : search.explorer) {
-                    if (tab.tab == child)
+                    if (tab.tab == child) {
                         (first ? search.onTop : search.behind).push_back({tab.path, Kind::Explorer});
+                        told = true;
+                    }
                 }
                 first = false;
             }
             for (const ExplorerTab& tab : search.explorer) { // a window without such children
-                if (tab.window == hwnd && tab.tab == hwnd)
+                if (tab.window == hwnd && tab.tab == hwnd) {
                     search.onTop.push_back({tab.path, Kind::Explorer});
+                    told = true;
+                }
             }
             const std::optional<Kind> kind = kindOf(hwnd);
+            if (kind == Kind::Explorer && !told && ::IsWindowVisible(hwnd)) {
+                // Not in the shell's list, or that was not asked (a hung
+                // window): what its address bar names (Windows 10).
+                if (std::wstring folder = explorerAddressFolder(hwnd); !folder.empty()) {
+                    search.onTop.push_back({std::move(folder), *kind});
+                    ++search.byAddress;
+                }
+            }
             if (kind == Kind::TotalCommander && ::IsWindowVisible(hwnd)) {
                 first = true;
                 for (std::wstring& folder : totalCommanderFolders(hwnd))
@@ -1443,6 +1542,8 @@ std::vector<Folder> openFolders()
     // ones already in it).
     for (const ExplorerTab& tab : search.explorer)
         search.behind.push_back({tab.path, Kind::Explorer});
+    if (frames.shown > 0 && (frames.hung || FAILED(listing.result) || listing.items == 0 || search.byAddress > 0))
+        recordExplorerListing(frames, listing, static_cast<qsizetype>(search.explorer.size()), search.byAddress);
     // UI Automation can pump window messages. Ask after the User32
     // enumeration returns, retaining the captured windows' front-to-back order.
     for (const auto& [at, window] : search.oneCommander) {
