@@ -206,9 +206,10 @@ std::vector<AppUse> windowsAppUses();
 // Up to `limit` apps the user opens most, best first (indexes into `apps`):
 // those opened from Win顺 (`history`, by how often and how lately), then
 // those Windows saw started in the last 60 days (`windows`). Uninstallers
-// and documents, and Win顺 itself, are left out.
+// and documents, and Win顺 itself, are left out; so are the apps the user
+// took out of the list (`hidden`: their launch paths, any case).
 std::vector<std::size_t> frequentApps(const AppList& apps, const History& history, const std::vector<AppUse>& windows,
-    qint64 now, std::size_t limit);
+    qint64 now, std::size_t limit, const QStringList& hidden = {});
 
 // Whether a desktop app's program (or document) is known to be gone: its
 // path is on a local fixed disk, and Windows says there is no such file or

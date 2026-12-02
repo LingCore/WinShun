@@ -1044,6 +1044,20 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         static constexpr QStringView kLists[] {u"opened", u"modified", u"none"};
         remember(&Settings::startList, kLists[m_launcher->startList()].toString());
     });
+    // The menu of the row of apps: which apps it has, and the ones taken out of it.
+    connect(m_launcher.get(), &Launcher::homeAppsChanged, this, [this, remember] {
+        static constexpr QStringView kApps[] {u"frequent", u"favorites", u"none"};
+        remember(&Settings::homeApps, kApps[m_launcher->homeApps()].toString());
+    });
+    connect(m_launcher.get(), &Launcher::homeAppsHiddenChanged, this, [this] {
+        if (m_settings.homeAppsHidden == m_launcher->homeAppsHidden())
+            return;
+        m_settings.homeAppsHidden = m_launcher->homeAppsHidden();
+        m_settings.save();
+        if (m_settingsEditor)
+            m_settingsEditor->setSettings(m_settings);
+    });
+    connect(m_launcher.get(), &Launcher::homeAppsSettingsRequested, this, [this] { showSettingsFor(u"Results/HomeApps"_s); });
     connect(m_launcher.get(), &Launcher::regexModeChanged, this, [this] {
         if (m_settings.regexMode == m_launcher->regexMode())
             return;
@@ -2420,6 +2434,10 @@ void App::applySettings(bool initial)
             : m_settings.startList == u"none"                     ? Launcher::NoStartList
                                                                  : Launcher::RecentlyOpened);
     m_launcher->setStartOptions(m_settings.recentItems, m_settings.favoritesOnStart);
+    m_launcher->setHomeApps(m_settings.homeApps == u"favorites" ? Launcher::FavoriteHome
+            : m_settings.homeApps == u"none"                    ? Launcher::NoHome
+                                                                : Launcher::FrequentHome);
+    m_launcher->setHomeAppsHidden(m_settings.homeAppsHidden);
     m_launcher->setFavoriteTiles(m_settings.favoriteTiles);
     m_launcher->setFavoriteTileLines(m_settings.favoriteTileLines);
     m_preview->setBuiltInOnly(m_settings.previewWith == u"builtin");

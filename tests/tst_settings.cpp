@@ -1084,6 +1084,42 @@ private slots:
         }
     }
 
+    // The row of apps in the box opened from the taskbar: which apps, and the ones taken out of it.
+    void homeAppsOptions()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.homeApps, u"frequent"_s);
+        QVERIFY(settings.homeAppsHidden.isEmpty());
+        settings.save();
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QVERIFY(!ini.contains(u"Results/HomeAppsHidden"_s)); // nothing in the file for those who never used it
+        }
+        const QStringList hidden {uR"(shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App)"_s, uR"(D:\工具\便携 程序.exe)"_s};
+        for (const QString& choice : {u"favorites"_s, u"none"_s, u"frequent"_s}) {
+            settings.homeApps = choice;
+            settings.homeAppsHidden = hidden;
+            settings.save();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.homeApps, choice);
+            QCOMPARE(restored.homeAppsHidden, hidden);
+        }
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        for (const auto& [written, read] : {std::pair {u" Favorites "_s, u"favorites"_s}, std::pair {u"NONE"_s, u"none"_s},
+                 std::pair {u"all"_s, u"frequent"_s}, std::pair {QString(), u"frequent"_s}}) {
+            ini.setValue(u"Results/HomeApps"_s, written);
+            ini.sync();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.homeApps, read);
+        }
+    }
+
     void searchBoxRows()
     {
         QTemporaryDir profile;

@@ -519,6 +519,22 @@ void SettingsEditor::setRecentItems(int count)
     commit();
 }
 
+void SettingsEditor::setHomeApps(const QString& apps)
+{
+    if (m_settings.homeApps == apps || (apps != u"frequent" && apps != u"favorites" && apps != u"none"))
+        return;
+    m_settings.homeApps = apps;
+    commit();
+}
+
+void SettingsEditor::restoreHomeApps()
+{
+    if (m_settings.homeAppsHidden.isEmpty())
+        return;
+    m_settings.homeAppsHidden.clear();
+    commit();
+}
+
 void SettingsEditor::setMaxRows(int rows)
 {
     rows = std::clamp(rows, 4, 20);

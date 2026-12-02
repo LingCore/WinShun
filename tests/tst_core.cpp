@@ -13207,6 +13207,18 @@ private slots:
         };
         QCOMPARE(names(windows), (QStringList {u"Code"_s, u"计算器"_s, u"Word"_s}));
         QCOMPARE(names(windows, 1), QStringList {u"Code"_s});
+
+        // Taken out of the list by the user (whatever the case of the path):
+        // the next one moves up, from either record.
+        const auto without = [&](const QStringList& hidden) {
+            QStringList out;
+            for (const std::size_t i : frequentApps(apps, history, windows, now, 6, hidden))
+                out.append(apps[i].name);
+            return out;
+        };
+        QCOMPARE(without({apps[0].launchPath().toUpper()}), (QStringList {u"计算器"_s, u"Word"_s}));
+        QCOMPARE(without({apps[1].launchPath(), apps[2].launchPath()}), QStringList {u"Code"_s});
+        QCOMPARE(without({uR"(C:\Unknown\x.exe)"_s}), (QStringList {u"Code"_s, u"计算器"_s, u"Word"_s}));
     }
 
     void goneAppsLeftOut() // #207

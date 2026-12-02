@@ -5714,6 +5714,40 @@ Window {
                 }
 
                 SettingRow {
+                    title: qsTr("任务栏搜索框里的常用应用")
+                    keywords: qsTr("常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar").split(";")
+                    description: window.editor.homeApps === "favorites"
+                                 ? qsTr("从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）")
+                                 : window.editor.homeApps === "none"
+                                 ? qsTr("从任务栏打开搜索框还没输入时，不显示应用图标这一行")
+                                 : qsTr("从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现")
+
+                    ScopeTabs {
+                        objectName: "homeAppsChoice"
+                        readonly property var choices: ["frequent", "favorites", "none"]
+                        labels: [qsTr("打开最多的"), qsTr("收藏的应用"), qsTr("不显示")]
+                        current: Math.max(0, choices.indexOf(window.editor.homeApps))
+                        onActivated: (index) => window.editor.homeApps = choices[index]
+                    }
+                }
+
+                SettingRow {
+                    sub: true
+                    visible: window.editor.homeAppsHidden > 0
+                    title: qsTr("已不在常用应用里显示的应用：%1 个").arg(window.editor.homeAppsHidden)
+                    keywords: qsTr("常用;常用应用;恢复;隐藏;移除;frequent;apps;restore").split(";")
+                    description: qsTr("恢复后，它们打开得多时又会排进常用应用")
+
+                    FlatButton {
+                        objectName: "homeAppsRestore"
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("全部恢复")
+                        onClicked: window.editor.restoreHomeApps()
+                    }
+                }
+
+                SettingRow {
                     id: favoritesOnStartRow
                     title: qsTr("不输入时显示收藏")
                     keywords: qsTr("收藏;命令;显示;隐藏;关键词;空白;启动;favorite").split(";")

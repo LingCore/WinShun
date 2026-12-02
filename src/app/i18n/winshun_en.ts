@@ -1702,6 +1702,22 @@
         <translation>Hide recent items</translation>
     </message>
     <message>
+        <source>任务栏搜索框里的常用应用</source>
+        <translation>Frequent apps in the taskbar search box</translation>
+    </message>
+    <message>
+        <source>打开最多的</source>
+        <translation>Opened most</translation>
+    </message>
+    <message>
+        <source>收藏的应用</source>
+        <translation>Favorite apps</translation>
+    </message>
+    <message>
+        <source>不显示常用应用</source>
+        <translation>No frequent apps</translation>
+    </message>
+    <message>
         <source>搜索框显示行数</source>
         <translation>Rows in the search box</translation>
     </message>
@@ -3803,6 +3819,18 @@
     <message>
         <source>常用应用</source>
         <translation>Frequent apps</translation>
+    </message>
+    <message>
+        <source>收藏的应用</source>
+        <translation>Favorite apps</translation>
+    </message>
+    <message>
+        <source>常用应用的选项</source>
+        <translation>Options for the apps row</translation>
+    </message>
+    <message>
+        <source>还没有收藏应用：在搜到的应用上点右键，选“加入收藏夹”</source>
+        <translation>No favorite apps yet: right-click an app you found and choose Add to favorites</translation>
     </message>
     <message>
         <source>收藏</source>
@@ -10034,6 +10062,50 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>收藏的样式</source>
         <translation>Favorites style</translation>
+    </message>
+    <message>
+        <source>任务栏搜索框里的常用应用</source>
+        <translation>Frequent apps in the taskbar search box</translation>
+    </message>
+    <message>
+        <source>常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar</source>
+        <translation>frequent;frequent apps;apps;icons;taskbar;search box;favorites;hide;turn off;customize;most used</translation>
+    </message>
+    <message>
+        <source>从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）</source>
+        <translation>Opened from the taskbar with nothing typed, the top row is your favorite apps (the first 6, in the favorites’ order)</translation>
+    </message>
+    <message>
+        <source>从任务栏打开搜索框还没输入时，不显示应用图标这一行</source>
+        <translation>Opened from the taskbar with nothing typed, the box has no row of app icons</translation>
+    </message>
+    <message>
+        <source>从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现</source>
+        <translation>Opened from the taskbar with nothing typed, the top row is the apps you open most; right-click an icon to keep that app out</translation>
+    </message>
+    <message>
+        <source>打开最多的</source>
+        <translation>Opened most</translation>
+    </message>
+    <message>
+        <source>收藏的应用</source>
+        <translation>Favorite apps</translation>
+    </message>
+    <message>
+        <source>已不在常用应用里显示的应用：%1 个</source>
+        <translation>Apps kept out of frequent apps: %1</translation>
+    </message>
+    <message>
+        <source>常用;常用应用;恢复;隐藏;移除;frequent;apps;restore</source>
+        <translation>frequent;frequent apps;restore;hidden;removed;apps</translation>
+    </message>
+    <message>
+        <source>恢复后，它们打开得多时又会排进常用应用</source>
+        <translation>Once restored, they show among frequent apps again when you open them often</translation>
+    </message>
+    <message>
+        <source>全部恢复</source>
+        <translation>Restore all</translation>
     </message>
     <message>
         <source>收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid</source>
@@ -16862,6 +16934,30 @@ Content index: %5</translation>
     <message>
         <source>已从收藏夹移除</source>
         <translation>Removed from favorites</translation>
+    </message>
+    <message>
+        <source>不在常用应用里显示</source>
+        <translation>Don’t show in frequent apps</translation>
+    </message>
+    <message>
+        <source>显示打开最多的应用</source>
+        <translation>Show the apps opened most</translation>
+    </message>
+    <message>
+        <source>显示收藏的应用</source>
+        <translation>Show favorite apps</translation>
+    </message>
+    <message>
+        <source>不显示这一行</source>
+        <translation>Don’t show this row</translation>
+    </message>
+    <message>
+        <source>常用应用里不再显示“%1”，可在设置里恢复</source>
+        <translation>“%1” no longer shows in frequent apps; restore it in Settings</translation>
+    </message>
+    <message>
+        <source>已不显示常用应用，可在 设置 › 结果列表 里重新打开</source>
+        <translation>Frequent apps are hidden; turn them back on under Settings › Result list</translation>
     </message>
     <message>
         <source>已把“%1”加入收藏夹</source>

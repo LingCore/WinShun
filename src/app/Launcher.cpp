@@ -2101,6 +2101,8 @@ void Launcher::setFavorites(Favorites* favorites)
         connect(favorites, &Favorites::changed, this, [this] {
             emit favoritesChanged();
             emit folderChipsChanged();
+            if (m_homeApps == FavoriteHome)
+                refreshFrequentApps(false); // the row of apps is the favorite ones
             if (!m_keyword && m_scope != Content) {
                 if (m_window && m_window->isVisible())
                     searchFor("the favorites changed"); // the rows refreshed in place: 收藏 comes or goes
@@ -2718,15 +2720,21 @@ void Launcher::finishShownRefresh()
 
 void Launcher::refreshFrequentApps(bool refreshWindows)
 {
-    constexpr std::size_t kFrequentApps = 6; // a row over the taskbar
+    constexpr std::size_t kHomeApps = 6; // a row over the taskbar
     std::vector<FrequentApp> picked;
     const std::shared_ptr<const AppList> apps = m_apps->apps();
-    if (m_recordHistory && apps) {
+    std::vector<std::size_t> indexes;
+    if (apps && m_homeApps == FrequentHome && m_recordHistory) {
         if (refreshWindows)
             refreshWindowsUsesAsync();
+        indexes = ws::frequentApps(*apps, *m_history, m_windowsUses, QDateTime::currentMSecsSinceEpoch(), kHomeApps, m_homeHidden);
+    } else if (apps && m_homeApps == FavoriteHome) { // the user's own choice: kept whether history is or not
+        indexes = favoriteApps(*apps);
+        if (indexes.size() > kHomeApps)
+            indexes.resize(kHomeApps);
+    }
+    if (!indexes.empty()) {
         const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-        const auto indexes
-            = ws::frequentApps(*apps, *m_history, m_windowsUses, QDateTime::currentMSecsSinceEpoch(), kFrequentApps);
         for (const std::size_t i : indexes) {
             const AppInfo& app = (*apps)[i];
             const bool packaged = app.kind == AppKind::Store || app.kind == AppKind::System || app.kind == AppKind::Package;
@@ -2738,6 +2746,109 @@ void Launcher::refreshFrequentApps(bool refreshWindows)
         return;
     m_frequent = std::move(picked);
     emit frequentAppsChanged();
+}
+
+// The favorites that are apps, in the favorites' own order: each keeps its place.
+std::vector<std::size_t> Launcher::favoriteApps(const AppList& apps) const
+{
+    std::vector<std::size_t> favorites;
+    if (!m_favorites)
+        return favorites;
+    QHash<QString, std::size_t> byPath;
+    byPath.reserve(static_cast<qsizetype>(apps.size()));
+    for (std::size_t i = 0; i < apps.size(); ++i)
+        byPath.insert(pathtext::pathKey(apps[i].launchPath()), i);
+    for (const Favorite& f : m_favorites->items()) {
+        if (f.kind != Favorite::Kind::App)
+            continue;
+        if (const auto it = byPath.constFind(pathtext::pathKey(f.path)); it != byPath.cend())
+            favorites.push_back(*it);
+    }
+    return favorites;
+}
+
+void Launcher::setHomeApps(HomeApps apps)
+{
+    if (apps != FrequentHome && apps != FavoriteHome && apps != NoHome)
+        return;
+    if (m_homeApps == apps)
+        return;
+    m_homeApps = apps;
+    emit homeAppsChanged();
+    refreshFrequentApps();
+}
+
+void Launcher::setHomeAppsHidden(const QStringList& paths)
+{
+    if (m_homeHidden == paths)
+        return;
+    m_homeHidden = paths;
+    emit homeAppsHiddenChanged();
+    refreshFrequentApps(false);
+    if (m_scope == Apps && m_appsView == FrequentApps && m_window && m_window->isVisible())
+        showApps(); // 常用 leaves them out too
+}
+
+QVariantList Launcher::homeMenuItems(int index) const
+{
+    const auto entry = [](HomeAction action, const QString& text, const QString& glyph, const QString& shortcut = {}) {
+        return QVariantMap {{u"action"_s, static_cast<int>(action)}, {u"text"_s, text}, {u"glyph"_s, glyph}, {u"shortcut"_s, shortcut}};
+    };
+    const auto choice = [this](HomeAction action, const QString& text, HomeApps apps) {
+        return QVariantMap {{u"action"_s, static_cast<int>(action)}, {u"text"_s, text}, {u"checked"_s, m_homeApps == apps}};
+    };
+    const QVariantMap separator {{u"separator"_s, true}};
+    QVariantList items;
+    if (index >= 0 && index < static_cast<int>(m_frequent.size())) {
+        items.append(entry(HomeOpen, tr("打开"), u""_s, u"Enter"_s)); // OpenInNewWindow
+        if (m_homeApps == FavoriteHome)
+            items.append(entry(HomeUnfavorite, tr("从收藏夹移除"), u""_s)); // Unfavorite
+        else
+            items.append(entry(HomeHide, tr("不在常用应用里显示"), u"ph:eye-slash"_s));
+        items.append(separator);
+    }
+    items.append(choice(HomeShowFrequent, tr("显示打开最多的应用"), FrequentHome));
+    items.append(choice(HomeShowFavorites, tr("显示收藏的应用"), FavoriteHome));
+    items.append(choice(HomeShowNone, tr("不显示这一行"), NoHome));
+    items.append(separator);
+    items.append(entry(HomeSettings, tr("设置…"), u""_s)); // Settings
+    return items;
+}
+
+void Launcher::triggerHomeMenu(int index, int action)
+{
+    const bool onApp = index >= 0 && index < static_cast<int>(m_frequent.size());
+    switch (static_cast<HomeAction>(action)) {
+    case HomeOpen:
+        openFrequentApp(index);
+        break;
+    case HomeHide:
+        if (onApp) {
+            const FrequentApp app = m_frequent[static_cast<std::size_t>(index)]; // a copy: the row is made again
+            QStringList hidden = m_homeHidden;
+            hidden.append(app.path);
+            setHomeAppsHidden(hidden);
+            flash(tr("常用应用里不再显示“%1”，可在设置里恢复").arg(app.name));
+        }
+        break;
+    case HomeUnfavorite:
+        if (onApp && m_favorites && m_favorites->remove(m_frequent[static_cast<std::size_t>(index)].path))
+            flash(tr("已从收藏夹移除"));
+        break;
+    case HomeShowFrequent:
+        setHomeApps(FrequentHome);
+        break;
+    case HomeShowFavorites:
+        setHomeApps(FavoriteHome);
+        break;
+    case HomeShowNone:
+        setHomeApps(NoHome);
+        flash(tr("已不显示常用应用，可在 设置 › 结果列表 里重新打开"));
+        break;
+    case HomeSettings:
+        emit homeAppsSettingsRequested();
+        break;
+    }
 }
 
 void Launcher::refreshWindowsUsesAsync()
@@ -2892,21 +3003,9 @@ void Launcher::showApps()
         std::vector<std::size_t> frequent;
         if (m_recordHistory) {
             refreshWindowsUsesAsync();
-            frequent = ws::frequentApps(*apps, *m_history, m_windowsUses, now, kFrequentShown);
+            frequent = ws::frequentApps(*apps, *m_history, m_windowsUses, now, kFrequentShown, m_homeHidden);
         }
-        std::vector<std::size_t> favorites; // in the favorites' own order: each keeps its place
-        if (m_favorites) {
-            QHash<QString, std::size_t> byPath;
-            byPath.reserve(static_cast<qsizetype>(apps->size()));
-            for (std::size_t i = 0; i < apps->size(); ++i)
-                byPath.insert(pathtext::pathKey((*apps)[i].launchPath()), i);
-            for (const Favorite& f : m_favorites->items()) {
-                if (f.kind != Favorite::Kind::App)
-                    continue;
-                if (const auto it = byPath.constFind(pathtext::pathKey(f.path)); it != byPath.cend())
-                    favorites.push_back(*it);
-            }
-        }
+        const std::vector<std::size_t> favorites = favoriteApps(*apps);
         std::vector<std::size_t> all; // uninstallers and manuals aside, by name
         all.reserve(apps->size());
         for (std::size_t i = 0; i < apps->size(); ++i) {
