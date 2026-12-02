@@ -12,7 +12,8 @@ target_link_libraries(wsocrsearch PUBLIC wscore Qt6::Gui Qt6::Sql PRIVATE wsextr
 qt_add_resources(wsocrsearch "ocr_search_opencc" PREFIX /ocr-search BASE "${PROJECT_SOURCE_DIR}/third_party/opencc"
     FILES "${PROJECT_SOURCE_DIR}/third_party/opencc/TSCharacters.txt")
 
-add_executable(WinShunOcrSearch WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunOcrSearch.rc)
+add_executable(WinShunOcrSearch WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunOcrSearch.rc
+    ${PROJECT_SOURCE_DIR}/resources/plugin.manifest)
 target_link_libraries(WinShunOcrSearch PRIVATE winshun_options)
 target_link_options(WinShunOcrSearch PRIVATE /ENTRY:wmainCRTStartup)
 set_target_properties(WinShunOcrSearch PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

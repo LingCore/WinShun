@@ -4,7 +4,8 @@ qt_add_library(wsdevtools STATIC Json.cpp Json.h Launcher.cpp Launcher.h)
 target_include_directories(wsdevtools PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(wsdevtools PUBLIC winshun_options Qt6::Core)
 
-add_executable(WinShunDevTools WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunDevTools.rc)
+add_executable(WinShunDevTools WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunDevTools.rc
+    ${PROJECT_SOURCE_DIR}/resources/plugin.manifest)
 target_link_libraries(WinShunDevTools PRIVATE winshun_options)
 target_link_options(WinShunDevTools PRIVATE /ENTRY:wmainCRTStartup)
 set_target_properties(WinShunDevTools PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

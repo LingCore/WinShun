@@ -1,5 +1,6 @@
 #include "OcrController.h"
 #include "OcrWorker.h"
+#include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
 #include "FontFile.h"
 #include "Phosphor.h"
@@ -198,6 +199,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         idleTrim = std::make_unique<ws::IdleTrim>(
             [&editor]() -> const char* { return editor.working(); },
             [&window] { return window && window->isVisible(); });
+        idleTrim->setTrimAbove(std::size_t {4} << 20);
         QObject::connect(&editor, &Controller::refreshRequested, &app, [&idleTrim] { idleTrim->poke(); });
     }
     const auto showWindow = [&] {
@@ -212,6 +214,17 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
                 qWarning().noquote() << component.errorString();
                 delete object;
                 return false;
+            }
+            if (!preview) {
+                ws::capture::releaseIdleGraphics(window, std::chrono::seconds(20), [&engine, &editor, &idleTrim] {
+                    engine.collectGarbage();
+                    if (!idleTrim)
+                        return;
+                    if (!editor.working())
+                        idleTrim->freed();
+                    else
+                        idleTrim->poke();
+                });
             }
             window->create();
             frame.setWindow(window);

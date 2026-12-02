@@ -31,9 +31,8 @@ constexpr int kBusyRecheckMs = 15'000; // while the index loads, catches up or r
 // only at the files that changed; just a full one (the first pass, other
 // options, lost track, every 24 hours) goes through the whole file index,
 // ~90 MB; copies, journal changes and saves.
-// A check reads one number; only a working set above kTrimAbove is emptied.
+// A check reads one number; only a working set above m_trimAbove is emptied.
 constexpr int kRecheckMs = 30'000;
-constexpr SIZE_T kTrimAbove = 32 * 1024 * 1024; // private working set, over what stayed last time; ~5 MB is what idling itself touches
 // More asleep than this between two checks (at most kRecheckMs apart, awake): woken up.
 constexpr std::uint64_t kSleptMs = 10'000;
 
@@ -279,7 +278,7 @@ void IdleTrim::trim()
     if (std::exchange(m_short, isShort) && !isShort)
         m_floor = 0;
     const WorkingSet now = privateWorkingSet();
-    if (now.bytes <= m_floor.load() + kTrimAbove)
+    if (now.bytes <= m_floor.load() + m_trimAbove)
         return;
     const SIZE_T bytes = now.bytes;
     PageSet keep = m_keep ? m_keep(isShort ? Keep::ShortOfMemory : Keep::Lean) : PageSet();
@@ -299,7 +298,8 @@ void IdleTrim::trim()
     // mid-pass.
     m_trimmed = true;
     m_trimming.store(true, std::memory_order_release);
-    m_worker = std::jthread([this, bytes, keepMb, keep = std::move(keep), details = std::move(details)](std::stop_token stop) mutable {
+    const SIZE_T trimAbove = m_trimAbove;
+    m_worker = std::jthread([this, bytes, keepMb, trimAbove, keep = std::move(keep), details = std::move(details)](std::stop_token stop) mutable {
         const auto finished = qScopeGuard([this] { m_trimming.store(false, std::memory_order_release); });
         // In the journal once it is over, with what stayed: a giving back
         // that gives little back is what "the memory stays high" looks
@@ -327,7 +327,7 @@ void IdleTrim::trim()
         const auto stayedMb = after == SIZE_MAX ? qint64 {-1} : static_cast<qint64>(after >> 20);
         if (stayedMb >= 0)
             details.insert(u"stayed_mb"_s, stayedMb);
-        const bool much = stayedMb > keepMb + static_cast<qint64>(kTrimAbove >> 20);
+        const bool much = stayedMb > keepMb + static_cast<qint64>(trimAbove >> 20);
         if (much)
             qInfo() << "Idle trim:" << stayedMb << "MB stayed";
         tell(much);

@@ -262,6 +262,40 @@ private slots:
         ws::diagnostics::initialize({});
     }
 
+    // Plugin processes idle below the main launcher's 32 MiB threshold (e.g. ~28 MB
+    // on 1080p screens, GitHub #546) must trim when configured with a lower threshold.
+    void lowerTrimAboveThresholdTrimsModestWorkingSet()
+    {
+        // Start from a clean, trimmed working set so our 14 MB allocation sits cleanly
+        // between the plugin threshold (4 MiB) and the default threshold (32 MiB).
+        {
+            ws::IdleTrim baseline([]() -> const char* { return nullptr; }, [] { return false; });
+            baseline.setMemoryLoad([] { return kRoomToSpare; });
+            baseline.setTrimAbove(std::size_t {1} << 20);
+            baseline.freed();
+            QTest::qWait(80);
+        }
+
+        const DirtyMemory modest(14);
+        QVERIFY(modest.data != nullptr);
+
+        ws::IdleTrim defaultTrim([]() -> const char* { return nullptr; }, [] { return false; });
+        defaultTrim.setMemoryLoad([] { return kRoomToSpare; });
+        defaultTrim.setAfterUse(20);
+        defaultTrim.used();
+        QTest::qWait(100);
+        QVERIFY2(!defaultTrim.trimmed(), "Default 32 MiB threshold should skip a ~14 MiB working set");
+
+        ws::IdleTrim pluginTrim([]() -> const char* { return nullptr; }, [] { return false; });
+        pluginTrim.setMemoryLoad([] { return kRoomToSpare; });
+        pluginTrim.setTrimAbove(std::size_t {4} << 20);
+        pluginTrim.setAfterUse(20);
+        pluginTrim.used();
+        QTRY_VERIFY_WITH_TIMEOUT(pluginTrim.lastTrim().atMs > 0, 2000);
+        QVERIFY(pluginTrim.trimmed());
+        QVERIFY(pluginTrim.lastTrim().megabytes >= 10);
+    }
+
     void triggerJournalRecordsPhaseTimingsAndMemory()
     {
         QTemporaryDir temp;

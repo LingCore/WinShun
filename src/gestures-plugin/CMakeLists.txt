@@ -18,6 +18,7 @@ add_executable(WinShunGestures
     Look.h
     Selection.cpp Selection.h
     ${PROJECT_SOURCE_DIR}/resources/WinShunGestures.rc
+    ${PROJECT_SOURCE_DIR}/resources/plugin.manifest
 )
 target_include_directories(WinShunGestures PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
 target_link_libraries(WinShunGestures PRIVATE winshun_options user32 gdi32 gdiplus shcore shell32 advapi32 ole32 oleaut32 dwmapi)

@@ -4,6 +4,7 @@
 // .json file's 用 JSON 工具查看 opens it there.
 #include "JsonTool.h"
 #include "Launcher.h"
+#include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
 #include "FontFile.h"
 #include "Phosphor.h"
@@ -262,9 +263,11 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
     // The text and the tree of a closed window, and the window's graphics,
     // given back to Windows while it stays closed (not in the preview).
     std::unique_ptr<ws::IdleTrim> idleTrim;
-    if (!preview)
+    if (!preview) {
         idleTrim = std::make_unique<ws::IdleTrim>([]() -> const char* { return nullptr; },
             [&window] { return window && window->isVisible(); });
+        idleTrim->setTrimAbove(std::size_t {4} << 20);
+    }
 
     const auto saveGeometry = [&] {
         if (!window || geometryFile.isEmpty())
@@ -315,6 +318,13 @@ extern "C" __declspec(dllexport) int winshunDevToolsMain(const wchar_t* host, in
                 qWarning().noquote() << component.errorString();
                 delete object;
                 return false;
+            }
+            if (!preview) {
+                ws::capture::releaseIdleGraphics(window, std::chrono::seconds(20), [&engine, &idleTrim] {
+                    engine.collectGarbage();
+                    if (idleTrim)
+                        idleTrim->freed();
+                });
             }
             window->create();
             frame.setWindow(window);

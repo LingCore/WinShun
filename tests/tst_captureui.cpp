@@ -116,7 +116,8 @@ private slots:
         const QImage before = window->grabWindow();
         QVERIFY(!before.isNull());
         QSignalSpy invalidated(window.get(), &QQuickWindow::sceneGraphInvalidated);
-        releaseIdleGraphics(window.get(), std::chrono::milliseconds(80));
+        int releasedCallbacks = 0;
+        releaseIdleGraphics(window.get(), std::chrono::milliseconds(80), [&] { ++releasedCallbacks; });
 
         window->hide();
         QTest::qWait(20);
@@ -126,10 +127,12 @@ private slots:
         QVERIFY(window->isPersistentGraphics());
         QVERIFY(window->isPersistentSceneGraph());
         QCOMPARE(invalidated.size(), 0); // quick reopening kept its scene graph
+        QCOMPARE(releasedCallbacks, 0);
 
         window->hide();
         QTRY_VERIFY_WITH_TIMEOUT(!window->isPersistentGraphics(), 1500);
         QVERIFY(!window->isPersistentSceneGraph());
+        QCOMPARE(releasedCallbacks, 1);
         const bool threadedD3d = window->rendererInterface()->graphicsApi() == QSGRendererInterface::Direct3D11
             && qEnvironmentVariable("QSG_RENDER_LOOP") != u"basic";
         if (threadedD3d)

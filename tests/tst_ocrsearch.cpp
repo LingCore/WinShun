@@ -1614,7 +1614,7 @@ private slots:
                 },
                 15000),
             qPrintable(logs.join(u'\n')));
-        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        QVERIFY2(failure.isEmpty(), qPrintable(failure + u"\n"_s + logs.join(u'\n')));
         QCOMPARE(answer.size(), 1);
         QVERIFY(answer.first().subtitle.contains(u"731905"));
         QVERIFY(!answer.first().previewText.isEmpty());
@@ -1622,7 +1622,7 @@ private slots:
         QVERIFY(host.query(u"731905"_s, ws::Scope::Content, 52));
         QVERIFY2(
             QTest::qWaitFor([&] { return finished == 52 || !failure.isEmpty(); }, 10000), qPrintable(logs.join(u'\n')));
-        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        QVERIFY2(failure.isEmpty(), qPrintable(failure + u"\n"_s + logs.join(u'\n')));
         QCOMPARE(answer.size(), 1);
         bool window = false;
         QVERIFY(host.request(id, u"showSettings"_s, {}, [&](bool ok, const QJsonValue&) { window = ok; }));

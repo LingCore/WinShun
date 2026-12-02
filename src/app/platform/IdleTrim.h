@@ -115,6 +115,10 @@ public:
     // How long after the last use the memory goes back; 20 s. Shorter for a
     // probe that times many openings (--idle-open-check).
     void setAfterUse(int ms) noexcept { m_afterUseMs = ms; }
+    // Private working-set growth above the last trim's floor before trimming
+    // again; 32 MiB by default for the main process, lower (e.g. 4 MiB) for
+    // lighter plugin processes whose whole idle footprint is below 32 MiB.
+    void setTrimAbove(std::size_t bytes) noexcept { m_trimAbove = bytes; }
     // Another reading of memoryLoad(), for a test or a probe that times
     // openings as if Windows were short of memory (--idle-open-memory-load).
     void setMemoryLoad(std::function<int()> load) { m_memoryLoad = std::move(load); }
@@ -135,6 +139,7 @@ private:
     // and often searches again within seconds; emptied in between, every open
     // would take the pages back.
     int m_afterUseMs = 20'000;
+    std::size_t m_trimAbove = std::size_t {32} << 20;
     std::function<PageSet(Keep)> m_keep;
     std::function<int()> m_memoryLoad = &IdleTrim::memoryLoad;
     // Windows was short of memory the last time the memory was given back:
