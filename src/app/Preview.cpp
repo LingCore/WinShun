@@ -13607,8 +13607,9 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
 
 // --clipboard-pinned-esc: a pinned clipboard (Ctrl+T, or 打开时钉住) closes on
 // Esc as an unpinned one does, after Esc has first dropped the picked rows;
-// its hotkey pressed again (Clipboard::dismiss) only gives the keys back and
-// leaves it up, pinned. A temporary history; nothing is pasted.
+// a paste (Clipboard::dismiss) only gives the keys back and leaves it up,
+// pinned (its hotkey closes it, App::toggleClipboard: --pinned-esc-check).
+// A temporary history; nothing is pasted.
 bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&)
 {
     QTemporaryDir temporary;
@@ -13654,27 +13655,38 @@ bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&)
         settle(window);
     };
 
-    // Pinned, its hotkey again: the keys back to the program, the window stays.
+    // Pinned, a paste: the keys back to the program, the window stays.
     clipboard.setPinned(true);
     clipboard.dismiss();
-    check(released == 1 && closed == 0 && clipboard.pinned(), "pinned, the hotkey again did not just give the keys back");
+    check(released == 1 && closed == 0 && clipboard.pinned(), "pinned, a paste did not just give the keys back");
+
+    // Pinned, its hotkey (close, GitHub #550): closed at once, the pin it
+    // drops on the way said to be part of closing (App takes no keys back).
+    bool closingSeen = false;
+    const auto pinWatch = QObject::connect(&clipboard, &Clipboard::pinnedChanged, &clipboard,
+        [&] { closingSeen = !clipboard.pinned() && clipboard.closing(); });
+    clipboard.close();
+    QObject::disconnect(pinWatch);
+    check(closed == 1 && released == 1 && !clipboard.pinned() && closingSeen && !clipboard.closing(),
+        "pinned, its hotkey did not close the clipboard as part of closing");
+    clipboard.setPinned(true);
 
     // Pinned, rows picked: Esc drops the picks first, then closes.
     clipboard.toggleSelected(0);
     clipboard.toggleSelected(1);
     settle(window);
     escape();
-    check(clipboard.items()->selectedCount() == 0 && closed == 0 && clipboard.pinned(), "pinned, Esc did not drop the picked rows first");
+    check(clipboard.items()->selectedCount() == 0 && closed == 1 && clipboard.pinned(), "pinned, Esc did not drop the picked rows first");
     escape();
-    check(closed == 1 && released == 1 && !clipboard.pinned(), "pinned, Esc did not close the clipboard");
+    check(closed == 2 && released == 1 && !clipboard.pinned(), "pinned, Esc did not close the clipboard");
 
     // Not pinned: as ever.
     escape();
-    check(closed == 2 && released == 1, "not pinned, Esc did not close the clipboard");
+    check(closed == 3 && released == 1, "not pinned, Esc did not close the clipboard");
 
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
-    say(u"clipboard pinned Esc: Esc closes it pinned or not, after dropping picked rows; the hotkey again only gives the keys back"_s);
+    say(u"clipboard pinned Esc: Esc and its hotkey close it pinned or not, Esc after dropping picked rows; a paste only gives the keys back"_s);
     return ok;
 }
 

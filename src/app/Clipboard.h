@@ -302,6 +302,8 @@ public:
 
     bool pinned() const { return m_pinned; }
     void setPinned(bool pinned);
+    // Inside close(): the pin it drops is not to be acted on (App takes no keys back for a window on its way out).
+    bool closing() const { return m_closing; }
     bool previewOpen() const { return m_previewOpen; }
     void setPreviewOpen(bool open);
     bool previewRestore() const { return m_previewRestore; }
@@ -448,8 +450,8 @@ public:
     void removeListed();
     Q_INVOKABLE void cycleCategory(int delta);
     Q_INVOKABLE void cycleSeparator();
-    Q_INVOKABLE void close(); // Esc, Alt+F4: back to the field it came from, or closed, pinned or not
-    void dismiss(); // Win+V again: as close(), but pinned it stays up and only gives the keys back
+    Q_INVOKABLE void close(); // Esc, Alt+F4, its hotkey while pinned: back to the field it came from, or closed, pinned or not
+    void dismiss(); // its hotkey again, a paste: as close(), but pinned it stays up and only gives the keys back
     Q_INVOKABLE void wantKeys() { emit keysWanted(); } // the search field clicked: acquire or refresh routing
     // The search field clicked while the keys come from the program in front:
     // typed in from here on, so the window takes the focus after all. Routed
@@ -661,6 +663,7 @@ private:
     bool m_active = false;
     bool m_keysRouted = false;
     bool m_pinned = false;
+    bool m_closing = false;
     bool m_previewOpen = false;
     bool m_previewRestore = false;
     int m_previewWidth = 0;

@@ -6830,14 +6830,21 @@ void App::toggleLauncher(bool byShortcut, std::optional<std::uint64_t> pressedAt
 
 void App::toggleClipboard(std::optional<std::uint64_t> pressedAt)
 {
-    // Again in front: back to the field it was opened from, or hidden. Not
-    // by a press made before it was there to be seen (seenBy, GitHub #111):
-    // it comes, and stays.
-    if (clipboardInCharge() && seenBy(m_clipRevealedAt, pressedAt.value_or(::GetTickCount64()))) {
+    // Again in front: back to the field it was opened from, or hidden. Pinned
+    // and up, it closes too, its keys here or not: after a paste they are the
+    // program's again, so Esc goes there, and the key that opened it is the
+    // one left to close it (GitHub #550). Not by a press made before it was
+    // there to be seen (seenBy, GitHub #111): it comes, and stays.
+    const bool pinnedUp = m_clipboard->pinned() && m_clipWindow && m_clipWindow->isVisible() && !m_clipPrewarming.load();
+    if ((clipboardInCharge() || pinnedUp) && seenBy(m_clipRevealedAt, pressedAt.value_or(::GetTickCount64()))) {
         // Told apart from the panel going by itself ("clipboard-hidden" says "asked" for both, GitHub #452).
         diagnostics::record(u"clipboard-shortcut-again"_s,
-            {{u"shown_ms"_s, static_cast<qint64>(::GetTickCount64() - m_clipOver.at)}, {u"focus_taken"_s, m_clipOver.focusTaken}});
-        m_clipboard->dismiss();
+            {{u"shown_ms"_s, static_cast<qint64>(::GetTickCount64() - m_clipOver.at)}, {u"focus_taken"_s, m_clipOver.focusTaken},
+                {u"pinned"_s, pinnedUp}, {u"routed"_s, static_cast<bool>(m_keyRouter)}});
+        if (pinnedUp)
+            m_clipboard->close(); // as Esc
+        else
+            m_clipboard->dismiss();
         if (m_triggers)
             m_triggers->decided("clipboard-back");
         return;
@@ -8276,7 +8283,8 @@ void App::engageClipboard()
 
 void App::clipboardPinnedChanged()
 {
-    if (!m_clipWindow || !m_clipWindow->isVisible() || !m_clipboard->active() || m_clipPrewarming.load())
+    if (!m_clipWindow || !m_clipWindow->isVisible() || !m_clipboard->active() || m_clipPrewarming.load()
+        || m_clipboard->closing()) // unpinned to go: no keys taken back for a moment
         return;
     if (m_clipboard->pinned())
         releaseClipboard(false); // the keys back to the program in front; the window stays

@@ -1253,10 +1253,11 @@ bool checkFieldFocus(App&, const QStringList&, const QDir& output)
 // (seedFieldFocus). A text box of another process is brought to the front and
 // the chord pressed for real: the clipboard opens over it pinned, without the
 // focus, its keys routed. Esc, pressed for real, closes it. Opened again, the
-// chord once more only gives the keys back (it stays up, pinned), a third
-// time takes them again, and Esc closes it then too. The box keeps the front
-// throughout; every key is sent only while it has it. Nothing is pasted.
-// Into pinned-esc.json.
+// chord once more closes it as well (GitHub #550). Opened a third time and
+// its keys given back as a paste gives them (Clipboard::dismiss: it stays up,
+// pinned, and Esc would go to the box), the chord still closes it. The box
+// keeps the front throughout; every key is sent only while it has it.
+// Nothing is pasted. Into pinned-esc.json.
 bool checkPinnedEscLive(App&, const QStringList&, const QDir& output)
 {
     QJsonObject report;
@@ -1360,26 +1361,37 @@ bool checkPinnedEscLive(App&, const QStringList&, const QDir& output)
         pump(400);
     }
 
-    // Opened again: the chord gives the keys back and takes them again; Esc then closes it.
+    // Opened again, its keys routed: the chord closes it, as it opened it.
+    const auto reopen = [&](const char* what) {
+        if (ok && chord()) {
+            check(waitFor([&] { return shown() && clipboard->keysRouted(); }, 4000), what);
+            pump(900);
+        }
+    };
+    reopen("the clipboard did not open a second time");
     if (ok && chord()) {
-        check(waitFor([&] { return shown() && clipboard->keysRouted(); }, 4000), "the clipboard did not open a second time");
-        pump(900);
-    }
-    if (ok && chord()) {
-        const bool released = waitFor([&] { return !clipboard->keysRouted(); }, 3000);
-        report.insert(u"chord_again_released"_s, released);
-        check(released && window->isVisible() && clipboard->pinned(),
-            "the chord again did not just give the keys back (it stays up, pinned)");
-    }
-    if (ok && chord()) {
-        const bool taken = waitFor([&] { return clipboard->keysRouted(); }, 3000);
-        report.insert(u"chord_third_engaged"_s, taken);
-        check(taken && window->isVisible(), "the chord a third time did not take the keys again");
-    }
-    if (ok && escape()) {
         const bool closed = waitFor(gone, 3000);
-        report.insert(u"escape_closed_after_release"_s, closed);
-        check(closed, "Esc did not close the clipboard after its keys were given back and taken again");
+        report.insert(u"chord_again_closed"_s, closed);
+        check(closed, "the chord again did not close the pinned clipboard");
+        check(inFront(target), "the target is not in front after the chord closed it");
+        pump(400);
+    }
+
+    // Opened a third time, its keys given back as after a paste: still up,
+    // pinned, Esc the box's now; the chord closes it all the same.
+    reopen("the clipboard did not open a third time");
+    if (ok) {
+        clipboard->dismiss();
+        const bool released = waitFor([&] { return !clipboard->keysRouted(); }, 3000);
+        report.insert(u"keys_given_back"_s, released);
+        check(released && window->isVisible() && clipboard->pinned() && inFront(target),
+            "giving the keys back did not leave it up, pinned, the box in front");
+        pump(400);
+    }
+    if (ok && chord()) {
+        const bool closed = waitFor(gone, 3000);
+        report.insert(u"chord_closed_after_release"_s, closed);
+        check(closed, "the chord did not close the pinned clipboard after its keys were given back");
         check(inFront(target), "the target is not in front at the end");
     }
     if (window && window->isVisible() && clipboard)

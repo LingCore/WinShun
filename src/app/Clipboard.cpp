@@ -33,6 +33,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QQuickWindow>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QStyleHints>
 #include <QThreadPool>
@@ -2149,6 +2150,7 @@ void Clipboard::removeListed()
 
 void Clipboard::close()
 {
+    const QScopedValueRollback closing(m_closing, true);
     setPinned(false); // closing is not what a pin holds off: that is a paste, a click elsewhere
     dismiss();
 }
