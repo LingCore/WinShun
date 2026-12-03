@@ -7407,7 +7407,7 @@ Double-click grip: expand/collapse search panel</translation>
     </message>
     <message>
         <source>终端;命令行;命令提示符;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;terminal</source>
-        <translation>terminal;command line;command prompt;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;console</translation>
+        <translation>terminal;command line;command prompt;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;console;终端</translation>
     </message>
     <message>
         <source>结果上的“在终端中打开”用哪个。选“Windows 终端”就用它里面设的默认配置</source>

@@ -261,6 +261,8 @@ SettingsSection {
     // others out meanwhile (all stay when only the row's own words fit).
     // A card's full name is not among the row's words: searched for (as
     // open_settings does), the row on the feature's own page comes first.
+    // 粘贴为文件's own page is this one: its name counts as a title here
+    // (inner), above an option elsewhere that has its words.
     SettingRow {
         id: builtinRow
         objectName: "pluginBuiltinsRow"
@@ -300,6 +302,7 @@ SettingsSection {
 
         title: qsTr("内置功能")
         tip: qsTr("随 Win顺 一起提供；关闭后停止对应功能，暂不支持单独卸载")
+        inner: [qsTr("粘贴为文件")]
         keywords: pasteTerms.concat([folderMenuTitle, dialogBarTitle, explorerTypingTitle, opusTypingTitle, oneCommanderTypingTitle,
                                        dropPieTitle],
                                       folderMenuTerms, dialogBarTerms, explorerTypingTerms, opusTypingTerms, oneCommanderTypingTerms,
