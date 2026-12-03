@@ -714,6 +714,74 @@ private slots:
         QVERIFY(!parseColor(u"#1E88G5"));
     }
 
+    // A curved or hollow arrow's shape takes boolean path operations: every
+    // frame's bounds and every hover's hit test used to work it out again, so
+    // a page of curved arrows made each mouse move cost more.
+    void curvedArrowShapeWorkedOutOnce()
+    {
+        Document doc;
+        doc.dpr = 1.5;
+        doc.canvas = QSize(1200, 800);
+        for (int i = 0; i < 4; ++i) {
+            Item arrow = lineItem(Kind::Arrow, QPointF(15.5, 115.5 + 90 * i), QPointF(855.5 - 20 * i, 135.5 + 90 * i), kRed, 6);
+            arrow.style.lineMode = LineMode::Bezier;
+            arrow.style.hollowArrow = i % 2 == 1;
+            arrow.points << QPointF(275.5, 30.5 + 90 * i) << QPointF(575.5, 215.5 + 90 * i);
+            arrow.id = quint32(i + 1);
+            doc.items.append(arrow);
+        }
+        const qint64 before = arrowShapesBuilt();
+        const QImage base = plainImage(doc.canvas, kWhite);
+        Compositor compositor;
+        for (int round = 0; round < 5; ++round) {
+            for (const Item& item : std::as_const(doc.items))
+                (void)bounds(item, doc.dpr);
+            (void)hitTest(doc, QPointF(400.5 + round, 777.5), 4);
+            (void)hitTest(doc, QPointF(300.5, 120.5 + round), 4);
+            QImage tile;
+            compositor.render(doc, base, base.rect(), QRect(256, 0, 256, 256), &tile);
+        }
+        // Once each, the recipe's included: it is drawn relative to the same pixel.
+        QCOMPARE(arrowShapesBuilt() - before, qint64(doc.items.size()));
+        // Moved by whole pixels: the same shape, moved.
+        const QPainterPath moved = arrowPath(translated(doc.items[1], {7, -3}), doc.dpr);
+        QCOMPARE(arrowShapesBuilt() - before, qint64(doc.items.size()));
+        QCOMPARE(moved.boundingRect(), arrowPath(doc.items[1], doc.dpr).boundingRect().translated(7, -3));
+
+        // The hit test answers as stroking the shape did (with round joins: a
+        // point near the head's tip is near the arrow, not only one beside an edge).
+        for (const Item& item : std::as_const(doc.items)) {
+            const QPainterPath shape = arrowPath(item, doc.dpr);
+            QPainterPathStroker reach;
+            reach.setWidth(8);
+            reach.setJoinStyle(Qt::RoundJoin); // a distance: round at the tip and the corners
+            const QPainterPath near = reach.createStroke(shape);
+            Document one = doc;
+            one.items = {item};
+            int checked = 0;
+            for (int y = 0; y < 800; y += 7) {
+                for (int x = 0; x < 900; x += 7) {
+                    const QPointF q(x + 0.5, y + 0.5); // hitTest() looks at pixel centres
+                    const bool stroked = shape.contains(q) || near.contains(q);
+                    const bool now = hitTest(one, q, 4).has_value();
+                    // Right at the reach's edge the flattened stroke and the exact distance may part.
+                    if (stroked != now) {
+                        QPainterPathStroker inner;
+                        inner.setWidth(7.5);
+                        inner.setJoinStyle(Qt::RoundJoin);
+                        QPainterPathStroker outer;
+                        outer.setWidth(8.5);
+                        outer.setJoinStyle(Qt::RoundJoin);
+                        QVERIFY2(inner.createStroke(shape).contains(q) != outer.createStroke(shape).contains(q),
+                            qPrintable(u"%1, %2"_s.arg(q.x()).arg(q.y())));
+                    }
+                    ++checked;
+                }
+            }
+            QVERIFY(checked > 0);
+        }
+    }
+
     void hollowCurvedArrow()
     {
         Item arrow = lineItem(Kind::Arrow, QPointF(15.5, 115.5), QPointF(255.5, 115.5), kRed, 16);

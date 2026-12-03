@@ -29,16 +29,23 @@ bool same(QPointF a, QPointF b)
     return a.x() == b.x() && a.y() == b.y();
 }
 
-QPainterPath outlineArrow(const QPainterPath& filled, int width)
+QPainterPath outlineArrow(const QPainterPath& filled, int width, bool merged)
 {
     // Merge the head and shaft edges, then keep the inner half of the stroke
     // so the arrow tip and the outside bounds stay in place.
-    const QPainterPath silhouette = filled.simplified();
+    const QPainterPath silhouette = merged ? filled : filled.simplified();
     QPainterPathStroker outline;
     outline.setWidth(2 * std::max(1.0, width / 5.0));
     outline.setJoinStyle(Qt::RoundJoin);
     return silhouette.intersected(outline.createStroke(silhouette));
 }
+
+} // namespace
+
+// Whether `q` is in the arrow's shape or within `tolerance` of its edge.
+bool nearArrowPath(const Item& item, qreal dpr, QPointF q, qreal tolerance);
+
+namespace {
 
 // Perceived brightness, 0..255000.
 int brightness(QRgb c)
@@ -161,12 +168,8 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
             return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
         return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
     case Kind::Arrow: {
-        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier) {
-            const QPainterPath shape = arrowPath(item, dpr);
-            QPainterPathStroker reach;
-            reach.setWidth(std::max<qreal>(0.01, tolerance * 2));
-            return shape.contains(q) || reach.createStroke(shape).contains(q);
-        }
+        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier)
+            return nearArrowPath(item, dpr, q, tolerance);
         const ArrowShape shape = arrowShape(item, dpr);
         if (shape.head.isEmpty())
             return false;
@@ -694,7 +697,9 @@ QPainterPath linePath(const Item& item)
     return path;
 }
 
-QPainterPath arrowPath(const Item& item, qreal dpr)
+namespace {
+
+QPainterPath buildArrowPath(const Item& item, qreal dpr)
 {
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
@@ -708,7 +713,7 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
             path.addPolygon(shape.shaft);
             path.closeSubpath();
         }
-        return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
+        return item.style.hollowArrow ? outlineArrow(path, item.style.width, false) : path;
     }
     const QPainterPath centre = linePath(item);
     const qreal length = centre.length();
@@ -743,7 +748,107 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
         stroker.setCapStyle(Qt::RoundCap);
         path = path.united(stroker.createStroke(shaft));
     }
-    return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
+    // united() already gave one outline without overlaps.
+    return item.style.hollowArrow ? outlineArrow(path, item.style.width, length > head) : path;
+}
+
+// arrowPath()'s memory. A curved or hollow arrow takes boolean path operations
+// (0.2 ms a curve, several ms a hollow curve) and every frame asks for the
+// bounds of every item, every hover for its hit test: each shape is worked out
+// once. Kept relative to the pixel of the first point, as the recipe draws it,
+// so an arrow moved by whole pixels is the same entry.
+struct ArrowMemo {
+    struct Entry {
+        QList<QPointF> points; // relative to the anchor
+        int width = 0;
+        bool hollow = false;
+        LineMode mode = LineMode::Straight;
+        qreal dpr = 0;
+        QPainterPath path;
+        QList<QPolygonF> outline; // the path flattened, for hit tests; made when first asked
+        bool outlined = false;
+    };
+    static constexpr qsizetype kMost = 1024;
+    QHash<size_t, Entry> entries;
+    qint64 built = 0;
+};
+thread_local ArrowMemo t_arrows;
+
+bool sameStyle(const ArrowMemo::Entry& e, const Item& local, qreal dpr)
+{
+    if (e.width != local.style.width || e.hollow != local.style.hollowArrow || e.mode != local.style.lineMode || e.dpr != dpr
+        || e.points.size() != local.points.size())
+        return false;
+    for (qsizetype i = 0; i < e.points.size(); ++i) {
+        if (!same(e.points[i], local.points[i]))
+            return false;
+    }
+    return true;
+}
+
+// The memo's entry for the arrow, relative to `anchor` (the pixel of its first point).
+ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
+{
+    anchor = item.points.isEmpty() ? QPoint() : pixelAt(item.points[0]);
+    Item local = item;
+    for (QPointF& p : local.points)
+        p -= QPointF(anchor);
+    size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, int(local.style.lineMode), dpr);
+    for (const QPointF& p : std::as_const(local.points))
+        h = qHashMulti(h, p.x(), p.y());
+    const auto it = t_arrows.entries.find(h);
+    if (it != t_arrows.entries.end() && sameStyle(*it, local, dpr))
+        return *it;
+    if (t_arrows.entries.size() >= ArrowMemo::kMost)
+        t_arrows.entries.clear();
+    ArrowMemo::Entry entry;
+    entry.points = local.points;
+    entry.width = local.style.width;
+    entry.hollow = local.style.hollowArrow;
+    entry.mode = local.style.lineMode;
+    entry.dpr = dpr;
+    entry.path = buildArrowPath(local, dpr);
+    ++t_arrows.built;
+    return *t_arrows.entries.insert(h, std::move(entry));
+}
+
+} // namespace
+
+QPainterPath arrowPath(const Item& item, qreal dpr)
+{
+    QPoint anchor;
+    const ArrowMemo::Entry& entry = arrowEntry(item, dpr, anchor);
+    return anchor.isNull() ? entry.path : entry.path.translated(QPointF(anchor));
+}
+
+qint64 arrowShapesBuilt()
+{
+    return t_arrows.built;
+}
+
+bool nearArrowPath(const Item& item, qreal dpr, QPointF q, qreal tolerance)
+{
+    QPoint anchor;
+    ArrowMemo::Entry& entry = arrowEntry(item, dpr, anchor);
+    const QPointF local = q - QPointF(anchor);
+    if (!entry.path.controlPointRect().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(local))
+        return false;
+    if (entry.path.contains(local))
+        return true;
+    if (tolerance <= 0)
+        return false;
+    if (!entry.outlined) {
+        entry.outline = entry.path.toSubpathPolygons();
+        entry.outlined = true;
+    }
+    for (const QPolygonF& polygon : std::as_const(entry.outline)) {
+        QList<QPointF> ring(polygon.cbegin(), polygon.cend());
+        if (!ring.isEmpty())
+            ring.append(ring.first());
+        if (distanceToPolyline(local, ring) <= tolerance)
+            return true;
+    }
+    return false;
 }
 
 QPainterPath strokeCentreline(const QList<QPointF>& points)

@@ -132,6 +132,8 @@ bool isLineItem(const Item& item);
 // Bezier points: start, end, first control, second control. Polyline: vertices.
 QPainterPath linePath(const Item& item);
 QPainterPath arrowPath(const Item& item, qreal dpr);
+// How many arrow shapes this thread has worked out (arrowPath() keeps them): for tests.
+qint64 arrowShapesBuilt();
 QPointF snapAngle(QPointF from, QPointF to); // 15 degree steps, on pixel centres
 
 // The names in doc.json and in the remembered styles.
