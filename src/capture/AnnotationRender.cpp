@@ -757,6 +757,107 @@ public:
         return {sum[0] / weights, sum[1] / weights, sum[2] / weights};
     }
 
+    // smooth() for a brush stroke: every pixel of `stroke` (over the box)
+    // from the same four readable pixels fill() would find, at the same
+    // weights, but each row and column is swept once instead of scanned out
+    // from every pixel (a stroke across a screen: 1.6 s, now tens of ms).
+    void smoothStroke(QImage& patch, const QImage& stroke)
+    {
+        Q_ASSERT(m_exact);
+        const int width = m_box.width();
+        const int height = m_box.height();
+        const int reach = m_reach;
+        // Down: the nearest readable pixel below, within reach, per pixel of
+        // the box, from a sweep up the rows (0: none).
+        std::vector<quint8> down(std::size_t(width) * std::size_t(height), 0);
+        std::vector<int> next(std::size_t(width), kNone);
+        for (int y = m_box.bottom() + reach; y >= m_box.top(); --y) {
+            if (y <= m_box.bottom()) {
+                quint8* row = down.data() + std::size_t(y - m_box.top()) * std::size_t(width);
+                // scanColumn() starts at y + 1, inside the sample's rows, and looks `reach` far.
+                const bool from = y + 1 >= m_sample.top() && y + 1 <= m_sample.bottom();
+                for (int i = 0; from && i < width; ++i) {
+                    const int x = m_box.left() + i;
+                    if (next[std::size_t(i)] != kNone && next[std::size_t(i)] - y <= reach && x >= m_sample.left() && x <= m_sample.right())
+                        row[i] = quint8(next[std::size_t(i)] - y);
+                }
+            }
+            for (int i = 0; i < width; ++i) {
+                if (readable(m_box.left() + i, y))
+                    next[std::size_t(i)] = y;
+            }
+        }
+        std::vector<int> above(std::size_t(width), kNone); // the last readable row per column
+        const int span = width + 2 * reach;
+        std::vector<char> line(std::size_t(span), 0); // readable along the row, from box.left - reach
+        std::vector<int> left(std::size_t(width), kNone);
+        for (int y = m_box.top() - reach; y <= m_box.bottom(); ++y) {
+            if (y >= m_box.top()) {
+                const int ry = y - m_box.top();
+                const uchar* covered = stroke.constScanLine(ry);
+                QRgb* out = reinterpret_cast<QRgb*>(patch.scanLine(ry));
+                for (int k = 0; k < span; ++k)
+                    line[std::size_t(k)] = readable(m_box.left() - reach + k, y);
+                // Left: the last readable pixel before each one.
+                int last = kNone;
+                for (int k = 0; k < reach; ++k) {
+                    if (line[std::size_t(k)])
+                        last = m_box.left() - reach + k;
+                }
+                for (int i = 0; i < width; ++i) {
+                    left[std::size_t(i)] = last;
+                    if (line[std::size_t(reach + i)])
+                        last = m_box.left() + i;
+                }
+                // Right: swept back, the first readable pixel after each one.
+                int first = kNone;
+                for (int k = span - 1; k >= reach + width; --k) {
+                    if (line[std::size_t(k)])
+                        first = m_box.left() - reach + k;
+                }
+                const quint8* belowRow = down.data() + std::size_t(ry) * std::size_t(width);
+                const bool rows = y >= m_sample.top() && y <= m_sample.bottom();
+                const bool fromAbove = y - 1 >= m_sample.top() && y - 1 <= m_sample.bottom();
+                for (int i = width - 1; i >= 0; --i) {
+                    const int x = m_box.left() + i;
+                    const int right = first;
+                    if (line[std::size_t(reach + i)])
+                        first = x;
+                    if (!covered[i])
+                        continue;
+                    Rgb sum {0, 0, 0};
+                    double weights = 0;
+                    const auto add = [&](int sx, int sy, int distance) {
+                        const QRgb c = pixel(sx, sy);
+                        const double w = 1.0 / distance;
+                        sum[0] += w * qRed(c);
+                        sum[1] += w * qGreen(c);
+                        sum[2] += w * qBlue(c);
+                        weights += w;
+                    };
+                    // As scanRow() and scanColumn(): from the next pixel, which must be in the sample, `reach` far.
+                    const bool columns = x >= m_sample.left() && x <= m_sample.right();
+                    const int l = left[std::size_t(i)];
+                    if (rows && x - 1 >= m_sample.left() && x - 1 <= m_sample.right() && l != kNone && x - l <= reach)
+                        add(l, y, x - l);
+                    if (rows && x + 1 >= m_sample.left() && x + 1 <= m_sample.right() && right != kNone && right - x <= reach)
+                        add(right, y, right - x);
+                    const int u = above[std::size_t(i)];
+                    if (columns && fromAbove && u != kNone && y - u <= reach)
+                        add(x, u, y - u);
+                    if (const int d = belowRow[i]; d != 0)
+                        add(x, y + d, d);
+                    const Rgb c = weights == 0 ? mean() : Rgb {sum[0] / weights, sum[1] / weights, sum[2] / weights};
+                    out[i] = qRgb(channel(c[0], 0), channel(c[1], 0), channel(c[2], 0));
+                }
+            }
+            for (int i = 0; i < width; ++i) {
+                if (readable(m_box.left() + i, y))
+                    above[std::size_t(i)] = y;
+            }
+        }
+    }
+
 private:
     static constexpr int kUnknown = std::numeric_limits<int>::min();
     static constexpr int kNone = std::numeric_limits<int>::min() + 1;
@@ -884,6 +985,10 @@ void mosaic(QImage& patch, Sampler& sampler, const QRect& box, int cell, quint64
 // looks as if it was rubbed out.
 void smooth(QImage& patch, Sampler& sampler, const QRect& box, const QImage* stroke = nullptr)
 {
+    if (stroke) {
+        sampler.smoothStroke(patch, *stroke);
+        return;
+    }
     for (int y = box.top(); y <= box.bottom(); ++y) {
         QRgb* line = reinterpret_cast<QRgb*>(patch.scanLine(y - box.top()));
         const uchar* covered = stroke ? stroke->constScanLine(y - box.top()) : nullptr;

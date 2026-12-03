@@ -3153,6 +3153,143 @@ private slots:
             QTest::addRow("%s", qPrintable(redactModeName(m))) << int(m);
     }
 
+    // A brush stroke's coverage while it is drawn: its points only grow, and only
+    // the new segments are marked. The same pixels as a stroke worked out whole,
+    // and as the rule itself (every pixel centre within half the width of a segment).
+    void brushCoverageGrowsAsDrawn()
+    {
+        clearTextMetrics();
+        const auto reference = [](const Item& item) {
+            const QRect box = itemBox(item);
+            QImage mask(box.size(), QImage::Format_Grayscale8);
+            mask.fill(0);
+            const qreal r = item.style.width / 2.0;
+            for (int y = box.top(); y <= box.bottom(); ++y) {
+                for (int x = box.left(); x <= box.right(); ++x) {
+                    const QPointF c(x + 0.5, y + 0.5);
+                    for (qsizetype i = 0; i < std::max<qsizetype>(1, item.points.size() - 1); ++i) {
+                        const QPointF a = item.points[i];
+                        const QPointF b = item.points[std::min(i + 1, item.points.size() - 1)];
+                        const QPointF ab = b - a;
+                        const qreal l2 = QPointF::dotProduct(ab, ab);
+                        const qreal t = l2 > 0 ? std::clamp(QPointF::dotProduct(c - a, ab) / l2, 0.0, 1.0) : 0.0;
+                        const QPointF q = a + ab * t;
+                        const qreal d = std::hypot(c.x() - q.x(), c.y() - q.y());
+                        if (d * d <= r * r) {
+                            mask.scanLine(y - box.top())[x - box.left()] = 255;
+                            break;
+                        }
+                    }
+                }
+            }
+            return mask;
+        };
+        for (int width : {3, 24, 61}) {
+            Item stroke = brushItem({QPointF(300.5, 200.5)}, width, RedactMode::Mosaic, 8, 1);
+            QCOMPARE(brushCoverage(stroke), reference(stroke));
+            // Long slanted segments (a row sees only its part of them), short ones, back on itself.
+            for (const QPointF p : {QPointF(301.5, 200.5), QPointF(620.5, 380.5), QPointF(118.5, 433.5), QPointF(120.5, 431.5),
+                     QPointF(119.5, 60.5), QPointF(500.5, 61.5), QPointF(300.5, 200.5), QPointF(300.5, 520.5)}) {
+                stroke.points.append(p);
+                const QImage grown = brushCoverage(stroke);
+                clearTextMetrics(); // forgets the stroke: worked out whole
+                const QImage whole = brushCoverage(stroke);
+                QCOMPARE(grown, whole);
+                QCOMPARE(whole, reference(stroke));
+                // Drawn the other way round: the same pixels (each segment's box
+                // used to lose its edge pixels when its end was left of or above its start).
+                Item back = stroke;
+                std::reverse(back.points.begin(), back.points.end());
+                QCOMPARE(brushCoverage(back), whole);
+            }
+        }
+    }
+
+    // A smooth brush stroke: each pixel from the nearest readable pixel left,
+    // right, up and down of it within the reach (16-64 px, about the width),
+    // weighted by 1 / distance; the mean of all readable ones when none is.
+    // Readable: in the sample and under no redaction. Swept row by row, the
+    // same pixels as looking out from every pixel, also at the sample's edges.
+    void smoothBrushTakesTheNearestReadablePixels()
+    {
+        const QSize size(420, 300);
+        const QImage base = noiseImage(size, 77);
+        for (const QRect& sample : {QRect(QPoint(0, 0), size), QRect(30, 20, 330, 240)}) {
+            for (int width : {6, 40, 140}) {
+                Document doc = emptyDoc(size);
+                addItem(doc, redactItem(QRect(200, 120, 50, 30), RedactMode::Mosaic, 8, 1));
+                addItem(doc, brushItem({QPointF(2.5, 3.5), QPointF(150.5, 290.5), QPointF(415.5, 10.5)}, width, RedactMode::Smooth, 12, 3));
+                const Item& stroke = doc.items[1];
+                const QImage covered = coverageMask(doc, sample);
+                const QImage patch = redactionPatch(base, sample, covered, stroke);
+                const QRect box = itemBox(stroke);
+                const QImage on = brushCoverage(stroke);
+                const QRect inside = sample & base.rect();
+                const int reach = std::clamp(width, 16, 64);
+                const auto readable = [&](int x, int y) {
+                    return inside.contains(x, y) && !covered.constScanLine(y - sample.top())[x - sample.left()];
+                };
+                double mean[3] = {0, 0, 0};
+                int count = 0;
+                for (int y = inside.top(); y <= inside.bottom(); ++y) {
+                    for (int x = inside.left(); x <= inside.right(); ++x) {
+                        if (!readable(x, y))
+                            continue;
+                        const QRgb c = base.pixel(x, y);
+                        mean[0] += qRed(c);
+                        mean[1] += qGreen(c);
+                        mean[2] += qBlue(c);
+                        ++count;
+                    }
+                }
+                QVERIFY(count > 0);
+                int checked = 0;
+                for (int y = box.top(); y <= box.bottom(); ++y) {
+                    for (int x = box.left(); x <= box.right(); ++x) {
+                        if (!on.constScanLine(y - box.top())[x - box.left()])
+                            continue;
+                        double sum[3] = {0, 0, 0};
+                        double weights = 0;
+                        // From the next pixel on, which must be in the sample.
+                        const auto look = [&](int dx, int dy) {
+                            const int fx = x + dx;
+                            const int fy = y + dy;
+                            if (fx < inside.left() || fx > inside.right() || fy < inside.top() || fy > inside.bottom())
+                                return;
+                            for (int n = 1; n <= reach; ++n) {
+                                const int sx = x + dx * n;
+                                const int sy = y + dy * n;
+                                if (!inside.contains(sx, sy))
+                                    return;
+                                if (readable(sx, sy)) {
+                                    const QRgb c = base.pixel(sx, sy);
+                                    const double w = 1.0 / n;
+                                    sum[0] += w * qRed(c);
+                                    sum[1] += w * qGreen(c);
+                                    sum[2] += w * qBlue(c);
+                                    weights += w;
+                                    return;
+                                }
+                            }
+                        };
+                        look(-1, 0);
+                        look(1, 0);
+                        look(0, -1);
+                        look(0, 1);
+                        int want[3];
+                        for (int k = 0; k < 3; ++k)
+                            want[k] = std::clamp(int(std::lround(weights == 0 ? mean[k] / count : sum[k] / weights)), 0, 255);
+                        const QRgb got = patch.pixel(x - box.left(), y - box.top());
+                        if (qRed(got) != want[0] || qGreen(got) != want[1] || qBlue(got) != want[2])
+                            QFAIL(qPrintable(u"%1, %2 (width %3, sample at %4)"_s.arg(x).arg(y).arg(width).arg(sample.x())));
+                        ++checked;
+                    }
+                }
+                QVERIFY(checked > 500);
+            }
+        }
+    }
+
     void brushStrokeSpeed()
     {
         QFETCH(int, mode);

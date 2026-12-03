@@ -259,6 +259,7 @@ TextLayout layoutText(const QString& text, int pixelSize, bool bold);
 // thread: bounds() and hitTest() ask for them at every mouse move. Only plain
 // numbers are kept, never fonts, so nothing is left to free at exit.
 TextMetrics textMetrics(const QString& text, int pixelSize, bool bold);
+// Also lets go of the kept arrow shapes and brush coverage (Compositor::clear()).
 void clearTextMetrics();
 
 // White words and marks on a colour, #212121 on a light one (yellow, white),

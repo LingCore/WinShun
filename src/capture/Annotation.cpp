@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <list>
 #include <numbers>
@@ -551,27 +552,51 @@ QRect itemBox(const Item& item)
     return QRect(x0, y0, x1 - x0, y1 - y0);
 }
 
-QImage brushCoverage(const Item& item)
+namespace {
+
+// Marks the stroke's segments from point `from` on into `mask` (over `box`,
+// the item's box); `from` 0 for all of it.
+void markBrushCoverage(QImage& mask, const QRect& box, const Item& item, qsizetype from)
 {
-    if (!isBrush(item))
-        return {};
-    const QRect box = itemBox(item);
-    QImage mask(box.size(), QImage::Format_Grayscale8);
-    if (mask.isNull())
-        return mask;
-    mask.fill(0);
     const qreal r = std::max(1, item.style.width) / 2.0;
     const qreal r2 = r * r;
     const int m = (std::max(1, item.style.width) + 1) / 2;
-    // Each segment sets the pixels whose centre is within r of it, going
-    // through its own bounding box only; whole numbers and halves make the
-    // test the same on every computer.
+    // Each segment sets the pixels whose centre is within r of it; whole
+    // numbers and halves make the test the same on every computer. A row only
+    // looks at the pixels across from the part of the segment within r of
+    // it, a pixel more each side (a long slanted segment's bounding box is
+    // mostly far from it).
     const auto mark = [&](QPointF a, QPointF b) {
-        const QRect part = QRect(pixelAt(a), pixelAt(b)).normalized().adjusted(-m, -m, m, m) & box;
+        // pixelBox(), not QRect(a, b).normalized(): that takes a pixel off each
+        // side it swaps, and a stroke drawn leftward or upward left the edge
+        // pixels of its round ends showing.
+        const QRect part = pixelBox(pixelAt(a), pixelAt(b)).adjusted(-m, -m, m, m) & box;
+        const QPointF ab = b - a;
+        const qreal reach = r + 1;
         for (int y = part.top(); y <= part.bottom(); ++y) {
+            const qreal cy = y + 0.5;
+            qreal t0 = 0;
+            qreal t1 = 1;
+            if (ab.y() == 0) {
+                if (std::abs(cy - a.y()) > reach)
+                    continue;
+            } else {
+                t0 = (cy - reach - a.y()) / ab.y();
+                t1 = (cy + reach - a.y()) / ab.y();
+                if (t0 > t1)
+                    std::swap(t0, t1);
+                t0 = std::max<qreal>(t0, 0);
+                t1 = std::min<qreal>(t1, 1);
+                if (t0 > t1)
+                    continue;
+            }
+            const qreal xa = a.x() + ab.x() * t0;
+            const qreal xb = a.x() + ab.x() * t1;
+            const int from = std::max(part.left(), int(std::floor(std::min(xa, xb) - reach - 0.5)));
+            const int to = std::min(part.right(), int(std::ceil(std::max(xa, xb) + reach - 0.5)));
             uchar* line = mask.scanLine(y - box.top());
-            for (int x = part.left(); x <= part.right(); ++x) {
-                const QPointF c(x + 0.5, y + 0.5);
+            for (int x = from; x <= to; ++x) {
+                const QPointF c(x + 0.5, cy);
                 const qreal d = distanceToSegment(c, a, b);
                 if (d * d <= r2)
                     line[x - box.left()] = 255;
@@ -580,8 +605,62 @@ QImage brushCoverage(const Item& item)
     };
     if (item.points.size() == 1)
         mark(item.points[0], item.points[0]);
-    for (qsizetype i = 0; i + 1 < item.points.size(); ++i)
+    for (qsizetype i = from; i + 1 < item.points.size(); ++i)
         mark(item.points[i], item.points[i + 1]);
+}
+
+// The last stroke's coverage: a patch is made right after the redactions'
+// mask, and both need the stroke being drawn (the newest, so the mask's last).
+// While it is drawn its points only grow: the coverage of the points it had is
+// kept and only the new segments are marked (the box only grows, and holds
+// every segment's pixels, so nothing marked before was cut off).
+struct CoverageMemo {
+    QList<QPointF> points;
+    int width = 0;
+    QRect box;
+    QImage mask;
+};
+thread_local CoverageMemo t_coverage;
+
+} // namespace
+
+QImage brushCoverage(const Item& item)
+{
+    if (!isBrush(item))
+        return {};
+    CoverageMemo& memo = t_coverage;
+    bool hit = !memo.mask.isNull() && memo.width == item.style.width && memo.points.size() == item.points.size();
+    for (qsizetype i = 0; hit && i < item.points.size(); ++i)
+        hit = same(memo.points[i], item.points[i]);
+    if (hit)
+        return memo.mask;
+    const QRect box = itemBox(item);
+    QImage mask(box.size(), QImage::Format_Grayscale8);
+    if (mask.isNull())
+        return mask;
+    mask.fill(0);
+    // How many of the kept points start this stroke: their segments are marked already.
+    qsizetype kept = 0;
+    if (!memo.mask.isNull() && memo.width == item.style.width && memo.points.size() >= 2
+        && memo.points.size() < item.points.size() && box.contains(memo.box)) {
+        kept = memo.points.size();
+        for (qsizetype i = 0; kept > 0 && i < memo.points.size(); ++i) {
+            if (!same(memo.points[i], item.points[i]))
+                kept = 0;
+        }
+    }
+    if (kept > 0) {
+        const QPoint at = memo.box.topLeft() - box.topLeft();
+        for (int y = 0; y < memo.box.height(); ++y)
+            std::memcpy(mask.scanLine(at.y() + y) + at.x(), memo.mask.constScanLine(y), std::size_t(memo.box.width()));
+        markBrushCoverage(mask, box, item, kept - 1);
+    } else {
+        markBrushCoverage(mask, box, item, 0);
+    }
+    memo.mask = mask;
+    memo.points = item.points;
+    memo.width = item.style.width;
+    memo.box = box;
     return mask;
 }
 
@@ -1051,6 +1130,9 @@ void clearTextMetrics()
 {
     t_memo.order.clear();
     t_memo.index.clear();
+    // The shapes kept for hit tests and bounds go with the session too.
+    t_arrows.entries.clear();
+    t_coverage = {};
 }
 
 QRgb inkOn(QRgb fill)
