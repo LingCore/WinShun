@@ -53,6 +53,9 @@ constexpr qint64 kFlyoutWaitMs = 300;
 // Then its closing animation: grabbed until it is over, at most this long
 // (the overlays wait for it; without a frame the hover lands behind it).
 constexpr qint64 kFlyoutSettleMs = 500;
+// Task View gives up the foreground some 390 ms after Esc (measured); past
+// this the overlay is asked to the front anyway.
+constexpr qint64 kShellViewCloseMs = 1000;
 // Hiding waits for a frame drawn without the pictures (their textures go
 // with it); one that does not come does not hold the windows up.
 constexpr auto kHideTimeout = 200ms;
@@ -407,6 +410,8 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
         m_flyout = nullptr;
         show();
     });
+    m_shellViewWait.setInterval(10ms);
+    connect(&m_shellViewWait, &QTimer::timeout, this, &Capture::shellViewTick);
     m_fullScreenWait.setInterval(10ms);
     connect(&m_fullScreenWait, &QTimer::timeout, this, &Capture::fullScreenTick);
     m_putBackWait.setInterval(10ms);
@@ -828,11 +833,18 @@ void Capture::start(QuickPurpose purpose)
     // flyout in front stays in the picture (wanted), and is closed after.
     const HWND foreground = ::GetForegroundWindow();
     const bool flyout = win::isShellFlyout(foreground);
+    // Task View (Win+Tab), Alt+Tab, Snap Assist: in the picture as well. The
+    // overlays come up under them and take the front once Esc closed them.
+    const bool shellView = !flyout && win::isShellView(foreground);
     // A Store app in full screen stays in the picture too: normally covered
     // directly by a Band-2 UIAccess DWM mirror surface (m_surface) without
     // changing the player's state, falling back to Win+Shift+Enter only when
     // the service is unavailable.
-    const bool fullScreen = !flyout && fullScreenStoreApp(foreground);
+    const bool fullScreen = !flyout && !shellView && fullScreenStoreApp(foreground);
+    m_shellViewWait.stop();
+    m_shellView = nullptr;
+    m_shellViewEscMs = -1;
+    m_shellViewMs = -1;
     m_fullScreenWait.stop();
     m_putBackWait.stop(); // a capture right after one that put an app back: this one's
     m_exitFullScreenWait.stop();
@@ -900,25 +912,26 @@ void Capture::start(QuickPurpose purpose)
     CaptureSession::Windows windows;
     windows.tops = m_snapshot.windows();
     std::size_t extra = 0;
-    if (flyout) {
-        // The Start menu takes the taskbar into its band of the Z order:
-        // EnumWindows lists neither then (the menu is found once it closed,
-        // findFlyout). The taskbar goes over the windows listed.
-        for (const wchar_t* name : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"}) {
-            for (HWND bar = ::FindWindowW(name, nullptr); bar; bar = ::FindWindowExW(nullptr, bar, name, nullptr)) {
-                RECT r {};
-                if (::IsWindowVisible(bar) && ::GetWindowRect(bar, &r) && !::IsRectEmpty(&r)) {
-                    windows.tops.insert(windows.tops.begin(), QRect(r.left, r.top, r.right - r.left, r.bottom - r.top));
-                    ++extra;
-                }
-            }
-        }
-    }
-    // Nor does EnumWindows list a Store app's frame in full screen (measured):
-    // the hover found the windows under it, not in the picture. Over them all.
-    if (RECT r {}; fullScreen && ::GetWindowRect(foreground, &r) && !::IsRectEmpty(&r)) {
+    const auto over = [&windows, &extra](const RECT& r) { // over those listed so far
         windows.tops.insert(windows.tops.begin(), QRect(r.left, r.top, r.right - r.left, r.bottom - r.top));
         ++extra;
+    };
+    // EnumWindows does not list a Store app's frame in full screen (measured):
+    // the hover found the windows under it, not in the picture. Over them
+    // all; so is Task View, which hides them as well.
+    if (RECT r {}; (fullScreen || shellView) && ::GetWindowRect(foreground, &r) && !::IsRectEmpty(&r))
+        over(r);
+    if (flyout || shellView) {
+        // The Start menu takes the taskbar into its band of the Z order:
+        // EnumWindows lists neither then (the menu is found once it closed,
+        // findFlyout); Task View puts it in a band over its own (6 over 5).
+        // The taskbar goes over the windows listed.
+        for (const wchar_t* name : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"}) {
+            for (HWND bar = ::FindWindowW(name, nullptr); bar; bar = ::FindWindowExW(nullptr, bar, name, nullptr)) {
+                if (RECT r {}; ::IsWindowVisible(bar) && ::GetWindowRect(bar, &r) && !::IsRectEmpty(&r))
+                    over(r);
+            }
+        }
     }
     windows.children = [this, extra](std::size_t i) {
         return i < extra ? std::vector<QRect> {} : m_snapshot.children(i - extra);
@@ -945,6 +958,15 @@ void Capture::start(QuickPurpose purpose)
         m_flyoutMonitor = ::MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
         m_state = State::Waiting;
         m_flyoutWait.start();
+        return;
+    }
+    if (shellView) {
+        // Under it, without the front, drawn long before it goes: it plays
+        // its closing (the windows back into place, drawn by itself) and
+        // hides some 390 ms after Esc; the overlay is there that moment.
+        m_shellView = foreground;
+        show();
+        m_shellViewWait.start();
         return;
     }
     if (fullScreen) {
@@ -1195,9 +1217,10 @@ void Capture::show()
     }
     POINT cursor {};
     ::GetCursorPos(&cursor);
-    QQuickWindow* under = nullptr;
     int underIndex = -1;
     QPoint underAt;
+    // Under the Band-2 surface or under Task View: shown, the front left alone.
+    const bool inactive = m_usingSurface || m_shellView;
     for (Overlay& overlay : m_overlays) {
         if (!overlay.window || overlay.model->image().isNull())
             continue;
@@ -1207,26 +1230,17 @@ void Capture::show()
         overlay.cloaked = true;
         overlay.warming = 0;
         win::setCloaked(overlay.window, true); // until its first frame with the picture
-        if (m_usingSurface)
+        if (inactive)
             overlay.window->setProperty("_q_showWithoutActivating", true);
         overlay.window->show();
-        if (m_usingSurface)
+        if (inactive)
             overlay.window->setProperty("_q_showWithoutActivating", QVariant());
         if (rect.contains(cursor.x, cursor.y)) {
-            under = overlay.window;
             underIndex = overlay.model->index();
             underAt = QPoint(cursor.x, cursor.y) - rect.topLeft();
         }
     }
-    if (!under) {
-        for (const Overlay& overlay : m_overlays) {
-            if (overlay.window && overlay.window->isVisible()) {
-                under = overlay.window;
-                break;
-            }
-        }
-    }
-    if (under && !m_usingSurface) {
+    if (QQuickWindow* under = overlayForKeys(); under && !inactive) {
         win::bringToFront(under); // the keys: Esc, Enter, the arrows
         under->requestActivate();
     }
@@ -1239,6 +1253,61 @@ void Capture::show()
         startWatch();
     // Nothing more here: the first frame is drawn when this returns to the
     // event loop, and what is done before that is time with no overlay.
+}
+
+void Capture::shellViewTick()
+{
+    if (m_state != State::Showing || !m_shellView) {
+        m_shellViewWait.stop();
+        return;
+    }
+    const bool open = ::GetForegroundWindow() == m_shellView;
+    if (open && m_shellViewEscMs < 0) {
+        // Ctrl+Esc opens the Start menu, Alt+Esc sends a window back: Esc
+        // once the shortcut's keys are up (the Ctrl of Ctrl+1). Held on for
+        // something else, Task View is left to the user's own Esc, after
+        // which the overlay takes the front all the same.
+        if (modifiersDown())
+            return;
+        sendEscape(); // the latest input, ours: the overlay may take the front then
+        m_shellViewEscMs = m_clock.elapsed();
+        return;
+    }
+    if (open && (m_shellViewEscMs < 0 || m_clock.elapsed() - m_shellViewEscMs < kShellViewCloseMs))
+        return;
+    m_shellViewWait.stop();
+    wchar_t name[256] {};
+    ::GetClassNameW(m_shellView, name, static_cast<int>(std::size(name)));
+    m_shellView = nullptr;
+    m_shellViewMs = m_clock.elapsed();
+    QQuickWindow* window = overlayForKeys();
+    const bool front = window && win::bringToFront(window) != win::Front::Refused;
+    if (window)
+        window->requestActivate();
+    qInfo().noquote() << u"Screen capture: %1 closed%2, the overlay in front %3 ms after the hotkey%4"_s
+                             .arg(QString::fromWCharArray(name))
+                             .arg(m_shellViewEscMs >= 0 ? u" with Esc at %1 ms"_s.arg(m_shellViewEscMs) : QString())
+                             .arg(m_shellViewMs)
+                             .arg(front ? QString() : u" (refused)"_s);
+    // As frameDrawn does once up: the pointer is the overlay's now, unmoved.
+    if (POINT at {}; front && ::GetCursorPos(&at) && pointerOverOverlay(at))
+        ::SetCursorPos(at.x, at.y);
+}
+
+QQuickWindow* Capture::overlayForKeys() const
+{
+    POINT cursor {};
+    ::GetCursorPos(&cursor);
+    QQuickWindow* first = nullptr;
+    for (const Overlay& overlay : m_overlays) {
+        if (!overlay.window || !overlay.window->isVisible())
+            continue;
+        if (overlay.model->rect().contains(cursor.x, cursor.y))
+            return overlay.window;
+        if (!first)
+            first = overlay.window;
+    }
+    return first;
 }
 
 void Capture::afterUp()
@@ -1334,8 +1403,8 @@ void Capture::watchTick()
         // windows, a tooltip, an input method's bar. Our other windows (the
         // save picker) are not counted.
         DWORD pid = 0;
-        if (sinceUp < 0 || !root || !::GetWindowThreadProcessId(root, &pid) || pid == ::GetCurrentProcessId())
-            return;
+        if (sinceUp < 0 || m_shellView || !root || !::GetWindowThreadProcessId(root, &pid) || pid == ::GetCurrentProcessId())
+            return; // m_shellView: Task View over it still, closing
         wchar_t name[256] {};
         ::GetClassNameW(root, name, static_cast<int>(std::size(name)));
         const QString windowClass = QString::fromWCharArray(name);
@@ -1411,6 +1480,8 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         details[u"gesture_frames"_s] = diag::frameStats(m_allGestureFrames);
     if (m_prescanMs >= 0)
         details[u"prescan_ms"_s] = m_prescanMs;
+    if (m_shellViewMs >= 0) // over Task View: the hotkey to the overlay in front, once Esc closed it
+        details[u"shell_view_ms"_s] = m_shellViewMs;
     if (const int lost = m_graphicsLoss.since(); lost > 0)
         details[u"graphics_lost"_s] = lost;
     details[u"vblank_gap_max_ms"_s] = m_pulseLongest.vblankMs; // about a refresh, or -1: not measured
@@ -1517,7 +1588,7 @@ void Capture::frameDrawn(QQuickWindow* window)
         // back. Say what, so a real case leaves a trace.
         const HWND front = ::GetForegroundWindow();
         const auto isOverlay = [front](const Overlay& o) { return o.window && reinterpret_cast<HWND>(o.window->winId()) == front; };
-        if (m_state == State::Showing && std::ranges::none_of(m_overlays, isOverlay)) {
+        if (m_state == State::Showing && !m_shellView && std::ranges::none_of(m_overlays, isOverlay)) {
             wchar_t name[256] {};
             if (front)
                 ::GetClassNameW(front, name, static_cast<int>(std::size(name)));
@@ -1604,6 +1675,8 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     stopSurface();
     m_flyoutWait.stop();
     m_flyout = nullptr;
+    m_shellViewWait.stop();
+    m_shellView = nullptr;
     m_fullScreenWait.stop();
     m_exitFullScreenWait.stop();
     m_putBack = m_fullScreen && m_fullScreenSent && putsBack(action);

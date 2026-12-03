@@ -303,6 +303,8 @@ private:
     void finish(CaptureSession::Action action, int screen, const QRect& rect);
     void hideAll(); // once the frames without the pictures are drawn
     void findFlyout(); // the Start menu closed: where it was in the picture
+    void shellViewTick(); // m_shellView closed (Esc, once the shortcut's keys are up): the overlay to the front
+    QQuickWindow* overlayForKeys() const; // the one under the pointer, else the first shown
     void fullScreenTick(); // m_fullScreen out of full screen: then show()
     void putBackTick(); // the overlays gone: m_fullScreen back into full screen
     void exitFullScreenTick(); // a Band-1 result (pin/OCR/long/record) needs m_fullScreen out of Band 8
@@ -396,6 +398,13 @@ private:
     bool m_graphicsMade = false; // this capture made the overlays' graphics devices again: the diagnostics
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing
     HMONITOR m_flyoutMonitor = nullptr;
+    // Task View (Win+Tab) or its kind in front at the hotkey (win::isShellView):
+    // over every window of ours, the overlays' too. In the picture all the
+    // same; the overlays come up under it, Esc closes it once the shortcut's
+    // keys are up, and then they take the front (shellViewTick).
+    HWND m_shellView = nullptr;
+    qint64 m_shellViewEscMs = -1; // on m_clock; -1: not sent yet
+    qint64 m_shellViewMs = -1; // the hotkey to the overlay in front over it, for the diagnostics
     // A Store app in full screen at the hotkey (a video in the Media Player):
     // normally covered directly by a Band-2 UIAccess DWM mirror surface
     // (m_surface) without changing the player's state; if the service is
@@ -467,6 +476,7 @@ private:
     bool m_scanRunning = false;
     int m_scanTicket = 0;
     QTimer m_flyoutWait;
+    QTimer m_shellViewWait;
     QTimer m_fullScreenWait;
     QTimer m_putBackWait;
     QTimer m_exitFullScreenWait;

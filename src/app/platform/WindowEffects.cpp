@@ -449,6 +449,45 @@ bool activate(HWND hwnd)
     return ::GetForegroundWindow() == hwnd;
 }
 
+// ZBID_DESKTOP: the band of the Z order every desktop program's windows are
+// in, topmost or not.
+constexpr DWORD kDesktopBand = 1;
+// A shortcut's keys are let go of within this; held longer, they are held
+// for something else, and no Esc goes into them.
+constexpr int kKeysUpWaitMs = 1500;
+// Task View gives up the foreground some 390 ms after Esc (measured).
+constexpr int kShellViewCloseMs = 1000;
+
+// The window's band of the Z order (user32's GetWindowBand, Windows 8 on,
+// not documented); 0: not known.
+DWORD bandOf(HWND window)
+{
+    using GetWindowBand = BOOL(WINAPI*)(HWND, DWORD*);
+    static const auto get = reinterpret_cast<GetWindowBand>(
+        reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetWindowBand")));
+    DWORD band = 0;
+    return get && get(window, &band) ? band : 0;
+}
+
+bool modifiersHeld()
+{
+    for (const int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN}) {
+        if (::GetAsyncKeyState(key) & 0x8000)
+            return true;
+    }
+    return false;
+}
+
+void sendEscape()
+{
+    INPUT esc[2] {};
+    esc[0].type = esc[1].type = INPUT_KEYBOARD;
+    esc[0].ki.wVk = esc[1].ki.wVk = VK_ESCAPE;
+    esc[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    esc[0].ki.dwExtraInfo = esc[1].ki.dwExtraInfo = kOwnInput; // TypeToSearch lets it through to the Start menu
+    ::SendInput(2, esc, sizeof esc[0]);
+}
+
 // Windows' Start menu, search, notification center and quick settings keep
 // the foreground while they are open: no SetForegroundWindow gets past them,
 // not with the input shared, after an input sent, or after Alt (measured
@@ -458,12 +497,7 @@ HWND closeShellFlyout(HWND foreground)
 {
     if (!isShellFlyout(foreground))
         return foreground;
-    INPUT esc[2] {};
-    esc[0].type = esc[1].type = INPUT_KEYBOARD;
-    esc[0].ki.wVk = esc[1].ki.wVk = VK_ESCAPE;
-    esc[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    esc[0].ki.dwExtraInfo = esc[1].ki.dwExtraInfo = kOwnInput; // TypeToSearch lets it through to the Start menu
-    ::SendInput(2, esc, sizeof esc[0]);
+    sendEscape();
     for (int waited = 0; waited < 500 && ::GetForegroundWindow() == foreground; waited += 10)
         ::Sleep(10); // closing takes some 150 ms
     return ::GetForegroundWindow();
@@ -474,6 +508,30 @@ HWND closeShellFlyout(HWND foreground)
 bool isShellFlyout(HWND window)
 {
     return window && foreground::isShellFlyout(programOf(window));
+}
+
+bool isShellView(HWND window)
+{
+    if (!window || !::IsWindowVisible(window)) // Explorer's ForegroundStaging windows: band 16, never shown
+        return false;
+    const DWORD band = bandOf(window);
+    return band != 0 && band != kDesktopBand && programOf(window).compare(u"explorer.exe", Qt::CaseInsensitive) == 0;
+}
+
+HWND closeShellView(HWND foreground)
+{
+    if (!isShellView(foreground))
+        return foreground;
+    for (int waited = 0; waited < kKeysUpWaitMs && modifiersHeld(); waited += 10)
+        ::Sleep(10);
+    // Closed meanwhile (a click on one of its windows), or a key held for
+    // something else: as it is.
+    if (::GetForegroundWindow() != foreground || modifiersHeld())
+        return ::GetForegroundWindow();
+    sendEscape(); // and sent by this process, the latest input: it may set the foreground then
+    for (int waited = 0; waited < kShellViewCloseMs && ::GetForegroundWindow() == foreground; waited += 10)
+        ::Sleep(10);
+    return ::GetForegroundWindow();
 }
 
 bool hiddenWindowInFront()
@@ -926,6 +984,9 @@ Front bringToFront(QWindow* window, ShellFlyout flyout)
         return Front::Already;
     if (flyout == ShellFlyout::Dismiss)
         closeShellFlyout(::GetForegroundWindow());
+    // Task View and its kind are closed whatever is asked: nothing of ours
+    // ever comes over them, kept or not.
+    closeShellView(::GetForegroundWindow());
     // Directly: Windows allows it to the process that got the latest input
     // (a hotkey, a click on its window or its tray icon) or that one let
     // (the UIAccess listener's AllowSetForegroundWindow, a command line's).

@@ -3132,6 +3132,8 @@ int runCaptureTools(const QStringList& args)
         return runOverlayPixels(args) + g_warnings;
     if (args.contains(u"--overlay-memory"_s))
         return runOverlayMemory(args) + g_warnings;
+    if (args.contains(u"--task-view"_s))
+        return runTaskView(args) + g_warnings;
     if (args.contains(u"--selection-keys"_s))
         return runSelectionKeys(args);
     if (args.contains(u"--selection-size"_s))
@@ -3987,7 +3989,7 @@ void prepare(const QStringList& args)
     // The scale asked for, exactly: not on top of the screen's own. --span
     // keeps each monitor's own, as the capture runs (GitHub #409), and so
     // does --overlay-pixels unless a scale is asked for (GitHub #510).
-    const bool ownScale = args.contains(u"--span"_s) || args.contains(u"--overlay-memory"_s)
+    const bool ownScale = args.contains(u"--span"_s) || args.contains(u"--overlay-memory"_s) || args.contains(u"--task-view"_s)
         || (args.contains(u"--overlay-pixels"_s) && !args.contains(u"--scale"_s));
     if (!ownScale) {
         qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");

@@ -33,6 +33,11 @@
 //     magnifier and the toolbar); drawn, the screen must be what the capture copies
 //     (composed()) in the selection and the dimmed frozen picture around it, the toolbar's
 //     two rows aside.
+//     --task-view (on the screen for a few seconds: opens Task View twice with Win+Tab): the
+//     hotkey over Task View, Ctrl held as Ctrl+1 holds it. Task View must be in the picture,
+//     closed by Esc only once Ctrl is up, and the overlay in front; a window brought to the front
+//     over it likewise (win::bringToFront: the launcher, the clipboard). --frames: the screen
+//     every 60 ms (frame-*.jpg; they show the user's windows, never into the repository).
 //   --preview-capture-settings <folder> [--english] [--dark] [--scale 1.5]
 //     Real settings QML at minimum width; checks the full-screen toggle,
 //     binding and persistence in a temporary profile. Registers no hotkeys.
@@ -81,5 +86,6 @@ int runLongCapture(const QStringList& args); // generated scroll fixture through
 int runCaptureSave(const QStringList& args); // isolated native save and QML menu checks
 int runOverlayPixels(const QStringList& args); // the overlay's picture read back off the screen (OverlayPixelsPreview.cpp)
 int runOverlayMemory(const QStringList& args); // what the overlays hold between captures, how fast they come back (OverlayMemoryPreview.cpp)
+int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
 
 } // namespace ws::captureplugin::preview

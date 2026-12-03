@@ -7478,7 +7478,10 @@ void App::showClipboard()
         // else the window in front.
         QQuickItem* field = focusedField();
         m_clipboard->setField(field, field && field->window() == m_settingsWindow ? tr("输入框") : tr("搜索框"));
-        const HWND foreground = ::GetForegroundWindow();
+        // Task View (Win+Tab) in front: nothing of ours shows over it, and
+        // there is nothing in it to paste into. Closed first, as Esc would;
+        // the window it leaves in front is the one pasted into.
+        const HWND foreground = win::closeShellView(::GetForegroundWindow());
         // What it opens over, for "clipboard-hidden": a game in exclusive full
         // screen leaves it for any window shown, and what its leaving does to
         // the front is told from the package (GitHub #452).

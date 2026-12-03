@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <windows.h>
@@ -805,8 +806,11 @@ bool seedCommandHotkey(Settings& settings)
 // main's keys are registered and the other two say why on their rows; the
 // chord pressed for real (SendInput, once the keyboard has been quiet)
 // brings the launcher up, in front, "wsk " typed; pressed again, it goes.
-// Into command-hotkey.json.
-bool checkCommandHotkey(App& app, const QStringList&, const QDir& output)
+// Into command-hotkey.json. --task-view: the chord pressed over Task View
+// (Win+Tab, opened for real), where no desktop program's window shows: the
+// launcher must close it (Esc once the chord's keys are up) and come up in
+// front all the same, Task View gone.
+bool checkCommandHotkey(App& app, const QStringList& args, const QDir& output)
 {
     QJsonObject report;
     bool ok = true;
@@ -847,11 +851,54 @@ bool checkCommandHotkey(App& app, const QStringList&, const QDir& output)
         return finish();
 
     waitForQuietInput();
+    // Task View in front, told by its class (Windows 11's, Windows 10's two),
+    // not by win::isShellView, which is what is checked.
+    const auto taskViewInFront = [] {
+        const HWND front = ::GetForegroundWindow();
+        wchar_t name[64] {};
+        ::GetClassNameW(front, name, static_cast<int>(std::size(name)));
+        const std::wstring_view kind(name);
+        return kind == L"XamlExplorerHostIslandWindow" || kind == L"MultitaskingViewFrame"
+            || kind == L"Windows.UI.Core.CoreWindow";
+    };
+    const bool overTaskView = args.contains(u"--task-view"_s);
+    const auto closeTaskView = qScopeGuard([&] {
+        if (overTaskView && taskViewInFront()) { // Esc into Task View only
+            pressKey(VK_ESCAPE);
+            waitFor([&] { return !taskViewInFront(); }, 1500);
+        }
+    });
+    if (overTaskView) {
+        INPUT keys[4] {};
+        const WORD order[] {VK_LWIN, VK_TAB};
+        for (int i = 0; i < 2; ++i) {
+            keys[i].type = keys[3 - i].type = INPUT_KEYBOARD;
+            keys[i].ki.wVk = keys[3 - i].ki.wVk = order[i];
+            keys[3 - i].ki.dwFlags = KEYEVENTF_KEYUP;
+        }
+        keys[0].ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        keys[3].ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        ::SendInput(4, keys, sizeof(INPUT));
+        const bool opened = waitFor(taskViewInFront, 3000);
+        report.insert(u"task_view_opened"_s, opened);
+        check(opened, "Task View did not open (Win+Tab)");
+        if (!ok)
+            return finish();
+        pump(700); // its opening
+    }
+    QElapsedTimer pressed;
+    pressed.start();
     pressChord(kCommandKey);
     const bool shown = waitFor([&] { return window->isVisible() && window->isActive(); }, 5000);
+    const qint64 shownMs = pressed.elapsed();
     pump(600); // revealed, the caret after the keyword
     report.insert(u"launcher_shown"_s, window->isVisible());
     report.insert(u"launcher_active"_s, window->isActive());
+    report.insert(u"launcher_active_ms"_s, shownMs);
+    if (overTaskView) {
+        report.insert(u"task_view_closed"_s, !taskViewInFront());
+        check(!taskViewInFront(), "Task View is still in front");
+    }
     report.insert(u"typed"_s, CommandHotkeyProbe::typed(app));
     check(shown, "the launcher did not come to the front on the chord");
     check(CommandHotkeyProbe::typed(app) == u"wsk ", "the command's keyword is not what is typed");

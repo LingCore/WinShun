@@ -150,6 +150,20 @@ void expectActivation(QWindow* window);
 // Windows' Start menu, search, notification center or quick settings: they
 // stay above every other window while open.
 bool isShellFlyout(HWND window);
+// Explorer's own views over the desktop: Task View (Win+Tab), the Alt+Tab
+// switcher, Snap Assist. They are in a band of the Z order above the
+// desktop's (Task View: 5, measured on Windows 11), where no desktop
+// program's window comes, topmost or not, nor takes the foreground from
+// them; Esc closes them. The taskbar and Explorer's folder windows are in
+// the desktop's band, and are none.
+bool isShellView(HWND window);
+// Closes such a view in front as the user would, with Esc, once the keys
+// held now are up (a shortcut's Ctrl, Alt, Shift or Win: Ctrl+Esc opens the
+// Start menu, Alt+Esc sends a window back), and waits for it to give up the
+// foreground (Task View: some 390 ms). Blocks the calling thread meanwhile.
+// Returns the window in front then: the one the view leaves in front, or the
+// view itself if it stayed. Any other window is returned as it is.
+HWND closeShellView(HWND foreground);
 // Includes visible companion windows, even from another Shell host (Start's
 // Phone Link sidebar). Uses window regions for full-monitor transparent hosts.
 // Physical screen pixels; empty for non-flyouts.
