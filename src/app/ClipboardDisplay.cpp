@@ -82,8 +82,10 @@ ClipboardDisplay::ClipboardDisplay(Clipboard* clipboard, QQuickWindow* window, P
     : QObject(parent), m_clipboard(clipboard), m_window(window), m_sourceWindow(reinterpret_cast<HWND>(window->winId())), m_placement(placement)
     , m_stop(::CreateEventW(nullptr, TRUE, FALSE, nullptr))
     , m_probe(probe)
+    , m_iconProvider(std::make_shared<FileIconProvider>())
 {
-    m_icons.setMaxThreadCount(2);
+    m_iconLink->display = this;
+    m_icons->setMaxThreadCount(2);
     m_update.setSingleShot(true);
     connect(&m_update, &QTimer::timeout, this, &ClipboardDisplay::synchronize);
     SystemTheme::onAppearanceChanged(this, [this] { schedule(); });
@@ -126,7 +128,17 @@ ClipboardDisplay::~ClipboardDisplay()
 {
     m_active = false;
     m_ready = false;
-    m_icons.waitForDone(); // icon rendering uses the GUI's font/database lifetime
+    {
+        QMutexLocker lock(&m_iconLink->mutex); // a job answering now is let through first
+        m_iconLink->display = nullptr;
+    }
+    // Glyph icons are drawn with the application's fonts: what is being made
+    // is let finish. Not for ever: one stuck in the shell is left behind with
+    // its threads, as Win顺 is on its way out.
+    if (!m_icons->waitForDone(2000)) {
+        qWarning("Clipboard display: an icon still being made at the end (the shell does not answer); not waited for");
+        (void)m_icons.release();
+    }
     if (m_probeChild.state() != QProcess::NotRunning) {
         m_probeChild.terminate();
         if (!m_probeChild.waitForFinished(1000)) { m_probeChild.kill(); m_probeChild.waitForFinished(1000); }
@@ -324,20 +336,16 @@ void ClipboardDisplay::dispatch(const QJsonObject& message)
             return;
         }
         ++m_imageRequests;
-        const QPointer<ClipboardDisplay> self(this);
-        m_icons.start([self, id, key, size] {
-            FileIconProvider provider;
-            QSize actualSize;
-            QImage image = provider.requestImage(key, &actualSize, size);
+        m_icons->start([link = m_iconLink, icons = m_iconProvider, id, key, size] {
+            const QImage image = icons->image(key, size);
             QByteArray png;
             QBuffer buffer(&png);
             buffer.open(QIODevice::WriteOnly);
             if (!image.isNull()) image.save(&buffer, "PNG");
-            if (self) QMetaObject::invokeMethod(self, [self, id, png] {
-                if (self) {
-                    --self->m_imageRequests;
-                    self->send({{u"type"_s, u"image"_s}, {u"id"_s, id}, {u"png"_s, QString::fromLatin1(png.toBase64())}});
-                }
+            QMutexLocker lock(&link->mutex);
+            if (ClipboardDisplay* self = link->display) QMetaObject::invokeMethod(self, [self, id, png] {
+                --self->m_imageRequests;
+                self->send({{u"type"_s, u"image"_s}, {u"id"_s, id}, {u"png"_s, QString::fromLatin1(png.toBase64())}});
             }, Qt::QueuedConnection);
         });
         return;

@@ -1357,6 +1357,16 @@ add_test(NAME tst_inistore COMMAND tst_inistore -o -,txt)
 set_tests_properties(tst_inistore PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The bound on the way out (main, ExitWatch.h): a teardown stuck for good
+# (2026-12-03: an icon lookup in a hung thumbnail cache) is cut short once.
+qt_add_executable(tst_exitwatch tst_exitwatch.cpp)
+target_include_directories(tst_exitwatch PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_exitwatch PRIVATE winshun_options Qt6::Core Qt6::Test)
+set_target_properties(tst_exitwatch PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_exitwatch COMMAND tst_exitwatch -o -,txt)
+set_tests_properties(tst_exitwatch PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Where the interface was when it stopped answering (GitHub #111): the watch
 # on this test's own thread, made to compute and to wait.
 qt_add_executable(tst_uistall tst_uistall.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/UiStall.cpp

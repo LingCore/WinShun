@@ -18,6 +18,7 @@
 #include "StartupAccess.h"
 #include "platform/ClipboardTextMime.h"
 #include "platform/CrashRecord.h"
+#include "platform/ExitWatch.h"
 #include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "UninstallCleanup.h"
@@ -512,6 +513,7 @@ int main(int argc, char* argv[])
     std::optional<QStringList> restart;
     ws::App::Elevation elevation = ws::App::Elevation::Same;
     ws::qos::keepCurrentThreadResponsive(); // resident tray GUI thread: stay off EcoQoS after long idle
+    ws::ExitWatch exitWatch; // before the App: done once it is gone
     {
         ws::App application;
         ws::App::StartOptions options;
@@ -527,7 +529,25 @@ int main(int argc, char* argv[])
         elevation = application.restartElevation();
         if (restart && !ws::Settings::profile().isEmpty())
             *restart << u"--profile"_s << ws::Settings::profile();
+        // What still holds the way out up after this long is not waited for
+        // (ExitWatch.h): the index is saved by then, in seconds on a slow
+        // disk. What follows the App below is done first, the log line last
+        // (a teardown stuck inside it would keep it).
+        exitWatch.arm(std::chrono::seconds(30), [&] {
+            ws::ini::flush(std::chrono::seconds(5));
+            if (instanceMutex)
+                ::CloseHandle(instanceMutex);
+            if (restart) {
+                ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); // ShellExecuteEx, for a start as administrator
+                code = startAgain(*restart, elevation) ? 0 : 1;
+            }
+            qWarning("Exit: still closing after 30 s; ended here (settings written, the instance mutex let go%s)",
+                restart ? ", started again" : "");
+            ::TerminateProcess(::GetCurrentProcess(), static_cast<UINT>(code));
+        });
     } // the index is saved here, while we still own the instance mutex
+    if (!exitWatch.done())
+        return code; // not reached: the watch has done what follows and ended the process
     // The settings and state files are written on their own thread
     // (ini::write): on disk before a new copy may start. Not for ever: a lock
     // someone else keeps would hold Setup up, which waits for this to end.

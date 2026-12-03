@@ -52,6 +52,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 
 - **自定义索引位置（`[Index] Folder`）**：`indexfolder::onExternalDisk` 仅接受内置硬盘（排除可移动盘、USB/SD/MMC/1394 总线及支持热插拔的外置控制器）；`IndexService::moveTo` 后台校验空间、复制刷盘、原子切换并清理旧文件，目标卷离线时临时回退默认目录。机械盘上的内容索引经 `IndexService::prewarmSoon` 以 `IoPriorityHintLow` 限速预读，内容查询先 `pinIds` 再释放文件索引读锁。
 - **便携版迁移与单实例锁顺序（`src/app/main.cpp`）**：先解析路径与 `storedRenderer()` → 获取单实例互斥量 **`Local\WinShun.Instance`**（已存在则 `WM_COPYDATA` 转发并退出）→ **拿到锁之后**才执行 `copyIntoPortable()`（首次启动从 `%APPDATA%`/`%LOCALAPPDATA%` 复制配置与数据，跳过日志与 Qt 缓存）与 `Backup::applyRestored()`。绝不可将 `copyIntoPortable()` 移到单实例锁之前，否则会与运行中的安装版争抢打开文件。
+- **退出兜底（`platform/ExitWatch.h`）**：事件循环结束后开始计时，收尾（保存索引、插件退出、拆窗口）30 s 仍没完成就不再等：在看守线程上写完设置（最多 5 s）、放开单实例锁、启动要求的重启，最后记 `Exit: still closing after 30 s` 并结束进程。按时完成则照常往下走；两边只会有一边做，`tst_exitwatch` 核对。
 
 ## 2. 运行诊断与隐私边界
 

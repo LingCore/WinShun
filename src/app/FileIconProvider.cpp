@@ -6,6 +6,7 @@
 #include "KeyChord.h"
 #include "Manifest.h"
 #include "Phosphor.h"
+#include "PooledImageResponse.h"
 #include "SiteIconImage.h"
 #include "SystemTheme.h"
 #include "SystemCatalog.h"
@@ -26,6 +27,7 @@
 #include <QPainterPath>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QUrl>
 
 #include <windows.h>
@@ -39,6 +41,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 
 using namespace Qt::StringLiterals;
 using Microsoft::WRL::ComPtr;
@@ -287,6 +290,8 @@ QHash<QString, QString> g_pluginFolders; // plugin id -> its folder (native)
 QHash<QString, QByteArray> g_pluginData; // sha1 -> the bytes of a data: icon
 constexpr qsizetype kPluginDataKept = 64;
 
+std::atomic<FileIconProvider::LoadHook> g_loadHook {nullptr};
+
 // "U+E8E5" (or "E8E5"), a Segoe Fluent / MDL2 code point, drawn with Phosphor
 // where mapped (phosphor::resolve), else with the system icon font; in the
 // subtext colour of the theme, about three quarters of the box, as Glyph.qml
@@ -497,6 +502,11 @@ void FileIconProvider::setPluginFolders(QHash<QString, QString> folders)
     g_pluginFolders = std::move(folders);
 }
 
+void FileIconProvider::setLoadHook(LoadHook hook)
+{
+    g_loadHook.store(hook, std::memory_order_release);
+}
+
 // "plugin/<id>/<file>/<dark|light>", "glyph/<code>/<theme>", "ph/<spec>/<theme>",
 // "color/<text>/<theme>", "pdata/<hash>".
 QImage FileIconProvider::pluginImage(const QString& id, int px)
@@ -552,10 +562,7 @@ QImage FileIconProvider::pluginImage(const QString& id, int px)
     return fitTo(premul, px);
 }
 
-FileIconProvider::FileIconProvider()
-    : QQuickImageProvider(QQuickImageProvider::Image, QQmlImageProviderBase::ForceAsynchronousImageLoading)
-{
-}
+FileIconProvider::FileIconProvider() = default;
 
 QString FileIconProvider::iconUrl(const QString& path, bool isDir)
 {
@@ -644,26 +651,71 @@ QString FileIconProvider::webIconUrl(const QString& homeUrl, bool dark)
     return u"image://fileicon/web/"_s + encode(scheme);
 }
 
-QImage FileIconProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize)
+namespace {
+
+// Where icons are made. Never destroyed: at exit one may still be inside a
+// shell call that does not come back, and nothing should wait for it.
+QThreadPool& iconThreads()
 {
+    static QThreadPool* const pool = [] {
+        auto* made = new QThreadPool;
+        // A new list asks for its icons together. Most are by type and take
+        // a millisecond; a program's own reads its file.
+        made->setMaxThreadCount(3);
+        return made;
+    }();
+    return *pool;
+}
+
+} // namespace
+
+QQuickImageResponse* FileIconProvider::requestImageResponse(const QString& id, const QSize& requestedSize)
+{
+    auto* response = new PooledImageResponse;
+    if (QImage kept = load(*m_cache, id, requestedSize, true); !kept.isNull()) {
+        response->finish(std::move(kept)); // Qt picks this up although it came before it listened
+        return response;
+    }
+    iconThreads().start([response = response->handle(), cache = m_cache, id, requestedSize] {
+        // One Qt no longer wants (its row scrolled away or reused) is not made.
+        response.finish(response.cancelled() ? QImage() : load(*cache, id, requestedSize, false));
+    });
+    return response;
+}
+
+QImage FileIconProvider::image(const QString& id, const QSize& requestedSize)
+{
+    return load(*m_cache, id, requestedSize, false);
+}
+
+QImage FileIconProvider::load(Cache& cache, const QString& id, const QSize& requestedSize, bool keptOnly)
+{
+    const bool thumbnail = id.startsWith(u"thumb/"); // large and seen one at a time: not kept (Windows keeps them)
+    const int asked = requestedSize.width();
+    const int px = asked > 0 ? std::clamp(asked, 16, thumbnail ? 1024 : 256) : (thumbnail ? 256 : 32);
+    const QString key = thumbnail ? QString() : id + u'@' + QString::number(px);
+    if (!thumbnail) {
+        QMutexLocker lock(&cache.mutex);
+        if (const QImage* kept = cache.images.object(key))
+            return *kept;
+    }
+    if (keptOnly)
+        return {};
+
+    if (const LoadHook hook = g_loadHook.load(std::memory_order_acquire))
+        hook(id);
     thread_local ComApartment com; // SHGetFileInfo requires COM on the calling thread
+    if (thumbnail)
+        return shellThumbnail(decode(QStringView(id).mid(6)).toStdWString(), px);
+    QImage image = make(id, px);
+    shell::prepareMenuHooks(); // the shell has loaded its icon handlers into the process by now
+    QMutexLocker lock(&cache.mutex);
+    cache.images.insert(key, new QImage(image), std::max(kCacheBytes / kCacheIcons, image.sizeInBytes()));
+    return image;
+}
 
-    if (id.startsWith(u"thumb/")) { // large and seen one at a time: not cached (Windows keeps them)
-        const int px = requestedSize.width() > 0 ? std::clamp(requestedSize.width(), 16, 1024) : 256;
-        const QImage image = shellThumbnail(decode(QStringView(id).mid(6)).toStdWString(), px);
-        *size = image.size();
-        return image;
-    }
-    const int px = requestedSize.width() > 0 ? std::clamp(requestedSize.width(), 16, 256) : 32;
-    const QString key = id + u'@' + QString::number(px);
-    {
-        QMutexLocker lock(&m_mutex);
-        if (const QImage* cached = m_cache.object(key)) {
-            *size = cached->size();
-            return *cached;
-        }
-    }
-
+QImage FileIconProvider::make(const QString& id, int px)
+{
     QImage image;
     if (id.startsWith(u"command/")) {
         image = commandImage(id.mid(8).split(u'/'), px);
@@ -715,11 +767,6 @@ QImage FileIconProvider::requestImage(const QString& id, QSize* size, const QSiz
     }
     if (image.isNull())
         image = shellIcon(L"file", FILE_ATTRIBUTE_NORMAL, true, px);
-
-    *size = image.size();
-    shell::prepareMenuHooks(); // the shell has loaded its icon handlers into the process by now
-    QMutexLocker lock(&m_mutex);
-    m_cache.insert(key, new QImage(image), std::max(kCacheBytes / kCacheIcons, image.sizeInBytes()));
     return image;
 }
 

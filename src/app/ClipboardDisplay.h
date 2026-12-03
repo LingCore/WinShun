@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QMutex>
 #include <QPointer>
 #include <QProcess>
 #include <QTimer>
@@ -19,6 +20,7 @@ class QQuickWindow;
 
 namespace ws {
 class Clipboard;
+class FileIconProvider;
 class Placement;
 
 // A display-only peer. The store, native clipboard, plugins and paste actions
@@ -78,7 +80,17 @@ private:
     std::thread m_lease;
     const bool m_probe;
     QProcess m_probeChild;
-    QThreadPool m_icons;
+    // The display's icons: made and encoded on threads of their own, with one
+    // cache for all its requests. A job reaches this object only through the
+    // link, which the destructor clears first: one stuck in the shell (a hung
+    // thumbnail cache) is not waited for, and answers no one when it ends.
+    struct IconLink {
+        QMutex mutex;
+        ClipboardDisplay* display = nullptr;
+    };
+    const std::shared_ptr<IconLink> m_iconLink = std::make_shared<IconLink>();
+    const std::shared_ptr<FileIconProvider> m_iconProvider;
+    std::unique_ptr<QThreadPool> m_icons = std::make_unique<QThreadPool>();
     int m_imageRequests = 0;
 };
 

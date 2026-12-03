@@ -4,7 +4,9 @@
 #include <QHash>
 #include <QImage>
 #include <QMutex>
-#include <QQuickImageProvider>
+#include <QQuickAsyncImageProvider>
+
+#include <memory>
 
 namespace ws {
 
@@ -15,13 +17,21 @@ namespace ws {
 // looked up by path. Installed apps get the icon the Start menu shows: a
 // program's icon, or a packaged app's logo file for the theme (AppLogo.h).
 // Every icon is made at exactly the requested size, from the picture drawn
-// for the nearest size: never scaled up when a bigger one exists. Loading
-// happens on Qt's image-loader thread.
-class FileIconProvider : public QQuickImageProvider {
+// for the nearest size: never scaled up when a bigger one exists.
+//
+// Made on a few threads of our own, not on Qt's image thread: that is one
+// per engine, and a shell call that does not come back (Windows' thumbnail
+// cache waiting for a hung Explorer window) held up every picture of the
+// engine behind it, and quitting Win顺 waited for it for ever. A cached icon
+// is answered at once.
+class FileIconProvider : public QQuickAsyncImageProvider {
 public:
     FileIconProvider();
 
-    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
+    QQuickImageResponse* requestImageResponse(const QString& id, const QSize& requestedSize) override;
+    // The icon "image://fileicon/<id>" names, made on the calling thread
+    // (which it joins to COM) and kept in this provider's cache. Any thread.
+    QImage image(const QString& id, const QSize& requestedSize);
 
     static QString iconUrl(const QString& path, bool isDir);
     // A custom command's embedded picture, else its program (resolved only
@@ -63,15 +73,30 @@ public:
     // Where each plugin's folder is (plugin::Catalog), for "plugin/" icons.
     static void setPluginFolders(QHash<QString, QString> folders);
 
-private:
-    QImage pluginImage(const QString& id, int px);
+    // Tests only: runs on the loading thread before each icon is made, as a
+    // shell call that does not come back would (tst_commandicons).
+    using LoadHook = void (*)(const QString& id);
+    static void setLoadHook(LoadHook hook);
 
+private:
     // Bound pixels as well as entries: 256 icons at 256 px would hold
     // 64 MiB. The minimum cost below keeps the ordinary list's 256 slots.
     static constexpr qsizetype kCacheBytes = 8 * 1024 * 1024;
     static constexpr qsizetype kCacheIcons = 256;
-    QMutex m_mutex;
-    QCache<QString, QImage> m_cache {kCacheBytes};
+    // Shared with the jobs making icons: one may end after the engine, and
+    // this provider with it, is gone.
+    struct Cache {
+        QMutex mutex;
+        QCache<QString, QImage> images {kCacheBytes};
+    };
+
+    // From `cache`, else made on this thread and kept there; with
+    // `keptOnly`, null instead of making it.
+    static QImage load(Cache& cache, const QString& id, const QSize& requestedSize, bool keptOnly);
+    static QImage make(const QString& id, int px);
+    static QImage pluginImage(const QString& id, int px);
+
+    const std::shared_ptr<Cache> m_cache = std::make_shared<Cache>();
 };
 
 } // namespace ws

@@ -8,6 +8,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QPainter>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -16,7 +18,9 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include <atomic>
 #include <cstdlib>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -27,8 +31,7 @@ namespace {
 
 QImage load(FileIconProvider& provider, const QString& url, int px = 32)
 {
-    QSize size;
-    return provider.requestImage(url.sliced(QStringView(u"image://fileicon/").size()), &size, QSize(px, px));
+    return provider.image(url.sliced(QStringView(u"image://fileicon/").size()), QSize(px, px));
 }
 
 QString embedded(const QImage& image)
@@ -276,6 +279,64 @@ private slots:
         QVERIFY(explicitDark.save(pluginDir.filePath(u"icon.dark.png"_s), "PNG"));
         FileIconProvider freshProvider;
         QCOMPARE(load(freshProvider, fileDark), explicitDark);
+    }
+
+    // An icon whose lookup does not come back (2026-12-03: Windows' thumbnail
+    // cache waiting for a hung Explorer window) holds up neither the other
+    // pictures nor the engine going away. Before, every picture of the engine
+    // waited behind it on Qt's one image thread, and quitting Win顺 waited
+    // for that thread for ever.
+    void aStuckLookupHoldsNothingUp()
+    {
+        static const QString stuckUrl = FileIconProvider::pluginIconUrl({}, u"color:#5a1e0c"_s, false);
+        static std::atomic<bool> release {false};
+        static std::atomic<int> waiting {0};
+        release = false;
+        FileIconProvider::setLoadHook([](const QString& id) {
+            if (!stuckUrl.endsWith(id))
+                return;
+            ++waiting;
+            while (!release.load())
+                ::Sleep(5);
+            --waiting;
+        });
+        const auto unhook = qScopeGuard([] {
+            release = true;
+            FileIconProvider::setLoadHook(nullptr);
+        });
+        QElapsedTimer closing;
+        {
+            QQmlEngine engine;
+            engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
+            // A check that fails lets the lookup go before the engine is
+            // destroyed: the test then fails instead of hanging.
+            const auto letGoOnFailure = qScopeGuard([&] {
+                if (!closing.isValid())
+                    release = true;
+            });
+            QQmlComponent component(&engine);
+            component.setData(R"(import QtQuick
+Item {
+    property url first
+    property url second
+    readonly property bool secondShown: second.toString() !== "" && b.status === Image.Ready
+    Image { asynchronous: true; source: parent.first; sourceSize: Qt.size(32, 32) }
+    Image { id: b; asynchronous: true; source: parent.second; sourceSize: Qt.size(32, 32) }
+})",
+                QUrl());
+            const QString otherUrl = FileIconProvider::pluginIconUrl({}, u"color:#0c5a1e"_s, false);
+            std::unique_ptr<QObject> root(
+                component.createWithInitialProperties({{u"first"_s, stuckUrl}, {u"second"_s, otherUrl}}));
+            QVERIFY2(root, qPrintable(component.errorString()));
+            QTRY_COMPARE(waiting.load(), 1);
+            QTRY_VERIFY_WITH_TIMEOUT(root->property("secondShown").toBool(), 3000);
+            closing.start();
+            root.reset();
+        } // the engine goes with its lookup still stuck
+        QVERIFY2(closing.elapsed() < 1000, qPrintable(u"closing took %1 ms"_s.arg(closing.elapsed())));
+        QCOMPARE(waiting.load(), 1); // nothing waited for it
+        release = true;
+        QTRY_COMPARE(waiting.load(), 0); // it ends on its own, with no one to tell
     }
 };
 
