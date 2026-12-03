@@ -1,0 +1,80 @@
+{
+  "checks": 71,
+  "failed": 0,
+  "frame_checks": [
+    {
+      "name": "the selected file is framed where Explorer shows it",
+      "passed": true
+    },
+    {
+      "name": "the frame is above Explorer and under the launcher",
+      "passed": true
+    },
+    {
+      "name": "the frame lets clicks through and never takes the focus",
+      "passed": true
+    },
+    {
+      "name": "the frame's edge is drawn in the accent colour",
+      "passed": true
+    },
+    {
+      "name": "the frame moves with the row",
+      "passed": true
+    },
+    {
+      "name": "the frame comes back with the row",
+      "passed": true
+    },
+    {
+      "name": "a file scrolled to is framed there at once",
+      "passed": true
+    },
+    {
+      "name": "a result not in the folder is not framed",
+      "passed": true
+    },
+    {
+      "name": "hiding the launcher takes the frame away",
+      "passed": true
+    }
+  ],
+  "selection_mark": {
+    "rect": [
+      463,
+      347,
+      361,
+      37
+    ],
+    "z": [
+      19,
+      52,
+      53
+    ]
+  },
+  "selection_mark_edge": [
+    "#0067c0",
+    "#0067c0"
+  ],
+  "selection_mark_query_ms": 21.8,
+  "selection_mark_scroll": {
+    "framed_ms": 247,
+    "selected_ms": 118,
+    "trail": [
+      [
+        0,
+        true,
+        463,
+        433,
+        37
+      ],
+      [
+        192,
+        true,
+        463,
+        1399,
+        37
+      ]
+    ]
+  }
+}
