@@ -159,7 +159,10 @@ class PluginUiManager : public QObject {
 
 public:
     struct Options {
-        QQmlEngine* engine = nullptr;
+        // Asked for as each window opens, never held: App makes its QML engine
+        // in createWindow, after this manager exists (a pointer taken now would
+        // be null for the whole run).
+        std::function<QQmlEngine*()> engine;
         QString stateFile; // state.ini for SavedWindowSize; empty disables persistence
         std::function<void(const QString& pluginId, const QJsonObject& event)> sendEvent;
         std::function<void(const QString& pluginId)> onUserInteraction;

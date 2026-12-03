@@ -531,7 +531,8 @@ QString PluginUiManager::sizeGroupFor(const QString& pluginId, const QString& wi
 
 QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& dataDir, const QJsonObject& arguments, QString* error)
 {
-    if (!m_options.engine) {
+    QQmlEngine* engine = m_options.engine ? m_options.engine() : nullptr;
+    if (!engine) {
         if (error)
             *error = u"Host UI engine is not available"_s;
         return {};
@@ -629,7 +630,7 @@ QJsonObject PluginUiManager::openWindow(const QString& pluginId, const QString& 
 
     auto* controller = new PluginUiController(pluginId, displayName, official, defaultIcon, std::move(*parsed), std::move(hooks));
 
-    QQmlComponent component(m_options.engine, QUrl(u"qrc:/qt/qml/WinShun/PluginUiWindow.qml"_s));
+    QQmlComponent component(engine, QUrl(u"qrc:/qt/qml/WinShun/PluginUiWindow.qml"_s));
     QObject* created = component.createWithInitialProperties(
         {{u"controller"_s, QVariant::fromValue(controller)}, {u"frame"_s, QVariant::fromValue(frame)}});
     auto* window = qobject_cast<QQuickWindow*>(created);
