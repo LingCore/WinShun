@@ -21,6 +21,7 @@ Rectangle {
     required property string author
     required property string description
     required property bool bundled
+    required property bool official // Win顺's own: the green 官方 tag
     required property string icon
     required property bool pluginEnabled // not `enabled`: that is the Item's own
     required property bool usable
@@ -143,21 +144,31 @@ Rectangle {
                     font.weight: Theme.fontStrong
                     elide: Text.ElideRight
                 }
-                Row { // the version; it came with Win顺; the AI uses it; it runs as administrator
+                Row { // the version; Win顺's own; it came with Win顺; the AI uses it; it runs as administrator
                     width: parent.width
-                    height: Theme.snapUp(Math.max(versionText.implicitHeight, bundledTag.visible || aiTag.visible ? bundledTag.implicitHeight : 0), tile.dpr)
+                    height: Theme.snapUp(Math.max(versionText.implicitHeight, officialTag.visible || bundledTag.visible || aiTag.visible ? bundledTag.height : 0), tile.dpr)
                     spacing: 6
 
                     Text {
                         id: versionText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, parent.width - (bundledTag.visible ? bundledTag.width + 6 : 0)
+                        width: Math.min(implicitWidth, parent.width - (officialTag.visible ? officialTag.width + 6 : 0)
+                                                        - (bundledTag.visible ? bundledTag.width + 6 : 0)
                                                         - (aiTag.visible ? aiTag.width + 6 : 0) - (shield.visible ? shield.width + 6 : 0))
                         text: tile.version
                         textFormat: Text.PlainText
                         color: Theme.faint
                         font.pixelSize: Theme.fontCaption
                         elide: Text.ElideRight
+                    }
+                    Tag {
+                        id: officialTag
+                        objectName: "pluginOfficial"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: tile.official
+                        dpr: tile.dpr
+                        tone: "success"
+                        text: qsTr("官方")
                     }
                     Tag {
                         id: bundledTag

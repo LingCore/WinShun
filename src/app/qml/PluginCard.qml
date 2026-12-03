@@ -31,6 +31,7 @@ Rectangle {
     required property string feedback // its author's issues (or homepage): 向作者反馈问题
     required property string description
     required property bool bundled
+    required property bool official // Win顺's own: the green 官方 tag
     required property string icon
     required property bool pluginEnabled // not `enabled`: that is the Item's own
     required property bool usable
@@ -204,6 +205,7 @@ Rectangle {
                         font.weight: Theme.fontStrong
                         elide: Text.ElideRight
                         width: Math.min(implicitWidth, parent.width - (versionText.visible ? versionText.width + 8 : 0)
+                                                        - (officialTag.visible ? officialTag.width + 8 : 0)
                                                         - (bundledTag.visible ? bundledTag.width + 8 : 0)
                                                         - (aiTag.visible ? aiTag.width + 8 : 0)
                                                         - (shield.visible ? shield.width + 8 : 0)
@@ -238,6 +240,13 @@ Rectangle {
                             target: shieldArea.containsMouse ? shield : null
                             text: card.elevationNote
                         }
+                    }
+                    Tag { // 官方: Win顺's own
+                        id: officialTag
+                        objectName: "pluginOfficial"
+                        visible: card.official
+                        tone: "success"
+                        text: qsTr("官方")
                     }
                     Tag { // 随包: it came with Win顺
                         id: bundledTag

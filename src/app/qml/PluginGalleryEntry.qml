@@ -24,6 +24,7 @@ Rectangle {
     required property string reviewLabel
     required property bool unreviewed
     required property string author
+    required property bool official // Win顺's own: the green 官方 tag
     required property string homepage // an address of the web, or empty: PluginGallery looks at it (GitHub #248)
     required property string version
     required property string icon
@@ -208,13 +209,16 @@ Rectangle {
                         }
                     }
                 }
-                Row { // the version and who made it, its state here
+                Row { // the version and who made it, its state here; Win顺's own: 官方
                     width: parent.width
-                    height: Theme.snapUp(Math.max(metaText.implicitHeight, statusText.visible ? statusText.implicitHeight : 0), entry.pixelRatio)
+                    height: Theme.snapUp(Math.max(metaText.implicitHeight, statusText.visible ? statusText.implicitHeight : 0,
+                                                  officialTag.visible ? officialTag.height : 0), entry.pixelRatio)
 
                     Text {
                         id: metaText
-                        width: Math.min(implicitWidth, parent.width - (statusText.visible ? statusText.width : 0))
+                        y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
+                        width: Math.min(implicitWidth, parent.width - (statusText.visible ? statusText.width : 0)
+                                                        - (officialTag.visible ? 6 + officialTag.width : 0))
                         height: Theme.snapUp(implicitHeight, entry.pixelRatio)
                         text: [entry.version, entry.author].filter(t => t.length > 0).join(" · ")
                         textFormat: Text.PlainText
@@ -225,12 +229,28 @@ Rectangle {
                     Text {
                         id: statusText
                         objectName: "pluginStatus-" + entry.pluginId
+                        y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
                         visible: entry.statusLabel.length > 0
                         height: Theme.snapUp(implicitHeight, entry.pixelRatio)
                         text: (metaText.text.length > 0 ? " · " : "") + entry.statusLabel
                         textFormat: Text.PlainText
                         color: entry.installed && !entry.pluginEnabled ? Theme.caution : Theme.faint
                         font.pixelSize: Theme.fontCaption
+                    }
+                    Item { // the gap before the tag
+                        visible: officialTag.visible
+                        width: 6
+                        height: 1
+                    }
+                    Tag {
+                        id: officialTag
+                        objectName: "pluginOfficial-" + entry.pluginId
+                        anchors.verticalCenter: undefined
+                        y: Theme.snap((parent.height - height) / 2, entry.pixelRatio)
+                        visible: entry.official
+                        dpr: entry.pixelRatio
+                        tone: "success"
+                        text: qsTr("官方")
                     }
                 }
             }

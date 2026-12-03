@@ -1,17 +1,21 @@
 import QtQuick
 import WinShun
 
-// A small tag beside a name, in the accent colour: 随包, AI (PluginCard).
+// A small tag beside a name, in the accent colour: 随包, AI (PluginCard); or in
+// green, tone "success": 官方, a plugin of Win顺's own.
 Rectangle {
     id: tag
 
     property string text
+    property string tone: "accent" // or "success"
+    readonly property bool green: tone === "success"
 
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
     width: label.implicitWidth + 12
     height: 20
     radius: Theme.smallControlRadius
-    color: Theme.badge
+    // Green: success at 8 % (light) / 14 % (dark), the words ≥ 4.5:1 on it on every style's card.
+    color: tag.green ? Qt.rgba(Theme.success.r, Theme.success.g, Theme.success.b, Theme.dark ? 0.14 : 0.08) : Theme.badge
 
     property real dpr: Screen.devicePixelRatio // a host with the window's can pass it (GitHub #111)
     function onPixel(v) { return Math.round(v * dpr) / dpr }
@@ -21,7 +25,7 @@ Rectangle {
         x: tag.onPixel((tag.width - width) / 2)
         y: tag.onPixel((tag.height - height) / 2)
         text: tag.text
-        color: Theme.accent
+        color: tag.green ? Theme.success : Theme.accent
         font.pixelSize: 12
     }
 }

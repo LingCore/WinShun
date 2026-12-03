@@ -9,7 +9,7 @@ Win顺 所有颜色令牌定义在 `src/app/qml/Theme.qml` 及各风格 `themes/
    - `Theme.accent`：彩色文字、图标、细线、下划线、焦点线、选中竖条（深色主题下提亮以保证可读性）。
    - `Theme.accentFill`：白字或白色图形的实心底，从强调色出发动态加深直至白字对比度 ≥ 4.5:1（兼容亮黄、亮绿等系统强调色）。不要拿 `Theme.accent` 当白字底（深色默认 `#2B9DFF` 仅 2.85:1）。
 3. **危险色分两种用途**：`Theme.danger` 用于文字和图标（深色柔和红 `#FF99A4`）；`Theme.dangerFill`（`#C42B1C`）用于白字确认删除按钮的实心底，不用柔和粉当底。
-4. **浅色标签**（“随包”“AI”“应用”）：`Theme.badge`（强调色 10–16% 透明）做底，`Theme.accent` 做字。
+4. **浅色标签**（“随包”“AI”“应用”）：`Theme.badge`（强调色 10–16% 透明）做底，`Theme.accent` 做字。绿色“官方”标签（插件 id 以 `winshun.` 开头，即 `officialPluginId`）用 `Tag { tone: "success" }`（`Tag.qml` 内取色，不加 `Theme` 令牌：`Theme.qml` 也编进 4 个官方插件）：`success` 浅色 8%、深色 14% 透明做底，`success` 做字。
 5. **状态色只用于文字和图标**：`success` / `caution` / `danger` 不作实心底。
 6. **灰字三级**：`text` 正文、`subtext` 说明、`faint` 提示与占位文字（Fluent 深色 `#8A8A8A`、浅色 `#7A7A7A`，卡片上 ≥ 3:1，不要再调淡）。选中的行、磁贴上也一样：`text`、`subtext` ≥ 4.5:1，`faint` ≥ 3:1。
 7. **边框与键帽**：
@@ -35,6 +35,7 @@ WCAG 2.1 目标：正文 ≥ 4.5，提示和大字 ≥ 3，实心形状与底色
 | 白字 / `dangerFill` `#C42B1C` | 5.7 | 5.7 |
 | 红字 `danger` / 卡片 | 7.0 | 5.5 |
 | 绿字 `success` / 卡片 | 7.0 | 5.3 |
+| 绿字 / 官方标签底（4 种风格最低） | 4.75 | 4.65 |
 | 黄字 `caution` / 卡片 | 10.7 | 5.1 |
 
 ## 验证方法

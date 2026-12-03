@@ -165,6 +165,7 @@ SettingsSection {
                             required property string feedback
                             required property string description
                             required property bool bundled
+                            required property bool official
                             required property string icon
                             required property bool pluginEnabled
                             required property bool usable
@@ -222,6 +223,7 @@ SettingsSection {
                                     feedback: slot.feedback
                                     description: slot.description
                                     bundled: slot.bundled
+                                    official: slot.official
                                     icon: slot.icon
                                     pluginEnabled: slot.pluginEnabled
                                     usable: slot.usable

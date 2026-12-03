@@ -118,6 +118,7 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
     case HiddenRole: return r.hidden;
     case InstallsRole: return r.installs;
     case InstallCountRole: return r.installCount;
+    case OfficialRole: return plugin::officialPluginId(r.id);
     }
     return {};
 }
@@ -131,7 +132,8 @@ QHash<int, QByteArray> PluginGalleryModel::roleNames() const
         {ProgressRole, "progress"}, {ProblemRole, "problem"}, {ShownRole, "shown"}, {StagedRole, "staged"},
         {MorePermissionsRole, "morePermissions"}, {HasReadmeRole, "hasReadme"}, {ReadmeBusyRole, "readmeBusy"}, {HasNotesRole, "hasNotes"},
         {InstalledRole, "installed"}, {PluginEnabledRole, "pluginEnabled"}, {SettingsWindowRole, "settingsWindow"},
-        {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}, {InstallsRole, "installs"}, {InstallCountRole, "installCount"}};
+        {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}, {InstallsRole, "installs"}, {InstallCountRole, "installCount"},
+        {OfficialRole, "official"}};
 }
 
 void PluginGalleryModel::setRows(std::vector<Row> rows)
@@ -183,6 +185,7 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
         differs(old.hidden != now.hidden, HiddenRole);
         differs(old.installs != now.installs, InstallsRole);
         differs(old.installCount != now.installCount, InstallCountRole);
+        differs(plugin::officialPluginId(old.id) != plugin::officialPluginId(now.id), OfficialRole);
         old = std::move(now);
         const QModelIndex at = index(static_cast<int>(i));
         if (!roles.isEmpty())

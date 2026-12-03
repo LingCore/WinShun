@@ -4717,6 +4717,10 @@
         <translation>Keywords (several: put spaces between). A shortcut, pressed anywhere, opens the search box with the keyword typed (Backspace while recording clears it)</translation>
     </message>
     <message>
+        <source>官方</source>
+        <translation>Official</translation>
+    </message>
+    <message>
         <source>设置</source>
         <translation>Settings</translation>
     </message>
@@ -5007,6 +5011,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>权限：</source>
         <translation>Permissions:</translation>
+    </message>
+    <message>
+        <source>官方</source>
+        <translation>Official</translation>
     </message>
     <message>
         <source>更新内容</source>
@@ -5330,6 +5338,10 @@ Installing first renames it to %2, left beside the plugin; no file is deleted.</
     <message>
         <source>（仅声明）</source>
         <translation> (declared only)</translation>
+    </message>
+    <message>
+        <source>官方</source>
+        <translation>Official</translation>
     </message>
     <message>
         <source>随包</source>

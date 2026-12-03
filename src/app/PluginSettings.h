@@ -125,6 +125,7 @@ public:
         ReportToneRole,
         ProgressRole,
         ReportActionsRole,
+        OfficialRole, // Win顺's own (plugin::officialPluginId): the green 官方 tag
     };
 
     using QAbstractListModel::QAbstractListModel;

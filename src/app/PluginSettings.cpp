@@ -146,6 +146,7 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case ReportToneRole: return c.reportTone;
     case ProgressRole: return c.progress;
     case ReportActionsRole: return c.reportActions;
+    case OfficialRole: return plugin::officialPluginId(c.id);
     }
     return {};
 }
@@ -158,7 +159,8 @@ QHash<int, QByteArray> PluginListModel::roleNames() const
         {PermissionsRole, "permissions"}, {SettingsRole, "settings"}, {HasReadmeRole, "hasReadme"}, {SettingsWindowRole, "settingsWindow"}, {HasDataRole, "hasData"},
         {AiExposeRole, "aiExpose"}, {AiEnabledRole, "aiEnabled"}, {AiNoteRole, "aiNote"}, {WebSearchRole, "webSearch"},
         {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
-        {ReportRole, "report"}, {ReportToneRole, "reportTone"}, {ProgressRole, "progress"}, {ReportActionsRole, "reportActions"}};
+        {ReportRole, "report"}, {ReportToneRole, "reportTone"}, {ProgressRole, "progress"}, {ReportActionsRole, "reportActions"},
+        {OfficialRole, "official"}};
 }
 
 bool PluginListModel::setCards(std::vector<Card> cards)
