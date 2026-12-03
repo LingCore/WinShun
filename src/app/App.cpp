@@ -6358,6 +6358,7 @@ void App::applyDialogs()
         m_dialogBar->setRecordHistory(m_settings.recordHistory);
         m_dialogBar->setFuzzyMode(m_settings.fuzzyMode);
         m_dialogBar->setExcludedFiles(m_settings.excludedTypes, m_settings.excludedFileNames);
+        m_dialogBar->setKinds(m_settings.namedFileTypes(), m_settings.folderKeyword, m_settings.quickFilters);
         m_dialogBar->setExcludedApps(m_settings.dialogBarExcludedApps);
         m_dialogBar->setPlace(m_settings.dialogBarPlace);
         m_dialogBar->setScope(m_settings.dialogBarFolderOnly, m_settings.dialogBarFolderFirst);

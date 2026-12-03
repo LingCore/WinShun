@@ -271,6 +271,64 @@ private slots:
         prependRecent(recent, u"F:\\BrandNew\\"_s, 3);
         QCOMPARE(recent, (QStringList {u"F:\\BrandNew"_s, u"C:\\"_s, u"e:\\work\\project"_s}));
     }
+
+    // GitHub #552: the bar reads the launcher's keywords.
+    void kindKeywordsAndQuickFilters()
+    {
+        const FileTypes types {
+            {u"文档"_s, {u"docx"_s, u"pdf"_s}, u"documents"_s, u"doc"_s, {}},
+            {u"图片"_s, {u"jpg"_s, u"png"_s}, u"pictures"_s, u"pic"_s, u"D:\\Photos"_s},
+            {u"全部文件"_s, {QString::fromLatin1(kEveryFileExtension)}, u"files"_s, u"file"_s, {}},
+        };
+        const QuickFilters filters {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s, {}},
+            {u"大文件"_s, u"size:>100mb"_s, u"big"_s, u"largest"_s}};
+
+        // Nothing named: the words as typed, nothing narrowed.
+        KindQuery plain = kindQuery(u"  报告 2026 "_s, types, u"folder", filters, false);
+        QCOMPARE(plain.words, u"报告 2026"_s);
+        QVERIFY(!plain.named() && plain.extensions.isEmpty() && plain.conditions.isEmpty());
+
+        // A kind named before or after the words; a drive is no keyword.
+        for (const QString& typed : {u":doc 报告"_s, u"报告 doc:"_s, u"报告 :DOC"_s}) {
+            const KindQuery doc = kindQuery(typed, types, u"folder", filters, false);
+            QCOMPARE(doc.words, u"报告"_s);
+            QCOMPARE(doc.scope, std::optional(Scope::Files));
+            QCOMPARE(doc.extensions, (QStringList {u"docx"_s, u"pdf"_s}));
+            QVERIFY(doc.typeFolders.isEmpty() && doc.named());
+        }
+        QVERIFY(!kindQuery(u"C: 报告"_s, types, u"folder", filters, false).named());
+
+        // The folders' keyword; alone, it lists (named) with no words left.
+        const KindQuery folders = kindQuery(u":folder"_s, types, u"folder", filters, false);
+        QCOMPARE(folders.scope, std::optional(Scope::Folders));
+        QVERIFY(folders.words.isEmpty() && folders.named());
+
+        // Kinds joined by a comma: their extensions together; one not bound to a folder: anywhere.
+        const KindQuery two = kindQuery(u":doc,pic 年度"_s, types, u"folder", filters, false);
+        QCOMPARE(two.extensions, (QStringList {u"docx"_s, u"pdf"_s, u"jpg"_s, u"png"_s}));
+        QVERIFY(two.typeFolders.isEmpty());
+        const KindQuery bound = kindQuery(u":pic 年度"_s, types, u"folder", filters, false);
+        QCOMPARE(bound.typeFolders, (QStringList {u"D:\\Photos"_s}));
+        const KindQuery every = kindQuery(u":file,doc 年度"_s, types, u"folder", filters, false);
+        QCOMPARE(every.extensions, (QStringList {QString::fromLatin1(kEveryFileExtension)}));
+
+        // Quick filters, any number, beside a kind; their queries every one to fit.
+        const KindQuery quick = kindQuery(u":nobin 报告 :doc big:"_s, types, u"folder", filters, false);
+        QCOMPARE(quick.words, u"报告"_s);
+        QCOMPARE(quick.conditions, (QStringList {u"!$RECYCLE.BIN\\"_s, u"size:>100mb"_s}));
+        QCOMPARE(quick.extensions, (QStringList {u"docx"_s, u"pdf"_s}));
+        const KindQuery alone = kindQuery(u":big"_s, types, u"folder", filters, false);
+        QVERIFY(alone.words.isEmpty() && alone.named() && !alone.scope);
+
+        // A folder picker: a kind of file is taken out of the words, nothing narrowed to files.
+        const KindQuery picker = kindQuery(u":doc 项目"_s, types, u"folder", filters, true);
+        QCOMPARE(picker.words, u"项目"_s);
+        QVERIFY(!picker.scope && picker.extensions.isEmpty());
+        QCOMPARE(kindQuery(u":folder 项目"_s, types, u"folder", filters, true).scope, std::optional(Scope::Folders));
+
+        // Unknown keywords stay words.
+        QCOMPARE(kindQuery(u":nothing 报告"_s, types, u"folder", filters, false).words, u":nothing 报告"_s);
+    }
 };
 
 QTEST_GUILESS_MAIN(DialogBarSuggestionsTest)

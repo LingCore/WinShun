@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Query.h"
 #include "SearchTypes.h"
 
 #include <QString>
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 
 namespace ws::dialogbar {
 
@@ -179,6 +181,57 @@ struct SearchScope {
     if (dialogFolder.isEmpty() || !(folderOnly || folderFirst))
         return {};
     return {dialogFolder, folderOnly};
+}
+
+// What is typed in the bar, read as the launcher reads it (GitHub #552): the
+// kind of file named by its keyword (":doc 报告", "报告 doc:", several joined
+// by a comma), the folders' keyword (":folder"), and the quick filters named
+// by theirs (":nobin"), each taken out of the words to search for. A folder
+// picker lists folders whatever is named: a kind of file there is only taken
+// out of the words.
+struct KindQuery {
+    QString words; // what is left to search for
+    std::optional<Scope> scope; // a kind named: Folders, or Files of `extensions`
+    QStringList extensions; // without the dot; kEveryFileExtension alone: any file
+    QStringList typeFolders; // where the kinds are bound to (FileType::folder); empty: anywhere
+    QStringList conditions; // the quick filters' queries, every one to fit
+    // Something named: a kind or a filter alone lists what it lets through.
+    [[nodiscard]] bool named() const noexcept { return scope.has_value() || !conditions.isEmpty(); }
+};
+
+[[nodiscard]] inline KindQuery kindQuery(const QString& text, const FileTypes& types, QStringView folderKeyword,
+    const QuickFilters& filters, bool foldersOnly)
+{
+    KindQuery out;
+    const QuickFilterQuery quick = splitQuickFilterQuery(text.trimmed(), filters);
+    for (const int i : quick.filters)
+        out.conditions.append(filters[i].query);
+    const FileTypeQuery kind = splitFileTypeQuery(quick.filters.isEmpty() ? text : quick.words, types, folderKeyword);
+    out.words = kind.words;
+    if (!kind.type)
+        return out;
+    if (*kind.type == -2) {
+        out.scope = Scope::Folders;
+        return out;
+    }
+    if (foldersOnly)
+        return out;
+    bool anywhere = false;
+    for (const int type : kind.types.isEmpty() ? QList<int> {*kind.type} : kind.types) {
+        out.extensions.append(types[type].extensions);
+        if (types[type].folder.isEmpty())
+            anywhere = true; // one kind not bound: the whole index (as the launcher's strip)
+        else
+            out.typeFolders.append(types[type].folder);
+    }
+    if (listsEveryFile(out.extensions))
+        out.extensions = {QString::fromLatin1(kEveryFileExtension)};
+    out.extensions.removeDuplicates();
+    if (anywhere)
+        out.typeFolders.clear();
+    out.typeFolders.removeDuplicates();
+    out.scope = Scope::Files;
+    return out;
 }
 
 // The rows a search found, as the bar lists them: the favorites first, then

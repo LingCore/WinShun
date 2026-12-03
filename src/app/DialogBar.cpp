@@ -986,10 +986,30 @@ void DialogBar::relist()
         search();
 }
 
+void DialogBar::setKinds(const FileTypes& types, const QString& folderKeyword, const QuickFilters& filters)
+{
+    if (types == m_fileTypes && folderKeyword == m_folderKeyword && filters == m_quickFilters)
+        return;
+    m_fileTypes = types;
+    m_folderKeyword = folderKeyword;
+    m_quickFilters = filters;
+    if (m_dialog && !m_query.trimmed().isEmpty())
+        relist(); // a keyword typed may mean something else now
+}
+
+dialogbar::KindQuery DialogBar::kinds() const
+{
+    return dialogbar::kindQuery(m_query, m_fileTypes, m_folderKeyword, m_quickFilters, foldersOnly());
+}
+
 void DialogBar::search()
 {
+    // Its keywords, as the launcher's box reads them (GitHub #552): ":doc
+    // 报告" files of that kind, ":folder" folders, a quick filter's narrows
+    // the rest; named alone, they list what they let through.
+    const dialogbar::KindQuery named = kinds();
     SearchEngine::Request request;
-    request.text = m_query;
+    request.text = named.words;
     // The whole PC as anywhere: the bar is mostly for going elsewhere (GitHub
     // #507). Chosen in the settings, where the dialog is first, then
     // everywhere else, as typing in a folder's window (当前文件夹优先), the
@@ -1001,15 +1021,19 @@ void DialogBar::search()
     request.ownBox = true;
     // A folder picker: folders alone (each its own best, not those of the
     // best matches of all); where to save: folders first.
-    request.scope = foldersOnly() ? Scope::Folders : Scope::Files;
+    request.scope = foldersOnly() || named.scope == Scope::Folders ? Scope::Folders : Scope::Files;
+    request.extensions = named.extensions;
+    request.typeFolders = named.typeFolders;
+    request.conditions = named.conditions;
+    request.browse = named.named();
     request.kindOrder = m_kind == filedialog::Kind::Save ? KindOrder::FoldersFirst : KindOrder::FilesFirst;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
     request.fuzzyMode = m_fuzzyMode;
     if (m_recordHistory && m_history) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        request.history = m_history->ranked(m_query, now);
-        request.historyAffinity = m_history->affinities(m_query, now);
+        request.history = m_history->ranked(named.words, now);
+        request.historyAffinity = m_history->affinities(named.words, now);
     }
     if (m_favorites) {
         request.favorites = m_favorites->items();
@@ -1046,7 +1070,7 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
     QStringList tags;
     for (const SearchResult& r : std::as_const(rows))
         tags.append(r.favorite ? favoriteTag(r.favoriteKeyword, r.favoriteGroup) : QString());
-    const ParsedQuery parsed = parseQuery(m_query);
+    const ParsedQuery parsed = parseQuery(kinds().words); // not its keywords: they name no part of a name
     setRows(std::move(rows), std::move(tags), parsed.highlights, false, parsed.fuzzyHighlights);
 }
 

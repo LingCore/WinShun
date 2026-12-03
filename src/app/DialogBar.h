@@ -196,6 +196,9 @@ public:
         m_excludedTypes = types;
         m_excludedFileNames = names;
     }
+    // The keywords read as the launcher reads them (GitHub #552): the kinds of
+    // file (":doc"), the folders' (":folder") and the quick filters' (":nobin").
+    void setKinds(const FileTypes& types, const QString& folderKeyword, const QuickFilters& filters);
     void setExcludedApps(const QStringList& apps); // program files ("notepad.exe") whose dialogs go without
     void setPlace(const QString& name); // Settings::dialogBarPlace: "auto", "below", "left", "right"
     // Settings::dialogBarFolderOnly, Settings::dialogBarFolderFirst.
@@ -359,6 +362,7 @@ private:
     void updateAsking();
     void relist(); // for the query: suggestions, a folder's contents or the search's results
     void search();
+    dialogbar::KindQuery kinds() const; // what is typed, its keywords read (setKinds)
     void browse(const pathtext::TypedPath& typed); // in the background
     void showSuggestions(bool refresh = false); // nothing typed; `refresh`: the list was already up
     bool suggesting() const { return dialogbar::shouldSuggest(m_suggestSources, m_suggestOnFocus, m_suggestionsAsked, m_quickView); }
@@ -402,6 +406,9 @@ private:
     FuzzyMode m_fuzzyMode = FuzzyMode::Fallback;
     QStringList m_excludedTypes;
     QStringList m_excludedFileNames;
+    FileTypes m_fileTypes; // setKinds
+    QString m_folderKeyword;
+    QuickFilters m_quickFilters;
     QStringList m_excludedApps;
     HWND m_hiddenUnder = nullptr; // HideHere
     std::vector<HWND> m_roomMade; // the dialogs makeRoom() is done with
