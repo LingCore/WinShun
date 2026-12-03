@@ -22,6 +22,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -1582,6 +1583,39 @@ private slots:
         history.flush();
         QVERIFY(history.ids().isEmpty());
         QVERIFY(QDir(folder).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
+    }
+
+    // A capture's folder is renamed into place once written; Windows refuses
+    // while another program has a file in it open (the virus scanner looking
+    // at the picture just written). The capture used to be dropped then.
+    void historyWaitsForAFileHeldInItsFolder()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = dir.filePath(u"capture-history"_s);
+        QVERIFY(QDir(folder).mkpath(u"3000.part"_s));
+        const QString held = QDir(folder).filePath(u"3000.part/held.bin"_s);
+        // As a scanner opens it: reading, sharing read and write, not delete.
+        const HANDLE handle = ::CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(held).utf16()), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        QVERIFY(handle != INVALID_HANDLE_VALUE);
+        HistoryShot shot;
+        shot.id = u"3000"_s;
+        QImage picture(40, 30, QImage::Format_RGB32);
+        picture.fill(qRgb(9, 8, 7));
+        shot.screens = {{QRect(0, 0, 40, 30), 1.0, picture}};
+        shot.screen = 0;
+        shot.selection = QRect(1, 1, 10, 10);
+        CaptureHistory history;
+        history.setFolder(folder);
+        history.add(std::move(shot));
+        QThread::msleep(300); // the folder cannot be renamed meanwhile
+        ::CloseHandle(handle);
+        history.flush();
+        QCOMPARE(history.ids(), QStringList({u"3000"_s}));
+        const std::optional<HistoryShot> read = CaptureHistory::read(folder, u"3000"_s);
+        QVERIFY(read);
+        QCOMPARE(read->screens[0].image.pixel(3, 3), qRgb(9, 8, 7));
     }
 
     void toolKeysAndDrawingGoToTheAnnotations()

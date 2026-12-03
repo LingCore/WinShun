@@ -16,7 +16,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <future>
+#include <thread>
 
 using namespace Qt::StringLiterals;
 
@@ -151,10 +153,29 @@ void CaptureHistory::write(const QString& folder, const HistoryShot& shot)
         meta.insert(u"spans"_s, true);
     QSaveFile file(into.filePath(u"meta.json"_s));
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(meta).toJson(QJsonDocument::Compact)) < 0
-        || !file.commit() || !dir.rename(part, shot.id)) {
-        qWarning().noquote() << "Capture history: cannot finish" << into.path();
+        || !file.commit()) {
+        qWarning().noquote() << "Capture history: cannot write" << file.fileName() << file.errorString();
         QDir(into).removeRecursively();
+        return;
     }
+    // Windows does not rename a folder while another program has a file in
+    // it open without sharing delete: the virus scanner reading the picture
+    // just written, for a moment. Tried again a while (this is the writing
+    // thread) before the capture is given up.
+    int waited = 0;
+    for (const int ms : {25, 50, 100, 200, 400, 800, 1600}) {
+        if (dir.rename(part, shot.id)) {
+            if (waited > 0)
+                qInfo().noquote() << u"Capture history: %1 put in place after %2 ms (a file in it was held open)"_s.arg(shot.id).arg(waited);
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        waited += ms;
+    }
+    if (dir.rename(part, shot.id))
+        return;
+    qWarning().noquote() << u"Capture history: cannot finish %1 (still held open after %2 ms)"_s.arg(into.path()).arg(waited);
+    QDir(into).removeRecursively();
 }
 
 void CaptureHistory::prune(const QString& folder, int limit, const QString& replaces)
