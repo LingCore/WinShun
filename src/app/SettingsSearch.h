@@ -48,9 +48,9 @@ public:
     void setCurrent(QObject* row);
 
     // How an option fits the query. `fields`: title, description, keywords,
-    // options, context, values (see settingsmatch::Fields). Null when
+    // options, context, values, inner (see settingsmatch::Fields). Null when
     // it does not; else {score, title, description} with the words found
-    // marked (StyledText), and the values a word is in.
+    // marked (StyledText), and the values and inner titles a word is in.
     Q_INVOKABLE QVariant match(int revision, const QVariantMap& fields) const;
 
     // A row is on show with `score`, or no longer (-1).

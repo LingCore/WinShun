@@ -21341,6 +21341,29 @@ private slots:
         QCOMPARE(value.values, QList<int> {1});
         QCOMPARE(score(u"node_mod"_s, Fields {}), -1);
 
+        // The titles of what a row holds (已安装的插件: a plugin's name, commands, settings) count
+        // nearly as its own: a plugin's setting titled API 密钥 comes before the backup option that
+        // has the words as a keyword, and is reported, for its card to unfold.
+        Fields plugins;
+        plugins.title = u"已安装的插件"_s;
+        plugins.keywords = {u"插件"_s, u"扩展"_s, u"plugin"_s};
+        plugins.inner = {u"翻译"_s, u"中英互译"_s, u"API 密钥"_s};
+        plugins.values = {u"fy"_s};
+        Fields backupKeys;
+        backupKeys.title = u"备份插件的密码和密钥"_s;
+        backupKeys.keywords = {u"备份密码"_s, u"加密"_s, u"API 密钥"_s, u"令牌"_s, u"key"_s};
+        backupKeys.description = u"插件里填的密码和 API 密钥默认不进备份"_s;
+        QVERIFY(score(u"API 密钥"_s, plugins) > score(u"API 密钥"_s, backupKeys));
+        QCOMPARE(match(parse(u"API 密钥"_s), plugins).inner, QList<int> {2});
+        QVERIFY(match(parse(u"API 密钥"_s), plugins).title.isEmpty()); // not the row's own title to mark
+        // ... but below the row's own title, found the same way.
+        Fields own;
+        own.title = u"API 密钥"_s;
+        QVERIFY(score(u"API 密钥"_s, own) > score(u"API 密钥"_s, plugins));
+        // Word for word, as the values: pinyin would find a plugin in almost anything.
+        QCOMPARE(score(u"zyhy"_s, Fields {.inner = {u"中英互译"_s}}), -1);
+        QVERIFY(score(u"互译"_s, Fields {.inner = {u"中英互译"_s}}) > 0);
+
         QCOMPARE(highlight(u"a<b>\n图片"_s, {{5, 2}}, u"#0067c0"_s),
             u"a&lt;b&gt;<br><font color=\"#0067c0\">图片</font>"_s);
         QCOMPARE(highlight(u"x"_s, {{3, 1}}, u"red"_s), u"x"_s); // past the end: ignored

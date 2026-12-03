@@ -68,6 +68,7 @@ QVariant SettingsSearch::match(int /*revision*/, const QVariantMap& fields) cons
     f.options = stringsOf(fields.value(u"options"_s));
     f.context = stringsOf(fields.value(u"context"_s));
     f.values = stringsOf(fields.value(u"values"_s));
+    f.inner = stringsOf(fields.value(u"inner"_s));
 
     const settingsmatch::Match found = settingsmatch::match(m_parsed, f);
     if (found.score < 0)
@@ -76,11 +77,15 @@ QVariant SettingsSearch::match(int /*revision*/, const QVariantMap& fields) cons
     QStringList values;
     for (const int i : found.values)
         values.append(f.values.value(i));
+    QStringList inner;
+    for (const int i : found.inner)
+        inner.append(f.inner.value(i));
     return QVariantMap {
         {u"score"_s, found.score},
         {u"title"_s, settingsmatch::highlight(f.title, found.title, color)},
         {u"description"_s, settingsmatch::highlight(f.description, found.description, color)},
         {u"values"_s, values},
+        {u"inner"_s, inner},
     };
 }
 

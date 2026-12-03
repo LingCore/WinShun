@@ -50,14 +50,17 @@ bool startsWord(QStringView text, qsizetype at)
 }
 
 enum How { Whole, Start, Word, Inside, Pinyin, Initials, HowCount };
-enum Field { Title, Keyword, Option, Context, Description, Value, FieldCount };
+enum Field { Title, Inner, Keyword, Option, Context, Description, Value, FieldCount };
 
-// A word found in the title outranks any other field; one spelled out in a
+// A word found in the title outranks any other field; in the title of
+// something the option holds (a plugin's setting) a little less, still
+// above a keyword found the same way. One spelled out in a
 // keyword outranks the title by pinyin initials. The page and section rank
 // below the option's own words, so that "剪贴板 图片" puts 记录图片 first.
 constexpr int kScore[FieldCount][HowCount] = {
     // Whole Start Word Inside Pinyin Initials
     {104, 100, 90, 80, 74, 68}, // Title
+    {100, 96, 86, 76, 0, 0}, // Inner: word for word only
     {88, 78, 72, 62, 58, 54}, // Keyword
     {57, 57, 55, 52, 48, 46}, // Option
     {42, 42, 40, 38, 35, 33}, // Context
@@ -241,6 +244,13 @@ Match match(const Query& query, const Fields& fields)
                         result.values.append(static_cast<int>(i));
                 }
             }
+            for (qsizetype i = 0; i < fields.inner.size(); ++i) {
+                if (const auto found = findWord(term, fields.inner[i])) {
+                    consider(found->score(Inner));
+                    if (!result.inner.contains(static_cast<int>(i)))
+                        result.inner.append(static_cast<int>(i));
+                }
+            }
         }
 
         if (best < 0)
@@ -252,6 +262,7 @@ Match match(const Query& query, const Fields& fields)
     merge(result.title);
     merge(result.description);
     std::sort(result.values.begin(), result.values.end());
+    std::sort(result.inner.begin(), result.inner.end());
     return result;
 }
 

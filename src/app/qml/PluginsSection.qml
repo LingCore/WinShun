@@ -112,6 +112,22 @@ SettingsSection {
         function onDataChanged() { pluginsSection.listRevision++ }
     }
 
+    // What the settings search finds the cards by (listRow): the titles they
+    // hold (`titles`, PluginSettings.searchTitles), or what the user filled in.
+    function cardTerms(titles: bool): list<string> {
+        listRevision // read again as the cards change
+        if (editor)
+            editor.webShortcuts // the editable sites are among them
+        const found = []
+        for (let i = 0; i < plugins.count; ++i) {
+            for (const term of titles ? plugins.searchTitles(i) : plugins.searchValues(i)) {
+                if (found.indexOf(term) < 0)
+                    found.push(term)
+            }
+        }
+        return found
+    }
+
     // The filter over the cards, from `filterFrom` plugins on: fewer are seen
     // at a glance. Matched as the 插件库's is (PluginSettings.fitsFilter).
     // Applied only while its box shows, so a list that shrank is not left
@@ -454,23 +470,13 @@ SettingsSection {
         title: qsTr("已安装的插件")
         tip: qsTr("插件给搜索框加关键字命令，结果混进列表。它们用你的普通权限（要跟随 Win顺 管理员权限的，权限里会写明）；启用前会先列出权限，由你决定是否开启。") + "\n\n" + qsTr("把插件文件夹或 .zip / .wsplugin 拖到这一页也能安装。")
         keywords: qsTr("插件;扩展;关键字;命令;安装;位置;路径;文件夹;plugin;extension;folder;path").split(";")
-        // What the cards hold, to be found by: the names, the commands and
-        // their keywords, the titles of the plugins' settings, 给 AI 用.
-        values: {
-            pluginsSection.listRevision // read again as the cards change
-            if (pluginsSection.editor)
-                pluginsSection.editor.webShortcuts // C++ search terms include the editable sites.
-            const found = []
-            const add = (value) => {
-                if (value && value.length > 0 && found.indexOf(value) < 0)
-                    found.push(value)
-            }
-            for (let i = 0; i < pluginsSection.plugins.count; ++i) {
-                for (const term of pluginsSection.plugins.searchTerms(i))
-                    add(term)
-            }
-            return found
-        }
+        // What the cards hold, to be found by: the titles there (the names, the
+        // commands, the plugins' settings, 给 AI 用) nearly as this row's own,
+        // so that a plugin's API 密钥 comes before an option that only has the
+        // words as a keyword; what the user filled in (the commands' keywords,
+        // the sites) as values.
+        inner: pluginsSection.cardTerms(true)
+        values: pluginsSection.cardTerms(false)
         description: pluginsSection.plugins.count > 0
                      ? (pluginsSection.filtering
                         ? qsTr("%1 个中的 %2 个").arg(pluginsSection.plugins.count).arg(pluginsSection.installedShown)

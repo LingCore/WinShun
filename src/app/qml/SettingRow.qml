@@ -25,6 +25,9 @@ Item {
     property bool shown: true
     property list<string> keywords // other words people look for it by
     property list<string> values // what the user filled in, so that it can be found by that too
+    // The titles of what it holds inside (已安装的插件: each plugin's name, commands, settings):
+    // found by them nearly as by its own title.
+    property list<string> inner
     // Rows that show only while this one is on: found while it is off, they
     // bring this one up instead.
     property list<Item> unlocks
@@ -72,7 +75,8 @@ Item {
                                      keywords: row.keywords,
                                      options: row.options,
                                      context: row.context,
-                                     values: row.values
+                                     values: row.values,
+                                     inner: row.inner
                                  })
                                : undefined
     readonly property bool found: !!hit
@@ -91,8 +95,8 @@ Item {
     // How it ranks while searching; -1: not on show.
     readonly property int score: !searching || !shown ? -1 : found ? hit.score : unlocked.length > 0 ? 1 : -1
 
-    // Whether `value` (one of `values`) has a word typed in it.
-    function valueFound(value: string): bool { return found && hit.values.indexOf(value) >= 0 }
+    // Whether `value` (one of `values` or `inner`) has a word typed in it.
+    function valueFound(value: string): bool { return found && (hit.values.indexOf(value) >= 0 || hit.inner.indexOf(value) >= 0) }
 
     // Where it stands among the rows: by section, then within its section.
     function orderKey(): int {

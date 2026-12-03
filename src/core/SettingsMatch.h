@@ -46,6 +46,9 @@ struct Fields {
     // initials fit almost anything.
     QString description;
     QStringList values; // what the user filled in ("node_modules", "KeePass.exe")
+    // The titles of what the option holds inside (已安装的插件: a plugin's name, its commands and
+    // settings): nearly as good as its own title, but word for word, as the values.
+    QStringList inner;
 };
 
 struct Span {
@@ -60,6 +63,7 @@ struct Match {
     QList<Span> title; // where the words are, in order, merged
     QList<Span> description;
     QList<int> values; // the values a word is in
+    QList<int> inner; // the inner titles a word is in
 };
 
 // Every word must be found in some field. Each word scores by its best

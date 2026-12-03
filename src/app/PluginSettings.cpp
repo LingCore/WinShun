@@ -975,28 +975,47 @@ bool PluginSettings::hasPlugin(const QString& id) const
     return m_list.card(id) != nullptr;
 }
 
-QStringList PluginSettings::searchTerms(int row) const
+QStringList PluginSettings::searchTitles(int row) const
 {
     const auto* card = m_list.card(m_list.data(m_list.index(row, 0), PluginListModel::IdRole).toString());
     if (!card)
         return {};
     QStringList terms {card->name};
-    for (const auto& value : card->keywords) {
-        const auto keyword = value.toMap();
-        terms << keyword.value(u"title"_s).toString() << keyword.value(u"keyword"_s).toString();
-    }
+    for (const auto& value : card->keywords)
+        terms << value.toMap().value(u"title"_s).toString();
     for (const auto& value : card->settings)
         terms << value.toMap().value(u"title"_s).toString();
     terms << card->otherTerms;
     if (card->aiExpose)
         terms << tr("给 AI 用");
-    if (card->webSearch && m_editor) {
+    if (card->webSearch && m_editor)
         terms << QCoreApplication::translate("SettingsWindow", "关键词")
               << QCoreApplication::translate("SettingsWindow", "网页搜索建议");
+    terms.removeAll(QString());
+    terms.removeDuplicates();
+    return terms;
+}
+
+QStringList PluginSettings::searchValues(int row) const
+{
+    const auto* card = m_list.card(m_list.data(m_list.index(row, 0), PluginListModel::IdRole).toString());
+    if (!card)
+        return {};
+    QStringList terms;
+    for (const auto& value : card->keywords)
+        terms << value.toMap().value(u"keyword"_s).toString();
+    if (card->webSearch && m_editor) {
         for (const auto& shortcut : m_editor->m_settings.webShortcuts)
             terms << shortcut.name << shortcut.keyword << displayWebUrl(shortcut.url);
     }
     terms.removeAll(QString());
+    terms.removeDuplicates();
+    return terms;
+}
+
+QStringList PluginSettings::searchTerms(int row) const
+{
+    QStringList terms = searchTitles(row) + searchValues(row);
     terms.removeDuplicates();
     return terms;
 }
