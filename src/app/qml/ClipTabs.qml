@@ -8,7 +8,9 @@ import WinShun
 // too. Naming a group (new or renamed) happens in a field at the end of the
 // row; Enter keeps the name, Esc drops it. An entry's note is typed in the
 // same field, the categories put away meanwhile: the row is the box and its
-// colours alone.
+// colours alone. A tab dragged across the row changes places (Clipboard::
+// moveTab), its chip following the pointer while a line says where it lands;
+// a built-in one hidden from its menu (hideTab, restoreTab).
 Item {
     id: tabs
 
@@ -38,6 +40,61 @@ Item {
     signal nameCommitted(string name)
     signal nameCancelled()
     signal menuRequested(int category, point globalPos)
+
+    // A tab dragged toward another place in the row (built-in or group's):
+    // its chip comes along under the pointer (ghost, over its dimmed place)
+    // and a line says where it will land; let go, it goes there. 全部 stays
+    // first (Clipboard::moveTab).
+    property bool dragging: false
+    property int dragFrom: -1
+    property int dropSlot: -1
+    property real dragX: -1 // the pointer, in this item's coordinates
+    function slotAt(x: real): int { // in the row's coordinates; never before 全部
+        let slot = 1
+        for (let i = 1; i < chips.count; ++i) {
+            const it = chips.itemAt(i)
+            if (!it || !it.visible)
+                continue
+            if (x >= it.x + it.width / 2)
+                slot = i + 1
+        }
+        return slot
+    }
+    function dragTo(area: Item, mouseX: real) {
+        const p = area.mapToItem(row, mouseX, 0)
+        // A tab dragged past an end turns the row under it.
+        if (p.x < flick.contentX + 16)
+            flick.contentX = Math.max(0, flick.contentX - 16)
+        else if (p.x > flick.contentX + flick.width - 16)
+            flick.contentX = Math.min(Math.max(0, flick.contentWidth - flick.width), flick.contentX + 16)
+        dragX = area.mapToItem(tabs, mouseX, 0).x
+        dropSlot = slotAt(p.x)
+    }
+    function endDrag() {
+        const from = dragFrom
+        const slot = dropSlot
+        dragging = false
+        dragFrom = -1
+        dropSlot = -1
+        dragX = -1
+        // The chip's own place, or right after it: where it already is.
+        if (from > 0 && slot >= 0 && slot !== from && slot !== from + 1)
+            Qt.callLater(() => clipboard.moveTab(from, slot > from ? slot - 1 : slot))
+    }
+    function dropX(contentX: real): real { // where the line goes, in the tabs' coordinates
+        const count = chips.count
+        if (dropSlot < 0 || count === 0)
+            return 0
+        let x = 0
+        if (dropSlot >= count) {
+            const last = chips.itemAt(count - 1)
+            x = last ? last.x + last.width + row.spacing / 2 : 0
+        } else {
+            const next = chips.itemAt(dropSlot)
+            x = next ? next.x - row.spacing / 2 : 0
+        }
+        return x - contentX - 1 // over the line's own middle (2 wide)
+    }
 
     function startNaming(text, withColors = false) {
         nameText = text
@@ -69,6 +126,7 @@ Item {
         contentHeight: height
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
+        interactive: !tabs.dragging
         clip: true
 
         Row {
@@ -87,58 +145,35 @@ Item {
             }
 
             Repeater {
+                id: chips
                 model: tabs.clipboard.categories
 
-                // A chip on the style's chipSurface (role "group"): 全部, the
-                // resting choice, is the neutral one (isAll).
+                // A chip on the style's chipSurface (role "group"); while
+                // it is dragged the chip in hand (ghost below) takes its
+                // place on screen, this one leaving the gap.
                 delegate: Item {
                     id: chip
 
                     required property int index
                     required property var modelData
+                    objectName: "clipTab" + index
                     readonly property bool active: index === tabs.clipboard.category
-                    // Where the words start: after the lamp's room where the part has one (tactile's 全部), else 12; a pinned group's pin is as far from the chip's left edge as from its top and bottom.
-                    readonly property real lead: surface.out("leadingInset", 0) > 0 ? surface.out("leadingInset", 0) : modelData.pinned ? Theme.snap((height - 14) / 2, tabs.dpr) : 12
 
                     visible: !tabs.noting
-                    width: Math.ceil(lead + content.implicitWidth) + 12
-                    height: tabs.metrics.chipHeight + 2
+                    width: card.width
+                    height: card.height
+                    opacity: tabs.dragging && tabs.dragFrom === chip.index ? 0 : 1
                     onActiveChanged: if (active) Qt.callLater(() => tabs.ensureVisible(chip))
 
-                    Hook {
-                        id: surface
-                        anchors.fill: parent
-                        part: Theme.chipSurface
-                        checked: chip.active
+                    ClipTabChip {
+                        id: card
+                        title: chip.modelData.title
+                        pinned: chip.modelData.pinned
+                        active: chip.active
+                        isAll: chip.index === 0
                         hovered: area.containsMouse
                         pressed: area.pressed
-                        isAll: chip.index === 0
-                        role: "group"
-                        dpr: tabs.dpr
-                    }
-
-                    Row {
-                        id: content
-                        x: chip.lead
-                        y: Theme.snap((chip.height - height) / 2 + surface.out("contentOffsetY", 0), tabs.dpr)
-                        spacing: 4
-
-                        Glyph {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: chip.modelData.pinned
-                            glyph: "" // Pin
-                            size: 14
-                            color: surface.out("iconColor", chip.active && chip.index !== 0 ? Theme.accentText : Theme.subtext)
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: chip.modelData.title
-                            textFormat: Text.PlainText
-                            color: surface.out("foreground", chip.active && chip.index !== 0 ? Theme.accentText
-                                                            : chip.active || area.containsMouse ? Theme.text : Theme.subtext)
-                            font.pixelSize: tabs.metrics.uiTab
-                            font.weight: surface.out("fontWeight", chip.active ? Theme.fontStrong : Font.Normal)
-                        }
+                        dragged: tabs.dragging
                     }
 
                     MouseArea {
@@ -147,7 +182,40 @@ Item {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
+                        // A tab dragged is moved, not the row scrolled (a wheel
+                        // still turns it; dragTo follows the pointer past an end).
+                        preventStealing: true
+                        property real pressX: 0
+                        property real pressY: 0
+                        property bool moved: false // it went to another place: let go, not a click
+                        onPressed: (mouse) => {
+                            moved = false
+                            if (mouse.button === Qt.LeftButton) {
+                                pressX = mouse.x
+                                pressY = mouse.y
+                                tabs.dragFrom = chip.index
+                            }
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (!pressed || tabs.dragFrom !== chip.index)
+                                return
+                            if (!tabs.dragging) {
+                                if (chip.index === 0
+                                        || Math.hypot(mouse.x - pressX, mouse.y - pressY) < Application.styleHints.startDragDistance)
+                                    return
+                                tabs.dragging = true
+                                moved = true
+                            }
+                            tabs.dragTo(area, mouse.x)
+                        }
+                        onReleased: if (tabs.dragging && tabs.dragFrom === chip.index) tabs.endDrag()
+                        onCanceled: if (tabs.dragFrom === chip.index) tabs.endDrag()
                         onClicked: (mouse) => {
+                            if (moved) { // let go: it moved, it did not choose
+                                moved = false
+                                return
+                            }
+                            tabs.dragFrom = -1
                             if (mouse.button === Qt.RightButton)
                                 tabs.menuRequested(chip.index, area.mapToGlobal(mouse.x, mouse.y))
                             else
@@ -317,6 +385,42 @@ Item {
                 }
             }
         }
+    }
+
+    Rectangle { // where a dragged tab lands, over the chip in hand
+        readonly property real lineWidth: Theme.snap(2, tabs.dpr)
+        visible: tabs.dragging && tabs.dropSlot >= 0
+        z: 5
+        x: Theme.snap(flick.x + tabs.dropX(flick.contentX), tabs.dpr)
+        y: Theme.snap((tabs.height - height) / 2, tabs.dpr)
+        width: lineWidth
+        height: tabs.height - 12
+        radius: lineWidth / 2
+        color: Theme.accent
+    }
+
+    ClipTabChip { // the tab in hand: follows the pointer along the row
+        id: ghost
+        readonly property var held: tabs.dragging && tabs.dragFrom >= 0 && tabs.dragFrom < tabs.clipboard.categories.length
+                                    ? tabs.clipboard.categories[tabs.dragFrom] : null
+        objectName: "clipTabGhost"
+        visible: held !== null
+        z: 4
+        x: Theme.snap(Math.max(0, Math.min(tabs.width - width, tabs.dragX - width / 2)), tabs.dpr)
+        y: Theme.snap((tabs.height - height) / 2, tabs.dpr)
+        title: held ? held.title : ""
+        pinned: held ? held.pinned : false
+        active: tabs.dragFrom === tabs.clipboard.category
+        isAll: tabs.dragFrom === 0
+        pressed: true
+    }
+
+    MouseArea { // the closed hand over the row while a tab is dragged
+        anchors.fill: parent
+        visible: tabs.dragging
+        z: 3
+        acceptedButtons: Qt.NoButton
+        cursorShape: Qt.ClosedHandCursor
     }
 
     // How the list is ordered: "固定" first (in its own order), or all newest

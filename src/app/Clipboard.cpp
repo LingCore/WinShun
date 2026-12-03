@@ -31,6 +31,9 @@
 #include <QImageReader>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QQuickWindow>
 #include <QScreen>
@@ -681,11 +684,61 @@ void Clipboard::setQuery(const QString& query)
 
 std::vector<Clipboard::Category> Clipboard::categoryList() const
 {
-    using Kind = ClipFilter::Category;
-    std::vector<Category> list {{Kind::All}, {Kind::Text}, {Kind::Links}, {Kind::Images}, {Kind::Files}};
-    for (const ClipGroup& group : m_store->groups())
-        list.push_back({Kind::Group, group.id});
+    // 全部 first (the resting choice the style draws as 全部), then the tabs
+    // in their own order (m_tabOrder), the built-in ones not put away, then
+    // what came since (a group) or was never put in an order.
+    std::vector<Category> list;
+    const auto add = [&list](const Category& category) {
+        for (const Category& had : list) {
+            if (tabKey(had) == tabKey(category))
+                return;
+        }
+        list.push_back(category);
+    };
+    add({ClipFilter::Category::All});
+    for (const QString& key : m_tabOrder) {
+        if (key == u"all"_s || m_tabHidden.contains(key))
+            continue;
+        if (const auto category = categoryForKey(key))
+            add(*category);
+    }
+    for (const QString& key : {u"text"_s, u"links"_s, u"images"_s, u"files"_s}) {
+        if (m_tabHidden.contains(key))
+            continue;
+        if (const auto category = categoryForKey(key))
+            add(*category);
+    }
+    // 固定 is a group in the store, a built-in tab in the row: put away like one.
+    for (const ClipGroup& group : m_store->groups()) {
+        if (group.id == ClipStore::kPinned && m_tabHidden.contains(u"pinned"_s))
+            continue;
+        add({ClipFilter::Category::Group, group.id});
+    }
     return list;
+}
+
+std::optional<Clipboard::Category> Clipboard::categoryForKey(const QString& key) const
+{
+    using Kind = ClipFilter::Category;
+    if (key == u"all"_s)
+        return Category {Kind::All};
+    if (key == u"text"_s)
+        return Category {Kind::Text};
+    if (key == u"links"_s)
+        return Category {Kind::Links};
+    if (key == u"images"_s)
+        return Category {Kind::Images};
+    if (key == u"files"_s)
+        return Category {Kind::Files};
+    if (key == u"pinned"_s)
+        return Category {Kind::Group, ClipStore::kPinned};
+    if (key.startsWith(u"group:"_s)) {
+        bool ok = false;
+        const qint64 id = key.mid(6).toLongLong(&ok);
+        if (ok && m_store->group(id))
+            return Category {Kind::Group, id};
+    }
+    return std::nullopt;
 }
 
 QString Clipboard::categoryTitle(const Category& c) const
@@ -734,6 +787,69 @@ int Clipboard::tabIndex(const QString& key) const
     return found == list.end() ? -1 : static_cast<int>(found - list.begin());
 }
 
+void Clipboard::saveTabs() const
+{
+    m_store->setValue(u"tabs"_s,
+        QString::fromUtf8(QJsonDocument(QJsonObject {
+            {u"order"_s, QJsonArray::fromStringList(m_tabOrder)},
+            {u"hidden"_s, QJsonArray::fromStringList(m_tabHidden)},
+        }).toJson(QJsonDocument::Compact)));
+}
+
+void Clipboard::hideTab(const QString& key)
+{
+    const std::optional<Category> category = key == u"all"_s ? std::nullopt : categoryForKey(key);
+    if (!category || m_tabHidden.contains(key))
+        return;
+    if (category->kind == ClipFilter::Category::Group && category->group != ClipStore::kPinned)
+        return; // a group goes by 删除分组, which takes its entries too
+    m_tabHidden.append(key);
+    saveTabs();
+    refresh(); // the tab shown, if it is this one, is 全部 now: the rows go too
+    emit categoriesChanged();
+}
+
+void Clipboard::restoreTab(const QString& key)
+{
+    if (!m_tabHidden.removeOne(key))
+        return;
+    saveTabs();
+    refresh(); // back where its order puts it; the tab shown stays the one it is
+    emit categoriesChanged();
+}
+
+bool Clipboard::categoryIsGroup() const
+{
+    const std::vector<Category> list = categoryList();
+    return list[static_cast<std::size_t>(std::clamp(m_category, 0, static_cast<int>(list.size()) - 1))].kind
+        == ClipFilter::Category::Group;
+}
+
+void Clipboard::moveTab(int from, int to)
+{
+    const std::vector<Category> list = categoryList();
+    if (from <= 0 || to <= 0 || from >= static_cast<int>(list.size()) || to >= static_cast<int>(list.size()) || from == to)
+        return; // 全部 stays first
+    const QString moved = tabKey(list[static_cast<std::size_t>(from)]);
+    const QString over = tabKey(list[static_cast<std::size_t>(to)]);
+    QStringList order = m_tabOrder;
+    for (const Category& c : list) {
+        if (!order.contains(tabKey(c)))
+            order.append(tabKey(c));
+    }
+    order.removeAll(moved);
+    int at = order.indexOf(over);
+    if (at < 0)
+        at = order.size();
+    if (from < to)
+        ++at; // past it, the way it went
+    order.insert(at, moved);
+    m_tabOrder = std::move(order);
+    saveTabs();
+    refresh(); // the tab shown stays the one it is
+    emit categoriesChanged();
+}
+
 QVariantList Clipboard::categories() const
 {
     QVariantList list;
@@ -769,7 +885,7 @@ void Clipboard::setCategory(int category)
     if (category == m_category)
         return;
     m_category = category;
-    m_categoryGroup = list[static_cast<std::size_t>(category)].group;
+    m_categoryKey = tabKey(list[static_cast<std::size_t>(category)]);
     emit categoryChanged();
     refresh();
     emit listChanged();
@@ -790,7 +906,7 @@ bool Clipboard::enterGroup(qint64 group)
     if (found == categories.end())
         return false;
     m_category = static_cast<int>(found - categories.begin());
-    m_categoryGroup = group;
+    m_categoryKey = tabKey(*found);
     m_query.clear();
     m_model.clearSelection();
     emit queryChanged();
@@ -802,17 +918,23 @@ bool Clipboard::enterGroup(qint64 group)
 
 void Clipboard::refresh()
 {
-    // A group tab stays on its group when groups before it come or go.
+    // The tab shown stays the one it is when tabs come and go (a group made
+    // or removed, another hidden, the row reordered): 全部 when it is gone.
     const std::vector<Category> list = categoryList();
-    if (m_categoryGroup != 0) {
-        const auto it = std::find_if(list.begin(), list.end(), [&](const Category& c) { return c.group == m_categoryGroup; });
-        const int index = it == list.end() ? 0 : static_cast<int>(it - list.begin());
-        if (it == list.end())
-            m_categoryGroup = 0;
-        if (index != m_category) {
-            m_category = index;
-            emit categoryChanged();
+    int index = -1;
+    for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+        if (tabKey(list[static_cast<std::size_t>(i)]) == m_categoryKey) {
+            index = i;
+            break;
         }
+    }
+    if (index < 0) {
+        m_categoryKey = u"all"_s;
+        index = 0;
+    }
+    if (index != m_category) {
+        m_category = index;
+        emit categoryChanged();
     }
     const Category& category = list[static_cast<std::size_t>(std::clamp(m_category, 0, static_cast<int>(list.size()) - 1))];
     const QString query = m_query.trimmed();
@@ -889,6 +1011,21 @@ void Clipboard::loadHistoryState()
     m_windowHeight = std::clamp(m_store->value(u"windowHeight"_s).toInt(), 0, 4320);
     m_pinnedFirst = m_store->value(u"order"_s) == u"pinnedFirst"_s;
     m_lastTab = m_store->value(kLastTab);
+    // The tabs' order and the built-in ones put away (moveTab, hideTab); what
+    // is missing at either end is added as the row builds (categoryList).
+    const QJsonObject tabs = QJsonDocument::fromJson(m_store->value(u"tabs"_s).toUtf8()).object();
+    m_tabOrder.clear();
+    for (const QJsonValue& key : tabs.value(u"order"_s).toArray()) {
+        const QString text = key.toString();
+        if (!text.isEmpty() && !m_tabOrder.contains(text))
+            m_tabOrder.append(text);
+    }
+    m_tabHidden.clear();
+    for (const QJsonValue& key : tabs.value(u"hidden"_s).toArray()) {
+        const QString text = key.toString();
+        if (text != u"all"_s && categoryForKey(text) && !m_tabHidden.contains(text))
+            m_tabHidden.append(text);
+    }
 }
 
 void Clipboard::resumeHistory()
@@ -1028,9 +1165,9 @@ void Clipboard::handleShown()
     const int open = std::max(0, tabIndex(m_openTab == u"last" ? m_lastTab : m_openTab));
     if (open != m_category) {
         m_category = open;
-        m_categoryGroup = categoryList()[static_cast<std::size_t>(open)].group;
         emit categoryChanged();
     }
+    m_categoryKey = tabKey(categoryList()[static_cast<std::size_t>(m_category)]);
     m_model.refreshTimes();
     refresh();
     // Its hotkey held (beginSteps, before this): on the first entry from
@@ -2127,12 +2264,12 @@ void Clipboard::clearSelection()
 
 int Clipboard::selectAll()
 {
-    return m_model.selectListed(m_categoryGroup != 0);
+    return m_model.selectListed(categoryIsGroup());
 }
 
 void Clipboard::removeListed()
 {
-    const std::vector<qint64> ids = m_model.listedIds(m_categoryGroup != 0);
+    const std::vector<qint64> ids = m_model.listedIds(categoryIsGroup());
     if (ids.empty())
         return;
     removeEntries(ids);
@@ -2436,7 +2573,7 @@ QVariantList Clipboard::menuItems(int row) const
     items.append(separator);
     items.append(entry(Remove, many ? tr("删除 %Ln 条", nullptr, n) : tr("删除"), u"Delete"_s, u""_s, true));
     // The whole list: in a group's tab that group, else what is in no group.
-    const bool inGroup = m_categoryGroup != 0;
+    const bool inGroup = categoryIsGroup();
     const auto all = static_cast<int>(m_model.listedIds(inGroup).size());
     if (all > 1) {
         QString text = inGroup ? tr("删除本组全部 %Ln 条", nullptr, all)
@@ -2461,15 +2598,30 @@ QVariantList Clipboard::categoryMenuItems(int category) const
     // Every tab: the one the window opens on (GitHub #404), checked while it is.
     QVariantMap openHere = entry(OpenHere, tr("打开时显示这里"), QString());
     openHere.insert(u"checked"_s, m_openTab == tabKey(tab));
-    if (tab.group <= ClipStore::kPinned)
-        return {openHere};
+    QVariantList items {openHere};
+    if (tab.kind != ClipFilter::Category::Group || tab.group == ClipStore::kPinned) {
+        // A built-in tab (固定 too) put away, and the ones put away before:
+        // back into the row where their order puts them.
+        QVariantList more;
+        if (tab.kind != ClipFilter::Category::All)
+            more.append(entry(HideTab, tr("隐藏“%1”").arg(categoryTitle(tab)), u""_s)); // Hide
+        const QStringList hidden = hiddenTabKeys();
+        for (int i = 0; i < hidden.size(); ++i) {
+            if (const auto away = categoryForKey(hidden[i]))
+                more.append(entry(ShowTab + i, tr("显示“%1”").arg(categoryTitle(*away)), u""_s)); // View
+        }
+        if (!more.isEmpty()) {
+            items.append(QVariantMap {{u"separator"_s, true}});
+            for (const QVariant& item : more)
+                items.append(item);
+        }
+        return items;
+    }
     const int size = m_store->groupSize(tab.group);
-    return {
-        openHere,
-        QVariantMap {{u"separator"_s, true}},
-        entry(RenameGroup, tr("重命名…"), u""_s),
-        entry(RemoveGroup, size > 0 ? tr("删除分组和里面的 %Ln 条", nullptr, size) : tr("删除分组"), u""_s),
-    };
+    items.append(QVariantMap {{u"separator"_s, true}});
+    items.append(entry(RenameGroup, tr("重命名…"), u""_s));
+    items.append(entry(RemoveGroup, size > 0 ? tr("删除分组和里面的 %Ln 条", nullptr, size) : tr("删除分组"), u""_s));
+    return items;
 }
 
 void Clipboard::trigger(int row, int action)
@@ -2607,11 +2759,23 @@ void Clipboard::trigger(int row, int action)
 
 void Clipboard::triggerCategory(int category, int action)
 {
+    // A hidden tab back into the row: ShowTab says which, by its place among
+    // the ones put away (categoryMenuItems).
+    if (action >= ShowTab) {
+        const QStringList hidden = hiddenTabKeys();
+        const int at = action - ShowTab;
+        if (at < hidden.size())
+            restoreTab(hidden[at]);
+        return;
+    }
     const std::vector<Category> list = categoryList();
     if (category < 0 || category >= static_cast<int>(list.size()))
         return;
-    const qint64 group = list[static_cast<std::size_t>(category)].group;
-    if (action == OpenHere) {
+    const Category& tab = list[static_cast<std::size_t>(category)];
+    const qint64 group = tab.group;
+    if (action == HideTab) {
+        hideTab(tabKey(tab));
+    } else if (action == OpenHere) {
         // Checked already: back to 全部, as it was before there was a choice.
         const QString key = tabKey(list[static_cast<std::size_t>(category)]);
         setOpenTab(m_openTab == key ? u"all"_s : key);

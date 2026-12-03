@@ -57,6 +57,7 @@
 ### 3.1 窗口、排序、预览与定位
 
 - **窗口与排序**：`ClipboardWindow.qml`（内嵌 `ClipboardPage.qml`）与启动器解耦共用云母主题。`pinnedFirst`（`state.order`，默认关）控固定置顶；分组内按 `clips.rank` 排，`ClipModel::setRows` 发 `rowsMoved`。非分组页 `Ctrl+A`/`RemoveAll`（`listedIds`）护固定与分组项，支持 `Ctrl+Z`。单击展预览（`state.preview`/`previewWidth`，优先占 `Placement::roomRight`）。
+- **页签行**：`ClipTabs.qml` 的页签（全部、文本/链接/图片/文件、固定与各分组）顺序和隐藏的内置页签存 `state.tabs`（JSON `{order, hidden}`）：`Clipboard::moveTab` 拖动换位（全部固定第一），`hideTab`/`restoreTab` 走页签右键菜单里按页签名写的“隐藏…”“显示…”（分组不隐藏，靠“删除分组”）。`categoryList()` 先按 `order`、未列出的按默认次序补齐；选中的页签按 key（`m_categoryKey`）跟踪，页签增删或换位后仍停在原页签，没了才回全部。拖动只在松手时提交一次 `moveTab`（Repeater 重建不打断按住的手势）；拖动中页签本体隐藏，由 `ClipTabChip` 的副本（`clipTabGhost`）跟手，并在落点画线。
 - **挂接与光标**：挂 Win顺 框用 `Placement::attach`（`boxside::above` → `Placement.above`、`clipboardBelow`、`DialogJump::setCompanions`），失焦排队复查隐藏。外部用 `Placement::attachNative`/`win::TextCaret`（`GetGUIThreadInfo` → `OBJID_CARET` → UIA `TextPattern2`），后两级 MTA 线程限 100 ms（UIA 300 ms，Chrome/Firefox 禁 UIA），失败退鼠标下 4 px。上方且开 `flipAbove` 按 `BottomToTop` 倒序贴光标。
 
 ### 3.2 无焦点路由（`KeyRouter`）与钉住
