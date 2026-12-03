@@ -28,10 +28,10 @@
   - 已安装的 0.63.0：出完图后进程 60 秒仍未结束，界面线程卡在 `QQuickPixmap::clear` → `QThread::wait`。
   - 本次构建：4.8 秒正常退出，0 条 QML 警告。两边出的图一致（只有时间戳不同）。
 - `tst_exitwatch`：按时完成不会被截断；超时后只截断一次；完成与超时同时发生时，两边只有一边生效（循环 200 次）。
-- `tst_foldermenu`（QML 里用真实外壳图标）通过；`tst_commandicons` 中不依赖外壳的 5 项通过。
+- `tst_foldermenu`（QML 里用真实外壳图标）通过。
+- `tst_commandicons` 全部 10 项通过。其中依赖外壳取图标的 3 项（`thumbnailsOfTypesWithAHandler`、`resolvesProgramsWithoutRunningThem`、`missingAndOfflineProgramsKeepAnIcon`）在缩略图缓存卡着时也会卡住，调用栈与上文相同；电脑重启、资源管理器恢复后补跑，通过。
 
 ## 没有覆盖的
 
-- `tst_commandicons` 中依赖外壳取图标的 3 项（`thumbnailsOfTypesWithAHandler`、`resolvesProgramsWithoutRunningThem`、`missingAndOfflineProgramsKeepAnIcon`），本机缩略图缓存卡着时会卡住；调用栈与上文相同，与本次改动无关。等资源管理器恢复后再跑。
 - 剪贴板独立显示进程的图标路径没有实跑（完整探针要弹出系统浮窗、注入按键）。改动只涉及线程归属和析构顺序，请求与应答流程不变。
 - `ExitWatch` 的 30 秒截断没有在真实程序里触发过：已知的卡住原因修好后，无法稳定制造退出卡死。
