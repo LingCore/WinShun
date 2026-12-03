@@ -31,6 +31,7 @@
 // After shlobj.h: exdisp.h needs what it brings in (docobj.h) under WIN32_LEAN_AND_MEAN.
 #include <exdisp.h>
 #include <tlhelp32.h>
+#include <uiautomation.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -322,6 +323,58 @@ QString parentProgram()
     return process.valid() && ::QueryFullProcessImageNameW(process.get(), 0, path, &size)
         ? QString::fromWCharArray(path, size) : QString();
 }
+
+// The Explorer tab that shows `folder`, in whichever window (the Explorer
+// tabs plugin may merge a window of the test's into another). Needs COM.
+HWND explorerTabShowing(const QString& folder)
+{
+    for (HWND frame = ::FindWindowExW(nullptr, nullptr, L"CabinetWClass", nullptr); frame;
+        frame = ::FindWindowExW(nullptr, frame, L"CabinetWClass", nullptr)) {
+        for (HWND tab = ::FindWindowExW(frame, nullptr, L"ShellTabWindowClass", nullptr); tab;
+            tab = ::FindWindowExW(frame, tab, L"ShellTabWindowClass", nullptr)) {
+            if (QDir::fromNativeSeparators(QString::fromStdWString(ws::filemanager::explorerFolder(tab)))
+                    .compare(folder, Qt::CaseInsensitive) == 0)
+                return tab;
+        }
+    }
+    return nullptr;
+}
+
+// The one item selected in an Explorer tab, as UI Automation sees it: its
+// name (with or without its extension, as Explorer shows names) and whether
+// it is scrolled out of sight. No name: none selected, or several.
+struct ExplorerSelection {
+    QString name;
+    bool outOfSight = true;
+};
+
+ExplorerSelection explorerSelection(HWND tab)
+{
+    Microsoft::WRL::ComPtr<IUIAutomation> automation;
+    Microsoft::WRL::ComPtr<IUIAutomationElement> root, list, item;
+    Microsoft::WRL::ComPtr<IUIAutomationCondition> isList;
+    Microsoft::WRL::ComPtr<IUIAutomationSelectionPattern> selection;
+    Microsoft::WRL::ComPtr<IUIAutomationElementArray> chosen;
+    VARIANT className {};
+    className.vt = VT_BSTR;
+    className.bstrVal = ::SysAllocString(L"UIItemsView");
+    const auto clear = qScopeGuard([&className] { ::VariantClear(&className); });
+    int count = 0;
+    BSTR name = nullptr;
+    BOOL offscreen = TRUE;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))
+        || FAILED(automation->ElementFromHandle(tab, &root)) || !root
+        || FAILED(automation->CreatePropertyCondition(UIA_ClassNamePropertyId, className, &isList))
+        || FAILED(root->FindFirst(TreeScope_Descendants, isList.Get(), &list)) || !list
+        || FAILED(list->GetCurrentPatternAs(UIA_SelectionPatternId, IID_PPV_ARGS(&selection))) || !selection
+        || FAILED(selection->GetCurrentSelection(&chosen)) || !chosen || FAILED(chosen->get_Length(&count))
+        || count != 1 || FAILED(chosen->GetElement(0, &item)) || !item || FAILED(item->get_CurrentName(&name))
+        || FAILED(item->get_CurrentIsOffscreen(&offscreen)))
+        return {};
+    const QString text = QString::fromWCharArray(name, static_cast<int>(::SysStringLen(name)));
+    ::SysFreeString(name);
+    return {text, offscreen != FALSE};
+}
 } // namespace
 
 class TestShellLaunch : public QObject {
@@ -350,6 +403,45 @@ class TestShellLaunch : public QObject {
             if (!QFile::exists(folder.filePath(dll)))
                 QVERIFY(QFile::copy(qtBin.filePath(dll), folder.filePath(dll)));
         }
+    }
+
+    // `folder` made with 400 empty files in it, far more than any window lists
+    // at once; their paths in name order. Empty when they could not be made.
+    static QStringList longFolder(const QString& folder)
+    {
+        if (!QDir().mkpath(folder))
+            return {};
+        QStringList files;
+        for (int i = 1; i <= 400; ++i) {
+            files.append(folder + u"/报告 %1.txt"_s.arg(i, 3, 10, u'0'));
+            if (!QFile(files.last()).open(QIODevice::WriteOnly))
+                return {};
+        }
+        return files;
+    }
+
+    // Explorer's own "close tab" (Ctrl+W); the window goes with its last tab.
+    static void closeExplorerTab(HWND tab)
+    {
+        DWORD_PTR result = 0;
+        if (::IsWindow(tab))
+            ::SendMessageTimeoutW(tab, WM_COMMAND, 0xA021, 1, SMTO_ABORTIFHUNG, 2000, &result);
+    }
+
+    // `path` is the one item selected in `tab`, in sight in its list: soon,
+    // and still after Explorer has had a moment to settle.
+    static void verifySelectedInSight(HWND tab, const QString& path)
+    {
+        const QString name = QFileInfo(path).completeBaseName(); // shown with or without its extension
+        const auto inSight = [&] {
+            const ExplorerSelection selected = explorerSelection(tab);
+            return selected.name.startsWith(name) && !selected.outOfSight;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(inSight(), 3000);
+        QTest::qWait(500);
+        const ExplorerSelection selected = explorerSelection(tab);
+        QVERIFY2(selected.name.startsWith(name) && !selected.outOfSight,
+            qPrintable(u"%1 selected, %2"_s.arg(selected.name, selected.outOfSight ? u"out of sight"_s : u"in sight"_s)));
     }
 
 private slots:
@@ -1603,6 +1695,79 @@ private slots:
         QCOMPARE(selected, 2);
         // Nothing shows the other folder's parent: Windows' own way is left to it.
         QVERIFY(!ws::filemanager::revealInExplorerTab(native(temporary.path()), {native(parent)}));
+    }
+
+    // Opt-in live checks, as the one above, of where "open file location"
+    // selects in a tab already open: the item comes into sight, far down a
+    // long folder too, not left for the user to scroll to.
+    // Typed in a folder's window, Ctrl+Enter on a file elsewhere (在原窗口定位,
+    // GitHub #182) takes that tab to the file's folder and selects it there.
+    void locateInTypingExplorerTab()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_EXPLORER_TABS_TEST") != 1)
+            QSKIP("Set WINSHUN_EXPLORER_TABS_TEST=1: opens a File Explorer window for a moment");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = temporary.filePath(u"起点"_s);
+        QVERIFY(QDir().mkpath(start));
+        const QStringList files = longFolder(temporary.filePath(u"定位测试"_s));
+        QVERIFY(!files.isEmpty());
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        QVERIFY(QProcess::startDetached(u"explorer.exe"_s, {QDir::toNativeSeparators(start)}));
+        HWND tab = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((tab = explorerTabShowing(start)) != nullptr, 10000);
+        const auto close = qScopeGuard([tab] { closeExplorerTab(tab); });
+
+        const QString last = QDir::toNativeSeparators(files.last());
+        QVERIFY(ws::filemanager::goToKeepingFocus(
+            tab, QDir::toNativeSeparators(QFileInfo(last).absolutePath()).toStdWString(), last.toStdWString()));
+        verifySelectedInSight(tab, last);
+    }
+
+    // The folder shown in a minimized window: selected while the window is
+    // down, the item must still be in sight once it is back.
+    void revealInMinimizedExplorerWindow()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_EXPLORER_TABS_TEST") != 1)
+            QSKIP("Set WINSHUN_EXPLORER_TABS_TEST=1: opens a File Explorer window for a moment");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString folder = temporary.filePath(u"定位测试"_s);
+        const QStringList files = longFolder(folder);
+        QVERIFY(!files.isEmpty());
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        QVERIFY(QProcess::startDetached(u"explorer.exe"_s, {QDir::toNativeSeparators(folder)}));
+        HWND tab = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((tab = explorerTabShowing(folder)) != nullptr, 10000);
+        const HWND frame = ::GetAncestor(tab, GA_ROOT);
+        const auto close = qScopeGuard([tab, frame] {
+            if (::IsIconic(frame))
+                ::ShowWindowAsync(frame, SW_RESTORE);
+            closeExplorerTab(tab);
+        });
+        // Only a window of the test's own is minimized (the Explorer tabs
+        // plugin may have put the folder into one of the user's).
+        if (::FindWindowExW(frame, tab, L"ShellTabWindowClass", nullptr)
+            || ::FindWindowExW(frame, nullptr, L"ShellTabWindowClass", nullptr) != tab)
+            QSKIP("The folder opened as a tab of a window with other tabs");
+        // The first file selected: the list at its top.
+        QTRY_VERIFY_WITH_TIMEOUT(ws::filemanager::revealInExplorerTab(native(folder), {native(files.first())}), 5000);
+        verifySelectedInSight(tab, files.first());
+
+        ::ShowWindow(frame, SW_MINIMIZE);
+        QTRY_VERIFY_WITH_TIMEOUT(::IsIconic(frame), 3000);
+        QVERIFY(ws::filemanager::revealInExplorerTab(native(folder), {native(files.last())}));
+        QTRY_VERIFY_WITH_TIMEOUT(!::IsIconic(frame), 3000);
+        verifySelectedInSight(tab, files.last());
     }
 
     // A program starts through Explorer, a console program not: one whose
