@@ -7,6 +7,7 @@
 #include "IniStore.h"
 #include "Integrity.h"
 #include "OneCommanderTabs.h"
+#include "RustyfilesQuery.h"
 #include "TessoaQuery.h"
 #include "PathText.h"
 #include "Shell.h"
@@ -467,6 +468,29 @@ QList<pathtext::ArkeWindow> arkeWindows(HWND window)
 {
     const std::optional<QByteArray> answer = askArke(window, pathtext::arkeStateRequest());
     return answer ? pathtext::arkeWindows(*answer) : QList<pathtext::ArkeWindow>();
+}
+
+std::mutex g_rustyfilesMutex;
+std::function<void()> g_rustyfilesOff; // setRustyfilesOff
+
+// What Rustyfiles' windows show (pathtext::rustyfilesWindows), asked of the
+// program of `window`, one of them; its switch found off is told.
+QList<pathtext::RustyfilesWindow> rustyfilesWindows(HWND window)
+{
+    DWORD pid = 0;
+    if (!::GetWindowThreadProcessId(window, &pid))
+        return {};
+    const rustyfiles::State state = rustyfiles::state(pid);
+    if (state.off || pathtext::rustyfilesOff(state.reply)) {
+        std::function<void()> told;
+        {
+            const std::lock_guard lock(g_rustyfilesMutex);
+            told = g_rustyfilesOff;
+        }
+        if (told)
+            told();
+    }
+    return pathtext::rustyfilesWindows(state.reply);
 }
 
 // `window` shows `folder`, in a new tab or in its active pane, with the
@@ -1384,6 +1408,13 @@ std::optional<Kind> kindOf(HWND window)
     if (::GetAncestor(window, GA_ROOT) == window && !::GetWindow(window, GW_OWNER)
         && win32::equalsIgnoreCase(baseName(programOf(window)), L"tessoa.exe"))
         return Kind::Tessoa;
+    // GPUI's windows: a main one is a normal window of its own (its menus and
+    // popups are tool windows; its Open and Save window belongs to the program
+    // that asked).
+    if (::wcscmp(name, L"Zed::Window") == 0 && !::GetWindow(window, GW_OWNER)
+        && (::GetWindowLongPtrW(window, GWL_EXSTYLE) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW)) == WS_EX_APPWINDOW
+        && win32::equalsIgnoreCase(baseName(programOf(window)), L"rustyfiles.exe"))
+        return Kind::Rustyfiles;
     return std::nullopt;
 }
 
@@ -1473,6 +1504,7 @@ std::vector<Folder> openFolders()
         std::vector<Folder> behind; // the others
         std::vector<std::pair<std::size_t, HWND>> oneCommander;
         std::optional<QList<pathtext::ArkeWindow>> arke; // asked at its first window
+        bool rustyfiles = false; // asked, at its first window
         int byAddress = 0; // Explorer windows the shell's list did not tell of
     } search {frames.hung ? std::vector<ExplorerTab>() : explorerTabs(&listing), opusTabs(), pulseShown(), {}, {}, {}, {}};
     // Top-level windows come front to back, and so do a window's children.
@@ -1548,6 +1580,13 @@ std::vector<Folder> openFolders()
                 for (const pathtext::ArkeWindow& window : std::as_const(*search.arke)) {
                     if (window.window != reinterpret_cast<quintptr>(hwnd))
                         continue;
+                    for (const pathtext::XYplorerTab& folder : window.folders)
+                        (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
+                }
+            } else if (kind == Kind::Rustyfiles && ::IsWindowVisible(hwnd) && !std::exchange(search.rustyfiles, true)) {
+                // Its answer has all its windows (the active one first) and
+                // no handles: all of them where the first one is.
+                for (const pathtext::RustyfilesWindow& window : rustyfilesWindows(hwnd)) {
                     for (const pathtext::XYplorerTab& folder : window.folders)
                         (folder.state == 1 ? search.onTop : search.behind).push_back({folder.path.toStdWString(), *kind});
                 }
@@ -1827,6 +1866,7 @@ std::wstring program(Kind kind)
     }
     case Kind::Explorer:
     case Kind::Tessoa: // read-only current-folder integration
+    case Kind::Rustyfiles: // likewise
         break;
     }
     return {};
@@ -1890,6 +1930,7 @@ bool openFolder(Kind kind, const std::wstring& folder)
     case Kind::Custom:
     case Kind::Explorer:
     case Kind::Tessoa:
+    case Kind::Rustyfiles:
         break;
     }
     return false;
@@ -2005,6 +2046,18 @@ std::wstring frontFolder(HWND window)
             }
         }
         return {};
+    case Kind::Rustyfiles: {
+        // Which window is which it does not say: the one with the keyboard
+        // (in front when its user asks), or its only one.
+        const QList<pathtext::RustyfilesWindow> windows = rustyfilesWindows(window);
+        if (windows.isEmpty() || !(windows.front().active || windows.size() == 1))
+            return {};
+        for (const pathtext::XYplorerTab& folder : windows.front().folders) {
+            if (folder.state == 1)
+                return folder.path.toStdWString();
+        }
+        return {};
+    }
     case Kind::Custom:
         break;
     }
@@ -2038,6 +2091,7 @@ bool goToInFront(Kind kind, const std::wstring& folder)
     case Kind::Explorer:
     case Kind::Custom:
     case Kind::Tessoa:
+    case Kind::Rustyfiles:
         break;
     }
     return false;
@@ -2374,6 +2428,12 @@ void setCustomCommands(const QString& open, const QString& reveal)
     const std::lock_guard lock(g_customMutex);
     g_customOpen = open;
     g_customReveal = reveal;
+}
+
+void setRustyfilesOff(std::function<void()> told)
+{
+    const std::lock_guard lock(g_rustyfilesMutex);
+    g_rustyfilesOff = std::move(told);
 }
 
 QString customProgram(const QString& commandLine)

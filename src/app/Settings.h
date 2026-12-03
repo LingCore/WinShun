@@ -111,6 +111,8 @@ struct Settings {
     // Told once that Tessoa's own Open and Save windows cannot be taken
     // anywhere (App::tessoaPickerFront), the bar being off to say so.
     bool tessoaPickerHinted = false;
+    // Told once how Rustyfiles' open folders can be read (App::rustyfilesStateOff, GitHub #549).
+    bool rustyfilesStateHinted = false;
     // The Win顺 version that last said its index service is older and can be
     // updated in one click (a portable copy, ServiceUpdate.h): once a version.
     QString serviceUpdateHinted;

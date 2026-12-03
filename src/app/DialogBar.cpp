@@ -75,6 +75,8 @@ QString managerName(filemanager::Kind kind)
         return u"Tessoa"_s;
     case filemanager::Kind::Arke:
         return u"Arke"_s;
+    case filemanager::Kind::Rustyfiles:
+        return u"Rustyfiles"_s;
     case filemanager::Kind::Custom: // cannot be asked: never among them
     case filemanager::Kind::Explorer:
         break;

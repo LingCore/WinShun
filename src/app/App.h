@@ -847,6 +847,8 @@ private:
     void adminTapFront(HWND window);
     void adminDialogFront(HWND dialog); // a file dialog of a program run as administrator came up (GitHub #216)
     void tessoaPickerFront(HWND dialog); // Tessoa's own Open or Save window came up (filedialog::isTessoaPicker)
+    void rustyfilesStateOff(); // Rustyfiles was asked, its state pipe off (filemanager::setRustyfilesOff)
+    bool m_rustyfilesOffLogged = false; // this run
     void adminTapCheck();
     QTimer m_adminTapDwell;
     HWND m_adminTapWindow = nullptr; // what came to the front last

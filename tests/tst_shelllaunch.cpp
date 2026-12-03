@@ -197,6 +197,67 @@ int tessoaFixture(const QString& ready, const QString& folderFile)
     return 0;
 }
 
+// Rustyfiles (GitHub #549) as WinShun sees it: a main window of GPUI's class
+// (a normal window of its own), a popup of the same class (a tool window),
+// and its state pipe as its crates/rf-win/src/statepipe.rs serves it, named
+// here as it names it: answers `stateFile`'s text to each of three clients,
+// then is gone (its switch turned off), the windows staying until closed.
+int rustyfilesFixture(const QString& ready, const QString& stateFile)
+{
+    WNDCLASSEXW wc {sizeof wc};
+    wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
+        if (msg == WM_DESTROY)
+            ::PostQuitMessage(0);
+        return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+    };
+    wc.hInstance = ::GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"Zed::Window";
+    if (!::RegisterClassExW(&wc))
+        return 1;
+    // Out of sight, shown (only a shown window counts), not activated.
+    const HWND window = ::CreateWindowExW(WS_EX_APPWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Rustyfiles fixture",
+        WS_OVERLAPPEDWINDOW, -32000, -32000, 100, 100, nullptr, nullptr, wc.hInstance, nullptr);
+    const HWND popup = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, wc.lpszClassName, L"",
+        WS_POPUP, -32000, -32000, 10, 10, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!window || !popup)
+        return 2;
+    ::ShowWindow(window, SW_SHOWNOACTIVATE);
+    ::ShowWindow(popup, SW_SHOWNOACTIVATE);
+    DWORD session = 0;
+    ::ProcessIdToSessionId(::GetCurrentProcessId(), &session);
+    const std::wstring name = L"\\\\.\\pipe\\rustyfiles-state-" + qEnvironmentVariable("USERNAME").toLower().toStdWString()
+        + L'-' + std::to_wstring(session);
+    ws::win32::UniqueHandle pipe(::CreateNamedPipeW(name.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 1 << 20, 0, 0, nullptr));
+    if (!pipe.valid())
+        return 3;
+    QFile signal(ready);
+    if (!signal.open(QIODevice::WriteOnly))
+        return 4;
+    signal.write(QJsonDocument(QJsonObject {{u"main"_s, static_cast<qint64>(reinterpret_cast<quintptr>(window))},
+                                   {u"popup"_s, static_cast<qint64>(reinterpret_cast<quintptr>(popup))}})
+            .toJson(QJsonDocument::Compact));
+    signal.close();
+    for (int i = 0; i < 3; ++i) {
+        if (!::ConnectNamedPipe(pipe.get(), nullptr) && ::GetLastError() != ERROR_PIPE_CONNECTED)
+            return 5;
+        QFile content(stateFile);
+        if (!content.open(QIODevice::ReadOnly))
+            return 6;
+        const QByteArray answer = content.readAll();
+        DWORD done = 0;
+        if (!::WriteFile(pipe.get(), answer.data(), static_cast<DWORD>(answer.size()), &done, nullptr))
+            return 7;
+        ::FlushFileBuffers(pipe.get());
+        ::DisconnectNamedPipe(pipe.get());
+    }
+    pipe.reset();
+    MSG msg {};
+    while (::GetMessageW(&msg, nullptr, 0, 0) > 0)
+        ::DispatchMessageW(&msg);
+    return 0;
+}
+
 int pickerProbe()
 {
     QTemporaryDir fixture;
@@ -789,6 +850,70 @@ private slots:
         QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
         state.close(); // Tessoa's next active tab is a virtual page.
         QVERIFY(ws::filemanager::frontFolder(window).empty());
+        QVERIFY(child.waitForFinished(5000));
+        QCOMPARE(child.exitCode(), 0);
+    }
+
+    // Rustyfiles (GitHub #549): its main window known, its popups not; what its
+    // state pipe tells taken for the window in front, Ctrl+G and the bar; the
+    // pipe turned off told (filemanager::setRustyfilesOff), and nothing read.
+    void rustyfilesStatePipe()
+    {
+        QTemporaryDir fixture;
+        QVERIFY(fixture.isValid());
+        const QString executable = fixture.filePath(u"rustyfiles.exe"_s);
+        stage(fixture, executable, false);
+        const QString ready = fixture.filePath(u"ready"_s);
+        const QString statePath = fixture.filePath(u"state.json"_s);
+        const QString front = QDir::toNativeSeparators(fixture.filePath(u"中文 空格"_s));
+        const QString behind = QDir::toNativeSeparators(fixture.filePath(u"behind"_s));
+        QVERIFY(QDir().mkpath(front) && QDir().mkpath(behind));
+        const auto writeState = [&](const QByteArray& text) {
+            QFile state(statePath);
+            return state.open(QIODevice::WriteOnly | QIODevice::Truncate) && state.write(text) == text.size();
+        };
+        const QJsonObject shown {{u"version"_s, 1},
+            {u"windows"_s, QJsonArray {QJsonObject {{u"active"_s, false}, {u"active_tab"_s, 1},
+                               {u"tabs"_s, QJsonArray {QJsonObject {{u"path"_s, behind}, {u"kind"_s, u"folder"_s}},
+                                               QJsonObject {{u"path"_s, front}, {u"kind"_s, u"folder"_s},
+                                                   {u"selection"_s, QJsonArray {front + u"\\a.txt"_s}}}}}}}}};
+        QVERIFY(writeState(QJsonDocument(shown).toJson(QJsonDocument::Compact)));
+        std::atomic<int> told {0};
+        ws::filemanager::setRustyfilesOff([&told] { ++told; });
+        const auto forget = qScopeGuard([] { ws::filemanager::setRustyfilesOff({}); });
+        QProcess child;
+        const auto stop = qScopeGuard([&] { if (child.state() != QProcess::NotRunning) { child.kill(); child.waitForFinished(); } });
+        child.start(executable, {u"--rustyfiles-fixture"_s, ready, statePath});
+        QVERIFY(child.waitForStarted());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(ready).size() > 0, 5000);
+        QFile handshake(ready);
+        QVERIFY(handshake.open(QIODevice::ReadOnly));
+        const QJsonObject handles = QJsonDocument::fromJson(handshake.readAll()).object();
+        const HWND window = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"main"_s).toInteger()));
+        const HWND popup = reinterpret_cast<HWND>(static_cast<quintptr>(handles.value(u"popup"_s).toInteger()));
+        QVERIFY(ws::filemanager::kindOf(window) == ws::filemanager::Kind::Rustyfiles);
+        QVERIFY(!ws::filemanager::kindOf(popup));
+
+        // Its only window, without the keyboard: still that one.
+        QCOMPARE(QString::fromStdWString(ws::filemanager::frontFolder(window)), front);
+        const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
+        const auto at = [&](const QString& path) {
+            return std::ranges::find_if(folders, [&](const ws::filemanager::Folder& f) {
+                return f.shownIn == ws::filemanager::Kind::Rustyfiles && QString::fromStdWString(f.path) == path;
+            });
+        };
+        QVERIFY(at(front) != folders.end());
+        QVERIFY(at(behind) != folders.end());
+        QVERIFY(at(front) < at(behind)); // the tab in front first
+        QCOMPARE(told.load(), 0);
+
+        // Its switch turned off again, then the pipe gone: nothing, and told so.
+        QVERIFY(writeState(R"({"version":1,"enabled":false})"));
+        QVERIFY(ws::filemanager::frontFolder(window).empty());
+        QCOMPARE(told.load(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT((ws::filemanager::frontFolder(window).empty() && told.load() >= 2), 5000);
+
+        ::PostMessageW(window, WM_CLOSE, 0, 0);
         QVERIFY(child.waitForFinished(5000));
         QCOMPARE(child.exitCode(), 0);
     }
@@ -1811,6 +1936,8 @@ int main(int argc, char** argv)
         return xyplorerFixture(args[2], args[3]);
     if (args.size() == 4 && args[1] == u"--tessoa-fixture")
         return tessoaFixture(args[2], args[3]);
+    if (args.size() == 4 && args[1] == u"--rustyfiles-fixture")
+        return rustyfilesFixture(args[2], args[3]);
     if (args.contains(u"--picker-probe"_s))
         return pickerProbe();
     if (args.size() >= 4 && args[1] == u"--run-silent") { // a silent custom command, then its answer

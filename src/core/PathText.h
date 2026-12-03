@@ -191,6 +191,24 @@ QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList
 // Arke's answer to that says it will ({"v":1,"ok":true}).
 bool arkeAccepted(const QByteArray& reply);
 
+// Rustyfiles (GitHub #549) tells what its windows show through a named pipe,
+// once its user turns that on (Settings › Advanced › "Let scripts read the
+// open folders"), in JSON (version 1: its crates/rf-app/src/state_api.rs).
+// Its windows, the active one first (the one with the keyboard, if any: the
+// answer has no window handles), each with its folders: the active tab's
+// pane with the focus (state 1), its other pane in dual pane (2), the other
+// tabs' panes (0), as XYplorerTab. Only folders ("kind": "folder"): Home, the
+// Recycle Bin, a search, a tag and the like are left out. Nothing when the
+// answer has no windows (the switch turned off again:
+// {"version":1,"enabled":false}) or is no JSON.
+struct RustyfilesWindow {
+    bool active = false;
+    QList<XYplorerTab> folders;
+};
+QList<RustyfilesWindow> rustyfilesWindows(const QByteArray& reply);
+// That answer says the switch is off (it was on earlier in that run).
+bool rustyfilesOff(const QByteArray& reply);
+
 // A command line of the user's own for a file manager Win顺 does not know
 // (Settings::fileManagerOpenCommand, fileManagerRevealCommand), to run for
 // `path`: the program, in quotes when its path has spaces, then its

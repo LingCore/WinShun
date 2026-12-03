@@ -452,8 +452,9 @@ QString xyplorerQuoted(const QString& text)
 namespace {
 
 // A path as Pulse keeps it, "\\?\F:\Work" or "\\?\UNC\nas\photos", as on a
-// drive or share; empty for a place of its own ("", "pulse:recycle").
-QString fromPulse(QString path)
+// drive or share; empty for a place of its own ("", "pulse:recycle"). Plain
+// paths ("F:\Work", Rustyfiles') stay as they are.
+QString withoutLongPrefix(QString path)
 {
     if (path.startsWith(u"\\\\?\\UNC\\"_s, Qt::CaseInsensitive))
         path = u"\\\\"_s + path.mid(8);
@@ -493,7 +494,7 @@ QList<PulseWindow> pulseWindows(const QByteArray& session)
                     order.append(p);
             }
             for (const int p : std::as_const(order)) {
-                QString path = fromPulse(panes[p].toObject().value(u"path").toString());
+                QString path = withoutLongPrefix(panes[p].toObject().value(u"path").toString());
                 if (t == active && p == focused && !path.isEmpty()) {
                     // As Pulse names a tab: the last name, "C:" for a drive.
                     const QStringView name = path.endsWith(u'\\') ? QStringView(path).chopped(1) : QStringView(path);
@@ -549,6 +550,47 @@ QList<ArkeWindow> arkeWindows(const QByteArray& reply)
         windows.append(std::move(window));
     }
     return windows;
+}
+
+QList<RustyfilesWindow> rustyfilesWindows(const QByteArray& reply)
+{
+    QList<RustyfilesWindow> windows;
+    const QJsonArray list = QJsonDocument::fromJson(reply).object().value(u"windows").toArray();
+    for (const QJsonValue& value : list) {
+        const QJsonObject object = value.toObject();
+        const QJsonArray tabs = object.value(u"tabs").toArray();
+        const qsizetype active = object.value(u"active_tab").toInteger(-1);
+        RustyfilesWindow window {object.value(u"active").toBool(), {}};
+        QList<XYplorerTab>& folders = window.folders;
+        QList<XYplorerTab> behind; // the other tabs'
+        for (qsizetype t = 0; t < tabs.size(); ++t) {
+            const QJsonObject tab = tabs[t].toObject();
+            const auto add = [&](QStringView pathKey, QStringView kindKey, int state) {
+                if (tab.value(kindKey).toString() != u"folder")
+                    return;
+                QString path = withoutLongPrefix(tab.value(pathKey).toString());
+                if (path.isEmpty())
+                    return;
+                if (t != active)
+                    behind.append({std::move(path), 0});
+                else
+                    folders.append({std::move(path), state});
+            };
+            add(u"path", u"kind", 1); // the pane with the focus
+            add(u"other_path", u"other_kind", 2); // the other one in dual pane
+        }
+        folders += behind;
+        if (window.active)
+            windows.prepend(std::move(window));
+        else
+            windows.append(std::move(window));
+    }
+    return windows;
+}
+
+bool rustyfilesOff(const QByteArray& reply)
+{
+    return QJsonDocument::fromJson(reply).object().value(u"enabled") == QJsonValue(false);
 }
 
 QByteArray arkeStateRequest()

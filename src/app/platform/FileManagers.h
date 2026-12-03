@@ -12,7 +12,7 @@
 #include <vector>
 
 // The file managers Win顺 works with: File Explorer, Total Commander,
-// Directory Opus, XYplorer, Pulse, OneCommander, Arke and Tessoa. They are asked which
+// Directory Opus, XYplorer, Pulse, OneCommander, Arke, Tessoa and Rustyfiles. They are asked which
 // folders their windows show (for Open and Save dialogs: Ctrl+G, the bar
 // beside them, going there by themselves), and told to open a folder or to
 // show where an item is (Settings::fileManager, through shell::open and shell::reveal).
@@ -35,6 +35,8 @@
 // Arke (GitHub #542) answers JSON requests by WM_COPYDATA, as XYplorer does,
 // to a window of ours: what all its windows show, and showing a folder in
 // one of them with items selected (its docs/integration.md, version 1).
+// Rustyfiles (GitHub #549) tells what all its windows show through a pipe its
+// user turns on (rustyfiles::state), with no window handles: read-only, as Tessoa.
 namespace ws::filemanager {
 
 enum class Kind {
@@ -47,6 +49,7 @@ enum class Kind {
     Custom,
     Tessoa, // current-folder queries only; no default-open setting
     Arke,
+    Rustyfiles, // asked only, through its state pipe; no default-open setting
 };
 
 // The names Settings::fileManager knows them by.
@@ -74,6 +77,11 @@ void setCustomCommands(const QString& open, const QString& reveal);
 // The program such a command line names, found as Windows finds it (on the
 // PATH when it has no folder); empty when there is none.
 QString customProgram(const QString& commandLine);
+
+// Called (on the thread that asked) each time a Rustyfiles window is asked
+// and its state pipe is off: what it shows cannot be read until its user
+// turns on its Settings › Advanced › "Let scripts read the open folders".
+void setRustyfilesOff(std::function<void()> told);
 
 // Which one's main window this is (a top-level window); nullopt for any other.
 std::optional<Kind> kindOf(HWND window);
@@ -174,7 +182,9 @@ bool goToInOpus(const std::wstring& folder);
 // The folder shown in front in `window`, one of theirs (kindOf): the tab on
 // top in File Explorer and Directory Opus, the panel with the focus in Total
 // Commander, the tab with the focus in XYplorer, the pane with the focus in
-// the tab on top in Pulse, OneCommander or Arke. Empty for a virtual location
+// the tab on top in Pulse, OneCommander, Arke or Rustyfiles (whose answer
+// names its window with the keyboard only: of several, another one has
+// nothing). Empty for a virtual location
 // (Home, This PC, an archive), or another program's window. Needs COM, asks the
 // programs: not on the GUI thread. For the folder menu's hotkey (GitHub #25).
 std::wstring frontFolder(HWND window);

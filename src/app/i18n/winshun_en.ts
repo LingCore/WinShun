@@ -13083,6 +13083,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Tessoa’s window can’t jump by itself</translation>
     </message>
     <message>
+        <source>读取 Rustyfiles 打开的文件夹</source>
+        <translation>Reading the folders open in Rustyfiles</translation>
+    </message>
+    <message>
+        <source>在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。</source>
+        <translation>Turn on “Let scripts read the open folders” in Rustyfiles (Settings › Advanced), and Ctrl+G and the dialog suggestions can use the folders open in it.</translation>
+    </message>
+    <message>
         <source>正在加载索引…</source>
         <translation>Loading the index…</translation>
     </message>

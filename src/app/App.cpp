@@ -585,6 +585,9 @@ bool App::start(const StartOptions& options)
     const bool clipboardIsNew = !firstRun && !Settings::hasClipboardSettings();
     m_settings.load();
     filemanager::setProgramMemory(statePath()); // a portable file manager seen running is known when closed too
+    filemanager::setRustyfilesOff([app = QPointer(this)] { // on the file-manager workers
+        QMetaObject::invokeMethod(qApp, [app] { if (app) app->rustyfilesStateOff(); }, Qt::QueuedConnection);
+    });
     uifont::apply(m_settings.uiFont); // before QML text items take their default font
     applyAutostartLevel(); // may set the mode (an old elevated task): before the index is made
     applyAppearance(); // before any window: the first frame is already in the chosen theme and language
@@ -9001,6 +9004,29 @@ void App::tessoaPickerFront(HWND dialog)
                   .arg(program);
         m_messages->showNotification(tr("Tessoa 的窗口不能自动跳转"), text);
     });
+}
+
+// A Rustyfiles window was asked what it shows (for Ctrl+G, the bar's
+// suggestions, the folder menu) and its state pipe is off (GitHub #549): its
+// folders are left out. In the log and the journal once a run; told once ever
+// in a notification, if the tray icon is there to show it (else asked again
+// with the next one).
+void App::rustyfilesStateOff()
+{
+    if (!std::exchange(m_rustyfilesOffLogged, true)) {
+        diagnostics::record(u"rustyfiles-state-off"_s);
+        qInfo().noquote() << u"Rustyfiles: what its windows show cannot be read while its Settings > Advanced > "
+                             u"\"Let scripts read the open folders\" is off"_s;
+    }
+    if (m_settings.rustyfilesStateHinted || !m_messages || !m_messages->trayVisible())
+        return;
+    m_settings.rustyfilesStateHinted = true;
+    m_settings.save();
+    if (m_settingsEditor)
+        m_settingsEditor->setSettings(m_settings); // its copy must not forget it with its next change
+    m_backup->soon();
+    m_messages->showNotification(tr("读取 Rustyfiles 打开的文件夹"),
+        tr("在 Rustyfiles 的“设置 › 高级”里打开“Let scripts read the open folders”，Ctrl+G 和对话框的建议就能用上它打开的文件夹。"));
 }
 
 void App::logLauncherLostFront(HWND front)

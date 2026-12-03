@@ -1945,6 +1945,55 @@ private slots:
         QVERIFY(pulseWindows(R"({"version":8})").isEmpty());
     }
 
+    // Rustyfiles' state pipe (GitHub #549), as its crates/rf-app/src/state_api.rs makes the answer.
+    void rustyfilesState()
+    {
+        using pathtext::rustyfilesWindows;
+        // Two windows, the second with the keyboard: it comes first.
+        const QByteArray reply = R"({"version":1,"windows":[
+            {"active":false,"active_tab":0,"tabs":[
+                {"path":"C:\\Users\\me","kind":"folder","selection":["C:\\Users\\me\\a.txt"]}]},
+            {"active":true,"active_tab":1,"future":7,"tabs":[
+                {"path":"D:\\Behind","kind":"folder","selection":[]},
+                {"path":"D:\\Work\\文档\\","kind":"folder","selection":[],
+                    "other_path":"\\\\?\\UNC\\nas\\share","other_kind":"folder","other_selection":[]},
+                {"path":null,"kind":"home","selection":[]},
+                {"path":"D:\\Work","kind":"search","selection":[]},
+                {"path":"E:\\Old","kind":"folder","selection":[],"other_path":null,"other_kind":"recycle_bin"}]}]})";
+        const QList<pathtext::RustyfilesWindow> windows = rustyfilesWindows(reply);
+        QCOMPARE(windows.size(), 2);
+        QVERIFY(windows[0].active);
+        QCOMPARE(windows[0].folders.size(), 4);
+        QCOMPARE(windows[0].folders[0].path, u"D:\\Work\\文档"_s);
+        QCOMPARE(windows[0].folders[0].state, 1);
+        QCOMPARE(windows[0].folders[1].path, u"\\\\nas\\share"_s);
+        QCOMPARE(windows[0].folders[1].state, 2);
+        QCOMPARE(windows[0].folders[2].path, u"D:\\Behind"_s);
+        QCOMPARE(windows[0].folders[2].state, 0);
+        QCOMPARE(windows[0].folders[3].path, u"E:\\Old"_s); // a search's folder is no folder shown
+        QCOMPARE(windows[0].folders[3].state, 0);
+        QVERIFY(!windows[1].active);
+        QCOMPARE(windows[1].folders.size(), 1);
+        QCOMPARE(windows[1].folders[0].path, u"C:\\Users\\me"_s);
+        QCOMPARE(windows[1].folders[0].state, 1);
+        // The active tab shows no folder: nothing in front.
+        const QList<pathtext::RustyfilesWindow> home
+            = rustyfilesWindows(R"({"version":1,"windows":[{"active":true,"active_tab":0,"tabs":[
+                {"path":null,"kind":"home","selection":[]},{"path":"C:","kind":"folder","selection":[]}]}]})");
+        QCOMPARE(home.size(), 1);
+        QCOMPARE(home[0].folders.size(), 1);
+        QCOMPARE(home[0].folders[0].path, u"C:\\"_s);
+        QCOMPARE(home[0].folders[0].state, 0);
+        // The switch turned off again, an error, nothing.
+        QVERIFY(rustyfilesWindows(R"({"version":1,"enabled":false})").isEmpty());
+        QVERIFY(pathtext::rustyfilesOff(R"({"version":1,"enabled":false})"));
+        QVERIFY(!pathtext::rustyfilesOff(reply));
+        QVERIFY(rustyfilesWindows(R"({"version":1,"error":"rustyfiles did not answer"})").isEmpty());
+        QVERIFY(!pathtext::rustyfilesOff(R"({"version":1,"error":"rustyfiles did not answer"})"));
+        QVERIFY(rustyfilesWindows("not json").isEmpty());
+        QVERIFY(rustyfilesWindows({}).isEmpty());
+    }
+
     // Arke's answer to "state" (GitHub #542), as its docs/integration.md gives it.
     void arkeState()
     {
