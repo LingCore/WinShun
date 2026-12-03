@@ -12,7 +12,7 @@ QtObject {
     readonly property string title: qsTr("拾穗计划")
 
     readonly property string authorName: "LingCore" // the avatar is resources/gleaning/avatar.png
-    readonly property string authorMotto: qsTr("为人民服务")
+    readonly property string authorMotto: qsTr("努力，奋斗")
     // The author's homepage; when set, the author row gets a 作者主页 button.
     readonly property string authorUrl: ""
     // The official feedback form for this program.

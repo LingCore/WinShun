@@ -3596,8 +3596,8 @@
         <translation>Gleaning</translation>
     </message>
     <message>
-        <source>为人民服务</source>
-        <translation>Serve the People</translation>
+        <source>努力，奋斗</source>
+        <translation>Work hard, keep striving</translation>
     </message>
     <message>
         <source>果核剥壳</source>
