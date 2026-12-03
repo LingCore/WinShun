@@ -463,9 +463,13 @@ HWND closeShellFlyout(HWND foreground)
     esc[0].ki.wVk = esc[1].ki.wVk = VK_ESCAPE;
     esc[1].ki.dwFlags = KEYEVENTF_KEYUP;
     esc[0].ki.dwExtraInfo = esc[1].ki.dwExtraInfo = kOwnInput; // TypeToSearch lets it through to the Start menu
-    ::SendInput(2, esc, sizeof esc[0]);
-    for (int waited = 0; waited < 500 && ::GetForegroundWindow() == foreground; waited += 10)
-        ::Sleep(10); // closing takes some 150 ms
+    // More than once: with words in Start's search box, Esc clears them and
+    // the menu stays open (measured on 24H2); the next one closes it.
+    for (int press = 0; press < 3 && ::GetForegroundWindow() == foreground; ++press) {
+        ::SendInput(2, esc, sizeof esc[0]);
+        for (int waited = 0; waited < 500 && ::GetForegroundWindow() == foreground; waited += 10)
+            ::Sleep(10); // closing takes some 150 ms
+    }
     return ::GetForegroundWindow();
 }
 
