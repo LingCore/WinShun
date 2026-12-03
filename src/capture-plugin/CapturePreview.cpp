@@ -952,6 +952,181 @@ int runOcr(const QStringList& args)
 
 // Paced input in a visible production overlay. Unlike the snapshot preview,
 // this lets the normal event loop and D3D11 presentation run between samples.
+// The event loop run for `ms`.
+void restFor(int ms)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    loop.exec();
+}
+
+// This process's CPU time so far and its memory.
+struct Usage {
+    double cpuMs = 0;
+    qint64 privateBytes = 0;
+    qint64 workingBytes = 0;
+    bool valid = false;
+};
+
+Usage processUsage()
+{
+    Usage u;
+    FILETIME created {}, exited {}, kernel {}, user {};
+    PROCESS_MEMORY_COUNTERS_EX memory {};
+    memory.cb = sizeof(memory);
+    u.valid = ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user)
+        && ::K32GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
+    const auto ticks = [](FILETIME value) { return (quint64(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
+    u.cpuMs = (ticks(kernel) + ticks(user)) / 10000.0;
+    u.privateBytes = qint64(memory.PrivateUsage);
+    u.workingBytes = qint64(memory.WorkingSetSize);
+    return u;
+}
+
+// p in [0, 1] of sorted values; 0 for none.
+double quantileOf(const QList<double>& sorted, double p)
+{
+    return sorted.isEmpty() ? 0.0 : sorted[qsizetype(p * double(sorted.size() - 1))];
+}
+
+// Curved arrows on the real overlay (#arrows): sixteen of them, every other one
+// hollow, then the mouse over them (each move hit-tests them all) and one more
+// large hollow curved arrow dragged out. CPU, frame times and how long each
+// move took, to performance.json.
+int runArrowPerformance(QQuickWindow* window, capture::CaptureSession& session, const QDir& out,
+    const std::function<void(QEvent::Type, QPointF, Qt::MouseButton, Qt::MouseButtons)>& send)
+{
+    using namespace capture;
+    auto* model = session.annotation();
+    int arrowTool = -1;
+    for (qsizetype i = 0; i < annot::tools().size(); ++i) {
+        if (annot::tools()[i].kind == annot::Kind::Arrow)
+            arrowTool = int(i);
+    }
+    if (arrowTool < 0) {
+        say(u"FAIL: no arrow tool"_s);
+        return finish(window, false);
+    }
+    // Choose the tool afresh before a style: the last drawn arrow is not changed.
+    const auto styleTool = [&](bool hollow) {
+        model->setTool(-1);
+        model->setTool(arrowTool);
+        model->setPanel({{u"lineMode"_s, u"bezier"_s}, {u"width"_s, 6}, {u"hollowArrow"_s, hollow}});
+    };
+    const auto drag = [&](QPointF from, QPointF to) {
+        send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+        for (int i = 1; i <= 20; ++i)
+            send(QEvent::MouseMove, from + (to - from) * (i / 20.0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+    };
+    for (int i = 0; i < 16; ++i) {
+        styleTool(i % 2 == 1);
+        drag(QPointF(180 + (i % 4) * 12, 150 + i * 20), QPointF(890 - (i % 3) * 25, 480 - i * 19));
+    }
+    int drawn = 0;
+    int hollow = 0;
+    for (const annot::Item& item : model->document().items) {
+        if (item.kind == annot::Kind::Arrow && item.style.lineMode == annot::LineMode::Bezier) {
+            ++drawn;
+            hollow += item.style.hollowArrow;
+        }
+    }
+    styleTool(true);
+    settle(window);
+    restFor(700);
+    std::mutex frameMutex;
+    QList<qint64> frames;
+    bool recording = false;
+    QElapsedTimer clock;
+    clock.start();
+    const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [&] {
+        const qint64 now = clock.nsecsElapsed();
+        const std::lock_guard guard(frameMutex);
+        if (recording)
+            frames.append(now);
+    }, Qt::DirectConnection);
+    // A phase: the pointer along `path` (seconds -> position) at up to 500 Hz for `seconds`.
+    struct Phase {
+        double cpuPercent = 0;
+        int moves = 0;
+        QList<double> moveMs; // sorted
+        QList<double> frameMs; // sorted
+    };
+    const auto run = [&](double seconds, Qt::MouseButtons buttons, const std::function<QPointF(double)>& path) {
+        Phase phase;
+        {
+            const std::lock_guard guard(frameMutex);
+            frames.clear();
+            recording = true;
+        }
+        const Usage before = processUsage();
+        QElapsedTimer phaseClock;
+        phaseClock.start();
+        QEventLoop loop;
+        QTimer input;
+        input.setTimerType(Qt::PreciseTimer);
+        input.setInterval(2);
+        QObject::connect(&input, &QTimer::timeout, &loop, [&] {
+            const double t = phaseClock.nsecsElapsed() / 1e9;
+            if (t >= seconds) {
+                loop.quit();
+                return;
+            }
+            QElapsedTimer one;
+            one.start();
+            send(QEvent::MouseMove, path(t), Qt::NoButton, buttons);
+            phase.moveMs.append(one.nsecsElapsed() / 1e6);
+            ++phase.moves;
+        });
+        input.start();
+        loop.exec();
+        input.stop();
+        const double elapsed = phaseClock.nsecsElapsed() / 1e6;
+        phase.cpuPercent = (processUsage().cpuMs - before.cpuMs) / elapsed * 100;
+        {
+            const std::lock_guard guard(frameMutex);
+            recording = false;
+            for (qsizetype i = 1; i < frames.size(); ++i)
+                phase.frameMs.append((frames[i] - frames[i - 1]) / 1e6);
+        }
+        std::sort(phase.moveMs.begin(), phase.moveMs.end());
+        std::sort(phase.frameMs.begin(), phase.frameMs.end());
+        return phase;
+    };
+    const Phase hover = run(4.0, Qt::NoButton, [](double t) {
+        return QPointF(540 + 330 * std::sin(t * std::numbers::pi / 2), 315 + 150 * std::sin(t * std::numbers::pi * 0.7));
+    });
+    const QPointF from(200, 470);
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    const Phase dragged = run(8.0, Qt::LeftButton, [](double t) {
+        return QPointF(560 + 320 * std::sin(t * std::numbers::pi / 4), 300 + 150 * std::sin(t * std::numbers::pi / 2));
+    });
+    send(QEvent::MouseButtonRelease, QPointF(560, 300), Qt::LeftButton, Qt::NoButton);
+    QObject::disconnect(connection);
+    const Usage after = processUsage();
+    const auto stats = [](const Phase& p) {
+        return QJsonObject {{u"cpuOneCorePercent"_s, p.cpuPercent}, {u"moves"_s, p.moves},
+            {u"moveP50Ms"_s, quantileOf(p.moveMs, 0.5)}, {u"moveP95Ms"_s, quantileOf(p.moveMs, 0.95)},
+            {u"moveMaxMs"_s, quantileOf(p.moveMs, 1)}, {u"frames"_s, p.frameMs.size() + 1},
+            {u"frameP50Ms"_s, quantileOf(p.frameMs, 0.5)}, {u"frameP95Ms"_s, quantileOf(p.frameMs, 0.95)},
+            {u"frameMaxMs"_s, quantileOf(p.frameMs, 1)}};
+    };
+    const QJsonObject result {{u"curvedArrows"_s, drawn}, {u"hollow"_s, hollow}, {u"dpr"_s, window->devicePixelRatio()},
+        {u"refreshHz"_s, window->screen()->refreshRate()}, {u"hover"_s, stats(hover)}, {u"drag"_s, stats(dragged)},
+        {u"privateMiB"_s, after.privateBytes / 1048576.0}, {u"compositorCacheMiB"_s, model->compositor().cacheBytes() / 1048576.0}};
+    say(QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)));
+    QFile metrics(out.filePath(u"arrow-performance.json"_s));
+    const bool saved = metrics.open(QIODevice::WriteOnly) && metrics.write(QJsonDocument(result).toJson()) > 0;
+    // Slow code gets fewer moves through: enough to measure, not a speed bar.
+    const bool measured = drawn >= 16 && hollow >= 8 && hover.moves >= 200 && dragged.moves >= 100;
+    if (!measured)
+        say(u"FAIL: %1 curved arrows (%2 hollow), %3 + %4 moves"_s.arg(drawn).arg(hollow).arg(hover.moves).arg(dragged.moves));
+    model->setTool(0);
+    settle(window);
+    const bool picture = saveGrab(window, out.filePath(u"arrow-performance.png"_s));
+    return finish(window, measured && saved && picture);
+}
+
 int runBrushPerformance(QQuickWindow* window, capture::CaptureSession& session, const QDir& out,
     const std::function<void(QEvent::Type, QPointF, Qt::MouseButton, Qt::MouseButtons)>& send, bool busy)
 {
@@ -982,25 +1157,8 @@ int runBrushPerformance(QQuickWindow* window, capture::CaptureSession& session, 
         tool(annot::Kind::Pen);
     }
     settle(window);
-    const auto rest = [](int ms) {
-        QEventLoop loop;
-        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
-        loop.exec();
-    };
-    struct Usage { double cpuMs = 0; qint64 privateBytes = 0; qint64 workingBytes = 0; bool valid = false; };
-    const auto usage = [] {
-        Usage u;
-        FILETIME created {}, exited {}, kernel {}, user {};
-        PROCESS_MEMORY_COUNTERS_EX memory {};
-        memory.cb = sizeof(memory);
-        u.valid = ::GetProcessTimes(::GetCurrentProcess(), &created, &exited, &kernel, &user)
-            && ::K32GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory));
-        const auto ticks = [](FILETIME value) { return (quint64(value.dwHighDateTime) << 32) | value.dwLowDateTime; };
-        u.cpuMs = (ticks(kernel) + ticks(user)) / 10000.0;
-        u.privateBytes = qint64(memory.PrivateUsage);
-        u.workingBytes = qint64(memory.WorkingSetSize);
-        return u;
-    };
+    const auto rest = restFor;
+    const auto usage = processUsage;
     rest(700); // settle toolbar feedback before measuring idle CPU
     const Usage idleStart = usage();
     QElapsedTimer idleClock;
@@ -1093,8 +1251,9 @@ int runBrushPerformance(QQuickWindow* window, capture::CaptureSession& session, 
 int runToolbarDrag(const QStringList& args)
 {
     using namespace capture;
-    const bool performance = args.contains(u"--brush-performance"_s);
-    const bool brush = args.contains(u"--brush"_s) || performance;
+    const bool arrows = args.contains(u"--arrow-performance"_s);
+    const bool performance = args.contains(u"--brush-performance"_s) || arrows;
+    const bool brush = args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s);
     const QDir out(valueAfter(args, kCaptureToolsFlag));
     QDir().mkpath(out.path());
     QTranslator translator;
@@ -1128,7 +1287,7 @@ int runToolbarDrag(const QStringList& args)
         session.pointerMove(0, to);
         session.pointerRelease(0, to, Qt::LeftButton);
     };
-    select(QRect(160, 130, 760, brush ? 370 : 230));
+    select(QRect(160, 130, 760, brush || arrows ? 370 : 230));
     QQmlApplicationEngine engine;
     QQmlComponent component(&engine, u"WinShun"_s, u"CaptureOverlay"_s);
     auto* window = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
@@ -1162,6 +1321,15 @@ int runToolbarDrag(const QStringList& args)
                 session.annotation()->setTool(int(i));
         }
         session.annotation()->setPanel({{u"color"_s, u"#8E24AA"_s}, {u"width"_s, 4}});
+    }
+    if (performance) {
+        // Measuring only: the toolbar's checks are the other modes' (over the taller selection its rows sit elsewhere).
+        const auto send = [&](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, at, window->mapToGlobal(at.toPoint()), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        return arrows ? runArrowPerformance(window, session, out, send)
+                      : runBrushPerformance(window, session, out, send, args.contains(u"--busy"_s));
     }
     grab(u"toolbar-before");
     // Two cards: the common row next to the selection (on top while the toolbar lies below), the other
@@ -1228,11 +1396,9 @@ int runToolbarDrag(const QStringList& args)
         const QPointF global = window->mapToGlobal(at.toPoint());
         QMouseEvent event(type, at, global, button, buttons, Qt::NoModifier);
         QCoreApplication::sendEvent(window, &event);
-        if (!performance) QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
     };
     if (brush) {
-        if (performance)
-            return runBrushPerformance(window, session, out, send, args.contains(u"--busy"_s));
         // Real Qt mouse events -> production CaptureOverlay MouseArea ->
         // CaptureSession -> AnnotationModel -> canvas, using a synthetic base.
         auto* model = session.annotation();
@@ -2972,7 +3138,8 @@ int runCaptureTools(const QStringList& args)
         return runSelectionSize(args);
     if (args.contains(u"--size-label"_s))
         return runSizeLabel(args);
-    if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s))
+    if (args.contains(u"--toolbar-drag"_s) || args.contains(u"--brush"_s) || args.contains(u"--brush-performance"_s)
+        || args.contains(u"--arrow-performance"_s))
         return runToolbarDrag(args);
     using namespace capture;
     using namespace capture::annot;
