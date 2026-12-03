@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.64.0**
+
+- 📂 在资源管理器里打字搜索时，**选中的文件加一个强调色的框**，跟着上下键、滚动和窗口移动（#548）；“打开”“另存为”对话框旁的搜索框**认类型关键词和快捷筛选**（#552），`Ctrl+G` 支持 **Rustyfiles**（#549）。
+- 🛡️ 别的软件的**缩略图程序崩溃不再带倒 Win顺**（#551），**退出时不会再卡住**；📸 多块屏幕上**第一次按截图快捷键马上出现**，截图后不再一直占着几百 MB 显存；📋 再按快捷键能关掉钉住的剪贴板（#550），“搜索框显示 Logo”也管剪贴板和对话框搜索栏（#547）。
+
+详见 [0.64.0 发布说明](docs/release-notes/v0.64.0.md)。
+
 **0.63.0**
 
 - 📸 截图与录屏插件**不用时少占很多内存**：全屏遮罩和字体在第一次截图时才建，识别模型闲置 30 秒就放掉，图片文字搜索、开发工具和鼠标手势也跟着瘦身（#546）；🖱️ 带键的鼠标手势，动作正好带着这些键时**画完马上执行**（#472）。
@@ -223,16 +230,8 @@ winget install LingCore.WinShun
 - 🖱️ **键鼠协同**：在启动器、剪贴板和对话框搜索栏中，鼠标后移到某行时，回车、复制、预览、删除等行快捷键直接作用于该行；🔊 搜索结果与剪贴板行新增**屏幕阅读器无障碍名称与朗读播报**。
 - ✨ 右键菜单与浮层改为首帧画好后再显示并预热复用，**消除首次右键闪白**；🔧 修复收藏插件命令后空输入按 `Tab` 误补全的问题（#537）。
 
-详见 [0.61.0 发布说明](docs/release-notes/v0.61.0.md)。
+详见 [0.61.0 发布说明](docs/release-notes/v0.61.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
-**0.60.0**
-
-- 📄 **exFAT / FAT32 / ReFS 移动盘与遍历模式现均支持建立本机内容索引**并实时更新；📂 对话框搜索栏新增**「收藏」（`Alt+B`）与「最近」（`Alt+R`）快捷视图**，跳转目录即时置顶。
-- 📋 剪贴板支持**自定义面板与条目快捷键**（`Ctrl+T`、`F3` 等均可重设，#530）；⭐ 收藏夹新增**按搜索批量挑应用并支持便携软件**（#533）；📸 截图识别文字卡片支持**钉住、拖动和自动消失时长设置**（#531）。
-- 🔎 **任务栏搜索框支持 Windows 10（1809+）**；🧩 新增**插件零 SDK 原生界面（`hostUi`）**，以及插件启动失败一键重试与错误 5 诊断；🔴 托盘图标新增**更新红点提醒**。
-- 🔗 目录链接**不再占用目标文件夹**且默认跳过已索引磁盘的重复结果（#532）；⚙️ 设置页始终显示**实时索引服务状态与一键修复**，改进 WinToGo 与开机未就绪磁盘恢复；📌 窗口置顶 1.2.1、休息提醒 1.1.6 等官方插件同步更新。
-
-详见 [0.60.0 发布说明](docs/release-notes/v0.60.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -489,6 +488,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.64.0**
+
+- 📂 Typing in File Explorer, **the selected file gets a frame in the accent colour** that follows the arrow keys, scrolling and the window (#548); the bar beside Open / Save dialogs **reads kinds and quick filters** (#552), and `Ctrl+G` works with **Rustyfiles** (#549).
+- 🛡️ A **crashing thumbnail handler no longer takes WinShun down** (#551) and **quitting no longer hangs**; 📸 on several screens **the capture key shows at once the first time**, and a capture no longer keeps hundreds of MB of video memory; 📋 the shortcut closes a pinned clipboard (#550), and the Show logo switch covers the clipboard and the dialog bar (#547).
+
+See the [0.64.0 release notes](docs/release-notes/v0.64.0.md).
+
 **0.63.0**
 
 - 📸 The Screenshot and recording plugin **takes far less memory while unused**: its full-screen overlays and fonts are made at the first capture, and its readers are let go after 30 idle seconds; Image text search, Developer tools and Mouse gestures are leaner too (#546); 🖱️ a gesture drawn with keys held **runs at once** when its action has those very keys (#472).
@@ -510,16 +516,8 @@ See the [0.62.0 release notes](docs/release-notes/v0.62.0.md).
 - 🖱️ **Row shortcuts follow the pointer** across launcher, clipboard and dialog bar whenever the mouse moved after the keyboard; 🔊 **screen reader names and announcements** added for launcher and clipboard rows.
 - ✨ Right-click menus and tooltips wait until their first frame is drawn and are prewarmed/retained to **eliminate the blank white first-open flash**; 🔧 fixed unintended `Tab` completion of favorited plugin commands on an empty query (#537).
 
-See the [0.61.0 release notes](docs/release-notes/v0.61.0.md).
+See the [0.61.0 release notes](docs/release-notes/v0.61.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
-**0.60.0**
-
-- 📄 **Local content indexing on exFAT / FAT32 / ReFS drives and walked folders** with live write updates; 📂 **Favorites (`Alt+B`) and Recent (`Alt+R`) quick views** in the dialog search bar with visited folders bubbling to the top.
-- 📋 **Customizable clipboard panel and item shortcuts** (`Ctrl+T`, `F3` and more, #530); ⭐ **searchable app picker and portable app favorites** with polished icon tiles (#533); 📸 **pin, drag and configure auto-hide** on the screenshot OCR result card (#531).
-- 🔎 **Taskbar search box on Windows 10 (1809+)**; 🧩 **zero-SDK host-rendered native plugin UI (`hostUi`)**, plus one-click plugin retry and Error 5 diagnostics; 🔴 **rollout-aware red update badge** on the tray icon.
-- 🔗 Directory links **no longer lock target folders** and skip duplicate indexed-drive aliases by default (#532); ⚙️ Settings always shows **live index service status and one-click recovery**, with improved WinToGo / boot volume recovery; 📌 Always on top 1.2.1, Break reminder 1.1.6 and other official plugins updated.
-
-See the [0.60.0 release notes](docs/release-notes/v0.60.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
