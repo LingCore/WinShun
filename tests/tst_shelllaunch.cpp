@@ -1,4 +1,5 @@
 #include "CommandLaunch.h"
+#include "PathText.h"
 #include "platform/ComCallLimit.h"
 #include "platform/Integrity.h"
 #include "platform/FileManagers.h"
@@ -375,6 +376,111 @@ ExplorerSelection explorerSelection(HWND tab)
     ::SysFreeString(name);
     return {text, offscreen != FALSE};
 }
+
+// The program file of the process `window` belongs to.
+QString programOfWindow(HWND window)
+{
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(window, &pid);
+    const ws::win32::UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    wchar_t path[32768] {};
+    DWORD size = static_cast<DWORD>(std::size(path));
+    return process.valid() && ::QueryFullProcessImageNameW(process.get(), 0, path, &size)
+        ? QString::fromWCharArray(path, static_cast<int>(size)) : QString();
+}
+
+// The main windows of the XYplorers running `exe` (all of them when empty),
+// shown or not.
+std::vector<HWND> xyplorerMains(const QString& exe = {})
+{
+    std::vector<HWND> found;
+    for (HWND window = ::FindWindowExW(nullptr, nullptr, L"ThunderRT6FormDC", nullptr); window;
+        window = ::FindWindowExW(nullptr, window, L"ThunderRT6FormDC", nullptr)) {
+        const HWND owner = ::GetWindow(window, GW_OWNER);
+        wchar_t ownerClass[32] {};
+        if (owner && (::GetClassNameW(owner, ownerClass, 32) == 0 || ::wcscmp(ownerClass, L"ThunderRT6Main") != 0))
+            continue; // one of its dialogs
+        const QString program = programOfWindow(window);
+        if (QFileInfo(program).fileName().startsWith(u"XYplorer"_s, Qt::CaseInsensitive)
+            && (exe.isEmpty() || QFileInfo(program) == QFileInfo(exe)))
+            found.push_back(window);
+    }
+    return found;
+}
+
+HWND shownXYplorer(const QString& exe = {})
+{
+    for (const HWND window : xyplorerMains(exe)) {
+        if (::IsWindowVisible(window))
+            return window;
+    }
+    return nullptr;
+}
+
+LRESULT CALLBACK xyplorerReplyProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg != WM_COPYDATA)
+        return ::DefWindowProcW(hwnd, msg, wParam, lParam);
+    const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+    if (auto* reply = reinterpret_cast<QString*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA)); reply && data && data->lpData)
+        reply->append(QString::fromWCharArray(static_cast<const wchar_t*>(data->lpData),
+            static_cast<int>(data->cbData / sizeof(wchar_t))).remove(QChar(u'\0')));
+    return TRUE;
+}
+
+// Runs `script` in XYplorer's main window `window`, as Win顺 does; what the
+// script sends back with copydata to %1 (a window of the test's).
+QString askXYplorer(HWND window, const QString& script)
+{
+    static const bool registered = [] {
+        WNDCLASSEXW wc {sizeof(WNDCLASSEXW)};
+        wc.lpfnWndProc = xyplorerReplyProc;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"tst_shelllaunch.XYplorerReply";
+        return ::RegisterClassExW(&wc) != 0;
+    }();
+    QString reply;
+    const HWND ours = registered ? ::CreateWindowExW(0, L"tst_shelllaunch.XYplorerReply", L"", 0, 0, 0, 0, 0,
+                                       HWND_MESSAGE, nullptr, ::GetModuleHandleW(nullptr), nullptr)
+                                 : nullptr;
+    if (!ours)
+        return reply;
+    ::SetWindowLongPtrW(ours, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&reply));
+    std::wstring text = QString(script).replace(u"%1"_s, QString::number(HandleToULong(ours))).toStdWString();
+    COPYDATASTRUCT data {};
+    data.dwData = 0x00400001; // a script
+    data.cbData = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+    data.lpData = text.data();
+    DWORD_PTR result = 0;
+    ::SendMessageTimeoutW(window, WM_COPYDATA, reinterpret_cast<WPARAM>(ours), reinterpret_cast<LPARAM>(&data),
+        SMTO_ABORTIFHUNG, 5000, &result);
+    ::DestroyWindow(ours);
+    return reply;
+}
+
+// XYplorer's list in the active pane: the folder it shows, its first row in
+// sight, how many rows are in sight, the focused item's row (1 = the top)
+// and the names selected.
+struct XYplorerList {
+    QString folder;
+    int top = 0;
+    int rows = 0;
+    int focused = 0;
+    QStringList selected;
+
+    bool inSight(int row) const { return row >= top && row < top + rows; }
+};
+
+XYplorerList xyplorerList(HWND window)
+{
+    const QStringList parts = askXYplorer(window,
+        u"::copydata %1, get('path') . '|' . topindex() . '|' . get('RowCountView') . '|' . get('FocusedPos')"
+        u" . '|' . get('SelectedItemsNames', '/'), 0;"_s)
+                                  .split(u'|');
+    if (parts.size() != 5)
+        return {};
+    return {parts[0], parts[1].toInt(), parts[2].toInt(), parts[3].toInt(), parts[4].split(u'/', Qt::SkipEmptyParts)};
+}
 } // namespace
 
 class TestShellLaunch : public QObject {
@@ -591,7 +697,7 @@ private slots:
         QCOMPARE(QString::fromStdWString(ws::filemanager::explorerAddressFolder(frame)), shown);
         ::SetWindowTextW(crumbs, L"地址: 此电脑");
         QVERIFY(!told());
-        ::SetWindowTextW(crumbs, (u"Address: "_s + shown + u"\gone"_s).toStdWString().c_str());
+        ::SetWindowTextW(crumbs, (u"Address: "_s + shown + u"\\gone"_s).toStdWString().c_str());
         QVERIFY(!told()); // no folder on disk
     }
 
@@ -1768,6 +1874,138 @@ private slots:
         QVERIFY(ws::filemanager::revealInExplorerTab(native(folder), {native(files.last())}));
         QTRY_VERIFY_WITH_TIMEOUT(!::IsIconic(frame), 3000);
         verifySelectedInSight(tab, files.last());
+    }
+
+    // Opt-in live check (WINSHUN_XYPLORER_TEST: the path of an XYplorer.exe,
+    // 23.00 or later, that the test may start and close: a portable copy of
+    // its own). "Open file location" in XYplorer brings the file into sight,
+    // in the middle of the list, far down a long folder too: XYplorer's
+    // selectitems and /select= selected it out of sight, and the user had to
+    // scroll to it. In a new tab, in the tab that shows the folder already,
+    // with two files, with XYplorer not shown (started with /select=), and
+    // with none running.
+    void revealInXYplorerInSight()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_XYPLORER_TEST");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_XYPLORER_TEST to an XYplorer.exe the test may start and close");
+        QVERIFY2(QFileInfo(exe).isFile(), qUtf8Printable(exe));
+        if (!xyplorerMains().empty())
+            QSKIP("An XYplorer runs already: the test reveals only in one of its own");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = temporary.filePath(u"起点"_s);
+        QVERIFY(QDir().mkpath(start));
+        const QStringList files = longFolder(temporary.filePath(u"定位测试"_s));
+        QVERIFY(!files.isEmpty());
+        const QString folder = QDir::toNativeSeparators(QFileInfo(files.first()).absolutePath());
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const auto row = [&](const QString& file) { return static_cast<int>(files.indexOf(file)) + 1; };
+
+        // The program that runs is remembered, as Win顺 does (here in a file
+        // of the test's own): closed, it is started from there.
+        ws::filemanager::setProgramMemory(temporary.filePath(u"state.ini"_s));
+        const auto forget = qScopeGuard([] { ws::filemanager::setProgramMemory({}); });
+
+        QVERIFY(QProcess::startDetached(exe, {QDir::toNativeSeparators(start)}));
+        // Closed as the user would; it may take a while saving its settings,
+        // and what is left of the test's own copy then is ended. The tabs on
+        // the test's folders are closed first (right to left): they go with
+        // them, and are not to come back each time the copy starts.
+        const QString closeTabs = u"::$d = %1; $i = tab('get', 'c'); while ($i > 0) {"
+                                  u" if (strpos(recase(tab('get', 'path', $i)), $d) == 0) { tab('close', 0, $i); } $i--; }"_s.arg(
+            ws::pathtext::xyplorerQuoted(QDir::toNativeSeparators(temporary.path()).toLower()));
+        const auto closeAll = [&exe, &closeTabs] {
+            std::vector<ws::win32::UniqueHandle> processes;
+            for (const HWND window : xyplorerMains(exe)) {
+                askXYplorer(window, closeTabs);
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(window, &pid);
+                processes.emplace_back(::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, pid));
+                ::PostMessageW(window, WM_CLOSE, 0, 0);
+            }
+            for (const ws::win32::UniqueHandle& process : processes) {
+                if (process.valid() && ::WaitForSingleObject(process.get(), 30000) == WAIT_TIMEOUT)
+                    ::TerminateProcess(process.get(), 1);
+            }
+        };
+        const auto close = qScopeGuard(closeAll);
+        HWND window = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((window = shownXYplorer(exe)) != nullptr, 15000);
+        // Ready for scripts (it answers), in the details view.
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).folder, QDir::toNativeSeparators(start), 10000);
+        askXYplorer(window, u"::view(0);"_s);
+
+        // A new tab: the folder is not shown yet. The file comes to the middle.
+        const QString deep = files[349];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(deep)}));
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).folder, folder, 5000);
+        XYplorerList list = xyplorerList(window);
+        QCOMPARE(list.selected, QStringList {QFileInfo(deep).fileName()});
+        QCOMPARE(list.focused, row(deep));
+        QVERIFY2(list.inSight(row(deep)) && list.focused - list.top >= list.rows / 2 - 1,
+            qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+
+        // The tab that shows it already, its list at the top.
+        askXYplorer(window, u"::selectitems '%1', , 1; topindex(1);"_s.arg(QFileInfo(files.first()).fileName()));
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).top, 1, 3000);
+        const QString middle = files[199];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(middle)}));
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).focused, row(middle), 5000);
+        list = xyplorerList(window);
+        QVERIFY2(list.inSight(row(middle)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+        // In sight already: the list stays where it is.
+        const int top = list.top;
+        const QString nearby = files[201];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(nearby)}));
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).focused, row(nearby), 5000);
+        QCOMPARE(xyplorerList(window).top, top);
+
+        // Two files: both stay selected, the first in sight (another view,
+        // where XYplorer's own keys scroll to it).
+        askXYplorer(window, u"::view(4); selectitems '%1', , 1; topindex(1);"_s.arg(QFileInfo(files.first()).fileName()));
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(files[299]), native(files[301])}));
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).selected.size(), 2, 5000);
+        QCOMPARE(xyplorerList(window).focused, row(files[299]));
+        askXYplorer(window, u"::view(0);"_s);
+
+        // None shown: Win顺 starts the program with /select= and a script of
+        // its own. XYplorer hands them to the one running (or a second one
+        // starts, as it may be set to): where the file is selected, it is in
+        // sight.
+        askXYplorer(window, u"::selectitems '%1', , 1; topindex(1);"_s.arg(QFileInfo(files.first()).fileName()));
+        ::ShowWindow(window, SW_HIDE);
+        QTRY_VERIFY_WITH_TIMEOUT(!shownXYplorer(exe), 3000);
+        const QString last = files.last();
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(last)}));
+        const auto revealed = [&]() -> std::optional<XYplorerList> {
+            for (const HWND main : xyplorerMains(exe)) {
+                if (XYplorerList shown = xyplorerList(main); shown.focused == row(last))
+                    return shown;
+            }
+            return std::nullopt;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(revealed().has_value(), 15000);
+        list = *revealed();
+        QVERIFY2(list.inSight(row(last)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+        ::ShowWindow(window, SW_SHOW);
+
+        // None runs: Win顺 starts it, the script on its command line between
+        // | (/script=|…|), which takes none of its own. Only the test's copy:
+        // one installed on this computer is started before it, and is not
+        // the test's to start.
+        closeAll();
+        QVERIFY(xyplorerMains(exe).empty());
+        const QString started = QString::fromStdWString(ws::filemanager::program(ws::filemanager::Kind::XYplorer));
+        if (QFileInfo(started).canonicalFilePath().compare(QFileInfo(exe).canonicalFilePath(), Qt::CaseInsensitive) != 0)
+            QSKIP(qUtf8Printable(u"With none running, Win顺 would start %1, not the test's copy"_s.arg(QDir::toNativeSeparators(started))));
+        const QString cold = files[249];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::XYplorer, {native(cold)}));
+        QTRY_VERIFY_WITH_TIMEOUT((window = shownXYplorer(exe)) != nullptr, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(xyplorerList(window).focused, row(cold), 10000);
+        list = xyplorerList(window);
+        QCOMPARE(list.selected, QStringList {QFileInfo(cold).fileName()});
+        QVERIFY2(list.inSight(row(cold)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
     }
 
     // A program starts through Explorer, a console program not: one whose

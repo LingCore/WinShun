@@ -1837,6 +1837,19 @@ private slots:
         QCOMPARE(pathtext::xyplorerQuoted(u"C:\\Users\\me"_s), u"'C:\\Users\\me'"_s);
         QCOMPARE(pathtext::xyplorerQuoted(u"D:\\John's 100%"_s), u"'D:\\John''s 100%'"_s);
         QCOMPARE(pathtext::xyplorerQuoted({}), u"''"_s);
+
+        // Selected, then brought into sight; one name goes on XYplorer's
+        // command line between | (/script=|…|), which must hold none: a ||
+        // there cut the script short, and the file stayed out of sight. Nor
+        // an "and": sent by WM_COPYDATA, the script did not run at all.
+        const QString one = pathtext::xyplorerSelectScript({u"John's 报告.txt"_s});
+        QVERIFY(one.startsWith(u"selectitems 'John''s 报告.txt', , 1;"_s));
+        QVERIFY(one.contains(u"topindex("_s));
+        QVERIFY2(!one.contains(u'|'), qUtf8Printable(one));
+        QVERIFY2(!one.contains(u" and "_s, Qt::CaseInsensitive), qUtf8Printable(one));
+        const QString two = pathtext::xyplorerSelectScript({u"a.txt"_s, u"b.txt"_s});
+        QVERIFY(two.startsWith(u"selectitems 'a.txt|b.txt', , 1;"_s));
+        QCOMPARE(two.count(u"selectitems 'a.txt|b.txt', , 1;"_s), 2); // again after sel
     }
 
     // What Pulse keeps in its session.json (filemanager::, GitHub #41).

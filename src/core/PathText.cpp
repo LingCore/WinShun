@@ -449,6 +449,16 @@ QString xyplorerQuoted(const QString& text)
     return u'\'' + quoted + u'\'';
 }
 
+QString xyplorerSelectScript(const QStringList& names)
+{
+    const QString select = u"selectitems %1, , 1;"_s.arg(xyplorerQuoted(names.join(u'|')));
+    return select
+        + u" if (get('view') <= 1 && \"<xyver>\" >= '22.10') { $f = get('FocusedPos'); $v = get('RowCountView');"
+          u" $w = topindex(); if ($f > 0 && ($f < $w or $f >= $w + $v)) { $w = $f - $v \\ 2;"
+          u" if ($w < 1) { $w = 1; } topindex($w); } } elseif (get('CountSelected') > 0) { sel '+0'; "_s
+        + select + u" }"_s;
+}
+
 namespace {
 
 // A path as Pulse keeps it, "\\?\F:\Work" or "\\?\UNC\nas\photos", as on a

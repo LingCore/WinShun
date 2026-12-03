@@ -230,6 +230,12 @@ bool isXYplorerExecutable(std::wstring_view name)
         && win32::equalsIgnoreCase(name.substr(name.size() - kSuffix.size()), kSuffix);
 }
 
+// XYplorer Free ("XYplorerFree.exe"), which has no scripting.
+bool isXYplorerFree(const std::wstring& exe)
+{
+    return QString::fromStdWString(std::wstring(baseName(exe))).contains(u"Free"_s, Qt::CaseInsensitive);
+}
+
 // Whether `window` is the main window of an XYplorer (both 32-bit VB6 and
 // 64-bit twinBASIC use ThunderRT6FormDC, owned by the runtime's ThunderRT6Main
 // window or unowned, while XYplorer's own dialogs are owned by the form).
@@ -668,7 +674,9 @@ QList<pathtext::XYplorerTab> xyplorerTabs(HWND window)
 
 // A script that brings the tab showing `folder` in the active pane to the
 // front, or opens one, and selects `names` there (none: nothing). Scripts
-// run in order: the list is loaded by the time it is selected in.
+// run in order: the list is loaded by the time it is selected in. The tab on
+// top already is left as it is: seltab loads it again, which drops its
+// selection and moves its list.
 std::wstring xyplorerGoScript(const QString& folder, const QStringList& names)
 {
     QString key = folder.toLower();
@@ -676,10 +684,10 @@ std::wstring xyplorerGoScript(const QString& folder, const QStringList& names)
         key.chop(1); // pathreal() gives "C:" for a drive
     QString script = u"::$p = %1; $k = 0; $n = 0; foreach($t, get('tabs', '|', 'a'), '|', 'e') { $n++;"
                      u" if ($k == 0 && recase(pathreal($t)) == $p) { $k = $n; } }"
-                     u" if ($k > 0) { seltab $k; } else { tab('new', %2); }"_s.arg(
+                     u" if ($k > 0) { if ($k != tab('get')) { seltab $k; } } else { tab('new', %2); }"_s.arg(
         pathtext::xyplorerQuoted(key), pathtext::xyplorerQuoted(folder));
     if (!names.isEmpty())
-        script += u" selectitems %1, , 1;"_s.arg(pathtext::xyplorerQuoted(names.join(u'|')));
+        script += u' ' + pathtext::xyplorerSelectScript(names);
     return (script + u" focus 'XY';"_s).toStdWString();
 }
 
@@ -2215,10 +2223,16 @@ bool revealInXYplorer(const std::wstring& exe, const std::vector<std::wstring>& 
     }
     const HWND window = xyplorerWindow();
     if (!window) {
-        // Not running: started with the first item selected (/select), or on the drive.
+        // Not running: started with the first item selected (/select), or on
+        // the drive. /select= does not scroll to it either: a script at the
+        // start does (piped, it has quotes of its own); Free has no scripting.
         const Group& first = groups.front();
-        const std::wstring folder = first.folder.toStdWString();
-        return run(exe, first.names.isEmpty() ? folder : L"/select=" + quoted((first.folder + u'\\' + first.names.first()).toStdWString()), false);
+        if (first.names.isEmpty())
+            return run(exe, first.folder.toStdWString(), false);
+        std::wstring args = L"/select=" + quoted((first.folder + u'\\' + first.names.first()).toStdWString());
+        if (!isXYplorerFree(exe))
+            args += L" /script=|::" + pathtext::xyplorerSelectScript({first.names.first()}).toStdWString() + L'|';
+        return run(exe, args, false);
     }
     bool shown = false;
     for (const Group& group : groups) {

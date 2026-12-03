@@ -143,6 +143,18 @@ QString folderFromXYplorerTitle(const QString& title);
 // nothing is resolved (%VARIABLES%, <variables>), one inside doubled.
 QString xyplorerQuoted(const QString& text);
 
+// A script that selects `names` (file names in XYplorer's list) with the
+// first one focused, and brings that one into sight. XYplorer's selectitems,
+// like its own /select=, selects without scrolling: a file far down a long
+// folder stayed out of sight. In a details view (get('view') 0 or 1, one item
+// a row) one out of sight is scrolled to the middle of the list (topindex(),
+// XYplorer 22.10 on); in the other views, and in older versions, as its keys
+// would take it there (sel), which leaves only that one selected: the others
+// are selected again. With one name it goes on the command line too, between
+// | (/script=|…|): it holds no | then ("or", not "||"; but "&&", not "and",
+// which sent by WM_COPYDATA kept the whole script from running).
+QString xyplorerSelectScript(const QStringList& names);
+
 // The windows of Pulse (GitHub #41) as its session.json keeps them, the one
 // used last first: Pulse has no interface to ask, and draws its windows
 // itself (nothing for UI Automation but the title). Each with where it is
