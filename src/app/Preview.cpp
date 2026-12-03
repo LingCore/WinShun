@@ -12634,8 +12634,11 @@ bool checkClipboardInteractions(
             check(!menu.isEmpty() && menu.first().toMap().value(u"action"_s).toInt() == Clipboard::OpenHere
                     && !menu.first().toMap().value(u"checked"_s).toBool() && menu.size() == 4,
                 "a group's tab menu must start with 打开时显示这里, then rename and remove");
-            check(clipboard.categoryMenuItems(0).size() == 1 && clipboard.categoryMenuItems(indexOf(ClipStore::kPinned)).size() == 1,
-                "全部 and 固定 must have 打开时显示这里 alone in their menus");
+            check(clipboard.categoryMenuItems(0).size() == 1,
+                "全部 must have 打开时显示这里 alone in its menu");
+            const QVariantList pinnedMenu = clipboard.categoryMenuItems(indexOf(ClipStore::kPinned));
+            check(pinnedMenu.size() == 3 && pinnedMenu.value(2).toMap().value(u"action"_s).toInt() == Clipboard::HideTab,
+                "固定 must offer 隐藏 like the other built-in tabs");
             // Through the tab's own menu, as a right click opens it and a click picks the entry.
             const QPoint at = window->mapToGlobal(QPoint(200, 60));
             check(QMetaObject::invokeMethod(page, "openCategoryMenu", Q_ARG(QVariant, QVariant(workTab)), Q_ARG(QVariant, QVariant(QPointF(at)))),
@@ -12786,6 +12789,125 @@ bool checkClipboardInteractions(
         check(saveGrab(window, output.filePath(u"clipboard-notes.png"_s)), "could not render the notes in colour");
         QMetaObject::invokeMethod(page, "focusSearch"); // the box done with, as a user leaves it
         settle(window);
+    }
+    {
+        // The tabs' row: a tab dragged over another changes places, a built-in
+        // one put away from its menu and shown again from another's, 全部
+        // staying first and not offered to be hidden (Clipboard::moveTab,
+        // hideTab, restoreTab; kept in the state's "tabs").
+        const qint64 made = clipboard.addGroup(u"演示分组"_s);
+        clipboard.handleShown();
+        settle(window);
+        const auto titles = [&] {
+            QStringList names;
+            for (const QVariant& c : clipboard.categories())
+                names.append(c.toMap().value(u"title"_s).toString());
+            return names;
+        };
+        QStringList tabsRow = titles();
+        const int textAt = int(tabsRow.indexOf(u"文本"_s));
+        const int linksAt = int(tabsRow.indexOf(u"链接"_s));
+        check(made > 0 && textAt > 0 && linksAt == textAt + 1
+                && tabsRow.first() == u"全部"_s && tabsRow.last() == u"演示分组"_s,
+            "the tabs must come out as 全部 first, 文本 then 链接, a new group last");
+        clipboard.moveTab(textAt, linksAt);
+        settle(window);
+        tabsRow = titles();
+        check(tabsRow.indexOf(u"文本"_s) == textAt + 1 && tabsRow.indexOf(u"链接"_s) == textAt,
+            "a dragged tab did not change places");
+        check(tabsRow.first() == u"全部"_s && tabsRow.last() == u"演示分组"_s,
+            "moving a tab disturbed the ends of the row");
+        // Held with the mouse and taken back over 链接, as the user does it
+        // (ClipTabs' drag: ChipTabs' slotAt, dragTo, endDrag).
+        const auto tabChip = [&](int i) { return visualNamed(window->contentItem(), u"clipTab%1"_s.arg(i)); };
+        QQuickItem* textChip = tabChip(2);
+        QQuickItem* linksChip = tabChip(1);
+        check(textChip && linksChip, "the tab chips are not there to drag");
+        if (textChip && linksChip) {
+            const QPointF start = textChip->mapToScene(QPointF(textChip->width() / 2, textChip->height() / 2));
+            const QPointF end = linksChip->mapToScene(QPointF(linksChip->width() / 2 - 6, linksChip->height() / 2));
+            systemMouse(window, QEvent::MouseButtonPress, start);
+            for (int step = 1; step <= 8; ++step) {
+                systemMouse(window, QEvent::MouseMove, start + (end - start) * step / 8.0);
+                QCoreApplication::processEvents();
+            }
+            settle(window, 2);
+            // In hand: a copy of the chip under the pointer, its own place
+            // left empty (ClipTabs' ghost).
+            auto* ghost = visualNamed(window->contentItem(), u"clipTabGhost"_s);
+            check(ghost && ghost->isVisible(), "the dragged tab is not in hand");
+            check(textChip->opacity() == 0, "the dragged tab's place must be left empty");
+            if (ghost) {
+                const QPointF inHand = ghost->mapToScene(QPointF(ghost->width() / 2, ghost->height() / 2));
+                check(std::abs(inHand.x() - end.x()) <= 24 && std::abs(inHand.y() - end.y()) <= 24,
+                    "the tab in hand did not follow the pointer");
+                check(saveGrab(window, output.filePath(u"clipboard-tab-drag.png"_s)), "the tab in hand did not render");
+            }
+            systemMouse(window, QEvent::MouseButtonRelease, end);
+            pump(120);
+            settle(window);
+            check(ghost && !ghost->isVisible(), "the tab in hand stayed after it was let go");
+            tabsRow = titles();
+            check(tabsRow.indexOf(u"文本"_s) == 1 && tabsRow.indexOf(u"链接"_s) == 2,
+                "a tab dragged with the mouse did not change places");
+            check(tabsRow.first() == u"全部"_s && tabsRow.last() == u"演示分组"_s,
+                "a mouse drag disturbed the ends of the row");
+        }
+        const auto hasAction = [&](const QVariantList& menu, int from, int to = -1) {
+            for (const QVariant& item : menu) {
+                const int action = item.toMap().value(u"action"_s).toInt();
+                if (to < 0 ? action == from : action >= from && action < to)
+                    return true;
+            }
+            return false;
+        };
+        const int imageAt = int(tabsRow.indexOf(u"图片"_s));
+        check(imageAt > 0 && hasAction(clipboard.categoryMenuItems(imageAt), Clipboard::HideTab),
+            "a built-in tab's menu must offer 隐藏");
+        check(!hasAction(clipboard.categoryMenuItems(0), Clipboard::HideTab),
+            "全部 must not be offered to be hidden");
+        // Through the tab's own menu, as a right click opens it and a click picks the entry.
+        const auto openTabMenu = [&](int category) -> QQuickWindow* {
+            const QPointF at(200, 60);
+            if (!QMetaObject::invokeMethod(page, "openCategoryMenu", Q_ARG(QVariant, QVariant(category)),
+                    Q_ARG(QVariant, QVariant(at))))
+                return nullptr;
+            auto* menu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>());
+            if (menu)
+                settle(menu);
+            return menu;
+        };
+        if (auto* menu = openTabMenu(imageAt)) {
+            check(saveGrab(menu, output.filePath(u"clipboard-tab-hide-menu.png"_s)), "the tab's menu did not render");
+            QMetaObject::invokeMethod(menu, "triggered", Q_ARG(int, imageAt), Q_ARG(int, Clipboard::HideTab));
+            QMetaObject::invokeMethod(menu, "dismiss");
+            settle(window);
+        } else {
+            check(false, "a built-in tab's menu did not open");
+        }
+        tabsRow = titles();
+        check(!tabsRow.contains(u"图片"_s), "a hidden tab must leave the row");
+        const int filesAt = int(tabsRow.indexOf(u"文件"_s));
+        check(filesAt > 0 && hasAction(clipboard.categoryMenuItems(filesAt), Clipboard::ShowTab,
+                Clipboard::ShowTab + 16),
+            "another tab's menu must offer the put-away tab back");
+        if (auto* menu = openTabMenu(filesAt)) {
+            check(saveGrab(menu, output.filePath(u"clipboard-tab-show-menu.png"_s)), "the menu with 显示 did not render");
+            QMetaObject::invokeMethod(menu, "triggered", Q_ARG(int, filesAt), Q_ARG(int, Clipboard::ShowTab));
+            QMetaObject::invokeMethod(menu, "dismiss");
+            settle(window);
+        } else {
+            check(false, "the menu offering the put-away tab back did not open");
+        }
+        tabsRow = titles();
+        check(tabsRow.indexOf(u"图片"_s) > 0 && tabsRow.indexOf(u"图片"_s) < tabsRow.indexOf(u"演示分组"_s),
+            "a shown tab must come back to its place in the row");
+        check(!hasAction(clipboard.categoryMenuItems(int(tabsRow.indexOf(u"演示分组"_s))), Clipboard::HideTab),
+            "a group's menu must not offer 隐藏 (删除分组 takes it away)");
+        check(saveGrab(window, output.filePath(u"clipboard-tabs.png"_s)), "the reworked tab row did not render");
+        clipboard.moveTab(int(titles().indexOf(u"文本"_s)), int(titles().indexOf(u"链接"_s)));
+        store.removeGroup(made);
+        clipboard.historyChanged();
     }
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();

@@ -17,6 +17,7 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QSet>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -197,6 +198,8 @@ public:
         Mask, // 遮住内容 / 显示内容: dots in the list and the preview (Clip::masked)
         EditText, // 修改文字: the entry's own words changed in the preview's place (textEditRequested)
         OpenHere, // on a tab: 打开时显示这里, the tab the window opens on (openTabChosen); again: 全部
+        HideTab, // on a built-in category tab: put it away from the row of tabs
+        ShowTab, // + the hidden tab's place (hiddenTabKeys): back into the row
         SetHotkey, // 设置快捷键: the entry's own shortcut, recorded in the settings (hotkeyRequested)
         RemoveHotkey, // 去掉快捷键
         MoveToGroup = 1000, // + the group's id
@@ -449,6 +452,10 @@ public:
     Q_INVOKABLE int selectAll();
     void removeListed();
     Q_INVOKABLE void cycleCategory(int delta);
+    // The tabs' own order and which built-in ones are put away (the state's
+    // "tabs"): dragged over another tab, a built-in one hidden or shown
+    // again from its menu. 全部 stays first, and cannot be hidden.
+    Q_INVOKABLE void moveTab(int from, int to);
     Q_INVOKABLE void cycleSeparator();
     Q_INVOKABLE void close(); // Esc, Alt+F4, its hotkey while pinned: back to the field it came from, or closed, pinned or not
     void dismiss(); // its hotkey again, a paste: as close(), but pinned it stays up and only gives the keys back
@@ -566,10 +573,16 @@ private:
     };
     std::vector<Category> categoryList() const;
     QString categoryTitle(const Category& category) const;
+    std::optional<Category> categoryForKey(const QString& key) const;
     // A tab as Settings::clipboardOpenTab names it: "all", "text", "links",
     // "images", "files", "pinned", "group:<id>".
     static QString tabKey(const Category& category);
     int tabIndex(const QString& key) const; // -1: no such tab (a group since removed)
+    void hideTab(const QString& key);
+    void restoreTab(const QString& key);
+    QStringList hiddenTabKeys() const { return m_tabHidden; } // the built-in ones put away
+    void saveTabs() const;
+    bool categoryIsGroup() const; // the tab shown is a group's
     void refresh();
     void refreshStatus();
     void failPaste(const QString& message);
@@ -702,7 +715,9 @@ private:
     qint64 m_heldId = 0; // the entry the hold is on; 0: none (the list empty as it opened)
     QString m_query;
     int m_category = 0;
-    qint64 m_categoryGroup = 0; // the group the category tab is, kept when groups come and go
+    QString m_categoryKey = QStringLiteral("all"); // the tab m_category shows, kept when tabs come and go
+    QStringList m_tabOrder; // every tab's key in the row's own order; the ones not listed come after
+    QStringList m_tabHidden; // the built-in tabs put away (never "all")
     QString m_openTab = QStringLiteral("all");
     std::vector<std::pair<qint64, QString>> m_entryHotkeys; // entryHotkeys(), as of the last refresh()
     QString m_lastTab; // the tab key it was left on (the database's lastTab), for 上次看的
