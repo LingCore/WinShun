@@ -1746,8 +1746,8 @@ private slots:
 	<path active_lister="1" display_path="C:\" lister="0x6185e" side="1" tab="0x3185a">C:\</path>
 	<path active_lister="1" active_tab="1" display_path="C:\用户\me\A &amp; B" lister="0x6185e" side="1" tab="0x518c0" tab_state="1">C:\Users\me\A &amp; B</path>
 	<path active_lister="1" active_tab="2" display_path="D:\" lister="0x6185e" side="2" tab="0x1187a" tab_state="2">D:\</path>
-	<path display_path="FTP" lister="0x7f00a" side="1" tab="0x2" tab_state="1">ftp://example.com/</path>
-	<path display_path="Windows" lister="0x7f00a" side="1" tab="0x3">C:\Windows</path>
+	<path active_lister="0" display_path="FTP" lister="0x7f00a" side="1" tab="0x2" tab_state="1">ftp://example.com/</path>
+	<path active_lister="0" display_path="Windows" lister="0x7f00a" side="1" tab="0x3">C:\Windows</path>
 </results>
 )").toUtf8();
         const QList<pathtext::OpusTab> tabs = pathtext::opusTabs(xml);
@@ -1758,8 +1758,10 @@ private slots:
         QCOMPARE(tabs[1].path, u"C:\\Users\\me\\A & B"_s); // the real path, not the display one
         QCOMPARE(tabs[1].state, 1);
         QCOMPARE(tabs[1].tab, quintptr(0x518c0)); // the actual pane, not just the active lister
+        QVERIFY(tabs[1].active); // in the lister used last: dopusrt's commands go there
         QCOMPARE(tabs[2].state, 2);
         QCOMPARE(tabs[3].lister, quintptr(0x7f00a));
+        QVERIFY(!tabs[3].active);
         QVERIFY(pathtext::opusTabs("<results command=\"paths\" result=\"0\"/>").isEmpty());
         QVERIFY(pathtext::opusTabs("not xml").isEmpty());
         // An answer, whatever it lists: a lister on This PC alone lists nothing (GitHub #82).

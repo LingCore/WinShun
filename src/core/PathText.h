@@ -112,6 +112,7 @@ struct OpusTab {
     // on the other side (two file displays); 0: a tab behind.
     int state = 0;
     quintptr tab = 0; // the file-display container HWND, parent of the focused file display in a dual lister
+    bool active = false; // in the lister used last, where dopusrt's commands go
 };
 QList<OpusTab> opusTabs(const QByteArray& xml);
 // That answer is one (`<results ... result="1">`), whatever it lists: a tab

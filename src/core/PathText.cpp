@@ -363,6 +363,7 @@ QList<OpusTab> opusTabs(const QByteArray& xml)
         tab.lister = attributes.value(u"lister").toULongLong(nullptr, 16); // "0x6185e"
         tab.tab = attributes.value(u"tab").toULongLong(nullptr, 16);
         tab.state = attributes.value(u"tab_state").toInt();
+        tab.active = attributes.value(u"active_lister") == u"1";
         tab.path = normalized(reader.readElementText().trimmed()); // not display_path: "C:\用户" for C:\Users
         if (!tab.path.isEmpty())
             tabs.append(std::move(tab));

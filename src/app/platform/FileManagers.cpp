@@ -1246,6 +1246,29 @@ QList<pathtext::OpusTab> opusTabs(bool existingOnly = true)
     return tabs;
 }
 
+// Directory Opus selects what Go OPENCONTAINER shows, and leaves selected
+// what the tab it lands in had selected already (the folder shown there
+// before), out of sight maybe: `name` is then selected alone in `folder`,
+// once the tab dopusrt's commands go to (in front on the side with the
+// focus, in the lister used last) shows that folder. A new tab comes up a
+// moment after the Go's dopusrt.exe has ended, later while Opus starts or is
+// busy: a Select sent before it would empty the tab that was in front (Opus
+// 13.25). Nothing is selected when it does not show it within 3 s. `rt` is
+// dopusrt.exe; the Go before it was waited for.
+void selectAloneInOpus(const std::wstring& rt, const std::wstring& folder, const QString& name, bool wait)
+{
+    const QString wanted = QString::fromStdWString(folder);
+    const bool there = waitFor(
+        [&] {
+            return std::ranges::any_of(opusTabs(false), [&](const pathtext::OpusTab& tab) {
+                return tab.active && tab.state == 1 && pathtext::sameFolder(tab.path, wanted);
+            });
+        },
+        std::chrono::milliseconds(3000));
+    if (there)
+        run(rt, L"/acmd Select " + quoted(name.toStdWString()) + L" EXACT DESELECTNOMATCH", wait);
+}
+
 // Where Pulse keeps its session, the portable copy too: every window's place,
 // tabs and panes.
 std::wstring pulseSessionFile()
@@ -1997,6 +2020,8 @@ bool goToInOpusView(HWND root, HWND tab, const std::wstring& folder, const std::
         || !run(exe,
             L"/acmd Go " + quoted(select.empty() ? folder : select) + (select.empty() ? L"" : L" OPENCONTAINER"), true))
         return false;
+    if (!select.empty())
+        selectAloneInOpus(exe, folder, QFileInfo(QString::fromStdWString(select)).fileName(), true);
     // Queries queued on the typing worker after this must see the new
     // folder. Opus can finish its Go after dopusrt has returned.
     const QString wanted = QString::fromStdWString(folder);
@@ -2401,24 +2426,41 @@ bool reveal(Kind kind, const std::vector<std::wstring>& paths)
         return revealInXYplorer(exe, paths);
     if (kind == Kind::Pulse)
         return revealInPulse(exe, paths);
-    std::vector<std::wstring> folders; // shown already (Total Commander)
+    std::vector<std::wstring> folders; // shown already
+    const bool more = paths.size() > 1;
     bool shown = false;
     for (const std::wstring& path : paths) {
         const QFileInfo info(QString::fromStdWString(path));
         const bool root = info.isRoot(); // a drive: nothing above it
-        std::wstring args;
-        if (kind == Kind::TotalCommander) {
-            const std::wstring folder = QDir::toNativeSeparators(info.path()).toStdWString();
-            if (std::ranges::any_of(folders, [&](const std::wstring& f) { return ::_wcsicmp(f.c_str(), folder.c_str()) == 0; }))
-                continue;
+        const std::wstring folder = QDir::toNativeSeparators(info.path()).toStdWString();
+        const bool first = std::ranges::none_of(
+            folders, [&](const std::wstring& f) { return ::_wcsicmp(f.c_str(), folder.c_str()) == 0; });
+        if (first)
             folders.push_back(folder);
-            // A file: its folder with the cursor on it. A folder: /P, the one above with the cursor on it.
-            args = std::wstring(L"/O /T /S ") + (info.isDir() && !root ? L"/P " : L"") + L"/L=" + quoted(path);
+        if (kind == Kind::TotalCommander) {
+            if (!first)
+                continue; // one cursor a folder
+            // A file: its folder with the cursor on it. A folder: /P, the one
+            // above with the cursor on it. In a new tab (/T), but where the
+            // panel with the focus shows that folder already: there the cursor
+            // moves (and the list scrolls to it), without a second tab of it.
+            const HWND running = ::FindWindowW(L"TTOTAL_CMD", nullptr);
+            const std::vector<std::wstring> showing = running ? totalCommanderFolders(running) : std::vector<std::wstring>();
+            const bool here = !showing.empty()
+                && pathtext::sameFolder(QString::fromStdWString(showing.front()), QString::fromStdWString(folder));
+            const std::wstring args = std::wstring(L"/O ") + (here ? L"" : L"/T ") + L"/S "
+                + (info.isDir() && !root ? L"/P " : L"") + L"/L=" + quoted(path);
+            if (!run(exe, args, more))
+                return shown;
         } else {
-            args = L"/acmd Go " + quoted(path) + (root ? L"" : L" OPENCONTAINER") + L" NEWTAB=findexisting,tofront";
+            // The first item of each folder selected alone, the others with it.
+            const bool alone = first && !root;
+            if (!run(exe, L"/acmd Go " + quoted(path) + (root ? L"" : L" OPENCONTAINER") + L" NEWTAB=findexisting,tofront",
+                    more || alone))
+                return shown;
+            if (alone)
+                selectAloneInOpus(exe, folder, info.fileName(), more);
         }
-        if (!run(exe, args, paths.size() > 1))
-            return shown;
         shown = true;
     }
     return shown;

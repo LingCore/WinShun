@@ -25,8 +25,10 @@
 #include <QProcess>
 #include <QTimer>
 #include <QUuid>
+#include <QXmlStreamReader>
 
 #include <objbase.h>
+#include <commctrl.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 // After shlobj.h: exdisp.h needs what it brings in (docobj.h) under WIN32_LEAN_AND_MEAN.
@@ -480,6 +482,153 @@ XYplorerList xyplorerList(HWND window)
     if (parts.size() != 5)
         return {};
     return {parts[0], parts[1].toInt(), parts[2].toInt(), parts[3].toInt(), parts[4].split(u'/', Qt::SkipEmptyParts)};
+}
+
+// Total Commander's file list in the panel with the focus (its interface for
+// other programs, WM_USER+50 with 3), a list box: its first row in sight, how
+// many rows are, the cursor's row (0: ".." in a folder below a drive).
+struct TotalCommanderList {
+    int top = 0;
+    int rows = 0;
+    int cursor = -1;
+
+    bool inSight(int row) const { return row >= top && row < top + rows; }
+};
+
+TotalCommanderList totalCommanderList(HWND window)
+{
+    DWORD_PTR list = 0;
+    if (!::SendMessageTimeoutW(window, WM_USER + 50, 3, 0, SMTO_ABORTIFHUNG, 1000, &list) || !list)
+        return {};
+    const HWND box = reinterpret_cast<HWND>(list);
+    const auto ask = [box](UINT msg) {
+        DWORD_PTR answer = 0;
+        ::SendMessageTimeoutW(box, msg, 0, 0, SMTO_ABORTIFHUNG, 1000, &answer);
+        return static_cast<int>(answer);
+    };
+    // Its size in its own pixels, as its rows are (the test may be DPI unaware).
+    RECT client {};
+    const DPI_AWARENESS_CONTEXT was = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    ::GetClientRect(box, &client);
+    ::SetThreadDpiAwarenessContext(was);
+    const int height = ask(LB_GETITEMHEIGHT);
+    return {ask(LB_GETTOPINDEX), height > 0 ? (client.bottom - client.top) / height : 0, ask(LB_GETCARETINDEX)};
+}
+
+// Its tabs, both sides together (a side with one tab may show no tab bar).
+int totalCommanderTabs(HWND window)
+{
+    int tabs = 0;
+    ::EnumChildWindows(
+        window,
+        [](HWND child, LPARAM param) -> BOOL {
+            wchar_t name[32] {};
+            if (::GetClassNameW(child, name, 32) && ::wcscmp(name, WC_TABCONTROLW) == 0)
+                *reinterpret_cast<int*>(param) += static_cast<int>(::SendMessageW(child, TCM_GETITEMCOUNT, 0, 0));
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&tabs));
+    return tabs;
+}
+
+// Total Commander, unregistered, waits as it starts for the button with the
+// number it shows to be pressed: pressed. Whether it was there.
+bool pressTotalCommanderNag(DWORD pid)
+{
+    struct Find {
+        DWORD pid;
+        HWND nag = nullptr;
+    } find {pid};
+    ::EnumWindows(
+        [](HWND window, LPARAM param) -> BOOL {
+            auto* find = reinterpret_cast<Find*>(param);
+            DWORD owner = 0;
+            wchar_t name[32] {};
+            ::GetWindowThreadProcessId(window, &owner);
+            if (owner == find->pid && ::GetClassNameW(window, name, 32) && ::wcscmp(name, L"TNASTYNAGSCREEN") == 0)
+                find->nag = window;
+            return !find->nag;
+        },
+        reinterpret_cast<LPARAM>(&find));
+    if (!find.nag)
+        return false;
+    std::vector<std::pair<QString, HWND>> children; // class + text, window
+    ::EnumChildWindows(
+        find.nag,
+        [](HWND child, LPARAM param) -> BOOL {
+            wchar_t name[32] {};
+            wchar_t text[64] {};
+            ::GetClassNameW(child, name, 32);
+            ::GetWindowTextW(child, text, 64);
+            reinterpret_cast<std::vector<std::pair<QString, HWND>>*>(param)->emplace_back(
+                QString::fromWCharArray(name) + u'|' + QString::fromWCharArray(text), child);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&children));
+    const auto digit = std::ranges::find_if(children, [](const auto& c) {
+        const QString text = c.first.section(u'|', 1);
+        return c.first.startsWith(u"Window|"_s) && text.size() == 1 && text.front().isDigit();
+    });
+    if (digit == children.end())
+        return true;
+    const QString wanted = u"Button|&"_s + digit->first.section(u'|', 1);
+    if (const auto button = std::ranges::find_if(children, [&](const auto& c) { return c.first == wanted; });
+        button != children.end())
+        ::PostMessageW(button->second, BM_CLICK, 0, 0);
+    return true;
+}
+
+// Directory Opus's windows (listers).
+std::vector<HWND> opusListers()
+{
+    std::vector<HWND> found;
+    for (HWND window = ::FindWindowExW(nullptr, nullptr, L"dopus.lister", nullptr); window;
+        window = ::FindWindowExW(nullptr, window, L"dopus.lister", nullptr))
+        found.push_back(window);
+    return found;
+}
+
+// Runs dopusrt.exe (`rt`) with `arguments` and waits for it.
+void runDopusrt(const QString& rt, const QString& arguments)
+{
+    QProcess process;
+    process.setProgram(rt);
+    process.setNativeArguments(arguments);
+    process.start();
+    process.waitForFinished(5000);
+}
+
+// What Opus answers to dopusrt /info <file>,`what` (its documented XML).
+QByteArray opusInfo(const QString& rt, const QString& what)
+{
+    QTemporaryDir dir;
+    const QString file = QDir::toNativeSeparators(dir.filePath(u"info.xml"_s));
+    runDopusrt(rt, u"/info \"%1\",%2"_s.arg(file, what));
+    QFile answer(file);
+    return answer.open(QIODevice::ReadOnly) ? answer.readAll() : QByteArray();
+}
+
+// The names selected in an Opus tab (its handle, as `paths` gives it; 0: the
+// tab in front in the window used last).
+QStringList opusSelected(const QString& rt, quintptr tab)
+{
+    QXmlStreamReader xml(opusInfo(rt, u"listsel,0x%1"_s.arg(tab, 0, 16)));
+    QStringList names;
+    while (!xml.atEnd()) {
+        if (xml.readNext() == QXmlStreamReader::StartElement && xml.name() == u"item"_s)
+            names.append(xml.attributes().value(u"name"_s).toString());
+    }
+    return names;
+}
+
+// The tab of Opus's window `lister` that shows `folder`; 0 when none does.
+quintptr opusTabShowing(const QString& rt, HWND lister, const QString& folder)
+{
+    for (const ws::pathtext::OpusTab& tab : ws::pathtext::opusTabs(opusInfo(rt, u"paths"_s))) {
+        if (tab.lister == reinterpret_cast<quintptr>(lister) && ws::pathtext::sameFolder(tab.path, folder))
+            return tab.tab;
+    }
+    return 0;
 }
 } // namespace
 
@@ -2006,6 +2155,155 @@ private slots:
         list = xyplorerList(window);
         QCOMPARE(list.selected, QStringList {QFileInfo(cold).fileName()});
         QVERIFY2(list.inSight(row(cold)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+    }
+
+    // Opt-in live check (WINSHUN_TOTALCMD_TEST: the path of a Total
+    // Commander the test may start and close, with a settings file of the
+    // test's own). "Open file location" puts the cursor on the file, in sight,
+    // in a new tab; where the panel with the focus shows that folder already,
+    // in that tab: it opened one more tab of the same folder each time.
+    void revealInTotalCommanderReusesTab()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_TOTALCMD_TEST");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_TOTALCMD_TEST to a TOTALCMD64.EXE the test may start and close");
+        QVERIFY2(QFileInfo(exe).isFile(), qUtf8Printable(exe));
+        if (::FindWindowW(L"TTOTAL_CMD", nullptr))
+            QSKIP("A Total Commander runs already: the test reveals only in one of its own");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = QDir::toNativeSeparators(temporary.filePath(u"起点"_s));
+        QVERIFY(QDir().mkpath(start));
+        const QStringList files = longFolder(temporary.filePath(u"定位测试"_s));
+        QVERIFY(!files.isEmpty());
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const auto row = [&](const QString& file) { return static_cast<int>(files.indexOf(file)) + 1; }; // ".." first
+        const QString ini = QDir::toNativeSeparators(temporary.filePath(u"wincmd.ini"_s));
+        {
+            QFile settings(ini);
+            QVERIFY(settings.open(QIODevice::WriteOnly));
+            settings.write("[Configuration]\r\nFirstTime=0\r\nFirstTimeIconLib=0\r\nUseIniInProgramDir=0\r\n");
+        }
+
+        QProcess process;
+        process.setProgram(exe);
+        process.setNativeArguments(u"/i=\"%1\" /f=\"%2\" /L=\"%3\" /R=\"%3\""_s.arg(
+            ini, QDir::toNativeSeparators(temporary.filePath(u"wcx_ftp.ini"_s)), start));
+        qint64 pid = 0;
+        QVERIFY(process.startDetached(&pid));
+        const auto close = qScopeGuard([pid] {
+            const ws::win32::UniqueHandle running(::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)));
+            for (HWND window = ::FindWindowW(L"TTOTAL_CMD", nullptr); window; window = ::FindWindowExW(nullptr, window, L"TTOTAL_CMD", nullptr)) {
+                DWORD owner = 0;
+                ::GetWindowThreadProcessId(window, &owner);
+                if (owner == static_cast<DWORD>(pid))
+                    ::PostMessageW(window, WM_CLOSE, 0, 0);
+            }
+            if (running.valid() && ::WaitForSingleObject(running.get(), 30000) == WAIT_TIMEOUT)
+                ::TerminateProcess(running.get(), 1);
+        });
+        HWND window = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((window = ::FindWindowW(L"TTOTAL_CMD", nullptr)) != nullptr, 15000);
+        QTest::qWait(1000);
+        pressTotalCommanderNag(static_cast<DWORD>(pid));
+        QTRY_VERIFY_WITH_TIMEOUT(::IsWindowEnabled(window), 5000);
+
+        // A new tab: the cursor on the file, in sight.
+        const int tabs = totalCommanderTabs(window);
+        const QString deep = files[349];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::TotalCommander, {native(deep)}));
+        QTRY_COMPARE_WITH_TIMEOUT(totalCommanderList(window).cursor, row(deep), 5000);
+        TotalCommanderList list = totalCommanderList(window);
+        QVERIFY2(list.inSight(row(deep)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+        const int opened = totalCommanderTabs(window);
+        QVERIFY2(opened > tabs, qPrintable(u"%1 tabs, then %2"_s.arg(tabs).arg(opened)));
+
+        // The same folder again, its list at the top: that tab, no second one.
+        const QString second = files[1];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::TotalCommander, {native(second)}));
+        QTRY_COMPARE_WITH_TIMEOUT(totalCommanderList(window).cursor, row(second), 5000);
+        const QString middle = files[299];
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::TotalCommander, {native(middle)}));
+        QTRY_COMPARE_WITH_TIMEOUT(totalCommanderList(window).cursor, row(middle), 5000);
+        list = totalCommanderList(window);
+        QVERIFY2(list.inSight(row(middle)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
+        QCOMPARE(totalCommanderTabs(window), opened);
+    }
+
+    // Opt-in live check (WINSHUN_OPUS_TEST=1, with Directory Opus installed:
+    // the test opens a window of Opus's own and closes it, Opus too if it did
+    // not run). "Open file location" selects the file alone, in sight, also
+    // in a tab that shows its folder with another file selected: Opus kept
+    // that one selected too, out of sight maybe, for the next Delete to take.
+    // Keep off Opus while it runs: its commands go to the window used last.
+    void revealInOpusSelectsAlone()
+    {
+        if (qEnvironmentVariable("WINSHUN_OPUS_TEST") != u"1"_s)
+            QSKIP("Set WINSHUN_OPUS_TEST=1 to let the test open a window of Directory Opus");
+        if (ws::integrity::processElevated())
+            QSKIP("Opus does not answer dopusrt run as administrator");
+        const QString rt = QString::fromStdWString(ws::filemanager::program(ws::filemanager::Kind::DirectoryOpus));
+        if (rt.isEmpty())
+            QSKIP("Directory Opus is not installed");
+        const bool ran = ws::filemanager::opusRunning();
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString start = QDir::toNativeSeparators(temporary.filePath(u"起点"_s));
+        QVERIFY(QDir().mkpath(start));
+        for (const QString& name : {u"起点 1.txt"_s, u"起点 2.txt"_s}) {
+            QFile file(start + u'\\' + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        const QStringList files = longFolder(temporary.filePath(u"定位测试"_s));
+        QVERIFY(!files.isEmpty());
+        const QString folder = QDir::toNativeSeparators(QFileInfo(files.first()).absolutePath());
+        const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        const auto name = [](const QString& file) { return QFileInfo(file).fileName(); };
+
+        // A window of the test's own, on 起点 with a file selected there.
+        const std::vector<HWND> before = opusListers();
+        runDopusrt(rt, u"/acmd Go \"%1\" NEW"_s.arg(start));
+        HWND lister = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((lister = [&]() -> HWND {
+            for (const HWND window : opusListers()) {
+                if (std::ranges::find(before, window) == before.end())
+                    return window;
+            }
+            return nullptr;
+        }()) != nullptr, 15000);
+        const auto close = qScopeGuard([&] {
+            if (lister)
+                ::PostMessageW(lister, WM_CLOSE, 0, 0); // that window only: no prompt for its tabs
+            if (!ran) {
+                for (int i = 0; i < 50 && lister && ::IsWindow(lister); ++i)
+                    QTest::qWait(100);
+                runDopusrt(rt, u"/acmd Close PROGRAM"_s);
+            }
+        });
+        quintptr startTab = 0;
+        QTRY_VERIFY_WITH_TIMEOUT((startTab = opusTabShowing(rt, lister, start)) != 0, 10000);
+        // Listed (Opus reads a folder after showing its tab), then selected in.
+        QTRY_VERIFY_WITH_TIMEOUT(opusInfo(rt, u"list,0x%1"_s.arg(startTab, 0, 16)).count("<item ") == 2, 10000);
+        runDopusrt(rt, u"/acmd Select \"起点 1.txt\" EXACT DESELECTNOMATCH"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(opusSelected(rt, startTab), QStringList {u"起点 1.txt"_s}, 5000);
+
+        // A new tab.
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::DirectoryOpus, {native(files[349])}));
+        QTRY_COMPARE_WITH_TIMEOUT(opusSelected(rt, 0), QStringList {name(files[349])}, 5000);
+        QVERIFY(opusTabShowing(rt, lister, folder) != 0); // in the test's window
+
+        // That tab again, with another file selected too: the file alone.
+        runDopusrt(rt, u"/acmd Select \"%1\" EXACT"_s.arg(name(files.first())));
+        QTRY_COMPARE_WITH_TIMEOUT(opusSelected(rt, 0).size(), 2, 5000);
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::DirectoryOpus, {native(files[199])}));
+        QTRY_COMPARE_WITH_TIMEOUT(opusSelected(rt, 0), QStringList {name(files[199])}, 5000);
+
+        // Two files of the folder: both.
+        QVERIFY(ws::filemanager::reveal(ws::filemanager::Kind::DirectoryOpus, {native(files[10]), native(files[20])}));
+        QTRY_COMPARE_WITH_TIMEOUT(opusSelected(rt, 0), (QStringList {name(files[10]), name(files[20])}), 5000);
+
+        // The other tab keeps its own.
+        QCOMPARE(opusSelected(rt, startTab), QStringList {u"起点 1.txt"_s});
     }
 
     // A program starts through Explorer, a console program not: one whose

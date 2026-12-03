@@ -150,6 +150,8 @@ std::optional<OneCommanderTyping> oneCommanderTyping(HWND window);
 // That window's active pane goes to `path`: a folder, or a file selected in its folder.
 bool goToInOneCommanderWindow(HWND window, const std::wstring& path);
 std::wstring opusFolder(HWND tab); // empty for both of those
+// `select`: a file or folder in `folder`, selected there alone (not with
+// what that tab had selected before).
 bool goToInOpusView(HWND root, HWND tab, const std::wstring& folder, const std::wstring& select = {});
 bool goTo(HWND tab, const std::wstring& folder);
 // goTo, for a tab whose window was just handed the front with the keyboard
@@ -213,11 +215,14 @@ enum class PrefsEdit {
     Failed, // the file could not be read or written
 };
 PrefsEdit editOpusPrefs(const std::function<std::optional<QByteArray>(const QByteArray&)>& edit);
-// Each item's folder, with the item selected (in Total Commander, which has
-// one cursor, and in Pulse, the first item of each folder; Pulse selects
-// files only: a folder's folder opens as it is). OneCommander selects one
-// file per folder through its public interface; folders' parents are opened
-// without selection (the public setter navigates into a folder).
+// Each item's folder, with the item selected, in sight (in Total Commander,
+// which has one cursor, and in Pulse, the first item of each folder; Pulse
+// selects files only: a folder's folder opens as it is). Total Commander
+// opens a new tab unless the panel with the focus shows that folder already;
+// Directory Opus a tab it shows that folder in, where what was selected
+// before is not selected any more. OneCommander selects one file per folder
+// through its public interface; folders' parents are opened without
+// selection (the public setter navigates into a folder).
 bool reveal(Kind kind, const std::vector<std::wstring>& paths);
 
 } // namespace ws::filemanager

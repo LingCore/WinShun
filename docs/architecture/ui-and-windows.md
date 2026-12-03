@@ -80,8 +80,8 @@
 | 文件管理器 | 读取当前文件夹 | 打开 / 定位 | 关键边界 |
 |---|---|---|---|
 | **资源管理器** | `IShellWindows` + `IShellBrowser` 取 `SIGDN_FILESYSPATH` | `IShellDispatch2` / `SHOpenFolderAndSelectItems` / `Navigate2` | 跳过主页、此电脑、搜索等虚拟视图 |
-| **Total Commander** | `WM_USER+50` 查焦点栏与路径栏文本 | `/O /T /S /L="路径"`（定位加 `/P`） | 仅读左右两栏当前视图 |
-| **Directory Opus** | 普通权执行 `dopusrt.exe /info <xml>,paths` | `dopusrt /acmd Go … NEWTAB=findexisting,tofront` | 无窗口时不查 |
+| **Total Commander** | `WM_USER+50` 查焦点栏与路径栏文本 | `/O /T /S /L="路径"`（定位文件夹加 `/P`；焦点栏已显示该文件夹时不加 `/T`，只挪光标） | 仅读左右两栏当前视图 |
+| **Directory Opus** | 普通权执行 `dopusrt.exe /info <xml>,paths` | `dopusrt /acmd Go … NEWTAB=findexisting,tofront`；定位用 `OPENCONTAINER`，等命令落到的标签显示该文件夹后 `Select "名称" EXACT DESELECTNOMATCH` 只留它 | 无窗口时不查 |
 | **XYplorer** | 串行 `WM_COPYDATA` 发 `::` 脚本收全标签；无应答回退地址栏 `Edit`（含常见特殊目录名），提权/隐藏地址栏回退窗口标题 | `seltab`（已在最前则不切）/ `selectitems` 后滚入视野（详细信息视图 `topindex()` 居中，其他视图 `sel '+0'`）/ `focus 'XY'`；未运行时 `/select=` + `/script=\|…\|` | 匹配 `XYplorer*.exe`（含 Free/64 位/便携，排除 `XYcopy.exe`）；管理员主程序需 `ChangeWindowMessageFilterEx` |
 | **Pulse** | `FILE_SHARE_DELETE` 读 `session.json` 按位置匹配 | `pulse.exe <路径>` | 会话文件每 ~3 s 刷盘 |
 | **OneCommander** | `ComWorker` UIA 读 `CurrentPathGet` + `Tabs*.json` | `-o <路径> -newtab` / UIA `CurrentPathSet` | 不碰剪贴板与焦点 |
