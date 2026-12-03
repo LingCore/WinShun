@@ -274,7 +274,7 @@ int runPluginUi(const QStringList& args)
 
     QQmlApplicationEngine engine;
     PluginUiManager::Options opts;
-    opts.engine = &engine;
+    opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
     opts.offscreen = true;
     opts.pluginDisplayName = [](const QString&) { return u"正则实验室"_s; };
     opts.pluginIsOfficial = [](const QString&) { return false; };

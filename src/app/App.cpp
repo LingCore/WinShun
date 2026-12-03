@@ -10671,7 +10671,8 @@ void App::createPluginHost()
     connect(&m_pluginHost->catalog(), &plugin::Catalog::changed, this, &App::pluginsChanged);
     {
         PluginUiManager::Options uiOpts;
-        uiOpts.engine = m_qml.get();
+        // Taken when a window opens: createWindow makes the engine, after this.
+        uiOpts.engine = [this] { return m_qml.get(); };
         uiOpts.stateFile = statePath();
         uiOpts.sendEvent = [this](const QString& id, const QJsonObject& event) {
             if (m_pluginHost)

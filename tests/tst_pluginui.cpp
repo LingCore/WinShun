@@ -20,6 +20,8 @@
 #include <QTest>
 #include <QUrl>
 
+#include <memory>
+
 using namespace Qt::StringLiterals;
 using namespace ws;
 using namespace ws::plugin;
@@ -245,7 +247,7 @@ private slots:
         int interactions = 0;
 
         PluginUiManager::Options opts;
-        opts.engine = &engine;
+        opts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
         opts.offscreen = true;
         opts.sendEvent = [&](const QString&, const QJsonObject& ev) { events.append(ev); };
         opts.onUserInteraction = [&](const QString&) { ++interactions; };
@@ -348,6 +350,36 @@ private slots:
         QVERIFY(!manager.hasVisibleWindow(u"me.test"_s));
     }
 
+    // App::startRuntime makes this manager before createWindow makes the QML
+    // engine, so the engine has to be asked for at each open: taken once in the
+    // constructor it was null for the whole run and every ui_open failed with
+    // "Host UI engine is not available" (hostUi windows never opened, 0.64.0).
+    void engineMayArriveAfterTheManagerIsMade()
+    {
+        std::unique_ptr<QQmlEngine> engine; // made later, as App does
+        PluginUiManager::Options opts;
+        opts.engine = [&engine] { return engine.get(); };
+        opts.offscreen = true;
+        opts.pluginDisplayName = [](const QString&) { return u"晚开的窗"_s; };
+        PluginUiManager manager(std::move(opts));
+
+        const QJsonObject spec {
+            {u"title"_s, u"晚开的窗"_s},
+            {u"body"_s, QJsonArray {QJsonObject {{u"type"_s, u"text"_s}, {u"text"_s, u"ok"_s}}}},
+        };
+        QString err;
+        // No engine yet: refused, and it says why.
+        QVERIFY(manager.openWindow(u"me.late"_s, {}, spec, &err).isEmpty());
+        QCOMPARE(err, u"Host UI engine is not available"_s);
+
+        engine = std::make_unique<QQmlApplicationEngine>();
+        QVERIFY2(!manager.openWindow(u"me.late"_s, {}, spec, &err).isEmpty(), qUtf8Printable(err));
+        QVERIFY(manager.hasVisibleWindow(u"me.late"_s));
+        // The windows go while the engine they were made by is still there.
+        manager.closeAll();
+        QCOMPARE(manager.openWindowCount(), 0);
+    }
+
     void endToEndPythonPluginDrivesHostUi()
     {
         const QString python = QStandardPaths::findExecutable(u"python"_s);
@@ -410,7 +442,7 @@ private slots:
 
         Host host(hostOpts);
         PluginUiManager::Options uiOpts;
-        uiOpts.engine = &engine;
+        uiOpts.engine = [&engine] { return static_cast<QQmlEngine*>(&engine); };
         uiOpts.offscreen = true;
         uiOpts.sendEvent = [&](const QString& id, const QJsonObject& ev) { host.notify(id, u"ui/event"_s, ev); };
         uiOpts.onUserInteraction = [&](const QString& id) { host.noteUserTrigger(id); };
