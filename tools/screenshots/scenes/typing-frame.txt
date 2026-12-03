@@ -1,0 +1,54 @@
+# 0.64.0 (#548): typing in an Explorer folder, then the arrow keys: the file selected in Explorer gets a frame in the
+# accent colour (README_ONLY "typing-frame", L-typing-frame). The same set-up as typing.txt; after 2026 is typed, Down
+# three times, one shot after each (L-typing-frame1..3): the one whose result is a direct child of the folder (framed)
+# is kept as L-typing-frame. WinShun on the profile already, the light theme set.
+unelevated on
+allow explorer
+explorer open F:\Win顺演示
+sleep 3000
+explorer place 300 330 1440 1000
+sleep 2000
+# WinShun's typing hook is armed by the front changing to the Explorer window, and a window of Explorer's own coming up
+# in between (a tooltip, the input method's bar) disarms it again: so the launcher up and away right before, Explorer
+# in front again, a click on a row (the first one: a second click on a selected row would rename it; the window needs
+# the focus in its list), and typing at once
+open zqxwvj
+sleep 600
+tap 1B
+sleep 800
+front Win顺演示
+sleep 800
+clickfg 700 400
+sleep 600
+# a first try with a key that does nothing in Explorer (z): the hook was seen not to take the first key of a window
+# just opened by a script, and to take the next try; if it did take this one, Esc closes the launcher again
+tap 5A
+sleep 1200
+tap 1B
+sleep 800
+open zqxwvj
+sleep 600
+tap 1B
+sleep 800
+front Win顺演示
+sleep 800
+tap 32
+sleep 70
+tap 30
+sleep 70
+tap 32
+sleep 70
+tap 36
+sleep 1800
+tap 28
+sleep 1200
+matte L-typing-frame1 winshun with CabinetWClass:Win顺演示
+tap 28
+sleep 1200
+matte L-typing-frame2 winshun with CabinetWClass:Win顺演示
+tap 28
+sleep 1200
+matte L-typing-frame3 winshun with CabinetWClass:Win顺演示
+tap 1B
+sleep 800
+explorer close
