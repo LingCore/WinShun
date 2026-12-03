@@ -320,6 +320,177 @@ private slots:
         QCOMPARE(store.clips().front().text, u"丙"_s);
     }
 
+    // 保留重复项 (Ditto's "allow duplicates"): copied again, a new entry on
+    // top, the newest one too; only what is written again within kSameCopyMs
+    // of it is the same copy.
+    void duplicatesKeptWhenAsked()
+    {
+        constexpr qint64 kSame = ClipStore::kSameCopyMs;
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        QVERIFY(!store.keepsDuplicates()); // off: today's behaviour
+        store.setKeepsDuplicates(true);
+        const qint64 a = store.add(text(u"甲"_s), kStart);
+        const qint64 b = store.add(text(u"乙"_s), kStart + 1);
+        // A program writing the clipboard twice (or Ctrl+C twice in a hurry): one entry, its time and source new.
+        QCOMPARE(store.add(text(u"乙"_s, u"微信"_s), kStart + 2), b);
+        QCOMPARE(store.clips().size(), std::size_t(2));
+        QCOMPARE(store.clip(b)->used, kStart + 2);
+        QCOMPARE(store.clip(b)->source, u"微信"_s);
+        // ... each write counted from the one before it, up to the last moment.
+        QCOMPARE(store.add(text(u"乙"_s), kStart + 1 + kSame), b);
+        QCOMPARE(store.clips().size(), std::size_t(2));
+        // An older one copied again: a new entry on top, the old one where it was.
+        qint64 now = kStart + 2 * kSame;
+        const qint64 again = store.add(text(u"甲"_s), now);
+        QVERIFY(again > b);
+        QCOMPARE(texts(store), (QStringList {u"甲"_s, u"乙"_s, u"甲"_s}));
+        QCOMPARE(store.clip(a)->used, kStart);
+        QCOMPARE(store.clip(again)->created, now);
+        // The newest one copied again, twice running: entries of their own too.
+        const qint64 running = store.add(text(u"甲"_s), now += kSame);
+        QVERIFY(running > again);
+        QVERIFY(store.add(text(u"甲"_s), now += 60'000) > running);
+        QCOMPARE(texts(store), (QStringList {u"甲"_s, u"甲"_s, u"甲"_s, u"乙"_s, u"甲"_s}));
+        QCOMPARE(store.clip(again)->used, kStart + 2 * kSame);
+        // The clock set back: no telling how long ago, a copy of its own.
+        const qint64 newest = store.clips().front().id;
+        QVERIFY(store.add(text(u"甲"_s), now - 1) != newest);
+        QCOMPARE(store.clips().size(), std::size_t(6));
+        // An old one in a group stays in it; the copy is a new entry in none.
+        store.setGroup(std::span(&b, 1), ClipStore::kPinned);
+        const qint64 copy = store.add(text(u"乙"_s), now += kSame);
+        QVERIFY(copy != b);
+        QCOMPARE(store.clip(copy)->group, qint64(0));
+        QCOMPARE(store.clip(b)->group, ClipStore::kPinned);
+        // What was on the clipboard as the history started is not a copy: no new entry.
+        ClipCapture already = text(u"甲"_s);
+        already.initial = true;
+        const qint64 firstListed = store.clips()[1].id; // of those that are 甲
+        QCOMPARE(store.add(already, now += kSame), firstListed);
+        QCOMPARE(store.clips().size(), std::size_t(7));
+        // Pasting from the history is not a copy either: the entry moves, none is added.
+        store.touch(a, now += kSame);
+        QCOMPARE(store.clips().size(), std::size_t(7));
+        QCOMPARE(store.clips().front().id, a);
+        // ... what the paste itself sets off is still that one,
+        QCOMPARE(store.add(text(u"甲"_s), now + 1), a);
+        QCOMPARE(store.clips().size(), std::size_t(7));
+        // ... and copying it after is a copy like any other, though the
+        // paste moved it to the top (粘贴后保持位置 off) ...
+        const qint64 afterPaste = store.add(text(u"甲"_s), now += kSame + 1);
+        QVERIFY(afterPaste != a);
+        QCOMPARE(store.clips().size(), std::size_t(8));
+        // ... as it is when the paste left it where it was.
+        store.setKeepsPlaceOnPaste(true);
+        store.touch(afterPaste, now += kSame);
+        QVERIFY(store.add(text(u"甲"_s), now += kSame) != afterPaste);
+        QCOMPARE(store.clips().size(), std::size_t(9));
+        store.setKeepsPlaceOnPaste(false);
+        // Its words changed to another entry's: allowed while duplicates are kept.
+        QCOMPARE(store.setText(copy, u"甲"_s), ClipStore::TextChange::Changed);
+        store.setKeepsDuplicates(false);
+        QCOMPARE(store.setText(copy, u"乙"_s), ClipStore::TextChange::Duplicate);
+        // Off again: a copy moves the first entry it matches up, however long after.
+        QCOMPARE(store.add(text(u"乙"_s), now += kSame), b);
+        QCOMPARE(store.clips().front().id, b);
+        QCOMPARE(store.add(text(u"乙"_s), now += 60'000), b);
+        // All of them kept on disk as entries of their own.
+        store.close();
+        QVERIFY(store.open(now + 1));
+        QCOMPARE(store.clips().size(), std::size_t(9));
+    }
+
+    // An entry's own shortcut (Clip::hotkey): one entry each, kept in 固定,
+    // on disk, and back with the entry on undo.
+    void entryHotkeys()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const qint64 a = store.add(text(u"我的邮箱 someone@example.com"_s), kStart);
+        const qint64 b = store.add(text(u"收货地址"_s), kStart + 1);
+        const qint64 group = store.addGroup(u"常用"_s);
+        store.setGroup(std::span(&b, 1), group);
+        QVERIFY(!store.setHotkey(9999, u"Ctrl+Alt+1"_s)); // no such entry
+        QVERIFY(store.setHotkey(a, u"Ctrl+Alt+1"_s));
+        QCOMPARE(store.clip(a)->hotkey, u"Ctrl+Alt+1"_s);
+        // In no group: into 固定, so that it never expires from under its keys.
+        QCOMPARE(store.clip(a)->group, ClipStore::kPinned);
+        QCOMPARE(store.hotkeyEntry(u"ctrl+alt+1"_s), a);
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+2"_s), qint64(0));
+        QCOMPARE(store.hotkeyEntry(QString()), qint64(0));
+        // In a group of its own: it stays there.
+        QVERIFY(store.setHotkey(b, u"Ctrl+Alt+2"_s));
+        QCOMPARE(store.clip(b)->group, group);
+        // The same keys for another entry: the first gives them up.
+        QVERIFY(store.setHotkey(b, u"CTRL+ALT+1"_s));
+        QCOMPARE(store.clip(a)->hotkey, QString());
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+1"_s), b);
+        store.close(); // given up on disk too
+        QVERIFY(store.open(kStart + 2));
+        QCOMPARE(store.clip(a)->hotkey, QString());
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+1"_s), b);
+        QVERIFY(store.setHotkey(a, u"Ctrl+Alt+3"_s));
+        // Limits leave them alone (both are in groups).
+        store.setLimits({1, 1}, kStart + 400 * kDay);
+        QVERIFY(store.clip(a) && store.clip(b));
+        // On disk.
+        store.close();
+        QVERIFY(store.open(kStart + 401 * kDay));
+        QCOMPARE(store.clip(a)->hotkey, u"Ctrl+Alt+3"_s);
+        QCOMPARE(store.clip(b)->hotkey, u"CTRL+ALT+1"_s);
+        // Taken away.
+        QVERIFY(store.setHotkey(a, {}));
+        QCOMPARE(store.clip(a)->hotkey, QString());
+        QCOMPARE(store.clip(a)->group, ClipStore::kPinned); // stays kept
+        store.close();
+        QVERIFY(store.open(kStart + 401 * kDay));
+        QCOMPARE(store.clip(a)->hotkey, QString());
+        // Deleted and put back: with its keys, unless another entry took them meanwhile.
+        std::vector<ClipRecord> records = store.remove(std::span(&b, 1));
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+1"_s), qint64(0));
+        store.restore(std::move(records));
+        QCOMPARE(store.clip(b)->hotkey, u"CTRL+ALT+1"_s);
+        records = store.remove(std::span(&b, 1));
+        QVERIFY(store.setHotkey(a, u"Ctrl+Alt+1"_s));
+        store.restore(std::move(records));
+        QCOMPARE(store.clip(b)->hotkey, QString());
+        QCOMPARE(store.hotkeyEntry(u"Ctrl+Alt+1"_s), a);
+        store.close();
+        QVERIFY(store.open(kStart + 402 * kDay));
+        QCOMPARE(store.clip(b)->hotkey, QString());
+        QCOMPARE(store.clip(a)->hotkey, u"Ctrl+Alt+1"_s);
+    }
+
+    // A history from before entries had shortcuts: the column is added.
+    void hotkeyColumnAddedToAnOldHistory()
+    {
+        QTemporaryDir dir;
+        qint64 id = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            id = store.add(text(u"旧记录"_s), kStart);
+        }
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(u"QSQLITE"_s, u"oldhotkey"_s);
+            db.setDatabaseName(dir.filePath(u"clipboard.db"_s));
+            QVERIFY(db.open());
+            QVERIFY(QSqlQuery(db).exec(u"ALTER TABLE clips DROP COLUMN hotkey"_s));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(u"oldhotkey"_s);
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 1));
+        QCOMPARE(store.clip(id)->hotkey, QString());
+        QVERIFY(store.setHotkey(id, u"Ctrl+Shift+F9"_s));
+        store.close();
+        QVERIFY(store.open(kStart + 2));
+        QCOMPARE(store.clip(id)->hotkey, u"Ctrl+Shift+F9"_s);
+    }
+
     void limits()
     {
         QTemporaryDir dir;
@@ -389,6 +560,39 @@ private slots:
             QVERIFY(store.open(now));
             QCOMPARE(store.clips().size(), std::size_t(300));
         }
+    }
+
+    // GitHub #369: files copied that are all pictures are listed under 图片
+    // too, and still under 文件 (they paste as files); others only there.
+    void picturesCopiedAsFiles()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const auto files = [&store](const QString& paths, qint64 at) {
+            ClipCapture c;
+            c.kind = ClipKind::Files;
+            c.text = paths;
+            c.hash = clipHash(c.kind, c.text);
+            return store.add(c, at);
+        };
+        const qint64 one = files(u"C:\\图片\\截图 1.PNG"_s, kStart);
+        const qint64 two = files(u"C:\\a.jpg\nD:\\相册\\b.webp"_s, kStart + 1);
+        const qint64 mixed = files(u"C:\\a.jpg\nC:\\notes.txt"_s, kStart + 2);
+        const qint64 folder = files(u"C:\\相册.png\\照片"_s, kStart + 3); // the dot is the folder's
+        const qint64 hidden = files(u"C:\\x\\.png"_s, kStart + 4); // a name, not an extension
+        QVERIFY(one > 0 && two > 0 && mixed > 0 && folder > 0 && hidden > 0);
+        const auto ids = [&store](ClipFilter::Category category) {
+            QList<qint64> out;
+            for (const int row : store.find({category, 0, {}}))
+                out.append(store.clips()[static_cast<std::size_t>(row)].id);
+            return out;
+        };
+        using Category = ClipFilter::Category;
+        QCOMPARE(ids(Category::Images), (QList<qint64> {two, one}));
+        QCOMPARE(ids(Category::Files), (QList<qint64> {hidden, folder, mixed, two, one}));
+        QVERIFY(store.clip(one)->picturesOnly());
+        QVERIFY(!store.clip(mixed)->picturesOnly());
     }
 
     void find()
@@ -497,6 +701,218 @@ private slots:
         ClipStore store(dir.path());
         QVERIFY(store.open(kStart + 7));
         QCOMPARE(store.groupOrder(ClipStore::kPinned), (std::vector<qint64> {a, c, b})); // a pasted last
+    }
+
+    // An entry's note (GitHub #267): one line of the user's own, found by the
+    // search as the text is, kept over a restart and an undone removal.
+    // What the search box takes of a text copied just before it opens (GitHub #171).
+    void searchFill()
+    {
+        QCOMPARE(searchFillOf(u"  github.com/LingCore \t"_s), u"github.com/LingCore"_s);
+        QCOMPARE(searchFillOf(u"会议纪要 2026"_s), u"会议纪要 2026"_s);
+        QCOMPARE(searchFillOf(u"one line\r\n"_s), u"one line"_s); // a line copied with its end
+        QVERIFY(searchFillOf(u"two\nlines"_s).isEmpty());
+        QVERIFY(searchFillOf(u"   "_s).isEmpty());
+        QVERIFY(searchFillOf({}).isEmpty());
+        QCOMPARE(searchFillOf(QString(200, u'a')).size(), 200);
+        QVERIFY(searchFillOf(QString(201, u'a')).isEmpty());
+    }
+
+    // An entry's text changed by the user (GitHub #267).
+    void editedText()
+    {
+        QTemporaryDir dir;
+        qint64 plain = 0;
+        qint64 rich = 0;
+        qint64 lines = 0;
+        qint64 picture = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            plain = store.add(text(u"sk-old-key"_s), kStart);
+            ClipCapture formatted = text(u"bold words"_s);
+            formatted.html = "<b>bold words</b>";
+            formatted.rtf = "{\\rtf1 bold words}";
+            rich = store.add(formatted, kStart + 1);
+            lines = store.add(text(u"one\r\ntwo"_s), kStart + 2);
+            ClipCapture shot;
+            shot.kind = ClipKind::Image;
+            shot.imageData = QByteArray("PNG-edit", 8);
+            shot.hash = "edited-text-picture";
+            picture = store.add(shot, kStart + 3);
+            store.setNote(plain, u"the key"_s);
+            const qint64 used = store.clip(plain)->used;
+            const QByteArray hash = store.clip(plain)->hash;
+
+            QCOMPARE(store.setText(plain, u"sk-new-key"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(plain)->text, u"sk-new-key"_s);
+            QCOMPARE(store.clip(plain)->textLength, 10);
+            QVERIFY(store.clip(plain)->hash != hash);
+            QCOMPARE(store.clip(plain)->used, used); // where and when it was
+            QCOMPARE(store.clip(plain)->note, u"the key"_s);
+            QCOMPARE(store.clips().back().id, plain); // still the oldest
+            QCOMPARE(store.setText(plain, u"sk-new-key"_s), ClipStore::TextChange::Unchanged);
+            // What its words say now: a link, then text again.
+            QCOMPARE(store.setText(plain, u"https://example.com/key"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(plain)->kind, ClipKind::Link);
+            QCOMPARE(store.setText(plain, u"sk-new-key"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(plain)->kind, ClipKind::Text);
+            // Nothing left of it, another entry's very words, a picture, no such entry: as it was.
+            QCOMPARE(store.setText(plain, u"  \n "_s), ClipStore::TextChange::Refused);
+            QCOMPARE(store.setText(plain, u"bold words"_s), ClipStore::TextChange::Duplicate);
+            QCOMPARE(store.setText(picture, u"words"_s), ClipStore::TextChange::Refused);
+            QCOMPARE(store.setText(987654, u"words"_s), ClipStore::TextChange::Refused);
+            QCOMPARE(store.clip(plain)->text, u"sk-new-key"_s);
+            // The formatted versions would paste the old words: gone.
+            QVERIFY(store.clip(rich)->html && store.clip(rich)->rtf);
+            QCOMPARE(store.setText(rich, u"plain words"_s), ClipStore::TextChange::Changed);
+            QVERIFY(!store.clip(rich)->html && !store.clip(rich)->rtf);
+            QVERIFY(store.payload(rich).html.isEmpty() && store.payload(rich).rtf.isEmpty());
+            QCOMPARE(store.payload(rich).text, u"plain words"_s);
+            // An editor's line ends are the entry's own again; the same words are no change.
+            QCOMPARE(store.setText(lines, u"one\ntwo"_s), ClipStore::TextChange::Unchanged);
+            QCOMPARE(store.setText(lines, u"one\ntwo\nthree"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(lines)->text, u"one\r\ntwo\r\nthree"_s);
+            // Copied again as it is now: the same entry, to the top. As it was: a new one.
+            QCOMPARE(store.add(text(u"sk-new-key"_s), kStart + 10), plain);
+            QVERIFY(store.add(text(u"sk-old-key"_s), kStart + 11) != plain);
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 20));
+        QCOMPARE(store.clip(plain)->text, u"sk-new-key"_s);
+        QCOMPARE(store.clip(plain)->kind, ClipKind::Text);
+        QCOMPARE(store.clip(plain)->note, u"the key"_s);
+        QCOMPARE(store.clip(rich)->text, u"plain words"_s);
+        QVERIFY(!store.clip(rich)->html && !store.clip(rich)->rtf);
+        QCOMPARE(store.clip(lines)->text, u"one\r\ntwo\r\nthree"_s);
+        QCOMPARE(store.add(text(u"plain words"_s), kStart + 30), rich); // found by its new words
+    }
+
+    void notes()
+    {
+        QTemporaryDir dir;
+        qint64 noted = 0;
+        qint64 other = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            noted = store.add(text(u"张三 13800000000 北京市海淀区"_s), kStart);
+            other = store.add(text(u"会议纪要：周五发版"_s), kStart + 1);
+            store.setNote(noted, u"  学校\n收件地址\t"_s, 4); // in green (GitHub #398)
+            QCOMPARE(store.clip(noted)->note, u"学校 收件地址"_s); // one line, no spaces around it
+            QCOMPARE(int(store.clip(noted)->noteColor), 4);
+            QVERIFY(store.clip(other)->note.isEmpty());
+            // No colour without a note, nor one that is not among them.
+            store.setNote(other, QString(), 2);
+            QCOMPARE(int(store.clip(other)->noteColor), 0);
+            store.setNote(other, u"x"_s, ClipStore::kNoteColors + 1);
+            QCOMPARE(int(store.clip(other)->noteColor), 0);
+            store.setNote(other, u"x"_s, -1);
+            QCOMPARE(int(store.clip(other)->noteColor), 0);
+            // Found by the note, by the text, by one word in each, by the note's pinyin; not by another entry's words.
+            QVERIFY(ClipMatcher(u"学校"_s).matches(*store.clip(noted)));
+            QVERIFY(ClipMatcher(u"海淀"_s).matches(*store.clip(noted)));
+            QVERIFY(ClipMatcher(u"学校 138"_s).matches(*store.clip(noted)));
+            QVERIFY(ClipMatcher(u"xuexiao"_s).matches(*store.clip(noted)));
+            QVERIFY(!ClipMatcher(u"学校 周五"_s).matches(*store.clip(noted)));
+            QVERIFY(!ClipMatcher(u"学校"_s).matches(*store.clip(other)));
+            // No longer than a line of the list.
+            store.setNote(other, QString(200, u'注'));
+            QCOMPARE(store.clip(other)->note.size(), ClipStore::kNoteLength);
+            store.setNote(other, u"   "_s); // empty: none
+            QVERIFY(store.clip(other)->note.isEmpty());
+            store.setNote(987654, u"nobody's"_s); // no such entry: nothing happens
+            // Copied again, the entry (and its note) comes to the top; it is still one.
+            QCOMPARE(store.add(text(u"张三 13800000000 北京市海淀区"_s), kStart + 5), noted);
+            QCOMPARE(store.clip(noted)->note, u"学校 收件地址"_s);
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 10));
+        QCOMPARE(store.clip(noted)->note, u"学校 收件地址"_s);
+        QCOMPARE(int(store.clip(noted)->noteColor), 4);
+        QVERIFY(store.clip(other)->note.isEmpty());
+        QCOMPARE(int(store.clip(other)->noteColor), 0);
+        // Removed and put back (undo): with its note, after a restart too.
+        std::vector<ClipRecord> removed = store.remove(std::span(&noted, 1));
+        QVERIFY(!store.clip(noted));
+        store.restore(std::move(removed));
+        QCOMPARE(store.clip(noted)->note, u"学校 收件地址"_s);
+        QCOMPARE(int(store.clip(noted)->noteColor), 4);
+        store.close();
+        ClipStore again(dir.path());
+        QVERIFY(again.open(kStart + 20));
+        QCOMPARE(again.clip(noted)->note, u"学校 收件地址"_s);
+        QCOMPARE(int(again.clip(noted)->noteColor), 4);
+        // The colour alone changed is saved too.
+        again.setNote(noted, u"学校 收件地址"_s, 1);
+        again.close();
+        ClipStore third(dir.path());
+        QVERIFY(third.open(kStart + 30));
+        QCOMPARE(int(third.clip(noted)->noteColor), 1);
+    }
+
+    // A history from before the notes' colours (GitHub #398): the column is
+    // added, its notes stay, in no colour.
+    void notesFromBeforeColors()
+    {
+        QTemporaryDir dir;
+        qint64 noted = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            noted = store.add(text(u"old entry"_s), kStart);
+            store.setNote(noted, u"旧备注"_s);
+        }
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(u"QSQLITE"_s, u"old-history"_s);
+            db.setDatabaseName(QDir(dir.path()).filePath(u"clipboard.db"_s));
+            QVERIFY(db.open());
+            QSqlQuery drop(db);
+            QVERIFY(drop.exec(u"ALTER TABLE clips DROP COLUMN noteColor"_s));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(u"old-history"_s);
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 10));
+        QCOMPARE(store.clip(noted)->note, u"旧备注"_s);
+        QCOMPARE(int(store.clip(noted)->noteColor), 0);
+        store.setNote(noted, u"旧备注"_s, 6);
+        store.close();
+        ClipStore again(dir.path());
+        QVERIFY(again.open(kStart + 20));
+        QCOMPARE(int(again.clip(noted)->noteColor), 6);
+    }
+
+    // An entry kept from view (GitHub #260): not found by what it says, kept over a restart and an
+    // undone removal, shown again when asked.
+    void masked()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const qint64 secret = store.add(text(u"hunter2-password"_s), kStart);
+        const qint64 plain = store.add(text(u"hunter gatherers"_s), kStart + 1);
+        store.setNote(secret, u"mail"_s);
+        store.setMasked(std::span(&secret, 1), true);
+        QVERIFY(store.clip(secret)->masked);
+        QVERIFY(!store.clip(plain)->masked);
+        QVERIFY(!ClipMatcher(u"hunter"_s).matches(*store.clip(secret)));
+        QVERIFY(ClipMatcher(u"hunter"_s).matches(*store.clip(plain)));
+        QVERIFY(ClipMatcher(u"mail"_s).matches(*store.clip(secret))); // by its note still
+        std::vector<ClipRecord> removed = store.remove(std::span(&secret, 1));
+        store.restore(std::move(removed));
+        QVERIFY(store.clip(secret)->masked);
+        store.close();
+        ClipStore again(dir.path());
+        QVERIFY(again.open(kStart + 20));
+        QVERIFY(again.clip(secret)->masked);
+        QVERIFY(!again.clip(plain)->masked);
+        again.setMasked(std::span(&secret, 1), false);
+        QVERIFY(ClipMatcher(u"hunter2"_s).matches(*again.clip(secret)));
+        again.close();
+        ClipStore third(dir.path());
+        QVERIFY(third.open(kStart + 40));
+        QVERIFY(!third.clip(secret)->masked);
     }
 
     void persistsAndRestores()
@@ -1179,8 +1595,237 @@ private slots:
         QCOMPARE(store.payload(id).formats, newer);
     }
 
+    // Text copied in WPS (GitHub #367): its own document package, which holds
+    // a formula as one (its RTF only a picture of it), kept with the text and
+    // its HTML and RTF, through copying the same words elsewhere and a
+    // restart; dropped once the words are edited, which it would paste back.
+    void documentFormatsWithText()
+    {
+        const QByteArray packed = packClipFormats({{u"Kingsoft Data Descriptor"_s, QByteArray("<registry/>")},
+            {u"Kingsoft WPS 9.0 Format"_s, QByteArray("PK\x03\x04 m:oMath")}});
+        const auto fromWps = [&packed](const QString& words) {
+            ClipCapture c = text(words, u"WPS Office"_s);
+            c.html = "<p>x+1 over y</p>";
+            c.rtf = "{\\rtf1{\\pict x}}";
+            c.formats = packed;
+            return c;
+        };
+        QTemporaryDir dir;
+        qint64 formula = 0;
+        qint64 edited = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            formula = store.add(fromWps(u"x+1y"_s), kStart);
+            QVERIFY(store.clip(formula)->formats);
+            ClipPayload payload = store.payload(formula);
+            QCOMPARE(payload.formats, packed);
+            QCOMPARE(payload.text, u"x+1y"_s);
+            QVERIFY(!payload.html.isEmpty() && !payload.rtf.isEmpty());
+            // The same words copied in Notepad: kept, as HTML and RTF are.
+            QCOMPARE(store.add(text(u"x+1y"_s), kStart + 1), formula);
+            QCOMPARE(store.payload(formula).formats, packed);
+            edited = store.add(fromWps(u"a+bc"_s), kStart + 2);
+            QCOMPARE(store.setText(edited, u"a+b+c"_s), ClipStore::TextChange::Changed);
+            QVERIFY(!store.clip(edited)->formats);
+            QVERIFY(store.payload(edited).formats.isEmpty());
+            // Files never keep any.
+            ClipCapture files;
+            files.kind = ClipKind::Files;
+            files.text = u"C:\\公式.docx"_s;
+            files.formats = packed;
+            const qint64 file = store.add(files, kStart + 3);
+            QVERIFY(!store.clip(file)->formats);
+            QVERIFY(store.payload(file).formats.isEmpty());
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 4));
+        QVERIFY(store.clip(formula)->formats);
+        QCOMPARE(store.payload(formula).formats, packed);
+        QVERIFY(!store.clip(edited)->formats);
+        QVERIFY(store.payload(edited).formats.isEmpty());
+        QCOMPARE(store.payload(edited).text, u"a+b+c"_s);
+    }
+
     // A history from before projects (and kept formats): the columns are
     // added, nothing is lost.
+    // Whether copied text shows more than its words (GitHub #367): WPS gives
+    // a formula as a picture in its RTF and HTML, Word its math, and the
+    // picture it keeps beside it; Word's math settings alone are in any RTF
+    // it writes, and a control word is no other that starts like it.
+    void formattedPictures()
+    {
+        QVERIFY(formattedHasPictures("{\\rtf1{\\*\\shppict {\\pict {\\*\\picprop}\\pngblip 89504e47}}}", {}));
+        QVERIFY(formattedHasPictures({}, "<p class=MsoNormal ><img width=\"47\" src=\"file:///C:/ksohtml/wps1.jpg\" ></p>"));
+        QVERIFY(formattedHasPictures("{\\rtf1{\\mmathPr\\mmathFont34}{\\mmath{\\*\\moMath{\\mr x}}}}", {}));
+        QVERIFY(formattedHasPictures({}, "<!--[if gte msEquation 12]><m:oMath><m:r>x</m:r></m:oMath><![endif]-->"));
+        QVERIFY(formattedHasPictures("{\\pict", {}));
+        QVERIFY(!formattedHasPictures("{\\rtf1{\\mmathPr\\mmathFont34\\mbrkBin0}\\pichgoal240 words \\pictures}", "<p>words</p>"));
+        QVERIFY(!formattedHasPictures({}, {}));
+    }
+
+    // How text with a formula looked (GitHub #367): a PNG where a picture's
+    // is, listed with the text before it is written; kept when the same words
+    // come again (added to an entry without one), back after undo and a
+    // restart, gone with edited words and with the entry. Never pasted.
+    void textLook()
+    {
+        const QByteArray png("look-png");
+        const auto withLook = [&png](const QString& words) {
+            ClipCapture c = text(words, u"WPS Office"_s);
+            c.rtf = "{\\rtf1{\\pict x}}";
+            c.look = png;
+            c.width = 120;
+            c.height = 30;
+            return c;
+        };
+        const auto lookFile = [](const ClipStore& store, qint64 id) {
+            QFile file(store.imagePath(id));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QTemporaryDir dir;
+        qint64 formula = 0;
+        qint64 plain = 0;
+        qint64 edited = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            formula = store.add(withLook(u"E=mc2"_s), kStart);
+            QVERIFY(store.clip(formula)->look);
+            QCOMPARE(store.clip(formula)->kind, ClipKind::Text);
+            QCOMPARE(store.clip(formula)->width, 120);
+            QCOMPARE(store.clip(formula)->height, 30);
+            QVERIFY(store.imagePending(formula));
+            QTRY_VERIFY(!store.imagePending(formula));
+            QVERIFY(store.clip(formula)->look);
+            QCOMPARE(lookFile(store, formula), png);
+            const ClipPayload payload = store.payload(formula);
+            QCOMPARE(payload.text, u"E=mc2"_s);
+            QVERIFY(payload.formats.isEmpty() && payload.imagePath.isEmpty());
+
+            // Plain words have none; the same words copied with a look get it,
+            // and copied again without one keep it.
+            plain = store.add(text(u"plain"_s), kStart + 1);
+            QVERIFY(!store.clip(plain)->look);
+            QCOMPARE(store.clip(plain)->width, 0);
+            QCOMPARE(store.add(withLook(u"plain"_s), kStart + 2), plain);
+            QVERIFY(store.clip(plain)->look);
+            QTRY_VERIFY(!store.imagePending(plain));
+            QCOMPARE(lookFile(store, plain), png);
+            QCOMPARE(store.add(text(u"E=mc2"_s), kStart + 3), formula);
+            QVERIFY(store.clip(formula)->look);
+
+            // Files never have one.
+            ClipCapture files;
+            files.kind = ClipKind::Files;
+            files.text = u"C:\\公式.docx"_s;
+            files.look = png;
+            const qint64 file = store.add(files, kStart + 4);
+            QVERIFY(!store.clip(file)->look);
+            QVERIFY(!store.imagePending(file));
+
+            // Edited words: their look is gone with them.
+            edited = store.add(withLook(u"a+bc"_s), kStart + 5);
+            QTRY_VERIFY(!store.imagePending(edited));
+            QCOMPARE(store.setText(edited, u"a+b+c"_s), ClipStore::TextChange::Changed);
+            QVERIFY(!store.clip(edited)->look);
+            store.flush();
+            QVERIFY(!QFile::exists(store.imagePath(edited)));
+
+            // Removed: the file stays for undo, and comes back with the entry.
+            std::vector<ClipRecord> removed = store.remove(std::span(&formula, 1));
+            QVERIFY(removed.front().clip.look);
+            QVERIFY(QFile::exists(store.imagePath(formula)));
+            store.restore(std::move(removed));
+            QVERIFY(store.clip(formula)->look);
+            store.flush();
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 6));
+        store.flush(); // what nothing refers to is cleared away
+        QVERIFY(store.clip(formula)->look);
+        QCOMPARE(store.clip(formula)->width, 120);
+        QCOMPARE(lookFile(store, formula), png);
+        QVERIFY(store.clip(plain)->look);
+        QVERIFY(!store.clip(edited)->look);
+        QCOMPARE(store.clip(edited)->width, 0);
+        // Gone for good: the file with it.
+        const std::vector<ClipRecord> removed = store.remove(std::span(&formula, 1));
+        store.discardImages(std::span(&formula, 1));
+        store.flush();
+        QVERIFY(!QFile::exists(store.imagePath(formula)));
+    }
+
+    // A formula Win顺's 公式识别 copied (GitHub #514): its look is the
+    // formula drawn, and the entry knows which of the four forms its text
+    // is in; both kept over a restart and an undo, gone with edited words.
+    // A look of words copied elsewhere (#367) is no formula.
+    void formulaLook()
+    {
+        const auto formula = [](const QString& words, ClipFormula form) {
+            ClipCapture c = text(words, u"Win顺"_s);
+            c.look = "formula-png";
+            c.width = 300;
+            c.height = 60;
+            c.formula = form;
+            return c;
+        };
+        QTemporaryDir dir;
+        qint64 latex = 0;
+        qint64 typst = 0;
+        qint64 word = 0;
+        qint64 copied = 0;
+        {
+            ClipStore store(dir.path());
+            QVERIFY(store.open(kStart));
+            latex = store.add(formula(u"\\frac{a}{b}"_s, ClipFormula::Latex), kStart);
+            typst = store.add(formula(u"$ a/b $"_s, ClipFormula::Typst), kStart + 1);
+            word = store.add(formula(u"<math>…</math>"_s, ClipFormula::MathMl), kStart + 2);
+            ClipCapture wps = text(u"a+bc"_s, u"WPS Office"_s);
+            wps.look = "look-png";
+            wps.width = 120;
+            wps.height = 30;
+            copied = store.add(wps, kStart + 3);
+            QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+            QVERIFY(store.clip(latex)->look);
+            QCOMPARE(store.clip(copied)->formula, ClipFormula::None);
+            QTRY_VERIFY(!store.imagePending(latex) && !store.imagePending(typst) && !store.imagePending(word)
+                        && !store.imagePending(copied));
+            QCOMPARE(store.clip(typst)->formula, ClipFormula::Typst);
+
+            // Without a picture it is plain text, whatever it says it is.
+            ClipCapture bare = formula(u"x^2"_s, ClipFormula::Latex);
+            bare.look.clear();
+            const qint64 plain = store.add(bare, kStart + 4);
+            QCOMPARE(store.clip(plain)->formula, ClipFormula::None);
+            QVERIFY(!store.clip(plain)->look);
+
+            // The same words copied as a formula later: the entry is one.
+            const qint64 later = store.add(text(u"E=mc^2"_s), kStart + 5);
+            QCOMPARE(store.add(formula(u"E=mc^2"_s, ClipFormula::Markdown), kStart + 6), later);
+            QCOMPARE(store.clip(later)->formula, ClipFormula::Markdown);
+            QTRY_VERIFY(!store.imagePending(later));
+
+            QCOMPARE(store.setText(word, u"<math>x</math>"_s), ClipStore::TextChange::Changed);
+            QCOMPARE(store.clip(word)->formula, ClipFormula::None);
+
+            std::vector<ClipRecord> removed = store.remove(std::span(&latex, 1));
+            QCOMPARE(removed.front().clip.formula, ClipFormula::Latex);
+            store.restore(std::move(removed));
+            QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+            store.flush();
+        }
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart + 7));
+        QCOMPARE(store.clip(latex)->formula, ClipFormula::Latex);
+        QVERIFY(store.clip(latex)->look);
+        QCOMPARE(store.clip(typst)->formula, ClipFormula::Typst);
+        QCOMPARE(store.clip(word)->formula, ClipFormula::None);
+        QVERIFY(!store.clip(word)->look);
+        QCOMPARE(store.clip(copied)->formula, ClipFormula::None);
+        QVERIFY(store.clip(copied)->look);
+    }
+
     void projectColumnAddedToAnOldHistory()
     {
         QTemporaryDir dir;

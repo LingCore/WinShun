@@ -27,26 +27,80 @@ Item {
     required property bool movable // in its group's own order: a handle to drag, Ctrl+Up/Down
     required property bool afterPinned // the first after those in "固定" listed first
     required property bool screenshot // a picture Win顺's capture took: tagged 截图 (when in no group)
+    required property int fileCount // files and paths: how many
     required property bool pasted // pasted from the list before, with 粘贴后保持位置 on (else the last pasted is on top): a check mark
+    required property string hotkey // its own shortcut (Clip::hotkey): in the badge, in its group's place
+    // A formula 公式识别 copied (GitHub #514): its size at the document's size;
+    // 0 for anything else. `image` is its look, black on white.
+    required property real formulaWidth
+    required property real formulaHeight
+    required property string spoken // what a screen reader says (ClipModel::SpokenRole)
     property int hint: 0 // the number that pastes this row (Alt+1...); 0 for none
     property bool reserveHintSpace: false // keep one shared gutter, including rows beyond the nine numbered entries
     property string hintModifier: "Alt" // ... with this held
     property bool hintTaken: false // one of Win顺's own shortcuts has that chord: shown struck through
     property real hintOpacity: 1
+    // 字母直达: the letter that opens (pastes) this row while the letters show, in the number's place; "" for none.
+    property string hintLetter
+    property bool hintArmed: false // true after tapping the jump key (renders keycap); false while previewing passively
+    property string hintJumpKey: "Ctrl" // modifier tapped to arm letter jump, for the HoverTip
     property string pasteTip: qsTr("粘贴") // where the paste button pastes ("粘贴到搜索框")
+    property string previewShortcut: "Alt+P"
+    property string pinShortcut: "Ctrl+P"
     property bool clickToPaste: false // a click pastes (Clipboard::clickToPaste)
-    property bool largePictures: false // a picture's thumbnail larger (Clipboard::largePictures)
+    property string pictureSize: "standard" // a picture's thumbnail: "small", "standard", "large" (Clipboard::pictureSize)
+    // 简洁样式 (Clipboard::simple), as Windows' own history: what was copied
+    // alone. Words and links without their sign, on up to two lines (picked
+    // or pasted, the mark takes the sign's place); a picture (or a text's
+    // look) its thumbnail, at least as high as the row allows, its name only
+    // while searching (it says where the words matched); no source and time,
+    // no 截图 tag. A file keeps the icon Explorer shows, a colour its swatch.
+    property bool simple: false
+    property bool searching: false // the list is a search's (Clipboard::query)
     property UiScale metrics: Theme.metrics
 
     // Thumbnail layout is independent of the clipboard kind (and its paste/drag actions).
     readonly property int iconSize: metrics.dense ? 24 : 32 // 密集: one line, a smaller icon
-    readonly property bool picture: kind === 4 || image.length > 0
+    // A formula lists as words do, drawn where their first line is: its code
+    // says little to most (the preview shows it, a paste pastes it).
+    readonly property bool formula: formulaWidth > 0 && formulaHeight > 0
+    readonly property bool picture: (kind === 4 || image.length > 0) && !formula
+    readonly property bool bare: simple && kind <= 1 && swatch.length === 0 && !picture // words or a link, no sign
+    readonly property bool wrapped: bare && !metrics.dense // ... on two lines
     readonly property bool current: ListView.isCurrentItem
     readonly property int selectedCount: ListView.view ? ListView.view.model.selectedCount : 0
     // ... also while its handle is held: dragged, the row keeps them. Told by
     // the lent buttons (not read from them: which set the row has follows this).
     property bool handleHeld: false
     readonly property bool showActions: current || area.containsMouse || handleHeld
+
+    readonly property int titleSize: simple ? metrics.uiBody : metrics.uiTitle // simple: the body's, as Windows' own history
+    readonly property bool badgeWanted: hotkey.length > 0 || groupName.length > 0 || (screenshot && !simple)
+    // The words' right margin where no buttons show (the badge's room).
+    readonly property real restRightMargin: (badgeWanted ? badge.width + badge.anchors.rightMargin : 8) + 8
+    readonly property real detailRoom: metrics.dense || simple ? 0 : detailText.height + textColumn.spacing
+
+    // The formula: its letters as large as the words' (公式识别 draws them
+    // 11 pt, as Word's), smaller to fit the room words have where no buttons
+    // show, down to the detail line's size: a longer one is cut short there
+    // as words are (whole in the preview). Hovered, its end goes under the
+    // buttons, cut the same way, never drawn again smaller. At most as high
+    // as the row: the list makes it formulaNeeded high, a picture's at most
+    // (ClipboardPage). Its note before it, as before words.
+    readonly property real textRoom: width - textColumn.x - restRightMargin
+    readonly property real noteRoom: formula && title.length > 0 ? Math.min(formulaNote.implicitWidth, textRoom / 2) : 0
+    readonly property real noteGap: noteRoom > 0 ? Math.round(titleSize / 2) : 0
+    readonly property real lookLetters: 11 * 96 / 72 // 公式识别's letters, in the document's pixels
+    // The size its letters show at: as the words', the room's, the detail line's at least.
+    readonly property real formulaLetters: formula ? Math.min(titleSize, Math.max(metrics.uiCaption,
+                                                         lookLetters * (textRoom - noteRoom - noteGap) / formulaWidth)) : 0
+    readonly property real formulaFit: formulaLetters / lookLetters
+    readonly property real formulaNeeded: Math.ceil(formulaHeight * formulaFit) + 12 + detailRoom
+    readonly property real formulaShownFit: formula ? Math.max(0, Math.min(formulaFit, (height - 12 - detailRoom) / formulaHeight)) : 0
+    readonly property int formulaShownWidth: Math.floor(formulaWidth * formulaShownFit)
+    readonly property int formulaShownHeight: Math.floor(formulaHeight * formulaShownFit)
+    // In the words' colour (ClipThumbnailProvider's "ink"): "#aarrggbb" or "#rrggbb" without the '#'.
+    readonly property string formulaInk: String(Theme.text).slice(1)
 
     // The buttons: a set the list lends while the row shows them
     // (RowActionsPool, ClipActions), not one made in every row.
@@ -114,8 +168,20 @@ Item {
     signal actionRequested(int index, int action)
     signal hoverMoved(int index, point globalPos) // the mouse moved over it (not pressed)
 
-    // The window's, read once here (GitHub #111); text on whole device pixels (see ResultRow).
-    readonly property real dpr: Screen.devicePixelRatio
+    // For screen readers: its words (its note first), where and when it was
+    // copied; pressed, it pastes, as Enter would.
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.spoken
+    Accessible.description: row.detail
+    Accessible.selected: row.current || row.order > 0
+    Accessible.onPressAction: row.pasteRequested(row.index)
+
+    // The window's, passed by the list (GitHub #111): a row that read Screen.*
+    // would have a Screen attached object of its own, and each row the list
+    // frees (a resize drains its pool) then leaves the shared QScreen, a
+    // disconnect that walks every connection on it: rows x connections, 30 s
+    // on a user's PC. Text on whole device pixels (see ResultRow).
+    property real dpr: 1
     function onPixel(y) { return Math.round(y * dpr) / dpr }
     function upToPixel(y) { return Math.ceil(y * dpr - 1e-6) / dpr }
 
@@ -171,20 +237,31 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         // Pictures larger, on a taller row (ClipboardPage.pictureRowHeight):
         // what is in them shows (GitHub #9); 108 x 68 holds a 16:10 screen whole,
-        // 208 x 130 (largePictures) its details too (forum #137).
-        width: !row.picture ? row.iconSize : row.largePictures ? 208 : 108
-        height: !row.picture ? row.iconSize : row.largePictures ? 130 : 68
+        // 208 x 130 ("large") its details too (forum #137). "small": where an
+        // icon would be, every row as high as the next (GitHub #328); simple,
+        // with no name beside it, as high as that row allows.
+        readonly property bool iconSized: !row.picture || (row.pictureSize === "small" && !row.simple)
+        readonly property real smallHeight: Math.max(row.iconSize, row.height - 12)
+        width: row.bare ? (row.order > 0 || row.pasted ? 20 : 0)
+             : iconSized ? row.iconSize
+             : row.pictureSize === "large" ? 208 : row.pictureSize === "small" ? Math.round(smallHeight * 1.6) : 108
+        height: row.bare ? 20
+              : iconSized ? row.iconSize
+              : row.pictureSize === "large" ? 130 : row.pictureSize === "small" ? smallHeight : 68
 
-        Rectangle { // text and links: a sign on a soft tile
+        Rectangle { // text and links: a sign on a soft tile (not under a text's look, GitHub #367)
+            objectName: "clipboardTextTile"
             anchors.fill: parent
-            visible: row.kind <= 1 && row.swatch.length === 0
+            visible: row.kind <= 1 && row.swatch.length === 0 && !row.picture && !row.simple
             radius: Theme.largeControlRadius
             color: row.kind === 1 ? Theme.tok("clipLinkTint", Theme.badge) : Theme.tok("clipTextTint", Theme.badge) // a style may tint it as its file icons
 
             Glyph {
                 anchors.centerIn: parent
                 glyph: row.kind === 1 ? "" : "" // Link, Font
-                size: 16
+                objectName: "clipboardTextSign"
+                iconName: row.formula ? "function" : "" // a formula: 公式识别's own sign
+                size: 18
                 color: row.kind === 1 ? Theme.tok("clipLinkInk", Theme.accent) : Theme.tok("clipTextInk", Theme.accent)
             }
         }
@@ -204,7 +281,7 @@ Item {
             id: fileIcon
             objectName: "clipboardFileIcon"
 
-            readonly property real dpr: Screen.devicePixelRatio
+            readonly property real dpr: row.dpr
             readonly property int pixels: Math.round(row.iconSize * dpr)
 
             visible: (row.kind === 2 || row.kind === 3) && !thumbnail.ready
@@ -224,9 +301,9 @@ Item {
             anchors.fill: parent
             visible: row.picture
 
-            Rectangle { // while it loads
+            Rectangle { // while it loads (a picture, or a text's look)
                 anchors.fill: parent
-                visible: row.kind === 4 && !thumbnail.ready
+                visible: (row.kind === 4 || row.kind <= 1) && !thumbnail.ready
                 radius: Theme.controlRadius
                 color: Theme.track
             }
@@ -235,21 +312,24 @@ Item {
                 id: thumbnail
                 objectName: "clipboardThumbnail"
 
-                readonly property real dpr: Screen.devicePixelRatio
+                readonly property real dpr: row.dpr
                 readonly property bool ready: status === Image.Ready && implicitWidth > 0
 
                 // Scaled once, when loaded, to fit the slot (sourceSize: both
                 // set, the aspect kept), then drawn pixel for pixel, on whole
                 // pixels: sharp. Kept scaled (ClipThumbnailProvider), so a row
                 // scrolled back to shows its picture at once.
-                x: 0 // the image's leading edge follows the same gutter as text/file icons
+                // The image's leading edge follows the same gutter as text and file
+                // icons; in an icon's place it is centred as an icon is.
+                x: iconSlot.iconSized ? Math.round((parent.width - width) / 2 * dpr) / dpr : 0
                 y: Math.round((parent.height - height) / 2 * dpr) / dpr
                 width: ready ? implicitWidth : parent.width
                 height: ready ? implicitHeight : parent.height
                 visible: ready
                 // Not while it is pooled (the roles are undefined then, which a
                 // source takes for the file "undefined"): a source has a scheme.
-                source: row.image.indexOf(":") > 0 ? row.image : ""
+                // A formula's look shows as words (formulaPicture), not here.
+                source: row.picture && row.image.indexOf(":") > 0 ? row.image : ""
                 // An image provider: sourceSize in logical pixels (Qt asks
                 // for it times the device pixel ratio); the implicit size is
                 // its pixels over the ratio.
@@ -261,11 +341,31 @@ Item {
             }
         }
 
+        Rectangle { // several pictures copied as files: how many, on the first one's thumbnail
+            objectName: "clipboardPictureCount"
+            visible: thumbnail.ready && row.fileCount > 1 && !iconSlot.iconSized
+            x: thumbnail.x + thumbnail.width - width - 4
+            y: thumbnail.y + thumbnail.height - height - 4
+            width: Math.max(height, pictureCount.implicitWidth + 10)
+            height: 18
+            radius: Theme.pillRadius(height)
+            color: Qt.rgba(0, 0, 0, 0.62) // over any picture, in either theme
+
+            Text {
+                id: pictureCount
+                anchors.centerIn: parent
+                text: row.fileCount
+                color: "white"
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+            }
+        }
+
         Rectangle { // picked: the order it is pasted in
             id: orderBadge
             visible: row.order > 0
-            x: -7
-            y: -6
+            x: row.bare ? 1 : -7 // simple words: in the sign's place
+            y: row.bare ? 1 : -6
             width: Math.max(18, orderText.implicitWidth + 8)
             height: 18
             radius: Theme.pillRadius(height)
@@ -285,10 +385,10 @@ Item {
         Rectangle { // pasted before: a white check on a blue disc, ringed like the order badge
             id: pastedMark
             objectName: "clipboardPastedMark"
-            visible: row.pasted
+            visible: row.pasted && !(row.bare && row.order > 0) // simple words: one mark in the sign's place, the order first
             // Whole device pixels at 100%, 150% and 200%: even logical sizes.
-            x: parent.width - 12
-            y: parent.height - 12
+            x: row.bare ? 0 : parent.width - 12
+            y: row.bare ? 0 : parent.height - 12
             width: 20
             height: 20
             radius: width / 2
@@ -301,34 +401,103 @@ Item {
             Glyph {
                 anchors.centerIn: parent
                 glyph: String.fromCharCode(0xE73E) // CheckMark
-                size: 12
+                size: 14
                 color: Theme.accentText
             }
         }
     }
 
     Column {
+        id: textColumn
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
-        anchors.leftMargin: 12
+        anchors.leftMargin: iconSlot.width > 0 ? 12 : 0
         anchors.right: parent.right
-        anchors.rightMargin: (row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14
-                              : badge.visible ? badge.width + badge.anchors.rightMargin : 8) + 8
+        anchors.rightMargin: row.showActions ? (row.actions !== null ? row.actions.actionsWidth : 0) + 14 + 8 : row.restRightMargin
         spacing: 4
 
+        Item { // a formula, drawn; its note (the title then) before it
+            id: formulaLine
+            objectName: "clipboardRowFormula"
+            // Under the buttons: cut short, with an ellipsis as words have.
+            readonly property bool cut: formulaPicture.width > width - formulaClip.x + 0.5
+            visible: row.formula && formulaPicture.status !== Image.Error // else its note, its form in the detail
+            width: parent.width
+            height: row.upToPixel(Math.max(formulaPicture.height, formulaNote.visible ? formulaNote.implicitHeight : 0))
+
+            Text {
+                id: formulaNote
+                objectName: "clipboardFormulaNote"
+                visible: row.noteRoom > 0
+                y: row.onPixel((parent.height - height) / 2)
+                width: row.noteRoom
+                height: row.upToPixel(implicitHeight)
+                text: row.formula ? row.title : ""
+                textFormat: Text.StyledText // escaped in C++
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: Theme.text
+                font.pixelSize: row.titleSize
+            }
+
+            Item {
+                id: formulaClip
+                x: row.noteRoom > 0 ? row.onPixel(row.noteRoom + row.noteGap) : 0
+                width: formulaLine.cut ? Math.max(0, formulaLine.width - x - formulaEllipsis.implicitWidth) : formulaPicture.width
+                height: parent.height
+                clip: formulaLine.cut
+
+                Image {
+                    id: formulaPicture
+                    objectName: "clipboardFormula"
+                    // Scaled once, when loaded, to the size it shows at, drawn
+                    // pixel for pixel on whole pixels: sharp (as a thumbnail).
+                    y: row.onPixel((parent.height - height) / 2)
+                    width: implicitWidth > 0 ? implicitWidth : row.formulaShownWidth
+                    height: implicitHeight > 0 ? implicitHeight : row.formulaShownHeight
+                    // Not while pooled (the roles undefined), nor while its file is written.
+                    source: row.formula && row.formulaShownWidth > 0 && row.image.indexOf(":") > 0
+                            ? row.image + "?ink=" + row.formulaInk : ""
+                    // By its width alone: its height follows exactly (both
+                    // rounded down, the narrower fit would win).
+                    sourceSize.width: row.formulaShownWidth
+                    asynchronous: true
+                    smooth: false
+                }
+            }
+
+            Text {
+                id: formulaEllipsis
+                objectName: "clipboardFormulaEllipsis"
+                visible: formulaLine.cut
+                x: formulaClip.x + formulaClip.width
+                y: row.onPixel((parent.height - height) / 2)
+                height: row.upToPixel(implicitHeight)
+                text: "…"
+                color: Theme.text
+                font.pixelSize: row.titleSize
+            }
+        }
+
         Text {
+            objectName: "clipboardRowTitle"
+            visible: (!(row.simple && row.picture) || row.searching) && !formulaLine.visible
             width: parent.width
             height: row.upToPixel(implicitHeight)
             text: row.title
             textFormat: Text.StyledText // highlighted; escaped in C++
             elide: Text.ElideRight
-            maximumLineCount: 1
+            wrapMode: row.wrapped ? Text.Wrap : Text.NoWrap
+            maximumLineCount: row.wrapped ? 2 : 1
             color: row.missing ? Theme.subtext : Theme.text
-            font.pixelSize: row.metrics.uiTitle
+            // Simple: the body's size, as Windows' own history; two lines then keep a margin in the row.
+            font.pixelSize: row.titleSize
         }
 
         Text {
-            visible: !row.metrics.dense
+            id: detailText
+            objectName: "clipboardRowDetail"
+            visible: !row.metrics.dense && !row.simple
             width: parent.width
             text: row.detail
             textFormat: Text.PlainText
@@ -339,9 +508,9 @@ Item {
         }
     }
 
-    Rectangle { // in a group: which; else a screenshot says so, quieter
+    Rectangle { // its own shortcut, else in a group: which; else a screenshot says so, quieter
         id: badge
-        visible: (row.groupName.length > 0 || row.screenshot) && !row.showActions
+        visible: row.badgeWanted && !row.showActions
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
@@ -355,43 +524,40 @@ Item {
             anchors.centerIn: parent
             spacing: 4
 
-            Glyph {
+            Glyph { // its keys' (a keyboard), else pinned
                 anchors.verticalCenter: parent.verticalCenter
-                visible: row.pinned
-                glyph: "" // Pin
-                size: 12
+                visible: row.hotkey.length > 0 || row.pinned
+                glyph: row.hotkey.length > 0 ? "\uE765" : "\uE718" // Keyboard, Pin
+                size: 14
                 color: Theme.accent
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.groupName.length > 0 ? row.groupName : qsTr("截图")
+                text: row.hotkey.length > 0 ? row.hotkey : row.groupName.length > 0 ? row.groupName : qsTr("截图")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                width: Math.min(implicitWidth, 96)
-                color: row.groupName.length > 0 ? Theme.accent : Theme.subtext
+                width: Math.min(implicitWidth, row.hotkey.length > 0 ? 160 : 96)
+                color: row.hotkey.length > 0 || row.groupName.length > 0 ? Theme.accent : Theme.subtext
                 font.pixelSize: row.metrics.uiCaption
             }
         }
     }
 
-    Item {
+    RowHintSlot {
         id: numberSlot
         objectName: "clipboardNumberSlot"
-        visible: row.reserveHintSpace && row.hint > 0
-        opacity: row.hintOpacity
+        glyphObjectName: "clipboardNumber"
+        visible: row.reserveHintSpace && (row.hint > 0 || row.hintLetter.length > 0)
+        opacity: row.hintArmed && row.hintLetter.length > 0 ? 1 : row.hintOpacity
         x: row.onPixel(Theme.tok("clipHintX", 14))
-        width: 24
         height: row.height
-
-        CenteredNumber {
-            objectName: "clipboardNumber"
-            text: row.hint > 0 ? String(row.hint) : ""
-            font.pixelSize: row.metrics.uiTitle
-            font.weight: Font.Medium
-            font.strikeout: row.hintTaken
-            color: row.hintTaken ? Theme.faint : row.current ? Theme.accent : Theme.subtext
-            Accessible.ignored: true
-        }
+        hint: row.hint
+        hintLetter: row.hintLetter
+        armed: row.hintArmed
+        taken: row.hintTaken
+        current: row.current
+        metrics: row.metrics
+        dpr: row.dpr
     }
 
     MouseArea {
@@ -399,6 +565,7 @@ Item {
         // Real mouse drags take rows out as files (Clipboard::dragOut); touch still scrolls the list.
         property point pressedAt: Qt.point(0, 0)
         property bool draggedOut: false
+        property int dragButton: Qt.NoButton // the button that pressed, which drags
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -406,13 +573,15 @@ Item {
         onPressed: (mouse) => {
             draggedOut = false
             pressedAt = Qt.point(mouse.x, mouse.y)
-            preventStealing = mouse.button === Qt.LeftButton
+            dragButton = mouse.button
+            // The right button too: Explorer then asks what to do with the drop (#338).
+            preventStealing = (mouse.button & (Qt.LeftButton | Qt.RightButton)) !== 0
                               && mouse.source === Qt.MouseEventNotSynthesized
         }
         onPositionChanged: (mouse) => {
             if (!pressed)
                 row.hoverMoved(row.index, area.mapToGlobal(mouse.x, mouse.y))
-            if (!pressed || !preventStealing || draggedOut || !(mouse.buttons & Qt.LeftButton))
+            if (!pressed || !preventStealing || draggedOut || !(mouse.buttons & dragButton))
                 return
             if (Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < Application.styleHints.startDragDistance)
                 return
@@ -442,18 +611,28 @@ Item {
     }
 
     HoverTip {
+        id: rowTip
+        objectName: "clipboardRowTip"
         dpr: row.dpr
+        kind: onKeys ? "interface" : "action"
         readonly property RowAction hovered: row.actions !== null ? row.actions.hovered : null
-        readonly property bool onKeys: !hovered && numberSlot.visible && numberSlot.opacity > 0 && row.hintTaken && area.containsMouse // (a hover handler under the area gets no hover)
-                                          && numberSlot.contains(numberSlot.mapFromItem(area, area.mouseX, area.mouseY))
-        readonly property bool onMark: !hovered && !onKeys && pastedMark.visible && area.containsMouse
+        readonly property bool onKeys: !hovered && numberSlot.visible && numberSlot.opacity > 0
+                                       && (row.hint > 0 || row.hintLetter.length > 0) && area.containsMouse && !area.pressed // (a hover handler under the area gets no hover)
+                                       && numberSlot.contains(numberSlot.mapFromItem(area, area.mouseX, area.mouseY))
+        readonly property bool onMark: !hovered && !onKeys && pastedMark.visible && area.containsMouse && !area.pressed
                                        && pastedMark.contains(pastedMark.mapFromItem(area, area.mouseX, area.mouseY))
         target: hovered ? hovered : onKeys ? numberSlot : onMark ? pastedMark : null
         text: hovered ? hovered.tip
             : onMark ? qsTr("已粘贴过")
-            : onKeys ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置里改用 %2")
-                       .arg(row.hintModifier + "+" + row.hint).arg(row.hintModifier === "Alt" ? "Ctrl" : "Alt")
-            : ""
-        shortcut: hovered ? hovered.tipShortcut : ""
+            : !onKeys ? ""
+            : row.hintLetter.length === 0 && row.hintTaken
+                ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置里改用 %2")
+                  .arg(row.hintModifier + "+" + row.hint).arg(row.hintModifier === "Alt" ? "Ctrl" : "Alt")
+            : qsTr("粘贴这一条")
+        shortcut: hovered ? hovered.tipShortcut
+                : !onKeys ? ""
+                : row.hintLetter.length > 0
+                    ? (row.hintArmed ? row.hintLetter : qsTr("轻按 %1 后按 %2").arg(row.hintJumpKey).arg(row.hintLetter))
+                : !row.hintTaken ? row.hintModifier + "+" + row.hint : ""
     }
 }

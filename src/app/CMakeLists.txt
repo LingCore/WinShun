@@ -4,19 +4,32 @@
 # models into ocr\; the app loads the DLL itself by its full path (Windows
 # has an older onnxruntime.dll in System32), so it only needs the headers.
 set(ORT_VERSION 1.30.0)
-set(ORT_SHA256 c6ba983baf5681af108599675d2a89c2d145512d02de28aed0bff177cd0ba949)
+set(ORT_SHA256 30df119bd9164eaa187666d93147448fdd4a9a1a3caf83f1505daf7af2d1c5d2)
 set(ORT_DIR "${CMAKE_BINARY_DIR}/_deps/onnxruntime-win-x64-${ORT_VERSION}" CACHE INTERNAL "")
 if(NOT EXISTS "${ORT_DIR}/lib/onnxruntime.dll")
-    set(archive "${CMAKE_BINARY_DIR}/_deps/onnxruntime-win-x64-${ORT_VERSION}.zip")
+    # Microsoft's NuGet package of that version (the GitHub release's zip is
+    # gone): its win-x64 onnxruntime.dll is byte for byte the one the zip had.
+    # Only what is used is taken out, laid out as the zip was (include\, lib\).
+    set(archive "${CMAKE_BINARY_DIR}/_deps/microsoft.ml.onnxruntime.${ORT_VERSION}.nupkg")
     winshun_download(
-        "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-win-x64-${ORT_VERSION}.zip"
+        "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ORT_VERSION}/microsoft.ml.onnxruntime.${ORT_VERSION}.nupkg"
         "${archive}" "${ORT_SHA256}")
-    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${CMAKE_BINARY_DIR}/_deps")
+    file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${ORT_DIR}"
+        PATTERNS "build/native/include/*" "runtimes/win-x64/native/onnxruntime.dll" "LICENSE" "ThirdPartyNotices.txt")
+    file(MAKE_DIRECTORY "${ORT_DIR}/lib")
+    file(RENAME "${ORT_DIR}/build/native/include" "${ORT_DIR}/include")
+    file(RENAME "${ORT_DIR}/runtimes/win-x64/native/onnxruntime.dll" "${ORT_DIR}/lib/onnxruntime.dll")
+    file(REMOVE_RECURSE "${ORT_DIR}/build" "${ORT_DIR}/runtimes") # empty folders left by the two moves
     file(REMOVE "${archive}")
 endif()
 add_library(onnxruntime_headers INTERFACE IMPORTED GLOBAL)
 set_target_properties(onnxruntime_headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${ORT_DIR}/include")
 file(COPY "${ORT_DIR}/lib/onnxruntime.dll" DESTINATION "${CMAKE_BINARY_DIR}")
+# The DLL's loading, its threads and how a model is run (platform/OnnxRuntime),
+# the same for every reader of a model: the words in pictures, formulas.
+add_library(wsonnx STATIC platform/OnnxRuntime.cpp platform/OnnxRuntime.h)
+target_link_libraries(wsonnx PUBLIC winshun_options Qt6::Core onnxruntime_headers)
+set_target_properties(wsonnx PROPERTIES AUTOMOC OFF AUTOUIC OFF)
 
 set(ocr_models
     "det/PP-OCRv6_det_tiny.onnx|f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5"
@@ -38,13 +51,23 @@ endforeach()
 qt_add_executable(WinShun WIN32
     platform/WindowSearch.cpp platform/WindowSearch.h
     InteractionOptimizationProbe.cpp InteractionOptimizationProbe.h
+    IdleOpenProbe.cpp IdleOpenProbe.h
+    ClipboardAnimationProbe.cpp ClipboardAnimationProbe.h
+    LauncherSettingsProbe.cpp LauncherSettingsProbe.h
+    SearchShadowProbe.cpp SearchShadowProbe.h
+    PastePlainProbe.cpp PastePlainProbe.h
+    SettingsMotionProbe.cpp SettingsMotionProbe.h
+    ForegroundUseProbe.cpp ForegroundUseProbe.h
     main.cpp
     DropPieHelper.cpp DropPieHelper.h
     AiSettings.cpp AiSettings.h
     App.cpp App.h
     platform/PluginHotkeys.cpp platform/PluginHotkeys.h
+    platform/PlainHotkeys.cpp platform/PlainHotkeys.h
     ClipboardDisplay.cpp ClipboardDisplay.h ClipboardDisplayProtocol.h
     ClipboardDisplayReplica.cpp ClipboardDisplayReplica.h
+    ClipboardKeys.h
+    DisplayProfile.cpp DisplayProfile.h
     CommandLine.cpp CommandLine.h
     ColorText.cpp ColorText.h
     platform/ContentOpen.cpp platform/ContentOpen.h
@@ -52,33 +75,38 @@ qt_add_executable(WinShun WIN32
     ContextMenuGuard.cpp ContextMenuGuard.h # a right-click on a window's top-left pixel crashed Qt Quick (QTBUG-146671)
     DialogBarVisibility.cpp DialogBarVisibility.h
     FrameReveal.cpp FrameReveal.h
+    PinnedStacking.h
     Elide.cpp Elide.h
     FileIconProvider.cpp FileIconProvider.h
+    DragPicture.cpp DragPicture.h
     McpClients.cpp McpClients.h
     Migration.cpp Migration.h
     Onboarding.cpp Onboarding.h
     PieGeometry.cpp PieGeometry.h
     PieLabels.cpp PieLabels.h
-    Phosphor.cpp Phosphor.h
+    Phosphor.cpp Phosphor.h PhosphorAliases.h PhosphorIcons.generated.h
+    PluginUiPreview.cpp PluginUiPreview.h
     Preview.cpp Preview.h
     PreviewInteractionProbe.cpp PreviewInteractionProbe.h
     NavigationProbe.cpp NavigationProbe.h
     ForegroundMemoryProbe.cpp ForegroundMemoryProbe.h
+    MenuFirstFrameProbe.cpp MenuFirstFrameProbe.h
     ClipScrollBench.cpp ClipScrollBench.h
     ContentPaneProbe.cpp ContentPaneProbe.h
     RecentFolders.cpp RecentFolders.h
     Settings.cpp Settings.h
-    UiFont.cpp UiFont.h
+    UiFont.cpp UiFont.h FontFile.h
     SiteIconImage.cpp SiteIconImage.h
     SvgIcon.cpp SvgIcon.h
     Switches.cpp Switches.h SwitchBackend.h
     SwitchPlugin.cpp SwitchPlugin.h
     TextField.cpp TextField.h
     ThumbnailProvider.cpp ThumbnailProvider.h
-    ClipThumbnailProvider.cpp ClipThumbnailProvider.h
+    ClipThumbnailProvider.cpp ClipThumbnailProvider.h PooledImageResponse.h
     TriggerJournal.cpp TriggerJournal.h
     TrayMenu.cpp TrayMenu.h
     WebSuggester.cpp WebSuggester.h
+    platform/ClipboardTextMime.cpp platform/ClipboardTextMime.h # pasted text in the wrong medium crashed Qt (GitHub #513)
     platform/ClipboardWatcher.cpp platform/ClipboardWatcher.h
     platform/ComWorker.cpp platform/ComWorker.h
     platform/Credentials.cpp platform/Credentials.h
@@ -86,31 +114,47 @@ qt_add_executable(WinShun WIN32
     platform/DragOut.cpp platform/DragOut.h
     platform/ExternalPreview.cpp platform/ExternalPreview.h
     platform/FileDialog.cpp platform/FileDialog.h
+    platform/DialogRules.cpp platform/DialogRules.h
+    DialogRuleStore.cpp DialogRuleStore.h
     platform/BlenderFileDialog.cpp platform/BlenderFileDialog.h
     platform/FileManagers.cpp platform/FileManagers.h
+    platform/EverythingServer.cpp platform/EverythingServer.h
     platform/FolderViewHit.cpp platform/FolderViewHit.h
     platform/Foreground.cpp platform/Foreground.h
     platform/HoldWatch.cpp platform/HoldWatch.h
     platform/Http.cpp platform/Http.h
+    platform/HotPages.cpp platform/HotPages.h
     platform/IdleTrim.cpp platform/IdleTrim.h
+    platform/IniStore.cpp platform/IniStore.h # INI files written off the GUI thread: QSettings' lock waits up to 30 s
+    platform/ThreadQos.h
+    platform/UiStall.cpp platform/UiStall.h
+    platform/CodeAddress.cpp platform/CodeAddress.h
+    platform/CrashRecord.cpp platform/CrashRecord.h
     platform/MemoryReport.cpp platform/MemoryReport.h
     ActivityText.cpp ActivityText.h
     BackgroundStatus.cpp BackgroundStatus.h
     HealthMonitor.cpp HealthMonitor.h
+    platform/AllocationTrace.cpp platform/AllocationTrace.h
+    platform/MemoryCensus.cpp platform/MemoryCensus.h
     platform/ProcessUsage.cpp platform/ProcessUsage.h
     platform/InputMode.cpp platform/InputMode.h
     platform/Integrity.cpp platform/Integrity.h
     platform/KeyListener.cpp platform/KeyListener.h
     platform/PieDrop.cpp platform/PieDrop.h
+    platform/ServiceCaptureSurface.cpp platform/ServiceCaptureSurface.h
     platform/ServiceDialogNav.cpp platform/ServiceDialogNav.h
+    platform/ServicePaste.cpp platform/ServicePaste.h
     platform/ServiceKeyListener.cpp platform/ServiceKeyListener.h
     platform/KeyRouter.cpp platform/KeyRouter.h platform/QtKeys.h
     platform/MessageWindow.cpp platform/MessageWindow.h platform/NotificationTurns.h
     platform/MonoLogo.cpp platform/MonoLogo.h
+    platform/TrayBadge.cpp platform/TrayBadge.h
     platform/NetworkNotifier.cpp platform/NetworkNotifier.h
     platform/NumberKeys.cpp platform/NumberKeys.h
     platform/Paster.cpp platform/Paster.h
     platform/PointerWatch.cpp platform/PointerWatch.h
+    platform/Power.cpp platform/Power.h
+    platform/SelectedText.cpp platform/SelectedText.h
     platform/PreviewHost.cpp platform/PreviewHost.h
     platform/Shell.cpp platform/Shell.h platform/ShellDialogs.cpp
     platform/ShellContextMenu.cpp platform/ShellContextMenu.h
@@ -121,9 +165,11 @@ qt_add_executable(WinShun WIN32
     platform/SettingBroadcast.cpp platform/SettingBroadcast.h
     platform/TypeToSearch.cpp platform/TypeToSearch.h
     platform/TaskbarSearch.cpp platform/TaskbarSearch.h
+    platform/TaskbarRoom.h
     platform/TaskbarSearchBox.cpp platform/TaskbarSearchBox.h
     platform/TextCaret.cpp platform/TextCaret.h
     platform/PaddleOcr.cpp platform/PaddleOcr.h
+    platform/OcrTable.cpp platform/OcrTable.h
     platform/OcrFiles.cpp platform/OcrFiles.h
     platform/TextRecognizer.cpp platform/TextRecognizer.h
     platform/VolumeNotifier.cpp platform/VolumeNotifier.h
@@ -135,10 +181,12 @@ qt_add_executable(WinShun WIN32
 
 set(qml_files
     qml/Main.qml
+    qml/AppsGrid.qml
     qml/SearchKeys.qml
     qml/Theme.qml
     qml/Hook.qml
     qml/UiScale.qml
+    qml/UiSizeToast.qml
     qml/WindowEdge.qml
     qml/SearchBar.qml
     qml/ScopeTabs.qml
@@ -146,6 +194,9 @@ set(qml_files
     qml/TypeStrip.qml
     qml/ResultRow.qml
     qml/ElsewhereCaption.qml
+    qml/FavoriteGroupStrip.qml
+    qml/FavoriteTiles.qml
+    qml/ScopeBar.qml
     qml/Panel.qml
     qml/ContentPaneView.qml
     qml/ContentChip.qml
@@ -164,7 +215,10 @@ set(qml_files
     qml/ClipTabs.qml
     qml/ClipRow.qml
     qml/ClipPreview.qml
+    qml/ClipFilePreview.qml
+    qml/ClipTextEditor.qml
     qml/ClipHoverPreview.qml
+    qml/ClipPictureViewer.qml
     qml/RowAction.qml
     qml/RowActionsPool.qml
     qml/ResultActions.qml
@@ -175,37 +229,60 @@ set(qml_files
     qml/ContextMenu.qml
     qml/QueryHistoryPicker.qml
     qml/PluginReadmeDialog.qml
+    qml/PluginNotesDialog.qml
     qml/DialogBarWindow.qml
     qml/DialogBarRow.qml
     qml/FolderMenuWindow.qml
+    qml/FolderMenuColumn.qml
+    qml/MenuHighlight.qml
     qml/MenuPathTip.qml
     qml/FontPicker.qml
     qml/ChoiceBox.qml
     qml/SettingSlider.qml
+    qml/SettingTextArea.qml
     qml/ComboPopup.qml
     qml/ClipGroupPicker.qml
     qml/DropPieWindow.qml
+    qml/DropPieColumn.qml
     qml/SoftShadow.qml
     qml/PreviewWindow.qml
     qml/PreviewBody.qml
+    qml/VideoPreview.qml
     qml/HoverTip.qml
+    qml/InfoDot.qml
     qml/ShortcutTip.qml
     qml/Shortcuts.qml
+    qml/SearchSyntax.qml
+    qml/SyntaxSheet.qml
     qml/NameTip.qml
     qml/DropMenu.qml
     qml/Footer.qml
     qml/KeyHint.qml
     qml/Glyph.qml
+    qml/GlyphFont.qml
+    qml/FocusRing.qml
+    qml/ToggleGlow.qml
+    qml/SettingRowMarks.qml
+    qml/SettingRowTip.qml
     qml/SettingsWindow.qml
+    qml/OnboardingRail.qml
     qml/OnboardingWindow.qml
     qml/SettingsSearchBox.qml
     qml/TitleBar.qml
+    qml/TitleNavButton.qml
+    qml/EdgeScrollHint.qml
+    qml/DonateButton.qml
+    qml/DonateMoveDialog.qml
+    qml/DonateSideKey.qml
     qml/SettingsSection.qml
     qml/SettingsContext.qml
     qml/SettingsPage.qml
     qml/PageSlot.qml
     qml/FileTypesSection.qml
+    qml/QuickFiltersSection.qml
+    qml/RowActionsEditor.qml
     qml/SettingRow.qml
+    qml/SettingsLinkRow.qml
     qml/PageTabs.qml
     qml/ThemeCard.qml
     qml/AppearancePreview.qml
@@ -222,8 +299,10 @@ set(qml_files
     qml/ShareCard.qml
     qml/ShareScanControls.qml
     qml/CenteredNumber.qml
+    qml/RowHintSlot.qml
     qml/IconNumber.qml
     qml/NumberHints.qml
+    qml/RowAnnouncer.qml
     qml/ShownRows.qml
     qml/ShortcutsButton.qml
     qml/KeyCap.qml
@@ -235,19 +314,32 @@ set(qml_files
     qml/AuthorAvatar.qml
     qml/GleaningBackdrop.qml
     qml/GleaningPage.qml
+    qml/QqGroupCard.qml
     qml/AiAccessSection.qml
     qml/AiClientsSection.qml
     qml/AiCommandLineSection.qml
     qml/AiPrivacySection.qml
+    qml/UserAppsSection.qml
     qml/PluginsSection.qml
     qml/OcrPackageRow.qml
+    qml/OcrModelRow.qml
+    qml/FormulaModelRow.qml
     qml/PluginCard.qml
+    qml/PluginTile.qml
+    qml/PluginReport.qml
+    qml/TileFlow.qml
     qml/Tag.qml
     qml/PluginDevSection.qml
     qml/PluginDialog.qml
     qml/PluginGallerySection.qml
     qml/PluginGalleryEntry.qml
     qml/PluginsPreview.qml
+    qml/PluginUiWindow.qml
+    qml/PluginUiSlot.qml
+    qml/PluginUiNode.qml
+    qml/PluginUiList.qml
+    qml/PluginUiSplit.qml
+    qml/PluginUiCode.qml
     qml/BuiltinCard.qml
     qml/PasteFileCard.qml
     qml/ScreenshotConfirm.qml
@@ -255,7 +347,7 @@ set(qml_files
     qml/SettingsNotice.qml
 )
 set_source_files_properties(qml/Theme.qml qml/Gleaning.qml qml/WarmPalette.qml qml/AuthorClock.qml qml/SearchKeys.qml qml/Shortcuts.qml
-    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    qml/SearchSyntax.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Serve every QML file from the module root (":/qt/qml/WinShun/Main.qml").
 foreach(file IN LISTS qml_files)
     get_filename_component(name "${file}" NAME)
@@ -286,6 +378,7 @@ set(gleaning_images
     ${PROJECT_SOURCE_DIR}/resources/gleaning/winshun.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/macshun.png
     ${PROJECT_SOURCE_DIR}/resources/gleaning/ghxi.png
+    ${PROJECT_SOURCE_DIR}/resources/gleaning/qq-group.svg
     ${PROJECT_SOURCE_DIR}/resources/gleaning/ikun.mp3
 )
 foreach(file IN LISTS gleaning_images)
@@ -324,12 +417,20 @@ qt_add_qml_module(WinShun
         ColorSwatch.cpp ColorSwatch.h
         DialogBar.cpp DialogBar.h
         FavoritesSettings.cpp FavoritesSettings.h
+        UserAppsSettings.cpp UserAppsSettings.h # 搜索范围 › 应用 (#505)
         FileDropTarget.cpp FileDropTarget.h
+        OpeningKeys.cpp OpeningKeys.h # typing seen during 自动直达延迟, input methods' keys too (PR #541)
         FileFacts.cpp FileFacts.h
+        KeyPresser.cpp KeyPresser.h
         FilePreview.cpp FilePreview.h
+        VideoView.cpp VideoView.h # a video in the preview, by Windows' media engine
+        LineHighlighter.cpp LineHighlighter.h
+        TextLineSpacing.cpp TextLineSpacing.h # a TextEdit's lines spaced as a Text's lineHeight
+        ReadingStyle.cpp ReadingStyle.h # a plugin's 使用说明 and 更新内容 laid out for reading
         ContentPane.cpp ContentPane.h
         PictureFile.cpp PictureFile.h
         FolderMenu.cpp FolderMenu.h
+        HostedExplorer.cpp HostedExplorer.h # 360文件夹's folder, told by what it shows
         DropPie.cpp DropPie.h # the favorite folders round the pointer while dragging files (DropPieWindow.qml)
         DropPieText.cpp DropPieText.h
         GleaningScene.cpp GleaningScene.h
@@ -337,12 +438,18 @@ qt_add_qml_module(WinShun
         IconBadge.cpp IconBadge.h
         Launcher.cpp Launcher.h LauncherNavigation.h
         Placement.cpp Placement.h
+        PointerAfterKeys.cpp PointerAfterKeys.h # the keys for a row: the pointer's when it moved last
+        SavedWindowSize.cpp SavedWindowSize.h # the settings window's size, between runs (GitHub #401)
+        PluginCommands.cpp PluginCommands.h
         PluginGallery.cpp PluginGallery.h
+        PluginInstalled.h
         PluginSettings.cpp PluginSettings.h
+        PluginUiManager.cpp PluginUiManager.h
         PluginReadme.cpp PluginReadme.h
         PluginUpdates.cpp PluginUpdates.h # the installed plugins kept up to date in the background
         MovedPlugins.cpp MovedPlugins.h # the plugins that came with 0.16.0, from the library now (GitHub #138)
         platform/OcrPackage.cpp platform/OcrPackage.h
+        platform/FormulaModel.cpp platform/FormulaModel.h # 公式识别's model
         ResultModel.cpp ResultModel.h
         FolderSizes.cpp FolderSizes.h
         PanelColumns.cpp PanelColumns.h
@@ -350,15 +457,21 @@ qt_add_qml_module(WinShun
         SettingsEditor.cpp SettingsEditor.h
         Diagnostics.cpp Diagnostics.h
         DisplayDiagnostics.cpp DisplayDiagnostics.h # how Win顺 draws, for display problems (GitHub #70)
+        platform/DisplaySetup.cpp platform/DisplaySetup.h # monitors, graphics switches, display events (#325)
+        platform/SecuritySetup.cpp platform/SecuritySetup.h # antivirus products, Windows' blocks of our files
         TextCheck.cpp TextCheck.h
         SettingsSearch.cpp SettingsSearch.h
+        SettingsNavigation.cpp SettingsNavigation.h
         SoundClip.cpp SoundClip.h
         SystemTheme.cpp SystemTheme.h
         PhosphorGlyph.cpp PhosphorGlyph.h
         UiSize.h
-        Updater.cpp Updater.h UpdatePackage.cpp UpdatePackage.h UninstallCleanup.cpp UninstallCleanup.h
-        Backup.cpp Backup.h BackupFiles.cpp BackupFiles.h
+        Updater.cpp Updater.h UpdatePackage.cpp UpdatePackage.h UpdateDelta.cpp UpdateDelta.h UninstallCleanup.cpp UninstallCleanup.h
+        Backup.cpp Backup.h BackupFiles.cpp BackupFiles.h BackupSecrets.cpp BackupSecrets.h
+        ClipBackupFiles.cpp ClipBackupFiles.h
         WindowFrame.cpp WindowFrame.h
+        WindowPlacer.cpp WindowPlacer.h # moved and sized in one go; resized, off the screen until drawn so (GitHub #414)
+        PopupReveal.cpp PopupReveal.h # menus and tips seen once drawn, drawn ahead (prewarm)
 )
 
 # The UI is written in Chinese; English comes from i18n/winshun_en.ts, built
@@ -405,7 +518,9 @@ qt_add_resources(WinShun "ocr_component"
 qt_add_resources(WinShun "branding"
     PREFIX /branding
     BASE "${PROJECT_SOURCE_DIR}/resources"
-    FILES "${PROJECT_SOURCE_DIR}/resources/logo.svg")
+    FILES "${PROJECT_SOURCE_DIR}/resources/logo.svg"
+          "${PROJECT_SOURCE_DIR}/resources/onboarding-rail-light.svg"
+          "${PROJECT_SOURCE_DIR}/resources/onboarding-rail-dark.svg")
 # The icons: Phosphor Icons 2.1.2 (MIT), Regular and Fill (see Phosphor.h).
 qt_add_resources(WinShun "phosphor"
     PREFIX /fonts
@@ -414,22 +529,29 @@ qt_add_resources(WinShun "phosphor"
           "${PROJECT_SOURCE_DIR}/third_party/phosphor/Phosphor-Fill.ttf")
 
 target_include_directories(WinShun PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# The QML compiler makes SettingsWindow.qml one C++ file with more sections
+# than an object file holds by default (C1128).
+if(MSVC)
+    target_compile_options(WinShun PRIVATE /bigobj)
+endif()
 target_link_libraries(WinShun PRIVATE
     wscore wsmcp wsplugin
     wscapture # the screen capture (src/capture)
     Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network
     Qt6::Svg # SvgIcon: web shortcuts' SVG icons, drawn once into the PNG kept
-    comctl32 d2d1 dwmapi dwrite dxgi imm32 oleacc oleaut32 shcore shell32 shlwapi ole32 user32 uxtheme version winhttp winmm
-    credui iphlpapi mpr psapi userenv windowscodecs
-    mfplat mfreadwrite mfuuid delayimp
+    comctl32 d2d1 d3d11 dwmapi dwrite dxgi imm32 oleacc oleaut32 shcore shell32 shlwapi ole32 user32 uxtheme version winhttp winmm
+    credui iphlpapi mpr psapi setupapi userenv wevtapi windowscodecs
+    mfplat mfreadwrite mfuuid delayimp dbghelp
     windowsapp # TextRecognizer: Windows.Media.Ocr, through C++/WinRT from the Windows SDK
-    onnxruntime_headers) # PaddleOcr
-target_link_libraries(WinShun PRIVATE advapi32 userenv miniz comdlg32 gdi32) # native report printing
+    wsonnx) # PaddleOcr
+target_link_libraries(WinShun PRIVATE advapi32 userenv miniz zstd_decompress comdlg32 gdi32) # native report printing; delta updates
+target_link_libraries(WinShun PRIVATE powrprof) # platform/Power: SetSuspendState, IsPwrHibernateAllowed
+target_link_libraries(WinShun PRIVATE bcrypt) # BackupSecrets: PBKDF2, AES-GCM
 # The execution level (asInvoker, since 0.8.0) comes from app.manifest alone,
 # with the rest of the manifest; the linker's own UAC fragment would be a
 # second one. Media Foundation is loaded only when used (SoundClip): Windows
 # N editions do not have it.
-target_link_options(WinShun PRIVATE /MANIFESTUAC:NO /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+target_link_options(WinShun PRIVATE /MANIFESTUAC:NO /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll /DELAYLOAD:dbghelp.dll)
 
 # UI font files, loaded from fonts\ next to the exe (see main.cpp).
 set(font_files

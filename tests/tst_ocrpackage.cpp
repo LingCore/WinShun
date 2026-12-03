@@ -1,3 +1,4 @@
+#include "platform/FormulaModel.h"
 #include "platform/OcrFiles.h"
 #include "platform/OcrPackage.h"
 #include "platform/PaddleOcr.h"
@@ -22,6 +23,8 @@
 #include <QtTest>
 
 #include <miniz.h>
+
+#include "TestJunction.h"
 
 using namespace Qt::StringLiterals;
 
@@ -57,6 +60,58 @@ ws::ocr::Package smallPackage()
     for (const auto& [path, bytes] : smallFiles())
         spec.files.append({path, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex(), bytes.size()});
     return spec;
+}
+
+HANDLE holdDirectoryWithoutDeleteSharing(const QString& path)
+{
+    return ::CreateFileW(QDir::toNativeSeparators(path).toStdWString().c_str(), FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+}
+
+std::jthread releaseDirectoryShortly(HANDLE directory)
+{
+    return std::jthread([directory] {
+        using namespace std::chrono_literals;
+        std::this_thread::sleep_for(400ms);
+        ::CloseHandle(directory);
+    });
+}
+
+// The formula model's three files, small: each its name fifty times.
+QByteArray formulaBytes(const QString& name)
+{
+    return name.toUtf8().repeated(50);
+}
+
+ws::formula::Spec smallFormulaSpec()
+{
+    ws::formula::Spec spec {QString(ws::ocr::kFormulaVersion), {u"https://a.example/m/"_s, u"https://b.example/m/"_s}, {}};
+    for (const char16_t* name : ws::ocr::kFormulaFiles) {
+        const QByteArray bytes = formulaBytes(QString(name));
+        spec.files.append({QString(name), QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex(), bytes.size()});
+    }
+    return spec;
+}
+
+// Serves the files as published, but for what `serve` changes: a status
+// other than 200, or bytes other than the file's.
+ws::formula::Fetcher formulaWeb(QStringList* asked, std::function<void(const QString& url, int* status, QByteArray* body)> serve = {})
+{
+    return [asked, serve](const QString& url, qint64 maxBytes, const ws::http::Sink& sink) {
+        if (asked)
+            asked->append(url);
+        ws::http::Response response {200, {}, 0};
+        QByteArray body = formulaBytes(url.section(u'/', -1));
+        if (serve)
+            serve(url, &response.status, &body);
+        if (response.status != 200)
+            return response;
+        if (body.size() > maxBytes)
+            response.error = ERROR_FILE_TOO_LARGE;
+        else if (!sink(body.constData(), body.size()))
+            response.error = ERROR_CANCELLED;
+        return response;
+    };
 }
 
 int readComponent(const QString& root)
@@ -103,6 +158,40 @@ int readComponent(const QString& root)
     const QString text = reader.text();
     qInfo().noquote() << "Installed component recognition:" << text;
     return text.contains(u"123.45") && text.contains(u"测试成功") ? 0 : 6;
+}
+
+// A line of Japanese read by the installed component: 0 with the larger
+// reading model and the kana read, 20 with the user's own model and the kana
+// read, 10 with the tiny one and none read (it has no kana); anything else
+// is wrong.
+int readJapanese(const QString& root)
+{
+    ws::ocr::setComponentsRoot(root);
+    QImage image(700, 100, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        QFont font(u"Yu Gothic UI"_s);
+        font.setPixelSize(28);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(12, 55, u"設定を保存しますか 2026年"_s);
+    }
+    QString error;
+    const std::unique_ptr<ws::PaddleOcr> reader = ws::PaddleOcr::load(root + u"/no-bundled-copy"_s, 2, &error);
+    QStringList lines;
+    if (!reader || !reader->read(image, &lines, &error)) {
+        qInfo().noquote() << "Japanese reading failed:" << error;
+        return 2;
+    }
+    const QString text = lines.join(u' ');
+    qInfo().noquote() << "Japanese read by the" << (reader->own() ? "user's own" : reader->precise() ? "larger" : "tiny") << "model:" << text;
+    const bool kana = text.contains(u"を保存しますか");
+    if (reader->own())
+        return kana && text.contains(u"2026") ? 20 : 26;
+    if (reader->precise())
+        return kana && text.contains(u"2026") ? 0 : 6;
+    return kana ? 7 : 10;
 }
 }
 
@@ -176,6 +265,52 @@ private slots:
         QFile kept(root.filePath(spec.version + u"/ocr/PP-OCRv6_det_tiny.onnx"_s));
         QVERIFY(kept.open(QIODevice::ReadOnly));
         QCOMPARE(kept.readAll(), QByteArray("detector"));
+    }
+
+    void runtimeInstallRetriesAfterDirectoryUse()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto spec = smallPackage();
+        const QByteArray bytes = archive(smallFiles());
+        const std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::install(bytes, root.path(), spec, cancelled), QString());
+        const QString destination = root.filePath(spec.version);
+        const HANDLE open = holdDirectoryWithoutDeleteSharing(destination);
+        QVERIFY(open != INVALID_HANDLE_VALUE);
+        const auto release = releaseDirectoryShortly(open);
+
+        QCOMPARE(ws::ocr::install(bytes, root.path(), spec, cancelled), QString());
+        QVERIFY(QFileInfo::exists(QDir(destination).filePath(u".ready"_s)));
+    }
+
+    void formulaInstallRetriesAfterDirectoryUse()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString before = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(before); });
+        ws::ocr::setComponentsRoot(root.path());
+        const auto spec = smallFormulaSpec();
+        std::jthread release;
+        bool heldStagingFolder = false;
+        const auto fetch = formulaWeb(nullptr, [&](const QString& url, int*, QByteArray*) {
+            if (!url.endsWith(spec.files.back().name))
+                return;
+            const auto directories = QDir(root.path()).entryList({u"formula-*"_s}, QDir::Dirs);
+            if (directories.size() != 1)
+                return;
+            const HANDLE open = holdDirectoryWithoutDeleteSharing(root.filePath(directories.front()));
+            if (open != INVALID_HANDLE_VALUE) {
+                heldStagingFolder = true;
+                release = releaseDirectoryShortly(open);
+            }
+        });
+        const std::atomic_bool cancelled {false};
+        const QString error = ws::formula::install(spec, spec.sources, fetch, {}, cancelled);
+        QVERIFY(heldStagingFolder);
+        QCOMPARE(error, QString());
+        QCOMPARE(ws::ocr::formulaModel(), root.filePath(spec.version));
     }
 
     void legacyAndSharedCopiesAreLocatedWithoutMovingData()
@@ -324,6 +459,376 @@ private slots:
             + QString::fromLatin1(WINSHUN_VERSION) + u'/' + ws::ocr::package().name;
         QCOMPARE(tried, ws::download::sources(origin));
     }
+
+    // The larger reading model: one file, taken only with its size and hash,
+    // found by its receipt, and gone again when removed.
+    void preciseModelIsInstalledWholeAndRemoved()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"用户 组件"_s));
+        const QByteArray model("a reading model");
+        const ws::ocr::Model spec {u"unused"_s, QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex(), model.size()};
+        std::atomic_bool cancelled {false};
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        QVERIFY(!ws::ocr::installPrecise("a reading mode1", spec, cancelled).isEmpty()); // same size, another file
+        QVERIFY(!ws::ocr::installPrecise(model + model, spec, cancelled).isEmpty());
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        QVERIFY(!QFileInfo::exists(ws::ocr::preciseFolder()));
+        cancelled = true;
+        QVERIFY(!ws::ocr::installPrecise(model, spec, cancelled).isEmpty());
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        cancelled = false;
+        QCOMPARE(ws::ocr::installPrecise(model, spec, cancelled), QString());
+        const QString installed = ws::ocr::preciseModel();
+        QCOMPARE(QFileInfo(installed).fileName(), QString(ws::ocr::kPreciseModel));
+        QFile file(installed);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), model);
+        file.close();
+        QCOMPARE(ws::ocr::installPrecise(model, spec, cancelled), QString()); // over itself
+        QVERIFY(!ws::ocr::preciseModel().isEmpty());
+        // Nothing staged is left beside it.
+        QCOMPARE(QDir(ws::ocr::componentsRoot()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList {QString(ws::ocr::kPreciseVersion)});
+        // A model without its receipt (a copy cut short) is not used.
+        QVERIFY(QFile::remove(ws::ocr::preciseFolder() + u"/.ready"_s));
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        QCOMPARE(ws::ocr::installPrecise(model, spec, cancelled), QString());
+        QCOMPARE(ws::ocr::removePrecise(), QString());
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        QVERIFY(!QFileInfo::exists(ws::ocr::preciseFolder()));
+        QCOMPARE(ws::ocr::removePrecise(), QString()); // nothing there: nothing to say
+    }
+
+    // The settings' row: a download that is not the model is refused and
+    // said so, the model is installed, another object sees it, removal too.
+    void preciseModelDownloadsAreCheckedAndCanBeRemoved()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"组件"_s));
+        const QByteArray model(4096, 'm');
+        const ws::ocr::Model spec {u"https://models.example/rec.onnx"_s, QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex(), model.size()};
+        QByteArray served(4096, 'x');
+        QStringList asked;
+        QMutex mutex;
+        const ws::download::Fetcher web = [&](const QString& url, qint64, const ws::download::Progress& progress) {
+            const QMutexLocker lock(&mutex);
+            asked.append(url);
+            if (progress)
+                progress(served.size());
+            return ws::download::Fetched {200, served, 0};
+        };
+        ws::OcrModel row(nullptr, web, spec);
+        ws::OcrModel other(nullptr, web, spec); // the settings window's, beside the program's
+        QVERIFY(!row.installed());
+        QVERIFY(row.status().isEmpty());
+        row.download();
+        QVERIFY(row.busy());
+        QTRY_VERIFY_WITH_TIMEOUT(!row.busy(), 15000);
+        QVERIFY(!row.installed());
+        QVERIFY(!row.status().isEmpty());
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        {
+            const QMutexLocker lock(&mutex);
+            QCOMPARE(asked, QStringList {spec.url}); // a model's address has no mirrors
+            served = model;
+        }
+        QSignalSpy seen(&other, &ws::OcrModel::changed);
+        row.download();
+        QTRY_VERIFY_WITH_TIMEOUT(!row.busy(), 15000);
+        QVERIFY2(row.installed(), qUtf8Printable(row.status()));
+        QVERIFY(row.status().isEmpty());
+        QCOMPARE(row.progress(), 1.0);
+        QTRY_VERIFY_WITH_TIMEOUT(other.installed(), 5000); // by the folder's change
+        QVERIFY(seen.count() > 0);
+        row.download(); // installed: nothing to do
+        QVERIFY(!row.busy());
+        row.remove();
+        QVERIFY(!row.installed());
+        QVERIFY2(row.status().isEmpty(), qUtf8Printable(row.status()));
+        QVERIFY(ws::ocr::preciseModel().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!other.installed(), 5000);
+        // A file picked by hand that is not the model.
+        const QString wrong = temporary.filePath(u"别的.onnx"_s);
+        QFile file(wrong);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(4096, 'x'));
+        file.close();
+        row.installFile(wrong);
+        QTRY_VERIFY_WITH_TIMEOUT(!row.busy(), 15000);
+        QVERIFY(!row.installed());
+        QVERIFY(row.status().contains(QString(ws::ocr::kPreciseModel)));
+    }
+
+    // 公式识别's model: each file from the first source that has it as
+    // published, the next where one is missing or wrong; found by its
+    // receipt; nothing staged left behind; and from a folder of files
+    // fetched by hand.
+    void formulaModelIsFetchedWholeFromTheFirstGoodSource()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"用户 组件"_s));
+        const ws::formula::Spec spec = smallFormulaSpec();
+        const QString a = spec.sources[0];
+        const QString b = spec.sources[1];
+        const QString encoder = QString(ws::ocr::kFormulaFiles[0]);
+        const QString decoder = QString(ws::ocr::kFormulaFiles[1]);
+        const QString tokenizer = QString(ws::ocr::kFormulaFiles[2]);
+        std::atomic_bool cancelled {false};
+        QStringList asked;
+        // The first source has no encoder and another decoder.
+        const auto web = formulaWeb(&asked, [&](const QString& url, int* status, QByteArray* body) {
+            if (url == a + encoder)
+                *status = 404;
+            else if (url == a + decoder)
+                (*body)[0] = 'X';
+        });
+        qint64 received = 0;
+        QCOMPARE(ws::formula::install(spec, spec.sources, web, [&](qint64 bytes) { received = bytes; }, cancelled), QString());
+        QCOMPARE(received, spec.size());
+        QCOMPARE(asked, (QStringList {a + encoder, b + encoder, a + decoder, b + decoder, a + tokenizer}));
+        const QString installed = ws::ocr::formulaModel();
+        QCOMPARE(installed, QDir(ws::ocr::formulaFolder()).absolutePath());
+        for (const ws::formula::File& file : spec.files) {
+            QFile in(QDir(installed).filePath(file.name));
+            QVERIFY(in.open(QIODevice::ReadOnly));
+            QCOMPARE(in.readAll(), formulaBytes(file.name));
+        }
+        QCOMPARE(QDir(ws::ocr::componentsRoot()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList {spec.version});
+        QCOMPARE(ws::formula::install(spec, spec.sources, web, {}, cancelled), QString()); // over itself
+        QCOMPARE(ws::formula::remove(spec), QString());
+        QVERIFY(ws::ocr::formulaModel().isEmpty());
+        QVERIFY(!QFileInfo::exists(ws::ocr::formulaFolder()));
+        QCOMPARE(ws::formula::remove(spec), QString()); // nothing there: nothing to say
+
+        // Not as published anywhere, no network, cancelled: nothing installed, nothing left.
+        const auto wrong = formulaWeb(nullptr, [](const QString&, int*, QByteArray* body) { (*body)[0] = 'X'; });
+        QVERIFY(ws::formula::install(spec, spec.sources, wrong, {}, cancelled).contains(u"校验"));
+        const ws::formula::Fetcher offline = [](const QString&, qint64, const ws::http::Sink&) {
+            return ws::http::Response {0, {}, 12029}; // ERROR_WINHTTP_CANNOT_CONNECT
+        };
+        QVERIFY(ws::formula::install(spec, spec.sources, offline, {}, cancelled).contains(u"网络"));
+        cancelled = true;
+        QVERIFY(ws::formula::install(spec, spec.sources, web, {}, cancelled).contains(u"取消"));
+        cancelled = false;
+        QVERIFY(ws::ocr::formulaModel().isEmpty());
+        QCOMPARE(QDir(ws::ocr::componentsRoot()).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList());
+
+        // A folder with two of the three: which are needed is said.
+        const QString byHand = temporary.filePath(u"下载的 模型"_s);
+        QVERIFY(QDir().mkpath(byHand));
+        const auto save = [&](const QString& name, const QByteArray& bytes) {
+            QFile out(QDir(byHand).filePath(name));
+            return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size();
+        };
+        QVERIFY(save(encoder, formulaBytes(encoder)) && save(decoder, formulaBytes(decoder)));
+        QVERIFY(ws::formula::install(spec, {byHand + u'/'}, {}, {}, cancelled).contains(tokenizer));
+        QVERIFY(save(tokenizer, formulaBytes(tokenizer)));
+        QCOMPARE(ws::formula::install(spec, {byHand + u'/'}, {}, {}, cancelled), QString());
+        QVERIFY(!ws::ocr::formulaModel().isEmpty());
+    }
+
+    // Removing the model takes its own files and nothing a link in its
+    // folder leads to: the folder stays, out of use, and is said to.
+    void formulaModelRemovalLeavesLinksAlone()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"组件"_s));
+        const ws::formula::Spec spec = smallFormulaSpec();
+        std::atomic_bool cancelled {false};
+        QCOMPARE(ws::formula::install(spec, spec.sources, formulaWeb(nullptr), {}, cancelled), QString());
+        const QString elsewhere = temporary.filePath(u"别处"_s);
+        QVERIFY(QDir().mkpath(elsewhere));
+        QFile kept(elsewhere + u"/留着.txt"_s);
+        QVERIFY(kept.open(QIODevice::WriteOnly) && kept.write("kept") == 4);
+        kept.close();
+        const QString link = QDir(ws::ocr::formulaFolder()).filePath(u"链接"_s);
+        const auto unlink = qScopeGuard([&] { removeLinkOnly(link); }); // before the temporary folder goes
+        QVERIFY(makeJunction(link, elsewhere));
+        QVERIFY(!ws::formula::remove(spec).isEmpty());
+        QVERIFY(ws::ocr::formulaModel().isEmpty()); // its receipt gone: not used
+        QVERIFY(!ws::formula::install(spec, spec.sources, formulaWeb(nullptr), {}, cancelled).isEmpty()); // not over it either
+        QVERIFY(QFileInfo::exists(elsewhere + u"/留着.txt"_s));
+    }
+
+    // The settings' row and the screenshot plugin's download: the OCR package
+    // (ONNX Runtime) fetched first when it is not there, then the model.
+    void formulaModelFetchesTheRuntimeFirst()
+    {
+        const auto files = realFiles();
+        if (files.isEmpty())
+            QSKIP("the OCR package's files are not in the build folder");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        ws::ocr::setComponentsRoot(temporary.filePath(u"组件"_s));
+        const QByteArray bytes = archive(files);
+        const ws::download::Fetcher packageWeb = [bytes](const QString&, qint64, const ws::download::Progress& progress) {
+            if (progress)
+                progress(bytes.size());
+            return ws::download::Fetched {200, bytes, 0};
+        };
+        const auto package = std::make_unique<ws::OcrPackage>(nullptr, temporary.filePath(u"no-bundled-copy"_s), packageWeb);
+        QVERIFY(!package->available());
+        auto* row = new ws::FormulaModel(package.get(), formulaWeb(nullptr), smallFormulaSpec()); // the package's child
+        QVERIFY(!row->installed());
+        QCOMPARE(row->state().value(u"installed"_s).toBool(true), false);
+        row->download();
+        QVERIFY(row->busy());
+        QVERIFY(package->busy());
+        QTRY_VERIFY_WITH_TIMEOUT(!row->busy(), 30000);
+        QVERIFY2(row->installed(), qUtf8Printable(row->status()));
+        QVERIFY(package->available());
+        QCOMPARE(row->progress(), 1.0);
+        QVERIFY(row->state().value(u"installed"_s).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(package->formulaModel()->installed(), 5000); // the program's own row, by the folder's change
+        row->remove();
+        QVERIFY(!row->installed());
+        QVERIFY2(row->status().isEmpty(), qUtf8Printable(row->status()));
+    }
+
+    // The real one: without it the tiny model reads no kana, with it Japanese
+    // is read, and after its removal the tiny model reads again.
+    void realPreciseModelReadsJapanese()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        const QString root = temporary.filePath(u"用户 组件"_s);
+        ws::ocr::setComponentsRoot(root);
+        std::atomic_bool cancelled {false};
+        QCOMPARE(ws::ocr::install(archive(realFiles()), root, ws::ocr::package(), cancelled), QString());
+        const auto read = [&] {
+            QProcess child;
+            child.start(QCoreApplication::applicationFilePath(), {u"--read-japanese"_s, root});
+            if (!child.waitForFinished(30000) || child.exitStatus() != QProcess::NormalExit)
+                return -1;
+            qInfo().noquote() << child.readAllStandardError().trimmed();
+            return child.exitCode();
+        };
+        QCOMPARE(read(), 10);
+        QFile model(QCoreApplication::applicationDirPath() + u"/ocr-precise/"_s + QString(ws::ocr::kPreciseModel));
+        QVERIFY2(model.open(QIODevice::ReadOnly), "the build folder has no ocr-precise model (tests/CMakeLists.txt)");
+        QCOMPARE(ws::ocr::installPrecise(model.readAll(), ws::ocr::preciseSpec(), cancelled), QString());
+        QCOMPARE(read(), 0);
+        QCOMPARE(ws::ocr::removePrecise(), QString());
+        QCOMPARE(read(), 10);
+    }
+
+    // A model of the user's own: a file that is no reading model is refused
+    // with nothing installed; a real one is tried, copied in under its own
+    // name, read with before the others, and gone again when removed.
+    void ownModelIsTriedUsedAndRemoved()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        const QString root = temporary.filePath(u"用户 组件"_s);
+        ws::ocr::setComponentsRoot(root);
+        std::atomic_bool cancelled {false};
+        // Tried in this process with the build folder's own copy of the
+        // runtime: one loaded from the temporary folder would keep it there.
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString program = build;
+        // Not a model at all; and a model that finds lines, not one that reads them.
+        const QString junk = temporary.filePath(u"不是模型.onnx"_s);
+        QFile file(junk);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(4096, 'x'));
+        file.close();
+        QVERIFY(!ws::ocr::installOwn(junk, program, cancelled).isEmpty());
+        QVERIFY(!ws::ocr::installOwn(build + u"/ocr/PP-OCRv6_det_tiny.onnx"_s, program, cancelled).isEmpty());
+        QVERIFY(!ws::ocr::installOwn(temporary.filePath(u"没有.onnx"_s), program, cancelled).isEmpty());
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        QVERIFY(!QFileInfo::exists(ws::ocr::ownFolder()));
+        // The larger model under a name of the user's, as their own.
+        const QString mine = temporary.filePath(u"我下载的 模型.onnx"_s);
+        QVERIFY(QFile::copy(build + u"/ocr-precise/"_s + QString(ws::ocr::kPreciseModel), mine));
+        ws::OcrModel row(nullptr, {}, ws::ocr::preciseSpec(), program);
+        QVERIFY(row.ownName().isEmpty());
+        row.useOwnFile(mine);
+        QVERIFY(row.busy());
+        QTRY_VERIFY_WITH_TIMEOUT(!row.busy(), 30000);
+        QVERIFY2(row.status().isEmpty(), qUtf8Printable(row.status()));
+        QCOMPARE(row.ownName(), u"我下载的 模型.onnx"_s);
+        const ws::ocr::OwnModel own = ws::ocr::ownModel();
+        QVERIFY(QFileInfo(own.file).isFile());
+        QVERIFY(own.dictionary.isEmpty()); // its characters are in it
+        QVERIFY(own.id.contains(own.name));
+        const auto read = [&] {
+            QProcess child;
+            child.start(QCoreApplication::applicationFilePath(), {u"--read-japanese"_s, root});
+            if (!child.waitForFinished(30000) || child.exitStatus() != QProcess::NormalExit)
+                return -1;
+            qInfo().noquote() << child.readAllStandardError().trimmed();
+            return child.exitCode();
+        };
+        QCOMPARE(ws::ocr::install(archive(realFiles()), root, ws::ocr::package(), cancelled), QString()); // for the child
+        QCOMPARE(read(), 20);
+        row.useOwnFile(junk); // a wrong pick leaves the one in use alone
+        QTRY_VERIFY_WITH_TIMEOUT(!row.busy(), 30000);
+        QVERIFY(!row.status().isEmpty());
+        QCOMPARE(row.ownName(), u"我下载的 模型.onnx"_s);
+        row.removeOwn();
+        QVERIFY(row.ownName().isEmpty());
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        QCOMPARE(read(), 10);
+    }
+
+    // A model without its characters (PaddleOCR's own exports): refused with
+    // the dictionary's wanted name while there is none beside it, and with a
+    // dictionary of another length; read with once the right one is there.
+    // The pair is made by tools/ocr_strip_dictionary.py (it needs Python's
+    // onnx), so only where the build folder has it.
+    void ownModelTakesTheDictionaryBesideIt()
+    {
+        const QString build = QCoreApplication::applicationDirPath();
+        const QString model = build + u"/ocr-precise/nodict.onnx"_s;
+        if (!QFileInfo::exists(model) || !QFileInfo::exists(build + u"/ocr-precise/nodict.txt"_s))
+            QSKIP("no ocr-precise/nodict.onnx in the build folder (tools/ocr_strip_dictionary.py)");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString beforeRoot = ws::ocr::componentsRoot();
+        const auto restore = qScopeGuard([&] { ws::ocr::setComponentsRoot(beforeRoot); });
+        const QString root = temporary.filePath(u"组件"_s);
+        ws::ocr::setComponentsRoot(root);
+        std::atomic_bool cancelled {false};
+        const QString mine = temporary.filePath(u"官方 导出.onnx"_s);
+        const QString words = temporary.filePath(u"官方 导出.txt"_s);
+        QVERIFY(QFile::copy(model, mine));
+        QVERIFY(ws::ocr::installOwn(mine, build, cancelled).contains(u"官方 导出.txt"));
+        QFile shorter(words);
+        QVERIFY(shorter.open(QIODevice::WriteOnly));
+        shorter.write("a\nb\nc\n");
+        shorter.close();
+        QVERIFY(!ws::ocr::installOwn(mine, build, cancelled).isEmpty());
+        QVERIFY(ws::ocr::ownModel().file.isEmpty());
+        QVERIFY(QFile::remove(words));
+        QVERIFY(QFile::copy(build + u"/ocr-precise/nodict.txt"_s, words));
+        QCOMPARE(ws::ocr::installOwn(mine, build, cancelled), QString());
+        QVERIFY(QFileInfo(ws::ocr::ownModel().dictionary).isFile());
+        QCOMPARE(ws::ocr::install(archive(realFiles()), root, ws::ocr::package(), cancelled), QString()); // for the child
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {u"--read-japanese"_s, root});
+        QVERIFY(child.waitForFinished(30000));
+        qInfo().noquote() << child.readAllStandardError().trimmed();
+        QCOMPARE(child.exitCode(), 20);
+        QCOMPARE(ws::ocr::removeOwn(), QString());
+    }
 };
 
 int main(int argc, char** argv)
@@ -332,6 +837,8 @@ int main(int argc, char** argv)
     const QStringList args = app.arguments();
     if (const int index = args.indexOf(u"--read-component"_s); index >= 0)
         return readComponent(args.value(index + 1));
+    if (const int index = args.indexOf(u"--read-japanese"_s); index >= 0)
+        return readJapanese(args.value(index + 1));
     TestOcrPackage test;
     return QTest::qExec(&test, argc, argv);
 }

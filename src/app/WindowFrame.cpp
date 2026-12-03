@@ -4,7 +4,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QGuiApplication>
+#include <QMouseEvent>
+#include <QPlatformSurfaceEvent>
 #include <QScreen>
 #include <QQuickWindow>
 #include <QStyleHints>
@@ -68,14 +71,15 @@ void showWindowMenu(HWND hwnd, POINT pos)
     if (!menu)
         return;
     const bool maximized = ::IsZoomed(hwnd);
+    const bool sizable = ::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX; // not a window of one size (setFixedSize)
     const auto enable = [menu](UINT command, bool on) {
         ::EnableMenuItem(menu, command, MF_BYCOMMAND | (on ? MF_ENABLED : MF_GRAYED));
     };
     enable(SC_RESTORE, maximized);
     enable(SC_MOVE, !maximized);
-    enable(SC_SIZE, !maximized);
+    enable(SC_SIZE, sizable && !maximized);
     enable(SC_MINIMIZE, true);
-    enable(SC_MAXIMIZE, !maximized);
+    enable(SC_MAXIMIZE, sizable && !maximized);
     const UINT align = ::GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
     const BOOL command = ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | align, pos.x, pos.y, 0, hwnd, nullptr);
     if (command)
@@ -103,6 +107,16 @@ struct WindowFrame::Hook {
                     ::IntersectRect(&rect, &window, &info.rcWork);
             }
             return 0;
+        case WM_NCPAINT:
+        case 0x00AE: // WM_NCUAHDRAWCAPTION
+        case 0x00AF: // WM_NCUAHDRAWFRAME
+            if (self->m_ownFrame || self->m_resizable)
+                return 0; // No GDI non-client chrome on frameless/layered windows (DWM owns outer border & shadow).
+            break;
+        case WM_PRINT:
+            if ((self->m_ownFrame || self->m_resizable) && (lParam & PRF_NONCLIENT))
+                lParam &= ~static_cast<LPARAM>(PRF_NONCLIENT);
+            break;
         case WM_NCACTIVATE: {
             // DWM learns from the default handling whether the frame is
             // active, which the Mica backdrop depends on; Qt keeps the
@@ -110,7 +124,7 @@ struct WindowFrame::Hook {
             // The frame's dark mode too, in case Qt has set it back (see
             // win::setDarkFrame). Acrylic and non-activating windows keep the
             // visual frame state only; Qt and WM_ACTIVATE retain real focus.
-            ::DefSubclassProc(hwnd, message, wParam, lParam);
+            ::DefSubclassProc(hwnd, message, wParam, static_cast<LPARAM>(-1));
             win::setDarkFrame(self->m_window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
             const LRESULT result = ::DefWindowProcW(hwnd, message, win::backdropFrameActive(hwnd, self->m_noActivate || wParam), -1);
             return wParam ? result : TRUE; // always let another window receive activation
@@ -198,7 +212,7 @@ struct WindowFrame::Hook {
                 return 0;
             if (wParam == HTCAPTION) {
                 emit self->doubleClicked();
-                if (!self->m_ownFrame)
+                if (!self->m_ownFrame || self->m_fixedSize)
                     return 0; // nothing to maximise
             }
             break;
@@ -242,10 +256,57 @@ struct WindowFrame::Hook {
             }
             break;
         }
+        case WM_XBUTTONDOWN:
+        case WM_XBUTTONDBLCLK:
+        case WM_NCXBUTTONDOWN:
+        case WM_NCXBUTTONDBLCLK:
+            if (self->m_browserNavigation) {
+                const WORD button = GET_XBUTTON_WPARAM(wParam);
+                if (button == XBUTTON1 || button == XBUTTON2) {
+                    self->m_xButtonDown = button;
+                    return TRUE;
+                }
+            }
+            break;
+        case WM_XBUTTONUP:
+        case WM_NCXBUTTONUP:
+            if (self->m_browserNavigation) {
+                const WORD button = GET_XBUTTON_WPARAM(wParam);
+                const int pressed = std::exchange(self->m_xButtonDown, 0);
+                if (button == XBUTTON1 || button == XBUTTON2) {
+                    if (pressed == button) {
+                        const bool back = (button == XBUTTON1);
+                        QMetaObject::invokeMethod(self, [self, back] {
+                            if (back)
+                                emit self->navigateBack();
+                            else
+                                emit self->navigateForward();
+                        }, Qt::QueuedConnection);
+                    }
+                    return TRUE;
+                }
+            }
+            break;
+        case WM_APPCOMMAND:
+            if (self->m_browserNavigation) {
+                const UINT cmd = GET_APPCOMMAND_LPARAM(lParam);
+                if (cmd == APPCOMMAND_BROWSER_BACKWARD || cmd == APPCOMMAND_BROWSER_FORWARD) {
+                    const bool back = (cmd == APPCOMMAND_BROWSER_BACKWARD);
+                    QMetaObject::invokeMethod(self, [self, back] {
+                        if (back)
+                            emit self->navigateBack();
+                        else
+                            emit self->navigateForward();
+                    }, Qt::QueuedConnection);
+                    return TRUE;
+                }
+            }
+            break;
         case WM_RBUTTONUP:
         case WM_MBUTTONUP:
         case WM_CANCELMODE:
             self->m_handleButton = Qt::NoButton;
+            self->m_xButtonDown = 0;
             break;
         case WM_NCDESTROY:
             ::RemoveWindowSubclass(hwnd, &Hook::proc, 0);
@@ -273,15 +334,17 @@ WindowFrame::~WindowFrame()
 void WindowFrame::setWindow(QWindow* window)
 {
     m_window = window;
-    m_hwnd = window->winId();
-    const HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
-    ::SetWindowSubclass(hwnd, &Hook::proc, 0, reinterpret_cast<DWORD_PTR>(this));
+    // Hooked first: a window not made yet gets its native handle here, its
+    // first, before the filter would take that for one made anew.
+    attach();
+    window->installEventFilter(this);
     // The frame's dark mode as it is shown too, not only as it activates
     // (WM_NCACTIVATE above): the clipboard and the preview open without the focus.
     win::keepDarkFrameOnShow(window);
     connect(window, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) { // no leave message comes then
             m_handleButton = Qt::NoButton;
+            m_xButtonDown = 0;
             m_trackingLeave = false;
             setPointer({-1, -1});
             setMaximizeState(false, false);
@@ -302,14 +365,74 @@ void WindowFrame::setWindow(QWindow* window)
             QMetaObject::invokeMethod(this, &WindowFrame::frameShown, Qt::QueuedConnection);
         }, Qt::DirectConnection);
     }
-    if (!m_ownFrame)
-        return;
+}
+
+void WindowFrame::attach()
+{
+    m_hwnd = m_window->winId();
+    const HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
+    ::SetWindowSubclass(hwnd, &Hook::proc, 0, reinterpret_cast<DWORD_PTR>(this));
+    if (m_noActivate)
+        ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE);
+    const LONG_PTR was = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR style = was;
     // For Windows a normal window (snapping, the animations, the window menu);
     // the frame itself is client area from now on (WM_NCCALCSIZE).
-    const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
-    ::SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~WS_POPUP) | WS_OVERLAPPEDWINDOW);
+    if (m_ownFrame)
+        style = (style & ~WS_POPUP) | WS_OVERLAPPEDWINDOW;
+    if (m_resizable) // see setResizable
+        style |= WS_THICKFRAME;
+    if (m_fixedSize) // see setFixedSize
+        style &= ~WS_MAXIMIZEBOX;
+    if (style == was)
+        return;
+    ::SetWindowLongPtrW(hwnd, GWL_STYLE, style);
     ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+
+bool WindowFrame::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_window && m_browserNavigation) {
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+            const auto button = static_cast<QMouseEvent*>(event)->button();
+            if (button == Qt::BackButton || button == Qt::ForwardButton)
+                return true;
+        }
+        if (event->type() == QEvent::MouseButtonRelease) {
+            const auto button = static_cast<QMouseEvent*>(event)->button();
+            if (button == Qt::BackButton) {
+                emit navigateBack();
+                return true;
+            }
+            if (button == Qt::ForwardButton) {
+                emit navigateForward();
+                return true;
+            }
+        }
+    }
+    if (watched == m_window && event->type() == QEvent::PlatformSurface
+        && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated
+        && m_window->winId() != m_hwnd) {
+        qWarning("Window frame: the window has a new native handle (%ls), hooked again",
+            qUtf16Printable(m_window->objectName().isEmpty() ? m_window->title() : m_window->objectName()));
+        m_handleButton = Qt::NoButton;
+        m_xButtonDown = 0;
+        m_trackingLeave = false;
+        setPointer({-1, -1});
+        setMaximizeState(false, false);
+        attach();
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void WindowFrame::setBrowserNavigation(bool on)
+{
+    if (on == m_browserNavigation)
+        return;
+    m_browserNavigation = on;
+    m_xButtonDown = 0;
+    emit browserNavigationChanged();
 }
 
 void WindowFrame::afterNextFrame()
@@ -381,9 +504,12 @@ int WindowFrame::hitTest(int screenX, int screenY) const
         return HTCLIENT; // an open menu over a drag area or the title bar: the press is the menu's
     const bool onMaximize = m_ownFrame && covers(m_maximizeButton, pos);
     const bool onControl = onMaximize || anyCovers(m_controls, pos);
-    if (!onControl && anyCovers(m_dragHandles, pos))
+    // The grip, and the Logo (a handle): all of what shows of them is theirs.
+    // In the dense size the Logo's box reaches into the panel's top resize
+    // edge, where its upper rows resized the window while lit as the Logo's.
+    if (!onControl && (anyCovers(m_dragHandles, pos) || anyCovers(m_handles, pos)))
         return HTCAPTION;
-    if ((m_ownFrame || m_resizable) && !::IsZoomed(hwnd)) {
+    if ((m_ownFrame || m_resizable) && !m_fixedSize && !::IsZoomed(hwnd)) {
         // Resize edges as thick as the system frame, inside the window.
         POINT point {screenX, screenY};
         ::ScreenToClient(hwnd, &point);
@@ -438,6 +564,16 @@ qreal WindowFrame::resizeMargin(qreal devicePixelRatio) const
     const qreal dpr = std::max(qreal(1), devicePixelRatio);
     const UINT dpi = m_hwnd ? ::GetDpiForWindow(reinterpret_cast<HWND>(m_hwnd)) : ::GetDpiForSystem();
     return std::max(kSideEdge, resizeEdge(dpi) / dpr);
+}
+
+void WindowFrame::setFixedSize(bool on)
+{
+    if (on == m_fixedSize || !m_hwnd)
+        return;
+    m_fixedSize = on;
+    const HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
+    const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    ::SetWindowLongPtrW(hwnd, GWL_STYLE, on ? style & ~WS_MAXIMIZEBOX : style | WS_MAXIMIZEBOX);
 }
 
 void WindowFrame::setResizable(bool on)

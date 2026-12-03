@@ -7,40 +7,53 @@
 // Win顺. Its commands:
 //
 //   =      calculator and unit conversion ("= 1+2*3", "12 inch to cm"; both
-//          also without the keyword, by regex)
+//          also without the keyword, by regex); the sums whose result was
+//          taken are kept and listed under it, a row each (CalcHistory)
 //   color  colour notations ("#ff8800", "rgb(255, 136, 0)"; by regex too)
 //   ts     timestamps to dates and back ("ts", "ts 1700000000", "ts 2024-01-02 15:04")
 //   uuid   a new UUID
 //   b64    Base64 encode / decode
-//   md5, sha1, sha256   hashes of text, or of a file by its path
+//   md5, sha1, sha256   hashes of text, or of a file by its path; a file's
+//          right-click menu has 复制 MD5 / 复制 SHA-1 / 复制 SHA-256, the
+//          digest straight to the clipboard
 
 #include "Tools.h"
 
 #include "winshun.h"
 
 #include "Calc.h"
+#include "CalcHistory.h"
 #include "Codec.h"
 #include "Color.h"
 #include "Units.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
+using winshun::ActionRequest;
+using winshun::Effects;
 using winshun::Item;
 using winshun::Items;
+using winshun::Json;
 using winshun::Query;
 
 namespace {
 
-constexpr const char* kCalcIcon = "glyph:U+E8EF"; // Calculator
-constexpr const char* kTimeIcon = "glyph:U+E823"; // Recent
-constexpr const char* kIdIcon = "glyph:U+E8D7"; // Tag
-constexpr const char* kCodeIcon = "glyph:U+E943"; // Code
-constexpr const char* kHashIcon = "glyph:U+E928"; // Fingerprint
+constexpr const char* kCalcIcon = "ph:calculator";
+constexpr const char* kTimeIcon = "ph:clock";
+constexpr const char* kIdIcon = "ph:tag";
+constexpr const char* kCodeIcon = "ph:code";
+constexpr const char* kHashIcon = "ph:fingerprint";
+constexpr const char* kClearIcon = "ph:trash";
 constexpr std::uint64_t kMaxHashFile = 64ull << 20;
+constexpr std::size_t kSumsListed = 50; // of the sums kept, under "="
+constexpr std::size_t kSumsBelow = 20; // ... and under a sum being typed
 
 class Tools : public winshun::Plugin {
 protected:
@@ -58,14 +71,95 @@ protected:
             return uuid(q);
         if (q.command == "b64")
             return base64(q);
-        if (q.command == "hash")
+        if (q.command == "hash" || q.command.compare(0, 5, "hash-") == 0)
             return hash(q);
         return {};
     }
 
+    void initialized() override
+    {
+        m_sums.open(dataDir().empty() ? std::string() : dataDir() + "\\calc-history.txt", std::time(nullptr));
+    }
+
+    // Enter on a sum's result keeps the sum (CalcHistory); on a sum kept, its
+    // result is copied again, or the whole line, or it is taken off the list.
+    Effects action(const ActionRequest& a) override
+    {
+        if (a.trigger == "files")
+            return a.files.size() == 1 ? copyFileDigest(a.command, a.files.front()) : Effects {};
+        if (a.command != "calc")
+            return Plugin::action(a);
+        const std::string id = a.item["id"].toString();
+        const Json& data = a.item["data"];
+        if (id == "r" && data["sum"].isString()) {
+            m_sums.add({std::time(nullptr), data["sum"].toString(), a.item["title"].toString(), a.item["copy"].toString()});
+            return Plugin::action(a);
+        }
+        if (id == "clear") { // asks first: the sums cannot come back
+            Item confirm("clear-confirm", zh("再按一次 Enter 清空", "Press Enter again to clear"),
+                std::to_string(m_sums.records().size()) + zh(" 条，不能恢复", " sums; this cannot be undone"));
+            confirm.withIcon(kClearIcon).withActions({{"confirm", zh("清空", "Clear"), "Enter"},
+                {"keep", zh("留着，不清", "Keep them"), "Ctrl+Enter"}});
+            return {winshun::effect::replace(Items {confirm}), winshun::effect::keep()};
+        }
+        if (id == "clear-confirm") {
+            if (a.action == "keep") {
+                Items left = sums(std::string(), kSumsListed, true);
+                return {winshun::effect::replace(left.empty() ? calcHelp() : left), winshun::effect::keep()};
+            }
+            m_sums.clear();
+            return {winshun::effect::replace(calcHelp()), winshun::effect::notify(zh("计算记录已清空", "The sums were cleared")),
+                winshun::effect::keep()};
+        }
+        if (!data["when"].isNumber())
+            return Plugin::action(a);
+        const std::string sum = data["sum"].toString();
+        if (a.action == "remove") {
+            m_sums.remove(data["when"].toInt(), sum);
+            Items left = sums(data["keyword"].toString(), kSumsListed, true);
+            if (left.empty())
+                left = calcHelp();
+            return {winshun::effect::replace(left), winshun::effect::keep()};
+        }
+        if (a.action == "line") {
+            const std::string line = sum + " = " + a.item["copy"].toString();
+            return {winshun::effect::copy(line), winshun::effect::notify(zh("已复制算式和结果", "Copied the sum and its result")),
+                winshun::effect::hide()};
+        }
+        return Plugin::action(a);
+    }
+
 private:
+    // The file's right-click menu (the hash-md5 / -sha1 / -sha256 commands,
+    // one file): that digest straight into the clipboard — Win顺 copies it,
+    // the strict sandbox has no clipboard of its own — with a line of status.
+    // An action's `replace` rows are listed by the launcher only under an
+    // active keyword, so the menu copies instead of listing.
+    Effects copyFileDigest(const std::string& command, const std::string& path)
+    {
+        using tools::codec::hashFileHex;
+        const char* algorithm = command == "hash-md5" ? "md5" : command == "hash-sha1" ? "sha1" : "sha256";
+        const char* shown = command == "hash-md5" ? "MD5" : command == "hash-sha1" ? "SHA-1" : "SHA-256";
+        const DWORD attributes = ::GetFileAttributesW(winshun::wide(path).c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+            return {winshun::effect::notify(zh("没有这个文件，查一下路径", "No such file; check the path"))};
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY)
+            return {winshun::effect::notify(zh("这是一个文件夹，给它里面的文件", "That is a folder; name a file in it"))};
+        bool tooLarge = false;
+        const std::string digest = hashFileHex(algorithm, winshun::wide(path), kMaxHashFile, &tooLarge);
+        if (tooLarge)
+            return {winshun::effect::notify(zh("文件超过 64 MB，不算了", "The file is over 64 MB"))};
+        if (digest.empty())
+            return {winshun::effect::notify(zh("算不出摘要", "Cannot compute the digest"))};
+        return {winshun::effect::copy(digest),
+            winshun::effect::notify(std::string(zh("已复制 ", "Copied the ")) + shown)};
+    }
+
     const char* zh(const char* chinese, const char* english) const { return this->chinese() ? chinese : english; }
     bool pushed(const Query& q) const { return q.trigger != "keyword"; }
+    // Asked by an AI assistant or the command line: the sums kept are the
+    // user's to see, and such a sum is not kept.
+    bool commanded(const Query& q) const { return q.source == "command"; }
 
     Item help(const std::string& id, const std::string& title, const std::string& subtitle, const char* icon) const
     {
@@ -74,22 +168,65 @@ private:
 
     // ---- = -----------------------------------------------------------------------
 
+    Items calcHelp() const
+    {
+        Items items;
+        items.push_back(help("h1", zh("输入算式，Enter 复制结果", "Type an expression; Enter copies the result"),
+            zh("(1+2)*3、2^10、sqrt(2)、15% 、5!、0xff、pi、sin(rad(30))", "(1+2)*3, 2^10, sqrt(2), 15%, 5!, 0xff, pi, sin(rad(30))"), kCalcIcon));
+        items.push_back(help("h2", zh("或者换算单位", "Or convert units"),
+            zh("12 inch to cm、100 f to c、1.5 GB in MB、3 斤 换成 kg、2 小时 to 分钟", "12 inch to cm, 100 f to c, 1.5 GB in MB, 2 h to min"), kCalcIcon));
+        items.push_back(help("h3", zh("算过的会记在这里", "Sums are kept here"),
+            zh("按 Enter 复制过结果的算式，一行一条列在“=”下面，方便回头核对", "A sum whose result you took with Enter is listed under “=”, a row each, to check later"), kTimeIcon));
+        return items;
+    }
+
+    // The sums kept, newest first, a row each: the result, the sum and when
+    // under it. Tab puts the sum back in the box, to change and reckon again.
+    Items sums(const std::string& keyword, std::size_t most, bool withClear) const
+    {
+        Items items;
+        const long long now = std::time(nullptr);
+        const std::vector<tools::calc::Record>& records = m_sums.records();
+        const std::size_t count = std::min(most, records.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            const tools::calc::Record& r = records[i];
+            Item item("s" + std::to_string(r.when) + "-" + std::to_string(i), r.shown,
+                r.expression + " · " + tools::calc::whenText(r.when, now, chinese()));
+            item.withIcon(kTimeIcon)
+                .withCopy(r.plain)
+                .withPreview(r.expression + " = " + r.shown)
+                .withAutocomplete((keyword.empty() ? std::string("=") : keyword) + " " + r.expression)
+                .withScore(60 - static_cast<int>(std::min<std::size_t>(i, 55)))
+                .withData(Json::Object {{"when", static_cast<double>(r.when)}, {"sum", r.expression}, {"keyword", keyword}})
+                .withActions({{"copy", zh("复制结果", "Copy the result"), "Enter"},
+                    {"line", zh("复制算式和结果", "Copy the sum and its result"), "Ctrl+Enter"},
+                    {"remove", zh("删除这条记录", "Remove this sum"), "Shift+Enter"}});
+            items.push_back(std::move(item));
+        }
+        if (withClear && count > 0)
+            items.push_back(Item("clear", zh("清空计算记录", "Clear the sums"),
+                std::to_string(records.size()) + zh(" 条；保留最近一个月、最多 200 条", " kept; a month's, 200 at most"))
+                                .withIcon(kClearIcon)
+                                .withScore(1));
+        return items;
+    }
+
     Items calc(const Query& q)
     {
-        const std::string text = winshun::trim(q.text);
+        std::string text = winshun::trim(q.text);
+        // "2024-1987=", as typed on a calculator: asked for, as after the keyword (GitHub #281).
+        const bool asked = tools::calc::takeTrailingEquals(text);
         Items items;
         if (text.empty()) {
             if (pushed(q))
                 return items;
-            items.push_back(help("h1", zh("输入算式，Enter 复制结果", "Type an expression; Enter copies the result"),
-                zh("(1+2)*3、2^10、sqrt(2)、15% 、5!、0xff、pi、sin(rad(30))", "(1+2)*3, 2^10, sqrt(2), 15%, 5!, 0xff, pi, sin(rad(30))"), kCalcIcon));
-            items.push_back(help("h2", zh("或者换算单位", "Or convert units"),
-                zh("12 inch to cm、100 f to c、1.5 GB in MB、3 斤 换成 kg、2 小时 to 分钟", "12 inch to cm, 100 f to c, 1.5 GB in MB, 2 h to min"), kCalcIcon));
-            return items;
+            if (!commanded(q))
+                items = sums(q.keyword, kSumsListed, true);
+            return items.empty() ? calcHelp() : items;
         }
         // A conversion first: "12 inch to cm" is no arithmetic.
         if (const auto request = tools::units::parse(text)) {
-            const std::vector<tools::units::Row> rows = tools::units::convert(*request);
+            const std::vector<tools::units::Row> rows = tools::units::convert(*request, chinese());
             int n = 0;
             for (const tools::units::Row& row : rows) {
                 const std::string value = row.value + " " + row.unit;
@@ -103,6 +240,10 @@ private:
             }
             return items;
         }
+        // Typed without "=", 1998-2003 is a span of years to search for; the
+        // manifest's trigger cannot tell it from 2024-1987 (GitHub #281).
+        if (pushed(q) && !asked && tools::calc::looksLikeYearRange(text))
+            return items;
         const tools::calc::Result result = tools::calc::evaluate(text);
         if (!result.ok()) {
             if (pushed(q))
@@ -113,12 +254,19 @@ private:
         const std::string shown = tools::calc::format(result.value);
         const std::string plain = tools::calc::format(result.value, true);
         items.push_back(Item("r", shown, text + " = " + plain).withIcon(kCalcIcon).withCopy(plain).withScore(95));
+        if (!commanded(q))
+            items.back().withData(Json::Object {{"sum", text}}); // Enter keeps it: action()
         if (!pushed(q)) {
             const std::string hex = tools::calc::hex(result.value);
             if (!hex.empty() && result.value != 0) {
-                items.push_back(Item("hex", hex, zh("十六进制", "Hexadecimal")).withIcon(kCalcIcon).withCopy(hex));
-                items.push_back(Item("bin", tools::calc::binary(result.value), zh("二进制", "Binary")).withIcon(kCalcIcon).withCopy(tools::calc::binary(result.value)));
-                items.push_back(Item("oct", tools::calc::octal(result.value), zh("八进制", "Octal")).withIcon(kCalcIcon).withCopy(tools::calc::octal(result.value)));
+                items.push_back(Item("hex", hex, zh("十六进制", "Hexadecimal")).withIcon(kCalcIcon).withCopy(hex).withScore(70));
+                items.push_back(Item("bin", tools::calc::binary(result.value), zh("二进制", "Binary")).withIcon(kCalcIcon).withCopy(tools::calc::binary(result.value)).withScore(69));
+                items.push_back(Item("oct", tools::calc::octal(result.value), zh("八进制", "Octal")).withIcon(kCalcIcon).withCopy(tools::calc::octal(result.value)).withScore(68));
+            }
+            // The sums before this one under it, to check against.
+            if (!commanded(q)) {
+                for (Item& kept : sums(q.keyword, kSumsBelow, false))
+                    items.push_back(std::move(kept));
             }
         }
         return items;
@@ -150,7 +298,7 @@ private:
             if (pushed(q))
                 return items;
             items.push_back(help("h1", zh("输入一个颜色值，列出它的各种写法", "Type a colour to see it in every notation"),
-                "#ff8800、#f80、rgb(255, 136, 0)、hsl(32, 100%, 50%)、rgba(255 136 0 / 50%)", "glyph:U+E790"));
+                "#ff8800、#f80、rgb(255, 136, 0)、hsl(32, 100%, 50%)、rgba(255 136 0 / 50%)", "ph:palette"));
             return items;
         }
         const std::string swatch = "color:" + tools::color::hex(*parsed, false);
@@ -178,9 +326,12 @@ private:
         Items items;
         const std::string zone = localZoneName();
         const auto moment = [&](const Moment& m, const std::string& heading) {
-            const std::string local = formatLocal(m);
+            // Milliseconds shown when the moment has them (a fractional
+            // timestamp); whole seconds keep the plain form.
+            const bool withMs = m.milliseconds != 0;
+            const std::string local = formatLocal(m, withMs);
             items.push_back(Item("local", local, heading + " · " + zh("本地时间 ", "local time ") + zone).withIcon(kTimeIcon).withCopy(local).withScore(90));
-            const std::string utc = formatUtc(m);
+            const std::string utc = formatUtc(m, withMs);
             items.push_back(Item("utc", utc, "UTC").withIcon(kTimeIcon).withCopy(utc));
             const std::string isoLocal = formatIsoLocal(m);
             items.push_back(Item("isoLocal", isoLocal, "ISO 8601").withIcon(kTimeIcon).withCopy(isoLocal));
@@ -216,7 +367,7 @@ private:
         }
         if (!pushed(q))
             items.push_back(help("h1", zh("输入时间戳或日期", "Type a timestamp or a date"),
-                zh("1700000000、1700000000000（毫秒）、2024-01-02 15:04:05、2024-01-02T15:04:05Z；留空看现在", "1700000000, 1700000000000 (ms), 2024-01-02 15:04:05, 2024-01-02T15:04:05Z; empty for now"), kTimeIcon));
+                zh("1700000000、1700000000000（毫秒）、1700000000000000（微秒）、2024-01-02 15:04:05、2024-01-02T15:04:05Z；留空看现在", "1700000000, 1700000000000 (ms), 1700000000000000 (µs), 2024-01-02 15:04:05, 2024-01-02T15:04:05Z; empty for now"), kTimeIcon));
         return items;
     }
 
@@ -287,17 +438,36 @@ private:
             algorithms.push_back(keyword);
         else
             algorithms = {"md5", "sha1", "sha256"};
+        // A file-menu command (hash-md5 …) pins its one algorithm: the AI
+        // calls it by name, the menu by its click.
+        if (q.command.size() > 5 && q.command.compare(0, 5, "hash-") == 0)
+            algorithms.assign(1, q.command.substr(5));
         if (text.empty()) {
             items.push_back(help("h1", zh("输入文字或文件路径", "Type text or a file path"),
                 zh("文字按 UTF-8 计算；文件最大 64 MB", "Text is hashed as UTF-8; files up to 64 MB"), kHashIcon));
             return items;
         }
-        // A file path: hash the file.
+        // A file path: hash the file. A full path (C:\…, C:/…, \\server\share\…)
+        // is a file; anything else is text, dots and slashes included
+        // ("hello.world", "a/b"). A full path that is not there says so
+        // instead of hashing the path itself, which would be silently wrong.
         std::string path = text;
         if (path.size() > 2 && path.front() == '"' && path.back() == '"')
             path = path.substr(1, path.size() - 2);
-        const DWORD attributes = path.size() > 3 && path[1] == ':' ? ::GetFileAttributesW(winshun::wide(path).c_str()) : INVALID_FILE_ATTRIBUTES;
-        const bool file = attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+        const bool drivePath = path.size() > 3 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':'
+            && (path[2] == '\\' || path[2] == '/');
+        const bool pathLike = drivePath || (path.size() > 2 && path.compare(0, 2, "\\\\") == 0);
+        const DWORD attributes = pathLike ? ::GetFileAttributesW(winshun::wide(path).c_str()) : INVALID_FILE_ATTRIBUTES;
+        const bool exists = attributes != INVALID_FILE_ATTRIBUTES;
+        if (pathLike && !exists) {
+            items.push_back(help("missing", zh("没有这个文件，查一下路径", "No such file; check the path"), path, kHashIcon));
+            return items;
+        }
+        const bool file = exists && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+        if (exists && !file) {
+            items.push_back(help("dir", zh("这是一个文件夹，给它里面的文件", "That is a folder; name a file in it"), path, kHashIcon));
+            return items;
+        }
         int n = 0;
         for (const std::string& algorithm : algorithms) {
             std::string upper = algorithm;
@@ -322,6 +492,8 @@ private:
         }
         return items;
     }
+
+    tools::calc::History m_sums;
 };
 
 } // namespace

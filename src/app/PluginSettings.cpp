@@ -10,7 +10,9 @@
 #include "Secrets.h"
 #include "Settings.h"
 #include "SettingsEditor.h"
+#include "SystemCatalog.h"
 #include "Updates.h"
+#include "platform/HotkeyText.h"
 #include "platform/Shell.h"
 
 #include <QCoreApplication>
@@ -124,6 +126,7 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case StatusRole: return c.status;
     case ToneRole: return c.tone;
     case ErrorRole: return c.error;
+    case CrashedRole: return c.crashed;
     case ResidentRole: return c.resident;
     case KeywordsRole: return c.keywords;
     case PermissionsRole: return c.permissions;
@@ -137,7 +140,12 @@ QVariant PluginListModel::data(const QModelIndex& index, int role) const
     case AiNoteRole: return c.aiNote;
     case ElevationRole: return c.elevation;
     case ElevationNoteRole: return c.elevationNote;
-    case ElevationProblemRole: return c.elevationProblem;
+    case FeedbackRole: return c.feedback;
+    case StagedRole: return c.staged;
+    case ReportRole: return c.report;
+    case ReportToneRole: return c.reportTone;
+    case ProgressRole: return c.progress;
+    case ReportActionsRole: return c.reportActions;
     }
     return {};
 }
@@ -146,10 +154,11 @@ QHash<int, QByteArray> PluginListModel::roleNames() const
 {
     return {{IdRole, "pluginId"}, {NameRole, "name"}, {VersionRole, "version"}, {AuthorRole, "author"}, {HomepageRole, "homepage"},
         {DescriptionRole, "description"}, {BundledRole, "bundled"}, {IconRole, "icon"}, {EnabledRole, "pluginEnabled"}, {UsableRole, "usable"},
-        {StatusRole, "status"}, {ToneRole, "tone"}, {ErrorRole, "error"}, {ResidentRole, "resident"}, {KeywordsRole, "keywords"},
+        {StatusRole, "status"}, {ToneRole, "tone"}, {ErrorRole, "error"}, {CrashedRole, "crashed"}, {ResidentRole, "resident"}, {KeywordsRole, "keywords"},
         {PermissionsRole, "permissions"}, {SettingsRole, "settings"}, {HasReadmeRole, "hasReadme"}, {SettingsWindowRole, "settingsWindow"}, {HasDataRole, "hasData"},
         {AiExposeRole, "aiExpose"}, {AiEnabledRole, "aiEnabled"}, {AiNoteRole, "aiNote"}, {WebSearchRole, "webSearch"},
-        {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {ElevationProblemRole, "elevationProblem"}};
+        {ElevationRole, "elevation"}, {ElevationNoteRole, "elevationNote"}, {FeedbackRole, "feedback"}, {StagedRole, "staged"},
+        {ReportRole, "report"}, {ReportToneRole, "reportTone"}, {ProgressRole, "progress"}, {ReportActionsRole, "reportActions"}};
 }
 
 bool PluginListModel::setCards(std::vector<Card> cards)
@@ -174,11 +183,16 @@ bool PluginListModel::setCards(std::vector<Card> cards)
         compared.status = old.status;
         compared.tone = old.tone;
         compared.error = old.error;
+        compared.crashed = old.crashed;
+        compared.report = old.report;
+        compared.reportTone = old.reportTone;
+        compared.progress = old.progress;
+        compared.reportActions = old.reportActions;
         const bool stateOnly = compared == old;
         old = std::move(fresh);
         const QModelIndex at = index(static_cast<int>(i));
         if (stateOnly)
-            emit dataChanged(at, at, {StatusRole, ToneRole, ErrorRole});
+            emit dataChanged(at, at, {StatusRole, ToneRole, ErrorRole, CrashedRole, ReportRole, ReportToneRole, ProgressRole, ReportActionsRole});
         else
             emit dataChanged(at, at);
     }
@@ -301,6 +315,8 @@ PluginSettings::PluginSettings(SettingsEditor* editor, QObject* parent)
         if (m_host)
             rebuild();
     });
+    if (QStyleHints* hints = QGuiApplication::styleHints())
+        connect(hints, &QStyleHints::colorSchemeChanged, this, &PluginSettings::rebuild);
 }
 
 PluginSettings::~PluginSettings()
@@ -312,7 +328,11 @@ PluginSettings::~PluginSettings()
 
 void PluginSettings::setUpdates(PluginUpdates* updates)
 {
+    if (m_updates)
+        disconnect(m_updates, nullptr, this, nullptr);
     m_updates = updates;
+    if (updates) // a version kept for the next start, or put in place: the cards say it
+        connect(updates, &PluginUpdates::changed, this, &PluginSettings::rebuild);
     m_gallery.setUpdates(updates);
 }
 
@@ -336,6 +356,32 @@ void PluginSettings::setHost(plugin::Host* host)
     m_dataRoot = host->options().dataRoot.isEmpty() ? m_userDir : QDir::toNativeSeparators(host->options().dataRoot);
     m_logPath = host->options().logPath;
     connect(host, &plugin::Host::stateChanged, this, [this](const QString&) { rebuild(); });
+    // winshun/status: only the page on show follows it (it reads the cards
+    // again when it comes back, setActive).
+    connect(host, &plugin::Host::reportChanged, this, [this](const QString&) {
+        if (m_active)
+            rebuild();
+    });
+    // winshun/settings/update (GitHub #332, PR #333): a plugin changed one of
+    // its own settings where the user sets it in the search box; the card
+    // and the settings file follow, so both show one value. Only what
+    // secrets::acceptedUpdate lets through, and only a value that differs:
+    // the plugin hears settingsChanged for a change (App::applyPlugins), and
+    // nothing for what it had already, so two sides cannot answer each other
+    // without end.
+    connect(host, &plugin::Host::settingsUpdateRequested, this, [this](const QString& id, const QJsonObject& values) {
+        const plugin::Entry* entry = m_host->catalog().find(id);
+        if (!entry || !entry->manifest)
+            return;
+        PluginConfig& config = m_editor->m_settings.pluginConfig(id);
+        bool changed = false;
+        for (const auto& [key, text] : plugin::secrets::acceptedUpdate(*entry->manifest, values))
+            changed = plugin::secrets::store(id, *entry->manifest, key, text, config.settings) || changed;
+        if (!changed)
+            return;
+        m_editor->commit();
+        rebuild();
+    });
     connect(&host->catalog(), &plugin::Catalog::changed, this, &PluginSettings::rebuild);
     connect(host, &plugin::Host::traced, this,
         [this](const QString& pluginId, const QString& direction, const QString& summary, const QString& detail, int elapsedMs) {
@@ -392,6 +438,47 @@ void PluginSettings::setDeveloperMode(bool on)
     m_editor->m_settings.pluginDeveloperMode = on;
     m_editor->commit();
     emit developerModeChanged();
+}
+
+const QStringList& PluginSettings::galleryHidden() const
+{
+    return m_editor->m_settings.pluginGalleryHidden;
+}
+
+void PluginSettings::setGalleryHidden(const QStringList& ids)
+{
+    if (m_editor->m_settings.pluginGalleryHidden == ids)
+        return;
+    m_editor->m_settings.pluginGalleryHidden = ids;
+    m_editor->commit();
+}
+
+const QString& PluginSettings::galleryOrder() const
+{
+    return m_editor->m_settings.pluginGalleryOrder;
+}
+
+void PluginSettings::setGalleryOrder(const QString& order)
+{
+    if (m_editor->m_settings.pluginGalleryOrder == order)
+        return;
+    m_editor->m_settings.pluginGalleryOrder = order;
+    m_editor->commit();
+}
+
+int PluginSettings::residentLimit() const
+{
+    return m_editor->m_settings.pluginMaxResident;
+}
+
+void PluginSettings::setResidentLimit(int limit)
+{
+    limit = std::clamp(limit, 0, 64);
+    if (m_editor->m_settings.pluginMaxResident == limit)
+        return;
+    m_editor->m_settings.pluginMaxResident = limit;
+    m_editor->commit(); // the host hears of it with the settings (App::applyPlugins)
+    emit residentLimitChanged();
 }
 
 void PluginSettings::setActive(bool on)
@@ -453,7 +540,7 @@ void PluginSettings::retryRecovery()
 
 QString PluginSettings::permissionsNote() const
 {
-    return tr("这些由 Windows 强制：不是管理员、内存上限、子进程、剪贴板、窗口。这些只是插件自己的说明，Win顺 挡不住：联网、开端口、读哪些文件、写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
+    return tr("这些由 Windows 强制：不是管理员、内存上限。其余是插件自己的说明，Win顺 不拦：启动程序、剪贴板、窗口、联网、开端口、读写哪些文件（严格沙箱的插件除外）。只安装你信得过来源的插件。");
 }
 
 // What each permission means and whether Windows holds the plugin to it
@@ -484,19 +571,20 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
     else
         row(QString(), tr("以普通用户权限运行，不是管理员；内存上限 %1 MB").arg(m.runtime->memoryMB), true);
     using P = plugin::Permission;
-    // First: what matters most. Only from the copy the user confirmed while
-    // Win顺 was elevated (plugin::elevation), never with a UAC prompt.
+    // First: what matters most. Only while Win顺 itself is elevated, never
+    // with a UAC prompt.
     if (m.permissions.has(P::Elevated))
         row(u"elevated"_s, permissionText(P::Elevated), true,
             tr("Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口"));
+    // Held to by the job only in the strict sandbox (runner: makeJob).
     if (m.permissions.has(P::Processes))
-        row(u"processes"_s, permissionText(P::Processes), true);
+        row(u"processes"_s, permissionText(P::Processes), strict);
     if (m.permissions.has(P::ClipboardRead))
-        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), true);
+        row(u"clipboard:read"_s, permissionText(P::ClipboardRead), strict);
     if (m.permissions.has(P::ClipboardWrite))
-        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), true);
+        row(u"clipboard:write"_s, permissionText(P::ClipboardWrite), strict);
     if (m.permissions.has(P::Ui))
-        row(u"ui"_s, permissionText(P::Ui), true, tr("部分"));
+        row(u"ui"_s, permissionText(P::Ui), strict, strict ? tr("部分") : QString());
     if (m.permissions.has(P::WinshunSearch))
         row(u"winshun:search"_s, permissionText(P::WinshunSearch), true);
     if (m.permissions.has(P::WinshunOpen))
@@ -505,6 +593,8 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
         row(u"winshun:history"_s, permissionText(P::WinshunHistory), true);
     if (m.permissions.has(P::WinshunContent))
         row(u"winshun:content"_s, permissionText(P::WinshunContent), true);
+    if (m.permissions.has(P::WinshunBackup))
+        row(u"winshun:backup"_s, permissionText(P::WinshunBackup), true);
     if (m.permissions.has(P::FilesWrite))
         row(u"files:write"_s, permissionText(P::FilesWrite), strict, strict ? tr("严格沙箱：只能写它自己的数据文件夹") : tr("和你自己一样能写"));
     if (m.permissions.has(P::FilesRead))
@@ -519,6 +609,10 @@ QVariantList PluginSettings::permissionRows(const plugin::Manifest& m) const
         row(u"notifications"_s, permissionText(P::Notifications), true, tr("经 Win顺 弹出，每 2 秒最多一条"));
     if (m.permissions.has(P::SystemSettings))
         row(u"system:settings"_s, permissionText(P::SystemSettings), false, tr("以普通用户权限更改；Win顺 不能阻止它直接改系统设置"));
+    if (m.permissions.has(P::SystemPower))
+        row(u"system:power"_s, permissionText(P::SystemPower), true, tr("只能通过 Win顺 关机、重启、睡眠，插件自己没有这个权限"));
+    if (m.permissions.has(P::SelectionRead))
+        row(u"selection:read"_s, permissionText(P::SelectionRead), true, tr("由 Win顺 读前台窗口里选中的字，不经过剪贴板；浏览器等 Chromium 程序不读"));
     return rows;
 }
 
@@ -541,6 +635,9 @@ QString PluginSettings::permissionText(plugin::Permission p)
     case P::Notifications: return tr("弹出系统通知");
     case P::SystemSettings: return tr("更改 Windows 系统设置（主题、无线电、音量、资源管理器、保持唤醒）");
     case P::Elevated: return tr("跟随 Win顺 的管理员权限");
+    case P::WinshunBackup: return tr("取得 Win顺 的设置备份，并用备份恢复设置");
+    case P::SystemPower: return tr("关机、重启、睡眠");
+    case P::SelectionRead: return tr("读取你在其他程序里选中的文字");
     }
     return plugin::permissionName(p);
 }
@@ -580,7 +677,22 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
     c.name = m.name.pick(m_locale);
     c.version = m.version;
     c.author = m.author;
-    c.homepage = m.homepage;
+    // Downloaded while its program ran (a resident one runs all day): said on
+    // the card, with 立即更新, not only in the 插件库.
+    if (m_updates && !c.bundled) {
+        if (const QString staged = m_updates->stagedVersion(id); !staged.isEmpty() && plugin::compareVersions(staged, m.version) > 0)
+            c.staged = staged;
+    }
+    // The manifest's is any string: 主页 is offered only for an address of
+    // the web (openHomepage). Anything else would be started as a program
+    // or a file is (shell::openUrl), which a button saying 主页 must not do.
+    // None given: its repository, as the library lists it.
+    const QString repo = m_gallery.repoOf(id);
+    c.homepage = readme::webLink(m.homepage) ? m.homepage : plugin::gallery::repositoryAddress(repo);
+    // Problems go to whoever made it, not to Win顺 (GitHub #255): its
+    // library entry's repository, else where its homepage is.
+    if (const QString feedback = plugin::gallery::issuesAddress(repo, c.homepage); readme::webLink(feedback))
+        c.feedback = feedback;
     // The AI: what the manifest offers, the card's switch, and what the AI
     // actually gets (the master switch on the AI page gates it all).
     c.aiExpose = m.aiExpose;
@@ -654,15 +766,25 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
         if (state.timeouts > 0)
             c.status += tr(" · 超时 %n 次", "", state.timeouts);
         c.tone = u"ok"_s;
+        if (state.report) {
+            c.report = state.report->text;
+            c.reportTone = state.report->tone;
+            c.progress = state.report->progress;
+            for (const plugin::Host::Report::Action& action : state.report->actions)
+                c.reportActions.append(QVariantMap {{u"id"_s, action.id}, {u"title"_s, action.title}});
+        }
         break;
     case Status::Backoff:
         c.error = state.error;
-        c.status = tr("崩溃，稍后重启：%1").arg(state.error);
+        // A start Windows refused is no crash (2026-11-30: "连续崩溃" over
+        // a security program's refusal sent the user looking for a bug).
+        c.status = state.startFailed ? tr("启动不了，稍后再试：%1").arg(state.error) : tr("崩溃，稍后重启：%1").arg(state.error);
         c.tone = u"warn"_s;
         break;
     case Status::Crashed:
         c.error = state.error;
-        c.status = tr("连续崩溃，已停用：%1").arg(state.error);
+        c.crashed = true;
+        c.status = state.startFailed ? tr("启动不了，已停用：%1").arg(state.error) : tr("连续崩溃，已停用：%1").arg(state.error);
         c.tone = u"error"_s;
         break;
     }
@@ -702,48 +824,42 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             break;
         }
         const QString title = command.title.pick(m_locale).isEmpty() ? c.name : command.title.pick(m_locale);
+        QString hotkey;
+        if (config) {
+            const auto kept = std::ranges::find(config->hotkeys, command.id, &std::pair<QString, QString>::first);
+            if (kept != config->hotkeys.cend())
+                hotkey = kept->second;
+        }
         c.keywords.push_back(QVariantMap {{u"command"_s, command.id}, {u"title"_s, title},
             {u"keyword"_s, overridden ? user : command.keywords.join(u' ')}, {u"defaults"_s, command.keywords.join(u' ')},
-            {u"inUse"_s, catalog.keywordsOf(id, command.id).join(u' ')}, {u"conflict"_s, conflict}, {u"user"_s, overridden}});
+            {u"inUse"_s, catalog.keywordsOf(id, command.id).join(u' ')}, {u"conflict"_s, conflict}, {u"user"_s, overridden},
+            {u"hotkey"_s, hotkey},
+            {u"hotkeyError"_s, hotkey.isEmpty() ? QString() : m_commandHotkeyErrors.value(id + u'/' + command.id)}});
     }
     c.permissions = permissionRows(id);
 
-    // `elevated`, while Win顺 runs as administrator and the plugin is on:
-    // whether it runs so, or why not and what one click does about it.
+    // `elevated`, while Win顺 runs as administrator and the plugin is on: it
+    // runs so (a shield by its name).
     if (m.permissions.has(plugin::Permission::Elevated) && c.enabled && c.usable && m_host->hostElevated()) {
-        using V = plugin::elevation::Verdict;
-        const plugin::Host::ElevationState elevation = m_host->elevationState(id);
-        c.elevation = plugin::elevation::verdictName(elevation.verdict);
-        switch (elevation.verdict) {
-        case V::Elevated:
-            c.elevationNote = tr("以管理员身份运行");
-            break;
-        case V::Unconfirmed:
-            c.elevationNote = tr("要以管理员身份运行，需要你确认一次。确认前用普通权限运行");
-            break;
-        case V::Changed:
-            // Plain words, nothing taken from the files (their version is
-            // anyone's to write): who changed them is not known.
-            c.elevationNote = tr("插件的文件被改过，和你确认时不一样，现在用普通权限运行。不确定是谁改的就别确认");
-            break;
-        case V::Unavailable:
-            c.elevationNote = tr("不能以管理员身份运行：%1").arg(elevation.detail);
-            break;
-        case V::NotAsked:
-        case V::HostNotElevated:
-            break;
-        }
-        if (m_confirming.contains(id)) {
-            c.elevation = u"confirming"_s;
-            c.elevationNote = tr("正在确认，复制插件的文件……");
-        } else if (elevation.verdict != V::Elevated) {
-            c.elevationProblem = confirmProblem(id, m.version);
-        }
+        c.elevation = u"elevated"_s;
+        c.elevationNote = tr("以管理员身份运行");
+    } else if (m.permissions.has(plugin::Permission::Elevated) && c.enabled && c.usable && ws::userIsAdministrator()) {
+        // Win顺 runs with normal rights, and so does the plugin: said, with
+        // the one click that changes it (GitHub #288). Not on an account
+        // that is no administrator's: nothing to click there.
+        c.elevation = u"host"_s;
+        c.elevationNote = normalRightsNote();
     }
 
     // The declared settings and their values (a password's: whether one is kept).
     const QJsonObject values = m_host->pluginSettings(id);
     for (const plugin::Setting& s : m.settings) {
+        if (s.hidden) // the plugin's own window edits it: no row here, so nor in the settings search (searchTerms)
+            continue;
+        if (!s.shownWith(values)) { // another service's key, say: its row comes with that choice
+            c.otherTerms << s.title.pick(m_locale);
+            continue;
+        }
         QVariantMap row {{u"key"_s, s.key}, {u"type"_s, s.type}, {u"title"_s, s.title.pick(m_locale).isEmpty() ? s.key : s.title.pick(m_locale)},
             {u"hint"_s, s.hint.pick(m_locale)}};
         const QJsonValue value = values.value(s.key);
@@ -761,8 +877,34 @@ PluginListModel::Card PluginSettings::cardFor(const QString& id) const
             row.insert(u"optionValues"_s, options);
             row.insert(u"optionIndex"_s, std::max<qsizetype>(0, options.indexOf(current)));
             row.insert(u"value"_s, current);
-        } else
+            if (state.report && state.report->choiceAction) {
+                const auto& a = *state.report->choiceAction;
+                if (a.key == s.key && a.value == current) {
+                    row.insert(u"actionId"_s, a.button.id);
+                    row.insert(u"actionTitle"_s, a.button.title);
+                }
+            }
+        } else if (s.type == u"number") {
+            // Its unit after the box; with both ends a slider and the value
+            // beside it (GitHub #359), what the host keeps fitted already.
+            row.insert(u"value"_s, s.bounded() && value.isDouble() ? s.numberText(value.toDouble()) : value.toVariant().toString());
+            row.insert(u"unit"_s, s.unit.pick(m_locale));
+            if (s.slider()) {
+                row.insert(u"slider"_s, true);
+                row.insert(u"min"_s, *s.min);
+                row.insert(u"max"_s, *s.max);
+                row.insert(u"step"_s, *s.step);
+                row.insert(u"decimals"_s, s.decimals());
+            }
+        } else {
             row.insert(u"value"_s, value.toVariant().toString());
+            if (s.multiline)
+                row.insert(u"multiline"_s, true);
+            if (const QString key = value.toString().trimmed(); s.type == u"hotkey" && !key.isEmpty()) {
+                const QString normal = hotkeys::normalized(key);
+                row.insert(u"hotkeyError"_s, m_settingHotkeyErrors.value(id + u'/' + (normal.isEmpty() ? key : normal)));
+            }
+        }
         c.settings.push_back(row);
     }
     return c;
@@ -772,9 +914,6 @@ void PluginSettings::rebuild()
 {
     if (m_preview) {
         std::vector<PluginListModel::Card> cards = m_preview->cards;
-        for (PluginListModel::Card& c : cards)
-            if (c.elevation != u"elevated")
-                c.elevationProblem = m_confirmProblems.value(c.id).text;
         if (m_list.setCards(std::move(cards)))
             emit listChanged();
         return;
@@ -818,6 +957,22 @@ void PluginSettings::readMemory()
         rebuild();
 }
 
+bool PluginSettings::fitsFilter(int row, const QString& filter) const
+{
+    if (filter.trimmed().isEmpty())
+        return true;
+    const auto* card = m_list.card(m_list.data(m_list.index(row, 0), PluginListModel::IdRole).toString());
+    if (!card)
+        return false;
+    const QString words = (QStringList {card->id, card->description} + searchTerms(row)).join(u'\n').toLower();
+    return plugin::gallery::fitsFilter(words, filter);
+}
+
+bool PluginSettings::hasPlugin(const QString& id) const
+{
+    return m_list.card(id) != nullptr;
+}
+
 QStringList PluginSettings::searchTerms(int row) const
 {
     const auto* card = m_list.card(m_list.data(m_list.index(row, 0), PluginListModel::IdRole).toString());
@@ -830,6 +985,7 @@ QStringList PluginSettings::searchTerms(int row) const
     }
     for (const auto& value : card->settings)
         terms << value.toMap().value(u"title"_s).toString();
+    terms << card->otherTerms;
     if (card->aiExpose)
         terms << tr("给 AI 用");
     if (card->webSearch && m_editor) {
@@ -862,11 +1018,12 @@ void PluginSettings::setEnabled(const QString& id, bool on)
         return;
     }
     // On: the first time, and whenever a newer version asks for more, the
-    // user sees what it asks for first.
+    // user sees what it asks for first. Not for Win顺's own (the card lists
+    // what they do all the same).
     const PluginConfig* config = settings.plugin(id);
     const QStringList confirmed = config ? config->confirmed : QStringList();
     const QStringList more = plugin::install::unconfirmed(*e->manifest, confirmed);
-    if (confirmed.isEmpty() || !more.isEmpty()) {
+    if (!plugin::officialPluginId(id) && (confirmed.isEmpty() || !more.isEmpty())) {
         QVariantMap info {{u"id"_s, id}, {u"name"_s, e->manifest->name.pick(m_locale)}, {u"version"_s, e->manifest->version},
             {u"author"_s, e->manifest->author}, {u"homepage"_s, e->manifest->homepage},
             {u"source"_s, e->source == plugin::Entry::Source::Bundled ? tr("随 Win顺 安装") : tr("你的插件文件夹")},
@@ -898,86 +1055,17 @@ void PluginSettings::confirmEnable(const QString& id)
     const plugin::Entry* e = m_host->catalog().find(id);
     if (!e || !e->manifest)
         return;
-    const bool elevated = e->manifest->permissions.has(plugin::Permission::Elevated) && m_host->hostElevated();
     PluginConfig& config = m_editor->m_settings.pluginConfig(id);
     config.enabled = true;
     config.confirmed = plugin::updates::confirmedFor(*e->manifest);
     m_editor->commit();
-    // Said yes to in an elevated Win顺, `elevated` among what was asked: the
-    // copy to run as administrator is made now (meanwhile it runs with
-    // normal rights).
-    if (elevated)
-        confirmElevation(id);
 }
 
-void PluginSettings::confirmElevation(const QString& id)
+// The card of an `elevated` plugin while Win顺 runs with normal rights (GitHub #288).
+QString PluginSettings::normalRightsNote()
 {
-    if (m_preview) { // the sample's 确认 is refused, as a folder that is a link is (GitHub #230)
-        finishConfirm(id, false, u"插件文件夹是一个链接（%1），不能以管理员身份运行"_s.arg(m_userDir + u'\\' + id));
-        return;
-    }
-    if (!m_host || m_confirming.contains(id))
-        return;
-    const plugin::Entry* e = m_host->catalog().find(id);
-    if (!e || !e->manifest || !e->manifest->permissions.has(plugin::Permission::Elevated) || !m_host->hostElevated())
-        return;
-    // A plugin of the library (the signed list has it): confirmed from its
-    // package, whose files must be the ones installed; never from a folder
-    // that may have been changed since. Others (installed by hand, in
-    // development): their folder as it is now.
-    const std::optional<plugin::gallery::Item> item = m_updates ? m_updates->signedItem(id) : std::nullopt;
-    if (item && item->version != e->manifest->version) {
-        setConfirmProblem(id, tr("插件库里现在是 %1 版，先把它更新到这一版，再确认").arg(item->version));
-        rebuild();
-        return;
-    }
-    m_confirmProblems.remove(id);
-    m_confirming.insert(id);
-    rebuild();
-    const plugin::elevation::Store store = m_host->elevationStore();
-    const QString dir = e->dir;
-    const plugin::gallery::Fetcher web = m_updates ? m_updates->web() : plugin::gallery::Fetcher {};
-    QThreadPool::globalInstance()->start([self = QPointer(this), id, store, dir, item, web] {
-        QString error;
-        bool ok = false;
-        if (item) {
-            const plugin::gallery::Fetched f = plugin::gallery::fetch(item->url, item->size + 1, web, {},
-                [&](const QByteArray& b) { return plugin::gallery::check(*item, b) == plugin::gallery::Problem::None; });
-            if (f.status != 200 || f.error != 0 || plugin::gallery::check(*item, f.body) != plugin::gallery::Problem::None)
-                error = tr("从插件库下载没成功，联网后再试");
-            else
-                ok = plugin::elevation::confirmPackage(store, id, dir, f.body, &error);
-        } else
-            ok = plugin::elevation::confirmFolder(store, id, dir, &error);
-        QMetaObject::invokeMethod(qApp, [self, id, ok, error] {
-            if (self)
-                self->finishConfirm(id, ok, error);
-        }, Qt::QueuedConnection);
-    });
-}
-
-void PluginSettings::finishConfirm(const QString& id, bool ok, const QString& error)
-{
-    m_confirming.remove(id);
-    // Said on the card that was clicked (its shield, or why not and the
-    // button again), not over the cards, out of sight and pushing them down.
-    if (ok && m_host)
-        m_host->elevationConfirmed(id);
-    else
-        setConfirmProblem(id, error.isEmpty() ? tr("没能确认，再试一次") : tr("没能确认：%1").arg(error));
-    rebuild();
-}
-
-void PluginSettings::setConfirmProblem(const QString& id, const QString& text)
-{
-    const plugin::Entry* e = m_host ? m_host->catalog().find(id) : nullptr;
-    m_confirmProblems.insert(id, {e && e->manifest ? e->manifest->version : QString(), text});
-}
-
-QString PluginSettings::confirmProblem(const QString& id, const QString& version) const
-{
-    const auto it = m_confirmProblems.constFind(id);
-    return it != m_confirmProblems.cend() && it->version == version ? it->text : QString();
+    return tr("Win顺 现在以普通权限运行，这个插件也一样。要让它以管理员身份运行，先以管理员身份重新启动 Win顺；"
+              "想每次都这样，在“搜索范围 › 磁盘 › 索引方式”里选“管理员直读”");
 }
 
 void PluginSettings::setAiEnabled(const QString& id, bool on)
@@ -989,23 +1077,43 @@ void PluginSettings::setAiEnabled(const QString& id, bool on)
     m_editor->commit(); // App::applyPlugins tells the bridge
 }
 
-void PluginSettings::setKeyword(const QString& id, const QString& command, const QString& keyword)
+QHash<QString, QStringList> PluginSettings::keywordOverrides(const QList<PluginConfig>& plugins)
 {
-    const QString word = keyword.trimmed();
-    if (word.contains(u' ') || word.contains(u'"'))
-        return;
-    PluginConfig& config = m_editor->m_settings.pluginConfig(id);
-    for (auto& [cmd, k] : config.keywords) {
-        if (cmd == command) {
-            if (k == word)
-                return;
-            k = word;
-            m_editor->commit();
-            return;
+    QHash<QString, QStringList> overrides;
+    for (const PluginConfig& config : plugins) {
+        for (const auto& [command, keyword] : config.keywords)
+            overrides.insert(config.id + u'/' + command, plugin::typedKeywords(keyword).words);
+    }
+    return overrides;
+}
+
+QString PluginSettings::setKeyword(const QString& id, const QString& command, const QString& keyword)
+{
+    const plugin::TypedKeywords typed = plugin::typedKeywords(keyword);
+    if (!typed.rejected.isEmpty())
+        return tr("关键字里不能有引号：%1").arg(typed.rejected);
+    // The plugin's own, typed again: nothing of the user's to keep.
+    if (const plugin::Entry* entry = m_host ? m_host->catalog().find(id) : nullptr; entry && entry->manifest) {
+        const auto& commands = entry->manifest->commands;
+        const auto own = std::ranges::find(commands, command, &plugin::Command::id);
+        if (own != commands.end() && std::ranges::equal(own->keywords, typed.words, [](const QString& a, const QString& b) {
+                return a.compare(b, Qt::CaseInsensitive) == 0;
+            })) {
+            resetKeyword(id, command);
+            return {};
         }
     }
-    config.keywords.append({command, word});
+    const QString words = typed.words.join(u' ');
+    PluginConfig& config = m_editor->m_settings.pluginConfig(id);
+    const auto kept = std::ranges::find(config.keywords, command, &std::pair<QString, QString>::first);
+    if (kept == config.keywords.end())
+        config.keywords.append({command, words});
+    else if (kept->second != words)
+        kept->second = words;
+    else
+        return {};
     m_editor->commit();
+    return {};
 }
 
 void PluginSettings::resetKeyword(const QString& id, const QString& command)
@@ -1015,6 +1123,42 @@ void PluginSettings::resetKeyword(const QString& id, const QString& command)
     config.keywords.removeIf([&](const std::pair<QString, QString>& k) { return k.first == command; });
     if (config.keywords.size() != had)
         m_editor->commit();
+}
+
+void PluginSettings::setCommandHotkey(const QString& id, const QString& command, const QString& hotkey)
+{
+    const QString keys = hotkey.trimmed();
+    PluginConfig& config = m_editor->m_settings.pluginConfig(id);
+    const auto kept = std::ranges::find(config.hotkeys, command, &std::pair<QString, QString>::first);
+    if (kept == config.hotkeys.end()) {
+        if (keys.isEmpty())
+            return;
+        config.hotkeys.append({command, keys});
+    } else if (keys.isEmpty()) {
+        config.hotkeys.erase(kept);
+    } else if (kept->second != keys) {
+        kept->second = keys;
+    } else {
+        return;
+    }
+    m_editor->commit(); // App::applyCommandHotkeys registers it, and says why when it cannot
+    rebuild();
+}
+
+void PluginSettings::setCommandHotkeyErrors(QHash<QString, QString> errors)
+{
+    if (m_commandHotkeyErrors == errors)
+        return;
+    m_commandHotkeyErrors = std::move(errors);
+    rebuild();
+}
+
+void PluginSettings::setSettingHotkeyErrors(QHash<QString, QString> errors)
+{
+    if (m_settingHotkeyErrors == errors)
+        return;
+    m_settingHotkeyErrors = std::move(errors);
+    rebuild();
 }
 
 void PluginSettings::applyPluginSettings(const QString& id)
@@ -1059,7 +1203,22 @@ void PluginSettings::pickFolderSetting(const QString& id, const QString& key)
 void PluginSettings::pickFileSetting(const QString& id, const QString& key)
 {
     const HWND owner = m_editor->m_window ? reinterpret_cast<HWND>(m_editor->m_window->winId()) : nullptr;
-    const QString file = shell::pickFile(owner, tr("选择文件"), {});
+    // The kinds the setting names first ("模型文件（.gguf）"), every file after.
+    std::vector<std::pair<QString, QString>> filters;
+    const plugin::Entry* e = m_host ? m_host->catalog().find(id) : nullptr;
+    if (e && e->manifest) {
+        for (const plugin::Setting& s : e->manifest->settings) {
+            if (s.key != key || s.extensions.isEmpty())
+                continue;
+            QStringList patterns;
+            for (const QString& extension : s.extensions)
+                patterns << u"*."_s + extension;
+            const QString title = s.title.pick(m_locale);
+            filters.emplace_back(title.isEmpty() ? patterns.join(u"; "_s) : title, patterns.join(u';'));
+            filters.emplace_back(tr("所有文件"), u"*.*"_s);
+        }
+    }
+    const QString file = shell::pickFile(owner, tr("选择文件"), filters);
     if (!file.isEmpty())
         setSettingValue(id, key, QDir::toNativeSeparators(file));
 }
@@ -1087,34 +1246,36 @@ void PluginSettings::install(const QString& given)
     installFrom(given, {}, {});
 }
 
-void PluginSettings::installFrom(const QString& given, const QString& expectedId, const QString& name, bool enableAfterInstall, bool unreviewed)
+PluginInstalled PluginSettings::notInstalled(const QString& id, const QString& message)
+{
+    setMessage(message);
+    return {PluginInstalled::Step::Failed, id, {}, message};
+}
+
+PluginInstalled PluginSettings::installFrom(const QString& given, const QString& expectedId, const QString& name, bool enableAfterInstall,
+    bool unreviewed)
 {
     if (!m_host)
-        return;
+        return {};
     QString path = given;
     if (path.startsWith(u"file:", Qt::CaseInsensitive))
         path = QUrl(path).toLocalFile();
     cancelInstall();
     std::optional<plugin::install::Candidate> candidate = plugin::install::inspect(path);
-    if (!candidate) {
-        setMessage(tr("找不到 %1").arg(QDir::toNativeSeparators(path)));
-        return;
-    }
-    if (!candidate->manifest) {
-        setMessage(tr("不能安装 %1：%2").arg(name.isEmpty() ? QFileInfo(path).fileName() : name, candidate->error));
-        return;
-    }
+    if (!candidate)
+        return notInstalled(expectedId, tr("找不到 %1").arg(QDir::toNativeSeparators(path)));
+    if (!candidate->manifest)
+        return notInstalled(expectedId, tr("不能安装 %1：%2").arg(name.isEmpty() ? QFileInfo(path).fileName() : name, candidate->error));
     const QString id = candidate->manifest->id;
+    const QString version = candidate->manifest->version;
     if (!expectedId.isEmpty() && id != expectedId) {
         plugin::install::discard(*candidate);
-        setMessage(tr("没有安装 %1：下载来的是另一个插件（%2）").arg(name.isEmpty() ? expectedId : name, id));
-        return;
+        return notInstalled(expectedId, tr("没有安装 %1：下载来的是另一个插件（%2）").arg(name.isEmpty() ? expectedId : name, id));
     }
     if (m_updates) { // not while the background is changing it
         if (!m_updates->claim(id)) {
             plugin::install::discard(*candidate);
-            setMessage(tr("正在后台更新这个插件，稍后再试"));
-            return;
+            return notInstalled(id, tr("正在后台更新这个插件，稍后再试"));
         }
         m_installClaim = id;
     }
@@ -1141,20 +1302,35 @@ void PluginSettings::installFrom(const QString& given, const QString& expectedId
         m_pendingInstall = std::move(candidate);
         m_pendingEnable = enableAfterInstall;
         emit installQuestion(info);
-        return;
+        return {PluginInstalled::Step::Asking, id, version, {}};
     }
-    if (unreviewed) {
+    // A folder of its name that is no installed plugin (an uninstall its
+    // program's files survived, the user's own): not put over unasked. The
+    // question offers to rename it beside, which deletes nothing (GitHub #253).
+    const bool foreign = plugin::install::obstacle(m_userDir, id) == plugin::install::Obstacle::Foreign;
+    if (unreviewed || foreign) {
         const auto& manifest = *candidate->manifest;
-        const QVariantMap info {{u"id"_s, id}, {u"name"_s, manifest.name.pick(m_locale)}, {u"newVersion"_s, manifest.version},
-            {u"newInstall"_s, true}, {u"unreviewed"_s, true}, {u"homepage"_s, manifest.homepage},
+        QVariantMap info {{u"id"_s, id}, {u"name"_s, manifest.name.pick(m_locale)}, {u"newVersion"_s, manifest.version},
+            {u"newInstall"_s, true}, {u"unreviewed"_s, unreviewed}, {u"homepage"_s, manifest.homepage},
             {u"sourceAvailable"_s, readme::webLink(manifest.homepage)}};
+        if (foreign) {
+            m_pendingAside = plugin::install::asideName(m_userDir, id);
+            info.insert(u"foreignFolder"_s, QDir::toNativeSeparators(QDir(m_userDir).filePath(id)));
+            info.insert(u"asideName"_s, m_pendingAside);
+        }
         m_pendingFromLibrary = !expectedId.isEmpty();
         m_pendingInstall = std::move(candidate);
         m_pendingEnable = enableAfterInstall;
         emit installQuestion(info);
-        return;
+        return {PluginInstalled::Step::Asking, id, version, {}};
     }
-    finishInstall(std::move(*candidate), enableAfterInstall);
+    return finishInstall(std::move(*candidate), enableAfterInstall);
+}
+
+void PluginSettings::openPendingFolder()
+{
+    if (m_pendingInstall && m_pendingInstall->manifest && !m_pendingAside.isEmpty())
+        shell::open(QDir::toNativeSeparators(QDir(m_userDir).filePath(m_pendingInstall->manifest->id)));
 }
 
 void PluginSettings::confirmInstall()
@@ -1163,7 +1339,7 @@ void PluginSettings::confirmInstall()
         return;
     plugin::install::Candidate candidate = std::move(*m_pendingInstall);
     m_pendingInstall.reset();
-    finishInstall(std::move(candidate), std::exchange(m_pendingEnable, false), std::exchange(m_pendingAllow, false));
+    finishInstall(std::move(candidate), std::exchange(m_pendingEnable, false), std::exchange(m_pendingAllow, false), std::exchange(m_pendingAside, {}));
 }
 
 void PluginSettings::declineInstall()
@@ -1184,28 +1360,31 @@ void PluginSettings::cancelInstall()
     m_pendingEnable = false;
     m_pendingAllow = false;
     m_pendingFromLibrary = false;
+    m_pendingAside.clear();
 }
 
-void PluginSettings::finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall, bool allow)
+PluginInstalled PluginSettings::finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall, bool allow,
+    const QString& asideForeignTo)
 {
     const auto releaseIt = qScopeGuard([this] { releaseClaim(); });
     if (!m_host)
-        return;
+        return {};
     const QString id = candidate.manifest->id;
     const QString name = candidate.manifest->name.pick(m_locale);
-    const QString error = plugin::updates::replace(*m_host, candidate, m_userDir);
-    if (!error.isEmpty()) {
-        setMessage(tr("没有安装 %1：%2").arg(name, error));
-        return;
-    }
+    const QString error = plugin::updates::replace(*m_host, candidate, m_userDir, 2500, asideForeignTo);
+    if (!error.isEmpty())
+        return notInstalled(id, tr("没有安装 %1：%2").arg(name, error));
+    const auto installed = [&] { return PluginInstalled {PluginInstalled::Step::Done, id, candidate.manifest->version, m_message}; };
+    // Where the folder that was no plugin went, said with the result (GitHub #253).
+    const QString asideNote = asideForeignTo.isEmpty() ? QString() : tr("。原来的文件夹改名为 %1，留在旁边").arg(asideForeignTo);
     m_host->catalog().scan();
     if (m_updates)
         m_updates->forget(id); // what was kept for the old version (after the scan: the new one is what is judged)
     if (allow) { // the yes was given with the question: on as before, and allowed what the new version names
         confirmEnable(id);
-        setMessage(tr("已安装 %1 %2").arg(name, candidate.manifest->version));
+        setMessage(tr("已安装 %1 %2").arg(name, candidate.manifest->version) + asideNote);
         rebuild();
-        return;
+        return installed();
     }
     // Installed, and off until the user turns it on (the permissions are
     // shown then); a version put over one that is on and asking for more
@@ -1213,12 +1392,14 @@ void PluginSettings::finishInstall(plugin::install::Candidate candidate, bool en
     const PluginConfig* config = m_editor->m_settings.plugin(id);
     const QString version = candidate.manifest->version;
     if (!m_host->catalog().awaitingConsent(id).isEmpty())
-        setMessage(tr("已安装 %1 %2。新版本要更多权限，先停着；打开它的开关、同意后才能用").arg(name, version));
+        setMessage(tr("已安装 %1 %2。新版本要更多权限，先停着；打开它的开关、同意后才能用").arg(name, version) + asideNote);
     else
-        setMessage(config && config->enabled ? tr("已安装 %1 %2").arg(name, version) : tr("已安装 %1 %2，打开它的开关就能用").arg(name, version));
+        setMessage((config && config->enabled ? tr("已安装 %1 %2").arg(name, version) : tr("已安装 %1 %2，打开它的开关就能用").arg(name, version)) + asideNote);
     rebuild();
+    const PluginInstalled done = installed(); // before the switch below, which may ask and say more
     if (enableAfterInstall)
         setEnabled(id, true); // the normal permission dialog still applies
+    return done;
 }
 
 QString PluginSettings::installUpdate(const QString& path, const QString& id, const QString& version)
@@ -1307,8 +1488,6 @@ void PluginSettings::confirmUninstall(const QString& id, bool withData)
     const QString error = plugin::install::remove(m_userDir, m_dataRoot, id, withData);
     if (m_updates && error.isEmpty())
         m_updates->forget(id);
-    if (error.isEmpty()) // its confirmed copy goes too (when Win顺 may: elevated)
-        plugin::elevation::forget(m_host->elevationStore(), id, pluginDir);
     // Its section and its passwords go with it, whatever became of the folder.
     plugin::secrets::removeAll(id);
     Settings& settings = m_editor->m_settings;
@@ -1326,6 +1505,7 @@ void PluginSettings::confirmUninstall(const QString& id, bool withData)
 
 void PluginSettings::reload(const QString& id)
 {
+    clearMessage();
     if (m_host)
         m_host->reload(id);
 }
@@ -1339,6 +1519,12 @@ void PluginSettings::openFolder(const QString& id)
 }
 
 // The plugin opens the window itself, in front (it may, AllowSetForegroundWindow).
+void PluginSettings::statusAction(const QString& id, const QString& action)
+{
+    if (m_host && !m_preview)
+        m_host->statusAction(id, action);
+}
+
 void PluginSettings::showSettings(const QString& id)
 {
     if (!m_host)
@@ -1348,8 +1534,13 @@ void PluginSettings::showSettings(const QString& id)
         emit webSettingsRequested();
         return;
     }
-    if (!m_host->request(id, u"showSettings"_s, {}, {}, true))
-        setMessage(tr("插件还没准备好，请稍后再试"));
+    QPointer<PluginSettings> self(this);
+    m_host->requestSettings(id, [self](bool ok, const QString& error) {
+        if (!self)
+            return;
+        if (!ok)
+            self->setMessage(error.isEmpty() ? PluginSettings::tr("设置窗口打不开") : error);
+    });
 }
 
 void PluginSettings::openReadme(const QString& id)
@@ -1361,7 +1552,12 @@ void PluginSettings::openReadme(const QString& id)
         return;
     const auto document = readme::load(e->dir);
     if (!document.error.isEmpty()) { setMessage(document.error); return; }
-    emit readmeRequested(pluginName(id), document.html);
+    QVariantMap about {{u"name"_s, pluginName(id)}};
+    if (const PluginListModel::Card* c = m_list.card(id)) {
+        about.insert(u"icon"_s, c->icon);
+        about.insert(u"version"_s, c->version);
+    }
+    emit readmeRequested(about, document.html);
 }
 
 void PluginSettings::openReadmeLink(const QString& link)
@@ -1377,8 +1573,14 @@ void PluginSettings::openInstallSource()
 
 void PluginSettings::openHomepage(const QString& id)
 {
-    if (const PluginListModel::Card* c = m_list.card(id); c && !c->homepage.isEmpty())
+    if (const PluginListModel::Card* c = m_list.card(id); c && readme::webLink(c->homepage)) // again here: see where the card gets it
         shell::openUrl(c->homepage);
+}
+
+void PluginSettings::reportProblem(const QString& id)
+{
+    if (const PluginListModel::Card* c = m_list.card(id); c && readme::webLink(c->feedback))
+        shell::openUrl(c->feedback);
 }
 
 void PluginSettings::openLog()
@@ -1488,6 +1690,74 @@ std::vector<TemplateFile> templateFiles(const QString& kind, const QString& id, 
             "winshun.serve(on_query, name=\"%1\")\n"_s.arg(id)});
         files.push_back({u"README.md"_s,
             u"# %1\n\n用 Python 写的 Win顺 常驻插件：输入 `%1 文字` 看效果。需要 Python 3。\n\n- `plugin.json`：清单。\n- `main.py`：脚本。\n- `winshun.py`：SDK（随 Win顺 提供，新版本可以直接覆盖）。\n"_s.arg(name) + readmeTail});
+    } else if (kind == u"python-ui") {
+        files.push_back({u"plugin.json"_s,
+            u"{\n  \"manifest\": 1,\n  \"id\": \"%1\",\n  \"name\": {\"zh\": \"%2\", \"en\": \"%2\"},\n  \"version\": \"0.1.0\",\n"
+            "  \"description\": \"使用 Win顺 主程序界面的 Python 常驻插件（零 GUI SDK）\",\n"
+            "  \"runtime\": {\"mode\": \"resident\", \"program\": \"python\", \"script\": \"main.py\"},\n"
+            "  \"permissions\": [\"ui\"],\n"
+            "  \"settingsWindow\": true,\n"
+            "  \"commands\": [{\n    \"id\": \"main\",\n    \"keyword\": \"%2\",\n    \"title\": {\"zh\": \"%2\", \"en\": \"%2\"},\n"
+            "    \"hint\": {\"zh\": \"输入文字，Enter 打开主程序界面\", \"en\": \"Type text, Enter to open host UI\"}\n  }]\n}\n"_s.arg(id, name)});
+        files.push_back({u"main.py"_s,
+            u"# Win顺 界面插件（Python）：零 GUI 依赖，直接复用 Win顺 主程序控件与 4 套主题。\n"
+            "import winshun\n\n\n"
+            "def transform(text, mode, trim):\n"
+            "    s = text.strip() if trim else text\n"
+            "    if mode == \"upper\":\n"
+            "        return s.upper()\n"
+            "    if mode == \"lower\":\n"
+            "        return s.lower()\n"
+            "    return s[::-1]\n\n\n"
+            "def open_window(plugin, initial=\"\"):\n"
+            "    if not plugin.capabilities.get(\"hostUi\"):\n"
+            "        plugin.notify_user(\"当前 Win顺 版本不支持主程序插件界面\")\n"
+            "        return\n"
+            "    out = transform(initial, \"upper\", True)\n"
+            "    plugin.open_ui(\n"
+            "        \"%2\",\n"
+            "        [\n"
+            "            {\"type\": \"banner\", \"tone\": \"info\", \"title\": \"零依赖原生界面\",\n"
+            "             \"text\": \"此窗口由 Win顺 主程序直接渲染，自动跟随主题、深浅色与界面缩放。\"},\n"
+            "            {\"type\": \"section\", \"title\": \"转换选项\", \"children\": [\n"
+            "                {\"type\": \"input\", \"id\": \"source\", \"label\": \"输入文本\", \"value\": initial,\n"
+            "                 \"placeholder\": \"输入或粘贴任意内容…\", \"clearable\": True, \"live\": True},\n"
+            "                {\"type\": \"settingRow\", \"title\": \"转换方式\", \"control\": {\n"
+            "                    \"type\": \"choice\", \"id\": \"mode\", \"value\": \"upper\", \"options\": [\n"
+            "                        {\"value\": \"upper\", \"title\": \"转大写\"},\n"
+            "                        {\"value\": \"lower\", \"title\": \"转小写\"},\n"
+            "                        {\"value\": \"reverse\", \"title\": \"反转文字\"},\n"
+            "                    ]}},\n"
+            "                {\"type\": \"settingRow\", \"title\": \"去除首尾空白\", \"control\": {\n"
+            "                    \"type\": \"toggle\", \"id\": \"trim\", \"value\": True}},\n"
+            "            ]},\n"
+            "            {\"type\": \"code\", \"id\": \"result\", \"language\": \"结果\", \"text\": out},\n"
+            "        ],\n"
+            "        icon=\"ph:sparkle\",\n"
+            "        width=620,\n"
+            "        height=520,\n"
+            "        focus=\"source\",\n"
+            "        footer={\n"
+            "            \"text\": \"输入内容实时更新\",\n"
+            "            \"actions\": [\n"
+            "                {\"type\": \"button\", \"text\": \"复制结果\", \"icon\": \"ph:copy\", \"copyFrom\": \"result\", \"variant\": \"primary\"},\n"
+            "                {\"type\": \"button\", \"text\": \"关闭\", \"close\": True},\n"
+            "            ],\n"
+            "        },\n"
+            "    )\n\n\n"
+            "def on_query(q, plugin):\n"
+            "    return [winshun.item(\"open\", f\"打开 %2 窗口\", q.text or \"按 Enter 使用主程序界面\", icon=\"ph:app-window\", data=q.text)]\n\n\n"
+            "def on_action(a, plugin):\n"
+            "    open_window(plugin, a.text or (a.item.get(\"data\") or \"\"))\n"
+            "    return [winshun.hide()]\n\n\n"
+            "def on_ui_event(event, plugin):\n"
+            "    if event.get(\"type\") in (\"change\", \"submit\"):\n"
+            "        v = event.get(\"values\") or {}\n"
+            "        out = transform(str(v.get(\"source\", \"\")), str(v.get(\"mode\", \"upper\")), bool(v.get(\"trim\", True)))\n"
+            "        plugin.ui_patch({\"result\": {\"text\": out}})\n\n\n"
+            "winshun.serve(on_query, on_action=on_action, on_show_settings=lambda p: open_window(p), on_ui_event=on_ui_event, name=\"%1\")\n"_s.arg(id, name)});
+        files.push_back({u"README.md"_s,
+            u"# %1\n\n使用 Win顺 主程序原生界面的 Python 常驻插件：零 GUI SDK 依赖，自动适配 4 套主题与浅深色。输入 `%1 文字` 按 Enter 或点插件卡片的「设置」即可打开窗口。\n\n- `plugin.json`：清单（声明 `ui` 权限与 `settingsWindow`）。\n- `main.py`：脚本（调用 `plugin.open_ui` / `plugin.ui_patch` 并处理 `on_ui_event`）。\n- `winshun.py`：SDK（随 Win顺 提供，新版本可以直接覆盖）。\n"_s.arg(name) + readmeTail});
     } else if (kind == u"cpp") {
         files.push_back({u"plugin.json"_s, manifestText(id, name, u"用 C++ 写的常驻插件（winshun.h 单头文件 SDK）"_s, u"{\"mode\": \"resident\", \"program\": \"%1.exe\", \"sandbox\": \"strict\"}"_s.arg(name))});
         files.push_back({u"main.cpp"_s,
@@ -1550,7 +1820,7 @@ QString sdkFileFor(const QString& kind)
 {
     if (kind == u"powershell")
         return u"WinShun.psm1"_s;
-    if (kind == u"python" || kind == u"python-resident")
+    if (kind == u"python" || kind == u"python-resident" || kind == u"python-ui")
         return u"winshun.py"_s;
     if (kind == u"cpp")
         return u"winshun.h"_s;
@@ -1616,7 +1886,7 @@ QString PluginSettings::createFromTemplate(const QString& kind, const QString& g
 
 // ---- the preview (no host) ---------------------------------------------------------
 
-void PluginSettings::loadPreview(bool elevated)
+void PluginSettings::loadPreview(bool elevated, int logPlugins, bool hostNormal)
 {
     m_preview = std::make_unique<Preview>();
     m_userDir = u"C:\\Users\\me\\AppData\\Local\\WinShun\\plugins"_s;
@@ -1630,7 +1900,7 @@ void PluginSettings::loadPreview(bool elevated)
     const QVariantMap strict = permission({}, tr("在严格沙箱里运行：低完整性，不是管理员，写不了你的文件（只能写它自己的数据文件夹）；内存上限 %1 MB").arg(64), true);
     const auto keyword = [](const QString& command, const QString& title, const QString& kw, const QString& defaults, const QString& conflict, bool user) {
         return QVariantMap {{u"command"_s, command}, {u"title"_s, title}, {u"keyword"_s, kw}, {u"defaults"_s, defaults}, {u"inUse"_s, conflict.isEmpty() ? kw : QString()},
-            {u"conflict"_s, conflict}, {u"user"_s, user}};
+            {u"conflict"_s, conflict}, {u"user"_s, user}, {u"hotkey"_s, QString()}, {u"hotkeyError"_s, QString()}};
     };
     std::vector<PluginListModel::Card> cards;
     {
@@ -1640,6 +1910,7 @@ void PluginSettings::loadPreview(bool elevated)
         c.version = u"1.2.0"_s;
         c.author = u"LingCore"_s;
         c.homepage = u"https://github.com/LingCore/WinShun"_s;
+        c.feedback = u"https://github.com/LingCore/WinShun/issues"_s;
         c.description = tr("kill <进程名或 PID> 列出进程，Enter 结束，Ctrl+Enter 连同子进程");
         c.icon = glyph(u"U+E711"_s);
         c.enabled = true;
@@ -1654,6 +1925,8 @@ void PluginSettings::loadPreview(bool elevated)
         c.aiExpose = true;
         c.aiEnabled = true;
         c.aiNote = tr("工具：%1").arg(u"plugin_lingcore_kill_kill"_s);
+        if (qEnvironmentVariableIsSet("WINSHUN_PREVIEW_STAGED")) // the card of a version waiting for the next start, to look at
+            c.staged = u"1.3.0"_s;
         cards.push_back(c);
     }
     {
@@ -1668,6 +1941,13 @@ void PluginSettings::loadPreview(bool elevated)
         c.resident = true;
         c.status = tr("就绪，用到时启动");
         c.tone = u"ok"_s;
+        if (qEnvironmentVariableIsSet("WINSHUN_PREVIEW_REPORT")) { // a plugin saying how its work stands (winshun/status), to look at
+            c.status = tr("运行中 · %1").arg(u"52 MB"_s);
+            c.report = tr("正在建立语义索引：312 / 926 个文件 · 约剩 14 分钟");
+            c.reportTone = u"busy"_s;
+            c.progress = 312.0 / 926;
+            c.reportActions = {QVariantMap {{u"id"_s, u"pause"_s}, {u"title"_s, tr("暂停")}}};
+        }
         c.keywords = {keyword(u"tr"_s, tr("翻译"), u"tr"_s, u"tr"_s, {}, false)};
         c.permissions = {admin, permission(u"network"_s, tr("联网"), false, tr("Win顺 不能阻止它联网")),
             permission(u"winshun:search"_s, tr("用 Win顺 搜索文件名和内容"), true)};
@@ -1679,6 +1959,14 @@ void PluginSettings::loadPreview(bool elevated)
                 {u"options"_s, QStringList {u"直译（逐句对照，保留原文的句子结构和专有名词）"_s, u"意译（读起来像母语写的；长句会拆开重排）"_s, u"术语表优先（按你的术语表翻，其余意译）"_s}},
                 {u"optionValues"_s, QStringList {u"literal"_s, u"free"_s, u"glossary"_s}}, {u"optionIndex"_s, 1}},
             QVariantMap {{u"key"_s, u"target"_s}, {u"type"_s, u"text"_s}, {u"title"_s, tr("目标语言")}, {u"hint"_s, tr("例如 zh、en、ja")}, {u"value"_s, u"zh"_s}},
+            // A text of several lines (0.41.0): its box the card's width, under its title.
+            QVariantMap {{u"key"_s, u"glossary"_s}, {u"type"_s, u"text"_s}, {u"multiline"_s, true}, {u"title"_s, u"术语表"_s},
+                {u"hint"_s, u"每行一条：原文 = 译文"_s}, {u"value"_s, u"WinShun = Win顺\nLingCore = 灵核\nplugin library = 插件库"_s}},
+            // Numbers with both ends (GitHub #359): a slider, the value beside it, the unit after it.
+            QVariantMap {{u"key"_s, u"pause"_s}, {u"type"_s, u"number"_s}, {u"title"_s, u"停顿多久再翻译"_s}, {u"hint"_s, QString()}, {u"value"_s, u"400"_s},
+                {u"unit"_s, u"ms"_s}, {u"slider"_s, true}, {u"min"_s, 100}, {u"max"_s, 2000}, {u"step"_s, 50}, {u"decimals"_s, 0}},
+            QVariantMap {{u"key"_s, u"match"_s}, {u"type"_s, u"number"_s}, {u"title"_s, u"术语匹配的相似度"_s}, {u"hint"_s, QString()}, {u"value"_s, u"0.75"_s},
+                {u"unit"_s, QString()}, {u"slider"_s, true}, {u"min"_s, 0}, {u"max"_s, 1}, {u"step"_s, 0.05}, {u"decimals"_s, 2}},
             QVariantMap {{u"key"_s, u"cache"_s}, {u"type"_s, u"folder"_s}, {u"title"_s, tr("缓存文件夹")}, {u"hint"_s, QString()}, {u"value"_s, u"D:\\翻译缓存"_s}}};
         c.hasReadme = true;
         cards.push_back(c);
@@ -1726,6 +2014,7 @@ void PluginSettings::loadPreview(bool elevated)
         c.icon = glyph(u"U+E8EF"_s);
         c.enabled = true;
         c.resident = true;
+        c.crashed = true;
         c.error = tr("崩溃（退出码 %1）").arg(3);
         c.status = tr("连续崩溃，已停用：%1").arg(c.error);
         c.tone = u"error"_s;
@@ -1748,7 +2037,7 @@ void PluginSettings::loadPreview(bool elevated)
         c.icon = glyph(u"U+EA86"_s);
         cards.push_back(c);
     }
-    if (elevated) { // `elevated` while Win顺 runs as administrator: one confirmed (the shield), one not yet
+    if (elevated) { // `elevated` while Win顺 runs as administrator: the shield
         const QVariantMap elevatedAdmin = permission({}, tr("以普通用户权限运行；Win顺 以管理员身份运行时例外（见下）；内存上限 %1 MB").arg(256), true);
         const QVariantMap elevatedRow = permission(u"elevated"_s, tr("跟随 Win顺 的管理员权限"), true,
             tr("Win顺 以管理员身份运行时，这个插件也以管理员身份运行，能操作以管理员身份打开的窗口"));
@@ -1756,16 +2045,27 @@ void PluginSettings::loadPreview(bool elevated)
             PluginListModel::Card& c = cards[i];
             c.permissions[0] = elevatedAdmin;
             c.permissions.insert(1, elevatedRow);
-            c.elevation = i == 0 ? u"elevated"_s : u"unconfirmed"_s;
-            c.elevationNote = i == 0 ? tr("以管理员身份运行") : tr("要以管理员身份运行，需要你确认一次。确认前用普通权限运行");
+            c.elevation = u"elevated"_s;
+            c.elevationNote = tr("以管理员身份运行");
         }
+    }
+    if (hostNormal && !cards.empty()) { // `elevated` while Win顺 runs with normal rights (GitHub #288): the line and its button
+        PluginListModel::Card& c = cards[0];
+        c.elevation = u"host"_s;
+        c.elevationNote = normalRightsNote();
     }
     m_preview->cards = std::move(cards);
     m_editor->m_settings.pluginDeveloperMode = true; // the log pane and the templates on show
     emit developerModeChanged();
     m_restrictedNote = tr("插件看不到你在资源管理器里登录的网络位置：资源管理器以管理员身份运行或没有运行，插件只能用 Win顺 自己降权后的身份，它和资源管理器不在同一个登录会话里。");
-    for (int i = 0; i < 6; ++i) {
-        m_log.append({u"14:0%1:12.%2"_s.arg(i).arg(100 + i * 37), i % 2 ? u"lingcore.translate"_s : u"lingcore.kill"_s, i % 3 == 0 ? u"→"_s : i % 3 == 1 ? u"←"_s : u"stderr"_s,
+    // Lines from `logPlugins` plugins: two as a developer's usual page has, or
+    // (--log-many) more than a row of tabs holds (GitHub #256).
+    const QStringList logIds {u"lingcore.kill"_s, u"lingcore.translate"_s, u"ra9fael.binarylab"_s, u"ra9fael.brightness"_s, u"ra9fael.wifi"_s,
+        u"winshun.break"_s, u"winshun.capture"_s, u"winshun.localsend"_s};
+    const int lines = std::max(6, 3 * std::clamp(logPlugins, 1, static_cast<int>(logIds.size())));
+    for (int i = 0; i < lines; ++i) {
+        m_log.append({u"14:0%1:12.%2"_s.arg(i % 10).arg(100 + i * 37), logIds[i % std::clamp(logPlugins, 1, static_cast<int>(logIds.size()))],
+            i % 3 == 0 ? u"→"_s : i % 3 == 1 ? u"←"_s : u"stderr"_s,
             i % 3 == 0 ? u"query #%1"_s.arg(i) : i % 3 == 1 ? u"result #%1"_s.arg(i - 1) : u"Warning: slow"_s,
             i % 3 == 0 ? u"{\"jsonrpc\":\"2.0\",\"id\":%1,\"method\":\"query\",\"params\":{\"queryId\":17,\"command\":\"kill\",\"text\":\"note\"}}"_s.arg(i)
                        : u"{\"jsonrpc\":\"2.0\",\"id\":%1,\"result\":{\"items\":[{\"title\":\"notepad.exe\"}]}}"_s.arg(i - 1),

@@ -49,7 +49,8 @@ constexpr UINT_PTR kAttachTimer = 2;
 constexpr UINT_PTR kCaretTimer = 3;
 
 // Logical pixels, at the taskbar's scale.
-constexpr double kMaxWidth = 240; // the whole box: this wide or not at all, a narrower form then
+constexpr double kMaxWidth = 240; // preferred box width
+constexpr double kCompactBoxWidth = 168; // narrower typing box before falling back to icon + label
 constexpr double kGap = 8; // from the icons, the tray, the widgets
 constexpr double kPadding = 12; // inside, at either end
 constexpr double kIconSize = 16;
@@ -59,13 +60,11 @@ constexpr double kMargin = 6; // round the box in its window
 // Its icon alone is a taskbar button, as Windows' own search icon is
 // (measured 2026-10-16 at 150%, dark taskbar: a slot 44 DIPs wide, the plate
 // 40 × 40 with 4 DIP corners, 4 from the taskbar's top and bottom and 2 from
-// the slot's ends, shown on hover only; the glyph 24 DIPs).
+// the slot's ends, shown on hover only; the glyph 24 DIPs). Plate/glyph sizing
+// lives in TaskbarRoom.h.
 constexpr double kButtonSide = 2; // the plate from the slot's ends
-constexpr double kButtonEdge = 4; // ... from the taskbar's top and bottom
-constexpr double kButtonPlate = 40; // tallest
 constexpr double kButtonRadius = 4;
-constexpr double kButtonGlyph = 24;
-constexpr double kTipGap = 12; // its tooltip's bottom above the taskbar, as Windows' own buttons' (measured over Start)
+constexpr double kTipGap = 12; // its tooltip's gap from the taskbar, as Windows' own buttons' (measured over Start)
 
 // Measuring (measureLoop). The taskbar says it moved something (a trigger)
 // as it starts to, not while its icons slide (Windows 11's each about 333
@@ -81,19 +80,6 @@ constexpr int kAttachTries = 60; // a second apart: Explorer starting
 constexpr int kUnmeasuredTries = 20; // likewise: its new taskbar still being put together
 
 constexpr unsigned kBoxFrames = 1;
-
-DWORD windowsBuild()
-{
-    wchar_t build[16] {};
-    DWORD bytes = sizeof build - sizeof(wchar_t);
-    if (::RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber",
-            RRF_RT_REG_SZ, nullptr, build, &bytes)
-        != ERROR_SUCCESS)
-        return 0;
-    return static_cast<DWORD>(std::wcstol(build, nullptr, 10));
-}
-
-bool isWindows11() { return windowsBuild() >= 22000; }
 
 DWORD explorerValue(const wchar_t* key, const wchar_t* name, DWORD fallback)
 {
@@ -342,6 +328,7 @@ struct Layout {
     std::optional<RECT> icons; // Start, Windows' search, the apps
     std::vector<RECT> obstacles; // the tray, the widgets
     bool classic = false; // Windows 10's taskbar (classicTaskList): Start among the obstacles
+    HWND classicList = nullptr; // MSTaskListWClass when classic (for buttonsHook)
     bool centred = false; // its icons centred (TaskbarAl; on a classic taskbar, StartAllBack's own)
     bool settled = false; // the taskbar quiet a while, and the same as a reading before (measureLoop)
     double sinceBusy = 0; // ms from the trigger it began changing with to this reading (for the log)
@@ -423,6 +410,17 @@ private:
                     layout.icons = r;
             }
         }
+        // Start is always in the frame. None read: the taskbar caught while
+        // putting itself together again (a frame left with no children, or
+        // only a container across it). Taken as the whole bar free, it sent
+        // the box beside the tray with the icons centred, till a reading
+        // with them came back over it. Not a reading: the box stays, and is
+        // measured again a second later, the frame looked for anew.
+        if (!layout.icons) {
+            layout.trouble = printed(L"no icons in the TaskbarFrame (%d children)", count);
+            m_frame.Reset();
+            return layout;
+        }
         if (full && root) { // on some builds outside the frame
             m_outside.clear();
             ComPtr<IUIAutomationElementArray> trayIcons;
@@ -445,14 +443,15 @@ private:
         return layout;
     }
 
-    // Windows 10's taskbar (StartAllBack, ExplorerPatcher): the task buttons
-    // are UI Automation children of their window (MSTaskListWClass), all the
-    // rest windows of their own, read as they are each time. Start is at the
-    // left end even with the icons centred, so it is in the way, not one of
-    // them.
+    // Windows 10's taskbar (native, or StartAllBack / ExplorerPatcher on
+    // Windows 11): the task buttons are UI Automation children of their window
+    // (MSTaskListWClass), all the rest windows of their own, read as they are
+    // each time. Start is at the left end even with the icons centred, so it is
+    // in the way, not one of them.
     Layout readClassic(Layout layout, HWND list)
     {
         layout.classic = true;
+        layout.classicList = list;
         layout.centred = classicIconsCentred();
         if (m_listOf != list || !m_list) {
             m_list.Reset();
@@ -471,28 +470,34 @@ private:
             m_list.Reset();
             return layout;
         }
+        RECT barRect {};
+        ::GetWindowRect(layout.tray, &barRect);
+        const LONG barWidth = barRect.right - barRect.left;
+        RECT listRect {};
+        ::GetWindowRect(list, &listRect);
         int count = 0;
         buttons->get_Length(&count);
         for (int i = 0; i < count; ++i) {
             ComPtr<IUIAutomationElement> button;
             RECT r {};
-            if (FAILED(buttons->GetElement(i, &button)) || !button || FAILED(button->get_CachedBoundingRectangle(&r))
-                || r.right <= r.left || r.bottom <= r.top)
+            if (FAILED(buttons->GetElement(i, &button)) || !button || FAILED(button->get_CachedBoundingRectangle(&r)))
+                continue;
+            const std::optional<RECT> clamped = clampHorizontal(r, listRect);
+            if (!clamped)
                 continue;
             if (layout.icons)
-                ::UnionRect(&*layout.icons, &*layout.icons, &r);
+                ::UnionRect(&*layout.icons, &*layout.icons, &*clamped);
             else
-                layout.icons = r;
+                layout.icons = *clamped;
         }
-        RECT listRect {};
-        ::GetWindowRect(list, &listRect);
         if (!layout.icons) { // none pinned, none running: where the first would come
             const LONG x = layout.centred ? (listRect.left + listRect.right) / 2 : listRect.left;
             layout.icons = RECT {x, listRect.top, x, listRect.bottom};
         }
-        const auto inTheWay = [&layout](HWND window) {
+        const auto inTheWay = [&layout](HWND window, LONG maxWidth = 0) {
             RECT r {};
-            if (::IsWindowVisible(window) && ::GetWindowRect(window, &r) && r.right > r.left && r.bottom > r.top)
+            if (::IsWindowVisible(window) && ::GetWindowRect(window, &r) && r.right > r.left && r.bottom > r.top
+                && (maxWidth <= 0 || r.right - r.left < maxWidth))
                 layout.obstacles.push_back(r);
         };
         const auto classOf = [](HWND window) {
@@ -500,19 +505,28 @@ private:
             ::GetClassNameW(window, name, 64);
             return std::wstring(name);
         };
-        // Start, the tray, buttons of the taskbar's own (Task View) or of the
-        // tool's; in the rebar, toolbars beside the task buttons.
+        // Start, Windows' search box, Task View, News & Interests, the tray;
+        // ignore full-bar backdrop containers on Shell_TrayWnd (>= 80% wide).
+        // Inside ReBarWindow32, toolbars / DeskBands beside the task buttons,
+        // and any visible overflow up/down pager beside MSTaskListWClass.
+        const LONG maxDirectChild = barWidth > 0 ? barWidth * 4 / 5 : 0;
         for (HWND child = nullptr; (child = ::FindWindowExW(layout.tray, child, nullptr, nullptr));) {
             const std::wstring name = classOf(child);
             if (name == kBoxClass)
                 continue;
             if (name != L"ReBarWindow32") {
-                inTheWay(child);
+                inTheWay(child, maxDirectChild);
                 continue;
             }
             for (HWND band = nullptr; (band = ::FindWindowExW(child, band, nullptr, nullptr));) {
-                if (classOf(band) != L"MSTaskSwWClass")
+                if (classOf(band) != L"MSTaskSwWClass") {
                     inTheWay(band);
+                    continue;
+                }
+                for (HWND sub = nullptr; (sub = ::FindWindowExW(band, sub, nullptr, nullptr));) {
+                    if (sub != list)
+                        inTheWay(sub);
+                }
             }
         }
         layout.measured = true;
@@ -594,6 +608,7 @@ struct SearchBox::Impl {
     Look look;
     Text text;
     std::optional<RECT> shownRect;
+    std::optional<Form> shownForm;
     bool shownWide = false; // ... the whole box, not its label or icon alone
     std::optional<RECT> caretRect;
     std::atomic<HWND> helper {nullptr};
@@ -639,10 +654,6 @@ struct SearchBox::Impl {
     bool decided = false; // ... since it went onto this taskbar (else the next is placed by as it is)
     RECT placedBar {}; // ... the taskbar then: moved, resized or rescaled since, the next likewise
 
-    // As wide as the stretch at its end of the taskbar allows: the whole
-    // box, which what is typed goes into; its icon and a short label; its
-    // icon alone.
-    enum class Form { Box, Label, Icon };
     // Where the box is: its pill (the window has a margin round it), on the
     // screen, physical pixels.
     struct Target {
@@ -652,15 +663,11 @@ struct SearchBox::Impl {
         LONG h = 0;
         Form form = Form::Box;
     };
-    struct Shape {
-        Form form;
-        double width; // physical pixels
-    };
     // The stretch the box goes in (measureRoom), physical pixels.
     struct Room {
         RECT bar {};
         UINT dpi = 96; // the taskbar's
-        bool centred = false; // the icons: the stretch left of them, the box at its left end; else right of them, at its right end
+        bool leftOfIcons = false; // the box at the stretch's left end; else right of the icons, at its right end (stretchFor)
         double from = 0, to = 0; // the stretch, the gaps at its ends kept
         LONG y = 0, h = 0; // the box's, and the label form's
         LONG buttonY = 0, buttonH = 0; // the icon form's plate
@@ -713,7 +720,7 @@ struct SearchBox::Impl {
     double labelWidth = 0; // the label form's, physical pixels (labelForm)
     std::wstring labelMeasured;
     UINT labelDpi = 0;
-    bool wideShown = false; // as told (wideChanged)
+    std::optional<Form> formShown; // as told (formChanged)
 
     ComPtr<ID2D1Factory> d2d;
     ComPtr<IDWriteFactory> dwrite;
@@ -798,8 +805,11 @@ struct SearchBox::Impl {
         // Top-level and never shown: broadcasts (the taskbar's theme) reach only those.
         const HWND window = ::CreateWindowExW(
             WS_EX_TOOLWINDOW, kHelperClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, this);
-        if (window)
+        if (window) {
             ::ChangeWindowMessageFilterEx(window, WM_SETTINGCHANGE, MSGFLT_ALLOW, nullptr);
+            ::ChangeWindowMessageFilterEx(window, WM_DWMCOLORIZATIONCOLORCHANGED, MSGFLT_ALLOW, nullptr);
+            ::ChangeWindowMessageFilterEx(window, WM_THEMECHANGED, MSGFLT_ALLOW, nullptr);
+        }
         helper = window;
         ::SetEvent(ready);
         if (!window || !d2d || !dwrite || stopping.load()) {
@@ -871,8 +881,9 @@ struct SearchBox::Impl {
 
     void readTheme()
     {
-        dark = explorerValue(
-                   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", 1)
+        // Missing before Windows 10 1903 (18362), whose taskbar is always dark.
+        dark = explorerValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                   L"SystemUsesLightTheme", windowsBuild() >= 18362 ? 1 : 0)
             == 0;
         HIGHCONTRASTW contrast {sizeof contrast};
         highContrast = ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0)
@@ -905,10 +916,11 @@ struct SearchBox::Impl {
         }
         RECT barRect {};
         ::GetWindowRect(bar, &barRect);
-        classicList = classicTaskList(bar);
-        log(printed(L"onto the %ls taskbar %ls, Windows build %lu, icons %ls, %u dpi",
-            classicList ? L"classic (Windows 10's: StartAllBack, ExplorerPatcher)" : L"Windows 11", rectText(barRect).c_str(),
-            windowsBuild(), (classicList ? classicIconsCentred() : iconsCentred()) ? L"centred" : L"left",
+        const HWND list = classicTaskList(bar);
+        const wchar_t* kind = list ? (isWindows11() ? L"classic (StartAllBack / ExplorerPatcher)" : L"Windows 10")
+                                   : L"Windows 11";
+        log(printed(L"onto the %ls taskbar %ls, Windows build %lu, icons %ls, %u dpi", kind, rectText(barRect).c_str(),
+            windowsBuild(), (list ? classicIconsCentred() : iconsCentred()) ? L"centred" : L"left",
             ::GetDpiForWindow(bar)));
         tray = bar;
         box = window;
@@ -921,14 +933,29 @@ struct SearchBox::Impl {
         // Its own thread's location changes: its buttons moving, it moving.
         hook = ::SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, locationChanged,
             process, thread, WINEVENT_OUTOFCONTEXT);
-        // A classic taskbar says nothing of its buttons moving, only of one
-        // made or gone (the rest slide over to make room or close the gap).
-        if (classicList)
-            buttonsHook = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, nullptr, buttonsChanged, process,
-                thread, WINEVENT_OUTOFCONTEXT);
+        syncClassicHook(list);
         unmeasuredTries = 0;
         requestMeasure();
         return true;
+    }
+
+    // A classic taskbar says nothing of its buttons moving, only of one made,
+    // gone, shown or hidden (the rest slide over to make room or close the
+    // gap), and of taskbar children / rebar bands showing or hiding. Synced
+    // from apply() too in case MSTaskListWClass became visible after attach().
+    void syncClassicHook(HWND list)
+    {
+        if (classicList == list && (!list || buttonsHook))
+            return;
+        if (buttonsHook)
+            ::UnhookWinEvent(std::exchange(buttonsHook, nullptr));
+        classicList = list;
+        if (!classicList || !tray)
+            return;
+        DWORD process = 0;
+        const DWORD thread = ::GetWindowThreadProcessId(tray, &process);
+        buttonsHook = ::SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, nullptr, buttonsChanged, process,
+            thread, WINEVENT_OUTOFCONTEXT);
     }
 
     // Its name over the label or the icon alone, as the taskbar's own buttons
@@ -960,8 +987,9 @@ struct SearchBox::Impl {
             ::SetWindowTheme(tip, dark && !highContrast ? L"DarkMode_Explorer" : nullptr, nullptr);
     }
 
-    // Above the taskbar, centred over the box, as the taskbar's own buttons
-    // have theirs (else it is at the pointer, over the taskbar).
+    // Off the taskbar, centred over the box, as the taskbar's own buttons
+    // have theirs (else it is at the pointer, over the taskbar). Above a bottom
+    // taskbar, below a top one.
     bool placeTip() const
     {
         const HWND window = box.load();
@@ -974,7 +1002,7 @@ struct SearchBox::Impl {
         const LONG h = tipRect.bottom - tipRect.top;
         const LONG x = std::clamp<LONG>((boxRect.left + boxRect.right - w) / 2, monitor.rcMonitor.left,
             std::max(monitor.rcMonitor.left, monitor.rcMonitor.right - w));
-        const LONG y = barRect.top - std::lround(kTipGap * scale()) - h;
+        const LONG y = tooltipY(barRect, monitor.rcMonitor, h, std::lround(kTipGap * scale()));
         return ::SetWindowPos(tip, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE) != FALSE;
     }
 
@@ -1046,8 +1074,17 @@ struct SearchBox::Impl {
     static void CALLBACK buttonsChanged(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG child, DWORD, DWORD)
     {
         Impl* self = t_current;
-        if (self && window && window == self->classicList && object == OBJID_CLIENT && child != CHILDID_SELF)
+        if (!self || !window || window == self->box.load())
+            return;
+        if (window == self->classicList && object == OBJID_CLIENT && child != CHILDID_SELF) {
             self->requestMeasure(false);
+            return;
+        }
+        if (object == OBJID_WINDOW && child == CHILDID_SELF) {
+            const HWND parent = ::GetParent(window);
+            if (parent == self->tray || (parent && ::GetParent(parent) == self->tray))
+                self->requestMeasure(false);
+        }
     }
 
     void measuredArrived()
@@ -1085,6 +1122,7 @@ struct SearchBox::Impl {
             return;
         }
         unmeasuredTries = 0;
+        syncClassicHook(next.classic ? next.classicList : nullptr);
         if (next.classic != classicShown) {
             classicShown = next.classic;
             call(callbacks.classicChanged, next.classic);
@@ -1109,7 +1147,7 @@ struct SearchBox::Impl {
         else if (next.settled)
             placeFrom(next, room, Why::Settled);
         else if (crowded(next))
-            placeFrom(next, room, Why::Crowded, target->form); // no wider: that waits for a settled reading
+            placeFrom(next, room, Why::Crowded, target->form, target->w); // no wider: that waits for a settled reading
         // Over the taskbar's own content (its XAML island, a sibling).
         if (placed && ::GetWindow(window, GW_HWNDPREV))
             ::SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -1130,8 +1168,8 @@ struct SearchBox::Impl {
     }
 
     // The box by `layout` (`room` measured from it), at once: shown, moved,
-    // another form, or hidden. `widest`: no wider a form than that.
-    void placeFrom(const Layout& layout, const Room& room, Why why, Form widest = Form::Box)
+    // another form, or hidden. `widest` / `maxBoxWidth`: no wider than that.
+    void placeFrom(const Layout& layout, const Room& room, Why why, Form widest = Form::Box, double maxBoxWidth = 0)
     {
         taskbarLayout = layout;
         if (why != Why::Look)
@@ -1145,12 +1183,12 @@ struct SearchBox::Impl {
         barH = room.bar.bottom - room.bar.top;
         marginX = static_cast<int>(std::lround(kMargin * scale()));
         const std::wstring because = whyText(why, layout);
-        if (const std::optional<Target> t = targetIn(room, widest))
+        if (const std::optional<Target> t = targetIn(room, widest, maxBoxWidth))
             setTarget(*t, because);
         else
             hide(Hidden::NoRoom,
                 printed(L"%.0f px %ls the icons, box %ld px high; ", room.to - room.from,
-                    room.centred ? L"left of" : L"right of", room.h)
+                    room.leftOfIcons ? L"left of" : L"right of", room.h)
                     + because);
     }
 
@@ -1170,17 +1208,19 @@ struct SearchBox::Impl {
     void refit()
     {
         Room room;
-        if (box.load() && taskbarLayout.measured && measureRoom(taskbarLayout, room) == Fit::Fits)
-            placeFrom(taskbarLayout, room, Why::Look, provisional && target ? target->form : Form::Box);
+        if (box.load() && taskbarLayout.measured && measureRoom(taskbarLayout, room) == Fit::Fits) {
+            const bool capped = provisional && target;
+            placeFrom(taskbarLayout, room, Why::Look, capped ? target->form : Form::Box, capped ? target->w : 0);
+        }
     }
 
     // The stretch the box goes in by `layout`, at an end of the taskbar out
-    // of the icons' way. Left of them when they are centred, from the
-    // taskbar's left end or what is there (the widgets' button; Start on a
-    // classic taskbar), the box at its left end; else right of them up to
-    // what is there (the tray, the widgets), the box at its right end.
-    // Never the other side, never between icons: icons coming and going
-    // leave the box where it is; only what is at its end moves it.
+    // of the icons' way (stretchFor). Left of them when they are centred and
+    // the user leaves the side to us, from the taskbar's left end or what is
+    // there (the widgets' button; Start on a classic taskbar), the box at
+    // its left end; else right of them up to what is there (the tray, the
+    // widgets), the box at its right end. Never between icons: icons coming
+    // and going leave the box where it is; only what is at its end moves it.
     Fit measureRoom(const Layout& layout, Room& room)
     {
         MONITORINFO monitor {sizeof monitor};
@@ -1188,7 +1228,8 @@ struct SearchBox::Impl {
             || !::GetMonitorInfoW(::MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST), &monitor))
             return Fit::Skip;
         const RECT& bar = room.bar;
-        room.dpi = ::GetDpiForWindow(tray);
+        const UINT barDpi = ::GetDpiForWindow(tray);
+        room.dpi = barDpi ? barDpi : 96;
         const double s = room.dpi / 96.0;
         const LONG barWidth = bar.right - bar.left;
         const LONG barHeight = bar.bottom - bar.top;
@@ -1202,29 +1243,15 @@ struct SearchBox::Impl {
         }
         if (barHeight > barWidth) // at a side: Windows 10's
             return Fit::None;
-        room.centred = layout.icons && layout.centred;
-        double from = bar.left;
-        double to = bar.right;
-        if (room.centred) {
-            to = layout.icons->left;
-            for (const RECT& o : layout.obstacles) {
-                if (o.right <= to)
-                    from = std::max<double>(from, o.right);
-            }
-        } else {
-            from = layout.icons ? layout.icons->right : bar.left;
-            for (const RECT& o : layout.obstacles) {
-                if (o.left >= from)
-                    to = std::min<double>(to, o.left);
-            }
-        }
+        const Stretch stretch = stretchFor(bar, layout.icons, layout.centred, layout.obstacles, drawnLook.side);
+        room.leftOfIcons = stretch.leftOfIcons;
         room.gap = kGap * s;
-        room.from = from + room.gap;
-        room.to = to - room.gap;
-        room.h = std::lround(barHeight * 2.0 / 3.0); // as Windows' own box
+        room.from = stretch.from + room.gap;
+        room.to = stretch.to - room.gap;
+        room.h = boxHeight(barHeight, s);
         room.y = bar.top + (barHeight - room.h) / 2;
-        // As tall as the taskbar's own buttons: 4 DIPs off its edges, smaller
-        // buttons (a lower taskbar) included.
+        // As tall as the taskbar's own buttons (4 DIPs off the edges normally,
+        // 2 DIPs on Windows 10's 30 DIP small taskbar).
         room.buttonH = buttonPlate(barHeight, s);
         room.buttonY = bar.top + (barHeight - room.buttonH) / 2;
         room.buttonW = room.buttonH + 2 * std::round(kButtonSide * s);
@@ -1232,39 +1259,25 @@ struct SearchBox::Impl {
     }
 
     // The widest form a stretch `width` wide takes (no wider than the user's
-    // style, nor `widest`), and its width: the whole box at kMaxWidth, else
-    // the label form as wide as its label needs, else the icon alone, a
-    // taskbar button's slot.
-    std::optional<Shape> shapeFor(double width, const Room& room, Form widest)
+    // style, `widest`, or `maxBoxWidth`): the full box at kMaxWidth, else a
+    // compact typing box at kCompactBoxWidth, else the label form as wide as
+    // its label needs, else the icon alone, a taskbar button's slot.
+    std::optional<Shape> shapeFor(double width, const Room& room, Form widest, double maxBoxWidth)
     {
-        const auto may = [&](Form f) { return allowed(f) && static_cast<int>(f) >= static_cast<int>(widest); };
-        if (const double whole = std::lround(kMaxWidth * scale()); may(Form::Box) && width >= whole)
-            return Shape {Form::Box, whole};
-        if (const double label = labelForm(); may(Form::Label) && label > 0 && width >= label)
-            return Shape {Form::Label, label};
-        if (width + 2 * ends(Form::Icon, room) >= room.buttonW)
-            return Shape {Form::Icon, room.buttonW};
-        return std::nullopt;
+        const ShapeLimits limits {
+            .fullBox = static_cast<double>(std::lround(kMaxWidth * scale())),
+            .compactBox = static_cast<double>(std::lround(kCompactBoxWidth * scale())),
+            .label = labelForm(),
+            .button = room.buttonW,
+            .buttonGap = ends(Form::Icon, room),
+        };
+        return fitShape(width, drawnLook.style, widest, limits, maxBoxWidth);
     }
 
-    // The icon form's plate, as high as the taskbar's own buttons: 4 DIPs off
-    // its edges, at most 40 (smaller buttons, a lower taskbar: smaller), at
-    // the scale `s`.
-    static LONG buttonPlate(LONG barHeight, double s)
-    {
-        return std::max<LONG>(1, std::min<LONG>(std::lround(kButtonPlate * s), barHeight - 2 * std::lround(kButtonEdge * s)));
-    }
-
-    // Its magnifier: 24 DIPs as Windows' own, but no more than 3/5 of a
-    // lower plate (Windows' smaller taskbar buttons keep a margin round theirs).
     int buttonGlyph() const
     {
-        const long full = std::lround(kButtonGlyph * scale());
-        return static_cast<int>(barH > 0 ? std::min(full, std::lround(buttonPlate(barH, scale()) * 0.6)) : full);
+        return ws::taskbar::buttonGlyph(barH, scale());
     }
-
-    // The user's style lets the box take this form.
-    bool allowed(Form f) const { return static_cast<int>(f) >= static_cast<int>(drawnLook.style); }
 
     // How far into the gaps kept at a stretch's ends a form goes: a button's
     // slot right up to the icons and the ends, as the taskbar's own buttons
@@ -1294,17 +1307,17 @@ struct SearchBox::Impl {
     }
 
     // The box in `room`: at the stretch's end away from the icons, the
-    // widest form that fits (none wider than `widest`); none where not even
-    // the icon does.
-    std::optional<Target> targetIn(const Room& room, Form widest)
+    // widest form that fits (none wider than `widest` / `maxBoxWidth`); none
+    // where not even the icon does.
+    std::optional<Target> targetIn(const Room& room, Form widest, double maxBoxWidth = 0)
     {
-        const std::optional<Shape> shape = shapeFor(room.to - room.from, room, widest);
+        const std::optional<Shape> shape = shapeFor(room.to - room.from, room, widest, maxBoxWidth);
         if (!shape)
             return std::nullopt;
         const double into = ends(shape->form, room);
         const bool button = shape->form == Form::Icon;
         Target t;
-        t.x = std::round(room.centred ? room.from - into : room.to + into - shape->width);
+        t.x = std::round(room.leftOfIcons ? room.from - into : room.to + into - shape->width);
         t.w = shape->width;
         t.y = button ? room.buttonY : room.y;
         t.h = button ? room.buttonH : room.h;
@@ -1405,13 +1418,22 @@ struct SearchBox::Impl {
     void setShown(Hidden why, const std::wstring& detail = {})
     {
         const bool on = why == Hidden::None;
+        bool clearedForm = false;
         if (!on) {
-            std::lock_guard lock(mutex);
-            shownRect.reset();
-            shownWide = false;
-            caretRect.reset();
-            wideShown = false;
+            {
+                std::lock_guard lock(mutex);
+                shownRect.reset();
+                shownForm.reset();
+                shownWide = false;
+                caretRect.reset();
+            }
+            if (formShown.has_value()) {
+                formShown.reset();
+                clearedForm = true;
+            }
         }
+        if (clearedForm)
+            call(callbacks.formChanged, std::optional<Form> {});
         if (hidden == why)
             return;
         hidden = why;
@@ -1429,15 +1451,17 @@ struct SearchBox::Impl {
         if (!target || hidden != Hidden::None)
             return;
         const RECT r = rectOf(*target);
-        const bool wide = target->form == Form::Box;
+        const Form f = target->form;
+        const bool wide = f == Form::Box;
         {
             std::lock_guard lock(mutex);
             shownRect = r;
+            shownForm = f;
             shownWide = wide;
         }
-        if (wide != wideShown) {
-            wideShown = wide;
-            call(callbacks.wideChanged, wide);
+        if (formShown != f) {
+            formShown = f;
+            call(callbacks.formChanged, formShown);
         }
     }
 
@@ -1472,7 +1496,7 @@ struct SearchBox::Impl {
                 placeholderT.snap(0);
                 placeholderT.go(1, now, 200, kFastIn);
             }
-            relabelled = look.label != drawnLook.label || look.style != drawnLook.style;
+            relabelled = look.label != drawnLook.label || look.style != drawnLook.style || look.side != drawnLook.side;
             drawnLook = look;
             next = text;
         }
@@ -1697,7 +1721,8 @@ struct SearchBox::Impl {
         formatDpi = dpi;
         wchar_t locale[LOCALE_NAME_MAX_LENGTH] = L"zh-CN";
         ::GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH); // fallback fonts for its script
-        if (FAILED(dwrite->CreateTextFormat(L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        // Windows 10 has no Segoe UI Variable: DirectWrite would take any font for it.
+        if (FAILED(dwrite->CreateTextFormat(isWindows11() ? L"Segoe UI Variable Text" : L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, kFontSize * dpi / 96.0f, locale, &format)))
             return;
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -2055,6 +2080,8 @@ struct SearchBox::Impl {
             ::PostQuitMessage(0);
             return 0;
         case WM_SETTINGCHANGE: // light or dark, high contrast, animations, the icons' alignment
+        case WM_DWMCOLORIZATIONCOLORCHANGED:
+        case WM_THEMECHANGED:
             self->readTheme();
             self->requestMeasure();
             self->render();
@@ -2361,6 +2388,12 @@ std::optional<RECT> SearchBox::rect() const
     return m_impl->shownRect;
 }
 
+std::optional<Form> SearchBox::form() const
+{
+    std::lock_guard lock(m_impl->mutex);
+    return m_impl->shownForm;
+}
+
 bool SearchBox::wide() const
 {
     std::lock_guard lock(m_impl->mutex);
@@ -2382,8 +2415,9 @@ bool SearchBox::underPointer() const
 
 bool SearchBox::supported()
 {
-    static const bool windows11 = isWindows11();
-    return windows11;
+    // Windows 10 1809 (build 17763) and later, including Windows 11.
+    static const bool ok = windowsBuild() >= 17763;
+    return ok;
 }
 
 } // namespace ws::taskbar

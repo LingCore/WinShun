@@ -18,9 +18,16 @@
 // after the first five name rows, the others last.
 // Answering again (a rerun, a refresh), rows with the same item id are
 // updated in place; rows that went are removed, new ones inserted.
+//
+// An instant command's keyword typed alone ("pl", Match::alone; GitHub
+// #242): the list stays the search's, and the command's rows lead it, all
+// of them, in the plugin's order (below the keyboard's row when that is not
+// the first). Until its answer comes a row offering the command holds the
+// first place, so that Enter never opens a file the user did not mean.
 
 #include "Catalog.h"
 #include "Items.h"
+#include "Query.h"
 #include "SearchTypes.h"
 
 #include <QString>
@@ -28,6 +35,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 
 namespace ws::plugin {
 
@@ -47,9 +55,22 @@ bool isHintRow(const SearchResult& row) noexcept;
 SearchResult toRow(const Entry& entry, const Command& command, const Item& item, int index, const QString& locale);
 // The row for a list command's keyword typed alone, or in part
 // (Catalog::hints): named "<keyword> — <title>", `subtitle` under it,
-// autocomplete and setQuery "<keyword> " (an instant command's keyword
-// alone). A partial one scores low: it goes among the rows, not first.
+// autocomplete and setQuery "<keyword> " (a keyword an instant command's
+// begins with: that keyword alone). A partial one scores low: it goes among
+// the rows, not first. It can be kept in the favorites, as the command.
 SearchResult hintRow(const Match& hint, const QString& subtitle, const QString& locale);
+
+// A plugin favorite's row (pluginFavoriteRow) made as its plugin would make
+// it now: its icon, what Enter does (open, a search, the action kept, which
+// goes first) and its plugin's name under it, from the item kept; for a
+// command kept (its keyword row), its keyword as it is now in the box. Its
+// name stays its user's. `missing` when the plugin or the command is gone,
+// or the plugin off: Enter says so (Launcher::performPlugin).
+struct FavoriteTexts {
+    QString open = QStringLiteral("打开"); // the action kept, when the command no longer names it
+    QString command = QStringLiteral("%1 · 关键词 %2"); // under a command kept: the plugin's name, its keyword
+};
+void fillFavoriteRow(SearchResult& row, const Catalog& catalog, const QString& locale, const FavoriteTexts& texts = {});
 
 // The list the rows go into: ResultModel in the app, a QList in tests.
 class RowSink {
@@ -85,6 +106,17 @@ public:
     // of the rows for keywords that begin with what was typed.
     void setHintText(const QString& text) { m_hintText = text; }
     void setPrefixHintText(const QString& text) { m_prefixHintText = text; }
+    // 内容 narrowed to kinds of file (GitHub #447): a content provider's row
+    // goes in only when its file has one of these extensions (no dot, any
+    // case) and, when folders are given, lies in one of them; a row with no
+    // file (a mail) does not. The providers are told so too (`filters`);
+    // this holds for one that does not listen. Empty: any. Kept until set again.
+    void setContentKinds(QStringList extensions, QStringList folders);
+    // 内容 narrowed to files named among its words (ContentQuery::files:
+    // "ext:py", "*.md"): a content provider's row goes in only when its file
+    // fits them, as the scan's own; a row with no file does not. Empty: any.
+    // Kept until set again.
+    void setContentFiles(const QStringList& files);
 
     // A query begins: earlier answers are dropped. With `keywordPlugin`
     // and `keywordCommand`, keyword mode for that command. `text` as typed
@@ -117,6 +149,11 @@ public:
     // An action's `replace` effect: these rows instead of the list.
     void replace(const QString& pluginId, const QString& commandId, const Items& items);
 
+    // The words an action or a details request of this row is about: none
+    // for a row of the command whose keyword was typed alone (as in its own
+    // list), else what was typed.
+    bool keywordAlone(const SearchResult& row) const;
+
     // A row went in at the top while the keyboard was on the first row,
     // since last asked.
     bool takeBetterFirstRow() noexcept { return std::exchange(m_betterFirstRow, false); }
@@ -130,8 +167,11 @@ private:
         bool complete = false;
     };
     SearchResults rowsOf(const Entry& entry, const Command& command, const Items& items, bool sortByScore, int offset = 0) const;
+    bool favoriteListed(const QString& path) const; // a favorite's row with this path is in the sink
     void apply(const Batch& batch);
+    void applyAlone(const Batch& batch);
     void placeHint();
+    void placeAloneHint();
     int floorRow() const;
     int firstScreenRow() const;
     int placeFor(int score) const;
@@ -142,6 +182,10 @@ private:
     QString m_moreText = QStringLiteral("（%1 查看全部）");
     QString m_hintText = QStringLiteral("按空格进入；Enter 或 Tab 也行");
     QString m_prefixHintText = QStringLiteral("按 Tab 补全；Enter 直接进入");
+    QStringList m_contentExtensions; // setContentKinds: folded, no dot
+    QStringList m_contentFolders; // ... ending in "\"
+    std::optional<NameMatcher> m_contentFiles; // setContentFiles
+    bool contentKindFits(const PluginRow& row) const;
     std::uint64_t m_queryId = 0;
     QString m_text;
     QString m_keywordPlugin;
@@ -149,6 +193,9 @@ private:
     bool m_namesReady = false;
     bool m_contentOnly = false;
     bool m_hints = true;
+    // The instant command whose keyword was typed alone (empty: none).
+    QString m_alonePlugin;
+    QString m_aloneCommand;
     bool m_assigned = false; // keyword mode: an answer has replaced the rows
     int m_keywordItemIndex = 0; // anonymous ids span every appended batch
     std::map<QString, Batch> m_held; // "<plugin>/<command>" -> its answer so far

@@ -6,12 +6,17 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "SmartRedact.h"
+#include "platform/OcrTable.h"
 
+#include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 
 namespace ws::capture {
 
@@ -44,7 +49,20 @@ class CaptureOcr : public QObject {
     Q_PROPERTY(QString title READ title NOTIFY changed FINAL)
     // The text as a web address (http or https) to offer 打开链接 for; empty when it is not one.
     Q_PROPERTY(QString link READ link NOTIFY changed FINAL)
+    // The words read as a table (ocrTable), tab between cells, a line a row,
+    // as Excel and WPS paste them into cells; empty when they are not one.
+    Q_PROPERTY(QString table READ table NOTIFY changed FINAL)
     Q_PROPERTY(bool needsPackage READ needsPackage NOTIFY changed FINAL)
+    // 翻译 (GitHub #191): the words' translation, under them in the same
+    // window. With a signal of its own: changed() puts the words read back
+    // into the field, over what the user edited there.
+    Q_PROPERTY(bool translating READ translating NOTIFY translationChanged FINAL)
+    Q_PROPERTY(QString translation READ translation NOTIFY translationChanged FINAL)
+    Q_PROPERTY(QString translationNote READ translationNote NOTIFY translationChanged FINAL) // none: why
+    // What is to be set up before there can be one: "service" (the translate
+    // plugin has no service or key), "plugin" (it is not installed or off); else empty.
+    Q_PROPERTY(QString translationNeeds READ translationNeeds NOTIFY translationChanged FINAL)
+    Q_PROPERTY(bool translationShown READ translationShown NOTIFY translationChanged FINAL)
 
 public:
     explicit CaptureOcr(QObject* parent = nullptr);
@@ -56,19 +74,27 @@ public:
     static void setProgramFolder(const QString& folder) { s_programFolder = folder; }
     static QString programFolder();
 
-    // Reads `image`, taken on a monitor at `dpr` (its text's size).
-    void read(const QImage& image, double dpr);
+    // Reads `image`, taken on a monitor at `dpr` (its text's size);
+    // `thenTranslate`: and asks for the words' translation once they are read.
+    void read(const QImage& image, double dpr, bool thenTranslate = false);
+    // Plain text read without touching the OCR window or running table
+    // structure detection (slanet-plus.onnx): used by quick OCR copy/search.
+    // Single-slot: a newer readText() supersedes any pending one.
+    void readText(const QImage& image, double dpr, std::function<void(QString text, QString error)> done);
     void retry(); // continue the original picture after an OCR package is installed
     void discardPending() { m_pendingImage = {}; }
     bool needsPackage() const { return !m_pendingImage.isNull(); }
     Q_INVOKABLE void setupRecognition() { emit setupRequested(); }
 
     // The lines of `image` with their corners and characters' places, in its
-    // own pixels (SmartRedact.h); `done` is called on the GUI thread, once,
-    // unless a newer scan() or cancelScan() came first. Nothing the picture
+    // own pixels (SmartRedact.h); queued independently of smart redaction so
+    // multiple pins can scan without dropping one another. `done` is called on
+    // the GUI thread unless `cancelled` turns true first. Nothing the picture
     // says is kept or logged.
-    void scan(const QImage& image, double dpr, std::function<void(QList<RedactLine>)> done);
-    // Crop and grayscale conversion run on the reader thread, too.
+    void scan(const QImage& image, double dpr, std::function<void(QList<RedactLine>)> done,
+        std::shared_ptr<const std::atomic<bool>> cancelled = {});
+    // Crop and grayscale conversion run on the reader thread, too (single-slot
+    // smart redaction: a newer scan() or cancelScan() drops the previous one).
     void scan(const QImage& image, const QRect& region, double dpr, std::function<void(RedactScan)> done);
     void cancelScan();
 
@@ -85,30 +111,70 @@ public:
     int round() const { return m_round; }
     QString title() const { return m_title; }
     QString link() const { return m_link; }
+    QString table() const { return m_table; }
+    // The same table for the programs that take one with its merged cells
+    // (Excel, WPS, Word): <table> with rowspan and colspan (OcrTable::html).
+    QString tableHtml() const { return m_tableHtml; }
 
     Q_INVOKABLE void copyAll(const QString& text) { emit copyRequested(text); }
+    Q_INVOKABLE void copyTable() { if (!m_table.isEmpty()) emit copyTableRequested(m_table, m_tableHtml); }
     // The text (the selection, else all of it) as one line, for the search box.
     Q_INVOKABLE void search(const QString& text);
     // The same one line, for the default web search.
     Q_INVOKABLE void webSearch(const QString& text);
+    // Asks for the translation of the text (the selection, else all of it),
+    // its lines put together as paragraphs (ocrParagraphs), up to
+    // kMaxTranslate characters: translateRequested() with a ticket, answered
+    // by setTranslation(). A newer request, or a new picture, drops the answer
+    // to an older one.
+    Q_INVOKABLE void translate(const QString& text);
+    static constexpr int kMaxTranslate = 3000;
+    enum class Translated { Done, Failed, NoService, NoPlugin, PluginOff };
+    // `text`: the translation (Done; empty: nothing to show, the part closes), or why not (Failed).
+    void setTranslation(int ticket, Translated outcome, const QString& text);
+    Q_INVOKABLE void setupTranslation() { emit translationSetupRequested(); }
+    // The translation's part closed again (its ✕): the window is the words' alone, an answer on its way dropped.
+    Q_INVOKABLE void closeTranslation() { clearTranslation(); }
+
+    bool translating() const { return m_translating; }
+    QString translation() const { return m_translation; }
+    QString translationNote() const { return m_translationNote; }
+    QString translationNeeds() const { return m_translationNeeds; }
+    bool translationShown() const { return m_translating || !m_translation.isEmpty() || !m_translationNote.isEmpty(); }
     // Lines as words, trimmed, cut at what a search box takes; empty when no words.
     static QString oneLine(const QString& text);
+    // Joins soft-wrapped OCR lines into readable paragraphs while preserving
+    // sentence-ending breaks, blank-line paragraph gaps, and list items.
+    Q_INVOKABLE static QString mergeLines(const QString& text);
     Q_INVOKABLE void close() { emit closeRequested(); }
     Q_INVOKABLE void openLink(const QString& url) { emit openLinkRequested(url); }
 
 signals:
     void changed();
     void copyRequested(const QString& text);
+    // The table as text (tabs between cells) and as HTML: both go to the clipboard.
+    void copyTableRequested(const QString& text, const QString& html);
     void searchRequested(const QString& query);
     void webSearchRequested(const QString& query);
+    void translationChanged();
+    void translateRequested(const QString& text, int ticket);
+    void translationSetupRequested();
     void closeRequested();
     void openLinkRequested(const QString& url);
     void setupRequested();
+    // Emitted after the idle OCR reader is unloaded (~30 s) so the host can
+    // return reclaimed pages to Windows.
+    void modelUnloaded();
 
 private:
     static inline QString s_programFolder;
     struct Job {
         int round = 0;
+        QImage image;
+        double scale = 1.0;
+    };
+    struct TextJob {
+        int ticket = 0;
         QImage image;
         double scale = 1.0;
     };
@@ -119,26 +185,53 @@ private:
         double dpr = 1.0;
         bool grayscale = true;
     };
+    struct LineJob {
+        int ticket = 0;
+        QImage image;
+        double dpr = 1.0;
+        std::shared_ptr<const std::atomic<bool>> cancelled;
+    };
+    struct LineCallback {
+        std::function<void(QList<RedactLine>)> done;
+        std::shared_ptr<const std::atomic<bool>> cancelled;
+    };
     void enqueueScan(const QImage& image, const QRect& region, double dpr, bool grayscale, std::function<void(RedactScan)> done);
     void work(const std::stop_token& stop);
-    void done(int round, const QString& text, const QString& error);
+    void done(int round, const QString& text, const OcrTable& table, const QString& error);
+    void textDone(int ticket, const QString& text, const QString& error);
+    void clearTranslation();
     void scanDone(int ticket, RedactScan scan);
+    void lineScanDone(int ticket, QList<RedactLine> lines);
 
     bool m_busy = false;
     QString m_text;
     QString m_message;
     QString m_title;
     QString m_link;
+    QString m_table;
+    QString m_tableHtml;
     int m_round = 0;
     QImage m_pendingImage;
     double m_pendingDpr = 1;
+    bool m_thenTranslate = false;
+    bool m_translating = false;
+    int m_translateTicket = 0;
+    QString m_translation;
+    QString m_translationNote;
+    QString m_translationNeeds;
 
     std::mutex m_mutex;
     std::condition_variable_any m_wake;
     std::optional<Job> m_job;
+    std::optional<TextJob> m_textJob;
     std::optional<ScanJob> m_scan;
+    std::deque<LineJob> m_lineQueue;
+    int m_textTicket = 0;
+    std::function<void(QString, QString)> m_textDone;
     int m_scanTicket = 0; // the GUI thread's: the scan whose result is wanted
     std::function<void(RedactScan)> m_scanDone;
+    int m_lineTicket = 0;
+    std::unordered_map<int, LineCallback> m_lineDone;
     std::jthread m_thread; // last: started once the rest is there
 };
 

@@ -16,12 +16,15 @@
   <img src="https://img.shields.io/badge/x64-64--bit-blue" alt="x64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
   <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX%20DO-%E7%A4%BE%E5%8C%BA%20Community-1f1f1f" alt="LINUX DO 社区"></a>
+  <a href="https://deepwiki.com/LingCore/WinShun"><img src="https://devin.ai/assets/askdeepwiki.png" alt="Ask DeepWiki" height="20"></a>
 </p>
 
 <a id="screenshots"></a>
 
 <p align="center">
-  <a href="https://github.com/LingCore/WinShun/releases/latest"><b>⬇️ 下载 Download</b></a> ·
+  <a href="https://lcstp.com/projects/winshun#downloads"><b>⬇️ 国内下载</b></a> ·
+  <a href="https://cnb.cool/lcstp/WinShun/-/releases"><b>CNB 镜像</b></a> ·
+  <a href="https://github.com/LingCore/WinShun/releases/latest"><b>GitHub 下载 Download</b></a> ·
   <a href="docs/使用说明.md">📖 使用说明</a> ·
   <a href="docs/截图.md">🖼️ 截图 Screenshots</a> ·
   <a href="https://github.com/LingCore/WinShun-plugins">🧩 插件库 Plugins</a> ·
@@ -48,28 +51,28 @@
 
 ### 三步上手
 
-1. 到 [Releases 页面](https://github.com/LingCore/WinShun/releases/latest) 下载 `WinShun-版本号-x64-setup.exe`，双击安装。Windows 提示“已保护你的电脑”时，点 **更多信息 → 仍要运行**（还没有代码签名证书）。
+1. 到[官网下载页](https://lcstp.com/projects/winshun#downloads)（国内加速线路）、[CNB 镜像](https://cnb.cool/lcstp/WinShun/-/releases)（腾讯云，国内快）或 [GitHub Releases](https://github.com/LingCore/WinShun/releases/latest) 下载 `WinShun-版本号-x64-setup.exe`，双击安装。Windows 提示“已保护你的电脑”时，点 **更多信息 → 仍要运行**（还没有代码签名证书）。
 2. 第一次启动有两页简单设置：内容索引、剪贴板历史、截图要不要开，用哪个键打开 Win顺。选好点 **开始使用**；不想选就点 **稍后设置**，以后在设置里随时改。
 3. 连按两下 `Ctrl`，打字，按 `Enter` 打开。再按两下 `Ctrl` 或按 `Esc` 关掉。
 
-不想安装，或者用 Scoop 管理软件？见下面的[下载安装](#下载安装)。
+不想安装，或者用 Scoop、WinGet 管理软件？见下面的[下载安装](#下载安装)。
 
 ### 能做什么
 
 | | 功能 | 一句话说明 |
 |:-:|---|---|
 | 🔍 | [搜文件](docs/使用说明.md#搜文件) | 按名字、拼音、首字母找；本机磁盘、U 盘、NAS 和共享文件夹、WSL 都能搜 |
-| 📄 | [搜文件里的字](docs/使用说明.md#搜文件里的文字) | Word、Excel、PPT、PDF、WPS 和文本、代码，结果显示命中的那一行 |
-| 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开：按类型、时间、大小、位置筛选，按列排序，大图浏览 |
-| 👀 | [预览](docs/使用说明.md#预览文件) | `Alt+P` 看一眼图片、文档、PDF，不用打开 |
-| 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到 |
-| 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找与悬停预览 |
+| 📄 | [搜文件里的字](docs/使用说明.md#搜文件里的文字) | Word、Excel、PPT、PDF、WPS 和文本、代码，结果显示命中的那一行；可以用正则表达式，也能直接写 `*.docx`、`ext:py` 指定只读哪类文件 |
+| 🗂️ | [搜索面板](docs/使用说明.md#搜索面板筛选和排序) | `Ctrl+E` 展开：按类型、时间、大小、位置、名称筛选，常用条件可存成一点就用的快捷筛选，按列排序，大图浏览 |
+| 👀 | [预览](docs/使用说明.md#预览文件) | `Alt+P` 看图片、文档、PDF，展开搜索面板时在面板内并排预览 |
+| 🚀 | [应用和系统设置](docs/使用说明.md#打开应用和系统设置) | 开始菜单里的应用和约 1200 个设置页，`vsc`、`网卡` 都能找到；解压就用的便携软件也能加进来，应用可以起别名；可以加一个把应用排成图标网格的“应用”标签，还能切换已打开的窗口 |
+| 📋 | [剪贴板历史](docs/使用说明.md#剪贴板历史) ¹ | 代替 `Win+V`，保存文字、图片和文件，支持分组查找、悬停预览、单条快捷键与自定义面板快捷键 |
 | 📂 | [“打开”“另存为”对话框](docs/使用说明.md#打开另存为对话框) ² | 对话框旁多一个搜索框；`Ctrl+G` 转到文件管理器正开着的文件夹 |
-| 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹；在文件列表里直接打字就搜 |
-| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；还能自定义命令 |
-| 🔎 | [任务栏搜索框](docs/使用说明.md#任务栏搜索框) ² | 在 Windows 11 任务栏上放一个 Win顺 的搜索框 |
+| 🖱️ | [在资源管理器里](docs/使用说明.md#在资源管理器里) ² | 双击空白处弹出常用文件夹，可一层层走进子文件夹；在文件列表里直接打字就搜 |
+| ⭐ | [收藏夹](docs/使用说明.md#收藏夹) | 给常用的文件、文件夹、应用起个关键词，一打就开；点列头按名称、日期、类型、大小排好；还能自定义命令（也可放进文件的右键菜单）、收藏快捷键和插件的功能 |
+| 🔎 | [任务栏搜索框](docs/使用说明.md#任务栏搜索框) ² | 在 Windows 10 / 11 任务栏上放一个 Win顺 的搜索框 |
 | 🤖 | [AI 助手和命令行](docs/使用说明.md#给-ai-助手用mcp) ² | 让 Claude、Cursor 等 AI 搜你的文件（默认只读）；终端里用 `ws` 命令搜 |
-| 🎨 | [外观和备份](docs/使用说明.md#外观设置和备份) | 四种界面风格（含液态玻璃），自选字体与界面大小；设置自动备份，换电脑一键迁移 |
+| 🎨 | [外观和备份](docs/使用说明.md#外观设置和备份) | 四种界面风格（含液态玻璃），自选字体与界面大小；设置自动备份，换电脑一键迁移，也可以用云备份插件传到 WebDAV 或 GitHub 私有仓库 |
 
 ¹ 在第一次启动的引导里选，或以后在设置里打开。　² 默认关着，用的话在设置里打开。
 
@@ -81,20 +84,30 @@
 
 | 插件 | 怎么用 | 从哪来 |
 |---|---|---|
-| 小工具 | `= 1+2*3` 计算，`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
+| 小工具 | `= 1+2*3` 计算（只打 `=` 列出算过的账），`12 inch to cm` 换算，`#ff8800` 颜色，还有时间戳、UUID、Base64、哈希 | 随包 |
 | 结束进程 | `kill 进程名` | 随包 |
-| [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时` | 随包，默认关 |
-| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、长截图、贴图、录屏和 GIF、演示白板 | 插件库 |
+| [系统开关](docs/使用说明.md#系统开关) | 深色模式、蓝牙、WLAN、音量等一键切换：`关蓝牙`、`静音`、`音量 30`、`保持唤醒 1小时`；还有 `关机`、`重启`、`锁屏`（关机、重启要先确认，可单独关掉） | 随包，默认关 |
+| [截图与录屏](docs/使用说明.md#截图) | 截图、标注、打码、聚光灯、长截图、贴图（可分组）、截图翻译、录屏和 GIF、演示白板 | 随安装包附带，插件库更新 |
 | [图片文字搜索](docs/使用说明.md#图片文字搜索) | 搜图片和扫描件里的字，或 `ocr 关键词` | 插件库 |
-| 按意思找 | `? 去年报销的规定` | 插件库 |
-| 翻译 | `tr 句子` 翻译，`dict 单词` 查词典 | 插件库 |
+| [按意思找](docs/使用说明.md#ai-与模型) | `? 去年报销的规定`，不记得原词也能按意思找到文档 | 插件库 |
+| [翻译](docs/使用说明.md#ai-与模型) | `tr 句子` 翻译，`dict 单词` 查词典；默认用智谱 GLM 的免费模型，注册拿个免费密钥就能用，装了本地模型的不填密钥也能离线翻译；截图翻译也用它 | 插件库 |
+| [本地模型](docs/使用说明.md#ai-与模型) | 在这台电脑上跑 AI 模型，内容不出本机：翻译、AI 词典、按意思找选它就能离线用，也能在浏览器里和它对话、给别的软件当接口；`llm` 看状态 | 插件库 |
 | [网页搜索](docs/使用说明.md#网页搜索) | `baidu 天气`、`zhihu 显卡` | 插件库 |
-| 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签 | 插件库 |
+| 浏览器书签 | `bm 关键词`，搜 Chrome、Edge 的书签，拼音也行；打开开关后 `bh 关键词` 搜浏览历史 | 插件库 |
 | 局域网传输 | `传`，和开着 [LocalSend](https://localsend.org) 的手机、电脑互传文件 | 插件库 |
+| [剪贴板同步](src/sync-plugin/package/README.md) | 在自己的几台 Windows 电脑和 Mac（[Mac顺](https://github.com/LingCore/MacShun)）之间同步剪贴板：这边复制，那边直接粘贴文字、图片、文件；端到端加密，不用账号；`同步` 看设备、加新设备 | 插件库 |
 | 休息提醒 | 定时提醒休息，`休息` 看还有多久 | 插件库 |
-| 资源管理器标签页 | 新开的资源管理器窗口并成标签页（Windows 11 22H2 起） | 插件库 |
+| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译；画圈、屏幕角落、屏幕边、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
+| 缩写展开 | 在任何地方打 `cmd` 再按空格就换成 `command`，缩写和内容自己设，紧接着按退格撤回；`缩写` 列出、暂停 | 插件库 |
+| 资源管理器标签页 | 新开的资源管理器窗口并成标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
+| 窗口置顶 | `Win+Ctrl+T` 让当前窗口一直显示在其他窗口上面，再按一次取消；打 `置顶` 从打开的窗口里挑一个 | 插件库 |
+| [压缩包搜索](src/archive-plugin/package/README.md) | 按文件名找 zip、7z、rar、tar.gz 等压缩包里的文件：直接搜，或打 `zip 名字` 只看压缩包里的；后台只读文件列表，不解压 | 插件库 |
+| [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
+| 开发工具 | `json` 格式化、压缩、转义剪贴板里的 JSON，`Enter` 打开树形窗口查看、搜索键名和值；直接粘贴 JSON 也认 | 插件库 |
 
-想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，见 [插件文档](docs/plugins.md)。
+想自己写插件：零代码的 `plugin.json`、任意语言的脚本都行，附 Python / PowerShell / C++ SDK，并支持零依赖的主程序原生界面（`hostUi`），见 [插件文档](docs/plugins.md)。
+
+交给 AI 助手：`npx skills add LingCore/WinShun` 给 Claude Code、Codex、Cursor 这类助手装上 Win顺 的 Skill，一共三个：`winshun`（用 `ws` 命令搜文件、装插件）、`winshun-plugin-dev`（写插件）、`winshun-dev`（改 Win顺 本身）。装插件也可以让它来：`ws plugin search 翻译`、`ws plugin install winshun.translate`，要你点头的地方（插件要的权限等）Win顺 会弹窗问你，见 [命令行 ws](docs/使用说明.md#命令行-ws)。
 
 ### 常用按键
 
@@ -105,7 +118,7 @@
 | `Ctrl+Enter` | 打开所在文件夹 |
 | `Ctrl+Shift+Enter` | 以管理员身份运行 |
 | `Ctrl+1`～`Ctrl+9` | 打开第几项 |
-| `Tab` | 切换范围：全部 / 文件 / 内容 |
+| `Tab` | 切换范围：全部 / 文件 / 内容（打开了“应用”标签时还有应用） |
 | `Ctrl+E` | 展开成搜索面板 |
 | `Alt+P` | 预览 |
 | `Ctrl+S` | 排序：最匹配 / 最新 / 最早 |
@@ -133,7 +146,7 @@
 
 ### 下载安装
 
-到 [Releases 页面](https://github.com/LingCore/WinShun/releases/latest) 下载。系统要求：Windows 10 或 11，64 位。
+到[官网下载页](https://lcstp.com/projects/winshun#downloads)（走国内加速线路）、[CNB 镜像](https://cnb.cool/lcstp/WinShun/-/releases)（腾讯云，国内快）或 [GitHub Releases](https://github.com/LingCore/WinShun/releases/latest)（三处是同一份文件）下载。系统要求：Windows 10 或 11，64 位。
 
 | 下载哪个 | 适合谁 |
 |---|---|
@@ -141,11 +154,12 @@
 | **便携版** `WinShun-版本号-x64-portable.zip` | 不想安装。解压后运行 `WinShun.exe`，设置和索引都在旁边的 `data` 文件夹，可以整个带走 |
 | **离线安装版** `WinShun-版本号-x64-offline-setup.exe` | 没网的电脑。自带增强文字识别组件 |
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`，再 `scoop install winshun` |
+| **WinGet** | `winget install LingCore.WinShun` |
 
 **更新**：有新版本时托盘会提醒，点“下载并安装”，Win顺 自己下载、核对 SHA-256 后装好并重新打开，设置和索引都保留。卸载在 Windows 的“设置 → 应用”里。
 
 <details>
-<summary><b>安装细节</b>：便携版、Scoop、增强文字识别、AI 工具连着时升级</summary>
+<summary><b>安装细节</b>：便携版、Scoop、WinGet、增强文字识别、AI 工具连着时升级</summary>
 
 AI 工具（Claude Code、Cursor 等）正连着 Win顺 时，安装程序会先问一声：现在装，它会断开，装好后在它里面重新连接 Win顺 或重启它；也可以等它用完再装。
 
@@ -160,7 +174,15 @@ scoop install winshun
 
 装的就是上面的便携版（设置和索引存在 Scoop 的 `persist\winshun\data` 里），开始菜单里有 “WinShun”，终端里直接能用 `ws`。更新：Win顺 弹出更新提醒时点“用 Scoop 更新”（会打开一个窗口运行 `scoop update`，完成后自动重新打开），或自己运行 `scoop update winshun`。卸载用 `scoop uninstall winshun`，会先取消开机自启、右键菜单等 Win顺 登记的项目，设置和索引保留；加 `-p` 才连同数据一起删除。Scoop 不会装索引服务，需要索引整个磁盘时到 **设置 › 搜索范围 › 磁盘 › 索引方式** 里开启。
 
-标准安装版和便携版按需安装增强文字识别：到 **设置 › 剪贴板 › 记录 › 增强文字识别** 下载约 12 MB 的组件，也可以选择本地组件包。安装后剪贴板和截图共用，离线识别，不需要重启。旧版已有的识别文件继续使用。无网络的电脑可选 `WinShun-版本号-x64-offline-setup.exe`，自带完整识别组件；或把 Release 中的 `WinShun-ocr-*.zip` 拷过去从本地安装。截图识别尚未安装时会保留原图，安装后继续识别。 程序更新、插件库和增强识别的 GitHub 文件默认优先通过两个加速镜像下载，连接失败或文件校验不符会自动换源，最后尝试官方原站。
+用 [WinGet](https://learn.microsoft.com/windows/package-manager/) 的话一条命令：
+
+```powershell
+winget install LingCore.WinShun
+```
+
+装的是**离线安装版**（自带增强文字识别），按“为所有用户安装”装进 `C:\Program Files\WinShun`，带索引服务，Windows 问一次管理员权限。包在 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs/tree/master/manifests/l/LingCore/WinShun)：新版本发布后才有对应的更新提交，审核合并后才上架，所以常常比 Releases 晚一两天，`winget show LingCore.WinShun` 里的版本就是能装到的版本。更新用 `winget upgrade LingCore.WinShun`；托盘里的“下载并安装”照常能用，装完就是最新版，这时 WinGet 记的版本比实际装的旧，`winget upgrade` 要等包追上才有动作（不会把更新的版本装回去）。卸载用 `winget uninstall LingCore.WinShun`，运行的就是“设置 → 应用”里那个卸载程序。
+
+标准安装版和便携版按需安装增强文字识别：到 **设置 › 剪贴板 › 记录 › 增强文字识别** 下载约 12 MB 的组件，也可以选择本地组件包。安装后剪贴板和截图共用，离线识别，不需要重启。旧版已有的识别文件继续使用。无网络的电脑可选 `WinShun-版本号-x64-offline-setup.exe`，自带完整识别组件；或把 Release 中的 `WinShun-ocr-*.zip` 拷过去从本地安装。截图识别尚未安装时会保留原图，安装后继续识别。公式识别的模型（约 115 MB）也按需下载：在 **设置 › 剪贴板 › 记录 › 公式识别模型** 或第一次按 `Shift+F` 打开的窗口里下载，同样离线识别。 程序更新、插件库和增强识别的 GitHub 文件默认优先通过两个加速镜像下载，连接失败或文件校验不符会自动换源，最后尝试官方原站。
 
 </details>
 
@@ -169,27 +191,51 @@ scoop install winshun
 
 - **平时不用**：Win顺 以普通权限运行。安装版带一个很小的“Win顺 索引服务”，由它读 NTFS 主文件表（MFT）和 USN 变更日志，所以照样几秒建好索引、实时跟上改动。安装时要管理员同意一次，之后登录和打开都不弹 UAC。
 - **能看到哪些文件**：和 Everything 一样，索引里有整块盘的文件名，包括这台电脑上其他用户的；没有权限的文件照样打不开。
-- **便携版**：默认一个个文件夹走一遍来建索引，第一次慢一些，之后实时跟上改动。在设置 → 索引方式里可以装上索引服务，或以管理员身份重新启动。便携版装索引服务时，会把服务程序复制一份放进 `%ProgramFiles%\WinShun Service`，只有管理员能改，普通程序没法把它换掉；以前装过的，设置里会提醒并有“修复”按钮。
+- **便携版**：默认一个个文件夹走一遍来建索引，第一次慢一些，之后实时跟上改动。在设置 → 搜索范围 → 磁盘 → 索引方式里可以装上索引服务，或以管理员身份重新启动。便携版装索引服务时，会把服务程序复制一份放进 `%ProgramFiles%\WinShun Service`，只有管理员能改，普通程序没法把它换掉；以前装过的，设置里会提醒并有“修复”按钮。
 - **没有管理员权限（“只为我安装”）**：安装时选“只为我安装”，不装索引服务，也不用管理员同意。这时 Win顺 只索引你选的文件夹（设置 › 搜索范围 › 文件夹 里改，默认是桌面、文档、下载、图片这些常用位置），可以从资源管理器把文件夹直接拖进去；改动实时跟上，每天再整个核对一遍（也可以改成每小时、每 4 小时或只在启动时）。输入的文件夹不在索引范围里时，搜索框会提示，点“这次也搜它”只搜这一次，点“加入索引”就长期收录。内容搜索照样能用，只是慢一些。
-- **管理员直读**：管理员账户可以在设置 → 索引方式里选“管理员直读”，像旧版一样整个程序以管理员身份运行、直接读盘。
-- **以管理员身份运行的程序**：Windows 不让普通权限的程序往它们里面打字。往这样的窗口里粘贴时，Win顺 只复制，提示你按 `Ctrl+V`；它们的“打开”“另存为”对话框旁也有搜索框：装了索引服务的安装版能像别的对话框一样直接转到选中的文件夹，`Ctrl+G` 也管用；便携版和“只为我安装”的版本只能复制选中的路径，要你自己粘贴到路径框里。
-- **它们在最前面时双击 Ctrl 没反应**：Windows 也不把发给它们的按键交给普通权限的程序，所以没装索引服务时，这种窗口在最前面，双击 Ctrl（Alt、Shift）没反应；带 Ctrl、Alt、Shift 或 Win 的组合键（比如 `Alt+Space`）照样能用。装了索引服务就没有这个问题（服务的助手听得到），Win顺 自己以管理员身份运行（管理员直读）时也没有。这种程序第一次在最前面停一会儿时，Win顺 会弹一次通知说明：设了组合键就提醒你改按它；便携版（含 Scoop 装的）能装索引服务时，点通知直接到 设置 › 索引方式，在下面一行装上。每个程序只说一次，最多说 3 个，一次运行只说一次。
-- **打开的东西是普通权限**：从 Win顺 打开的文件和应用都以普通权限运行，只有 `Ctrl+Shift+Enter` 才以管理员身份运行。
+- **管理员直读**：管理员账户可以在设置 → 搜索范围 → 磁盘 → 索引方式里选“管理员直读”，像旧版一样整个程序以管理员身份运行、直接读盘。
+- **以管理员身份运行的程序**：Windows 不让普通权限的程序往它们里面打字。往这样的窗口里粘贴时，装了索引服务的由服务替你按一次粘贴键（设置 › 剪贴板 › “粘贴到以管理员身份运行的程序”，默认开启）；没有索引服务或关掉这一项时，Win顺 只复制，提示你按 `Ctrl+V`。它们的“打开”“另存为”对话框旁也有搜索框：装了索引服务的安装版能像别的对话框一样直接转到选中的文件夹，`Ctrl+G` 也管用；便携版和“只为我安装”的版本只能复制选中的路径，要你自己粘贴到路径框里。
+- **它们在最前面时双击 Ctrl 没反应**：Windows 也不把发给它们的按键交给普通权限的程序，所以没装索引服务时，这种窗口在最前面，双击 Ctrl（Alt、Shift）没反应；带 Ctrl、Alt、Shift 或 Win 的组合键（比如 `Alt+Space`）照样能用。装了索引服务就没有这个问题（服务的助手听得到），Win顺 自己以管理员身份运行（管理员直读）时也没有。这种程序第一次在最前面停一会儿时，Win顺 会弹一次通知说明：设了组合键就提醒你改按它；便携版（含 Scoop 装的）能装索引服务时，点通知直接到 设置 › 搜索范围 › 磁盘 › 索引方式，在下面一行装上。每个程序只说一次，最多说 3 个，一次运行只说一次。
+- **打开的东西是普通权限**：从 Win顺 打开的文件和应用都以普通权限运行，只有 `Ctrl+Shift+Enter` 才以管理员身份运行。常用管理员身份开的程序（比如终端），可以在 **设置 › 结果列表 › 操作习惯** 里打开“记住以管理员身份运行”（默认关闭）：这样运行过一次后，之后按 `Enter` 也以管理员身份运行，这一行会标出“管理员”；右键选“以普通权限运行”改回。
 
 </details>
 
 ### 最近更新
 
-**0.22.0**
+**0.63.0**
 
-- 🕘 **搜索历史与窗口切换** 时钟按钮找回搜索词，`Ctrl+↑` / `Ctrl+↓` 翻阅；匹配的已打开窗口优先显示，Enter 直接切换。
-- ✨ **纯净搜索模式** 空输入只留搜索栏；可合并“全部”和“文件”，直接按类型筛选。
-- 📋 **剪贴板分组与预览** `Ctrl+G` 找分组，鼠标停留在条目上查看文字或图片。
-- ⚙️ **操作自己定** 选择界面字体、双击修饰键后的动作，给完整面板分配快捷键，按需收起筛选侧栏。
-- 🧩 **插件管理** 在应用内阅读说明，查看审核状态，安装及更新未审核原生插件时确认来源；原生插件可声明复用宿主 Qt。
-- 🪶 **内存与兼容性** 搜索面板和部分行操作按需创建，修复预览交接、粘贴失败和 Windows 用户目录重定向。
+- 📸 截图与录屏插件**不用时少占很多内存**：全屏遮罩和字体在第一次截图时才建，识别模型闲置 30 秒就放掉，图片文字搜索、开发工具和鼠标手势也跟着瘦身（#546）；🖱️ 带键的鼠标手势，动作正好带着这些键时**画完马上执行**（#472）。
+- 📂 打开所在位置会把**资源管理器后面的标签页切到前面**（#437）；📋 剪贴板在**独占全屏的游戏**上能正常显示（#452），钉住时**按 Esc 能关**，从悬停预览点开的大图就是鼠标下那一条（#414）。
 
-详见 [0.22.0 发布说明](docs/release-notes/v0.22.0.md)；以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.63.0 发布说明](docs/release-notes/v0.63.0.md)。
+
+**0.62.0**
+
+- ⭐ 收藏夹可以**分组**：搜索框、文件夹菜单和对话框搜索栏都按分组显示，图标可直接拖进分组；🔎 任务栏搜索框的**那排应用可以选“最常打开 / 收藏的应用 / 不显示”**，也能把某个应用拿掉。
+- 📂 新支持 **Arke 文件管理器**：`Ctrl+G`、对话框建议和自动跳转能读到它的当前文件夹，也可设为默认文件管理器（#542）；Windows 10 上资源管理器窗口没被系统报出来时，`Ctrl+G` 和自动跳转**改从地址栏读文件夹**。
+- 📸 截图尺寸**不再挡住要标注的地方**（#540），识别文字窗口 `Ctrl+C` 复制全部并关闭；⌨️ “打开即直达”**不再打断输入法组字**（PR #541）；🌙 修复深色下部分文字和图标看不清、悬停提示开关漏掉图块的问题。
+
+详见 [0.62.0 发布说明](docs/release-notes/v0.62.0.md)。
+
+**0.61.0**
+
+- 📋 剪贴板复制图片后**立刻粘贴不再被抢占**（OLE 延迟渲染改为后台直取，同步插件 1.0.2 同步跟进，#538）；按住快捷键时支持**数字键与鼠标点选并松手粘贴**，在 Win顺 自身输入框也可用（#539）。
+- 🖱️ **键鼠协同**：在启动器、剪贴板和对话框搜索栏中，鼠标后移到某行时，回车、复制、预览、删除等行快捷键直接作用于该行；🔊 搜索结果与剪贴板行新增**屏幕阅读器无障碍名称与朗读播报**。
+- ✨ 右键菜单与浮层改为首帧画好后再显示并预热复用，**消除首次右键闪白**；🔧 修复收藏插件命令后空输入按 `Tab` 误补全的问题（#537）。
+
+详见 [0.61.0 发布说明](docs/release-notes/v0.61.0.md)。
+
+**0.60.0**
+
+- 📄 **exFAT / FAT32 / ReFS 移动盘与遍历模式现均支持建立本机内容索引**并实时更新；📂 对话框搜索栏新增**「收藏」（`Alt+B`）与「最近」（`Alt+R`）快捷视图**，跳转目录即时置顶。
+- 📋 剪贴板支持**自定义面板与条目快捷键**（`Ctrl+T`、`F3` 等均可重设，#530）；⭐ 收藏夹新增**按搜索批量挑应用并支持便携软件**（#533）；📸 截图识别文字卡片支持**钉住、拖动和自动消失时长设置**（#531）。
+- 🔎 **任务栏搜索框支持 Windows 10（1809+）**；🧩 新增**插件零 SDK 原生界面（`hostUi`）**，以及插件启动失败一键重试与错误 5 诊断；🔴 托盘图标新增**更新红点提醒**。
+- 🔗 目录链接**不再占用目标文件夹**且默认跳过已索引磁盘的重复结果（#532）；⚙️ 设置页始终显示**实时索引服务状态与一键修复**，改进 WinToGo 与开机未就绪磁盘恢复；📌 窗口置顶 1.2.1、休息提醒 1.1.6 等官方插件同步更新。
+
+详见 [0.60.0 发布说明](docs/release-notes/v0.60.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+
+
+
 
 ### 常见问题
 
@@ -203,7 +249,7 @@ Win顺 自己建索引，不用装 Everything。文件名、拼音、应用和�
 <details>
 <summary><b>双击 Ctrl 和别的软件冲突？</b></summary>
 
-Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中一边就行，或者让 Win顺 改用双击 Alt 或 Shift、只认左边或右边的键（设置 › 打开 Win顺 › 双击哪个键、用哪一边；输入法用 Shift 切换中英文的，双击 Shift 会切换两次，最后回到原来的状态）。也可以在 Win顺 里改用别的组合键。游戏全屏、藏起鼠标时，Win顺 默认不响应双击 Ctrl。
+Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中一边就行，或者让 Win顺 改用双击 Alt 或 Shift、只认左边或右边的键（设置 › 快捷键 › 打开 Win顺 › 双击哪个键、用哪一边；输入法用 Shift 切换中英文的，双击 Shift 会切换两次，最后回到原来的状态）。也可以在 Win顺 里改用别的组合键。游戏全屏、藏起鼠标时，Win顺 默认不响应双击 Ctrl。
 
 </details>
 
@@ -217,15 +263,15 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 <details>
 <summary><b>占多少内存？索引能不放 C 盘吗？</b></summary>
 
-- **内存**：用着的时候主要是文件索引，每 100 万个文件约 30 MB；三百万个文件的电脑上，搜索时整个程序约 150～230 MB。关掉搜索框约 20 秒后，Win顺 把用不着的内存还给系统，任务管理器里降到几 MB。想看内存花在哪，打开 **设置 › 运行状况**。
-- **索引位置**：在 **设置 › 高级 › 索引位置** 里，可以移到其他内置硬盘。
+- **内存**：用着的时候主要是文件索引，每 100 万个文件约 30 MB；三百万个文件的电脑上，搜索时整个程序约 150～230 MB。关掉搜索框约 20 秒后，Win顺 把用不着的内存还给系统，任务管理器里降到几 MB；系统内存已用到 70% 以上时，下次呼出和搜索要用的那部分先留着（还回去马上被别的程序占走，下次搜索要从硬盘一点点读回来，会卡几秒），其余照常归还。想看内存花在哪，打开 **设置 › 运行状况**。
+- **索引位置**：在 **设置 › 常规 › 索引位置** 里，可以移到其他内置硬盘。
 
 </details>
 
 <details>
 <summary><b>索引很慢，或者出了问题？</b></summary>
 
-到 **设置 › 高级 › 诊断日志** 点“导出诊断日志”，把打开的文件夹里的 `WinShun-diagnostics.zip` 发到 GitHub Issues 或论坛。诊断包记的是版本、系统、磁盘、索引进度和错误，以及界面显示、字体和剪贴板按键转发的状态、已装插件的版本和插件日志末尾（字显示不对时先导出再重启），不含设置、剪贴板内容、搜索历史和文档正文。
+到 **设置 › 常规 › 诊断日志** 点“导出诊断日志”，把打开的文件夹里的 `WinShun-diagnostics.zip` 发到 GitHub Issues 或论坛。诊断包记的是版本、系统、磁盘、索引进度和错误、闪退时停在程序的哪个位置，以及界面显示、字体和剪贴板按键转发的状态、已装插件的版本和插件日志末尾（字显示不对时先导出再重启），不含设置、剪贴板内容、搜索历史和文档正文。
 
 </details>
 
@@ -235,9 +281,11 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 完全免费，MIT 开源。不会上传你的文件和索引，索引和历史只存在本机（`%LOCALAPPDATA%\WinShun`）。只在这些时候联网：
 
 - **检查新版本**：连接 lcstp.com，只发送系统版本和安装方式，不带个人信息（可以关）。
+- **匿名统计**：每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数。只发送电脑标识的单向哈希（不能还原，也对不上作者的其他软件）、版本号和 Windows 版本（设置 › 常规 › 发送匿名统计，可以关）。打开“拾穗计划”页时从 lcstp.com 取各个作品的用户数。
 - **下载更新**：你点“下载并安装”后，经第三方镜像或 GitHub 下载安装包，并用 SHA-256 校验。
 - **网站图标**：第一次显示某个网页搜索或书签时，取一次那个网站的图标。
-- **插件库**：打开设置里的“插件库”页、点“刷新”或安装插件时，取列表和插件；开着“自动更新”时每天检查一次已装插件有没有新版（可以关）。从旧版升级时，以前开着、现在不再随 Win顺 自带的插件（截图与录屏、翻译等）也从插件库取一次。
+- **插件库**：打开设置里的“插件库”页、点“刷新”或安装插件时，取列表和插件；开着“自动更新插件”时每天、Win顺 升级后和更新 Win顺 时检查已装插件有没有新版（可以关）。从旧版升级时，以前开着、现在不再随 Win顺 自带的插件（截图与录屏、翻译等）也从插件库取一次。
+- **识别模型**：你选择下载时（图片文字识别的增强模型、公式识别模型），从 GitHub、ModelScope 或 Hugging Face（先走国内镜像）下载，并用 SHA-256 校验；图片只在本机识别，不上传。
 - **搜索建议**：在网站关键词后打字时，把这些字发给那个网站取搜索建议（不打关键词时一个字也不发，可以关）。
 - **你自己选的服务**：“按意思找”插件选了云服务时，把文档的文字发给你选的服务商；用“翻译”插件时，把要翻译的句子发给你填的翻译服务。
 
@@ -258,6 +306,8 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 
 需要 Visual Studio 2022（“使用 C++ 的桌面开发”）、Qt 6.8 或更新版本（推荐 6.12，MSVC 2022 64 位套件）、CMake 3.25+ 和 Ninja。
 
+只想编译、不需要完整历史时，用 `git clone --filter=blob:none https://github.com/LingCore/WinShun.git`，历史里的截图等旧文件用到时才下载，克隆小很多。
+
 ```powershell
 ./scripts/build.ps1                                # 编译（不跑测试）
 ./scripts/build.ps1 -Tests 'tst_capture'           # 编译 + 只跑指定的单元测试
@@ -267,6 +317,8 @@ Listary、PowerToys 的“查找鼠标”默认也用双击 Ctrl，关掉其中�
 ```
 
 也可以用 Qt Creator 或 VS Code（CMake Tools）打开，预设见 `CMakePresets.json`。源码结构和设计见 [docs/architecture.md](docs/architecture.md)，踩过的坑见 [docs/pitfalls.md](docs/pitfalls.md)。
+
+用 AI 助手改代码：在克隆下来的仓库里运行 `npx skills add LingCore/WinShun --skill winshun-dev`，它会先读到怎么编译、只跑哪些测试、界面规范和常见的坑（就是 [skills/winshun-dev](skills/winshun-dev/SKILL.md) 这份说明）。
 
 </details>
 
@@ -286,28 +338,28 @@ WinShun (Win顺, "Windows made smooth"): press `Ctrl` twice and a search box pop
 
 ### Get started
 
-1. Download `WinShun-<version>-x64-setup.exe` from the [Releases page](https://github.com/LingCore/WinShun/releases/latest) and run it. If Windows says “Windows protected your PC”, click **More info → Run anyway**: the app is not code-signed yet.
+1. Download `WinShun-<version>-x64-setup.exe` from the [Releases page](https://github.com/LingCore/WinShun/releases/latest) (or, faster from mainland China, the [official site](https://lcstp.com/projects/winshun#downloads) or the [CNB mirror](https://cnb.cool/lcstp/WinShun/-/releases)) and run it. If Windows says “Windows protected your PC”, click **More info → Run anyway**: the app is not code-signed yet.
 2. The first start shows two short setup pages: the content index, clipboard history, screenshots, and the key that opens WinShun. Choose **Get started**, or **Set up later** and change anything in the settings whenever you like.
 3. Press `Ctrl` twice, type, press `Enter`. `Ctrl` twice again or `Esc` closes it.
 
-No installer, or Scoop? See [Download and install](#download-and-install).
+No installer, or Scoop and WinGet? See [Download and install](#download-and-install).
 
 ### What it does
 
 | | Feature | In one line |
 |:-:|---|---|
 | 🔍 | [File search](docs/features.en.md#file-search) | By name, pinyin or initials; local drives, USB drives, NAS and network shares, WSL |
-| 📄 | [Text inside files](docs/features.en.md#full-text-search) | Word, Excel, PowerPoint, PDF, WPS, text and code, showing the matching line |
-| 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it: filter by kind, date, size and folder, sort by column, large icons |
-| 👀 | [Preview](docs/features.en.md#file-search) | `Alt+P` shows a picture, document or PDF without opening it |
-| 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages |
-| 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search and hover previews |
+| 📄 | [Text inside files](docs/features.en.md#full-text-search) | Word, Excel, PowerPoint, PDF, WPS, text and code, showing the matching line; regular expressions too, and `*.docx` or `ext:py` typed among the words picks which files to read |
+| 🗂️ | [Search panel](docs/features.en.md#file-search) | `Ctrl+E` expands it: filter by kind, date, size, folder and name, save your own quick filters, sort by column, large icons |
+| 👀 | [Preview](docs/features.en.md#file-search) | `Alt+P` shows pictures, documents and PDFs alongside results in the expanded panel |
+| 🚀 | [Apps and settings](docs/features.en.md#apps-and-settings) | Start menu apps and about 1,200 Windows settings pages; portable programs you only unzipped too, and apps under names of your own; an optional Apps tab shows the apps as a grid of icons and switches to open windows |
+| 📋 | [Clipboard history](docs/features.en.md#clipboard-history) ¹ | Replaces `Win+V` with text, pictures and files, group search, hover previews, per-entry shortcuts and customizable panel shortcuts |
 | 📂 | [Open / Save dialogs](docs/features.en.md#open-and-save-dialogs) ² | A search bar beside the dialog; `Ctrl+G` jumps to the folder open in your file manager |
-| 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders; type in a file list to search |
-| ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; your own commands too |
-| 🔎 | [Taskbar search box](docs/features.en.md#taskbar-search-box) ² | A WinShun search box on the Windows 11 taskbar |
+| 🖱️ | [In File Explorer](docs/features.en.md#in-file-explorer) ² | Double-click empty space for your folders and the folders inside them; type in a file list to search |
+| ⭐ | [Favorites](docs/features.en.md#favorites) | Give files, folders and apps a keyword to open them; sort them by name, date, type or size with a click; your own commands too, also in the right-click menu of files, key combinations pressed by a keyword, and plugins' functions |
+| 🔎 | [Taskbar search box](docs/features.en.md#taskbar-search-box) ² | A WinShun search box on the Windows 10 / 11 taskbar |
 | 🤖 | [AI assistants and the command line](docs/features.en.md#ai-assistants-mcp) ² | Let Claude, Cursor and others search your files (read-only by default); `ws` searches from a terminal |
-| 🎨 | [Looks and backup](docs/features.en.md#looks-and-settings) | Three interface styles, your font and interface size; settings backups and migration |
+| 🎨 | [Looks and backup](docs/features.en.md#looks-and-settings) | Four interface styles (including Liquid Glass), your font and interface size; settings backups and migration, to WebDAV or a private GitHub repository with the Cloud Backup plugin |
 
 ¹ Chosen during the first-start setup, or turned on later in the settings.　² Off by default; turn it on in the settings.
 
@@ -319,20 +371,30 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 
 | Plugin | How | Where from |
 |---|---|---|
-| Tools | `= 1+2*3` calculator, `12 inch to cm`, `#ff8800` colors, timestamps, UUID, Base64, hashes | Bundled |
+| Tools | `= 1+2*3` calculator (`=` alone lists past sums), `12 inch to cm`, `#ff8800` colors, timestamps, UUID, Base64, hashes | Bundled |
 | Kill | `kill process` | Bundled |
-| System switches | Dark mode, Bluetooth, WLAN, volume and more in one step: `bluetooth off`, `mute`, `volume 30`, `awake 1h` | Bundled, off by default |
-| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, scrolling screenshots, pins, MP4 and GIF recording, presenter and whiteboard | Plugin library |
+| System switches | Dark mode, Bluetooth, WLAN, volume and more in one step: `bluetooth off`, `mute`, `volume 30`, `awake 1h`; also `shutdown`, `restart` and `lock` (shut down and restart ask first; can be turned off alone) | Bundled, off by default |
+| [Screenshot and recording](docs/features.en.md#screenshots-and-recording) | Capture, mark up, redact, spotlight, scrolling screenshots, pins (in groups), translating a capture in place, MP4 and GIF recording, presenter and whiteboard | Comes with the setup; updated from the plugin library |
 | Image text search | Search the words in pictures and scans, or `ocr words` | Plugin library |
 | Search by meaning | `? last year's expense rules` | Plugin library |
-| Translate | `tr sentence` to translate, `dict word` for a dictionary | Plugin library |
+| Translate | `tr sentence` to translate, `dict word` for a dictionary; Zhipu GLM's free model by default, a free sign-up key away; screenshot translation uses it too | Plugin library |
+| Local models | Runs an AI model on this PC: Translate and Search by meaning work offline with it and nothing leaves the computer; `llm` shows its state | Plugin library |
 | Web search | `baidu 天气`, `zhihu 显卡` | Plugin library |
-| Browser bookmarks | `bm words` searches Chrome and Edge bookmarks | Plugin library |
+| Browser bookmarks | `bm words` searches Chrome and Edge bookmarks, pinyin too; once turned on, `bh words` searches the browsing history | Plugin library |
 | LAN transfer | `ls ` to send files to and from phones and PCs running [LocalSend](https://localsend.org) | Plugin library |
+| [Clipboard sync](src/sync-plugin/package/README.md) | Copy on one of your Windows PCs or Macs ([Mac顺](https://github.com/LingCore/MacShun)), paste on another: text, pictures, files; end to end encrypted, no account; `sync` lists the devices and lets a new one in | Plugin library |
 | Break reminder | Reminds you to take breaks; `break` shows the time left | Plugin library |
-| Explorer tabs | New File Explorer windows open as tabs (Windows 11 22H2 or newer) | Plugin library |
+| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate; circles, screen corners and edges, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
+| Text expander | Type `cmd` and a space anywhere and it becomes `command`, with abbreviations of your own; Backspace right after takes it back; `expander` lists and pauses them | Plugin library |
+| Explorer tabs | New File Explorer windows open as tabs, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
+| Always on top | `Win+Ctrl+T` keeps the window in front above the others and takes it off again; `top` lists the open windows to pick one | Plugin library |
+| [Archive search](src/archive-plugin/package/README.md) | Finds files by name inside zip, 7z, rar, tar.gz and other archives: just search, or type `zip name` for archives only; only the lists of files are read, nothing is unpacked | Plugin library |
+| [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
+| Developer tools | `json` formats, minifies or escapes the JSON on the clipboard, `Enter` opens a tree to browse and search it; JSON pasted into the box works too | Plugin library |
 
-Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++. See [docs/plugins.en.md](docs/plugins.en.md).
+Write your own: a zero-code `plugin.json` or scripts in any language, with SDKs for Python, PowerShell and C++ plus zero-SDK host-rendered native UI (`hostUi`). See [docs/plugins.en.md](docs/plugins.en.md).
+
+Hand it to an AI assistant: `npx skills add LingCore/WinShun` installs WinShun's skills for Claude Code, Codex, Cursor and the like. There are three: `winshun` (search files and install plugins with the `ws` command), `winshun-plugin-dev` (write a plugin) and `winshun-dev` (work on WinShun itself). It can install plugins too: `ws plugin search translate`, `ws plugin install winshun.translate`; where your yes is needed (the permissions a plugin asks for), WinShun asks you in its own window.
 
 ### Keys
 
@@ -371,7 +433,7 @@ Regex, kinds and more: [Query syntax](docs/features.en.md#file-search).
 
 ### Download and install
 
-Get it from the [Releases page](https://github.com/LingCore/WinShun/releases/latest). Requires Windows 10 or 11, 64-bit.
+Get it from the [Releases page](https://github.com/LingCore/WinShun/releases/latest), or, faster from mainland China, from the [official site](https://lcstp.com/projects/winshun#downloads) or the [CNB mirror](https://cnb.cool/lcstp/WinShun/-/releases) (the same files). Requires Windows 10 or 11, 64-bit.
 
 | Download | For |
 |---|---|
@@ -379,11 +441,12 @@ Get it from the [Releases page](https://github.com/LingCore/WinShun/releases/lat
 | **Portable** `WinShun-<version>-x64-portable.zip` | No installer. Unzip and run `WinShun.exe`; settings and index live in the `data` folder beside it, so the whole folder can travel |
 | **Offline setup** `WinShun-<version>-x64-offline-setup.exe` | PCs without internet. Includes enhanced text recognition |
 | **Scoop** | `scoop bucket add winshun https://github.com/LingCore/WinShun`, then `scoop install winshun` |
+| **WinGet** | `winget install LingCore.WinShun` |
 
 **Updates**: WinShun tells you in the tray; “Download and install” downloads it, checks its SHA-256, installs it and starts again, keeping your settings and index. Uninstall from Windows Settings → Apps.
 
 <details>
-<summary><b>Install details</b>: portable copy, Scoop, enhanced text recognition, upgrading while an AI tool is connected</summary>
+<summary><b>Install details</b>: portable copy, Scoop, WinGet, enhanced text recognition, upgrading while an AI tool is connected</summary>
 
 If an AI tool (Claude Code, Cursor …) is connected to WinShun, Setup asks first: install now and reconnect WinShun in that tool (or restart it) afterwards, or install later.
 
@@ -396,9 +459,17 @@ scoop bucket add winshun https://github.com/LingCore/WinShun
 scoop install winshun
 ```
 
-This installs the portable package (settings and index live in Scoop's `persist\winshun\data`), adds “WinShun” to the Start menu and puts `ws` on the PATH. To update, click “Update with Scoop” in WinShun's update reminder (it opens a window that runs `scoop update`, then starts WinShun again) or run `scoop update winshun` yourself. `scoop uninstall winshun` first takes back what WinShun registered (autostart, Explorer menus ...) and keeps your settings and index; add `-p` to delete the data too. Scoop does not install the index service; to index whole disks turn it on in **Settings › Search scope › Disks › Index method**.
+This installs the portable package (settings and index live in Scoop's `persist\winshun\data`), adds “WinShun” to the Start menu and puts `ws` on the PATH. To update, click “Update with Scoop” in WinShun's update reminder (it opens a window that runs `scoop update`, then starts WinShun again) or run `scoop update winshun` yourself. `scoop uninstall winshun` first takes back what WinShun registered (autostart, Explorer menus ...) and keeps your settings and index; add `-p` to delete the data too. Scoop does not install the index service; to index whole disks turn it on in **Settings › Search scope › Drives › Index access**.
 
-Standard and portable packages install enhanced text recognition on demand. Open **Settings › Clipboard › Recording › Enhanced text recognition** to download about 12 MB, or install a local component archive. Clipboard and screenshots share it and work offline after installation, with no restart. Existing recognition files remain usable. For a PC without internet, choose `WinShun-<version>-x64-offline-setup.exe`, or copy the Release’s `WinShun-ocr-*.zip` and install it locally. Screenshot recognition keeps the original image and continues once the component is installed. App updates, the plugin library and enhanced recognition prefer two download mirrors for public GitHub files, then the original source; failed connections and rejected files automatically try the next source.
+With [WinGet](https://learn.microsoft.com/windows/package-manager/), one command does it:
+
+```powershell
+winget install LingCore.WinShun
+```
+
+This installs the **offline setup** (enhanced text recognition included) for all users into `C:\Program Files\WinShun`, index service and all, with one administrator prompt. The package is in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs/tree/master/manifests/l/LingCore/WinShun): a release reaches it only through a new submission that is reviewed before it goes live, so it often trails Releases by a day or two, and the version in `winget show LingCore.WinShun` is the one you get. Update with `winget upgrade LingCore.WinShun`; “Download and install” in the tray still works and takes WinShun to the newest release, after which WinGet's version lags the installed one and `winget upgrade` waits until the package catches up (it never moves you back to an older version). Uninstall with `winget uninstall LingCore.WinShun`, which runs the same setup as Settings → Apps.
+
+Standard and portable packages install enhanced text recognition on demand. Open **Settings › Clipboard › Recording › Enhanced text recognition** to download about 12 MB, or install a local component archive. Clipboard and screenshots share it and work offline after installation, with no restart. Existing recognition files remain usable. For a PC without internet, choose `WinShun-<version>-x64-offline-setup.exe`, or copy the Release’s `WinShun-ocr-*.zip` and install it locally. Screenshot recognition keeps the original image and continues once the component is installed. Formula recognition's model (about 115 MB) is downloaded on demand too, in **Settings › Clipboard › Recording › Formula recognition model** or in the window `Shift+F` opens the first time, and reads offline as well. App updates, the plugin library and enhanced recognition prefer two download mirrors for public GitHub files, then the original source; failed connections and rejected files automatically try the next source.
 
 </details>
 
@@ -407,27 +478,51 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 - **Not needed day to day**: WinShun runs with your normal rights. The installed version comes with a small “WinShun Index Service” that reads the NTFS master file table (MFT) and change journal (USN) for it, so millions of files are still indexed in seconds and changes followed live. An administrator approves the install once; after that there is no UAC prompt at login or when you open it.
 - **Which files you see**: as with Everything, the index holds the file names of whole drives, other users' on this PC included; files you have no rights to still won't open.
-- **Portable version**: by default it walks the folders one by one, so the first index is slower; changes are followed live after that. Settings → Index access can install the index service or restart it as administrator. When a portable copy installs the service, it puts a copy of the service program in `%ProgramFiles%\WinShun Service`, where only administrators can change it, so no ordinary program can swap it; an older registration gets a warning and a Repair button in the settings.
+- **Portable version**: by default it walks the folders one by one, so the first index is slower; changes are followed live after that. Settings → Search scope → Drives → Index access can install the index service or restart it as administrator. When a portable copy installs the service, it puts a copy of the service program in `%ProgramFiles%\WinShun Service`, where only administrators can change it, so no ordinary program can swap it; an older registration gets a warning and a Repair button in the settings.
 - **Without administrator rights (“for me only”)**: pick “for me only” in Setup: no index service, and no administrator needed. WinShun then indexes only the folders you choose (Settings › Search scope › Folders; the desktop, documents, downloads, pictures and the like to begin with), and you can drag folders in from File Explorer. Changes are followed live, and everything is checked again once a day (hourly, every 4 hours or only at start are options). When the folder you type is not indexed, the search box says so: “Search it this time” looks there once, “Add to the index” keeps it. Content search still works, only slower.
-- **Direct as administrator**: on an administrator account, Settings → Index access → “Direct (administrator)” runs the whole app as administrator and reads the drives itself, as earlier versions did.
-- **Programs running as administrator**: Windows doesn't let normal-rights programs type into them. Pasting into such a window only copies, and WinShun tells you to press `Ctrl+V`. The search bar beside their Open / Save dialogs appears too: the installed WinShun with the index service jumps to the chosen folder just as in other dialogs, and `Ctrl+G` works there; a portable copy, or one installed for you only, can only copy the chosen path for you to paste into the path box yourself.
-- **Double Ctrl does nothing while they are in front**: Windows doesn't give the keys typed into them to normal-rights programs either, so without the index service double Ctrl (Alt, Shift) does nothing while such a window is in front; a shortcut with Ctrl, Alt, Shift or Win (`Alt+Space`, say) still works. With the index service installed this doesn't happen (the service's helper hears the keys), nor when WinShun itself runs as administrator (Direct). The first time such a program stays in front for a moment, WinShun says why in one notification: it names your shortcut if you set one, and where a portable copy (Scoop's too) can install the index service, a click opens Settings › Index access, with the install button just below. Each program is mentioned once, three at most, and one per run.
-- **What you open is not elevated**: files and apps you open from WinShun run with your normal rights; only `Ctrl+Shift+Enter` runs one as administrator.
+- **Direct as administrator**: on an administrator account, Settings → Search scope → Drives → Index access → “Direct (administrator)” runs the whole app as administrator and reads the drives itself, as earlier versions did.
+- **Programs running as administrator**: Windows doesn't let normal-rights programs type into them. Pasting into such a window, the index service presses the paste keys for you where it is installed (Settings › Clipboard › "Paste into programs run as administrator", on by default); without the service, or with that turned off, WinShun only copies and tells you to press `Ctrl+V`. The search bar beside their Open / Save dialogs appears too: the installed WinShun with the index service jumps to the chosen folder just as in other dialogs, and `Ctrl+G` works there; a portable copy, or one installed for you only, can only copy the chosen path for you to paste into the path box yourself.
+- **Double Ctrl does nothing while they are in front**: Windows doesn't give the keys typed into them to normal-rights programs either, so without the index service double Ctrl (Alt, Shift) does nothing while such a window is in front; a shortcut with Ctrl, Alt, Shift or Win (`Alt+Space`, say) still works. With the index service installed this doesn't happen (the service's helper hears the keys), nor when WinShun itself runs as administrator (Direct). The first time such a program stays in front for a moment, WinShun says why in one notification: it names your shortcut if you set one, and where a portable copy (Scoop's too) can install the index service, a click opens Settings › Search scope › Drives › Index access, with the install button just below. Each program is mentioned once, three at most, and one per run.
+- **What you open is not elevated**: files and apps you open from WinShun run with your normal rights; only `Ctrl+Shift+Enter` runs one as administrator. For programs you mostly run as administrator (a terminal, say), turn on "Remember “Run as administrator”" in the settings (off by default): once run that way, the program runs as administrator on `Enter` from then on and its row says Admin; right-click it and choose "Run with normal rights" to change it back.
 
 </details>
 
 ### What's new
 
-**0.22.0**
+**0.63.0**
 
-- 🕘 **Query history and window switching** Revisit searches with the clock button or `Ctrl+Up` / `Ctrl+Down`. Matching open windows appear first, ready to activate with Enter.
-- ✨ **Minimal empty search** Keep just the input bar while empty. Optionally merge All and Files and filter by kind directly.
-- 📋 **Clipboard groups and previews** `Ctrl+G` finds a group. Hover over an item to read its text or view its picture.
-- ⚙️ **Your controls** Choose the interface font and double-tap action, assign a direct panel hotkey and collapse the filter sidebar.
-- 🧩 **Plugin management** Read guides inside the app, see review status and confirm installation or updates of unreviewed native packages. Native plugins can opt into the host Qt runtime.
-- 🪶 **Memory and compatibility** The panel and some row actions are created on demand, with fixes for preview handoff, failed pastes and redirected Windows user folders.
+- 📸 The Screenshot and recording plugin **takes far less memory while unused**: its full-screen overlays and fonts are made at the first capture, and its readers are let go after 30 idle seconds; Image text search, Developer tools and Mouse gestures are leaner too (#546); 🖱️ a gesture drawn with keys held **runs at once** when its action has those very keys (#472).
+- 📂 Showing a file in its folder **brings File Explorer's tab to the front** (#437); 📋 the clipboard **works over exclusive full-screen games** (#452), **Esc closes it when pinned**, and a picture opened large from the hover preview stays that entry's (#414).
 
-See the [0.22.0 release notes](docs/release-notes/v0.22.0.md); earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.63.0 release notes](docs/release-notes/v0.63.0.md).
+
+**0.62.0**
+
+- ⭐ **Favorite groups**: the search box, the folder menu and the dialog bar show favorites by group, and a tile can be dragged onto one; 🔎 the taskbar search box's **row of apps can be the most opened, your favorite apps or none**, and a single app can be taken out.
+- 📂 **Arke file manager**: `Ctrl+G`, dialog suggestions and automatic jumps read its current folder, and it can be the default file manager (#542); when Windows 10 does not report an Explorer window, `Ctrl+G` and automatic jumps **read its address bar instead**.
+- 📸 The capture size label **stays out of the selection** (#540), and `Ctrl+C` in the text window copies all and closes; ⌨️ opening with the letters **no longer interrupts an input method** (PR #541); 🌙 dark-on-dark text and icons and tiles that ignored the hover tips switch are fixed.
+
+See the [0.62.0 release notes](docs/release-notes/v0.62.0.md).
+
+**0.61.0**
+
+- 📋 **Instant paste after copying a picture** without clipboard contention (OLE pictures are read on a background thread without holding the clipboard, also in Clipboard sync 1.0.2, #538); **hold-to-paste** now lets you pick entries by number chords or mouse clicks and works in WinShun's own text fields (#539).
+- 🖱️ **Row shortcuts follow the pointer** across launcher, clipboard and dialog bar whenever the mouse moved after the keyboard; 🔊 **screen reader names and announcements** added for launcher and clipboard rows.
+- ✨ Right-click menus and tooltips wait until their first frame is drawn and are prewarmed/retained to **eliminate the blank white first-open flash**; 🔧 fixed unintended `Tab` completion of favorited plugin commands on an empty query (#537).
+
+See the [0.61.0 release notes](docs/release-notes/v0.61.0.md).
+
+**0.60.0**
+
+- 📄 **Local content indexing on exFAT / FAT32 / ReFS drives and walked folders** with live write updates; 📂 **Favorites (`Alt+B`) and Recent (`Alt+R`) quick views** in the dialog search bar with visited folders bubbling to the top.
+- 📋 **Customizable clipboard panel and item shortcuts** (`Ctrl+T`, `F3` and more, #530); ⭐ **searchable app picker and portable app favorites** with polished icon tiles (#533); 📸 **pin, drag and configure auto-hide** on the screenshot OCR result card (#531).
+- 🔎 **Taskbar search box on Windows 10 (1809+)**; 🧩 **zero-SDK host-rendered native plugin UI (`hostUi`)**, plus one-click plugin retry and Error 5 diagnostics; 🔴 **rollout-aware red update badge** on the tray icon.
+- 🔗 Directory links **no longer lock target folders** and skip duplicate indexed-drive aliases by default (#532); ⚙️ Settings always shows **live index service status and one-click recovery**, with improved WinToGo / boot volume recovery; 📌 Always on top 1.2.1, Break reminder 1.1.6 and other official plugins updated.
+
+See the [0.60.0 release notes](docs/release-notes/v0.60.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+
+
+
 
 ### FAQ
 
@@ -441,7 +536,7 @@ WinShun builds its own index, so Everything is not needed. File names, pinyin, a
 <details>
 <summary><b>Ctrl twice clashes with another program?</b></summary>
 
-Listary and PowerToys' Find My Mouse use it too: turn it off on one side, let WinShun use Alt or Shift twice instead, or count only the left or the right key (Settings › Open WinShun › Key to press twice / Which side), or give WinShun another shortcut. (An input method that switches language with Shift switches twice on a double Shift, so it ends where it began.) Full-screen games and games that hide the mouse are ignored by default.
+Listary and PowerToys' Find My Mouse use it too: turn it off on one side, let WinShun use Alt or Shift twice instead, or count only the left or the right key (Settings › Shortcuts › Open WinShun › Key to press twice / Which side), or give WinShun another shortcut. (An input method that switches language with Shift switches twice on a double Shift, so it ends where it began.) Full-screen games and games that hide the mouse are ignored by default.
 
 </details>
 
@@ -455,15 +550,15 @@ With “Direct (administrator)” chosen, WinShun runs as administrator, and Win
 <details>
 <summary><b>How much memory? Can the index leave drive C?</b></summary>
 
-- **Memory**: mostly the file index while in use, about 30 MB per million files; on a PC with three million files the whole app uses about 150–230 MB while searching. About 20 seconds after the search box closes, WinShun gives what it no longer needs back to Windows, and Task Manager shows a few MB. **Settings › Health** shows where it goes.
-- **Index location**: the index can move to another built-in drive under **Settings › Advanced › Index location**.
+- **Memory**: mostly the file index while in use, about 30 MB per million files; on a PC with three million files the whole app uses about 150–230 MB while searching. About 20 seconds after the search box closes, WinShun gives what it no longer needs back to Windows, and Task Manager shows a few MB; while 70 % or more of the PC's memory is in use, what the next opening and search need stays (given back then, other programs take it at once and the next search reads it back from the disk for seconds), and the rest goes back as usual. **Settings › Health** shows where it goes.
+- **Index location**: the index can move to another built-in drive under **Settings › General › Index location**.
 
 </details>
 
 <details>
 <summary><b>Indexing is slow, or something is wrong?</b></summary>
 
-Under **Settings › Advanced › Diagnostic logs**, click “Export diagnostic logs” and attach the `WinShun-diagnostics.zip` from the folder that opens to a GitHub issue. It holds the version, system, disks, indexing progress and errors, the installed plugins' versions and the tail of the plugin log, not your settings, clipboard, search history or document text.
+Under **Settings › General › Diagnostic logs**, click “Export diagnostic logs” and attach the `WinShun-diagnostics.zip` from the folder that opens to a GitHub issue. It holds the version, system, disks, indexing progress and errors, where the program stopped if it crashed, the installed plugins' versions and the tail of the plugin log, not your settings, clipboard, search history or document text.
 
 </details>
 
@@ -473,9 +568,11 @@ Under **Settings › Advanced › Diagnostic logs**, click “Export diagnostic 
 Free and MIT-licensed. Your files and index are never uploaded; the index and history stay on your PC (`%LOCALAPPDATA%\WinShun`). It goes online only:
 
 - **to check for new versions** at lcstp.com, sending only the Windows version and the kind of install, nothing personal (you can turn it off);
+- **for anonymous usage statistics**: at most once a day it tells lcstp.com that this PC uses WinShun, to count the users. It sends a one-way hash of the computer's ID (it cannot be reversed or matched with the author's other apps), the version and the Windows version (Settings › General › Send anonymous statistics; you can turn it off). The 拾穗计划 (Gleaning) page fetches each work's number of users from lcstp.com when it opens;
 - **to download an update** when you click “Download and install”, through third-party mirrors or GitHub, checked against its SHA-256;
 - **for site icons**: once, the first time a web search site or bookmark is shown;
-- **for the plugin library**: when you open its page in the settings, press Refresh or install a plugin, and once a day to check installed plugins for updates while Automatic updates is on (you can turn it off). After an upgrade, plugins you had on that no longer come with WinShun (Screenshot and recording, Translate and others) are fetched from it once;
+- **for the plugin library**: when you open its page in the settings, press Refresh or install a plugin, and to check installed plugins for updates once a day, after WinShun was upgraded and when you update WinShun, while Update plugins automatically is on (you can turn it off). After an upgrade, plugins you had on that no longer come with WinShun (Screenshot and recording, Translate and others) are fetched from it once;
+- **for recognition models**: when you choose to download one (the larger text recognition models, formula recognition), from GitHub, ModelScope or Hugging Face (its mirror in China first), checked against its SHA-256; pictures are read on your PC and never uploaded;
 - **for search suggestions**: what you type after a site keyword goes to that site (nothing is sent without a site keyword; you can turn this off);
 - **for services you choose**: document text to the cloud service picked for Search by meaning, and sentences to the translation service entered in Translate.
 
@@ -494,6 +591,8 @@ Free and MIT-licensed. Your files and index are never uploaded; the index and hi
 
 Needs Visual Studio 2022 (Desktop development with C++), Qt 6.8 or later (6.12 recommended, MSVC 2022 64-bit kit), CMake 3.25+ and Ninja.
 
+To build without the full history, clone with `git clone --filter=blob:none https://github.com/LingCore/WinShun.git`: old files such as past screenshots are fetched only when needed, so the clone is much smaller.
+
 ```powershell
 ./scripts/build.ps1                                # build (no tests)
 ./scripts/build.ps1 -Tests 'tst_capture'           # build and run only the named unit tests
@@ -503,6 +602,8 @@ Needs Visual Studio 2022 (Desktop development with C++), Qt 6.8 or later (6.12 r
 ```
 
 Architecture, design notes and benchmarks (in Chinese) are in [docs/architecture.md](docs/architecture.md).
+
+With an AI assistant: run `npx skills add LingCore/WinShun --skill winshun-dev` in your clone. It tells the assistant how to build, which tests to run, the UI rules and the usual pitfalls ([skills/winshun-dev](skills/winshun-dev/SKILL.md)).
 
 </details>
 
@@ -531,5 +632,6 @@ WinShun is released under the [MIT License](LICENSE). Copyright © 2026 LingCore
 - 图标 · Icons — [Phosphor Icons](https://phosphoricons.com) 2.1.2（MIT），见 · see `third_party/phosphor/LICENSE`；安装后在 · installed in `licenses\`。
 - `resources/fonts/` 阿里巴巴普惠体 3.0 · Alibaba PuHuiTi 3.0 — © Alibaba Group，按其免费商用授权随程序附带 · redistributed unmodified under its free commercial-use terms; only the full Regular font is shipped, with heavier UI weights synthesized by Qt. See `resources/fonts/LICENSE.txt`.
 - 图片文字识别 · Text recognition — [ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT）和 · and [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型 · models（Apache-2.0），见 · see `third_party/ppocr/LICENSE`；安装后在 · installed in `licenses\`。
-- 二维码识别 · QR code reading — [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) 2.3.0（Apache-2.0），见 · see `third_party/zxing-cpp/LICENSE`；安装后在 · installed in `licenses\`。
+- 二维码识别 · QR code reading — [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) 3.1.1（Apache-2.0），见 · see `third_party/zxing-cpp/LICENSE`；安装后在 · installed in `licenses\`。
+- 公式显示 · Formula drawing — [MicroTeX](https://github.com/NanoMichael/MicroTeX)（MIT）和 · and Latin Modern Math 1.959 字体 · font（GUST Font License），见 · see `third_party/microtex/`；安装后在截图插件的 · installed in the screenshot plugin's `licenses\`。公式识别模型 · The formula recognition model — [Pix2Text MFR 1.5](https://huggingface.co/breezedeus/pix2text-mfr-1.5)（MIT）不随程序附带，用户点“下载模型”后才下载 · is not bundled; it is downloaded only when the user clicks Download model。
 - 拼音读音数据 · Pinyin data — [pinyin-data](https://github.com/mozillazg/pinyin-data)，MIT，见 · see `tools/data/pinyin-data-LICENSE.txt`。常用字的读音以其中的《通用规范汉字字典》（2013）数据为准。

@@ -12,6 +12,8 @@ namespace ws {
 // Register on the host's integrity level: unmodified function keys registered
 // by an ordinary plugin do not fire over an elevated foreground application.
 // Only a notification crosses back to the plugin; it keeps its normal rights.
+// With Win顺 itself at normal rights, the service's UIAccess listener holds
+// such keys back from an administrator's window for it (plainkeys, #243).
 class PluginHotkeys {
 public:
     using Pressed = std::function<void(const QString& owner, const QString& key)>;
@@ -31,14 +33,21 @@ public:
     // A malformed request (see valid) changes nothing. Empty releases.
     QJsonObject replace(const QString& owner, const QStringList& keys);
     void remove(const QString& owner);
+    // Temporarily release all held shortcuts (e.g. while recording a shortcut
+    // in settings), then re-register them on resume. Returns per-owner Windows
+    // error maps for any shortcut that could not be re-registered on resume.
+    std::map<QString, QJsonObject> setSuspended(bool suspended);
+    bool suspended() const { return m_suspended; }
 
 private:
     struct Key { QString owner, text, normalized; };
+    int allocateId();
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM w, LPARAM l);
     HWND m_window = nullptr;
     Pressed m_pressed;
     std::map<int, Key> m_keys;
     int m_nextId = 1;
+    bool m_suspended = false;
 };
 
 } // namespace ws

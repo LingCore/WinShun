@@ -24,6 +24,8 @@
 #include <oleacc.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <iterator>
 #include <string_view>
 
 using namespace ws;
@@ -57,6 +59,13 @@ std::vector<shell::MenuItem> entries(bool english)
     }
     items[4].secondary = true;
     return items;
+}
+
+// A row's height in logical pixels: 14 round its words, which are as large
+// as in the QML menus (Theme.menuTextSize), and 28 at least.
+int rowHeight(const QObject* theme)
+{
+    return std::max(28, theme->property("menuTextSize").toInt() + 14);
 }
 
 } // namespace
@@ -155,6 +164,24 @@ private slots:
                 const auto* accessible = reinterpret_cast<const MSAAMENUINFO*>(entry.dwItemData);
                 QCOMPARE(accessible->dwMSAASignature, DWORD(MSAA_MENU_SIG));
                 QCOMPARE(QString::fromWCharArray(accessible->pszWText, accessible->cchWText), items[0].text);
+                // Windows' old square shadow (a SysShadow window beside the
+                // menu): gone where DWM shadows the rounded menu, kept where not.
+                const bool dwmShadow = win::nativeWindowCorners() && round;
+                const auto classStyle = static_cast<ULONG_PTR>(::GetClassLongPtrW(window, GCL_STYLE));
+                QCOMPARE(bool(classStyle & CS_DROPSHADOW), !dwmShadow);
+                int squareShadows = 0;
+                ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND w, LPARAM count) -> BOOL {
+                    wchar_t name[32] {};
+                    if (::IsWindowVisible(w) && ::GetClassNameW(w, name, 32) && QStringView(name) == u"SysShadow")
+                        ++*reinterpret_cast<int*>(count);
+                    return TRUE;
+                }, reinterpret_cast<LPARAM>(&squareShadows));
+                BOOL systemShadows = FALSE;
+                ::SystemParametersInfoW(SPI_GETDROPSHADOW, 0, &systemShadows, 0);
+                if (dwmShadow)
+                    QCOMPARE(squareShadows, 0);
+                else if (systemShadows)
+                    QVERIFY2(squareShadows > 0, "square corners: Windows' own menu shadow stays");
                 Microsoft::WRL::ComPtr<IAccessible> object;
                 QVERIFY(SUCCEEDED(
                     ::AccessibleObjectFromWindow(window, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&object))));
@@ -177,7 +204,7 @@ private slots:
                     QVERIFY(::GetMenuState(menu, 14, MF_BYPOSITION) & MF_HILITE);
                 RECT row {};
                 QVERIFY(::GetMenuItemRect(handle, menu, 1, &row));
-                QCOMPARE(row.bottom - row.top, qRound(28 * ::GetDpiForWindow(window) / 96.0));
+                QCOMPARE(row.bottom - row.top, qRound(rowHeight(theme) * ::GetDpiForWindow(window) / 96.0));
                 int corners = 0;
                 QVERIFY(SUCCEEDED(::DwmGetWindowAttribute(window, 33, &corners, sizeof corners)));
                 QCOMPARE(corners, round ? 2 : 1);
@@ -274,7 +301,7 @@ private slots:
                     observed = true;
                     RECT row {};
                     if (!::GetMenuItemRect(nullptr, menu, 1, &row)
-                        || row.bottom - row.top != qRound(28 * ::GetDpiForWindow(window) / 96.0))
+                        || row.bottom - row.top != qRound(rowHeight(theme) * ::GetDpiForWindow(window) / 96.0))
                         styled = false;
                     const QString folder = qEnvironmentVariable("WINSHUN_TRAY_EVIDENCE");
                     if (!folder.isEmpty()) {
@@ -311,6 +338,114 @@ private slots:
         QVERIFY(styled);
         QCOMPARE(copied, fixture); // a real menu choice reaches the pin's copy callback
         QCOMPARE(pins.count(), 1);
+    }
+
+    // Copied words pinned (GitHub #388): Ctrl+C copies the words, not the picture.
+    void copiedWordsPin()
+    {
+        QImage card(120, 40, QImage::Format_RGB32);
+        card.fill(Qt::white);
+        QImage copied;
+        QImage ocrCopied;
+        QString copiedText;
+        std::vector<shell::MenuItem> menuSeen;
+        capture::PinManager::Callbacks callbacks;
+        callbacks.copy = [&](const QImage& image, bool) { copied = image; };
+        callbacks.copyText = [&](const QString& text) { copiedText = text; };
+        callbacks.ocrCopy = [&](const QImage& image, double, const QRect&) { ocrCopied = image; };
+        callbacks.popupMenu = [&](HWND, const std::vector<shell::MenuItem>& items, POINT) {
+            menuSeen = items;
+            for (const auto& item : items) {
+                if (item.text.startsWith(u"复制选中文字\tCtrl+C"_s) || item.text.startsWith(u"复制全部文字\tShift+C"_s))
+                    return item.id;
+            }
+            return 0;
+        };
+        capture::PinManager pins(std::move(callbacks));
+        const QString words = u"贴住的原文\n第二行"_s;
+        pins.pinFitted(card, QPoint(600, 200), QPoint(660, 220), false, words);
+        QCOMPARE(pins.count(), 1);
+        HWND pin = nullptr;
+        ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND window, LPARAM data) -> BOOL {
+            wchar_t name[64] {};
+            ::GetClassNameW(window, name, 64);
+            if (std::wstring_view(name) == L"WinShun.Pin") {
+                *reinterpret_cast<HWND*>(data) = window;
+                return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&pin));
+        QVERIFY(pin);
+        BYTE keys[256] {};
+        QVERIFY(::GetKeyboardState(keys));
+        BYTE held[256] {};
+        std::copy(std::begin(keys), std::end(keys), std::begin(held));
+        held[VK_CONTROL] = 0x80; // this thread's state, as GetKeyState reads it
+        QVERIFY(::SetKeyboardState(held));
+        auto restore = qScopeGuard([&keys] { ::SetKeyboardState(keys); });
+        ::SendMessageW(pin, WM_KEYDOWN, 'C', 0);
+        QCOMPARE(copiedText, words);
+        QVERIFY(copied.isNull());
+        // Shift+C on a text pin copies its text directly without OCR (#423).
+        copiedText.clear();
+        held[VK_CONTROL] = 0;
+        held[VK_SHIFT] = 0x80;
+        QVERIFY(::SetKeyboardState(held));
+        ::SendMessageW(pin, WM_KEYDOWN, 'C', 0);
+        QCOMPARE(copiedText, words);
+        QVERIFY(ocrCopied.isNull());
+        pins.closeAll();
+        pins.pinFitted(card, QPoint(600, 200), QPoint(660, 220), false); // a picture: copied as one
+        pin = nullptr;
+        ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND window, LPARAM data) -> BOOL {
+            wchar_t name[64] {};
+            ::GetClassNameW(window, name, 64);
+            if (std::wstring_view(name) == L"WinShun.Pin" && ::IsWindowVisible(window)) {
+                *reinterpret_cast<HWND*>(data) = window;
+                return FALSE;
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&pin));
+        QVERIFY(pin);
+        copiedText.clear();
+        held[VK_SHIFT] = 0;
+        held[VK_CONTROL] = 0x80;
+        QVERIFY(::SetKeyboardState(held));
+        ::SendMessageW(pin, WM_KEYDOWN, 'C', 0);
+        QVERIFY(copiedText.isEmpty());
+        QCOMPARE(copied, card);
+        // Shift+C on a picture pin triggers ocrCopy (#423), and its menu offers 复制全部文字.
+        held[VK_CONTROL] = 0;
+        held[VK_SHIFT] = 0x80;
+        QVERIFY(::SetKeyboardState(held));
+        ::SendMessageW(pin, WM_KEYDOWN, 'C', 0);
+        QCOMPARE(ocrCopied, card);
+        ocrCopied = {};
+        held[VK_SHIFT] = 0;
+        QVERIFY(::SetKeyboardState(held));
+        ::SendMessageW(pin, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(pin), MAKELPARAM(650, 220));
+        QVERIFY(std::any_of(menuSeen.begin(), menuSeen.end(),
+            [](const shell::MenuItem& m) { return m.text == u"复制全部文字\tShift+C"_s; }));
+        QCOMPARE(ocrCopied, card);
+
+        // Picture pin with recognized & selected text offers 复制选中文字 (Ctrl+C) + 复制图片.
+        capture::RedactLine line;
+        line.text = u"选中这段字"_s;
+        line.quad = QPolygonF(QRectF(10, 10, 100, 20));
+        line.quad.removeLast();
+        pins.closeAll();
+        capture::PinWindow* withLines = pins.pin(card, QPoint(600, 200), false, {}, QList<capture::RedactLine> {line});
+        QVERIFY(withLines);
+        withLines->selectAllText();
+        copiedText.clear();
+        ocrCopied = {};
+        ::SendMessageW(withLines->hwnd(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(withLines->hwnd()), MAKELPARAM(650, 220));
+        QVERIFY(std::any_of(menuSeen.begin(), menuSeen.end(),
+            [](const shell::MenuItem& m) { return m.text == u"复制选中文字\tCtrl+C"_s; }));
+        QVERIFY(std::any_of(menuSeen.begin(), menuSeen.end(),
+            [](const shell::MenuItem& m) { return m.text == u"复制图片"_s; }));
+        QCOMPARE(copiedText, u"选中这段字"_s);
+        QVERIFY(ocrCopied.isNull());
     }
 
     void keyboard_data()
@@ -492,14 +627,52 @@ private slots:
         const auto similar = [](const QColor& a, const QColor& b) {
             return std::abs(a.red() - b.red()) <= 2 && std::abs(a.green() - b.green()) <= 2 && std::abs(a.blue() - b.blue()) <= 2;
         };
-        // Row 2 (剪贴板历史) is highlighted: 6 px padding, then a 28 px row.
-        const int top = qRound(6 * scale), rowHeight = qRound(28 * scale);
-        const int middle = top + rowHeight + rowHeight / 2;
+        // Row 2 (剪贴板历史) is highlighted: 6 px padding, then a row.
+        const int top = qRound(6 * scale), row = qRound(rowHeight(theme) * scale);
+        const int middle = top + row + row / 2;
         QVERIFY2(similar(image.pixelColor(1, middle), background), "the menu's own background left of the hover");
         const int inset = qRound(theme->property("menuPadding").toReal() * scale);
         QVERIFY2(similar(image.pixelColor(inset + qRound(2 * scale) + 1, middle), opaque(hover)), "the hover's fill");
         QVERIFY2(similar(image.pixelColor(inset - 2, middle), background), "the hover starts at menuPadding");
         SystemTheme::setUiStyle(u"fluent"_s);
+    }
+
+    // The words as large as in Win顺's QML menus at every 界面大小 (never the
+    // caption's size, which read as small beside them and Windows' own menus),
+    // the rows as much higher: 10 rows, a line of information, 3 separators
+    // and the padding above and below.
+    void textSize_data()
+    {
+        QTest::addColumn<QString>("size");
+        QTest::addColumn<int>("text");
+        QTest::addColumn<int>("row");
+        QTest::addColumn<int>("info");
+        QTest::newRow("dense") << u"dense"_s << 14 << 28 << 26;
+        QTest::newRow("compact") << u"compact"_s << 14 << 28 << 26;
+        QTest::newRow("standard") << u"standard"_s << 16 << 30 << 26;
+        QTest::newRow("roomy") << u"roomy"_s << 18 << 32 << 28;
+    }
+
+    void textSize()
+    {
+        QFETCH(QString, size);
+        QFETCH(int, text);
+        QFETCH(int, row);
+        QFETCH(int, info);
+        SystemTheme::setUiSize(size);
+        const auto restore = qScopeGuard([] { SystemTheme::setUiSize(u"standard"_s); });
+        QQmlEngine engine;
+        QObject* theme = engine.singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+        QVERIFY(theme);
+        QCOMPARE(theme->property("menuTextSize").toInt(), text);
+        for (const qreal scale : {1.0, 1.5}) {
+            const QImage image = traymenu::render(entries(false), theme, scale);
+            QCOMPARE(image.height(), // each row on whole device pixels
+                2 * qRound(6 * scale) + 3 * qRound(7 * scale) + qRound(info * scale) + 10 * qRound(row * scale));            if (const QString folder = qEnvironmentVariable("WINSHUN_TRAY_EVIDENCE"); !folder.isEmpty()) {
+                QVERIFY(QDir().mkpath(folder));
+                QVERIFY(image.save(QDir(folder).filePath(u"size-%1-%2.png"_s.arg(size).arg(int(scale * 100)))));
+            }
+        }
     }
 
     // The delayed capture's countdown as the capture plugin makes it: the

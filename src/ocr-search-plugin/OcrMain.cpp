@@ -1,9 +1,15 @@
 #include "OcrController.h"
 #include "OcrWorker.h"
+#include "../capture/IdleGraphics.h"
 #include "../capture-plugin/Protocol.h"
+#include "FontFile.h"
 #include "Phosphor.h"
+#include "QmlRuntime.h"
+#include "SavedWindowSize.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
+#include "platform/IniStore.h"
 #include "platform/IdleTrim.h"
 #include "platform/OcrFiles.h"
 #include "platform/WindowEffects.h"
@@ -57,6 +63,18 @@ public:
 private:
     QString m_path;
 };
+
+// Qt's own stderr logging (QT_FORCE_STDERR_LOGGING) writes the ANSI code page;
+// the host and the window process, which read this process's stderr, take UTF-8.
+void logToStderrAsUtf8(QtMsgType type, const QMessageLogContext& context, const QString& text)
+{
+    const HANDLE err = ::GetStdHandle(STD_ERROR_HANDLE);
+    if (!err || err == INVALID_HANDLE_VALUE)
+        return;
+    const QByteArray line = qFormatLogMessage(type, context, text).toUtf8() + '\n';
+    DWORD put = 0;
+    ::WriteFile(err, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
+}
 } // namespace
 
 extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, int mode)
@@ -64,7 +82,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     const bool preview = mode == 1;
     const bool worker = mode == 2;
     const QString appDir = QString::fromWCharArray(host);
-    qputenv("QT_FORCE_STDERR_LOGGING", "1");
+    qInstallMessageHandler(logToStderrAsUtf8); // the window, the preview and the worker alike
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     QStringList arguments;
     int count = 0;
@@ -92,12 +110,14 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     const bool software
         = appearance.value(u"renderer"_s).toString() == u"software" || arguments.contains(u"--software"_s);
     qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
+    ws::qmlruntime::prepare();
     QCoreApplication::setLibraryPaths({appDir});
     QCoreApplication::setApplicationName(u"WinShunOcrSearch"_s);
     int argc = 1;
     char name[] = "WinShunOcrSearch";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
@@ -115,15 +135,12 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     }
     // Fonts only for the window (some 8 MB): the worker draws no text.
     ws::phosphor::loadFonts();
-    QFile font(QDir(appDir).filePath(u"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"_s));
-    if (font.open(QIODevice::ReadOnly)) {
-        const int id = QFontDatabase::addApplicationFontFromData(font.readAll());
-        const auto families = QFontDatabase::applicationFontFamilies(id);
-        if (!families.isEmpty()) {
-            QFont f(families.first());
-            f.setHintingPreference(QFont::PreferVerticalHinting);
-            QGuiApplication::setFont(f);
-        }
+    const auto families = QFontDatabase::applicationFontFamilies(
+        ws::addFontFromFile(QDir(appDir).filePath(u"fonts/AlibabaPuHuiTi-3-55-Regular.ttf"_s)));
+    if (!families.isEmpty()) {
+        QFont f(families.first());
+        f.setHintingPreference(QFont::PreferVerticalHinting);
+        QGuiApplication::setFont(f);
     }
     QString dataDir
         = preview ? option(u"--data-dir"_s) : params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"));
@@ -150,6 +167,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     engine.addImageProvider(u"ocrpreview"_s, editor.imageProvider());
     engine.addImageProvider(u"ocrappicon"_s, new AppIcon(QDir(appDir).filePath(u"WinShun.exe"_s)));
     ws::WindowFrame::setIcon(u"image://ocrappicon/app"_s);
+    QQuickWindow* window = nullptr;
     const auto applyAppearance = [&](const QJsonObject& look) {
         qputenv("WS_LOCALE", look.value(u"locale"_s).toString(u"zh"_s).toUtf8());
         const QString theme = look.value(u"themeSetting"_s).toString();
@@ -160,14 +178,18 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         ws::SystemTheme::setUiSize(look.value(u"uiSize"_s).toString(u"standard"_s));
         ws::SystemTheme::setUiStyle(look.value(u"uiStyle"_s).toString());
         ws::SystemTheme::setGlassAppearance(look.value(u"glassTransparency"_s).toInt(50), look.value(u"glassClarity"_s).toInt(50));
+        ws::SystemTheme::setHoverTips(look.value(u"hoverTips"_s).toBool(true)); // 外观 › 悬停提示
+        ws::SavedWindowSize::setRemembering(look.value(u"rememberWindowSize"_s).toBool(true)); // 外观 › 记住窗口大小
         QCoreApplication::removeTranslator(&translator);
         if (look.value(u"locale"_s).toString() == u"en" && translator.load(u":/i18n/ocr-search_en.qm"_s))
             QCoreApplication::installTranslator(&translator);
         engine.retranslate();
+        if (window)
+            ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
     };
     applyAppearance(appearance);
     ws::WindowFrame frame(true);
-    QQuickWindow* window = nullptr;
+    ws::SavedWindowSize* savedSize = nullptr; // the window's
     // The scan's walk, recognition results and the search's pages stay in the
     // working set long after the work; given back to Windows while idle (the
     // recognition itself runs in a worker process of its own per pass, gone
@@ -177,6 +199,7 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
         idleTrim = std::make_unique<ws::IdleTrim>(
             [&editor]() -> const char* { return editor.working(); },
             [&window] { return window && window->isVisible(); });
+        idleTrim->setTrimAbove(std::size_t {4} << 20);
         QObject::connect(&editor, &Controller::refreshRequested, &app, [&idleTrim] { idleTrim->poke(); });
     }
     const auto showWindow = [&] {
@@ -192,7 +215,23 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
                 delete object;
                 return false;
             }
+            if (!preview) {
+                ws::capture::releaseIdleGraphics(window, std::chrono::seconds(20), [&engine, &editor, &idleTrim] {
+                    engine.collectGarbage();
+                    if (!idleTrim)
+                        return;
+                    if (!editor.working())
+                        idleTrim->freed();
+                    else
+                        idleTrim->poke();
+                });
+            }
+            window->create();
             frame.setWindow(window);
+            ws::win::styleFramelessWindow(window, false);
+            ws::win::setDarkFrame(window, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+            savedSize = new ws::SavedWindowSize(QDir(dataDir).filePath(u"state.ini"_s), u"Window"_s, window);
+            savedSize->setWindow(window);
             QObject::connect(window, &QQuickWindow::visibleChanged, &app, [&] {
                 if (window->isVisible())
                     return;
@@ -206,6 +245,12 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
             });
         }
         editor.wake();
+        // Opened: on the screen under the mouse, at the size its user left
+        // it, the last run too (as Win顺's settings, GitHub #401).
+        if (!window->isVisible())
+            savedSize->placeOn();
+        else if (window->windowStates() & Qt::WindowMinimized)
+            window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
         window->show();
         window->raise();
         window->requestActivate();
@@ -339,5 +384,6 @@ extern "C" __declspec(dllexport) int winshunOcrSearchMain(const wchar_t* host, i
     }
     const int result = app.exec();
     delete window;
+    ws::ini::flush(std::chrono::seconds(5)); // the window's size (state.ini), written on its own thread
     return result;
 }

@@ -43,6 +43,17 @@ Window {
             } else panel.recorder.close()
         }
     }
+    // Moved by the grip and by any empty place (the margins, the words, the
+    // room between the controls). Never taken from a control: a button pressed
+    // and dragged stays a button, the error's words stay selectable.
+    DragHandler {
+        id: panelDrag
+        objectName: "recordingPanelDrag"
+        target: null
+        acceptedButtons: Qt.LeftButton
+        grabPermissions: PointerHandler.TakeOverForbidden
+        onActiveChanged: if (active) panel.startSystemMove()
+    }
     Column {
         id: body
         x: panel.padding
@@ -60,13 +71,8 @@ Window {
                 objectName: "recordingDragHandle"
                 Layout.preferredWidth: 14
                 Layout.fillHeight: true
-                Glyph { anchors.centerIn: parent; glyph: "\uE76F"; size: 12; color: Theme.faint }
-                DragHandler {
-                    target: null
-                    acceptedButtons: Qt.LeftButton
-                    onActiveChanged: if (active) panel.startSystemMove()
-                }
-                HoverHandler { cursorShape: Qt.SizeAllCursor }
+                Glyph { anchors.centerIn: parent; glyph: "\uE76F"; size: 14; color: Theme.faint }
+                HoverHandler { cursorShape: Qt.SizeAllCursor } // the grip says the panel moves; panelDrag moves it
                 Accessible.ignored: true
             }
             ChoiceGroup {
@@ -134,6 +140,13 @@ Window {
                         width: 6; height: 6; radius: 3
                         color: panel.recorder.stage === Recorder.Failed ? Theme.danger : panel.recorder.stage === Recorder.Done ? Theme.success
                              : panel.recorder.stage === Recorder.Recording ? Theme.danger : Theme.subtext
+                        opacity: 1.0
+                        SequentialAnimation on opacity {
+                            running: panel.visible && panel.recorder.stage === Recorder.Recording
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 1.0; to: 0.3; duration: 650; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.3; to: 1.0; duration: 650; easing.type: Easing.InOutSine }
+                        }
                         Accessible.ignored: true
                     }
                     Column {
@@ -237,13 +250,21 @@ Window {
                 }
             }
             RecordingButton {
+                objectName: "recordingDiscard"
+                visible: panel.recording
+                iconName: "trash"
+                tip: qsTr("放弃本次录制（不保存）")
+                tipsEnabled: panel.recording
+                onClicked: panel.recorder.discard()
+            }
+            RecordingButton {
                 objectName: "recordingStart"
                 visible: !panel.completed
                 enabled: panel.recorder.stage !== Recorder.Saving
                 highlighted: true
                 text: panel.ready ? qsTr("开始录制") : panel.recorder.stage === Recorder.Counting ? qsTr("立即开始")
                     : panel.recorder.stage === Recorder.Saving ? qsTr("保存中…") : qsTr("停止并保存")
-                glyph: panel.ready || panel.recorder.stage === Recorder.Counting ? "\uEA3A" : "\uE71A"
+                iconName: panel.ready || panel.recorder.stage === Recorder.Counting ? "record" : "stop"
                 tip: qsTr("再次按截图快捷键也可停止；控制条不会录入视频。")
                 tipsEnabled: panel.ready
                 onClicked: {
@@ -319,6 +340,16 @@ Window {
             color: Theme.subtext
             font.pixelSize: Theme.fontCaption
             elide: Text.ElideMiddle
+        }
+        Text {
+            objectName: "recordingAdvice"
+            visible: panel.recorder.stage === Recorder.Done && panel.recorder.advice.length > 0
+            topPadding: 6
+            width: parent.width
+            text: panel.recorder.advice
+            color: Theme.caution
+            font.pixelSize: Theme.fontCaption
+            wrapMode: Text.Wrap
         }
         Text {
             visible: panel.recording && panel.recorder.keys === Recorder.KeysAll

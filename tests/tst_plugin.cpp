@@ -5,8 +5,10 @@
 // crashes and restarts, encodings, and (run elevated) the token, job and
 // permissions a plugin process gets.
 
+#include "TestJunction.h"
 #include "Catalog.h"
 #include "Details.h"
+#include "Favorites.h"
 #include "Gallery.h"
 #include "Host.h"
 #include "IndexService.h"
@@ -16,7 +18,6 @@
 #include "Manifest.h"
 #include "McpTools.h"
 #include "Merge.h"
-#include "OpenPolicy.h"
 #include "Programs.h"
 #include "Sandbox.h"
 #include "SearchEngine.h"
@@ -25,8 +26,11 @@
 #include "ToastPolicy.h"
 #include "Tools.h"
 #include "Updates.h"
+#include "platform/Power.h"
+#include "platform/SelectedText.h"
 #include "WebShortcut.h"
 #include "WebSearchProvider.h"
+#include "TranslateText.h"
 #include "ZeroCode.h"
 #include "KnownFolderOverride.h"
 
@@ -41,10 +45,13 @@
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QThread>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QTest>
 #include <QtEndian>
+
+#include <functional>
 
 #include <miniz.h>
 
@@ -54,8 +61,11 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstring>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -90,6 +100,7 @@ struct Spec {
     QJsonObject commandExtra; // triggers, run, actions …
     QJsonArray commands; // instead of the one command
     QJsonArray settings; // the declared settings
+    QJsonObject extra; // more of the manifest's own fields (translate …)
 };
 
 QByteArray manifestFor(const Spec& s)
@@ -110,6 +121,8 @@ QByteArray manifestFor(const Spec& s)
         m.insert(u"permissions"_s, QJsonArray::fromStringList(s.permissions));
     if (!s.settings.isEmpty())
         m.insert(u"settings"_s, s.settings);
+    for (auto it = s.extra.begin(); it != s.extra.end(); ++it)
+        m.insert(it.key(), it.value());
     if (!s.commands.isEmpty())
         m.insert(u"commands"_s, s.commands);
     else {
@@ -391,6 +404,21 @@ QByteArray zeroManifest(const QString& id, const QString& version, const QString
         .toUtf8();
 }
 
+// Numbers with ranges, steps and units (GitHub #359), and two without.
+std::optional<ws::plugin::Manifest> rangesManifest(QString* error)
+{
+    return ws::plugin::Manifest::parse(R"({"manifest":1,"id":"test.ranges","name":"R","version":"1",
+        "settings":[{"key":"pause","type":"number","title":"P","default":400,"min":100,"max":2000,"step":50,"unit":"ms"},
+            {"key":"ratio","type":"number","title":"R","min":0,"max":1,"step":0.1,"unit":{"zh":"倍","en":"x"}},
+            {"key":"count","type":"number","title":"C","min":1,"max":10,"default":3.6},
+            {"key":"floor","type":"number","title":"F","min":1},
+            {"key":"grid","type":"number","title":"G","step":5},
+            {"key":"edge","type":"number","title":"E","min":5,"max":99,"step":10,"default":97},
+            {"key":"plain","type":"number","title":"N","default":"20"},
+            {"key":"note","type":"text","title":"T","min":"x","max":1}],
+        "commands":[{"id":"c","keyword":"rc","run":{"folder":"C:\\"}}]})", error);
+}
+
 const QByteArray kVectorKey = "40d7b4ad0b2b90650f8b2570cb6dd97d233320c047c7464706c2e96bb1c5e14f50daccce7d2cb6d225f429626de52301ddc72823df66a72ab24d0f76fa8d4914";
 // Python (cryptography) signed {"schema":1,"plugins":[]} + LF with the key above: ECDSA P-256, SHA-256, DER turned into r||s.
 const QByteArray kVectorSignature = "uK3sTYHTOpLyssRKFTm6NXqhRqIBNCe8VCvTrdEkJclWtiqp52E/ZBvtOUkFo+2cH5nr1v42kFLyUdyrb33Wow==";
@@ -404,12 +432,6 @@ QByteArray sigFileOf(const QList<std::pair<QString, QByteArray>>& entries)
     return toJson(QJsonObject {{u"schema"_s, 1}, {u"file"_s, u"index.json"_s}, {u"signatures"_s, signatures}});
 }
 
-// A junction at `link` to `target` (a plugin folder in development, as mklink /J makes it).
-bool makeJunction(const QString& link, const QString& target)
-{
-    QDir().mkpath(QFileInfo(link).path());
-    return QProcess::execute(u"cmd"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)}) == 0;
-}
 
 QString versionAt(const QString& pluginDir)
 {
@@ -703,6 +725,66 @@ private slots:
         QVERIFY(!merge.answerHeld());
     }
 
+    // GitHub #447: 内容 narrowed to kinds of file keeps a provider's rows to
+    // files of those kinds (any case), in the folders given when there are
+    // any; a row with no file (a mail) goes then. Cleared, all come back.
+    void contentProviderRowsNarrowedToKinds()
+    {
+        Fixture f;
+        Spec provider;
+        provider.id = u"test.kinds"_s;
+        provider.commandExtra = {{u"contentSearch"_s, true}};
+        QVERIFY(!f.install(provider).isEmpty());
+        const Catalog& catalog = f.host->catalog();
+        const QString command = catalog.find(provider.id)->manifest->commands.first().id;
+        Items items;
+        const auto file = [&](const QString& id, const QString& path) {
+            Item item;
+            item.id = id;
+            item.title = path.section(u'\\', -1);
+            item.open.kind = Open::Kind::Path;
+            item.open.target = path;
+            items.append(item);
+        };
+        file(u"1"_s, u"C:\\pics\\牛蛙.JPG"_s);
+        file(u"2"_s, u"C:\\docs\\牛蛙.docx"_s);
+        file(u"3"_s, u"D:\\elsewhere\\牛蛙.png"_s);
+        file(u"4"_s, u"C:\\pics\\no-extension"_s);
+        Item mail;
+        mail.id = u"5"_s;
+        mail.title = u"牛蛙 mail"_s;
+        mail.details = true;
+        items.append(mail);
+
+        ListSink sink;
+        Merge merge(sink, catalog);
+        const auto answer = [&](std::uint64_t id) {
+            sink.rows.clear();
+            merge.begin(id, u"牛蛙"_s, {}, {}, true);
+            merge.namesShown();
+            merge.results(id, provider.id, command, items, false, true);
+            return sink.names();
+        };
+        merge.setContentKinds({u".jpg"_s, u"png"_s}, {});
+        QCOMPARE(answer(1), (QStringList {u"牛蛙.JPG"_s, u"牛蛙.png"_s}));
+        merge.setContentKinds({u"jpg"_s, u"png"_s}, {u"C:/pics"_s});
+        QCOMPARE(answer(2), (QStringList {u"牛蛙.JPG"_s}));
+        merge.setContentKinds({}, {});
+        QCOMPARE(answer(3).size(), 5);
+        // The files named among the words ("牛蛙 *.png", "牛蛙 ext:docx"),
+        // by themselves and with a kind.
+        merge.setContentFiles({u"*.png"_s});
+        QCOMPARE(answer(4), (QStringList {u"牛蛙.png"_s}));
+        merge.setContentFiles({u"ext:docx;jpg"_s, u"!*.jpg"_s});
+        QCOMPARE(answer(5), (QStringList {u"牛蛙.docx"_s}));
+        merge.setContentKinds({u"jpg"_s, u"png"_s}, {});
+        merge.setContentFiles({u"牛*.j*"_s});
+        QCOMPARE(answer(6), (QStringList {u"牛蛙.JPG"_s}));
+        merge.setContentKinds({}, {});
+        merge.setContentFiles({});
+        QCOMPARE(answer(7).size(), 5);
+    }
+
     // GitHub #202: in 内容, a provider's row with no file stays when it says
     // "details" (a mail), and holds the answer as a file's row does; one
     // with neither still goes. A once plugin's "details" counts for nothing.
@@ -895,6 +977,7 @@ private slots:
         const Command& c = m->commands.first();
         QCOMPARE(c.keywords, (QStringList {u"kill"_s, u"jc"_s}));
         QCOMPARE(c.hint.pick(u"en"_s), u"Process name or PID"_s);
+        QVERIFY(c.history); // not said: in the search history (GitHub #395)
         QCOMPARE(c.actions.size(), 2);
         QCOMPARE(c.actions[1].title.pick(u"en"_s), u"连同子进程"_s); // a plain string serves both
         QCOMPARE(c.triggers.size(), 2);
@@ -939,9 +1022,11 @@ private slots:
             QVERIFY(!Manifest::parse(manifestFor(spec), &error));
         }
         spec.runtimeExtra.insert(u"qtVersion"_s, u"6.12.0"_s);
-        spec.permissions = {u"elevated"_s};
-        QVERIFY(!Manifest::parse(manifestFor(spec), &error));
-        QVERIFY(error.contains(u"普通权限"_s));
+        spec.permissions = {u"elevated"_s}; // as administrator too (GitHub #255)
+        const auto elevated = Manifest::parse(manifestFor(spec), &error);
+        QVERIFY2(elevated, qPrintable(error));
+        QVERIFY(elevated->permissions.has(Permission::Elevated));
+        QCOMPARE(elevated->runtime->hostQtVersion, u"6.12.0"_s);
         spec.permissions.clear();
         spec.runtimeExtra.insert(u"program"_s, u"python"_s);
         QVERIFY(!Manifest::parse(manifestFor(spec), &error));
@@ -1024,6 +1109,10 @@ private slots:
         QString error;
         QVERIFY(!Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"a b","run":{"folder":"C:\\"}}]})", &error));
         QVERIFY2(error.contains(u"commands[0].keyword 含空格"_s), qPrintable(error));
+        QVERIFY(!Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","history":"no","run":{"folder":"C:\\"}}]})", &error));
+        QVERIFY2(error.contains(u"commands[0].history 要是布尔值"_s), qPrintable(error));
+        const auto kept = Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","history":false,"run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(kept && !kept->commands.first().history, qPrintable(error));
         QVERIFY(!Manifest::parse(R"({"manifest":2,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","run":{"folder":"C:\\"}}]})", &error));
         QVERIFY2(error.contains(u"升级"_s), qPrintable(error));
         QVERIFY(!Manifest::parse(R"({"manifest":1,"id":"A B","name":"X","version":"1","commands":[{"id":"c","run":{"folder":"C:\\"}}]})", &error));
@@ -1051,6 +1140,42 @@ private slots:
         QVERIFY2(m.has_value(), qPrintable(error));
     }
 
+    // GitHub #340: any plugin may say which command translates; the
+    // screenshot's 翻译 asks the official one first, then the others.
+    void translators()
+    {
+        QString error;
+        const QByteArray resident = R"({"manifest":1,"id":"a.b","name":"X","version":"1","runtime":{"mode":"resident","program":"python","script":"m.py"},"translate":%1,"commands":[{"id":"tr","keyword":"x"},{"id":"go","run":{"folder":"C:\\"}}]})";
+        const auto m = Manifest::parse(QString::fromLatin1(resident).arg(u"\"tr\""_s).toUtf8(), &error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        QCOMPARE(m->translate, u"tr"_s);
+        QVERIFY(!Manifest::parse(QString::fromLatin1(resident).arg(u"\"nope\""_s).toUtf8(), &error));
+        QVERIFY2(error.contains(u"translate"_s), qPrintable(error));
+        QVERIFY(!Manifest::parse(QString::fromLatin1(resident).arg(u"true"_s).toUtf8(), &error));
+        QVERIFY(!Manifest::parse(QString::fromLatin1(resident).arg(u"\"go\""_s).toUtf8(), &error)); // zero-code: nothing to answer with
+        QVERIFY2(error.contains(u"零代码"_s), qPrintable(error));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString user = dir.filePath(u"user"_s);
+        const auto put = [&](const QString& id, const QString& extra, const QString& command = u"tr"_s) {
+            const QString json = uR"({"manifest":1,"id":"%1","name":"X","version":"1","runtime":{"mode":"resident","program":"python","script":"m.py"}%2,"commands":[{"id":"%3","keyword":"%3"}]})"_s
+                                     .arg(id, extra, command);
+            return writeFile(user + u'/' + id + u"/plugin.json"_s, json.toUtf8());
+        };
+        QVERIFY(put(u"a.other"_s, u",\"translate\":\"ot\""_s, u"ot"_s));
+        QVERIFY(put(u"a.plain"_s, {})); // a "tr" of its own, not saying it translates
+        QVERIFY(put(u"winshun.translate"_s, {})); // 2.2.x: says nothing, "tr" is its translation
+        Catalog catalog(user, {});
+        catalog.scan();
+        const std::vector<Catalog::Translator> found = catalog.translators();
+        QCOMPARE(found.size(), 2u);
+        QCOMPARE(found[0].pluginId, u"winshun.translate"_s);
+        QCOMPARE(found[0].commandId, u"tr"_s);
+        QCOMPARE(found[1].pluginId, u"a.other"_s);
+        QCOMPARE(found[1].commandId, u"ot"_s);
+    }
+
     void manifestProgramEscape()
     {
         QString error;
@@ -1071,8 +1196,59 @@ private slots:
         QCOMPARE(ok->runtime->programPath, u"bin\\tool.exe"_s);
     }
 
-    // `elevated` (Elevation.h): only a plugin's own exe, never with the strict
-    // sandbox, never zero-code; known by its name.
+    // winshun:backup (GitHub #276) and the plugin it is for, as shipped.
+    void manifestBackupPermission()
+    {
+        QCOMPARE(permissionName(Permission::WinshunBackup), u"winshun:backup"_s);
+        QCOMPARE(permissionFromName(u"winshun:backup"), std::optional(Permission::WinshunBackup));
+        QFile file(QFileInfo(QString::fromUtf8(__FILE__)).dir().filePath(u"../src/cloudbackup-plugin/package/plugin.json"_s));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString error;
+        const auto shipped = Manifest::parse(file.readAll(), &error);
+        QVERIFY2(shipped.has_value(), qPrintable(error));
+        QCOMPARE(shipped->id, u"winshun.cloudbackup"_s);
+        QVERIFY(shipped->permissions.has(Permission::WinshunBackup));
+        QVERIFY(shipped->permissions.has(Permission::Network));
+        QVERIFY(shipped->permissions.has(Permission::Notifications)); // a failed backup is told by a toast
+        QVERIFY(shipped->runtime.has_value());
+        QCOMPARE(shipped->runtime->start, StartWhen::Eager);
+        QCOMPARE(shipped->runtime->idleExitSec, 0);
+    }
+
+    // system:power (0.41.0, the power tool): known by its name, asked for in a manifest.
+    void manifestPowerPermission()
+    {
+        QCOMPARE(permissionName(Permission::SystemPower), u"system:power"_s);
+        QCOMPARE(permissionFromName(u"system:power"), std::optional(Permission::SystemPower));
+        QString error;
+        const auto m = Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","minWinShun":"0.41.0",
+            "permissions":["ui","system:power"],"runtime":{"mode":"resident","program":"bin\\tool.exe"},"commands":[{"id":"c"}]})", &error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        QVERIFY(m->permissions.has(Permission::SystemPower));
+        QVERIFY(!m->permissions.has(Permission::SystemSettings)); // a permission of its own
+        QVERIFY(m->permissions.names().contains(u"system:power"_s));
+        const auto without = Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","permissions":["system:settings"],
+            "runtime":{"mode":"resident","program":"bin\\tool.exe"},"commands":[{"id":"c"}]})", &error);
+        QVERIFY2(without.has_value(), qPrintable(error));
+        QVERIFY(!without->permissions.has(Permission::SystemPower));
+    }
+
+    // selection:read (0.41.0, the selected_text tool): known by its name, asked for in a manifest.
+    void manifestSelectionPermission()
+    {
+        QCOMPARE(permissionName(Permission::SelectionRead), u"selection:read"_s);
+        QCOMPARE(permissionFromName(u"selection:read"), std::optional(Permission::SelectionRead));
+        QString error;
+        const auto m = Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","minWinShun":"0.41.0",
+            "permissions":["ui","selection:read"],"runtime":{"mode":"resident","program":"bin\\tool.exe"},"commands":[{"id":"c"}]})", &error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        QVERIFY(m->permissions.has(Permission::SelectionRead));
+        QVERIFY(!m->permissions.has(Permission::ClipboardRead)); // a permission of its own
+        QVERIFY(m->permissions.names().contains(u"selection:read"_s));
+    }
+
+    // `elevated`: only a plugin's own exe, never with the strict sandbox,
+    // never zero-code; known by its name.
     void manifestElevated()
     {
         QString error;
@@ -1095,316 +1271,15 @@ private slots:
         QVERIFY2(error.contains(u"elevated"_s), qPrintable(error));
     }
 
-    void elevationDecide()
-    {
-        using elevation::Check;
-        using elevation::Verdict;
-        QCOMPARE(elevation::decide(false, true, Check::Match), Verdict::NotAsked);
-        QCOMPARE(elevation::decide(true, false, Check::Match), Verdict::HostNotElevated);
-        QCOMPARE(elevation::decide(true, true, Check::Match), Verdict::Elevated);
-        QCOMPARE(elevation::decide(true, true, Check::NoRecord), Verdict::Unconfirmed);
-        QCOMPARE(elevation::decide(true, true, Check::Changed), Verdict::Changed);
-        QCOMPARE(elevation::decide(true, true, Check::Unavailable), Verdict::Unavailable);
-        QCOMPARE(elevation::verdictName(Verdict::Elevated), u"elevated"_s);
-        QVERIFY(elevation::verdictName(Verdict::HostNotElevated).isEmpty());
-        // The real store: per user, under ProgramData, never the environment's.
-        const elevation::Store real = elevation::defaultStore();
-        QVERIFY2(real.root.contains(u"\\WinShun Elevated Plugins\\S-1-"_s), qPrintable(real.root));
-        QVERIFY2(real.root.startsWith(QString::fromLocal8Bit(qgetenv("ProgramFiles")), Qt::CaseInsensitive), qPrintable(real.root));
-        QVERIFY(real.requireProtected);
-    }
-
-    // The record: what the folder held when confirmed, the protected copy
-    // made of the very bytes read, and any change (a byte, a file more, a
-    // link) is no longer what was confirmed.
-    void elevationRecord()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {temp.path() + u"/store"_s, false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QVERIFY(writeFile(folder + u"\\lib\\helper.dll"_s, "MZ a library"));
-
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-        QVERIFY(!elevation::hasRecord(store, u"a.b"_s, folder));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QVERIFY(elevation::hasRecord(store, u"a.b"_s, folder));
-        elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        QCOMPARE(r.version, u"1.0.0"_s);
-        QVERIFY(r.dir.startsWith(QDir::toNativeSeparators(store.root)));
-        // The copy is the folder's files, byte for byte.
-        const QList<elevation::File> files = elevation::listFiles(folder, &error);
-        QCOMPARE(files.size(), 3);
-        QCOMPARE(elevation::listFiles(r.dir, &error), files);
-        QCOMPARE(files[1].path, u"plugin.json"_s); // sorted, '/' separated
-        QCOMPARE(files[0].path, u"lib/helper.dll"_s);
-        QCOMPARE(files[2].sha256, QCryptographicHash::hash("MZ the program", QCryptographicHash::Sha256).toHex());
-
-        // Tampered: the exe changed (same size too), then a file put beside it.
-        const QString confirmedDir = r.dir;
-        // (A change keeping both the size and the time is taken for none: the
-        // confirmed copy runs then, which is what was confirmed. The times
-        // here are moved on, as a write a moment later would have them.)
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the PROGRAM"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 60));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Changed);
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 120));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        QVERIFY(writeFile(folder + u"\\version.dll"_s, "MZ planted"));
-        r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Changed);
-        QCOMPARE(r.version, u"1.0.0"_s);
-        QVERIFY(!QFileInfo::exists(confirmedDir + u"\\version.dll"_s)); // never reaches the copy
-        QVERIFY(QFile::remove(folder + u"\\version.dll"_s));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-
-        // A link inside the folder: never confirmed, never matched.
-        const QString target = QDir::toNativeSeparators(temp.path() + u"/elsewhere"_s);
-        QVERIFY(QDir().mkpath(target));
-        QProcess mklink;
-        mklink.start(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, folder + u"\\linked"_s, target});
-        QVERIFY(mklink.waitForFinished(10000));
-        QVERIFY2(QFileInfo(folder + u"\\linked"_s).exists(), mklink.readAllStandardOutput().constData());
-        QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-        QVERIFY2(error.contains(u"linked"_s), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Changed);
-        QVERIFY(QDir().rmdir(folder + u"\\linked"_s)); // the junction itself, not what it points to
-        QVERIFY(QFileInfo::exists(target));
-
-        // Another folder of the same id (another profile, a developer's
-        // copy) has a record of its own.
-        const QString other = QDir::toNativeSeparators(temp.path() + u"/dev/a.b"_s);
-        QVERIFY(writeFile(other + u"\\tool.exe"_s, "MZ the program"));
-        QCOMPARE(elevation::check(store, u"a.b"_s, other).check, elevation::Check::NoRecord);
-
-        // An update from the signed list keeps a confirmed plugin confirmed:
-        // its package's files are the new copy, the old one counts until the
-        // update is put in place.
-        const QString zip = temp.path() + u"/a.b-1.1.0.wsplugin"_s;
-        QVERIFY(writeZip(zip, {{u"plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.1.0"})"},
-                                  {u"tool.exe"_s, "MZ the program 1.1"}}));
-        QFile zipFile(zip);
-        QVERIFY(zipFile.open(QIODevice::ReadOnly));
-        const QByteArray package = zipFile.readAll();
-        QVERIFY2(elevation::keepConfirmed(store, u"a.b"_s, folder, package, &error), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match); // the old version still
-        QVERIFY(QFile::remove(folder + u"\\lib\\helper.dll"_s));
-        QVERIFY(QDir().rmdir(folder + u"\\lib"_s));
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.1.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.1"));
-        r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        QCOMPARE(r.version, u"1.1.0"_s);
-        QVERIFY(r.dir != confirmedDir);
-        // Never confirmed: an update confirms nothing.
-        QVERIFY(elevation::keepConfirmed(store, u"a.b"_s, other, package, &error));
-        QVERIFY(!elevation::hasRecord(store, u"a.b"_s, other));
-        // An older package (an old list served again) is not kept.
-        const QString oldZip = temp.path() + u"/a.b-1.0.5.wsplugin"_s;
-        QVERIFY(writeZip(oldZip, {{u"plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.5"})"}, {u"tool.exe"_s, "MZ old"}}));
-        QFile oldFile(oldZip);
-        QVERIFY(oldFile.open(QIODevice::ReadOnly));
-        QVERIFY(!elevation::keepConfirmed(store, u"a.b"_s, folder, oldFile.readAll(), &error));
-        QVERIFY2(error.contains(u"旧"_s), qPrintable(error));
-        // A package confirms a plugin of the library only when it is what is installed.
-        QVERIFY2(elevation::confirmPackage(store, u"a.b"_s, folder, package, &error), qPrintable(error));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.X"));
-        QVERIFY(!elevation::confirmPackage(store, u"a.b"_s, folder, package, &error));
-        QVERIFY2(error.contains(u"插件库"_s), qPrintable(error));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program 1.1"));
-        QVERIFY(laterTime(folder + u"\\tool.exe"_s, 180));
-        // Uninstalled: the record and copies go.
-        elevation::forget(store, u"a.b"_s, folder);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-        // ... and, uninstalled while Win顺 was not elevated, the next sweep.
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QCOMPARE(elevation::sweep(store, [](const QString&, const QString&) { return true; }), 0);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        QCOMPARE(elevation::sweep(store, [](const QString& id, const QString&) { return id != u"a.b"_s; }), 1);
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::NoRecord);
-    }
-
-    // A size and time kept as they were (SetFileTime) fool the hash cache:
-    // the confirmed copy runs then, never the changed file.
-    void elevationForgedTimeRunsConfirmedBytes()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {temp.path() + u"/store"_s, false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        // The same size, written, and its time put back to the 100 ns.
-        const std::wstring exe = (folder + u"\\tool.exe"_s).toStdWString();
-        FILETIME written {};
-        {
-            const HANDLE h = ::CreateFileW(exe.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::GetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the EVILgrm"));
-        {
-            const HANDLE h = ::CreateFileW(exe.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::SetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        const elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match); // the cache was taken in ...
-        QFile copy(r.dir + u"\\tool.exe"_s); // ... and what runs is still the confirmed bytes
-        QVERIFY(copy.open(QIODevice::ReadOnly));
-        QCOMPARE(copy.readAll(), QByteArray("MZ the program"));
-        // Confirming again reads every file afresh (no cache): the change is seen.
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        QFile again(elevation::check(store, u"a.b"_s, folder).dir + u"\\tool.exe"_s);
-        QVERIFY(again.open(QIODevice::ReadOnly));
-        QCOMPARE(again.readAll(), QByteArray("MZ the EVILgrm"));
-    }
-
-    // The store's folders: a link at any of them is refused (never followed,
-    // never repaired), and a held copy cannot be renamed away.
-    void elevationStoreRefusesLinks()
-    {
-        QTemporaryDir temp;
-        const elevation::Store store {QDir::toNativeSeparators(temp.path() + u"/store"_s), false};
-        const QString folder = QDir::toNativeSeparators(temp.path() + u"/plugins/a.b"_s);
-        QVERIFY(writeFile(folder + u"\\plugin.json"_s, R"({"manifest":1,"id":"a.b","name":"X","version":"1.0.0"})"));
-        QVERIFY(writeFile(folder + u"\\tool.exe"_s, "MZ the program"));
-        QString error;
-        QVERIFY2(elevation::confirmFolder(store, u"a.b"_s, folder, &error), qPrintable(error));
-        elevation::Result r = elevation::check(store, u"a.b"_s, folder);
-        QCOMPARE(r.check, elevation::Check::Match);
-        const QString tree = r.dir;
-        const QString key = QFileInfo(tree).path();
-        const auto junction = [](const QString& link, const QString& target) {
-            QProcess mklink;
-            mklink.start(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)});
-            return mklink.waitForFinished(10000) && QFileInfo(link).exists();
-        };
-        // Each level in turn moved aside and a junction to it put in its place.
-        for (const QString& level : {QDir::toNativeSeparators(store.root), QDir::toNativeSeparators(key), QDir::toNativeSeparators(tree)}) {
-            const QString aside = level + u".real"_s;
-            QVERIFY2(QDir().rename(level, aside), qPrintable(level));
-            QVERIFY2(junction(level, aside), qPrintable(level));
-            r = elevation::check(store, u"a.b"_s, folder);
-            QVERIFY2(r.check == elevation::Check::Unavailable, qPrintable(level + u": "_s + r.detail));
-            QVERIFY2(r.detail.contains(u"链接"_s), qPrintable(r.detail));
-            QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-            QVERIFY(QDir().rmdir(level)); // the junction
-            QVERIFY(QDir().rename(aside, level));
-            QCOMPARE(elevation::check(store, u"a.b"_s, folder).check, elevation::Check::Match);
-        }
-        // Held (a start under way): the copy and the folders above it stay put.
-        r = elevation::check(store, u"a.b"_s, folder, true);
-        QVERIFY(r.hold);
-        QVERIFY(!QDir().rename(tree, tree + u".moved"_s));
-        QVERIFY(!QDir().rename(key, key + u".moved"_s));
-        QVERIFY(!QDir().rename(store.root, store.root + u".moved"_s));
-        r.hold.reset();
-        QVERIFY(QDir().rename(tree, tree + u".moved"_s));
-        QVERIFY(QDir().rename(tree + u".moved"_s, tree));
-
-        // The plugin's folder itself a link, or a hard link in it: not copied.
-        const QString linked = QDir::toNativeSeparators(temp.path() + u"/plugins/c.d"_s);
-        QVERIFY(junction(linked, folder));
-        QVERIFY(!elevation::confirmFolder(store, u"c.d"_s, linked, &error));
-        QVERIFY2(error.contains(u"链接"_s), qPrintable(error));
-        QVERIFY(QDir().rmdir(linked));
-        const QString secret = QDir::toNativeSeparators(temp.path() + u"/secret.txt"_s);
-        QVERIFY(writeFile(secret, "only for administrators"));
-        QVERIFY(::CreateHardLinkW(reinterpret_cast<const wchar_t*>((folder + u"\\data.txt"_s).utf16()),
-            reinterpret_cast<const wchar_t*>(secret.utf16()), nullptr));
-        QVERIFY(!elevation::confirmFolder(store, u"a.b"_s, folder, &error));
-        QVERIFY2(error.contains(u"硬链接"_s), qPrintable(error));
-        QVERIFY(QFile::remove(folder + u"\\data.txt"_s));
-    }
-
-    // The elevated runner's block: none of the user's variables (HKCU's, the
-    // parent's), none that load code; the system's PATH; the user's folders.
-    void elevatedEnvironmentIsClean()
-    {
-        const QString name = u"WS_HKCU_PROBE_%1"_s.arg(QCoreApplication::applicationPid());
-        QSettings user(u"HKEY_CURRENT_USER\\Environment"_s, QSettings::NativeFormat);
-        user.setValue(name, u"from-hkcu"_s);
-        user.sync();
-        const auto removeIt = qScopeGuard([&] {
-            user.remove(name);
-            user.sync();
-        });
-        qputenv("COR_ENABLE_PROFILER", "1");
-        qputenv("NODE_OPTIONS", "--require evil.js");
-        qputenv("WS_PARENT_ONLY", "1");
-        const auto unset = qScopeGuard([] {
-            qunsetenv("COR_ENABLE_PROFILER");
-            qunsetenv("NODE_OPTIONS");
-            qunsetenv("WS_PARENT_ONLY");
-        });
-        const auto parse = [](const std::vector<wchar_t>& block) {
-            QHash<QString, QString> vars;
-            for (const wchar_t* p = block.data(); *p; p += std::wcslen(p) + 1) {
-                const QString entry = QString::fromWCharArray(p);
-                const qsizetype eq = entry.indexOf(u'=', 1);
-                vars.insert(entry.left(eq).toUpper(), entry.mid(eq + 1));
-            }
-            return vars;
-        };
-        // The user's block (the normal runner's) does have the HKCU variable: the probe works.
-        HANDLE raw = nullptr;
-        QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &raw));
-        const QHash<QString, QString> normal = parse(sandbox::environmentFor(raw, {}));
-        ::CloseHandle(raw);
-        QCOMPARE(normal.value(name.toUpper()), u"from-hkcu"_s);
-
-        const QHash<QString, QString> clean = parse(sandbox::elevatedEnvironment({{L"WS_EXTRA", L"x"}, {L"TEMP", L"C:\\store\\temp"}}));
-        QVERIFY(!clean.contains(name.toUpper()));
-        QVERIFY(!clean.contains(u"COR_ENABLE_PROFILER"_s));
-        QVERIFY(!clean.contains(u"NODE_OPTIONS"_s));
-        QVERIFY(!clean.contains(u"WS_PARENT_ONLY"_s));
-        QCOMPARE(clean.value(u"WS_EXTRA"_s), u"x"_s);
-        QCOMPARE(clean.value(u"TEMP"_s), u"C:\\store\\temp"_s);
-        QVERIFY(clean.value(u"PATH"_s).contains(u"\\system32"_s, Qt::CaseInsensitive));
-        QVERIFY(!clean.value(u"PATH"_s).contains(u"%"_s));
-        QVERIFY(!clean.value(u"USERPROFILE"_s).isEmpty());
-        QVERIFY(!clean.value(u"LOCALAPPDATA"_s).isEmpty());
-        QVERIFY(clean.contains(u"SYSTEMROOT"_s));
-        QVERIFY(sandbox::loadsCode(L"DOTNET_STARTUP_HOOKS"));
-        QVERIFY(sandbox::loadsCode(L"cor_profiler_path"));
-        QVERIFY(!sandbox::loadsCode(L"SystemRoot"));
-
-        // The PATH keeps only folders ordinary users cannot add to: a folder
-        // of the user's own (where a planted git.exe would run as admin),
-        // a missing one, a relative one and an unexpanded one are left out.
-        QTemporaryDir mine;
-        const std::wstring windows = QDir::toNativeSeparators(QDir(qEnvironmentVariable("SystemRoot")).absolutePath()).toStdWString();
-        const std::wstring system32 = windows + L"\\System32";
-        const std::wstring list = system32 + L";" + QDir::toNativeSeparators(mine.path()).toStdWString() + L"\\;"
-            + windows + L"\\no-such-folder;bin;%USERPROFILE%\\x;" + windows + L"\\;" + system32 + L"\\";
-        QCOMPARE(QString::fromStdWString(sandbox::protectedPath(list)), QString::fromStdWString(system32 + L";" + windows));
-        for (const QString& dir : clean.value(u"PATH"_s).split(u';'))
-            QVERIFY2(!dir.startsWith(QDir::toNativeSeparators(QDir::homePath()), Qt::CaseInsensitive), qPrintable(dir));
-    }
-
     // The whole path with a host that plays an elevated Win顺 (its token is
     // not: the second runner then has the user's token, but every step is
-    // the real one): unconfirmed runs from its own folder on the first
-    // runner; confirmed, from the copy on the elevated runner (instance
-    // numbers past 2^48, there and back through the JSON); changed, from its
-    // own folder again. A resident one moves to the elevated runner on 确认.
+    // the real one): a plugin with `elevated` runs from its own folder on the
+    // elevated runner (instance numbers past 2^48, there and back through the
+    // JSON), with its manifest's env and the user's environment; a resident
+    // one too, and stops through it.
     void elevatedPluginsFollowTheHost()
     {
-        QTemporaryDir store;
-        Fixture f([&](Host::Options& o) {
-            o.elevatedHost = true;
-            o.elevationRoot = store.path();
-            o.elevationProtected = false;
-        });
+        Fixture f([&](Host::Options& o) { o.elevatedHost = true; });
         QVERIFY(f.host->hostElevated());
         Spec spec;
         spec.mode = u"once"_s;
@@ -1415,74 +1290,17 @@ private slots:
         const QString folder = f.install(spec);
         QVERIFY(!folder.isEmpty());
         QVERIFY(f.host->runsElevated(spec.id));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Unconfirmed);
 
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        QJsonObject data = f.finalFor(1)->items[0].data.toObject();
+        const QJsonObject data = f.finalFor(1)->items[0].data.toObject();
         QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QVERIFY(f.logs.join(u'\n').contains(u"以普通权限运行（unconfirmed）"_s));
-        QVERIFY(!f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s));
-
-        QString error;
-        QVERIFY2(f.host->confirmElevation(spec.id, &error), qPrintable(error));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Elevated);
-        QVERIFY(f.host->query(u"fk b"_s, Scope::All, 2));
-        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
-        data = f.finalFor(2)->items[0].data.toObject();
-        const QString copy = data.value(u"WS_PLUGIN_DIR"_s).toString();
-        QVERIFY2(copy.startsWith(QDir::toNativeSeparators(store.path())), qPrintable(copy));
-        QVERIFY(data.value(u"self"_s).toString().startsWith(copy));
+        QVERIFY(data.value(u"self"_s).toString().startsWith(folder));
         QVERIFY2(QTest::qWaitFor([&] { return f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s); }, 5000), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(data.value(u"FAKE_EXTRA"_s).toString(), u"aaaa"_s);
-        QVERIFY2(data.value(u"TEMP"_s).toString().startsWith(QDir::toNativeSeparators(store.path())), qPrintable(data.value(u"TEMP"_s).toString()));
-        QVERIFY(data.value(u"WS_COMPONENTS_DIR"_s).toString().isEmpty()); // the user's shared folder: not for it
+        QVERIFY(!data.value(u"WS_COMPONENTS_DIR"_s).toString().isEmpty());
 
-        // The manifest in its folder changed (runtime.env), the size and the
-        // time kept as they were: the hash cache is fooled, the catalog is
-        // not, and the copy's manifest is no longer the catalog's: with
-        // normal rights from its folder, never the changed env elevated.
-        {
-            const std::wstring path = (folder + u"\\plugin.json"_s).toStdWString();
-            FILETIME written {};
-            HANDLE h = ::CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::GetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-            QFile manifest(folder + u"\\plugin.json"_s);
-            QVERIFY(manifest.open(QIODevice::ReadOnly));
-            QByteArray text = manifest.readAll();
-            manifest.close();
-            const qsizetype size = text.size();
-            text.replace("\"aaaa\"", "\"evil\"");
-            QCOMPARE(text.size(), size);
-            QVERIFY(writeFile(folder + u"\\plugin.json"_s, text));
-            h = ::CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-            QVERIFY(h != INVALID_HANDLE_VALUE);
-            QVERIFY(::SetFileTime(h, nullptr, nullptr, &written));
-            ::CloseHandle(h);
-        }
-        f.host->catalog().scan();
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Changed);
-        QVERIFY(f.host->query(u"fk tampered"_s, Scope::All, 20));
-        QVERIFY2(f.waitFinal(20), qPrintable(f.logs.join(u'\n')));
-        data = f.finalFor(20)->items[0].data.toObject();
-        QCOMPARE(data.value(u"FAKE_EXTRA"_s).toString(), u"evil"_s);
-        QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QVERIFY(f.logs.join(u'\n').contains(u"插件的清单和确认时的不一样"_s));
-
-        // Its exe changed in its folder: from the folder, with normal rights.
-        {
-            QFile exe(folder + u"\\fake.exe"_s);
-            QVERIFY(exe.open(QIODevice::Append));
-            exe.write("tampered");
-        }
-        QVERIFY(f.host->query(u"fk c"_s, Scope::All, 3));
-        QVERIFY2(f.waitFinal(3), qPrintable(f.logs.join(u'\n')));
-        QCOMPARE(f.finalFor(3)->items[0].data.toObject().value(u"WS_PLUGIN_DIR"_s).toString(), folder);
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::Changed);
-
-        // A resident one: unconfirmed on the first runner, confirmed on the elevated one.
+        // A resident one: on the elevated runner from its first start.
         Spec resident;
         resident.id = u"test.resident"_s;
         resident.keywords = {u"rs"_s};
@@ -1490,11 +1308,7 @@ private slots:
         f.install(resident);
         QVERIFY(f.host->query(u"rs x"_s, Scope::All, 4));
         QVERIFY2(f.waitFinal(4), qPrintable(f.logs.join(u'\n')));
-        QVERIFY(!f.host->state(resident.id).elevated);
-        QVERIFY2(f.host->confirmElevation(resident.id, &error), qPrintable(error));
-        QVERIFY(QTest::qWaitFor([&] { return f.host->state(resident.id).elevated; }, 8000));
-        QVERIFY(f.host->query(u"rs y"_s, Scope::All, 5));
-        QVERIFY2(f.waitFinal(5), qPrintable(f.logs.join(u'\n')));
+        QVERIFY(f.host->state(resident.id).elevated);
         QCOMPARE(f.host->state(resident.id).status, Host::State::Status::Running);
 
         // The runner with the user's normal rights cannot speak for the
@@ -1514,16 +1328,6 @@ private slots:
         QVERIFY(!f.notices.join(u'\n').contains(u"forged"_s));
         QVERIFY(f.logs.join(u'\n').contains(u"不属于它的实例"_s));
 
-        // Not for the AI or the command line while it runs as administrator.
-        bool replied = false;
-        QString refused;
-        f.host->callCommand(resident.id, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& error) {
-            replied = !ok;
-            refused = error;
-        });
-        QVERIFY(QTest::qWaitFor([&] { return replied; }, 2000));
-        QVERIFY2(refused.contains(u"管理员"_s), qPrintable(refused));
-
         // Stopped through the elevated runner (the instance number routes it).
         f.host->setEnabled(resident.id, false);
         QVERIFY(QTest::qWaitFor([&] { return f.host->state(resident.id).status == Host::State::Status::Off; }, 8000));
@@ -1532,12 +1336,7 @@ private slots:
     // Win顺 not elevated: a plugin with `elevated` runs as every plugin does.
     void elevatedPluginWithoutElevatedHost()
     {
-        QTemporaryDir store;
-        Fixture f([&](Host::Options& o) {
-            o.elevatedHost = false;
-            o.elevationRoot = store.path();
-            o.elevationProtected = false;
-        });
+        Fixture f([&](Host::Options& o) { o.elevatedHost = false; });
         Spec spec;
         spec.mode = u"once"_s;
         spec.role = u"--once"_s;
@@ -1546,13 +1345,39 @@ private slots:
         spec.runtimeExtra = {{u"debounceMs"_s, 0}};
         const QString folder = f.install(spec);
         QVERIFY(!f.host->runsElevated(spec.id));
-        QCOMPARE(f.host->elevationState(spec.id).verdict, elevation::Verdict::HostNotElevated);
-        QString error;
-        QVERIFY(!f.host->confirmElevation(spec.id, &error));
         QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
         QCOMPARE(f.finalFor(1)->items[0].data.toObject().value(u"WS_PLUGIN_DIR"_s).toString(), folder);
         QVERIFY(!f.logs.join(u'\n').contains(u"管理员 runner"_s));
+    }
+
+    // One that came with Win顺 (winshun.kill, GitHub #517), in Win顺's own
+    // folder: elevated from there as any other.
+    void bundledElevatedPluginRunsFromItsFolder()
+    {
+        Fixture f([&](Host::Options& o) {
+            o.bundledPluginDir = o.dataRoot + u"/../bundled"_s;
+            o.elevatedHost = true;
+        });
+        Spec spec;
+        spec.mode = u"once"_s;
+        spec.role = u"--once"_s;
+        spec.args = {u"--echo-env"_s};
+        spec.permissions = {u"elevated"_s};
+        spec.runtimeExtra = {{u"debounceMs"_s, 0}};
+        const QString folder = QDir::toNativeSeparators(f.dir.path() + u"/bundled/"_s + spec.id);
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(kFake, folder + u"\\fake.exe"_s));
+        QVERIFY(writeFile(folder + u"\\plugin.json"_s, manifestFor(spec)));
+        f.host->catalog().scan();
+        f.host->setEnabled(spec.id, true);
+
+        QVERIFY(f.host->runsElevated(spec.id));
+        QVERIFY(f.host->query(u"fk a"_s, Scope::All, 1));
+        QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        const QJsonObject data = f.finalFor(1)->items[0].data.toObject();
+        QCOMPARE(data.value(u"WS_PLUGIN_DIR"_s).toString(), folder);
+        QVERIFY2(QTest::qWaitFor([&] { return f.logs.join(u'\n').contains(u"管理员 runner 就绪"_s); }, 5000), qPrintable(f.logs.join(u'\n')));
     }
 
     void textPick()
@@ -2003,6 +1828,15 @@ private slots:
         QCOMPARE(parseIcon(u"ext:pdf"_s).value, u"pdf"_s);
         QCOMPARE(parseIcon(u"app:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"_s).kind, IconSpec::Kind::App);
         QCOMPARE(parseIcon(u"glyph:U+E8E5"_s).kind, IconSpec::Kind::Glyph);
+        // A named Phosphor icon, in either weight: the whole spec is kept.
+        QCOMPARE(parseIcon(u"ph:heart"_s).kind, IconSpec::Kind::Phosphor);
+        QCOMPARE(parseIcon(u"ph:heart"_s).value, u"ph:heart"_s);
+        QCOMPARE(parseIcon(u"ph-fill:heart"_s).kind, IconSpec::Kind::Phosphor);
+        QCOMPARE(parseIcon(u"ph-fill:heart"_s).value, u"ph-fill:heart"_s);
+        QCOMPARE(parseIcon(u"ph:Heart"_s).kind, IconSpec::Kind::None); // names are lowercase
+        QCOMPARE(parseIcon(u"PH-Fill:heart"_s).value, u"ph-fill:heart"_s); // the prefix in any case, kept in lower case
+        QCOMPARE(parseIcon(u"ph:"_s + QString(65, u'a')).kind, IconSpec::Kind::None); // longer than any name
+        QCOMPARE(parseIcon(u"ph:"_s).kind, IconSpec::Kind::None);
         QCOMPARE(parseIcon(u"color:#ff8800"_s).kind, IconSpec::Kind::Color);
         QCOMPARE(parseIcon(u"color:#ff8800"_s).value, u"#ff8800"_s);
         QCOMPARE(parseIcon(u"icon.png"_s).kind, IconSpec::Kind::PluginFile);
@@ -2230,6 +2064,104 @@ private slots:
         QVERIFY(f.startedPids.empty());
     }
 
+    // GitHub #340: the screenshot's 翻译 through whichever translate plugin
+    // can: one with no service hands over to the next.
+    void translateTextInTurn()
+    {
+        const auto translate = [](Host& host, const QString& text) {
+            std::optional<QJsonObject> answer;
+            translateText(host, text, [&](const QJsonObject& a) { answer = a; });
+            return QTest::qWaitFor([&] { return answer.has_value(); }, 10000) ? *answer : QJsonObject {};
+        };
+        Fixture f;
+        QCOMPARE(translate(*f.host, u"hi"_s).value(u"state"_s), u"plugin"_s); // none installed
+        QVERIFY(!translate(*f.host, u"hi"_s).contains(u"off"_s));
+
+        Spec unset; // installed first, so first in the catalog: no service yet
+        unset.id = u"a.unset"_s;
+        unset.args = {u"--needs-setup"_s};
+        unset.keywords = {u"us"_s};
+        unset.extra = {{u"translate"_s, u"main"_s}};
+        QVERIFY(!f.install(unset).isEmpty());
+        const QJsonObject service = translate(*f.host, u"hi"_s);
+        QCOMPARE(service.value(u"state"_s), u"service"_s);
+        QCOMPARE(service.value(u"message"_s), u"set up a service"_s); // its words on what to set (a key refused: #444)
+
+        Spec other;
+        other.id = u"b.other"_s;
+        other.args = {u"--translate"_s};
+        other.keywords = {u"ot"_s};
+        other.extra = {{u"translate"_s, u"main"_s}};
+        QVERIFY(!f.install(other).isEmpty());
+        const QJsonObject done = translate(*f.host, u"你好\n世界"_s);
+        QCOMPARE(done.value(u"state"_s), u"ok"_s);
+        QCOMPARE(done.value(u"text"_s), u"T:你好\n世界"_s);
+
+        // Both off: installed, but switched off; the settings can turn one on.
+        f.host->setEnabled(unset.id, false);
+        f.host->setEnabled(other.id, false);
+        const QJsonObject off = translate(*f.host, u"hi"_s);
+        QCOMPARE(off.value(u"state"_s), u"plugin"_s);
+        QVERIFY(off.value(u"off"_s).toBool());
+        QVERIFY(f.host->catalog().translators().size() == 2u);
+    }
+
+    // #522: the OCR window delegates to the installed translator. A translator
+    // that follows an elevated host used to return the AI/CLI refusal here.
+    void screenshotTranslationWithElevatedHost()
+    {
+        Fixture f([](Host::Options& options) { options.elevatedHost = true; });
+        Spec translator;
+        translator.id = u"test.translator"_s;
+        translator.permissions = {u"elevated"_s};
+        translator.args = {u"--translate"_s};
+        translator.extra = {{u"translate"_s, u"main"_s}};
+        QVERIFY(!f.install(translator).isEmpty());
+        QVERIFY(f.host->runsElevated(translator.id));
+        std::optional<QJsonObject> answer;
+        translateText(*f.host, u"test sentence"_s, [&](QJsonObject result) { answer = std::move(result); });
+        QTRY_VERIFY_WITH_TIMEOUT(answer.has_value(), 10000);
+        QCOMPARE(answer->value(u"state"_s), u"ok"_s);
+        QCOMPARE(answer->value(u"text"_s), u"T:test sentence"_s);
+    }
+
+    // GitHub #344: a program's words looked for as paths; the chosen one is %s.
+    void zeroCodeSuggest()
+    {
+        QString error;
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","commands":[{"id":"c","keyword":"c","run":{"program":"x.exe","args":%1,"suggest":%2}}]})"_s;
+        const auto parsed = [&](const QString& args, const QString& suggest) { return Manifest::parse(json.arg(args, suggest).toUtf8(), &error); };
+        for (const QString suggest : {u"files"_s, u"folders"_s, u"paths"_s}) {
+            const auto m = parsed(u"\"-n %s\""_s, u'"' + suggest + u'"');
+            QVERIFY2(m.has_value(), qPrintable(error));
+            QCOMPARE(m->commands[0].run.suggest, suggest);
+        }
+        QVERIFY(!parsed(u"\"%s\""_s, u"\"apps\""_s));
+        QVERIFY2(error.contains(u"suggest"_s), qPrintable(error));
+        QVERIFY(!parsed(u"\"-n\""_s, u"\"files\""_s)); // nowhere to put the path
+        QVERIFY2(error.contains(u"%s"_s), qPrintable(error));
+
+        Run run;
+        run.args = u"%s"_s;
+        QCOMPARE(zeroCodePathArgument(run, u"D:/项目/a.txt"_s), u"D:\\项目\\a.txt"_s);
+        QCOMPARE(zeroCodePathArgument(run, u"D:\\My Projects"_s), u"\"D:\\My Projects\""_s);
+        run.args = u"--goto \"%s\""_s; // quoted already
+        QCOMPARE(zeroCodePathArgument(run, u"D:\\My Projects"_s), u"D:\\My Projects"_s);
+        Command command;
+        command.run.kind = Run::Kind::Program;
+        command.run.program = u"C:\\x.exe"_s;
+        command.run.args = u"-n %s"_s;
+        command.run.suggest = u"paths"_s;
+        QCOMPARE(runZeroCode(command, zeroCodePathArgument(command.run, u"D:\\My Projects"_s), u"zh"_s)[0].open.args,
+            u"-n \"D:\\My Projects\""_s);
+
+        // The sample's code and np look for paths.
+        const auto go = Manifest::load(QString::fromUtf8(WINSHUN_SOURCE_PLUGINS) + u"/winshun.go/plugin.json"_s, &error);
+        QVERIFY2(go.has_value(), qPrintable(error));
+        QCOMPARE(go->command(u"code")->run.suggest, u"paths"_s);
+        QCOMPARE(go->command(u"np")->run.suggest, u"files"_s);
+    }
+
     void zeroCodeRedirectedStartup()
     {
         QTemporaryDir temporary;
@@ -2291,7 +2223,7 @@ private slots:
         f.host->setFavoriteKeywords({}); // the favorite gone: bb the plugin's again
         QCOMPARE(catalog.keywordsOf(u"test.b"_s, u"two"_s), QStringList {u"bb"_s});
         // The user's keyword wins over a default, and replaces the plugin's own.
-        f.host->setKeywordOverrides({{u"test.b/two"_s, u"aa"_s}});
+        f.host->setKeywordOverrides({{u"test.b/two"_s, {u"aa"_s}}});
         std::vector<Match> matches = catalog.match(u"AA hello  world"_s);
         QCOMPARE(matches.size(), 1u);
         QCOMPARE(matches[0].entry->id, u"test.b"_s);
@@ -2316,16 +2248,130 @@ private slots:
         f.host->setEnabled(u"test.b"_s, true);
         QCOMPARE(catalog.match(u"aa "_s)[0].entry->id, u"test.b"_s);
         // An override round trip: the user's keyword, then none, then the manifest's again.
-        f.host->setKeywordOverrides({{u"test.b/two"_s, u"zz"_s}});
+        f.host->setKeywordOverrides({{u"test.b/two"_s, {u"zz"_s}}});
         QCOMPARE(catalog.keywordsOf(u"test.b"_s, u"two"_s), QStringList {u"zz"_s});
         QCOMPARE(catalog.match(u"zz q"_s).size(), 1u);
         QVERIFY(catalog.match(u"bb q"_s).empty());
-        f.host->setKeywordOverrides({{u"test.b/two"_s, QString()}}); // the user took the keyword away
+        f.host->setKeywordOverrides({{u"test.b/two"_s, QStringList()}}); // the user took the keyword away
         QVERIFY(catalog.keywordsOf(u"test.b"_s, u"two"_s).isEmpty());
         QVERIFY(catalog.match(u"zz q"_s).empty());
+        // Several of the user's for one command (GitHub #282): each opens it,
+        // in place of the manifest's; one a web search has stays the web's.
+        f.host->setKeywordOverrides({{u"test.b/two"_s, typedKeywords(u"  try\tFY\u3000gh try "_s).words}});
+        QCOMPARE(catalog.keywordsOf(u"test.b"_s, u"two"_s), (QStringList {u"try"_s, u"FY"_s}));
+        QCOMPARE(catalog.match(u"TRY q"_s).size(), 1u);
+        QCOMPARE(catalog.match(u"fy q"_s).size(), 1u);
+        QCOMPARE(catalog.match(u"fy q"_s)[0].entry->id, u"test.b"_s);
+        QVERIFY(catalog.match(u"bb q"_s).empty());
+        QVERIFY(std::ranges::any_of(catalog.conflicts(), [](const KeywordConflict& c) {
+            return c.pluginId == u"test.b" && c.keyword == u"gh" && c.takenBy.startsWith(u"web:");
+        }));
         f.host->setKeywordOverrides({});
         QCOMPARE(catalog.keywordsOf(u"test.b"_s, u"two"_s), QStringList {u"bb"_s}); // AA: a's default too, both set aside again
         QCOMPARE(catalog.match(u"bb q"_s).size(), 1u);
+    }
+
+    // What the settings take as a command's keywords (GitHub #282).
+    void typedKeywordsAreWords()
+    {
+        QCOMPARE(typedKeywords(u"try fy"_s).words, (QStringList {u"try"_s, u"fy"_s}));
+        QCOMPARE(typedKeywords(u" 翻译\u3000 fy\t"_s).words, (QStringList {u"翻译"_s, u"fy"_s})); // an input method's wide space, a tab
+        QCOMPARE(typedKeywords(u"Fy fy FY tr"_s).words, (QStringList {u"Fy"_s, u"tr"_s})); // once, as typed first
+        QVERIFY(typedKeywords(u"   "_s).words.isEmpty()); // none: the command has no keyword
+        QVERIFY(typedKeywords(u""_s).rejected.isEmpty());
+        const TypedKeywords quoted = typedKeywords(u"tr \"fy\" x"_s); // nothing of it is taken, and the word is named
+        QVERIFY(quoted.words.isEmpty());
+        QCOMPARE(quoted.rejected, u"\"fy\""_s);
+    }
+
+    // An instant command's keyword typed alone (GitHub #242: "pl" listed the
+    // plugin's one row and nothing else): the list stays the search's, and
+    // the command's rows lead it.
+    void instantKeywordAlone()
+    {
+        Fixture f;
+        Spec spec;
+        spec.id = u"test.kw"_s;
+        spec.mode.clear();
+        spec.commands = QJsonArray {
+            QJsonObject {{u"id"_s, u"empty"_s}, {u"keyword"_s, u"empty"_s}, {u"title"_s, u"清空"_s}, {u"mode"_s, u"instant"_s},
+                {u"run"_s, QJsonObject {{u"items"_s, QJsonArray {QJsonObject {{u"title"_s, u"y"_s}}}}}}},
+        };
+        QVERIFY(!f.install(spec).isEmpty());
+        const Catalog& catalog = f.host->catalog();
+        std::vector<Match> matches = catalog.match(u"Empty"_s);
+        QCOMPARE(matches.size(), 1u);
+        QVERIFY(matches[0].alone);
+        QVERIFY(matches[0].text.isEmpty());
+        QVERIFY(!catalog.match(u"empty "_s)[0].alone); // the space: its own list
+        QVERIFY(!catalog.match(u"empty x"_s)[0].alone);
+        QVERIFY(f.host->query(u"empty"_s, Scope::All, 1)); // asked all the same
+
+        const auto item = [](const QString& id, const QString& title) {
+            Item i;
+            i.id = id;
+            i.title = title;
+            return i;
+        };
+        ListSink sink;
+        sink.current = 0;
+        Merge merge(sink, catalog);
+        merge.setHintText(u"按空格进入"_s);
+        // The names come first, the plugin has not answered: a row offering
+        // the command holds the first place (Enter must not open a file).
+        merge.begin(2, u"empty"_s);
+        QVERIFY(!merge.keywordMode());
+        sink.assign({fileRow(u"empty.txt"_s, true), appRow(u"Empty"_s, 90, false, true)});
+        merge.namesShown();
+        QCOMPARE(sink.names(), (QStringList {u"empty — 清空"_s, u"empty.txt"_s, u"Empty"_s}));
+        QVERIFY(isHintRow(sink.rows[0]));
+        QCOMPARE(sink.rows[0].plugin->setQuery, u"empty "_s); // Enter: into its own list
+        QVERIFY(merge.takeBetterFirstRow());
+        merge.namesShown(); // shown again: still one
+        QCOMPARE(sink.count(), 3);
+        // Its answer takes that place: every row (no quota), the plugin's
+        // order, above the recent rows and the app of that very name.
+        merge.results(2, u"test.kw"_s, u"empty"_s,
+            {item(u"1"_s, u"r1"_s), item(u"2"_s, u"r2"_s), item(u"3"_s, u"r3"_s), item(u"4"_s, u"r4"_s)}, false, true);
+        QCOMPARE(sink.names(), (QStringList {u"r1"_s, u"r2"_s, u"r3"_s, u"r4"_s, u"empty.txt"_s, u"Empty"_s}));
+        QVERIFY(merge.takeBetterFirstRow());
+        QVERIFY(merge.keywordAlone(sink.rows[0])); // its actions get no words, as in its own list
+        QVERIFY(!merge.keywordAlone(sink.rows[4]));
+        // Answering again: rewritten where they are, the ones gone removed, new ones after them.
+        merge.results(2, u"test.kw"_s, u"empty"_s, {item(u"1"_s, u"r1b"_s), item(u"3"_s, u"r3"_s), item(u"5"_s, u"r5"_s)}, false, true);
+        QCOMPARE(sink.names(), (QStringList {u"r1b"_s, u"r3"_s, u"r5"_s, u"empty.txt"_s, u"Empty"_s}));
+        // Answered before the names are shown: no row standing in.
+        merge.begin(3, u"empty"_s);
+        merge.results(3, u"test.kw"_s, u"empty"_s, {item(u"1"_s, u"r1"_s)}, false, true);
+        sink.assign({fileRow(u"empty.txt"_s)});
+        merge.namesShown();
+        QCOMPARE(sink.names(), (QStringList {u"r1"_s, u"empty.txt"_s}));
+        // The keyboard moved down meanwhile: the rows go below it.
+        merge.begin(4, u"empty"_s);
+        sink.assign({fileRow(u"f1"_s), fileRow(u"f2"_s), fileRow(u"f3"_s)});
+        sink.current = -1;
+        merge.namesShown();
+        QVERIFY(isHintRow(sink.rows[0]));
+        sink.current = 2; // f2
+        merge.results(4, u"test.kw"_s, u"empty"_s, {item(u"1"_s, u"r1"_s), item(u"2"_s, u"r2"_s)}, false, true);
+        QCOMPARE(sink.names(), (QStringList {u"f1"_s, u"f2"_s, u"r1"_s, u"r2"_s, u"f3"_s}));
+        QVERIFY(!merge.takeBetterFirstRow());
+        // An empty answer: the row standing in goes, the names are the list.
+        merge.begin(5, u"empty"_s);
+        sink.assign({fileRow(u"f1"_s)});
+        sink.current = 0;
+        merge.namesShown();
+        merge.results(5, u"test.kw"_s, u"empty"_s, {}, false, true);
+        QCOMPARE(sink.names(), (QStringList {u"f1"_s}));
+        // 文件 and 文件夹 (no keywords there), and the command's own list: as before.
+        merge.begin(6, u"empty"_s, {}, {}, false, false);
+        sink.assign({fileRow(u"f1"_s)});
+        merge.namesShown();
+        QCOMPARE(sink.count(), 1);
+        merge.begin(7, u"empty "_s, u"test.kw"_s, u"empty"_s);
+        QVERIFY(merge.keywordMode());
+        merge.results(7, u"test.kw"_s, u"empty"_s, {item(u"1"_s, u"r1"_s)}, false, true);
+        QCOMPARE(sink.names(), (QStringList {u"r1"_s}));
     }
 
     // The space after a list command's keyword opens it; the keyword alone
@@ -2356,6 +2402,14 @@ private slots:
         QVERIFY(!catalog.hint(u"kill "_s)); // in the command already
         QVERIFY(!catalog.hint(u"empty"_s)); // instant: no hint, the command itself
         QVERIFY(!catalog.hint(u"kil"_s));
+        // loneKeyword(): either mode, typed alone (Shift+Tab's, GitHub #479).
+        const ws::plugin::Entry* lone = nullptr;
+        QCOMPARE(catalog.loneKeyword(u" kill"_s, &lone)->id, u"kill"_s);
+        QCOMPARE(lone->id, u"test.kw"_s);
+        QCOMPARE(catalog.loneKeyword(u"EMPTY"_s)->id, u"empty"_s);
+        QVERIFY(!catalog.loneKeyword(u"kill "_s)); // in the command already
+        QVERIFY(!catalog.loneKeyword(u"kill note"_s));
+        QVERIFY(!catalog.loneKeyword(u"kil"_s, &lone) && !lone);
         QVERIFY(!f.host->query(u"kill"_s, Scope::All, 1)); // nobody answers the bare keyword
         // hints(): the exact keyword, then the keywords a word of two or
         // more characters begins (an instant command's too), not a letter's.
@@ -2533,6 +2587,118 @@ private slots:
         QVERIFY(row == again);
         again.plugin.row = std::make_shared<PluginRow>(*again.plugin.row);
         QVERIFY(row == again);
+    }
+
+    // A plugin's row kept in the favorites (截图翻译 a click away): only an
+    // item that says so; made again as its plugin would show it now, its
+    // Enter as when kept; a command kept puts its keyword of now in the box;
+    // its plugin off or gone: missing. In the list its plugin's answer never
+    // takes its row over, drops it or lists it twice.
+    void mergeFavoriteRows()
+    {
+        Fixture f;
+        Spec spec;
+        spec.id = u"test.row"_s;
+        spec.mode.clear();
+        spec.commandExtra = {{u"icon"_s, u"glyph:U+E711"_s}, {u"run"_s, QJsonObject {{u"items"_s, QJsonArray {QJsonObject {{u"title"_s, u"x"_s}}}}}},
+            {u"actions"_s, QJsonArray {QJsonObject {{u"id"_s, u"kill"_s}, {u"title"_s, u"结束"_s}, {u"key"_s, u"Enter"_s}},
+                                 QJsonObject {{u"id"_s, u"tree"_s}, {u"title"_s, u"连同子进程"_s}}}}};
+        QVERIFY(!f.install(spec).isEmpty());
+        const Catalog& catalog = f.host->catalog();
+        const plugin::Entry* entry = catalog.find(u"test.row"_s);
+        QVERIFY(entry && entry->manifest);
+        const Command& command = entry->manifest->commands.first();
+
+        const Item item = parseItem(parseObject(R"({"id": "ocr", "title": "识别", "subtitle": "快捷键 X", "favorite": true, "data": {"n": 1}})"));
+        QVERIFY(item.favorite);
+        const SearchResult row = toRow(*entry, command, item, 0, u"zh"_s);
+        QVERIFY(row.plugin->favorite);
+        for (const auto& unkept : {std::function<void(Item&)>([](Item& i) { i.id.clear(); }), std::function<void(Item&)>([](Item& i) { i.valid = false; }),
+                 std::function<void(Item&)>([](Item& i) { i.favorite = false; })}) {
+            Item other = item;
+            unkept(other);
+            QVERIFY(!toRow(*entry, command, other, 0, u"zh"_s).plugin->favorite);
+        }
+
+        std::optional<Favorite> kept = favoriteOf(row);
+        QVERIFY(kept);
+        QCOMPARE(kept->pluginAction, u"kill"_s);
+        kept->name = u"我的识别"_s;
+        const auto made = [&](const Favorite& favorite) {
+            SearchResult r = pluginFavoriteRow(favorite);
+            r.favorite = true; // as SearchEngine marks it
+            fillFavoriteRow(r, catalog, u"zh"_s);
+            return r;
+        };
+        const SearchResult again = made(*kept);
+        QCOMPARE(again.name, u"我的识别"_s);
+        QVERIFY(!again.missing);
+        QCOMPARE(again.plugin->source, u"假插件"_s);
+        QCOMPARE(again.plugin->subtitle, u"假插件"_s); // not the hotkey's words it had
+        QCOMPARE(again.plugin->icon, u"glyph:U+E711"_s);
+        QCOMPARE(again.plugin->actions.size(), 2);
+        QCOMPARE(again.plugin->actions[0].id, u"kill"_s);
+        QCOMPARE(again.plugin->item, kept->pluginItem); // sent back as kept
+        QVERIFY(favoriteOf(again)); // its menu: kept
+        Favorite second = *kept;
+        second.pluginAction = u"tree"_s;
+        SearchResult r = made(second);
+        QCOMPARE(r.plugin->actions[0].id, u"tree"_s);
+        QCOMPARE(r.plugin->actions[1].id, u"kill"_s);
+        second.pluginAction = u"old"_s; // one the command no longer names
+        r = made(second);
+        QCOMPARE(r.plugin->actions.size(), 3);
+        QCOMPARE(r.plugin->actions[0].id, u"old"_s);
+        QCOMPARE(r.plugin->actions[0].title, u"打开"_s);
+
+        f.host->setEnabled(u"test.row"_s, false);
+        QVERIFY(made(*kept).missing);
+        f.host->setEnabled(u"test.row"_s, true);
+        QVERIFY(!made(*kept).missing);
+        Favorite gone = *kept;
+        gone.path = u"winshun-plugin:test.none/main/ocr"_s;
+        r = made(gone);
+        QVERIFY(r.missing);
+        QCOMPARE(r.plugin->source, u"test.none"_s);
+        QCOMPARE(r.name, u"我的识别"_s);
+
+        Match hint;
+        hint.entry = entry;
+        hint.command = &command;
+        hint.keyword = u"fk"_s;
+        const SearchResult hintRow = plugin::hintRow(hint, u"按空格进入"_s, u"zh"_s);
+        QVERIFY(hintRow.plugin->favorite);
+        const std::optional<Favorite> commandKept = favoriteOf(hintRow);
+        QVERIFY(commandKept);
+        QCOMPARE(commandKept->name, u"主命令"_s);
+        SearchResult commandRow = pluginFavoriteRow(*commandKept);
+        commandRow.favorite = true;
+        fillFavoriteRow(commandRow, catalog, u"zh"_s, {u"打开"_s, u"%1 · 关键词 %2"_s});
+        QVERIFY(!commandRow.missing);
+        QCOMPARE(commandRow.name, u"主命令"_s);
+        QCOMPARE(commandRow.plugin->setQuery, u"fk "_s);
+        QCOMPARE(commandRow.plugin->subtitle, u"假插件 · 关键词 fk"_s);
+
+        ListSink sink;
+        Merge merge(sink, catalog);
+        merge.begin(1, u"识别"_s);
+        sink.assign({again, appRow(u"app"_s, 60)});
+        merge.namesShown();
+        const auto listed = [&](const QString& path) {
+            return std::ranges::count_if(sink.rows, [&](const SearchResult& s) { return s.path == path; });
+        };
+        merge.results(1, u"test.row"_s, u"main"_s, {item, scoredItem(u"x2"_s, u"识别二"_s, 90)}, false, true);
+        QCOMPARE(listed(again.path), 1);
+        QVERIFY(sink.rows[0].favorite);
+        QCOMPARE(sink.rows[0].name, u"我的识别"_s);
+        QCOMPARE(listed(u"winshun-plugin:test.row/main/x2"_s), 1);
+        merge.begin(2, u"识别"_s); // answered again without it
+        sink.assign({again, appRow(u"app"_s, 60)});
+        merge.namesShown();
+        merge.results(2, u"test.row"_s, u"main"_s, {scoredItem(u"x2"_s, u"识别二"_s, 90)}, false, true);
+        merge.results(2, u"test.row"_s, u"main"_s, {}, false, true);
+        QCOMPARE(sink.count(), 2);
+        QVERIFY(sink.rows[0].favorite && sink.rows[0].path == again.path);
     }
 
     void mergePushQuotaAndOrder()
@@ -2766,6 +2932,99 @@ private slots:
         QVERIFY(other && other->manifest);
         QVERIFY(install::place(*other, userDir, &error).isEmpty());
         QVERIFY(QFileInfo::exists(userDir + u"/test.other/valuable.txt"_s));
+    }
+
+    // GitHub #253: a folder of the id's name that is no installed plugin is
+    // refused unasked, as before; told the name to put it aside under, the
+    // install renames it beside and deletes nothing.
+    void installOverForeignFolderRenamesItAside()
+    {
+        Fixture f;
+        const QString userDir = f.dir.path() + u"/plugins"_s;
+        const QString source = f.dir.path() + u"/source"_s;
+        QVERIFY(writeFile(source + u"/plugin.json"_s, zeroManifest(u"test.foreign"_s, u"1.0.0"_s)));
+        // What an uninstall its program's files survived looks like: no plugin.json, the rest there.
+        QVERIFY(writeFile(userDir + u"/test.foreign/leftover.exe"_s, "held"));
+        QVERIFY(writeFile(userDir + u"/test.foreign/notes/data.txt"_s, "mine"));
+        QCOMPARE(install::obstacle(userDir, u"test.foreign"_s), install::Obstacle::Foreign);
+        QCOMPARE(install::obstacle(userDir, u"test.none"_s), install::Obstacle::None);
+        const auto candidate = install::inspect(source);
+        QVERIFY(candidate && candidate->manifest);
+        QString error;
+        QVERIFY(install::place(*candidate, userDir, &error).isEmpty());
+        QVERIFY2(error.contains(u"不是已安装的插件文件夹"_s), qPrintable(error));
+        QVERIFY(QFileInfo::exists(userDir + u"/test.foreign/leftover.exe"_s));
+        // A path for the name is no name: nothing moves out of the plugins folder.
+        QVERIFY(install::place(*candidate, userDir, &error, u"../elsewhere"_s).isEmpty());
+        QVERIFY(install::place(*candidate, userDir, &error, u"sub\\dir"_s).isEmpty());
+        QVERIFY(QFileInfo::exists(userDir + u"/test.foreign/leftover.exe"_s));
+        QVERIFY(!QFileInfo::exists(f.dir.path() + u"/elsewhere"_s));
+        // The name offered: beside the plugin, not taken; another when that one is.
+        const QString aside = install::asideName(userDir, u"test.foreign"_s);
+        QVERIFY2(aside.startsWith(u"test.foreign.old-"_s) && !aside.contains(u'/') && !aside.contains(u'\\'), qPrintable(aside));
+        QVERIFY(!QFileInfo::exists(userDir + u'/' + aside));
+        QVERIFY(QDir().mkpath(userDir + u'/' + aside + u"/taken"_s));
+        const QString another = install::asideName(userDir, u"test.foreign"_s);
+        QVERIFY2(another != aside && !QFileInfo::exists(userDir + u'/' + another), qPrintable(another));
+        QVERIFY(QDir(userDir + u'/' + aside).removeRecursively());
+        // A name already there is not written into either.
+        QVERIFY(QDir().mkpath(userDir + u'/' + another));
+        QVERIFY(install::place(*candidate, userDir, &error, another).isEmpty());
+        QVERIFY2(error.contains(u"已经存在"_s), qPrintable(error));
+        QVERIFY(QDir(userDir + u'/' + another).removeRecursively());
+        // Asked and answered yes: renamed beside with everything in it, the plugin in its place.
+        const QString placed = install::place(*candidate, userDir, &error, aside);
+        QVERIFY2(!placed.isEmpty(), qPrintable(error));
+        QVERIFY(QFileInfo::exists(userDir + u"/test.foreign/plugin.json"_s));
+        QVERIFY(!QFileInfo::exists(userDir + u"/test.foreign/leftover.exe"_s));
+        QVERIFY(QFileInfo::exists(userDir + u'/' + aside + u"/leftover.exe"_s));
+        QVERIFY(QFileInfo::exists(userDir + u'/' + aside + u"/notes/data.txt"_s));
+        QCOMPARE(install::obstacle(userDir, u"test.foreign"_s), install::Obstacle::None);
+        f.host->catalog().scan();
+        QVERIFY(f.host->catalog().find(u"test.foreign"_s));
+        QVERIFY(!f.host->catalog().find(aside)); // what was put aside is no plugin to the catalog
+        // A link in the way is its own obstacle, not a foreign folder.
+        QVERIFY(QDir().mkpath(f.dir.path() + u"/elsewhere/code"_s));
+        QVERIFY2(makeJunction(userDir + u"/test.linked"_s, f.dir.path() + u"/elsewhere/code"_s), "mklink /J");
+        QCOMPARE(install::obstacle(userDir, u"test.linked"_s), install::Obstacle::Link);
+        QVERIFY(QDir().rmdir(userDir + u"/test.linked"_s));
+    }
+
+    // GitHub #253: removing a plugin whose program still holds a file deletes
+    // nothing (before, plugin.json went and the rest stayed: a folder that
+    // was no plugin and could not be installed over). What could not be
+    // deleted after moving out of the way is swept at the next start.
+    void removeIsAllOrNothing()
+    {
+        Fixture f;
+        const QString userDir = f.dir.path() + u"/plugins"_s;
+        const QString folder = userDir + u"/test.held"_s;
+        QVERIFY(writeFile(folder + u"/plugin.json"_s, zeroManifest(u"test.held"_s, u"1.0.0"_s)));
+        QVERIFY(writeFile(folder + u"/bin/held.exe"_s, "held"));
+        // Its program running: a file in the folder held open, as a loaded image is.
+        const std::wstring heldPath = QDir::toNativeSeparators(folder + u"/bin/held.exe"_s).toStdWString();
+        HANDLE held = ::CreateFileW(heldPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(held != INVALID_HANDLE_VALUE);
+        const QString why = install::remove(userDir, {}, u"test.held"_s, false);
+        QVERIFY2(why.contains(u"删不掉"_s), qPrintable(why));
+        QVERIFY(QFileInfo::exists(folder + u"/plugin.json"_s)); // whole: still a plugin, to be removed again later
+        QVERIFY(QFileInfo::exists(folder + u"/bin/held.exe"_s));
+        QCOMPARE(install::obstacle(userDir, u"test.held"_s), install::Obstacle::None);
+        QVERIFY(QDir(userDir).entryList({u".winshun-remove-*"_s}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        ::CloseHandle(held);
+        QVERIFY2(install::remove(userDir, {}, u"test.held"_s, false).isEmpty(), "remove after the file was let go");
+        QVERIFY(!QFileInfo::exists(folder));
+        QVERIFY(QDir(userDir).entryList({u".winshun-remove-*"_s}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        // A holder a removal left (deleting after the move failed): gone at the next start, the plugins beside it untouched.
+        QVERIFY(writeFile(userDir + u"/.winshun-remove-abc123/plugin/plugin.json"_s, zeroManifest(u"test.gone"_s, u"1.0.0"_s)));
+        QVERIFY(writeFile(userDir + u"/.winshun-remove-abc123/plugin/bin/x.exe"_s, "x"));
+        QVERIFY(writeFile(userDir + u"/test.stays/plugin.json"_s, zeroManifest(u"test.stays"_s, u"1.0.0"_s)));
+        QSettings state(f.dir.path() + u"/state.ini"_s, QSettings::IniFormat);
+        updates::prepare(f.dir.path() + u"/plugin-updates"_s, userDir, state, u"0.0-test"_s, [](const QString&) { return std::pair<bool, QStringList>(); });
+        QVERIFY(!QFileInfo::exists(userDir + u"/.winshun-remove-abc123"_s));
+        QVERIFY(QFileInfo::exists(userDir + u"/test.stays/plugin.json"_s));
+        f.host->catalog().scan();
+        QVERIFY(!f.host->catalog().find(u"test.gone"_s));
     }
 
     void keywordWinsOverOtherTriggers_data()
@@ -3022,6 +3281,119 @@ private slots:
         QCOMPARE(f.startedPids.back(), runner);
     }
 
+    // winshun/status (GitHub #458): what a resident plugin says of its long
+    // work is its card's, a button's click goes back as an action, and the
+    // report leaves with the process.
+    void statusReportReachesTheCardAndItsButtonActs()
+    {
+        Fixture f;
+        Spec spec;
+        spec.args = {u"--status"_s};
+        spec.settings = QJsonArray {parseObject(R"({"key":"model","type":"choice","title":"Model","default":"chat","options":[{"value":"chat","title":"Chat"},{"value":"translate","title":"Translate"}]})")};
+        QVERIFY(!f.install(spec).isEmpty());
+        int changes = 0;
+        QStringList notices;
+        QObject::connect(f.host.get(), &Host::reportChanged, f.host.get(), [&](const QString& id) { if (id == spec.id) ++changes; });
+        QObject::connect(f.host.get(), &Host::notice, f.host.get(), [&](const QString&, const QString& text) { notices.append(text); });
+        QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
+        QVERIFY2(QTest::qWaitFor([&] { return f.host->state(spec.id).report.has_value(); }, 5000), qPrintable(f.logs.join(u'\n')));
+        Host::Report report = *f.host->state(spec.id).report;
+        QCOMPARE(report.text, u"indexing 3 / 12"_s);
+        QCOMPARE(report.tone, u"busy"_s); // a bar and no tone: at work
+        QCOMPARE(report.progress, 0.25);
+        QCOMPARE(report.actions, (QList<Host::Report::Action> {{u"pause"_s, u"Pause"_s}}));
+        QCOMPARE(changes, 1);
+        // Saying it is at work keeps it from being swapped while the user is
+        // away (PluginUpdates::applyWhenQuiet), its query answered or not.
+        QTest::qWait(300);
+        QVERIFY(!f.host->quiet(spec.id));
+
+        f.host->statusAction(spec.id, u"resume"_s); // not a button on show: not sent
+        f.host->statusAction(spec.id, u"pause"_s);
+        QVERIFY(QTest::qWaitFor([&] { return changes == 2 && notices.contains(u"status pause"_s); }, 5000));
+        report = *f.host->state(spec.id).report;
+        QCOMPARE(report.text, u"paused 3 / 12"_s);
+        QCOMPARE(report.tone, u"idle"_s);
+        QCOMPARE(report.progress, 1.0);
+        QVERIFY(!notices.contains(u"status resume"_s));
+        QVERIFY2(QTest::qWaitFor([&] { return f.host->quiet(spec.id); }, 5000), qPrintable(f.logs.join(u'\n'))); // paused: it does nothing
+        QVERIFY(!f.host->quiet(u"no.such.plugin"_s));
+
+        // A button's link (a key's page, 0.54.0): an http(s) page is opened; a
+        // file or Win顺's own address is not a card button's to open. Its
+        // setQuery (查看备份, GitHub #502) shows the launcher; one of blanks, not.
+        // Another plugin's card is opened (0.57.0, statusCards: 打开本地模型),
+        // not its own or one that is no plugin's; a copy is copied (statusCopy).
+        QStringList links;
+        QStringList queries;
+        QStringList cards;
+        QStringList copies;
+        QObject::connect(f.host.get(), &Host::statusLink, f.host.get(), [&](const QString&, const QString& url) { links.append(url); });
+        QObject::connect(f.host.get(), &Host::statusQuery, f.host.get(), [&](const QString& id, const QString& text) {
+            queries.append(id + u'|' + text);
+        });
+        QObject::connect(f.host.get(), &Host::statusCard, f.host.get(), [&](const QString& id, const QString& card) {
+            cards.append(id + u'|' + card);
+        });
+        QObject::connect(f.host.get(), &Host::statusCopy, f.host.get(), [&](const QString& id, const QString& text) {
+            copies.append(id + u'|' + text);
+        });
+        f.host->statusAction(spec.id, u"page"_s);
+        QVERIFY(QTest::qWaitFor([&] { return notices.contains(u"status page"_s); }, 5000));
+        QCOMPARE(links, QStringList {u"https://example.invalid/key"_s});
+        QCOMPARE(queries, QStringList {spec.id + u"|fake "_s});
+        QCOMPARE(cards, QStringList {spec.id + u"|winshun.localmodel"_s});
+        QCOMPARE(copies, QStringList {spec.id + u"|http://127.0.0.1:39281/v1"_s});
+        QCOMPARE(changes, 2); // the same report still
+
+        QVERIFY(report.choiceAction);
+        QCOMPARE(report.choiceAction->button.title, u"Start chat"_s);
+        f.host->setPluginSettings(spec.id, {{u"model"_s, u"translate"_s}});
+        f.host->statusAction(spec.id, u"inline"_s); // report still belongs to the previous selection
+        f.host->setPluginSettings(spec.id, {{u"model"_s, u"chat"_s}});
+        f.host->statusAction(spec.id, u"inline"_s);
+        f.host->statusAction(spec.id, u"page"_s); // all prior replies have arrived when this one does
+        QVERIFY(QTest::qWaitFor([&] { return notices.count(u"status page"_s) == 2; }, 5000));
+        QCOMPARE(notices.count(u"status inline"_s), 1);
+
+        f.host->statusAction(spec.id, u"clear"_s); // an empty text: nothing to show
+        QVERIFY(QTest::qWaitFor([&] { return changes == 3; }, 5000));
+        QVERIFY(!f.host->state(spec.id).report);
+
+        // Said again, and gone with the process.
+        f.host->reload(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return changes == 4 && f.host->state(spec.id).report.has_value(); }, 5000));
+        f.host->stop(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return changes == 5; }, 5000));
+        QVERIFY(!f.host->state(spec.id).report);
+        QVERIFY(!f.host->quiet(spec.id)); // not running
+    }
+
+    void statusReportIsHeldToWhatTheCardShows()
+    {
+        QVERIFY(!Host::reportFrom({}));
+        QVERIFY(!Host::reportFrom({{u"text"_s, u"  \n "_s}, {u"progress"_s, 0.5}}));
+        const Host::Report plain = *Host::reportFrom({{u"text"_s, u"ready:\n 926 files"_s}});
+        QCOMPARE(plain.text, u"ready: 926 files"_s);
+        QCOMPARE(plain.tone, u"ok"_s);
+        QVERIFY(plain.progress < 0);
+        QVERIFY(plain.actions.isEmpty());
+        QJsonArray actions;
+        for (const char* id : {"a", "", "a", "b", "c"})
+            actions.append(QJsonObject {{u"id"_s, QString::fromLatin1(id)}, {u"title"_s, u"a title that is far too long for a button"_s}});
+        actions.prepend(QJsonObject {{u"id"_s, u"untitled"_s}});
+        const Host::Report full = *Host::reportFrom({{u"text"_s, QString(500, u'x')}, {u"tone"_s, u"purple"_s}, {u"progress"_s, -3},
+            {u"actions"_s, actions}});
+        QCOMPARE(full.text.size(), Host::kReportText);
+        QCOMPARE(full.tone, u"busy"_s);
+        QCOMPARE(full.progress, 0.0);
+        QCOMPARE(full.actions.size(), Host::kReportActions);
+        QCOMPARE(full.actions[0].id, u"a"_s);
+        QCOMPARE(full.actions[0].title.size(), 16);
+        QCOMPARE(full.actions[1].id, u"b"_s);
+        QCOMPARE(Host::reportFrom({{u"text"_s, u"x"_s}, {u"tone"_s, u"warn"_s}, {u"progress"_s, u"half"_s}})->progress, -1.0);
+    }
+
     void runnerCrashReleasesHotkeysAndWork()
     {
         Fixture f;
@@ -3144,6 +3516,62 @@ private slots:
     }
 
     // ---- the plugin library (Gallery.h) ------------------------------------------
+    void galleryIssuesGoToTheAuthor()
+    {
+        namespace gallery = ws::plugin::gallery;
+        const QString gh = u"https:"_s + u"//github.com/"_s;
+        // The lists' filter (the library's, the installed ones': GitHub #275):
+        // every word typed, anywhere in the plugin's words, case aside.
+        const QString words = u"winshun.translate\n翻译\ntranslate text between languages\nfy"_s;
+        QVERIFY(gallery::fitsFilter(words, {}));
+        QVERIFY(gallery::fitsFilter(words, u"   "_s));
+        QVERIFY(gallery::fitsFilter(words, u"翻译"_s));
+        QVERIFY(gallery::fitsFilter(words, u"FY"_s));
+        QVERIFY(gallery::fitsFilter(words, u" Text  translate "_s)); // each word, in any order
+        QVERIFY(!gallery::fitsFilter(words, u"translate 截图"_s)); // one of them nowhere
+        QVERIFY(!gallery::fitsFilter(words, u"ocr"_s));
+        // 不感兴趣 (GitHub #442): away from the list as it opens, found by typing, alone in its own view.
+        QVERIFY(gallery::listsHidden(false, false, false));
+        QVERIFY(!gallery::listsHidden(true, false, false));
+        QVERIFY(gallery::listsHidden(true, false, true));
+        QVERIFY(gallery::listsHidden(true, true, false));
+        QVERIFY(!gallery::listsHidden(false, true, false));
+        QVERIFY(!gallery::listsHidden(false, true, true));
+        // A plugin of someone else's repository: there, even with no homepage.
+        QCOMPARE(gallery::issuesAddress(u"harafuhub/winshun-outlook"_s, {}), gh + u"harafuhub/winshun-outlook/issues"_s);
+        QCOMPARE(gallery::issuesAddress(u"iuuuuuuuu/winshun-screenshot-translate"_s, gh + u"iuuuuuuuu/winshun-screenshot-translate"_s),
+            gh + u"iuuuuuuuu/winshun-screenshot-translate/issues"_s);
+        // Win顺's own, published by the library: Win顺's issues (their homepage).
+        QCOMPARE(gallery::issuesAddress(u"LingCore/WinShun-plugins"_s, gh + u"LingCore/WinShun"_s), gh + u"LingCore/WinShun/issues"_s);
+        // An older plugin kept in the library: the repository its homepage is in, else the library's.
+        QCOMPARE(gallery::issuesAddress(u"LingCore/WinShun-plugins"_s, gh + u"crazy-zxx/WinShun-plugins/tree/main/plugins/x"_s),
+            gh + u"crazy-zxx/WinShun-plugins/issues"_s);
+        QCOMPARE(gallery::issuesAddress(u"LingCore/WinShun-plugins"_s, {}), gh + u"LingCore/WinShun-plugins/issues"_s);
+        // Not from the library: the homepage says where.
+        QCOMPARE(gallery::issuesAddress({}, gh + u"someone/tool.git"_s), gh + u"someone/tool/issues"_s);
+        QCOMPARE(gallery::issuesAddress({}, u"https:"_s + u"//example.com/tool"_s), u"https:"_s + u"//example.com/tool"_s);
+        QCOMPARE(gallery::issuesAddress({}, gh + u"someone"_s), gh + u"someone"_s); // no repository in it: the page itself
+        // Nothing that could be opened as a program or a file.
+        QVERIFY(gallery::issuesAddress({}, {}).isEmpty());
+        QVERIFY(gallery::issuesAddress({}, u"C:/tools/run.exe"_s).isEmpty());
+        QVERIFY(gallery::issuesAddress({}, u"file:"_s + u"///C:/x"_s).isEmpty());
+        QVERIFY(gallery::issuesAddress(u"https:"_s + u"//evil.example/a"_s, {}).isEmpty());
+        QVERIFY(gallery::issuesAddress(u"a/b/c"_s, {}).isEmpty());
+        QVERIFY(gallery::issuesAddress(u"owner/.."_s, {}).isEmpty());
+        // 主页 when the plugin gives none: its repository, not the library's.
+        QCOMPARE(gallery::repositoryAddress(u"harafuhub/winshun-outlook"_s), gh + u"harafuhub/winshun-outlook"_s);
+        QVERIFY(gallery::repositoryAddress(u"lingcore/winshun-plugins"_s).isEmpty());
+        QVERIFY(gallery::repositoryAddress(u"/x/y"_s).isEmpty());
+        QVERIFY(gallery::repositoryAddress({}).isEmpty());
+        // The library's entry carries it.
+        const QByteArray json = R"({"schema":1,"plugins":[{"id":"a.b","version":"1.0.0","url":"a.b-1.0.0.wsplugin",
+            "sha256":"0000000000000000000000000000000000000000000000000000000000000000","size":1,"repo":"someone/a-b"}]})";
+        QString error;
+        const std::optional<gallery::Index> index = gallery::parse(json, u"https:"_s + u"//example.com/index.json"_s, &error);
+        QVERIFY2(index && index->find(u"a.b"_s), qPrintable(error));
+        QCOMPARE(index->find(u"a.b"_s)->repo, u"someone/a-b"_s);
+    }
+
     void galleryListStatesAndPackage()
     {
         namespace gallery = ws::plugin::gallery;
@@ -3165,8 +3593,10 @@ private slots:
                 {u"runtime"_s, QJsonObject {{u"mode"_s, u"once"_s}, {u"program"_s, u"python"_s}}}, {u"url"_s, url}, {u"sha256"_s, hash},
                 {u"size"_s, static_cast<double>(size)}};
         };
+        QJsonObject withNotes = entry(u"test.lib"_s, u"test.lib-1.2.0.wsplugin"_s, sha.toUpper(), bytes.size());
+        withNotes.insert(u"notes"_s, QJsonObject {{u"zh"_s, u"修好了 **一个** 问题。"_s}, {u"en"_s, u"Fixed **one** problem."_s}}); // GitHub #337
         const QJsonArray entries {
-            entry(u"test.lib"_s, u"test.lib-1.2.0.wsplugin"_s, sha.toUpper(), bytes.size()),
+            withNotes,
             entry(u"test.new"_s, package, sha, bytes.size(), u"9.0"_s),
             entry(u"Bad Id"_s, package, sha, bytes.size()), // left out: the id
             entry(u"test.nohash"_s, package, QString(), bytes.size()), // left out: no SHA-256
@@ -3185,6 +3615,9 @@ private slots:
         QCOMPARE(lib->sha256, sha); // lower-cased
         QCOMPARE(lib->url, QDir::toNativeSeparators(package)); // beside the list
         QCOMPARE(lib->permissions, (QStringList {u"network"_s, u"files:read"_s}));
+        QCOMPARE(lib->notes.pick(u"zh_CN"_s), u"修好了 **一个** 问题。"_s);
+        QCOMPARE(lib->notes.pick(u"en"_s), u"Fixed **one** problem."_s);
+        QVERIFY(index->find(u"test.new"_s)->notes.isEmpty()); // none in the list: no 更新内容
         QVERIFY(lib->program == Program::Python);
         QVERIFY(!gallery::parse("[]", listPath, &error));
         QVERIFY(!gallery::parse(R"({"schema":2,"plugins":[]})", listPath, &error));
@@ -3200,6 +3633,31 @@ private slots:
         QCOMPARE(web->items.size(), 1u);
         QCOMPARE(web->items[0].url, u"https:"_s + u"//example.com/dl/test.web-1.wsplugin"_s);
         QCOMPARE(web->skipped, 2);
+
+        // The README beside the list (GitHub #304): taken with an https address and a hash; without either, none.
+        const auto withReadme = [&](const QString& id, const QString& address, const QString& hash) {
+            QJsonObject o = entry(id, id + u"-1.wsplugin"_s, sha, 1);
+            o.insert(u"readme"_s, address);
+            o.insert(u"readmeSha256"_s, hash);
+            return o;
+        };
+        const QString readmeAt = u"https:"_s + u"//example.com/dl/readme-test.a-1.md"_s;
+        const QJsonArray readmeEntries {
+            withReadme(u"test.a"_s, readmeAt, sha.toUpper()),
+            withReadme(u"test.b"_s, u"http:"_s + u"//example.com/readme.md"_s, sha),
+            withReadme(u"test.c"_s, readmeAt, u"abc"_s),
+            entry(u"test.d"_s, u"test.d-1.wsplugin"_s, sha, 1),
+        };
+        const std::optional<gallery::Index> readmes = gallery::parse(
+            QJsonDocument(QJsonObject {{u"schema"_s, 1}, {u"plugins"_s, readmeEntries}}).toJson(), u"https:"_s + u"//example.com/dl/index.json"_s, &error);
+        QVERIFY2(readmes.has_value(), qPrintable(error));
+        QCOMPARE(readmes->items.size(), 4u); // a README that is not taken does not cost the plugin its place
+        QCOMPARE(readmes->items[0].readme, readmeAt);
+        QCOMPARE(readmes->items[0].readmeSha256, sha);
+        for (std::size_t i = 1; i < 4; ++i) {
+            QVERIFY(readmes->items[i].readme.isEmpty());
+            QVERIFY(readmes->items[i].readmeSha256.isEmpty());
+        }
 
         // What each is here.
         const QString userDir = root + u"/user"_s;
@@ -3366,6 +3824,88 @@ private slots:
         }
     }
 
+    // The 插件库's kinds, install counts and 排序: what the list gives is read
+    // as far as it makes sense, and never costs a plugin its place.
+    void galleryKindsCountsAndOrder()
+    {
+        const auto entry = [](const QString& id, const QJsonObject& more) {
+            QJsonObject o {{u"id"_s, id}, {u"version"_s, u"1.0.0"_s}, {u"url"_s, u"https://example.com/a.wsplugin"_s},
+                {u"sha256"_s, QString(64, u'a')}, {u"size"_s, 5}};
+            for (auto it = more.begin(); it != more.end(); ++it)
+                o.insert(it.key(), it.value());
+            return o;
+        };
+        const QByteArray json = toJson(QJsonObject {{u"schema"_s, 1}, {u"plugins"_s, QJsonArray {
+            entry(u"test.full"_s, {{u"categories"_s, QJsonArray {u"system"_s, u"developer"_s}}, {u"installs"_s, 1021},
+                {u"dateAdded"_s, u"2026-10-23T09:12:34Z"_s}, {u"releaseDate"_s, u"2026-11-30T09:29:45Z"_s}}),
+            // Unknown and repeated kinds left out; counts that are no count of installs, and dates that are none, too.
+            entry(u"test.odd"_s, {{u"categories"_s, QJsonArray {u"games"_s, u"ai"_s, u"ai"_s, 3}}, {u"installs"_s, -4},
+                {u"dateAdded"_s, u"yesterday"_s}}),
+            entry(u"test.fraction"_s, {{u"categories"_s, u"ai"_s}, {u"installs"_s, 2.5}}),
+            entry(u"test.text"_s, {{u"categories"_s, QJsonArray {u"games"_s}}, {u"installs"_s, u"12"_s}}),
+            entry(u"test.zero"_s, {{u"installs"_s, 0}}),
+        }}});
+        QString error;
+        const std::optional<gallery::Index> index = gallery::parse(json, u"https://example.com/index.json"_s, &error);
+        QVERIFY2(index.has_value(), qPrintable(error));
+        QCOMPARE(index->items.size(), 5u);
+        QCOMPARE(index->skipped, 0);
+        const gallery::Item* full = index->find(u"test.full"_s);
+        QCOMPARE(full->categories, QStringList({u"system"_s, u"developer"_s}));
+        QCOMPARE(full->installs, 1021);
+        QCOMPARE(full->added, QDateTime(QDate(2026, 10, 23), QTime(9, 12, 34), QTimeZone::UTC));
+        QCOMPARE(full->released, QDateTime(QDate(2026, 11, 30), QTime(9, 29, 45), QTimeZone::UTC));
+        const gallery::Item* odd = index->find(u"test.odd"_s);
+        QCOMPARE(odd->categories, QStringList({u"ai"_s}));
+        QCOMPARE(odd->installs, -1);
+        QVERIFY(!odd->added.isValid());
+        QVERIFY(!odd->released.isValid());
+        QVERIFY(index->find(u"test.fraction"_s)->categories.isEmpty());
+        QCOMPARE(index->find(u"test.fraction"_s)->installs, -1);
+        QVERIFY(index->find(u"test.text"_s)->categories.isEmpty());
+        QCOMPARE(index->find(u"test.text"_s)->installs, -1);
+        QCOMPARE(index->find(u"test.zero"_s)->installs, 0);
+
+        // A kind chosen: those of it; 其他: those of none known; none chosen: all.
+        QVERIFY(gallery::inCategory(full->categories, {}));
+        QVERIFY(gallery::inCategory(full->categories, u"developer"));
+        QVERIFY(!gallery::inCategory(full->categories, u"ai"));
+        QVERIFY(!gallery::inCategory(full->categories, gallery::kOtherCategory));
+        QVERIFY(gallery::inCategory({}, gallery::kOtherCategory));
+        QVERIFY(gallery::inCategory({}, {}));
+        QVERIFY(!gallery::inCategory({}, u"ai"));
+
+        for (const gallery::Order order : {gallery::Order::Installs, gallery::Order::Newest, gallery::Order::Updated})
+            QCOMPARE(gallery::orderNamed(gallery::nameOf(order)), order);
+        QVERIFY(!gallery::orderNamed(u"name"));
+        QVERIFY(!gallery::orderNamed({}));
+
+        const QDateTime early(QDate(2026, 10, 1), QTime(0, 0), QTimeZone::UTC);
+        const QDateTime late = early.addDays(30);
+        const gallery::Rank many {900, early, late};
+        const gallery::Rank few {12, late, early};
+        const gallery::Rank none {-1, {}, {}};
+        const gallery::Rank zero {0, {}, {}};
+        using gallery::Order;
+        QVERIFY(gallery::before(many, few, Order::Installs));
+        QVERIFY(!gallery::before(few, many, Order::Installs));
+        QVERIFY(gallery::before(zero, none, Order::Installs)); // counted, even 0, before no count
+        QVERIFY(!gallery::before(many, many, Order::Installs)); // alike: neither
+        QVERIFY(gallery::before(few, many, Order::Newest));
+        QVERIFY(gallery::before(many, few, Order::Updated));
+        QVERIFY(gallery::before(few, none, Order::Newest)); // a date before none
+        QVERIFY(!gallery::before(none, few, Order::Newest));
+        QVERIFY(!gallery::before(none, zero, Order::Updated)); // neither has one
+        QVERIFY(!gallery::before(zero, none, Order::Updated));
+        // A stable sort by it keeps those alike in the order they had.
+        std::vector<std::pair<QString, gallery::Rank>> listed {{u"a"_s, few}, {u"b"_s, none}, {u"c"_s, many}, {u"d"_s, zero}, {u"e"_s, few}};
+        std::ranges::stable_sort(listed, [](const auto& x, const auto& y) { return gallery::before(x.second, y.second, Order::Installs); });
+        QStringList ids;
+        for (const auto& [id, rank] : listed)
+            ids.push_back(id);
+        QCOMPARE(ids, QStringList({u"c"_s, u"a"_s, u"e"_s, u"d"_s, u"b"_s}));
+    }
+
     void galleryReadsBundled()
     {
         const auto entry = [](const QString& id, const QJsonValue& bundled) {
@@ -3417,12 +3957,13 @@ private slots:
         const auto action = [&] { return up::decide(item, have, policy, history, now).action; };
 
         QVERIFY(action() == up::Action::Install); // 11
+        // An unreviewed native one was confirmed when it was installed: its
+        // updates come as any other's (classified or not).
         item.review = gallery::Review::UnreviewedNative;
-        QVERIFY(action() == up::Action::Ask);
-        QVERIFY(!up::decide(item, have, policy, history, now).needsConsent); // do not announce nonexistent new permissions
+        QVERIFY(action() == up::Action::Install);
         item.review = gallery::Review::Unspecified;
         item.program = Program::Exe;
-        QVERIFY(action() == up::Action::Ask); // old unclassified native entries are conservative too
+        QVERIFY(action() == up::Action::Install);
         item.program.reset();
         QVERIFY(action() == up::Action::Install);
         have.local.userCopy = false; // 1
@@ -3460,6 +4001,10 @@ private slots:
         d = up::decide(item, have, policy, history, now);
         QVERIFY(d.action == up::Action::Ask && !d.needsConsent);
         have.confirmed = {u"ui"_s, u"clipboard:write"_s};
+        item.id = u"winshun.up"_s; // Win顺's own: in, more or not
+        d = up::decide(item, have, policy, history, now);
+        QVERIFY(d.action == up::Action::Install && !d.needsConsent);
+        item.id = u"test.up"_s;
         item.permissions = {u"ui"_s}; // fewer: fine
         QVERIFY(action() == up::Action::Install);
         item.permissions = {u"UI"_s, u"Clipboard:Write"_s}; // the case does not matter
@@ -3557,6 +4102,13 @@ private slots:
         Manifest wider = next;
         wider.permissions.flags |= static_cast<std::uint32_t>(Permission::Processes);
         QVERIFY(!up::review(base, wider, u"test.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        // Win顺's own: whatever it asks for (the rest of the check stays).
+        Manifest ownBase = base;
+        ownBase.id = u"winshun.up"_s;
+        Manifest ownWider = wider;
+        ownWider.id = u"winshun.up"_s;
+        QVERIFY(up::review(ownBase, ownWider, u"winshun.up"_s, u"1.1.0"_s, u"0.12.0"_s, said, true).isEmpty());
+        QVERIFY(!up::review(ownBase, ownWider, u"winshun.up"_s, u"1.2.0"_s, u"0.12.0"_s, said, true).isEmpty());
     }
 
     void developerCopyDetected()
@@ -3887,6 +4439,360 @@ private slots:
         QVERIFY(secrets::keysOf(u"test.gone"_s).isEmpty());
         QVERIFY(!secrets::read(u"test.gone"_s, u"token"_s).has_value());
         QVERIFY(!install::remove(userDir, dataRoot, u"../x"_s, true).isEmpty()); // never outside the folder
+    }
+
+    // winshun/settings/update (GitHub #332): what a plugin may set of its own settings.
+    void settingsAPluginMaySetItself()
+    {
+        QString error;
+        const std::optional<Manifest> m = Manifest::parse(R"({"manifest":1,"id":"test.sets","name":"S","version":"1",
+            "settings":[{"key":"apiKey","type":"password","title":"Key"},{"key":"wrap","type":"bool","title":"W","default":false},
+                {"key":"speed","type":"number","title":"N"},{"key":"note","type":"text","title":"T"},
+                {"key":"mode","type":"choice","title":"M","options":[{"value":"fast","title":"Fast"},"slow"]},
+                {"key":"dir","type":"folder","title":"D"},{"key":"key","type":"hotkey","title":"H"}],
+            "commands":[{"id":"c","keyword":"sc","run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        using Pairs = QList<std::pair<QString, QString>>;
+        // Each of its kind, in the manifest's order; 0 and false are values like any other.
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"speed"_s, 3000}, {u"wrap"_s, true}, {u"note"_s, u"你好"_s}, {u"mode"_s, u"slow"_s}}),
+            (Pairs {{u"wrap"_s, u"true"_s}, {u"speed"_s, u"3000"_s}, {u"note"_s, u"你好"_s}, {u"mode"_s, u"slow"_s}}));
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"speed"_s, 0}, {u"wrap"_s, false}, {u"mode"_s, u"fast"_s}, {u"note"_s, QString()}}),
+            (Pairs {{u"wrap"_s, u"false"_s}, {u"speed"_s, u"0"_s}, {u"note"_s, QString()}, {u"mode"_s, u"fast"_s}}));
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"speed"_s, 0.25}}), (Pairs {{u"speed"_s, u"0.25"_s}}));
+        // Not this way: a password, a folder, a hotkey, a setting it never declared.
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"apiKey"_s, u"sk"_s}, {u"dir"_s, u"C:/"_s}, {u"key"_s, u"Ctrl+1"_s}, {u"other"_s, 1}}).isEmpty());
+        // Not of the setting's kind, not one of the options, too long.
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"speed"_s, u"3000"_s}, {u"wrap"_s, 1}, {u"note"_s, 5}, {u"mode"_s, u"faster"_s}, {u"mode"_s, 2}}).isEmpty());
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"note"_s, QString(secrets::kSettingTextMost + 1, u'x')}}).isEmpty());
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"note"_s, QString(secrets::kSettingTextMost, u'x')}}).size(), 1);
+        QVERIFY(secrets::acceptedUpdate(*m, {}).isEmpty());
+    }
+
+    // GitHub #359: a number's range, step and unit; both ends make a slider.
+    void numberRanges()
+    {
+        QString error;
+        const std::optional<Manifest> m = rangesManifest(&error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        const auto setting = [&](const QString& key) { return *std::ranges::find(m->settings, key, &Setting::key); };
+        const Setting pause = setting(u"pause"_s);
+        QVERIFY(pause.slider() && pause.bounded());
+        QCOMPARE(*pause.min, 100.0);
+        QCOMPARE(*pause.max, 2000.0);
+        QCOMPARE(*pause.step, 50.0);
+        QCOMPARE(pause.unit.pick(u"zh"_s), u"ms"_s);
+        QCOMPARE(pause.decimals(), 0);
+        QCOMPARE(pause.defaultValue.toDouble(), 400.0);
+        // Both ends without a default or a step: min, and steps of 1.
+        const Setting ratio = setting(u"ratio"_s);
+        QVERIFY(ratio.slider());
+        QCOMPARE(ratio.decimals(), 1);
+        QCOMPARE(ratio.defaultValue.toDouble(), 0.0);
+        QCOMPARE(ratio.unit.pick(u"en"_s), u"x"_s);
+        const Setting count = setting(u"count"_s);
+        QCOMPARE(*count.step, 1.0);
+        QCOMPARE(count.defaultValue.toDouble(), 4.0); // a default is fitted as any value is
+        // One end, or a step alone: no slider, still kept to them; no default made up.
+        const Setting floor = setting(u"floor"_s);
+        QVERIFY(!floor.slider() && floor.bounded() && !floor.step);
+        QVERIFY(floor.defaultValue.isUndefined());
+        QVERIFY(!setting(u"grid"_s).slider() && setting(u"grid"_s).bounded());
+        QCOMPARE(setting(u"edge"_s).defaultValue.toDouble(), 95.0); // as near to 95 as to 99: the step
+        // Without them, as before: the default as written, nothing fitted.
+        const Setting plain = setting(u"plain"_s);
+        QVERIFY(!plain.bounded() && !plain.slider());
+        QCOMPARE(plain.defaultValue.toString(), u"20"_s);
+        QVERIFY(!setting(u"note"_s).bounded()); // only a number has them
+
+        // Into the range, onto a step from min, rounded to the step's digits.
+        QCOMPARE(pause.fit(1234), 1250.0);
+        QCOMPARE(pause.fit(99999), 2000.0);
+        QCOMPARE(pause.fit(-5), 100.0);
+        QCOMPARE(pause.fit(124.9), 100.0);
+        QCOMPARE(pause.fit(125), 150.0);
+        QCOMPARE(ratio.numberText(0.33), u"0.3"_s);
+        QCOMPARE(ratio.numberText(0.7), u"0.7"_s); // not 0.7000000000000001
+        QCOMPARE(ratio.numberText(0.30000000000000004), u"0.3"_s);
+        QCOMPARE(count.numberText(3.6), u"4"_s);
+        QCOMPARE(floor.fit(-3), 1.0);
+        QCOMPARE(floor.numberText(2.5), u"2.5"_s); // no step: not rounded
+        QCOMPARE(floor.numberText(1e6), u"1000000"_s);
+        const Setting grid = setting(u"grid"_s);
+        QCOMPARE(grid.fit(12), 10.0); // from 0 without a min
+        QCOMPARE(grid.fit(13), 15.0);
+        QCOMPARE(grid.fit(-12), -10.0);
+        QCOMPARE(grid.numberText(-0.4), u"0"_s); // never "-0"
+        // max is a value too, though the last step to it is shorter.
+        const Setting edge = setting(u"edge"_s);
+        QCOMPARE(edge.fit(99), 99.0);
+        QCOMPARE(edge.fit(98), 99.0);
+        QCOMPARE(edge.fit(96), 95.0);
+        QCOMPARE(edge.fit(1000), 99.0);
+        QCOMPARE(edge.fit(5), 5.0);
+    }
+
+    void numberRangeErrors_data()
+    {
+        QTest::addColumn<QString>("fields");
+        QTest::addColumn<QString>("expect");
+        QTest::newRow("min not a number") << uR"("min":"1")"_s << u"settings[0].min 要是数字"_s;
+        QTest::newRow("max not a number") << uR"("max":true)"_s << u"settings[0].max 要是数字"_s;
+        QTest::newRow("min = max") << uR"("min":10,"max":10)"_s << u"settings[0].min 要小于 max"_s;
+        QTest::newRow("min > max") << uR"("min":10,"max":5)"_s << u"settings[0].min 要小于 max"_s;
+        QTest::newRow("step 0") << uR"("step":0)"_s << u"settings[0].step 要大于 0"_s;
+        QTest::newRow("step < 0") << uR"("min":0,"max":10,"step":-1)"_s << u"settings[0].step 要大于 0"_s;
+        QTest::newRow("step past the range") << uR"("min":0,"max":10,"step":20)"_s << u"settings[0].step 不能大于 max − min"_s;
+        QTest::newRow("a range under 1, no step") << uR"("min":0,"max":0.5)"_s << u"不写 step 时是 1"_s;
+        QTest::newRow("default not a number") << uR"("min":0,"max":10,"default":"5")"_s << u"settings[0].default 要是数字"_s;
+        QTest::newRow("unit not text") << uR"("unit":5)"_s << u"settings[0].unit"_s;
+    }
+    void numberRangeErrors()
+    {
+        QFETCH(QString, fields);
+        QFETCH(QString, expect);
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","settings":[{"key":"n","type":"number","title":"N",%1}],"commands":[{"id":"c","run":{"folder":"C:\\"}}]})"_s
+                                 .arg(fields);
+        QString error;
+        QVERIFY(!Manifest::parse(json.toUtf8(), &error));
+        QVERIFY2(error.contains(expect), qPrintable(error));
+    }
+
+    // A text of several lines (0.41.0): a text's alone, true or false.
+    void multilineText_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("fields");
+        QTest::addColumn<bool>("multiline");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("text") << u"text"_s << uR"("multiline":true)"_s << true << QString();
+        QTest::newRow("text, false") << u"text"_s << uR"("multiline":false)"_s << false << QString();
+        QTest::newRow("not written") << u"text"_s << QString() << false << QString();
+        QTest::newRow("false on a number") << u"number"_s << uR"("multiline":false)"_s << false << QString();
+        QTest::newRow("not a bool") << u"text"_s << uR"("multiline":1)"_s << false << u"settings[0].multiline 要是 true 或 false"_s;
+        QTest::newRow("on a password") << u"password"_s << uR"("multiline":true)"_s << false << u"settings[0].multiline 只用于 text"_s;
+    }
+    void multilineText()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, fields);
+        QFETCH(bool, multiline);
+        QFETCH(QString, error);
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","settings":[{"key":"t","type":"%1","title":"T"%2}],"commands":[{"id":"c","run":{"folder":"C:\\"}}]})"_s
+                                 .arg(type, fields.isEmpty() ? QString() : u","_s + fields);
+        QString failed;
+        const std::optional<Manifest> m = Manifest::parse(json.toUtf8(), &failed);
+        if (!error.isEmpty()) {
+            QVERIFY(!m);
+            QVERIFY2(failed.contains(error), qPrintable(failed));
+            return;
+        }
+        QVERIFY2(m, qPrintable(failed));
+        QCOMPARE(m->settings.front().multiline, multiline);
+    }
+
+    // A file's kinds for the picker (0.49.0): lower case, without the dot.
+    void fileExtensions_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("fields");
+        QTest::addColumn<QStringList>("extensions");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("gguf") << u"file"_s << uR"("extensions":["gguf"])"_s << QStringList {u"gguf"_s} << QString();
+        QTest::newRow("dots and case") << u"file"_s << uR"("extensions":[".GGUF","onnx"])"_s << QStringList {u"gguf"_s, u"onnx"_s} << QString();
+        QTest::newRow("not written") << u"file"_s << QString() << QStringList() << QString();
+        QTest::newRow("on a folder") << u"folder"_s << uR"("extensions":["gguf"])"_s << QStringList() << u"settings[0].extensions 只用于 file"_s;
+        QTest::newRow("a pattern") << u"file"_s << uR"("extensions":["*.gguf"])"_s << QStringList()
+                                   << u"settings[0].extensions 里要是扩展名"_s;
+        QTest::newRow("empty") << u"file"_s << uR"("extensions":["."])"_s << QStringList() << u"settings[0].extensions 里要是扩展名"_s;
+    }
+    void fileExtensions()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, fields);
+        QFETCH(QStringList, extensions);
+        QFETCH(QString, error);
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","settings":[{"key":"t","type":"%1","title":"T"%2}],"commands":[{"id":"c","run":{"folder":"C:\\"}}]})"_s
+                                 .arg(type, fields.isEmpty() ? QString() : u","_s + fields);
+        QString failed;
+        const std::optional<Manifest> m = Manifest::parse(json.toUtf8(), &failed);
+        if (!error.isEmpty()) {
+            QVERIFY(!m);
+            QVERIFY2(failed.contains(error), qPrintable(failed));
+            return;
+        }
+        QVERIFY2(m, qPrintable(failed));
+        QCOMPARE(m->settings.front().extensions, extensions);
+    }
+
+    // A setting only the plugin's own window edits (0.41.0): "hidden", for the
+    // four types whose value the plugin may send; false is always fine.
+    void hiddenSetting_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("fields");
+        QTest::addColumn<bool>("hidden");
+        QTest::addColumn<QString>("error");
+        const QString options = uR"(,"options":["a","b"])"_s;
+        QTest::newRow("text") << u"text"_s << uR"("hidden":true)"_s << true << QString();
+        QTest::newRow("number") << u"number"_s << uR"("hidden":true)"_s << true << QString();
+        QTest::newRow("bool") << u"bool"_s << uR"("hidden":true)"_s << true << QString();
+        QTest::newRow("choice") << u"choice"_s << uR"("hidden":true)"_s + options << true << QString();
+        QTest::newRow("text, false") << u"text"_s << uR"("hidden":false)"_s << false << QString();
+        QTest::newRow("not written") << u"text"_s << QString() << false << QString();
+        QTest::newRow("false on a password") << u"password"_s << uR"("hidden":false)"_s << false << QString();
+        QTest::newRow("not a bool") << u"text"_s << uR"("hidden":1)"_s << false << u"settings[0].hidden 要是 true 或 false"_s;
+        QTest::newRow("a string") << u"text"_s << uR"("hidden":"true")"_s << false << u"settings[0].hidden 要是 true 或 false"_s;
+        QTest::newRow("on a password") << u"password"_s << uR"("hidden":true)"_s << false << u"settings[0].hidden 只用于 text、number、bool、choice"_s;
+        QTest::newRow("on a folder") << u"folder"_s << uR"("hidden":true)"_s << false << u"settings[0].hidden 只用于 text、number、bool、choice"_s;
+        QTest::newRow("on a file") << u"file"_s << uR"("hidden":true)"_s << false << u"settings[0].hidden 只用于 text、number、bool、choice"_s;
+        QTest::newRow("on a hotkey") << u"hotkey"_s << uR"("hidden":true)"_s << false << u"settings[0].hidden 只用于 text、number、bool、choice"_s;
+    }
+    void hiddenSetting()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, fields);
+        QFETCH(bool, hidden);
+        QFETCH(QString, error);
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","settings":[{"key":"t","type":"%1","title":"T"%2}],"commands":[{"id":"c","run":{"folder":"C:\\"}}]})"_s
+                                 .arg(type, fields.isEmpty() ? QString() : u","_s + fields);
+        QString failed;
+        const std::optional<Manifest> m = Manifest::parse(json.toUtf8(), &failed);
+        if (!error.isEmpty()) {
+            QVERIFY(!m);
+            QVERIFY2(failed.contains(error), qPrintable(failed));
+            return;
+        }
+        QVERIFY2(m, qPrintable(failed));
+        QCOMPARE(m->settings.front().hidden, hidden);
+    }
+
+    // A row for some values of a choice (showWhen, 0.53.0): it names another
+    // setting, a choice, and values among its options.
+    void showWhenSetting_data()
+    {
+        QTest::addColumn<QString>("when");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("one value") << uR"({"provider":["deepl"]})"_s << QString();
+        QTest::newRow("two values") << uR"({"provider":["deepl","microsoft"]})"_s << QString();
+        QTest::newRow("a string") << uR"({"provider":"deepl"})"_s << QString();
+        QTest::newRow("not an object") << uR"(["deepl"])"_s << u"settings[1].showWhen 要是对象"_s;
+        QTest::newRow("two settings") << uR"({"provider":["deepl"],"other":["x"]})"_s << u"settings[1].showWhen 要是对象"_s;
+        QTest::newRow("no values") << uR"({"provider":[]})"_s << u"settings[1].showWhen.provider 至少写一个值"_s;
+        QTest::newRow("no such setting") << uR"({"service":["deepl"]})"_s << u"settings[1].showWhen.service 要指向另一个 choice 设置项"_s;
+        QTest::newRow("not a choice") << uR"({"note":["deepl"]})"_s << u"settings[1].showWhen.note 要指向另一个 choice 设置项"_s;
+        QTest::newRow("itself") << uR"({"key":["deepl"]})"_s << u"settings[1].showWhen.key 要指向另一个 choice 设置项"_s;
+        QTest::newRow("no such option") << uR"({"provider":["deepl","google"]})"_s << u"settings[1].showWhen.provider 里的 google 不是它的选项"_s;
+    }
+    void showWhenSetting()
+    {
+        QFETCH(QString, when);
+        QFETCH(QString, error);
+        const QString json = uR"({"manifest":1,"id":"a.b","name":"X","version":"1","settings":[
+            {"key":"provider","type":"choice","title":"S","default":"none","options":["none",{"value":"deepl","title":"DeepL"},"microsoft"]},
+            {"key":"key","type":"choice","title":"K","options":["deepl"],"showWhen":%1},
+            {"key":"note","type":"text","title":"N"}],"commands":[{"id":"c","run":{"folder":"C:\\"}}]})"_s.arg(when);
+        QString failed;
+        const std::optional<Manifest> m = Manifest::parse(json.toUtf8(), &failed);
+        if (!error.isEmpty()) {
+            QVERIFY(!m);
+            QVERIFY2(failed.contains(error), qPrintable(failed));
+            return;
+        }
+        QVERIFY2(m, qPrintable(failed));
+        const Setting& key = m->settings[1];
+        QCOMPARE(key.showWhenKey, u"provider"_s);
+        QVERIFY(key.shownWith(QJsonObject {{u"provider"_s, u"deepl"_s}}));
+        QVERIFY(!key.shownWith(QJsonObject {{u"provider"_s, u"none"_s}}));
+        QVERIFY(!key.shownWith(QJsonObject {})); // nothing chosen: not one of its values
+        QVERIFY(m->settings[2].shownWith(QJsonObject {})); // no showWhen: always
+    }
+
+    // Hidden is about the card alone: the value is kept, told to the plugin
+    // and changed by the plugin (winshun/settings/update) as any other.
+    void hiddenSettingIsKeptToldAndUpdated()
+    {
+        const SecretsCleanup cleanup {u"test.hidden"_s};
+        QString error;
+        const std::optional<Manifest> m = Manifest::parse(R"({"manifest":1,"id":"test.hidden","name":"H","version":"1",
+            "settings":[{"key":"layout","type":"text","hidden":true,"title":"L","default":"{}"},
+                {"key":"note","type":"text","title":"N"}, {"key":"on","type":"bool","hidden":true,"title":"O","default":false}],
+            "commands":[{"id":"c","keyword":"hd","run":{"folder":"C:\\"}}]})", &error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        QVERIFY(m->settings[0].hidden && !m->settings[1].hidden && m->settings[2].hidden);
+        using Pairs = QList<std::pair<QString, QString>>;
+        const QString layout = uR"({"gestures":[{"path":"RDL","action":"power"}],"note":"你好"})"_s;
+        // The plugin sends it: taken by the same rules as a shown one (a text, a bool).
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"layout"_s, layout}, {u"on"_s, true}}), (Pairs {{u"layout"_s, layout}, {u"on"_s, u"true"_s}}));
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"layout"_s, 5}, {u"on"_s, u"yes"_s}}).isEmpty()); // not of its kind
+        // A hidden text holds a plugin's own data, longer than one typed on the card.
+        QCOMPARE(secrets::acceptedUpdate(*m, {{u"layout"_s, QString(secrets::kHiddenTextMost, u'x')}}).size(), 1);
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"layout"_s, QString(secrets::kHiddenTextMost + 1, u'x')}}).isEmpty());
+        QVERIFY(secrets::acceptedUpdate(*m, {{u"note"_s, QString(secrets::kSettingTextMost + 1, u'x')}}).isEmpty());
+        // Kept in the INI's lines, and read back as the plugin is told it.
+        Pairs ini;
+        QVERIFY(secrets::store(u"test.hidden"_s, *m, u"layout"_s, layout, ini));
+        QVERIFY(!secrets::store(u"test.hidden"_s, *m, u"layout"_s, layout, ini)); // the same: nothing changed
+        QVERIFY(secrets::store(u"test.hidden"_s, *m, u"on"_s, u"true"_s, ini));
+        QCOMPARE(ini, (Pairs {{u"layout"_s, layout}, {u"on"_s, u"true"_s}}));
+        const QJsonObject told = secrets::settingsOf(u"test.hidden"_s, *m, ini);
+        QCOMPARE(told.value(u"layout"_s).toString(), layout);
+        QCOMPARE(told.value(u"on"_s).toBool(), true);
+        // And the plugin's process gets it, with the declared default before it is set.
+        Fixture f;
+        Spec spec;
+        spec.id = u"test.hidden"_s;
+        spec.keywords = {u"hd"_s};
+        spec.settings = QJsonArray {QJsonObject {{u"key"_s, u"layout"_s}, {u"type"_s, u"text"_s}, {u"hidden"_s, true}, {u"title"_s, u"L"_s}, {u"default"_s, u"{}"_s}}};
+        QVERIFY(!f.install(spec).isEmpty());
+        QVERIFY(f.host->query(u"hd x"_s, Scope::All, 1));
+        QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        QCOMPARE(f.finalFor(1)->items[0].data.toObject().value(u"settings"_s).toObject().value(u"layout"_s).toString(), u"{}"_s);
+        f.host->setPluginSettings(u"test.hidden"_s, told);
+        QVERIFY(f.host->query(u"hd y"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        QCOMPARE(f.finalFor(2)->items[0].data.toObject().value(u"settings"_s).toObject().value(u"layout"_s).toString(), layout);
+        f.host->shutdown();
+    }
+
+    // Kept to the range whoever sets it: the card, the plugin, the file.
+    void rangedSettingsAreKeptInRange()
+    {
+        QString error;
+        const std::optional<Manifest> m = rangesManifest(&error);
+        QVERIFY2(m.has_value(), qPrintable(error));
+        using Pairs = QList<std::pair<QString, QString>>;
+        const QString id = u"test.ranges"_s;
+        Pairs ini;
+        QVERIFY(secrets::store(id, *m, u"pause"_s, u"1234"_s, ini));
+        QCOMPARE(ini, (Pairs {{u"pause"_s, u"1250"_s}}));
+        QVERIFY(!secrets::store(id, *m, u"pause"_s, u"1260"_s, ini)); // the same step: nothing changed
+        QVERIFY(secrets::store(id, *m, u"pause"_s, u" 99999 "_s, ini));
+        QVERIFY(secrets::store(id, *m, u"ratio"_s, u"0.30000000000000004"_s, ini));
+        QVERIFY(secrets::store(id, *m, u"floor"_s, u"-7"_s, ini));
+        QCOMPARE(ini, (Pairs {{u"pause"_s, u"2000"_s}, {u"ratio"_s, u"0.3"_s}, {u"floor"_s, u"1"_s}}));
+        // No number: the line goes, its default stands.
+        QVERIFY(secrets::store(id, *m, u"pause"_s, u"abc"_s, ini));
+        QVERIFY(!secrets::store(id, *m, u"pause"_s, QString(), ini));
+        QCOMPARE(ini, (Pairs {{u"ratio"_s, u"0.3"_s}, {u"floor"_s, u"1"_s}}));
+        // A number without them: as typed, as before.
+        QVERIFY(secrets::store(id, *m, u"plain"_s, u"abc"_s, ini));
+        QCOMPARE(ini.last(), (std::pair {u"plain"_s, u"abc"_s}));
+        // What the plugin sends (winshun/settings/update): taken, then fitted.
+        const Pairs sent = secrets::acceptedUpdate(*m, {{u"pause"_s, 3333}, {u"ratio"_s, 0.27}, {u"count"_s, u"7"_s}});
+        QCOMPARE(sent.size(), 2); // a number as text is no number
+        for (const auto& [key, text] : sent)
+            secrets::store(id, *m, key, text, ini);
+        QCOMPARE(ini, (Pairs {{u"ratio"_s, u"0.3"_s}, {u"floor"_s, u"1"_s}, {u"plain"_s, u"abc"_s}, {u"pause"_s, u"2000"_s}}));
+        // Read back, whatever the file says: kept before the range came, or typed into it.
+        const QJsonObject told = secrets::settingsOf(id, *m,
+            {{u"pause"_s, u"99999"_s}, {u"ratio"_s, u"0.34"_s}, {u"count"_s, u"abc"_s}, {u"floor"_s, u"0"_s}, {u"plain"_s, u"12.5"_s},
+                {u"grid"_s, u"12"_s}});
+        QCOMPARE(told.value(u"pause"_s).toDouble(), 2000.0);
+        QCOMPARE(told.value(u"ratio"_s).toDouble(), 0.3);
+        QVERIFY(!told.contains(u"count"_s)); // no number: the default (3.6 fitted to 4) is the host's to add
+        QCOMPARE(told.value(u"floor"_s).toDouble(), 1.0);
+        QCOMPARE(told.value(u"plain"_s).toDouble(), 12.5);
+        QCOMPARE(told.value(u"grid"_s).toDouble(), 10.0);
     }
 
     void secretsStayOutOfTheIni()
@@ -4351,6 +5257,237 @@ private slots:
         QVERIFY(f.finalFor(2)->items[0].subtitle.startsWith(u"tool ok"));
     }
 
+    // The `power` tool (0.41.0): held to system:power, its action checked, each
+    // action handed to the performer that stands in for the computer here: the
+    // real one would shut this machine down.
+    void powerActionNames()
+    {
+        QCOMPARE(power::parseAction(u"shutdown"_s), std::optional(power::Action::Shutdown));
+        QCOMPARE(power::parseAction(u"restart"_s), std::optional(power::Action::Restart));
+        QCOMPARE(power::parseAction(u"sleep"_s), std::optional(power::Action::Sleep));
+        QCOMPARE(power::parseAction(u"hibernate"_s), std::optional(power::Action::Hibernate));
+        QCOMPARE(power::parseAction(u"lock"_s), std::optional(power::Action::Lock));
+        QCOMPARE(power::parseAction(u"signout"_s), std::optional(power::Action::SignOut));
+        for (const QString& other : {QString(), u"Shutdown"_s, u"reboot"_s, u"suspend"_s, u"shutdown "_s, u"off"_s})
+            QVERIFY2(!power::parseAction(other), qPrintable(other));
+        for (const power::Action a : {power::Action::Shutdown, power::Action::Restart, power::Action::Sleep,
+                 power::Action::Hibernate, power::Action::Lock, power::Action::SignOut})
+            QCOMPARE(power::parseAction(power::actionName(a)), std::optional(a));
+    }
+
+    // Launcher-initiated power/session commands (GitHub #428): all six actions
+    // run through power::execute while plugin tool `power` stays on its four
+    // documented actions.
+    void powerExecuteLauncher()
+    {
+        std::vector<power::Action> seen;
+        power::setPerformerForTest([&](power::Action action) -> QString {
+            seen.push_back(action);
+            return action == power::Action::Hibernate ? u"休眠未开启"_s : QString();
+        });
+        const auto reset = qScopeGuard([] { power::setPerformerForTest({}); });
+
+        for (const power::Action a : {power::Action::Shutdown, power::Action::Restart, power::Action::Lock,
+                 power::Action::SignOut}) {
+            QString err = u"unset"_s;
+            power::execute(a, [&](QString error) { err = std::move(error); });
+            QCOMPARE(err, QString());
+        }
+        // Async failure on Hibernate surfaces immediately to the callback.
+        QString hibError = u"unset"_s;
+        power::execute(power::Action::Hibernate, [&](QString error) { hibError = std::move(error); });
+        QTRY_COMPARE_WITH_TIMEOUT(hibError, u"休眠未开启"_s, 2000);
+
+        // Plugin tool `power` still rejects lock/signout cleanly.
+        bool rejected = false;
+        power::run(u"test.plugin"_s, QJsonObject {{u"action"_s, u"lock"_s}},
+            [&](mcp::ToolResult result) { rejected = result.isError; });
+        QVERIFY(rejected);
+        QCOMPARE(seen, (std::vector<power::Action> {power::Action::Shutdown, power::Action::Restart,
+                            power::Action::Lock, power::Action::SignOut, power::Action::Hibernate}));
+    }
+
+    // The `selected_text` tool (0.41.0): held to selection:read. A window
+    // that is not the one in front has nothing selected: answered without
+    // asking any program (the test does not read what is on this screen).
+    void selectedTextRequiresSelectionRead()
+    {
+        Fixture f;
+        f.host->setAppTools({{u"selected_text"_s, Permission::SelectionRead,
+            [](const QString&, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+                selection::run(arguments, std::move(done));
+            }}});
+        Spec denied;
+        denied.id = u"test.selection-denied"_s;
+        denied.keywords = {u"sd"_s};
+        denied.args = {u"--tool"_s, u"selected_text"_s, u"--tool-key"_s, u"window"_s};
+        denied.permissions = {u"ui"_s, u"clipboard:read"_s}; // other permissions do not do
+        QVERIFY(!f.install(denied).isEmpty());
+        std::uint64_t id = 0;
+        const auto ask = [&](const QString& keyword, const QString& window) {
+            ++id;
+            if (!f.host->query(keyword + u' ' + window, Scope::All, id) || !f.waitFinal(id))
+                return QString(u"no answer: "_s + f.logs.join(u'\n'));
+            return f.finalFor(id)->items[0].subtitle;
+        };
+        QCOMPARE(ask(u"sd"_s, u"1"_s), u"tool error %1"_s.arg(kPermissionDenied));
+
+        Spec allowed = denied;
+        allowed.id = u"test.selection-allowed"_s;
+        allowed.keywords = {u"sa"_s};
+        allowed.permissions = {u"selection:read"_s};
+        QVERIFY(!f.install(allowed).isEmpty());
+        // Window 1 is never the one in front: nothing selected, and it could be told.
+        const QString answer = ask(u"sa"_s, u"1"_s);
+        QVERIFY2(answer.startsWith(u"tool ok "_s) && answer.contains(u"\"text\":\"\""_s) && answer.contains(u"\"readable\":true"_s),
+            qPrintable(answer));
+    }
+
+    void selectedTextCopyFallbackPolicy()
+    {
+        using selection::CopyPlan;
+        using selection::isTerminalClass;
+        using selection::planCopyFallback;
+
+        // Gesture (allowCopy = false) or UIA already read text: never touch clipboard.
+        QCOMPARE(planCopyFallback(false, false, false, false, false, L"Chrome_WidgetWin_1"), (CopyPlan {false, false, false}));
+        QCOMPARE(planCopyFallback(true, true, true, true, true, L"TXGuiFoundation"), (CopyPlan {false, false, true}));
+
+        // Classic QQ chat bubble (TXGuiFoundation): UIA focused the input box and returned empty
+        // (readable=true, known=true), yet shortcut `copy` must still fall back to Ctrl+C.
+        QCOMPARE(planCopyFallback(true, false, true, true, true, L"TXGuiFoundation"), (CopyPlan {true, false, true}));
+        // Same for browsers (Chrome/Edge/Firefox) where UIA is skipped (askable=false).
+        QCOMPARE(planCopyFallback(true, false, false, true, false, L"Chrome_WidgetWin_1"), (CopyPlan {true, false, true}));
+        QCOMPARE(planCopyFallback(true, false, false, true, false, L"MozillaWindowClass"), (CopyPlan {true, false, true}));
+        // Elevated window (askable=true, readable=false, known=true): tries copy, keeps readableIfNothing=false.
+        QCOMPARE(planCopyFallback(true, false, false, true, true, L"Notepad"), (CopyPlan {true, false, false}));
+
+        // Terminals: never send Ctrl+C (SIGINT); mintty/PuTTY copy safely via Ctrl+Insert.
+        for (const std::wstring_view cls : {std::wstring_view(L"ConsoleWindowClass"),
+                 std::wstring_view(L"CASCADIA_HOSTING_WINDOW_CLASS"), std::wstring_view(L"Alacritty"),
+                 std::wstring_view(L"org.wezfurlong.wezterm"), std::wstring_view(L"Ghostty")}) {
+            QVERIFY(isTerminalClass(cls));
+            QCOMPARE(planCopyFallback(true, false, true, true, true, cls), (CopyPlan {false, false, true}));
+        }
+        for (const std::wstring_view cls : {std::wstring_view(L"mintty"), std::wstring_view(L"PuTTY")}) {
+            QVERIFY(isTerminalClass(cls));
+            QCOMPARE(planCopyFallback(true, false, true, false, true, cls), (CopyPlan {true, true, true}));
+        }
+        QVERIFY(!isTerminalClass(L"TXGuiFoundation"));
+        QVERIFY(!isTerminalClass(L"Chrome_WidgetWin_1"));
+
+        // `copy: true` with a non-foreground window returns immediately without blocking on keys or clipboard.
+        QEventLoop loop;
+        mcp::ToolResult got;
+        bool answered = false;
+        selection::run(QJsonObject {{u"window"_s, 1}, {u"copy"_s, true}}, [&](mcp::ToolResult result) {
+            got = std::move(result);
+            answered = true;
+            loop.quit();
+        });
+        QTimer::singleShot(1500, &loop, &QEventLoop::quit);
+        loop.exec();
+        QVERIFY(answered);
+        QVERIFY(!got.isError);
+        QCOMPARE(got.structured.value(u"text"_s).toString(), QString());
+        QCOMPARE(got.structured.value(u"readable"_s).toBool(), true);
+    }
+
+    void powerToolRequiresSystemPower()
+    {
+        // The performer runs on a thread of its own for sleep and hibernate.
+        struct Calls {
+            std::mutex lock; // all but `finished`: the test and the performer's thread both use them
+            std::vector<power::Action> actions;
+            QString answer; // what it says: empty, done
+            int blockMs = 0; // as a real sleep does, until the computer wakes
+            std::atomic<bool> finished {false};
+        };
+        const auto calls = std::make_shared<Calls>();
+        power::setPerformerForTest([calls](power::Action action) {
+            QString answer;
+            int blockMs = 0;
+            {
+                const std::lock_guard guard(calls->lock);
+                calls->actions.push_back(action);
+                answer = calls->answer;
+                blockMs = calls->blockMs;
+            }
+            if (blockMs > 0)
+                QThread::msleep(static_cast<unsigned long>(blockMs));
+            calls->finished = true;
+            return answer;
+        });
+        const auto reset = qScopeGuard([] { power::setPerformerForTest({}); });
+        const auto reached = [&] {
+            const std::lock_guard guard(calls->lock);
+            return calls->actions;
+        };
+        const auto script = [&](const QString& answer, int blockMs) {
+            const std::lock_guard guard(calls->lock);
+            calls->answer = answer;
+            calls->blockMs = blockMs;
+        };
+
+        Fixture f;
+        f.host->setAppTools({{u"power"_s, Permission::SystemPower,
+            [](const QString& pluginId, const QString&, const QJsonObject& arguments, std::function<void(mcp::ToolResult)> done) {
+                power::run(pluginId, arguments, std::move(done));
+            }}});
+        Spec denied;
+        denied.id = u"test.power-denied"_s;
+        denied.keywords = {u"pd"_s};
+        denied.args = {u"--tool"_s, u"power"_s, u"--tool-key"_s, u"action"_s};
+        denied.permissions = {u"ui"_s, u"system:settings"_s}; // other permissions do not do
+        QVERIFY(!f.install(denied).isEmpty());
+        std::uint64_t id = 0;
+        const auto ask = [&](const QString& keyword, const QString& action) {
+            ++id;
+            if (!f.host->query(keyword + u' ' + action, Scope::All, id) || !f.waitFinal(id))
+                return QString(u"no answer: "_s + f.logs.join(u'\n'));
+            return f.finalFor(id)->items[0].subtitle;
+        };
+        QCOMPARE(ask(u"pd"_s, u"shutdown"_s), u"tool error %1"_s.arg(kPermissionDenied));
+        QCOMPARE(ask(u"pd"_s, u"sleep"_s), u"tool error %1"_s.arg(kPermissionDenied));
+        QVERIFY(reached().empty()); // nothing reached the performer
+
+        Spec allowed = denied;
+        allowed.id = u"test.power-allowed"_s;
+        allowed.keywords = {u"pa"_s};
+        allowed.permissions = {u"system:power"_s};
+        QVERIFY(!f.install(allowed).isEmpty());
+        // Each of the four, as it was asked for; the answer {ok: true}.
+        std::vector<power::Action> expected;
+        for (const power::Action a : {power::Action::Shutdown, power::Action::Restart, power::Action::Sleep, power::Action::Hibernate}) {
+            const QString answer = ask(u"pa"_s, power::actionName(a));
+            QVERIFY2(answer.startsWith(u"tool ok "_s) && answer.contains(u"\"ok\":true"_s), qPrintable(power::actionName(a) + u": "_s + answer));
+            expected.push_back(a);
+            QVERIFY(QTest::qWaitFor([&] { return reached().size() == expected.size(); }, 3000));
+            QVERIFY(reached() == expected);
+        }
+        // Any other action is an error, and nothing is done.
+        QCOMPARE(ask(u"pa"_s, u"reboot"_s), u"tool error %1"_s.arg(kToolFailed));
+        QCOMPARE(ask(u"pa"_s, u"Shutdown"_s), u"tool error %1"_s.arg(kToolFailed));
+        QCOMPARE(ask(u"pa"_s, u"x"_s), u"tool error %1"_s.arg(kToolFailed));
+        QCOMPARE(reached().size(), expected.size());
+        // What the performer says is not done is an error, for each of them.
+        script(u"这台电脑没开休眠"_s, 0);
+        QCOMPARE(ask(u"pa"_s, u"hibernate"_s), u"tool error %1"_s.arg(kToolFailed));
+        QCOMPARE(ask(u"pa"_s, u"shutdown"_s), u"tool error %1"_s.arg(kToolFailed));
+        QCOMPARE(reached().size(), expected.size() + 2);
+        // A sleep that comes back only at the wake-up: the tool answers without it.
+        script({}, 1500);
+        calls->finished = false;
+        QElapsedTimer timer;
+        timer.start();
+        const QString asleep = ask(u"pa"_s, u"sleep"_s);
+        QVERIFY2(asleep.startsWith(u"tool ok "_s) && asleep.contains(u"\"ok\":true"_s), qPrintable(asleep));
+        QVERIFY2(timer.elapsed() < 1300, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(!calls->finished); // the computer is still "asleep"
+        QVERIFY(QTest::qWaitFor([&] { return calls->finished.load(); }, 5000)); // not left running past the test
+        f.host->shutdown();
+    }
+
     // ---- rerun, toasts, files (GitHub #113) ----------------------------------
 
     void manifestListenAndNotifications()
@@ -4389,6 +5526,35 @@ private slots:
         QCOMPARE(shipped->permissions.listens, (QStringList {u"TCP 53317-53320"_s, u"UDP 53317"_s}));
         QCOMPARE(shipped->commands.first().keywords, (QStringList {u"传"_s, u"ls"_s}));
         QCOMPARE(shipped->commands.first().triggers.first().title.pick(u"zh"_s), u"用局域网发送…"_s);
+    }
+
+    // Win顺's own plugins never claim a keyword alike: two defaults alike stop
+    // each other and neither opens (局域网传输's `ls` and the browser
+    // history's did, found with GitHub #435).
+    void officialKeywordsDistinct()
+    {
+        const QDir sources(QFileInfo(QString::fromUtf8(__FILE__)).dir().filePath(u"../src"_s));
+        QHash<QString, QString> claimedBy; // lower-cased keyword -> "<id>/<command>"
+        int manifests = 0;
+        for (const QFileInfo& folder : sources.entryInfoList({u"*-plugin"_s}, QDir::Dirs)) {
+            QFile file(folder.filePath() + u"/package/plugin.json"_s);
+            if (!file.open(QIODevice::ReadOnly))
+                continue;
+            QString error;
+            const std::optional<Manifest> m = Manifest::parse(file.readAll(), &error);
+            QVERIFY2(m.has_value(), qPrintable(file.fileName() + u": "_s + error));
+            ++manifests;
+            for (const Command& command : m->commands) {
+                for (const QString& keyword : command.keywords) {
+                    const QString who = m->id + u'/' + command.id;
+                    const QString other = claimedBy.value(keyword.toLower());
+                    QVERIFY2(other.isEmpty(), qPrintable(u"`%1`: %2 and %3"_s.arg(keyword, other, who)));
+                    claimedBy.insert(keyword.toLower(), who);
+                }
+            }
+        }
+        QVERIFY2(manifests >= 10, qPrintable(sources.absolutePath()));
+        QCOMPARE(claimedBy.value(u"ls"_s), u"winshun.localsend/send"_s);
     }
 
     // A resident plugin's `rerun`: the same query sent again (no sooner
@@ -4920,6 +6086,44 @@ private slots:
         f.host->shutdown();
     }
 
+    // A `files` trigger's `if`: the menu entry comes and goes with a bool
+    // setting of the plugin's, the manifest's default under the user's value.
+    void filesTriggerSetting()
+    {
+        Fixture f;
+        Spec spec;
+        spec.settings = QJsonArray {QJsonObject {{u"key"_s, u"menu"_s}, {u"type"_s, u"bool"_s},
+            {u"title"_s, u"菜单"_s}, {u"default"_s, true}}};
+        spec.commandExtra = {{u"triggers"_s, QJsonArray {QJsonObject {{u"files"_s,
+            QJsonObject {{u"kind"_s, u"any"_s}, {u"if"_s, u"menu"_s}, {u"title"_s, QJsonObject {{u"zh"_s, u"发送…"_s}, {u"en"_s, u"Send…"_s}}}}}}}}};
+        QVERIFY(!f.install(spec).isEmpty());
+        const auto commands = [&](const QStringList& paths, const QList<bool>& folders) {
+            QStringList out;
+            for (const Catalog::FileCommand& c : f.host->catalog().fileCommands(paths, folders))
+                out.push_back(c.entry->id + u'/' + c.command->id);
+            return out;
+        };
+        // The manifest's default (on) shows it.
+        QCOMPARE(commands({u"C:\\a.txt"_s}, {false}), QStringList {u"test.fake/main"_s});
+        // The user's switch: off hides it, on shows it again.
+        f.host->setPluginSettings(u"test.fake"_s, QJsonObject {{u"menu"_s, false}});
+        QVERIFY(commands({u"C:\\a.txt"_s}, {false}).isEmpty());
+        f.host->setPluginSettings(u"test.fake"_s, QJsonObject {{u"menu"_s, true}});
+        QCOMPARE(commands({u"C:\\a.txt"_s}, {false}), QStringList {u"test.fake/main"_s});
+        f.host->shutdown();
+    }
+
+    // `if` has to name a bool setting of the same manifest.
+    void filesTriggerSettingChecked()
+    {
+        QString error;
+        QVERIFY(Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","runtime":{"mode":"resident","program":"fake.exe"},"commands":[{"id":"c","triggers":[{"files":{"kind":"any","if":"menu"}}]}],"settings":[{"key":"menu","type":"bool","title":"菜单","default":true}]})", &error));
+        QVERIFY(!Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","runtime":{"mode":"resident","program":"fake.exe"},"commands":[{"id":"c","triggers":[{"files":{"kind":"any","if":"menu"}}]}]})", &error));
+        QVERIFY2(error.contains(u"files.if 要指向一个 bool 设置项"_s), qPrintable(error));
+        QVERIFY(!Manifest::parse(R"({"manifest":1,"id":"a.b","name":"X","version":"1","runtime":{"mode":"resident","program":"fake.exe"},"commands":[{"id":"c","triggers":[{"files":{"kind":"any","if":"alias"}}]}],"settings":[{"key":"alias","type":"text","title":"名字"}]})", &error));
+        QVERIFY2(error.contains(u"files.if 要指向一个 bool 设置项"_s), qPrintable(error));
+    }
+
     void filesTriggerOnce()
     {
         Fixture f;
@@ -5121,7 +6325,13 @@ private slots:
         QCOMPARE(data.value(u"WS_SETTINGS"_s).toString(), u"{}"_s);
         QCOMPARE(QJsonDocument::fromJson(data.value(u"WS_FILTERS"_s).toString().toUtf8()).object(), filters);
         QCOMPARE(data.value(u"FAKE_EXTRA"_s).toString(), u"额外"_s);
-        QVERIFY(data.value(u"PYTHONIOENCODING"_s).toString().isEmpty()); // an exe, not python
+        // An exe, not python: nothing added to the user's own environment (which may set it).
+        const auto registryValue = [](const QString& key) {
+            return QSettings(key, QSettings::NativeFormat).value(u"PYTHONIOENCODING"_s).toString();
+        };
+        const QString userIo = registryValue(u"HKEY_CURRENT_USER\\Environment"_s);
+        QCOMPARE(data.value(u"PYTHONIOENCODING"_s).toString(),
+            userIo.isEmpty() ? registryValue(u"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"_s) : userIo);
         // The regex trigger: the whole text, and the groups.
         QVERIFY(f.host->query(u"12+34"_s, Scope::All, 2));
         QVERIFY(f.waitFinal(2));
@@ -5212,6 +6422,221 @@ private slots:
         QCOMPARE(Host::backoffDelayMs(5), 30000);
     }
 
+    // A start Windows refuses (error 5): the runner looks at who refused and
+    // the card says it in words, not "连续崩溃" (2026-11-30: a reporter's
+    // screenshot plugin refused at every start, a security program's doing,
+    // and the package could not tell). A strict plugin's image-load rules
+    // refuse a program labelled low (a normal plugin has none: it starts); a
+    // DACL that denies the user execute is the file's permissions. The third
+    // cause, "blocked", is whatever is left.
+    void refusedStartSaysWhy()
+    {
+        const auto refusedFor = [](Fixture& f) {
+            return QTest::qWaitFor([&] {
+                const Host::State s = f.host->state(u"test.fake"_s);
+                return s.startFailed && s.status == Host::State::Status::Crashed;
+            }, 10000);
+        };
+        {
+            Fixture f;
+            const QString folder = f.install(Spec {});
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        }
+        {
+            Fixture f;
+            Spec strict;
+            strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+            const QString folder = f.install(strict);
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const Host::State s = f.host->state(u"test.fake"_s);
+            QVERIFY2(s.error.contains(u"低完整性"_s) && s.error.contains(u"fake.exe"_s), qPrintable(s.error + u'\n' + f.logs.join(u'\n')));
+            QCOMPARE(f.disabled, QStringList {u"test.fake"_s});
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"NT status 0xC0000022"_s) && logs.contains(u"on a fixed drive, label low"_s)
+                    && logs.contains(u"its permissions let the plugin run it: yes"_s) && logs.contains(u"it opens: yes"_s)
+                    && logs.contains(u"image section: yes"_s) && logs.contains(u"启动失败 3 次，已停用"_s),
+                qPrintable(logs));
+            // Switched on again: a clean slate, including clearing startFailed and the old error.
+            f.host->setEnabled(u"test.fake"_s, true);
+            const Host::State afterEnable = f.host->state(u"test.fake"_s);
+            QCOMPARE(afterEnable.status, Host::State::Status::Ready);
+            QVERIFY(!afterEnable.startFailed);
+            QVERIFY(afterEnable.error.isEmpty());
+        }
+        {
+            Fixture f;
+            Spec denied;
+            denied.permissions = {u"ui"_s};
+            denied.extra = {{u"settingsWindow"_s, true}};
+            const QString folder = f.install(denied);
+            QVERIFY(!folder.isEmpty());
+            std::wstring exe = QDir::toNativeSeparators(folder + u"/fake.exe"_s).toStdWString();
+            HANDLE token = nullptr;
+            QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+            DWORD size = 0;
+            ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+            std::vector<BYTE> user(size);
+            QVERIFY(::GetTokenInformation(token, TokenUser, user.data(), size, &size));
+            ::CloseHandle(token);
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            QCOMPARE(::GetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                         &descriptor),
+                DWORD(ERROR_SUCCESS));
+            EXPLICIT_ACCESS_W deny {};
+            deny.grfAccessPermissions = FILE_EXECUTE;
+            deny.grfAccessMode = DENY_ACCESS;
+            deny.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            deny.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            deny.Trustee.ptstrName = static_cast<LPWSTR>(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid);
+            PACL denying = nullptr;
+            QCOMPARE(::SetEntriesInAclW(1, &deny, dacl, &denying), DWORD(ERROR_SUCCESS));
+            const DWORD set = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, denying, nullptr);
+            ::LocalFree(denying);
+            QCOMPARE(set, DWORD(ERROR_SUCCESS));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const Host::State s = f.host->state(u"test.fake"_s);
+            QVERIFY2(s.error.contains(u"没有运行 fake.exe 的权限"_s), qPrintable(s.error + u'\n' + f.logs.join(u'\n')));
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"label none"_s) && logs.contains(u"its permissions let the plugin run it: no"_s)
+                    && logs.contains(u"启动失败 3 次，已停用"_s),
+                qPrintable(logs));
+            // Clicking 设置 or invoking commands on a refused-start plugin says 启动不了, not 连续崩溃.
+            QString settingsError;
+            QVERIFY(!f.host->requestSettings(u"test.fake"_s, [&](bool ok, const QString& err) {
+                QVERIFY(!ok);
+                settingsError = err;
+            }));
+            QVERIFY2(settingsError.contains(u"启动不了，已停用"_s) && !settingsError.contains(u"连续崩溃"_s), qPrintable(settingsError));
+            QString commandError;
+            f.host->callCommand(u"test.fake"_s, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& err) {
+                QVERIFY(!ok);
+                commandError = err;
+            });
+            QVERIFY2(commandError.contains(u"启动不了，已停用"_s) && !commandError.contains(u"连续崩溃"_s), qPrintable(commandError));
+            QString actionError;
+            const auto actionConn = QObject::connect(f.host.get(), &Host::actionDone, f.host.get(),
+                [&](std::uint64_t, const QString&, const Effects&, bool ok, const QString& err) {
+                    QVERIFY(!ok);
+                    actionError = err;
+                });
+            f.host->action(99, u"test.fake"_s, u"main"_s, u"default"_s, QJsonObject {}, u"x"_s);
+            QObject::disconnect(actionConn);
+            QVERIFY2(actionError.contains(u"启动不了，已停用"_s) && !actionError.contains(u"连续崩溃"_s), qPrintable(actionError));
+            // Restoring permissions and clicking 重试启动 (reload) starts the plugin right away.
+            const DWORD restore = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, dacl, nullptr);
+            ::LocalFree(descriptor);
+            QCOMPARE(restore, DWORD(ERROR_SUCCESS));
+            f.host->reload(u"test.fake"_s);
+            QVERIFY2(QTest::qWaitFor([&] { return f.host->state(u"test.fake"_s).status == Host::State::Status::Running; }, 5000),
+                qPrintable(f.logs.join(u'\n')));
+            QVERIFY(!f.host->state(u"test.fake"_s).startFailed);
+        }
+        QVERIFY(Host::refusedStartText(u"deleting"_s, u"x.exe"_s).contains(u"正在被删除"_s));
+        QVERIFY(Host::refusedStartText(u"blocked"_s, u"x.exe"_s).contains(u"安全软件"_s));
+        QVERIFY(Host::refusedStartText({}, u"x.exe"_s).isEmpty());
+    }
+
+    // Refused starts (error 5) are reported as 启动不了 everywhere (never 连续崩溃),
+    // and reload() (the card's 重试启动) brings a disabled plugin right back once unblocked.
+    void refusedStartMessagesAndReload()
+    {
+        const auto refusedFor = [](Fixture& f) {
+            return QTest::qWaitFor([&] {
+                const Host::State s = f.host->state(u"test.fake"_s);
+                return s.startFailed && s.status == Host::State::Status::Crashed;
+            }, 10000);
+        };
+        {
+            Fixture f;
+            Spec strict;
+            strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+            const QString folder = f.install(strict);
+            QVERIFY(!folder.isEmpty());
+            QVERIFY(ws::plugin::labelLow(folder + u"/fake.exe"_s));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            const QString logs = f.logs.join(u'\n');
+            QVERIFY2(logs.contains(u"NT status 0xC0000022"_s) && logs.contains(u"image section: yes"_s)
+                    && logs.contains(u"启动失败 3 次，已停用"_s),
+                qPrintable(logs));
+            f.host->setEnabled(u"test.fake"_s, true);
+            const Host::State afterEnable = f.host->state(u"test.fake"_s);
+            QCOMPARE(afterEnable.status, Host::State::Status::Ready);
+            QVERIFY(!afterEnable.startFailed);
+            QVERIFY(afterEnable.error.isEmpty());
+        }
+        {
+            Fixture f;
+            Spec denied;
+            denied.permissions = {u"ui"_s};
+            denied.extra = {{u"settingsWindow"_s, true}};
+            const QString folder = f.install(denied);
+            QVERIFY(!folder.isEmpty());
+            std::wstring exe = QDir::toNativeSeparators(folder + u"/fake.exe"_s).toStdWString();
+            HANDLE token = nullptr;
+            QVERIFY(::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token));
+            DWORD size = 0;
+            ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+            std::vector<BYTE> user(size);
+            QVERIFY(::GetTokenInformation(token, TokenUser, user.data(), size, &size));
+            ::CloseHandle(token);
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            QCOMPARE(::GetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                         &descriptor),
+                DWORD(ERROR_SUCCESS));
+            EXPLICIT_ACCESS_W deny {};
+            deny.grfAccessPermissions = FILE_EXECUTE;
+            deny.grfAccessMode = DENY_ACCESS;
+            deny.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            deny.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            deny.Trustee.ptstrName = static_cast<LPWSTR>(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid);
+            PACL denying = nullptr;
+            QCOMPARE(::SetEntriesInAclW(1, &deny, dacl, &denying), DWORD(ERROR_SUCCESS));
+            const DWORD set = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, denying, nullptr);
+            ::LocalFree(denying);
+            QCOMPARE(set, DWORD(ERROR_SUCCESS));
+            QVERIFY(f.host->query(u"fk 1"_s, Scope::All, 1));
+            QVERIFY2(refusedFor(f), qPrintable(f.logs.join(u'\n')));
+            QString settingsError;
+            QVERIFY(!f.host->requestSettings(u"test.fake"_s, [&](bool ok, const QString& err) {
+                QVERIFY(!ok);
+                settingsError = err;
+            }));
+            QVERIFY2(settingsError.contains(u"启动不了，已停用"_s) && !settingsError.contains(u"连续崩溃"_s), qPrintable(settingsError));
+            QString commandError;
+            f.host->callCommand(u"test.fake"_s, u"main"_s, u"x"_s, 5, [&](bool ok, const Items&, const QString& err) {
+                QVERIFY(!ok);
+                commandError = err;
+            });
+            QVERIFY2(commandError.contains(u"启动不了，已停用"_s) && !commandError.contains(u"连续崩溃"_s), qPrintable(commandError));
+            QString actionError;
+            const auto actionConn = QObject::connect(f.host.get(), &Host::actionDone, f.host.get(),
+                [&](std::uint64_t, const QString&, const Effects&, bool ok, const QString& err) {
+                    QVERIFY(!ok);
+                    actionError = err;
+                });
+            f.host->action(99, u"test.fake"_s, u"main"_s, u"default"_s, QJsonObject {}, u"x"_s);
+            QObject::disconnect(actionConn);
+            QVERIFY2(actionError.contains(u"启动不了，已停用"_s) && !actionError.contains(u"连续崩溃"_s), qPrintable(actionError));
+            const DWORD restore = ::SetNamedSecurityInfoW(exe.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, dacl, nullptr);
+            ::LocalFree(descriptor);
+            QCOMPARE(restore, DWORD(ERROR_SUCCESS));
+            f.host->reload(u"test.fake"_s);
+            QVERIFY2(QTest::qWaitFor([&] { return f.host->state(u"test.fake"_s).status == Host::State::Status::Running; }, 5000),
+                qPrintable(f.logs.join(u'\n')));
+            QVERIFY(!f.host->state(u"test.fake"_s).startFailed);
+        }
+    }
+
     void runnerCrashRecovers()
     {
         // The runner dies under a query: the plugin dies with it (its job),
@@ -5260,6 +6685,292 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 1; }, 5000));
         f.host->setEnabled(spec.id, true);
         QVERIFY(QTest::qWaitFor([&] { return f.startedPids.size() == 2; }, 5000));
+        // Stopped eager plugin: reload() brings it right back so its hotkeys work again.
+        f.host->stop(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 2 && f.host->state(spec.id).status == Host::State::Status::Ready; }, 5000));
+        f.host->reload(spec.id);
+        QVERIFY(QTest::qWaitFor([&] { return f.startedPids.size() == 3 && f.host->state(spec.id).status == Host::State::Status::Running; }, 5000));
+    }
+
+    void settingsRequestStartsResidentAndCoalescesDuringInitialize()
+    {
+        int sent = 0;
+        int replies = 0;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.args = {u"--slow-initialize"_s, u"100"_s};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 1000}, {u"idleExitSec"_s, 0}};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->setDeveloperMode(true);
+        QObject::connect(f.host.get(), &Host::traced, f.host.get(), [&](const QString&, const QString& direction,
+            const QString&, const QString& detail, int) {
+            if (direction == u"→" && detail.contains(u"\"method\":\"showSettings\""_s))
+                ++sent;
+        });
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& error) { QVERIFY(ok); QVERIFY(error.isEmpty()); ++replies; });
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& error) { QVERIFY(ok); QVERIFY(error.isEmpty()); ++replies; });
+        QVERIFY(QTest::qWaitFor([&] { return replies == 2; }, 5000));
+        QCOMPARE(f.startedPids.size(), 1u);
+        QCOMPARE(sent, 1);
+        QVERIFY(f.host->state(spec.id).status == Host::State::Status::Running);
+        f.host->requestSettings(spec.id, [&](bool ok, const QString&) { QVERIFY(ok); ++replies; });
+        f.host->requestSettings(spec.id, [&](bool ok, const QString&) { QVERIFY(ok); ++replies; });
+        QVERIFY(QTest::qWaitFor([&] { return replies == 4; }, 2000));
+        QCOMPARE(sent, 3);
+        f.host->shutdown(false);
+    }
+
+    void settingsRequestStartFailure_data()
+    {
+        QTest::addColumn<QString>("cause");
+        QTest::newRow("disabled") << u"off"_s;
+        QTest::newRow("unusable") << u"manifest"_s;
+        QTest::newRow("launch-spec") << u"program"_s;
+        QTest::newRow("runner-not-found") << u"runner"_s;
+    }
+
+    void settingsRequestStartFailure()
+    {
+        QFETCH(QString, cause);
+        int replies = 0;
+        QString error;
+        Fixture f([&](Host::Options& options) {
+            if (cause == u"runner")
+                options.runnerExe = options.dataRoot + u"/missing-runner.exe"_s;
+        });
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        const QString folder = f.install(spec);
+        QVERIFY(!folder.isEmpty());
+        if (cause == u"off") {
+            f.host->setEnabled(spec.id, false);
+        } else if (cause == u"manifest") {
+            QVERIFY(writeFile(folder + u"/plugin.json"_s, "invalid manifest"));
+            f.host->catalog().scan();
+        } else if (cause == u"program") {
+            QVERIFY(QFile::remove(folder + u"/fake.exe"_s));
+        }
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& why) {
+            QVERIFY(!ok);
+            error = why;
+            ++replies;
+        });
+        QVERIFY(QTest::qWaitFor([&] { return replies == 1; }, 1000));
+        QVERIFY(!error.isEmpty());
+        if (cause == u"off")
+            QCOMPARE(error, u"插件已停用"_s);
+        if (cause == u"manifest")
+            QCOMPARE(error, f.host->state(spec.id).error);
+        QVERIFY(f.startedPids.empty());
+    }
+
+    void settingsRequestInitializationFailure_data()
+    {
+        QTest::addColumn<QString>("option");
+        QTest::addColumn<QString>("reason");
+        QTest::newRow("rejected") << u"--error-initialize"_s << u"initialize 失败"_s;
+        QTest::newRow("timeout") << u"--hang-initialize"_s << u"initialize 没有回应"_s;
+        QTest::newRow("crashes") << u"--crash-initialize"_s << u"插件连续崩溃，已停用"_s;
+    }
+
+    void settingsRequestReportsRpcError()
+    {
+        QString error;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.args = {u"--error-settings"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& why) { QVERIFY(!ok); error = why; });
+        QVERIFY(QTest::qWaitFor([&] { return !error.isEmpty(); }, 5000));
+        QCOMPARE(error, u"settings rejected"_s);
+        QCOMPARE(f.host->pendingRequestsForTests(spec.id), 0);
+    }
+
+    void settingsRequestInitializationFailure()
+    {
+        QFETCH(QString, option);
+        QFETCH(QString, reason);
+        int replies = 0;
+        QString error;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 200}};
+        spec.args = {option};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& why) { QVERIFY(!ok); error = why; ++replies; });
+        QVERIFY2(QTest::qWaitFor([&] { return replies == 1; }, 5000), qPrintable(f.logs.join(u'\n')));
+        QVERIFY2(error.contains(reason), qPrintable(error));
+        QVERIFY(QTest::qWaitFor([&] { return f.host->state(spec.id).pid == 0; }, 3000));
+        const auto starts = f.startedPids.size();
+        QTest::qWait(500);
+        QCOMPARE(f.startedPids.size(), starts);
+        QCOMPARE(replies, 1);
+        QCOMPARE(f.host->pendingRequestsForTests(spec.id), 0);
+        if (option == u"--crash-initialize") {
+            QCOMPARE(starts, 3u);
+            QVERIFY(!f.host->requestSettings(spec.id, [&](bool ok, const QString& why) {
+                QVERIFY(!ok);
+                QCOMPARE(why, u"插件连续崩溃，已停用"_s);
+                ++replies;
+            }));
+            QCOMPARE(replies, 2);
+        }
+        f.host->shutdown(false);
+    }
+
+    void settingsRequestStopLifecycle_data()
+    {
+        QTest::addColumn<QString>("operation");
+        QTest::addColumn<bool>("inflight");
+        for (const QString& operation : {u"stop"_s, u"disable"_s, u"reload"_s, u"shutdown"_s}) {
+            QTest::newRow(qPrintable(operation + u"-queued")) << operation << false;
+            QTest::newRow(qPrintable(operation + u"-inflight")) << operation << true;
+        }
+    }
+
+    void settingsRequestStopLifecycle()
+    {
+        QFETCH(QString, operation);
+        QFETCH(bool, inflight);
+        int replies = 0;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 1000}};
+        spec.args = {u"--hang-settings"_s, u"--slow-initialize"_s, u"100"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& error) {
+            QVERIFY(!ok);
+            QCOMPARE(error, operation == u"shutdown" ? u"Win顺 正在退出"_s : u"插件已停止"_s);
+            ++replies;
+        });
+        if (inflight)
+            QVERIFY(QTest::qWaitFor([&] { return f.host->state(spec.id).status == Host::State::Status::Running; }, 5000));
+        if (operation == u"stop")
+            f.host->stop(spec.id);
+        else if (operation == u"disable")
+            f.host->setEnabled(spec.id, false);
+        else if (operation == u"reload")
+            f.host->reload(spec.id);
+        else
+            f.host->shutdown(false);
+        QCOMPARE(replies, 1);
+        QTest::qWait(1100);
+        QCOMPARE(replies, 1);
+        f.host->shutdown(false);
+    }
+
+    void settingsRequestRecovers_data()
+    {
+        QTest::addColumn<QString>("transition");
+        QTest::newRow("plugin-backoff") << u"plugin"_s;
+        QTest::newRow("runner-backoff") << u"runner"_s;
+        QTest::newRow("shutting-down") << u"shutdown"_s;
+        QTest::newRow("idle-exited") << u"idle"_s;
+    }
+
+    void settingsRequestRecovers()
+    {
+        QFETCH(QString, transition);
+        int replies = 0;
+        Fixture f;
+        f.host->setBackoffScale(0.2);
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 1000}, {u"idleExitSec"_s, transition == u"idle" ? 1 : 0}};
+        if (transition == u"plugin")
+            spec.args = {u"--crash"_s, u"1"_s};
+        if (transition == u"shutdown")
+            spec.args = {u"--slow-shutdown"_s, u"100"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        auto reply = [&](bool ok, const QString& error) { QVERIFY2(ok, qPrintable(error)); ++replies; };
+        f.host->requestSettings(spec.id, reply);
+        QVERIFY(QTest::qWaitFor([&] { return replies == 1; }, 5000));
+        if (transition == u"plugin") {
+            QVERIFY(f.host->query(u"fk crash"_s, Scope::All, 1));
+            QVERIFY(QTest::qWaitFor([&] { return f.host->state(spec.id).status == Host::State::Status::Backoff; }, 5000));
+        } else if (transition == u"runner") {
+            Spec other = spec;
+            other.id = u"test.other"_s;
+            QVERIFY(!f.install(other).isEmpty());
+            const DWORD pid = static_cast<DWORD>(f.host->runnerFacts().value(u"pid"_s).toDouble());
+            const HANDLE runner = ::OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+            QVERIFY(runner);
+            const bool ended = ::TerminateProcess(runner, 9);
+            ::CloseHandle(runner);
+            QVERIFY(ended);
+            QVERIFY(QTest::qWaitFor([&] { return !f.exitCodes.empty(); }, 3000));
+            spec.id = other.id;
+        } else if (transition == u"shutdown") {
+            f.host->stop(spec.id);
+        } else {
+            QVERIFY(QTest::qWaitFor([&] { return !f.exitCodes.empty(); }, 3000));
+        }
+        f.host->requestSettings(spec.id, reply);
+        QVERIFY2(QTest::qWaitFor([&] { return replies == 2; }, 5000), qPrintable(f.logs.join(u'\n')));
+        QCOMPARE(f.startedPids.size(), 2u);
+        f.host->shutdown(false);
+    }
+
+    void settingsRequestLateReplyAndEmptyCallback()
+    {
+        int replies = 0;
+        int lateReplies = 0;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 200}, {u"idleExitSec"_s, 0}};
+        spec.args = {u"--slow-settings"_s, u"500"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->setDeveloperMode(true);
+        QObject::connect(f.host.get(), &Host::traced, f.host.get(), [&](const QString&, const QString& direction,
+            const QString&, const QString& detail, int) {
+            if (direction == u"←" && parseObject(detail.toUtf8()).value(u"result"_s) == QJsonObject {})
+                ++lateReplies;
+        });
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& error) {
+            QVERIFY(!ok);
+            QCOMPARE(error, u"设置请求超时"_s);
+            ++replies;
+        });
+        QVERIFY(QTest::qWaitFor([&] { return replies == 1; }, 5000));
+        QCOMPARE(f.host->pendingRequestsForTests(spec.id), 0);
+        QVERIFY(QTest::qWaitFor([&] { return lateReplies == 1; }, 1500));
+        QCOMPARE(replies, 1);
+        QVERIFY(f.host->request(spec.id, u"showSettings"_s, {}, {}));
+        QCOMPARE(f.host->pendingRequestsForTests(spec.id), 1);
+        QVERIFY(QTest::qWaitFor([&] { return f.host->pendingRequestsForTests(spec.id) == 0; }, 1000));
+        QVERIFY(QTest::qWaitFor([&] { return lateReplies == 2; }, 1500));
+        QCOMPARE(replies, 1);
+        f.host->shutdown(false);
+    }
+
+    void settingsRequestKeepsResidentUntilReply()
+    {
+        int replies = 0;
+        Fixture f;
+        Spec spec;
+        spec.permissions = {u"ui"_s};
+        spec.extra = {{u"settingsWindow"_s, true}};
+        spec.runtimeExtra = {{u"timeoutMs"_s, 3000}, {u"idleExitSec"_s, 1}};
+        spec.args = {u"--slow-settings"_s, u"1500"_s};
+        QVERIFY(!f.install(spec).isEmpty());
+        f.host->requestSettings(spec.id, [&](bool ok, const QString& error) { QVERIFY2(ok, qPrintable(error)); ++replies; });
+        QVERIFY(QTest::qWaitFor([&] { return replies == 1; }, 5000));
+        QVERIFY(f.exitCodes.empty());
+        QVERIFY(QTest::qWaitFor([&] { return f.exitCodes.size() == 1; }, 3000));
+        QCOMPARE(f.startedPids.size(), 1u);
+        f.host->shutdown(false);
     }
 
     void eagerReenabledWhileItsPreviousProcessIsExiting()
@@ -5344,6 +7055,42 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return f.host->state(u"test.b"_s).status == Host::State::Status::Running; }, 5000));
     }
 
+    // GitHub #252: the cap is the user's; 0 lifts it, and a change counts
+    // from the next start on (setMaxResident), nothing running stopped for it.
+    void residentCapLifted()
+    {
+        Fixture f;
+        Host::Options options = f.host->options();
+        options.maxResident = 1;
+        f.host = std::make_unique<Host>(options);
+        f.host->setBackoffScale(0.01);
+        int exits = 0;
+        QObject::connect(f.host.get(), &Host::processExited, [&](const QString&, quint32) { ++exits; });
+        Spec a;
+        a.id = u"test.a"_s;
+        a.keywords = {u"aa"_s};
+        Spec b;
+        b.id = u"test.b"_s;
+        b.keywords = {u"bb"_s};
+        QVERIFY(!f.install(a).isEmpty());
+        QVERIFY(!f.install(b).isEmpty());
+        f.host->setMaxResident(0); // 不限, before anything started
+        QVERIFY(f.host->query(u"aa x"_s, Scope::All, 1));
+        QVERIFY(QTest::qWaitFor([&] { return f.host->state(u"test.a"_s).status == Host::State::Status::Running; }, 5000));
+        QTest::qWait(50);
+        QVERIFY(f.host->query(u"bb x"_s, Scope::All, 2));
+        QVERIFY(QTest::qWaitFor([&] { return f.host->state(u"test.b"_s).status == Host::State::Status::Running; }, 5000));
+        QTest::qWait(300);
+        QCOMPARE(exits, 0); // both stay
+        QCOMPARE(f.host->state(u"test.a"_s).status, Host::State::Status::Running);
+        // Capped again at one: the next start is what applies it (the two running are left alone until then).
+        f.host->setMaxResident(1);
+        QTest::qWait(200);
+        QCOMPARE(exits, 0);
+        QCOMPARE(f.host->state(u"test.a"_s).status, Host::State::Status::Running);
+        QCOMPARE(f.host->state(u"test.b"_s).status, Host::State::Status::Running);
+    }
+
     // ---- encodings -------------------------------------------------------------
     void encodingOem()
     {
@@ -5395,6 +7142,38 @@ private slots:
         QCOMPARE(f.finalFor(3)->items[0].title, u"once: 中文查询"_s);
     }
 
+    void stderrAnsi()
+    {
+        // A plugin whose stderr is in the ANSI code page (a batch file's echo, a
+        // PowerShell parse error, Qt's default message handler) is not UTF-8.
+        // The runner puts that stderr into a JSON control line, which the host
+        // drops when it is not valid: the stderr line and the exit with it,
+        // so the failure never came. It must come, with the text readable.
+        const std::wstring wide = u"something went wrong: Résumé 出错了"_s.toStdWString();
+        const int bytes = ::WideCharToMultiByte(CP_ACP, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+        std::string ansi(static_cast<std::size_t>(bytes), '\0');
+        ::WideCharToMultiByte(CP_ACP, 0, wide.data(), static_cast<int>(wide.size()), ansi.data(), bytes, nullptr, nullptr);
+        const int chars = ::MultiByteToWideChar(CP_ACP, 0, ansi.data(), bytes, nullptr, 0);
+        std::wstring back(static_cast<std::size_t>(chars), L'\0');
+        ::MultiByteToWideChar(CP_ACP, 0, ansi.data(), bytes, back.data(), chars);
+        const QString expected = QString::fromStdWString(back);
+        qInfo() << "ANSI code page" << ::GetACP() << "gives back" << expected;
+
+        Fixture f;
+        Spec spec;
+        spec.mode = u"once"_s;
+        spec.role = u"--once"_s;
+        spec.args = {u"--fail-ansi"_s};
+        spec.runtimeExtra = {{u"debounceMs"_s, 0}};
+        QVERIFY(!f.install(spec).isEmpty());
+        QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
+        QVERIFY(f.waitFailure(1));
+        const QString failure = f.failureOf(1);
+        QVERIFY2(failure.contains(u"退出码 3"_s), qPrintable(failure));
+        QVERIFY2(failure.contains(expected), qPrintable(failure));
+        QVERIFY2(!failure.contains(QChar(0xFFFD)) || expected.contains(QChar(0xFFFD)), qPrintable(failure));
+    }
+
     // ---- the job and the permissions ---------------------------------------------
     // The facts a --probe plugin reports about its process. Run without
     // elevation, these are what the runner does itself; elevated, they
@@ -5423,12 +7202,13 @@ private slots:
         QCOMPARE(runner.value(u"elevated"_s).toBool(true), false);
         QCOMPARE(runner.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(runner.value(u"authId"_s).toString(), explorerSession);
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(runner.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool()); // Win顺 on a network share still starts its in-process plugins
         QVERIFY(runner.value(u"inJob"_s).toBool());
         QCOMPARE(runner.value(u"jobActiveProcessLimit"_s).toInt(), 0); // the runner's job limits nothing but ends it
 
-        // A plugin with no permissions.
+        // A plugin with no permissions: the user's normal rights, a job that
+        // ends it with Win顺 and holds its memory, and nothing else (its
+        // permissions say what it does; Windows does not hold it to them).
         QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         qInfo() << "plugin (normal, no permissions):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
         QCOMPARE(facts.value(u"integrity"_s).toInt(), 8192);
@@ -5437,47 +7217,23 @@ private slots:
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"inJob"_s).toBool());
         QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 256);
-        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
-        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
-        QVERIFY(facts.value(u"aslrBottomUp"_s).toBool());
-        QVERIFY(facts.value(u"aslrHighEntropy"_s).toBool());
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(!facts.value(u"parentEnvLeaked"_s).toBool());
-        QCOMPARE(facts.value(u"spawnOk"_s).toBool(true), false);
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QCOMPARE(facts.value(u"clipError"_s).toInt(), 5); // ERROR_ACCESS_DENIED from GetClipboardData
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child ends with it too
         QJsonArray writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY(writes[0].toObject().value(u"ok"_s).toBool()); // its data folder
         QVERIFY(writes[1].toObject().value(u"ok"_s).toBool()); // the user's profile: medium integrity may
         QVERIFY(writes[2].toObject().value(u"ok"_s).toBool()); // TEMP
 
-        // With processes and the clipboard allowed.
-        Spec allowed = plain;
-        allowed.id = u"test.allowed"_s;
-        allowed.keywords = {u"al"_s};
-        allowed.permissions = {u"processes"_s, u"clipboard:read"_s};
-        QVERIFY(!f.install(allowed).isEmpty());
-        QVERIFY(f.host->query(u"al x"_s, Scope::All, 2));
-        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
-        facts = f.finalFor(2)->items[0].data.toObject();
-        qInfo() << "plugin (processes, clipboard:read):" << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
-        QVERIFY(facts.value(u"spawnOk"_s).toBool());
-        QVERIFY(facts.value(u"spawnedInJob"_s).toBool()); // the child is in the plugin's job too
-        if (facts.value(u"clipFormats"_s).toInt() > 0)
-            QVERIFY(facts.value(u"clipRead"_s).toBool());
-        QVERIFY(!(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_READCLIPBOARD));
-
-        // Strict: low integrity, its data folder writable, the profile not.
+        // Strict: low integrity, its data folder writable, the profile not;
+        // held to its permissions (none: no child process, no clipboard).
         Spec strict = plain;
         strict.id = u"test.strict"_s;
         strict.keywords = {u"st"_s};
@@ -5492,6 +7248,13 @@ private slots:
         QCOMPARE(facts.value(u"admins"_s).toString(), u"deny-only"_s);
         QCOMPARE(facts.value(u"authId"_s).toString(), explorerSession);
         QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool()); // interpreters need it
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // ERROR_NOT_ENOUGH_QUOTA: ActiveProcessLimit
+        const int ui = facts.value(u"jobUiRestrictions"_s).toInt();
+        QVERIFY((ui & JOB_OBJECT_UILIMIT_READCLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_WRITECLIPBOARD) && (ui & JOB_OBJECT_UILIMIT_DESKTOP));
         writes = facts.value(u"writes"_s).toArray();
         QCOMPARE(writes.size(), 3);
         QVERIFY2(writes[0].toObject().value(u"ok"_s).toBool(), "the low-labelled data folder");
@@ -5503,8 +7266,10 @@ private slots:
         f.host->shutdown();
     }
 
-    // The job's limits and the mitigations are the runner's doing and show
-    // without elevation too (the token is then the test's own).
+    // The job's limits are the runner's doing and show without elevation too
+    // (the token is then the test's own): a normal plugin's job ends it with
+    // Win顺 and holds its memory, nothing else; a strict one's holds it to
+    // its permissions, with the mitigations.
     void jobLimitsUnelevatedToo()
     {
         Fixture f;
@@ -5515,24 +7280,177 @@ private slots:
         QVERIFY(!f.install(plain).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
         QVERIFY(facts.value(u"inJob"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QVERIFY(facts.value(u"jobKillOnClose"_s).toBool());
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 0);
         QCOMPARE(facts.value(u"jobMemoryMB"_s).toInt(), 512);
-        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
-        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
-        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
-        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
-        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0);
+        QVERIFY(!facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(facts.value(u"spawnOk"_s).toBool());
+        QVERIFY(facts.value(u"spawnedInJob"_s).toBool());
         QVERIFY(!facts.value(u"consoleWindow"_s).toBool());
         QVERIFY(facts.value(u"wsEnv"_s).toArray().contains(u"WS_QUERY"_s));
         QCOMPARE(facts.value(u"elevated"_s).toBool(true), false); // never, whatever the test's own token
         const QJsonObject runner = f.host->runnerFacts();
-        QVERIFY(runner.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(!runner.value(u"noRemoteImages"_s).toBool());
         QVERIFY(runner.value(u"inJob"_s).toBool());
+
+        Spec strict = plain;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
+        QCOMPARE(facts.value(u"integrity"_s).toInt(), 4096);
+        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
+        QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816);
+        QCOMPARE(facts.value(u"clipRead"_s).toBool(true), false);
+        QVERIFY(facts.value(u"jobUiRestrictions"_s).toInt() & JOB_OBJECT_UILIMIT_DESKTOP);
+        QVERIFY(facts.value(u"extensionPointsDisabled"_s).toBool());
+        QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
+        QVERIFY(!facts.value(u"dynamicCodeProhibited"_s).toBool());
+    }
+
+    // GitHub #435: on Windows 10 any UI restriction of a job keeps a process
+    // in it from every clipboard data another program put there, so a plugin
+    // allowed to read the clipboard gets none there (measured: 19045 refuses,
+    // 26200 only with UILIMIT_HANDLES); the rest stays.
+    void uiRestrictionsLeaveTheClipboardReadable()
+    {
+        constexpr DWORD everyUiLimit = JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+            | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS;
+        constexpr unsigned win10 = 19045, win11 = 26200, before = sandbox::kUiLimitsKeepClipboardBuild - 1;
+        constexpr DWORD all = everyUiLimit | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD | JOB_OBJECT_UILIMIT_HANDLES;
+        QCOMPARE(sandbox::uiRestrictions({}, win11), all);
+        QCOMPARE(sandbox::uiRestrictions({}, win10), all); // no clipboard: as ever
+
+        sandbox::JobLimits reader;
+        reader.clipboardRead = true;
+        QCOMPARE(sandbox::uiRestrictions(reader, win11), everyUiLimit | JOB_OBJECT_UILIMIT_WRITECLIPBOARD);
+        QCOMPARE(sandbox::uiRestrictions(reader, sandbox::kUiLimitsKeepClipboardBuild), everyUiLimit | JOB_OBJECT_UILIMIT_WRITECLIPBOARD);
+        QCOMPARE(sandbox::uiRestrictions(reader, before), DWORD(0));
+        QCOMPARE(sandbox::uiRestrictions(reader, win10), DWORD(0));
+        QCOMPARE(sandbox::uiRestrictions(reader, 17763), DWORD(0)); // 1809, the oldest Win顺 runs on
+        QCOMPARE(sandbox::uiRestrictions(reader, 0), DWORD(0)); // build unknown: the clipboard works
+
+        sandbox::JobLimits writer; // writing is ours to put there: not affected
+        writer.clipboardWrite = true;
+        QCOMPARE(sandbox::uiRestrictions(writer, win10), everyUiLimit | JOB_OBJECT_UILIMIT_READCLIPBOARD);
+
+        sandbox::JobLimits ui = reader;
+        ui.ui = true;
+        QCOMPARE(sandbox::uiRestrictions(ui, win11), DWORD(JOB_OBJECT_UILIMIT_WRITECLIPBOARD));
+        QCOMPARE(sandbox::uiRestrictions(ui, win10), DWORD(0));
+        QVERIFY(sandbox::windowsBuild() >= 17763);
+    }
+
+    // GitHub #435 end to end: a plugin allowed to read the clipboard, run
+    // through the real host and runner, reads files another program copied
+    // and renders only when asked (as Explorer does). The files are this
+    // test's, marked so no clipboard history or monitor keeps them; the
+    // clipboard's text is put back after.
+    void clipboardReaderReadsAnotherProgramsFiles()
+    {
+        static int rendered = 0;
+        static std::wstring path;
+        rendered = 0;
+        path = QDir::toNativeSeparators(QCoreApplication::applicationFilePath()).toStdWString();
+        const WNDPROC proc = [](HWND window, UINT message, WPARAM wParam, LPARAM lParam) -> LRESULT {
+            if (message == WM_RENDERFORMAT && wParam == CF_HDROP) {
+                ++rendered;
+                const SIZE_T size = sizeof(DROPFILES) + (path.size() + 2) * sizeof(wchar_t);
+                if (const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size)) {
+                    auto* drop = static_cast<DROPFILES*>(::GlobalLock(memory));
+                    drop->pFiles = sizeof(DROPFILES);
+                    drop->fWide = TRUE;
+                    std::memcpy(drop + 1, path.c_str(), path.size() * sizeof(wchar_t));
+                    ::GlobalUnlock(memory);
+                    if (!::SetClipboardData(CF_HDROP, memory))
+                        ::GlobalFree(memory);
+                }
+                return 0;
+            }
+            if (message == WM_RENDERALLFORMATS)
+                return 0; // nothing kept once the test is done
+            return ::DefWindowProcW(window, message, wParam, lParam);
+        };
+        WNDCLASSW type {};
+        type.lpfnWndProc = proc;
+        type.hInstance = ::GetModuleHandleW(nullptr);
+        type.lpszClassName = L"tst_plugin.ClipboardOwner";
+        QVERIFY(::RegisterClassW(&type));
+        const HWND owner = ::CreateWindowExW(0, type.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
+        QVERIFY(owner);
+        const auto open = [owner] {
+            for (int i = 0; i < 50; ++i) {
+                if (::OpenClipboard(owner))
+                    return true;
+                ::Sleep(20);
+            }
+            return false;
+        };
+        const auto putMarks = [] {
+            for (const wchar_t* name : {L"ExcludeClipboardContentFromMonitorProcessing", L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard"}) {
+                if (const HGLOBAL zero = ::GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD)); zero && !::SetClipboardData(::RegisterClipboardFormatW(name), zero))
+                    ::GlobalFree(zero);
+            }
+        };
+        std::optional<std::wstring> savedText;
+        QVERIFY(open());
+        if (const HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
+            if (const auto* text = static_cast<const wchar_t*>(::GlobalLock(h))) {
+                savedText = std::wstring(text, ::wcsnlen(text, ::GlobalSize(h) / sizeof(wchar_t)));
+                ::GlobalUnlock(h);
+            }
+        }
+        ::EmptyClipboard();
+        ::SetClipboardData(CF_HDROP, nullptr); // first, so the probe reads it: rendered when asked
+        putMarks();
+        ::CloseClipboard();
+        const auto restore = qScopeGuard([&] {
+            if (open()) {
+                ::EmptyClipboard();
+                putMarks();
+                if (savedText) {
+                    const SIZE_T size = (savedText->size() + 1) * sizeof(wchar_t);
+                    if (const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size)) {
+                        std::memcpy(::GlobalLock(memory), savedText->c_str(), size);
+                        ::GlobalUnlock(memory);
+                        if (!::SetClipboardData(CF_UNICODETEXT, memory))
+                            ::GlobalFree(memory);
+                    }
+                }
+                ::CloseClipboard();
+            }
+            ::DestroyWindow(owner);
+            ::UnregisterClassW(type.lpszClassName, type.hInstance);
+        });
+
+        Fixture f;
+        Spec reader;
+        reader.mode = u"once"_s;
+        reader.role = u"--probe"_s;
+        reader.permissions = {u"clipboard:read"_s};
+        reader.runtimeExtra = {{u"debounceMs"_s, 0}};
+        QVERIFY(!f.install(reader).isEmpty());
+        QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
+        QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
+        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        qInfo() << "plugin (clipboard:read) on build" << sandbox::windowsBuild() << ":"
+                << QJsonDocument(facts).toJson(QJsonDocument::Compact).constData();
+        QCOMPARE(facts.value(u"jobUiRestrictions"_s).toInt(-1), 0); // a normal plugin's job has none
+        QVERIFY2(facts.value(u"clipRead"_s).toBool(), qPrintable(u"error %1"_s.arg(facts.value(u"clipError"_s).toInt())));
+        QVERIFY2(facts.value(u"clipHash"_s).toString().startsWith(u"%1:"_s.arg(CF_HDROP)), qPrintable(facts.value(u"clipHash"_s).toString()));
+        QCOMPARE(rendered, 1);
+        f.host->shutdown();
     }
 
     // #164: run through the production host/runner, not preview-only QML.
+    // A strict plugin with `ui` keeps them too (the rest of its mitigations stay).
     void uiPluginKeepsInputMethodExtensions()
     {
         Fixture f;
@@ -5544,13 +7462,21 @@ private slots:
         QVERIFY(!f.install(ui).isEmpty());
         QVERIFY(f.host->query(u"fk x"_s, Scope::All, 1));
         QVERIFY2(f.waitFinal(1), qPrintable(f.logs.join(u'\n')));
-        const QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QJsonObject facts = f.finalFor(1)->items[0].data.toObject();
+        QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
+
+        Spec strict = ui;
+        strict.id = u"test.strict"_s;
+        strict.keywords = {u"st"_s};
+        strict.runtimeExtra.insert(u"sandbox"_s, u"strict"_s);
+        QVERIFY(!f.install(strict).isEmpty());
+        QVERIFY(f.host->query(u"st x"_s, Scope::All, 2));
+        QVERIFY2(f.waitFinal(2), qPrintable(f.logs.join(u'\n')));
+        facts = f.finalFor(2)->items[0].data.toObject();
         QVERIFY2(!facts.value(u"extensionPointsDisabled"_s).toBool(), "UI plugins must allow legacy input methods");
         QVERIFY(facts.value(u"noRemoteImages"_s).toBool());
         QVERIFY(facts.value(u"noLowLabelImages"_s).toBool());
-        QCOMPARE(facts.value(u"jobActiveProcessLimit"_s).toInt(), 1);
         QCOMPARE(facts.value(u"spawnError"_s).toInt(), 1816); // UI alone does not grant child processes
-        QVERIFY(f.host->runnerFacts().value(u"extensionPointsDisabled"_s).toBool());
     }
 
     void captureManifestAllowsRecordingWorker()
@@ -5605,165 +7531,6 @@ private slots:
         QVERIFY(!ws::plugin::isLabelledLow(folder));
         QVERIFY(ws::plugin::labelLow(folder));
         QVERIFY(ws::plugin::isLabelledLow(folder));
-    }
-
-    // ---- the open policy (OpenPolicy) ----------------------------------------
-    // Whether Win顺 carries out a plugin's declarative `open` depends only on
-    // the plugin's `processes` permission and the target as it resolves; a fake
-    // probe stands in for the environment, the file system and the registry so
-    // the whole table runs without touching them.
-    void openPolicy_data()
-    {
-        QTest::addColumn<bool>("url");
-        QTest::addColumn<QString>("target");
-        QTest::addColumn<QString>("args");
-        QTest::addColumn<QString>("cwd");
-        QTest::addColumn<bool>("processes");
-        QTest::addColumn<int>("gate"); // OpenGate
-
-        const int none = int(OpenGate::None);
-        const int args = int(OpenGate::Args);
-        const int scheme = int(OpenGate::Scheme);
-        const int program = int(OpenGate::Program);
-
-        // URLs, without `processes`.
-        QTest::newRow("http") << true << u"http://example.com/x"_s << QString() << QString() << false << none;
-        QTest::newRow("https") << true << u"https://example.com/x"_s << QString() << QString() << false << none;
-        QTest::newRow("HTTPS upper") << true << u"HTTPS://example.com"_s << QString() << QString() << false << none;
-        QTest::newRow("mailto") << true << u"mailto:a@b.com"_s << QString() << QString() << false << none;
-        QTest::newRow("ms-settings") << true << u"ms-settings:display"_s << QString() << QString() << false << scheme;
-        QTest::newRow("file url exe") << true << u"file:///C:/Windows/System32/cmd.exe"_s << QString() << QString() << false << scheme;
-        QTest::newRow("custom scheme") << true << u"myapp:do?x=1"_s << QString() << QString() << false << scheme;
-        QTest::newRow("winshun scheme") << true << u"winshun:settings"_s << QString() << QString() << false << scheme;
-        // URLs, with `processes`: anything.
-        QTest::newRow("ms-settings proc") << true << u"ms-settings:display"_s << QString() << QString() << true << none;
-        QTest::newRow("custom scheme proc") << true << u"myapp:do"_s << QString() << QString() << true << none;
-
-        // Folders, without `processes`.
-        QTest::newRow("folder") << false << u"C:\\Users\\me\\Downloads"_s << QString() << QString() << false << none;
-        QTest::newRow("folder env") << false << u"%USERPROFILE%\\Downloads"_s << QString() << QString() << false << none;
-        QTest::newRow("drive root") << false << u"D:\\"_s << QString() << QString() << false << none;
-        // Ordinary documents.
-        QTest::newRow("pdf") << false << u"C:\\docs\\report.pdf"_s << QString() << QString() << false << none;
-        QTest::newRow("txt") << false << u"C:\\docs\\notes.txt"_s << QString() << QString() << false << none;
-        QTest::newRow("docx forward slash") << false << u"C:/docs/a.docx"_s << QString() << QString() << false << none;
-        QTest::newRow("unc pdf") << false << u"\\\\server\\share\\a.pdf"_s << QString() << QString() << false << none;
-
-        // Programs and scripts, without `processes`.
-        QTest::newRow("exe") << false << u"C:\\Windows\\System32\\notepad.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("exe env") << false << u"%SystemRoot%\\notepad.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("bat") << false << u"C:\\x\\run.bat"_s << QString() << QString() << false << program;
-        QTest::newRow("ps1") << false << u"C:\\x\\go.ps1"_s << QString() << QString() << false << program;
-        QTest::newRow("msc") << false << u"C:\\x\\services.msc"_s << QString() << QString() << false << program;
-        QTest::newRow("lnk") << false << u"C:\\x\\a.lnk"_s << QString() << QString() << false << program;
-        QTest::newRow("url file") << false << u"C:\\x\\a.url"_s << QString() << QString() << false << program;
-        QTest::newRow("settingcontent") << false << u"C:\\x\\a.settingcontent-ms"_s << QString() << QString() << false << program;
-        QTest::newRow("reg") << false << u"C:\\x\\a.reg"_s << QString() << QString() << false << program;
-        QTest::newRow("py") << false << u"C:\\x\\a.py"_s << QString() << QString() << false << program;
-        QTest::newRow("unc exe") << false << u"\\\\server\\share\\evil.exe"_s << QString() << QString() << false << program;
-        // Resolution tricks.
-        QTest::newRow("trailing dot") << false << u"C:\\x\\evil.exe."_s << QString() << QString() << false << program;
-        QTest::newRow("trailing space") << false << u"C:\\x\\evil.exe "_s << QString() << QString() << false << program;
-        QTest::newRow("data stream") << false << u"C:\\x\\notes.txt:payload.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("relative") << false << u"run.exe"_s << QString() << QString() << false << program;
-        QTest::newRow("bare name") << false << u"notepad"_s << QString() << QString() << false << program;
-        QTest::newRow("extensionless abs") << false << u"C:\\x\\hosts"_s << QString() << QString() << false << program;
-        QTest::newRow("dangerous assoc") << false << u"C:\\x\\a.weird"_s << QString() << QString() << false << program;
-
-        // Arguments or a working folder, without `processes`.
-        QTest::newRow("pdf with args") << false << u"C:\\docs\\a.pdf"_s << u"/x"_s << QString() << false << args;
-        QTest::newRow("folder with cwd") << false << u"C:\\Users\\me\\Downloads"_s << QString() << u"C:\\Users\\me"_s << false << args;
-
-        // With `processes`: everything a path can be.
-        QTest::newRow("exe proc") << false << u"C:\\Windows\\System32\\notepad.exe"_s << QString() << QString() << true << none;
-        QTest::newRow("exe args proc") << false << u"C:\\app\\OUTLOOK.EXE"_s << u"/select x"_s << QString() << true << none;
-    }
-
-    void openPolicy()
-    {
-        QFETCH(bool, url);
-        QFETCH(QString, target);
-        QFETCH(QString, args);
-        QFETCH(QString, cwd);
-        QFETCH(bool, processes);
-        QFETCH(int, gate);
-
-        OpenProbe probe;
-        probe.expandEnv = [](const QString& s) {
-            QString out = s;
-            out.replace(u"%USERPROFILE%"_s, u"C:\\Users\\me"_s, Qt::CaseInsensitive);
-            out.replace(u"%SystemRoot%"_s, u"C:\\Windows"_s, Qt::CaseInsensitive);
-            return out;
-        };
-        const QStringList dirs
-            = {u"C:\\Users\\me\\Downloads"_s, u"C:\\Users\\me"_s, u"C:\\Windows"_s, u"D:\\"_s};
-        probe.isDirectory = [dirs](const QString& s) { return dirs.contains(QDir::toNativeSeparators(s), Qt::CaseInsensitive); };
-        probe.dangerousAssoc = [](QStringView ext) { return ext == u".weird"; };
-        probe.pathExt = {u".com"_s, u".exe"_s, u".bat"_s, u".cmd"_s, u".vbs"_s, u".js"_s, u".ps1"_s, u".msc"_s};
-
-        Open open;
-        open.kind = url ? Open::Kind::Url : Open::Kind::Path;
-        open.target = target;
-        open.args = args;
-        open.cwd = cwd;
-        const OpenRuling ruling = ruleOpen(open, processes, probe);
-        QCOMPARE(int(ruling.gate), gate);
-    }
-
-    // The real index and the signature GitHub Actions produced for it (saved
-    // from the live WinShun-plugins repository): the embedded production key
-    // checks them, and a single changed byte does not.
-    void realSignedIndexVerifies()
-    {
-        const QString dir = QStringLiteral(WINSHUN_TEST_DATA) + u"/signed-index/"_s;
-        QFile fi(dir + u"index.json"_s), fs(dir + u"index.json.sig"_s);
-        QVERIFY(fi.open(QIODevice::ReadOnly));
-        QVERIFY(fs.open(QIODevice::ReadOnly));
-        QByteArray index = fi.readAll();
-        const QByteArray sig = fs.readAll();
-        QVERIFY(!index.isEmpty());
-        const auto v = signing::verify(index, sig, signing::indexKeys());
-        QVERIFY2(v.ok, qPrintable(v.why));
-        QCOMPARE(v.key, u"ws-index-2026a"_s);
-        index[index.size() / 2] = char(index[index.size() / 2] ^ 0x01);
-        QVERIFY(!signing::verify(index, sig, signing::indexKeys()).ok);
-    }
-
-    // A None open is always allowed (nothing is carried out), whatever the probe.
-    void openPolicyNone()
-    {
-        QVERIFY(ruleOpen(Open {}, false, OpenProbe {}).allowed());
-    }
-
-    // The real probe on this machine (environment, GetFileAttributes,
-    // AssocIsDangerous, PATHEXT): the verdicts a no-processes plugin's open
-    // actually gets. Robust facts only, so it holds on any Windows: a program
-    // is refused, a non-web scheme is refused, a real folder and a document are
-    // allowed, and `processes` lifts all of it.
-    void openPolicySystemProbe()
-    {
-        const OpenProbe probe = systemProbe();
-        const auto path = [](const QString& t, const QString& a = {}) {
-            Open o;
-            o.kind = Open::Kind::Path;
-            o.target = t;
-            o.args = a;
-            return o;
-        };
-        const auto url = [](const QString& t) {
-            Open o;
-            o.kind = Open::Kind::Url;
-            o.target = t;
-            return o;
-        };
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s), false, probe).gate, OpenGate::Program);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s), true, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s, u"C:\\x\\a.txt"_s), true, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"%SystemRoot%\\notepad.exe"_s, u"C:\\x\\a.txt"_s), false, probe).gate, OpenGate::Args);
-        QCOMPARE(ruleOpen(url(u"ms-settings:display"_s), false, probe).gate, OpenGate::Scheme);
-        QCOMPARE(ruleOpen(url(u"https://example.com/"_s), false, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"C:\\Windows"_s), false, probe).gate, OpenGate::None);
-        QCOMPARE(ruleOpen(path(u"C:\\Users\\Public\\Documents\\readme.txt"_s), false, probe).gate, OpenGate::None);
     }
 
     // GitHub #202: which `open.path` the content pane and the preview take as
@@ -5958,14 +7725,11 @@ private slots:
             reinterpret_cast<LPCWSTR>((elsewhere + u"\\secret.txt"_s).utf16()), nullptr));
         QVERIFY(fileInFolder(data + u"\\link.txt"_s, data).isEmpty());
         // A junction in the folder to a folder elsewhere (no administrator needed).
-        QProcess mklink;
-        mklink.start(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, data + u"\\out"_s, elsewhere});
-        QVERIFY(mklink.waitForFinished(10000) && mklink.exitCode() == 0);
+        QVERIFY(makeJunction(data + u"\\out"_s, elsewhere));
         QVERIFY(QFileInfo::exists(data + u"\\out\\secret.txt"_s));
         QVERIFY(fileInFolder(data + u"\\out\\secret.txt"_s, data).isEmpty());
         // The data folder itself reached through a junction: still its own.
-        mklink.start(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, root + u"\\moved"_s, data});
-        QVERIFY(mklink.waitForFinished(10000) && mklink.exitCode() == 0);
+        QVERIFY(makeJunction(root + u"\\moved"_s, data));
         QVERIFY(!fileInFolder(data + u"\\details\\mail.msg"_s, root + u"\\moved"_s).isEmpty());
         QVERIFY(::RemoveDirectoryW(reinterpret_cast<LPCWSTR>((data + u"\\out"_s).utf16())));
         QVERIFY(::RemoveDirectoryW(reinterpret_cast<LPCWSTR>((root + u"\\moved"_s).utf16())));

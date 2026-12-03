@@ -8,6 +8,8 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#include <functional>
+
 namespace ws {
 
 class AppCatalog;
@@ -23,26 +25,80 @@ class FavoritesSettings : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the settings editor")
-    // {path, name, keyword, kind ("folder", "file", "app", "place", "command"), icon,
-    // shownPath, missing}, in their order.
+    // {path, name, keyword, kind ("folder", "file", "app", "place", "command", "plugin"), icon,
+    // shownPath, missing, modifiedText, sizeText, group, groupName, storeIndex; a command's command, …, and
+    // pressesKeys with its keys ("Ctrl+Shift+T") for a shortcut}, in their order.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(QVariantList visibleItems READ visibleItems NOTIFY visibleItemsChanged FINAL)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged FINAL)
+    Q_PROPERTY(QString selectedGroup READ selectedGroup WRITE setSelectedGroup NOTIFY selectedGroupChanged FINAL)
+    Q_PROPERTY(int ungroupedCount READ ungroupedCount NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(int maxGroups READ maxGroups CONSTANT FINAL)
+    Q_PROPERTY(QString ungroupedKey READ ungroupedKey CONSTANT FINAL)
+    Q_PROPERTY(QVariantList systemLocations READ systemLocations NOTIFY itemsChanged FINAL)
+    Q_PROPERTY(int availableAppCount READ availableAppCount NOTIFY availableAppsChanged FINAL)
+    Q_PROPERTY(int favoriteAppCount READ favoriteAppCount NOTIFY itemsChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged FINAL) // what came of the last add, import or export
+    // GitHub #397: the column they are sorted by ("name", "modified", "type",
+    // "size"; "" none, by hand), which way, and whether the order from
+    // before the first sort is kept to go back to (恢复默认).
+    Q_PROPERTY(QString sort READ sort NOTIFY orderChanged FINAL)
+    Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY orderChanged FINAL)
+    Q_PROPERTY(bool canRestoreOrder READ canRestoreOrder NOTIFY orderChanged FINAL)
 
 public:
     explicit FavoritesSettings(SettingsEditor* editor, QObject* parent = nullptr);
 
     void setStore(Favorites* favorites); // the app's; outlives the settings window
     void setCatalogs(AppCatalog* apps, SystemCatalog* places); // names and icons of the apps and places
+    // A plugin's name in the interface's language, empty for one not
+    // installed: what a plugin favorite is listed under (gone: missing).
+    void setPluginNames(std::function<QString(const QString& pluginId)> names);
 
     QVariantList items() const { return m_items; }
+    QVariantList visibleItems() const { return m_visibleItems; }
+    QVariantList groups() const { return m_groups; }
+    QString selectedGroup() const { return m_selectedGroup; }
+    void setSelectedGroup(const QString& groupId);
+    int ungroupedCount() const { return m_ungroupedCount; }
+    int maxGroups() const noexcept { return static_cast<int>(kMaxFavoriteGroups); }
+    QString ungroupedKey() const { return kUngroupedFavoriteFilter.toString(); }
+    QVariantList systemLocations() const;
+    int availableAppCount() const;
+    int favoriteAppCount() const;
     QString message() const { return m_message; }
+    QString sort() const;
+    bool sortDescending() const;
+    bool canRestoreOrder() const { return m_store && m_store->hasManualOrder(); }
+
+    // A column header clicked: sorted by it (names and types A to Z, dates
+    // and sizes newest and largest first, as Explorer), the other way when
+    // clicked again, and the third time back to the order of before. By
+    // date or size once the disk has been asked, off the GUI thread.
+    Q_INVOKABLE void sortBy(const QString& column);
+    Q_INVOKABLE void restoreOrder();
 
     // The favorite's name and keyword: why they cannot be saved, or empty
     // once they are. An empty name: its own (the file's, the app's).
-    Q_INVOKABLE QString save(int index, const QString& name, const QString& keyword);
+    // Pass a string in `group` to update its group id ("" for ungrouped); omit
+    // or pass invalid QVariant to keep its current group.
+    Q_INVOKABLE QString save(int index, const QString& name, const QString& keyword, const QVariant& group = {});
     Q_INVOKABLE QString saveCommand(int index, const QString& name, const QString& keyword,
         const QString& command, const QString& directory, const QString& icon = {}, bool silent = false,
-        bool administrator = false);
+        bool administrator = false, bool searchFiles = false, bool fileMenu = false, const QVariant& group = {});
+    // A shortcut to press (添加快捷键, Favorite::pressesKeys): its keys as
+    // keysOf() wrote them. Index -1 adds one.
+    Q_INVOKABLE QString saveKeys(int index, const QString& name, const QString& keyword, const QString& keys,
+        const QString& icon = {}, const QVariant& group = {});
+    Q_INVOKABLE QString createGroup(const QString& name, bool select = true); // empty on success, else error message
+    Q_INVOKABLE QString renameGroup(const QString& groupId, const QString& name); // empty on success, else error
+    Q_INVOKABLE bool moveGroup(int from, int to);
+    Q_INVOKABLE void removeGroup(const QString& groupId);
+    Q_INVOKABLE bool setItemGroup(int index, const QString& groupId);
+    Q_INVOKABLE QString groupIdByName(const QString& name) const;
+    // A key pressed in the recorder (HotkeyRecorder, keyMode): as a shortcut
+    // keeps it ("Win+Shift+S"), or empty for one that cannot be pressed.
+    Q_INVOKABLE QString keysOf(int key, int modifiers) const;
     Q_INVOKABLE QString pickCommand();
     Q_INVOKABLE QString commandIconUrl(const QString& command, const QString& directory, const QString& icon, bool dark) const;
     Q_INVOKABLE int pickCommandIcon(); // 0: cancelled; otherwise commandIconReady carries this request
@@ -51,6 +107,12 @@ public:
     Q_INVOKABLE bool move(int from, int to);
     Q_INVOKABLE void addFolder(); // asks for it
     Q_INVOKABLE void addFile();
+    Q_INVOKABLE void addAppFile(); // asks for a program (.exe/.lnk/...) to keep as an app favorite
+    Q_INVOKABLE bool addAppProgram(const QString& path); // same without a dialog (also used in previews/tests)
+    Q_INVOKABLE QVariantList filterApps(const QString& query) const; // installed & portable apps for 添加应用
+    Q_INVOKABLE bool contains(const QString& path) const;
+    Q_INVOKABLE bool toggleApp(const QString& path); // adds or removes an app from the picker
+    Q_INVOKABLE void addSystemLocation(const QString& key);
     Q_INVOKABLE void addPaths(const QVariantList& urls); // dropped on the page: "file:///D:/x" or paths
     Q_INVOKABLE void repick(int index); // one that is gone: where it is now
     Q_INVOKABLE void open(int index);
@@ -65,13 +127,24 @@ public:
 
 signals:
     void itemsChanged();
+    void visibleItemsChanged();
+    void groupsChanged();
+    void selectedGroupChanged();
+    void availableAppsChanged();
     void messageChanged();
+    void orderChanged();
     void commandIconReady(int request, const QString& icon, const QString& error);
 
 private:
     QString validateKeyword(int index, const QString& word) const;
-    void refresh(); // m_items from the store as it is
-    void lookForMissing(); // in the background, then refresh()
+    QString validateGroupName(const QString& name, const QString& ignoreId = {}) const;
+    QString activeAddGroup() const;
+    void refresh(); // m_items, m_groups and m_visibleItems from the store as it is
+    void rebuildVisibleItems();
+    // Which are gone, and the others' dates and sizes: in the background,
+    // then refresh() and the sort asked for meanwhile.
+    void lookForMissing();
+    void applyPendingSort();
     void setMessage(const QString& message);
     QString ownName(const Favorite& favorite) const; // the file's or folder's, the app's, the place's
     void addPicked(const QStringList& paths);
@@ -80,9 +153,18 @@ private:
     QPointer<Favorites> m_store;
     AppCatalog* m_apps = nullptr;
     SystemCatalog* m_places = nullptr;
+    std::function<QString(const QString&)> m_pluginNames;
     QVariantList m_items;
+    QVariantList m_visibleItems;
+    QVariantList m_groups;
+    QString m_selectedGroup;
+    int m_ungroupedCount = 0;
     QSet<QString> m_missing; // case-folded paths known not to be there
+    FavoriteFactsMap m_facts; // the others' dates and sizes, as the disk last said
     int m_looks = 0; // the newest lookForMissing() wins
+    // By date or size, asked for and waiting for the disk: shown in the header meanwhile.
+    FavoriteSort m_pendingSort = FavoriteSort::None;
+    bool m_pendingDescending = false;
     int m_iconRequest = 0;
     QString m_message;
 };

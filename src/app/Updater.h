@@ -8,9 +8,11 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -52,6 +54,11 @@ class Updater : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY changed FINAL) // a newer version is out
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY changed FINAL)
     Q_PROPERTY(bool skipped READ skipped NOTIFY changed FINAL) // the user skipped that version
+    // The publisher pushed it at once (release::Push::Now): an important update.
+    Q_PROPERTY(bool urgent READ urgent NOTIFY changed FINAL)
+    // Whether the tray icon should carry an update badge (rollout turn arrived
+    // or the user already viewed this version, and not skipped).
+    Q_PROPERTY(bool badge READ badge NOTIFY changed FINAL)
     // From its release notes, in the UI language (see release::summary).
     Q_PROPERTY(QString summary READ summary NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList highlights READ highlights NOTIFY changed FINAL) // [{symbol, text}]
@@ -61,12 +68,17 @@ class Updater : public QObject {
     Q_PROPERTY(bool scoop READ scoop CONSTANT FINAL) // installed by Scoop: updated with `scoop update`
     Q_PROPERTY(bool scoopRuns READ scoopRuns CONSTANT FINAL) // ... and Win顺 can run it (not global, scoop found)
     Q_PROPERTY(QString scoopCommand READ scoopCommand CONSTANT FINAL) // "scoop update winshun"
-    // "", "downloading", "verifying", "installing" (Setup runs, or Win顺 is about to quit)
+    // "", "downloading", "verifying", "plugins" (the plugins coming along are
+    // still on their way), "installing" (Setup runs, or Win顺 is about to quit)
     Q_PROPERTY(QString installStage READ installStage NOTIFY installChanged FINAL)
     Q_PROPERTY(double installProgress READ installProgress NOTIFY installChanged FINAL) // 0..1 while downloading
     Q_PROPERTY(double downloadedMB READ downloadedMB NOTIFY installChanged FINAL)
     Q_PROPERTY(double packageMB READ packageMB NOTIFY installChanged FINAL)
     Q_PROPERTY(QString installProblem READ installProblem NOTIFY installChanged FINAL) // why the last attempt failed
+    // How many computers use each of the author's works, as the 拾穗 service
+    // counts them (usage::userCounts): {"winshun": 1234, ...}; empty until
+    // fetchUserCounts() has an answer. For the 拾穗计划 page.
+    Q_PROPERTY(QVariantMap userCounts READ userCounts NOTIFY userCountsChanged FINAL)
 
 public:
     explicit Updater(QObject* parent = nullptr);
@@ -77,6 +89,8 @@ public:
     bool available() const { return m_release.has_value(); }
     QString availableVersion() const { return m_release ? m_release->version : QString(); }
     bool skipped() const;
+    bool urgent() const;
+    bool badge() const;
     QString summary() const;
     QVariantList highlights() const;
     QString problem() const { return m_problem; }
@@ -90,41 +104,83 @@ public:
     double downloadedMB() const { return m_received / 1048576.0; }
     double packageMB() const { return m_total / 1048576.0; }
     QString installProblem() const { return m_installProblem; }
+    QVariantMap userCounts() const { return m_userCounts; }
 
     void setAutomatic(bool on); // at startup and when the setting changes
     // At start, once notice() is connected: how the last update went, and
     // what it left removed. (Not for a preview's Updater.)
     void afterStart();
     void setChinese(bool chinese); // which half of the release notes to show
+    // The daily usage report (设置 › 常规 › 发送匿名统计): 30 s after it is
+    // turned on (at start), then hourly, the day's one report when it is
+    // still due (usage::due). Off stops it; nothing more is sent.
+    void setReporting(bool on);
+
+    // The plugins coming along with an update (PluginUpdates::follow, from
+    // installStarted()): while `pending` says they are still on their way,
+    // the package checked waits for pluginsReady() before it is put in
+    // place, kPluginWaitMs at most (what is not ready by then the new
+    // version fetches itself).
+    void setPluginsPending(std::function<bool()> pending);
+    void pluginsReady();
+    static constexpr int kPluginWaitMs = 60'000;
+    // At start, before afterStart(): how many plugins this start put in
+    // place that the last one kept aside, for the "updated" notice.
+    void setPluginsUpdated(int count) { m_pluginsUpdated = count; }
 
     // `manual`: the user asked, so a failure is reported and a newer version
     // is always shown (found()), even a skipped one.
     Q_INVOKABLE void check(bool manual);
     Q_INVOKABLE void openDownloadPage(); // the release's page on lcstp.com (never another site)
+    Q_INVOKABLE void openDownloads(); // the downloads on lcstp.com: the package by hand, when updating here failed
     Q_INVOKABLE void skip(); // no more reminders for this version; manual checks still show it
+    Q_INVOKABLE void noteShown(); // the update dialog opened for the known version: keep the tray badge on until skipped
     Q_INVOKABLE void install(); // download, check and install the newer version
     Q_INVOKABLE void cancelInstall(); // while downloading
     Q_INVOKABLE void copyScoopCommand(); // for a Scoop copy that cannot run it itself
+    // Asks the service for userCounts, when the page showing them opens; at
+    // most once in ten minutes. A failure leaves the counts as they were.
+    Q_INVOKABLE void fetchUserCounts();
+    // --preview-settings --update-failed: a newer version (`notes` its
+    // release notes) whose install failed, blocked here or not; no network.
+    void showFailedForPreview(const QString& version, const QString& notes, bool blocked);
 
 signals:
     void changed();
     void installChanged();
+    void userCountsChanged();
     // A newer version: asked for, or an automatic check that should remind.
     void found(bool manual);
     // After an update, at the next start: how it went (a tray notification).
     void notice(const QString& title, const QString& text);
+    // install() began to download `version` to put it in place (not for
+    // Scoop, which quits at once): the time for the plugins to come along.
+    void installStarted(const QString& version);
 
 private:
-    enum class Stage { Idle, Downloading, Verifying, Installing };
+    enum class Stage { Idle, Downloading, Verifying, Plugins, Installing };
     struct Job; // a download and check under way
+    // What the check of a downloaded package found: nothing in `why` when it
+    // is good. `blocked`: the trouble was on this computer (the file held,
+    // removed or refused, as security software does), not in the package.
+    struct Verdict {
+        QString why;
+        bool blocked = false;
+    };
 
     void checkIfDue();
-    void finishCheck(int status, const QByteArray& body, unsigned long error, bool manual);
+    void finishCheck(int status, const QByteArray& body, unsigned long error, const QString& etag, bool manual);
+    void announceIfDue();
+    int rolloutSlot() const;
     bool shouldRemind(const QString& version) const;
     void setStage(Stage stage);
     void fail(const QString& problem);
-    void downloaded(const std::shared_ptr<Job>& job, bool ok, bool cancelled, const QString& why);
-    void verified(const std::shared_ptr<Job>& job, const QString& why);
+    void startDownload(const std::shared_ptr<Job>& job);
+    void fallBackToFull(const std::shared_ptr<Job>& job, const QString& why);
+    void downloaded(const std::shared_ptr<Job>& job, const update::DownloadResult& result);
+    void verified(const std::shared_ptr<Job>& job, const Verdict& verdict);
+    void failBlocked();
+    void switchOver(); // the checked package of m_job put in place
     void runSetup(const std::shared_ptr<Job>& job);
     void runPortableSwap(const std::shared_ptr<Job>& job);
     void updateWithScoop();
@@ -132,12 +188,15 @@ private:
     void reportLastUpdate(); // at start
     void cleanUp(); // what earlier updates left
     void setPending(const QString& version);
+    void reportIfDue();
 
     std::optional<release::Info> m_release; // newer than this one
     update::Kind m_kind = update::Kind::None;
     std::optional<scoop::Install> m_scoop; // when m_kind is Scoop
     bool m_checking = false;
     bool m_checkedThisRun = false;
+    QString m_etag; // of this run's last answer from the service
+    QString m_lastSaid; // the answer last written to the journal (update-check)
     bool m_chinese = true;
     QString m_problem;
     QDateTime m_lastChecked;
@@ -148,6 +207,13 @@ private:
     QString m_installProblem;
     std::shared_ptr<Job> m_job;
     QTimer m_progressTimer; // the download's bytes, shown a few times a second
+    std::function<bool()> m_pluginsPending;
+    QTimer m_pluginWait; // kPluginWaitMs, in Stage::Plugins
+    int m_pluginsUpdated = 0;
+    QTimer m_reportTimer; // the usage report's hourly look
+    bool m_reporting = false; // a report on its way
+    QVariantMap m_userCounts;
+    QDateTime m_userCountsAsked;
 };
 
 } // namespace ws

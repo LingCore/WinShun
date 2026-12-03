@@ -12,6 +12,15 @@ Window {
     property string text
     property string shownText
     property bool shown: false
+    // Shown with 外观 › 悬停提示 off too (SystemTheme.hoverTips, GitHub #368,
+    // #413) when the row's own name is cut off: then it is the name's words.
+    property bool essential: false
+    // Tip category (GitHub #440): defaults to "path" (folder menu full paths).
+    property string kind: "path"
+    readonly property bool allowed: essential || (SystemTheme.hoverTips
+        && (kind === "action"    ? SystemTheme.hoverTipsActions
+          : kind === "interface" ? SystemTheme.hoverTipsInterface
+                                 : SystemTheme.hoverTipsPaths))
 
     objectName: "menuPathTip"
     transientParent: host
@@ -24,11 +33,12 @@ Window {
     function sync() {
         shown = false
         delay.stop()
-        if (target && text.length > 0 && host.visible)
+        if (allowed && target && text.length > 0 && host.visible)
             delay.start()
     }
     onTargetChanged: Qt.callLater(sync)
     onTextChanged: Qt.callLater(sync)
+    onAllowedChanged: Qt.callLater(sync)
     Connections {
         target: tip.host
         function onVisibleChanged() { tip.sync() }
@@ -47,6 +57,9 @@ Window {
             const y = above >= area.y + 8 ? above : p.y + tip.target.height + 6
             tip.y = Math.round(Math.max(area.y + 8, Math.min(y, area.y + area.height - tip.height - 8)))
             tip.shown = true
+            // In front of the host's other windows shown since it was last
+            // (the folder menu's columns): shown again, it keeps its place.
+            tip.raise()
         }
     }
     Hook {

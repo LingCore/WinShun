@@ -2,21 +2,24 @@
 // No Qt, static C runtime (it is started by WinShunPluginHost.exe as any
 // plugin is). The first argument is the role, the rest its options:
 //
-//   --once [--n N] [--text] [--gbk] [--fail] [--slow MS] [--long BYTES] [--echo-env] [--action] [--rerun S]
+//   --once [--n N] [--text] [--gbk] [--fail] [--fail-ansi] [--slow MS] [--long BYTES] [--echo-env] [--action] [--rerun S]
 //       A once plugin: reads WS_* and prints JSON items (or plain text,
-//       or N items, or a line BYTES long, or exits 3, or the argv, its own
+//       or N items, or a line BYTES long, or exits 3 (--fail-ansi: with its
+//       message on stderr in the ANSI code page), or the argv, its own
 //       path and the environment it got, or the effects of WS_ACTION, with
 //       WS_TRIGGER and WS_FILES when files came); asks to be run again
 //       after S seconds with --rerun.
 //
 // Started as python.exe is (-u -X utf8 main.py first), it skips those.
-//   --serve [--partial] [--slow MS] [--crash N] [--hang] [--tool NAME] [--error] [--chatty] [--rerun S] [--toast] [--late N]
-//           [--refresh MS [--refresh-burst K] [--refresh-first]]
+//   --serve [--partial] [--slow MS] [--crash N] [--hang] [--tool NAME [--tool-key KEY]] [--error] [--chatty] [--rerun S] [--toast] [--late N]
+//           [--translate | --needs-setup | --hang-settings | --slow-settings MS]
+//           [--refresh MS [--refresh-burst K] [--refresh-first]] [--status]
 //       A resident plugin: JSON-RPC on stdio. Answers initialize, query
 //       (two query/partial first with --partial; after MS; never with
 //       --hang; exits 3 on the Nth query with --crash; with an error with
 //       --error; after a winshun/tool call of NAME, whose outcome goes in
-//       the subtitle, with --tool; with winshun/log, notify and progress
+//       the subtitle, with --tool (the query's text is its argument "query",
+//       or KEY with --tool-key); with winshun/log, notify and progress
 //       before it with --chatty; with "rerun": S and the query's number in
 //       data.n with --rerun; after a toast "t:<text>" with --toast (its click
 //       asks for copy, two setQuery, a link, a folder, a notify); the
@@ -24,7 +27,12 @@
 //       --refresh-burst), or preceded by one with --refresh-first), cancel
 //       (counted), action (the files and trigger of a `files` one in its
 //       notify), settingsChanged (remembered), appearance (remembered and
-//       counted: data.appearance, data.looks), shutdown.
+//       counted: data.appearance, data.looks), shutdown; with --status a
+//       winshun/status after initialize, another after its button's action
+//       ("clear" takes it away, "page" opens an https page, a file and
+//       winshun:settings). As a translate
+//       plugin: "T:<text>" as its copy text with --translate, a row "setup"
+//       with --needs-setup.
 //   --probe
 //       A once plugin whose one item carries the facts about its process
 //       (token, job, mitigations, may it start a process, read the
@@ -138,6 +146,16 @@ int onceMain()
         err("something went wrong: 出错了");
         return 3;
     }
+    if (has(L"--fail-ansi")) {
+        // stderr as a batch file's echo or Qt's default message handler write
+        // it: the bytes of the ANSI code page, not UTF-8.
+        const std::wstring text = L"something went wrong: Résumé 出错了";
+        const int n = ::WideCharToMultiByte(CP_ACP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+        std::string bytes(static_cast<std::size_t>(n), '\0');
+        ::WideCharToMultiByte(CP_ACP, 0, text.data(), static_cast<int>(text.size()), bytes.data(), n, nullptr, nullptr);
+        err(bytes);
+        return 3;
+    }
     if (has(L"--long")) {
         const std::size_t n = std::strtoull(lite::utf8(value(L"--long")).c_str(), nullptr, 10);
         std::string line(n, 'x');
@@ -158,7 +176,7 @@ int onceMain()
         const int n = ::WideCharToMultiByte(CP_OEMCP, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
         std::string bytes(static_cast<std::size_t>(n), '\0');
         ::WideCharToMultiByte(CP_OEMCP, 0, text.data(), static_cast<int>(text.size()), bytes.data(), n, nullptr, nullptr);
-        out("{\"items\":[{\"title\":" + json::quote(bytes) + "}]}");
+        out("{\"items\":[{\"title\":\"" + bytes + "\"}]}"); // by hand: json::quote() would not let bytes that are not UTF-8 through
         return 0;
     }
     if (has(L"--echo-env")) {
@@ -280,6 +298,16 @@ struct Server {
             const json::Value id = m["id"];
             const json::Value params = m["params"];
             if (method == "initialize") {
+                if (has(L"--crash-initialize"))
+                    return 3;
+                if (has(L"--hang-initialize"))
+                    continue;
+                if (has(L"--error-initialize")) {
+                    fail(id, -32000, "initialize rejected");
+                    continue;
+                }
+                if (has(L"--slow-initialize"))
+                    ::Sleep(static_cast<DWORD>(std::wcstoul(value(L"--slow-initialize").c_str(), nullptr, 10)));
                 settings = params["settings"];
                 appearance = params["appearance"];
                 detailsHost = params["capabilities"]["details"].toBool();
@@ -287,6 +315,9 @@ struct Server {
                 respond(id, json::Value::Object {{"protocolVersion", params["protocolVersion"].toString()}, {"name", "fake"}});
                 if (has(L"--hotkeys"))
                     notify("winshun/hotkeys", {{"keys", json::Value::Array {"Ctrl+Shift+9"}}});
+                if (has(L"--status")) // GitHub #458: how its work stands, for its card
+                    notify("winshun/status", {{"text", "indexing 3 / 12"}, {"progress", 0.25},
+                        {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "pause"}, {"title", "Pause"}})}}});
             } else if (method == "query") {
                 ++queries;
                 if (has(L"--crash") && queries == _wtoi(value(L"--crash").c_str())) {
@@ -301,6 +332,16 @@ struct Server {
                 }
                 const long long queryId = params["queryId"].toInt();
                 const std::string text = params["text"].toString();
+                if (has(L"--needs-setup")) { // a translate plugin with no service yet (GitHub #340)
+                    respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(item("setup", "set up a service", ""))}}});
+                    continue;
+                }
+                if (has(L"--translate")) { // ... and one that translates: the row's copy text
+                    json::Value::Object t = item("source", "T:" + text, "");
+                    t["copy"] = "T:" + text;
+                    respond(id, json::Value::Object {{"items", json::Value::Array {json::Value(std::move(t))}}});
+                    continue;
+                }
                 if (has(L"--chatty")) {
                     notify("winshun/log", {{"level", "info"}, {"text", "query " + text}});
                     notify("winshun/notify", {{"text", "hello from fake 你好"}});
@@ -320,7 +361,8 @@ struct Server {
                 std::string subtitle = params["command"].toString() + "/" + params["trigger"].toString();
                 if (has(L"--tool")) {
                     const std::string tool = lite::utf8(value(L"--tool"));
-                    const json::Value reply = call("winshun/tool", {{"name", tool}, {"arguments", json::Value::Object {{"query", text}}}});
+                    const std::string key = has(L"--tool-key") ? lite::utf8(value(L"--tool-key")) : "query";
+                    const json::Value reply = call("winshun/tool", {{"name", tool}, {"arguments", json::Value::Object {{key, text}}}});
                     if (reply.has("error"))
                         subtitle = "tool error " + std::to_string(reply["error"]["code"].toInt());
                     else
@@ -372,6 +414,32 @@ struct Server {
                 const std::string action = params["action"].toString();
                 const std::string title = params["item"]["title"].toString();
                 std::string said = "did " + action + " on " + title;
+                if (params["trigger"].toString() == "status" && action == "page") { // a key's page (statusLinks)
+                    respond(id, json::Value::Object {{"effects", json::Value::Array {
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "https://example.invalid/key"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "file:///C:/Windows/System32/notepad.exe"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "winshun:settings"}}),
+                        // Another plugin's card (statusCards); its own, or no plugin's, is no card to open.
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "winshun:settings/plugin/winshun.localmodel"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "winshun:settings/plugin/Not An Id"}}),
+                        json::Value(json::Value::Object {{"type", "open"}, {"url", "winshun:settings/plugin/test.fake"}}),
+                        json::Value(json::Value::Object {{"type", "copy"}, {"text", "http://127.0.0.1:39281/v1"}}), // statusCopy
+                        json::Value(json::Value::Object {{"type", "copy"}, {"text", ""}}),
+                        json::Value(json::Value::Object {{"type", "setQuery"}, {"text", "fake "}}), // its list (GitHub #502)
+                        json::Value(json::Value::Object {{"type", "setQuery"}, {"text", "  "}}),
+                        json::Value(json::Value::Object {{"type", "notify"}, {"text", "status page"}})}}});
+                    continue;
+                }
+                if (params["trigger"].toString() == "status") { // a button of its winshun/status
+                    said = "status " + action;
+                    if (action == "clear")
+                        notify("winshun/status", {{"text", ""}});
+                    else
+                        notify("winshun/status", {{"text", "paused 3 / 12"}, {"tone", "idle"}, {"progress", 7}, // out of range: held to 1
+                            {"choiceAction", json::Value::Object {{"id", "inline"}, {"title", "Start chat"}, {"key", "model"}, {"value", "chat"}}},
+                            {"actions", json::Value::Array {json::Value(json::Value::Object {{"id", "clear"}, {"title", "Clear"}}),
+                                            json::Value(json::Value::Object {{"id", "page"}, {"title", "Page"}})}}});
+                }
                 if (params.has("files")) {
                     said = "files " + params["trigger"].toString() + ":";
                     for (const json::Value& file : params["files"].toArray())
@@ -392,10 +460,22 @@ struct Server {
                         + (detailsHost ? "\nhost knows details" : "")}});
             } else if (method == "settingsChanged") {
                 settings = params["settings"];
+            } else if (method == "showSettings") {
+                if (has(L"--hang-settings"))
+                    continue;
+                if (has(L"--error-settings")) {
+                    fail(id, -32000, "settings rejected");
+                    continue;
+                }
+                if (has(L"--slow-settings"))
+                    ::Sleep(static_cast<DWORD>(std::wcstoul(value(L"--slow-settings").c_str(), nullptr, 10)));
+                respond(id, json::Value::Object {});
             } else if (method == "appearance") {
                 appearance = params;
                 ++looks;
             } else if (method == "shutdown") {
+                if (has(L"--slow-shutdown"))
+                    ::Sleep(static_cast<DWORD>(std::wcstoul(value(L"--slow-shutdown").c_str(), nullptr, 10)));
                 respond(id, json::Value::Object {});
                 return 0;
             } else if (!id.isNull()) {

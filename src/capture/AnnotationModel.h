@@ -49,7 +49,7 @@ class AnnotationModel : public QObject {
     // The tool's index in annot::tools() (the toolbar's order); -1: none.
     Q_PROPERTY(int tool READ tool WRITE setTool NOTIFY toolChanged FINAL)
     // [{kind, name (translated), letter, digit, glyph}] in the toolbar's order.
-    Q_PROPERTY(QVariantList tools READ toolList CONSTANT FINAL)
+    Q_PROPERTY(QVariantList tools READ toolList NOTIFY keysChanged FINAL) // a letter goes to the user's own key (#455)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged FINAL)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged FINAL)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY historyChanged FINAL)
@@ -86,6 +86,12 @@ class AnnotationModel : public QObject {
     Q_PROPERTY(int smartFound READ smartFound NOTIFY smartChanged FINAL)
     // A scan asked for by the button is under way.
     Q_PROPERTY(bool smartBusy READ smartBusy NOTIFY smartChanged FINAL)
+    // The redaction tool over a line of the text that was read (GitHub
+    // #129): the line's box, image px, null when the pointer is on none. A
+    // click hides the line; one already hidden that way (textTargetHidden)
+    // is shown again by it.
+    Q_PROPERTY(QRectF textTarget READ textTarget NOTIFY textTargetChanged FINAL)
+    Q_PROPERTY(bool textTargetHidden READ textTargetHidden NOTIFY textTargetChanged FINAL)
     // The crop's edge is being dragged.
     Q_PROPERTY(bool cropping READ cropping NOTIFY gestureChanged FINAL)
     Q_PROPERTY(bool gestureActive READ gestureActive NOTIFY gestureChanged FINAL)
@@ -96,6 +102,8 @@ class AnnotationModel : public QObject {
     // The pin and save keys as tips and key lists show them ("F3"); empty: none (#187).
     Q_PROPERTY(QString pinKeyText READ pinKeyText NOTIFY keysChanged FINAL)
     Q_PROPERTY(QString saveKeyText READ saveKeyText NOTIFY keysChanged FINAL)
+    Q_PROPERTY(QString longKeyText READ longKeyText NOTIFY keysChanged FINAL)
+    Q_PROPERTY(QString recordKeyText READ recordKeyText NOTIFY keysChanged FINAL)
     // A save folder was chosen: Save and its key go straight into it, and the
     // menu offers 另存为… instead of 保存到旧路径 (#194).
     Q_PROPERTY(bool saveDirect READ saveDirect NOTIFY keysChanged FINAL)
@@ -163,15 +171,38 @@ public:
     // capture's changes); `stylesChanged()` tells whether any changed.
     const annot::StyleMemory& styles() const { return m_styles; }
     bool stylesChanged() const { return m_stylesChanged; }
+    // The round tip a press at `p` would draw with, for the pointer to show
+    // beforehand (GitHub #461): the pen's, the freehand marker's (see-through
+    // as its ink) and the brush redaction's (it has no colour of its own:
+    // grey). `width` in logical px as StyleMemory keeps it; 0: none, another
+    // tool or a place where a press does something else (a handle, a selected
+    // object, the eyedropper). panelChanged() tells of a new width or colour.
+    struct BrushTip {
+        int width = 0;
+        QRgb color = 0;
+        bool operator==(const BrushTip&) const = default;
+    };
+    BrushTip brushTipAt(QPoint p) const;
     // Smart redaction: how the text of the selection is read, the rules to
     // find, and whether to scan on its own (SmartRedact.h). The scan starts
     // 300 ms after the selection (the crop, in the editor) stops changing.
     void setSmartHooks(SmartHooks hooks);
     int smartFound() const;
     bool smartBusy() const;
+    // The lines already scanned for `rect` (in `rect`'s pixels), when ready and unmodified by annotations.
+    std::optional<QList<RedactLine>> prescannedLines(const QRect& rect) const;
     // 智能打码: every place found becomes a redaction, in the tool's remembered
     // style, as one undo step. Reads the text first when that has not been done.
     Q_INVOKABLE void smartRedact();
+    // Where the pointer is (image px; (-1, -1) for nowhere), no button held:
+    // the hosts tell it with every move, for textTarget and edit border hover.
+    void pointerAt(QPoint p);
+    // Where the pointer is inside the live TextEdit ((-1, -1) when outside it):
+    // tracked separately from the canvas MouseArea so Enter/Exit order never drops it.
+    Q_INVOKABLE void setEditingPointer(QPoint p);
+    QPoint pointer() const;
+    QRectF textTarget() const;
+    bool textTargetHidden() const;
     // The composed picture of the selection (annot::Compositor::exportImage)
     // and the project that makes it editable again; both commit a text under
     // way first. Null / empty when there are no items. The editor's: the
@@ -270,7 +301,8 @@ public:
     // number. True as well on any other object and whenever a tool is on
     // (3.6: those never copy); false only on the bare picture without a
     // tool, where the session copies.
-    bool doubleClick(QPoint p);
+    // finishes: the caller's double click on the bare picture ends the capture, with a tool on too
+    bool doubleClick(QPoint p, bool finishes = false);
     // Wheel with a tool or a selected object: size steps; `angleDelta` is
     // the wheel's, summed until 120 makes a notch: a mouse's notches step at
     // once, a touchpad's pieces one step per 60 ms at most. True when the wheel is the model's (tool or selection).
@@ -291,6 +323,8 @@ public:
     const CaptureKeys& keys() const { return m_keys; }
     QString pinKeyText() const { return m_keys.text(KeyAction::Pin); }
     QString saveKeyText() const { return m_keys.text(KeyAction::Save); }
+    QString longKeyText() const { return m_keys.text(KeyAction::Long); }
+    QString recordKeyText() const { return m_keys.text(KeyAction::Record); }
     void setSaveDirect(bool on)
     {
         if (on == m_saveDirect)
@@ -302,15 +336,17 @@ public:
     Q_INVOKABLE bool isFinishKey(int key, int modifiers) const
     {
         const auto mods = Qt::KeyboardModifiers(modifiers);
+        if (keys::isPlainLetter(QKeyCombination(mods & ~Qt::KeypadModifier, Qt::Key(key))))
+            return false; // a letter alone (#455) is typed into the text
         return m_keys.matches(KeyAction::Pin, key, mods) || m_keys.matches(KeyAction::Save, key, mods);
     }
     // Esc, steps 2 and 3 of 3.6: commit the text under way, or cancel the
     // gesture under way; before either, close a number's edit box. True
     // when it did one of them.
-    bool escape();
+    bool escape(bool exitTool = true);
     bool editingText() const { return m_editing.has_value(); }
     bool editingNumber() const { return m_numberEdit.has_value(); }
-    void cancelGesture();
+    Q_INVOKABLE void cancelGesture();
     // Commits a text under way (for Ctrl+S / F3 / Enter, and the hotkey).
     void commitPending();
 
@@ -324,6 +360,9 @@ public:
     // those come from the session, not from the box. No signal: the box
     // has the words already (editing.text follows them).
     Q_INVOKABLE void setEditingText(const QString& text);
+    // The live TextEdit's measured content size (image px), keeping the
+    // draggable edit border aligned with Qt's actual multi-line / IME layout.
+    Q_INVOKABLE void setEditingContentSize(int width, int height);
     // A change on the panel: any of color ("#RRGGBB"), width, fill, size,
     // bold, boxed, stroke (0: none; logical px), strokeColor ("#RRGGBB", or "auto"), mode, cell (logical units). Goes to the selected object
     // when there is one, and is remembered as the tool's style either way.
@@ -365,12 +404,13 @@ signals:
     void marqueeChanged();
     void pickingChanged();
     void smartChanged();
+    void textTargetChanged();
     void keysChanged();
     // A word for the user (the overlay shows it by the selection).
     void notice(const QString& text);
 
 private:
-    enum class Gesture { None, Draw, Move, Reshape, Crop, Marquee };
+    enum class Gesture { None, Draw, Move, MoveEditing, Reshape, Crop, Marquee };
     // What a style change goes to (3.5): the text being typed, else the
     // selected object, else the tool.
     struct Target {
@@ -382,11 +422,13 @@ private:
     };
     struct Editing {
         quint32 id = 0; // 0: a new text, in the document only once committed
+        int token = 0; // monotonic per edit session: dragging `at` keeps the same TextEdit session
         QPoint at; // the text's top left
         QString text; // the words as typed so far
         QPoint click {-1, -1};
         annot::Style style; // a new text's (an old one keeps its own in the document)
         bool words = false; // the words of the Number `id` (in the document), not a Text
+        QSize measured; // live TextEdit content size in image px when attached; empty falls back to textMetrics
     };
     // The gesture's command and where it began, the wheel's sum, the clock
     // the undo merges go by, what the change signals were last sent for.
@@ -412,11 +454,16 @@ private:
     std::optional<Target> styleTarget() const;
     annot::Style targetStyle(const Target& target) const;
     annot::Style editingStyle() const;
-    QRect editingBox() const;
+    QRect editingContentRect() const;
+    QRect editingFrameRect() const;
+    QRect editingGrabRect() const;
+    bool editingBorderAt(QPoint p) const;
+    bool editingBorderHot() const;
     annot::Document committed() const;
     std::unique_ptr<annot::Command> textCommand(const annot::Document& doc, const QString& text) const;
     void startDraw(annot::Kind kind, QPoint p, Qt::KeyboardModifiers modifiers);
     void startMove(const QList<quint32>& ids, QPoint p, Qt::KeyboardModifiers modifiers);
+    void startMoveEditing(QPoint p, Qt::KeyboardModifiers modifiers);
     void startCrop(int handle, QPoint p);
     void startMarquee(QPoint p, Qt::KeyboardModifiers modifiers);
     void startReshape(int handle, QPoint p, Qt::KeyboardModifiers modifiers);
@@ -444,6 +491,10 @@ private:
     void smartStart(bool apply);
     void smartScanned(int ticket, RedactScan scan);
     const QList<RedactHit>& smartHits() const;
+    std::optional<QRect> textLineAt(QPoint p) const;
+    const annot::Item* textLineRedaction(const QRect& box) const;
+    annot::Style textLineStyle(const QRect& box) const;
+    void toggleTextLine(const QRect& box);
     void reset();
     void sync();
 

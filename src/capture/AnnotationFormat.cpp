@@ -61,12 +61,15 @@ QJsonObject styleJson(Kind kind, const Style& s)
 {
     const Style defaults;
     const bool redact = kind == Kind::Redact;
+    const bool spotlight = kind == Kind::Spotlight;
     const bool words = kind == Kind::Text || kind == Kind::Number;
-    const bool strokes = !redact && !words;
+    const bool strokes = !redact && !spotlight && !words;
     const bool box = kind == Kind::Rect || kind == Kind::Ellipse;
     QJsonObject o;
     if (isLine(kind) && s.lineMode != LineMode::Straight)
         o[u"lineMode"_s] = lineModeName(s.lineMode);
+    if (kind == Kind::Arrow && s.hollowArrow)
+        o[u"hollowArrow"_s] = true;
     if (kind == Kind::Marker && s.markerMode != MarkerMode::Freehand)
         o[u"markerMode"_s] = markerModeName(s.markerMode);
     if (!redact || s.redact == RedactMode::Solid || s.color != defaults.color)
@@ -91,14 +94,20 @@ QJsonObject styleJson(Kind kind, const Style& s)
         o[u"shape"_s] = redactShapeName(s.shape);
     if (redact || s.cell != defaults.cell)
         o[u"cell"_s] = s.cell;
+    if (spotlight || s.spotlightShape != defaults.spotlightShape)
+        o[u"spotlightShape"_s] = spotlightShapeName(s.spotlightShape);
+    if (spotlight || s.spotlightOpacity != defaults.spotlightOpacity)
+        o[u"spotlightOpacity"_s] = s.spotlightOpacity;
     return o;
 }
 
 // Missing or unusable fields keep Style's defaults.
-Style styleFrom(const QJsonObject& o)
+Style styleFrom(Kind kind, const QJsonObject& o)
 {
     Style s;
     s.lineMode = lineModeFromName(o.value(u"lineMode"_s).toString()).value_or(LineMode::Straight);
+    if (kind == Kind::Arrow)
+        s.hollowArrow = o.value(u"hollowArrow"_s).toBool();
     s.markerMode = markerModeFromName(o.value(u"markerMode"_s).toString()).value_or(MarkerMode::Freehand);
     if (const auto color = parseColor(o.value(u"color"_s).toString()))
         s.color = *color;
@@ -123,6 +132,10 @@ Style styleFrom(const QJsonObject& o)
         s.shape = *shape;
     if (const auto cell = wholeFrom(o.value(u"cell"_s), 1, kMaxStyleValue))
         s.cell = int(*cell);
+    if (const auto shape = spotlightShapeFromName(o.value(u"spotlightShape"_s).toString()))
+        s.spotlightShape = *shape;
+    if (const auto opacity = wholeFrom(o.value(u"spotlightOpacity"_s), 10, 100))
+        s.spotlightOpacity = int(*opacity);
     return s;
 }
 
@@ -161,7 +174,8 @@ QJsonObject itemJson(const Item& item)
 std::optional<Item> itemFrom(const QJsonObject& o)
 {
     Item item;
-    const auto id = wholeFrom(o.value(u"id"_s), 1, 0xFFFFFFFFll);
+    // 0: saved without one (GitHub #521); parse() gives it one.
+    const auto id = wholeFrom(o.value(u"id"_s), 0, 0xFFFFFFFFll);
     const auto kind = kindFromName(o.value(u"kind"_s).toString());
     if (!id || !kind)
         return std::nullopt;
@@ -180,7 +194,7 @@ std::optional<Item> itemFrom(const QJsonObject& o)
             return std::nullopt;
         item.points.append(QPointF(x, y));
     }
-    item.style = styleFrom(o.value(u"style"_s).toObject());
+    item.style = styleFrom(item.kind, o.value(u"style"_s).toObject());
     item.closed = item.kind == Kind::Line && item.style.lineMode == LineMode::Polyline && o.value(u"closed"_s).toBool();
     if (isLine(item.kind) && item.style.lineMode == LineMode::Bezier && item.points.size() != 4)
         return std::nullopt;
@@ -261,16 +275,28 @@ std::optional<Document> parse(const QJsonObject& json, QString* error)
     quint32 maxId = 0;
     quint32 maxSeq = 0;
     QSet<quint32> ids;
+    // Saved without an id (0): 智能打码's places and clicked lines of text
+    // up to 0.55.0 (GitHub #521). Each gets a new one below: a redaction
+    // dropped would show what it hid.
+    std::vector<qsizetype> unnumbered;
     for (const QJsonValue& value : json.value(u"items"_s).toArray()) {
         std::optional<Item> item = itemFrom(value.toObject());
-        if (!item || ids.contains(item->id))
+        if (!item || (item->id != 0 && ids.contains(item->id)))
             continue;
-        ids.insert(item->id);
-        maxId = std::max(maxId, item->id);
+        if (item->id == 0) {
+            unnumbered.push_back(doc.items.size());
+        } else {
+            ids.insert(item->id);
+            maxId = std::max(maxId, item->id);
+        }
         maxSeq = std::max(maxSeq, item->seq);
         doc.items.append(std::move(*item));
     }
-    std::stable_partition(doc.items.begin(), doc.items.end(), [](const Item& item) { return item.kind == Kind::Redact; });
+    for (const qsizetype i : unnumbered)
+        doc.items[i].id = ++maxId;
+    const auto afterRedactions
+        = std::stable_partition(doc.items.begin(), doc.items.end(), [](const Item& item) { return item.kind == Kind::Redact; });
+    std::stable_partition(afterRedactions, doc.items.end(), [](const Item& item) { return item.kind == Kind::Spotlight; });
     const qint64 nextId = wholeFrom(json.value(u"nextId"_s), 1, 0xFFFFFFFFll).value_or(1);
     const qint64 nextSeq = wholeFrom(json.value(u"nextSeq"_s), 1, 0xFFFFFFFFll).value_or(1);
     doc.nextId = quint32(std::max<qint64>(nextId, qint64(maxId) + 1));

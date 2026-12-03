@@ -4,8 +4,8 @@ import WinShun
 
 // The screen capture over one monitor (src/capture, Capture): the frozen
 // picture shown pixel for pixel, the window or control under the mouse
-// outlined, the selection with its size, handles and toolbar, the
-// magnifier; over the picture the annotations (AnnotationCanvas,
+// outlined, the selection with its size (CaptureSizeBox: typed in or picked
+// too), handles and toolbar, the magnifier; over the picture the annotations (AnnotationCanvas,
 // AnnotateLayer) and the toolbar's two rows (AnnotateToolbar,
 // AnnotateStylePanel). All the state is CaptureScreen's, in the monitor's
 // physical pixels; px() and py() turn them into this window's logical units
@@ -28,9 +28,14 @@ Window {
     readonly property rect hover: screenModel.hover
     readonly property bool hoverHere: hover.width > 0 && !selectedHere
     readonly property rect shown: selectedHere ? selection : hover
+    // Its size, toolbar and words are here (one over several monitors, GitHub #409, has them on one).
+    readonly property bool home: screenModel.home
+    readonly property bool homeSelected: selectedHere && home
     // The annotations (one model for all monitors; drawn where the selection is).
     readonly property AnnotationModel annotation: session.annotation
-    onSelectedHereChanged: if (!selectedHere) toolbar.manuallyPlaced = false
+    // Their picture in this monitor's pixels: the monitor, or the whole desktop's.
+    readonly property rect annotationArea: screenModel.annotationArea
+    onHomeSelectedChanged: if (!homeSelected) toolbar.manuallyPlaced = false
 
     function px(v) { return v * sx }
     function py(v) { return v * sy }
@@ -53,10 +58,10 @@ Window {
         sparse: true
         scaleX: overlay.sx
         scaleY: overlay.sy
-        x: 0
-        y: 0
-        width: overlay.px(overlay.screenModel.pixels.width)
-        height: overlay.py(overlay.screenModel.pixels.height)
+        x: overlay.px(overlay.annotationArea.x)
+        y: overlay.py(overlay.annotationArea.y)
+        width: overlay.px(overlay.annotationArea.width)
+        height: overlay.py(overlay.annotationArea.height)
     }
 
     Item { // outside the hover or selection; all of the other monitors
@@ -64,10 +69,11 @@ Window {
 
         readonly property color tint: Qt.rgba(0, 0, 0, 0.45)
         readonly property bool clearHere: overlay.selectedHere || overlay.hoverHere
-        readonly property real edgeLeft: overlay.px(overlay.shown.x)
-        readonly property real edgeTop: overlay.py(overlay.shown.y)
-        readonly property real edgeRight: overlay.px(overlay.shown.x + overlay.shown.width)
-        readonly property real edgeBottom: overlay.py(overlay.shown.y + overlay.shown.height)
+        // Within the window: one over several monitors reaches beyond its edges.
+        readonly property real edgeLeft: Math.max(0, Math.min(width, overlay.px(overlay.shown.x)))
+        readonly property real edgeTop: Math.max(0, Math.min(height, overlay.py(overlay.shown.y)))
+        readonly property real edgeRight: Math.max(0, Math.min(width, overlay.px(overlay.shown.x + overlay.shown.width)))
+        readonly property real edgeBottom: Math.max(0, Math.min(height, overlay.py(overlay.shown.y + overlay.shown.height)))
 
         anchors.fill: parent
         visible: overlay.screenModel.dimmed
@@ -166,6 +172,8 @@ Window {
         annot: overlay.annotation
         keyTarget: keys
         here: overlay.selectedHere
+        home: overlay.homeSelected
+        area: overlay.annotationArea
         barRect: Qt.rect(toolbar.x + bar.x, toolbar.y + bar.y, bar.width, bar.height)
         blockRect: toolbar.visibleRows
         toolbarSide: toolbar.side
@@ -181,9 +189,9 @@ Window {
         keyTarget: keys
         dpr: overlay.dpr
         // With a selection, on its monitor; before one, where the pointer is.
-        here: overlay.session.hasSelection ? overlay.selectedHere : overlay.screenModel.cursorHere
+        here: overlay.session.hasSelection ? overlay.homeSelected : overlay.screenModel.cursorHere
         suppressed: bar.keysOpen
-        blockers: overlay.selectedHere
+        blockers: overlay.homeSelected
             ? [Qt.rect(overlay.px(overlay.selection.x), overlay.py(overlay.selection.y),
                        overlay.px(overlay.selection.width), overlay.py(overlay.selection.height)),
                toolbar.visible && smartHint.visible
@@ -198,28 +206,6 @@ Window {
         pointer: overlay.screenModel.cursorHere
                  ? Qt.point(overlay.px(overlay.screenModel.cursor.x), overlay.py(overlay.screenModel.cursor.y))
                  : Qt.point(-100000, -100000)
-    }
-
-    Rectangle { // the size of what is picked, in screen pixels
-        id: sizeLabel
-
-        readonly property point place: overlay.screenModel.placeSizeLabel(overlay.shown, width, height)
-
-        visible: (overlay.selectedHere || overlay.hoverHere) && !overlay.session.ocrOnly // 识别屏幕文字: only the shade
-        x: Math.round(place.x * overlay.dpr) / overlay.dpr
-        y: Math.round(place.y * overlay.dpr) / overlay.dpr
-        width: sizeText.implicitWidth + 12
-        height: sizeText.implicitHeight + 4
-        radius: Theme.smallControlRadius
-        color: Theme.accentFill
-
-        Text {
-            id: sizeText
-            anchors.centerIn: parent
-            text: qsTr("%1 × %2").arg(overlay.shown.width).arg(overlay.shown.height)
-            color: Theme.accentText
-            font.pixelSize: Theme.fontCaption
-        }
     }
 
     Item { // the toolbar (AnnotateToolbar) and the style panel on its side away from the selection
@@ -288,7 +274,7 @@ Window {
             function onGeometryChanged() { toolbar.manuallyPlaced = false }
         }
 
-        visible: overlay.selectedHere && !overlay.screenModel.adjusting && !overlay.session.toolbarHidden && !overlay.session.ocrOnly
+        visible: overlay.homeSelected && !overlay.screenModel.adjusting && !overlay.session.toolbarHidden && !overlay.session.quickPicking
         x: manuallyPlaced ? bounded(manualPosition.x, overlay.width, width) : Math.round(place.x * overlay.dpr) / overlay.dpr
         y: manuallyPlaced ? bounded(manualPosition.y, overlay.height, height) : Math.round(place.y * overlay.dpr) / overlay.dpr
         width: bar.width
@@ -338,6 +324,20 @@ Window {
             dpr: overlay.dpr
             direction: toolbar.side === "below" ? 1 : -1
         }
+    }
+
+    CaptureSizeBox { // the size of what is picked, in screen pixels; a click or F: typed in, or picked (#308)
+        id: sizeLabel
+        session: overlay.session
+        screenModel: overlay.screenModel
+        keyTarget: keys
+        dpr: overlay.dpr
+        shown: overlay.shown
+        selectedHere: overlay.homeSelected
+        hoverHere: overlay.hoverHere && overlay.home
+        areaWidth: overlay.width
+        areaHeight: overlay.height
+        avoid: toolbar.visible ? Qt.rect(toolbar.x, toolbar.y, toolbar.width, toolbar.height) : Qt.rect(0, 0, 0, 0)
     }
 
     Rectangle { // the magnifier: the pixels round the cursor, where it is, its colour
@@ -447,7 +447,7 @@ Window {
 
         readonly property real edge: Theme.edge(overlay.dpr)
 
-        visible: overlay.session.active && overlay.selectedHere && overlay.session.recalledSelection >= 0
+        visible: overlay.session.active && overlay.homeSelected && overlay.session.recalledSelection >= 0
                  && overlay.session.keyHints.length > 0 && !keyHints.showsRecalled
         x: Theme.snap((overlay.width - width) / 2, overlay.dpr)
         y: Theme.snap(overlay.height - 12 - height, overlay.dpr)
@@ -475,6 +475,8 @@ Window {
         z: -1
         shape: overlay.screenModel.cursorShape
         dpr: overlay.dpr
+        brushSize: overlay.screenModel.brushSize // the pen's tip in place of the cross (GitHub #461)
+        brushColor: overlay.screenModel.brushColor
 
         MouseArea {
             anchors.fill: parent
@@ -515,5 +517,16 @@ Window {
         }
         Keys.onPressed: (event) => handleKey(event)
         Keys.onReleased: (event) => handleRelease(event)
+
+        // The overlay is used again: a capture begins with the keys here, not on
+        // a button clicked in the last one, where Enter saved or opened the save
+        // menu instead of copying. Tab still goes on to the buttons from here.
+        Connections {
+            target: overlay.session
+            function onActiveChanged() {
+                if (overlay.session.active)
+                    keys.forceActiveFocus()
+            }
+        }
     }
 }

@@ -135,6 +135,8 @@ public:
     std::shared_ptr<const contentreport::Report> reportSnapshot() const { return m_report; }
     QVariantMap reportOptions() const;
     FilePreview* filePreview() const { return m_filePreview.get(); }
+    void setResultPreview(bool enabled, std::optional<FilePreview::Item> item = std::nullopt);
+    bool isPreviewingResult(const QString& path) const;
     // Text files besides the usual ones, shown as text (the content search's kinds).
     void setTextExtensions(const QStringList& extensions);
     // Shows a file's matches, text or preview now (a plugin's details are asked for then).
@@ -200,7 +202,8 @@ private:
     bool m_busy = false;
     QString m_path, m_message, m_key;
     Subject m_subject; // m_path: its file
-    QStringList m_terms;
+    QStringList m_terms; // the texts of m_needles
+    std::vector<ContentNeedle> m_needles; // what the search looks for (ContentPattern)
     std::vector<bool> m_enabled;
     contentdetails::Filter m_filter;
     ContentLines m_hits, m_text;
@@ -216,7 +219,7 @@ private:
     QVariantList m_groups;
     QVariantList m_countGroups;
     ContentLeftOut m_auditLeftOut;
-    QStringList m_auditTerms;
+    std::vector<ContentNeedle> m_auditNeedles;
     bool m_snapshotComplete = false;
     bool m_indexEnabled = false;
     bool m_dialogOpen = false;
@@ -230,6 +233,8 @@ private:
     SearchResults m_auditFiles;
     std::shared_ptr<Worker> m_detailState, m_reportState;
     std::unique_ptr<FilePreview> m_filePreview;
+    bool m_resultPreview = false;
+    std::optional<FilePreview::Item> m_previewItem;
     QPointer<QQuickItem> m_previewArea;
     bool m_dark = false;
     // Last: destroyed before the states and models tasks may use.

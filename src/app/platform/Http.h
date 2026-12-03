@@ -16,6 +16,7 @@ struct Response {
     QString finalUrl; // where the redirects led
     QString contentType; // as sent ("text/javascript; charset=gbk"); empty when none
     qint64 contentLength = -1; // as sent; -1 when none
+    QString etag; // as sent, quotes included; for an If-None-Match next time
 };
 
 // Own: a WinHTTP session per call, which pays for its connection and TLS
@@ -25,7 +26,7 @@ struct Response {
 // a reused connection answers in tens of milliseconds instead of hundreds.
 enum class Session { Own, Shared };
 
-// Which proxy the requests go through (设置 › 高级 › 网络代理, GitHub #84).
+// Which proxy the requests go through (设置 › 常规 › 网络代理, GitHub #84).
 // System: what Windows has (the proxy of its settings, a PAC script, the
 // automatic detection: WinHTTP's automatic proxy). None: none, whatever the
 // system has. Named: `server` ("127.0.0.1:7890", see proxy::parse), an HTTP
@@ -56,5 +57,10 @@ Response get(const QString& url, const QList<std::pair<QString, QString>>& heade
 // it) stops the call with ERROR_FILE_TOO_LARGE. A session of its own.
 Response download(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
     qint64 maxBytes, const Sink& sink);
+
+// A blocking POST of `body` (give its Content-Type in `headers`), in a session
+// of its own. Redirects are not followed: a 3xx is the answer.
+Response post(const QString& url, const QList<std::pair<QString, QString>>& headers, const QByteArray& body,
+    int timeoutMs = 20000, qsizetype maxBytes = 1 << 16);
 
 } // namespace ws::http

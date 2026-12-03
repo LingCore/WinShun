@@ -3,6 +3,7 @@
 #include "Catalog.h"
 #include "FileIconProvider.h"
 #include "Host.h"
+#include "PluginReadme.h"
 #include "PluginSettings.h"
 #include "PluginUpdates.h"
 #include "Programs.h"
@@ -10,6 +11,8 @@
 #include "platform/Http.h"
 #include "platform/Shell.h"
 
+#include <QCollator>
+#include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -25,6 +28,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <climits>
 
 using namespace Qt::StringLiterals;
 
@@ -52,19 +56,20 @@ bool darkMode()
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 
+// A plugin's page as the list gives it, if it is one to offer 主页 for: an
+// address of the web, else none. What 主页 opens is handed to the shell as
+// it is (shell::openUrl), which starts a program as readily as a page.
+QString offeredHomepage(const QString& homepage)
+{
+    return readme::webLink(homepage) ? homepage : QString();
+}
+
 // What a plugin may do that matters most: go online, take connections from
 // the network, write files, start programs, run as administrator.
 bool risky(plugin::Permission p)
 {
     return p == plugin::Permission::Network || p == plugin::Permission::NetworkListen || p == plugin::Permission::FilesWrite
         || p == plugin::Permission::Processes || p == plugin::Permission::Elevated;
-}
-
-// Every word typed is somewhere in the row.
-bool fits(const QString& words, const QString& filter)
-{
-    const QStringList typed = filter.toLower().split(u' ', Qt::SkipEmptyParts);
-    return std::ranges::all_of(typed, [&](const QString& word) { return words.contains(word); });
 }
 
 } // namespace
@@ -88,6 +93,7 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
     case ReviewLabelRole: return r.reviewLabel;
     case UnreviewedRole: return r.unreviewed;
     case AuthorRole: return r.author;
+    case HomepageRole: return r.homepage;
     case VersionRole: return r.version;
     case IconRole: return r.icon;
     case KeywordsRole: return r.keywords;
@@ -103,6 +109,15 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
     case ShownRole: return r.shown;
     case StagedRole: return r.staged;
     case MorePermissionsRole: return r.morePermissions;
+    case HasReadmeRole: return r.hasReadme;
+    case ReadmeBusyRole: return r.readmeBusy;
+    case HasNotesRole: return r.hasNotes;
+    case InstalledRole: return r.installed;
+    case PluginEnabledRole: return r.pluginEnabled;
+    case SettingsWindowRole: return r.settingsWindow;
+    case HiddenRole: return r.hidden;
+    case InstallsRole: return r.installs;
+    case InstallCountRole: return r.installCount;
     }
     return {};
 }
@@ -110,18 +125,18 @@ QVariant PluginGalleryModel::data(const QModelIndex& index, int role) const
 QHash<int, QByteArray> PluginGalleryModel::roleNames() const
 {
     // Not "state" (an Item's own) nor "enabled": the delegates' required properties take these names.
-    return {{IdRole, "pluginId"}, {NameRole, "name"}, {DescriptionRole, "description"}, {AuthorRole, "author"}, {VersionRole, "version"},
+    return {{IdRole, "pluginId"}, {NameRole, "name"}, {DescriptionRole, "description"}, {AuthorRole, "author"}, {HomepageRole, "homepage"}, {VersionRole, "version"},
         {IconRole, "icon"}, {KeywordsRole, "keywords"}, {PermissionsRole, "permissions"}, {NeedsRole, "needs"}, {NeedsMissingRole, "needsMissing"},
         {StageRole, "stage"}, {InstalledVersionRole, "installedVersion"}, {MinWinShunRole, "minWinShun"}, {BusyRole, "busy"},
         {ProgressRole, "progress"}, {ProblemRole, "problem"}, {ShownRole, "shown"}, {StagedRole, "staged"},
-        {MorePermissionsRole, "morePermissions"}, {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}};
+        {MorePermissionsRole, "morePermissions"}, {HasReadmeRole, "hasReadme"}, {ReadmeBusyRole, "readmeBusy"}, {HasNotesRole, "hasNotes"},
+        {InstalledRole, "installed"}, {PluginEnabledRole, "pluginEnabled"}, {SettingsWindowRole, "settingsWindow"},
+        {ReviewLabelRole, "reviewLabel"}, {UnreviewedRole, "unreviewed"}, {HiddenRole, "hidden"}, {InstallsRole, "installs"}, {InstallCountRole, "installCount"}};
 }
 
 void PluginGalleryModel::setRows(std::vector<Row> rows)
 {
-    const bool sameIds = rows.size() == m_rows.size()
-        && std::equal(rows.begin(), rows.end(), m_rows.begin(), [](const Row& a, const Row& b) { return a.id == b.id; });
-    if (!sameIds) {
+    if (rows.size() != m_rows.size()) {
         beginResetModel();
         m_rows = std::move(rows);
         endResetModel();
@@ -137,11 +152,13 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
             if (changed)
                 roles.push_back(role);
         };
+        differs(old.id != now.id, IdRole);
         differs(old.name != now.name, NameRole);
         differs(old.description != now.description, DescriptionRole);
         differs(old.reviewLabel != now.reviewLabel, ReviewLabelRole);
         differs(old.unreviewed != now.unreviewed, UnreviewedRole);
         differs(old.author != now.author, AuthorRole);
+        differs(old.homepage != now.homepage, HomepageRole);
         differs(old.version != now.version, VersionRole);
         differs(old.icon != now.icon, IconRole);
         differs(old.keywords != now.keywords, KeywordsRole);
@@ -157,6 +174,15 @@ void PluginGalleryModel::setRows(std::vector<Row> rows)
         differs(old.shown != now.shown, ShownRole);
         differs(old.staged != now.staged, StagedRole);
         differs(old.morePermissions != now.morePermissions, MorePermissionsRole);
+        differs(old.hasReadme != now.hasReadme, HasReadmeRole);
+        differs(old.readmeBusy != now.readmeBusy, ReadmeBusyRole);
+        differs(old.hasNotes != now.hasNotes, HasNotesRole);
+        differs(old.installed != now.installed, InstalledRole);
+        differs(old.pluginEnabled != now.pluginEnabled, PluginEnabledRole);
+        differs(old.settingsWindow != now.settingsWindow, SettingsWindowRole);
+        differs(old.hidden != now.hidden, HiddenRole);
+        differs(old.installs != now.installs, InstallsRole);
+        differs(old.installCount != now.installCount, InstallCountRole);
         old = std::move(now);
         const QModelIndex at = index(static_cast<int>(i));
         if (!roles.isEmpty())
@@ -211,6 +237,25 @@ bool PluginGallery::keeping() const
     return !m_preview && source() == gallery::kIndexUrl;
 }
 
+QString PluginGallery::repoOf(const QString& id) const
+{
+    if (m_hasIndex) {
+        const gallery::Item* item = m_index.find(id);
+        return item ? item->repo : QString();
+    }
+    if (!m_keptRepos) {
+        m_keptRepos.emplace();
+        QFile file(cachePath());
+        if (keeping() && file.open(QIODevice::ReadOnly)) {
+            if (const std::optional<gallery::Index> kept = gallery::parse(file.read(gallery::kMaxIndexBytes), source(), nullptr)) {
+                for (const gallery::Item& item : kept->items)
+                    m_keptRepos->insert(item.id, item.repo);
+            }
+        }
+    }
+    return m_keptRepos->value(id);
+}
+
 QString PluginGallery::cachePath() const
 {
     return Settings::dataDir() + u"\\plugin-index.json"_s;
@@ -230,12 +275,71 @@ void PluginGallery::setFilter(const QString& filter)
     rebuild();
 }
 
+void PluginGallery::setCategory(const QString& category)
+{
+    if (m_category == category)
+        return;
+    m_category = category;
+    emit categoryChanged();
+    rebuild();
+}
+
+QString PluginGallery::order() const
+{
+    return m_settings->galleryOrder();
+}
+
+void PluginGallery::setOrder(const QString& order)
+{
+    if (!gallery::orderNamed(order) || order == this->order())
+        return;
+    m_settings->setGalleryOrder(order);
+    emit orderChanged();
+    rebuild();
+}
+
+// The 只看可更新 and 不感兴趣 views are short lists of their own: all kinds in them.
 void PluginGallery::setUpdatesOnly(bool on)
 {
     if (m_updatesOnly == on)
         return;
     m_updatesOnly = on;
     emit updatesOnlyChanged();
+    if (on && !m_category.isEmpty()) {
+        m_category.clear();
+        emit categoryChanged();
+    }
+    rebuild();
+}
+
+int PluginGallery::hiddenCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_list.rows(), [](const PluginGalleryModel::Row& r) { return r.hidden; }));
+}
+
+void PluginGallery::setHiddenOnly(bool on)
+{
+    if (m_hiddenOnly == on)
+        return;
+    m_hiddenOnly = on;
+    emit hiddenOnlyChanged();
+    if (on && !m_category.isEmpty()) {
+        m_category.clear();
+        emit categoryChanged();
+    }
+    rebuild();
+}
+
+void PluginGallery::setHidden(const QString& id, bool hidden)
+{
+    QStringList ids = m_settings->galleryHidden();
+    if (id.isEmpty() || ids.contains(id) == hidden)
+        return;
+    if (hidden)
+        ids.append(id);
+    else
+        ids.removeAll(id);
+    m_settings->setGalleryHidden(ids);
     rebuild();
 }
 
@@ -374,14 +478,35 @@ void PluginGallery::finishFetch(const QString& from, const gallery::Fetched& fet
     emit stateChanged();
 }
 
+QString PluginGallery::categoryLabel(QStringView key)
+{
+    if (key == u"images")
+        return tr("截图与图片");
+    if (key == u"ai")
+        return tr("翻译与 AI");
+    if (key == u"search")
+        return tr("搜索");
+    if (key == u"files")
+        return tr("文件");
+    if (key == u"windows")
+        return tr("窗口与鼠标");
+    if (key == u"system")
+        return tr("系统");
+    if (key == u"developer")
+        return tr("开发");
+    if (key == u"productivity")
+        return tr("效率");
+    return tr("其他");
+}
+
 void PluginGallery::rebuild()
 {
     std::vector<PluginGalleryModel::Row> rows;
+    const QString& locale = m_settings->m_locale;
     if (m_preview) {
         rows = m_previewRows;
     } else {
         plugin::Host* host = m_settings->m_host;
-        const QString& locale = m_settings->m_locale;
         const QString bundledDir = host ? host->options().bundledPluginDir : QString();
         const QString appVersion = QStringLiteral(WINSHUN_VERSION);
         const bool dark = darkMode();
@@ -398,7 +523,13 @@ void PluginGallery::rebuild()
             case gallery::Review::Unspecified: r.reviewLabel = r.unreviewed ? tr("原生插件 · 审核状态未标注") : tr("审核状态未标注"); break;
             }
             r.author = item.author;
+            r.homepage = offeredHomepage(item.homepage); // from the list fetched
+            if (r.homepage.isEmpty()) // none given: its repository
+                r.homepage = gallery::repositoryAddress(item.repo);
             r.version = item.version;
+            r.hasReadme = !item.readme.isEmpty();
+            r.readmeBusy = item.id == m_readmeId;
+            r.hasNotes = !item.notes.isEmpty();
             r.keywords = item.keywords;
             r.minWinShun = item.minWinShun;
             const gallery::Local local = host ? gallery::localOf(host->catalog(), bundledDir, item.id) : gallery::Local {};
@@ -427,13 +558,18 @@ void PluginGallery::rebuild()
                     }
                 }
                 r.morePermissions = added.join(u"、"_s);
-                r.allUpdate = r.staged.isEmpty() && added.isEmpty() && !r.unreviewed;
+                // In 全部更新 unless it asks for more (Win顺's own: whatever
+                // it asks); an unreviewed native one was confirmed when installed.
+                r.allUpdate = r.staged.isEmpty() && (added.isEmpty() || plugin::officialPluginId(item.id));
                 // The same set as the badge's number: asked of the service, which also knows what was refused.
                 r.needsYou = m_updates ? m_updates->waiting(item.id) : r.staged.isEmpty();
             }
-            // The icon of the copy here, if any (the list has none).
+            // The icon and state of the copy here, if any (the list has none).
             const PluginListModel::Card* card = m_settings->m_list.card(item.id);
             r.icon = card && !card->icon.isEmpty() ? card->icon : FileIconProvider::pluginIconUrl(item.id, u"glyph:U+EA86"_s, dark);
+            r.installed = card != nullptr;
+            r.pluginEnabled = card && card->enabled;
+            r.settingsWindow = card && card->settingsWindow && !card->webSearch && card->usable && card->enabled;
             // Named as the cards and the permission dialog name them.
             for (const QString& name : item.permissions) {
                 const std::optional<plugin::Permission> p = plugin::permissionFromName(name);
@@ -455,11 +591,66 @@ void PluginGallery::rebuild()
             r.words = QStringList {item.id, item.name.zh, item.name.en, item.description.zh, item.description.en, item.keywords.join(u' '), r.reviewLabel}
                           .join(u'\n')
                           .toLower();
+            r.categories = item.categories;
+            r.rank = {item.bundled ? -1 : item.installs, item.added, item.released}; // one that comes with Win顺 is not counted
             rows.push_back(std::move(r));
         }
     }
-    for (PluginGalleryModel::Row& r : rows)
-        r.shown = fits(r.words, m_filter) && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou));
+    const QLocale shownIn(locale.startsWith(u"en"_s) ? QLocale::English : QLocale::Chinese);
+    for (PluginGalleryModel::Row& r : rows) {
+        // At most a few hundred thousand for a long while: as an int for the plural, never past it.
+        r.installs = r.rank.installs >= 0 ? tr("%Ln 次安装", "", static_cast<int>(std::min<qint64>(r.rank.installs, INT_MAX))) : QString();
+        r.installCount = r.rank.installs >= 0 ? shownIn.toString(r.rank.installs) : QString();
+        for (const QString& kind : r.categories) // found by typing its kind's name, too
+            r.words += u'\n' + categoryLabel(kind).toLower();
+    }
+    // 排序: by name, in the language shown, then by what is chosen (those
+    // alike staying by name).
+    QCollator collator(shownIn);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::ranges::sort(rows, [&](const PluginGalleryModel::Row& a, const PluginGalleryModel::Row& b) {
+        const int c = collator.compare(a.name, b.name);
+        return c != 0 ? c < 0 : a.id < b.id;
+    });
+    const gallery::Order order = gallery::orderNamed(this->order()).value_or(gallery::Order::Installs);
+    std::ranges::stable_sort(rows, [order](const PluginGalleryModel::Row& a, const PluginGalleryModel::Row& b) {
+        return gallery::before(a.rank, b.rank, order);
+    });
+    // The kinds to filter by: those the plugins are of, then 其他 for those
+    // of none; none at all from a list that names no kinds.
+    QVariantList kinds;
+    const auto anyOf = [&](auto&& test) { return std::ranges::any_of(rows, test); };
+    if (anyOf([](const PluginGalleryModel::Row& r) { return !r.categories.isEmpty(); })) {
+        for (const QStringView key : gallery::kCategories) {
+            if (anyOf([key](const PluginGalleryModel::Row& r) { return r.categories.contains(key); }))
+                kinds.push_back(QVariantMap {{u"key"_s, key.toString()}, {u"label"_s, categoryLabel(key)}});
+        }
+        if (anyOf([](const PluginGalleryModel::Row& r) { return r.categories.isEmpty(); }))
+            kinds.push_back(QVariantMap {{u"key"_s, gallery::kOtherCategory.toString()}, {u"label"_s, categoryLabel(gallery::kOtherCategory)}});
+    }
+    m_categories = std::move(kinds);
+    if (!m_category.isEmpty()
+        && std::ranges::none_of(m_categories, [&](const QVariant& kind) { return kind.toMap().value(u"key"_s).toString() == m_category; })) {
+        m_category.clear(); // the list has none of that kind now
+        emit categoryChanged();
+    }
+    // 不感兴趣 (GitHub #442): away from the list, never one that is installed all the same.
+    const QStringList& away = m_settings->galleryHidden();
+    const bool filtering = !m_filter.trimmed().isEmpty();
+    bool anyHidden = false;
+    for (PluginGalleryModel::Row& r : rows) {
+        r.hidden = !r.installed && away.contains(r.id);
+        anyHidden = anyHidden || r.hidden;
+    }
+    if (m_hiddenOnly && !anyHidden) { // the last one brought back: the whole list again
+        m_hiddenOnly = false;
+        emit hiddenOnlyChanged();
+    }
+    for (PluginGalleryModel::Row& r : rows) {
+        r.shown = gallery::fitsFilter(r.words, m_filter) && gallery::inCategory(r.categories, m_category)
+            && (!m_updatesOnly || (m_preview ? r.updatable : r.needsYou)) && gallery::listsHidden(r.hidden, m_hiddenOnly, filtering);
+    }
     m_list.setRows(std::move(rows));
     emit listChanged();
     if (const int count = updateCount(); count != m_announcedCount) {
@@ -493,11 +684,14 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const gallery::Item* found = m_index.find(id);
     if (!found)
         return;
-    if (bulk && found->needsReviewConsent())
-        return;
     const auto& rows = m_list.rows();
     const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
     if (row == rows.end() || (row->stage != u"install" && row->stage != u"update"))
+        return;
+    // An unreviewed native plugin is confirmed once, when it is installed:
+    // never in bulk then; its updates come as any other's.
+    const bool unreviewed = found->needsReviewConsent() && row->stage == u"install";
+    if (bulk && unreviewed)
         return;
     m_problems.remove(id);
     if (found->size > gallery::kMaxPackageBytes) {
@@ -512,19 +706,7 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     const quint64 generation = ++m_generation;
     rebuild();
     emit stateChanged();
-    // An elevated Win顺 updating a plugin it runs as administrator: the
-    // checked bytes become its confirmed copy too (plugin::elevation).
-    // This tab's list is not checked against a signature (and its kept copy
-    // is the user's to change): only when the signed list has the very same
-    // package does it become the confirmed copy.
-    const plugin::Host* host = m_settings->m_host;
-    const std::optional<plugin::gallery::Item> signedItem = m_updates ? m_updates->signedItem(id) : std::nullopt;
-    const bool elevated = !found->needsReviewConsent() && host && host->hostElevated() && signedItem && signedItem->version == found->version
-        && signedItem->sha256 == found->sha256 && signedItem->size == found->size;
-    const plugin::elevation::Store store = host ? host->elevationStore() : plugin::elevation::Store {};
-    const QString pluginDir = QDir::toNativeSeparators(QDir(m_settings->m_userDir).filePath(found->id));
-    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, elevated, store,
-                                             pluginDir] {
+    QThreadPool::globalInstance()->start([self = QPointer(this), item = *found, cancel, generation, enableAfterInstall, bulk, unreviewed] {
         // The progress told now and then: a piece of the body each time would flood the page.
         QElapsedTimer sinceTold;
         sinceTold.start();
@@ -545,18 +727,15 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
         gallery::Fetched fetched = gallery::fetch(item.url, item.size + 1, webFetcher(kPackageTimeoutMs), progress,
             [&](const QByteArray& bytes) { return gallery::check(item, bytes) == gallery::Problem::None; });
         Download d;
-        d.unreviewed = item.needsReviewConsent();
+        d.unreviewed = unreviewed;
         d.enableAfterInstall = enableAfterInstall;
         d.bulk = bulk;
         d.status = fetched.status;
         d.error = fetched.error;
         if (fetched.status == 200 && !cancel->load()) {
             d.check = gallery::check(item, fetched.body);
-            if (d.check == gallery::Problem::None) {
-                if (QString why; elevated && !plugin::elevation::keepConfirmed(store, item.id, pluginDir, fetched.body, &why))
-                    qWarning().noquote() << "Plugin library:" << item.id << "confirmed copy not kept:" << why;
+            if (d.check == gallery::Problem::None)
                 d.path = gallery::saveTemporary(item, fetched.body, &d.saveError);
-            }
         }
         QMetaObject::invokeMethod(qApp, [self, d, id = item.id, generation, cancel] {
             if (!self || cancel->load() || self->m_generation != generation) {
@@ -569,10 +748,68 @@ void PluginGallery::beginInstall(const QString& id, bool enableAfterInstall, boo
     });
 }
 
+void PluginGallery::installFor(const QString& id, std::function<void(PluginInstalled)> done)
+{
+    const auto failed = [&](const QString& why) { done({PluginInstalled::Step::Failed, id, {}, why}); };
+    if (m_preview || !m_settings->m_host)
+        return failed(tr("插件库现在用不了"));
+    if (m_installDone || !m_downloadId.isEmpty() || m_updatingAll)
+        return failed(tr("正在安装另一个插件，等它装完再试"));
+    m_installFor = id;
+    m_installDone = std::move(done);
+    if (!m_cacheRead)
+        readCache();
+    if (!m_fetching && m_fetchedThisRun.isValid() && !m_fetchedThisRun.hasExpired(kStaleMs)) {
+        startFor(id);
+        return;
+    }
+    refresh(); // nothing when the list is on its way already
+    const auto waiting = std::make_shared<QMetaObject::Connection>();
+    *waiting = connect(this, &PluginGallery::stateChanged, this, [this, id, waiting] {
+        if (m_fetching)
+            return;
+        disconnect(*waiting);
+        startFor(id);
+    });
+}
+
+void PluginGallery::startFor(const QString& id)
+{
+    if (id != m_installFor || !m_installDone)
+        return;
+    const auto failed = [&](const QString& why) { settle({PluginInstalled::Step::Failed, id, {}, why}); };
+    // The list just fetched; when it could not be, the one kept from last
+    // time will do: the package is checked against its entry either way.
+    const gallery::Item* item = m_index.find(id);
+    const auto& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    if (!item || row == rows.end())
+        return failed(m_problem.isEmpty() ? tr("插件库里没有 %1").arg(id) : m_problem);
+    const QString name = item->name.pick(m_settings->m_locale);
+    if (row->stage == u"installed")
+        return settle({PluginInstalled::Step::Done, id, row->installedVersion, tr("%1 已经是最新版（%2）").arg(name, row->installedVersion)});
+    if (row->stage == u"bundled")
+        return failed(tr("%1 随 Win顺 自带，不用安装").arg(name));
+    if (row->stage == u"app")
+        return failed(tr("%1 %2 要 Win顺 %3 或更新的版本，先更新 Win顺").arg(name, item->version, item->minWinShun));
+    beginInstall(id, false);
+    if (m_downloadId != id) // too big a package: the row says why
+        failed(m_problems.value(id, tr("现在装不了 %1").arg(name)));
+}
+
+void PluginGallery::settle(PluginInstalled outcome)
+{
+    m_installFor.clear();
+    if (const auto done = std::exchange(m_installDone, nullptr))
+        done(std::move(outcome));
+}
+
 void PluginGallery::cancel(const QString& id)
 {
     if (id.isEmpty() || id != m_downloadId)
         return;
+    if (id == m_installFor)
+        settle({PluginInstalled::Step::Failed, id, {}, tr("下载被取消了")});
     if (m_cancel)
         m_cancel->store(true);
     m_cancel.reset();
@@ -609,6 +846,8 @@ void PluginGallery::finishDownload(const QString& id, const Download& d)
         }
         rebuild();
         emit stateChanged();
+        if (id == m_installFor)
+            settle({PluginInstalled::Step::Failed, id, {}, problem});
         return;
     }
     if (d.bulk) { // 全部更新: no question; what asks for more than was allowed is left to be updated on its own
@@ -630,8 +869,10 @@ void PluginGallery::finishDownload(const QString& id, const Download& d)
     // run events meanwhile (a plugin's program let go of): nothing of the
     // rows is held across it.
     const gallery::Item* item = m_index.find(id);
-    m_settings->installFrom(d.path, id, item ? item->name.pick(m_settings->m_locale) : id, d.enableAfterInstall, d.unreviewed);
+    PluginInstalled outcome = m_settings->installFrom(d.path, id, item ? item->name.pick(m_settings->m_locale) : id, d.enableAfterInstall, d.unreviewed);
     QFile::remove(d.path);
+    if (id == m_installFor)
+        settle(std::move(outcome));
 }
 
 void PluginGallery::readList()
@@ -742,6 +983,98 @@ void PluginGallery::openRepository()
     shell::openUrl(QString(gallery::kRepositoryUrl));
 }
 
+// 说明 (GitHub #304): the package's README as the list names it, fetched when
+// asked for and held to the list's hash, then shown in the window the
+// installed plugins' 说明 uses. Text only: nothing in it is loaded or run.
+void PluginGallery::openReadme(const QString& id)
+{
+    if (m_preview || !m_readmeId.isEmpty())
+        return;
+    const gallery::Item* found = m_index.find(id);
+    if (!found || found->readme.isEmpty())
+        return;
+    const std::vector<PluginGalleryModel::Row>& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    QVariantMap about {{u"name"_s, row != rows.end() ? row->name : id}, {u"version"_s, found->version}};
+    if (row != rows.end())
+        about.insert(u"icon"_s, row->icon);
+    m_readmeId = id;
+    m_problems.remove(id);
+    rebuild();
+    constexpr qint64 kLimit = 1024 * 1024;
+    QThreadPool::globalInstance()->start([self = QPointer(this), id, about, url = found->readme, sha = found->readmeSha256] {
+        const auto fits = [&](const QByteArray& bytes) {
+            return bytes.size() <= kLimit && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == sha;
+        };
+        gallery::Fetched fetched = gallery::fetch(url, kLimit + 1, webFetcher(kListTimeoutMs), {}, fits);
+        const bool good = fetched.status == 200 && fits(fetched.body);
+        QMetaObject::invokeMethod(qApp, [self, id, about, good, fetched = std::move(fetched)] {
+            if (!self)
+                return;
+            self->m_readmeId.clear();
+            const readme::Document document = good ? readme::fromMarkdown(fetched.body) : readme::Document {};
+            if (good && document.error.isEmpty()) {
+                emit self->m_settings->readmeRequested(about, document.html);
+            } else if (good) {
+                self->m_problems.insert(id, document.error);
+            } else if (fetched.status == 200 || fetched.status == 404) {
+                // Not what the list says, or gone: the list here is behind the library's.
+                self->m_problems.insert(id, tr("说明和插件列表对不上，已经在刷新列表，稍后再点一次。"));
+                qWarning().noquote() << "Plugin library: README of" << id << "does not match the list" << fetched.status;
+                self->refresh();
+            } else {
+                self->m_problems.insert(id, tr("说明没能下载：%1").arg(self->networkProblem(fetched)));
+            }
+            self->rebuild();
+        }, Qt::QueuedConnection);
+    });
+}
+
+// 更新内容 (GitHub #337): the notes of the release the list's version came
+// in, carried in the (signed) list itself: nothing to fetch. Shown as
+// passive text, with what the entry is here so that the update it describes
+// is a click away.
+void PluginGallery::openNotes(const QString& id)
+{
+    const gallery::Item* found = m_index.find(id);
+    if (!found || found->notes.isEmpty())
+        return;
+    const QString& locale = m_settings->m_locale;
+    const readme::Document document = readme::fromMarkdown(found->notes.pick(locale).toUtf8());
+    if (!document.error.isEmpty()) {
+        m_problems.insert(id, document.error);
+        rebuild();
+        return;
+    }
+    const std::vector<PluginGalleryModel::Row>& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    QVariantMap about {{u"id"_s, id}, {u"name"_s, found->name.pick(locale)}, {u"version"_s, found->version}};
+    if (row != rows.end()) {
+        about.insert(u"icon"_s, row->icon);
+        about.insert(u"stage"_s, row->stage);
+        about.insert(u"installedVersion"_s, row->installedVersion);
+        about.insert(u"staged"_s, row->staged);
+    }
+    emit m_settings->notesRequested(about, document.html);
+}
+
+void PluginGallery::openHomepage(const QString& id)
+{
+    const std::vector<PluginGalleryModel::Row>& rows = m_list.rows();
+    const auto row = std::ranges::find_if(rows, [&](const PluginGalleryModel::Row& r) { return r.id == id; });
+    // Looked at again here, whatever the row was given: shell::openUrl starts
+    // what it is handed, a program as readily as a page.
+    if (row != rows.end() && readme::webLink(row->homepage))
+        shell::openUrl(row->homepage);
+}
+
+void PluginGallery::openSettings(const QString& id)
+{
+    if (m_preview)
+        return;
+    m_settings->showSettings(id);
+}
+
 void PluginGallery::loadPreview()
 {
     m_preview = true;
@@ -750,15 +1083,25 @@ void PluginGallery::loadPreview()
     const bool dark = darkMode();
     const auto glyph = [&](const QString& code) { return FileIconProvider::pluginIconUrl(u"preview"_s, u"glyph:"_s + code, dark); };
     const auto permission = [](plugin::Permission p) { return QVariantMap {{u"text"_s, PluginSettings::permissionText(p)}, {u"risky"_s, risky(p)}}; };
+    // Counted, kinds and dates as a list gives them: by default in this order
+    // (the most installed first), 最新上架 the other way round, 最近更新 in
+    // another; 天气 of no kind (其他).
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    int made = 0;
     const auto row = [&](const QString& id, const QString& name, const QString& description, const QString& version, const QString& stage) {
+        constexpr std::array<qint64, 9> installs {2315, 1204, 863, 512, 431, 96, 58, 23, 7};
         PluginGalleryModel::Row r;
+        r.rank = {installs[static_cast<std::size_t>(made % 9)], now.addDays(-3 * (8 - made)), now.addDays(-((made * 5) % 9))};
+        ++made;
         r.id = id;
         r.name = name;
         r.description = description;
         r.author = u"LingCore"_s;
+        r.homepage = offeredHomepage(QString(gallery::kRepositoryUrl)); // as a row of the real list gets it
         r.version = version;
         r.stage = stage;
         r.icon = glyph(u"U+EA86"_s);
+        r.hasReadme = true;
         r.words = (id + u'\n' + name + u'\n' + description).toLower();
         return r;
     };
@@ -766,8 +1109,11 @@ void PluginGallery::loadPreview()
     {
         PluginGalleryModel::Row r = row(u"lingcore.translate"_s, tr("翻译"), tr("fy 词：中英互译，Enter 复制译文"), u"1.0.0"_s, u"installed"_s);
         r.icon = glyph(u"U+E8C1"_s);
+        r.installed = true;
+        r.pluginEnabled = true;
         r.installedVersion = u"1.0.0"_s;
         r.keywords = {u"fy"_s};
+        r.categories = {u"ai"_s};
         r.permissions = {permission(plugin::Permission::Network)};
         r.needs = tr("需要 Python 3");
         rows.push_back(r);
@@ -775,8 +1121,11 @@ void PluginGallery::loadPreview()
     {
         PluginGalleryModel::Row r = row(u"lingcore.kill"_s, tr("结束进程"), tr("kill <进程名或 PID> 列出进程，Enter 结束，Ctrl+Enter 连同子进程"), u"1.2.0"_s, u"update"_s);
         r.icon = glyph(u"U+E711"_s);
+        r.installed = true;
+        r.pluginEnabled = true;
         r.installedVersion = u"1.1.0"_s;
         r.keywords = {u"kill"_s, u"jc"_s};
+        r.categories = {u"system"_s, u"developer"_s};
         r.permissions = {permission(plugin::Permission::Processes)};
         r.updatable = true;
         r.morePermissions = PluginSettings::permissionText(plugin::Permission::Processes); // the version before asked for none
@@ -785,8 +1134,11 @@ void PluginGallery::loadPreview()
     {
         PluginGalleryModel::Row r = row(u"lingcore.todo"_s, tr("待办"), tr("dbn 事项：记一件事，到点提醒"), u"1.1.0"_s, u"update"_s);
         r.icon = glyph(u"U+E73E"_s);
+        r.installed = true;
+        r.pluginEnabled = true;
         r.installedVersion = u"1.0.0"_s;
         r.keywords = {u"dbn"_s};
+        r.categories = {u"productivity"_s};
         r.updatable = true;
         r.staged = r.version; // kept aside: it takes effect when Win顺 starts again
         rows.push_back(r);
@@ -794,8 +1146,11 @@ void PluginGallery::loadPreview()
     {
         PluginGalleryModel::Row r = row(u"lingcore.clock"_s, tr("世界时钟"), tr("sj 城市：几个城市现在几点"), u"1.0.3"_s, u"update"_s);
         r.icon = glyph(u"U+E916"_s);
+        r.installed = true;
+        r.pluginEnabled = true;
         r.installedVersion = u"1.0.2"_s;
         r.keywords = {u"sj"_s};
+        r.categories = {u"productivity"_s};
         r.updatable = true;
         r.allUpdate = true;
         rows.push_back(r);
@@ -804,12 +1159,15 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"winshun.bookmarks"_s, tr("浏览器书签"), tr("bm 词：搜 Chrome 和 Edge 的书签，Enter 打开"), u"2.0.0"_s, u"install"_s);
         r.icon = glyph(u"U+E728"_s);
         r.keywords = {u"bm"_s, u"sq"_s};
+        r.categories = {u"search"_s};
         r.permissions = {permission(plugin::Permission::FilesRead)};
         rows.push_back(r);
     }
     {
         PluginGalleryModel::Row r = row(u"lingcore.clips"_s, tr("剪贴板存档"), tr("cb 词：把剪贴板记录存成每天一个文本文件"), u"0.3.0"_s, u"install"_s);
         r.keywords = {u"cb"_s};
+        r.categories = {u"files"_s};
+        r.homepage.clear(); // none given: this one's entry is without its 主页
         r.permissions = {permission(plugin::Permission::ClipboardRead), permission(plugin::Permission::FilesWrite)};
         r.needs = tr("需要 Node.js");
         r.needsMissing = true;
@@ -829,6 +1187,9 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"lingcore.timer"_s, tr("倒计时"), tr("ds 5m：五分钟后提醒"), u"2.0.0"_s, u"install"_s);
         r.icon = glyph(u"U+E916"_s);
         r.keywords = {u"ds"_s};
+        r.categories = {u"productivity"_s};
+        // Not an address of the web (and nothing that is there): 主页 is not offered for it.
+        r.homepage = offeredHomepage(u"file:///C:/no-such-folder/tool.exe"_s);
         r.problem = tr("下载的文件校验不对，没有安装。再试一次；还不行就过一会儿再试。");
         rows.push_back(r);
     }
@@ -836,6 +1197,7 @@ void PluginGallery::loadPreview()
         PluginGalleryModel::Row r = row(u"lingcore.notes"_s, tr("便签"), tr("bq 词：记一句话，再搜出来"), u"1.0.0"_s, u"app"_s);
         r.icon = glyph(u"U+E70B"_s);
         r.keywords = {u"bq"_s};
+        r.categories = {u"productivity"_s};
         r.minWinShun = u"0.14.0"_s;
         rows.push_back(r);
     }

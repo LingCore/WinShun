@@ -1,7 +1,9 @@
 #include "Engine.h"
 
 #include "Closer.h"
+#include "Explorer.h"
 #include "Hider.h"
+#include "Modules.h"
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -34,12 +36,6 @@ namespace tabs {
 
 namespace {
 
-// Explorer's own commands for a tab window (what Ctrl+T, Ctrl+W and
-// Ctrl+<n> send; ExplorerTabUtility uses the same).
-constexpr WPARAM kNewTab = 0xA21B;
-constexpr WPARAM kCloseTab = 0xA021;
-constexpr WPARAM kSelectTab = 0xA221; // lParam: 1-based position in the tab strip
-
 constexpr UINT kShown = WM_APP + 1; // lParam: a new Explorer window just shown (hidden or not)
 constexpr UINT kReconnect = WM_APP + 2;
 constexpr UINT kRegistered = WM_APP + 3; // from the ShellWindows events, handled after they return
@@ -62,6 +58,7 @@ constexpr std::int64_t kNoRegistrationMs = 3000;
 constexpr std::size_t kMaxQueue = 8; // more windows waiting than this stay windows
 constexpr std::int64_t kBCloseNudgeMs = 1500; // a merged B still there: WM_CLOSE once more
 constexpr std::int64_t kBCloseLimitMs = 3000; // and after this it is shown again
+constexpr std::int64_t kWinEMs = 3000; // Win+E pressed: the window that opens within this is Windows' doing
 
 double nowMs()
 {
@@ -90,57 +87,6 @@ std::string utf8(std::wstring_view w)
     return s;
 }
 
-std::wstring className(HWND w)
-{
-    wchar_t buffer[64] {};
-    ::GetClassNameW(w, buffer, 64);
-    return buffer;
-}
-
-// A window's text without a message to it: another process's window
-// answers from what the system keeps, so a busy Explorer cannot stall it.
-std::wstring textOf(HWND w)
-{
-    wchar_t buffer[512] {};
-    ::InternalGetWindowText(w, buffer, 512);
-    return buffer;
-}
-
-bool isExplorerTop(HWND w)
-{
-    return w && ::GetAncestor(w, GA_PARENT) == ::GetDesktopWindow() && className(w) == L"CabinetWClass";
-}
-
-// The tabs of an Explorer window in z-order: the active one first.
-std::vector<HWND> tabsOf(HWND top)
-{
-    std::vector<HWND> tabs;
-    for (HWND t = ::FindWindowExW(top, nullptr, L"ShellTabWindowClass", nullptr); t;
-        t = ::FindWindowExW(top, t, L"ShellTabWindowClass", nullptr))
-        tabs.push_back(t);
-    return tabs;
-}
-
-HWND activeTab(HWND top)
-{
-    return ::FindWindowExW(top, nullptr, L"ShellTabWindowClass", nullptr);
-}
-
-bool cloaked(HWND w)
-{
-    DWORD value = 0;
-    return SUCCEEDED(::DwmGetWindowAttribute(w, DWMWA_CLOAKED, &value, sizeof value)) && value != 0;
-}
-
-// Top-level Explorer windows in z-order (the one in front first).
-std::vector<HWND> explorerWindows()
-{
-    std::vector<HWND> windows;
-    for (HWND w = ::FindWindowExW(nullptr, nullptr, L"CabinetWClass", nullptr); w; w = ::FindWindowExW(nullptr, w, L"CabinetWClass", nullptr))
-        windows.push_back(w);
-    return windows;
-}
-
 class Handle {
 public:
     explicit Handle(HANDLE h = nullptr) : m_h(h) {}
@@ -159,13 +105,13 @@ private:
     HANDLE m_h;
 };
 
-DWORD integrityOf(HANDLE token)
+DWORD integrityOf(HANDLE token, DWORD unknown = SECURITY_MANDATORY_SYSTEM_RID)
 {
     DWORD size = 0;
     ::GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &size);
     std::vector<BYTE> buffer(size);
     if (!size || !::GetTokenInformation(token, TokenIntegrityLevel, buffer.data(), size, &size))
-        return SECURITY_MANDATORY_SYSTEM_RID; // not known: as if above
+        return unknown;
     const PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(buffer.data())->Label.Sid;
     return *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1);
 }
@@ -176,108 +122,6 @@ DWORD ownIntegrity()
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.put()))
         return SECURITY_MANDATORY_MEDIUM_RID;
     return integrityOf(token.get());
-}
-
-struct PidlFree {
-    void operator()(void* p) const { ::CoTaskMemFree(p); }
-};
-using Pidl = std::unique_ptr<std::remove_pointer_t<PIDLIST_ABSOLUTE>, PidlFree>;
-using ChildPidl = std::unique_ptr<std::remove_pointer_t<PITEMID_CHILD>, PidlFree>;
-
-ComPtr<IShellBrowser> shellBrowserOf(IWebBrowser2* web)
-{
-    ComPtr<IServiceProvider> services;
-    ComPtr<IShellBrowser> browser;
-    if (web && SUCCEEDED(web->QueryInterface(IID_PPV_ARGS(&services))))
-        services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser));
-    return browser;
-}
-
-ComPtr<IFolderView> folderViewOf(IWebBrowser2* web)
-{
-    ComPtr<IShellView> view;
-    ComPtr<IFolderView> folderView;
-    if (const ComPtr<IShellBrowser> browser = shellBrowserOf(web); browser && SUCCEEDED(browser->QueryActiveShellView(&view)) && view)
-        view.As(&folderView);
-    return folderView;
-}
-
-// The folder a tab shows, as an ID list; null while it has no view yet.
-Pidl folderOf(IWebBrowser2* web)
-{
-    ComPtr<IPersistFolder2> folder;
-    PIDLIST_ABSOLUTE pidl = nullptr;
-    if (const ComPtr<IFolderView> view = folderViewOf(web);
-        view && SUCCEEDED(view->GetFolder(IID_PPV_ARGS(&folder))) && SUCCEEDED(folder->GetCurFolder(&pidl)))
-        return Pidl(pidl);
-    return nullptr;
-}
-
-std::wstring parsingName(PCIDLIST_ABSOLUTE pidl, SIGDN form = SIGDN_DESKTOPABSOLUTEPARSING)
-{
-    std::wstring name;
-    PWSTR text = nullptr;
-    if (pidl && SUCCEEDED(::SHGetNameFromIDList(pidl, form, &text)) && text) {
-        name = text;
-        ::CoTaskMemFree(text);
-    }
-    return name;
-}
-
-std::wstring locationUrl(IWebBrowser2* web)
-{
-    BSTR url = nullptr;
-    std::wstring s;
-    if (web && SUCCEEDED(web->get_LocationURL(&url)) && url)
-        s.assign(url, ::SysStringLen(url));
-    ::SysFreeString(url);
-    return s;
-}
-
-// Where a tab is: its view's folder, else its address (a view not made yet).
-struct Place {
-    std::wstring name;
-    Pidl pidl;
-};
-Place placeOf(IWebBrowser2* web)
-{
-    Place place;
-    place.pidl = folderOf(web);
-    if (place.pidl)
-        place.name = parsingName(place.pidl.get());
-    if (place.name.empty()) {
-        place.name = normalized(locationUrl(web));
-        PIDLIST_ABSOLUTE pidl = nullptr;
-        if (!place.name.empty() && SUCCEEDED(::SHParseDisplayName(place.name.c_str(), nullptr, &pidl, 0, nullptr)))
-            place.pidl.reset(pidl);
-    }
-    return place;
-}
-
-// Navigate2 by ID list: no URL rules in the way ('#' in a name, ::{GUID}).
-HRESULT navigate(IWebBrowser2* web, PCIDLIST_ABSOLUTE pidl)
-{
-    const UINT size = ::ILGetSize(pidl);
-    SAFEARRAY* bytes = ::SafeArrayCreateVector(VT_UI1, 0, size);
-    if (!bytes)
-        return E_OUTOFMEMORY;
-    void* data = nullptr;
-    ::SafeArrayAccessData(bytes, &data);
-    std::memcpy(data, pidl, size);
-    ::SafeArrayUnaccessData(bytes);
-    VARIANT target {};
-    target.vt = VT_ARRAY | VT_UI1;
-    target.parray = bytes;
-    VARIANT empty {};
-    const HRESULT hr = web->Navigate2(&target, &empty, &empty, &empty, &empty);
-    ::VariantClear(&target);
-    return hr;
-}
-
-bool disconnected(HRESULT hr)
-{
-    return hr == RPC_E_DISCONNECTED || hr == HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE) || hr == HRESULT_FROM_WIN32(RPC_S_CALL_FAILED)
-        || hr == CO_E_OBJNOTCONNECTED;
 }
 
 bool keysForBypass()
@@ -413,6 +257,8 @@ struct Engine::Impl {
         bool bypass = false;
         bool requested = false; // a window was asked for (openerWantsWindow)
         bool movedTab = false;
+        bool winE = false; // Win+E opened it
+        HWND openerWindow = nullptr; // the window in front then
         std::string opener; // for the trace: "<class>:<exe>"
     };
 
@@ -426,15 +272,24 @@ struct Engine::Impl {
     std::set<HWND> undecided; // registered, not decided yet (may still be hidden at SHOW), under mutex
     std::set<HWND> knownTabs; // their tabs, under mutex
     std::map<DWORD, DWORD> levels; // process id -> integrity, under mutex
+    std::set<DWORD> unreadLevels; // processes whose level could not be read (taken as medium), under mutex
     std::atomic<bool> paused {false};
+    // The plugin itself is opening windows (Session restores them): they stay
+    // windows, as while paused.
+    std::atomic<bool> held {false};
     // The open windows are known (knownTops): until then no window counts as new.
     std::atomic<bool> connected {false};
     std::atomic<int> mergedCount {0};
+    std::atomic<bool> foreignModulesLogged {false}; // GitHub #331, once a run
     // The windows that came to the front lately, the newest last (under
     // mutex), and the one the plugin itself put there last.
     std::deque<HWND> foregrounds;
     HWND frontedByUs = nullptr; // under mutex
     DWORD frontedTick = 0; // GetTickCount() then, under mutex
+    // Win+E, seen as raw keyboard input on the watch thread (no hook: nothing
+    // waits on the plugin). tickMs() of the press, 0 none or used up.
+    std::atomic<std::int64_t> winEAt {0};
+    bool winHeld = false; // watch thread only
 
     std::thread watchThread;
     std::thread shellThread;
@@ -469,6 +324,12 @@ struct Engine::Impl {
         return settings;
     }
 
+    // Its process runs above the plugin's integrity level. One whose level
+    // cannot be read counts as Explorer's own, medium: security software
+    // guarding explorer.exe may refuse the look, and taking that as "above"
+    // ruled every window out (GitHub #331: "1 known, 0 able" on a PC where
+    // the same steps merge elsewhere). One that is above after all refuses
+    // the tab, as any merge that does not come.
     bool aboveUs(HWND w)
     {
         DWORD pid = 0;
@@ -478,15 +339,27 @@ struct Engine::Impl {
             if (const auto it = levels.find(pid); it != levels.end())
                 return it->second > ownLevel;
         }
-        DWORD level = SECURITY_MANDATORY_SYSTEM_RID; // cannot look: as if above (UIPI would refuse us anyway)
+        DWORD level = 0;
         if (Handle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)); process) {
             Handle token;
             if (::OpenProcessToken(process.get(), TOKEN_QUERY, token.put()))
-                level = integrityOf(token.get());
+                level = integrityOf(token.get(), 0);
         }
         const std::lock_guard lock(mutex);
+        if (level == 0) {
+            unreadLevels.insert(pid);
+            level = SECURITY_MANDATORY_MEDIUM_RID;
+        }
         levels[pid] = level;
         return level > ownLevel;
+    }
+
+    bool levelUnread(HWND w) const
+    {
+        DWORD pid = 0;
+        ::GetWindowThreadProcessId(w, &pid);
+        const std::lock_guard lock(mutex);
+        return unreadLevels.contains(pid);
     }
 
     // An Explorer window that may receive a tab (or count as "another window").
@@ -529,6 +402,7 @@ struct Engine::Impl {
             }
             o.windowClass = className(w);
             o.exe = exeOf(w);
+            o.window = reinterpret_cast<std::uintptr_t>(w);
             if (w == fronted) {
                 LASTINPUTINFO input {sizeof input};
                 // no key or click since the plugin put it there
@@ -546,8 +420,13 @@ struct Engine::Impl {
             }
             break;
         }
+        if (const std::int64_t at = winEAt)
+            o.winE = tickMs() - at <= kWinEMs;
+        else // E still held as the window shows: its release has not come yet
+            o.winE = ::GetAsyncKeyState('E') < 0 && (::GetAsyncKeyState(VK_LWIN) < 0 || ::GetAsyncKeyState(VK_RWIN) < 0);
         if (name) {
-            *name = utf8(o.windowClass) + ":" + utf8(o.exe) + (o.broughtByUs ? ":ours" : "") + (o.testWindow ? ":test" : "") + *name;
+            *name = utf8(o.windowClass) + ":" + utf8(o.exe) + (o.broughtByUs ? ":ours" : "") + (o.testWindow ? ":test" : "")
+                + (o.winE ? ":win+e" : "") + *name;
             if (!options.trace.empty()) { // (dev) what was in front lately, the newest first
                 *name += "[";
                 for (HWND w : recent) {
@@ -574,7 +453,10 @@ struct Engine::Impl {
         const std::vector<HWND> tabs = tabsOf(w);
         b.tabs = static_cast<int>(tabs.size());
         b.bypass = options.forceBypass || keysForBypass();
-        b.requested = openerWantsWindow(openerOf(w, &e.opener), s, options.restriction);
+        const Opener opener = openerOf(w, &e.opener);
+        b.requested = openerWantsWindow(opener, s, options.restriction);
+        e.winE = opener.winE;
+        e.openerWindow = reinterpret_cast<HWND>(opener.window);
         {
             const std::lock_guard lock(mutex);
             b.movedTab = std::ranges::any_of(tabs, [&](HWND t) { return knownTabs.contains(t); });
@@ -595,7 +477,7 @@ struct Engine::Impl {
         e.bypass = b.bypass;
         e.requested = b.requested;
         e.movedTab = b.movedTab;
-        if (hideEarly(s, paused, options.restriction, b, others, named) && hider.hide(w))
+        if (hideEarly(s, paused || held, options.restriction, b, others, named) && hider.hide(w))
             e.hiddenAt = nowMs();
     }
 
@@ -663,10 +545,57 @@ struct Engine::Impl {
         }
     }
 
+    // Win+E is Windows' own key for "a File Explorer window": the window it
+    // opens was not asked for from the Explorer window that happens to be in
+    // front. Only that key is looked for; any other key pressed ends the
+    // wait, so a Ctrl+N right after still gets its window.
+    void keyInput(HRAWINPUT handle)
+    {
+        RAWINPUT input {};
+        UINT size = sizeof input;
+        if (::GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)
+            || input.header.dwType != RIM_TYPEKEYBOARD)
+            return;
+        const RAWKEYBOARD& key = input.data.keyboard;
+        const bool down = !(key.Flags & RI_KEY_BREAK);
+        switch (key.VKey) {
+        case VK_LWIN:
+        case VK_RWIN:
+            winHeld = down;
+            return;
+        case VK_SHIFT:
+        case VK_CONTROL:
+        case VK_MENU:
+        case 0xFF: // no key of its own (part of an escape sequence)
+            return;
+        }
+        // (Windows keeps the press of a key it takes as its own shortcut to
+        // itself: of Win+E only E's release arrives here)
+        if (winHeld && key.VKey == 'E')
+            winEAt = tickMs();
+        else if (down)
+            winEAt = 0;
+    }
+
+    static LRESULT CALLBACK keysProc(HWND w, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        if (message == WM_INPUT && s_self)
+            s_self->keyInput(reinterpret_cast<HRAWINPUT>(lParam));
+        return ::DefWindowProcW(w, message, wParam, lParam);
+    }
+
     void watchLoop()
     {
         guardThread();
         watchThreadId = ::GetCurrentThreadId();
+        WNDCLASSEXW wc {sizeof wc};
+        wc.lpfnWndProc = keysProc;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"WinShun.ExplorerTabs.Keys";
+        ::RegisterClassExW(&wc);
+        const HWND keys = ::CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+        if (const RAWINPUTDEVICE keyboard {0x01, 0x06, RIDEV_INPUTSINK, keys}; !keys || !::RegisterRawInputDevices(&keyboard, 1, sizeof keyboard))
+            log("the keyboard cannot be read: Win+E over an Explorer window stays a window");
         if (const HWND front = ::GetForegroundWindow()) {
             const std::lock_guard lock(mutex);
             foregrounds.push_back(front);
@@ -694,6 +623,8 @@ struct Engine::Impl {
         }
         while (::GetMessageW(&msg, nullptr, 0, 0) > 0)
             ::DispatchMessageW(&msg);
+        if (keys)
+            ::DestroyWindow(keys);
         if (names)
             ::UnhookWinEvent(names);
         if (front)
@@ -838,9 +769,37 @@ struct Engine::Impl {
         if (FAILED(e.web->get_HWND(&top)))
             return std::nullopt;
         e.top = reinterpret_cast<HWND>(top);
-        if (const ComPtr<IShellBrowser> browser = shellBrowserOf(e.web.Get()))
-            browser->GetWindow(&e.tab);
+        e.tab = tabWindowOf(e.web.Get());
         return e;
+    }
+
+    // The tab's own window (ShellTabWindowClass). A window that has only just
+    // registered may not have one to give yet: its entry then has none, and
+    // is asked again when the tab is looked for (knownTab).
+    static HWND tabWindowOf(IWebBrowser2* web)
+    {
+        HWND tab = nullptr;
+        if (const ComPtr<IShellBrowser> browser = shellBrowserOf(web))
+            browser->GetWindow(&tab);
+        return tab;
+    }
+
+    // The cache's entry for a tab of `top`. One that registered before its
+    // tab's window was there was kept without it, and never matched again:
+    // that window then counted as none, and nothing was merged into it
+    // (GitHub #331: two Win+E, "no other window" both times). Found now.
+    Entry* knownTab(HWND top, HWND tab)
+    {
+        if (const auto it = std::ranges::find_if(cache, [&](const Entry& c) { return c.tab == tab; }); it != cache.end())
+            return &*it;
+        for (Entry& c : cache) {
+            if (c.top == top && !::IsWindow(c.tab) && tabWindowOf(c.web.Get()) == tab) {
+                c.tab = tab;
+                publishKnown();
+                return &c;
+            }
+        }
+        return nullptr;
     }
 
     bool connect()
@@ -947,6 +906,9 @@ struct Engine::Impl {
         const std::int64_t now = tickMs();
         std::erase_if(closedTabs, [&](const Closed& c) { return now - c.atMs > kDraggedOutMs; });
         std::erase_if(cache, [&](Entry& e) {
+            // (an entry kept without its tab's window, see knownTab, is not a closed tab while its window lives)
+            if (!e.tab && ::IsWindow(e.top))
+                e.tab = tabWindowOf(e.web.Get());
             if (!::IsWindow(e.tab)) {
                 if (const auto it = lastPlaces.find(e.tab); it != lastPlaces.end()) {
                     closedTabs.push_back({it->second, now});
@@ -1012,8 +974,14 @@ struct Engine::Impl {
                 seen = true;
             }
         }
-        if (!seen) // registered and never hidden: who asked for it is read now
-            e.requested = openerWantsWindow(openerOf(b, &e.opener), currentSettings(), options.restriction);
+        if (!seen) { // registered and never hidden: who asked for it is read now
+            const Opener opener = openerOf(b, &e.opener);
+            e.requested = openerWantsWindow(opener, currentSettings(), options.restriction);
+            e.winE = opener.winE;
+            e.openerWindow = reinterpret_cast<HWND>(opener.window);
+        }
+        if (e.winE)
+            winEAt = 0; // one press, one window
         Candidate candidate;
         Place place = placeOf(entry.web.Get());
         candidate.place = place.name;
@@ -1053,15 +1021,16 @@ struct Engine::Impl {
             w.openOrder = INT_MAX;
             w.usable = usable(top);
             w.aboveUs = aboveUs(top);
+            w.inSight = e.winE && top == e.openerWindow;
             bool any = false;
             for (HWND tab : tabsOf(top)) {
                 if ((top == opening && std::ranges::find(openingBefore, tab) == openingBefore.end()) || closer.isSpare(top, tab))
                     continue;
                 ComPtr<IWebBrowser2> web;
                 int order = INT_MAX;
-                if (const auto it = std::ranges::find_if(cache, [&](const Entry& c) { return c.tab == tab; }); it != cache.end()) {
-                    web = it->web;
-                    order = it->openOrder;
+                if (const Entry* known = knownTab(top, tab)) {
+                    web = known->web;
+                    order = known->openOrder;
                 }
                 std::wstring tabPlace;
                 if (web) {
@@ -1080,9 +1049,70 @@ struct Engine::Impl {
             if (any)
                 others.push_back(std::move(w));
         }
-        const Decision d = decide(s, paused, options.restriction, candidate, others, closedTabs, tickMs());
+        // (Win+E is no tab dragged out, even on a folder whose tab closed a moment ago)
+        const Decision d = decide(s, paused || held, options.restriction, candidate, others, e.winE ? std::vector<Closed> {} : closedTabs, tickMs());
         const double decided = nowMs();
-        log("B " + utf8(candidate.place) + ": " + whyName(d.why));
+        // "no other window" with what was looked at: windows besides B, those with a tab the
+        // cache knows, those shown and not above us. Counts only, for a report that it merges nothing.
+        std::string looked;
+        if (d.why == Why::NoWindow) {
+            const auto able = std::ranges::count_if(others, [](const Window& w) { return w.usable && !w.aboveUs; });
+            looked = " (" + std::to_string(z.empty() ? 0 : z.size() - 1) + " besides, " + std::to_string(others.size()) + " known, "
+                + std::to_string(able) + " able";
+            // Why each known one is not (GitHub #331: the counts alone could not tell).
+            for (const Window& w : others) {
+                const HWND top = reinterpret_cast<HWND>(w.id);
+                std::string why;
+                if (!::IsWindowVisible(top))
+                    why += " invisible";
+                if (cloaked(top))
+                    why += " cloaked";
+                if (hider.hidden(top))
+                    why += " hidden";
+                if (w.aboveUs)
+                    why += " above";
+                if (levelUnread(top))
+                    why += " level-unread";
+                // GitHub #331 (1.1.3 log): every window "invisible", the multi-tab one the user
+                // looks at too. Hidden for real, or a look that fails? The raw style and its error,
+                // the program, the title's length, minimized, in front, and Explorer's own answer.
+                if (!::IsWindowVisible(top)) {
+                    ::SetLastError(0);
+                    const LONG_PTR style = ::GetWindowLongPtrW(top, GWL_STYLE);
+                    const DWORD styleError = ::GetLastError();
+                    wchar_t text[512] {};
+                    const int titleLength = ::InternalGetWindowText(top, text, 512);
+                    char buffer[96];
+                    std::snprintf(buffer, sizeof buffer, " style=%llx err=%lu title=%d", static_cast<unsigned long long>(style),
+                        styleError, titleLength);
+                    why += buffer;
+                    why += " exe=" + utf8(exeOf(top));
+                    if (::IsIconic(top))
+                        why += " iconic";
+                    if (top == ::GetForegroundWindow())
+                        why += " foreground";
+                    if (top == e.openerWindow)
+                        why += " opener";
+                    ComPtr<IWebBrowser2> web;
+                    if (const Entry* known = knownTab(top, activeTab(top)))
+                        web = known->web;
+                    VARIANT_BOOL shown = VARIANT_FALSE;
+                    why += !web ? " web=?" : FAILED(web->get_Visible(&shown)) ? " web=err" : shown ? " web=shown" : " web=hidden";
+                    // Unreadable here, though there: once, what else is loaded in this process.
+                    if (styleError == ERROR_INVALID_WINDOW_HANDLE && titleLength > 0 && !foreignModulesLogged.exchange(true)) {
+                        const std::string foreign = foreignModules();
+                        log("Explorer's windows cannot be read here (user32 says the handle is invalid, the title reads); DLLs in this "
+                            "process from elsewhere than Windows and the plugin: " + (foreign.empty() ? std::string("none") : foreign));
+                    }
+                }
+                if (!why.empty())
+                    looked += ";" + why;
+            }
+            looked += ")";
+        }
+        if (d.why == Why::Requested)
+            looked = " (in front: " + e.opener + ")"; // which window or program made it one
+        log("B " + utf8(candidate.place) + ": " + whyName(d.why) + looked);
         {
             const std::lock_guard lock(mutex);
             early.erase(b);
@@ -1231,28 +1261,6 @@ struct Engine::Impl {
         });
         if (goingBs.empty())
             ::KillTimer(shellWindow, kTimerBGone);
-    }
-
-    // Explorer selects a tab by its place in the strip (Ctrl+1…9), but
-    // its windows are in z-order: each place is tried until the wanted tab
-    // is the active one (ExplorerTabUtility does the same). One second in
-    // all, however many tabs.
-    static bool selectTab(HWND top, HWND wanted)
-    {
-        if (activeTab(top) == wanted)
-            return true;
-        const std::int64_t until = tickMs() + 1000;
-        const std::size_t n = tabsOf(top).size();
-        for (std::size_t i = 0; i < n; ++i) {
-            const std::int64_t left = until - tickMs();
-            if (left <= 0)
-                break;
-            DWORD_PTR result = 0;
-            ::SendMessageTimeoutW(top, WM_COMMAND, kSelectTab, static_cast<LPARAM>(i + 1), SMTO_ABORTIFHUNG, static_cast<UINT>(left), &result);
-            if (activeTab(top) == wanted)
-                return true;
-        }
-        return false;
     }
 
     // The target to the front. Explorer's window B (now invisible) is the
@@ -1846,6 +1854,11 @@ void Engine::setPaused(bool paused)
 bool Engine::paused() const
 {
     return m->paused;
+}
+
+void Engine::setHeld(bool held)
+{
+    m->held = held;
 }
 
 int Engine::merged() const

@@ -10,7 +10,10 @@ import WinShun
 // (nothing typed: just the search box and the footer). It never takes the
 // focus; the mouse works on its last row. `host` is the launcher or the
 // clipboard: the screen area and the native styling of the window (rounded,
-// shadowed).
+// shadowed). A menu's type at the 界面大小, as every key list (the capture's
+// and the pin's cards): what a key does in the menus' words, the keycaps,
+// headings and the last row in their captions. The launcher's has a second
+// page, the search syntax (SyntaxSheet, GitHub #516), a link away.
 Window {
     id: tip
 
@@ -18,17 +21,32 @@ Window {
     required property QtObject host
     // [{group, keys, text}, …] in their groups' order (Shortcuts.entries)
     property var rows: []
+    // "keys", or "syntax" (only where syntaxOffered: the launcher's)
+    property string page: "keys"
+    property bool syntaxOffered: false
+    property var syntaxGroups: [] // SearchSyntax.groups()
 
     readonly property int padding: 12
+    readonly property int gap: 6 // from the button
+    readonly property bool syntaxPage: page === "syntax"
+    // The screen area's height where it is shown (popup): the syntax scrolls in it.
+    property real roomHeight: Infinity
 
     signal settingsRequested()
+    signal syntaxPicked(string example, bool replace)
+    signal quickFiltersRequested()
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: Theme.menuBackground
-    width: Math.ceil(Math.max(grid.implicitWidth, link.implicitWidth)) + 2 * padding
+    width: Math.ceil(Math.max(syntaxPage ? syntaxLoader.implicitWidth : grid.implicitWidth, links.implicitWidth)) + 2 * padding
     height: Math.ceil(content.implicitHeight) + 2 * padding
 
     property Item button: null
+
+    PopupReveal { // seen once drawn: never white
+        id: reveal
+        window: tip
+    }
 
     function onPixel(v) { return Math.round(v * Screen.devicePixelRatio) / Screen.devicePixelRatio }
 
@@ -36,17 +54,18 @@ Window {
     // edge at the button's, kept on the screen.
     function popup(button) {
         tip.button = button
+        const area = host.screenArea(button.mapToGlobal(0, 0))
+        roomHeight = area.height > 0 ? area.height - 2 * gap : Infinity
         grid.forceLayout() // its size now, not after the next frame: placed by it
         content.forceLayout()
         place()
         host.prepareMenuWindow(tip)
-        show()
+        reveal.show()
     }
 
     function place() {
         if (!button)
             return
-        const gap = 6
         const pos = button.mapToGlobal(0, 0)
         const area = host.screenArea(pos)
         let x = pos.x + button.width - width
@@ -72,6 +91,7 @@ Window {
 
         Grid {
             id: grid
+            visible: !tip.syntaxPage
             columns: 2
             columnSpacing: 14
             rowSpacing: 6
@@ -124,7 +144,7 @@ Window {
                                 y: tip.onPixel((cap.height - height) / 2 + capPart.out("contentOffsetY", 0))
                                 text: cell.modelData.text
                                 color: capPart.out("foreground", Theme.subtext)
-                                font.pixelSize: Theme.uiCaption
+                                font.pixelSize: Theme.menuCaptionSize
                             }
                         }
                     }
@@ -133,9 +153,10 @@ Window {
                         id: labelCell
 
                         Text {
+                            objectName: "shortcutText"
                             text: cell.modelData.text
                             color: Theme.text
-                            font.pixelSize: Theme.fontCaption
+                            font.pixelSize: Theme.menuTextSize
                         }
                     }
 
@@ -158,7 +179,7 @@ Window {
                                 anchors.bottomMargin: 2
                                 text: cell.modelData.text
                                 color: Theme.subtext
-                                font.pixelSize: Theme.fontCaption
+                                font.pixelSize: Theme.menuCaptionSize
                                 font.weight: Theme.fontStrong
                             }
                         }
@@ -167,36 +188,67 @@ Window {
             }
         }
 
+        Loader {
+            id: syntaxLoader
+            active: tip.syntaxPage
+            visible: active
+            sourceComponent: SyntaxSheet {
+                groups: tip.syntaxGroups
+                // what the card has besides it: its padding, the seam and the links
+                maxHeight: tip.roomHeight - 2 * tip.padding - 2 * content.spacing - seam.height - links.height
+                onPicked: (example, replace) => tip.syntaxPicked(example, replace)
+            }
+        }
+
         Hook { // the style's seam
-            width: grid.width
+            id: seam
+            width: links.width
             height: Theme.edge(Screen.devicePixelRatio)
             part: Theme.separator
             dpr: Screen.devicePixelRatio
         }
 
-        Item { // all of them, in the settings
-            id: link
-            width: grid.width
-            implicitWidth: linkText.implicitWidth
-            height: linkText.implicitHeight + 8
+        Item { // keys: all of them, in the settings, and the syntax; syntax: back, and a quick filter
+            id: links
+            width: Math.max(tip.syntaxPage ? syntaxLoader.implicitWidth : grid.implicitWidth, implicitWidth)
+            implicitWidth: first.implicitWidth + (second.visible ? 24 + second.implicitWidth : 0)
+            height: first.implicitHeight + 8
 
-            Text {
-                id: linkText
-                objectName: "shortcutLink"
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("全部快捷键…") + "  ›"
-                color: linkArea.pressed ? Theme.subtext : Theme.accent
-                font.pixelSize: Theme.fontCaption
-                font.underline: linkArea.containsMouse
+            LinkText {
+                id: first
+                objectName: tip.syntaxPage ? "syntaxBackLink" : "shortcutLink"
+                text: tip.syntaxPage ? "‹  " + qsTr("快捷键") : qsTr("全部快捷键…") + "  ›"
+                onClicked: tip.syntaxPage ? tip.page = "keys" : tip.settingsRequested()
             }
-
-            MouseArea {
-                id: linkArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: tip.settingsRequested()
+            LinkText {
+                id: second
+                objectName: tip.syntaxPage ? "syntaxQuickFilterLink" : "shortcutSyntaxLink"
+                anchors.right: parent.right
+                visible: tip.syntaxOffered
+                text: tip.syntaxPage ? qsTr("把常用条件存成快捷筛选…") + "  ›" : qsTr("搜索语法") + "  ›"
+                onClicked: tip.syntaxPage ? tip.quickFiltersRequested() : tip.page = "syntax"
             }
         }
     }
+
+    component LinkText: Text {
+        id: linkText
+        signal clicked()
+        anchors.verticalCenter: parent.verticalCenter
+        color: linkArea.pressed ? Theme.subtext : Theme.accent
+        font.pixelSize: Theme.menuCaptionSize
+        font.underline: linkArea.containsMouse
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+
+        MouseArea {
+            id: linkArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: linkText.clicked()
+        }
+    }
+
+    WindowEdge { body: false } // the menu's colour is the window's
 }

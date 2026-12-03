@@ -161,7 +161,7 @@ bool Runner::start(QString* error)
     QString how;
     if (m_elevated) {
         // Our own token, administrator's when we are: this runner is only
-        // asked for the plugins allowed to follow Win顺 (Host, Elevation.h).
+        // asked for the plugins allowed to follow Win顺 (Host, `elevated`).
         created = ::CreateProcessW(exe.c_str(), commandLine.data(), nullptr, nullptr, FALSE, flags, nullptr, folder.c_str(),
             &startup, &info);
         createError = ::GetLastError();
@@ -378,7 +378,8 @@ void Runner::handleControl(const QJsonObject& m)
     } else if (op == u"started") {
         emit started(instance(), static_cast<quint32>(m.value(u"pid"_s).toDouble()));
     } else if (op == u"failed") {
-        emit failed(instance(), m.value(u"stage"_s).toString(), static_cast<quint32>(m.value(u"error"_s).toDouble()));
+        emit failed(instance(), m.value(u"stage"_s).toString(), static_cast<quint32>(m.value(u"error"_s).toDouble()),
+            m.value(u"cause"_s).toString(), m.value(u"program"_s).toString());
     } else if (op == u"stderr") {
         emit stderrLine(instance(), m.value(u"text"_s).toString());
     } else if (op == u"exited") {

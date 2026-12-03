@@ -10,6 +10,7 @@ qt_add_library(wscore STATIC
     ClipStore.cpp ClipStore.h
     ContentIndex.cpp ContentIndex.h
     ContentIndexer.cpp ContentIndexer.h
+    ContentPattern.cpp ContentPattern.h
     ContentScanner.cpp ContentScanner.h
     ContentDetails.cpp ContentDetails.h
     ContentReport.cpp ContentReport.h
@@ -22,8 +23,11 @@ qt_add_library(wscore STATIC
     DoubleClickDetector.h
     DoubleTapDetector.h
     Favorites.cpp Favorites.h
-    FileIndex.cpp FileIndex.h
+    KeyChord.cpp KeyChord.h
+    FileIndex.cpp FileIndex.h UnderFolder.h
     FileText.cpp FileText.h
+    FuzzyMatch.cpp FuzzyMatch.h
+    HiddenFolders.cpp HiddenFolders.h
     GameGuard.h
     History.cpp History.h
     IndexFolder.cpp IndexFolder.h
@@ -33,12 +37,15 @@ qt_add_library(wscore STATIC
     MenuHotkey.h
     MissingFiles.cpp MissingFiles.h
     NameSearch.cpp NameSearch.h
+    EverythingIpc.cpp EverythingIpc.h
     Ntfs.cpp Ntfs.h
     NtfsBulk.cpp NtfsBulk.h
     NtfsIndexer.cpp NtfsIndexer.h
+    OleClipboard.h # also included by winshun.sync (src/sync-plugin), without Qt
     OwnInput.h
     PasteFile.cpp PasteFile.h # also built into WinShunSearch.exe (src/stub), without Qt
     PasteOffer.h
+    PathBoxDialog.cpp PathBoxDialog.h
     PathText.cpp PathText.h
     ProxyAddress.cpp ProxyAddress.h
     Pinyin.cpp Pinyin.h
@@ -55,25 +62,32 @@ qt_add_library(wscore STATIC
     ServiceLocation.cpp ServiceLocation.h
     ServiceVolumeAccess.cpp ServiceVolumeAccess.h
     SettingsMatch.cpp SettingsMatch.h
+    SyntaxSpans.cpp SyntaxSpans.h
     ShareIndexer.cpp ShareIndexer.h
     ShareScan.h
     ShareLister.cpp ShareLister.h
     ShareReach.cpp ShareReach.h
     ShareRetry.h
+    ShareWidth.cpp ShareWidth.h
     HotkeySteps.h
     PasteKeys.h
     ShortcutAgain.h
+    SaveDue.h
     Snapshot.cpp Snapshot.h
+    RenameCheck.h
     SearchTyping.h
     SwitchCommand.cpp SwitchCommand.h SwitchIntent.h
     TapTeller.h
     SystemCatalog.cpp SystemCatalog.h
     TextUtil.cpp TextUtil.h
     Unc.cpp Unc.h
+    UsageReport.cpp UsageReport.h
+    UserApps.h
     VolumeProtocol.cpp VolumeProtocol.h
     WebDav.cpp WebDav.h
     WebShortcut.cpp WebShortcut.h
     WebSuggest.cpp WebSuggest.h
+    WinShunUri.cpp WinShunUri.h
     Win32Util.cpp Win32Util.h
     WorkerPool.cpp WorkerPool.h
     Wsl.cpp Wsl.h
@@ -89,4 +103,4 @@ target_include_directories(wscore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(wscore PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(wscore
     PUBLIC Qt6::Core Qt6::Sql winshun_options wsextract_api
-    PRIVATE miniz kernel32 advapi32 bcrypt cabinet cfgmgr32 mpr netapi32 ole32 shell32 shlwapi user32 ws2_32)
+    PRIVATE miniz kernel32 advapi32 bcrypt cabinet cfgmgr32 mpr netapi32 ole32 powrprof shell32 shlwapi user32 version ws2_32)

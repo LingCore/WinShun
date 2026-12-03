@@ -69,6 +69,8 @@ QtObject {
     readonly property real largeCardRadius: pick("largeCardRadius")
     readonly property real insetCardRadius: pick("insetCardRadius")
     readonly property real controlRadius: pick("controlRadius")
+    // A chip to pick (the type strip, the clipboard's groups, a filter) and the keys in a row with them.
+    readonly property real chipRadius: pick("chipRadius")
     readonly property real largeControlRadius: pick("largeControlRadius")
     readonly property real smallControlRadius: pick("smallControlRadius")
     readonly property real smallRadius: pick("smallRadius")
@@ -137,35 +139,44 @@ QtObject {
     readonly property color menuShadow: pick("menuShadow")
     readonly property int menuShadowSpread: pick("menuShadowSpread")
     // Density belongs to the host, shared by every menu style (#205).
-    readonly property int menuItemHeight: pick("menuItemHeight") + (metrics.size === "compact" ? -6 : metrics.size === "roomy" ? 4 : 0)
+    readonly property int menuItemHeight: pick("menuItemHeight") + (metrics.level < 2 ? -6 : metrics.size === "roomy" ? 4 : 0)
     readonly property int menuTextSize: metrics.uiBody
     readonly property int menuCaptionSize: metrics.uiCaption
     readonly property real menuPadding: pick("menuPadding")
+    // A column of folders as wide as its rows want, within these (the folder
+    // menu's, GitHub #384; the drop pie's, #463).
+    readonly property int menuColumnMinWidth: metrics.level < 2 ? 160 : metrics.size === "roomy" ? 200 : 180
+    readonly property int menuColumnMaxWidth: metrics.level < 2 ? 340 : metrics.size === "roomy" ? 460 : 420
     readonly property color danger: pick("danger") // words and glyphs
     readonly property color dangerFill: pick("dangerFill") // under white words (an armed delete button)
     readonly property color success: pick("success") // Windows 11's status colours
     readonly property color caution: pick("caution")
+    // A clipboard note's colours (GitHub #398), Clip::noteColor 1–7 in this
+    // order: words on the list's rows, ≥ 4.5:1 on every style's list (its
+    // current row too) in either theme; no colour of a style's own.
+    readonly property list<string> noteColors: dark
+        ? ["#FF8F8F", "#FFA855", "#E8CB3C", "#6CCB5F", "#6CB4FF", "#C9A2FF", "#ABABAB"]
+        : ["#B8281A", "#A24600", "#7D6200", "#0C730C", "#0062B0", "#7A3EC0", "#5E5E5E"]
     readonly property color closeHover: pick("closeHover") // title bar close button, as in Windows 11
-    readonly property color closePressed: pick("closePressed") // Type scale in pixels. Even sizes land on whole device pixels at 150 %.
-    readonly property int fontDisplay: 28 // settings window title
-    readonly property int fontSearch: 24 // search box
-    readonly property int fontTitle: 18 // result names, section titles, empty state
-    readonly property int fontBody: 16 // most text
-    readonly property int fontCaption: 14 // descriptions, key caps, hints
+    readonly property color closePressed: pick("closePressed")
 
-    // 界面大小 (Settings uiSize): the launcher and the bar by file dialogs
-    // in smaller or larger type, on lower or taller rows (the clipboard has
-    // a step of its own, see UiScale); the settings window keeps the scale
-    // above. 标准 is the scale above.
+    // 界面大小 (Settings uiSize): the launcher, search panel, settings,
+    // menus and dialog bar scale together cleanly (the clipboard has a step of
+    // its own, see UiScale). Even pixel sizes land on whole device pixels at 150 %.
     readonly property UiScale metrics: UiScale { size: SystemTheme.uiSize }
-    readonly property int step: SystemTheme.uiSize === "compact" ? 0 : SystemTheme.uiSize === "roomy" ? 2 : 1
+    readonly property int step: metrics.level < 2 ? 0 : metrics.level > 2 ? 2 : 1 // 紧凑 and 密集: 0, 标准: 1, 宽松: 2
+    readonly property int fontDisplay: [24, 28, 32][step] // settings window title
+    readonly property int fontSearch: [20, 24, 28][step] // search box
+    readonly property int fontTitle: [16, 18, 20][step] // section titles, empty state
+    readonly property int fontBody: [14, 16, 18][step] // most text
+    readonly property int fontCaption: [12, 14, 16][step] // descriptions, key caps, hints
     readonly property int uiSearch: metrics.uiSearch
     readonly property int uiTitle: metrics.uiTitle
     readonly property int uiBody: metrics.uiBody
     readonly property int uiCaption: metrics.uiCaption
     readonly property int uiTab: metrics.uiTab
     readonly property int uiSmall: metrics.uiSmall
-    readonly property int headerHeight: SystemTheme.headerHeight // the search field's row: 56, 64, 72
+    readonly property int headerHeight: SystemTheme.headerHeight // the search field's row: 44, 56, 64, 72
     readonly property int rowHeight: metrics.rowHeight
     readonly property int footerHeight: metrics.footerHeight
     readonly property int tabHeight: metrics.tabHeight
@@ -186,6 +197,19 @@ QtObject {
     readonly property real fieldInset: pick("fieldInset")
     readonly property real fieldRadius: pick("fieldRadius")
     function fieldKeyInsetAt(dpr: real): real { return (look.fieldKeyInsetAt ?? base.fieldKeyInsetAt)(dpr) }
+    // A style's field and the keys in it are drawn for rows of 紧凑's 56 and
+    // up. In a lower row (密集's 44, a folder window's) the insets give way,
+    // never the keys (GitHub #480): the field keeps fieldLeast of the row, its
+    // keys fieldKeyLeast of the field (密集's chip height). Its left and right
+    // stay fieldInset, in line with the rows. Density is the host's, as the menus'.
+    readonly property int fieldLeast: 28
+    readonly property int fieldKeyLeast: 20
+    function fieldInsetYIn(rowHeight: real): real {
+        return Math.max(0, Math.min(fieldInset, Math.floor((rowHeight - fieldLeast) / 2)))
+    }
+    function fieldKeyInsetIn(fieldHeight: real, dpr: real): real {
+        return Math.max(0, Math.min(fieldKeyInsetAt(dpr), Math.floor((fieldHeight - fieldKeyLeast) / 2 * dpr) / dpr))
+    }
     readonly property real rowInset: pick("rowInset")
     readonly property real iconInset: pick("iconInset")
     readonly property real textStart: pick("textStart")

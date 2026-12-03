@@ -1,5 +1,7 @@
 #include "PluginReadme.h"
 
+#include "ContentScanner.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -55,10 +57,28 @@ Document load(const QString& directory)
     const QByteArray bytes = file.read(limit + 1);
     if (bytes.size() > limit || file.error() != QFileDevice::NoError)
         return {{}, QCoreApplication::translate("PluginReadme", "读取插件说明失败")};
-    QStringDecoder decoder(QStringConverter::encodingForData(bytes).value_or(QStringConverter::Utf8));
-    const QString source = decoder(bytes);
+    return render(bytes, QFileInfo(file).suffix());
+}
+
+Document fromMarkdown(const QByteArray& bytes)
+{
+    constexpr qint64 limit = 1024 * 1024;
+    if (bytes.size() > limit)
+        return {{}, QCoreApplication::translate("PluginReadme", "插件说明超过 1 MB，暂时无法显示")};
+    return render(bytes, u"md"_s);
+}
+
+Document render(const QByteArray& bytes, const QString& extension)
+{
+    // By its BOM, else UTF-8 when it is, else the legacy code page (a README written in Notepad as "ANSI").
+    QString source;
+    if (const std::optional<QStringConverter::Encoding> bom = QStringConverter::encodingForData(bytes)) {
+        QStringDecoder decoder(*bom);
+        source = decoder(bytes);
+    } else {
+        source = ContentScanner::decodeText(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+    }
     TextDocument doc;
-    const auto extension = QFileInfo(file).suffix();
     if (extension.compare(u"md", Qt::CaseInsensitive) == 0)
         doc.setMarkdown(source, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
     else if (extension.compare(u"txt", Qt::CaseInsensitive) == 0)
@@ -89,6 +109,10 @@ Document load(const QString& directory)
             format.clearProperty(QTextFormat::BackgroundBrush);
             format.clearProperty(QTextFormat::FontPointSize);
             format.clearProperty(QTextFormat::FontPixelSize);
+            // `code`: Windows' own monospace, as Win顺's update notes use; the
+            // generic one falls to a serif Courier.
+            if (format.fontFixedPitch())
+                format.setFontFamilies(QStringList {u"Consolas"_s});
             cursor.setCharFormat(format);
         }
     }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ContentPattern.h"
 #include "DocText.h"
 #include "FileIndex.h"
 
@@ -176,7 +177,7 @@ struct ContentFilter {
     ExtensionFilter extensions;
     bool includeLowPriority = false;
 
-    bool accepts(const FileIndex& index, const Entry& e) const noexcept
+    bool accepts(const FileIndex& index, const EntryScan& e) const noexcept
     {
         if (!includeLowPriority && (e.flags & EntryFlag::LowPriority))
             return false; // before anything about the name: that is read from elsewhere
@@ -185,7 +186,7 @@ struct ContentFilter {
         return classify(index, e, name, extLength) == ContentVerdict::Read;
     }
     // A remote file of a listed type, outside system and tool folders (ContentVerdict::Remote).
-    bool acceptsRemote(const FileIndex& index, const Entry& e) const noexcept
+    bool acceptsRemote(const FileIndex& index, const EntryScan& e) const noexcept
     {
         std::string_view name;
         std::size_t extLength;
@@ -195,7 +196,7 @@ struct ContentFilter {
     // As accepts(), and why not, for a search that counts what it passes
     // over (SearchEngine: ContentLeftOut). `name` and `extLength` are the
     // file's once its name was looked at (Read, LowPriority, OtherType, Remote).
-    ContentVerdict classify(const FileIndex& index, const Entry& e, std::string_view& name, std::size_t& extLength) const noexcept
+    ContentVerdict classify(const FileIndex& index, const EntryScan& e, std::string_view& name, std::size_t& extLength) const noexcept
     {
         constexpr std::uint8_t kNever = EntryFlag::Deleted | EntryFlag::Directory | EntryFlag::Offline;
         if (e.flags & kNever)
@@ -289,8 +290,16 @@ public:
         // out rather than opening them.
         std::vector<EntryId> large;
     };
-    // For files that contain every one of `terms` (ContentScanner's), anywhere.
-    Lookup lookup(std::span<const QString> terms) const;
+    // For files that have what the pattern looks for (as ContentScanner
+    // finds it), anywhere: the grams of its words, and of the text its
+    // expressions cannot match without (RegexNeed). Not usable when one of
+    // its ways has neither ("ab", "\d+"): any file may match that one.
+    Lookup lookup(const ContentPattern& pattern) const;
+    // For files that contain every one of `terms`.
+    Lookup lookup(std::span<const QString> terms) const
+    {
+        return lookup(ContentPattern::allOf(QStringList(terms.begin(), terms.end())));
+    }
     Lookup lookup(const QString& phrase) const { return lookup(std::span(&phrase, 1)); }
     bool knows(EntryId entry) const; // its content is known (as Lookup::known)
     // The stamp (stampOf) its file had when that content was read; none: not known.
@@ -310,16 +319,23 @@ public:
     bool searching() const noexcept { return m_searches.load(std::memory_order_relaxed) > 0; }
 
     // ---- keeping up with the files ---------------------------------------------
-    // These are called with the FileIndex write lock (or read lock) held, so
-    // the ids are current.
-    void markChanged(std::span<const EntryId> entries); // written to (the change journal says so)
+    // The callers keep the ids current (the FileIndex locked, or not compacted).
+    // `written`: their content changed (the change journal says so); their
+    // documents turn dirty. `closed`: done with by their writer after a write
+    // or getting their name (UsnApplier::Written); those with no document or
+    // a dirty one are told to the listener. Not with the FileIndex write lock
+    // held: the listener reads it.
+    void markChanged(std::span<const EntryId> written, std::span<const EntryId> closed = {});
     // Changes went unseen (a journal was lost): check these documents again
     // (cheaply: a file whose size and time are the same is taken as unchanged).
     void markUnsure(const std::function<bool(EntryId)>& which);
     void markEmptyChanged(); // the size limit went up: files that were too large may fit now
     void remap(const FileIndex::Renumber& renumber); // FileIndex::compact
     void clear();
-    void setChangeListener(std::function<void()> listener); // a document turned dirty (journal thread)
+    // Told (on the journal thread, no lock held) of the files markChanged was
+    // told were closed that have no document or a dirty one: to be read.
+    using ChangeListener = std::function<void(std::span<const EntryId> toRead)>;
+    void setChangeListener(ChangeListener listener);
 
     // ---- the indexer ------------------------------------------------------------
     enum class Need : std::uint8_t { None, Check, Read };
@@ -391,6 +407,9 @@ public:
     void saved(const std::vector<std::uint64_t>& saved);
     std::uint64_t obsoleteBytes() const; // of the files waiting for that
     bool takeChanged() noexcept { return m_changed.exchange(false); } // anything to save since the last call
+    // Documents that came in since the last call, each read from its file:
+    // what would be read again were it not saved (savedue::Unsaved).
+    std::uint32_t takeAdded() noexcept { return m_added.exchange(0); }
     // The segment and text files have been copied to `directory`
     // (IndexService::moveTo): they are used from there on, and nothing has
     // the old ones open once this returns (and the last search reading a
@@ -444,6 +463,14 @@ private:
     void rebuildOrder();
     template <typename F> void forEachOrdered(F&& f) const; // live documents by entry
     void contentsOf(grams::Key key, std::vector<ContentId>& out) const;
+    // The contents that may have something: these, ascending; or any of
+    // them (nothing is known that rules one out).
+    struct Contents {
+        bool any = true;
+        std::vector<ContentId> ids;
+    };
+    Contents contentsWithAll(std::vector<grams::Key> keys) const; // every one of the grams; none given: any
+    Contents contentsWith(const RegexNeed& need) const;
     ContentId findContent(const grams::Fingerprint& print) const noexcept; // kNoContent if there is none
     ContentId memoryBegin() const noexcept; // the first content not in a segment
     std::vector<bool> liveContents() const; // those that a document not dead has
@@ -512,10 +539,11 @@ private:
     std::atomic<std::uint64_t> m_epoch {0}; // epoch()
     int m_reads = 0;
     std::unordered_map<EntryId, std::uint64_t> m_changedWhileReading;
-    std::function<void()> m_listener;
+    ChangeListener m_listener;
 
     mutable std::atomic<int> m_searches {0};
     std::atomic<bool> m_changed {false};
+    std::atomic<std::uint32_t> m_added {0}; // takeAdded()
 };
 
 } // namespace ws

@@ -1,0 +1,50 @@
+﻿10:52:31.729 Win+V history 25 items; clipboard formats saved 5; sequence 1386
+10:52:32.172 user's Win顺 pid 15592, arguments []: quitting
+10:52:35.577 user's Win顺 quit
+10:52:44.816 copy up: pid 30508, F:\电脑便捷工具\build\release\WinShun.exe
+10:52:49.415 clipboard list: 1; rows: 5
+10:52:49.417   ListItem [实测：新版本发布说明已更新] description [Windows PowerShell · 刚刚 · 13 字] invoke action [双击] selected
+10:52:49.418   ListItem [实测：会议室改到三楼东侧] description [Windows PowerShell · 刚刚 · 12 字] invoke action [双击]
+10:52:49.419   ListItem [实测：报销单周五前交给财务] description [Windows PowerShell · 刚刚 · 13 字] invoke action [双击]
+10:52:49.420   ListItem [实测：下午三点开周会] description [Windows PowerShell · 刚刚 · 10 字] invoke action [双击]
+10:52:49.421   ListItem [<b>会议纪要</b> & 待办] description [Windows PowerShell · 刚刚 · 16 字] invoke action [双击]
+10:52:49.426 PASS clipboard: a list named 剪贴板历史
+10:52:49.428 PASS clipboard: rows named by their words, newest first, markup as typed: [实测：新版本发布说明已更新] [实测：会议室改到三楼东侧] [实测：报销单周五前交给财务] [实测：下午三点开周会] [<b>会议纪要</b> & 待办]
+10:52:49.430 PASS clipboard: each row described (where and when it was copied)
+10:52:51.893 PASS clipboard opened over another program: said [实测：新版本发布说明已更新], expected [实测：新版本发布说明已更新]
+10:52:52.654 PASS clipboard ↓: said [实测：会议室改到三楼东侧], expected [实测：会议室改到三楼东侧]
+10:52:53.607 PASS clipboard ↓ three times quickly: said [<b>会议纪要</b> & 待办], expected once [<b>会议纪要</b> & 待办]
+10:52:56.155 PASS clipboard row's default action (invoke: 0x00000000): pasted [实测：报销单周五前交给财务], expected [实测：报销单周五前交给财务]
+10:52:56.181   clipboard listening
+10:52:56.183   clipboard 240 ms: said [实测：新版本发布说明已更新] kind 4 processing 2 activity [] from List [剪贴板历史] invoke action [按]
+10:52:56.184   clipboard 1790 ms: said [实测：会议室改到三楼东侧] kind 4 processing 2 activity [] from List [剪贴板历史] invoke action [按]
+10:52:56.186   clipboard 2736 ms: said [<b>会议纪要</b> & 待办] kind 4 processing 2 activity [] from List [剪贴板历史] invoke action [按]
+10:52:59.421 launcher (set: 0x00000000): list 1; rows 3
+10:52:59.422   ListItem [week48 报销单.xlsx] description [F:\电脑便捷工具\build\live-list-names\run-105231\项目资料] invoke action [双击] selected
+10:52:59.423   ListItem [week48 发布说明.md] description [F:\电脑便捷工具\build\live-list-names\run-105231\项目资料] invoke action [双击]
+10:52:59.424   ListItem [周报 week48.docx] description [F:\电脑便捷工具\build\live-list-names\run-105231\项目资料] invoke action [双击]
+10:52:59.427 PASS launcher: a list named 搜索结果
+10:52:59.428 PASS launcher: rows named by file, described by folder: 3 of 3
+10:52:59.431 PASS launcher searched: said [week48 报销单.xlsx], the first row [week48 报销单.xlsx] last
+10:53:00.178 PASS launcher ↓: said [week48 发布说明.md], expected [week48 发布说明.md]
+10:53:00.552   launcher listening
+10:53:00.553   launcher 1796 ms: said [week48 报销单.xlsx] kind 4 processing 2 activity [] from List [搜索结果] invoke action [按]
+10:53:00.556   launcher 3311 ms: said [week48 发布说明.md] kind 4 processing 2 activity [] from List [搜索结果] invoke action [按]
+10:53:03.145 copy quit
+10:53:03.510 clipboard put back (5 formats)
+10:53:08.791 user's Win顺 started again: WinShun.exe 23784, WinShunPluginHost.exe 25224
+10:53:08.803 search-here verbs as before: True
+10:53:08.821 autostart task: C:\Program Files\WinShun\WinShun.exe --background (as before: True)
+10:53:08.829 Win+V history 25 items (before 25); sequence 1453
+10:53:08.836 ---- results
+10:53:08.838 PASS clipboard: a list named 剪贴板历史
+10:53:08.840 PASS clipboard: rows named by their words, newest first, markup as typed: [实测：新版本发布说明已更新] [实测：会议室改到三楼东侧] [实测：报销单周五前交给财务] [实测：下午三点开周会] [<b>会议纪要</b> & 待办]
+10:53:08.841 PASS clipboard: each row described (where and when it was copied)
+10:53:08.842 PASS clipboard opened over another program: said [实测：新版本发布说明已更新], expected [实测：新版本发布说明已更新]
+10:53:08.843 PASS clipboard ↓: said [实测：会议室改到三楼东侧], expected [实测：会议室改到三楼东侧]
+10:53:08.844 PASS clipboard ↓ three times quickly: said [<b>会议纪要</b> & 待办], expected once [<b>会议纪要</b> & 待办]
+10:53:08.845 PASS clipboard row's default action (invoke: 0x00000000): pasted [实测：报销单周五前交给财务], expected [实测：报销单周五前交给财务]
+10:53:08.846 PASS launcher: a list named 搜索结果
+10:53:08.847 PASS launcher: rows named by file, described by folder: 3 of 3
+10:53:08.848 PASS launcher searched: said [week48 报销单.xlsx], the first row [week48 报销单.xlsx] last
+10:53:08.848 PASS launcher ↓: said [week48 发布说明.md], expected [week48 发布说明.md]

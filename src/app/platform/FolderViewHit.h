@@ -20,12 +20,20 @@ enum class Surface {
     XYplorer, // its window in front: the tab with the focus
     Pulse, // its window in front: the pane with the focus in the tab on top (GitHub #41)
     OneCommander, // its public CurrentPathGet/CurrentPathSet automation elements
+    Arke, // its window in front: the active pane of the tab on top (GitHub #542)
     Dialog, // an Open or Save dialog in front: chosen, it goes there
     Other, // any other window: chosen, the file manager opens it
 };
 
 struct Hit {
     Surface surface = Surface::None;
+    // An Explorer folder view hosted by another program: 360文件夹's
+    // (360ExplorerFrame, Windows' Explorer browser control in its own
+    // process). Not among the shell's windows, so its folder is not asked of
+    // them (hostedexplorer::place) and no tab of it can be sent elsewhere:
+    // a folder chosen opens as File Explorer would, which 360文件夹 takes
+    // into a tab of its own. `tab` is then the browser control shown.
+    bool hosted = false;
     // The window clicked on: DirectUIHWND (File Explorer's items view), or
     // SysListView32 (the desktop's; File Explorer's own when ExplorerPatcher
     // or a Windhawk mod brings the classic list view back, GitHub #45).
@@ -56,22 +64,46 @@ bool sameDesktop(HWND first, HWND second);
 // Whether the top-level window `root` is a File Explorer folder window (the
 // tab on top is the Hit's) or the desktop, by window classes alone; None
 // for anything else. For the hotkey, which has no point: `pt` is left zero.
+// Also a File Explorer window Clover holds in a tab (see frameOf), and
+// 360文件夹's window (hosted).
 Hit classifyWindow(HWND root);
+
+// The window `window` is part of, as a window of its own: up its parents
+// while it is a child window. The top-level window, mostly; but Clover puts
+// File Explorer's whole window (CabinetWClass) in its tab, a parent given to
+// a window that is no child (no WS_CHILD): that one, which is what Windows
+// has in front (GetForegroundWindow) and what has the keyboard (measured on
+// Clover 3.5.6). Class and style reads only: any thread.
+HWND frameOf(HWND window);
 
 // Opus typing: exactly its file-display window, never an Edit/FAYT/path
 // field nested under it. Class queries only: safe on the keyboard hook.
 bool isOpusLister(HWND root);
 bool isOpusFileDisplay(HWND root, HWND focus);
+// The file display of the lister `root` that a key typed now belongs to: the
+// one with the keyboard focus, with no menu open over it; null otherwise.
+// Opus draws its menus itself (dopus.button.display.popup), so the thread is
+// in no menu mode and the focus stays on the files: what tells is that the
+// menu holds the mouse (GitHub #311). GetGUIThreadInfo only, which sends the
+// other thread nothing: safe on the keyboard hook.
+HWND opusTypingView(HWND root);
 // The bounds of the lister's file displays shown, together (both sides of a
 // dual display); empty for none. Screen pixels (GitHub #82).
 RECT opusFileLists(HWND root);
 // The file list of the File Explorer tab `tab` (a Hit's) in its window
 // `root`: its folder view shown (SHELLDLL_DefView: the items, without the
-// navigation, details and preview panes; the largest, should two be there);
-// none, that tab; nor that, the window's client area. Screen pixels; empty
-// only for no window at all. Windows 10's one tab and the tabs of Windows 11
-// alike, the hidden ones never (GitHub #203). Class names only: any thread.
+// navigation, details and preview panes; the largest, should two be there),
+// less the scroll bars it shows (a box put in its corner keeps clear of
+// them as of its edges, GitHub #234); none, that tab; nor that, the window's
+// client area. Screen pixels; empty only for no window at all. Windows 10's
+// one tab and the tabs of Windows 11 alike, the hidden ones never (GitHub
+// #203). Class names only: any thread.
 RECT explorerFileList(HWND root, HWND tab);
+// Where the box opened by typing there sits in the corner of: that list down
+// to the bottom of the window, over the status bar (and a scroll bar along
+// the bottom), as Listary's does; the scroll bar on the right stays clear, to
+// scroll the files by (GitHub #234).
+RECT explorerTypingCorner(HWND root, HWND tab);
 
 // What isBlank went by, for the diagnostics journal (GitHub #45): class
 // names, roles and results only, never an item's name.

@@ -1,0 +1,26 @@
+﻿11:49:29.294 autostart task: C:\Program Files\WinShun\WinShun.exe --background
+11:49:29.320 search-here verbs: "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V" | "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V" | "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V"
+11:49:29.848 user's Win顺 pid 32232, arguments []: quitting
+11:49:33.258 user's Win顺 quit
+11:49:41.466 old copy up: pid 36832, 0.60.0, C:\Program Files\WinShun\WinShun.exe
+11:49:41.474 old windows after the start (5 Qt): Qt6120QWindowToolSaveBits hidden 720x959; Qt6120QWindowToolSaveBits hidden 1140x159; Qt6120QWindowToolSaveBits hidden 2x2; Qt6120ThemeChangeObserverWindow hidden 1920x1117; Qt6120ScreenChangeObserverWindow hidden 1920x1117
+11:49:43.629 old first: window up at 46 ms, seen at 46 ms, showing its menu from 92 ms; seen blank 0× (—, white 0), seen unlike its menu 2× (46–61 ms); menu 3999746 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 43
+11:49:45.332 old second: window up at 46 ms, seen at 46 ms, showing its menu from 46 ms; seen blank 0× (—, white 0), seen unlike its menu 0× (—); menu 3999746 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 43
+11:49:48.831 old reopened: window up at 45 ms, seen at 45 ms, showing its menu from 75 ms; seen blank 0× (—, white 0), seen unlike its menu 1× (45–45 ms); menu 8718504 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 43
+11:49:53.102 old copy quit
+11:50:01.198 new copy up: pid 37316, 0.60.0, F:\电脑便捷工具\.worktrees\menu-first-show\build\release\WinShun.exe
+11:50:01.200 new windows after the start (7 Qt): Qt6120QWindowToolSaveBits hidden 360x66; Qt6120QWindowToolSaveBits hidden 720x959; Qt6120QWindowToolSaveBits hidden 360x66; Qt6120QWindowToolSaveBits hidden 1140x159; Qt6120QWindowToolSaveBits hidden 2x2; Qt6120ThemeChangeObserverWindow hidden 1920x1117; Qt6120ScreenChangeObserverWindow hidden 1920x1117
+11:50:03.057 new first: window up at 47 ms, seen at 47 ms, showing its menu from 47 ms; seen blank 0× (—, white 0), seen unlike its menu 0× (—); menu 18548038 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 43
+11:50:04.740 new second: window up at 46 ms, seen at 46 ms, showing its menu from 46 ms; seen blank 0× (—, white 0), seen unlike its menu 0× (—); menu 18548038 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 44
+11:50:08.315 new reopened: window up at 46 ms, seen at 46 ms, showing its menu from 46 ms; seen blank 0× (—, white 0), seen unlike its menu 0× (—); menu 18548038 [Qt6120QWindowToolSaveBits] 441x768 at 1053,453; 42
+11:50:12.578 new copy quit
+11:50:12.617 PASS new first: seen only as drawn (seen at 47 ms, blank 0, unlike 0)
+11:50:12.618 PASS new second: seen only as drawn (seen at 46 ms, blank 0, unlike 0)
+11:50:12.619 PASS new reopened: seen only as drawn (seen at 46 ms, blank 0, unlike 0)
+11:50:17.502 user's Win顺 started again: WinShun.exe 35956, WinShunPluginHost.exe 23480
+11:50:17.512 search-here verbs as before: True
+11:50:17.530 autostart task: C:\Program Files\WinShun\WinShun.exe --background (as before: True)
+11:50:17.542 ---- results
+11:50:17.544 PASS new first: seen only as drawn (seen at 47 ms, blank 0, unlike 0)
+11:50:17.546 PASS new second: seen only as drawn (seen at 46 ms, blank 0, unlike 0)
+11:50:17.546 PASS new reopened: seen only as drawn (seen at 46 ms, blank 0, unlike 0)

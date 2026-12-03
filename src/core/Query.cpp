@@ -1,5 +1,6 @@
 #include "Query.h"
 
+#include "FuzzyMatch.h"
 #include "PathText.h"
 #include "TextUtil.h"
 #include "Wtf8.h"
@@ -90,6 +91,68 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
     return result;
 }
 
+QString nameCondition(const QString& starts, const QString& ends, const QString& lacks)
+{
+    const auto plain = [](QString text) { return text.remove(u'"').trimmed(); };
+    QStringList parts;
+    if (const QString text = plain(starts); !text.isEmpty())
+        parts.append(u"regex:\"\\A%1\""_s.arg(QRegularExpression::escape(text)));
+    if (const QString text = plain(ends); !text.isEmpty())
+        parts.append(u"regex:\"%1(\\.[^.]*)?\\z\""_s.arg(QRegularExpression::escape(text)));
+    for (QString word : plain(lacks).split(QChar::Space, Qt::SkipEmptyParts)) {
+        while (word.startsWith(u'!'))
+            word.remove(0, 1);
+        if (!word.isEmpty())
+            parts.append(u"!regex:\"%1\""_s.arg(QRegularExpression::escape(word)));
+    }
+    return parts.join(QChar::Space);
+}
+
+QuickFilterQuery splitQuickFilterQuery(const QString& text, const QuickFilters& filters)
+{
+    QuickFilterQuery result {text, {}};
+    if (std::ranges::none_of(filters, [](const QuickFilter& f) { return !f.keyword.isEmpty(); }) || !text.contains(u':'))
+        return result;
+    for (qsizetype start = 0; start < result.words.size();) {
+        const QStringView words(result.words);
+        while (start < words.size() && words[start].isSpace())
+            ++start;
+        qsizetype end = start;
+        bool quoted = false;
+        bool hasQuotes = false;
+        while (end < words.size() && (quoted || !words[end].isSpace())) {
+            if (words[end] == u'"') {
+                quoted = !quoted;
+                hasQuotes = true;
+            }
+            ++end;
+        }
+        const QStringView token = words.sliced(start, end - start);
+        QStringView keyword;
+        if (!hasQuotes && token.startsWith(u':'))
+            keyword = token.sliced(1);
+        else if (!hasQuotes && token.endsWith(u':') && !(token.size() == 2 && token.front().isLetter())) // a drive, "C:"
+            keyword = token.chopped(1);
+        int found = -1;
+        for (qsizetype i = 0; i < filters.size() && found < 0 && !keyword.isEmpty(); ++i) {
+            if (!filters[i].keyword.isEmpty() && keyword.compare(filters[i].keyword, Qt::CaseInsensitive) == 0)
+                found = int(i);
+        }
+        if (found < 0) {
+            start = end;
+            continue;
+        }
+        if (!result.filters.contains(found))
+            result.filters.append(found);
+        // The token goes, the words around it as they were typed.
+        const QString before = words.left(start).trimmed().toString();
+        const QString after = words.mid(end).trimmed().toString();
+        result.words = before.isEmpty() || after.isEmpty() ? before + after : before + u' ' + after;
+        start = before.size();
+    }
+    return result;
+}
+
 namespace {
 
 std::string foldedUtf8(const QString& s)
@@ -108,52 +171,129 @@ const QRegularExpression& separatorRegex()
     return re;
 }
 
+// The longest run of plain characters that every match of a regular
+// expression contains ("disk.*" → "disk", "^IMG_\d+" → "IMG_"), for the
+// quick look the plain words get before the expression itself runs (GitHub
+// #411: a regex alone over every name took 1 s for 3 million). Empty when
+// nothing is sure: an alternative outside parentheses, inline options, \Q,
+// a hex or property escape. Only what the ASCII-folded search finds as the
+// case-insensitive expression would: ASCII and letters without case (汉字).
+QString requiredLiteral(QStringView pattern)
+{
+    if (pattern.contains(u"(?") || pattern.contains(u"(*"))
+        return {}; // (?x) and the like change what is plain
+    QString best;
+    QString run;
+    const auto endRun = [&] {
+        if (run.size() > best.size())
+            best = run;
+        run.clear();
+    };
+    const auto isAsciiAlnum = [](QChar c) { return c.unicode() < 0x80 && c.isLetterOrNumber(); };
+    int depth = 0;
+    qsizetype i = 0;
+    while (i < pattern.size()) {
+        const QChar c = pattern[i];
+        std::optional<QChar> plain; // the atom's character, when it is one
+        if (c == u'\\') {
+            if (i + 1 >= pattern.size())
+                return {};
+            const QChar next = pattern[i + 1];
+            if (isAsciiAlnum(next)) {
+                // \d \w \b \A ... are no characters; \x41, \p{L}, \1 are, but not plainly.
+                if (next.isDigit() || QStringView(u"xpPNuocgkQE").contains(next))
+                    return {};
+            } else {
+                plain = next;
+            }
+            i += 2;
+        } else if (c == u'[') {
+            // A class: skipped to its end (a ] first in it is one of its characters).
+            qsizetype j = i + 1;
+            if (j < pattern.size() && pattern[j] == u'^')
+                ++j;
+            if (j < pattern.size() && pattern[j] == u']')
+                ++j;
+            for (; j < pattern.size() && pattern[j] != u']'; ++j) {
+                if (pattern[j] == u'\\')
+                    ++j;
+                else if (pattern[j] == u'[' && j + 1 < pattern.size() && pattern[j + 1] == u':')
+                    j = std::max(j, pattern.indexOf(u":]", j + 2) + 1);
+            }
+            if (j >= pattern.size())
+                return {};
+            i = j + 1;
+        } else if (c == u'(') {
+            ++depth; // what is inside may be optional or one of alternatives: not counted
+            endRun();
+            ++i;
+            continue;
+        } else if (c == u')') {
+            depth = std::max(0, depth - 1);
+            ++i;
+        } else if (c == u'|') {
+            if (depth == 0)
+                return {}; // either side: neither is sure
+            ++i;
+            continue;
+        } else if (c == u'.' || c == u'^' || c == u'$') {
+            ++i;
+        } else if (c == u'*' || c == u'+' || c == u'?' || c == u'{') {
+            return {}; // a quantifier with nothing before it: not a pattern to guess at
+        } else {
+            plain = c;
+            ++i;
+        }
+        // What follows the atom: none of it may be there, or more of it.
+        bool optional = false;
+        bool repeated = false;
+        if (i < pattern.size()) {
+            const QChar q = pattern[i];
+            if (q == u'*' || q == u'?' || q == u'+') {
+                optional = q != u'+';
+                repeated = true;
+                ++i;
+            } else if (q == u'{') {
+                const qsizetype close = pattern.indexOf(u'}', i);
+                const QStringView inside = close < 0 ? QStringView() : pattern.sliced(i + 1, close - i - 1);
+                const qsizetype comma = inside.indexOf(u',');
+                bool ok = false;
+                const int least = (comma < 0 ? inside : inside.first(comma)).toInt(&ok);
+                if (!ok)
+                    return {}; // a { PCRE reads as itself: not worth the guess
+                optional = least == 0;
+                repeated = true;
+                i = close + 1;
+            }
+            if (repeated && i < pattern.size() && (pattern[i] == u'?' || pattern[i] == u'+'))
+                ++i; // lazy or possessive
+        }
+        const bool sure = depth == 0 && plain && !optional
+            && (plain->unicode() < 0x80 || (!plain->isLower() && !plain->isUpper() && !plain->isTitleCase())) && !plain->isSurrogate();
+        if (sure)
+            run.append(*plain);
+        if (!sure || repeated)
+            endRun();
+    }
+    endRun();
+    return best;
+}
+
+// A regular expression on an index name, decoded into one buffer per
+// thread rather than two new strings a name.
+bool regexMatches(const QRegularExpression& expression, std::string_view name)
+{
+    thread_local std::u16string utf16;
+    utf16.clear();
+    wtf8::decodeAppend(utf16, name);
+    return expression.matchView(QStringView(utf16.data(), static_cast<qsizetype>(utf16.size()))).hasMatch();
+}
+
 } // namespace
 
 bool nameMatchesAny(std::string_view name, const std::vector<std::string>& foldedPatterns) noexcept
 {
     return std::ranges::any_of(foldedPatterns, [&](const std::string& p) { return text::globMatch(name, p); });
-}
-
-QStringList queryWords(const QString& text)
-{
-    QStringList tokens;
-    QString current;
-    bool quoted = false;
-    for (const QChar c : text) {
-        if (c == u'"') {
-            quoted = !quoted;
-            continue;
-        }
-        if (!quoted && c.isSpace()) {
-            if (!current.isEmpty())
-                tokens.append(std::exchange(current, QString()));
-            continue;
-        }
-        current.append(c);
-    }
-    if (!current.isEmpty())
-        tokens.append(current);
-    return tokens;
-}
-
-bool looksLikeCode(QStringView text)
-{
-    static constexpr QStringView kSigns[] {u"=", u";", u"(", u")", u"{", u"}", u"<", u">", u"[", u"]", u"->", u"::", u"&&", u"||"};
-    return std::ranges::any_of(kSigns, [&](QStringView s) { return text.contains(s); });
-}
-
-QStringList contentTerms(const QString& text)
-{
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty())
-        return {};
-    if (!looksLikeCode(trimmed))
-        return queryWords(trimmed); // an unclosed quote: to the end
-    // Quotes around the whole line only make it one phrase, as for words.
-    if (trimmed.count(u'"') == 2 && trimmed.size() > 2 && trimmed.startsWith(u'"') && trimmed.endsWith(u'"'))
-        return {trimmed.mid(1, trimmed.size() - 2).trimmed()};
-    return {trimmed};
 }
 
 namespace {
@@ -262,16 +402,65 @@ qsizetype folderPathAt(const QString& text, qsizetype from, QString& path)
     return 0;
 }
 
+// A word that says which files to read (ContentQuery::files): "ext:py",
+// "*.md", "报告*.docx", "!*.min.js".
+bool isFileWord(QStringView word)
+{
+    if (word.size() > 4 && word.startsWith(u"ext:", Qt::CaseInsensitive))
+        return true;
+    if (word.size() > 1 && word.startsWith(u'!'))
+        word = word.sliced(1);
+    static constexpr QStringView kNotInNames = u"<>:\"|/\\";
+    return word.contains(u'*') && word.contains(u'.')
+        && std::ranges::none_of(word, [](QChar c) { return kNotInNames.contains(c); })
+        && std::ranges::any_of(word, [](QChar c) { return c != u'*' && c != u'?' && c != u'.'; }); // "*.*" is every file
+}
+
+ContentQuery splitContentFolders(const QString& text, bool regexMode);
+
 } // namespace
 
-ContentQuery splitContentQuery(const QString& text)
+ContentQuery splitContentQuery(const QString& text, bool regexMode)
+{
+    QStringList files;
+    QString rest;
+    if (!regexMode) {
+        // Taken out with the space after each: what is left may be a line of
+        // code, searched for as it is.
+        qsizetype kept = 0;
+        for (const Piece& p : pieces(text)) {
+            const QStringView word = QStringView(text).sliced(p.start, p.end - p.start);
+            if (p.quoted || !isFileWord(word))
+                continue;
+            files.append(word.toString());
+            rest += QStringView(text).sliced(kept, p.start - kept);
+            kept = p.end;
+            while (kept < text.size() && text[kept].isSpace())
+                ++kept;
+        }
+        rest += QStringView(text).sliced(kept);
+    }
+    if (files.isEmpty()) {
+        ContentQuery query = splitContentFolders(text, regexMode);
+        query.withoutFiles = text;
+        return query;
+    }
+    ContentQuery query = splitContentFolders(rest, false);
+    query.files = std::move(files);
+    query.withoutFiles = rest.trimmed();
+    return query;
+}
+
+namespace {
+
+ContentQuery splitContentFolders(const QString& text, bool regexMode)
 {
     ContentQuery query;
     if (text.trimmed().isEmpty()) {
         query.words = text;
         return query;
     }
-    if (looksLikeCode(text.trimmed())) {
+    if (regexMode || looksLikeCode(text.trimmed())) {
         // A folder first is where to look, whatever its name has in it
         // ("D:\Program Files (x86)\ 词", as Explorer's "search here" types it);
         // only the rest may be code.
@@ -285,7 +474,7 @@ ContentQuery splitContentQuery(const QString& text)
             return query;
         }
         const QString rest = text.sliced(lead + length);
-        if (looksLikeCode(rest.trimmed())) {
+        if (regexMode || looksLikeCode(rest.trimmed())) {
             query.folders.push_back({text.sliced(lead, length), path, {}});
             query.words = rest.trimmed();
             return query;
@@ -362,10 +551,9 @@ ContentQuery splitContentQuery(const QString& text)
     return query;
 }
 
-namespace {
+} // namespace
 
-// "10mb", "1.5 g", "200": bytes, or nothing.
-std::optional<std::uint64_t> parseSizeValue(QStringView s)
+std::optional<std::uint64_t> parseSizeValue(QStringView s, std::uint64_t bareUnit)
 {
     s = s.trimmed();
     qsizetype digits = 0;
@@ -379,7 +567,9 @@ std::optional<std::uint64_t> parseSizeValue(QStringView s)
         return std::nullopt;
     const QString unit = s.sliced(digits).trimmed().toString().toLower();
     double scale = 1;
-    if (unit.isEmpty() || unit == u"b")
+    if (unit.isEmpty())
+        scale = static_cast<double>(bareUnit);
+    else if (unit == u"b")
         scale = 1;
     else if (unit == u"k" || unit == u"kb")
         scale = 1024.0;
@@ -395,8 +585,6 @@ std::optional<std::uint64_t> parseSizeValue(QStringView s)
     return bytes >= 1.8e19 ? std::numeric_limits<std::uint64_t>::max() : static_cast<std::uint64_t>(bytes + 0.5);
 }
 
-// "2026", "2026-1", "2026-01-15" (or with / or .): the first moment of that
-// year, month or day, and the first moment after it.
 std::optional<std::pair<QDateTime, QDateTime>> parseDateValue(QStringView s)
 {
     const QStringList parts = s.trimmed().toString().split(QRegularExpression(u"[-/.]"_s), Qt::SkipEmptyParts);
@@ -417,6 +605,8 @@ std::optional<std::pair<QDateTime, QDateTime>> parseDateValue(QStringView s)
     const QDate end = parts.size() == 1 ? date.addYears(1) : parts.size() == 2 ? date.addMonths(1) : date.addDays(1);
     return std::pair {date.startOfDay(), end.startOfDay()};
 }
+
+namespace {
 
 FileTime fileTimeAt(const QDateTime& when)
 {
@@ -592,7 +782,7 @@ QString sizeText(std::uint64_t bytes)
     return QString::number(value, 'f', decimals) + u' ' + kUnits[unit];
 }
 
-ParsedQuery parseQuery(const QString& text, bool regexTerms)
+ParsedQuery parseQuery(const QString& text, bool regexTerms, bool allowFuzzyPrefix)
 {
     ParsedQuery q;
     qsizetype start = 0;
@@ -605,7 +795,7 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms)
             q.error = branch.isEmpty() ? QObject::tr("“|”两侧都需要搜索条件") : QObject::tr("搜索条件过多");
             return q;
         }
-        q.alternatives.push_back(parseQuery(branch, regexTerms));
+        q.alternatives.push_back(parseQuery(branch, regexTerms, allowFuzzyPrefix));
         start = piece.end;
     }
     if (!q.alternatives.empty()) {
@@ -614,13 +804,15 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms)
             q.error = QObject::tr("“|”两侧都需要搜索条件");
             return q;
         }
-        q.alternatives.push_back(parseQuery(branch, regexTerms));
+        q.alternatives.push_back(parseQuery(branch, regexTerms, allowFuzzyPrefix));
         for (const ParsedQuery& group : q.alternatives) {
             q.highlights.append(group.highlights);
+            q.fuzzyHighlights.append(group.fuzzyHighlights);
             if (!group.error.isEmpty())
                 q.error = group.error;
         }
         q.highlights.removeDuplicates();
+        q.fuzzyHighlights.removeDuplicates();
         return q;
     }
     // A path typed or pasted whole ("C:\Users\me\Tencent Files\x") is one
@@ -656,6 +848,7 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms)
         }
 
         QueryTerm term;
+        term.quoted = quotedLiteral;
         if (token.size() > 1 && token.startsWith(u'!')) {
             term.negated = true;
             token.remove(0, 1);
@@ -688,10 +881,22 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms)
                 return q;
             }
             term.expression.optimize();
+            term.literal = foldedUtf8(regex ? requiredLiteral(pattern) : token);
             if (!regex && !term.negated && !token.isEmpty())
                 q.highlights.append(token);
             q.terms.push_back(std::move(term));
             continue;
+        }
+
+        if (!quotedLiteral && allowFuzzyPrefix) {
+            const qsizetype fuzzyPrefix = token.startsWith(u"fuzzy:", Qt::CaseInsensitive) ? 6
+                : token.startsWith(u"fz:", Qt::CaseInsensitive) ? 3 : 0;
+            if (fuzzyPrefix != 0) {
+                token = token.mid(fuzzyPrefix);
+                if (token.isEmpty())
+                    continue;
+                term.fuzzy = true;
+            }
         }
 
         if (std::any_of(token.cbegin(), token.cend(), isPathSeparator)) {
@@ -702,27 +907,44 @@ ParsedQuery parseQuery(const QString& text, bool regexTerms)
                     term.ancestors.push_back(foldedUtf8(part));
             }
             token = last;
+            if (token.isEmpty())
+                term.fuzzy = false;
         }
 
-        term.wildcard = token.contains(u'*') || token.contains(u'?');
+        term.wildcard = !term.fuzzy && (token.contains(u'*') || token.contains(u'?'));
         term.text = foldedUtf8(token);
         if (term.wildcard) {
-            std::size_t start = 0;
+            std::size_t run = 0; // where the literal run between wildcards began
             for (std::size_t i = 0; i <= term.text.size(); ++i) {
                 if (i == term.text.size() || term.text[i] == '*' || term.text[i] == '?') {
-                    if (i - start > term.literal.size())
-                        term.literal = term.text.substr(start, i - start);
-                    start = i + 1;
+                    if (i - run > term.literal.size())
+                        term.literal = term.text.substr(run, i - run);
+                    run = i + 1;
                 }
             }
         }
         if (term.text.empty() && term.ancestors.empty())
             continue;
-        if (!term.negated && !term.wildcard && !token.isEmpty())
+        if (!term.negated && !term.wildcard && !token.isEmpty()) {
             q.highlights.append(token);
+            if (term.fuzzy)
+                q.fuzzyHighlights.append(token);
+        }
         q.terms.push_back(std::move(term));
     }
     return q;
+}
+
+bool isFuzzyEligible(const ParsedQuery& query) noexcept
+{
+    if (!query.error.isEmpty())
+        return false;
+    if (!query.alternatives.empty())
+        return std::ranges::any_of(query.alternatives, [](const ParsedQuery& b) { return isFuzzyEligible(b); });
+    return std::ranges::any_of(query.terms, [](const QueryTerm& t) {
+        return !t.negated && !t.wildcard && !t.regex && !t.quoted && !t.fuzzy
+            && fuzzy::isEligibleAutoTerm(t.text);
+    });
 }
 
 bool ParsedQuery::hasFilters() const noexcept
@@ -733,7 +955,7 @@ bool ParsedQuery::hasFilters() const noexcept
 std::vector<ParsedQuery> homophoneQueries(const ParsedQuery& query)
 {
     if (!query.alternatives.empty() || !query.error.isEmpty()
-        || std::ranges::any_of(query.terms, [](const QueryTerm& t) { return t.regex; }))
+        || std::ranges::any_of(query.terms, [](const QueryTerm& t) { return t.regex || t.fuzzy; }))
         return {};
     constexpr std::size_t kMostQueries = 8; // each is a search over the whole index
     // Each term to read, in pieces: a Chinese character's readings, or a run
@@ -833,27 +1055,54 @@ std::vector<ParsedQuery> homophoneQueries(const ParsedQuery& query)
     return queries;
 }
 
-NameMatcher::NameMatcher(const ParsedQuery& query)
-    : m_extensions(query.extensions)
+std::vector<ParsedQuery> parseConditions(const QStringList& texts)
+{
+    std::vector<ParsedQuery> conditions;
+    for (const QString& text : texts) {
+        ParsedQuery condition = parseQuery(text);
+        if (condition.error.isEmpty() && !condition.isEmpty())
+            conditions.push_back(std::move(condition));
+    }
+    return conditions;
+}
+
+NameMatcher::NameMatcher(const ParsedQuery& query, bool autoFuzzy)
+    : m_filesOnly(query.filesOnly)
+    , m_hidden(query.hiddenFolders)
+    , m_extensions(query.extensions)
     , m_excluded(query.excludedExtensions)
     , m_excludedNames(query.excludedFileNames)
 {
     m_invalid = !query.error.isEmpty();
     m_filter = query.filter;
-    for (const ParsedQuery& branch : query.alternatives)
-        m_alternatives.emplace_back(branch);
+    for (const ParsedQuery& branch : query.alternatives) {
+        m_alternatives.emplace_back(branch, autoFuzzy);
+        m_hasFuzzy = m_hasFuzzy || m_alternatives.back().hasFuzzyTerms();
+    }
+    for (const ParsedQuery& condition : query.conditions)
+        m_conditions.emplace_back(condition, false); // saved filters stay deterministic
     for (const std::string& e : m_excluded)
         m_excludedLongest = std::max(m_excludedLongest, e.size());
     for (const auto& t : query.terms) {
         if (t.negated) {
-            m_negative.push_back(t); // exclusions stay literal: no surprises
+            m_negative.push_back(t); // plain exclusions stay literal; only explicit !fz: is fuzzy
+            if (t.fuzzy)
+                m_hasFuzzy = true;
             continue;
         }
-        const std::string_view text = t.wildcard || t.regex ? std::string_view() : std::string_view(t.text);
-        Positive p {t, pinyin::Matcher(text), pinyin::Matcher(text, true), {}};
-        p.initials = text.size() >= 2 && text.size() <= 12 && std::ranges::all_of(text, [](unsigned char c) {
-            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-        });
+        const bool explicitFuzzy = t.fuzzy && !t.text.empty();
+        const bool termAutoFuzzy = autoFuzzy && !explicitFuzzy && !t.wildcard && !t.regex && !t.quoted
+            && fuzzy::isEligibleAutoTerm(t.text);
+        const std::string_view text
+            = t.wildcard || t.regex || explicitFuzzy ? std::string_view() : std::string_view(t.text);
+        Positive p {t, pinyin::Matcher(text), pinyin::Matcher(text, true), {}, false, explicitFuzzy, termAutoFuzzy,
+            (explicitFuzzy || termAutoFuzzy) ? fuzzy::codePointCount(t.text) : 0};
+        p.initials = !explicitFuzzy && text.size() >= 2 && text.size() <= 12
+            && std::ranges::all_of(text, [](unsigned char c) {
+                   return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+               });
+        if (explicitFuzzy || termAutoFuzzy)
+            m_hasFuzzy = true;
         for (const std::string& segment : t.ancestors)
             p.folders.emplace_back(segment);
         m_positive.push_back(std::move(p));
@@ -867,7 +1116,7 @@ NameMatcher::NameMatcher(const ParsedQuery& query)
     if (m_positive.size() + (m_extensions.empty() ? 0 : 1) >= 2) {
         for (std::size_t i = 0; i < m_positive.size() && i < 64; ++i) {
             const QueryTerm& t = m_positive[i].term;
-            if (!t.wildcard && !t.regex && !t.text.empty() && t.ancestors.empty())
+            if (!t.wildcard && !t.regex && !t.fuzzy && !t.text.empty() && t.ancestors.empty())
                 m_folderTerms |= std::uint64_t {1} << i;
         }
     }
@@ -882,6 +1131,17 @@ NameMatcher::NameMatcher(const ParsedQuery& query)
 }
 
 namespace {
+
+NameMatcher::MatchResult betterMatch(NameMatcher::MatchResult a, NameMatcher::MatchResult b) noexcept
+{
+    if (!a.matched())
+        return b;
+    if (!b.matched())
+        return a;
+    if (a.fuzzy != b.fuzzy)
+        return a.fuzzy ? b : a;
+    return a.score >= b.score ? a : b;
+}
 
 bool programInitials(std::string_view name, std::size_t extLength, std::string_view initials)
 {
@@ -906,33 +1166,61 @@ template <bool Padded> std::size_t find(std::string_view haystack, std::string_v
 } // namespace
 
 template <bool Padded, typename Han, typename AncestorsMatch, typename FolderTerms>
-int NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t extLength,
-    AncestorsMatch&& ancestorsMatch, FolderTerms&& folderTerms) const
+NameMatcher::MatchResult NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t extLength,
+    AncestorsMatch&& ancestorsMatch, FolderTerms&& folderTerms, bool skipFuzzyScore) const
 {
-    if (m_invalid)
-        return -1;
+    if (m_invalid || (m_filesOnly && isDir))
+        return {};
     int score = 0;
+    bool usedFuzzy = false;
+    int literalNameTerms = 0;
     std::size_t covered = 0;
     std::optional<pinyin::Span> pinyinMatch; // of a lone term, for the exact-name bonus
     std::uint64_t elsewhere = 0; // terms not in the name, to be found in its folders
-    bool inName = !m_extensions.empty(); // something is in the name (checked below)
+    std::uint64_t deferredFuzzy = 0; // fuzzy-candidate terms deferred until cheap filters & folders pass
+    bool nonDeferredInName = !m_extensions.empty(); // something non-deferred is in the name (checked below)
+    std::size_t nameChars = 0;
+    const auto countNameChars = [&] {
+        if (nameChars == 0)
+            nameChars = fuzzy::codePointCount(name);
+        return nameChars;
+    };
 
     for (std::size_t i = 0; i < m_positive.size(); ++i) {
         const Positive& p = m_positive[i];
         const QueryTerm& t = p.term;
         if (!t.text.empty() || t.regex) {
             if (t.regex) {
-                if (!t.expression.match(wtf8::toQString(name)).hasMatch())
-                    return -1;
+                if (!t.literal.empty() && find<Padded>(name, t.literal) == text::npos)
+                    return {};
+                if (!regexMatches(t.expression, name))
+                    return {};
                 score += 20;
+                ++literalNameTerms;
+                nonDeferredInName = true;
             } else if (t.wildcard) {
                 if (!t.literal.empty() && find<Padded>(name, t.literal) == text::npos)
-                    return -1;
+                    return {};
                 if (!text::globMatch(name, t.text))
-                    return -1;
+                    return {};
                 score += 10;
                 covered += static_cast<std::size_t>(
                     std::count_if(t.text.begin(), t.text.end(), [](char c) { return c != '*' && c != '?'; }));
+                ++literalNameTerms;
+                nonDeferredInName = true;
+            } else if (p.explicitFuzzy) {
+                if (!fuzzy::isSubsequence(name, t.text))
+                    return {};
+                if (i < 64) {
+                    deferredFuzzy |= std::uint64_t {1} << i;
+                } else {
+                    const auto matched = fuzzy::match(name, t.text);
+                    if (!matched)
+                        return {};
+                    score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+                    usedFuzzy = true;
+                    nonDeferredInName = true;
+                }
             } else if (std::size_t pos = find<Padded>(name, t.text); pos == text::npos) {
                 // Not spelled out: maybe as pinyin ("bg" for 报告), ranked a little lower,
                 // and lower still when it takes a less common reading (解 as xie).
@@ -940,12 +1228,32 @@ int NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t
                 if (!span && p.initials && !isDir && programInitials(name, extLength, t.text)) {
                     score += 12; // below literal word matches, above a word's middle
                     covered += t.text.size();
+                    ++literalNameTerms;
+                    nonDeferredInName = true;
+                } else if (!span && p.autoFuzzy) {
+                    if (fuzzy::isSubsequence(name, t.text)) {
+                        if (i < 64) {
+                            deferredFuzzy |= std::uint64_t {1} << i;
+                        } else if (const auto matched = fuzzy::match(name, t.text);
+                                   matched && fuzzy::passesAutoThreshold(matched->score, p.patternChars)) {
+                            score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+                            usedFuzzy = true;
+                            nonDeferredInName = true;
+                        } else {
+                            return {};
+                        }
+                    } else if (i < 64 && (m_folderTerms >> i & 1)) {
+                        elsewhere |= std::uint64_t {1} << i;
+                        continue;
+                    } else {
+                        return {};
+                    }
                 } else if (!span) {
                     if (i < 64 && (m_folderTerms >> i & 1)) {
                         elsewhere |= std::uint64_t {1} << i;
                         continue;
                     }
-                    return -1;
+                    return {};
                 } else {
                     int bonus = -12;
                     if (const auto common = p.commonPinyin.findUtf8(name)) {
@@ -956,6 +1264,8 @@ int NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t
                     score += bonus;
                     covered += span->length;
                     pinyinMatch = span;
+                    ++literalNameTerms;
+                    nonDeferredInName = true;
                 }
             } else {
                 int bonus = 4;
@@ -973,41 +1283,87 @@ int NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t
                 }
                 score += bonus;
                 covered += t.text.size();
+                ++literalNameTerms;
+                nonDeferredInName = true;
             }
-            inName = true;
         }
         if (!t.ancestors.empty() && !ancestorsMatch(t.ancestors, p.folders.data()))
-            return -1;
+            return {};
     }
 
     // "!draft" leaves out names with "draft"; "!node_modules\" everything in
-    // such a folder; "!tmp\*.log" only the .log files in one.
+    // such a folder; "!tmp\*.log" only the .log files in one; "!fz:abc" fuzzy exclusion.
     for (const auto& t : m_negative) {
         const bool nameHit
-            = t.regex ? t.expression.match(wtf8::toQString(name)).hasMatch()
+            = t.regex ? (t.literal.empty() || find<Padded>(name, t.literal) != text::npos) && regexMatches(t.expression, name)
+            : t.fuzzy ? fuzzy::isSubsequence(name, t.text)
             : t.text.empty() || (t.wildcard ? text::globMatch(name, t.text) : find<Padded>(name, t.text) != text::npos);
         if (nameHit && (t.ancestors.empty() || ancestorsMatch(t.ancestors, nullptr)))
-            return -1;
+            return {};
     }
 
     if (!m_extensions.empty()) {
         if (isDir || extLength == 0)
-            return -1;
+            return {};
         const std::string_view ext = name.substr(name.size() - extLength);
         const bool ok = std::any_of(
             m_extensions.begin(), m_extensions.end(), [&](const std::string& e) { return text::equalsFolded(ext, e); });
         if (!ok)
-            return -1;
+            return {};
+    }
+
+    // Check known folder terms before running deferred Smith-Waterman V2 DP so
+    // multi-term queries (e.g. "core nsrch") reject entries with non-matching
+    // ancestor folders without paying for fuzzy DP on every candidate name.
+    bool foldersLoaded = false;
+    std::uint64_t cachedFolders = 0;
+    const auto loadFolders = [&] {
+        if (!foldersLoaded) {
+            cachedFolders = folderTerms();
+            foldersLoaded = true;
+        }
+        return cachedFolders;
+    };
+    if (elsewhere != 0) {
+        if ((!nonDeferredInName && deferredFuzzy == 0) || (loadFolders() & elsewhere) != elsewhere)
+            return {};
+    }
+
+    int fuzzyInName = 0;
+    for (std::uint64_t bits = deferredFuzzy; bits != 0; bits &= bits - 1) {
+        const auto i = static_cast<std::size_t>(std::countr_zero(bits));
+        const Positive& p = m_positive[i];
+        const QueryTerm& t = p.term;
+        if (skipFuzzyScore && m_quickDecides && t.ancestors.empty()) {
+            score += 1;
+            usedFuzzy = true;
+            ++fuzzyInName;
+        } else if (const auto matched = fuzzy::match(name, t.text);
+                   matched && (p.explicitFuzzy || fuzzy::passesAutoThreshold(matched->score, p.patternChars))) {
+            score += fuzzy::normalizedScore(matched->score, p.patternChars, countNameChars());
+            usedFuzzy = true;
+            ++fuzzyInName;
+        } else if (!p.explicitFuzzy && (m_folderTerms >> i & 1) && (loadFolders() >> i & 1)) {
+            elsewhere |= std::uint64_t {1} << i;
+        } else {
+            return {};
+        }
     }
 
     // The rest in the folders it is in: a little, below any place in the name.
     if (elsewhere != 0) {
-        if (!inName || (folderTerms() & elsewhere) != elsewhere)
-            return -1;
+        if (!nonDeferredInName && fuzzyInName == 0)
+            return {};
         score += 3 * std::popcount(elsewhere);
     }
 
-    if (m_positive.size() == 1 && !m_positive[0].term.wildcard && !m_positive[0].term.regex && !m_positive[0].term.text.empty()) {
+    // In multi-term queries mixing literal/folder terms and fuzzy terms, keep
+    // literal matches ahead of entries where all terms matched only fuzzily.
+    if (usedFuzzy && m_positive.size() > 1)
+        score += literalNameTerms * 100 + std::popcount(elsewhere) * 85;
+
+    if (!usedFuzzy && m_positive.size() == 1 && !m_positive[0].term.wildcard && !m_positive[0].term.regex
+        && !m_positive[0].term.text.empty()) {
         const std::string& t = m_positive[0].term.text;
         const std::size_t stem
             = extLength > 0 && name.size() > extLength + 1 ? name.size() - extLength - 1 : name.size();
@@ -1021,9 +1377,9 @@ int NameMatcher::score(std::string_view name, bool isDir, Han&& han, std::size_t
         }
     }
 
-    if (!name.empty())
+    if (!name.empty() && covered > 0)
         score += static_cast<int>(25 * std::min(covered, name.size()) / name.size());
-    return score;
+    return {score, usedFuzzy};
 }
 
 namespace {
@@ -1056,7 +1412,7 @@ std::uint64_t NameMatcher::termsInFolders(const FileIndex& index, EntryId folder
         folders->m_slots.resize(Folders::kSlots);
     const auto slotOf = [&](EntryId id) -> Folders::Slot& { return folders->m_slots[id % Folders::kSlots]; };
     const auto own = [&](EntryId id) {
-        const Entry& e = index.entry(id);
+        const EntryScan& e = index.scan(id);
         return termsInFolder(index.name(e), e.flags & EntryFlag::Han, true);
     };
 
@@ -1065,7 +1421,7 @@ std::uint64_t NameMatcher::termsInFolders(const FileIndex& index, EntryId folder
     std::size_t length = 0;
     std::uint64_t terms = 0;
     EntryId cur = folder;
-    for (; cur != kNoEntry && length < chain.size(); cur = index.entry(cur).parent) {
+    for (; cur != kNoEntry && length < chain.size(); cur = index.parent(cur)) {
         if (folders && slotOf(cur).folder == cur) {
             terms = slotOf(cur).terms;
             break;
@@ -1073,7 +1429,7 @@ std::uint64_t NameMatcher::termsInFolders(const FileIndex& index, EntryId folder
         chain[length++] = cur;
     }
     if (length == chain.size()) { // that deep: the rest unnoted
-        for (; cur != kNoEntry; cur = index.entry(cur).parent)
+        for (; cur != kNoEntry; cur = index.parent(cur))
             terms |= own(cur);
     }
     while (length > 0) {
@@ -1085,79 +1441,189 @@ std::uint64_t NameMatcher::termsInFolders(const FileIndex& index, EntryId folder
     return terms;
 }
 
-int NameMatcher::match(const FileIndex& index, const Entry& entry, Folders& folders, EntryId id) const
+bool NameMatcher::hasExcludedFiles() const noexcept
 {
+    return !m_excluded.empty() || !m_excludedNames.empty()
+        || std::ranges::any_of(m_alternatives, [](const NameMatcher& m) { return m.hasExcludedFiles(); });
+}
+
+int NameMatcher::match(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id) const
+{
+    SkipReason reason = SkipReason::None;
+    const MatchResult scored = matchDetailed(index, entry, folders, id, reason, false);
+    return reason == SkipReason::None ? scored.score : -1;
+}
+
+NameMatcher::MatchResult NameMatcher::matchDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders,
+    EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const
+{
+    reason = SkipReason::None;
+    const MatchResult scored = matchShownDetailed(index, entry, folders, id, reason, checkExcluded, skipFuzzyScore);
+    if (!scored.matched())
+        return {};
+    // Last: only what matches is looked up in its folders.
+    if (m_hidden && m_hidden->hides(index, entry, folders.m_hidden)) {
+        if (reason == SkipReason::None) {
+            reason = SkipReason::HiddenFolder;
+            return scored;
+        }
+        // Skipped by both a hidden folder and a file rule: not shown under either alone.
+        reason = SkipReason::None;
+        return {};
+    }
+    return scored;
+}
+
+NameMatcher::MatchResult NameMatcher::matchShownDetailed(const FileIndex& index, const EntryScan& entry,
+    Folders& folders, EntryId id, SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const
+{
+    reason = SkipReason::None;
     if (m_invalid)
-        return -1;
+        return {};
+    if (!m_conditions.empty()) {
+        folders.m_conditions.resize(m_conditions.size());
+        for (std::size_t i = 0; i < m_conditions.size(); ++i) {
+            if (m_conditions[i].match(index, entry, folders.m_conditions[i], id) < 0)
+                return {};
+        }
+    }
     if (!m_alternatives.empty()) {
         folders.m_alternatives.resize(m_alternatives.size());
-        int best = -1;
-        for (std::size_t i = 0; i < m_alternatives.size(); ++i)
-            best = std::max(best, m_alternatives[i].match(index, entry, folders.m_alternatives[i], id));
-        return best;
+        MatchResult bestShown;
+        MatchResult bestExcluded;
+        MatchResult bestHidden;
+        for (std::size_t i = 0; i < m_alternatives.size(); ++i) {
+            SkipReason branchReason = SkipReason::None;
+            const MatchResult s = m_alternatives[i].matchDetailed(
+                index, entry, folders.m_alternatives[i], id, branchReason, checkExcluded, false);
+            if (!s.matched())
+                continue;
+            if (branchReason == SkipReason::None)
+                bestShown = betterMatch(bestShown, s);
+            else if (branchReason == SkipReason::ExcludedFile)
+                bestExcluded = betterMatch(bestExcluded, s);
+            else if (branchReason == SkipReason::HiddenFolder)
+                bestHidden = betterMatch(bestHidden, s);
+        }
+        if (bestShown.matched())
+            return bestShown;
+        if (bestExcluded.matched()) {
+            reason = SkipReason::ExcludedFile;
+            return bestExcluded;
+        }
+        if (bestHidden.matched()) {
+            reason = SkipReason::HiddenFolder;
+            return bestHidden;
+        }
+        return {};
     }
     if (m_filter.any()) {
         if (id == kNoEntry)
             id = index.findChild(entry.parent, index.name(entry), true);
         if (id == kNoEntry || !m_filter.fits(index.modified(id), index.size(id), entry.isDir()))
-            return -1;
+            return {};
     }
     // A skipped type: a file only (a folder named "x.bak" stays), and before
-    // the rest, so that the name is not searched for nothing. Not in
-    // nameMayMatch: a name is shared by a file and a folder.
+    // the rest when skipped counts are not asked for, so that the name is not
+    // searched for nothing. Not in nameMayMatch: a name is shared by a file
+    // and a folder.
+    bool excludedExt = false;
     if (!m_excluded.empty() && !entry.isDir()) {
         const std::size_t extLength = index.extLength(entry);
         if (extLength > 0 && extLength <= m_excludedLongest) {
             const std::string_view name = index.name(entry);
             const std::string_view ext = name.substr(name.size() - extLength);
-            if (std::any_of(m_excluded.begin(), m_excluded.end(), [&](const std::string& e) { return text::equalsFolded(ext, e); }))
-                return -1;
+            if (std::any_of(m_excluded.begin(), m_excluded.end(),
+                    [&](const std::string& e) { return text::equalsFolded(ext, e); })) {
+                if (!checkExcluded)
+                    return {};
+                excludedExt = true;
+            }
         }
     }
-    const int scored = score<true>(
+    const MatchResult scored = score<true>(
         index.name(entry), entry.isDir(), [&] { return (entry.flags & EntryFlag::Han) != 0; }, index.extLength(entry),
         [&](const std::vector<std::string>& segments, const pinyin::Matcher* folders) {
             // Walk up from the parent, consuming segments innermost-first.
             auto j = static_cast<std::ptrdiff_t>(segments.size()) - 1;
-            for (EntryId cur = entry.parent; cur != kNoEntry && j >= 0; cur = index.entry(cur).parent) {
+            for (EntryId cur = entry.parent; cur != kNoEntry && j >= 0; cur = index.parent(cur)) {
                 const auto k = static_cast<std::size_t>(j);
-                const Entry& folder = index.entry(cur);
+                const EntryScan& folder = index.scan(cur);
                 if (folderMatches(index.name(folder), folder.flags & EntryFlag::Han, segments[k],
                         folders ? &folders[k] : nullptr, true))
                     --j;
             }
             return j < 0;
         },
-        [&] { return termsInFolders(index, entry.parent, &folders); });
+        [&] { return termsInFolders(index, entry.parent, &folders); }, skipFuzzyScore);
+    if (!scored.matched())
+        return {};
     // A skipped file name, files only as above; after the rest, as a pattern
     // costs more than an extension and few names that match are skipped.
-    if (scored >= 0 && !m_excludedNames.empty() && !entry.isDir() && nameMatchesAny(index.name(entry), m_excludedNames))
-        return -1;
+    if (excludedExt || (!m_excludedNames.empty() && !entry.isDir() && nameMatchesAny(index.name(entry), m_excludedNames))) {
+        if (!checkExcluded)
+            return {};
+        reason = SkipReason::ExcludedFile;
+        return scored;
+    }
     return scored;
 }
 
-bool NameMatcher::nameMayMatch(std::string_view name, std::size_t fileExtLength, bool han) const
+NameMatcher::NameCandidate NameMatcher::classifyName(std::string_view name, std::size_t fileExtLength, bool han) const
 {
     if (m_invalid)
-        return false;
-    if (!m_alternatives.empty())
-        return std::ranges::any_of(m_alternatives, [&](const NameMatcher& m) { return m.nameMayMatch(name, fileExtLength, han); });
+        return NameCandidate::None;
+    if (!m_alternatives.empty()) {
+        NameCandidate best = NameCandidate::None;
+        for (const NameMatcher& m : m_alternatives) {
+            const NameCandidate c = m.classifyName(name, fileExtLength, han);
+            if (c == NameCandidate::Normal)
+                return NameCandidate::Normal;
+            if (c == NameCandidate::FuzzyOnly)
+                best = NameCandidate::FuzzyOnly;
+        }
+        return best;
+    }
     if (m_quick >= 0) {
         const Positive& p = m_positive[static_cast<std::size_t>(m_quick)];
-        if (text::findFoldedPadded(name, p.term.text) == text::npos && !(han && p.pinyin.valid() && p.pinyin.findUtf8(name))
-            && !(p.initials && programInitials(name, fileExtLength, p.term.text)))
-            return false;
-        if (m_quickDecides)
-            return true; // the term in the name; its folders, if any, are the entry's
+        if (p.explicitFuzzy) {
+            if (!fuzzy::isSubsequence(name, p.term.text))
+                return NameCandidate::None;
+            if (m_quickDecides)
+                return NameCandidate::FuzzyOnly;
+        } else {
+            const bool normal = text::findFoldedPadded(name, p.term.text) != text::npos
+                || (han && p.pinyin.valid() && p.pinyin.findUtf8(name))
+                || (p.initials && programInitials(name, fileExtLength, p.term.text));
+            if (normal) {
+                if (m_quickDecides)
+                    return NameCandidate::Normal;
+            } else {
+                if (!p.autoFuzzy || !fuzzy::isSubsequence(name, p.term.text))
+                    return NameCandidate::None;
+                const auto matched = fuzzy::match(name, p.term.text);
+                if (!matched || !fuzzy::passesAutoThreshold(matched->score, p.patternChars))
+                    return NameCandidate::None;
+                if (m_quickDecides)
+                    return NameCandidate::FuzzyOnly;
+            }
+        }
     }
     // What depends on the entry, at its most lenient: a file, in folders
     // that hold every term. Exclusions by folder rule nothing out here (they
     // are the calls without pinyin).
-    return score<true>(
-               name, false, [han] { return han; }, fileExtLength,
-               [](const std::vector<std::string>&, const pinyin::Matcher* folders) { return folders != nullptr; },
-               [] { return ~std::uint64_t {0}; })
-        >= 0;
+    const MatchResult res = score<true>(
+        name, false, [han] { return han; }, fileExtLength,
+        [](const std::vector<std::string>&, const pinyin::Matcher* folders) { return folders != nullptr; },
+        [] { return ~std::uint64_t {0}; });
+    if (!res.matched())
+        return NameCandidate::None;
+    return res.fuzzy ? NameCandidate::FuzzyOnly : NameCandidate::Normal;
+}
+
+bool NameMatcher::nameMayMatch(std::string_view name, std::size_t fileExtLength, bool han) const
+{
+    return classifyName(name, fileExtLength, han) != NameCandidate::None;
 }
 
 bool NameMatcher::filtersNames() const noexcept
@@ -1172,7 +1638,7 @@ bool NameMatcher::filtersNames() const noexcept
             [&](const QueryTerm& t) { return byName(t) && t.ancestors.empty(); });
 }
 
-int NameMatcher::match(const FileIndex& index, const Entry& entry) const
+int NameMatcher::match(const FileIndex& index, const EntryScan& entry) const
 {
     Folders folders;
     return match(index, entry, folders);
@@ -1181,6 +1647,8 @@ int NameMatcher::match(const FileIndex& index, const Entry& entry) const
 int NameMatcher::matchPath(const QString& fullPath, bool isDir, FileTime modified, FileSize size) const
 {
     if (m_invalid)
+        return -1;
+    if (std::ranges::any_of(m_conditions, [&](const NameMatcher& m) { return m.matchPath(fullPath, isDir, modified, size) < 0; }))
         return -1;
     if (!m_alternatives.empty()) {
         int best = -1;
@@ -1214,7 +1682,8 @@ int NameMatcher::matchPath(const QString& fullPath, bool isDir, FileTime modifie
                 terms |= termsInFolder(folder, pinyin::hasHan(folder), false);
             }
             return terms;
-        });
+        })
+        .score;
 }
 
 bool NameMatcher::isExactName(std::string_view name, bool isDir) const
@@ -1245,16 +1714,25 @@ bool NameMatcher::isExactName(QStringView name, bool isDir) const
 
 int NameMatcher::matchName(std::string_view name) const
 {
+    return matchNameDetailed(name).score;
+}
+
+NameMatcher::MatchResult NameMatcher::matchNameDetailed(std::string_view name) const
+{
     if (m_invalid)
-        return -1;
+        return {};
+    // As if typed: an app or a place is in no folder and has no size, so
+    // "!$RECYCLE.BIN\" leaves it be, and ext: or size: leaves it out.
+    if (std::ranges::any_of(m_conditions, [&](const NameMatcher& m) { return m.matchName(name) < 0; }))
+        return {};
     if (!m_alternatives.empty()) {
-        int best = -1;
+        MatchResult best;
         for (const NameMatcher& m : m_alternatives)
-            best = std::max(best, m.matchName(name));
+            best = betterMatch(best, m.matchNameDetailed(name));
         return best;
     }
     if (m_filter.any())
-        return -1;
+        return {};
     return score<false>(
         name, false, [&] { return pinyin::hasHan(name); }, 0,
         [](const std::vector<std::string>&, const pinyin::Matcher*) { return false; },

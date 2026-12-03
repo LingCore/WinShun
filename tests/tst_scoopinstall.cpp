@@ -3,6 +3,7 @@
 // bucket manifest (bucket/winshun.json) that Scoop reads.
 
 #include "ScoopInstall.h"
+#include "TestJunction.h"
 
 #include <QDir>
 #include <QFile>
@@ -38,11 +39,13 @@ void makeVersion(const QString& appDir, const QString& version, bool newNames = 
 // `current` as Scoop makes it: a directory junction (mklink /J).
 bool junction(const QString& link, const QString& target)
 {
-    QDir(link).removeRecursively();
-    QFile::remove(link);
-    return QProcess::execute(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, QDir::toNativeSeparators(link),
-               QDir::toNativeSeparators(target)})
-        == 0;
+    // An earlier `current` goes as a link: removed recursively, it would
+    // take what is in the version it leads to.
+    if (!removeLinkOnly(link)) {
+        QDir(link).removeRecursively();
+        QFile::remove(link);
+    }
+    return makeJunction(link, target);
 }
 
 QString native(const QString& path)

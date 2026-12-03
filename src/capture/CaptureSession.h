@@ -4,6 +4,7 @@
 #include "CaptureTools.h"
 #include "Geometry.h"
 #include "KeyHintPolicy.h"
+#include "SizePresets.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -12,6 +13,7 @@
 #include <QRect>
 #include <QSize>
 #include <QTimer>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <functional>
@@ -41,8 +43,19 @@ class CaptureScreen : public QObject {
     Q_PROPERTY(QPoint origin READ origin NOTIFY geometryChanged FINAL) // its top left, physical, virtual desktop
     // Without the taskbar: physical, its own (the whole monitor when unknown).
     Q_PROPERTY(QRect workArea READ workArea NOTIFY geometryChanged FINAL)
-    Q_PROPERTY(QRect hover READ hover NOTIFY changed FINAL) // what a click would pick; null when none here
-    Q_PROPERTY(QRect selection READ selection NOTIFY changed FINAL) // null when none here
+    // What a click would pick, and the selection; null when none here. One over
+    // several monitors (GitHub #409) is given whole, in this monitor's own
+    // pixels, beyond its edges: what lies elsewhere is cut by the window.
+    Q_PROPERTY(QRect hover READ hover NOTIFY changed FINAL)
+    Q_PROPERTY(QRect selection READ selection NOTIFY changed FINAL)
+    // The size, the toolbar and the words of what is picked or selected are on
+    // this monitor: its own, or for one over several monitors the monitor of
+    // its bottom right corner (the pointer's while picking).
+    Q_PROPERTY(bool home READ home NOTIFY changed FINAL)
+    // The annotations' picture in this monitor's own physical pixels: the
+    // monitor itself, or for a selection over several monitors the picture of
+    // the whole desktop, which reaches beyond it.
+    Q_PROPERTY(QRect annotationArea READ annotationArea NOTIFY changed FINAL)
     Q_PROPERTY(bool dimmed READ dimmed NOTIFY changed FINAL) // dim outside the hover/selection on every monitor
     Q_PROPERTY(bool adjusting READ adjusting NOTIFY changed FINAL) // being drawn, moved or resized: no toolbar
     // The magnifier by the cursor here: not beside a selection made, nor over the toolbar.
@@ -53,6 +66,10 @@ class CaptureScreen : public QObject {
     Q_PROPERTY(QString color READ color NOTIFY cursorChanged FINAL) // "#RRGGBB" under the cursor
     Q_PROPERTY(QString colorText READ colorText NOTIFY cursorChanged FINAL) // the same in the chosen format (HEX, RGB, HSL)
     Q_PROPERTY(int cursorShape READ cursorShape NOTIFY cursorChanged FINAL)
+    // The round tip of the tool under the pointer, screen pixels across (0: none), and its colour:
+    // the pointer shows it in place of the cross (CapturePointer, GitHub #461).
+    Q_PROPERTY(qreal brushSize READ brushSize NOTIFY cursorChanged FINAL)
+    Q_PROPERTY(QColor brushColor READ brushColor NOTIFY cursorChanged FINAL)
     Q_PROPERTY(QString flash READ flash NOTIFY flashChanged FINAL) // a word by the magnifier ("已复制 #…")
     // A word for the user by the selection ("已放弃这次的标注 · Ctrl+Z 恢复"); empty when none.
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged FINAL)
@@ -75,6 +92,8 @@ public:
     qreal scaleY() const { return m_scaleY; }
     QRect hover() const { return m_hover; }
     QRect selection() const { return m_selection; }
+    bool home() const { return m_home; }
+    QRect annotationArea() const { return m_annotationArea.isNull() ? bounds() : m_annotationArea; }
     bool dimmed() const { return m_dimmed; }
     bool adjusting() const { return m_adjusting; }
     bool magnifierShown() const { return m_magnifierShown; }
@@ -84,6 +103,8 @@ public:
     QString color() const { return m_color; }
     QString colorText() const { return m_colorText; }
     int cursorShape() const { return m_cursorShape; }
+    qreal brushSize() const { return m_brushSize; }
+    QColor brushColor() const { return QColor::fromRgba(m_brushColor); }
     QString flash() const { return m_flash; }
     QString notice() const { return m_notice; }
 
@@ -99,7 +120,8 @@ public:
     // magnifier, placed by Geometry.h from sizes QML measured (logical),
     // returned in logical units.
     Q_INVOKABLE QPointF placeToolbar(const QRect& selection, qreal width, qreal height) const;
-    Q_INVOKABLE QPointF placeSizeLabel(const QRect& selection, qreal width, qreal height) const;
+    // `avoid`: what the label keeps clear of (the toolbar), logical px in the window; empty: nothing.
+    Q_INVOKABLE QPointF placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid = {}) const;
     Q_INVOKABLE QPointF placeMagnifier(const QPoint& cursor, qreal width, qreal height) const;
 
 signals:
@@ -112,8 +134,9 @@ signals:
 
 private:
     friend class CaptureSession;
-    void setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown);
-    void setCursor(bool here, QPoint at, int shape);
+    void setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
+        bool home = false, const QRect& annotationArea = {});
+    void setCursor(bool here, QPoint at, int shape, qreal brushSize = 0, QRgb brushColor = 0);
     void setFlash(const QString& text);
     void setNotice(const QString& text);
     QSize toPhysical(qreal width, qreal height) const;
@@ -128,6 +151,8 @@ private:
     qreal m_scaleY = 1;
     QRect m_hover;
     QRect m_selection;
+    bool m_home = false;
+    QRect m_annotationArea; // null: the monitor itself
     bool m_dimmed = false;
     bool m_adjusting = false;
     bool m_magnifierShown = false;
@@ -141,6 +166,8 @@ private:
     QRgb m_rgb = 0;
     ColorFormat m_colorFormat = ColorFormat::Hex;
     int m_cursorShape = Qt::CrossCursor;
+    qreal m_brushSize = 0;
+    QRgb m_brushColor = 0;
     QString m_flash;
     QString m_notice;
 };
@@ -148,15 +175,21 @@ private:
 // A capture from the frozen screens to the picture taken (or none): what
 // the mouse and keys do. Moving over the screens highlights the window or
 // control a click picks (the wheel steps out to the window and the whole
-// screen and back); a drag draws a selection; with one, its eight handles
+// screen and back; Tab before a selection switches to whole windows only and
+// back, GitHub #360); a drag draws a selection; with one, its eight handles
 // resize it and a drag inside moves it; the arrow keys move it a physical
-// pixel (Shift: resize), and WASD moves the mouse pointer a physical pixel
-// (Shift: ten) in every phase, a held-button drag included. R recalls
+// pixel (Shift: resize), and WASD (the arrows too, before a selection) moves
+// the mouse pointer a physical pixel (Shift: ten) in every phase, a held-button drag included. R recalls
 // recent regions on this picture; ? (or F1) shows or hides the key hints.
 // Enter or a double click copies, Ctrl+S saves, F3 pins it
 // to the screen; Esc or a right click drops the selection, or with none ends
-// the capture; C copies the colour under the cursor. A selection stays on
-// one monitor. With a selection, the annotation tools (AnnotationModel) draw
+// the capture; C copies the colour under the cursor. A selection is on one
+// monitor until a drag (drawing it, an edge, moving it) or the wheel (past the
+// whole screen) takes it over more than one (GitHub #409): it is then on the
+// whole desktop's picture (kDesktop), annotations and all. F opens the size panel (CaptureSizeBox.qml, GitHub #308): a
+// width and a height typed in, a shape the selection is then held to
+// (ratioLocked: drags, handles and Shift with the arrows keep it), and the
+// sizes and shapes kept to pick from, before a selection too. With a selection, the annotation tools (AnnotationModel) draw
 // on the frozen picture: the mouse and keys go to the model first (docs/
 // design-capture-roadmap.md, 3.6), and Esc takes a text, a stroke, then the
 // selection with its annotations off the screen in steps.
@@ -195,6 +228,23 @@ class CaptureSession : public QObject {
     // 识别屏幕文字 (#198): this capture only picks a region for its words; no
     // toolbar, no annotations, no size label.
     Q_PROPERTY(bool ocrOnly READ ocrOnly NOTIFY ocrOnlyChanged FINAL)
+    // One-shot quick picking (OCR, translate, or capture-and-pin #450): drag or
+    // click finishes at once with no toolbar.
+    Q_PROPERTY(bool quickPicking READ quickPicking NOTIFY quickModeChanged FINAL)
+    // The size panel is open (F, or a click on the size by the selection):
+    // no magnifier and no key hints meanwhile; a press on the picture closes it.
+    Q_PROPERTY(bool sizeEditing READ sizeEditing WRITE setSizeEditing NOTIFY sizeEditingChanged FINAL)
+    // The selection keeps the shape `ratio` (width : height) however it is
+    // drawn or resized; for this capture only.
+    Q_PROPERTY(bool ratioLocked READ ratioLocked NOTIFY ratioChanged FINAL)
+    Q_PROPERTY(QSize ratio READ ratio NOTIFY ratioChanged FINAL)
+    // The sizes and shapes to pick from, in order: {label, ratio, width, height}.
+    Q_PROPERTY(QVariantList sizePresets READ sizePresetList NOTIFY sizePresetsChanged FINAL)
+    Q_PROPERTY(bool sizePresetsFull READ sizePresetsFull NOTIFY sizePresetsChanged FINAL)
+    // 只检测窗口 (GitHub #360): the hover picks whole top-level windows (and the
+    // screen), not the controls in them. Tab switches it before a selection;
+    // kept between captures ([Capture] WindowsOnly).
+    Q_PROPERTY(bool windowsOnly READ windowsOnly NOTIFY windowsOnlyChanged FINAL)
 
 public:
     // Pin: left on the screen where it was (PinWindow); Ocr: its words read (CaptureOcr);
@@ -205,10 +255,22 @@ public:
     // (Q); Delay: this capture ends and the next begins after the countdown (Ctrl+Shift+D).
     // Save: into the chosen save folder, or Save As when none was chosen (#194);
     // SavePrevious: into the folder without a picker; SaveAs: always the picker.
-    enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs };
+    // OcrTranslate: pinned where it is, its words translated in place (GitHub #191).
+    // Formula: the formula in it read as LaTeX (Shift+F; CaptureFormula).
+    enum class Action { Copy, Save, Cancel, Pin, Ocr, OcrCopy, OcrSearch, OcrWeb, Long, Qr, Delay, CopyPin, Record, SavePrevious, SaveAs, OcrTranslate, Formula };
     Q_ENUM(Action)
+    // One-shot picking modes: a drag or click finishes immediately without the toolbar.
+    // Ocr: 识别屏幕文字 / 截图翻译 (#198, #356); Pin: 截图并直接贴图 (#450).
+    // Not a Q_ENUM: QML reads enum keys unscoped (CaptureSession.Pin), so its
+    // Ocr and Pin took over the toolbar's Action ones (1.1.33: 识别文字 saved,
+    // 贴图 cancelled). Every Q_ENUM key here must be unique (tst_capture).
+    enum class QuickMode { None, Ocr, Pin };
     static constexpr int kLongMinimum = 48;
     static constexpr int kSelectionHistoryLimit = 10;
+    // The "screen" of a selection over more than one monitor (GitHub #409):
+    // its rectangle is in the pixels of the whole desktop's picture
+    // (desktopRect(), 0,0 at its top left). Only with two monitors or more.
+    static constexpr int kDesktop = 1000;
 
     // The windows at the freeze: top-level ones from the top of the Z order
     // down, physical, virtual desktop; children(i) gives window i's controls.
@@ -264,8 +326,19 @@ public:
     void setHiddenButtons(const QStringList& ids);
     bool active() const { return m_active; }
     bool hasSelection() const { return m_selection.screen >= 0; }
-    int selectionScreen() const { return m_selection.screen; }
-    QRect selectionRect() const { return m_selection.rect; } // physical, that monitor's own
+    int selectionScreen() const { return m_selection.screen; } // a monitor's index, or kDesktop
+    QRect selectionRect() const { return m_selection.rect; } // physical, that monitor's own (or the desktop picture's)
+    // The monitors' bounding box (physical, virtual desktop) and its picture:
+    // each monitor's frozen picture in its place, black where none is. Made
+    // the first time a capture asks for it; null with one monitor.
+    QRect desktopRect() const { return m_desktop.rect(); }
+    QImage desktopPicture() const;
+    // `rect` on `screen` (a monitor's index or kDesktop), physical, virtual
+    // desktop; null for no such screen.
+    QRect virtualRect(int screen, const QRect& rect) const;
+    // The monitor where the size, the toolbar and the words of `rect` on
+    // `screen` go (CaptureScreen::home); -1 when it is on none.
+    int homeOf(int screen, const QRect& rect) const;
     // For the diagnostics: where the gesture is (hover, dragging, selected,
     // adjusting, annotating), and the time since the left button was last let
     // go of in this capture (-1: not yet).
@@ -286,17 +359,51 @@ public:
     void setCopyOnSelect(bool on) { m_copyOnSelect = on; } // a drag or a click on a window copies at once
     void setMagnifier(bool on) { m_magnifier = on; } // takes effect with the next publish()
     void setPinOnCopy(bool on) { m_pinOnCopy = on; }
-    // 识别屏幕文字 (#198), set before begin() and gone with end(): a drag let go
-    // of, or a click on a window or control, finishes as OcrCopy at once; Esc
-    // and the right button end the capture; the keys that would take,
-    // save, pin, annotate or bring back a picture do nothing.
-    void setOcrOnly(bool on);
-    bool ocrOnly() const { return m_ocrOnly; }
+    // One-shot picking (set before begin(), cleared on end()): a drag let go
+    // of, or a click on a window or control, finishes at once (Ocr -> OcrCopy,
+    // Pin -> Pin); Esc and the right button end the capture; the keys that
+    // would annotate, save or bring back a picture do nothing.
+    void setQuickMode(QuickMode mode);
+    QuickMode quickMode() const { return m_quickMode; }
+    bool quickPicking() const { return m_quickMode != QuickMode::None; }
+    void setOcrOnly(bool on) { setQuickMode(on ? QuickMode::Ocr : QuickMode::None); }
+    bool ocrOnly() const { return m_quickMode == QuickMode::Ocr; }
+    // 只检测窗口 (#360): the setting, or Tab (which also says so by the pointer's
+    // monitor). The hover is picked afresh at once, from the most specific of
+    // the new kind; a capture beginning or ending leaves it as it is.
+    void setWindowsOnly(bool on);
+    bool windowsOnly() const { return m_windowsOnly; }
+
+    // ---- the size panel (#308) ----
+    bool sizeEditing() const { return m_sizeEditing; }
+    void setSizeEditing(bool on);
+    bool ratioLocked() const { return !m_ratio.isEmpty(); }
+    QSize ratio() const { return m_ratio; }
+    // The selection made `width` x `height` (its top left stays where the
+    // monitor has room); with none, one of that size about the pointer. Held
+    // to the shape when locked: the side along `lead` (a Qt::Orientation, the
+    // number typed) is kept and the other follows.
+    Q_INVOKABLE void setSize(int width, int height, int lead = Qt::Horizontal);
+    // The shape `width` : `height` held from now on (the panel's lock; the
+    // numbers it shows); 0 either way lets go of it.
+    Q_INVOKABLE void lockRatio(int width, int height);
+    // One of sizePresets: a size is given to the selection (or makes one
+    // about the pointer), a shape is held and the selection made to fit it.
+    Q_INVOKABLE void applySizePreset(int index);
+    // The list itself: `width` x `height` at its end, or one taken out
+    // (sizePresetsEdited tells the settings).
+    Q_INVOKABLE void addSizePreset(int width, int height);
+    Q_INVOKABLE void removeSizePreset(int index);
+    void setSizePresets(std::vector<SizePreset> presets);
+    const std::vector<SizePreset>& sizePresets() const { return m_sizePresets; }
+    QVariantList sizePresetList() const;
+    bool sizePresetsFull() const { return m_sizePresets.size() >= kSizePresetLimit; }
 
     // What the mouse buttons do once a selection is there (issue #46), as
     // Settings keeps them: none | copy | save | pin | ocr | ocrcopy | ocrsearch |
-    // ocrweb | cancel, the right button also back. Only with no annotation tool on and no stroke or text
-    // under way; then the right button steps back like Esc, the rest do nothing.
+    // ocrweb | cancel, the right button also back. With an annotation tool on too (no stepping out of
+    // it first); only in the middle of drawing (a stroke, an open line of several points) the right
+    // button steps back like Esc and the rest do nothing.
     struct MouseActions {
         QString doubleLeft = QStringLiteral("copy");
         QString right = QStringLiteral("back");
@@ -308,7 +415,7 @@ public:
 
     AnnotationModel* annotation() { return &m_annot; }
     // The monitor the annotations are on (the selection's, even while it is
-    // put down with Esc), -1 when there are none.
+    // put down with Esc; kDesktop over several), -1 when there are none.
     int annotationScreen() const { return m_annot.active() ? m_annotScreen : -1; }
     bool hasAnnotations() const { return m_annot.active() && m_annot.hasItems(); }
     // What the tools remember (annot::StyleMemory): set before a capture,
@@ -321,8 +428,9 @@ public:
     void setToolHintSeen(bool seen);
 
     // The key hints. Rows, in order (the panel words them):
-    //   choosing: wheel, wasd, recall (some remembered), history (setHistoryAvailable),
-    //             ocr (ocrAvailable), quit
+    //   choosing: wheel, tab (windowsOnly), wasd, size, recall (some remembered),
+    //             history (setHistoryAvailable), ocr (ocrAvailable), quit
+    //             (识别屏幕文字: wheel, tab, wasd, quit)
     //   selected: copy, save, pin, arrows, ocr, long, recalled (R brought it back)
     //   tool:     shift (shapes, lines and strokes), width, undo, delete, toolOff, hide
     // and none while busy.
@@ -367,10 +475,12 @@ public:
     Q_INVOKABLE bool keyPressed(int key, int modifiers, bool autoRepeat = false);
     Q_INVOKABLE void keyReleased(int key); // a Shift alone, let go of: the colour's next format
     Q_INVOKABLE void act(int action); // the toolbar's buttons: an Action
+    // The 贴图 hotkey, the same key as 贴到屏幕 here (#469): as that key does.
+    void pinByHotkey();
 
 signals:
     // What to take: that monitor's pixels in `rect` (its own physical
-    // coordinates); nothing for Cancel.
+    // coordinates; for kDesktop the desktop picture's); nothing for Cancel.
     void finished(ws::capture::CaptureSession::Action action, int screen, const QRect& rect);
     void colorCopied(const QString& color);
     // , (or <): the capture before the one shown, 1; . (or >): the one after, -1.
@@ -387,6 +497,12 @@ signals:
     void keyHintsChanged();
     void keyHintsKept(bool on); // the panel's button: [Capture] KeyHints
     void ocrOnlyChanged();
+    void quickModeChanged();
+    void sizeEditingChanged();
+    void ratioChanged();
+    void sizePresetsChanged();
+    void sizePresetsEdited(); // by the user, in the panel: [Capture] SizePresets
+    void windowsOnlyChanged(bool on); // Tab, or the setting: [Capture] WindowsOnly
 
 private:
     // Annotating: a drawing, moving or reshaping gesture of the model's is
@@ -397,19 +513,43 @@ private:
         QRect rect;
     };
 
-    CaptureScreen* screenAt(int index) const;
+    CaptureScreen* screenAt(int index) const; // kDesktop: the desktop's (with two monitors or more)
     QPoint clampTo(int screen, QPoint p) const;
+    // ---- over several monitors (GitHub #409) ----
+    // Input on monitor `screen` reaches what is in `space` (that monitor, or the desktop).
+    bool inSpace(int screen, int space) const;
+    // `p` on monitor `screen` in the pixels of `space` (a monitor or kDesktop).
+    QPoint toSpace(int screen, QPoint p, int space) const;
+    bool onMonitor(QPoint global) const; // physical, virtual desktop
+    // A rectangle of the desktop's picture: on the monitor that holds it
+    // whole, else on the desktop.
+    Pick fromDesktop(const QRect& rect) const;
+    // `pick` on its own monitor when one holds it whole: a selection with no
+    // annotations, after it was sized or moved.
+    Pick settled(const Pick& pick) const;
+    // A selection drawn on monitor `screen` from `from` to `to` (its pixels,
+    // `to` beyond its edges too): on it while the pointer is, else over the
+    // desktop when the pointer is on another monitor.
+    Pick drawn(int screen, QPoint from, QPoint to) const;
+    QImage pictureOf(int screen) const; // a monitor's frozen picture, or the desktop's
     void updateHover(int screen, QPoint p);
     void updateCursor(int screen, QPoint p);
+    void refreshCursor();
     void publish(); // the state onto the screens
     void finish(Action action);
     void recallSelection(bool previous); // R: older; Shift+R: newer
-    void nudgeSelection(int dx, int dy, bool resize);
+    void nudgeSelection(int dx, int dy, bool shift); // Shift: resize a selection, ten pixels for the pointer
     void movePointer(int dx, int dy); // WASD: the mouse pointer, whatever the phase
+    // Tab or Shift+Tab: true when it is the picking's (no selection, no size
+    // panel); then, when resting, windowsOnly switched and the switch said.
+    bool switchPicking(bool plain);
+    void placeSize(QSize size); // setSize's, the shape already seen to
+    void setRatio(QSize ratio); // empty: none held
+    bool resting() const { return m_phase == Phase::Hover || m_phase == Phase::Selected; } // no button held
     void back(); // Esc, right click
-    enum class MouseAct { None, Copy, Save, Pin, Ocr, Cancel, Back, OcrCopy, OcrSearch, OcrWeb, CopyPin };
+    enum class MouseAct { None, Copy, Save, Pin, Ocr, Cancel, Back, OcrCopy, OcrSearch, OcrWeb, CopyPin, OcrTranslate };
     static MouseAct parseMouseAct(const QString& name, MouseAct fallback);
-    bool annotationBusy() const; // a tool on, a gesture or a text under way
+    bool buttonMayAct() const; // a mouse button's action from the settings may run now
     void mouseButton(Qt::MouseButton button, int screen, QPoint p); // right, middle, X1, X2
     void perform(MouseAct act);
     void syncAnnotation(); // the model follows the selection
@@ -421,7 +561,8 @@ private:
     void refreshKeyHints();
     void hintInput(); // a move, a key, the wheel, a tool: KeyHintPolicy::input
     qint64 hintNow() const { return m_hintClock.elapsed(); }
-    int cursorShapeAt(int screen, QPoint p) const;
+    // `tool`: whether the shape is the annotations' (their tool's, an object's), not the selection's.
+    int cursorShapeAt(int screen, QPoint p, bool* tool = nullptr) const;
     Pick hovered() const; // what a click would pick now: the hover, else the screen under the cursor
     int reach(int screen) const; // how near a handle a press takes it, physical
     int dragStart(int screen) const; // how far a press moves before it is a drag
@@ -435,7 +576,12 @@ private:
     bool m_copyOnSelect = false;
     bool m_magnifier = true; // off: no magnifier, so no colour picking either
     bool m_pinOnCopy = false;
-    bool m_ocrOnly = false;
+    QuickMode m_quickMode = QuickMode::None;
+    bool m_windowsOnly = false;
+    bool m_switchNotice = false; // the notice up is Tab's (switchPicking): a press that picks puts it away
+    bool m_sizeEditing = false;
+    QSize m_ratio; // the shape held; empty: none
+    std::vector<SizePreset> m_sizePresets;
     MouseAct m_actDoubleLeft = MouseAct::Copy;
     MouseAct m_actRight = MouseAct::Back;
     MouseAct m_actMiddle = MouseAct::None;
@@ -453,6 +599,11 @@ private:
     QPoint m_pressAt;
     Handle m_handle = Handle::None;
     QRect m_startRect;
+    int m_startScreen = -1; // m_startRect's (the selection's when the press began)
+    // The whole desktop (GitHub #409): its rectangle, set at begin(), and its
+    // picture, made when first asked for.
+    mutable CaptureScreen m_desktop {kDesktop};
+    bool m_hoverAll = false; // the wheel went past the whole screen: every monitor at once
     int m_cursorScreen = -1;
     QPoint m_cursorAt;
     bool m_cursorCovered = false; // over the toolbar, not the picture, since the last move

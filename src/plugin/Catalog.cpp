@@ -2,9 +2,11 @@
 
 #include "ChangeWatcher.h"
 #include "Install.h"
+#include "WebShortcut.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QStringTokenizer>
 
 #include <algorithm>
 
@@ -132,6 +134,23 @@ const Entry* Catalog::find(QStringView id) const
     return nullptr;
 }
 
+std::vector<Catalog::Translator> Catalog::translators() const
+{
+    constexpr QStringView official = u"winshun.translate";
+    std::vector<Translator> result;
+    for (const Entry& e : m_entries) {
+        if (!e.manifest)
+            continue;
+        QString command = e.manifest->translate;
+        if (command.isEmpty() && e.id == official && e.manifest->command(u"tr"))
+            command = u"tr"_s; // translate 2.2.x and before
+        if (!command.isEmpty())
+            result.push_back({e.id, command});
+    }
+    std::ranges::stable_partition(result, [&](const Translator& t) { return t.pluginId == official; });
+    return result;
+}
+
 void Catalog::setEnabled(const QSet<QString>& ids)
 {
     if (m_enabled == ids)
@@ -151,6 +170,23 @@ void Catalog::setEnabled(const QString& id, bool on)
         m_enabled.remove(id);
     rebuildIndex();
     emit changed();
+}
+
+void Catalog::setPluginSettings(const QString& id, const QJsonObject& settings)
+{
+    m_settings[id] = settings; // the menus read it as they are built
+}
+
+// A files trigger's `if`: on when the setting is, the manifest's default
+// under the user's value; no value anywhere reads as off.
+bool Catalog::settingOn(const Entry& e, const QString& key) const
+{
+    if (const QJsonValue v = m_settings.value(e.id).value(key); v.isBool())
+        return v.toBool();
+    for (const Setting& s : e.manifest->settings)
+        if (s.key == key)
+            return s.defaultValue.isBool() && s.defaultValue.toBool();
+    return false;
 }
 
 QStringList Catalog::setConfirmed(QHash<QString, QStringList> confirmed)
@@ -176,7 +212,20 @@ bool Catalog::enabled(QStringView id) const
     return m_enabled.contains(key) && !m_awaiting.contains(key);
 }
 
-void Catalog::setKeywordOverrides(QHash<QString, QString> overrides)
+TypedKeywords typedKeywords(QStringView typed)
+{
+    TypedKeywords result;
+    const QString spaced = typed.toString().simplified(); // a tab, an input method's wide space: spaces too
+    for (const QStringView word : QStringTokenizer {spaced, u' ', Qt::SkipEmptyParts}) {
+        if (!isValidWebKeyword(word))
+            return {{}, word.toString()};
+        if (!result.words.contains(word, Qt::CaseInsensitive))
+            result.words.push_back(word.toString());
+    }
+    return result;
+}
+
+void Catalog::setKeywordOverrides(QHash<QString, QStringList> overrides)
 {
     if (m_overrides == overrides)
         return;
@@ -224,7 +273,7 @@ void Catalog::rebuildIndex()
     m_awaiting.clear();
     if (m_holdToConfirmed) {
         for (const Entry& entry : m_entries) {
-            if (entry.source != Entry::Source::User || !entry.manifest || !m_enabled.contains(entry.id))
+            if (entry.source != Entry::Source::User || officialPluginId(entry.id) || !entry.manifest || !m_enabled.contains(entry.id))
                 continue;
             QStringList more = install::unconfirmed(*entry.manifest, m_confirmed.value(entry.id));
             if (!more.isEmpty())
@@ -264,8 +313,8 @@ void Catalog::rebuildIndex()
         for (const Command& command : entry.manifest->commands) {
             const QString key = entry.id + u'/' + command.id;
             if (const auto it = m_overrides.find(key); it != m_overrides.end()) {
-                if (!it->isEmpty())
-                    claims.push_back({&entry, &command, *it, true});
+                for (const QString& keyword : *it)
+                    claims.push_back({&entry, &command, keyword, true});
                 continue; // the user's choice replaces the defaults, even with nothing
             }
             for (const QString& keyword : command.keywords)
@@ -359,8 +408,9 @@ std::vector<Match> Catalog::match(const QString& typed) const
                 m.kind = Match::Kind::Keyword;
                 m.keyword = space < 0 ? text : text.left(space);
                 m.text = space < 0 ? QString() : text.mid(space + 1).trimmed();
+                m.alone = space < 0;
+                keywordMode = !m.alone; // alone, the list stays the search's
                 out.push_back(std::move(m));
-                keywordMode = true;
             }
         }
     }
@@ -420,23 +470,31 @@ std::vector<Match> Catalog::contentMatches(const QString& text) const
     return out;
 }
 
+const Command* Catalog::loneKeyword(const QString& typed, const Entry** entry) const
+{
+    const Entry* found = nullptr;
+    const Command* command = nullptr;
+    const QString word = typed.trimmed();
+    if (!word.isEmpty() && !word.contains(u' ') && !typed.endsWith(u' ')) {
+        if (const auto it = m_keywords.find(word.toLower()); it != m_keywords.end())
+            command = commandOf(*it, &found);
+    }
+    if (entry)
+        *entry = found;
+    return command;
+}
+
 std::optional<Match> Catalog::hint(const QString& typed) const
 {
-    const QString word = typed.trimmed();
-    if (word.isEmpty() || word.contains(u' ') || typed.endsWith(u' '))
-        return std::nullopt;
-    const auto it = m_keywords.find(word.toLower());
-    if (it == m_keywords.end())
-        return std::nullopt;
     const Entry* entry = nullptr;
-    const Command* command = commandOf(*it, &entry);
+    const Command* command = loneKeyword(typed, &entry);
     if (!command || command->mode != Command::Mode::List)
         return std::nullopt;
     Match m;
     m.entry = entry;
     m.command = command;
     m.kind = Match::Kind::Keyword;
-    m.keyword = word;
+    m.keyword = typed.trimmed();
     return m;
 }
 
@@ -499,6 +557,8 @@ std::vector<Catalog::FileCommand> Catalog::fileCommands(const QStringList& paths
         for (const Command& c : e.manifest->commands) {
             for (const Trigger& t : c.triggers) {
                 if (t.kind != Trigger::Kind::Files || paths.size() > t.maxFiles)
+                    continue;
+                if (!t.setting.isEmpty() && !settingOn(e, t.setting))
                     continue;
                 if ((t.fileKind == u"file" && anyFolder) || (t.fileKind == u"folder" && anyFile))
                     continue;

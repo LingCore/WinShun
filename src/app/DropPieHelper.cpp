@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "SystemCatalog.h"
 #include "SystemTheme.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "platform/KeyListener.h"
 #include "platform/Shell.h"
@@ -168,14 +169,18 @@ DropPieHelper::~DropPieHelper()
         if (::WaitForSingleObject(m_process.get(), 750) != WAIT_OBJECT_0) m_profile.setAutoRemove(false);
         relayLog();
     }
+    // A write still on its way would make the folder again once it is removed.
+    if (m_profile.autoRemove() && !ini::flush(m_profile.filePath(u"WinShun/WinShun.ini"_s), std::chrono::seconds(1)))
+        m_profile.setAutoRemove(false);
 }
 
 bool DropPieHelper::snapshot()
 {
     if (!m_profile.isValid() || !m_favorites) return false;
+    // Its chips' folders and places, and the files: 收藏 tells what is there already.
     FavoriteList folders;
     for (const Favorite& favorite : m_favorites->items())
-        if (favorite.kind == Favorite::Kind::Folder || favorite.kind == Favorite::Kind::Place)
+        if (favorite.isFileOrFolder() || favorite.kind == Favorite::Kind::Place)
             folders.push_back(favorite);
     DropPieText::setFolderCount(int(std::count_if(m_favorites->items().cbegin(), m_favorites->items().cend(),
         [](const Favorite& favorite) { return favorite.kind == Favorite::Kind::Folder; })));
@@ -189,20 +194,32 @@ void DropPieHelper::update(const Settings& settings)
         m_reported = true;
         return;
     }
-    {
-        // Where the helper's Settings::load() reads it (Settings::useProfile).
-        QSettings config(m_profile.filePath(u"WinShun/WinShun.ini"_s), QSettings::IniFormat);
-        config.setValue(u"Appearance/Theme"_s, settings.theme);
-        config.setValue(u"Appearance/Language"_s, settings.language);
-        config.setValue(u"Appearance/UiSize"_s, settings.uiSize);
-        config.setValue(u"Appearance/UiFont"_s, QGuiApplication::font().family());
-        config.setValue(u"Appearance/Corners"_s, settings.corners);
-        config.setValue(u"Appearance/UiStyle"_s, settings.uiStyle);
-        config.setValue(u"Launcher/Renderer"_s, Settings::resolveRenderer(settings.renderer));
-        config.sync();
-    }
-    snapshot(); // after it: the helper looks at both when its folder changes
-    start();
+    // Where the helper's Settings::load() reads it (Settings::useProfile).
+    // Written off the GUI thread (the helper's own QSettings may hold the
+    // file's lock: QSettings' sync waits up to 30 s for it); the helper is
+    // told once it is written.
+    const QList<std::pair<QString, QVariant>> values = {
+        {u"Appearance/Theme"_s, settings.theme},
+        {u"Appearance/Language"_s, settings.language},
+        {u"Appearance/UiSize"_s, settings.uiSize},
+        {u"Appearance/UiFont"_s, QGuiApplication::font().family()},
+        {u"Appearance/Corners"_s, settings.corners},
+        {u"Appearance/UiStyle"_s, settings.uiStyle},
+        {u"Launcher/Renderer"_s, Settings::resolveRenderer(settings.renderer)},
+    };
+    ini::write(m_profile.filePath(u"WinShun/WinShun.ini"_s),
+        [values](QSettings& config) {
+            for (const auto& [key, value] : values)
+                config.setValue(key, value);
+        },
+        [self = QPointer(this)](QSettings::Status) {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [self] {
+                if (!self)
+                    return;
+                self->snapshot(); // after it: the helper looks at both when its folder changes
+                self->start();
+            }, Qt::QueuedConnection);
+        });
 }
 
 void DropPieHelper::retry()
@@ -268,6 +285,16 @@ void DropPieHelper::relayLog()
 void DropPieHelper::poll()
 {
     relayLog();
+    // 收藏 let go on in the helper's pie (GitHub #505): its files and folders,
+    // the favorites made here (nothing else comes in that way).
+    const QString requestPath = m_profile.filePath(u"favorite-request.json"_s);
+    if (const QByteArray request = read(requestPath); !request.isEmpty()) {
+        QFile::remove(requestPath);
+        if (m_favorites) {
+            const Favorites::Applied applied = m_favorites->apply(readFavoriteRequest(request));
+            qInfo("Drop pie helper: 收藏 added %d, removed %d", applied.added, applied.removed);
+        }
+    }
     const QString noticePath = m_profile.filePath(u"notice.json"_s);
     const auto notice = QJsonDocument::fromJson(read(noticePath)).object();
     if (!notice.isEmpty()) {
@@ -403,6 +430,10 @@ int runDropPieHelper(const QStringList& arguments)
     };
     const auto notify = [notice](const QString& title, const QString& text) { notice(title, text, {}); };
     DropPie pie(&favorites, &places, &operations, notify);
+    // 收藏: to Win顺, which writes the favorites (and its snapshot here, then).
+    pie.setFavoriteSink([profile](const FavoriteRequest& request) {
+        save(profile + u"/favorite-request.json"_s, writeFavoriteRequest(request));
+    });
     QQmlComponent component(&engine, u"WinShun"_s, u"DropPieWindow"_s);
     std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(&pie)}}));
     auto* window = qobject_cast<QQuickWindow*>(object.get());
@@ -417,6 +448,7 @@ int runDropPieHelper(const QStringList& arguments)
     KeyListener::Callbacks callbacks;
     callbacks.dragMenu = [&pie](POINT pt, HWND capture, DWORD source) { pie.summoned(pt, capture, source); };
     callbacks.leftButtonUp = [&pie] { pie.buttonReleased(); };
+    callbacks.dragMenuPage = [&pie](bool back) { pie.pageKey(back); };
     callbacks.log = [](const std::string& text) { qWarning().noquote() << QString::fromStdString(text); };
     callbacks.dragKeyRefused = [&](unsigned, unsigned long error) {
         QMetaObject::invokeMethod(&engine, [&, error] {
@@ -428,6 +460,8 @@ int runDropPieHelper(const QStringList& arguments)
     };
     KeyListener listener(std::move(callbacks));
     if (!listener.isActive()) return NoListener;
+    // Tab and Shift+Tab: the listener's only while the pie shows several pages.
+    QObject::connect(&pie, &DropPie::pageKeysWanted, &engine, [&listener](bool on) { listener.holdDragPages(on); });
     if (qEnvironmentVariableIsSet("WINSHUN_LOG_INFO")) // a test, a user asked to: the relay has a line to show
         qInfo().noquote() << u"Drop pie helper: running, keyboard input %1"_s.arg(keyboardInput(listener.window()));
     // What the launcher reads to know it runs, with what. Written only when

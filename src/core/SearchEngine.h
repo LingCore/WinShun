@@ -1,9 +1,11 @@
 #pragma once
 
+#include "AppCatalog.h"
 #include "ContentIndex.h"
 #include "Favorites.h"
 #include "History.h"
 #include "SearchTypes.h"
+#include "SystemCatalog.h"
 #include "WebShortcut.h"
 #include "WorkerPool.h"
 
@@ -21,11 +23,9 @@
 
 namespace ws {
 
-class AppCatalog;
 class DocExtractor;
 class IndexService;
 class RecentOnDisk;
-class SystemCatalog;
 
 // Runs searches on worker threads (name searches apart from content scans and
 // drive walks). Only the newest request matters: a new submit() cancels
@@ -84,19 +84,43 @@ struct ContentScope {
     static constexpr qsizetype kListed = 50;
     std::vector<Place> places;
     QString words; // what it looks for, after the folders came out
+    QStringList files; // the files it is narrowed to, as typed (ContentQuery::files)
     friend bool operator==(const ContentScope&, const ContentScope&) = default;
 };
 
-// A removable drive (a USB stick, a memory card) with media in it that the
-// index leaves out (Settings: includeRemovableDrives), as a name search
-// found it (SearchEngine::removableDrives). The launcher offers to walk it
-// for the query (Request::walkFolder).
-struct RemovableDrive {
-    QString root; // "E:"
-    QString label; // its volume label; may be empty
-    friend bool operator==(const RemovableDrive&, const RemovableDrive&) = default;
+// What a name search passed over in the index (SearchEngine::nameLeftOut):
+// entries in hidden folders (everythingCompat) and files skipped by
+// excludedTypes or excludedFileNames. The launcher offers to show them once.
+struct NameLeftOut {
+    int hiddenFolders = 0;
+    int excludedFiles = 0;
+    friend bool operator==(const NameLeftOut&, const NameLeftOut&) = default;
 };
-using RemovableDrives = QList<RemovableDrive>;
+
+// How many names a search found of each kind asked about
+// (SearchEngine::Request::countTypes, SearchEngine::typeCounts): the numbers
+// on 文件's type chips. Counted without the kind chosen, so every chip says
+// what choosing it would list.
+struct NameTypeCounts {
+    qint64 all = 0; // files and folders
+    qint64 folders = 0;
+    QList<qint64> types; // as Request::countTypes
+    friend bool operator==(const NameTypeCounts&, const NameTypeCounts&) = default;
+};
+
+// A drive the index leaves out, as a name search found it
+// (SearchEngine::leftOutDrives): a removable one (a USB stick, a memory card,
+// an external hard disk) with media in it (Settings: includeRemovableDrives),
+// or one of the computer's own disks (unchecked in the settings, or not one
+// of the chosen folders' disks: GitHub #52). The launcher offers to walk it
+// for the query (Request::walkFolder).
+struct LeftOutDrive {
+    QString root; // "E:"
+    QString label; // its volume label; may be empty (always, for the computer's own disks)
+    bool removable = true;
+    friend bool operator==(const LeftOutDrive&, const LeftOutDrive&) = default;
+};
+using LeftOutDrives = QList<LeftOutDrive>;
 
 class SearchEngine : public QObject {
     Q_OBJECT
@@ -116,8 +140,22 @@ public:
         Given, // only the files named in contentOnly, as they are now
     };
 
+    // Which subset of matching names a name search returns: normally the shown
+    // ones, or one of the left-out sets (NameLeftOut) on demand.
+    enum class NameSet : std::uint8_t {
+        Shown,
+        HiddenFolders,
+        ExcludedFiles,
+    };
+
     struct Request {
         QString text;
+        // A command of the favorites' whose words are looked for as files
+        // (Favorite::searchFiles, GitHub #319): `text` is those words alone,
+        // this the command's path and the whole text typed (its keyword and
+        // the words), for its own row among the rows found.
+        QString commandPath;
+        QString commandText;
         Scope scope = Scope::All;
         // 文件 with a type chosen (图片…): only files with one of these
         // extensions (without the dot, any case), typed or not; with ext:
@@ -137,6 +175,22 @@ public:
         // its folders as contentFolders.
         EntryFilter filter;
         QStringList folders;
+        // The panel's quick filters that are on: each the text of a query
+        // ("!$RECYCLE.BIN\", "ext:pdf size:>1mb", never as regex mode reads
+        // it), and a file or folder must fit every one as well as `text`
+        // (ParsedQuery::conditions). Names, and the files a content search
+        // reads. One that cannot be read (a broken regex:) is left out.
+        QStringList conditions;
+        // 文件类型绑定的范围；与面板位置和输入的路径取交集，不改变其他搜索。
+        QStringList typeFolders;
+        // Something typed: its matches counted for each of these kinds too
+        // (typeCounts, after resultsReady), whatever kind `extensions` and
+        // `typeFolders` narrow the list to. Empty: not counted.
+        struct CountType {
+            QStringList extensions; // without the dot, any case
+            QStringList folders; // bound to these (full paths); empty: anywhere
+        };
+        QList<CountType> countTypes;
         // Typed in a folder's window (Explorer, Directory Opus: GitHub #110):
         // that folder, and `text` is what was typed after it. What it finds
         // in the folder comes first (its own files and folders from the
@@ -149,18 +203,29 @@ public:
         // With currentFolderOnly: not its subfolders either, only what lies
         // directly in it (GitHub #182). Set alone, it means both.
         bool currentFolderLevel = false;
+        // Typed in Win顺's own box beside a window that shows `currentFolder`
+        // (the dialog bar), not in that window: with the folder first and
+        // the rest after it, the words are read as with no folder (a
+        // favorite's keyword, the favorites found first, names that only
+        // sound alike). The folder alone (currentFolderOnly): no difference.
+        bool ownBox = false;
         // The panel's column order; Rank: rankBy.
         SortOrder order;
         // The panel: with nothing typed, every file and folder the filters
         // let through (in `order`), not the start list.
         bool browse = false;
         // Set: not a name search but a walk of this folder on the disk ("E:",
-        // a drive the index leaves out: RemovableDrive; or any folder it does
+        // a drive the index leaves out: LeftOutDrive; or any folder it does
         // not hold: "D:\work", GitHub #52), for the files and folders named as
         // `text` says (scope, extensions and rankBy as for names). The rows
         // come in batches (driveResults), with how far it is (driveProgress);
-        // a new request stops it, as any search.
+        // a new request stops it, as any search. `walkFolders` walks several
+        // roots in the given priority order (excluded folders on demand).
         QString walkFolder;
+        QStringList walkFolders;
+        // One-off reveal of entries left out in the index (NameLeftOut): runs
+        // on the names lane and reports via driveResults / driveProgress.
+        NameSet nameSet = NameSet::Shown;
         KindOrder kindOrder = KindOrder::FilesFirst; // 全部, 文件
         // Files and folders, and content matches (全部: its apps, places and
         // web shortcuts stay first, by match).
@@ -177,15 +242,19 @@ public:
         int limit = 100;
         QStringList history; // newest first
         History::Affinities historyAffinity; // entity and query weights, copied on the GUI thread
-        // The GUI's internal settings action, also available with app/place
-        // searching disabled. Empty for callers that cannot execute it.
-        QString settingsName;
+        // Win顺's own places (its settings, a plugin's; isOwnPlace), also
+        // with places not searched: only for a caller that carries them out.
+        bool ownPlaces = false;
         // Optional desktop integration. Called on the name worker, only for
         // a plain 全部 query; the caller owns no mutable UI state here.
         std::function<SearchResults()> openWindows;
         QStringList contentExtensions; // e.g. {"txt"}
         ContentSizeLimits contentSizeLimits; // by kind of file
         bool contentDocuments = true; // and Word, Excel, PowerPoint, PDF (documentExtensions())
+        // 内容 narrowed to kinds of file (GitHub #447: 图片, 文档): only files
+        // with one of these extensions (no dot, any case) are read, and only
+        // those are counted as passed over (ContentLeftOut). Empty: any.
+        QStringList contentTypes;
         int maxContentResults = 300;
         // Also inside system, program and tool folders (EntryFlag::LowPriority).
         bool contentInLowPriority = false;
@@ -216,6 +285,10 @@ public:
         // Listed first with nothing typed, the first few that match first
         // when typed, a favorite's keyword alone on top (after a web one).
         FavoriteList favorites;
+        FavoriteGroupList favoriteGroups;
+        // Empty-query filter: "" = all, kUngroupedFavoriteFilter = ungrouped,
+        // or a group id. Ignored as soon as any search text is typed.
+        QString favoriteGroupFilter;
         bool favoritesOnStart = true; // visibility before typing; still searched by name/keyword
         int recentItems = 5; // recently opened items before typing, bounded to 1..200
         // 全部, nothing typed: these places (as History has them,
@@ -228,8 +301,14 @@ public:
         // names and content only (a favorite app or place stays).
         bool apps = true;
         bool places = true;
-        // Every term of `text` is a regex (parseQuery's regexTerms; names only).
+        // Every term of `text` is a regex (parseQuery's regexTerms for names,
+        // contentPattern's regexMode for a content search).
         bool regex = false;
+        // Independent FZF subsequence matching policy (Settings::fuzzyMode).
+        // Off by default so CLI/MCP/tests stay strictly deterministic; Launcher
+        // and DialogBar pass the user's setting. Explicit fz:/fuzzy: terms still
+        // work regardless of this mode (except in regex mode).
+        FuzzyMode fuzzyMode = FuzzyMode::Off;
     };
 
     explicit SearchEngine(
@@ -242,6 +321,12 @@ public:
 signals:
     // Name search, or the (empty) start of a content search.
     void resultsReady(quint64 requestId, const ws::SearchResults& results, qint64 totalMatches, qint64 elapsedUs);
+    // Before resultsReady for a name search with a query: how many matches in
+    // the index were skipped only by hiddenFolders or excluded file rules.
+    void nameLeftOut(quint64 requestId, const ws::NameLeftOut& leftOut);
+    // After resultsReady for a name search with a query and
+    // Request::countTypes: its matches by kind.
+    void typeCounts(quint64 requestId, const ws::NameTypeCounts& counts);
     // Content search delivers matches incrementally.
     void contentResults(quint64 requestId, const ws::SearchResults& results);
     void contentProgress(quint64 requestId, int scanned, int total, bool finished);
@@ -253,10 +338,10 @@ signals:
     // A content scan, before it reads anything: where it looks.
     void contentScope(quint64 requestId, const ws::ContentScope& scope);
     // After a name search's resultsReady, when something was typed and the
-    // list is all there is (fewer than Request::limit): the removable drives
-    // the index leaves out (none: an empty list). The launcher offers to
-    // walk one (Request::walkFolder).
-    void removableDrives(quint64 requestId, const ws::RemovableDrives& drives);
+    // list is all there is (fewer than Request::limit): the drives the index
+    // leaves out (none: an empty list). The launcher offers to walk one
+    // (Request::walkFolder).
+    void leftOutDrives(quint64 requestId, const ws::LeftOutDrives& drives);
     // A walk (Request::walkFolder): its rows as they are found, best of each
     // batch first, and how many files and folders it has looked at.
     void driveResults(quint64 requestId, const ws::SearchResults& results);
@@ -278,7 +363,9 @@ private:
     enum class Lane : std::uint8_t { Names, Scans };
     static Lane laneOf(const Request& request) noexcept
     {
-        return request.scope == Scope::Content || !request.walkFolder.isEmpty() ? Lane::Scans : Lane::Names;
+        return request.scope == Scope::Content || !request.walkFolder.isEmpty() || !request.walkFolders.isEmpty()
+            ? Lane::Scans
+            : Lane::Names;
     }
 
     void workerLoop(std::stop_token stop, Lane lane);
@@ -287,7 +374,7 @@ private:
     void runNameSearch(const Job& job);
     void runContentSearch(const Job& job);
     void runDriveWalk(const Job& job);
-    RemovableDrives unindexedRemovableDrives(); // the drives thread: as of a moment ago (m_removable)
+    LeftOutDrives unindexedDrives(); // the drives thread: as of a moment ago (m_leftOutDrives)
     bool isStale(quint64 id) const noexcept { return m_latest.load(std::memory_order_relaxed) != id; }
 
     IndexService* m_index;
@@ -300,12 +387,22 @@ private:
     // search notwithstanding, as a hard disk spinning up or an antivirus
     // holding the file would.
     const std::chrono::milliseconds m_slowReads;
-    // The removable drives as last looked at (unindexedRemovableDrives), and
-    // when: asked of Windows every few seconds at most (the volume label is
-    // read from the drive), the drives thread only.
-    RemovableDrives m_removable;
-    std::chrono::steady_clock::time_point m_removableAt {};
-    WorkerPool m_pool {WorkerPool::defaultThreadCount()}; // both lanes: one parallelFor at a time
+    // The drives left out as last looked at (unindexedDrives), and when:
+    // asked of Windows every few seconds at most (a removable drive's label
+    // is read from it), the drives thread only.
+    LeftOutDrives m_leftOutDrives;
+    std::chrono::steady_clock::time_point m_leftOutDrivesAt {};
+    WorkerPool m_pool {WorkerPool::defaultThreadCount()}; // the names lane's
+    // The scans lane's own, made at its first scan (most engines never scan):
+    // a scan's walk over the whole index must not keep a name search typed
+    // meanwhile from its parallel loops (one parallelFor at a time per pool).
+    std::unique_ptr<WorkerPool> m_scanPool;
+    WorkerPool& scanPool();
+    // In every engine of the process (the launcher's, MCP's, the file
+    // dialog's): how many name searches and content scans are running, for
+    // a slow search's log line.
+    static std::atomic<int> s_namesRunning;
+    static std::atomic<int> s_scansRunning;
     std::mutex m_mutex;
     std::condition_variable_any m_cv; // both lanes and the drives thread
     std::array<std::optional<Job>, 2> m_pending; // by Lane
@@ -315,9 +412,10 @@ private:
     std::optional<quint64> m_drivesFor;
     quint64 m_counter = 0;
     std::atomic<quint64> m_latest {0};
-    // The newest name search (0: cancelled since). Its drives are told even
-    // after the content scan that follows it in 全部, as the launcher keeps
-    // them for the names' request.
+    // The newest search whose unindexed drives may be reported (0: cancelled
+    // since): a Shown name search, or an explicit Content-tab scan (never the
+    // automatic contentIndexedOnly follow-up in 全部, so 全部 keeps its name
+    // search's drives).
     std::atomic<quint64> m_latestNames {0};
     // For the log, how long a content scan left behind took to stop: the one
     // running (0: none; under m_mutex), and when the request came that left
@@ -330,8 +428,18 @@ private:
     std::jthread m_nameWorker;
 };
 
+// An installed app as a row of results: shown by its name, or (found by
+// one of its other names) by otherNames[otherName].
+SearchResult appResult(const AppInfo& app, bool recent = false, int otherName = -1);
+
+// A saved favorite as a result, without probing its file or folder.
+SearchResult favoriteResult(const Favorite& favorite, const AppList* apps, const PlaceList* places,
+    QStringView typed = {}, const FavoriteGroupList* groups = nullptr);
+
 } // namespace ws
 
 Q_DECLARE_METATYPE(ws::ContentLeftOut)
 Q_DECLARE_METATYPE(ws::ContentScope)
-Q_DECLARE_METATYPE(ws::RemovableDrive)
+Q_DECLARE_METATYPE(ws::NameLeftOut)
+Q_DECLARE_METATYPE(ws::NameTypeCounts)
+Q_DECLARE_METATYPE(ws::LeftOutDrive)

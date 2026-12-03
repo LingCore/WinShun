@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TaskbarRoom.h"
+
 #include <windows.h>
 
 #include <cstdint>
@@ -44,17 +46,17 @@ namespace ws::taskbar {
 // the screen's compositor draws (DwmFlush), with the curves of Windows 11's
 // own motion; not when the system's animation effects are off.
 //
-// On Windows 10's taskbar, as StartAllBack and ExplorerPatcher bring it back
-// on Windows 11 (classicTaskList), the same way: the task buttons measured,
-// the rest of the taskbar windows in the way (classicChanged).
+// On Windows 10 (and when StartAllBack / ExplorerPatcher bring Windows 10's
+// taskbar back on Windows 11, classicTaskList), the same way: the task buttons
+// in MSTaskListWClass are measured, the rest of the taskbar windows and rebar
+// bands in the way (classicChanged).
 //
 // Its window lives on a thread of its own: a child of another program's
 // window shares that program's input queue, and a hung Explorer must not
 // take the launcher with it. Measuring is on a third thread: UI Automation
 // asks the windows on the taskbar, this one among them; a fourth paces the
-// box's animations to the compositor's frames. Windows 11 only (Windows 10
-// itself has the pinned button; its taskbar is measured as above, but
-// untried there).
+// box's animations to the compositor's frames. Supported on Windows 10 (1809+)
+// and Windows 11.
 class SearchBox {
 public:
     // A left button press on the box (on its icon: a click, on release).
@@ -79,7 +81,7 @@ public:
         std::function<void(int anchor, int at)> dragged; // the button held down, moved: select from anchor
         std::function<void(Hidden why)> shownChanged; // on the taskbar (None), or why not
         std::function<void()> caretMoved; // caret() is somewhere else
-        std::function<void(bool wide)> wideChanged; // see wide()
+        std::function<void(std::optional<Form> form)> formChanged; // actual rendered form (none while hidden)
         std::function<void(bool classic)> classicChanged; // measured a classic taskbar (classicTaskList), or no longer
     };
     // What the launcher's field has while it is open over the box.
@@ -94,7 +96,8 @@ public:
     // The widest form the user lets it take, as Windows' own search has it
     // (Settings › Personalisation › Taskbar › Search): the box, its icon and
     // label, its icon alone. Narrower ones still where that one does not fit.
-    enum class Style { Box, Label, Icon };
+    using Style = taskbar::Form;
+    using Side = taskbar::Side; // which end of the taskbar it goes to (TaskbarRoom.h)
     struct Look {
         std::wstring name; // for screen readers and the tooltip: "Win顺 搜索"
         std::wstring placeholder;
@@ -118,6 +121,7 @@ public:
         bool monoIcon = false; // Win顺's icon in the taskbar's text colour (monologo), not its own colours
         bool roundedCorners = true;
         Style style = Style::Box;
+        Side side = Side::Auto;
     };
 
     // The callbacks run on the box's own thread.
@@ -132,11 +136,12 @@ public:
     void setText(Text text);
     void reattach(); // Explorer started again (TaskbarCreated)
     std::optional<RECT> rect() const; // where it is, on the screen, physical pixels; none while not shown
+    std::optional<Form> form() const; // actual form on the taskbar; none while not shown
     bool wide() const; // ... as the whole box, which shows what is typed (else its label or icon alone)
     std::optional<RECT> caret() const; // ... the caret while active
     bool underPointer() const; // the mouse pointer is on it
 
-    static bool supported(); // Windows 11
+    static bool supported(); // Windows 10 (1809+) and Windows 11
 
 private:
     struct Impl;

@@ -21,12 +21,16 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonDocument>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegion>
 #include <QSGRendererInterface>
 #include <QSignalSpy>
 #include <QTest>
+#include <QUrl>
 #include <QtMath>
 
 #include <algorithm>
@@ -530,6 +534,7 @@ private slots:
             case Kind::Rect:
             case Kind::Ellipse:
             case Kind::Redact:
+            case Kind::Spotlight:
                 QCOMPARE(item->points, boxPoints(pixelBox(a, b)));
                 QCOMPARE(itemBox(*item), QRect(QPoint(50, 60), QPoint(120, 100)));
                 QVERIFY(selection.value(u"box"_s).toBool());
@@ -712,6 +717,61 @@ private slots:
         click(m, QPoint(100, 100));
         QCOMPARE(m.itemCount(), 1);
         QCOMPARE(m.document().items[0].points, (QList<QPointF> {QPointF(100.5, 100.5)}));
+    }
+
+    // GitHub #461: a click with the pen or the freehand marker is a dot of its width.
+    void penClickIsADot()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        m.setTool(toolIndex(Kind::Pen));
+        click(m, QPoint(100, 100));
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(m.document().items[0].kind, Kind::Pen);
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {QPointF(100.5, 100.5)}));
+        // It is there to be seen: as wide as the pen, round its point.
+        const QRectF dot = annot::bounds(m.document(), m.document().items[0]);
+        QVERIFY(dot.contains(QPointF(100.5, 100.5)));
+        QVERIFY(dot.width() >= m.document().items[0].style.width);
+        QVERIFY(m.canUndo());
+        m.undo();
+        QCOMPARE(m.itemCount(), 0);
+        // A hand that shook under the drag start: still one point, where it was pressed.
+        drag(m, QPoint(200, 150), QPoint(201, 150));
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(m.document().items[0].points, (QList<QPointF> {QPointF(200.5, 150.5)}));
+        // The freehand marker too; its line and rectangle are shapes, a click makes none.
+        m.setTool(toolIndex(Kind::Marker));
+        click(m, QPoint(300, 100));
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[1].kind, Kind::Marker);
+        QCOMPARE(m.document().items[1].points.size(), 1);
+    }
+
+    // GitHub #461: the pointer shows the tip of the pen, the marker and the brush redaction.
+    void brushTipFollowsTheTool()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        const QPoint at(100, 100);
+        for (const Kind kind : {Kind::Rect, Kind::Ellipse, Kind::Arrow, Kind::Line, Kind::Number, Kind::Redact})  {
+            m.setTool(toolIndex(kind));
+            QCOMPARE(m.brushTipAt(at).width, 0); // a cross, a box redaction: no round tip
+        }
+        m.setTool(toolIndex(Kind::Pen));
+        const AnnotationModel::BrushTip pen = m.brushTipAt(at);
+        QCOMPARE(pen.width, m.styles().tool(Kind::Pen).width);
+        QCOMPARE(qAlpha(pen.color), 255);
+        QCOMPARE(pen.color & 0xFFFFFF, m.styles().tool(Kind::Pen).color & 0xFFFFFF);
+        m.setTool(toolIndex(Kind::Marker));
+        const AnnotationModel::BrushTip marker = m.brushTipAt(at);
+        QCOMPARE(marker.width, m.styles().tool(Kind::Marker).width);
+        QVERIFY(qAlpha(marker.color) < 255); // see-through, as its ink
+        // Over what was just drawn (selected: a press moves it) there is no tip.
+        m.setTool(toolIndex(Kind::Pen));
+        stroke(m, {QPoint(200, 200), QPoint(240, 200), QPoint(280, 200)});
+        QCOMPARE(m.brushTipAt(QPoint(240, 200)).width, 0);
+        QCOMPARE(m.brushTipAt(at).width, pen.width);
     }
 
     void undoRedoTenSteps()
@@ -926,6 +986,272 @@ private slots:
         QVERIFY(!m.canUndo());
     }
 
+    void prescannedLinesAvailableOnlyWhenUnannotatedAndMatchingRect()
+    {
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        m.begin(noiseImage(QSize(400, 300), 3), 1.0, StyleMemory());
+        const QRect selection(30, 40, 200, 160);
+        m.setSelection(selection);
+        QVERIFY(!m.prescannedLines(selection).has_value()); // not ready yet
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        const auto ready = m.prescannedLines(selection);
+        QVERIFY(ready.has_value());
+        QCOMPARE(ready->size(), phoneLines().size());
+        QVERIFY(!m.prescannedLines(selection.adjusted(0, 0, -1, 0)).has_value()); // different rect
+        // Once annotated or redacted, pre-redaction lines must NOT be handed off to a pin!
+        m.smartRedact();
+        QVERIFY(m.itemCount() > 0);
+        QVERIFY(!m.prescannedLines(selection).has_value());
+        m.undo();
+        QVERIFY(m.prescannedLines(selection).has_value());
+    }
+
+    // ---- the redaction tool on a line of read text (GitHub #129) ----
+
+    void textLineClickHidesAndShowsAgain()
+    {
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        m.begin(noiseImage(QSize(400, 300), 3), 1.0, StyleMemory());
+        const QRect selection(30, 40, 200, 160);
+        m.setSelection(selection);
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        QSignalSpy targets(&m, &AnnotationModel::textTargetChanged);
+        const QPoint onFirst = selection.topLeft() + QPoint(60, 30); // the first line: 10..120 x 20..40
+        const QPoint onSecond = selection.topLeft() + QPoint(60, 70);
+        const QPoint offText = selection.topLeft() + QPoint(170, 30);
+        // Without the tool the pointer marks nothing.
+        m.pointerAt(onFirst);
+        QVERIFY(m.textTarget().isEmpty());
+        m.setTool(toolIndex(Kind::Redact));
+        QCOMPARE(reader.scans, 1); // read already: not again
+        // Over a line: its box, a margin about the letters, inside the selection.
+        const QRectF target = m.textTarget();
+        QVERIFY(!target.isEmpty());
+        QCOMPARE(targets.count(), 1);
+        QVERIFY(!m.textTargetHidden());
+        QVERIFY(target.contains(QRectF(selection.topLeft() + QPoint(10, 20), QSize(110, 20))));
+        QVERIFY(QRectF(selection).contains(target));
+        QVERIFY(target.height() <= 20 + 2 * 3);
+        m.pointerAt(offText);
+        QVERIFY(m.textTarget().isEmpty());
+        m.pointerAt(QPoint(-1, -1));
+        QVERIFY(m.textTarget().isEmpty());
+        // A click on the line hides it: one box redaction over it, one undo step, nothing selected.
+        m.pointerAt(onFirst);
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        const Item made = m.document().items[0];
+        QCOMPARE(made.kind, Kind::Redact);
+        QCOMPARE(made.style.shape, RedactShape::Box);
+        QCOMPARE(QRectF(itemBox(made)), target);
+        QVERIFY(made.style.cell >= int(0.3 * itemBox(made).height()));
+        QCOMPARE(m.selectedCount(), 0);
+        QVERIFY(m.textTargetHidden());
+        QCOMPARE(m.smartFound(), 2); // 智能打码 offers the other two only
+        // The next click shows it again; undo brings each step back.
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 0);
+        QVERIFY(!m.textTargetHidden());
+        m.undo();
+        QCOMPARE(m.itemCount(), 1);
+        m.undo();
+        QCOMPARE(m.itemCount(), 0);
+        QVERIFY(!m.canUndo());
+        // Two lines, two redactions; a click off the text makes nothing.
+        click(m, onFirst);
+        click(m, onSecond);
+        click(m, offText);
+        QCOMPARE(m.itemCount(), 2);
+        // A drag is the tool's own box as ever, also when it starts on a line.
+        drag(m, onFirst, onFirst + QPoint(90, 60));
+        QCOMPARE(m.itemCount(), 3);
+        QVERIFY(itemBox(m.document().items[2]).height() > 40);
+        // A box moved off its line is an object like any other: a click on the line hides the line anew.
+        m.undo();
+        QCOMPARE(m.itemCount(), 2);
+        // With another tool a click on the text is that tool's.
+        m.setTool(toolIndex(Kind::Rect));
+        m.pointerAt(onFirst);
+        QVERIFY(m.textTarget().isEmpty());
+        click(m, selection.topLeft() + QPoint(60, 110));
+        QCOMPARE(m.itemCount(), 2);
+    }
+
+    // The scan off in the settings: choosing the tool reads the text, and once more when the selection moves.
+    void textLineReadsWhenTheToolIsChosen()
+    {
+        FakeReader reader;
+        reader.prescan = false;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        m.begin(noiseImage(QSize(400, 300), 3), 1.0, StyleMemory());
+        const QRect selection(30, 40, 200, 160);
+        m.setSelection(selection);
+        QTest::qWait(450);
+        QCOMPARE(reader.scans, 0);
+        QSignalSpy notices(&m, &AnnotationModel::notice);
+        m.setTool(toolIndex(Kind::Redact));
+        QCOMPARE(reader.scans, 1);
+        QVERIFY(!m.smartBusy()); // not the button's scan: nothing is hidden when it is done
+        // Not read yet: a click is a click of the tool, nothing made.
+        const QPoint onFirst = selection.topLeft() + QPoint(60, 30);
+        m.pointerAt(onFirst);
+        QVERIFY(m.textTarget().isEmpty());
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 0);
+        reader.answer(phoneLines());
+        QCOMPARE(m.itemCount(), 0);
+        QCOMPARE(notices.count(), 1); // "a click on text hides it", said once
+        QVERIFY(!m.textTarget().isEmpty());
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        // The selection moves with the tool on: read again, the old lines are of nothing.
+        m.setSelection(selection.adjusted(0, 0, 40, 0));
+        QVERIFY(m.textTarget().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 2, 1500);
+        reader.answer(phoneLines());
+        QCOMPARE(notices.count(), 1);
+        QVERIFY(!m.textTarget().isEmpty());
+        // No text in it: no word about clicking text.
+        m.setTool(-1);
+        m.setSelection(selection);
+        QTest::qWait(450);
+        QCOMPARE(reader.scans, 2);
+    }
+
+    // GitHub #521: a click on a line of dark words on a light page hides
+    // them in every kind, and another kind on a hidden line keeps it hidden.
+    void textLineClickHidesTheWordsInEveryKind_data()
+    {
+        QTest::addColumn<QString>("mode");
+        for (const char* mode : {"mosaic", "blur", "solid", "smooth"})
+            QTest::newRow(mode) << QString::fromLatin1(mode);
+    }
+
+    void textLineClickHidesTheWordsInEveryKind()
+    {
+        QFETCH(QString, mode);
+        const QRect selection(30, 40, 200, 160);
+        QImage base(400, 300, QImage::Format_RGB32);
+        base.fill(qRgb(250, 250, 250));
+        // Dark strokes inside each line's ink (phoneLines: x 10-120, y 20-40 + 40 i).
+        for (int i = 0; i < 3; ++i) {
+            for (int x = 14; x < 116; x += 5) {
+                for (int y = 24 + 40 * i; y < 36 + 40 * i; ++y)
+                    base.setPixel(selection.left() + x, selection.top() + y, qRgb(20, 20, 20));
+            }
+        }
+        // The words' own pixels still as they were (`at`: where the box is in `image`).
+        const auto wordsLeft = [&base](const QImage& image, const QRect& box, QPoint at) {
+            int left = 0;
+            for (int y = box.top(); y <= box.bottom(); ++y) {
+                for (int x = box.left(); x <= box.right(); ++x) {
+                    const QRgb word = base.pixel(x, y);
+                    left += qGray(word) < 128 && image.pixel(QPoint(x, y) - box.topLeft() + at) == word;
+                }
+            }
+            return left;
+        };
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        m.begin(base, 1.0, StyleMemory());
+        m.setSelection(selection);
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        m.setTool(toolIndex(Kind::Redact));
+        m.setPanel(QVariantMap {{u"mode"_s, mode}});
+        const QPoint onFirst = selection.topLeft() + QPoint(60, 30);
+        m.pointerAt(onFirst);
+        const QRect line = m.textTarget().toRect();
+        QVERIFY(!line.isEmpty());
+        QVERIFY(wordsLeft(base, line, line.topLeft()) > 100);
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(annot::redactModeName(m.document().items[0].style.redact), mode);
+        const QPoint inCrop = line.topLeft() - selection.topLeft();
+        QCOMPARE(wordsLeft(m.composed(), line, inCrop), 0);
+        // Another kind on the hidden line: changed, still hidden.
+        const QString other = mode == u"mosaic" ? u"blur"_s : u"mosaic"_s;
+        m.setPanel(QVariantMap {{u"mode"_s, other}});
+        m.pointerAt(onFirst);
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(annot::redactModeName(m.document().items[0].style.redact), other);
+        QCOMPARE(wordsLeft(m.composed(), line, inCrop), 0);
+    }
+
+    // GitHub #499: a click that slipped a few pixels still hides the line (it
+    // made a speck of a box, selected, that then took the next clicks), and
+    // a click on a hidden line with another style chosen changes its style.
+    void textLineClickThatSlippedAndAnotherStyle()
+    {
+        FakeReader reader;
+        AnnotationModel m;
+        m.setSmartHooks(reader.hooks());
+        const QImage base = noiseImage(QSize(400, 300), 3);
+        m.begin(base, 1.0, StyleMemory());
+        const QRect selection(30, 40, 200, 160);
+        m.setSelection(selection);
+        QTRY_COMPARE_WITH_TIMEOUT(reader.scans, 1, 1500);
+        reader.answer(phoneLines());
+        m.setTool(toolIndex(Kind::Redact));
+        const QPoint onFirst = selection.topLeft() + QPoint(60, 30);
+        const QPoint onSecond = selection.topLeft() + QPoint(60, 70);
+        m.pointerAt(onFirst);
+        const QRect firstBox = m.textTarget().toRect();
+        QVERIFY(!firstBox.isEmpty());
+        const auto slip = [&m](QPoint at, QPoint by) {
+            press(m, at);
+            m.move(at + by, {});
+            m.release(at + by);
+        };
+        slip(onFirst, QPoint(3, 2));
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(itemBox(m.document().items[0]), firstBox);
+        QCOMPARE(m.selectedCount(), 0);
+        QCOMPARE(m.document().items[0].style.redact, RedactMode::Mosaic);
+        // Another style: the next line gets it, the first one stays hidden as it was.
+        m.setPanel(QVariantMap {{u"mode"_s, u"blur"_s}});
+        QCOMPARE(m.document().items[0].style.redact, RedactMode::Mosaic);
+        slip(onSecond, QPoint(-2, 3));
+        QCOMPARE(m.itemCount(), 2);
+        const auto styleOn = [&m](const QRect& box) -> std::optional<RedactMode> {
+            for (const Item& item : m.document().items) {
+                if (itemBox(item) == box)
+                    return item.style.redact;
+            }
+            return std::nullopt;
+        };
+        QCOMPARE(styleOn(firstBox), std::optional(RedactMode::Mosaic));
+        const QImage both = m.composed();
+        QVERIFY(both.pixel(onFirst) != base.pixel(onFirst) || both.pixel(onFirst + QPoint(7, 3)) != base.pixel(onFirst + QPoint(7, 3)));
+        // A click on the first, hidden with the old style: it takes the new one; the next click shows it again.
+        m.pointerAt(onFirst);
+        QVERIFY(!m.textTargetHidden());
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(styleOn(firstBox), std::optional(RedactMode::Blur));
+        QVERIFY(m.textTargetHidden());
+        click(m, onFirst);
+        QCOMPARE(m.itemCount(), 1);
+        m.undo();
+        QCOMPARE(styleOn(firstBox), std::optional(RedactMode::Blur));
+        m.undo();
+        QCOMPARE(styleOn(firstBox), std::optional(RedactMode::Mosaic));
+        // Farther than a slip is the tool's own box, small as it is.
+        const int before = m.itemCount();
+        slip(onFirst, QPoint(9, 0));
+        QCOMPARE(m.itemCount(), before + 1);
+        QVERIFY(itemBox(m.document().items.last()) != firstBox || m.selectedCount() == 1);
+    }
+
     // The tool's remembered style is used (not a brush), and the editing window scans the crop.
     void smartRedactUsesTheToolsStyleAndTheEditorsCrop()
     {
@@ -965,30 +1291,42 @@ private slots:
         AnnotationModel& m = rig.model;
         QSignalSpy toolChanged(&m, &AnnotationModel::toolChanged);
         const QList<ToolInfo>& list = tools();
+        int expectedChanges = 0;
         for (qsizetype i = 0; i < list.size(); ++i) {
             const int letter = list[i].letter.unicode();
-            const int digit = Qt::Key_0 + list[i].digit;
             QVERIFY(m.key(letter, Qt::NoModifier));
             QCOMPARE(m.tool(), int(i));
             QVERIFY(m.key(letter, Qt::NoModifier)); // the key that opened it closes it
             QCOMPARE(m.tool(), -1);
-            QVERIFY(m.key(digit, Qt::NoModifier));
-            QCOMPARE(m.tool(), int(i));
-            if (list[i].kind == Kind::Redact) {
-                // Shift+B is 智能打码, not the tool: the tool stays on.
+            expectedChanges += 2;
+            if (list[i].digit >= 1 && list[i].digit <= 9) {
+                const int digit = Qt::Key_0 + list[i].digit;
+                QVERIFY(m.key(digit, Qt::NoModifier));
+                QCOMPARE(m.tool(), int(i));
+                if (list[i].kind == Kind::Redact) {
+                    // Shift+B is 智能打码, not the tool: the tool stays on.
+                    QVERIFY(m.key(letter, Qt::ShiftModifier));
+                    QCOMPARE(m.tool(), int(i));
+                    QVERIFY(m.key(letter, Qt::NoModifier));
+                } else {
+                    QVERIFY(m.key(letter, Qt::ShiftModifier)); // its letter closes what its digit opened
+                }
+                QCOMPARE(m.tool(), -1);
+                QVERIFY(!m.key(digit, Qt::ControlModifier)); // Ctrl + digit is PixPin's
+                expectedChanges += 2;
+            } else {
                 QVERIFY(m.key(letter, Qt::ShiftModifier));
                 QCOMPARE(m.tool(), int(i));
                 QVERIFY(m.key(letter, Qt::NoModifier));
-            } else {
-                QVERIFY(m.key(letter, Qt::ShiftModifier)); // its letter closes what its digit opened
+                QCOMPARE(m.tool(), -1);
+                expectedChanges += 2;
+                QVERIFY(!m.key(Qt::Key_0, Qt::NoModifier));
             }
-            QCOMPARE(m.tool(), -1);
             QVERIFY(!m.key(letter, Qt::ControlModifier));
-            QVERIFY(!m.key(digit, Qt::ControlModifier)); // Ctrl + digit is PixPin's
             QVERIFY(!m.key(letter, Qt::AltModifier));
             QCOMPARE(m.tool(), -1);
         }
-        QCOMPARE(toolChanged.count(), int(list.size()) * 4);
+        QCOMPARE(toolChanged.count(), expectedChanges);
         // Another tool's key switches to it.
         QVERIFY(m.key(Qt::Key_R, {}));
         QVERIFY(m.key(Qt::Key_E, {}));
@@ -1027,7 +1365,12 @@ private slots:
         m.redo();
         QCOMPARE(m.itemCount(), 1);
         QCOMPARE(m.document().items[0].text, u"第一步 登录"_s);
-        QVERIFY(!m.escape()); // the second Esc is the session's: nothing left to end here
+        // The second Esc closes the active tool (and clears selection) so the
+        // user can immediately click another annotation to edit it (#415).
+        QVERIFY(m.escape());
+        QCOMPARE(m.tool(), -1);
+        QCOMPARE(m.selectedCount(), 0);
+        QVERIFY(!m.escape()); // nothing active now: Esc goes to the host
         // The words are in the project: a round trip keeps them.
         const annot::Project project = m.project();
         QCOMPARE(project.doc.items[0].text, u"第一步 登录"_s);
@@ -1424,7 +1767,31 @@ private slots:
         m.undo();
         QCOMPARE(m.itemCount(), 0);
         QVERIFY(!m.canUndo());
-        QVERIFY(!m.escape()); // nothing under way: the session's Esc
+        QVERIFY(m.escape()); // turns off the active Number tool (#415)
+        QCOMPARE(m.tool(), -1);
+        QVERIFY(!m.escape()); // nothing active: the host's Esc
+
+        // Secondary-editing workflow (#415): draw a rect, switch to text,
+        // type, Esc commits text, Esc exits text tool, click rect to re-select,
+        // Esc deselects rect, Esc hands off to host.
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(40, 40), QPoint(120, 100));
+        const quint32 rectId = m.document().items.last().id;
+        m.setTool(toolIndex(Kind::Text));
+        click(m, QPoint(160, 60));
+        m.setEditingText(u"说明"_s);
+        QVERIFY(m.editingText());
+        QVERIFY(m.escape()); // commits text
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.tool(), toolIndex(Kind::Text));
+        QVERIFY(m.escape()); // exits text tool into pointer/select mode
+        QCOMPARE(m.tool(), -1);
+        QCOMPARE(m.selectedCount(), 0);
+        click(m, pointOn(m, rectId)); // immediately re-selects the earlier rect
+        QCOMPARE(selectedId(m), rectId);
+        QVERIFY(m.escape()); // deselects the rect
+        QCOMPARE(m.selectedCount(), 0);
+        QVERIFY(!m.escape()); // neutral: hands off to host
     }
 
     void textCommitAndEdit()
@@ -1824,6 +2191,49 @@ private slots:
         m.release(on + QPoint(20, 0));
         QCOMPARE(itemBox(*findItem(m.document(), id)), box.translated(20, 10));
         QVERIFY(!m.key(Qt::Key_Tab, {}));
+    }
+
+    // The capture's double click with a tool on: the bare picture is the
+    // session's (it copies), and what the first click put down is taken back.
+    // The presses come as the session sends them: press, release, press,
+    // the gesture of the second press dropped, then the double click.
+    void doubleClickThatFinishes()
+    {
+        const QPoint at(200, 200);
+        const auto twice = [&](AnnotationModel& m) {
+            if (!m.pressFirst(at, {}))
+                m.pressSecond(at, {});
+            m.release(at);
+            if (!m.pressFirst(at, {}))
+                m.pressSecond(at, {});
+            if (m.gestureActive())
+                m.cancelGesture();
+            return m.doubleClick(at, true);
+        };
+        for (Kind kind : {Kind::Rect, Kind::Pen, Kind::Text, Kind::Number}) {
+            Rig rig;
+            AnnotationModel& m = rig.model;
+            m.setTool(toolIndex(kind));
+            QVERIFY2(!twice(m), qPrintable(u"tool kind %1"_s.arg(int(kind))));
+            QVERIFY2(m.itemCount() == 0, qPrintable(u"tool kind %1"_s.arg(int(kind))));
+            QVERIFY(!m.editingText());
+            QVERIFY(!m.editingNumber());
+            QCOMPARE(m.tool(), toolIndex(kind));
+        }
+        // On an object it stays the model's: nothing is copied.
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(150, 150), QPoint(250, 250));
+        QVERIFY(m.doubleClick(QPoint(150, 200), true));
+        QCOMPARE(m.itemCount(), 1);
+        // Words typed into the text box: the double click is the box's.
+        m.setTool(toolIndex(Kind::Text));
+        m.pressSecond(QPoint(300, 250), {});
+        QVERIFY(m.editingText());
+        m.setEditingText(u"abc"_s);
+        QVERIFY(m.doubleClick(QPoint(300, 250), true));
+        QVERIFY(m.editingText());
     }
 
     void pointerRules()
@@ -2640,7 +3050,531 @@ private slots:
         QCOMPARE(canvas.tilesShown(), 0);
         QCOMPARE(got.pixel(10, 10) | 0xff000000u, kMagenta);
     }
+
+    void textLiveEditBorderDragAndUndo()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        Screen screen(m);
+        m.setTool(toolIndex(Kind::Text));
+        click(m, QPoint(100, 100));
+        QVERIFY(m.editingText());
+        const int token1 = m.editing().value(u"token"_s).toInt();
+        QVERIFY(token1 > 0);
+        m.setEditingText(u"你好世界"_s);
+
+        // Inside the typing area: IBeamCursor, not on border handle, borderHot stays false.
+        const QPoint inside(108, 108);
+        m.pointerAt(inside);
+        QCOMPARE(m.cursorAt(inside), int(Qt::IBeamCursor));
+        QVERIFY(!m.onHandle(inside));
+        QVERIFY(!m.editing().value(u"borderHot"_s).toBool());
+
+        // On the live edit border ring (both inner padding and outer reach): SizeAllCursor + onHandle + borderHot.
+        for (const QPoint border : {QPoint(95, 108), QPoint(91, 108), QPoint(110, 95), QPoint(110, 91)}) {
+            m.pointerAt(border);
+            QCOMPARE(m.cursorAt(border), int(Qt::SizeAllCursor));
+            QVERIFY(m.onHandle(border));
+            QVERIFY(m.editing().value(u"borderHot"_s).toBool());
+        }
+
+        // Far outside the edit frame: IBeamCursor, not on border handle, borderHot turns off.
+        m.pointerAt(QPoint(300, 250));
+        QCOMPARE(m.cursorAt(QPoint(300, 250)), int(Qt::IBeamCursor));
+        QVERIFY(!m.onHandle(QPoint(300, 250)));
+        QVERIFY(!m.editing().value(u"borderHot"_s).toBool());
+
+        // Drag the live text box by its border without committing or resetting its edit token.
+        const QPoint grab(95, 108);
+        press(m, grab);
+        QVERIFY(m.gestureActive());
+        QCOMPARE(m.cursorAt(grab), int(Qt::SizeAllCursor));
+        QVERIFY(!m.gestureBounds().isEmpty());
+        m.move(grab + QPoint(45, 30), {});
+        QCOMPARE(m.editing().value(u"token"_s).toInt(), token1);
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 145);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 130);
+        m.release(grab + QPoint(45, 30));
+        QVERIFY(!m.gestureActive());
+        QVERIFY(m.editingText());
+        QCOMPARE(m.itemCount(), 0);
+        QCOMPARE(m.editing().value(u"token"_s).toInt(), token1);
+        QCOMPARE(m.editing().value(u"text"_s).toString(), u"你好世界"_s);
+
+        // Esc mid-drag snaps the live text box back and keeps editing open.
+        const QPoint grab2(140, 138);
+        press(m, grab2);
+        m.move(grab2 + QPoint(35, -20), {});
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 180);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 110);
+        QVERIFY(m.escape());
+        QVERIFY(!m.gestureActive());
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 145);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 130);
+
+        // Commit creates the item at the dragged position in one undo step.
+        m.commitText(u"你好世界"_s);
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.itemCount(), 1);
+        const quint32 id = m.document().items[0].id;
+        QCOMPARE(m.document().items[0].points[0], QPointF(145, 130));
+        CHECK_SCREEN(screen);
+        m.undo();
+        QCOMPARE(m.itemCount(), 0);
+        CHECK_SCREEN(screen);
+        m.redo();
+        QCOMPARE(m.itemCount(), 1);
+        QCOMPARE(m.document().items[0].points[0], QPointF(145, 130));
+
+        // Re-edit existing text and move-only via its live border: commits as MoveItems, undoable.
+        click(m, QPoint(155, 138));
+        QVERIFY(m.editingText());
+        const int token2 = m.editing().value(u"token"_s).toInt();
+        QVERIFY(token2 > token1);
+        drag(m, QPoint(140, 138), QPoint(120, 153));
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"token"_s).toInt(), token2);
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 125);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 145);
+        m.commitText(u"你好世界"_s);
+        QCOMPARE(m.document().items[0].points[0], QPointF(125, 145));
+        QCOMPARE(m.undoLabel(), u"移动"_s);
+        CHECK_SCREEN(screen);
+        m.undo();
+        QCOMPARE(m.document().items[0].points[0], QPointF(145, 130));
+        CHECK_SCREEN(screen);
+        m.redo();
+        QCOMPARE(m.document().items[0].points[0], QPointF(125, 145));
+
+        // Re-edit existing text: BOTH retype and drag live border -> single atomic undo/redo step.
+        click(m, QPoint(135, 153));
+        QVERIFY(m.editingText());
+        m.setEditingText(u"已更新"_s);
+        drag(m, QPoint(120, 153), QPoint(130, 128));
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 135);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 120);
+        m.commitPending();
+        QCOMPARE(findItem(m.document(), id)->text, u"已更新"_s);
+        QCOMPARE(findItem(m.document(), id)->points[0], QPointF(135, 120));
+        CHECK_SCREEN(screen);
+        m.undo();
+        QCOMPARE(findItem(m.document(), id)->text, u"你好世界"_s);
+        QCOMPARE(findItem(m.document(), id)->points[0], QPointF(125, 145));
+        CHECK_SCREEN(screen);
+        m.redo();
+        QCOMPARE(findItem(m.document(), id)->text, u"已更新"_s);
+        QCOMPARE(findItem(m.document(), id)->points[0], QPointF(135, 120));
+        CHECK_SCREEN(screen);
+
+        // Live measured size & zoomed view: border follows measured size and zoom factor.
+        click(m, QPoint(145, 128));
+        QVERIFY(m.editingText());
+        m.setEditingContentSize(180, 50);
+        QCOMPARE(m.cursorAt(QPoint(135 + 170, 120 + 25)), int(Qt::IBeamCursor));
+        QCOMPARE(m.cursorAt(QPoint(135 + 184, 120 + 25)), int(Qt::SizeAllCursor));
+        m.setView(1.5, 0.5); // factor = 3.0 -> grab reach expands in image px to stay constant on screen
+        QCOMPARE(m.cursorAt(QPoint(135 - 24, 120 + 25)), int(Qt::SizeAllCursor));
+        m.commitPending();
+    }
+
+    void textToolHoverAndDragCommitted()
+    {
+        Rig rig;
+        AnnotationModel& m = rig.model;
+        m.setTool(toolIndex(Kind::Text));
+
+        // Create two committed text items; after committing B, A is unselected while Text tool stays active.
+        click(m, QPoint(60, 60));
+        m.commitText(u"第一段"_s);
+        const quint32 a = m.document().items[0].id;
+        click(m, QPoint(60, 160));
+        m.commitText(u"第二段"_s);
+        const quint32 b = m.document().items[1].id;
+        QCOMPARE(selectedId(m), b);
+
+        const QRect boxA = textGeometry(*findItem(m.document(), a)).box;
+        const QRect boxB = textGeometry(*findItem(m.document(), b)).box;
+
+        // Hovering UNSELECTED A (both inside and on its outer selection border) shows SizeAllCursor.
+        QCOMPARE(m.cursorAt(boxA.center()), int(Qt::SizeAllCursor));
+        const QPoint borderA(boxA.left() - 2, boxA.center().y());
+        QCOMPARE(m.cursorAt(borderA), int(Qt::SizeAllCursor));
+
+        // Hovering SELECTED B right on its blue selection border (2px outside box) also shows SizeAllCursor.
+        const QPoint borderB(boxB.right() + 2, boxB.center().y());
+        QCOMPARE(m.cursorAt(borderB), int(Qt::SizeAllCursor));
+
+        // Dragging unselected A directly from its outer border moves A without spawning a new text box
+        // and without exiting the Text tool.
+        drag(m, borderA, borderA + QPoint(50, 20));
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(selectedId(m), a);
+        QCOMPARE(findItem(m.document(), a)->points[0], QPointF(110, 80));
+        QCOMPARE(m.tool(), toolIndex(Kind::Text));
+
+        // Dragging B from its outer border moves B too.
+        drag(m, borderB, borderB + QPoint(25, -15));
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(selectedId(m), b);
+        QCOMPARE(findItem(m.document(), b)->points[0], QPointF(85, 145));
+
+        // Clicking A without dragging still enters edit mode cleanly.
+        click(m, QPoint(118, 88));
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"id"_s).toUInt(), a);
+        m.commitPending();
+    }
+
+    void spotlightModelAndUndo()
+    {
+        AnnotationModel m;
+        QImage base(300, 200, QImage::Format_RGB32);
+        base.fill(qRgb(210, 210, 210));
+        m.begin(base, 1.0, StyleMemory());
+        m.setSelection(base.rect());
+
+        // Key G selects Spotlight tool.
+        QVERIFY(m.key(Qt::Key_G, Qt::NoModifier));
+        QCOMPARE(m.tool(), toolIndex(Kind::Spotlight));
+        QCOMPARE(m.panel().value(u"spotlightShape"_s).toString(), u"rect"_s);
+        QCOMPARE(m.panel().value(u"spotlightOpacity"_s).toInt(), 60);
+
+        // Draw first rectangular spotlight.
+        drag(m, QPoint(20, 20), QPoint(90, 80));
+        QCOMPARE(m.itemCount(), 1);
+        const quint32 id1 = m.document().items[0].id;
+        QVERIFY(!m.panel().value(u"canRaise"_s).toBool());
+        QVERIFY(!m.panel().value(u"canLower"_s).toBool());
+
+        // Switch next spotlight shape to ellipse and draw second cutout (discontinuous highlight).
+        m.setPanel({{u"spotlightShape"_s, u"ellipse"_s}});
+        QCOMPARE(m.document().items[0].style.spotlightShape, SpotlightShape::Ellipse);
+        // Flip first back to rect, deselect, pick ellipse for second.
+        m.setPanel({{u"spotlightShape"_s, u"rect"_s}});
+        m.setTool(-1);
+        m.pressSecond(QPoint(5, 5), Qt::NoModifier); // click outside to deselect
+        m.release(QPoint(5, 5));
+        m.setTool(toolIndex(Kind::Spotlight));
+        m.setPanel({{u"spotlightShape"_s, u"ellipse"_s}});
+        drag(m, QPoint(160, 90), QPoint(240, 170));
+        QCOMPARE(m.itemCount(), 2);
+        QCOMPARE(m.document().items[0].style.spotlightShape, SpotlightShape::Rect);
+        QCOMPARE(m.document().items[1].style.spotlightShape, SpotlightShape::Ellipse);
+
+        // Changing veil opacity to 100 % updates ALL spotlights atomically and Ctrl+Z reverts both!
+        m.setPanel({{u"spotlightOpacity"_s, 100}});
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 100);
+        QCOMPARE(m.document().items[1].style.spotlightOpacity, 100);
+        QImage exported = m.composed();
+        QCOMPARE(exported.pixel(50, 50), qRgb(210, 210, 210));
+        QCOMPARE(exported.pixel(200, 130), qRgb(210, 210, 210));
+        QCOMPARE(exported.pixel(125, 100), qRgb(0, 0, 0));
+
+        m.undo();
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 60);
+        QCOMPARE(m.document().items[1].style.spotlightOpacity, 60);
+
+        // [ and ] step veil opacity in 10 % increments.
+        QVERIFY(m.key(Qt::Key_BracketRight, Qt::NoModifier));
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 70);
+        QCOMPARE(m.document().items[1].style.spotlightOpacity, 70);
+        QVERIFY(m.key(Qt::Key_BracketLeft, Qt::NoModifier));
+        QCOMPARE(m.document().items[0].style.spotlightOpacity, 60);
+
+        // Selecting a spotlight by clicking inside its cutout works, and regular shapes stay above it.
+        m.setTool(toolIndex(Kind::Rect));
+        drag(m, QPoint(30, 30), QPoint(70, 60));
+        QCOMPARE(m.itemCount(), 3);
+        QCOMPARE(m.document().items[2].kind, Kind::Rect);
+        QVERIFY(!m.panel().value(u"canLower"_s).toBool()); // cannot lower below spotlights
+
+        m.setTool(-1);
+        m.pressSecond(QPoint(80, 70), Qt::NoModifier); // inside spot1, outside the smaller rect
+        m.release(QPoint(80, 70));
+        QCOMPARE(selectedId(m), id1);
+    }
+
+    void qmlAnnotateObjectsLiveTextBorderDrag();
 };
+
+class StubTheme : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QColor accent READ accent CONSTANT)
+    Q_PROPERTY(QColor accentFill READ accent CONSTANT)
+    Q_PROPERTY(QColor accentText READ accentText CONSTANT)
+    Q_PROPERTY(QColor danger READ danger CONSTANT)
+    Q_PROPERTY(QColor background READ background CONSTANT)
+    Q_PROPERTY(QColor textSelection READ textSelection CONSTANT)
+    Q_PROPERTY(QColor subtext READ subtext CONSTANT)
+    Q_PROPERTY(QColor text READ text CONSTANT)
+    Q_PROPERTY(int fontBody READ fontBody CONSTANT)
+    Q_PROPERTY(int inputField READ inputField CONSTANT)
+public:
+    QColor accent() const { return QColor(u"#1E88E5"_s); }
+    QColor accentText() const { return QColor(u"#FFFFFF"_s); }
+    QColor danger() const { return QColor(u"#E53935"_s); }
+    QColor background() const { return QColor(u"#FFFFFF"_s); }
+    QColor textSelection() const { return QColor(u"#BBDEFB"_s); }
+    QColor subtext() const { return QColor(u"#757575"_s); }
+    QColor text() const { return QColor(u"#212121"_s); }
+    int fontBody() const { return 14; }
+    int inputField() const { return 1; }
+};
+
+class StubHook : public QQuickItem {
+    Q_OBJECT
+    Q_PROPERTY(int part MEMBER part)
+    Q_PROPERTY(bool focused MEMBER focused)
+    Q_PROPERTY(bool hovered MEMBER hovered)
+    Q_PROPERTY(qreal dpr MEMBER dpr)
+public:
+    int part = 0;
+    bool focused = false;
+    bool hovered = false;
+    qreal dpr = 1.0;
+    Q_INVOKABLE QVariant out(const QString&, const QVariant& fallback) const { return fallback; }
+};
+
+class StubHost : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(int cursorShape READ cursorShape NOTIFY cursorChanged)
+public:
+    explicit StubHost(AnnotationModel* model)
+        : m_model(model)
+    {
+        for (const auto change : {&AnnotationModel::toolChanged, &AnnotationModel::gestureChanged,
+                 &AnnotationModel::editingChanged, &AnnotationModel::selectionChanged})
+            connect(m_model, change, this, &StubHost::refreshCursor);
+    }
+    int cursorShape() const { return m_cursor; }
+    Q_INVOKABLE void pressed(qreal x, qreal y, int mods)
+    {
+        const QPoint p(qRound(x), qRound(y));
+        m_pressed = true;
+        if (!m_model->pressFirst(p, Qt::KeyboardModifiers(mods)))
+            m_model->pressSecond(p, Qt::KeyboardModifiers(mods));
+        hoverAt(p);
+    }
+    Q_INVOKABLE void moved(qreal x, qreal y, int mods)
+    {
+        const QPoint p(qRound(x), qRound(y));
+        if (m_pressed || m_model->gestureActive())
+            m_model->move(p, Qt::KeyboardModifiers(mods));
+        hoverAt(p);
+    }
+    Q_INVOKABLE void released(qreal x, qreal y)
+    {
+        const QPoint p(qRound(x), qRound(y));
+        m_pressed = false;
+        m_model->release(p);
+        hoverAt(p);
+    }
+    Q_INVOKABLE void exited()
+    {
+        m_hover.reset();
+        m_model->pointerAt(QPoint(-1, -1));
+    }
+signals:
+    void cursorChanged();
+private:
+    void hoverAt(QPoint p)
+    {
+        m_hover = p;
+        m_model->pointerAt(p);
+        const int s = m_model->cursorAt(p);
+        const int next = s >= 0 ? s : int(Qt::ArrowCursor);
+        if (next != m_cursor) {
+            m_cursor = next;
+            emit cursorChanged();
+        }
+    }
+    void refreshCursor()
+    {
+        if (const QPoint p = m_model->pointer(); p.x() >= 0)
+            hoverAt(p);
+        else if (m_hover)
+            hoverAt(*m_hover);
+    }
+    AnnotationModel* m_model = nullptr;
+    bool m_pressed = false;
+    int m_cursor = Qt::ArrowCursor;
+    std::optional<QPoint> m_hover;
+};
+
+void TestAnnotModel::qmlAnnotateObjectsLiveTextBorderDrag()
+{
+    static StubTheme theme;
+    qmlRegisterSingletonInstance("WinShun", 1, 0, "Theme", &theme);
+    qmlRegisterType<StubHook>("WinShun", 1, 0, "Hook");
+    qmlRegisterUncreatableType<AnnotationModel>("WinShun", 1, 0, "AnnotationModel", u"test"_s);
+
+    Rig rig(QSize(480, 360), 1.0, QRect(0, 0, 480, 360));
+    AnnotationModel& m = rig.model;
+    m.setTool(toolIndex(Kind::Text));
+    StubHost host(&m);
+
+    QStringList warnings;
+    static QStringList* sink = nullptr;
+    sink = &warnings;
+    const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+        if ((type == QtWarningMsg || type == QtCriticalMsg) && sink)
+            sink->append(msg);
+        Q_UNUSED(ctx);
+    });
+    auto restore = qScopeGuard([prev] {
+        sink = nullptr;
+        qInstallMessageHandler(prev);
+    });
+
+    QQmlEngine engine;
+    const QUrl objectsUrl = QUrl::fromLocalFile(QStringLiteral(WINSHUN_CAPTURE_QML) + u"/AnnotateObjects.qml"_s);
+    engine.rootContext()->setContextProperty(u"testModel"_s, &m);
+    engine.rootContext()->setContextProperty(u"testHost"_s, &host);
+    engine.rootContext()->setContextProperty(u"objectsUrl"_s, objectsUrl);
+
+    QQmlComponent comp(&engine);
+    comp.setData(R"(
+        import QtQuick
+        import WinShun
+        Window {
+            id: win
+            width: 480; height: 360
+            Item { id: keys; focus: true }
+            MouseArea {
+                id: canvasMouse
+                objectName: "canvasMouse"
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton
+                cursorShape: testHost.cursorShape
+                onPositionChanged: (ev) => testHost.moved(ev.x, ev.y, ev.modifiers)
+                onPressed: (ev) => testHost.pressed(ev.x, ev.y, ev.modifiers)
+                onReleased: (ev) => testHost.released(ev.x, ev.y)
+                onEntered: testHost.moved(mouseX, mouseY, 0)
+                onExited: testHost.exited()
+            }
+            Loader {
+                id: loader
+                objectName: "objectsLoader"
+                anchors.fill: parent
+                Component.onCompleted: setSource(objectsUrl, {
+                    annot: testModel,
+                    keyTarget: keys,
+                    sx: 1,
+                    sy: 1,
+                    dpr: 1
+                })
+                onLoaded: item.anchors.fill = loader
+            }
+        }
+    )", QUrl());
+    QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+    std::unique_ptr<QQuickWindow> win(qobject_cast<QQuickWindow*>(comp.create()));
+    QVERIFY(win);
+    win->show();
+    QVERIFY(QTest::qWaitForWindowExposed(win.get()));
+    QCoreApplication::processEvents();
+    QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
+    QQuickItem* loader = win->findChild<QQuickItem*>(u"objectsLoader"_s);
+    QVERIFY(loader);
+    QVERIFY2(loader->property("item").value<QObject*>() != nullptr, qPrintable(warnings.join(u'\n')));
+
+    // Click to create a new live TextEdit inside AnnotateObjects.qml.
+    QTest::mouseClick(win.get(), Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+    QTRY_VERIFY(m.editingText());
+    QCoreApplication::processEvents();
+
+    // Locate the real TextEdit inside AnnotateObjects.qml (loaded via Loader's visual tree).
+    QQuickItem* objects = loader->property("item").value<QQuickItem*>();
+    QVERIFY(objects);
+    QQuickItem* edit = nullptr;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* node) {
+        if (edit || !node)
+            return;
+        if (QString::fromLatin1(node->metaObject()->className()).contains(u"TextEdit"_s)) {
+            edit = node;
+            return;
+        }
+        for (QQuickItem* child : node->childItems())
+            walk(child);
+    };
+    walk(objects);
+    QVERIFY(edit);
+    QVERIFY(edit->property("selectByMouse").toBool());
+    edit->setProperty("text", u"拖拽测试"_s);
+    QCoreApplication::processEvents();
+    edit->setProperty("cursorPosition", 2);
+    QTRY_COMPARE(m.editing().value(u"text"_s).toString(), u"拖拽测试"_s);
+    const int token = m.editing().value(u"token"_s).toInt();
+    QVERIFY(token > 0);
+
+    // Move real mouse onto the live edit frame border just outside TextEdit (left side).
+    const QPoint border(114, 108);
+    QTest::mouseMove(win.get(), border);
+    QCoreApplication::processEvents();
+    QCOMPARE(host.cursorShape(), int(Qt::SizeAllCursor));
+    QVERIFY(m.editing().value(u"borderHot"_s).toBool());
+
+    // Drag the border by (+55, +40): live TextEdit moves without losing text, caret, or token!
+    QTest::mousePress(win.get(), Qt::LeftButton, Qt::NoModifier, border);
+    QTest::mouseMove(win.get(), border + QPoint(25, 20));
+    QTest::mouseMove(win.get(), border + QPoint(55, 40));
+    QTest::mouseRelease(win.get(), Qt::LeftButton, Qt::NoModifier, border + QPoint(55, 40));
+    QCoreApplication::processEvents();
+
+    QVERIFY(m.editingText());
+    QCOMPARE(m.editing().value(u"token"_s).toInt(), token);
+    QCOMPARE(m.editing().value(u"x"_s).toInt(), 175);
+    QCOMPARE(m.editing().value(u"y"_s).toInt(), 140);
+    QCOMPARE(edit->property("text").toString(), u"拖拽测试"_s);
+    QCOMPARE(edit->property("cursorPosition").toInt(), 2);
+
+    // Start a second border drag and hit Esc mid-drag: drag cancels, TextEdit stays open.
+    const QPoint border2(169, 148);
+    QTest::mousePress(win.get(), Qt::LeftButton, Qt::NoModifier, border2);
+    QTest::mouseMove(win.get(), border2 + QPoint(30, 30));
+    QCoreApplication::processEvents();
+    QCOMPARE(m.editing().value(u"x"_s).toInt(), 205);
+    QTest::keyClick(win.get(), Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(m.editingText());
+    QCOMPARE(m.editing().value(u"x"_s).toInt(), 175);
+    QCOMPARE(m.editing().value(u"y"_s).toInt(), 140);
+    QTest::mouseRelease(win.get(), Qt::LeftButton, Qt::NoModifier, border2 + QPoint(30, 30));
+
+    // Move onto border (borderHot = true), then into TextEdit: borderHot turns off and pointer stays fresh.
+    QTest::mouseMove(win.get(), border2);
+    QCoreApplication::processEvents();
+    QVERIFY(m.editing().value(u"borderHot"_s).toBool());
+    QTest::mouseMove(win.get(), QPoint(185, 148));
+    QCoreApplication::processEvents();
+    QCOMPARE(m.pointer(), QPoint(185, 148));
+    QVERIFY(!m.editing().value(u"borderHot"_s).toBool());
+    QTest::keyClick(win.get(), Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!m.editingText());
+    QCOMPARE(m.itemCount(), 1);
+    QCOMPARE(m.document().items[0].points[0], QPointF(175, 140));
+    QCOMPARE(host.cursorShape(), int(Qt::SizeAllCursor));
+
+    // Drag the committed text box directly from its outer border while Text tool is still active.
+    const QPoint committedBorder(173, 148);
+    QTest::mouseMove(win.get(), committedBorder);
+    QCoreApplication::processEvents();
+    QCOMPARE(host.cursorShape(), int(Qt::SizeAllCursor));
+    QTest::mousePress(win.get(), Qt::LeftButton, Qt::NoModifier, committedBorder);
+    QTest::mouseMove(win.get(), committedBorder + QPoint(-25, 20));
+    QTest::mouseRelease(win.get(), Qt::LeftButton, Qt::NoModifier, committedBorder + QPoint(-25, 20));
+    QCoreApplication::processEvents();
+    QVERIFY(!m.editingText());
+    QCOMPARE(m.document().items[0].points[0], QPointF(150, 160));
+
+    QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
+}
 
 int main(int argc, char** argv)
 {

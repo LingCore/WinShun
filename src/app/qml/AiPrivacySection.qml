@@ -62,30 +62,18 @@ SettingsSection {
                         height: 42
 
                         Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            radius: Theme.smallControlRadius
-                            color: rowArea.containsMouse ? Theme.navHover : "transparent"
-                        }
-                        Rectangle {
                             visible: pathRow.index > 0
                             x: 12
                             width: parent.width - 24
                             height: Theme.edge(Screen.devicePixelRatio)
                             color: Theme.divider
                         }
-                        MouseArea {
-                            id: rowArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
-                        }
                         Glyph {
                             id: folderIcon
                             x: 12
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "" // Folder
-                            size: 16
+                            size: 18
                         }
                         Text {
                             anchors.left: folderIcon.right

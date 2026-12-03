@@ -12,10 +12,12 @@
 #include "WindowSnapshot.h"
 
 #include <BitMatrix.h>
-#include <MultiFormatWriter.h>
+#include <qrcode/QRWriter.h>
 
 #include <QGuiApplication>
 #include <QPainter>
+#include <QElapsedTimer>
+#include <QDirIterator>
 #include <QScopeGuard>
 #include <QTest>
 
@@ -87,7 +89,7 @@ RedactLine line(const QString& text, QRectF box)
 // A QR code for `text` as a picture: modules of `scale` pixels, a quiet zone of 4.
 QImage qrPicture(const QString& text, int scale = 6, bool inverted = false)
 {
-    ZXing::MultiFormatWriter writer(ZXing::BarcodeFormat::QRCode);
+    ZXing::QRCode::Writer writer;
     writer.setEncoding(ZXing::CharacterSet::UTF8);
     writer.setMargin(4);
     const QByteArray utf8 = text.toUtf8();
@@ -268,6 +270,29 @@ private slots:
         QCOMPARE(cornerAt({}, {0, 0}, 10), Corner::None);
     }
 
+    void closeButtonWaitsInTheCornerTheCursorCameInBy()
+    {
+        const QRect picture(100, 100, 400, 300);
+        QCOMPARE(entryCorner(picture, {100, 120}), Corner::TopLeft); // in by the left edge, high up
+        QCOMPARE(entryCorner(picture, {120, 399}), Corner::BottomLeft); // by the bottom, on the left
+        QCOMPARE(entryCorner(picture, {499, 380}), Corner::BottomRight);
+        QCOMPARE(entryCorner(picture, {450, 100}), Corner::TopRight);
+        QCOMPARE(entryCorner({}, {0, 0}), Corner::None);
+
+        // 24 px round, 8 in from the corner at 100%; 36 and 12 at 150%.
+        QCOMPARE(closeButtonRect(picture, Corner::TopLeft, 1.0), QRect(108, 108, 24, 24));
+        QCOMPARE(closeButtonRect(picture, Corner::BottomRight, 1.0), QRect(468, 368, 24, 24));
+        QCOMPARE(closeButtonRect(picture, Corner::TopRight, 1.5), QRect(452, 112, 36, 36));
+        QCOMPARE(closeButtonRect(picture, Corner::BottomLeft, 1.5), QRect(112, 352, 36, 36));
+        QVERIFY(closeButtonRect(picture, Corner::None, 1.0).isEmpty());
+        // Clear of the very corner, which still resizes.
+        QCOMPARE(cornerAt(picture, {100, 100}, 15), Corner::TopLeft);
+        QVERIFY(!closeButtonRect(picture, Corner::TopLeft, 1.5).contains(QPoint(100, 100)));
+        // A pin too small for it: none.
+        QVERIFY(closeButtonRect(QRect(0, 0, 71, 300), Corner::TopLeft, 1.0).isEmpty());
+        QVERIFY(!closeButtonRect(QRect(0, 0, 72, 72), Corner::TopLeft, 1.0).isEmpty());
+    }
+
     void draggingACornerKeepsTheOppositeOneAndTheAspect()
     {
         const QSize image(400, 300);
@@ -351,6 +376,50 @@ private slots:
             line(u"left"_s, QRectF(10, 11, 80, 20)),
         };
         QCOMPARE(pickedText(pickedLines(lines, QRectF(0, 0, 400, 100))), u"left right\nlower"_s);
+        QCOMPARE(pickedText(allPickedLines(lines)), u"left right\nlower"_s);
+    }
+
+    void directTextHitAndFlowSelection()
+    {
+        const QList<RedactLine> lines {
+            line(u"0123456789"_s, QRectF(200, 10, 100, 20)),
+            line(u"abcdefghij"_s, QRectF(200, 40, 100, 20)),
+            line(u"ABCDEFGHIJ"_s, QRectF(200, 70, 100, 20)),
+            // Separate left sidebar column
+            line(u"Nav1"_s, QRectF(10, 10, 60, 20)),
+            line(u"Nav2"_s, QRectF(10, 40, 60, 20)),
+            line(u"Nav3"_s, QRectF(10, 70, 60, 20)),
+        };
+        QVERIFY(hasTextAt(lines, QPointF(250, 20)));
+        QVERIFY(hasTextAt(lines, QPointF(199, 20), 2.0));
+        QVERIFY(!hasTextAt(lines, QPointF(140, 20), 2.0)); // gutter between sidebar and main
+        const auto hit = pickedLineAt(lines, QPointF(250, 50));
+        QVERIFY(hit.has_value());
+        QCOMPARE(hit->text, u"abcdefghij"_s);
+        QVERIFY(!pickedLineAt(lines, QPointF(140, 50)).has_value());
+
+        // Single-line forward and backward drag (including slight vertical drift below the line).
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(230, 18), QPointF(270, 22))), u"3456"_s);
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(270, 22), QPointF(230, 18))), u"3456"_s);
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(230, 80), QPointF(270, 95))), u"DEFG"_s);
+
+        // Multi-line flowing selection in main column: partial first, full middle, partial last;
+        // does NOT sweep in the separate sidebar column on intermediate rows!
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(260, 20), QPointF(240, 80))), u"6789\nabcdefghij\nABCD"_s);
+        // Same drag in reverse (bottom-up): identical flowing result.
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(240, 80), QPointF(260, 20))), u"6789\nabcdefghij\nABCD"_s);
+        // Dragging clearly past the bottom takes to the end of the last line.
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(260, 50), QPointF(250, 150))), u"ghij\nABCDEFGHIJ"_s);
+        // Dragging across both columns includes both columns.
+        QCOMPARE(pickedText(pickedLinesFlow(lines, QPointF(20, 20), QPointF(240, 50))), u"av1 0123456789\nNav2 abcd"_s);
+
+        // Surrogate pair (emoji) is never split in half when slicing.
+        RedactLine emoji;
+        emoji.text = u"a\U0001F600b"_s; // indices: 0='a', 1-2=emoji, 3='b'
+        emoji.quad = QPolygonF(QRectF(0, 0, 90, 20));
+        emoji.quad.removeLast();
+        emoji.chars = {{0, 0.15f}, {1, 0.5f}, {3, 0.85f}};
+        QCOMPARE(pickedText(pickedLinesFlow({emoji}, QPointF(30, 10), QPointF(60, 10))), u"\U0001F600"_s);
     }
 
     // ---- the colour formats ---------------------------------------------------------------
@@ -653,11 +722,60 @@ private slots:
         QCOMPARE(found, QStringList {u"https://winshun.example/q"_s});
     }
 
+    // The words read in a picture, and what its codes hold after them: what
+    // the clipboard history searches and shows for it (GitHub #305).
+    void aCodeJoinsThePicturesWords()
+    {
+        const QImage code = qrPicture(u"https://winshun.example/q"_s);
+        QCOMPARE(withQrCodes({}, code), u"https://winshun.example/q"_s); // a code alone: no longer wordless
+        QCOMPARE(withQrCodes(u"scan me"_s, code), u"scan me\nhttps://winshun.example/q"_s);
+        QCOMPARE(withQrCodes(u"see https://winshun.example/q here"_s, code), u"see https://winshun.example/q here"_s); // read as text already
+        QImage plain(200, 120, QImage::Format_RGB32);
+        plain.fill(Qt::white);
+        QCOMPARE(withQrCodes(u"just words"_s, plain), u"just words"_s);
+        QCOMPARE(withQrCodes({}, plain), QString());
+        QCOMPARE(withQrCodes(u"words"_s, QImage()), u"words"_s);
+    }
+
     void aQrCodeSurvivesInversionAndATurn()
     {
         QCOMPARE(readQrCodes(qrPicture(u"inverted code"_s, 6, true)), QStringList {u"inverted code"_s}); // dark mode
         QCOMPARE(readQrCodes(turnedImage(qrPicture(u"turned code"_s), true)), QStringList {u"turned code"_s});
         QCOMPARE(readQrCodes(qrPicture(u"small modules"_s, 3)), QStringList {u"small modules"_s});
+    }
+
+    // Real pictures, which are not ours to keep in the repository (GitHub #305:
+    // QQ's round, dotted codes): WS_QR_SAMPLES names a folder of them,
+    // WS_QR_SCALE a size to draw them at first (0.25) and WS_QR_AT_LEAST how
+    // many must be read. Skipped without the folder.
+    void realPicturesAreRead()
+    {
+        const QString folder = qEnvironmentVariable("WS_QR_SAMPLES");
+        if (folder.isEmpty())
+            QSKIP("WS_QR_SAMPLES is not set");
+        const double scale = qEnvironmentVariable("WS_QR_SCALE", u"1"_s).toDouble();
+        int pictures = 0;
+        int read = 0;
+        QElapsedTimer timer;
+        qint64 spent = 0;
+        QDirIterator it(folder, QDir::Files);
+        while (it.hasNext()) {
+            QImage image(it.next());
+            if (image.isNull())
+                continue;
+            if (scale > 0 && scale != 1.0)
+                image = image.scaled(image.size() * scale, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            ++pictures;
+            timer.start();
+            const bool found = !readQrCodes(image).isEmpty();
+            spent += timer.elapsed();
+            if (found)
+                ++read;
+            else
+                qInfo().noquote() << "not read:" << it.fileName();
+        }
+        qInfo() << "read" << read << "of" << pictures << "in" << spent << "ms";
+        QVERIFY(read >= qEnvironmentVariableIntValue("WS_QR_AT_LEAST"));
     }
 
     void twoQrCodesGiveTwoTexts()
@@ -687,6 +805,26 @@ private slots:
         painter.drawText(QRect(0, 0, 400, 120), Qt::AlignCenter, u"Hello 0123456789 | || ||| world"_s);
         painter.end();
         QVERIFY(readQrCodes(text).isEmpty());
+    }
+
+    // A long strip a user copied, 32 739 x 35: drawn three times larger to
+    // find a small code it was 98 217 wide, past the 65 535 the reader takes,
+    // which threw, and Win顺 ended. A side that long is never made larger,
+    // one already past it not looked at; the words stay.
+    void longStripReadsWithoutThrowing()
+    {
+        for (const QSize size : {QSize(32739, 35), QSize(70000, 20), QSize(20, 70000)}) {
+            QImage strip(size, QImage::Format_RGB32);
+            strip.fill(Qt::white);
+            QStringList found;
+            try {
+                found = readQrCodes(strip);
+            } catch (const std::exception& e) {
+                QFAIL(qPrintable(u"%1 x %2 threw: %3"_s.arg(size.width()).arg(size.height()).arg(QString::fromUtf8(e.what()))));
+            }
+            QVERIFY(found.isEmpty());
+            QCOMPARE(withQrCodes(u"the words"_s, strip), u"the words"_s);
+        }
     }
 
     void onlyWebAddressesAreOfferedAsLinks()

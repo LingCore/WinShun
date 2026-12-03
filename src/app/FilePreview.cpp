@@ -1,12 +1,20 @@
 #include "FilePreview.h"
+
+#include "DocExtractor.h"
+#include "Documents.h"
+#include "SyntaxSpans.h"
 #include "SystemTheme.h"
+#include "UiSize.h"
 
 #include "FileIconProvider.h"
 #include "PictureFile.h"
+#include "Query.h"
 #include "FileText.h"
 #include "platform/ComWorker.h"
 #include "platform/ExternalPreview.h"
 #include "platform/PreviewHost.h"
+#include "platform/WindowEffects.h"
+#include "VideoView.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -20,13 +28,17 @@
 #include <QtMath>
 
 #include <windows.h>
+#include <propkey.h>
 #include <propvarutil.h>
+#include <shobjidl.h>
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
+#include <mutex>
 
 using Microsoft::WRL::ComPtr;
 using namespace Qt::StringLiterals;
@@ -44,6 +56,22 @@ constexpr int kFolderItemsCounted = 10000;
 // before a preview handler starts on its file: with the launcher's own 100 ms
 // for the pointer (Main.qml), about Windows' hover time.
 constexpr std::chrono::milliseconds kFollowedHandlerWait {300};
+// Reading a file (GitHub #307). Still Loading after kSlow: the window says
+// so; after kStalled: it says the file's place may not be answering, and the
+// log tells where the reading stands. A thread kept by one file for kKept is
+// left to it, and the next file is read on another, kLanes at the most.
+constexpr std::chrono::milliseconds kSlow {250};
+constexpr std::chrono::milliseconds kStalled {5000};
+constexpr std::chrono::milliseconds kKept {2000};
+constexpr std::size_t kLanes = 4;
+
+qint64 steadyMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::mutex g_readProbeMutex;
+std::function<void(const QString&)> g_readProbe; // FilePreview::setReadProbe
 
 // Kinds Windows Imaging Component reads, with the codecs it comes with or a
 // common add-on (HEIF, WebP, AVIF, RAW image extensions from the Store).
@@ -53,6 +81,112 @@ bool isPicture(const QString& suffix)
         u"tif"_s, u"tiff"_s, u"ico"_s, u"webp"_s, u"heic"_s, u"heif"_s, u"avif"_s, u"jxl"_s, u"jxr"_s, u"wdp"_s, u"hdp"_s,
         u"dds"_s, u"dng"_s, u"cr2"_s, u"cr3"_s, u"nef"_s, u"arw"_s, u"orf"_s, u"rw2"_s, u"raf"_s};
     return kTypes.contains(suffix);
+}
+
+// Drawings and layered pictures no codec of Windows reads (GitHub #297):
+// drawn in the document reader's process (DocExtractor::renderFile), an
+// Illustrator file by its PDF part, a Photoshop one by its flattened picture.
+bool isDrawn(const QString& suffix)
+{
+    return suffix == u"ai" || suffix == u"psd" || suffix == u"psb";
+}
+
+// The document reader for the preview (one process at a time, started
+// when first asked): drawings (isDrawn) and documents' text. As m_lanes:
+// never deleted.
+DocExtractor& previewReader()
+{
+    static auto* const reader = new DocExtractor(1, DocExtractor::Priority::Normal);
+    return *reader;
+}
+
+constexpr std::int64_t kDocumentBytes = 64ll << 20; // a larger document is not read for its text
+
+// A document's text as the preview shows it, when nothing on this PC shows
+// the document itself (no Office, only WPS): its lines, a heading where a
+// page, a slide or a sheet begins, and the number beside each line (a
+// sheet's own row, else the count of the text's lines; 0 for a heading).
+struct DocumentLines {
+    QString text;
+    QVector<int> numbers;
+};
+
+DocumentLines documentLines(const doctext::DocText& doc, qsizetype maxChars)
+{
+    using doctext::PlaceKind;
+    DocumentLines out;
+    const auto heading = [&](const QString& title) {
+        out.text += u"—— "_s + title + u" ——\n"_s;
+        out.numbers.append(0);
+    };
+    std::string_view rest = doc.text;
+    std::size_t next = 0; // the next place
+    const doctext::Place* at = nullptr; // the place of this line
+    std::uint32_t line = 1;
+    int count = 0; // lines of text so far
+    while (!rest.empty() && out.text.size() < maxChars) {
+        const std::size_t end = rest.find('\n');
+        const std::string_view text = rest.substr(0, end);
+        rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+        for (; next < doc.places.size() && doc.places[next].line <= line; ++next) {
+            const doctext::Place& p = doc.places[next];
+            const bool same = at && at->kind == p.kind
+                && (p.kind == PlaceKind::Row ? at->sheet == p.sheet : at->number == p.number);
+            if (!same && p.kind == PlaceKind::Page)
+                heading(QCoreApplication::translate("ws::FilePreview", "第 %1 页").arg(p.number));
+            else if (!same && p.kind == PlaceKind::Slide)
+                heading(QCoreApplication::translate("ws::FilePreview", "第 %1 张幻灯片").arg(p.number));
+            else if (!same && p.kind == PlaceKind::Row)
+                heading(p.sheet < doc.sheets.size() ? QString::fromStdString(doc.sheets[p.sheet])
+                                                    : QCoreApplication::translate("ws::FilePreview", "工作表"));
+            at = &p;
+        }
+        ++count;
+        out.text += QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+        out.text += u'\n';
+        out.numbers.append(at && at->kind == PlaceKind::Row ? static_cast<int>(at->number + (line - at->line)) : count);
+        ++line;
+    }
+    return out;
+}
+
+// Videos Media Foundation opens with what Windows has (MP4, MOV, MKV, AVI,
+// WMV, MPEG transport streams; WebM with the VP9 extension): played in the
+// preview (VideoView). One whose codec this PC lacks says so there.
+bool isVideo(const QString& suffix)
+{
+    static const QStringList kTypes {u"mp4"_s, u"m4v"_s, u"mov"_s, u"mkv"_s, u"webm"_s, u"avi"_s, u"wmv"_s, u"asf"_s,
+        u"3gp"_s, u"3g2"_s, u"ts"_s, u"mts"_s, u"m2ts"_s};
+    return kTypes.contains(suffix);
+}
+
+// A video's frame size and length (100 ns units) as the shell's property
+// system knows them (its own handlers read the file's header); none: 0.
+struct VideoProps {
+    QSize size;
+    qint64 duration = 0;
+};
+VideoProps videoProps(const std::wstring& path)
+{
+    VideoProps props;
+    Microsoft::WRL::ComPtr<IShellItem2> item;
+    if (FAILED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item))))
+        return props;
+    ULONG width = 0;
+    ULONG height = 0;
+    if (SUCCEEDED(item->GetUInt32(PKEY_Video_FrameWidth, &width)) && SUCCEEDED(item->GetUInt32(PKEY_Video_FrameHeight, &height)))
+        props.size = QSize(static_cast<int>(width), static_cast<int>(height));
+    ULONGLONG duration = 0;
+    if (SUCCEEDED(item->GetUInt64(PKEY_Media_Duration, &duration)))
+        props.duration = static_cast<qint64>(duration);
+    return props;
+}
+
+QString durationText(qint64 hundredNs)
+{
+    const qint64 seconds = (hundredNs + 5'000'000) / 10'000'000;
+    return seconds >= 3600 ? u"%1:%2:%3"_s.arg(seconds / 3600).arg(seconds / 60 % 60, 2, 10, QChar(u'0')).arg(seconds % 60, 2, 10, QChar(u'0'))
+                           : u"%1:%2"_s.arg(seconds / 60).arg(seconds % 60, 2, 10, QChar(u'0'));
 }
 
 // Text whatever handler a program may have put on it (an editor's, a web
@@ -70,11 +204,6 @@ bool isText(const QString& suffix, const QStringList& more)
         u"gitattributes"_s, u"editorconfig"_s, u"env"_s, u"nfo"_s, u"inf"_s, u"manifest"_s, u"sln"_s, u"vcxproj"_s,
         u"csproj"_s, u"props"_s, u"targets"_s, u"svg"_s};
     return kTypes.contains(suffix) || more.contains(suffix);
-}
-
-QString sizeText(qint64 bytes)
-{
-    return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
 }
 
 QString timeText(const FILETIME& time)
@@ -162,10 +291,27 @@ struct FilePreview::Loaded {
     QStringList facts;
     QStringList lines;
     QVector<int> numbers;
+    QVector<QList<int>> spans; // by row: start, length, kind …
+    QVector<QList<int>> marks; // by row: start, length …
+    int firstMark = -1;
     int lineCount = 0;
     int rows = 0; // Text: lines as shown, long ones wrapped (about)
     QString message;
     QUuid handler; // Handler: the preview handler's CLSID
+};
+
+// A file is read on its thread, one after another. `since` and `step` say
+// what the thread is at, for the GUI thread to see without waiting for it.
+struct FilePreview::Lane {
+    ComWorker worker;
+    std::atomic<qint64> since {0}; // steadyMs() when the file it is at began; 0: at none
+    std::atomic<const char*> step {""}; // what of that file is being asked for
+
+    bool kept() const
+    {
+        const qint64 began = since.load();
+        return began != 0 && steadyMs() - began >= kKept.count();
+    }
 };
 
 // The pictures QML shows ("image://preview/<n>"): only the latest one is kept.
@@ -211,9 +357,18 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
 {
     connect(m_host.get(), &PreviewHost::failed, this, &FilePreview::handlerFailed);
     m_slowTimer.setSingleShot(true);
-    m_slowTimer.setInterval(250);
     connect(&m_slowTimer, &QTimer::timeout, this, [this] {
-        setSlow(true);
+        if (m_slow) {
+            // Seconds, and nothing: said in the window, and where the reading
+            // stands in the log (the kind of file, never its name).
+            setWaiting(true, true);
+            qWarning("WinShun: the preview has waited %lld s for a .%s file; the reading thread is at: %s",
+                static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(kStalled).count()),
+                qUtf8Printable(QFileInfo(m_item.path).suffix().toLower()), m_lane ? m_lane->step.load() : "");
+            return;
+        }
+        setWaiting(true);
+        m_slowTimer.start(kStalled - kSlow);
         // Taking a while: the window now, saying so, rather than nothing at all.
         if (m_open && !m_external && m_kind == Loading && !m_embedded && (!m_window || !m_window->isVisible()))
             showWindow({});
@@ -236,8 +391,35 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
 
 FilePreview::~FilePreview()
 {
-    // m_worker is left running: a thumbnail or a picture codec may still be
-    // busy in it at exit, and nothing should wait for that.
+    // m_lanes are left running: a thumbnail or a picture codec may still be
+    // busy in one at exit, and nothing should wait for that.
+}
+
+void FilePreview::setReadProbe(std::function<void(const QString& path)> probe)
+{
+    std::lock_guard lock(g_readProbeMutex);
+    g_readProbe = std::move(probe);
+}
+
+// The thread the next file is read on: the one in use, unless a file has
+// kept it for kKept (its place does not answer: a share gone, a disk asleep,
+// a shell extension waiting). Every file after that one would wait behind it
+// for good (GitHub #307); the thread is left to it, and one that is free, or
+// a new one, takes over. With kLanes of them kept, the next waits its turn.
+FilePreview::Lane* FilePreview::laneForNext()
+{
+    if (m_lane && !m_lane->kept())
+        return m_lane;
+    const auto free = std::ranges::find_if(m_lanes, [](const Lane* lane) { return lane->since.load() == 0; });
+    if (free != m_lanes.end())
+        return m_lane = *free;
+    if (m_lanes.size() < kLanes) {
+        if (m_lane)
+            qWarning("WinShun: a file has kept the preview's reading thread at: %s; the next one is read on another", m_lane->step.load());
+        m_lanes.push_back(new Lane); // made when first wanted: a page that never shows a preview has no thread for it
+        return m_lane = m_lanes.back();
+    }
+    return m_lane;
 }
 
 QQuickImageProvider* FilePreview::imageProvider()
@@ -271,7 +453,7 @@ void FilePreview::setLauncherWindow(QWindow* launcher)
     m_relayout.setInterval(0);
     connect(&m_relayout, &QTimer::timeout, this, [this] {
         if (m_open && !m_external && m_window && m_window->isVisible() && m_kind != Loading)
-            showWindow(m_kind == Picture ? m_imageSize : QSize());
+            showWindow(m_kind == Picture || m_kind == Video ? m_imageSize : QSize());
     });
     for (auto signal : {&QWindow::xChanged, &QWindow::yChanged, &QWindow::widthChanged, &QWindow::heightChanged})
         connect(launcher, signal, &m_relayout, qOverload<>(&QTimer::start));
@@ -376,7 +558,7 @@ void FilePreview::follow(const std::optional<Item>& item)
         m_message = tr("这一行没有可预览的文件");
         m_summary.clear();
         m_slowTimer.stop();
-        setSlow(false);
+        setWaiting(false);
         emit contentChanged();
         return;
     }
@@ -416,10 +598,13 @@ void FilePreview::close()
     m_message.clear();
     m_lines.setStringList({});
     m_lineNumbers.clear();
+    m_spans.clear();
+    m_marks.clear();
+    m_firstMarkRow = -1;
     setSelection(0, 0, 0, 0);
     m_images->set({}, {});
     m_imageUrl.clear();
-    setSlow(false);
+    setWaiting(false);
     emit contentChanged();
 }
 
@@ -447,14 +632,27 @@ bool FilePreview::foregroundIsOurs() const
 
 bool FilePreview::ownsForeground() const
 {
-    if (!m_open)
-        return false;
-    const HWND front = ::GetForegroundWindow();
-    if (!front)
+    return owns(::GetForegroundWindow());
+}
+
+bool FilePreview::owns(HWND window) const
+{
+    if (!m_open || !window)
         return false;
     if (m_external)
-        return extpreview::owns(*m_external, front);
-    return (m_window && front == reinterpret_cast<HWND>(m_window->winId())) || (m_host && m_host->owns(front));
+        return extpreview::owns(*m_external, window);
+    return (m_window && window == reinterpret_cast<HWND>(m_window->winId())) || (m_host && m_host->owns(window));
+}
+
+void FilePreview::setEnlarged(bool on)
+{
+    if (m_enlarged == on)
+        return;
+    m_enlarged = on;
+    m_side = PreviewSide::None; // back at its own size, its side is chosen afresh
+    emit enlargedChanged();
+    if (m_open && !m_external && !m_embedded && m_window && m_window->isVisible())
+        showWindow(m_kind == Picture || m_kind == Video ? m_imageSize : QSize());
 }
 
 void FilePreview::openFile()
@@ -463,11 +661,12 @@ void FilePreview::openFile()
         emit openRequested(m_item.path);
 }
 
-void FilePreview::setSlow(bool slow)
+void FilePreview::setWaiting(bool slow, bool stalled)
 {
-    if (m_slow == slow)
+    if (m_slow == slow && m_stalled == stalled)
         return;
     m_slow = slow;
+    m_stalled = stalled;
     emit slowChanged();
 }
 
@@ -480,8 +679,8 @@ void FilePreview::load(const Item& item, bool followed)
     m_message.clear();
     m_summary.clear();
     m_facts.clear();
-    setSlow(false);
-    m_slowTimer.start();
+    setWaiting(false);
+    m_slowTimer.start(kSlow);
     if (m_host)
         m_host->hide();
     emit contentChanged();
@@ -493,12 +692,17 @@ void FilePreview::load(const Item& item, bool followed)
     const auto stale = [self, generation] { return !self || self->m_generation.load() != generation; };
     // Text as rows: a line a row, long ones in pieces (never splitting a
     // surrogate pair).
-    const auto split = [](const QString& text, Loaded& loaded) {
+    // Each row's colours by the kind of file it is, and where the words
+    // searched for are in it (GitHub #291).
+    const syntax::Language language = syntax::languageFor(item.name.isEmpty() ? item.path : item.name);
+    const QStringList words = item.words;
+    const auto split = [language, words](const QString& text, Loaded& loaded) {
         const QStringList lines = text.split(u'\n');
         int count = static_cast<int>(lines.size());
         if (count > 1 && lines.last().isEmpty())
             --count; // the end of the last line, not a line
         loaded.lineCount = count;
+        syntax::State state;
         for (int i = 0; i < count; ++i) {
             const QString& line = lines[i];
             qsizetype at = 0;
@@ -506,6 +710,17 @@ void FilePreview::load(const Item& item, bool followed)
                 qsizetype n = std::min(kPieceChars, line.size() - at);
                 if (at + n < line.size() && line[at + n - 1].isHighSurrogate())
                     --n;
+                const QStringView piece = QStringView(line).mid(at, n);
+                QList<int> spans;
+                for (const syntax::Span& span : syntax::highlight(language, piece, state))
+                    spans << span.start << span.length << static_cast<int>(span.kind);
+                QList<int> marks;
+                for (const syntax::Found& found : syntax::findWords(piece, words))
+                    marks << found.start << found.length;
+                if (!marks.isEmpty() && loaded.firstMark < 0)
+                    loaded.firstMark = static_cast<int>(loaded.lines.size());
+                loaded.spans.append(std::move(spans));
+                loaded.marks.append(std::move(marks));
                 loaded.lines.append(line.mid(at, n));
                 loaded.numbers.append(at == 0 ? i + 1 : 0);
                 loaded.rows += std::max<int>(1, static_cast<int>((n + 99) / 100));
@@ -514,14 +729,33 @@ void FilePreview::load(const Item& item, bool followed)
         }
         return count;
     };
-    if (!m_worker)
-        m_worker = new ComWorker; // made when first wanted: a page that never shows a preview has no thread for it
-    m_worker->post([self, item, textTypes, noHandler, generation, stale, split] {
+    Lane* const lane = laneForNext();
+    lane->worker.post([self, lane, item, textTypes, noHandler, generation, stale, split] {
         if (stale())
             return;
+        // What the thread is at, until this file is done with (however it ends).
+        struct At {
+            Lane* lane;
+            ~At()
+            {
+                lane->since = 0;
+                lane->step = "";
+            }
+        } const at {lane};
+        const auto step = [lane](const char* what) { lane->step = what; };
+        step("starting");
+        lane->since = steadyMs();
+        if (!item.inPlace()) {
+            std::unique_lock lock(g_readProbeMutex);
+            if (const auto probe = g_readProbe) {
+                lock.unlock();
+                probe(item.path);
+            }
+        }
         auto loaded = std::make_shared<Loaded>();
         const std::wstring native = QString(item.path).replace(u'/', u'\\').toStdWString();
         WIN32_FILE_ATTRIBUTE_DATA data {};
+        step("the file's attributes");
         if (!item.message.isEmpty()) {
             loaded->message = item.message;
         } else if (item.text) {
@@ -544,11 +778,12 @@ void FilePreview::load(const Item& item, bool followed)
             const bool isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             const qint64 bytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
             const QString suffix = isDir ? QString() : QFileInfo(item.path).suffix().toLower();
+            step("the name of its type (the shell)");
             const QString type = typeName(item.path, isDir);
             const QString modified = timeText(data.ftLastWriteTime);
             QStringList summary {type};
             if (!isDir)
-                summary.append(sizeText(bytes));
+                summary.append(sizeText(static_cast<std::uint64_t>(bytes)));
             summary.append(modified);
             const auto fact = [&](const QString& label, const QString& value) {
                 if (!value.isEmpty())
@@ -558,6 +793,7 @@ void FilePreview::load(const Item& item, bool followed)
             const bool cloudOnly = (data.dwFileAttributes & kNotHere) != 0;
             bool done = false;
             if (isDir) {
+                step("counting what the folder holds");
                 bool more = false;
                 const auto [folders, files] = countFolder(item.path, &more, stale);
                 const QString holds = folders + files == 0 ? QCoreApplication::translate("ws::FilePreview", "空文件夹")
@@ -567,7 +803,25 @@ void FilePreview::load(const Item& item, bool followed)
                                  : QCoreApplication::translate("ws::FilePreview", "%1 个文件夹，%2 个文件").arg(folders).arg(files);
                 summary.insert(1, holds);
                 fact(QCoreApplication::translate("ws::FilePreview", "包含"), holds);
+            } else if (!cloudOnly && isVideo(suffix) && VideoView::available()) {
+                // Played in the window (VideoView, from the path); here its
+                // size for the window's, its length, and a first picture
+                // (the shell's thumbnail) until the video's own is up.
+                step("its size and length (the shell)");
+                const VideoProps props = videoProps(native);
+                loaded->kind = Video;
+                loaded->imageSize = props.size;
+                if (!props.size.isEmpty())
+                    summary.insert(1, u"%1 × %2"_s.arg(props.size.width()).arg(props.size.height()));
+                if (props.duration > 0)
+                    summary.insert(1, durationText(props.duration));
+                if (!stale()) {
+                    step("its thumbnail (the shell)");
+                    loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx);
+                }
+                done = true;
             } else if (!cloudOnly && isPicture(suffix)) {
+                step("decoding the picture");
                 QSize original;
                 QImage image = decodePictureFile(QString::fromStdWString(native), kLargestPicture, &original);
                 if (!image.isNull()) {
@@ -577,9 +831,28 @@ void FilePreview::load(const Item& item, bool followed)
                     loaded->image = std::move(image);
                     done = true;
                 }
+            } else if (!cloudOnly && isDrawn(suffix)) {
+                // One that cannot be drawn (an old .ai without a PDF part, a
+                // 32-bit .psd) goes on to whatever handler it has.
+                step("drawing it (the document reader)");
+                DocExtractor::Rendered drawn = previewReader().renderFile(native, static_cast<std::uint32_t>(kLargestPicture), stale);
+                if (drawn.status == extractproto::Status::Ok) {
+                    // The picture keeps the bytes it came in (64 MB at the most: no second copy).
+                    auto* pixels = new std::string(std::move(drawn.bgra));
+                    QImage image(reinterpret_cast<const uchar*>(pixels->data()), static_cast<int>(drawn.size.width),
+                        static_cast<int>(drawn.size.height), static_cast<qsizetype>(drawn.size.width) * 4, QImage::Format_RGB32,
+                        [](void* bytes) { delete static_cast<std::string*>(bytes); }, pixels);
+                    loaded->kind = Picture;
+                    loaded->imageSize = image.size();
+                    if (suffix != u"ai") // a picture's pixels; a drawing has no size in them
+                        summary.insert(1, u"%1 × %2"_s.arg(drawn.size.fullWidth).arg(drawn.size.fullHeight));
+                    loaded->image = std::move(image);
+                    done = true;
+                }
             } else if (!cloudOnly && (isText(suffix, textTypes) || suffix.isEmpty() || noHandler || !PreviewHost::handlerFor(item.path))) {
                 // A text kind; or no extension, or nothing else would show
                 // it: text if it reads as text.
+                step("reading its text");
                 const filetext::Head head = filetext::readHead(native, kTextBytes);
                 if (head.status == filetext::Status::Ok && head.text.isEmpty()) {
                     loaded->kind = Message;
@@ -587,6 +860,7 @@ void FilePreview::load(const Item& item, bool followed)
                     done = true;
                 } else if (head.status == filetext::Status::Ok) {
                     loaded->kind = Text;
+                    step("its lines and their colours");
                     const int count = split(head.text, *loaded);
                     QString encoding;
                     switch (head.encoding) {
@@ -608,6 +882,7 @@ void FilePreview::load(const Item& item, bool followed)
             // preview pane does not hand such a file to its handler (a
             // document can make it fetch from a server, and so give away the
             // user's sign-in, KB5070960); nor does Win顺.
+            step("where it came from, and its preview handler");
             const bool fromInternet = !done && !isDir && !cloudOnly && fromTheInternet(native);
             if (!done && !isDir && !cloudOnly && !noHandler && !fromInternet) {
                 if (const std::optional<QUuid> handler = PreviewHost::handlerFor(item.path)) {
@@ -616,11 +891,32 @@ void FilePreview::load(const Item& item, bool followed)
                     done = true;
                 }
             }
+            // A document nothing here shows (no Office, only WPS; its handler
+            // failed; or it came from the internet): its text, read in the
+            // document reader's locked-down process.
+            if (!done && !isDir && !cloudOnly && !stale() && isDocumentPath(native)) {
+                step("reading its text (the document reader)");
+                const DocExtractor::Result read = previewReader().extractFile(native, kDocumentBytes, stale);
+                if (read.status == extractproto::Status::Ok) {
+                    const DocumentLines lines = documentLines(read.text, static_cast<qsizetype>(kTextBytes / 2));
+                    if (!lines.text.trimmed().isEmpty() && !stale()) {
+                        step("its lines and their colours");
+                        loaded->kind = Text;
+                        split(lines.text, *loaded);
+                        for (int& number : loaded->numbers) {
+                            if (number > 0)
+                                number = lines.numbers.value(number - 1);
+                        }
+                        summary.insert(1, QCoreApplication::translate("ws::FilePreview", "只显示文字"));
+                        done = true;
+                    }
+                }
+            }
             if (!done) {
                 loaded->kind = Facts;
                 fact(QCoreApplication::translate("ws::FilePreview", "类型"), type);
                 if (!isDir)
-                    fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(bytes) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
+                    fact(QCoreApplication::translate("ws::FilePreview", "大小"), sizeText(static_cast<std::uint64_t>(bytes)) + (bytes >= 1024 ? u" (%1 B)"_s.arg(QLocale().toString(bytes)) : QString()));
                 fact(QCoreApplication::translate("ws::FilePreview", "修改时间"), modified);
                 fact(QCoreApplication::translate("ws::FilePreview", "创建时间"), timeText(data.ftCreationTime));
                 fact(QCoreApplication::translate("ws::FilePreview", "位置"), QFileInfo(item.path).absolutePath().replace(u'/', u'\\'));
@@ -632,8 +928,10 @@ void FilePreview::load(const Item& item, bool followed)
                 else if (fromInternet && PreviewHost::handlerFor(item.path))
                     fact(QCoreApplication::translate("ws::FilePreview", "说明"),
                         QCoreApplication::translate("ws::FilePreview", "从网上下载的文件，为安全起见不预览内容（资源管理器也是这样）"));
-                else if (!stale())
+                else if (!stale()) {
+                    step("its thumbnail (the shell)");
                     loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx);
+                }
             }
             summary.removeAll(QString());
             loaded->summary = summary.join(u"  ·  "_s);
@@ -658,13 +956,17 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
         return;
     }
     m_slowTimer.stop();
-    setSlow(false);
+    setWaiting(false);
     m_kind = loaded->kind;
     m_summary = loaded->summary;
     m_facts = loaded->facts;
     m_message = loaded->message;
     m_imageSize = loaded->imageSize;
     m_lineNumbers = loaded->numbers;
+    m_spans = loaded->spans;
+    m_marks = loaded->marks;
+    m_firstMarkRow = loaded->firstMark;
+    ++m_revision;
     setSelection(0, 0, 0, 0);
     m_lineCount = loaded->lineCount;
     m_textRows = loaded->rows;
@@ -673,7 +975,7 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     m_imageUrl = loaded->image.isNull() ? QString() : u"image://%1/%2"_s.arg(m_imageScheme, id);
     m_images->set(id, std::move(loaded->image));
     QSize wanted;
-    if (m_kind == Picture)
+    if (m_kind == Picture || m_kind == Video)
         wanted = m_imageSize;
     showWindow(wanted);
     emit contentChanged();
@@ -701,20 +1003,24 @@ void FilePreview::showWindow(QSize wanted)
     const QRect place = placeBeside(wanted);
     if (place.isValid() && m_window->geometry() != place)
         m_window->setGeometry(place);
-    const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
     if (!m_window->isVisible()) {
         // Not activated: the launcher keeps the focus (and so stays open).
         m_window->setProperty("_q_showWithoutActivating", true);
         m_window->show();
         m_window->setProperty("_q_showWithoutActivating", QVariant());
     }
-    // Beside the launcher: just under it, both on top of other windows.
-    // Over its far side (no room beside it): in front of it.
-    if (m_overLauncher)
-        ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-    else if (m_launcher && m_launcher->isVisible())
-        ::SetWindowPos(hwnd, reinterpret_cast<HWND>(m_launcher->winId()), 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    restack();
+}
+
+// Beside the launcher: just under it. Over its far side (no room beside it):
+// in front of it. Among the windows the launcher is among: over every other
+// one, or, pinned and not kept so (or standing back for what it opened,
+// PinnedStacking), covered with it by the window in front.
+void FilePreview::restack()
+{
+    if (m_embedded || !m_window || !m_window->isVisible())
+        return;
+    win::stackBy(m_window, m_launcher, m_overLauncher);
     placeHandler(); // the handler's popup just above it again
 }
 
@@ -729,6 +1035,11 @@ QRect FilePreview::placeBeside(QSize wanted)
         return {};
     const QRect area = screen->availableGeometry();
     const QRect launcher = m_launcher && m_launcher->isVisible() ? m_launcher->geometry() : QRect();
+    if (m_enlarged) { // one size for every file: nothing jumps as the arrows go through them
+        const QRect rect = enlargedPreview(area, launcher);
+        m_overLauncher = rect.intersects(launcher);
+        return rect;
+    }
     using previewplacement::kGap;
     constexpr int kHeader = 64; // the header row and a margin, about
     constexpr int kPad = 32;
@@ -742,11 +1053,20 @@ QRect FilePreview::placeBeside(QSize wanted)
         break;
     case Text: {
         // As tall as the text, about (a line of the code font, by 界面大小).
-        const QString size = SystemTheme::uiSize();
-        const int line = size == u"compact" ? 18 : size == u"large" ? 22 : 20;
+        const int step = uisize::fontStep(uisize::parse(SystemTheme::uiSize()));
+        const int line = step == 0 ? 18 : step == 2 ? 22 : 20;
         want = QSize(820, std::clamp(kHeader + kPad + m_textRows * line, 280, tallest * 85 / 100));
         break;
     }
+    case Video:
+        // Its own size, but no larger than this (a 4K one is not a wall of a
+        // window); its proportions (fit) as a picture's. Not known: 16:9.
+        if (wanted.isEmpty())
+            wanted = QSize(16, 9) * 60 * screen->devicePixelRatio();
+        wanted = wanted.scaled(wanted.boundedTo(QSize(960, 600) * screen->devicePixelRatio()), Qt::KeepAspectRatio);
+        want = QSize(std::max(360, qCeil(wanted.width() / screen->devicePixelRatio()) + kPad),
+            std::max(280, qCeil(wanted.height() / screen->devicePixelRatio()) + kPad + kHeader));
+        break;
     case Handler: want = QSize(900, tallest * 90 / 100); break;
     case Loading:
         if (m_window && m_window->isVisible())
@@ -760,7 +1080,7 @@ QRect FilePreview::placeBeside(QSize wanted)
     // is not as tall either: no bands of nothing above and below it).
     const auto fit = [&](QSize room) {
         const QSize bounded = want.boundedTo(room).expandedTo(QSize(std::min(360, room.width()), std::min(280, room.height())));
-        if (m_kind != Picture || wanted.isEmpty())
+        if ((m_kind != Picture && m_kind != Video) || wanted.isEmpty())
             return bounded;
         const QSizeF picture = QSizeF(wanted) / screen->devicePixelRatio();
         const qreal scale = std::min({1.0, (bounded.width() - kPad) / picture.width(), (bounded.height() - kPad - kHeader) / picture.height()});

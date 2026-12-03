@@ -4,6 +4,8 @@
 // and its keys, so that the settings moved over read as they were.
 
 #include "CaptureSettings.h"
+#include "OcrBubbleWatch.h"
+#include "platform/IniStore.h"
 
 #include <QFile>
 #include <QSettings>
@@ -25,16 +27,28 @@ QString pickFolder(HWND, const QString&, const QString&)
 
 namespace {
 
+// The file as written: the code under test writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
+
 // A value of `key` written by hand, as a line of the file (no quotes).
 void writeByHand(const QString& file, const QByteArray& key, const QByteArray& value)
 {
-    QFile f(file);
+    QFile f(settled(file));
     QVERIFY(f.open(QIODevice::ReadOnly));
     QByteArray text = f.readAll();
     f.close();
     const qsizetype at = text.indexOf(key + '=');
     QVERIFY(at >= 0);
-    const qsizetype end = text.indexOf('\n', at);
+    qsizetype end = text.indexOf('\n', at);
+    // The line keeps its \r\n: true -> false must change the file's size, as
+    // QSettings reads a file again only when its size or time changed, and
+    // a save a moment before may have the same time.
+    if (end > at && text[end - 1] == '\r')
+        --end;
     text.replace(at, end - at, key + '=' + value);
     QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
     f.write(text);
@@ -75,6 +89,7 @@ private slots:
         QVERIFY(fresh.recordingFolder.isEmpty());
         QVERIFY(!fresh.recordingSystemAudio && !fresh.recordingMicrophone);
         QCOMPARE(fresh.recordingQuality, 1);
+        QCOMPARE(fresh.recordingFrameRate, 30);
         QVERIFY(fresh.recordingCursor && fresh.recordingCountdown);
         QVERIFY(!fresh.recordingClicks);
         QCOMPARE(fresh.recordingFormat, 0);
@@ -85,7 +100,8 @@ private slots:
         o.recordingFolder = dir.filePath(u"录屏"_s);
         o.recordingSystemAudio = true;
         o.recordingMicrophone = true;
-        o.recordingQuality = 0;
+        o.recordingQuality = 3;
+        o.recordingFrameRate = 60;
         o.recordingCursor = false;
         o.recordingCountdown = false;
         o.recordingClicks = true;
@@ -96,24 +112,40 @@ private slots:
         QCOMPARE(back.saveFolder, o.saveFolder);
         QCOMPARE(back.recordingFolder, o.recordingFolder);
         QVERIFY(back.recordingSystemAudio && back.recordingMicrophone);
-        QCOMPARE(back.recordingQuality, 0);
+        QCOMPARE(back.recordingQuality, 3);
+        QCOMPARE(back.recordingFrameRate, 60);
         QVERIFY(!back.recordingCursor && !back.recordingCountdown);
         QVERIFY(back.recordingClicks);
         QCOMPARE(back.recordingFormat, 1);
 
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.remove(u"Capture/RecordingQuality"_s);
             ini.setValue(u"Capture/RecordingHighQuality"_s, true); // the first version's preference
         }
         QCOMPARE(CaptureOptions::load(file).recordingQuality, 2);
         {
-            QSettings ini(file, QSettings::IniFormat);
+            // Saved before the rate was a choice: 小体积 was 15 frames a second, the others 30.
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/RecordingQuality"_s, 0);
+            ini.remove(u"Capture/RecordingFrameRate"_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).recordingFrameRate, 15);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/RecordingQuality"_s, 2);
+            ini.remove(u"Capture/RecordingFrameRate"_s);
+        }
+        QCOMPARE(CaptureOptions::load(file).recordingFrameRate, 30);
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/RecordingQuality"_s, 99);
+            ini.setValue(u"Capture/RecordingFrameRate"_s, 24);
             ini.setValue(u"Capture/RecordingFormat"_s, 99);
         }
         const CaptureOptions odd = CaptureOptions::load(file);
         QCOMPARE(odd.recordingQuality, 1);
+        QCOMPARE(odd.recordingFrameRate, 30);
         QCOMPARE(odd.recordingFormat, 0);
     }
 
@@ -139,6 +171,51 @@ private slots:
         QVERIFY(!CaptureOptions::load(file).keyHints);
     }
 
+    // 框选时只检测窗口 (#360): off by default; the switch and Tab in a capture
+    // (through the same setter) saved at once, for the next capture.
+    void windowsOnly()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(!CaptureOptions::load(file).windowsOnly);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(!settings.captureWindowsOnly());
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCaptureWindowsOnly(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(CaptureOptions::load(file).windowsOnly);
+        settings.setCaptureWindowsOnly(true);
+        QCOMPARE(changed.count(), 1); // the same again: nothing
+        settings.setProperty("captureWindowsOnly", false); // as the switch sets it
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(!CaptureOptions::load(file).windowsOnly);
+        writeByHand(file, "WindowsOnly", "true");
+        QVERIFY(CaptureOptions::load(file).windowsOnly);
+    }
+
+    // 贴图后自动识别文字: on by default, saved at once, respects manual INI edit.
+    void pinAutoOcr()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).pinAutoOcr);
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(settings.capturePinAutoOcr());
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        settings.setCapturePinAutoOcr(false);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!CaptureOptions::load(file).pinAutoOcr);
+        settings.setCapturePinAutoOcr(false);
+        QCOMPARE(changed.count(), 1);
+        settings.setProperty("capturePinAutoOcr", true);
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(CaptureOptions::load(file).pinAutoOcr);
+        writeByHand(file, "PinAutoOcr", "false");
+        QVERIFY(!CaptureOptions::load(file).pinAutoOcr);
+    }
+
     // The capture's and the pins' keys (#187), Capture/Keys/<id>: missing is
     // the default, empty is none, garbage (or a key the rules refuse) is the
     // default; only the keys changed are written, and a reset removes one.
@@ -148,8 +225,8 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
-        const auto keyIn = [&](const QString& id) { return QSettings(file, QSettings::IniFormat).value(u"Capture/Keys/"_s + id); };
-        const auto has = [&](const QString& id) { return QSettings(file, QSettings::IniFormat).contains(u"Capture/Keys/"_s + id); };
+        const auto keyIn = [&](const QString& id) { return QSettings(settled(file), QSettings::IniFormat).value(u"Capture/Keys/"_s + id); };
+        const auto has = [&](const QString& id) { return QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/Keys/"_s + id); };
 
         CaptureOptions options = CaptureOptions::load(file);
         QCOMPARE(options.keys, ws::capture::CaptureKeys::defaults());
@@ -174,7 +251,7 @@ private slots:
 
         // By hand: unquoted Ctrl+, (a list to QSettings), garbage, a key the capture uses, two on one key.
         {
-            QSettings s(file, QSettings::IniFormat);
+            QSettings s(settled(file), QSettings::IniFormat);
             s.setValue(u"Capture/Keys/PinCopy"_s, u"Ctrl+Shift+Alt+Nonsense"_s);
             s.setValue(u"Capture/Keys/PinSave"_s, u"Up"_s); // the pin's own (moves it)
             s.setValue(u"Capture/Keys/PinTextPick"_s, u"F4"_s);
@@ -205,12 +282,21 @@ private slots:
         QCOMPARE(text("Pin"), u"F3"_s);
         QVERIFY(!entry("Pin").value(u"changed"_s).toBool());
 
-        // Refused: a bare letter while capturing, an arrow in a pin, a key another action has.
-        QVERIFY(!settings.setCaptureKey(u"Save"_s, Qt::Key_P, 0).isEmpty());
+        // Refused: a letter the capture needs (S, the pointer), an arrow in a pin, a key another action has.
+        QVERIFY(!settings.setCaptureKey(u"Save"_s, Qt::Key_S, 0).isEmpty());
         QVERIFY(!settings.setCaptureKey(u"PinCopy"_s, Qt::Key_Left, 0).isEmpty());
         QVERIFY(settings.setCaptureKey(u"PinCopy"_s, Qt::Key_T, 0).contains(u"选取文字"_s));
         QCOMPARE(changed.count(), 0);
         QCOMPARE(text("Save"), u"Ctrl+S"_s);
+
+        // GitHub #455: a letter alone for the long screenshot, and back.
+        QCOMPARE(text("Long"), u"Ctrl+L"_s);
+        QVERIFY(settings.setCaptureKey(u"Long"_s, Qt::Key_L, 0).isEmpty());
+        QCOMPARE(text("Long"), u"L"_s);
+        QVERIFY(entry("Long").value(u"changed"_s).toBool());
+        settings.resetCaptureKey(u"Long"_s);
+        QCOMPARE(text("Long"), u"Ctrl+L"_s);
+        changed.clear();
 
         // Taken: stored at once, told once.
         QVERIFY(settings.setCaptureKey(u"Save"_s, Qt::Key_S, int(Qt::ControlModifier | Qt::ShiftModifier)).isEmpty());
@@ -235,7 +321,7 @@ private slots:
         QCOMPARE(changed.count(), 2); // the same again: nothing
         settings.resetCaptureKey(u"Pin"_s);
         QCOMPARE(text("Pin"), u"F3"_s);
-        QVERIFY(!QSettings(file, QSettings::IniFormat).contains(u"Capture/Keys/Pin"_s));
+        QVERIFY(!QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/Keys/Pin"_s));
         // A default another action took meanwhile: reset to none.
         QVERIFY(settings.setCaptureKey(u"PinTextPick"_s, Qt::Key_C, int(Qt::ControlModifier)).contains(u"复制"_s));
         settings.clearCaptureKey(u"PinCopy"_s);
@@ -266,6 +352,23 @@ private slots:
         QCOMPARE(askedKey, unsigned('K'));
         QCOMPARE(text("PinCollapse"), u"Ctrl+Shift+K"_s);
 
+        // #469: 贴到屏幕 may be the 贴图 hotkey (that hotkey pins the selection
+        // while capturing), its own registration not asked about; any other key
+        // still is, and another action's capture key on it is still refused.
+        settings.setCaptureLastPinHotkey(u"F9"_s);
+        askedKey = 0;
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F9, 0).isEmpty());
+        QCOMPARE(askedKey, 0u);
+        QCOMPARE(text("Pin"), u"F9"_s);
+        QVERIFY(entry("Pin").value(u"conflict"_s).toString().isEmpty());
+        QVERIFY(!settings.setCaptureKey(u"Save"_s, Qt::Key_F9, 0).isEmpty());
+        settings.setCaptureKey(u"Pin"_s, Qt::Key_F12, 0);
+        QVERIFY(settings.setCaptureKey(u"Save"_s, Qt::Key_F9, 0).contains(u"贴图"_s));
+        settings.setCaptureLastPinHotkey(u"F10"_s); // set in the other order: no conflict either
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F11, 0).isEmpty());
+        settings.setCaptureLastPinHotkey(u"F11"_s);
+        QVERIFY(entry("Pin").value(u"conflict"_s).toString().isEmpty());
+
         // A pin hears keys, not characters: Shift+1 typed as "!" is Shift+1 there (the scan code says which key).
         QVERIFY(settings.setCaptureKey(u"PinFlipVertical"_s, Qt::Key_Exclam, int(Qt::ShiftModifier), 0x02).isEmpty());
         QCOMPARE(text("PinFlipVertical"), u"Shift+1"_s);
@@ -281,7 +384,7 @@ private slots:
         QVERIFY(dir.isValid());
         const QString file = dir.filePath(u"capture.ini"_s);
         QVERIFY(CaptureOptions::load(file).ocrHotkey.isEmpty());
-        QVERIFY(QSettings(file, QSettings::IniFormat).contains(u"Capture/OcrHotkey"_s)); // written, so the file shows it
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/OcrHotkey"_s)); // written, so the file shows it
 
         ws::captureplugin::CaptureSettings settings(file);
         QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
@@ -321,6 +424,136 @@ private slots:
         QVERIFY(CaptureOptions::load(file).ocrHotkey.isEmpty());
     }
 
+    // 截图翻译's hotkey (#356), Capture/TranslateHotkey: as 识别屏幕文字's, and
+    // registered after it, so it is the one that gives way to the same key; the
+    // 识别屏幕文字 key does not give way to it.
+    void translateHotkey()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).translateHotkey.isEmpty());
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/TranslateHotkey"_s));
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        QVERIFY(settings.translateHotkeyClash().isEmpty()); // none set
+        settings.setCaptureTranslateHotkey(u" Ctrl+Alt+Y "_s);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureTranslateHotkey(), u"Ctrl+Alt+Y"_s);
+        QCOMPARE(CaptureOptions::load(file).translateHotkey, u"Ctrl+Alt+Y"_s);
+        settings.setCaptureTranslateHotkey(u"Ctrl+Alt+Y"_s);
+        QCOMPARE(changed.count(), 1); // the same again: nothing
+        QVERIFY(settings.translateHotkeyClash().isEmpty());
+
+        // The same key as any other of the plugin's: said here (the other keeps it), written another way too.
+        settings.setCaptureHotkey(u"Alt+Ctrl+Y"_s);
+        QVERIFY(settings.translateHotkeyClash().contains(u"开始截图"_s));
+        settings.setCaptureHotkey(u"F1"_s);
+        QVERIFY(settings.translateHotkeyClash().isEmpty());
+        settings.setCaptureOcrHotkey(u"Ctrl+Alt+Y"_s);
+        QVERIFY(settings.translateHotkeyClash().contains(u"识别屏幕文字"_s));
+        QVERIFY(settings.ocrHotkeyClash().isEmpty()); // it was there first
+        settings.setCaptureOcrHotkey({});
+        settings.setCapturePrintScreen(true);
+        settings.setCaptureTranslateHotkey(u"PrintScreen"_s);
+        QVERIFY(settings.translateHotkeyClash().contains(u"PrtScn"_s));
+        settings.setCapturePrintScreen(false);
+        settings.setCapturePresentHotkey(u"F7"_s);
+        settings.setCaptureTranslateHotkey(u"F7"_s);
+        QVERIFY(settings.translateHotkeyClash().contains(u"演示"_s));
+        settings.setCaptureTranslateHotkey(u"F8"_s);
+
+        // The capture's and the pins' keys: refused on it, a conflict once it is set later.
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F8, 0).contains(u"截图翻译"_s));
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F9, 0).isEmpty());
+        const auto conflict = [&] { return settings.captureKeys().value(u"Pin"_s).toMap().value(u"conflict"_s).toString(); };
+        QVERIFY(conflict().isEmpty());
+        settings.setCaptureTranslateHotkey(u"F9"_s);
+        QVERIFY(conflict().contains(u"截图翻译"_s));
+        settings.setCaptureTranslateHotkey({});
+        QVERIFY(conflict().isEmpty());
+        QVERIFY(CaptureOptions::load(file).translateHotkey.isEmpty());
+    }
+
+    // 截图并直接贴图's hotkey (#450), Capture/PinCaptureHotkey: empty by default,
+    // trimmed on save, clashes against earlier hotkeys, and blocks capture/pin keys.
+    void pinCaptureHotkey()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        QVERIFY(CaptureOptions::load(file).pinCaptureHotkey.isEmpty());
+        QVERIFY(QSettings(settled(file), QSettings::IniFormat).contains(u"Capture/PinCaptureHotkey"_s));
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+        QVERIFY(settings.pinCaptureHotkeyClash().isEmpty());
+        settings.setCapturePinCaptureHotkey(u" Ctrl+Alt+P "_s);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.capturePinCaptureHotkey(), u"Ctrl+Alt+P"_s);
+        QCOMPARE(CaptureOptions::load(file).pinCaptureHotkey, u"Ctrl+Alt+P"_s);
+        settings.setCapturePinCaptureHotkey(u"Ctrl+Alt+P"_s);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.pinCaptureHotkeyClash().isEmpty());
+
+        settings.setCaptureHotkey(u"Alt+Ctrl+P"_s);
+        QVERIFY(settings.pinCaptureHotkeyClash().contains(u"开始截图"_s));
+        settings.setCaptureHotkey(u"F1"_s);
+        QVERIFY(settings.pinCaptureHotkeyClash().isEmpty());
+        settings.setCaptureTranslateHotkey(u"Ctrl+Alt+P"_s);
+        QVERIFY(settings.pinCaptureHotkeyClash().contains(u"截图翻译"_s));
+        QVERIFY(settings.translateHotkeyClash().isEmpty());
+        settings.setCaptureTranslateHotkey({});
+        settings.setCapturePinCaptureHotkey(u"F8"_s);
+
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F8, 0).contains(u"截图并直接贴图"_s));
+        QVERIFY(settings.setCaptureKey(u"Pin"_s, Qt::Key_F9, 0).isEmpty());
+        const auto conflict = [&] { return settings.captureKeys().value(u"Pin"_s).toMap().value(u"conflict"_s).toString(); };
+        QVERIFY(conflict().isEmpty());
+        settings.setCapturePinCaptureHotkey(u"F9"_s);
+        QVERIFY(conflict().contains(u"截图并直接贴图"_s));
+        settings.setCapturePinCaptureHotkey({});
+        QVERIFY(conflict().isEmpty());
+        QVERIFY(CaptureOptions::load(file).pinCaptureHotkey.isEmpty());
+    }
+
+    // 贴图历史记录保留张数与恢复顺序 (#446): defaults (20, "closed"), clamping, validation.
+    void pinHistorySettings()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        const CaptureOptions fresh = CaptureOptions::load(file);
+        QCOMPARE(fresh.pinHistoryCount, 20);
+        QCOMPARE(fresh.pinHistoryOrder, u"closed"_s);
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QCOMPARE(settings.capturePinHistoryCount(), 20);
+        QCOMPARE(settings.capturePinHistoryOrder(), u"closed"_s);
+        settings.setCapturePinHistoryCount(50);
+        settings.setCapturePinHistoryOrder(u"created"_s);
+        QCOMPARE(CaptureOptions::load(file).pinHistoryCount, 50);
+        QCOMPARE(CaptureOptions::load(file).pinHistoryOrder, u"created"_s);
+
+        // Out-of-range counts clamp; unknown order names fall back to "closed".
+        settings.setCapturePinHistoryCount(999);
+        QCOMPARE(settings.capturePinHistoryCount(), 100);
+        settings.setCapturePinHistoryCount(-5);
+        QCOMPARE(settings.capturePinHistoryCount(), 0);
+        settings.setCapturePinHistoryOrder(u"invalid"_s);
+        QCOMPARE(settings.capturePinHistoryOrder(), u"created"_s); // unchanged
+
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/PinHistoryCount"_s, 250);
+            ini.setValue(u"Capture/PinHistoryOrder"_s, u"bogus"_s);
+        }
+        const CaptureOptions loaded = CaptureOptions::load(file);
+        QCOMPARE(loaded.pinHistoryCount, 100);
+        QCOMPARE(loaded.pinHistoryOrder, u"closed"_s);
+    }
+
     // The mouse buttons (#46): the old behaviour by default, kept across a
     // save, and a name not known (or "back" on a button that cannot step
     // back) falls to the default.
@@ -354,7 +587,7 @@ private slots:
         QCOMPARE(back.mouseForward, u"copy"_s);
 
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/MouseDoubleLeft"_s, u"back"_s);
             ini.setValue(u"Capture/MouseRight"_s, u"Back"_s);
             ini.setValue(u"Capture/MouseMiddle"_s, u"nonsense"_s);
@@ -375,7 +608,7 @@ private slots:
         const CaptureOptions fresh = CaptureOptions::load(file);
         QVERIFY(fresh.toolbarHidden.isEmpty()); // all shown
         QCOMPARE(CaptureOptions::toolbarButtonIds(),
-            (QStringList {u"undo"_s, u"redo"_s, u"copy"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"long"_s, u"record"_s, u"qr"_s, u"delay"_s, u"cancel"_s, u"help"_s}));
+            (QStringList {u"undo"_s, u"redo"_s, u"copy"_s, u"save"_s, u"pin"_s, u"ocr"_s, u"formula"_s, u"translate"_s, u"long"_s, u"record"_s, u"qr"_s, u"delay"_s, u"cancel"_s, u"help"_s}));
 
         CaptureOptions o = fresh;
         o.mouseDoubleLeft = u"ocrcopy"_s;
@@ -383,7 +616,7 @@ private slots:
         o.mouseBack = u"ocrweb"_s;
         o.toolbarHidden = u"pin,redo,help"_s;
         o.save(file);
-        QCOMPARE(QSettings(file, QSettings::IniFormat).value(u"Capture/ToolbarHidden"_s).toString(), u"pin,redo,help"_s);
+        QCOMPARE(QSettings(settled(file), QSettings::IniFormat).value(u"Capture/ToolbarHidden"_s).toString(), u"pin,redo,help"_s);
         const CaptureOptions back = CaptureOptions::load(file);
         QCOMPARE(back.mouseDoubleLeft, u"ocrcopy"_s);
         QCOMPARE(back.mouseMiddle, u"ocrsearch"_s);
@@ -394,7 +627,7 @@ private slots:
         QCOMPARE(CaptureOptions::normalizedToolbarHidden(u" Cancel, OCR ,nonsense,cancel,,undo "_s), u"undo,ocr,cancel"_s);
         QCOMPARE(CaptureOptions::normalizedToolbarHidden(u"nothing"_s), QString());
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/ToolbarHidden"_s, u"copy,save,bogus,copy"_s);
             ini.setValue(u"Capture/MouseRight"_s, u"ocrweb"_s);
         }
@@ -426,7 +659,7 @@ private slots:
         QCOMPARE(seven.pinsRestoreHotkey, u"Ctrl+Alt+J"_s);
         QCOMPARE(seven.pinDoubleClick, u"close"_s);
         {
-            QSettings ini(file, QSettings::IniFormat);
+            QSettings ini(settled(file), QSettings::IniFormat);
             ini.setValue(u"Capture/DelaySeconds"_s, 7);
             ini.setValue(u"Capture/ColorFormat"_s, u"cmyk"_s);
             ini.setValue(u"Capture/PinDoubleClick"_s, u"explode"_s);
@@ -447,6 +680,115 @@ private slots:
         writeByHand(file, "SmartWords", "Atlas, Beta;Atlas");
         QCOMPARE(CaptureOptions::load(file).smartWords, u"Atlas,Beta"_s);
         QCOMPARE(CaptureOptions::normalizedSmartWords(u"a，b、c；d\n e ,a"_s), (QStringList {u"a"_s, u"b"_s, u"c"_s, u"d"_s, u"e"_s}));
+    }
+
+    // Pin groups and group cycle hotkey (#451): INI round-trip (with commas in JSON),
+    // add/rename/remove/select Q_INVOKABLEs, and hotkey clash detection.
+    void pinGroupSettings()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        ws::captureplugin::CaptureSettings settings(file);
+
+        QCOMPARE(settings.capturePinGroups().size(), 1);
+        QVERIFY(!settings.capturePinGroupsShowAll());
+        QVERIFY(settings.capturePinGroupHotkey().isEmpty());
+
+        QVERIFY(settings.addPinGroup(u"工作"_s).isEmpty());
+        QVERIFY(settings.addPinGroup(u"设计参考"_s).isEmpty());
+        QVERIFY(!settings.addPinGroup(u"工作"_s).isEmpty()); // duplicate refused
+        QCOMPARE(settings.capturePinGroups().size(), 3);
+
+        const QString workId = settings.capturePinGroups().at(1).toMap().value(u"id"_s).toString();
+        QVERIFY(!workId.isEmpty());
+        QVERIFY(settings.renamePinGroup(workId, u"日常工作"_s).isEmpty());
+        settings.selectPinGroup(workId);
+        settings.setCapturePinGroupHotkey(u"Ctrl+Alt+G"_s);
+
+        // Reload from capture.ini: JSON with commas survives QSettings::IniFormat cleanly.
+        const CaptureOptions reloaded = CaptureOptions::load(file);
+        QCOMPARE(reloaded.pinGroupHotkey, u"Ctrl+Alt+G"_s);
+        QCOMPARE(reloaded.activePinGroup, workId);
+        ws::capture::PinGroupStore store;
+        store.loadGroups(reloaded.pinGroups);
+        QCOMPARE(store.customGroups().size(), std::size_t {2});
+        QCOMPARE(store.nameOf(workId), u"日常工作"_s);
+
+        // Show-all token persists cleanly.
+        settings.selectPinGroup(u"*"_s);
+        QVERIFY(settings.capturePinGroupsShowAll());
+        QCOMPARE(CaptureOptions::load(file).activePinGroup, u"*"_s);
+
+        // Removing a group persists and resets if active.
+        settings.selectPinGroup(workId);
+        settings.removePinGroup(workId);
+        QCOMPARE(settings.capturePinGroups().size(), 2);
+        QCOMPARE(CaptureOptions::load(file).activePinGroup, QString());
+
+        // Hotkey clash detection with existing hotkeys.
+        settings.setCaptureLastPinHotkey(u"Ctrl+Alt+G"_s);
+        QVERIFY(!settings.pinGroupHotkeyClash().isEmpty());
+        settings.setCapturePinGroupHotkey(u"Ctrl+Alt+Shift+G"_s);
+        QVERIFY(settings.pinGroupHotkeyClash().isEmpty());
+    }
+
+    // OCR result card settings & dismissal rules (#531): show switch, auto-hide
+    // duration (0 / 2 / 4 seconds, default 2), INI round-trip, and outside-click /
+    // foreground-change decision helpers.
+    void ocrBubbleOptions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(u"capture.ini"_s);
+        const CaptureOptions fresh = CaptureOptions::load(file);
+        QVERIFY(fresh.ocrBubble);
+        QCOMPARE(fresh.ocrBubbleSeconds, 2);
+
+        ws::captureplugin::CaptureSettings settings(file);
+        QVERIFY(settings.captureOcrBubble());
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 2);
+        QSignalSpy changed(&settings, &ws::captureplugin::CaptureSettings::changed);
+
+        settings.setCaptureOcrBubbleSeconds(4);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 4);
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 4);
+
+        settings.setCaptureOcrBubbleSeconds(4); // no-op
+        QCOMPARE(changed.count(), 1);
+        settings.setCaptureOcrBubbleSeconds(9); // invalid ignored
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(settings.captureOcrBubbleSeconds(), 4);
+
+        settings.setCaptureOcrBubbleSeconds(0); // never auto-hide until outside click / close
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 0);
+
+        settings.setCaptureOcrBubble(false);
+        QCOMPARE(changed.count(), 3);
+        QVERIFY(!CaptureOptions::load(file).ocrBubble);
+
+        {
+            QSettings ini(settled(file), QSettings::IniFormat);
+            ini.setValue(u"Capture/OcrBubbleSeconds"_s, 99);
+        }
+        QCOMPARE(CaptureOptions::load(file).ocrBubbleSeconds, 2);
+
+        // Outside-click rising edge and foreground switch rules.
+        using W = ws::captureplugin::OcrBubbleWatch;
+        QVERIFY(W::shouldDismissOnClick(false, true, false));
+        QVERIFY(!W::shouldDismissOnClick(true, true, false));   // held drag/button: no repeat fire
+        QVERIFY(!W::shouldDismissOnClick(false, false, false)); // no click
+        QVERIFY(!W::shouldDismissOnClick(false, true, true));   // click inside bubble (pin/edit/drag)
+
+        const HWND bubble = reinterpret_cast<HWND>(std::uintptr_t {0x100});
+        const HWND appA = reinterpret_cast<HWND>(std::uintptr_t {0x200});
+        const HWND appB = reinterpret_cast<HWND>(std::uintptr_t {0x300});
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, nullptr));
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, bubble));
+        QVERIFY(!W::shouldDismissOnForeground(bubble, appA, appA));
+        QVERIFY(W::shouldDismissOnForeground(bubble, appA, appB));
     }
 };
 

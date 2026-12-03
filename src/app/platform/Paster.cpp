@@ -1,9 +1,14 @@
 #include "Paster.h"
 
 #include "KeyRouter.h"
+#include "OwnInput.h"
+#include "PasteInput.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cwchar>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -16,19 +21,42 @@ bool held(int vk)
     return (::GetAsyncKeyState(vk) & 0x8000) != 0;
 }
 
-INPUT key(const pastekeys::Key& key)
+// The window reactivate() gives the front to for a moment: 1×1, off every
+// screen, a tool window (no taskbar button). Made on first use, on the
+// thread that pastes (the GUI thread), and kept.
+HWND standIn()
 {
-    INPUT input {};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = key.vk;
-    // For programs that read scan codes; 0xE0 above it: an extended key.
-    const UINT scan = ::MapVirtualKeyW(key.vk, MAPVK_VK_TO_VSC_EX);
-    input.ki.wScan = static_cast<WORD>(scan & 0xFF);
-    const bool extended = key.extended || (scan & 0xFF00) != 0;
-    input.ki.dwFlags = (key.up ? KEYEVENTF_KEYUP : 0) | (extended ? KEYEVENTF_EXTENDEDKEY : 0);
-    // Past KeyRouter, should it still be taking keys (pastekeys::Key::mask).
-    input.ki.dwExtraInfo = key.mask ? kOwnMask : kOwnInput;
-    return input;
+    static const HWND window = [] {
+        const HINSTANCE instance = ::GetModuleHandleW(nullptr);
+        WNDCLASSEXW type {.cbSize = sizeof(WNDCLASSEXW), .lpfnWndProc = ::DefWindowProcW, .hInstance = instance,
+            .lpszClassName = L"WinShun.PasteStandIn"};
+        ::RegisterClassExW(&type);
+        return ::CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"", WS_POPUP, -32000, -32000, 1, 1,
+            nullptr, nullptr, instance, nullptr);
+    }();
+    return window && ::IsWindow(window) ? window : nullptr;
+}
+
+// The front for a window of this thread, as win::bringToFront gets it:
+// directly when Windows lets this process (it got the latest input), else
+// after an input that does nothing (a mouse event without a move), which
+// makes this process the one that sent the latest input.
+bool takeFront(HWND window)
+{
+    const auto tryIt = [window] {
+        ::SetForegroundWindow(window);
+        return ::GetForegroundWindow() == window;
+    };
+    const auto sendNothing = [] {
+        INPUT nothing {};
+        nothing.type = INPUT_MOUSE;
+        nothing.mi.dwExtraInfo = kOwnInput;
+        ::SendInput(1, &nothing, sizeof nothing);
+    };
+    if (::AllowSetForegroundWindow(::GetCurrentProcessId()) && tryIt())
+        return true;
+    sendNothing();
+    return tryIt();
 }
 
 } // namespace
@@ -70,33 +98,82 @@ bool isForeground(HWND target)
     return foreground && ::GetAncestor(foreground, GA_ROOT) == target;
 }
 
-Result sendPasteKeys(HWND target, Guard* guard, InputSender send)
+bool readsClipboardOnActivation(std::wstring_view program) noexcept
 {
+    static constexpr std::array<std::wstring_view, 2> kPrograms {L"Photoshop.exe", L"Illustrator.exe"};
+    return std::ranges::any_of(kPrograms, [program](std::wstring_view known) {
+        return known.size() == program.size()
+            && ::CompareStringOrdinal(known.data(), static_cast<int>(known.size()), program.data(),
+                   static_cast<int>(program.size()), TRUE)
+            == CSTR_EQUAL;
+    });
+}
+
+bool readsClipboardOnActivation(HWND target)
+{
+    DWORD pid = 0;
+    if (!target || !::GetWindowThreadProcessId(target, &pid) || !pid)
+        return false;
+    const std::unique_ptr<void, decltype(&::CloseHandle)> process(
+        ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), &::CloseHandle);
+    if (!process)
+        return false;
+    std::array<wchar_t, 1024> path {};
+    auto size = static_cast<DWORD>(path.size());
+    if (!::QueryFullProcessImageNameW(process.get(), 0, path.data(), &size))
+        return false;
+    const std::wstring_view full(path.data(), size);
+    const std::size_t slash = full.find_last_of(L"\\/");
+    return readsClipboardOnActivation(slash == std::wstring_view::npos ? full : full.substr(slash + 1));
+}
+
+bool isStandIn(HWND window)
+{
+    return window && window == standIn();
+}
+
+bool reactivate(HWND target)
+{
+    const HWND window = standIn();
+    if (!window || !target || !isForeground(target))
+        return false;
+    ::ShowWindow(window, SW_SHOWNOACTIVATE);
+    const bool taken = takeFront(window);
+    if (taken)
+        activate(target); // in front now, Win顺 may give it away
+    ::ShowWindow(window, SW_HIDE);
+    return taken;
+}
+
+Result sendPasteKeys(HWND target, Guard* guard, InputSender send, std::optional<DWORD> expectedClipboard)
+{
+    const auto clipboardChanged = [&] {
+        return expectedClipboard && ::GetClipboardSequenceNumber() != *expectedClipboard;
+    };
+    if (clipboardChanged())
+        return {.error = ERROR_REVISION_MISMATCH};
     if (!target || !isForeground(target))
         return {.error = ERROR_INVALID_WINDOW_HANDLE};
     wchar_t className[64] {};
     ::GetClassNameW(target, className, static_cast<int>(std::size(className)));
-    const pastekeys::Keys keys = std::wcscmp(className, L"mintty") == 0 || std::wcscmp(className, L"PuTTY") == 0
-        ? pastekeys::Keys::ShiftInsert
-        : pastekeys::Keys::CtrlV;
+    const pastekeys::Keys keys = pastekeys::forWindowClass(className);
     // The modifiers right before the keys go: pressed again meanwhile, the
     // user keeps them (pastekeys::sequence). A press still on its way through
     // the low-level hooks is not in the key state yet: only the guard's hook
     // sees it come, in order with the keys.
-    unsigned sides = 0;
-    for (const std::uint16_t side : pastekeys::kSides) {
-        if (held(side))
-            sides |= pastekeys::sideBit(side);
-    }
+    const unsigned sides = pastekeys::heldSides();
     std::vector<pastekeys::Key> sequence = pastekeys::sequence(keys, sides, guard != nullptr);
     const bool watched = guard && guard->watch(sequence);
     if (guard && !watched)
         sequence = pastekeys::sequence(keys, sides, false); // its hook gone already
-    std::vector<INPUT> inputs;
-    inputs.reserve(sequence.size());
-    for (const pastekeys::Key& k : sequence)
-        inputs.push_back(key(k));
+    std::vector<INPUT> inputs = pastekeys::inputs(sequence);
     const auto count = static_cast<UINT>(inputs.size());
+    const bool overwritten = clipboardChanged();
+    if (overwritten || !isForeground(target)) {
+        if (watched)
+            guard->went(0);
+        return {.error = overwritten ? DWORD{ERROR_REVISION_MISMATCH} : DWORD{ERROR_INVALID_WINDOW_HANDLE}};
+    }
     ::SetLastError(ERROR_SUCCESS);
     const UINT sent = send(count, inputs.data(), sizeof(INPUT));
     const DWORD error = sent == count ? ERROR_SUCCESS : ::GetLastError();
@@ -122,6 +199,8 @@ Result sendPasteKeys(HWND target, Guard* guard, InputSender send)
     if (::GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_READONLY)
         return result;
     DWORD_PTR ignored = 0;
+    if (clipboardChanged())
+        return {.error = ERROR_REVISION_MISMATCH};
     if (isForeground(target) && ::SendMessageTimeoutW(info.hwndFocus, WM_PASTE, 0, 0,
             SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, &ignored))
         result.method = Result::Method::EditMessage;

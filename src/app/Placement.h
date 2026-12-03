@@ -52,8 +52,8 @@ namespace ws {
 // when it gets taller (atTaskbar: it does not, the list keeps its height).
 //
 // Opening and closing are animated (slideIn, slideOut) unless the system's
-// animation effects are off: it fades in coming a little from the taskbar's
-// side (elsewhere: rising), and fades out where it is. By the taskbar it
+// animation effects or the user's 弹出动画 (setAnimated) are off: it fades in coming a little from the taskbar's
+// side (elsewhere: rising; attached to a box or a caret, from it: GitHub #377), and fades out where it is. By the taskbar it
 // stays over it all the while, moving no further than the gap between them:
 // a see-through taskbar (TranslucentTB) showed a window that slid behind it,
 // and kept the last of it in its blur once the window was hidden. The window
@@ -103,6 +103,7 @@ class Placement : public QObject {
     Q_PROPERTY(bool windowSizing READ windowSizing NOTIFY windowSizingChanged FINAL)
     // The content's logical size, independent of unsolicited native resizes.
     Q_PROPERTY(QSize contentSize READ contentSize WRITE setContentSize NOTIFY contentSizeChanged FINAL)
+    Q_PROPERTY(bool panelFilled READ panelFilled NOTIFY panelFilledChanged FINAL) // togglePanelFill
 
 public:
     // `group`: the state file's section with its spot ("Launcher"). A window
@@ -122,13 +123,21 @@ public:
     // where all of the box keeps clear of it; else inside, in that list's
     // corner within `frame`. Decided here, once: its rows coming and going
     // later do not move it between the two.
+    // `explorerList`: `window` is File Explorer's file list, given without
+    // its scroll bars: right in its corner (windowavoidance::kExplorerListGap).
     void avoidNative(const QRect& window, QScreen* screen, bool inside = false, const QRect& lists = {},
-        const QRect& frame = {}, const QRect& orInto = {});
+        const QRect& frame = {}, const QRect& orInto = {}, bool explorerList = false);
     // Where avoidNative put it, for the diagnostics journal (GitHub #203):
     // by the file manager typed in at all; in its file list's corner, else
     // beside it.
     bool avoiding() const { return m_avoid.has_value(); }
     bool avoidingInside() const { return m_avoid.has_value() && m_avoidInside; }
+    // The window's height for its content (Main.qml binds the window's to
+    // it). In a file list's corner its bottom is what stays, so there it is
+    // made that tall and moved in one step, here, before the height is
+    // returned: made taller first and moved up after, it hung below the
+    // list for a frame, the new part not drawn yet, black (GitHub #234).
+    Q_INVOKABLE int fitHeight(int height);
     // Geometry supplied by the ordinary-process peer to its UIAccess display.
     void placeDisplay(const QRect& geometry, int room, bool above);
     // A user move in the display peer; retain the usual temporary/home rules.
@@ -158,8 +167,11 @@ public:
     // Out, then `done` (which hides it); back at its place after that.
     void slideOut(std::function<void()> done);
     bool sliding() const { return m_slide.state() == QAbstractAnimation::Running; }
+    void settleSlide(); // at its end, at once (hidden meanwhile: at its place for the next opening)
     QPointF contentShift() const { return m_contentShift; }
     static bool animationsOn(); // the system's "animation effects"
+    // Off: slideIn and slideOut go straight there (弹出动画, GitHub #365).
+    void setAnimated(bool on) { m_animated = on; }
 
     // The search panel (Launcher::panel): the window as large as its user
     // left it (state.ini [Panel]: its size, and its spot as fractions of the
@@ -173,6 +185,13 @@ public:
     QRect panelRect(QScreen* screen) const;
     void enterPanel(QScreen* screen);
     void leavePanel();
+    // The panel over its monitor's whole work area, or back where it was
+    // (F11, GitHub #354: a file's content read large; the button beside
+    // 收回). Not its size: whether it fills is remembered (state.ini
+    // Panel/Filled), and the next panel opens so. Moved or sized by its
+    // user meanwhile, it no longer fills.
+    Q_INVOKABLE void togglePanelFill();
+    bool panelFilled() const { return m_panelFilled; }
     std::optional<taskbar::Spot> taskbarSpot() const { return m_taskbar ? m_taskbarSpot : std::nullopt; }
 
     // Glides back to the home spot and stays there from now on.
@@ -221,6 +240,7 @@ signals:
     void windowSizingChanged();
     void windowResized(QSize previousSize, QSize size);
     void sizeResetRequested();
+    void panelFilledChanged();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -268,17 +288,18 @@ private:
     void setMoving(bool moving);
     void rememberSpot(); // after a move
     void savePanel(); // the panel's size and spot, after a move or a resize
+    void fillPanel(QScreen* screen); // over the work area, to the physical pixel
+    void setPanelFilled(bool filled, bool remember);
     void glideTo(const QPoint& target);
     void save() const;
     void saveDraggedPosition();
     void moveWindow(const QPoint& position); // to its place (logical pixels), keeping a slide's offset
     void beginSlide(); // where it rests now, unless it is on its way already
     void startSlide(Slide slide, std::function<void()> done);
-    void settleSlide(); // at its end, at once
     void stepSlide(int elapsed);
     void applyOffset(); // the window where its place and the offset put it
-    QPoint nearOffset(int logical) const; // toward the taskbar, not onto it (physical pixels)
-    QPointF towardTaskbar() const; // which way it is, one logical pixel
+    QPoint nearOffset(int logical) const; // toward where it comes from, not onto the taskbar (physical pixels)
+    QPointF comingFrom() const; // which way that is, one logical pixel
     bool layered() const; // the window can fade (it has an alpha channel)
 
     QString m_stateFile;
@@ -296,6 +317,8 @@ private:
     std::optional<QRect> m_box; // attached to it
     std::optional<QRect> m_avoid; // native bounds of the file manager typed in
     bool m_avoidInside = false; // the corner of m_avoid, not beside it
+    int m_avoidGap = 0; // ... that far in from its edges (windowavoidance::kListGap, or Explorer's)
+    int m_fitHeight = 0; // fitHeight: the height the window is about to have, for where it goes
     QRect m_avoidLists; // ... native: the lister's file lists together; empty: not known
     QRect m_avoidFrame; // ... native: the lister's client area; empty: not known
     int m_boxGap = 0; // ... this far off it, logical pixels
@@ -303,6 +326,10 @@ private:
     std::optional<taskbar::Spot> m_taskbarSpot; // ... as attachTaskbar was given it
     QPointer<QScreen> m_taskbarScreen; // the taskbar's
     bool m_panel = false; // see enterPanel
+    bool m_animated = true; // setAnimated
+    std::optional<QRect> m_panelUnfilled; // togglePanelFill: where it was before it filled the work area
+    bool m_panelFilled = false; // now
+    bool m_panelFillWanted = false; // remembered: the next panel fills too
     QPointF m_panelAnchor {0.5, 0.1}; // the panel's spot: centre across, top down (fractions of the work area)
     QSize m_panelSize; // logical pixels; empty: not set yet
     bool m_dropped = false; // was attached, then moved by the user: stays there

@@ -1,7 +1,18 @@
 #include "Preview.h"
+#include "PluginUiPreview.h"
 #include "PreviewInteractionProbe.h"
 #include "NavigationProbe.h"
 #include "ForegroundMemoryProbe.h"
+#include "MenuFirstFrameProbe.h"
+#include "ForegroundUseProbe.h"
+#include "IdleOpenProbe.h"
+#include "ClipboardAnimationProbe.h"
+#include "LauncherSettingsProbe.h"
+#include "SearchShadowProbe.h"
+#include "PastePlainProbe.h"
+#include "SettingsMotionProbe.h"
+#include "platform/AllocationTrace.h"
+#include "platform/MemoryCensus.h"
 #include "InteractionOptimizationProbe.h"
 #include "UiFont.h"
 
@@ -12,16 +23,21 @@
 #include "ContentPaneProbe.h"
 
 #include "Backup.h"
+#include "BackupFiles.h"
+#include "BackupSecrets.h"
 #include "AiSettings.h"
 #include "App.h"
 #include "Clipboard.h"
 #include "ClipboardDisplay.h"
+#include "DiagnosticLog.h"
 #include "DialogBar.h"
 #include "AppCatalog.h"
+#include "UserAppsSettings.h"
 #include "History.h"
 #include "IndexService.h"
 #include "Onboarding.h"
 #include "Launcher.h"
+#include "PathText.h"
 #include "Placement.h"
 #include "SystemCatalog.h"
 #include "CliSetup.h"
@@ -39,26 +55,34 @@
 #include "SystemTheme.h"
 #include "Switches.h"
 #include "Updater.h"
+#include "WindowAvoidance.h"
 #include "WindowFrame.h"
 #include "DropPieHelper.h"
 #include "DropPie.h"
 #include "FolderMenu.h"
 #include "Query.h"
 #include "Host.h"
+#include "Secrets.h"
 #include "platform/Integrity.h"
 #include "platform/SiteIcons.h"
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
+#include "platform/Shell.h"
+#include "platform/TaskbarSearch.h"
 #include "platform/FolderViewHit.h"
+#include "platform/TypeToSearch.h"
 #include "platform/WindowEffects.h"
 #include "platform/Foreground.h"
 #include "platform/MessageWindow.h"
+#include "platform/VolumeNotifier.h"
+#include "platform/OcrFiles.h"
 #include "platform/OcrPackage.h"
 #include "miniz.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -68,9 +92,13 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QPixmap>
+#include <QCryptographicHash>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QClipboard>
 #include <QJsonArray>
+#include <QBuffer>
+#include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -86,12 +114,15 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <QQmlProperty>
 #include <QAbstractEventDispatcher>
+#include <QAbstractNativeEventFilter>
 #include <QEventLoop>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <stdexcept>
 #include <QScreen>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QStyleHints>
@@ -107,13 +138,17 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <thread>
 
 #include <windows.h>
+#include <dbt.h>
 #include <psapi.h>
+#include <winioctl.h>
 #include <tlhelp32.h>
 #include <ncrypt.h>
 #include <ole2.h>
@@ -126,7 +161,28 @@
 
 using namespace Qt::StringLiterals;
 
+QT_BEGIN_NAMESPACE
+// QtGui's own, exported for QTest (qtestmouse.h): mouse input through
+// QGuiApplication, as the system's comes.
+Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* window, const QPointF& local, const QPointF& global, Qt::MouseButtons state,
+    Qt::MouseButton button, QEvent::Type type, Qt::KeyboardModifiers mods, int timestamp);
+QT_END_NAMESPACE
+
 namespace ws::preview {
+
+// Clipboard's paste as far as what it would put on the clipboard
+// (Clipboard::startPaste), let go before its timer could write it or press
+// a key: the native clipboard untouched.
+struct PasteWriteProbe {
+    static ClipWrite takeWrite(Clipboard& clipboard)
+    {
+        clipboard.m_keysTimer.stop();
+        clipboard.m_pasting = false;
+        clipboard.m_pasteGuard.reset();
+        return std::exchange(clipboard.m_write, {});
+    }
+    static bool pending(const Clipboard& clipboard) { return !clipboard.m_write.empty(); } // a paste on its way
+};
 
 namespace {
 
@@ -134,7 +190,9 @@ constexpr auto kFlag = u"--preview-plugins";
 constexpr auto kSettingsFlag = u"--preview-settings";
 constexpr auto kResultsFlag = u"--preview-results";
 constexpr auto kAiCardsFlag = u"--preview-ai-cards";
+constexpr auto kPluginUiFlag = u"--preview-plugin-ui";
 constexpr auto kRuntimeFlag = u"--probe-runtime";
+constexpr int kFolderTypingMany = 40; // --folder-typing's many_NN.txt: more rows than its box shows
 
 int g_warnings = 0;
 bool g_edges = false; // --edges (or --tree): every grab also writes <png>.edges.txt
@@ -168,6 +226,17 @@ QString valueAfter(const QStringList& args, QStringView flag, const QString& fal
     return at >= 0 && at + 1 < args.size() ? args[at + 1] : fallback;
 }
 
+// Every value given after `flag`, for a flag that may come more than once.
+QStringList valuesAfter(const QStringList& args, QStringView flag)
+{
+    QStringList values;
+    for (qsizetype at = 0; at + 1 < args.size(); ++at) {
+        if (args[at] == flag)
+            values << args[at + 1];
+    }
+    return values;
+}
+
 void pump(int ms)
 {
     QElapsedTimer timer;
@@ -175,6 +244,20 @@ void pump(int ms)
     do
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     while (timer.elapsed() < ms);
+}
+
+// The left button pressed, moved with or let go at `at` (in the window), as
+// the system's mouse comes: through QGuiApplication, which gives the point
+// its press position and keeps its grabs. A QMouseEvent sent to the window
+// has no press position, so a DragHandler takes the press itself for a drag
+// already made from (0, 0) and loses it to the MouseArea under it.
+void systemMouse(QWindow* window, QEvent::Type type, QPointF at)
+{
+    static int timestamp = 0;
+    timestamp += type == QEvent::MouseButtonRelease ? 1000 : 16; // a press after a release is no double click
+    const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    qt_handleMouseEvent(window, at, window->mapToGlobal(at), buttons, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+        type, Qt::NoModifier, timestamp);
 }
 
 // A window off the screen gets no resize or expose from Windows, so its
@@ -259,9 +342,20 @@ void writeEdges(QQuickWindow* window, const QString& path)
     walk(window->contentItem(), 0, QString());
 }
 
-bool saveGrab(QQuickWindow* window, const QString& path)
+// `crop` (logical pixels, none: all of it): the device pixels it covers,
+// outwards. A window bigger than what it draws (the drop pie's covers the work
+// area) is cut down to that.
+QRect cropPixels(QQuickWindow* window, const QRectF& crop)
 {
-    const QImage image = window->grabWindow();
+    const qreal dpr = window->devicePixelRatio();
+    return QRectF(crop.topLeft() * dpr, crop.size() * dpr).toAlignedRect();
+}
+
+bool saveGrab(QQuickWindow* window, const QString& path, const QRectF& crop = {})
+{
+    QImage image = window->grabWindow();
+    if (!crop.isEmpty() && !image.isNull())
+        image = image.copy(cropPixels(window, crop).intersected(image.rect()));
     if (g_edges)
         writeEdges(window, path + u".edges.txt"_s);
     const bool saved = !image.isNull() && image.save(path, "PNG");
@@ -315,6 +409,8 @@ int runPlugins(const QStringList& args)
     const bool dialog = args.contains(u"--dialog"_s);
     const bool aiPage = valueAfter(args, u"--page") == u"ai"; // the AI 助手 page instead (its plugin switches)
     const bool allow = args.contains(u"--dialog-allow"_s); // the 更新并允许 question instead
+    const bool aside = args.contains(u"--dialog-aside"_s); // the question over a folder that is no plugin (GitHub #253)
+    const bool manyLogs = args.contains(u"--log-many"_s); // the developer log with lines from more plugins than fit a row of tabs (GitHub #256)
     const bool updatesOnly = args.contains(u"--updates"_s); // the 插件库 tab as the badge leads to it
 
     say(u"starting (dark %1, dialog %2)"_s.arg(dark).arg(dialog));
@@ -325,9 +421,209 @@ int runPlugins(const QStringList& args)
         settings.mcp = true;
         settings.mcpPlugins = true;
     }
+    // --keyword-check (GitHub #282): a real catalog over one plugin that
+    // starts nothing (its command opens an address), in the preview's own
+    // profile, so that what is typed in a card's keyword box is followed to
+    // the INI and to the index; told of the settings as App::applyPlugins does.
+    const bool keywordCheck = args.contains(u"--keyword-check"_s);
+    const QString wordsPlugin = u"test.words"_s;
+    std::unique_ptr<plugin::Host> wordsHost;
+    if (keywordCheck) {
+        const QString folder = Settings::profile() + u"/plugins/"_s + wordsPlugin;
+        QDir().mkpath(folder);
+        QFile manifest(folder + u"/plugin.json"_s);
+        const QJsonObject command {{u"id"_s, u"main"_s}, {u"title"_s, u"翻译"_s}, {u"keyword"_s, QJsonArray {u"tr"_s, u"fy"_s}},
+            {u"run"_s, QJsonObject {{u"url"_s, u"https://example.com/?q=%s"_s}}}};
+        const QJsonObject plugin {{u"manifest"_s, 1}, {u"id"_s, wordsPlugin}, {u"version"_s, u"1.0.0"_s},
+            {u"name"_s, QJsonObject {{u"zh"_s, u"翻译"_s}, {u"en"_s, u"Translate"_s}}}, {u"commands"_s, QJsonArray {command}},
+            // A shortcut the plugin holds itself (register_hotkeys, as 窗口置顶's).
+            {u"settings"_s, QJsonArray {QJsonObject {{u"key"_s, u"pin"_s}, {u"type"_s, u"hotkey"_s}, {u"title"_s, u"置顶快捷键"_s},
+                {u"hint"_s, u"按下后置顶当前窗口"_s}, {u"default"_s, u"Win+Ctrl+Z"_s}}}}};
+        if (!manifest.open(QIODevice::WriteOnly) || manifest.write(QJsonDocument(plugin).toJson()) < 0) {
+            say(u"#282 keywords: the plugin could not be written"_s);
+            return 3;
+        }
+        manifest.close();
+        settings.pluginConfig(wordsPlugin).enabled = true;
+        plugin::Host::Options options;
+        options.userPluginDir = Settings::profile() + u"/plugins"_s;
+        options.version = QStringLiteral(WINSHUN_VERSION);
+        wordsHost = std::make_unique<plugin::Host>(options);
+        wordsHost->catalog().scan();
+        wordsHost->setEnabled(wordsPlugin, true);
+    }
+    // --slider-check (GitHub #359): the same over one plugin whose numbers
+    // have ranges; its card's sliders moved by keys and by the pointer, its
+    // boxes typed into, a value sent by the plugin; the INI, what the plugin
+    // is told and the card read each time.
+    const bool sliderCheck = args.contains(u"--slider-check"_s) && !keywordCheck;
+    const QString rangesPlugin = u"test.ranges"_s;
+    const QString hiddenOnlyPlugin = u"test.hiddenonly"_s;
+    std::unique_ptr<plugin::Host> rangesHost;
+    if (sliderCheck) {
+        const QString folder = Settings::profile() + u"/plugins/"_s + rangesPlugin;
+        QDir().mkpath(folder);
+        QFile manifest(folder + u"/plugin.json"_s);
+        const QByteArray json = R"({"manifest":1,"id":"test.ranges","name":{"zh":"范围","en":"Ranges"},"version":"1.0.0",
+            "commands":[{"id":"main","title":"范围","keyword":"rg","run":{"folder":"C:\\"}}],
+            "settings":[
+                {"key":"pause","type":"number","title":"停顿多久再翻译","default":400,"min":100,"max":2000,"step":50,"unit":"ms"},
+                {"key":"match","type":"number","title":"术语匹配的相似度","default":0.75,"min":0,"max":1,"step":0.05},
+                {"key":"edge","type":"number","title":"最后一步短一些","min":5,"max":99,"step":10,"unit":{"zh":"个","en":"items"}},
+                {"key":"limit","type":"number","title":"最多列出几项","min":1,"unit":{"zh":"项","en":"items"}},
+                {"key":"lines","type":"text","multiline":true,"title":"缩写","hint":"每行一条：缩写 = 换成的文字","default":"cmd = command"},
+                {"key":"layout","type":"text","hidden":true,"title":"手势布局","default":"{}"},
+                {"key":"service","type":"choice","title":"翻译服务","default":"local",
+                    "options":[{"value":"local","title":"本地模型"},{"value":"openai","title":"OpenAI 兼容"}]},
+                {"key":"endpoint","type":"text","title":"接口地址","showWhen":{"service":["openai"]}}]})";
+        if (!manifest.open(QIODevice::WriteOnly) || manifest.write(json) < 0) {
+            say(u"#359 sliders: the plugin could not be written"_s);
+            return 3;
+        }
+        manifest.close();
+        // A plugin whose only setting is hidden (0.41.0): its card is one without settings.
+        const QString hiddenOnlyFolder = Settings::profile() + u"/plugins/"_s + hiddenOnlyPlugin;
+        QDir().mkpath(hiddenOnlyFolder);
+        QFile hiddenOnly(hiddenOnlyFolder + u"/plugin.json"_s);
+        const QByteArray hiddenJson = R"({"manifest":1,"id":"test.hiddenonly","name":{"zh":"只有隐藏项","en":"Hidden only"},"version":"1.0.0",
+            "commands":[{"id":"main","title":"隐藏","keyword":"hd","run":{"folder":"C:\\"}}],
+            "settings":[{"key":"layout","type":"text","hidden":true,"title":"手势布局","default":"{}"}]})";
+        if (!hiddenOnly.open(QIODevice::WriteOnly) || hiddenOnly.write(hiddenJson) < 0) {
+            say(u"hidden setting: the plugin could not be written"_s);
+            return 3;
+        }
+        hiddenOnly.close();
+        settings.pluginConfig(rangesPlugin).enabled = true;
+        settings.pluginConfig(hiddenOnlyPlugin).enabled = true;
+        plugin::Host::Options options;
+        options.userPluginDir = Settings::profile() + u"/plugins"_s;
+        options.version = QStringLiteral(WINSHUN_VERSION);
+        rangesHost = std::make_unique<plugin::Host>(options);
+        rangesHost->catalog().scan();
+        rangesHost->setEnabled(rangesPlugin, true);
+        rangesHost->setEnabled(hiddenOnlyPlugin, true);
+    }
+    // --real <id>[,<id>…]: Win顺's own plugins as built beside this program
+    // (library-plugins\<id>), copied into the preview's profile and run by a
+    // real host: their cards with what the plugins themselves say
+    // (winshun/status), the first one opened. A plugin that starts lazily
+    // shows no line (nothing starts it here). Before they start:
+    // --plugin-setting <id>/<key>=<value> sets one of their settings (a
+    // port of its own, say, beside a Win顺 that runs); --plugin-file
+    // <id>/<path>=<bytes> puts a file of that size into its data folder,
+    // sparse (a model that counts as downloaded and is never loaded), or
+    // whole with a "!" after the size (what counts the room it takes).
+    // --open-choice <key>: that choice's menu open on the first one's card.
+    const QStringList realIds = valueAfter(args, u"--real").split(u',', Qt::SkipEmptyParts);
+    std::unique_ptr<plugin::Host> realHost;
+    if (!realIds.isEmpty() && !keywordCheck && !sliderCheck) {
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QString userDir = Settings::profile() + u"/plugins"_s;
+        for (const QString& id : realIds) {
+            const QString from = appDir + u"/library-plugins/"_s + id;
+            if (!QFileInfo(from).isDir()) {
+                say(u"--real: no %1"_s.arg(QDir::toNativeSeparators(from)));
+                return 3;
+            }
+            QDirIterator files(from, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QString file = files.next();
+                const QString to = userDir + u'/' + id + u'/' + QDir(from).relativeFilePath(file);
+                QDir().mkpath(QFileInfo(to).absolutePath());
+                if (!QFile::copy(file, to)) {
+                    say(u"--real: %1 could not be copied"_s.arg(QDir::toNativeSeparators(file)));
+                    return 3;
+                }
+            }
+            settings.pluginConfig(id).enabled = true;
+        }
+        for (const QString& set : valuesAfter(args, u"--plugin-setting"_s)) {
+            const qsizetype slash = set.indexOf(u'/');
+            const qsizetype equals = set.indexOf(u'=', slash);
+            if (slash > 0 && equals > slash)
+                settings.pluginConfig(set.left(slash)).settings.push_back({set.mid(slash + 1, equals - slash - 1), set.mid(equals + 1)});
+        }
+        plugin::Host::Options options;
+        options.userPluginDir = userDir;
+        options.runnerExe = QDir::toNativeSeparators(appDir + u"/WinShunPluginHost.exe"_s);
+        options.appDir = QDir::toNativeSeparators(appDir);
+        options.logPath = Settings::profile() + u"/plugins.log"_s;
+        options.version = QStringLiteral(WINSHUN_VERSION);
+        realHost = std::make_unique<plugin::Host>(options);
+        for (const QString& put : valuesAfter(args, u"--plugin-file"_s)) {
+            const qsizetype slash = put.indexOf(u'/');
+            const qsizetype equals = put.lastIndexOf(u'=');
+            if (slash <= 0 || equals <= slash)
+                continue;
+            const QString file = QDir(realHost->dataDir(put.left(slash))).filePath(put.mid(slash + 1, equals - slash - 1));
+            QString size = put.mid(equals + 1);
+            const bool whole = size.endsWith(u'!');
+            if (whole)
+                size.chop(1);
+            QDir().mkpath(QFileInfo(file).absolutePath());
+            const HANDLE handle = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(file).utf16()),
+                GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) {
+                say(u"--plugin-file: %1 could not be made"_s.arg(QDir::toNativeSeparators(file)));
+                return 3;
+            }
+            DWORD returned = 0;
+            if (!whole)
+                ::DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+            LARGE_INTEGER end {};
+            end.QuadPart = size.toLongLong();
+            ::SetFilePointerEx(handle, end, nullptr, FILE_BEGIN);
+            ::SetEndOfFile(handle);
+            if (whole) { // its clusters written, as a download leaves them
+                const std::vector<char> zeros(1 << 20);
+                LARGE_INTEGER start {};
+                ::SetFilePointerEx(handle, start, nullptr, FILE_BEGIN);
+                for (long long left = end.QuadPart; left > 0; left -= static_cast<long long>(zeros.size())) {
+                    DWORD wrote = 0;
+                    ::WriteFile(handle, zeros.data(), static_cast<DWORD>(std::min<long long>(left, zeros.size())), &wrote, nullptr);
+                }
+            }
+            ::CloseHandle(handle);
+        }
+        realHost->catalog().scan();
+        for (const plugin::Entry& e : realHost->catalog().entries())
+            realHost->setEnabled(e.id, realIds.contains(e.id));
+    }
     auto* editor = new SettingsEditor(settings, u"software"_s, &engine);
     editor->plugins()->setLocale(u"zh"_s);
-    editor->plugins()->loadPreview(args.contains(u"--elevated"_s)); // the `elevated` shield and 确认 note
+    if (realHost) {
+        // The settings as App::applyPlugins tells the host: the INI's.
+        const auto tell = [&realHost](const Settings& now) {
+            for (const plugin::Entry& e : realHost->catalog().entries()) {
+                const PluginConfig* c = now.plugin(e.id);
+                if (e.manifest && c)
+                    realHost->setPluginSettings(e.id, plugin::secrets::settingsOf(e.id, *e.manifest, c->settings));
+            }
+        };
+        tell(settings);
+        editor->plugins()->setHost(realHost.get());
+        editor->plugins()->setActive(true); // the page on show: the cards follow the plugins' lines
+        QObject::connect(editor, &SettingsEditor::edited, realHost.get(), tell);
+    } else if (keywordCheck) {
+        editor->plugins()->setHost(wordsHost.get());
+        QObject::connect(editor, &SettingsEditor::edited, wordsHost.get(), [&wordsHost](const Settings& now) {
+            wordsHost->setKeywordOverrides(PluginSettings::keywordOverrides(now.plugins));
+        });
+    } else if (sliderCheck) {
+        // The settings as App::applyPlugins tells the host: the INI's, fitted.
+        const auto tell = [&rangesHost, rangesPlugin](const Settings& now) {
+            const plugin::Entry* e = rangesHost->catalog().find(rangesPlugin);
+            const PluginConfig* c = now.plugin(rangesPlugin);
+            if (e && e->manifest)
+                rangesHost->setPluginSettings(rangesPlugin,
+                    plugin::secrets::settingsOf(rangesPlugin, *e->manifest, c ? c->settings : QList<std::pair<QString, QString>>()));
+        };
+        tell(settings);
+        editor->plugins()->setHost(rangesHost.get());
+        QObject::connect(editor, &SettingsEditor::edited, rangesHost.get(), tell);
+    } else {
+        editor->plugins()->loadPreview(args.contains(u"--elevated"_s), manyLogs ? 8 : 2, args.contains(u"--host-normal"_s)); // the `elevated` shield and the restart note
+    }
     if (updatesOnly)
         editor->plugins()->gallery()->setUpdatesOnly(true);
     if (aiPage)
@@ -340,7 +636,9 @@ int runPlugins(const QStringList& args)
         {u"editor"_s, QVariant::fromValue(editor)},
         {u"dialogShown"_s, dialog},
         {u"allowShown"_s, allow},
+        {u"asideShown"_s, aside},
         {u"aiPage"_s, aiPage},
+        {u"opened"_s, args.contains(u"--open"_s)},
     });
     auto* window = qobject_cast<QQuickWindow*>(object);
     if (!window) {
@@ -354,11 +652,239 @@ int runPlugins(const QStringList& args)
     settle(window);
     say(u"showing %1x%2"_s.arg(window->width()).arg(window->height()));
     pump(500); // the bindings settle (sizes, the asynchronous icons)
+    if (realHost) {
+        // What the first one says of itself, once it has settled.
+        const QString first = realIds.front();
+        QElapsedTimer waited;
+        waited.start();
+        while (!realHost->state(first).report && waited.elapsed() < 20000)
+            pump(100);
+        pump(1500);
+        const auto report = realHost->state(first).report;
+        say(u"--real %1: %2"_s.arg(first, report ? report->text : u"NO LINE"_s));
+        if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
+            QMetaObject::invokeMethod(section, "expand", Q_ARG(QVariant, QVariant(first)));
+        pump(300);
+        settle(window);
+        bool ok = report.has_value();
+        // Exercise a ready model's button with the real card and plugin. The preview has no
+        // Launcher connected to statusLink, so the user's browser stays out of the check.
+        if (const QString key = valueAfter(args, u"--check-choice-link"); !key.isEmpty()) {
+            QQuickItem* button = visualNamed(window->contentItem(), u"pluginChoiceAction-%1/%2"_s.arg(first, key));
+            QString url;
+            const auto connection = QObject::connect(realHost.get(), &plugin::Host::statusLink, window,
+                [&](const QString& id, const QString& target) { if (id == first) url = target; });
+            if (button && button->isVisible()) {
+                const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+                QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(window, &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+                QCoreApplication::sendEvent(window, &release);
+                waited.restart();
+                while (url.isEmpty() && waited.elapsed() < 3000)
+                    pump(50);
+            }
+            QObject::disconnect(connection);
+            say(u"--check-choice-link %1: %2"_s.arg(key, url.isEmpty() ? u"NO LINK"_s : url));
+            ok = ok && !url.isEmpty();
+        }
+        if (const QString key = valueAfter(args, u"--open-choice"); !key.isEmpty()) {
+            QQuickItem* button = visualNamed(window->contentItem(), u"pluginChoice-%1/%2"_s.arg(first, key));
+            if (button) {
+                const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+                QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(window, &press);
+                QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+                QCoreApplication::sendEvent(window, &release);
+                pump(300);
+                // The menu may run past the page: the window grows to hold it.
+                qreal bottom = window->height();
+                for (QQuickItem* o : window->contentItem()->childItems()) {
+                    if (QString::fromLatin1(o->metaObject()->className()).startsWith(u"DropMenu") && o->property("open").toBool())
+                        bottom = std::max(bottom, o->mapToScene(QPointF(0, o->height())).y() + 24);
+                }
+                window->setHeight(static_cast<int>(std::ceil(bottom)));
+                pump(200);
+                settle(window);
+            }
+            say(u"--open-choice %1: %2"_s.arg(key, button ? u"opened"_s : u"NO BUTTON"_s));
+            ok = ok && button;
+        }
+        ok = saveGrab(window, out) && ok;
+        realHost->shutdown(false);
+        return finish(window, ok);
+    }
+    // --filter <words>: the 插件库 filtered by them, as a link to one plugin
+    // leaves it (a chat report, 2026-11-27: "44 个插件" over one tile, and
+    // nothing to say why). The row says how many are listed, the box has an
+    // x, and a click on it lists them all again.
+    if (const QString words = valueAfter(args, u"--filter"); !words.isEmpty()) {
+        PluginGallery* gallery = editor->plugins()->gallery();
+        gallery->setFilter(words);
+        pump(300);
+        settle(window);
+        const std::function<QQuickItem*(QQuickItem*)> shownClear = [&](QQuickItem* item) -> QQuickItem* {
+            if (item->objectName() == u"inputClear" && item->isVisible())
+                return item;
+            for (QQuickItem* child : item->childItems()) {
+                if (QQuickItem* found = shownClear(child))
+                    return found;
+            }
+            return nullptr;
+        };
+        QQuickItem* clear = shownClear(window->contentItem());
+        bool ok = clear != nullptr && gallery->shownCount() < gallery->count();
+        say(u"filter \"%1\": %2 of %3 listed, the x %4"_s.arg(words).arg(gallery->shownCount()).arg(gallery->count())
+                .arg(clear ? u"shown"_s : u"NOT shown"_s));
+        ok = saveGrab(window, out) && ok;
+        if (clear) {
+            const QPointF at = clear->mapToScene(QPointF(clear->width() / 2, clear->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &release);
+            pump(200);
+            const bool emptied = gallery->filter().isEmpty() && gallery->shownCount() == gallery->count() && !shownClear(window->contentItem());
+            say(u"the x clicked: %1"_s.arg(emptied ? u"all listed again"_s : u"NOT emptied"_s));
+            ok = ok && emptied;
+        }
+        return finish(window, ok);
+    }
+    // --gallery-check: the 插件库's kinds and 排序, driven by mouse and keys as
+    // a user does. A kind's chip lists that kind alone (in the order chosen),
+    // 全部 all again; 排序, its box opened and a choice clicked, then a key,
+    // orders the tiles anew without making them again, and is kept in the
+    // settings; a counted tile says about how many installed it. The pictures:
+    // <out> (as it opens), <out>-kind.png, <out>-updated.png.
+    if (args.contains(u"--gallery-check"_s)) {
+        PluginGallery* gallery = editor->plugins()->gallery();
+        bool ok = true;
+        const auto check = [&](bool good, const QString& what) {
+            say((good ? u"ok: "_s : u"FAILED: "_s) + what);
+            ok = ok && good;
+        };
+        const auto press = [&](QQuickItem* item) {
+            const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+            QMouseEvent down(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &down);
+            QMouseEvent up(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &up);
+            pump(200);
+            settle(window);
+        };
+        const auto key = [&](Qt::Key k) {
+            QKeyEvent down(QEvent::KeyPress, k, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &down);
+            QKeyEvent up(QEvent::KeyRelease, k, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &up);
+            pump(200);
+            settle(window);
+        };
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        // Every tile, and those on show in the order they are seen: down the rows, each from the left.
+        const auto allTiles = [&] {
+            std::vector<QQuickItem*> found;
+            const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+                if (QString::fromLatin1(item->metaObject()->className()).startsWith(u"PluginGalleryEntry"))
+                    found.push_back(item);
+                else
+                    for (QQuickItem* child : item->childItems())
+                        walk(child);
+            };
+            walk(window->contentItem());
+            return found;
+        };
+        const auto shownIds = [&] {
+            std::vector<QQuickItem*> shown;
+            for (QQuickItem* tile : allTiles()) {
+                if (tile->isVisible())
+                    shown.push_back(tile);
+            }
+            std::ranges::sort(shown, [](QQuickItem* a, QQuickItem* b) {
+                const QPointF pa = a->mapToScene({}), pb = b->mapToScene({});
+                return pa.y() != pb.y() ? pa.y() < pb.y() : pa.x() < pb.x();
+            });
+            QStringList ids;
+            for (QQuickItem* tile : shown)
+                ids.push_back(tile->property("pluginId").toString().section(u'.', 1));
+            return ids;
+        };
+        const auto expect = [&](const QStringList& wanted, const QString& what) {
+            const QStringList seen = shownIds();
+            check(seen == wanted, u"%1: %2"_s.arg(what, seen.join(u' ')));
+        };
+        const QString base = out.endsWith(u".png"_s, Qt::CaseInsensitive) ? out.chopped(4) : out;
+
+        check(gallery->order() == u"installs"_s, u"the most installed first by default"_s);
+        expect({u"translate"_s, u"kill"_s, u"todo"_s, u"clock"_s, u"bookmarks"_s, u"clips"_s, u"weather"_s, u"timer"_s, u"notes"_s},
+            u"tiles by installs"_s);
+        QQuickItem* count = named(u"pluginInstalls-lingcore.translate"_s);
+        check(count && count->isVisible() && count->property("text").toString().contains(u"2,315"_s),
+            u"a tile's count: %1"_s.arg(count ? count->property("text").toString() : u"none"_s));
+        check(saveGrab(window, out), u"grab %1"_s.arg(out));
+
+        QQuickItem* productivity = named(u"galleryCategory-productivity"_s);
+        check(productivity != nullptr, u"the 效率 chip"_s);
+        if (productivity)
+            press(productivity);
+        check(gallery->category() == u"productivity"_s && gallery->shownCount() == 4, u"效率 chosen: %1 listed"_s.arg(gallery->shownCount()));
+        expect({u"todo"_s, u"clock"_s, u"timer"_s, u"notes"_s}, u"效率's tiles"_s);
+        check(saveGrab(window, base + u"-kind.png"_s), u"grab of a kind"_s);
+        if (QQuickItem* other = named(u"galleryCategory-other"_s))
+            press(other);
+        expect({u"weather"_s}, u"其他: of no kind"_s);
+        if (QQuickItem* all = named(u"galleryCategory-all"_s))
+            press(all);
+        check(gallery->category().isEmpty() && gallery->shownCount() == gallery->count(), u"全部 lists all again"_s);
+
+        const std::vector<QQuickItem*> before = allTiles();
+        QQuickItem* sort = named(u"gallerySort"_s);
+        check(sort != nullptr, u"the 排序 box"_s);
+        if (sort) {
+            press(sort);
+            QObject* popup = sort->property("popup").value<QObject*>();
+            check(popup && popup->property("visible").toBool(), u"排序 opens its choices"_s);
+            QQuickItem* choice = nullptr;
+            const std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
+                if (!choice && item->isVisible() && item->property("text").toString() == u"最近更新"_s
+                    && QString::fromLatin1(item->metaObject()->className()).contains(u"ItemDelegate"))
+                    choice = item;
+                for (QQuickItem* child : item->childItems())
+                    find(child);
+            };
+            find(window->contentItem());
+            check(choice != nullptr, u"最近更新 among them"_s);
+            if (choice)
+                press(choice);
+            check(gallery->order() == u"updated"_s && editor->plugins()->galleryOrder() == u"updated"_s,
+                u"最近更新 chosen and kept: %1"_s.arg(editor->plugins()->galleryOrder()));
+            expect({u"translate"_s, u"todo"_s, u"bookmarks"_s, u"weather"_s, u"notes"_s, u"kill"_s, u"clock"_s, u"clips"_s, u"timer"_s},
+                u"tiles by update"_s);
+            check(saveGrab(window, base + u"-updated.png"_s), u"grab by update"_s);
+            sort->forceActiveFocus();
+            key(Qt::Key_Up); // the choice above: 最新上架
+            check(gallery->order() == u"newest"_s, u"Up chooses 最新上架: %1"_s.arg(gallery->order()));
+            expect({u"notes"_s, u"timer"_s, u"weather"_s, u"clips"_s, u"bookmarks"_s, u"clock"_s, u"todo"_s, u"kill"_s, u"translate"_s},
+                u"tiles by listing"_s);
+        }
+        std::vector<QQuickItem*> after = allTiles();
+        std::vector<QQuickItem*> was = before;
+        std::ranges::sort(was);
+        std::ranges::sort(after);
+        check(!was.empty() && was == after, u"the same %1 tiles, reordered in place"_s.arg(after.size()));
+        return finish(window, ok);
+    }
     // A menu open (DropMenu): 添加插件's ("add"), or the "…" of the first card
     // ("card"), whose entries run over the cards below it. Each lives on the
     // window's content item (the cards' are not QObject children of the
     // window: a Repeater's delegates have no QObject parent).
     if (const QString menu = valueAfter(args, u"--menu"); !menu.isEmpty()) {
+        if (menu == u"card") { // the first plugin opened: its card, with the "…", in place of the tiles
+            if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
+                QMetaObject::invokeMethod(section, "expandAt", Q_ARG(QVariant, QVariant(0)));
+            pump(300);
+            settle(window);
+        }
         QObject* chosen = nullptr;
         for (QQuickItem* o : window->contentItem()->childItems()) {
             if (!QString::fromLatin1(o->metaObject()->className()).startsWith(u"DropMenu"))
@@ -415,47 +941,580 @@ int runPlugins(const QStringList& args)
             if (!aligned) return finish(window, false);
         }
     }
-    // GitHub #230 (with --elevated): 确认 on the card not confirmed yet,
-    // clicked as a user does; the sample's is refused: why, and 再试一次,
-    // right there on that card.
-    bool confirmed = true;
-    if (args.contains(u"--confirm"_s)) {
-        const std::function<QQuickItem*(QQuickItem*, const QString&)> shown = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
-            if (item->objectName() == name && item->isVisible())
-                return item;
-            for (QQuickItem* child : item->childItems())
-                if (QQuickItem* found = shown(child, name))
-                    return found;
-            return nullptr;
-        };
-        QQuickItem* button = shown(window->contentItem(), u"elevationConfirm"_s);
-        const QString before = button ? button->property("text").toString() : QString();
-        if (button) {
-            const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
-            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
-            QCoreApplication::sendEvent(window, &press);
-            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
-            QCoreApplication::sendEvent(window, &release);
-            pump(300);
-            settle(window);
+    // --pointer-at <x>,<y>: the pointer put there (the page's own units) before
+    // the picture is taken, never pressed: what the page looks like under it.
+    if (const QStringList at = valueAfter(args, u"--pointer-at").split(u','); at.size() == 2) {
+        const QPointF where(at[0].toDouble(), at[1].toDouble());
+        QMouseEvent move(QEvent::MouseMove, where, window->mapToGlobal(where), Qt::NoButton, {}, {});
+        QCoreApplication::sendEvent(window, &move);
+        pump(400); // what follows a pointer (a tip's delay) has come
+        say(u"pointer at %1,%2"_s.arg(where.x()).arg(where.y()));
+    }
+    // --homepage-check (GitHub #248): the library's entries offer 主页 where
+    // the list gives an address of the web, and not where it gives none; its
+    // tip would name where it leads; it is faint until the pointer is on it.
+    // Found by name: the tree (--tree) stops a level above it. The pointer is
+    // put over one and never pressed: pressed, it opens the browser.
+    bool homepages = true;
+    if (args.contains(u"--homepage-check"_s)) {
+        const QStringList ids {u"lingcore.translate"_s, u"lingcore.kill"_s, u"lingcore.todo"_s, u"lingcore.clock"_s,
+            u"winshun.bookmarks"_s, u"lingcore.clips"_s, u"lingcore.weather"_s, u"lingcore.timer"_s, u"lingcore.notes"_s};
+        // PluginGallery::loadPreview gives the first none, the second one that is not an address of the web.
+        const QStringList without {u"lingcore.clips"_s, u"lingcore.timer"_s};
+        QStringList wrong;
+        for (const QString& id : ids) {
+            QQuickItem* button = visualNamed(window->contentItem(), u"pluginHomepage-"_s + id);
+            if (!button)
+                wrong.append(id + u": no button"_s);
+            else if (button->isVisible() != !without.contains(id))
+                wrong.append(id + (button->isVisible() ? u": shown without an address"_s : u": not shown"_s));
         }
-        QQuickItem* problem = shown(window->contentItem(), u"elevationProblem"_s);
-        button = shown(window->contentItem(), u"elevationConfirm"_s);
-        const QString why = problem ? problem->property("text").toString() : QString();
-        // Both on the one card, in its 管理员 part: the problem above the button.
-        const bool together = problem && button && problem->parentItem() == button->parentItem()
-            && button->mapToScene({}).y() > problem->mapToScene({}).y();
-        confirmed = before == u"确认" && why.startsWith(u"没能确认：插件文件夹是一个链接") && button
-            && button->property("text").toString() == u"再试一次" && together;
-        say(u"#230 确认: before '%1', problem '%2', button '%3', together %4"_s
-                .arg(before, why, button ? button->property("text").toString() : QString()).arg(together));
+        QQuickItem* button = visualNamed(window->contentItem(), u"pluginHomepage-winshun.bookmarks"_s);
+        QString host;
+        qreal faint = -1;
+        qreal lit = -1;
+        QString surfaceHovered = u"not found"_s;
+        if (button) {
+            for (QQuickItem* item = button; item && host.isEmpty(); item = item->parentItem())
+                host = item->property("homepageHost").toString();
+            faint = button->opacity();
+            const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2));
+            QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, {}, {});
+            QCoreApplication::sendEvent(window, &move);
+            pump(100);
+            lit = button->opacity();
+            // Told, not judged: whether the button's own surface took the
+            // pointer too (its fill under the pointer is the style's to draw).
+            for (QQuickItem* child : button->childItems()) {
+                if (QString::fromLatin1(child->metaObject()->className()).startsWith(u"Hook"))
+                    surfaceHovered = child->property("hovered").toBool() ? u"yes"_s : u"no"_s;
+            }
+        }
+        homepages = wrong.isEmpty() && host == u"github.com" && qAbs(faint - 0.55) < 0.01 && qAbs(lit - 1) < 0.01;
+        say(u"#248 主页: %1 of %2 entries as they should be%3; the tip's host '%4'; opacity %5, with the pointer on it %6: %7"_s
+                .arg(ids.size() - wrong.size()).arg(ids.size())
+                .arg(wrong.isEmpty() ? QString() : u" ("_s + wrong.join(u"; "_s) + u')')
+                .arg(host).arg(faint).arg(lit).arg(homepages ? u"passed"_s : u"FAILED"_s));
+        say(u"#248 主页: the button's own surface hovered under that pointer: %1"_s.arg(surfaceHovered));
+        if (!homepages)
+            qWarning("plugin homepage check failed");
+    }
+    // --keyword-check (GitHub #282): typed into the card's own box and left,
+    // as a user does; each time the box, 默认, the note under the box, the
+    // INI and the catalog's index are read.
+    bool keywords = true;
+    if (keywordCheck) {
+        const QString key = wordsPlugin + u"/main"_s;
+        // A real catalog makes its card fold as on the screen, and offscreen
+        // no frames run that: its height lagged what the checks add to it
+        // (the picture cut off under the shortcut's row).
+        for (QQuickItem* i = visualNamed(window->contentItem(), u"pluginVersion"_s); i; i = i->parentItem()) {
+            if (i->property("pluginId").toString() == wordsPlugin) {
+                i->setProperty("animated", false);
+                break;
+            }
+        }
+        if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
+            QMetaObject::invokeMethod(section, "expand", Q_ARG(QVariant, wordsPlugin));
+        pump(600); // the card opens
+        struct Seen {
+            QString box;
+            bool marked = false; // the box's error mark
+            bool reset = false; // 默认 on show
+            QString note; // why it was not taken, under the box
+            QVariant kept; // the INI's Keyword.main; invalid: none
+            QStringList inUse; // the catalog's
+        };
+        const auto look = [&]() -> std::optional<Seen> {
+            QQuickItem* box = visualNamed(window->contentItem(), u"pluginKeyword-"_s + key);
+            QQuickItem* reset = visualNamed(window->contentItem(), u"pluginKeywordReset-"_s + key);
+            QQuickItem* note = visualNamed(window->contentItem(), u"pluginKeywordRejected-"_s + key);
+            if (!box || !reset || !note)
+                return std::nullopt;
+            const QSettings ini(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
+            return Seen {box->property("text").toString(), box->property("error").toBool(), reset->isVisible(),
+                note->isVisible() ? note->property("text").toString() : QString(),
+                ini.value(u"Plugin."_s + wordsPlugin + u"/Keyword.main"_s), wordsHost->catalog().keywordsOf(wordsPlugin, u"main")};
+        };
+        const auto type = [&](const QString& text) {
+            if (QQuickItem* box = visualNamed(window->contentItem(), u"pluginKeyword-"_s + key)) {
+                box->setProperty("text", text);
+                QMetaObject::invokeMethod(box, "editingFinished"); // the focus left it
+            }
+            pump(200);
+            return look();
+        };
+        const auto expect = [&](const char* what, const std::optional<Seen>& seen, const QString& box, bool marked, bool reset,
+                                bool noted, const QVariant& kept, const QStringList& inUse) {
+            const bool ok = seen && seen->box == box && seen->marked == marked && seen->reset == reset && seen->note.isEmpty() != noted
+                && seen->kept == kept && seen->kept.isValid() == kept.isValid() && seen->inUse == inUse;
+            say(u"#282 keywords, %1: box [%2] marked %3, reset %4, note [%5], INI %6, in use [%7]: %8"_s
+                    .arg(QString::fromUtf8(what), seen ? seen->box : u"?"_s)
+                    .arg(seen && seen->marked)
+                    .arg(seen && seen->reset)
+                    .arg(seen ? seen->note : QString(), seen && seen->kept.isValid() ? u'[' + seen->kept.toString() + u']' : u"none"_s,
+                        seen ? seen->inUse.join(u", "_s) : QString(), ok ? u"passed"_s : u"FAILED"_s));
+            keywords = keywords && ok;
+        };
+        const QStringList own {u"tr"_s, u"fy"_s};
+        const QString quoted = u"tr \"x\""_s;
+        expect("as installed", look(), u"tr fy"_s, false, false, false, {}, own);
+        expect("two words", type(u" try\u3000FY "_s), u"try FY"_s, false, true, false, u"try FY"_s, {u"try"_s, u"FY"_s});
+        expect("a quote", type(quoted), quoted, true, true, true, u"try FY"_s, {u"try"_s, u"FY"_s});
+        expect("the plugin's own again", type(u"TR  fy"_s), u"tr fy"_s, false, false, false, {}, own);
+        expect("none", type(QString()), QString(), false, true, false, QString(), {});
+        if (QQuickItem* reset = visualNamed(window->contentItem(), u"pluginKeywordReset-"_s + key))
+            QMetaObject::invokeMethod(reset, "clicked");
+        pump(200);
+        expect("reset", look(), u"tr fy"_s, false, false, false, {}, own);
+        // The command's own shortcut (GitHub #466), recorded on the card:
+        // the INI's Hotkey.main, the recorder (made again with the rows),
+        // where it stands by the keyword's box, and why it does not work
+        // (App's to say: setCommandHotkeyErrors) under the row.
+        {
+            const auto recorder = [&] { return visualNamed(window->contentItem(), u"pluginCommandHotkey-"_s + key); };
+            const auto kept = [&] {
+                const QSettings ini(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
+                return ini.value(u"Plugin."_s + wordsPlugin + u"/Hotkey.main"_s);
+            };
+            const auto record = [&](const QString& keys) {
+                if (QQuickItem* r = recorder())
+                    QMetaObject::invokeMethod(r, "recorded", Q_ARG(QString, keys));
+                pump(200);
+            };
+            const auto check = [&](const char* what, const QString& keys, const QString& why) {
+                QQuickItem* r = recorder();
+                QQuickItem* box = visualNamed(window->contentItem(), u"pluginKeyword-"_s + key);
+                QQuickItem* note = visualNamed(window->contentItem(), u"pluginCommandHotkeyError-"_s + key);
+                const QRectF at = r ? r->mapRectToScene(QRectF(0, 0, r->width(), r->height())) : QRectF();
+                const QRectF by = box ? box->mapRectToScene(QRectF(0, 0, box->width(), box->height())) : QRectF();
+                // Beside the box on its line, clear of it, or under it from the box's left edge.
+                const bool beside = at.top() == by.top() && at.height() == by.height() && at.left() >= by.right() + 12;
+                const bool under = at.top() >= by.bottom() + 6 && at.left() == by.left();
+                const QVariant ini = kept();
+                const QString said = note && note->isVisible() ? note->property("text").toString() : QString();
+                const bool ok = r && box && note && r->property("hotkey").toString() == keys && ini.isValid() != keys.isEmpty()
+                    && ini.toString() == keys && (beside || under) && by.width() >= 120 && said == why;
+                say(u"#466 command shortcut, %1: recorder [%2] %3 (%4x%5 at %6,%7; box to %8), INI %9, note [%10]: %11"_s
+                        .arg(QString::fromUtf8(what), r ? r->property("hotkey").toString() : u"?"_s, beside ? u"beside"_s : under ? u"under"_s : u"astray"_s)
+                        .arg(at.width()).arg(at.height()).arg(at.left()).arg(at.top()).arg(by.right())
+                        .arg(ini.isValid() ? u'[' + ini.toString() + u']' : u"none"_s, said, ok ? u"passed"_s : u"FAILED"_s));
+                keywords = keywords && ok;
+            };
+            const QString taken = u"“Ctrl+Alt+B” 已被其他程序或系统占用，请换一个。"_s;
+            check("as installed", QString(), QString());
+            record(u"Ctrl+Alt+B"_s);
+            check("recorded", u"Ctrl+Alt+B"_s, QString());
+            editor->plugins()->setCommandHotkeyErrors({{key, taken}});
+            pump(200);
+            check("refused by Windows", u"Ctrl+Alt+B"_s, taken);
+            record(QString()); // Backspace while recording
+            check("cleared", QString(), QString());
+            editor->plugins()->setCommandHotkeyErrors({});
+            record(u"Ctrl+Alt+Shift+F12"_s); // the longest a chord gets, for the picture
+            check("the longest chord", u"Ctrl+Alt+Shift+F12"_s, QString());
+        }
+        // A shortcut of its own setting Windows would not give the plugin
+        // (GitHub #518; App's to say: setSettingHotkeyErrors): why, in red
+        // under the recorder, the hint under that, all inside the row.
+        {
+            const QString taken = u"“Win+Ctrl+Z” 已被其他程序或系统占用，请换一个。"_s;
+            const auto check = [&](const char* what, const QString& why) {
+                QQuickItem* r = visualNamed(window->contentItem(), u"pluginSettingHotkey-"_s + wordsPlugin + u"/pin"_s);
+                QQuickItem* note = visualNamed(window->contentItem(), u"pluginSettingError-"_s + wordsPlugin + u"/pin"_s);
+                QQuickItem* row = note ? note->parentItem() : nullptr;
+                const auto scene = [](QQuickItem* i) { return i ? i->mapRectToScene(QRectF(0, 0, i->width(), i->height())) : QRectF(); };
+                const QRectF at = scene(r), said = scene(note), in = scene(row);
+                const QString text = note && note->isVisible() ? note->property("text").toString() : QString();
+                const bool placed = why.isEmpty() || (said.top() >= at.bottom() + 3.5 && said.bottom() <= in.bottom() - 4
+                                                         && said.left() == in.left() && said.width() == in.width());
+                const bool ok = r && note && r->property("hotkey").toString() == u"Win+Ctrl+Z" && text == why && placed;
+                say(u"#518 setting shortcut, %1: recorder [%2], note [%3] (%4 to %5 under the recorder's %6, row to %7): %8"_s
+                        .arg(QString::fromUtf8(what), r ? r->property("hotkey").toString() : u"?"_s, text)
+                        .arg(said.top()).arg(said.bottom()).arg(at.bottom()).arg(in.bottom()).arg(ok ? u"passed"_s : u"FAILED"_s));
+                keywords = keywords && ok;
+            };
+            check("as installed", QString());
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+z"_s, taken}});
+            pump(200);
+            check("refused by Windows", taken);
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+x"_s, taken}});
+            pump(200);
+            check("another key refused", QString());
+            editor->plugins()->setSettingHotkeyErrors({{wordsPlugin + u"/win+ctrl+z"_s, taken}}); // in the picture
+            pump(200);
+        }
+        expect("for the picture", type(quoted), quoted, true, false, true, {}, own);
+        if (!keywords)
+            qWarning("plugin keyword check failed");
+    }
+    // --slider-check (GitHub #359): keys on a slider (its focus kept while
+    // the card is rebuilt under it), a held key saved once, the box typed
+    // into, the pointer dragging, a value the plugin sends, a plain box with
+    // only a minimum; each time the box, the slider, the INI and what the
+    // plugin is told.
+    bool sliders = true;
+    if (sliderCheck) {
+        if (QQuickItem* section = visualNamed(window->contentItem(), u"pluginsSection"_s))
+            QMetaObject::invokeMethod(section, "expand", Q_ARG(QVariant, rangesPlugin));
+        pump(600); // the card opens
+        int edits = 0;
+        QObject::connect(editor, &SettingsEditor::edited, editor, [&edits] { ++edits; });
+        const auto control = [&](const QString& key) { return visualNamed(window->contentItem(), u"pluginSlider-"_s + rangesPlugin + u'/' + key); };
+        const auto part = [&](const QString& key, const QString& name) -> QQuickItem* {
+            QQuickItem* c = control(key);
+            return c ? visualNamed(c, name) : nullptr;
+        };
+        const auto ini = [&](const QString& key) {
+            const QSettings file(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
+            return file.value(u"Plugin."_s + rangesPlugin + u"/Setting."_s + key);
+        };
+        const auto check = [&](const char* what, const QString& key, const QString& box, double slider, const QVariant& kept, double told,
+                               bool focused) {
+            QQuickItem* b = part(key, u"settingSliderValue"_s);
+            QQuickItem* s = part(key, u"settingSlider"_s);
+            const QVariant k = ini(key);
+            const QJsonValue t = rangesHost->pluginSettings(rangesPlugin).value(key);
+            const bool ok = b && s && b->property("text").toString() == box && qFuzzyCompare(s->property("value").toDouble(), slider)
+                && k.isValid() == kept.isValid() && (!kept.isValid() || k.toString() == kept.toString()) && t.isDouble()
+                && qFuzzyCompare(t.toDouble(), told) && s->hasActiveFocus() == focused;
+            say(u"#359 sliders, %1 (%2): box [%3] slider %4, INI %5, told %6, focus %7: %8"_s
+                    .arg(QString::fromUtf8(what), key, b ? b->property("text").toString() : u"?"_s)
+                    .arg(s ? s->property("value").toDouble() : -1)
+                    .arg(k.isValid() ? u'[' + k.toString() + u']' : u"none"_s)
+                    .arg(t.toDouble())
+                    .arg(s && s->hasActiveFocus())
+                    .arg(ok ? u"passed"_s : u"FAILED"_s));
+            sliders = sliders && ok;
+        };
+        const auto key = [&](int code, int repeats = 0) {
+            // Held: Qt's repeats, each after a release that says it is one.
+            QKeyEvent press(QEvent::KeyPress, code, {});
+            QCoreApplication::sendEvent(window, &press);
+            for (int i = 0; i < repeats; ++i) {
+                QKeyEvent up(QEvent::KeyRelease, code, {}, QString(), true);
+                QKeyEvent down(QEvent::KeyPress, code, {}, QString(), true);
+                QCoreApplication::sendEvent(window, &up);
+                QCoreApplication::sendEvent(window, &down);
+            }
+            QKeyEvent release(QEvent::KeyRelease, code, {});
+            QCoreApplication::sendEvent(window, &release);
+            pump(120);
+        };
+        const auto focus = [&](const QString& key) {
+            if (QQuickItem* s = part(key, u"settingSlider"_s))
+                s->forceActiveFocus(Qt::TabFocusReason);
+            pump(60);
+        };
+        const auto unfocus = [&] { // the root has the focus already: the focused one gives it up
+            if (QQuickItem* focused = window->activeFocusItem(); focused && focused != window->contentItem())
+                focused->setFocus(false);
+            pump(60);
+        };
+        const auto type = [&](const QString& name, const QString& text) {
+            if (QQuickItem* b = name.contains(u'/') ? visualNamed(window->contentItem(), name) : part(name, u"settingSliderValue"_s)) {
+                b->setProperty("text", text);
+                QMetaObject::invokeMethod(b, "editingFinished"); // Enter, or the focus left it
+            }
+            pump(150);
+        };
+        QQuickItem* pause = control(u"pause"_s);
+        check("as installed", u"pause"_s, u"400"_s, 400, {}, 400, false);
+        const bool unitShown = pause && pause->property("unit").toString() == u"ms" && pause->property("hasUnit").toBool();
+        say(u"#359 sliders: the unit after the box: %1"_s.arg(unitShown ? u"passed"_s : u"FAILED"_s));
+        sliders = sliders && unitShown;
+        // Down the card the tracks start and end together, and the boxes
+        // (the plain number's too) end together, whatever their units.
+        settle(window); // laid out only with a frame
+        {
+            const auto left = [](QQuickItem* i) { return i ? i->mapToScene({0, 0}).x() : -1.0; };
+            const auto right = [](QQuickItem* i) { return i ? i->mapToScene({i->width(), 0}).x() : -1.0; };
+            QQuickItem* tracks[] = {part(u"pause"_s, u"settingSlider"_s), part(u"match"_s, u"settingSlider"_s), part(u"edge"_s, u"settingSlider"_s)};
+            QQuickItem* boxes[] = {part(u"pause"_s, u"settingSliderValue"_s), part(u"match"_s, u"settingSliderValue"_s),
+                                   part(u"edge"_s, u"settingSliderValue"_s), visualNamed(window->contentItem(), u"pluginSetting-"_s + rangesPlugin + u"/limit"_s)};
+            bool lined = true;
+            for (QQuickItem* t : tracks)
+                lined = lined && t && qFuzzyCompare(left(t), left(tracks[0])) && qFuzzyCompare(right(t), right(tracks[0]));
+            for (QQuickItem* b : boxes)
+                lined = lined && b && qFuzzyCompare(right(b), right(boxes[0]));
+            say(u"#359 sliders: tracks from %1 to %2, boxes to %3 and %4: %5"_s.arg(left(tracks[0])).arg(right(tracks[0]))
+                    .arg(right(boxes[0])).arg(right(boxes[3])).arg(lined ? u"lined up, passed"_s : u"FAILED"_s));
+            sliders = sliders && lined;
+        }
+        focus(u"pause"_s);
+        key(Qt::Key_Right);
+        check("→", u"pause"_s, u"450"_s, 450, u"450"_s, 450, true);
+        key(Qt::Key_Right);
+        check("→ again, the focus kept", u"pause"_s, u"500"_s, 500, u"500"_s, 500, true);
+        key(Qt::Key_PageUp);
+        check("PageUp: a tenth, in steps", u"pause"_s, u"700"_s, 700, u"700"_s, 700, true);
+        key(Qt::Key_End);
+        check("End", u"pause"_s, u"2000"_s, 2000, u"2000"_s, 2000, true);
+        key(Qt::Key_Home);
+        check("Home", u"pause"_s, u"100"_s, 100, u"100"_s, 100, true);
+        key(Qt::Key_Up);
+        check("↑", u"pause"_s, u"150"_s, 150, u"150"_s, 150, true);
+        key(Qt::Key_Down);
+        check("↓", u"pause"_s, u"100"_s, 100, u"100"_s, 100, true);
+        const int before = edits;
+        key(Qt::Key_Right, 3);
+        check("→ held, four steps", u"pause"_s, u"300"_s, 300, u"300"_s, 300, true);
+        say(u"#359 sliders: a held key saved %1 time(s): %2"_s.arg(edits - before).arg(edits - before == 1 ? u"passed"_s : u"FAILED"_s));
+        sliders = sliders && edits - before == 1;
+        unfocus();
+        type(u"pause"_s, u"1234"_s);
+        check("typed 1234: on a step", u"pause"_s, u"1250"_s, 1250, u"1250"_s, 1250, false);
+        type(u"pause"_s, u"99999"_s);
+        check("typed past the end", u"pause"_s, u"2000"_s, 2000, u"2000"_s, 2000, false);
+        type(u"pause"_s, u"99999"_s);
+        check("past the end again: the box shows what is kept", u"pause"_s, u"2000"_s, 2000, u"2000"_s, 2000, false);
+        type(u"pause"_s, u"-5"_s);
+        check("typed under the start", u"pause"_s, u"100"_s, 100, u"100"_s, 100, false);
+        type(u"pause"_s, QString());
+        check("emptied: nothing saved", u"pause"_s, u"100"_s, 100, u"100"_s, 100, false);
+        // The pointer: pressed on the thumb, moved to the track's middle,
+        // let go; nothing saved until then.
+        if (QQuickItem* s = part(u"pause"_s, u"settingSlider"_s)) {
+            settle(window); // laid out (the opened card's rows where they are drawn) only with a frame
+            auto* handle = s->property("handle").value<QQuickItem*>();
+            const QPointF start = handle ? handle->mapToScene({handle->width() / 2, handle->height() / 2}) : QPointF();
+            const QPointF middle = s->mapToScene({s->width() / 2, s->height() / 2});
+            const auto mouse = [&](QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+                QMouseEvent event(type, at, window->mapToGlobal(at), button, buttons, {});
+                QCoreApplication::sendEvent(window, &event);
+                settle(window);
+            };
+            const int dragEdits = edits;
+            mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, (start + middle) / 2, Qt::NoButton, Qt::LeftButton);
+            mouse(QEvent::MouseMove, middle, Qt::NoButton, Qt::LeftButton);
+            const double during = s->property("value").toDouble();
+            const QString shown = part(u"pause"_s, u"settingSliderValue"_s)->property("text").toString();
+            const bool onStep = std::fmod(during - 100, 50) == 0 && during > 100 && during < 2000;
+            const bool unsaved = edits == dragEdits && ini(u"pause"_s).toString() == u"100";
+            mouse(QEvent::MouseButtonRelease, middle, Qt::LeftButton, {});
+            const bool saved = ini(u"pause"_s).toString() == QString::number(during) && edits == dragEdits + 1;
+            say(u"#359 sliders, dragged: %1 shown [%2] on a step %3, unsaved while held %4, saved once let go %5: %6"_s
+                    .arg(during).arg(shown).arg(onStep).arg(unsaved).arg(saved)
+                    .arg(onStep && unsaved && saved && shown == QString::number(during) ? u"passed"_s : u"FAILED"_s));
+            sliders = sliders && onStep && unsaved && saved && shown == QString::number(during);
+        } else
+            sliders = false;
+        unfocus(); // a click gave the slider the focus
+        // The plugin sends a value (winshun/settings/update): kept to the range.
+        emit rangesHost->settingsUpdateRequested(rangesPlugin, QJsonObject {{u"pause"_s, 3333}});
+        pump(150);
+        check("sent 3333 by the plugin", u"pause"_s, u"2000"_s, 2000, u"2000"_s, 2000, false);
+        // Typed by keys, as a user does: through the box's validator, which
+        // lets Enter (and leaving) say so only for a number. Left empty, the
+        // box shows the value again, nothing saved.
+        const auto press = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString& text = {}) {
+            QKeyEvent down(QEvent::KeyPress, code, modifiers, text);
+            QKeyEvent up(QEvent::KeyRelease, code, modifiers, text);
+            QCoreApplication::sendEvent(window, &down);
+            QCoreApplication::sendEvent(window, &up);
+        };
+        const auto keys = [&](QQuickItem* box, const QString& text, bool enter) {
+            if (box && !box->property("inputFocused").toBool())
+                QMetaObject::invokeMethod(box, "takeFocus");
+            press(Qt::Key_A, Qt::ControlModifier); // all of it, typed over
+            press(Qt::Key_Backspace);
+            for (const QChar c : text)
+                press(c == u'-' ? int(Qt::Key_Minus) : c == u'.' ? int(Qt::Key_Period) : Qt::Key_0 + c.digitValue(), {}, QString(c));
+            if (enter)
+                press(Qt::Key_Return);
+            pump(150);
+        };
+        QQuickItem* pauseBox = part(u"pause"_s, u"settingSliderValue"_s);
+        keys(pauseBox, u"1234"_s, true);
+        check("keys 1234, Enter", u"pause"_s, u"1250"_s, 1250, u"1250"_s, 1250, false);
+        keys(pauseBox, QString(), false);
+        const bool pauseEmptied = pauseBox && pauseBox->property("text").toString().isEmpty();
+        unfocus(); // the focus leaves it empty
+        check(pauseEmptied ? "keys: emptied, then left" : "keys: emptied, then left (it was not emptied)", u"pause"_s, u"1250"_s, 1250,
+            u"1250"_s, 1250, false);
+        sliders = sliders && pauseEmptied;
+        // Steps after the point: shown with as many digits, kept without noise.
+        type(u"match"_s, u"0.33"_s);
+        check("typed 0.33", u"match"_s, u"0.35"_s, 0.35, u"0.35"_s, 0.35, false);
+        focus(u"match"_s);
+        key(Qt::Key_Right);
+        check("→ from 0.35", u"match"_s, u"0.40"_s, 0.4, u"0.4"_s, 0.4, true);
+        unfocus();
+        // A last step shorter than the others: max is a value too, both ways.
+        check("no default: min", u"edge"_s, u"5"_s, 5, {}, 5, false);
+        focus(u"edge"_s);
+        key(Qt::Key_End);
+        check("End: max off the steps", u"edge"_s, u"99"_s, 99, u"99"_s, 99, true);
+        key(Qt::Key_Left);
+        check("← from max: the last step", u"edge"_s, u"95"_s, 95, u"95"_s, 95, true);
+        key(Qt::Key_Right);
+        check("→ to max again", u"edge"_s, u"99"_s, 99, u"99"_s, 99, true);
+        unfocus();
+        // Only a minimum: the plain box, kept to it (by keys); left empty, it
+        // shows the value again, nothing saved.
+        QQuickItem* limit = visualNamed(window->contentItem(), u"pluginSetting-"_s + rangesPlugin + u"/limit"_s);
+        keys(limit, u"-3"_s, true);
+        const bool limited = limit && limit->property("text").toString() == u"1" && ini(u"limit"_s).toString() == u"1"
+            && rangesHost->pluginSettings(rangesPlugin).value(u"limit"_s).toDouble() == 1;
+        keys(limit, QString(), false);
+        const bool limitEmptied = limit && limit->property("text").toString().isEmpty();
+        unfocus();
+        const bool limitKept = limit && limit->property("text").toString() == u"1" && ini(u"limit"_s).toString() == u"1";
+        say(u"#359 sliders, a minimum only: keys -3, Enter: kept as 1 %1; emptied %2, then left: 1 again %3: %4"_s
+                .arg(limited).arg(limitEmptied).arg(limitKept).arg(limited && limitEmptied && limitKept ? u"passed"_s : u"FAILED"_s));
+        sliders = sliders && limited && limitEmptied && limitKept;
+        // A text of several lines (0.41.0, GitHub #403): the row's width
+        // under its title; typed into by keys, kept a second after the typing
+        // stops with the focus still there, Esc puts back what is kept,
+        // leaving keeps it at once, Tab goes on; as tall as its lines between
+        // 4 and 12. Each time the box, the INI and what the plugin is told.
+        {
+            QQuickItem* area = visualNamed(window->contentItem(), u"pluginSetting-"_s + rangesPlugin + u"/lines"_s);
+            QQuickItem* field = area ? visualNamed(area, u"settingTextArea"_s) : nullptr;
+            QQuickItem* row = area && area->parentItem() && area->parentItem()->parentItem() ? area->parentItem()->parentItem()->parentItem() : nullptr;
+            const bool wide = row && qFuzzyCompare(area->width(), row->width()) && area->mapToItem(row, QPointF(0, 0)).y() > 10;
+            say(u"multiline text: %1 wide of a row %2 wide, %3 down it: %4"_s.arg(area ? area->width() : -1).arg(row ? row->width() : -1)
+                    .arg(area && row ? area->mapToItem(row, QPointF(0, 0)).y() : -1).arg(wide ? u"under the title, passed"_s : u"FAILED"_s));
+            sliders = sliders && wide;
+            const auto typeKeys = [&](const QString& text) {
+                for (const QChar c : text) {
+                    const int code = c == u'\n' ? int(Qt::Key_Return) : int(c.toUpper().unicode()); // Qt's key codes are ASCII's
+                    const QString typed = c == u'\n' ? u"\r"_s : QString(c);
+                    QKeyEvent press(QEvent::KeyPress, code, {}, typed);
+                    QCoreApplication::sendEvent(window, &press);
+                    QKeyEvent release(QEvent::KeyRelease, code, {}, typed);
+                    QCoreApplication::sendEvent(window, &release);
+                }
+                pump(60);
+            };
+            const auto lines = [&](const char* what, const QString& shown, const QVariant& kept, const QString& told, bool focused) {
+                const QVariant k = ini(u"lines"_s);
+                const QString t = rangesHost->pluginSettings(rangesPlugin).value(u"lines"_s).toString();
+                const QString s = field ? field->property("text").toString() : u"?"_s;
+                const bool ok = field && s == shown && k.isValid() == kept.isValid() && (!kept.isValid() || k.toString() == kept.toString())
+                    && t == told && field->hasActiveFocus() == focused;
+                const auto oneLine = [](QString v) { return v.replace(u'\n', u'|'); };
+                say(u"multiline text, %1: box [%2], INI %3, told [%4], focus %5: %6"_s
+                        .arg(QString::fromUtf8(what), oneLine(s), k.isValid() ? u'[' + oneLine(k.toString()) + u']' : u"none"_s, oneLine(t))
+                        .arg(field && field->hasActiveFocus())
+                        .arg(ok ? u"passed"_s : u"FAILED"_s));
+                sliders = sliders && ok;
+            };
+            const QString first = u"cmd = command"_s;
+            const QString two = first + u"\nbtw = by the way"_s;
+            const QString three = two + u"\nok = okay"_s;
+            lines("as installed", first, {}, first, false);
+            const qreal shortHeight = area ? area->height() : -1;
+            if (field) {
+                field->forceActiveFocus(Qt::TabFocusReason);
+                field->setProperty("cursorPosition", first.size());
+            }
+            typeKeys(u"\nbtw = by the way"_s);
+            lines("typed, not kept yet", two, {}, first, true);
+            pump(1300);
+            lines("a second later, in the box still", two, two, two, true);
+            typeKeys(u"xyz"_s);
+            key(Qt::Key_Escape);
+            pump(1300);
+            lines("typed, then Esc: what is kept, and only that", two, two, two, true);
+            typeKeys(u"\nok = okay"_s);
+            unfocus();
+            lines("left: kept at once", three, three, three, false);
+            if (field)
+                field->forceActiveFocus(Qt::TabFocusReason);
+            key(Qt::Key_Tab);
+            lines("Tab: on to the next control, no tab typed", three, three, three, false);
+            // Its lines: 3 make the 4 at least, 30 the 12 at most, scrolled.
+            if (field) {
+                field->forceActiveFocus(Qt::TabFocusReason);
+                QStringList many;
+                for (int i = 1; i <= 30; ++i)
+                    many.append(u"a%1 = %1"_s.arg(i));
+                field->setProperty("text", many.join(u'\n'));
+            }
+            pump(100);
+            const qreal tallHeight = area ? area->height() : -1;
+            const qreal line = area ? (tallHeight - shortHeight) / 8 : 0; // 12 lines less 4
+            const bool grows = area && shortHeight > 0 && tallHeight > shortHeight && line > 10 && line < 40
+                && field && field->property("implicitHeight").toReal() > tallHeight;
+            say(u"multiline text: %1 high with 3 lines, %2 with 30 (a line %3, the text %4): %5"_s.arg(shortHeight).arg(tallHeight).arg(line)
+                    .arg(field ? field->property("implicitHeight").toReal() : -1).arg(grows ? u"4 to 12 lines, passed"_s : u"FAILED"_s));
+            sliders = sliders && grows;
+            key(Qt::Key_Escape);
+            unfocus();
+            lines("Esc again, for the picture", three, three, three, false);
+        }
+        // A hidden setting (0.41.0): no row on the card and not found by the
+        // settings search, and a card with nothing else is one without
+        // settings; kept, told to the plugin and changed by it as any other.
+        {
+            PluginListModel* list = editor->plugins()->list();
+            const auto hasKey = [](const PluginListModel::Card* card, const QString& key) {
+                return card && std::ranges::any_of(card->settings, [&](const QVariant& s) { return s.toMap().value(u"key"_s).toString() == key; });
+            };
+            const PluginListModel::Card* card = list->card(rangesPlugin);
+            const PluginListModel::Card* only = list->card(hiddenOnlyPlugin);
+            bool searchable = false;
+            for (int row = 0; row < list->rowCount(); ++row) {
+                const QString id = list->data(list->index(row, 0), PluginListModel::IdRole).toString();
+                if ((id == rangesPlugin || id == hiddenOnlyPlugin) && editor->plugins()->searchTerms(row).contains(u"手势布局"_s))
+                    searchable = true;
+            }
+            const bool noRow = hasKey(card, u"lines"_s) && !hasKey(card, u"layout"_s)
+                && !visualNamed(window->contentItem(), u"pluginSetting-"_s + rangesPlugin + u"/layout"_s) && only && only->settings.isEmpty();
+            const QString first = rangesHost->pluginSettings(rangesPlugin).value(u"layout"_s).toString();
+            const QString sent = uR"({"gestures":[{"path":"RDL","action":"power"}],"note":"你好"})"_s;
+            emit rangesHost->settingsUpdateRequested(rangesPlugin, QJsonObject {{u"layout"_s, sent}});
+            pump(150);
+            const bool kept = ini(u"layout"_s).toString() == sent && rangesHost->pluginSettings(rangesPlugin).value(u"layout"_s).toString() == sent
+                && !hasKey(list->card(rangesPlugin), u"layout"_s);
+            say(u"hidden setting: no row on the card, and a card of hidden settings alone has none %1; found by the settings search %2; "
+                u"told %3 before, kept and told %4 after the plugin sent it: %5"_s
+                    .arg(noRow).arg(searchable).arg(first).arg(kept)
+                    .arg(noRow && !searchable && first == u"{}" && kept ? u"passed"_s : u"FAILED"_s));
+            sliders = sliders && noRow && !searchable && first == u"{}" && kept;
+        }
+        // A row for one choice (showWhen, 0.53.0): 接口地址 only with OpenAI
+        // 兼容 chosen, its row coming and going with the choice; the card
+        // found by its title all the while.
+        {
+            PluginListModel* list = editor->plugins()->list();
+            const auto shown = [&] {
+                const PluginListModel::Card* card = list->card(rangesPlugin);
+                return card && std::ranges::any_of(card->settings, [](const QVariant& s) { return s.toMap().value(u"key"_s).toString() == u"endpoint"; })
+                    && visualNamed(window->contentItem(), u"pluginSetting-"_s + rangesPlugin + u"/endpoint"_s) != nullptr;
+            };
+            const auto found = [&] {
+                for (int row = 0; row < list->rowCount(); ++row)
+                    if (list->data(list->index(row, 0), PluginListModel::IdRole).toString() == rangesPlugin)
+                        return editor->plugins()->searchTerms(row).contains(u"接口地址"_s);
+                return false;
+            };
+            const bool before = !shown() && found();
+            editor->plugins()->setSettingValue(rangesPlugin, u"service"_s, u"openai"_s);
+            pump(150);
+            const bool with = shown() && found();
+            editor->plugins()->setSettingValue(rangesPlugin, u"service"_s, u"local"_s);
+            pump(150);
+            const bool after = !shown() && found();
+            say(u"showWhen: no 接口地址 row with 本地模型 %1, one with OpenAI 兼容 %2, none again %3 (found by the search each time): %4"_s
+                    .arg(before).arg(with).arg(after).arg(before && with && after ? u"passed"_s : u"FAILED"_s));
+            sliders = sliders && before && with && after;
+        }
+        // For the picture: the values a user would leave, nothing focused.
+        type(u"pause"_s, u"400"_s);
+        type(u"match"_s, u"0.75"_s);
+        unfocus();
+        if (!sliders)
+            qWarning("plugin slider check failed");
     }
     say(u"grabbing"_s);
     if (args.contains(u"--tree"_s))
         writeTree(window, out + u".tree.txt"_s);
     const bool saved = saveGrab(window, out);
     say(u"dpr %1"_s.arg(window->devicePixelRatio()));
-    return finish(window, saved && confirmed);
+    return finish(window, saved && homepages && keywords && sliders);
 }
 
 // ---- --preview-settings -----------------------------------------------------------------
@@ -484,15 +1543,16 @@ QObject* named(QQuickWindow* window, const char* id)
 }
 
 // A row or section of a page of SettingsWindow.qml, by its name in that page's
-// parts (SettingsWindow.part): the page is made if it is not yet.
-QObject* partOf(QQuickWindow* window, int page, const char* name)
+// parts (SettingsWindow.part): the page is made if it is not yet. `page`: its
+// index (window->property("scopePage")) or its id ("scope").
+QObject* partOf(QQuickWindow* window, const QVariant& page, const char* name)
 {
     QVariant found;
-    QMetaObject::invokeMethod(window, "part", Q_RETURN_ARG(QVariant, found), Q_ARG(QVariant, QVariant(page)),
+    QMetaObject::invokeMethod(window, "part", Q_RETURN_ARG(QVariant, found), Q_ARG(QVariant, page),
         Q_ARG(QVariant, QVariant(QString::fromLatin1(name))));
     QObject* object = found.metaType() == QMetaType::fromType<QJSValue>() ? found.value<QJSValue>().toQObject() : found.value<QObject*>();
     if (!object)
-        qWarning("preview: no part '%s' on settings page %d", name, page);
+        qWarning("preview: no part '%s' on settings page %s", name, qUtf8Printable(page.toString()));
     return object;
 }
 
@@ -506,6 +1566,182 @@ QQuickItem* visualNamed(QQuickItem* root, const QString& name)
             return found;
     }
     return nullptr;
+}
+
+// Drive the Apps page against the preview catalog and its isolated settings.
+bool previewAppVisibility(QQuickWindow* window, const QDir& out)
+{
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(5)));
+    settle(window);
+    auto* section = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "userAppsSection"));
+    if (!section)
+        return false;
+    const auto shows = [&](const QString& text) {
+        const auto find = [&](const auto& self, QQuickItem* item) -> bool {
+            return item->isVisible() && (item->property("text").toString() == text
+                || std::ranges::any_of(item->childItems(), [&](QQuickItem* child) { return self(self, child); }));
+        };
+        return find(find, section);
+    };
+    const auto check = [](bool ok, const char* reason) {
+        if (!ok)
+            qWarning("app lists: %s", reason);
+        return ok;
+    };
+    const QString hidden = u"Everything-uninstall"_s;
+    const QString alias = u"微信防撤回"_s;
+    const QString missing = u"旧工具"_s;
+    if (!check(shows(alias) && !shows(hidden) && !shows(missing), "the default list mixes hidden and visible apps"))
+        return false;
+    auto* tabs = visualNamed(section, u"appVisibilityTabs"_s);
+    if (!check(tabs != nullptr, "visibility selector missing"))
+        return false;
+    const auto click = [&](QQuickItem* item, const QPointF& local) {
+        const QPointF at = item->mapToScene(local);
+        systemMouse(window, QEvent::MouseButtonPress, at);
+        systemMouse(window, QEvent::MouseButtonRelease, at);
+        settle(window);
+    };
+    const auto switchTo = [&](int index) {
+        click(tabs, {index ? tabs->width() - 18 : 18, tabs->height() / 2});
+        return tabs->property("current").toInt() == index;
+    };
+    const auto pressAction = [&](const QString& path, const QString& action) {
+        auto* row = visualNamed(section, path);
+        auto* button = row ? visualNamed(row, action) : nullptr;
+        if (!button || !button->isVisible())
+            return false;
+        // A long list scrolls with the page. Bring its action inside the viewport.
+        auto* flick = qobject_cast<QQuickItem*>(named(window, "flick"));
+        if (!flick)
+            return false;
+        const qreal y = button->mapToItem(flick, QPointF()).y();
+        flick->setProperty("contentY", std::clamp(flick->property("contentY").toReal() + y - flick->height() / 2,
+            0.0, std::max(0.0, flick->property("contentHeight").toReal() - flick->height())));
+        settle(window);
+        click(button, {button->width() / 2, button->height() / 2});
+        flick->setProperty("contentY", 0);
+        settle(window);
+        return true;
+    };
+    const QString namedPath = uR"(D:\PortableApps\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s;
+    const QString original = u"Everything"_s;
+    const QString editPath = uR"(D:\PortableApps\Everything\Everything.exe)"_s;
+    const auto rowIndex = [&](const QString& path) {
+        auto* row = visualNamed(section, path);
+        return row ? row->property("index").toInt() : -1;
+    };
+    const int originalIndex = rowIndex(editPath);
+    auto* filter = visualNamed(section, u"appListFilter"_s);
+    if (!check(filter != nullptr, "list filter missing"))
+        return false;
+    const auto editAlias = [&](const QString& draft, int key) {
+        if (!check(pressAction(editPath, u"appRename"_s), "Rename button missing"))
+            return false;
+        auto* input = window->activeFocusItem();
+        if (!check(input && input->inherits("QQuickTextInput") && input->setProperty("text", draft),
+                "Rename did not focus the input"))
+            return false;
+        if (key == 0) {
+            click(filter, {filter->width() / 2, filter->height() / 2});
+        } else {
+            QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window);
+        }
+        return section->property("editing").toString().isEmpty();
+    };
+    const QString newAlias = u"ZZZ 工具"_s;
+    if (!check(editAlias(newAlias, Qt::Key_Return) && shows(newAlias), "Return did not save the alias"))
+        return false;
+    Settings renamed;
+    renamed.load();
+    if (!check(renamed.appNames.contains(AppName {editPath, newAlias}), "Return did not persist the alias")
+        || !check(originalIndex >= 0 && rowIndex(editPath) == originalIndex, "renaming reordered the program")
+        || !check(editAlias(u"Discard me"_s, Qt::Key_Escape) && shows(newAlias), "Escape changed the alias"))
+        return false;
+    auto* sort = visualNamed(section, u"appListSort"_s);
+    if (!check(sort && sort->property("currentIndex").toInt() == UserAppsSettings::OriginalAscending,
+            "sort control does not default to original name ascending"))
+        return false;
+    const auto chooseSort = [&](UserAppsSettings::SortOrder order, bool screenshot = false) {
+        click(sort, {sort->width() / 2, sort->height() / 2});
+        auto* popup = sort->property("popup").value<QObject*>();
+        auto* content = popup ? popup->property("contentItem").value<QQuickItem*>() : nullptr;
+        auto* list = content ? content->property("list").value<QQuickItem*>() : nullptr;
+        QQuickItem* option = nullptr;
+        if (list)
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, option), Q_ARG(int, int(order)));
+        if (!option || !option->isVisible())
+            return false;
+        if (screenshot && !saveGrab(window, out.filePath(u"sort-options.png"_s)))
+            return false;
+        click(option, {option->width() / 2, option->height() / 2});
+        return !popup->property("visible").toBool() && sort->property("currentIndex").toInt() == order;
+    };
+    const QString snipastePath = uR"(D:\PortableApps\Snipaste\Snipaste.exe)"_s;
+    if (!check(chooseSort(UserAppsSettings::DisplayAscending, true)
+            && rowIndex(editPath) > rowIndex(snipastePath), "display-name sort did not move the renamed app"))
+        return false;
+    const int sortedIndex = rowIndex(editPath);
+    if (!check(editAlias(u"AAA Tools"_s, Qt::Key_Return) && rowIndex(editPath) == sortedIndex,
+            "editing in display-name order moved the program")
+        || !check(chooseSort(UserAppsSettings::DisplayAscending) && rowIndex(editPath) < rowIndex(snipastePath),
+            "reselecting the same sort did not use the new alias")
+        || !check(chooseSort(UserAppsSettings::DisplayDescending) && rowIndex(editPath) > rowIndex(snipastePath),
+            "display name descending order failed")
+        || !check(chooseSort(UserAppsSettings::OriginalDescending) && rowIndex(editPath) > rowIndex(snipastePath),
+            "original name descending order failed")
+        || !check(chooseSort(UserAppsSettings::OriginalAscending) && rowIndex(editPath) == originalIndex,
+            "original name ascending order was not restored")
+        || !check(editAlias(newAlias, Qt::Key_Return) && shows(newAlias), "second alias edit did not save"))
+        return false;
+    const QString hiddenPath = uR"(D:\PortableApps\Everything\Everything-uninstall.exe)"_s;
+    const auto hiddenCount = [&](int count) {
+        return shows(QCoreApplication::translate("UserAppsSection", "已隐藏（%1）").arg(count));
+    };
+    const auto filterBy = [&](const QString& query) {
+        filter->setProperty("text", query);
+        settle(window);
+    };
+    filterBy(u"zzz"_s);
+    if (!check(shows(newAlias) && !shows(alias) && hiddenCount(0), "alias filter failed"))
+        return false;
+    filterBy(u"eVeRyThInG"_s);
+    if (!check(shows(newAlias) && hiddenCount(1) && switchTo(1) && shows(hidden) && !shows(missing),
+            "original-name filter or switching lists lost matches"))
+        return false;
+    filterBy(u"portableapps/SYSinternals/"_s);
+    if (!check(hiddenCount(0) && switchTo(0) && shows(u"procexp64"_s) && !shows(newAlias), "path filter failed"))
+        return false;
+    filterBy({});
+    if (!check(editAlias(u"Saved on blur"_s, 0) && shows(u"Saved on blur"_s), "clicking outside did not save the alias")
+        || !check(editAlias({}, Qt::Key_Enter) && shows(original) && rowIndex(editPath) == originalIndex,
+            "keypad Enter did not clear the alias in place"))
+        return false;
+    if (!saveGrab(window, out.filePath(u"listed.png"_s)))
+        return false;
+    filterBy(u"nothing matches this"_s);
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, QVariant(u"scope"_s)),
+        Q_ARG(QVariant, QVariant(5)), Q_ARG(QVariant, QVariant(hidden)));
+    settle(window);
+    if (!check(shows(hidden) && !shows(alias), "settings search did not reveal the matching hidden app")
+        || !check(switchTo(0), "could not return to the default list")
+        || !check(pressAction(namedPath, u"appVisibility"_s) && !shows(alias) && hiddenCount(3), "hiding a named program did not move it")
+        || !check(switchTo(1) && shows(alias) && shows(hidden) && shows(missing) && !shows(u"Snipaste"_s), "hidden list has the wrong rows")
+        || !saveGrab(window, out.filePath(u"hidden.png"_s))
+        || !check(pressAction(uR"(E:\Tools\OldTool.exe)"_s, u"appForget"_s) && !shows(missing), "missing hidden app could not be removed")
+        || !check(pressAction(namedPath, u"appVisibility"_s) && !shows(alias) && shows(hidden), "restoring one program affected the wrong rows")
+        || !check(pressAction(hiddenPath, u"appVisibility"_s) && !shows(hidden) && hiddenCount(0)
+                && shows(QCoreApplication::translate("UserAppsSection", "没有已隐藏的应用")), "empty hidden list is incorrect")
+        || !check(switchTo(0) && shows(alias) && shows(hidden), "restored programs or their aliases were lost"))
+        return false;
+    Settings persisted;
+    persisted.load();
+    return check(persisted.hiddenApps.isEmpty() && persisted.appNames.contains(AppName {namedPath, alias}),
+        "visibility changes lost the persisted alias or left apps hidden");
 }
 
 // Exercise the real add/edit actions and form on the preview's temporary
@@ -765,13 +2001,17 @@ bool previewCommandIcons(QQuickWindow* window, SettingsEditor* editor, Favorites
 // taking the keyboard the rest one at a time (fillInBackground, fillTimer).
 // Nothing more after the first frame (refreshAfterOpen): pages cost memory.
 
-constexpr int kSettingsPages = 10; // SettingsWindow.pageSlots
+// The ids of SettingsWindow.pageSlots' PageSlots, in the order of the pages (the
+// page's index in `pages` is its place here); the last, 运行状况's, is not counted.
+constexpr const char* kSlotIds[] = {"generalSlot", "keysSlot", "appearanceSlot", "scopeSlot", "resultsSlot", "integrationSlot",
+    "favoritesSlot", "clipboardSlot", "pluginsSlot", "aiSlot", "healthSlot"};
+constexpr int kSettingsPages = 10; // the slots counted: all but healthSlot
 
 QList<int> madePages(QQuickWindow* window)
 {
     QList<int> pages;
     for (int i = 0; i < kSettingsPages; ++i) {
-        QObject* slot = named(window, (QByteArray("slot") + QByteArray::number(i)).constData());
+        QObject* slot = named(window, kSlotIds[i]);
         if (slot && slot->property("item").value<QObject*>())
             pages.append(i);
     }
@@ -847,11 +2087,90 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
     check(madePages(window) == QList<int> {0}, u"opened: page 0 only (made %1)"_s.arg(pagesText(madePages(window))));
     check(qobject_cast<QQuickItem*>(named(window, "flick"))->property("contentHeight").toDouble() > 300, u"opened: the first page is laid out"_s);
 
+    // What few controls ever show is made the first time it is wanted, not with
+    // every control (GitHub #500: ten pages were 46,000 objects, a third of them
+    // parts nobody saw): a row's flash and highlight, its tip's "i", a button's
+    // and a switch's focus ring, a switch's glow, the system font's part of an icon.
+    {
+        const int warned = g_warnings;
+        QList<QQuickItem*> rows, buttons, switches, icons;
+        const std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
+            if (!item->isVisible())
+                return;
+            const QByteArray type = item->metaObject()->className();
+            if (type.startsWith("SettingRow_QMLTYPE_"))
+                rows.append(item);
+            else if (type.startsWith("FlatButton_QMLTYPE_"))
+                buttons.append(item);
+            else if (type.startsWith("ToggleSwitch_QMLTYPE_"))
+                switches.append(item);
+            else if (type.startsWith("Glyph_QMLTYPE_"))
+                icons.append(item);
+            for (QQuickItem* child : item->childItems())
+                collect(child);
+        };
+        collect(window->contentItem());
+        const auto part = [](const QQuickItem* of, const char* name) { return of->property(name).value<QQuickItem*>(); };
+        const auto none = [&](const QList<QQuickItem*>& of, const char* name) {
+            return std::ranges::none_of(of, [&](const QQuickItem* item) { return part(item, name) != nullptr; });
+        };
+        check(rows.size() > 3 && buttons.size() > 0 && switches.size() > 0 && icons.size() > 10,
+            u"on demand: the page on show has %1 rows, %2 buttons, %3 switches, %4 icons"_s.arg(rows.size()).arg(buttons.size())
+                .arg(switches.size()).arg(icons.size()));
+        check(none(rows, "marks") && none(buttons, "focusRing") && none(switches, "focusRing") && none(switches, "glow"),
+            u"on demand: no row has its marks, no button or switch its focus ring, no switch its glow"_s);
+        const auto tipped = [](const QQuickItem* row) { return !row->property("tip").toString().isEmpty(); };
+        check(std::ranges::all_of(rows, [&](const QQuickItem* row) { return (part(row, "tipBadge") != nullptr) == tipped(row); }),
+            u"on demand: a tip's badge on the rows with a tip only (%1 of them)"_s.arg(std::ranges::count_if(rows, tipped)));
+        if (!rows.isEmpty()) {
+            QMetaObject::invokeMethod(rows.constFirst(), "flash");
+            settle(window, 2);
+            const QQuickItem* marks = part(rows.constFirst(), "marks");
+            check(marks && marks->parentItem() == rows.constFirst() && none(rows.mid(1), "marks"), u"on demand: a row flashed has its marks, the others none"_s);
+        }
+        const auto focusShows = [&](QQuickItem* control) {
+            control->forceActiveFocus(Qt::TabFocusReason);
+            settle(window, 2);
+            const QQuickItem* ring = part(control, "focusRing");
+            const bool shown = control->hasActiveFocus() && ring && ring->isVisible() && ring->width() > 0;
+            QMetaObject::invokeMethod(window, "clearFocus");
+            settle(window, 2);
+            return shown && !control->hasActiveFocus() && !ring->isVisible();
+        };
+        const auto tabbable = [](const QList<QQuickItem*>& of) {
+            const auto found = std::ranges::find_if(of, [](const QQuickItem* item) { return item->isEnabled() && item->activeFocusOnTab(); });
+            return found == of.cend() ? nullptr : *found;
+        };
+        if (QQuickItem* button = tabbable(buttons))
+            check(focusShows(button), u"on demand: a button with the keyboard has its ring, and it goes with the focus"_s);
+        else
+            check(false, u"on demand: no button to give the keyboard to"_s);
+        if (QQuickItem* toggle = tabbable(switches)) {
+            check(focusShows(toggle), u"on demand: a switch with the keyboard has its ring, and it goes with the focus"_s);
+            QMetaObject::invokeMethod(toggle, "pulse");
+            settle(window, 2);
+            check(part(toggle, "glow") != nullptr, u"on demand: a switch asked for what it is has its glow"_s);
+        } else {
+            check(false, u"on demand: no switch to give the keyboard to"_s);
+        }
+        // An icon is one item; only the system font's glyphs (the caption buttons) have a part beside it.
+        const auto fontDrawn = [](const QQuickItem* icon) { return icon->property("fontDrawn").toBool(); };
+        check(std::ranges::all_of(icons, [&](const QQuickItem* icon) {
+                  return fontDrawn(icon) ? part(icon, "fontPart") != nullptr : icon->childItems().isEmpty() && icon->children().isEmpty();
+              }) && std::ranges::any_of(icons, fontDrawn),
+            u"on demand: an icon is one item, the %1 drawn by the system font with their part"_s.arg(std::ranges::count_if(icons, fontDrawn)));
+        check(g_warnings == warned, u"on demand: no warnings"_s);
+    }
+
     // The ways in from elsewhere, each on a window made anew. Called as App
     // calls them (before the window is shown), they make only their own page.
     const int clipboardPage = window->property("clipboardPage").toInt();
     const int favoritesPage = window->property("favoritesPage").toInt();
     const int pluginsPage = window->property("pluginsPage").toInt();
+    const int keysPage = window->property("keysPage").toInt();
+    const int keysListTab = window->property("keysListTab").toInt();
+    const int scopePage = window->property("scopePage").toInt();
+    const int resultsPage = window->property("resultsPage").toInt();
     const QString rowTitle = QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"); // 结果列表 › 操作习惯
     struct Link {
         QString name;
@@ -873,14 +2192,14 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
     };
     const Link links[] = {
         {u"showClipboardPage"_s, call("showClipboardPage"), clipboardPage, 0, {clipboardPage}},
-        {u"showShortcutsPage"_s, call("showShortcutsPage"), 0, 4, {0}},
+        {u"showShortcutsPage"_s, call("showShortcutsPage"), keysPage, keysListTab, {keysPage}},
         {u"showWebPage"_s, call("showWebPage"), pluginsPage, -1, {pluginsPage}},
-        {u"showFileTypesPage"_s, call("showFileTypesPage"), 3, 3, {3}},
+        {u"showFileTypesPage"_s, call("showFileTypesPage"), resultsPage, 3, {resultsPage}},
         {u"showFavoritesPage"_s, call("showFavoritesPage", {favoritePath}), favoritesPage, 0, {favoritesPage}},
         {u"showPluginUpdates"_s, call("showPluginUpdates"), pluginsPage, 1, {pluginsPage}},
-        {u"showPlace indexAccess"_s, call("showPlace", {u"indexAccess"_s}), 2, -1, {2}},
-        {u"showPlace 3,2 (--settings-at)"_s, call("showPlace", {u"3,2"_s}), 3, 2, {3}},
-        {u"showSetting (open_settings)"_s, call("showSetting", {3, 2, rowTitle}), 3, 2, all},
+        {u"showPlace indexAccess"_s, call("showPlace", {u"indexAccess"_s}), scopePage, -1, {scopePage}},
+        {u"showPlace results,2 (--settings-at)"_s, call("showPlace", {u"results,2"_s}), resultsPage, 2, {resultsPage}},
+        {u"showSetting (open_settings)"_s, call("showSetting", {u"results"_s, 2, rowTitle}), resultsPage, 2, all},
         {u"showClipboardPage after show"_s, call("showClipboardPage"), clipboardPage, 0, {0, clipboardPage}, true},
     };
     for (const Link& link : links) {
@@ -1012,18 +2331,19 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         QQuickWindow* w = make();
         showOffScreen(w);
         settle(w);
-        QMetaObject::invokeMethod(w, "showPage", Q_ARG(QVariant, QVariant(4)), Q_ARG(QVariant, QVariant(0)));
+        QMetaObject::invokeMethod(w, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(0)));
         settle(w, 2);
         w->hide();
         pump(100);
-        check(madePages(w) == QList<int>({0, 4}) && w->property("currentPage").toInt() == 0 && g_warnings == warned,
-            u"hidden with pages 0 and 4 made: reset without warnings, back on page 0"_s);
+        const QList<int> twoMade {0, scopePage}; // 常规 (on show) and 搜索范围
+        check(madePages(w) == twoMade && w->property("currentPage").toInt() == 0 && g_warnings == warned,
+            u"hidden with pages 0 and %1 made: reset without warnings, back on page 0"_s.arg(scopePage));
         showOffScreen(w);
         settle(w);
-        check(madePages(w) == QList<int>({0, 4}) && g_warnings == warned, u"shown again: nothing more made"_s);
+        check(madePages(w) == twoMade && g_warnings == warned, u"shown again: nothing more made"_s);
         QMetaObject::invokeMethod(w, "refreshAfterOpen");
         pump(400);
-        check(madePages(w) == QList<int>({0, 4}) && g_warnings == warned, u"after the first frame: nothing more made"_s);
+        check(madePages(w) == twoMade && g_warnings == warned, u"after the first frame: nothing more made"_s);
         QMetaObject::invokeMethod(w, "fillInBackground");
         pump(250);
         const QList<int> partly = madePages(w);
@@ -1056,7 +2376,7 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
         QStringList times;
         double slowest = 0;
         for (int i = 0; i < kSettingsPages; ++i) {
-            const double ms = named(w, (QByteArray("slot") + QByteArray::number(i)).constData())->property("loadMs").toDouble();
+            const double ms = named(w, kSlotIds[i])->property("loadMs").toDouble();
             times.append(u"%1: %2"_s.arg(i).arg(ms));
             if (i > 0)
                 slowest = std::max(slowest, ms);
@@ -1097,6 +2417,292 @@ bool previewLazyPages(QQuickWindow* window, const std::function<QQuickWindow*()>
     return ok;
 }
 
+// ---- --preview-settings --page-memory [--page-memory-trace <page>] ------------------------
+// What each page of the settings window costs, one after another on a window
+// that has only made its first: private memory committed and in use, this
+// process's share of the graphics memory (in the PC's own memory on an
+// integrated card), how many objects the page is and of which types. With
+// --page-memory-trace <page> (a number, or "all"), who asked for the heap
+// memory that page (or all of them) brought, by call stack (allocationTrace,
+// started before the window is made: the numbers of such a run are not the
+// app's). Written to page-memory.json.
+bool previewPageMemory(QQuickWindow* window, const QStringList& args, const QDir& out)
+{
+    namespace trace = memory::allocationTrace;
+    const auto mb = [](std::uint64_t bytes) { return std::round(static_cast<double>(bytes) / 1048576.0 * 10) / 10; };
+    const QString traced = valueAfter(args, u"--page-memory-trace");
+    const int pageCount = static_cast<int>(std::size(kSlotIds));
+    QJsonArray rows;
+    QJsonObject sitesOf;
+    memory::Census last = memory::census(false);
+    const auto sites = [&](const trace::Totals* before) {
+        std::int64_t total = 0;
+        QJsonArray list;
+        const auto held = trace::sites(trace::held(), before, 4000, &total);
+        list.append(QJsonObject {{u"total_mb"_s, mb(static_cast<std::uint64_t>(std::max<std::int64_t>(0, total)))},
+            {u"untold_blocks"_s, trace::untold()}});
+        for (const auto& site : held) {
+            list.append(QJsonObject {{u"mb"_s, std::round(static_cast<double>(site.bytes) / 1048576.0 * 100) / 100},
+                {u"blocks"_s, site.blocks}, {u"frames"_s, QJsonArray::fromStringList(site.frames)}});
+        }
+        return list;
+    };
+    const auto row = [&](const QString& stage, QObject* page) {
+        const memory::Census now = memory::census(false);
+        QJsonObject r {{u"stage"_s, stage}, {u"commit_mb"_s, mb(now.commit)}, {u"private_mb"_s, mb(now.privateWorkingSet)},
+            {u"video_dedicated_mb"_s, mb(now.videoDedicated)}, {u"video_shared_mb"_s, mb(now.videoShared)},
+            {u"commit_grew_mb"_s, std::round((static_cast<double>(now.commit) - static_cast<double>(last.commit)) / 104857.6) / 10},
+            {u"video_grew_mb"_s, std::round((static_cast<double>(now.videoDedicated + now.videoShared)
+                                                - static_cast<double>(last.videoDedicated + last.videoShared)) / 104857.6) / 10}};
+        if (page) {
+            const QList<QObject*> objects = page->findChildren<QObject*>();
+            QHash<QString, int> classes;
+            int items = 0;
+            for (QObject* object : objects) {
+                QString name = QString::fromLatin1(object->metaObject()->className());
+                if (const qsizetype cut = name.indexOf(u"_QML"_s); cut > 0)
+                    name.truncate(cut);
+                ++classes[name];
+                items += qobject_cast<QQuickItem*>(object) != nullptr;
+            }
+            QList<std::pair<int, QString>> most;
+            for (auto it = classes.cbegin(); it != classes.cend(); ++it)
+                most.append({it.value(), it.key()});
+            std::ranges::sort(most, std::greater<>());
+            QJsonObject top;
+            for (const auto& [count, name] : most.first(std::min<qsizetype>(most.size(), 24)))
+                top[name] = count;
+            r[u"objects"_s] = objects.size();
+            r[u"items"_s] = items;
+            r[u"classes"_s] = top;
+        }
+        say(u"page memory: %1: commit %2 MB (%3), private %4 MB, video %5 + %6 MB%7"_s.arg(stage).arg(r[u"commit_mb"_s].toDouble())
+                .arg(r[u"commit_grew_mb"_s].toDouble(), 0, 'f', 1, u'+').arg(r[u"private_mb"_s].toDouble())
+                .arg(r[u"video_dedicated_mb"_s].toDouble()).arg(r[u"video_shared_mb"_s].toDouble())
+                .arg(page ? u", %1 objects (%2 items)"_s.arg(r[u"objects"_s].toInt()).arg(r[u"items"_s].toInt()) : QString()));
+        rows.append(r);
+        last = now;
+    };
+    const auto pageOf = [&](int index) { return named(window, kSlotIds[index])->property("item").value<QObject*>(); };
+
+    row(u"window, page 0"_s, pageOf(0));
+    { // What the window is made of besides its pages: each part's objects, the largest first.
+        QList<std::pair<int, QString>> parts;
+        const auto count = [&parts](QObject* part) {
+            QString name = QString::fromLatin1(part->metaObject()->className());
+            if (const qsizetype cut = name.indexOf(u"_QML"_s); cut > 0)
+                name.truncate(cut);
+            if (!part->objectName().isEmpty())
+                name += u" '"_s + part->objectName() + u'\'';
+            parts.append({static_cast<int>(part->findChildren<QObject*>().size()) + 1, name});
+        };
+        for (QObject* child : window->children())
+            count(child);
+        for (QQuickItem* child : window->contentItem()->childItems())
+            count(child);
+        std::ranges::sort(parts, std::greater<>());
+        QStringList text;
+        for (const auto& [objects, name] : parts.first(std::min<qsizetype>(parts.size(), 16)))
+            text.append(u"%1 %2"_s.arg(objects).arg(name));
+        say(u"page memory: the window's %1 objects, by part: %2"_s.arg(window->findChildren<QObject*>().size()).arg(text.join(u"; "_s)));
+    }
+    const memory::Census atFirst = memory::census(true);
+    const trace::Totals atWindow = traced.isEmpty() ? trace::Totals() : trace::held();
+    if (traced == u"0" || traced == u"window")
+        sitesOf[u"window"_s] = sites(nullptr);
+    for (int page = 1; page < pageCount; ++page) {
+        const trace::Totals before = traced == QString::number(page) ? trace::held() : trace::Totals();
+        const int tabs = std::max(1, evaluateIn(window, u"pageTabs[%1]?.length ?? 1"_s.arg(page)).toInt());
+        for (int tab = 0; tab < tabs; ++tab) {
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, page), Q_ARG(QVariant, tab));
+            settle(window);
+        }
+        row(u"page %1 (%2)"_s.arg(page).arg(QLatin1StringView(kSlotIds[page])), pageOf(page));
+        if (traced == QString::number(page))
+            sitesOf[QString::number(page)] = sites(&before);
+    }
+    if (traced == u"all")
+        sitesOf[u"all"_s] = sites(&atWindow);
+    // Every page made: what they are made of. Each object counted once, by the
+    // file that declares it (a component's own objects, not those of the
+    // components it uses) and by its type; delegates and popups are reached
+    // through the items as well, they are not QObject children of their page.
+    QJsonObject madeOf;
+    {
+        QSet<QObject*> seen;
+        QList<QObject*> open;
+        for (int page = 0; page < pageCount; ++page) {
+            if (QObject* made = pageOf(page))
+                open.append(made);
+        }
+        QHash<QString, int> byFile;
+        QHash<QString, int> byType;
+        int items = 0;
+        while (!open.isEmpty()) {
+            QObject* object = open.takeLast();
+            if (seen.contains(object))
+                continue;
+            seen.insert(object);
+            QString type = QString::fromLatin1(object->metaObject()->className());
+            if (const qsizetype cut = type.indexOf(u"_QML"_s); cut > 0)
+                type.truncate(cut);
+            ++byType[type];
+            const QQmlContext* context = qmlContext(object);
+            ++byFile[context ? context->baseUrl().fileName() : u"(none)"_s];
+            open.append(object->children());
+            if (const auto* item = qobject_cast<QQuickItem*>(object)) {
+                ++items;
+                for (QQuickItem* child : item->childItems())
+                    open.append(child);
+            }
+        }
+        const auto sorted = [](const QHash<QString, int>& counts) {
+            QList<std::pair<int, QString>> most;
+            for (auto it = counts.cbegin(); it != counts.cend(); ++it)
+                most.append({it.value(), it.key()});
+            std::ranges::sort(most, std::greater<>());
+            QJsonArray list;
+            for (const auto& [count, name] : most)
+                list.append(QJsonObject {{u"name"_s, name}, {u"count"_s, count}});
+            return list;
+        };
+        madeOf = QJsonObject {{u"objects"_s, seen.size()}, {u"items"_s, items}, {u"by_file"_s, sorted(byFile)}, {u"by_type"_s, sorted(byType)}};
+        say(u"page memory: every page made: %1 objects (%2 items) in %3 types, declared in %4 files"_s.arg(seen.size()).arg(items)
+                .arg(byType.size()).arg(byFile.size()));
+    }
+    // Left for half a minute (leftPages), all but the one on show go: what stays.
+    window->setProperty("leftPagesMs", 50);
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
+    settle(window);
+    pump(600);
+    settle(window);
+    row(u"left, back on page 0 (made %1)"_s.arg(pagesText(madePages(window))), nullptr);
+    say(u"page memory: heap in use with the first page only: %1 MB in %2 blocks"_s.arg(mb(atFirst.heapBytes)).arg(atFirst.heapBlocks));
+    if (!traced.isEmpty())
+        sitesOf[u"kept"_s] = sites(&atWindow); // what the pages left behind when they went
+
+    const memory::Census walked = memory::census(true);
+    QJsonArray buckets;
+    static constexpr const char* kNames[] = {"<=64 B", "<=256 B", "<=1 KB", "<=4 KB", "<=64 KB", "<=1 MB", ">1 MB"};
+    for (std::size_t i = 0; i < walked.heap.size(); ++i) {
+        buckets.append(QJsonObject {{u"size"_s, QLatin1StringView(kNames[i])}, {u"blocks"_s, static_cast<qint64>(walked.heap[i].count)},
+            {u"mb"_s, mb(walked.heap[i].bytes)}});
+    }
+    QJsonArray large;
+    for (std::size_t i = 0; i < std::min<std::size_t>(walked.large.size(), 60); ++i)
+        large.append(u"%1%2"_s.arg(mb(walked.large[i].bytes)).arg(walked.large[i].heap ? u" heap"_s : walked.large[i].code ? u" code"_s : QString()));
+    QFile file(out.filePath(u"page-memory.json"_s));
+    const bool written = file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+        && file.write(QJsonDocument(QJsonObject {{u"scale"_s, window->devicePixelRatio()}, {u"traced"_s, traced}, {u"stages"_s, rows},
+                                        {u"heap_mb"_s, mb(walked.heapBytes)}, {u"heap_committed_mb"_s, mb(walked.heapCommitted)}, {u"outside_heaps_mb"_s, mb(walked.privateOutsideHeaps)}, {u"first_heap_committed_mb"_s, mb(atFirst.heapCommitted)}, {u"first_outside_heaps_mb"_s, mb(atFirst.privateOutsideHeaps)}, {u"heap_blocks"_s, static_cast<qint64>(walked.heapBlocks)},
+                                        {u"heap_by_size"_s, buckets}, {u"large_private_mb"_s, large}, {u"made_of"_s, madeOf}, {u"sites"_s, sitesOf}})
+                          .toJson()) > 0;
+    say(u"page memory: heap %1 MB in %2 blocks; %3"_s.arg(mb(walked.heapBytes)).arg(walked.heapBlocks)
+            .arg(written ? u"written "_s + file.fileName() : u"NOT written"_s));
+    return written;
+}
+
+// ---- --preview-settings --component-memory "FlatButton;ToggleSwitch;..." ----------------
+// What one of a control costs: 200 of each made beside the settings window
+// (not shown), the heap they hold by the allocation trace and how many
+// objects each is, the dearest first; then they go. With every property at
+// its default, so a button has no words and a row no controls: what the
+// control is before anyone uses it, which is what a page pays for each.
+// Written to component-memory.json.
+bool previewComponentMemory(QQmlEngine* engine, QQuickWindow* window, const QStringList& args, const QDir& out)
+{
+    namespace trace = memory::allocationTrace;
+    constexpr int kCount = 200;
+    const auto heldBytes = [](const trace::Totals& totals) {
+        trace::Sum sum;
+        for (const auto& [stack, held] : totals) {
+            sum.bytes += held.bytes;
+            sum.blocks += held.blocks;
+        }
+        return sum;
+    };
+    const auto objectsOf = [](QObject* root) {
+        QSet<QObject*> seen;
+        QList<QObject*> open {root};
+        while (!open.isEmpty()) {
+            QObject* object = open.takeLast();
+            if (seen.contains(object))
+                continue;
+            seen.insert(object);
+            open.append(object->children());
+            if (const auto* item = qobject_cast<QQuickItem*>(object)) {
+                for (QQuickItem* child : item->childItems())
+                    open.append(child);
+            }
+        }
+        return seen.size();
+    };
+    struct Row {
+        QString name;
+        double bytes = 0;
+        double blocks = 0;
+        qsizetype objects = 0;
+    };
+    QList<Row> rows;
+    bool ok = true;
+    auto* holder = new QQuickItem(window->contentItem());
+    holder->setVisible(false);
+    holder->setSize(QSizeF(600, 400));
+    QString wanted = valueAfter(args, u"--component-memory");
+    if (QFile list(wanted); wanted.endsWith(u".txt") && list.open(QIODevice::ReadOnly)) // one a line, in a file: sources have ; and quotes
+        wanted = QString::fromUtf8(list.readAll()).remove(u'\r');
+    const QChar between = wanted.contains(u'\n') ? u'\n' : u';';
+    for (const QString& name : wanted.split(between, Qt::SkipEmptyParts)) {
+        // "qml:<source>": that source's root instead of a type of the module (what a
+        // plain Item, a Text, one binding costs: the measure the controls are held against).
+        QQmlComponent component(engine);
+        if (name.startsWith(u"qml:"))
+            component.setData("import QtQuick\nimport WinShun\n" + name.mid(4).toUtf8(), QUrl(u"qrc:/qt/qml/WinShun/qml/Measured.qml"_s));
+        else
+            component.loadFromModule(u"WinShun"_s, name);
+        const auto make = [&]() -> QObject* {
+            QObject* made = component.create(qmlContext(window));
+            if (auto* item = qobject_cast<QQuickItem*>(made)) {
+                item->setParentItem(holder);
+                item->setParent(holder);
+            }
+            return made;
+        };
+        QObject* first = make(); // the type and what it brings, loaded once: not an instance's
+        if (!first) {
+            say(u"component memory: %1 could not be made: %2"_s.arg(name, component.errorString()));
+            ok = false;
+            continue;
+        }
+        pump(50);
+        const qsizetype objects = objectsOf(first);
+        delete first;
+        pump(50);
+        engine->collectGarbage();
+        const trace::Sum before = heldBytes(trace::held());
+        QList<QObject*> made;
+        for (int i = 0; i < kCount; ++i)
+            made.append(make());
+        pump(100); // what they do once made (a Hook's part, a positioner's layout)
+        const trace::Sum after = heldBytes(trace::held());
+        rows.append({name, double(after.bytes - before.bytes) / kCount, double(after.blocks - before.blocks) / kCount, objects});
+        qDeleteAll(made);
+        pump(50);
+        engine->collectGarbage();
+    }
+    delete holder;
+    std::ranges::sort(rows, [](const Row& a, const Row& b) { return a.bytes > b.bytes; });
+    QJsonArray list;
+    for (const Row& row : rows) {
+        say(u"component memory: %1: %2 KB in %3 blocks, %4 objects"_s.arg(row.name, -22).arg(row.bytes / 1024, 0, 'f', 1)
+                .arg(row.blocks, 0, 'f', 0).arg(row.objects));
+        list.append(QJsonObject {{u"name"_s, row.name}, {u"kb"_s, std::round(row.bytes / 102.4) / 10}, {u"blocks"_s, std::round(row.blocks)},
+            {u"objects"_s, row.objects}});
+    }
+    QFile file(out.filePath(u"component-memory.json"_s));
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(QJsonDocument(list).toJson()) > 0 && ok;
+}
+
 int runSettings(const QStringList& args)
 {
     if (args.contains(u"--glass-controls"_s))
@@ -1110,6 +2716,9 @@ int runSettings(const QStringList& args)
     QTranslator translator;
     if (args.contains(u"--english"_s) && translator.load(u":/i18n/winshun_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
+    if ((args.contains(u"--page-memory-trace"_s) || args.contains(u"--component-memory"_s))
+        && !memory::allocationTrace::start()) // before anything of the window is made
+        return 4;
     say(u"starting (dark %1, scale %2)"_s.arg(dark).arg(qEnvironmentVariable("QT_SCALE_FACTOR")));
     // Where Qt came from and what the text is set in: two runs of the same
     // build can differ in line heights when they resolve these differently.
@@ -1141,18 +2750,41 @@ int runSettings(const QStringList& args)
     settings.mcpPlugins = true;
     settings.taskbarSearchBox = true; // its style row
     settings.pasteFileEnabled = true; // its card's two ways in
-    settings.dialogBar = true; // off for a new install: the rows they keep away
+    settings.dialogBar = true; // the rows they keep away when off, whatever the defaults
     settings.folderMenu = u"auto"_s;
+    settings.favoriteTiles = true; // 收藏图标最多显示行数 shows only for the icons
+    settings.homeAppsHidden = {uR"(C:\Windows\System32\cmd.exe)"_s, uR"(C:\Windows\regedit.exe)"_s}; // the row that restores them shows
+    settings.pluginBuiltinsExpanded = args.contains(u"--builtins"_s); // 内置功能's cards on show
+    const bool contentFolders = args.contains(u"--content-folders"_s);
+    if (contentFolders) {
+        settings.contentSearch = true;
+        settings.contentFolders = {uR"(D:\工作\项目资料)"_s,
+            uR"(E:\Archive\Department handover\Reference material\Specifications and project notes\2026\Meeting minutes)"_s};
+    }
     const QString shareOnline = u"\\\\192.168.1.10\\资料"_s;
     const QString shareSignIn = u"\\\\nas\\photos"_s;
     const QString shareWsl = u"\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\项目"_s;
     settings.shares = {{shareOnline, u"公司资料"_s}, {shareSignIn, {}}, {shareWsl, {}}};
+    if (args.contains(u"--share-excluded"_s)) { // a share in a folder of 排除目录: its card says so
+        settings.shares.append({u"\\\\nas\\video"_s, {}});
+        settings.excludedPaths.append(u"\\\\nas\\video"_s);
+    }
     settings.hotkey = u"Alt+Space"_s;
     settings.doubleCtrlExcludedApps = {u"TheFinals.exe"_s};
     settings.clipboardHotkey = u"Win+Alt+V"_s;
     if (args.contains(u"--clipboard-disabled"_s))
         settings.clipboard = false;
     settings.mcpExcludedPaths = {u"%USERPROFILE%\\Documents\\私人"_s};
+    // 搜索范围 › 应用 (#505): a folder of portable programs, one of them named
+    // and one hidden; an installed app named; a named one gone since.
+    const QString portable = uR"(D:\PortableApps)"_s;
+    settings.portableFolders = {portable};
+    settings.appNames = {{portable + uR"(\RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s, u"微信防撤回"_s},
+        {u"shell:AppsFolder\\Microsoft.Office.WINWORD.EXE.15"_s, u"文档"_s},
+        {uR"(E:\Tools\OldTool.exe)"_s, u"旧工具"_s}};
+    settings.hiddenApps = {portable + uR"(\Everything\Everything-uninstall.exe)"_s};
+    if (args.contains(u"--app-visibility"_s))
+        settings.hiddenApps.append(uR"(E:\Tools\OldTool.exe)"_s); // hidden before the program went missing
     // The real view-model and its real neighbours, as App::showSettings makes
     // them; the renderer "running" is the one set, so that no restart is asked for.
     auto* editor = new SettingsEditor(settings, Settings::resolveRenderer(settings.renderer), &engine);
@@ -1165,8 +2797,30 @@ int runSettings(const QStringList& args)
     });
     auto* frame = new WindowFrame(true, editor);
     auto* updater = new Updater(editor); // never setAutomatic() or check(): no network
+    { // the apps the 应用 tab lists: made up, nothing read from this PC
+        auto* previewApps = new AppCatalog(editor);
+        AppList programs;
+        for (const QString& file : {uR"(RevokeMsgPatcher\RevokeMsgPatcher.exe)"_s, uR"(Everything\Everything.exe)"_s,
+                 uR"(Everything\Everything-uninstall.exe)"_s, uR"(Snipaste\Snipaste.exe)"_s, uR"(Sysinternals\procexp64.exe)"_s})
+            programs.push_back(programApp(portable + u'\\' + file));
+        AppInfo office;
+        office.name = u"Word"_s;
+        office.id = u"Microsoft.Office.WINWORD.EXE.15"_s;
+        office.target = uR"(C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE)"_s;
+        office.prepare();
+        previewApps->setPrograms(std::make_shared<const AppList>(programs));
+        previewApps->setApps(std::make_shared<const AppList>(withUserApps({office}, programs, settings.userApps())));
+        editor->userApps()->setCatalog(previewApps);
+        if (args.contains(u"--app-visibility"_s)) {
+            QObject::connect(editor, &SettingsEditor::edited, previewApps, [previewApps, office, programs](const Settings& edited) {
+                previewApps->setApps(std::make_shared<const AppList>(withUserApps({office}, programs, edited.userApps())));
+                emit previewApps->changed();
+            });
+        }
+    }
     editor->plugins()->setLocale(u"zh"_s);
-    editor->plugins()->loadPreview(); // a plugin::Host would start WinShunPluginHost.exe: made-up cards instead
+    if (!args.contains(u"--plugin-gallery-settings"_s))
+        editor->plugins()->loadPreview(); // a plugin::Host would start WinShunPluginHost.exe: made-up cards instead
     editor->setMcpStatus(u"已连接：Claude Desktop（12 次调用）"_s);
     if (!args.contains(u"--no-cli-tally"_s)) // (the row's text before any run)
         editor->setCliTally(u"38 次调用，最近 14:32（search_files）"_s);
@@ -1218,11 +2872,37 @@ int runSettings(const QStringList& args)
     indexState.size = u"112 MB"_s;
     editor->setIndexFolderState(indexState);
     editor->setContentIndexStatus(u"已收录 337,215 个文件，其中 5,815 个文档"_s);
-    // The 运行状况 page (settings page 10): made-up current readings, indexing content or (--health-idle) at rest.
+    // The 运行状况 page (settings page 10): made-up current readings, indexing content or (--health-idle) at rest;
+    // --health-memory-load <percent>: Windows' memory that much in use (IdleTrim::kShortOfMemoryLoad and up: the
+    // page says what stays then, GitHub #471, #500).
+    const qsizetype memoryLoadAt = args.indexOf(u"--health-memory-load"_s);
+    const int memoryLoad = memoryLoadAt >= 0 && memoryLoadAt + 1 < args.size() ? std::clamp(args[memoryLoadAt + 1].toInt(), 0, 100) : -1;
     editor->setMonitor(args.contains(u"--health-monitor"_s) ? new HealthMonitor({}, editor)
-        : HealthMonitor::demo(editor, args.contains(u"--health-idle"_s)));
+        : HealthMonitor::demo(editor, args.contains(u"--health-idle"_s), memoryLoad));
     editor->setHistoryCount(128);
     editor->setClipboardCount(args.contains(u"--clipboard-disabled"_s) ? -1 : 57);
+    { // 打开时显示's list, as Clipboard::openTabChoices gives it with two groups of the user's
+        QVariantList tabs;
+        for (const auto& [value, text] : std::initializer_list<std::pair<QString, QString>> {{u"all"_s, u"全部"_s},
+                 {u"last"_s, u"上次看的"_s}, {u"text"_s, u"文本"_s}, {u"links"_s, u"链接"_s}, {u"images"_s, u"图片"_s},
+                 {u"files"_s, u"文件"_s}, {u"pinned"_s, u"固定"_s}, {u"group:2"_s, u"常用回复"_s}, {u"group:3"_s, u"地址"_s}})
+            tabs.append(QVariantMap {{u"value"_s, value}, {u"text"_s, text}});
+        editor->setClipboardOpenTabs(tabs);
+    }
+    if (!args.contains(u"--no-entry-hotkeys"_s)) { // 单条内容的快捷键 as App::entryHotkeyRows gives it: one set,
+        // one refused by the system, the one 设置快捷键 was just chosen for
+        QVariantList rows;
+        const auto row = [&rows](qint64 id, const QString& title, const QString& detail, const QString& hotkey,
+                             const QString& error = {}) {
+            rows.append(QVariantMap {{u"id"_s, id}, {u"title"_s, title}, {u"detail"_s, detail}, {u"hotkey"_s, hotkey},
+                {u"error"_s, error}});
+        };
+        row(12, u"lingcore@example.com"_s, u"文字 · 20 字"_s, u"Ctrl+Alt+1"_s);
+        row(31, u"收货地址：上海市浦东新区世纪大道 100 号"_s, u"文字 · 21 字"_s, u"Ctrl+Alt+D"_s,
+            u"“Ctrl+Alt+D” 已被其他程序或系统占用，请换一个。"_s);
+        row(47, u"会议纪要.docx"_s, u"1 个文件"_s, {});
+        editor->setClipboardEntryHotkeys(rows);
+    }
     editor->setHotkeyError({});
     // What the app reads off this PC, read-only: the file managers
     // installed, the taskbar, the AI clients and their configurations.
@@ -1250,6 +2930,9 @@ int runSettings(const QStringList& args)
         qWarning("preview: custom command was not saved");
     say(u"loading SettingsWindow.qml"_s);
 
+    // The Credential Manager entries of a preview (--backup-settings sets a
+    // backup password) are its own, never the user's.
+    backupsecrets::useRoot(u"WinShunPreview-%1/"_s.arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
     Backup backup; // no folder: never backs anything up
     QQmlComponent component(&engine, u"WinShun"_s, u"SettingsWindow"_s);
     QObject* object = component.createWithInitialProperties({
@@ -1267,7 +2950,7 @@ int runSettings(const QStringList& args)
     editor->setWindow(window);
     QTimer watchdog;
     armWatchdog(watchdog, 600);
-    if (args.contains(u"--command-form"_s) && args.contains(u"--compact"_s))
+    if ((args.contains(u"--command-form"_s) || args.contains(u"--keys-form"_s)) && args.contains(u"--compact"_s))
         window->resize(760, 420);
     if (const int width = valueAfter(args, u"--width").toInt(); width >= window->minimumWidth()) // narrower than usual, down to the window's least
         window->resize(width, window->height());
@@ -1278,6 +2961,8 @@ int runSettings(const QStringList& args)
     // The pages are made when first needed (SettingsWindow.loadPage), the one on
     // show with the window. --lazy-pages looks at that; everything else below at
     // all of them, made now.
+    if (args.contains(u"--app-visibility"_s))
+        return finish(window, previewAppVisibility(window, out));
     if (args.contains(u"--lazy-pages"_s)) {
         const auto make = [&] {
             auto* made = qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
@@ -1294,6 +2979,10 @@ int runSettings(const QStringList& args)
         editor->setWindow(window);
         return finish(window, ok);
     }
+    if (args.contains(u"--page-memory"_s))
+        return finish(window, previewPageMemory(window, args, out));
+    if (args.contains(u"--component-memory"_s))
+        return finish(window, previewComponentMemory(&engine, window, args, out));
     QMetaObject::invokeMethod(window, "loadAllPages");
     settle(window);
 
@@ -1328,7 +3017,7 @@ int runSettings(const QStringList& args)
         editor->setUiStyle(u"liquid"_s);
         editor->setTransparency(u"on"_s);
         editor->resetGlassAppearance();
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, 1), Q_ARG(QVariant, 0));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"appearance"_s), Q_ARG(QVariant, 0));
         settle(window);
         auto* transparencyRow = visualNamed(window->contentItem(), u"glassTransparencyRow"_s);
         auto* clarityRow = visualNamed(window->contentItem(), u"glassClarityRow"_s);
@@ -1437,7 +3126,7 @@ int runSettings(const QStringList& args)
             ok = condition && ok;
             if (!condition) qWarning().noquote() << "style picker:" << message;
         };
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, 1), Q_ARG(QVariant, 0));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, u"appearance"_s), Q_ARG(QVariant, 0));
         settle(window);
         auto* liquid = visualNamed(window->contentItem(), u"styleCard_liquid"_s);
         auto* tactile = visualNamed(window->contentItem(), u"styleCard_tactile"_s);
@@ -1505,7 +3194,7 @@ int runSettings(const QStringList& args)
             say((condition ? u"ok: "_s : u"FAILED: "_s) + message);
             ok = condition && ok;
         };
-        const auto checkPicker = [&](const QString& name, int page) {
+        const auto checkPicker = [&](const QString& name, const QString& page) { // the page's id
             QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, page), Q_ARG(QVariant, 0));
             settle(window, 3);
             auto* picker = visualNamed(window->contentItem(), name);
@@ -1518,7 +3207,7 @@ int runSettings(const QStringList& args)
                 settle(window, 2);
             }
             auto* fieldFrame = picker->property("background").value<QQuickItem*>();
-            auto* field = fieldFrame ? fieldFrame->property("built").value<QQuickItem*>() : nullptr;
+            auto* field = fieldFrame ? fieldFrame->property("item").value<QQuickItem*>() : nullptr;
             auto* content = picker->property("contentItem").value<QQuickItem*>();
             const QVariant normalInk = content ? content->property("color") : QVariant{};
             auto* innerBackground = content ? content->property("background").value<QQuickItem*>() : nullptr;
@@ -1545,7 +3234,7 @@ int runSettings(const QStringList& args)
             check(field && field->property("focused").toBool(), name + u" retains its field focus while the menu is open"_s);
             auto* list = popup->property("contentItem").value<QQuickItem*>();
             auto* background = popup->property("background").value<QQuickItem*>();
-            auto* surface = background ? background->property("built").value<QQuickItem*>() : nullptr;
+            auto* surface = background ? background->property("item").value<QQuickItem*>() : nullptr;
             check(surface && (surface->property("radius").toReal() > 0) == (settings.corners == u"round"),
                 name + u" follows the corner setting"_s);
             if (list) {
@@ -1554,6 +3243,9 @@ int runSettings(const QStringList& args)
                 const qreal gap = std::max(menuTop - picker->mapToScene(QPointF(0, picker->height())).y(),
                     picker->mapToScene(QPointF()).y() - menuBottom);
                 check(gap >= 4 - 1 / window->devicePixelRatio(), name + u" leaves a gap beside its control"_s);
+                // The rows are one level down, beside a search row or their scroll bar.
+                if (auto* inner = list->property("list").value<QQuickItem*>())
+                    list = inner;
             }
             check(popup->property("padding").toReal() > 0 && list
                     && list->width() < popup->property("width").toReal(),
@@ -1565,13 +3257,14 @@ int runSettings(const QStringList& args)
                         name + u" has no rectangular overlay around the list"_s);
                 }
                 auto* row = list->property("currentItem").value<QQuickItem*>();
-                check(row && row->width() <= list->width(), name + u" fits its highlighted row"_s);
+                check(row && row->width() <= list->width(), name + u" fits its highlighted row (%1 in %2, index %3)"_s
+                    .arg(row ? row->width() : -1).arg(list->width()).arg(list->property("currentIndex").toInt()));
             }
             check(saveGrab(window, out.filePath(name + u".png")), name + u" captured"_s);
             QMetaObject::invokeMethod(popup, "close");
         };
-        checkPicker(u"doubleTapActionPicker"_s, 0);
-        checkPicker(u"uiFontPicker"_s, 1);
+        checkPicker(u"doubleTapActionPicker"_s, u"keys"_s);
+        checkPicker(u"uiFontPicker"_s, u"appearance"_s);
         return finish(window, ok);
     }
 
@@ -1604,7 +3297,7 @@ int runSettings(const QStringList& args)
         check(monitor->now().value(u"total"_s).toDouble() > 0, "live memory reading is empty");
         check(saveGrab(window, out.filePath(u"health-live.png"_s)), "health page did not render");
         monitor->refreshMemory();
-        show(0); // leave while the delayed refresh may still be pending
+        show(window->property("generalPage").toInt()); // leave while the delayed refresh may still be pending
         const int hiddenUpdates = updates;
         monitor->poke();
         monitor->refreshMemory();
@@ -1618,7 +3311,27 @@ int runSettings(const QStringList& args)
         monitor->refreshMemory();
         pump(400);
         check(updates > beforeRefresh, "memory refresh did not publish a reading");
-        show(0);
+        { // the same breakdown as the diagnostics package gets it
+            const double pageTotal = monitor->now().value(u"total"_s).toDouble();
+            const QJsonObject snap = HealthMonitor::snapshot({}, 0, 0);
+            const QJsonObject parts = snap.value(u"parts_mb"_s).toObject();
+            double sum = 0;
+            for (const auto& part : parts)
+                sum += part.toDouble();
+            const double total = snap.value(u"total_mb"_s).toDouble();
+            check(total > 0 && std::abs(sum - total) < 2, "snapshot: the parts do not add up to the total");
+            check(std::abs(total - pageTotal) < std::max(8.0, pageTotal * 0.1), "snapshot: not the page's total");
+            check(snap.value(u"processes"_s).toArray().at(0).toObject().value(u"kind"_s).toString() == u"main",
+                "snapshot: the main process is not listed first");
+            check(snap.value(u"map_mb"_s).toObject().value(u"total"_s).toDouble() > 0, "snapshot: no page map");
+            const QJsonObject counters = snap.value(u"main_counters"_s).toObject();
+            check(counters.value(u"handles"_s).toInteger() > 0 && counters.value(u"peak_working_set_mb"_s).toDouble() > 0
+                    && counters.contains(u"uptime_minutes"_s),
+                "snapshot: the process's own counts are missing");
+            QFile file(out.filePath(u"health-snapshot.json"_s));
+            check(file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(snap).toJson()) > 0, "snapshot not written");
+        }
+        show(window->property("generalPage").toInt());
         return finish(window, ok);
     }
 
@@ -1626,12 +3339,26 @@ int runSettings(const QStringList& args)
         return finish(window, checkNavigationSettings(window, editor, out));
     if (args.contains(u"--plugin-review-settings"_s))
         return finish(window, checkPluginReviewSettings(window, editor, out));
+    if (args.contains(u"--plugin-gallery-settings"_s))
+        return finish(window, checkPluginGallerySettings(window, editor, out));
     if (args.contains(u"--double-tap-settings"_s))
         return finish(window, checkDoubleTapSettings(window, editor, out));
     if (args.contains(u"--search-experience-settings"_s))
         return finish(window, checkSearchExperienceSettings(window, editor, out));
+    if (args.contains(u"--plugin-readme-reading"_s)) // + --readme <a README.md>; else a sample of every kind of block
+        return finish(window, checkPluginReadmeReading(window, editor, out, valueAfter(args, u"--readme")));
+    if (args.contains(u"--logo-position-settings"_s))
+        return finish(window, checkLogoPositionSettings(window, editor, out));
+    if (args.contains(u"--letter-jump-open-settings"_s))
+        return finish(window, checkLetterJumpOnOpenSettings(window, editor, out));
+    if (args.contains(u"--dialog-rule-settings"_s)) // + --fixture tests\fixtures\wpf-file-window.ps1
+        return finish(window, checkDialogRuleSettings(window, editor, out, valueAfter(args, u"--fixture")));
     if (args.contains(u"--optimization-settings"_s))
         return finish(window, checkOptimizationSettings(window, editor, out));
+    if (args.contains(u"--donate-place"_s)) // the 捐赠 button to the 拾穗计划 page and back (GitHub #402)
+        return finish(window, checkDonatePlace(window, editor, out));
+    if (args.contains(u"--update-failed"_s)) // the update dialog after a failed install
+        return finish(window, checkUpdateFailed(window, updater, out));
 
     // The three tables, side by side: a page without a keyword entry or a
     // tabs entry would read undefined.
@@ -1724,19 +3451,21 @@ int runSettings(const QStringList& args)
         };
         const QString deepTitle = u"删除，Ctrl+Z 撤销"_s;
 
-        show(0, 4); // 按键一览: many rows
+        const int keysPage = window->property("keysPage").toInt();
+        const int keysListTab = window->property("keysListTab").toInt();
+        show(keysPage, keysListTab); // 快捷键 › 按键一览: many rows
         const double headerTop = top(header);
         check(flick->property("contentHeight").toDouble() > window->height() + 400, u"the page is longer than the window"_s);
         flick->setProperty("contentY", 900.0);
         settle(window, 2);
         check(contentY() > 800 && qFuzzyCompare(top(header), headerTop) && header->isVisible(), u"scrolled, the page's name and tabs stay"_s);
         saveGrab(window, out.filePath(u"page-scrolled.png"_s));
-        QMetaObject::invokeMethod(window, "showTab", Q_ARG(QVariant, 3));
+        QMetaObject::invokeMethod(window, "showTab", Q_ARG(QVariant, 0)); // 快捷键 has two tabs: back to 打开 Win顺
         settle(window, 2);
-        check(contentY() == 0 && window->property("currentTab").toInt() == 3, u"another tab starts at the top"_s);
+        check(contentY() == 0 && window->property("currentTab").toInt() == 0, u"another tab starts at the top"_s);
 
         // The search: Enter goes to the row, in view whole below the header.
-        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, 0), Q_ARG(QVariant, 4), Q_ARG(QVariant, deepTitle));
+        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, keysPage), Q_ARG(QVariant, keysListTab), Q_ARG(QVariant, deepTitle));
         pump(500);
         settle(window, 2);
         QQuickItem* deep = rowTitled(page, deepTitle);
@@ -1759,7 +3488,7 @@ int runSettings(const QStringList& args)
         }
 
         // Tab to controls out of view, below and then above.
-        show(6, 0); // 剪贴板 › 记录: switch after switch
+        show(window->property("clipboardPage").toInt(), 0); // 剪贴板 › 记录: switch after switch
         QList<QQuickItem*> tabbable;
         const std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
             if (item->isVisible() && item->activeFocusOnTab() && item->isEnabled())
@@ -1815,7 +3544,7 @@ int runSettings(const QStringList& args)
         const double edgeAt = window->width() - (frame ? frame->resizeMargin(window->devicePixelRatio()) : 0.0);
         check(bar && frame && barRight <= edgeAt + 0.5,
             u"the scroll bar keeps clear of the window's resize edge (it ends at %1, the edge starts at %2)"_s.arg(barRight).arg(edgeAt));
-        show(0, 4); // 按键一览 again: long
+        show(keysPage, keysListTab); // 快捷键 › 按键一览 again: long
         check(bar && bar->isVisible() && bar->width() >= 10, u"the page has a scroll bar to grab"_s);
         if (bar && bar->isVisible()) {
             flick->setProperty("contentY", 0.0);
@@ -1974,7 +3703,7 @@ int runSettings(const QStringList& args)
         return finish(window, ok);
     }
 
-    // 常规's 截图的快捷键 row and the 按键一览 entry follow the capture plugin: not installed, off, on without
+    // 快捷键 › 打开 Win顺's 截图的快捷键 row and the 按键一览 entry follow the capture plugin: not installed, off, on without
     // and with shortcuts (App::updateScreenshotPlugin hands them over).
     if (args.contains(u"--capture-hotkey"_s)) {
         bool ok = true;
@@ -2017,6 +3746,72 @@ int runSettings(const QStringList& args)
                 good ? QString() : u" -- WRONG"_s));
             ok = good && saveGrab(window, out.filePath(u"capture-hotkey-%1.png"_s.arg(QString::fromLatin1(c.name)))) && ok;
         }
+        return finish(window, ok);
+    }
+
+    if (args.contains(u"--clipboard-screenshots"_s)) {
+        bool ok = true;
+        const auto check = [&](bool condition, const char* message) {
+            if (!condition) {
+                qWarning("clipboard screenshots: %s", message);
+                ok = false;
+            }
+        };
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("clipboardPage")), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 3);
+        auto* row = visualNamed(window->contentItem(), u"clipboardScreenshotsRow"_s);
+        auto* tabs = visualNamed(window->contentItem(), u"clipboardScreenshotsTabs"_s);
+        check(row && tabs, "clipboardScreenshotsRow or clipboardScreenshotsTabs not found");
+        if (!row || !tabs)
+            return finish(window, false);
+
+        // Hidden while the screenshot plugin is off.
+        editor->setScreenshotPlugin(true, false, {});
+        settle(window, 3);
+        check(!row->isVisible(), "row should stay hidden when screenshot plugin is off");
+
+        // Shown once the screenshot plugin is on; clicking each segment updates state and persists.
+        editor->setScreenshotPlugin(true, true, {u"F1"_s});
+        settle(window, 3);
+        check(row->isVisible(), "row should be visible when screenshot plugin is on");
+        check(editor->clipboardScreenshots() == u"all"_s, "initial mode should be all");
+        check(tabs->property("current").toInt() == 0, "initial tab should be 0");
+        ok = saveGrab(window, out.filePath(u"clipboard-screenshots-all.png"_s)) && ok;
+
+        const auto clickTab = [&](int index) {
+            const QPointF center = tabs->mapToScene(QPointF(tabs->width() * (index + 0.5) / 3.0, tabs->height() * 0.5));
+            QMouseEvent press(QEvent::MouseButtonPress, center, center, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease, center, center, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window, 3);
+        };
+
+        clickTab(1);
+        check(editor->clipboardScreenshots() == u"copied"_s, "clicking second tab should select copied");
+        check(tabs->property("current").toInt() == 1, "tab index should be 1");
+        {
+            Settings persisted;
+            persisted.load();
+            check(persisted.clipboardScreenshots == u"copied"_s, "copied mode should persist to Settings");
+        }
+        ok = saveGrab(window, out.filePath(u"clipboard-screenshots-copied.png"_s)) && ok;
+
+        clickTab(2);
+        check(editor->clipboardScreenshots() == u"off"_s, "clicking third tab should select off");
+        check(tabs->property("current").toInt() == 2, "tab index should be 2");
+        {
+            Settings persisted;
+            persisted.load();
+            check(persisted.clipboardScreenshots == u"off"_s, "off mode should persist to Settings");
+        }
+        ok = saveGrab(window, out.filePath(u"clipboard-screenshots-off.png"_s)) && ok;
+
+        // Invalid setter value is ignored.
+        editor->setClipboardScreenshots(u"invalid"_s);
+        check(editor->clipboardScreenshots() == u"off"_s, "invalid mode should be ignored");
+
         return finish(window, ok);
     }
 
@@ -2074,9 +3869,108 @@ int runSettings(const QStringList& args)
             "failure was hidden with automatic backups off");
         check(button->isEnabled(), "export did not become available after failure");
         saved = saveGrab(window, out.filePath(u"backup-failure.png"_s)) && saved;
+
+        // GitHub #502. A backup password (this preview's entry), then a backup
+        // whose keys are sealed with another one offered: what it is, a switch
+        // for each part, the box for that password; a wrong one and nothing
+        // chosen said on the row, nothing changed; cancelled, nothing left.
+        auto* seal = window->findChild<QQuickItem*>(u"backupSealRow"_s);
+        auto* newRow = window->findChild<QQuickItem*>(u"backupNewPasswordRow"_s);
+        auto* newPassword = window->findChild<QQuickItem*>(u"backupNewPassword"_s);
+        auto* againPassword = window->findChild<QQuickItem*>(u"backupAgainPassword"_s);
+        auto* restoreRow = window->findChild<QQuickItem*>(u"backupRestoreRow"_s);
+        auto* ask = window->findChild<QQuickItem*>(u"backupRestoreAsk"_s);
+        auto* confirm = window->findChild<QQuickItem*>(u"backupRestoreConfirm"_s);
+        auto* typed = window->findChild<QQuickItem*>(u"backupRestorePassword"_s);
+        auto* secretsRow = window->findChild<QQuickItem*>(u"backupRestorePart-secrets"_s);
+        auto* placesRow = window->findChild<QQuickItem*>(u"backupRestorePart-places"_s);
+        if (!seal || !newRow || !newPassword || !againPassword || !restoreRow || !ask || !confirm || !typed || !secretsRow
+            || !placesRow)
+            return finish(window, false);
+        const auto forget = qScopeGuard([&] { backup.setPassword({}); });
+        window->resize(920, 960); // the question and its five parts at once
+        check(!backup.setPassword(u"short"_s).isEmpty() && !backup.sealing(), "a short backup password was taken");
+        check(backup.setPassword(u"preview-password"_s).isEmpty() && backup.sealing(), "the backup password was not kept");
+        const QByteArray sealed = backupsecrets::seal({{u"winshun.translate/deeplKey"_s, u"preview-key"_s}},
+            u"password-of-that-pc"_s, QByteArray(16, '\x5a'));
+        const backupfiles::Packed packed = backupfiles::pack(backupfiles::collect(Settings::filePath(), Settings::dataDir()),
+            u"0.53.0"_s, QDateTime(QDate(2026, 11, 20), QTime(9, 30)), true, sealed);
+        const QString offered = Settings::dataDir() + u"/offered.zip"_s;
+        const QString waiting = QDir(Settings::dataDir()).filePath(u"restore.pending"_s); // Backup's
+        QFile zip(offered);
+        check(!sealed.isEmpty() && !packed.zip.isEmpty() && zip.open(QIODevice::WriteOnly) && zip.write(packed.zip) == packed.zip.size(),
+            "cannot write the backup to offer");
+        zip.close();
+        std::optional<QString> answer;
+        check(backup.offer(offered, u"WinShun-2026-11-20-093000.zip"_s, [&](const QString& why) { answer = why; }),
+            "the backup was not offered");
+        const auto waitFor = [&](const std::function<bool()>& done) {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (!done() && timeout.elapsed() < 15000)
+                pump(20);
+            settle(window, 3);
+            return done();
+        };
+        check(waitFor([&] { return answer.has_value(); }) && answer->isEmpty(), "the offer was not answered, or refused");
+        const QVariantMap pending = backup.pending();
+        check(pending.value(u"parts"_s).toStringList().contains(u"secrets"_s) && !pending.value(u"unlocked"_s).toBool(),
+            "the keys sealed with another password were not shown as locked");
+        // What App does for a backup a plugin offers (Backup::restoreOffered):
+        // from anywhere, to the row asking, not to 恢复默认设置.
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("scopePage")), Q_ARG(QVariant, QVariant()));
+        settle(window, 3);
+        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, window->property("generalPage")), Q_ARG(QVariant, QVariant(0)),
+            Q_ARG(QVariant, QVariant(QCoreApplication::translate("SettingsWindow", "恢复设置"))));
+        settle(window, 5);
+        {
+            auto* viewport = qobject_cast<QQuickItem*>(flick);
+            const QPointF top = restoreRow->mapToItem(viewport, QPointF());
+            check(!window->property("searching").toBool() && window->property("currentPage") == window->property("generalPage")
+                    && top.y() >= 0 && top.y() + restoreRow->height() <= viewport->height(),
+                "a backup offered did not bring 恢复设置 into view");
+        }
+        QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(secretsRow)));
+        settle(window, 3);
+        check(ask->isVisible() && secretsRow->isVisible() && typed->isVisible(), "the question, its parts or the password box is hidden");
+        check(!confirm->isEnabled(), "restoring was possible without the backup's password");
+        saved = saveGrab(window, out.filePath(u"backup-restore-ask.png"_s)) && saved;
+
+        typed->setProperty("text", u"wrong-password"_s);
+        settle(window);
+        check(confirm->isEnabled(), "a password typed did not allow restoring");
+        QMetaObject::invokeMethod(confirm, "clicked");
+        check(waitFor([&] { return !backup.busy(); }), "the restore did not finish");
+        check(backup.pending().value(u"problem"_s).toString().contains(u"备份密码不对"_s) && QFileInfo(waiting).isDir(),
+            "a wrong password was not said, or the backup was let go");
+        check(!QFileInfo::exists(Settings::dataDir() + u"/restore"_s), "a wrong password staged the restore");
+        saved = saveGrab(window, out.filePath(u"backup-restore-wrong.png"_s)) && saved;
+
+        restoreRow->setProperty("chosen", QVariantList {});
+        settle(window);
+        check(!confirm->isEnabled() && !typed->isVisible(), "nothing chosen still allowed restoring, or asked for the password");
+        backup.confirmRestore({}, {});
+        settle(window, 3);
+        check(backup.pending().value(u"problem"_s).toString().contains(u"至少选一项"_s), "nothing chosen was not said");
+        backup.cancelRestore();
+        settle(window, 3);
+        check(backup.pending().isEmpty() && !ask->isVisible() && !placesRow->isVisible() && !QFileInfo::exists(waiting),
+            "cancelling left the question or the unpacked backup");
+
+        QMetaObject::invokeMethod(window, "revealRow", Q_ARG(QVariant, QVariant::fromValue(seal)));
+        seal->setProperty("editing", true);
+        newPassword->setProperty("text", u"new-password-1"_s);
+        againPassword->setProperty("text", u"new-password-2"_s);
+        settle(window, 3);
+        check(newRow->isVisible() && newRow->property("description").toString().contains(u"不一样"_s), "two passwords that differ were not said");
+        saved = saveGrab(window, out.filePath(u"backup-password-edit.png"_s)) && saved;
+        QMetaObject::invokeMethod(seal, "stop");
+        settle(window);
+        check(!newRow->isVisible(), "cancelling the new password left its row");
+
         if (tree)
             writeTree(window, out.filePath(u"backup.tree.txt"_s));
-        say(u"backup worker, success/error feedback and disabled controls checked on an isolated profile"_s);
+        say(u"backup worker, success/error feedback, disabled controls, the restore question with its parts and passwords checked on an isolated profile"_s);
         return finish(window, ok && saved);
     }
 
@@ -2096,7 +3990,7 @@ int runSettings(const QStringList& args)
             shareStatus(shareSignIn, ShareIndexer::State::Problem, share::Problem::NeedsSignIn, 0),
             shareStatus(shareWsl, ShareIndexer::State::Paused, share::Problem::None, 1230),
         });
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(2)), Q_ARG(QVariant, QVariant(3)));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(3))); // 搜索范围 › 网络与 WSL
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         settle(window, 3);
         std::function<QQuickItem*(QQuickItem*)> findControls = [&](QQuickItem* item) -> QQuickItem* {
@@ -2131,7 +4025,7 @@ int runSettings(const QStringList& args)
         QMetaObject::invokeMethod(depth, "editingFinished");
         const auto scan = editor->shares().front().toMap();
         check(scan.value(u"scanFrom"_s).toString() == u"23:45" && scan.value(u"scanDepth"_s).toInt() == 4, "QML edits did not reach settings");
-        QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(partOf(window, 2, "sharesRow"))));
+        QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(partOf(window, u"scope"_s, "sharesRow"))));
         settle(window, 3);
         if (auto* viewport = qobject_cast<QQuickItem*>(flick)) {
             const auto top = controls->parentItem()->mapToItem(viewport, QPointF());
@@ -2169,7 +4063,7 @@ int runSettings(const QStringList& args)
         editor->removeShare(count);
         const auto stopped = editor->shares().last().toMap();
         check(stopped.value(u"startable"_s).toBool() && !stopped.value(u"signIn"_s).toBool(), "a stopped WSL folder must offer Start, never Sign in");
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(2)), Q_ARG(QVariant, QVariant(3)));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(3))); // 搜索范围 › 网络与 WSL
         window->setWidth(args.contains(u"--compact"_s) ? 760 : 920);
         window->setHeight(args.contains(u"--compact"_s) ? 420 : 780);
         settle(window, 3);
@@ -2203,10 +4097,36 @@ int runSettings(const QStringList& args)
         QTemporaryDir folder;
         check(folder.isValid(), "temporary folder was not created");
         check(editor->addFolder(folder.path()).isEmpty(), "adding a folder while elevated was rejected");
+        // Manual input & %VAR% preservation (#421): indexed folders and excluded paths.
+        check(editor->addFolder(u"\"%TEMP%/\""_s).isEmpty(), "adding %TEMP% indexed folder failed");
+        check(!editor->addFolder(u"%TEMP%"_s).isEmpty(), "duplicate %TEMP% indexed folder was accepted");
+        check(!editor->addFolder(u"%WINSHUN_NO_SUCH_VAR_421%\\Work"_s).isEmpty(), "unresolved indexed folder was accepted");
+        const auto foldersList = editor->folders();
+        const auto tempCard = std::ranges::find_if(foldersList, [](const QVariant& v) {
+            return v.toMap().value(u"path"_s).toString() == u"%TEMP%";
+        });
+        check(tempCard != foldersList.end(), "%TEMP% indexed folder was auto-expanded or missing");
+        if (tempCard != foldersList.end())
+            check(!tempCard->toMap().value(u"resolved"_s).toString().isEmpty(), "%TEMP% indexed folder missing resolved preview");
+        check(editor->addExcludedPath(u"\"%LOCALAPPDATA%/WinShunManualTest/\""_s).isEmpty(),
+            "adding %LOCALAPPDATA% excluded folder failed");
+        check(editor->excludedPaths().contains(u"%LOCALAPPDATA%\\WinShunManualTest"_s),
+            "excluded folder %VAR% was auto-expanded");
+        check(!editor->resolveEnvPath(u"%LOCALAPPDATA%\\WinShunManualTest"_s).isEmpty(),
+            "resolveEnvPath did not expand %LOCALAPPDATA%");
+        check(editor->addExcludedPath(u"%WINSHUN_CUSTOM_VAR_421%\\Cache"_s).isEmpty(),
+            "unresolved portable %VAR% excluded folder was rejected");
+        check(editor->excludedPaths().contains(u"%WINSHUN_CUSTOM_VAR_421%\\Cache"_s),
+            "unresolved %VAR% excluded folder missing");
+        check(!editor->addExcludedPath(u"node_modules"_s).isEmpty(), "bare folder name accepted as excluded path");
+        check(!editor->addExcludedPath(u"%LOCALAPPDATA%\\WinShunManualTest"_s).isEmpty(),
+            "duplicate %VAR% excluded folder was accepted");
+        check(!editor->addExcludedPath(editor->resolveEnvPath(u"%LOCALAPPDATA%\\WinShunManualTest"_s)).isEmpty(),
+            "duplicate expanded excluded folder was accepted");
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         bool saved = true;
         const auto grab = [&](int tab, const QString& name) {
-            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(2)), Q_ARG(QVariant, QVariant(tab)));
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(tab))); // 搜索范围
             flick->setProperty("contentY", 0);
             settle(window, 3);
             saved = saveGrab(window, out.filePath(name + u"-top.png"_s)) && saved;
@@ -2232,8 +4152,215 @@ int runSettings(const QStringList& args)
         return finish(window, saved);
     }
 
+    // --service-blocked: 搜索范围 › 磁盘 索引服务 row across install modes & states (#504).
+    if (args.contains(u"--service-blocked"_s)) {
+        bool passed = true;
+        bool saved = true;
+        const auto check = [&](bool condition, const QString& message) {
+            passed = passed && condition;
+            if (!condition)
+                qWarning().noquote() << u"service-row:"_s << message;
+        };
+        const auto trRow = [](const char* text) { return QCoreApplication::translate("SettingsWindow", text); };
+        window->resize(args.contains(u"--compact"_s) ? QSize(760, 560) : QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"scope"_s)), Q_ARG(QVariant, QVariant(2))); // 搜索范围 › 磁盘
+        settle(window, 3);
+        const auto scrollBottom = [&] {
+            flick->setProperty("contentY",
+                std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
+            settle(window, 3);
+        };
+        struct Expect {
+            QString tone;
+            QString statusLabel;
+            QString primaryText; // empty = hidden
+            bool uninstallVisible = false;
+            bool buttonsEnabled = true;
+            QString descriptionMustContain;
+        };
+        const auto verifyState = [&](const QString& tag, const SettingsEditor::IndexAccessState& state,
+                                     const Expect& expect, const QString& screenshot = {}) {
+            editor->setIndexAccessState(state);
+            settle(window, 3);
+            scrollBottom();
+            auto* row = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "indexServiceRow"));
+            check(row != nullptr, tag + u": indexServiceRow missing"_s);
+            if (!row)
+                return;
+            check(row->property("shown").toBool() && row->isVisible(), tag + u": row should be visible"_s);
+            auto* status = visualNamed(row, u"indexServiceStatus"_s);
+            auto* primary = visualNamed(row, u"indexServicePrimaryButton"_s);
+            auto* uninstall = visualNamed(row, u"indexServiceUninstallButton"_s);
+            check(status && status->isVisible(), tag + u": status indicator should be visible"_s);
+            if (status) {
+                check(status->property("tone").toString() == expect.tone,
+                    u"%1: status tone expected %2, got %3"_s.arg(tag, expect.tone, status->property("tone").toString()));
+                check(status->property("label").toString() == expect.statusLabel,
+                    u"%1: status label expected '%2', got '%3'"_s.arg(
+                        tag, expect.statusLabel, status->property("label").toString()));
+            }
+            const bool wantPrimary = !expect.primaryText.isEmpty();
+            check(primary && primary->isVisible() == wantPrimary,
+                u"%1: primary button visibility mismatch (want %2)"_s.arg(tag).arg(wantPrimary));
+            if (primary && wantPrimary) {
+                check(primary->property("text").toString() == expect.primaryText,
+                    u"%1: primary button text expected '%2', got '%3'"_s.arg(
+                        tag, expect.primaryText, primary->property("text").toString()));
+                check(primary->isEnabled() == expect.buttonsEnabled,
+                    u"%1: primary button enabled mismatch"_s.arg(tag));
+            }
+            check(uninstall && uninstall->isVisible() == expect.uninstallVisible,
+                u"%1: uninstall button visibility mismatch (want %2)"_s.arg(tag).arg(expect.uninstallVisible));
+            if (uninstall && expect.uninstallVisible)
+                check(uninstall->isEnabled() == expect.buttonsEnabled,
+                    u"%1: uninstall button enabled mismatch"_s.arg(tag));
+            if (!expect.descriptionMustContain.isEmpty()) {
+                const QString desc = row->property("description").toString();
+                check(desc.contains(expect.descriptionMustContain),
+                    u"%1: description '%2' did not contain '%3'"_s.arg(tag, desc, expect.descriptionMustContain));
+            }
+            // Geometry check: visible trailing items must stay within row bounds and not overlap.
+            QList<QQuickItem*> trailing;
+            for (QQuickItem* item : {status, primary, uninstall}) {
+                if (item && item->isVisible())
+                    trailing.push_back(item);
+            }
+            const QRectF rowBox(0, 0, row->width(), row->height());
+            QList<QRectF> boxes;
+            for (QQuickItem* item : trailing) {
+                const QPointF topLeft = item->mapToItem(row, QPointF(0, 0));
+                const QRectF box(topLeft, QSizeF(item->width(), item->height()));
+                check(box.left() >= -1.0 && box.right() <= rowBox.right() + 1.0
+                        && box.top() >= -1.0 && box.bottom() <= rowBox.bottom() + 1.0,
+                    u"%1: %2 out of row bounds (%3,%4 %5x%6 vs %7x%8)"_s
+                        .arg(tag, item->objectName())
+                        .arg(box.left()).arg(box.top()).arg(box.width()).arg(box.height())
+                        .arg(rowBox.width()).arg(rowBox.height()));
+                for (const QRectF& prev : boxes)
+                    check(!prev.intersects(box.adjusted(0.5, 0.5, -0.5, -0.5)),
+                        u"%1: %2 overlaps another control"_s.arg(tag, item->objectName()));
+                boxes.push_back(box);
+            }
+            if (!screenshot.isEmpty())
+                saved = saveGrab(window, out.filePath(screenshot)) && saved;
+        };
+
+        auto baseState = [](bool portable, bool shipped, bool installed, const QString& svcState) {
+            SettingsEditor::IndexAccessState s;
+            s.administrator = s.serviceInstallable = true;
+            s.portable = portable;
+            s.serviceShipped = shipped;
+            s.serviceInstalled = installed;
+            s.serviceState = svcState;
+            s.effective = installed && svcState == u"running"_s ? u"service"_s : u"walk"_s;
+            s.status = installed && svcState == u"running"_s
+                ? QCoreApplication::translate("ws::App", "现在：通过索引服务读取磁盘的主文件表和变更日志（服务版本 %1）").arg(u"0.59.0"_s)
+                : QCoreApplication::translate("ws::App", "现在：按文件夹遍历，不读取主文件表");
+            if (installed && svcState == u"running"_s)
+                s.serviceVersion = u"0.59.0"_s;
+            return s;
+        };
+
+        // 1. All-users installed copy, service installed and running (auto mode).
+        verifyState(u"installed-running"_s, baseState(false, true, true, u"running"_s),
+            {u"ok"_s, trRow("已安装 · 运行中"), {}, false, true, u"0.59.0"_s},
+            u"service-installed-running.png"_s);
+
+        // 2. All-users installed copy, service running while indexAccess is walk.
+        {
+            auto s = baseState(false, true, true, u"running"_s);
+            s.effective = u"walk"_s;
+            s.serviceVersion.clear();
+            verifyState(u"installed-running-walk"_s, s,
+                {u"ok"_s, trRow("已安装 · 运行中"), {}, false, true,
+                    trRow("已随安装版装好并运行，无需手动安装；上方选“自动”或“索引服务”时生效")});
+        }
+
+        // 3. All-users installed copy, service missing (#504): one-click install.
+        verifyState(u"installed-missing"_s, baseState(false, true, false, u"not_installed"_s),
+            {u"idle"_s, trRow("未安装"), trRow("安装索引服务…"), false, true, {}},
+            u"service-installed-missing.png"_s);
+
+        // 4. All-users installed copy, service disabled: one-click enable & start.
+        verifyState(u"installed-disabled"_s, baseState(false, true, true, u"disabled"_s),
+            {u"warn"_s, trRow("已停用"), trRow("启用并启动"), false, true, {}},
+            u"service-installed-disabled.png"_s);
+
+        // 5. All-users installed copy, service stopped: one-click start.
+        verifyState(u"installed-stopped"_s, baseState(false, true, true, u"stopped"_s),
+            {u"warn"_s, trRow("未运行"), trRow("启动服务"), false, true, {}});
+
+        // 6. All-users installed copy, service starting: calm progress status.
+        verifyState(u"installed-starting"_s, baseState(false, true, true, u"starting"_s),
+            {u"busy"_s, trRow("正在启动…"), {}, false, true, {}});
+
+        // 7. All-users installed copy, service running but unreachable / version mismatch.
+        {
+            auto s = baseState(false, true, true, u"running"_s);
+            s.effective = u"walk"_s;
+            s.serviceUnreachable = true;
+            verifyState(u"installed-unreachable"_s, s,
+                {u"warn"_s, trRow("连接异常"), trRow("修复并重启"), false, true, {}});
+        }
+
+        // 8. Per-user installed copy (no WinShunService.exe): clear explanation, no button.
+        verifyState(u"per-user"_s, baseState(false, false, false, u"not_installed"_s),
+            {u"idle"_s, trRow("未安装"), {}, false, true,
+                trRow("当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”")},
+            u"service-per-user.png"_s);
+
+        // 9. Portable copy, service installed and running: status + uninstall button.
+        verifyState(u"portable-running"_s, baseState(true, true, true, u"running"_s),
+            {u"ok"_s, trRow("已安装 · 运行中"), {}, true, true, {}},
+            u"service-portable-running.png"_s);
+
+        // 10. Portable copy, service stopped: both start and uninstall buttons.
+        verifyState(u"portable-stopped"_s, baseState(true, true, true, u"stopped"_s),
+            {u"warn"_s, trRow("未运行"), trRow("启动服务"), true, true, {}},
+            u"service-portable-stopped.png"_s);
+
+        // 11. Portable copy, unsafe location: repair button only (no uninstall).
+        {
+            auto s = baseState(true, true, true, u"running"_s);
+            s.serviceUnsafeLocation = true;
+            verifyState(u"portable-unsafe"_s, s,
+                {u"warn"_s, trRow("位置不安全"), trRow("修复"), false, true, {}});
+        }
+
+        // 12. Standard (non-administrator) account, not installed: no buttons.
+        {
+            auto s = baseState(false, false, false, u"not_installed"_s);
+            s.administrator = s.serviceInstallable = false;
+            verifyState(u"non-admin"_s, s,
+                {u"idle"_s, trRow("未安装"), {}, false, true, {}});
+        }
+
+        // 13. Busy state: status switches to Working and buttons disable.
+        {
+            auto s = baseState(true, true, true, u"stopped"_s);
+            s.serviceBusy = true;
+            s.serviceMessage = QCoreApplication::translate("ws::App", "正在启动索引服务…");
+            verifyState(u"busy"_s, s,
+                {u"busy"_s, trRow("处理中…"), trRow("启动服务"), true, false, {}});
+        }
+
+        // 14. Settings search finds indexServiceRow even on an installed running copy.
+        editor->setIndexAccessState(baseState(false, true, true, u"running"_s));
+        settle(window, 2);
+        QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, QVariant(u"scope"_s)),
+            Q_ARG(QVariant, QVariant(2)), Q_ARG(QVariant, QVariant(trRow("索引服务"))));
+        settle(window, 4);
+        auto* rowAfterSearch = qobject_cast<QQuickItem*>(partOf(window, u"scope"_s, "indexServiceRow"));
+        check(rowAfterSearch && rowAfterSearch->isVisible(), u"search for 索引服务 did not keep row visible"_s);
+
+        say(u"index service row states verified: passed=%1"_s.arg(passed));
+        return finish(window, saved && passed);
+    }
+
     if (args.contains(u"--file-types"_s)) {
-        const auto check = [](bool condition, const char* message) {
+        bool passed = true;
+        const auto check = [&](bool condition, const char* message) {
+            passed = passed && condition;
             if (!condition)
                 qWarning("file types: %s", message);
         };
@@ -2243,15 +4370,160 @@ int runSettings(const QStringList& args)
         check(editor->fileTypes().value(0).toMap().value(u"keyword"_s).toString() == u"doc", "prefix was not normalized");
         check(!editor->setFileTypeKeyword(-1, u"doc"_s).isEmpty(), "type prefix collision was accepted");
         check(editor->setFileTypeKeyword(0, {}).isEmpty(), "disabling a prefix failed");
+        check(editor->setFileTypeFolder(0, u"\"H:/工作 目录/\""_s).isEmpty(), "文件类型范围未接受完整路径");
+        check(editor->fileTypes().value(0).toMap().value(u"folder"_s).toString() == u"H:\\工作 目录"_s,
+            "文件类型范围未规范化或未暴露给界面");
+        check(!editor->setFileTypeFolder(0, u"relative/path"_s).isEmpty(), "范围接受了相对路径");
+        check(editor->fileTypes().value(0).toMap().value(u"folder"_s).toString() == u"H:\\工作 目录"_s,
+            "无效范围覆盖了原来的路径");
+        check(!editor->setFileTypeFolder(-1, {}).isEmpty(), "文件夹类型意外接受了文件类型范围");
+        check(editor->setFileTypeFolder(0, {}).isEmpty(), "清空文件类型范围失败");
+        check(editor->fileTypes().value(0).toMap().value(u"folder"_s).toString().isEmpty(), "范围未清空");
         editor->resetFileTypes();
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(3)), Q_ARG(QVariant, QVariant(3)));
+        check(editor->addFileType(u"工作 CSV"_s, u"csv"_s).isEmpty(), "新增范围示例失败");
+        const int csv = static_cast<int>(editor->fileTypes().size()) - 1;
+        check(editor->setFileTypeKeyword(csv, u"cw"_s).isEmpty(), "设置范围示例前缀失败");
+        check(editor->setFileTypeFolder(csv, u"H:\\__work__"_s).isEmpty(), "设置范围示例目录失败");
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(3))); // 结果列表 › 类型与筛选
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         settle(window, 3);
+        auto* scopeButton = visualNamed(window->contentItem(), u"fileTypeScope_0"_s);
+        check(scopeButton && scopeButton->isVisible(), "未显示范围按钮");
+        if (scopeButton) {
+            scopeButton->forceActiveFocus(Qt::TabFocusReason);
+            settle(window, 3);
+            const QPointF at = scopeButton->mapToScene({scopeButton->width() / 2, scopeButton->height() / 2});
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+            settle(window, 3);
+            auto* input = visualNamed(window->contentItem(), u"fileTypeFolder_0"_s);
+            check(input && input->isVisible(), "点击范围按钮未展开路径输入框");
+        }
+        // The rows in the strip's order, 文件夹 among the kinds (csv + 1 kinds and it).
+        const std::function<void(QQuickItem*, QQuickItem*)> inside = [&](QQuickItem* row, QQuickItem* item) {
+            for (auto* child : item->childItems()) {
+                if (!child->isVisible())
+                    continue;
+                check(child->mapToItem(row, QPointF(child->width(), 0)).x() <= row->width() + 0.5, "类型或范围控件超出卡片宽度");
+                inside(row, child);
+            }
+        };
+        for (int i = 0; i <= csv + 1; ++i) {
+            auto* row = visualNamed(window->contentItem(), u"fileTypeRow_%1"_s.arg(i));
+            check(row != nullptr, "文件类型行不存在");
+            if (row)
+                inside(row, row);
+        }
         bool saved = saveGrab(window, out.filePath(u"file-types-top.png"_s));
+        // 文件夹 by its handle two rows down, past 文档 and 图片; then 上移 one back.
+        check(editor->folderChipAt() == 0, "文件夹 is not first");
+        if (auto* first = visualNamed(window->contentItem(), u"fileTypeRow_0"_s); first) {
+            // Its bottom to the third row's (文档's is taller, with its range open).
+            auto* third = visualNamed(window->contentItem(), u"fileTypeRow_2"_s);
+            const qreal by = third ? third->y() + third->height() - first->y() - first->height() : 0;
+            const QPointF grip = first->mapToScene(QPointF(12, 16));
+            systemMouse(window, QEvent::MouseButtonPress, grip);
+            for (int i = 1; i <= 20; ++i) {
+                systemMouse(window, QEvent::MouseMove, grip + QPointF(0, by * i / 20));
+                QCoreApplication::processEvents();
+            }
+            pump(200);
+            settle(window, 2);
+            saved = saveGrab(window, out.filePath(u"file-types-drag.png"_s)) && saved;
+            systemMouse(window, QEvent::MouseButtonRelease, grip + QPointF(0, by));
+            settle(window, 3);
+            check(by > 0 && editor->folderChipAt() == 2, "文件夹's handle did not move it two rows down");
+            check(editor->fileTypes().value(0).toMap().value(u"name"_s).toString() == u"文档", "dragging 文件夹 moved a kind");
+        }
+        editor->moveStripChip(2, 1); // its 上移
+        check(editor->folderChipAt() == 1 && !editor->fileTypesDefault(), "上移 did not move 文件夹, or the order counts as the default");
+        editor->moveStripChip(3, 0); // a kind to the top, 文件夹 after it as before
+        check(editor->fileTypes().value(0).toMap().value(u"name"_s).toString() == u"视频" && editor->folderChipAt() == 2,
+            "moving a kind to the top did not keep 文件夹 where it was");
+        editor->removeFileType(0); // 视频 gone: 文件夹 stays after 文档
+        check(editor->folderChipAt() == 1, "removing a kind before 文件夹 did not keep it after the same kind");
+        editor->resetFileTypes();
+        check(editor->folderChipAt() == 0, "恢复默认 did not put 文件夹 first");
+        check(editor->addFileType(u"工作 CSV"_s, u"csv"_s).isEmpty() && editor->setFileTypeKeyword(csv, u"cw"_s).isEmpty()
+                && editor->setFileTypeFolder(csv, u"H:\\__work__"_s).isEmpty(),
+            "putting the range example back failed");
+        settle(window, 3);
+        // A kind of every file: "*.*" as a Chinese input method types it, and "jpg *", are "*" alone.
+        check(editor->addFileType(u"所有文件"_s, u"＊。＊"_s).isEmpty(), "a kind of every file was rejected");
+        const int every = static_cast<int>(editor->fileTypes().size()) - 1;
+        const auto everyOf = [&] { return editor->fileTypes().value(every).toMap().value(u"extensions"_s).toStringList(); };
+        check(everyOf() == QStringList {u"*"_s}, "a kind of every file is not \"*\" alone");
+        check(editor->setFileTypeExtensions(every, u"jpg *"_s).isEmpty() && everyOf() == QStringList {u"*"_s},
+            "\"jpg *\" is not every file");
+        settle(window, 3);
+        auto* everyRow = visualNamed(window->contentItem(), u"fileTypeRow_%1"_s.arg(every + 1)); // after 文件夹
+        auto* content = flick->property("contentItem").value<QQuickItem*>();
+        check(everyRow && everyRow->isVisible() && content, "the kind of every file has no row");
+        if (everyRow && content) { // its row in view, the add row and the description under it
+            const qreal most = std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble());
+            flick->setProperty("contentY", std::clamp(everyRow->mapToItem(content, QPointF()).y() - 240, 0.0, most));
+            settle(window, 3);
+        }
+        saved = saveGrab(window, out.filePath(u"file-types-every-file.png"_s)) && saved;
+        editor->removeFileType(every);
+        settle(window, 3);
+        // The quick filters, below the types on the same tab.
+        check(editor->quickFilters().isEmpty(), "quick filters: some before any was added");
+        check(!editor->addQuickFilter(u" "_s, u"ext:pdf"_s).isEmpty(), "quick filters: one with no name was accepted");
+        check(!editor->addQuickFilter(u"坏的"_s, u"regex:("_s).isEmpty(), "quick filters: an unreadable query was accepted");
+        check(!editor->addQuickFilter(u"空的"_s, u"  "_s).isEmpty(), "quick filters: an empty query was accepted");
+        check(editor->addQuickFilter(u" 排除回收站 "_s, u" !$RECYCLE.BIN\\ "_s).isEmpty(), "quick filters: a good one was rejected");
+        check(!editor->addQuickFilter(u"排除回收站"_s, u"ext:pdf"_s).isEmpty(), "quick filters: a name was accepted twice");
+        check(editor->addQuickFilter(u"大 PDF"_s, u"ext:pdf size:>10mb"_s).isEmpty(), "quick filters: a second one was rejected");
+        check(editor->quickFilters().value(0).toMap().value(u"query"_s).toString() == u"!$RECYCLE.BIN\\", "quick filters: the query was not trimmed");
+        check(!editor->renameQuickFilter(1, u"排除回收站"_s).isEmpty(), "quick filters: renamed to a name taken");
+        check(!editor->setQuickFilterQuery(1, u"regex:("_s).isEmpty(), "quick filters: an unreadable query replaced a good one");
+        check(editor->quickFilters().value(1).toMap().value(u"query"_s).toString() == u"ext:pdf size:>10mb", "quick filters: a rejected query was kept");
+        check(!editor->setQuickFilterKeyword(0, u"two words"_s).isEmpty(), "quick filters: an unusable prefix was accepted");
+        check(!editor->setQuickFilterKeyword(0, u"cw"_s).isEmpty(), "quick filters: a kind's prefix was accepted");
+        check(!editor->setQuickFilterKeyword(0, editor->folderKeyword()).isEmpty(), "quick filters: the folders' prefix was accepted");
+        check(editor->setQuickFilterKeyword(0, u":NoBin"_s).isEmpty(), "quick filters: a good prefix was rejected");
+        check(editor->quickFilters().value(0).toMap().value(u"keyword"_s).toString() == u"nobin", "quick filters: the prefix was not normalized");
+        check(!editor->setQuickFilterKeyword(1, u"nobin"_s).isEmpty(), "quick filters: a prefix was accepted twice");
+        check(!editor->setFileTypeKeyword(0, u"nobin"_s).isEmpty(), "quick filters: a kind took a filter's prefix");
+        editor->moveQuickFilter(1, -1);
+        check(editor->quickFilters().value(0).toMap().value(u"name"_s).toString() == u"大 PDF", "quick filters: moving one up did nothing");
+        // A sort of its own (GitHub #392): kept by name, an unknown one not at all.
+        editor->setQuickFilterSort(0, u"largest"_s);
+        check(editor->quickFilters().value(0).toMap().value(u"sort"_s).toString() == u"largest", "quick filters: its sort was not kept");
+        editor->setQuickFilterSort(1, u"sideways"_s);
+        check(editor->quickFilters().value(1).toMap().value(u"sort"_s).toString().isEmpty(), "quick filters: an unknown sort was kept");
+        QMetaObject::invokeMethod(window, "showQuickFiltersPage", Q_ARG(QVariant, QVariant(u"!node_modules\\"_s)));
+        settle(window, 3);
+        auto* draft = visualNamed(window->contentItem(), u"quickFilterNewQuery"_s);
+        check(draft && draft->isVisible() && draft->property("text").toString() == u"!node_modules\\", "quick filters: the draft is not in the new row");
+        auto* newName = visualNamed(window->contentItem(), u"quickFilterNewName"_s);
+        check(newName && newName->property("inputFocused").toBool(), "quick filters: the name box did not take the keyboard");
+        for (int i = 0; i < 2; ++i) {
+            auto* row = visualNamed(window->contentItem(), u"quickFilterRow_%1"_s.arg(i));
+            check(row && row->isVisible(), "quick filters: a row is missing");
+            if (row && row->parentItem()) {
+                check(row->x() + row->width() <= row->parentItem()->width() + 0.5, "quick filters: a row is wider than its card");
+            }
+        }
+        if (auto* sort = visualNamed(window->contentItem(), u"quickFilterSort_0"_s))
+            check(sort->isVisible() && sort->property("currentIndex").toInt() == 7, "quick filters: the sort box does not show 大的在前");
+        else
+            check(false, "quick filters: the sort box is missing");
+        // The card whole, its rows and the drafted new one: the page scrolled to its end
+        // (an inactive preview never scrolls to the focused box by itself).
+        flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
+        settle(window, 3);
+        saved = saveGrab(window, out.filePath(u"quick-filters.png"_s)) && saved;
+        editor->removeQuickFilter(0);
+        editor->removeQuickFilter(0);
+        check(editor->quickFilters().isEmpty(), "quick filters: removing them left some");
         flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - flick->property("height").toDouble()));
         settle(window, 3);
         saved = saveGrab(window, out.filePath(u"file-types-bottom.png"_s)) && saved;
-        return finish(window, saved);
+        return finish(window, saved && passed);
     }
 
     if (args.contains(u"--font-picker"_s)) {
@@ -2260,7 +4532,7 @@ int runSettings(const QStringList& args)
             say((condition ? u"ok: "_s : u"FAILED: "_s) + message);
             ok = condition && ok;
         };
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(1)), Q_ARG(QVariant, QVariant(0)));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"appearance"_s)), Q_ARG(QVariant, QVariant(0)));
         settle(window, 3);
         auto* picker = visualNamed(window->contentItem(), u"uiFontPicker"_s);
         auto* sample = visualNamed(window->contentItem(), u"uiFontSample"_s);
@@ -2272,9 +4544,28 @@ int runSettings(const QStringList& args)
             u"startup preference reaches the real settings search field"_s);
         const QString family = u"Microsoft YaHei UI"_s;
         check(editor->uiFonts().contains(family), u"YaHei UI is selectable"_s);
-        picker->setProperty("editText", family);
-        check(QMetaObject::invokeMethod(picker, "accepted"), u"typed font accepted by the production picker"_s);
+        check(!picker->property("editable").toBool(), u"the field itself takes no typing"_s);
+        flick->setProperty("contentY", std::max(0.0, flick->property("contentY").toDouble()
+            + picker->mapToItem(qobject_cast<QQuickItem*>(flick), QPointF()).y() - 130));
         settle(window, 2);
+        auto* popup = picker->property("popup").value<QObject*>();
+        check(popup && QMetaObject::invokeMethod(popup, "open"), u"font list opens"_s);
+        settle(window, 2);
+        auto* search = popup ? visualNamed(popup->property("contentItem").value<QQuickItem*>(), u"uiFontSearch"_s) : nullptr;
+        auto* fontRows = popup ? popup->property("contentItem").value<QQuickItem*>()->property("list").value<QQuickItem*>() : nullptr;
+        check(search && search->property("inputFocused").toBool(), u"the menu's search row takes the keyboard"_s);
+        check(fontRows && std::abs(fontRows->height() - 5 * fontRows->property("currentItem").value<QQuickItem*>()->height()) < 0.5
+                && fontRows->property("count").toInt() > 5,
+            u"the menu shows five fonts and scrolls the rest"_s);
+        check(saveGrab(window, out.filePath(u"font-list.png"_s)), u"font list captured"_s);
+        if (search)
+            search->setProperty("text", u"yahei ui"_s);
+        settle(window, 2);
+        check(picker->property("matches").toStringList().value(0) == family, u"typing in the menu narrows the list"_s);
+        check(saveGrab(window, out.filePath(u"font-list-filtered.png"_s)), u"filtered font list captured"_s);
+        check(QMetaObject::invokeMethod(picker, "acceptQuery"), u"found font accepted by the production picker"_s);
+        settle(window, 2);
+        check(popup && !popup->property("visible").toBool(), u"choosing closes the menu"_s);
         Settings saved;
         saved.load();
         check(saved.uiFont == family && editor->uiFont() == family, u"font preference persisted in the isolated profile"_s);
@@ -2285,16 +4576,17 @@ int runSettings(const QStringList& args)
         flick->setProperty("contentY", std::max(0.0, flick->property("contentY").toDouble() + y - 130));
         settle(window, 2);
         check(saveGrab(window, out.filePath(u"font-picker.png"_s)), u"font preview captured"_s);
-        auto* popup = picker->property("popup").value<QObject*>();
-        check(popup && QMetaObject::invokeMethod(popup, "open"), u"font list opens"_s);
+        if (popup)
+            QMetaObject::invokeMethod(popup, "open");
         settle(window, 2);
-        check(popup && popup->property("height").toReal() <= 280, u"long font list stays within its scrollable menu"_s);
-        check(saveGrab(window, out.filePath(u"font-list.png"_s)), u"font list captured"_s);
+        if (search)
+            search->setProperty("text", u"Missing-WinShun-Test-Font"_s);
+        settle(window, 2);
+        QMetaObject::invokeMethod(picker, "acceptQuery");
+        check(editor->uiFont() == family, u"unknown typed font does not replace the preference"_s);
         if (popup)
             QMetaObject::invokeMethod(popup, "close");
-        picker->setProperty("editText", u"Missing-WinShun-Test-Font"_s);
-        QMetaObject::invokeMethod(picker, "accepted");
-        check(editor->uiFont() == family, u"unknown typed font does not replace the preference"_s);
+        settle(window, 2);
         QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0));
         settle(window, 2);
         saved.load();
@@ -2326,13 +4618,516 @@ int runSettings(const QStringList& args)
         return finish(window, ok);
     }
 
+    // GitHub #397: 收藏夹's column headers clicked as its user does: by name,
+    // the other way, by date (the disk asked off the GUI thread), by size,
+    // the third click back to the order of before, 恢复默认 too; each
+    // pictured (--favorites-sort, with --dark / --scale as ever).
+    if (args.contains(u"--favorites-sort"_s)) {
+        bool ok = true;
+        bool saved = true;
+        const auto check = [&](bool okay, const QString& what) {
+            if (!okay)
+                qWarning("favorites sort: %s", qUtf8Printable(what));
+            ok = okay && ok;
+            return okay;
+        };
+        // Files and a folder of known dates and sizes, beside the demo ones.
+        const QDir demo(favoritesDir.path());
+        const QDateTime now = QDateTime::currentDateTime();
+        struct Made {
+            QString name;
+            qint64 bytes;
+            int daysAgo;
+        };
+        for (const Made& m : {Made {u"季度报告 10.docx"_s, 48 << 10, 2}, Made {u"季度报告 2.docx"_s, 1200 << 10, 40},
+                 Made {u"Photos.zip"_s, 3 << 20, 9}, Made {u"notes.txt"_s, 900, 1}}) {
+            QFile file(demo.filePath(m.name));
+            if (!file.open(QIODevice::WriteOnly) || file.write(QByteArray(m.bytes, 'x')) != m.bytes)
+                return finish(window, check(false, u"demo file not written"_s));
+            file.setFileTime(now.addDays(-m.daysAgo), QFileDevice::FileModificationTime);
+            file.close();
+            favorites.add({Favorite::Kind::File, QDir::toNativeSeparators(file.fileName()), {}, {}});
+        }
+        demo.mkpath(u"项目资料"_s);
+        favorites.add({Favorite::Kind::Folder, QDir::toNativeSeparators(demo.filePath(u"项目资料"_s)), {}, u"xmzl"_s});
+        QStringList manual;
+        for (const Favorite& f : favorites.items())
+            manual.append(f.path);
+        const auto names = [&] {
+            QStringList out;
+            for (const Favorite& f : favorites.items())
+                out.append(f.name);
+            return out.join(u" | "_s);
+        };
+        const auto inOrder = [&](const QStringList& expected) {
+            QStringList paths;
+            for (const Favorite& f : favorites.items())
+                paths.append(f.path);
+            return paths == expected;
+        };
+
+        QMetaObject::invokeMethod(window, "showFavoritesPage", Q_ARG(QVariant, QVariant(QString())));
+        window->resize(920, 1080);
+        settle(window, 3);
+        pump(400); // the disks asked (lookForMissing)
+        QQuickItem* section = visualNamed(window->contentItem(), u"favoritesSection"_s);
+        const auto header = [&](const QString& key) { return section ? visualNamed(section, u"sortColumn-"_s + key) : nullptr; };
+        QQuickItem* restore = section ? visualNamed(section, u"restoreOrderButton"_s) : nullptr;
+        if (!check(section && header(u"name"_s) && header(u"modified"_s) && header(u"type"_s) && header(u"size"_s) && restore,
+                u"the headers or 恢复默认 missing"_s))
+            return finish(window, false);
+        // Down to the headers, a little room above them.
+        const qreal top = header(u"name"_s)->mapToItem(flick->property("contentItem").value<QQuickItem*>(), QPointF()).y();
+        flick->setProperty("contentY", std::max(0.0, top - 140));
+        settle(window, 3);
+        check(!restore->isVisible(), u"恢复默认 shown with nothing to go back to"_s);
+        saved = saveGrab(window, out.filePath(u"favorites-sort-0-manual.png"_s)) && saved;
+
+        const auto click = [&](QQuickItem* item) {
+            const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &release);
+        };
+        // Clicked, then waited for (by date or size: once the disk has said).
+        const auto sortedBy = [&](const QString& key, FavoriteSort sort, bool descending, const QString& picture) {
+            click(header(key));
+            QElapsedTimer waited;
+            waited.start();
+            while ((favorites.sort() != sort || favorites.sortDescending() != descending) && waited.elapsed() < 5000)
+                pump(50);
+            settle(window, 3);
+            const bool there = check(favorites.sort() == sort && favorites.sortDescending() == descending,
+                u"%1 clicked: not sorted so (%2)"_s.arg(key, names()));
+            check(header(key)->property("active").toBool(), key + u" header shows no caret"_s);
+            check(restore->isVisible(), u"恢复默认 hidden while sorted"_s);
+            saved = saveGrab(window, out.filePath(picture)) && saved;
+            say(u"%1%2: %3"_s.arg(key, descending ? u" ↓"_s : u" ↑"_s, names()));
+            return there;
+        };
+        sortedBy(u"name"_s, FavoriteSort::Name, false, u"favorites-sort-1-name.png"_s);
+        check(favorites.items().constFirst().name == u"notes.txt"_s, u"by name: notes.txt not first (%1)"_s.arg(names()));
+        sortedBy(u"name"_s, FavoriteSort::Name, true, u"favorites-sort-2-name-down.png"_s);
+        sortedBy(u"modified"_s, FavoriteSort::Modified, true, u"favorites-sort-3-modified.png"_s);
+        // The newest first: notes.txt (a day) or a folder made just now; the command and the gone one last.
+        check(favorites.items().constLast().kind == Favorite::Kind::Command || !QFileInfo::exists(favorites.items().constLast().path),
+            u"by date: one with no date not last (%1)"_s.arg(names()));
+        sortedBy(u"type"_s, FavoriteSort::Type, false, u"favorites-sort-4-type.png"_s);
+        check(favorites.items().constFirst().kind == Favorite::Kind::Folder && favorites.items().constLast().kind == Favorite::Kind::Command,
+            u"by type: not folders first and commands last (%1)"_s.arg(names()));
+        sortedBy(u"size"_s, FavoriteSort::Size, true, u"favorites-sort-5-size.png"_s);
+        check(QFileInfo(favorites.items().constFirst().path).fileName() == u"WinShun.exe"_s
+                || QFileInfo(favorites.items().constFirst().path).fileName() == u"Photos.zip"_s,
+            u"by size: not the largest first (%1)"_s.arg(names()));
+        sortedBy(u"size"_s, FavoriteSort::Size, false, u"favorites-sort-6-size-up.png"_s);
+        click(header(u"size"_s)); // the third time: as before
+        pump(100);
+        settle(window, 3);
+        check(favorites.sort() == FavoriteSort::None && !favorites.hasManualOrder() && inOrder(manual),
+            u"the third click did not bring back the order of before (%1)"_s.arg(names()));
+        check(!restore->isVisible(), u"恢复默认 still shown"_s);
+        saved = saveGrab(window, out.filePath(u"favorites-sort-7-back.png"_s)) && saved;
+        // 恢复默认 after a sort and a move by hand.
+        sortedBy(u"type"_s, FavoriteSort::Type, false, u"favorites-sort-8-type.png"_s);
+        favorites.move(0, 2);
+        settle(window, 3);
+        check(!header(u"type"_s)->property("active").toBool() && restore->isVisible(), u"a move by hand: caret kept or 恢复默认 gone"_s);
+        click(restore);
+        pump(100);
+        settle(window, 3);
+        check(favorites.sort() == FavoriteSort::None && !favorites.hasManualOrder() && inOrder(manual),
+            u"恢复默认 did not bring back the order of before (%1)"_s.arg(names()));
+        saved = saveGrab(window, out.filePath(u"favorites-sort-9-restored.png"_s)) && saved;
+        say(u"favorites sort: %1"_s.arg(ok && saved ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, ok && saved);
+    }
+
+    if (contentFolders) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("scopePage")), Q_ARG(QVariant, QVariant(4)));
+        settle(window, 3);
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        auto* row = named(u"contentFoldersRow"_s);
+        bool okay = row && row->isVisible() && row->property("bodyShown").toBool()
+            && named(u"removeContentFolder-0"_s) && named(u"removeContentFolder-1"_s);
+        okay = saveGrab(window, out.filePath(u"content-folders.png"_s)) && okay;
+        for (int remaining = 1; remaining >= 0; --remaining) {
+            if (auto* button = named(u"removeContentFolder-0"_s)) {
+                okay = QMetaObject::invokeMethod(button, "clicked") && okay;
+                settle(window, 3);
+                okay = editor->contentFolders().size() == remaining && okay;
+            } else {
+                okay = false;
+            }
+        }
+        okay = row && !row->property("bodyShown").toBool() && okay;
+        okay = saveGrab(window, out.filePath(u"content-folders-empty.png"_s)) && okay;
+        say(u"local content folders: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
+    if (args.contains(u"--favorite-system-locations"_s)) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(favoritesPage)), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 3);
+        SystemCatalog places;
+        const auto catalog = std::make_shared<const PlaceList>(loadPlaces({}));
+        places.setPlaces(catalog);
+        editor->favorites()->setCatalogs(nullptr, &places);
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        const auto click = [&](const QString& name) {
+            auto* button = named(name);
+            return button && button->isVisible() && button->isEnabled() && QMetaObject::invokeMethod(button, "clicked");
+        };
+        const auto check = [](bool okay, const char* why) {
+            if (!okay)
+                qWarning("favorite system locations: %s", why);
+            return okay;
+        };
+        const QString toggle = u"addFavoriteSystemLocation"_s;
+        const QString first = u"winshun/this-pc"_s;
+        const QString second = u"winshun/recycle-bin"_s;
+        const QString prefix = u"favoriteSystemLocation-"_s;
+        const qsizetype before = favorites.items().size();
+        bool okay = check(click(toggle), "could not open the chooser");
+        settle(window, 3);
+        const auto inView = [&](const QString& key) {
+            auto* button = named(prefix + key);
+            if (!button)
+                return false;
+            const QRectF rect = button->mapRectToScene(QRectF(QPointF(), button->size()));
+            return rect.top() >= 0 && rect.bottom() <= window->height();
+        };
+        okay = check(inView(first) && inView(second), "the choices did not scroll fully into view") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-system-locations.png"_s)) && okay;
+        for (const QString& key : {first, second}) {
+            okay = check(click(prefix + key), "could not choose a system location") && okay;
+            settle(window, 3);
+            const qsizetype at = favorites.indexOf(placePath(key));
+            const auto* button = named(prefix + key);
+            okay = check(at >= 0 && favorites.items()[at].kind == Favorite::Kind::Place && button && !button->isEnabled(),
+                "the location was not saved as a system favorite or still allows duplicates") && okay;
+        }
+
+        editor->favorites()->addSystemLocation(first);
+        editor->favorites()->addSystemLocation(u"winshun/startup-folder"_s);
+        okay = check(favorites.items().size() == before + 2, "a duplicate or unsupported place was added") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-system-locations-added.png"_s)) && okay;
+        {
+            Favorites reloaded(favoritesDir.filePath(u"favorites.json"_s));
+            reloaded.load();
+            FolderMenu menu(nullptr, &reloaded);
+            menu.setCatalogs(nullptr, &places);
+            menu.setGroups(true, false, false);
+            menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+            menu.previewMenu();
+            for (const QString& key : {first, second}) {
+                const qsizetype at = reloaded.indexOf(placePath(key));
+                const auto place = std::ranges::find(*catalog, key, &PlaceInfo::key);
+                okay = check(at >= 0 && place != catalog->end(), "the saved favorite or its system catalog target is missing") && okay;
+                if (at < 0 || place == catalog->end())
+                    continue;
+                const QString name = reloaded.items()[at].name;
+                const auto findRow = [&](const QVariantList& rows) {
+                    return std::ranges::any_of(rows, [&](const QVariant& value) {
+                        const auto row = value.toMap();
+                        return row.value(u"text"_s).toString() == name && row.value(u"tooltip"_s).toString() == place->command;
+                    });
+                };
+                okay = check(findRow(menu.entries()), "the folder menu did not list the saved favorite and its target") && okay;
+                PIDLIST_ABSOLUTE parsed = nullptr;
+                const HRESULT result = ::SHParseDisplayName(reinterpret_cast<LPCWSTR>(place->command.utf16()), nullptr, &parsed, 0, nullptr);
+                okay = check(SUCCEEDED(result) && parsed, "Windows did not resolve the shell location") && okay;
+                ::CoTaskMemFree(parsed);
+                menu.setFavoriteKinds({true, true, true, false, true});
+                menu.previewMenu();
+                okay = check(!findRow(menu.entries()), "the folder menu ignored its system locations filter") && okay;
+                menu.setFavoriteKinds({});
+                menu.previewMenu();
+            }
+        }
+        editor->favorites()->remove(static_cast<int>(favorites.indexOf(placePath(first))));
+        settle(window, 3);
+        auto* released = named(prefix + first);
+        okay = check(released && released->isEnabled(), "a removed location did not become available again") && okay;
+        okay = check(click(toggle), "could not close the chooser") && okay;
+        say(u"favorite system locations: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
+    if (args.contains(u"--favorite-apps-picker"_s)) {
+        window->resize(QSize(920, 720));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(favoritesPage)), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 3);
+        const QString portableExe = QDir::toNativeSeparators(favoritesDir.filePath(u"WindTerm.exe"_s));
+        const QString extraExe = QDir::toNativeSeparators(favoritesDir.filePath(u"QuickNote.exe"_s));
+        const QString plainTxt = QDir::toNativeSeparators(favoritesDir.filePath(u"notes.txt"_s));
+        for (const QString& p : {portableExe, extraExe, plainTxt}) {
+            QFile f(p);
+            if (!f.open(QIODevice::WriteOnly) || f.write("MZ") != 2) {
+                qWarning("preview: could not seed program fixture %ls", qUtf16Printable(p));
+                return finish(window, false);
+            }
+        }
+        AppCatalog apps;
+        auto list = std::make_shared<AppList>();
+        AppInfo vscode;
+        vscode.name = u"Visual Studio Code"_s;
+        vscode.id = u"Microsoft.VSCode"_s;
+        vscode.target = u"C:\\Program Files\\Microsoft VS Code\\Code.exe"_s;
+        vscode.kind = AppKind::Desktop;
+        vscode.elevatable = true;
+        vscode.prepare();
+        list->push_back(vscode);
+
+        AppInfo calc;
+        calc.name = u"计算器"_s;
+        calc.id = u"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"_s;
+        calc.kind = AppKind::Store;
+        calc.prepare();
+        list->push_back(calc);
+
+        AppInfo portableApp = programApp(portableExe);
+        portableApp.giveName(u"终端工具"_s);
+        list->push_back(portableApp);
+
+        AppInfo aux;
+        aux.name = u"Uninstall Example"_s;
+        aux.id = u"Example.Uninstall"_s;
+        aux.auxiliary = true;
+        aux.prepare();
+        list->push_back(aux);
+        apps.setApps(list);
+        editor->favorites()->setCatalogs(&apps, nullptr);
+        settle(window, 3);
+
+        const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+        const auto click = [&](const QString& name) {
+            auto* button = named(name);
+            return button && button->isVisible() && button->isEnabled() && QMetaObject::invokeMethod(button, "clicked");
+        };
+        bool okay = true;
+        const auto check = [&](bool condition, const char* problem) {
+            if (!condition)
+                qWarning("preview: favorite apps picker: %s", problem);
+            return condition;
+        };
+        const qsizetype before = favorites.items().size();
+        const QString toggle = u"addFavoriteApps"_s;
+        okay = check(editor->favorites()->availableAppCount() == 3, "auxiliary apps should be excluded from count") && okay;
+        okay = check(click(toggle), "could not open the app picker") && okay;
+        settle(window, 4);
+        auto* picker = named(u"favoriteAppPicker"_s);
+        okay = check(picker && picker->isVisible(), "app picker did not open") && okay;
+        if (picker) {
+            const QRectF rect = picker->mapRectToScene(QRectF(QPointF(), picker->size()));
+            okay = check(rect.top() >= 0 && rect.bottom() <= window->height(), "app picker did not scroll into view") && okay;
+        }
+        okay = saveGrab(window, out.filePath(u"favorite-apps-picker.png"_s)) && okay;
+
+        // Filter by pinyin ("jsq" -> 计算器) and add it.
+        auto* filter = named(u"favoriteAppFilter"_s);
+        okay = check(filter != nullptr, "filter box missing") && okay;
+        if (filter) {
+            filter->setProperty("text", u"jsq"_s);
+            settle(window, 3);
+            const QVariantList filtered = editor->favorites()->filterApps(u"jsq"_s);
+            okay = check(filtered.size() == 1 && filtered.first().toMap().value(u"path"_s).toString() == calc.launchPath(),
+                "pinyin filter did not narrow to Calculator") && okay;
+            okay = check(click(u"favoriteAppToggle-0"_s), "could not add filtered app") && okay;
+            settle(window, 3);
+            const qsizetype at = favorites.indexOf(calc.launchPath());
+            okay = check(at >= 0 && favorites.items()[at].kind == Favorite::Kind::App,
+                "Store app was not added as Favorite::Kind::App") && okay;
+            filter->setProperty("text", QString());
+            settle(window, 3);
+        }
+
+        // Toggle portable app and verify it is kept as Kind::App with file path and repickable metadata.
+        okay = check(editor->favorites()->toggleApp(portableApp.launchPath()), "could not add portable app") && okay;
+        settle(window, 3);
+        const qsizetype portAt = favorites.indexOf(portableApp.launchPath());
+        okay = check(portAt >= 0 && favorites.items()[portAt].isPortableApp(),
+            "portable app was not saved as portable Kind::App") && okay;
+        okay = check(editor->favorites()->addAppProgram(extraExe), "could not add standalone exe as app") && okay;
+        okay = check(!editor->favorites()->addAppProgram(plainTxt), "non-program file was accepted as app") && okay;
+        settle(window, 3);
+        okay = check(favorites.items().size() == before + 3, "unexpected favorites count after adding apps") && okay;
+        okay = saveGrab(window, out.filePath(u"favorite-apps-picker-added.png"_s)) && okay;
+
+        // Reload from disk and confirm FolderMenu lists installed and portable apps under its apps filter.
+        {
+            Favorites reloaded(favoritesDir.filePath(u"favorites.json"_s));
+            reloaded.load();
+            okay = check(reloaded.indexOf(calc.launchPath()) >= 0 && reloaded.indexOf(portableApp.launchPath()) >= 0
+                    && reloaded.indexOf(extraExe) >= 0,
+                "reloaded favorites lost added apps") && okay;
+            FolderMenu menu(nullptr, &reloaded);
+            menu.setCatalogs(&apps, nullptr);
+            menu.setGroups(true, false, false);
+            menu.setInlineCounts(FolderMenu::kInlineAll, 0, 0);
+            menu.previewMenu();
+            const auto hasText = [&](const QString& text) {
+                return std::ranges::any_of(menu.entries(), [&](const QVariant& v) {
+                    return v.toMap().value(u"text"_s).toString() == text;
+                });
+            };
+            okay = check(hasText(u"计算器"_s) && hasText(u"终端工具"_s) && hasText(u"QuickNote"_s),
+                "folder menu did not list added installed and portable apps") && okay;
+            menu.setFavoriteKinds({true, true, false, true, true}); // apps off
+            menu.previewMenu();
+            okay = check(!hasText(u"计算器"_s) && !hasText(u"终端工具"_s) && !hasText(u"QuickNote"_s),
+                "folder menu did not filter portable apps under apps kind") && okay;
+        }
+
+        // Toggle off removes cleanly.
+        okay = check(!editor->favorites()->toggleApp(portableApp.launchPath()), "second toggle did not remove portable app") && okay;
+        settle(window, 3);
+        okay = check(favorites.indexOf(portableApp.launchPath()) < 0, "portable app still present after toggle off") && okay;
+        okay = check(click(toggle), "could not close app picker") && okay;
+        settle(window, 2);
+        say(u"favorite apps picker: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
+    if (args.contains(u"--favorite-groups"_s)) {
+        bool okay = true;
+        const auto check = [&](bool condition, const char* why) {
+            if (!condition) {
+                qWarning("preview: favorite groups: %s", why);
+                okay = false;
+            }
+            return condition;
+        };
+        QTemporaryDir sampleDir;
+        const QString workDir = QDir::toNativeSeparators(sampleDir.filePath(u"项目资料"_s));
+        const QString docFile = QDir::toNativeSeparators(sampleDir.filePath(u"季度规划.txt"_s));
+        const QString toolDir = QDir::toNativeSeparators(sampleDir.filePath(u"脚本工具"_s));
+        const QString plainDir = QDir::toNativeSeparators(sampleDir.filePath(u"日常下载"_s));
+        const QString extraDir = QDir::toNativeSeparators(sampleDir.filePath(u"新增项目"_s));
+        QDir().mkpath(workDir);
+        QDir().mkpath(toolDir);
+        QDir().mkpath(plainDir);
+        QDir().mkpath(extraDir);
+        if (QFile f(docFile); f.open(QIODevice::WriteOnly))
+            f.write("plan");
+
+        const QString workId = favorites.addGroup(u"工作"_s);
+        const QString toolsId = favorites.addGroup(u"常用工具"_s);
+        const QString studyId = favorites.addGroup(u"学习"_s);
+        check(!workId.isEmpty() && !toolsId.isEmpty() && !studyId.isEmpty(), "initial groups created");
+        Favorite f1 = favoriteForPath(workDir, true);
+        f1.keyword = u"xm"_s;
+        f1.group = workId;
+        Favorite f2 = favoriteForPath(docFile, false);
+        f2.group = workId;
+        Favorite f3 = favoriteForPath(toolDir, true);
+        f3.keyword = u"gj"_s;
+        f3.group = toolsId;
+        Favorite f4 = favoriteForPath(plainDir, true);
+        favorites.addAll({f1, f2, f3, f4});
+
+        QMetaObject::invokeMethod(window, "showFavoritesPage", Q_ARG(QVariant, QVariant(QString())));
+        window->resize(920, 1080);
+        settle(window, 4);
+        QQuickItem* section = visualNamed(window->contentItem(), u"favoritesSection"_s);
+        QQuickItem* groupBar = section ? visualNamed(section, u"favoriteGroupBar"_s) : nullptr;
+        check(section && groupBar && groupBar->isVisible(), "group bar visible in settings");
+        if (groupBar && flick) {
+            const qreal top = groupBar->mapToItem(flick->property("contentItem").value<QQuickItem*>(), QPointF()).y();
+            flick->setProperty("contentY", std::max(0.0, top - 160));
+            settle(window, 3);
+        }
+        okay = saveGrab(window, out.filePath(u"settings-groups-all.png"_s)) && okay;
+
+        // Select "工作": shows management bar and filters list; contextual add joins "工作".
+        editor->favorites()->setSelectedGroup(workId);
+        settle(window, 3);
+        QQuickItem* manageRow = section ? visualNamed(section, u"favoriteGroupManageRow"_s) : nullptr;
+        check(manageRow && manageRow->isVisible() && editor->favorites()->visibleItems().size() == 2,
+            "selected group filters list and shows management bar");
+        editor->favorites()->addPaths({extraDir});
+        settle(window, 3);
+        const qsizetype extraAt = favorites.indexOf(extraDir);
+        check(extraAt >= 0 && favorites.items()[extraAt].group == workId && editor->favorites()->visibleItems().size() == 3,
+            "contextual add assigns item to active group");
+        okay = saveGrab(window, out.filePath(u"settings-groups-work.png"_s)) && okay;
+
+        // Edit form shows group selector with current group selected.
+        section->setProperty("editing", static_cast<int>(favorites.indexOf(workDir)));
+        settle(window, 3);
+        QQuickItem* choice = section ? visualNamed(section, u"favoriteGroupChoice"_s) : nullptr;
+        check(choice && choice->isVisible() && choice->property("currentIndex").toInt() == 1,
+            "edit form selects item's current group");
+        okay = saveGrab(window, out.filePath(u"settings-groups-form.png"_s)) && okay;
+        section->setProperty("editing", -1);
+        settle(window, 2);
+
+        // Rename, reorder and delete group without losing any items.
+        check(editor->favorites()->renameGroup(studyId, u"阅读"_s).isEmpty(), "rename group succeeds");
+        check(editor->favorites()->moveGroup(2, 0), "move group succeeds");
+        check(favorites.groups().first().id == studyId && favorites.groups().first().name == u"阅读"_s,
+            "group order and name persisted");
+        const qsizetype itemsBeforeDelete = favorites.items().size();
+        editor->favorites()->removeGroup(workId);
+        settle(window, 2);
+        check(favorites.items().size() == itemsBeforeDelete && favorites.indexOfGroup(workId) < 0
+                && favorites.items()[favorites.indexOf(workDir)].group.isEmpty(),
+            "deleting group preserves items as ungrouped");
+        say(u"settings favorite groups: %1"_s.arg(okay ? u"all checks passed"_s : u"FAILED"_s));
+        return finish(window, okay);
+    }
+
     // Every page, every tab: the window as tall as the page, so the
     // picture has all of it.
     bool saved = true;
     bool onePage = false;
     const int wantedPage = valueAfter(args, u"--page").toInt(&onePage);
+    if (args.contains(u"--entry-hotkey-settings"_s)) {
+        // 设置快捷键… from an entry's menu (App::showEntryHotkeySettings): its
+        // row in 单条内容的快捷键 shown, recording; the keys pressed go to the app.
+        window->resize(QSize(920, 720));
+        settle(window, 3);
+        bool okay = true;
+        const auto check = [&okay](bool condition, const char* reason) {
+            okay = condition && okay;
+            if (!condition) qWarning("entry hotkey settings: %s", reason);
+        };
+        std::pair<qint64, QString> asked;
+        QObject::connect(editor, &SettingsEditor::clipboardEntryHotkeyRequested, editor,
+            [&asked](qint64 id, const QString& keys) { asked = {id, keys}; });
+        QMetaObject::invokeMethod(window, "showClipboardEntryHotkey", Q_ARG(QVariant, QVariant(qint64(47))));
+        settle(window, 3);
+        std::vector<QQuickItem*> recorders;
+        const std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
+            if (item->objectName() == u"entryHotkeyRecorder")
+                recorders.push_back(item);
+            for (QQuickItem* child : item->childItems())
+                collect(child);
+        };
+        collect(window->contentItem());
+        const auto focused = std::ranges::find_if(recorders, [](QQuickItem* r) { return r->hasActiveFocus(); });
+        check(recorders.size() == 3, "the three entries' recorders are not there");
+        check(focused != recorders.end() && (*focused)->property("hotkey").toString().isEmpty(),
+            "the chosen entry's recorder is not the one recording");
+        if (focused != recorders.end()) {
+            const QRectF shown = (*focused)->mapRectToScene(QRectF(QPointF(), (*focused)->size()));
+            check(shown.top() >= 0 && shown.bottom() <= window->height(), "the chosen entry's row is not in view");
+            check(saveGrab(window, out.filePath(u"entry-hotkey-settings.png"_s)), "the settings did not render");
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+            QCoreApplication::sendEvent(*focused, &press);
+            QKeyEvent release(QEvent::KeyRelease, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+            QCoreApplication::sendEvent(*focused, &release);
+            settle(window);
+            check(asked == std::pair<qint64, QString>(47, u"Ctrl+Alt+K"_s), "the keys recorded did not go to the app for that entry");
+            check(!(*focused)->hasActiveFocus(), "the recorder went on recording");
+        }
+        say(u"entry hotkey settings: 设置快捷键… shows the entry's row recording; Ctrl+Alt+K goes to the app for it"_s);
+        return finish(window, okay, editor);
+    }
     if (args.contains(u"--preview-hotkeys"_s)) {
-        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(3)), Q_ARG(QVariant, QVariant(1)));
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"results"_s)), Q_ARG(QVariant, QVariant(1))); // 结果列表 › 显示与预览
         window->resize(args.contains(u"--compact"_s) ? QSize(760, 420) : QSize(920, 720));
         settle(window, 3);
         auto* recorder = visualNamed(window->contentItem(), u"previewHotkeyRecorder"_s);
@@ -2394,7 +5189,7 @@ int runSettings(const QStringList& args)
         return finish(window, result, editor);
     }
     for (int page = 0; page < pages.size(); ++page) {
-        if (args.contains(u"--command-form"_s))
+        if (args.contains(u"--command-form"_s) || args.contains(u"--keys-form"_s))
             break;
         if (onePage && page != wantedPage)
             continue;
@@ -2403,13 +5198,25 @@ int runSettings(const QStringList& args)
         for (int tab = 0; tab < count; ++tab) {
             const QString title = pages[page].toMap().value(u"title"_s).toString() + (pageTabs.isEmpty() ? QString() : u" / "_s + pageTabs[tab].toString());
             QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(page)), Q_ARG(QVariant, QVariant(tab)));
-            if (page == pluginsPage && tab == 0) { // the cards come folded: one unfolded too (翻译: settings, permissions)
+            if (page == pluginsPage && tab == 0 && args.contains(u"--open"_s)) { // one plugin opened (翻译: settings, permissions), 粘贴为文件's 设置 unfolded
                 if (QObject* section = partOf(window, pluginsPage, "pluginsSection"))
                     QMetaObject::invokeMethod(section, "expandAt", Q_ARG(QVariant, QVariant(1)));
                 if (auto* paste = window->findChild<QQuickItem*>(u"pasteFileSettingsCard"_s))
                     paste->setProperty("expanded", true);
                 else
                     qWarning("preview: no 粘贴为文件 card on the 插件 page");
+            }
+            // --favorites-by name|modified|type|size: 收藏夹 pictured sorted, its caret on (GitHub #397);
+            // back to the order of before once grabbed, for the checks after the pages.
+            const QString favoritesBy = page == favoritesPage ? valueAfter(args, u"--favorites-by") : QString();
+            if (!favoritesBy.isEmpty()) {
+                editor->favorites()->sortBy(favoritesBy);
+                QElapsedTimer waited;
+                waited.start();
+                while (favorites.sort() == FavoriteSort::None && waited.elapsed() < 5000)
+                    pump(50);
+                if (favorites.sort() == FavoriteSort::None)
+                    qWarning("preview: --favorites-by %s did not sort the favorites", qUtf8Printable(favoritesBy));
             }
             window->setHeight(baseHeight);
             settle(window, 3);
@@ -2434,6 +5241,8 @@ int runSettings(const QStringList& args)
             if (tree)
                 writeTree(window, file + u".tree.txt"_s);
             saved = saveGrab(window, file) && saved;
+            if (!favoritesBy.isEmpty())
+                favorites.restoreOrder();
             // --hover x,y (logical): the pointer resting there, as a second picture.
             if (const QStringList at = valueAfter(args, u"--hover").split(u','); at.size() == 2) {
                 const QPointF point(at[0].toDouble(), at[1].toDouble());
@@ -2441,11 +5250,17 @@ int runSettings(const QStringList& args)
                 QCoreApplication::sendEvent(window, &move);
                 pump(400); // past the hover fade
                 saved = saveGrab(window, out.filePath(u"p%1-t%2-hover.png"_s.arg(page, 2, 10, u'0').arg(tab))) && saved;
+                // --hover-frames N: N more pictures while it rests, 30 ms apart besides the grabbing,
+                // to see a hover's motion frame by frame (the 捐赠 button's).
+                for (int frame = 0, frames = valueAfter(args, u"--hover-frames").toInt(); frame < frames; ++frame) {
+                    pump(30);
+                    saved = saveGrab(window, out.filePath(u"p%1-t%2-hover-f%3.png"_s.arg(page, 2, 10, u'0').arg(tab).arg(frame, 2, 10, u'0'))) && saved;
+                }
                 QMouseEvent away(QEvent::MouseMove, QPointF(-50, -50), window->mapToGlobal(QPointF(-50, -50)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(window, &away);
                 pump(400);
             }
-            if (page == 0 && tab == 2) {
+            if (page == window->property("integrationPage").toInt() && tab == 1) { // 系统整合 › 文件管理器
                 QObject* toggle = visualNamed(window->contentItem(), u"opusTypingToggle"_s);
                 const bool explorerBefore = editor->explorerTyping();
                 if (!toggle) {
@@ -2463,7 +5278,7 @@ int runSettings(const QStringList& args)
                     say(u"Opus typing setting: actual QML toggle, editor and isolated settings checked"_s);
                 }
             }
-            if (page == 3 && tab == 1) {
+            if (page == window->property("resultsPage").toInt() && tab == 1) { // 结果列表 › 显示与预览
                 QObject* choice = visualNamed(window->contentItem(), u"favoriteFolderTabChoice"_s);
                 if (!choice) {
                     qWarning("preview: favorite folder Tab choice missing");
@@ -2517,6 +5332,183 @@ int runSettings(const QStringList& args)
             - flick->property("height").toDouble()));
         settle(window, 3);
         saved = saveGrab(window, out.filePath(u"command-form-bottom.png"_s)) && saved;
+        // 收藏夹 › 添加快捷键: the form as a hand fills it in, its recorder
+        // given Ctrl+Shift+N, saved; its row, and its form as 编辑 opens it.
+        if (args.contains(u"--keys-form"_s)) {
+            QObject* section = partOf(window, favoritesPage, "favoritesSection");
+            if (!section) {
+                qWarning("preview: favorites section missing");
+                return finish(window, false);
+            }
+            section->setProperty("editing", -1);
+            section->setProperty("addingKeys", true);
+            flick->setProperty("contentY", 0);
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"keys-new.png"_s)) && saved;
+            QObject* form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+            auto* recorder = form ? form->findChild<QQuickItem*>(u"favoriteKeysRecorder"_s) : nullptr;
+            QObject* name = form ? form->findChild<QObject*>(u"favoriteName"_s) : nullptr;
+            QObject* keyword = form ? form->findChild<QObject*>(u"favoriteKeyword"_s) : nullptr;
+            QObject* commandBox = form ? form->findChild<QObject*>(u"favoriteCommand"_s) : nullptr;
+            if (!recorder || !name || !keyword || !commandBox) {
+                qWarning("preview: shortcut form fields missing");
+                return finish(window, false);
+            }
+            if (!recorder->isVisible() || commandBox->property("visible").toBool())
+                qWarning("preview: the shortcut form shows a command line, or no recorder");
+            name->setProperty("text", u"新建文件夹"_s);
+            keyword->setProperty("text", u"xj"_s);
+            recorder->forceActiveFocus(Qt::MouseFocusReason); // clicked
+            settle(window, 2);
+            const bool recording = section->property("recordingKeys").toBool() && editor->recordingHotkey();
+            saved = saveGrab(window, out.filePath(u"keys-recording.png"_s)) && saved;
+            const auto press = [&](int code, Qt::KeyboardModifiers modifiers) {
+                QKeyEvent down(QEvent::KeyPress, code, modifiers);
+                QKeyEvent up(QEvent::KeyRelease, code, modifiers);
+                QCoreApplication::sendEvent(window, &down);
+                QCoreApplication::sendEvent(window, &up);
+                settle(window, 1);
+            };
+            press(Qt::Key_Control, Qt::ControlModifier); // a modifier alone records nothing
+            const bool waited = form->property("keys").toString().isEmpty() && section->property("recordingKeys").toBool();
+            press(Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+            const QString recorded = form->property("keys").toString();
+            const bool stopped = !section->property("recordingKeys").toBool() && !editor->recordingHotkey();
+            say(u"shortcut form: recording %1 (the window takes the keyboard), a modifier alone waited %2, recorded \"%3\", stopped %4"_s
+                    .arg(recording).arg(waited).arg(recorded).arg(stopped));
+            if (!recording || !waited || recorded != u"Ctrl+Shift+N"_s || !stopped)
+                qWarning("preview: the shortcut's recorder did not record Ctrl+Shift+N as a hand presses it");
+            saved = saveGrab(window, out.filePath(u"keys-filled.png"_s)) && saved;
+            const qsizetype before = favorites.items().size();
+            QMetaObject::invokeMethod(form, "save");
+            settle(window, 3);
+            if (favorites.items().size() != before + 1 || section->property("addingKeys").toBool()) {
+                qWarning("preview: the shortcut form did not save and close");
+                return finish(window, false);
+            }
+            const Favorite added = favorites.items().constLast();
+            if (!added.pressesKeys() || added.command != u"winshun:keys/Ctrl+Shift+N"_s || added.keyword != u"xj"_s)
+                qWarning("preview: the shortcut was saved as %s", qPrintable(added.command));
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"keys-row.png"_s)) && saved;
+            section->setProperty("editing", static_cast<int>(favorites.items().size() - 1));
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"keys-edit.png"_s)) && saved;
+            form = visualNamed(qobject_cast<QQuickItem*>(section), u"favoriteForm"_s);
+            recorder = form ? form->findChild<QQuickItem*>(u"favoriteKeysRecorder"_s) : nullptr;
+            if (!recorder || recorder->property("hotkey").toString() != u"Ctrl+Shift+N"_s)
+                qWarning("preview: the shortcut's form does not show its keys again");
+            section->setProperty("editing", -1);
+            favorites.remove(added.path);
+            return finish(window, saved);
+        }
+        // 收藏夹 with a plugin's functions kept (--plugin-favorite): one whose plugin is installed,
+        // its row named after it and with no 打开 (keys it presses would go to this window); one
+        // whose plugin is gone, dimmed. Both taken away again.
+        if (args.contains(u"--plugin-favorite"_s)) {
+            QObject* section = partOf(window, favoritesPage, "favoritesSection");
+            if (!section) {
+                qWarning("preview: favorites section missing");
+                return finish(window, false);
+            }
+            section->setProperty("editing", -1);
+            editor->favorites()->setPluginNames([](const QString& id) { return id == u"winshun.capture"_s ? u"截图"_s : QString(); });
+            Favorite kept {Favorite::Kind::Plugin, u"winshun-plugin:winshun.capture/capture/translate"_s, {}, u"fy"_s};
+            kept.pluginItem = {{u"id"_s, u"translate"_s}, {u"title"_s, u"截图翻译"_s}};
+            kept.pluginAction = u"run"_s;
+            Favorite gone {Favorite::Kind::Plugin, u"winshun-plugin:example.cleaner/clean/temp"_s, {}, {}};
+            gone.pluginItem = {{u"id"_s, u"temp"_s}, {u"title"_s, u"清理临时文件"_s}};
+            if (!favorites.add(kept) || !favorites.add(gone)) {
+                qWarning("preview: the plugin favorites were not added");
+                return finish(window, false);
+            }
+            settle(window, 3);
+            const auto rowOf = [&](const QString& path) {
+                for (const QVariant& row : editor->favorites()->items()) {
+                    if (row.toMap().value(u"path"_s).toString() == path)
+                        return row.toMap();
+                }
+                return QVariantMap();
+            };
+            const QVariantMap shown = rowOf(kept.path);
+            const QVariantMap away = rowOf(gone.path);
+            say(u"plugin favorites: \"%1\" %2 missing %3; \"%4\" %5 missing %6"_s
+                    .arg(shown.value(u"name"_s).toString(), shown.value(u"shownPath"_s).toString())
+                    .arg(shown.value(u"missing"_s).toBool())
+                    .arg(away.value(u"name"_s).toString(), away.value(u"shownPath"_s).toString())
+                    .arg(away.value(u"missing"_s).toBool()));
+            if (shown.value(u"kind"_s).toString() != u"plugin"_s || shown.value(u"name"_s).toString() != u"截图翻译"_s
+                || shown.value(u"shownPath"_s).toString() != FavoritesSettings::tr("插件功能 · %1").arg(u"截图"_s)
+                || shown.value(u"missing"_s).toBool() || !away.value(u"missing"_s).toBool()
+                || away.value(u"shownPath"_s).toString() != FavoritesSettings::tr("插件功能"))
+                qWarning("preview: the plugin favorites' rows are not as kept");
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorites.png"_s)) && saved;
+            section->setProperty("editing", static_cast<int>(favorites.indexOf(kept.path))); // 编辑: its name and keyword
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorite-form.png"_s)) && saved;
+            section->setProperty("editing", -1);
+            favorites.remove(kept.path);
+            favorites.remove(gone.path);
+
+            // The poster (docs/images/plugin-favorites.jpg): the list as someone
+            // keeps the official plugins' functions, with their own titles and
+            // icons; none of the fixture's (this PC's temporary and build
+            // folders). The fixture's favorites are put back after.
+            const FavoriteList fixture = favorites.items();
+            for (const Favorite& f : fixture)
+                favorites.remove(f.path);
+            editor->favorites()->setPluginNames([](const QString& id) {
+                return id == u"winshun.capture"_s ? u"截图与录屏"_s
+                    : id == u"winshun.break"_s    ? u"休息提醒"_s
+                    : id == u"winshun.topmost"_s  ? u"窗口置顶"_s
+                    : id == u"winshun.explorer-tabs"_s ? u"资源管理器标签页"_s
+                                                       : QString();
+            });
+            struct Kept {
+                const char16_t* path;
+                const char16_t* id;
+                const char16_t* title;
+                const char16_t* icon;
+                const char16_t* keyword;
+            };
+            QStringList posterPaths;
+            for (const Kept& k : {Kept {u"winshun-plugin:winshun.capture/capture/translate", u"translate", u"截图翻译", u"glyph:U+E8C1", u"fy"},
+                     Kept {u"winshun-plugin:winshun.capture/capture/ocr", u"ocr", u"识别屏幕文字", u"glyph:U+E8D2", u"wz"},
+                     Kept {u"winshun-plugin:winshun.capture/capture/last", u"last", u"贴图", u"glyph:U+E718", u"tt"},
+                     Kept {u"winshun-plugin:winshun.break/break/short", u"short", u"现在小休", u"glyph:U+E7B3", u"xx"},
+                     Kept {u"winshun-plugin:winshun.topmost/topmost/none", u"none", u"全部取消置顶", u"ph:push-pin-slash", u""},
+                     Kept {u"winshun-plugin:winshun.explorer-tabs/tabs/restore", u"restore", u"打开上次的标签页", u"glyph:U+E81C", u""}}) {
+                Favorite f {Favorite::Kind::Plugin, QString::fromUtf16(k.path), {}, QString::fromUtf16(k.keyword)};
+                f.pluginItem = {{u"id"_s, QString::fromUtf16(k.id)}, {u"title"_s, QString::fromUtf16(k.title)},
+                    {u"icon"_s, QString::fromUtf16(k.icon)}};
+                f.pluginAction = u"run"_s;
+                if (!favorites.add(f))
+                    qWarning("preview: a poster favorite was not added");
+                posterPaths.append(f.path);
+            }
+            settle(window, 3);
+            flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble()
+                - flick->property("height").toDouble()));
+            settle(window, 3);
+            saved = saveGrab(window, out.filePath(u"plugin-favorites-poster.png"_s)) && saved;
+            for (const QString& path : posterPaths)
+                favorites.remove(path);
+            for (const Favorite& f : fixture)
+                favorites.add(f);
+            editor->favorites()->setPluginNames({});
+            return finish(window, saved);
+        }
         if (args.contains(u"--command-form"_s)) {
             if (QObject* section = partOf(window, favoritesPage, "favoritesSection")) {
                 section->setProperty("editing", -1);
@@ -2606,35 +5598,53 @@ int runSettings(const QStringList& args)
     };
     const QString quickPasteProbe = args.contains(u"--english"_s)
         ? QCoreApplication::translate("SettingsWindow", "不打开面板直接粘贴") : u"无需面板"_s;
+    const int scopePage = window->property("scopePage").toInt();
+    const int resultsPage = window->property("resultsPage").toInt();
+    const int integrationPage = window->property("integrationPage").toInt();
+    const int syntaxPage = window->property("keysPage").toInt();
+    const int syntaxTab = window->property("keysSyntaxTab").toInt();
     const Probe probes[] = {
         {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
+        // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
+        {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
+        {QCoreApplication::translate("SearchSyntax", "按正则表达式匹配名字"), syntaxPage, syntaxTab},
         {QCoreApplication::translate("SettingsWindow", "插件"), pluginsPage, 0},
         {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
         {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
         {PluginSettings::tr("API 密钥"), pluginsPage, 0}, // a plugin's own setting
         {QCoreApplication::translate("PasteFileCard", "粘贴为文件"), pluginsPage, 0}, // a built-in card
         // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
-        {QCoreApplication::translate("SettingsWindow", "在资源管理器或桌面弹出文件夹快捷菜单"), 0, 2},
-        {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), 0, 2},
-        {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), 0, 2},
-        {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), 0, 2},
+        {QCoreApplication::translate("SettingsWindow", "在资源管理器或桌面弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
+        {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "收藏夹里显示的类型"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "收藏夹显示方式"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
+        {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), integrationPage, 3}, // 对话框
+        {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
+        // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
+        {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
         {u"AI"_s, aiPage, 0},
         {u"命令行"_s, aiPage, 0},
         {u"ws"_s, aiPage, 0},
         {u"command line"_s, aiPage, 0},
-        {u"终端"_s, aiPage, 0},
+        // A setting titled with the word comes first: 在终端中打开 (GitHub #386), above the AI page's keyword.
+        {u"终端"_s, resultsPage, 2},
         // "Favorites" also matches the opening-menu option; use this page's exact setting title.
         {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键，弹出收藏圆盘"), favoritesPage, 0},
-        {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), 2, 3},
-        {QCoreApplication::translate("SettingsWindow", "排序"), 3, 0},
-        {QCoreApplication::translate("SettingsWindow", "显示修改日期"), 3, 1},
-        {QCoreApplication::translate("SettingsWindow", "显示文件大小"), 3, 1},
-        {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), 3, 1},
-        {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), 3, 2},
+        {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), scopePage, 3},
+        // Under 建立内容索引, which brings it up while the index is off.
+        {QCoreApplication::translate("SettingsWindow", "只在电脑空闲时建立索引"), scopePage, 4},
+        {QCoreApplication::translate("SettingsWindow", "排序"), resultsPage, 0},
+        {QCoreApplication::translate("SettingsWindow", "显示修改日期"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
+        {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
         // "File types" also matches preferred types in English; its visible prefix is unambiguous.
-        {args.contains(u"--english"_s) ? u":folder"_s : u"文件类型"_s, 3, 3},
+        {args.contains(u"--english"_s) ? u":folder"_s : u"文件类型"_s, resultsPage, 3},
     };
-    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(0)));
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"general"_s)), Q_ARG(QVariant, QVariant(0)));
     window->setHeight(baseHeight);
     settle(window, 2);
     for (const Probe& probe : probes) {
@@ -2667,13 +5677,125 @@ int runSettings(const QStringList& args)
         input->setProperty("text", QString());
         settle(window, 2);
     }
+
+    // Cross-page SettingsLinkRow jumps and 快捷键 › 按键一览: every jump lands on
+    // the expected page and tab, scrolls its target into view, and restores cleanly.
+    if (!onePage) {
+        const int generalPage = window->property("generalPage").toInt();
+        const int keysPage = window->property("keysPage").toInt();
+        const int appearancePage = window->property("appearancePage").toInt();
+        const int clipboardPage = window->property("clipboardPage").toInt();
+        struct LinkCheck {
+            int fromPage;
+            int fromTab;
+            const char* objectName;
+            const char* method;
+            int expectedPage;
+            int expectedTab;
+        };
+        const LinkCheck links[] = {
+            {favoritesPage, 0, "favoritesFolderMenuLink", "trigger", integrationPage, 2},
+            {favoritesPage, 0, "favoritesLauncherLink", "trigger", resultsPage, 1},
+            {integrationPage, 2, "folderMenuManageFavoritesButton", "clicked", favoritesPage, 0},
+            {keysPage, 0, "keysClipboardLink", "trigger", clipboardPage, 1},
+            {keysPage, 0, "keysFolderMenuLink", "trigger", integrationPage, 2},
+            {keysPage, 0, "keysWinSLink", "trigger", integrationPage, 0},
+            {appearancePage, 0, "appearanceClipboardSizeLink", "trigger", clipboardPage, 0},
+            {scopePage, 2, "scopeIndexFolderLink", "trigger", generalPage, 0},
+            {clipboardPage, 1, "clipboardLetterJumpLink", "trigger", resultsPage, 2},
+        };
+        for (const LinkCheck& link : links) {
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(link.fromPage)), Q_ARG(QVariant, QVariant(link.fromTab)));
+            settle(window, 2);
+            QQuickItem* control = visualNamed(window->contentItem(), QString::fromLatin1(link.objectName));
+            if (!control) {
+                qWarning("preview: link '%s' missing on page %d tab %d", link.objectName, link.fromPage, link.fromTab);
+                continue;
+            }
+            if (!QMetaObject::invokeMethod(control, link.method))
+                qWarning("preview: link '%s' could not invoke %s", link.objectName, link.method);
+            settle(window, 3);
+            const int landedPage = window->property("currentPage").toInt();
+            const int landedTab = window->property("currentTab").toInt();
+            if (landedPage != link.expectedPage || landedTab != link.expectedTab)
+                qWarning("preview: link '%s' went to page %d tab %d, expected %d/%d",
+                    link.objectName, landedPage, landedTab, link.expectedPage, link.expectedTab);
+        }
+        // Smart contextual target from 收藏夹 when folder menu is turned off: lands on the main switch.
+        const bool menuWasOn = editor->folderMenu();
+        editor->setFolderMenu(false);
+        QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(favoritesPage)), Q_ARG(QVariant, QVariant(0)));
+        settle(window, 2);
+        if (QQuickItem* link = visualNamed(window->contentItem(), u"favoritesFolderMenuLink"_s)) {
+            if (link->property("targetPart").toString() != u"folderMenuRow"_s)
+                qWarning("preview: favoritesFolderMenuLink targetPart when off was '%s'",
+                    qUtf8Printable(link->property("targetPart").toString()));
+        }
+        editor->setFolderMenu(menuWasOn);
+        // 按键一览 reflects Win+V, Win+S, and folderMenuHotkey.
+        const bool winVBefore = editor->clipboardWinV();
+        const bool winSBefore = editor->taskbarWinS();
+        const QString fmKeyBefore = editor->folderMenuHotkey();
+        editor->setClipboardWinV(true);
+        editor->setTaskbarWinS(true);
+        editor->setFolderMenuHotkey(u"Ctrl+Alt+D"_s);
+        settle(window, 2);
+        const QVariantList sections = window->property("shortcutSections").toList();
+        bool sawWinS = false, sawWinV = false, sawFolderMenu = false;
+        for (const QVariant& secVar : sections) {
+            for (const QVariant& rowVar : secVar.toMap().value(u"rows"_s).toList()) {
+                const QString keys = rowVar.toMap().value(u"keys"_s).toString();
+                if (keys.contains(u"Win+S"_s)) sawWinS = true;
+                if (keys.contains(u"Win+V"_s)) sawWinV = true;
+                if (keys == u"Ctrl+Alt+D"_s) sawFolderMenu = true;
+            }
+        }
+        if (!sawWinS || !sawWinV || !sawFolderMenu)
+            qWarning("preview: shortcutSections missing global keys (Win+S=%d Win+V=%d folderMenu=%d)",
+                int(sawWinS), int(sawWinV), int(sawFolderMenu));
+        editor->setClipboardWinV(winVBefore);
+        editor->setTaskbarWinS(winSBefore);
+        editor->setFolderMenuHotkey(fmKeyBefore);
+        // 序号提示 stays accessible whenever either number keys or 字母直达 is enabled.
+        {
+            const QString numKeysBefore = editor->numberKeys();
+            const QString clipNumKeysBefore = editor->clipboardNumberKeys();
+            const bool jumpBefore = editor->letterJump();
+            editor->setNumberKeys(u"off"_s);
+            editor->setClipboardNumberKeys(u"off"_s);
+            editor->setLetterJump(true);
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(resultsPage)), Q_ARG(QVariant, QVariant(2)));
+            settle(window, 2);
+            QQuickItem* resultHintsRow = visualNamed(window->contentItem(), u"resultNumberHintsRow"_s);
+            if (!resultHintsRow || !resultHintsRow->property("shown").toBool())
+                qWarning("preview: resultNumberHintsRow hidden when numberKeys=off and letterJump=true");
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(clipboardPage)), Q_ARG(QVariant, QVariant(1)));
+            settle(window, 2);
+            QQuickItem* clipHintsRow = visualNamed(window->contentItem(), u"clipNumberHintsRow"_s);
+            if (!clipHintsRow || !clipHintsRow->property("shown").toBool())
+                qWarning("preview: clipNumberHintsRow hidden when clipboardNumberKeys=off and letterJump=true");
+            editor->setLetterJump(false);
+            settle(window, 2);
+            if (clipHintsRow && clipHintsRow->property("shown").toBool())
+                qWarning("preview: clipNumberHintsRow still shown when both clipboardNumberKeys=off and letterJump=false");
+            QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(resultsPage)), Q_ARG(QVariant, QVariant(2)));
+            settle(window, 2);
+            if (resultHintsRow && resultHintsRow->property("shown").toBool())
+                qWarning("preview: resultNumberHintsRow still shown when both numberKeys=off and letterJump=false");
+            editor->setNumberKeys(numKeysBefore);
+            editor->setClipboardNumberKeys(clipNumKeysBefore);
+            editor->setLetterJump(jumpBefore);
+            settle(window, 2);
+        }
+        say(u"cross-page settings links & global shortcuts list checked"_s);
+    }
     return finish(window, saved);
 }
 
 // GitHub #186: the preview window by the real launcher on the real screen
 // (GetWindowRect, physical): beside it while there is room (a launcher in
 // the middle of the screen), and with no room, never over the names.
-void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview& preview)
+void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview& preview, const QDir* output = nullptr)
 {
     const auto check = [](bool okay, const QString& name) {
         if (!okay) qWarning("preview placement regression: %s", qUtf8Printable(name));
@@ -2730,11 +5852,78 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
         preview.close();
         pump(50);
     }
+    // Enlarged (the key in its header, a double click on the header): the
+    // work area's whole height, the launcher's names still never under it,
+    // the same size for the next file; and back as it was.
+    {
+        const QSize size(760, 480);
+        window->setGeometry(area.left() + (area.width() - size.width()) / 2, area.top() + area.height() * 2 / 5, size.width(), size.height());
+        settle(window);
+        const auto showAndWait = [&](const FilePreview::Item& file) {
+            preview.show(file);
+            QElapsedTimer loaded;
+            loaded.start();
+            while ((preview.kind() == FilePreview::Loading || !preview.isShowing(file.path) || !preview.window()
+                       || !preview.window()->isVisible())
+                && loaded.elapsed() < 3000)
+                pump(10);
+            pump(100);
+        };
+        showAndWait(item);
+        QQuickWindow* shown = preview.window();
+        QQuickItem* key = shown ? visualNamed(shown->contentItem(), u"previewEnlarge"_s) : nullptr;
+        check(key && key->isVisible() && !preview.enlarged(), u"enlarged: the key is in the header, off at first"_s);
+        if (key) {
+            const auto hwnd = reinterpret_cast<HWND>(shown->winId());
+            const qreal dpr = shown->devicePixelRatio();
+            const auto screenPoint = [&](QPointF scene) {
+                RECT bounds {};
+                ::GetWindowRect(hwnd, &bounds);
+                return MAKELPARAM(bounds.left + qRound(scene.x() * dpr), bounds.top + qRound(scene.y() * dpr));
+            };
+            const QRect usual = physical(shown);
+            const QPointF onKey = key->mapToScene({key->width() / 2, key->height() / 2});
+            check(::SendMessageW(hwnd, WM_NCHITTEST, 0, screenPoint(onKey)) == HTCLIENT, u"enlarged: the key is the window's own, not a drag of it"_s);
+            systemMouse(shown, QEvent::MouseButtonPress, onKey);
+            systemMouse(shown, QEvent::MouseButtonRelease, onKey);
+            pump(150);
+            const QRect large = physical(shown), launcherRect = physical(window);
+            MONITORINFO monitor {.cbSize = sizeof(MONITORINFO)};
+            ::GetMonitorInfoW(::MonitorFromWindow(reinterpret_cast<HWND>(window->winId()), MONITOR_DEFAULTTONEAREST), &monitor);
+            const QRect work(QPoint(monitor.rcWork.left, monitor.rcWork.top), QPoint(monitor.rcWork.right - 1, monitor.rcWork.bottom - 1));
+            const int gap = qCeil(8 * dpr) + 2;
+            say(u"preview placement (enlarged): launcher %1,%2 %3x%4, preview %5,%6 %7x%8, before %9x%10 (physical)"_s
+                    .arg(launcherRect.x()).arg(launcherRect.y()).arg(launcherRect.width()).arg(launcherRect.height())
+                    .arg(large.x()).arg(large.y()).arg(large.width()).arg(large.height()).arg(usual.width()).arg(usual.height()));
+            check(preview.enlarged() && large.width() > usual.width() && large.height() > usual.height(),
+                u"enlarged: a click on the key did not enlarge the window"_s);
+            check(work.contains(large) && large.top() - work.top() <= gap && work.bottom() - large.bottom() <= gap
+                    && work.right() - large.right() <= gap,
+                u"enlarged: not the work area's height to its right edge"_s);
+            check(large.left() >= launcherRect.left() + launcherRect.width() * 40 / 100 - 1, u"enlarged: the preview covered the names"_s);
+            const QString next = launcher.results()->pathAt(1);
+            showAndWait({next, QFileInfo(next).fileName()});
+            check(physical(shown) == large, u"enlarged: the next file changed the window's size"_s);
+            if (output)
+                check(saveGrab(shown, output->filePath(u"preview-enlarged.png"_s)), u"enlarged: screenshot"_s);
+            QQuickItem* header = key->parentItem() ? key->parentItem()->parentItem() : nullptr;
+            const QPointF onHeader = header ? header->mapToScene({header->width() / 3, header->height() / 2}) : QPointF();
+            check(header && ::SendMessageW(hwnd, WM_NCHITTEST, 0, screenPoint(onHeader)) == HTCAPTION, u"enlarged: the header still drags the window"_s);
+            ::SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, screenPoint(onHeader));
+            pump(150);
+            showAndWait(item);
+            check(!preview.enlarged() && physical(shown).size() == usual.size(),
+                u"enlarged: a double click on the header did not put it back"_s);
+        }
+        preview.setEnlarged(false);
+        preview.close();
+        pump(50);
+    }
     window->setGeometry(before);
     settle(window);
 }
 
-void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& preview, const QDir& output)
+void checkSearchMenuKeys(Launcher& launcher, SystemCatalog& places, QQuickWindow* window, FilePreview& preview, const QDir& output)
 {
     QJsonArray checks;
     bool passed = true;
@@ -2856,8 +6045,16 @@ void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& 
         key(Qt::Key_O, Qt::ControlModifier);
         QInputMethodEvent resumedComposition(u"shi"_s, {});
         QCoreApplication::sendEvent(field, &resumedComposition);
-        check(!menuOpen() && launcher.query() == query, mode + u"starting IME composition closes the menu"_s);
+        // The letters being composed are searched where they will go (GitHub #157); the field keeps its own text.
+        check(!menuOpen() && field->property("text").toString() == query
+                && launcher.query() == query.left(1) + u"shi"_s + query.mid(1),
+            mode + u"starting IME composition closes the menu, its letters in the search"_s);
         QCoreApplication::sendEvent(field, &ended);
+        check(launcher.query() == query, mode + u"a composition given up leaves the query as typed"_s);
+        QElapsedTimer rowsBack; // the rows of the query as typed, for the checks below
+        rowsBack.start();
+        while (launcher.searching() && rowsBack.elapsed() < 2000)
+            pump(10);
         for (const auto modifier : {Qt::ControlModifier | Qt::ShiftModifier, Qt::ControlModifier | Qt::AltModifier,
                  Qt::ControlModifier | Qt::MetaModifier}) {
             key(Qt::Key_O, modifier);
@@ -2874,7 +6071,9 @@ void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& 
             for (int i = 1; i <= previewAction; ++i)
                 if (selectable(i)) key(Qt::Key_Down);
             key(Qt::Key_Return);
-            check(!menuOpen() && preview.isOpen(), mode + u"Enter executes the highlighted production action"_s);
+            const bool opened = panel ? launcher.panelPreviewOpen() && !preview.isOpen() : preview.isOpen();
+            check(!menuOpen() && opened, mode + u"Enter executes the highlighted production action"_s);
+            launcher.closePanelPreview();
             preview.close();
         }
         key(Qt::Key_Right);
@@ -2919,6 +6118,7 @@ void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& 
     const auto previousScope = launcher.scope();
     launcher.setScope(Launcher::All);
     launcher.setSearchKinds(false, false);
+    places.setOwnPlaces({settingsPlace(u"Win顺 设置"_s, {})}); // as App gives them (GitHub #389)
     launcher.setQuery(u"设置"_s);
     QElapsedTimer settingsWait;
     settingsWait.start();
@@ -2938,7 +6138,31 @@ void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& 
     key(Qt::Key_Comma, Qt::ControlModifier);
     key(Qt::Key_Comma, Qt::ControlModifier, {}, true);
     check(settingsOpened == 2, u"Ctrl+, opens settings once, ignoring auto-repeat"_s);
-    check(launcher.menuItems(0).size() == 1, u"settings expose only their applicable Open action"_s);
+    // The second key for Enter (GitHub #293): through Main.qml, what Enter
+    // does on the row; never Space; nothing with none set.
+    key(Qt::Key_Q, Qt::AltModifier);
+    check(settingsOpened == 2, u"Alt+Q does nothing with no open key set"_s);
+    launcher.setOpenHotkey(u"Space"_s);
+    check(launcher.openHotkey().isEmpty(), u"Space is refused as the open key"_s);
+    launcher.setOpenHotkey(u"Alt+Q"_s);
+    key(Qt::Key_Q, Qt::AltModifier | Qt::ShiftModifier);
+    check(settingsOpened == 2, u"the open key needs its exact modifiers"_s);
+    key(Qt::Key_Q, Qt::AltModifier);
+    key(Qt::Key_Q, Qt::AltModifier, {}, true);
+    check(settingsOpened == 3, u"the open key opens the row as Enter does, once a press"_s);
+    key(Qt::Key_Return);
+    check(settingsOpened == 4, u"Enter still opens with an open key set"_s);
+    launcher.setOpenHotkey({});
+    key(Qt::Key_Q, Qt::AltModifier);
+    check(settingsOpened == 4, u"clearing the open key disables it"_s);
+    // Its menu (GitHub #389, #390): open them, copy their link, keep them among the favorites; nothing of a file's.
+    const QVariantList settingsMenu = launcher.menuItems(0);
+    const auto said = [&](const QString& text) {
+        return std::ranges::any_of(settingsMenu, [&](const QVariant& item) { return item.toMap().value(u"text"_s).toString() == text; });
+    };
+    check(!settingsMenu.isEmpty() && settingsMenu.first().toMap().value(u"text"_s).toString() == u"打开设置"_s && said(u"复制链接"_s)
+            && !said(u"打开所在位置"_s) && !said(u"复制打开命令"_s),
+        u"settings' menu opens them and copies their link, nothing of a file's"_s);
     settle(window, 3);
     check(saveGrab(window, output.filePath(u"search-settings-entry.png"_s)), u"render the settings entry"_s);
     QObject::disconnect(settingsConnection);
@@ -2956,6 +6180,250 @@ void checkSearchMenuKeys(Launcher& launcher, QQuickWindow* window, FilePreview& 
         throw std::runtime_error("Production search navigation regression failed; see search-navigation.json");
 }
 
+// GitHub #361 through the production Main.qml, with local Qt key events, in
+// the box and in the panel: Tab on a folder the list put under the keyboard
+// switches the scope (#81); on one the arrows chose it steps in, and on into
+// the folders there; Ctrl+Backspace comes back the same way, the folder
+// chosen again; then to the words and the scope searched. A part of a name
+// typed completes; a path typed goes up a level; with the caret elsewhere
+// Ctrl+Backspace edits; regex mode never steps in; → still opens the folder's
+// menu. Folders of its own on disk, indexed, and one that is not.
+QQuickItem* shownNamed(QQuickItem* root, const QString& name); // below: the box's footer, not the hidden panel's
+
+void checkFolderSteps(Launcher& launcher, IndexService& index, QQuickWindow* window, const QDir& output)
+{
+    QJsonArray checks;
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& name) {
+        checks.append(QJsonObject {{u"name"_s, name}, {u"passed"_s, okay}});
+        passed = okay && passed;
+        if (!okay) qWarning("folder steps regression: %s", qUtf8Printable(name));
+    };
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString& text = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    const auto rows = [&] { // the rows of what the box holds now
+        QElapsedTimer timeout;
+        timeout.start();
+        while (launcher.searching() && timeout.elapsed() < 3000)
+            pump(10);
+        pump(30);
+    };
+    const auto type = [&](const QString& text) {
+        launcher.setQuery(text);
+        rows();
+    };
+    QTemporaryDir temporary;
+    const QString base = QDir::toNativeSeparators(temporary.path());
+    QDir(temporary.path()).mkpath(u"合同资料/2026"_s);
+    QDir(temporary.path()).mkpath(u"未索引"_s);
+    for (const QString& name : {u"合同资料/说明.txt"_s, u"合同资料/2026/清单.txt"_s, u"未索引/备注.txt"_s}) {
+        QFile file(temporary.filePath(name));
+        check(file.open(QIODevice::WriteOnly) && file.write("x") == 1, u"create "_s + name);
+    }
+    const QString contracts = base + u"\\合同资料"_s;
+    const QString year = contracts + u"\\2026"_s;
+    const QString unindexed = base + u"\\未索引"_s;
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(base.toStdString());
+        const auto folder = files->add(root, "合同资料", EntryFlag::Directory);
+        files->add(folder, "说明.txt", 0);
+        files->add(files->add(folder, "2026", EntryFlag::Directory), "清单.txt", 0);
+    }
+    const QString folderHint = QCoreApplication::translate("ws::Launcher", "进入文件夹");
+    const QString backHint = QCoreApplication::translate("ws::Launcher", "返回上一级");
+    const auto tabHint = [&] { return launcher.keyHints().value(u"tab"_s).toString(); };
+    const auto rowOf = [&](const QString& path) { return launcher.results()->indexOf(path); };
+    const auto previousScope = launcher.scope();
+    const int previousType = launcher.fileType();
+    const QString previousQuery = launcher.query();
+    const QSize previousSize = window->size();
+    for (const bool panel : {false, true}) {
+        launcher.setPanel(panel);
+        window->resize(panel ? QSize(1200, 680) : QSize(760, 600));
+        settle(window, 2);
+        const QString mode = panel ? u"panel: "_s : u"box: "_s;
+        auto* field = visualNamed(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
+        QObject* view = window->property("view").value<QObject*>();
+        check(field && view, mode + u"production search field and list"_s);
+        if (!field || !view)
+            continue;
+        field->forceActiveFocus();
+        const auto current = [&] { return view->property("currentIndex").toInt(); };
+        const auto caretAtEnd = [&] {
+            return field->property("text").toString() == launcher.query()
+                && field->property("cursorPosition").toInt() == launcher.query().size();
+        };
+        // The keyboard onto `row` as the user puts it there: an arrow from the
+        // row next to it (↑ on the first row, which keeps it there).
+        const auto arrive = [&](int row) {
+            const int count = view->property("count").toInt();
+            if (row < 0 || row >= count)
+                return false;
+            view->setProperty("currentIndex", row > 0 ? row - 1 : std::min(1, count - 1));
+            key(row > 0 ? Qt::Key_Down : Qt::Key_Up);
+            return current() == row;
+        };
+        launcher.setScope(Launcher::All);
+        type(u"合同资料"_s);
+        int row = rowOf(contracts);
+        check(row >= 0, mode + u"the folder is found by its name"_s);
+        view->setProperty("currentIndex", row); // where the list put the keyboard, nobody chose it
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.scope() != Launcher::All && launcher.query() == u"合同资料", mode + u"Tab on a folder nobody chose switches the scope"_s);
+        key(Qt::Key_Backtab, Qt::ShiftModifier);
+        rows();
+        check(launcher.scope() == Launcher::All, mode + u"Shift+Tab comes back to 全部"_s);
+        row = rowOf(contracts);
+        check(arrive(row) && tabHint() == folderHint, mode + u"chosen with the arrows, the footer says Tab goes into it"_s);
+        key(Qt::Key_Tab);
+        check(launcher.query() == contracts + u'\\' && launcher.scope() == Launcher::All && caretAtEnd(),
+            mode + u"Tab puts the folder chosen in the box, the caret after it"_s);
+        rows();
+        check(current() == 0 && launcher.results()->pathAt(0) == contracts && rowOf(year) > 0
+                && rowOf(year) < rowOf(contracts + u"\\说明.txt"_s),
+            mode + u"its listing: the folder itself on top, folders first"_s);
+        check(tabHint() == backHint && launcher.keyHints().value(u"tabKeys"_s).toString() == u"Ctrl+Backspace",
+            mode + u"in the folder, the footer gives the way back"_s);
+        check(arrive(rowOf(year)), mode + u"down onto the folder in it"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.query() == year + u'\\' && rowOf(year + u"\\清单.txt"_s) > 0, mode + u"Tab goes on down"_s);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == contracts + u'\\' && caretAtEnd() && current() == rowOf(year) && tabHint() == folderHint,
+            mode + u"Ctrl+Backspace comes back, on the folder it left, chosen"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.query() == year + u'\\', mode + u"Tab goes into it again"_s);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == u"合同资料" && launcher.scope() == Launcher::All && caretAtEnd() && current() == rowOf(contracts)
+                && tabHint() == folderHint,
+            mode + u"Ctrl+Backspace twice: back at the words, on the folder"_s);
+        check(field->hasActiveFocus() && !window->property("menuOpen").toBool(), mode + u"the keyboard stays in the box"_s);
+        if (panel)
+            continue;
+        // In 文件夹: back to it.
+        launcher.setScope(Launcher::Folders);
+        type(u"合同资料"_s);
+        check(arrive(rowOf(contracts)), mode + u"文件夹: on the folder"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.scope() == Launcher::All && launcher.query() == contracts + u'\\', mode + u"文件夹: Tab goes in, in 全部"_s);
+        settle(window, 2);
+        const QQuickItem* footerHint = shownNamed(window->contentItem(), u"footerTabHint"_s);
+        check(footerHint && footerHint->property("label").toString() == backHint
+                && footerHint->property("keys").toString() == u"Ctrl+Backspace",
+            mode + u"the footer shows Ctrl+Backspace 返回上一级"_s);
+        saveGrab(window, output.filePath(u"folder-steps-box.png"_s));
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.scope() == Launcher::Folders && launcher.query() == u"合同资料", mode + u"文件夹: Ctrl+Backspace comes back to it"_s);
+        launcher.setScope(Launcher::All);
+        // A part of a name typed: the folder it completes takes Tab at once.
+        type(base + u"\\合同"_s);
+        check(current() == 0 && launcher.results()->pathAt(0) == contracts && tabHint() == folderHint,
+            mode + u"a part of a name typed: the folder it completes is offered"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.query() == contracts + u'\\', mode + u"Tab completes the path"_s);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == base + u"\\合同"_s, mode + u"Ctrl+Backspace brings back the path as typed"_s);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == base + u'\\' && current() == 0, mode + u"then takes the name typed away"_s);
+        // Tab a moment after typing, before the rows for it came: on those
+        // rows, never on a folder of the last query's (未索引, for "…\未").
+        type(base + u"\\未"_s);
+        launcher.setQuery(base + u"\\合同"_s);
+        const bool coming = launcher.searching();
+        key(Qt::Key_Tab);
+        rows();
+        pump(50); // the Tab that waited goes after the rows are in
+        rows();
+        check(launcher.query() == contracts + u'\\' && launcher.scope() == Launcher::All,
+            mode + u"Tab right after typing completes from the rows for it (they were %1 yet)"_s
+                .arg(coming ? u"not there"_s : u"there"_s));
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == base + u'\\', mode + u"and back out to the folder typed"_s);
+        // A folder not indexed, listed from the disk.
+        check(arrive(rowOf(unindexed)), mode + u"onto a folder not indexed"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.query() == unindexed + u'\\' && rowOf(unindexed + u"\\备注.txt"_s) > 0,
+            mode + u"Tab lists a folder not indexed"_s);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == base + u'\\' && current() == rowOf(unindexed), mode + u"and comes back out of it"_s);
+        // A path typed, not stepped into: a level up, the folder left chosen there.
+        type(year + u'\\');
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() == contracts + u'\\' && current() == rowOf(year) && tabHint() == folderHint,
+            mode + u"Ctrl+Backspace on a path typed goes up, on the folder it left"_s);
+        // The caret elsewhere, or words selected: Ctrl+Backspace edits as ever.
+        type(year + u'\\');
+        field->setProperty("cursorPosition", 3);
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() != contracts + u'\\' && launcher.query().size() < year.size() + 1,
+            mode + u"with the caret inside the path, Ctrl+Backspace deletes a word"_s);
+        type(year + u'\\');
+        QMetaObject::invokeMethod(field, "selectAll");
+        key(Qt::Key_Backspace, Qt::ControlModifier);
+        rows();
+        check(launcher.query() != contracts + u'\\', mode + u"with the words selected, Ctrl+Backspace deletes them"_s);
+        // → on a folder: its menu, with 进入此文件夹搜索, as before.
+        type(u"合同资料"_s);
+        check(arrive(rowOf(contracts)), mode + u"onto the folder for its menu"_s);
+        field->setProperty("cursorPosition", launcher.query().size());
+        key(Qt::Key_Right);
+        auto* menu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>());
+        bool browses = false;
+        for (const QVariant& entry : menu ? menu->property("entries").toList() : QVariantList())
+            browses = browses || entry.toMap().value(u"action"_s, -1).toInt() == Launcher::BrowseFolder;
+        check(window->property("menuOpen").toBool() && browses, mode + u"→ opens the folder's menu, with its browse action"_s);
+        key(Qt::Key_Escape);
+        check(!window->property("menuOpen").toBool() && launcher.query() == u"合同资料", mode + u"Esc closes it, the words kept"_s);
+        // Regex mode: the words are patterns, Tab is the scopes'.
+        key(Qt::Key_R, Qt::ControlModifier);
+        rows();
+        check(launcher.regexMode() && arrive(rowOf(contracts)), mode + u"regex mode: on the folder"_s);
+        key(Qt::Key_Tab);
+        rows();
+        check(launcher.query() == u"合同资料" && launcher.scope() != Launcher::All, mode + u"regex mode: Tab switches the scope"_s);
+        key(Qt::Key_R, Qt::ControlModifier);
+        launcher.setScope(Launcher::All);
+        rows();
+        check(!launcher.regexMode(), mode + u"regex mode off again"_s);
+    }
+    if (previousType >= 0)
+        launcher.chooseFileType(previousType);
+    else
+        launcher.setScope(previousScope);
+    window->resize(previousSize);
+    type(previousQuery);
+    QFile report(output.filePath(u"folder-steps.json"_s));
+    check(report.open(QIODevice::WriteOnly), u"write the regression report"_s);
+    if (report.isOpen()) report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
+    report.close(); // written before a throw ends the process
+    say(u"folder steps (#361): %1 checks, production Main.qml/Launcher, local Qt key events, %2"_s
+        .arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
+    if (!passed)
+        throw std::runtime_error("Folder step regression failed; see folder-steps.json");
+}
+
 void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& output)
 {
     QTemporaryDir temporary;
@@ -2965,7 +6433,8 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
     places.setPlaces(std::make_shared<const PlaceList>());
     SearchEngine search(&index, &apps, &places);
     History history(temporary.filePath(u"history.tsv"_s));
-    DialogBar bar(&search, &history, nullptr, {});
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    DialogBar bar(&search, &history, &favorites, {});
     QQmlComponent component(engine, u"WinShun"_s, u"DialogBarWindow"_s);
     std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
     auto* window = qobject_cast<QQuickWindow*>(object.get());
@@ -3014,7 +6483,7 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
         // #245: two lines belong together; the gap to the next result must
         // remain larger than the space between a name and its folder.
         const QString previousSize = SystemTheme::uiSize();
-        for (const QString& size : {u"compact"_s, u"standard"_s, u"roomy"_s}) {
+        for (const QString& size : {u"dense"_s, u"compact"_s, u"standard"_s, u"roomy"_s}) {
             SystemTheme::setUiSize(size);
             DialogBar::setUiSize(size);
             list->setHeight(5 * bar.rowHeight());
@@ -3053,6 +6522,134 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
             check(list->property("currentIndex").toInt() == expected && bar.query() == query && field->hasActiveFocus(),
                 u"dialog Ctrl+%1 matches the existing navigation key"_s.arg(int(alias)));
         }
+        // 字母直达 as in the launcher and the clipboard (GitHub #357): the
+        // numbers keep their column on the rows' left, the letters take it,
+        // Shift+letter only selects, Esc only puts the numbers back.
+        auto* hints = visualNamed(window->contentItem(), u"dialogNumberHints"_s);
+        bar.setLetterJump(true, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+        settle(window);
+        const auto letterOf = [&](int row) {
+            QVariant letter;
+            QMetaObject::invokeMethod(window, "letterOf", Q_RETURN_ARG(QVariant, letter), Q_ARG(QVariant, row));
+            return letter.toString();
+        };
+        auto* number = visualNamed(list, u"dialogResultNumber"_s);
+        check(hints && number && number->isVisible() && number->x() < 30, u"dialog rows keep their number on the left"_s);
+        // Position indicator, scroll-bar wake-up and shortcut HoverTip:
+        // left 1–9 stay viewport-relative shortcuts while the bar shows where
+        // the viewport sits in the list and the scroll bar wakes on scroll.
+        auto* posLabel = visualNamed(window->contentItem(), u"dialogPositionLabel"_s);
+        auto* scrollBar = visualNamed(window->contentItem(), u"dialogListScrollBar"_s);
+        check(posLabel && posLabel->isVisible() && posLabel->property("text").toString() == u"1–5 / 18",
+            u"dialog position label shows the visible range at the top"_s);
+        check(scrollBar && scrollBar->isVisible() && !scrollBar->property("scrolling").toBool(),
+            u"dialog scroll bar is visible on an overflowing list and calm at rest"_s);
+        list->setProperty("contentY", 7.0 * bar.rowHeight());
+        check(scrollBar && scrollBar->property("scrolling").toBool(),
+            u"dialog scroll bar wakes up while scrolling"_s);
+        settle(window, 1);
+        QVariant firstNumberAfterScroll;
+        QMetaObject::invokeMethod(window, "numberOf", Q_RETURN_ARG(QVariant, firstNumberAfterScroll), Q_ARG(QVariant, 7));
+        check(firstNumberAfterScroll.toInt() == 1, u"dialog shortcut numbers stay viewport-relative when scrolled"_s);
+        check(posLabel && posLabel->isVisible() && posLabel->property("text").toString() == u"8–12 / 18",
+            u"dialog position label tracks the scrolled range"_s);
+        check(saveGrab(window, output.filePath(u"dialog-scrolled-position.png"_s)), u"render the scrolled dialog list with position label"_s);
+        pump(1000);
+        check(scrollBar && !scrollBar->property("scrolling").toBool(),
+            u"dialog scroll bar relaxes after scrolling stops"_s);
+        // Shrinking the list while scrolled shifts ListView.originY; shortcut
+        // numbering and the range label must stay anchored to originY.
+        if (const SearchResult* firstItem = bar.results()->at(0)) {
+            bar.setQuery(firstItem->name);
+            timeout.restart();
+            while (bar.results()->count() >= 5 && timeout.elapsed() < 2000) pump(10);
+            settle(window, 2);
+            QVariant num0;
+            QMetaObject::invokeMethod(window, "numberOf", Q_RETURN_ARG(QVariant, num0), Q_ARG(QVariant, 0));
+            check(window->property("firstShownRow").toInt() == 0 && num0.toInt() == 1,
+                u"shrinking a scrolled dialog list keeps shortcut 1 on row 0 despite originY"_s);
+            bar.setQuery(originalQuery);
+            timeout.restart();
+            while (bar.results()->count() != 18 && timeout.elapsed() < 2000) pump(10);
+            settle(window, 2);
+            QMetaObject::invokeMethod(window, "numberOf", Q_RETURN_ARG(QVariant, num0), Q_ARG(QVariant, 0));
+            check(window->property("firstShownRow").toInt() == 0 && num0.toInt() == 1
+                    && posLabel && posLabel->property("text").toString() == u"1–5 / 18",
+                u"re-querying after a scrolled shrink keeps row 0 numbered 1 and resets range"_s);
+        }
+        // Non-overflowing list: neither scroll bar nor position range shows.
+        list->setProperty("contentY", list->property("originY").toDouble() - 4.0);
+        list->setHeight(20 * bar.rowHeight());
+        settle(window);
+        check(scrollBar && !scrollBar->isVisible(), u"dialog scroll bar hides when all rows fit"_s);
+        check(posLabel && !posLabel->isVisible(), u"dialog position label hides when all rows fit"_s);
+        list->setHeight(5 * bar.rowHeight());
+        list->setProperty("contentY", list->property("originY").toDouble() - 4.0);
+        settle(window);
+        // Hovering a left shortcut number explains the shortcut (and any conflict).
+        auto* topNumber = visualNamed(list, u"dialogResultNumber"_s);
+        auto* rowTip = topNumber && topNumber->parentItem() ? topNumber->parentItem()->findChild<QObject*>(u"dialogRowTip"_s) : nullptr;
+        if (topNumber && rowTip) {
+            const QPointF at = topNumber->mapToScene(QPointF(topNumber->width() / 2, topNumber->height() / 2));
+            QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &move);
+            settle(window);
+            check(rowTip->property("target").value<QObject*>() == topNumber
+                    && rowTip->property("shortcut").toString() == u"Ctrl+1"
+                    && !rowTip->property("text").toString().isEmpty(),
+                u"hovering a dialog shortcut number explains the Ctrl+1 shortcut"_s);
+            bar.setNumberKeysLeft(1u << 1);
+            settle(window);
+            check(rowTip->property("target").value<QObject*>() == topNumber
+                    && rowTip->property("shortcut").toString().isEmpty()
+                    && rowTip->property("text").toString().contains(u"Ctrl+1"_s),
+                u"hovering a taken dialog shortcut number explains the conflict"_s);
+            bar.setNumberKeysLeft(0);
+            QMouseEvent away(QEvent::MouseMove, QPointF(window->width() - 4, 4), window->mapToGlobal(QPointF(window->width() - 4, 4)),
+                Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &away);
+            settle(window);
+        } else {
+            check(false, u"dialog shortcut HoverTip missing"_s);
+        }
+        if (hints) {
+            hints->setProperty("jumping", true);
+            settle(window);
+            check(letterOf(0) == u"A" && letterOf(1) == u"S" && field->property("readOnly").toBool(),
+                u"dialog letters on the rows shown, the box read-only meanwhile"_s);
+            list->setProperty("currentIndex", 0);
+            key(Qt::Key_D, Qt::ShiftModifier);
+            check(list->property("currentIndex").toInt() == 2 && bar.query() == query && !hints->property("jumping").toBool()
+                    && !field->property("readOnly").toBool(),
+                u"dialog Shift+letter selects its row and leaves the letters"_s);
+            hints->setProperty("jumping", true);
+            key(Qt::Key_Escape);
+            check(!hints->property("jumping").toBool() && bar.query() == query, u"dialog Esc only puts the numbers back"_s);
+            hints->setProperty("jumping", true);
+            key(Qt::Key_X);
+            check(!hints->property("jumping").toBool() && bar.query() == query, u"dialog letter past the rows shown does nothing"_s);
+            // With number keys off and numberHints = always, passive letters preview
+            // calmly (editable box, no keycap) and pop into keycaps once armed.
+            bar.setResultOptions(true, true, u"off"_s);
+            bar.setNumberHints(u"always"_s);
+            settle(window);
+            auto* slot0 = visualNamed(list, u"dialogResultNumber"_s);
+            auto* cap0 = slot0 ? visualNamed(slot0, u"hintKeyCap"_s) : nullptr;
+            auto* hl = list->property("highlightItem").value<QQuickItem*>();
+            check(!hl || !slot0 || !slot0->parentItem() || slot0->parentItem()->z() > hl->z(),
+                u"dialog delegate stays above ListView highlightItem"_s);
+            check(letterOf(0) == u"A" && letterOf(1) == u"S" && !field->property("readOnly").toBool()
+                    && cap0 && !cap0->isVisible(),
+                u"dialog passive letter preview shows calm letters without arming the box"_s);
+            hints->setProperty("jumping", true);
+            settle(window);
+            check(letterOf(0) == u"A" && field->property("readOnly").toBool() && cap0 && cap0->isVisible(),
+                u"arming dialog letter jump switches passive preview into accent keycaps"_s);
+            hints->setProperty("jumping", false);
+            bar.setResultOptions(true, true, u"ctrl"_s);
+            settle(window);
+        }
+        bar.setLetterJump(false, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
         list->setProperty("currentIndex", 2);
         key(Qt::Key_Right);
         auto* menu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>());
@@ -3096,10 +6693,250 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
             key(Qt::Key_O, Qt::ControlModifier);
             check(!menuOpen(), u"a hidden dialog list opens no result menu"_s);
         }
+        // Favorite keyword tag matches the launcher's "收藏 · <keyword>", and
+        // typing the keyword in DialogBar brings that favorite to the top.
+        if (const SearchResult* firstItem = bar.results()->at(0)) {
+            Favorite fav;
+            fav.kind = firstItem->isDir ? Favorite::Kind::Folder : Favorite::Kind::File;
+            fav.path = firstItem->path;
+            fav.name = firstItem->name;
+            fav.keyword = u"zp"_s;
+            favorites.add(fav);
+            bar.setQuery(u"zp"_s);
+            timeout.restart();
+            while ((bar.tags().isEmpty() || !bar.tags().first().contains(u"zp"_s)) && timeout.elapsed() < 2000) pump(10);
+            check(!bar.tags().isEmpty() && bar.tags().first() == DialogBar::tr("收藏 · %1").arg(u"zp"_s),
+                u"dialog favorite rows display their keyword tag"_s);
+        }
+    }
+    {
+        // GitHub #507: the way back from the folder alone (the bar's menu,
+        // Ctrl+Shift+D) goes where the settings say, the whole PC unless
+        // 当前文件夹优先 was chosen, and says so; going there keeps that choice.
+        const auto toggleText = [&bar] {
+            for (const QVariant& item : bar.menuItems(-1)) {
+                const QVariantMap entry = item.toMap();
+                if (entry.value(u"action"_s).toInt() == DialogBar::ToggleFolderOnly)
+                    return entry.value(u"text"_s).toString();
+            }
+            return QString();
+        };
+        int scopes = 0;
+        QList<bool> kept;
+        const QMetaObject::Connection onScope = QObject::connect(&bar, &DialogBar::scopeChanged, &bar, [&scopes] { ++scopes; });
+        const QMetaObject::Connection onKept
+            = QObject::connect(&bar, &DialogBar::folderOnlyRequested, &bar, [&kept](bool on) { kept.append(on); });
+        bar.setScope(true, false);
+        check(!bar.folderFirst() && toggleText() == DialogBar::tr("搜索整个电脑"),
+            u"#507: from the folder alone back to the whole PC, so labelled"_s);
+        bar.setScope(true, true);
+        check(bar.folderFirst() && scopes >= 1 && toggleText() == DialogBar::tr("也搜其他位置"),
+            u"#507: with 当前文件夹优先 chosen, back to the folder first, so labelled"_s);
+        bar.toggleFolderOnly();
+        check(kept == QList<bool> {false} && bar.folderFirst(),
+            u"#507: Ctrl+Shift+D back from the folder alone keeps 当前文件夹优先"_s);
+        QObject::disconnect(onScope);
+        QObject::disconnect(onKept);
+        bar.setScope(false, false);
+        check(!bar.folderFirst() && toggleText().isEmpty(),
+            u"#507: the whole PC, no dialog folder: nothing to narrow to"_s);
+    }
+    {
+        // DialogBar Favorites / Recent quick views, Alt+B / Alt+R shortcuts,
+        // navigation history bubbling to row 0 of Recent, privacy gating, and
+        // narrow-width layout check.
+        wchar_t prevRecentEnv[32] {};
+        const DWORD hadPrevRecentEnv = ::GetEnvironmentVariableW(L"WINSHUN_RECENT", prevRecentEnv, 32);
+        ::SetEnvironmentVariableW(L"WINSHUN_RECENT", L"own");
+        const auto restoreRecentEnv = qScopeGuard([&] {
+            ::SetEnvironmentVariableW(L"WINSHUN_RECENT", hadPrevRecentEnv > 0 ? prevRecentEnv : nullptr);
+        });
+
+        QTemporaryDir quickDir;
+        History quickHistory(quickDir.filePath(u"history.tsv"_s));
+        Favorites quickFavorites(quickDir.filePath(u"favorites.json"_s));
+        QStringList favPaths;
+        for (int i = 1; i <= 7; ++i) {
+            const QString folder = QDir::toNativeSeparators(quickDir.filePath(u"收藏目录_%1"_s.arg(i)));
+            QDir().mkpath(folder);
+            favPaths.append(folder);
+            Favorite fav;
+            fav.kind = Favorite::Kind::Folder;
+            fav.path = folder;
+            fav.name = u"收藏目录_%1"_s.arg(i);
+            if (i == 1)
+                fav.keyword = u"sc"_s;
+            quickFavorites.add(fav);
+        }
+        QStringList recentPaths;
+        const qint64 baseTime = QDateTime::currentMSecsSinceEpoch() - 60'000;
+        for (int i = 1; i <= 12; ++i) {
+            const QString folder = QDir::toNativeSeparators(quickDir.filePath(u"最近目录_%1"_s.arg(i)));
+            QDir().mkpath(folder);
+            recentPaths.append(folder);
+            quickHistory.record(folder, baseTime + i * 1000); // 12 is newest
+        }
+        const QString jumpedFolder = QDir::toNativeSeparators(quickDir.filePath(u"刚跳转的项目目录"_s));
+        QDir().mkpath(jumpedFolder);
+
+        QString movedTo;
+        DialogBar quickBar(&search, &quickHistory, &quickFavorites,
+            [&](HWND, std::wstring path, filedialog::Destination) { movedTo = QString::fromStdWString(path); });
+        QQmlComponent quickComp(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+        std::unique_ptr<QObject> quickObj(quickComp.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&quickBar)}}));
+        auto* quickWin = qobject_cast<QQuickWindow*>(quickObj.get());
+        check(quickWin != nullptr, u"quick-view production DialogBarWindow builds"_s);
+        if (quickWin) {
+            quickBar.setWindow(quickWin);
+            quickWin->resize(760, quickBar.barHeight() + 9 + 5 * quickBar.rowHeight());
+            showOffScreen(quickWin);
+            quickBar.refreshSuggestions();
+            timeout.restart();
+            while ((!quickBar.hasFavorites() || !quickBar.hasRecent()) && timeout.elapsed() < 2000)
+                pump(10);
+            settle(quickWin);
+
+            auto* quickField = visualNamed(quickWin->contentItem(), u"dialogSearchField"_s);
+            auto* quickList = visualNamed(quickWin->contentItem(), u"dialogResults"_s);
+            auto* favBtn = visualNamed(quickWin->contentItem(), u"dialogFavoritesButton"_s);
+            auto* recentBtn = visualNamed(quickWin->contentItem(), u"dialogRecentButton"_s);
+            auto* moreBtn = visualNamed(quickWin->contentItem(), u"dialogMoreButton"_s);
+            check(quickBar.hasFavorites() && quickBar.hasRecent() && favBtn && favBtn->isVisible()
+                    && recentBtn && recentBtn->isVisible() && moreBtn && moreBtn->isVisible(),
+                u"dialog quick-view Favorites and Recent buttons show when sources are populated"_s);
+            if (favBtn && recentBtn && moreBtn && quickList && quickField) {
+                const auto clickBtn = [&](QQuickItem* btn) {
+                    const QPointF at = btn->mapToScene({btn->width() / 2, btn->height() / 2});
+                    const QPointF global = quickWin->mapToGlobal(at);
+                    QMouseEvent move(QEvent::MouseMove, at, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                    QMouseEvent press(QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                    QMouseEvent release(QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(quickWin, &move);
+                    QCoreApplication::sendEvent(quickWin, &press);
+                    QCoreApplication::sendEvent(quickWin, &release);
+                    pump(20);
+                };
+                const auto moveAway = [&] {
+                    const QPointF at(4, 4);
+                    QMouseEvent away(QEvent::MouseMove, at, quickWin->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                    QCoreApplication::sendEvent(quickWin, &away);
+                    pump(20);
+                };
+                const QPointF favPos = favBtn->mapToScene({0, 0});
+                const QPointF recentPos = recentBtn->mapToScene({0, 0});
+                const QPointF morePos = moreBtn->mapToScene({0, 0});
+                check(favPos.x() + favBtn->width() <= recentPos.x() && recentPos.x() + recentBtn->width() <= morePos.x()
+                        && std::abs(favPos.y() - morePos.y()) < 0.5 && std::abs(recentPos.y() - morePos.y()) < 0.5,
+                    u"Favorites and Recent buttons sit cleanly aligned left of More"_s);
+
+                quickList->setVisible(true);
+                quickList->setHeight(5 * quickBar.rowHeight());
+
+                // Click Favorites button -> isolates all 7 favorites; tip stays muted post-click.
+                clickBtn(favBtn);
+                settle(quickWin);
+                auto* barTip = quickWin->findChild<QObject*>(u"dialogBarTip"_s);
+                check(quickBar.quickView() == DialogBar::FavoritesView && quickBar.results()->count() == 7
+                        && !quickBar.tags().isEmpty() && quickBar.tags().first() == DialogBar::tr("收藏 · %1").arg(u"sc"_s)
+                        && (!barTip || !barTip->property("shown").toBool()),
+                    u"clicking Favorites shows only favorites with their tags and keeps tooltip muted"_s);
+                moveAway();
+                settle(quickWin);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-favorites.png"_s)),
+                    u"render dialog bar in Favorites quick view"_s);
+
+                // Click Recent button -> switches directly to all 12 recent folders (newest first).
+                clickBtn(recentBtn);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::RecentView && quickBar.results()->count() == 12
+                        && quickBar.results()->pathAt(0).compare(recentPaths.last(), Qt::CaseInsensitive) == 0,
+                    u"clicking Recent shows all 12 recent folders newest first"_s);
+                moveAway();
+                settle(quickWin);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-recent.png"_s)),
+                    u"render dialog bar in Recent quick view"_s);
+
+                // Click Recent button again -> toggles back to All view (7 favorites + 10 capped recent + any open explorer/clipboard).
+                clickBtn(recentBtn);
+                moveAway();
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView && quickBar.results()->count() >= 17,
+                    u"clicking active Recent toggles back to mixed All suggestions"_s);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-all.png"_s)),
+                    u"render dialog bar in All view with quick-view buttons"_s);
+
+                // Keyboard Alt+B / Alt+R toggle views cleanly.
+                quickField->forceActiveFocus();
+                const auto quickKey = [&](int code, Qt::KeyboardModifiers mods = {}) {
+                    QKeyEvent ev(QEvent::KeyPress, code, mods);
+                    QCoreApplication::sendEvent(quickWin, &ev);
+                };
+                quickKey(Qt::Key_B, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::FavoritesView, u"Alt+B activates Favorites view"_s);
+                quickKey(Qt::Key_R, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::RecentView, u"Alt+R switches to Recent view"_s);
+                quickKey(Qt::Key_R, Qt::AltModifier);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView, u"Alt+R again returns to All view"_s);
+
+                // Typing exits quick view immediately (no modal trap); clicking Favorites clears query.
+                quickBar.toggleQuickView(DialogBar::RecentView);
+                quickBar.setQuery(u"测试"_s);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::AllView && quickBar.query() == u"测试"_s,
+                    u"typing exits quick view into normal search"_s);
+                clickBtn(favBtn);
+                settle(quickWin);
+                check(quickBar.quickView() == DialogBar::FavoritesView && quickBar.query().isEmpty(),
+                    u"clicking Favorites while typed clears query and opens Favorites"_s);
+
+                // Navigating to a folder via DialogBar records History and immediately bubbles it to row 0 of Recent.
+                QWindow dummyDialogWin;
+                dummyDialogWin.create(); // never shown: follow() leaves quickWin offscreen
+                quickBar.setDialog(reinterpret_cast<HWND>(dummyDialogWin.winId()));
+                quickBar.setQuery(jumpedFolder + u"\\"_s);
+                timeout.restart();
+                while ((quickBar.results()->count() == 0
+                           || quickBar.results()->pathAt(0).compare(jumpedFolder, Qt::CaseInsensitive) != 0)
+                    && timeout.elapsed() < 2000)
+                    pump(10);
+                quickBar.choose(0);
+                check(movedTo.compare(jumpedFolder, Qt::CaseInsensitive) == 0,
+                    u"DialogBar choose invokes mover with target folder"_s);
+                quickBar.setDialog(nullptr);
+                showOffScreen(quickWin);
+                quickBar.toggleQuickView(DialogBar::RecentView);
+                settle(quickWin);
+                check(quickBar.results()->count() > 0
+                        && quickBar.results()->pathAt(0).compare(jumpedFolder, Qt::CaseInsensitive) == 0
+                        && quickHistory.items().constFirst().compare(jumpedFolder, Qt::CaseInsensitive) == 0,
+                    u"navigating via DialogBar records History and places the folder at row 0 of Recent"_s);
+
+                // Narrow bar width (480 px): buttons stay inside and input keeps generous width.
+                quickWin->resize(480, quickBar.barHeight() + 9 + 5 * quickBar.rowHeight());
+                settle(quickWin);
+                check(quickField->width() >= 140
+                        && moreBtn->mapToScene({moreBtn->width(), 0}).x() <= quickWin->width(),
+                    u"narrow 480 px dialog bar preserves input width and keeps buttons inside"_s);
+                check(saveGrab(quickWin, output.filePath(u"dialog-quickview-narrow.png"_s)),
+                    u"render narrow 480 px dialog bar with quick-view buttons"_s);
+
+                // Privacy: disabling Recent hides its button and leaves RecentView.
+                quickBar.setSuggestionSources({true, true, true, false});
+                settle(quickWin);
+                check(!quickBar.hasRecent() && !recentBtn->isVisible() && quickBar.quickView() == DialogBar::AllView,
+                    u"disabling Recent source hides Recent button and exits Recent view"_s);
+            }
+        }
     }
     QFile report(output.filePath(u"dialog-navigation.json"_s));
     check(report.open(QIODevice::WriteOnly), u"write the dialog regression report"_s);
-    if (report.isOpen()) report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
+    if (report.isOpen()) {
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
+        report.close();
+    }
     say(u"dialog search navigation: %1 checks, production DialogBarWindow/DialogBar, local Qt input, %2"_s
         .arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
     if (!passed)
@@ -3141,7 +6978,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             QDateTime::currentMSecsSinceEpoch() + i);
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, false, SystemTheme::uiSize());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
     Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
     Placement clipPlacement(temporary.filePath(u"clipboard.ini"_s), u"Clipboard"_s);
     WindowFrame frame(false);
@@ -3201,6 +7038,17 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         for (const QString& key : absent)
             check(!keys.contains(key), name + u": leaves out " + key);
         check(visualNamed(tip->contentItem(), u"shortcutLink"_s) != nullptr, name + u": the last row leads to all shortcuts"_s);
+        { // the search syntax (GitHub #516): the launcher's alone
+            const QQuickItem* syntax = visualNamed(tip->contentItem(), u"shortcutSyntaxLink"_s);
+            check((syntax && syntax->isVisible()) == (name == u"launcher"), name + u": the search syntax only on the launcher's card"_s);
+        }
+        { // what a key does in a menu's words at this 界面大小, as the capture's and the pin's key cards
+            const QObject* theme = engine->singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+            const QQuickItem* words = visualNamed(tip->contentItem(), u"shortcutText"_s);
+            const int size = words ? words->property("font").value<QFont>().pixelSize() : 0;
+            check(theme && size == theme->property("menuTextSize").toInt(),
+                name + u": the keys' words at the menus' size (%1 px)"_s.arg(size));
+        }
         settle(tip, 2);
         saveGrab(tip, output.filePath(u"shortcut-panel-%1.png"_s.arg(name)));
         click(window, elsewhere);
@@ -3281,6 +7129,109 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         if (field)
             panel(window, launcherAsked, u"launcher"_s,
                   {u"Shift+Tab"_s, u"Ctrl+Tab"_s, u"Ctrl+S"_s, u"Ctrl+T"_s}, {u"Ctrl+C"_s, u"Ctrl+Shift+Enter"_s, u"Ctrl+J / N · Ctrl+K / P"_s}, field);
+        // GitHub #516: the search syntax, a link away on the launcher's card; an
+        // example picked is added to what is typed, a path to go into is the query.
+        if (QQuickItem* button = field ? shownNamed(window->contentItem(), u"shortcutsButton"_s) : nullptr) {
+            const auto namedIn = [](QQuickItem* root, const QString& name) {
+                QList<QQuickItem*> found;
+                const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+                    if (item->objectName() == name && item->isVisible())
+                        found << item;
+                    for (QQuickItem* child : item->childItems())
+                        walk(child);
+                };
+                walk(root);
+                return found;
+            };
+            const auto rowOf = [&](QQuickWindow* tip, const QString& example) -> QQuickItem* {
+                for (QQuickItem* row : namedIn(tip->contentItem(), u"syntaxRow"_s)) {
+                    const QQuickItem* text = visualNamed(row, u"syntaxExample"_s);
+                    if (text && text->property("text").toString() == example)
+                        return row;
+                }
+                return nullptr;
+            };
+            const auto openSyntax = [&]() -> QQuickWindow* {
+                click(window, button);
+                QQuickWindow* tip = tipWindow();
+                QQuickItem* link = tip ? visualNamed(tip->contentItem(), u"shortcutSyntaxLink"_s) : nullptr;
+                if (!link || !link->isVisible())
+                    return nullptr;
+                click(tip, link);
+                return tip->property("page").toString() == u"syntax" ? tip : nullptr;
+            };
+            launcher.setQuery(u"报告 "_s);
+            pump(150);
+            QQuickWindow* tip = openSyntax();
+            check(tip != nullptr, u"syntax: the launcher's card leads to the search syntax"_s);
+            if (tip) {
+                settle(tip, 2);
+                const QList<QQuickItem*> rows = namedIn(tip->contentItem(), u"syntaxRow"_s);
+                check(rows.size() >= 20, u"syntax: lists the syntax (%1 rows)"_s.arg(rows.size()));
+                const QObject* theme = engine->singletonInstance<QObject*>(u"WinShun"_s, u"Theme"_s);
+                bool sized = true, fits = true;
+                for (QQuickItem* row : rows) {
+                    const QQuickItem* words = visualNamed(row, u"syntaxText"_s);
+                    const QQuickItem* example = visualNamed(row, u"syntaxExample"_s);
+                    sized = sized && words && words->property("font").value<QFont>().pixelSize() == theme->property("menuTextSize").toInt();
+                    // each row's words and example within the row, the row within the card
+                    const QRectF inCard = row->mapRectToItem(tip->contentItem(), QRectF(0, 0, row->width(), row->height()));
+                    fits = fits && words && example && words->x() + words->width() <= row->width() + 0.5
+                           && example->parentItem()->x() + example->parentItem()->width() < words->x()
+                           && inCard.right() <= tip->width() + 0.5 && inCard.bottom() <= tip->height() + 0.5;
+                }
+                check(sized, u"syntax: the rows' words at the menus' size"_s);
+                check(fits, u"syntax: every example and its words within its row and the card"_s);
+                const QRect area = tip->screen()->availableGeometry();
+                check(tip->height() <= area.height() && tip->width() <= area.width(),
+                    u"syntax: the card fits the screen (%1x%2 in %3x%4)"_s.arg(tip->width()).arg(tip->height()).arg(area.width()).arg(area.height()));
+                saveGrab(tip, output.filePath(u"shortcut-panel-syntax.png"_s));
+                // A short screen (a large 界面大小 on a small one): the card stays on
+                // it, the columns scroll.
+                const QVariant room = tip->property("roomHeight");
+                tip->setProperty("roomHeight", 360);
+                settle(tip, 2);
+                const QQuickItem* scroll = visualNamed(tip->contentItem(), u"syntaxScroll"_s);
+                check(tip->height() <= 360 && scroll && scroll->property("interactive").toBool()
+                          && scroll->property("contentHeight").toReal() > scroll->height(),
+                    u"syntax: on a short screen the card keeps within it and its rows scroll (%1 high)"_s.arg(tip->height()));
+                saveGrab(tip, output.filePath(u"shortcut-panel-syntax-short.png"_s));
+                tip->setProperty("roomHeight", room);
+                settle(tip, 2);
+                check(scroll && !scroll->property("interactive").toBool(), u"syntax: with room again, nothing to scroll"_s);
+                QQuickItem* today = rowOf(tip, u"dm:today"_s);
+                check(today != nullptr, u"syntax: lists dm:today"_s);
+                if (today) {
+                    click(tip, today);
+                    check(!tipWindow(), u"syntax: a pick closes the card"_s);
+                    check(launcher.query() == u"报告 dm:today"_s,
+                        u"syntax: the pick is added to what was typed (%1)"_s.arg(launcher.query()));
+                    check(field->property("cursorPosition").toInt() == field->property("text").toString().size(),
+                        u"syntax: the caret after it"_s);
+                }
+            }
+            tip = openSyntax();
+            QQuickItem* path = tip ? rowOf(tip, u"C:\\Windows\\"_s) : nullptr;
+            check(path != nullptr, u"syntax: lists a path to go into"_s);
+            if (path) {
+                click(tip, path);
+                check(launcher.query() == u"C:\\Windows\\"_s, u"syntax: a path is the whole query (%1)"_s.arg(launcher.query()));
+            }
+            tip = openSyntax();
+            QQuickItem* back = tip ? visualNamed(tip->contentItem(), u"syntaxBackLink"_s) : nullptr;
+            if (back)
+                click(tip, back);
+            check(tip && tip->property("page").toString() == u"keys" && visualNamed(tip->contentItem(), u"shortcutLink"_s),
+                u"syntax: ‹ 快捷键 goes back to the keys"_s);
+            click(window, button);
+            click(window, button);
+            tip = tipWindow();
+            check(tip && tip->property("page").toString() == u"keys", u"syntax: the card opens on its keys again"_s);
+            click(window, button);
+            launcher.setQuery(u"panel"_s);
+            launcher.results()->assign({SearchResult{.name = u"Example.txt"_s, .path = u"T:\\Example.txt"_s}}, {});
+            settle(window);
+        }
 
         Settings settings;
         SettingsEditor editor(settings, u"software"_s);
@@ -3320,9 +7271,12 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             launcher.results()->assign({}, {});
             launcher.setCurrentRow(-1);
             settle(window);
+            // The scope buttons beside the box carry Tab's 切换范围 (their tip
+            // names the key, GitHub #244): the footer leaves it out, typed or
+            // not, no results included; its other Tab hints stay (补全 …).
             QQuickItem* tab = hints ? visualNamed(hints, u"footerTabHint"_s) : nullptr;
-            check(tab && tab->isVisible() == !query.trimmed().isEmpty(),
-                u"launcher: scope hint follows nonblank input, including no results"_s);
+            check(tab && !tab->isVisible(),
+                u"launcher: the footer leaves 切换范围 to the scope buttons, including no results"_s);
         }
         struct AdminCase {
             QString name;
@@ -3364,6 +7318,212 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
             if (test.name == u"Portable.ExE")
                 saveGrab(window, output.filePath(u"portable-admin.png"_s));
         }
+        {
+            // 显示删除按钮 (GitHub #316): a file's row has the button unless
+            // the settings take it away; its other buttons and its menu's 更多选项 stay.
+            SearchResult file;
+            file.name = u"Notes.txt"_s;
+            file.path = temporary.filePath(file.name);
+            launcher.results()->assign({file}, {});
+            launcher.setCurrentRow(0);
+            settle(window);
+            const auto shown = [&](const QString& name) {
+                QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-0"_s);
+                QQuickItem* action = row ? visualNamed(row, name) : nullptr;
+                return action && action->isVisible();
+            };
+            const auto menuHasAction = [&](int row, Launcher::Action action, bool* danger = nullptr) {
+                for (const QVariant& item : launcher.menuItems(row)) {
+                    const QVariantMap map = item.toMap();
+                    if (map.value(u"action"_s, -1).toInt() == action) {
+                        if (danger)
+                            *danger = map.value(u"danger"_s).toBool();
+                        return true;
+                    }
+                }
+                return false;
+            };
+            check(shown(u"deleteAction"_s) && shown(u"copyPathAction"_s), u"launcher: a file's row has its delete button"_s);
+            launcher.setRowActions({u"admin"_s, u"reveal"_s, u"terminal"_s, u"copy"_s, u"copyPath"_s});
+            settle(window);
+            check(!shown(u"deleteAction"_s) && shown(u"copyPathAction"_s),
+                u"launcher: the delete button goes with its setting, the other buttons stay"_s);
+            bool singleRecycleDanger = false;
+            check(menuHasAction(0, Launcher::Recycle, &singleRecycleDanger) && singleRecycleDanger,
+                u"launcher: quick context menu directly offers Move to Recycle Bin with danger styling"_s);
+            check(menuHasAction(0, Launcher::SystemMenu), u"launcher: the row's menu still leads to Windows' own"_s);
+            saveGrab(window, output.filePath(u"row-without-delete.png"_s));
+            launcher.setRowActions(rowactions::defaults());
+            settle(window);
+            check(shown(u"deleteAction"_s), u"launcher: the delete button is back with its setting"_s);
+
+            // The buttons chosen and ordered in the settings (Results/RowActions):
+            // only those named, left to right as named; the ones that are not
+            // there by default too.
+            {
+                const auto lefts = [&](const QStringList& names) {
+                    QList<qreal> xs;
+                    QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-0"_s);
+                    for (const QString& name : names) {
+                        QQuickItem* action = row ? visualNamed(row, name) : nullptr;
+                        xs.append(action && action->isVisible() ? action->mapToScene({0, 0}).x() : -1);
+                    }
+                    return xs;
+                };
+                check(!shown(u"previewAction"_s) && !shown(u"copyNameAction"_s) && !shown(u"favoriteAction"_s),
+                    u"row buttons: the ones to be chosen show without having been"_s);
+                launcher.setRowActions({u"delete"_s, u"preview"_s, u"copyPath"_s, u"favorite"_s, u"copyName"_s});
+                settle(window);
+                const QList<qreal> chosen = lefts({u"deleteAction"_s, u"previewAction"_s, u"copyPathAction"_s, u"favoriteAction"_s,
+                    u"copyNameAction"_s});
+                check(std::ranges::all_of(chosen, [](qreal x) { return x >= 0; }) && std::ranges::is_sorted(chosen)
+                        && std::ranges::adjacent_find(chosen) == chosen.end(),
+                    u"row buttons: the chosen five do not stand in the order chosen"_s);
+                check(!shown(u"terminalAction"_s), u"row buttons: one not chosen still shows"_s);
+                saveGrab(window, output.filePath(u"row-buttons-chosen.png"_s));
+                launcher.setRowActions({});
+                settle(window);
+                check(!shown(u"deleteAction"_s) && !shown(u"copyPathAction"_s) && !shown(u"previewAction"_s),
+                    u"row buttons: none chosen, some still show"_s);
+                launcher.setRowActions(rowactions::defaults());
+                settle(window);
+                const QList<qreal> usual = lefts({u"terminalAction"_s, u"copyPathAction"_s, u"deleteAction"_s});
+                check(std::ranges::all_of(usual, [](qreal x) { return x >= 0; }) && std::ranges::is_sorted(usual)
+                        && !shown(u"previewAction"_s),
+                    u"row buttons: back as they come, not in their usual order"_s);
+            }
+
+            // GitHub #448: a plugin's row that stands for a file (图片文字搜索's)
+            // has the file's buttons: its folder, 复制 (the file) and 复制完整路径;
+            // a plugin's row of text keeps its one 复制 (its text, Ctrl+C).
+            {
+                const QString picturePath = QDir::toNativeSeparators(temporary.filePath(u"牛蛙.png"_s));
+                QImage picture(48, 32, QImage::Format_RGB32);
+                picture.fill(QColor(0x2f, 0x8f, 0x6f));
+                picture.save(picturePath);
+                const auto pluginRow = [](const QString& name, const QString& copy, const QString& file) {
+                    auto row = std::make_shared<PluginRow>();
+                    row->pluginId = u"test.ocr"_s;
+                    row->source = u"图片文字搜索"_s;
+                    row->subtitle = u"OCR · 图片 · 牛蛙 识别出的文字"_s;
+                    row->copy = copy;
+                    if (!file.isEmpty()) {
+                        row->openKind = PluginRow::OpenKind::Path;
+                        row->openTarget = file;
+                    }
+                    SearchResult result {.name = name, .path = u"winshun-plugin:test.ocr/q/"_s + name};
+                    result.app = AppKind::Plugin;
+                    result.plugin.row = std::move(row);
+                    return result;
+                };
+                const auto showOnly = [&](const SearchResult& result) {
+                    launcher.results()->assign({result}, {});
+                    launcher.setCurrentRow(-1); // the footer's hints are the new row's
+                    launcher.setCurrentRow(0);
+                    settle(window);
+                };
+                const auto ctrlEnter = [&] { return launcher.keyHints().value(u"second"_s).toString(); };
+                showOnly(pluginRow(u"牛蛙.png"_s, u"牛蛙 识别出的文字"_s, picturePath));
+                QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-0"_s);
+                QQuickItem* copyPath = row ? visualNamed(row, u"copyPathAction"_s) : nullptr;
+                check(shown(u"copyPathAction"_s) && copyPath && copyPath->property("tip").toString() == u"复制完整路径"
+                        && copyPath->property("tipShortcut").toString() == u"Ctrl+Shift+C" && ctrlEnter() == u"打开位置",
+                    u"#448: a plugin's row of a file lacks the file's 复制完整路径 button or Ctrl+Enter 打开位置"_s);
+                check(row && row->property("draggable").toBool() && row->property("copyable").toBool()
+                        && row->property("revealable").toBool(),
+                    u"#448: a plugin's row of a file cannot be dragged out, copied or shown in its folder"_s);
+                saveGrab(window, output.filePath(u"plugin-file-row.png"_s));
+                showOnly(pluginRow(u"6 × 7 = 42"_s, u"42"_s, {}));
+                row = visualNamed(window->contentItem(), u"resultRow-0"_s);
+                copyPath = row ? visualNamed(row, u"copyPathAction"_s) : nullptr;
+                check(shown(u"copyPathAction"_s) && copyPath && copyPath->property("tip").toString() == u"复制"
+                        && copyPath->property("tipShortcut").toString() == u"Ctrl+C" && row && !row->property("draggable").toBool()
+                        && !row->property("copyable").toBool() && ctrlEnter().isEmpty(),
+                    u"#448: a plugin's row of text lost its one 复制 button, or took a file's"_s);
+                saveGrab(window, output.filePath(u"plugin-text-row.png"_s));
+            }
+
+            // Cross-folder multi-select delete in quick context menu (#434):
+            // supports files across distinct folders, prunes nested children, skips apps/drive roots,
+            // keeps systemCommandRunning true while in flight, and removes deleted rows.
+            QDir().mkpath(temporary.filePath(u"dirA/nested"_s));
+            QDir().mkpath(temporary.filePath(u"dirB"_s));
+            const QString fileA = QDir::toNativeSeparators(temporary.filePath(u"dirA/alpha.txt"_s));
+            const QString dirNested = QDir::toNativeSeparators(temporary.filePath(u"dirA/nested"_s));
+            const QString fileNested = QDir::toNativeSeparators(temporary.filePath(u"dirA/nested/inner.txt"_s));
+            const QString fileB = QDir::toNativeSeparators(temporary.filePath(u"dirB/beta.txt"_s));
+            for (const QString& p : {fileA, fileNested, fileB}) {
+                QFile f(p);
+                check(f.open(QIODevice::WriteOnly), u"launcher: create temp file for recycle check"_s);
+                f.write("data");
+            }
+            SearchResult rA; rA.name = u"alpha.txt"_s; rA.path = fileA;
+            SearchResult rNestedDir; rNestedDir.name = u"nested"_s; rNestedDir.path = dirNested; rNestedDir.isDir = true;
+            SearchResult rNestedFile; rNestedFile.name = u"inner.txt"_s; rNestedFile.path = fileNested;
+            SearchResult rB; rB.name = u"beta.txt"_s; rB.path = fileB;
+            SearchResult rApp; rApp.name = u"FakeApp"_s; rApp.path = u"shell:AppsFolder\\Fake"_s; rApp.app = AppKind::Desktop;
+            SearchResult rRoot; rRoot.name = u"C:\\"_s; rRoot.path = u"C:\\"_s; rRoot.isDir = true;
+            launcher.results()->assign({rA, rNestedDir, rNestedFile, rB, rApp, rRoot}, {});
+            check(!menuHasAction(4, Launcher::Recycle), u"launcher: app row does not offer Move to Recycle Bin"_s);
+            check(!menuHasAction(5, Launcher::Recycle), u"launcher: drive root does not offer Move to Recycle Bin"_s);
+            launcher.results()->setSelection({fileA, dirNested, fileNested, fileB, rApp.path, rRoot.path});
+            bool multiRecycleDanger = false;
+            check(menuHasAction(0, Launcher::Recycle, &multiRecycleDanger) && multiRecycleDanger,
+                u"launcher: cross-folder multi-select menu offers Move to Recycle Bin with danger styling"_s);
+            // Open the actual QML ContextMenu window for the multi-selection and grab it for visual inspection.
+            QMetaObject::invokeMethod(window, "openContextMenu", Q_ARG(QVariant, 0), Q_ARG(QVariant, QVariant()));
+            settle(window);
+            if (auto* ctxMenu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>())) {
+                check(ctxMenu->isVisible(), u"launcher: multi-select context menu opens"_s);
+                settle(ctxMenu);
+                saveGrab(ctxMenu, output.filePath(u"context-menu-multi-recycle.png"_s));
+                QMetaObject::invokeMethod(window, "closeContextMenu", Q_ARG(QVariant, false));
+                settle(window);
+            }
+            // Footer's clear-history button uses Phosphor's broom at the same icon size
+            // as the neighbouring ShortcutsButton (info): both containers are 18 px.
+            history.record(fileA, u"alpha"_s, QDateTime::currentMSecsSinceEpoch());
+            emit launcher.historyChanged();
+            settle(window);
+            if (QQuickItem* clearBtn = visualNamed(window->contentItem(), u"clearHistoryButton"_s)) {
+                check(clearBtn->isVisible(), u"footer: clearHistory shows when history is non-empty"_s);
+                check(clearBtn->property("iconName").toString() == u"broom"_s, u"footer: clearHistory uses broom icon"_s);
+                const QQuickItem* info = visualNamed(window->contentItem(), u"shortcutsButton"_s);
+                const QQuickItem* infoGlyph = nullptr;
+                if (info)
+                    for (QQuickItem* child : info->childItems())
+                        if (QString::fromLatin1(child->metaObject()->className()).startsWith(u"Glyph"_s)) {
+                            infoGlyph = child;
+                            break;
+                        }
+                check(infoGlyph && qFuzzyCompare(clearBtn->property("iconSize").toReal(), infoGlyph->property("size").toReal()),
+                    u"footer: clearHistory iconSize matches the info button's glyph"_s);
+                saveGrab(window, output.filePath(u"footer-clear-history.png"_s));
+            }
+            QStringList recycledBatch;
+            bool runningDuringRecycle = false;
+            launcher.setFileRecycler([&](const QStringList& batch, std::function<void(bool)> done) {
+                recycledBatch = batch;
+                runningDuringRecycle = launcher.systemCommandRunning();
+                for (const QString& p : batch) {
+                    QFileInfo info(p);
+                    if (info.isDir())
+                        QDir(p).removeRecursively();
+                    else
+                        QFile::remove(p);
+                }
+                done(true);
+            });
+            launcher.trigger(0, Launcher::Recycle);
+            settle(window);
+            launcher.setFileRecycler({});
+            check(runningDuringRecycle, u"launcher: systemCommandRunning stays true while recycle runs"_s);
+            check(!launcher.systemCommandRunning(), u"launcher: systemCommandRunning clears after recycle completes"_s);
+            check(recycledBatch == QStringList({fileA, dirNested, fileB}),
+                u"launcher: cross-folder multi-select recycle deduplicates and prunes nested descendants"_s);
+            check(launcher.results()->count() == 2,
+                u"launcher: deleted files and nested child rows are removed while non-deletable rows remain"_s);
+        }
         window->hide();
     }
     {
@@ -3392,7 +7552,7 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
         const Step steps[] = {{"dense", 32}, {"compact", 52}, {"standard", 60}, {"roomy", 68}};
         for (const Step& step : steps) {
             const QString name = QString::fromLatin1(step.size);
-            clipboard.setRowOptions(false, false, name);
+            clipboard.setRowOptions(false, u"standard"_s, name);
             settle(window);
             pump(200);
             QQuickItem* row = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
@@ -3409,10 +7569,957 @@ bool checkShortcutPanels(QQmlEngine* engine, const QDir& output)
     return passed;
 }
 
-// #162: actual native hit testing/messages and production QML, isolated from
-// the user's profile. No global mouse or keyboard input is injected.
-bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
+// --search-caret (GitHub #501): the search box's caret is seen in every 界面风格,
+// light and dark, in the empty box and after words, and a click in the box
+// puts it there. The caret counts as seen when a column of device pixels where
+// it stands changes for at least half its height between the window grabbed
+// with it and without it (the field's own caret blinks: a few grabs).
+bool checkSearchCaret(QQmlEngine* engine, const QDir& output)
 {
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << "search caret:" << component.errorString();
+        return false;
+    }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+    launcher.results()->assign({}, {});
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        if (!okay)
+            say(u"search caret: %1 FAILED"_s.arg(what));
+        passed = okay && passed;
+    };
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    auto* logo = visualNamed(window->contentItem(), u"searchLogo"_s);
+    check(field && logo, u"the production search field and logo"_s);
+    if (!field || !logo)
+        return false;
+    const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    const qreal dpr = window->devicePixelRatio();
+    say(u"search caret: device pixel ratio %1"_s.arg(dpr));
+
+    const QString previousStyle = SystemTheme::uiStyle();
+    const Qt::ColorScheme previousScheme = QGuiApplication::styleHints()->colorScheme();
+    for (const QString& style : {u"fluent"_s, u"brand"_s, u"tactile"_s, u"liquid"_s}) {
+        for (const bool dark : {false, true}) {
+            SystemTheme::setUiStyle(style);
+            QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+            for (const QString& query : {QString(), u"测试"_s}) {
+                const QString name = u"%1 %2 %3"_s.arg(style, dark ? u"dark"_s : u"light"_s, query.isEmpty() ? u"empty"_s : u"words"_s);
+                launcher.setQuery(query);
+                launcher.setKeysRouted(false);
+                logo->forceActiveFocus();
+                settle(window);
+                const QImage off = window->grabWindow();
+                // Shown as with the keys routed to it: steady, the window not made active.
+                launcher.setKeysRouted(true);
+                field->setProperty("cursorPosition", field->property("length"));
+                settle(window);
+                const QRectF at = field->mapRectToScene(field->property("cursorRectangle").toRectF());
+                const int left = static_cast<int>(std::floor(at.left() * dpr)) - 2;
+                const int right = static_cast<int>(std::ceil((at.left() + 1) * dpr)) + 2;
+                const int top = static_cast<int>(std::ceil((at.center().y() - at.height() * 0.3) * dpr));
+                const int bottom = static_cast<int>(std::floor((at.center().y() + at.height() * 0.3) * dpr));
+                const int needed = std::max(3, (bottom - top) / 2);
+                int seen = 0;
+                QImage on;
+                for (int grab = 0; grab < 6 && seen < needed; ++grab) {
+                    if (grab > 0)
+                        pump(130);
+                    on = window->grabWindow();
+                    for (int x = std::max(0, left); x <= right && x < on.width() && x < off.width(); ++x) {
+                        int column = 0;
+                        for (int y = std::max(0, top); y < bottom && y < on.height() && y < off.height(); ++y) {
+                            const QColor a = on.pixelColor(x, y);
+                            const QColor b = off.pixelColor(x, y);
+                            column += std::max({std::abs(a.red() - b.red()), std::abs(a.green() - b.green()), std::abs(a.blue() - b.blue())}) >= 48;
+                        }
+                        seen = std::max(seen, column);
+                    }
+                }
+                const QPointF fieldAt = field->mapToScene(QPointF());
+                say(u"search caret: %1: field x %2 device px, caret %3-%4 device px, %5 of %6 rows seen"_s.arg(name)
+                        .arg(fieldAt.x() * dpr).arg(at.left() * dpr).arg((at.left() + 1) * dpr).arg(seen).arg(bottom - top));
+                check(seen >= needed, name + u": the caret is seen"_s);
+                if (!on.isNull()) {
+                    const QRectF box = field->mapRectToScene(QRectF(QPointF(), field->size())).adjusted(-24, -8, 24, 8);
+                    on.copy(QRectF(box.topLeft() * dpr, box.size() * dpr).toAlignedRect().intersected(on.rect()))
+                        .save(output.filePath(u"search-caret-%1-%2-%3.png"_s.arg(style, dark ? u"dark"_s : u"light"_s,
+                            query.isEmpty() ? u"empty"_s : u"words"_s)));
+                }
+            }
+            // A click at the start of the words: the box's own (no drag, no
+            // caption), the caret goes there and the box takes the keys.
+            launcher.setKeysRouted(false);
+            logo->forceActiveFocus();
+            settle(window);
+            RECT client {};
+            ::GetClientRect(hwnd, &client);
+            const QPointF start = field->mapToScene(QPointF(1, field->height() / 2));
+            POINT native {qRound(start.x() * client.right / window->width()), qRound(start.y() * client.bottom / window->height())};
+            POINT screen = native;
+            ::ClientToScreen(hwnd, &screen);
+            const LRESULT hit = ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(screen.x, screen.y));
+            ::SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(native.x, native.y));
+            ::SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(native.x, native.y));
+            settle(window, 2);
+            check(hit == HTCLIENT && field->hasActiveFocus() && field->property("cursorPosition").toInt() == 0,
+                u"%1 %2: a click at the start of the words puts the caret there"_s.arg(style, dark ? u"dark"_s : u"light"_s));
+        }
+    }
+    launcher.setKeysRouted(false);
+    SystemTheme::setUiStyle(previousStyle);
+    QGuiApplication::styleHints()->setColorScheme(previousScheme);
+    window->hide();
+    say(u"search caret: %1"_s.arg(passed ? u"all checks passed"_s : u"FAILED"_s));
+    return passed;
+}
+
+// #505: an app's name in Win顺, typed over its row: 设置别名 in the menu of
+// an app's row and of a program file's (not of other files), F2 on an app's
+// row; the box takes 40 characters and says what an empty one does; Enter
+// asks for the name and the row shows it, Esc and the app's own name ask for
+// nothing.
+bool checkAppAlias(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    const QString folder = QDir::toNativeSeparators(temporary.filePath(u"Portable"_s));
+    QDir().mkpath(folder);
+    const QString patcher = folder + uR"(\RevokeMsgPatcher.exe)"_s;
+    const QString tool = folder + uR"(\Tool.exe)"_s;
+    const QString notes = folder + uR"(\notes.txt)"_s;
+    for (const QString& path : {patcher, tool, notes}) {
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) {
+            say(u"app alias: could not make %1"_s.arg(path));
+            return false;
+        }
+    }
+    IndexService index(temporary.path(), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    AppInfo word;
+    word.name = u"Word"_s;
+    word.id = u"Microsoft.Office.WINWORD.EXE.15"_s;
+    word.target = uR"(C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE)"_s;
+    word.prepare();
+    const AppList programs {programApp(patcher)};
+    apps.setPrograms(std::make_shared<const AppList>(programs));
+    apps.setApps(std::make_shared<const AppList>(withUserApps({word}, programs, {})));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << "app alias:" << component.errorString();
+        return false;
+    }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+
+    QList<std::pair<QString, QString>> asked; // appNameRequested's
+    QObject::connect(&launcher, &Launcher::appNameRequested, [&](const QString& path, const QString& name) { asked.push_back({path, name}); });
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        if (!okay)
+            say(u"app alias: %1 FAILED"_s.arg(what));
+        passed = okay && passed;
+    };
+    const AppInfo* portableApp = findApp(*apps.apps(), patcher);
+    const AppInfo* wordApp = findApp(*apps.apps(), word.launchPath());
+    if (!portableApp || !wordApp) {
+        say(u"app alias: the apps are not in the list FAILED"_s);
+        return false;
+    }
+    const SearchResult portableRow = appResult(*portableApp);
+    const SearchResult wordRow = appResult(*wordApp);
+    SearchResult toolRow {.name = u"Tool.exe"_s, .path = tool};
+    SearchResult notesRow {.name = u"notes.txt"_s, .path = notes};
+    check(portableRow.path == patcher && portableRow.app == AppKind::Desktop && wordRow.name == u"Word",
+        u"the portable program is an app by its path"_s);
+    launcher.results()->assign({portableRow, wordRow, toolRow, notesRow}, {});
+    settle(window);
+
+    const auto hasAlias = [&](int row) {
+        for (const QVariant& item : launcher.menuItems(row)) {
+            if (item.toMap().value(u"action"_s).toInt() == Launcher::SetAlias)
+                return true;
+        }
+        return false;
+    };
+    check(hasAlias(0) && hasAlias(1) && hasAlias(2), u"设置别名 in the menu of apps and of a program file"_s);
+    check(!hasAlias(3), u"no 设置别名 for a text file"_s);
+
+    auto* box = visualNamed(window->contentItem(), u"renameBox"_s);
+    auto* view = window->property("view").value<QObject*>();
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    check(box && view && field, u"the rename box, the list and the search field"_s);
+    if (!box || !view || !field)
+        return false;
+    const auto press = [&](int code) {
+        QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &down);
+        QKeyEvent up(QEvent::KeyRelease, code, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &up);
+        pump(60);
+    };
+    // 设置别名 on the portable program's row: its own name, all picked.
+    QMetaObject::invokeMethod(window, "startRename", Q_ARG(QVariant, 0), Q_ARG(QVariant, true));
+    settle(window);
+    check(box->isVisible() && box->property("alias").toBool() && box->property("text").toString() == u"RevokeMsgPatcher"
+            && box->property("maximumLength").toInt() == kMaxAppNameLength
+            && !box->property("placeholder").toString().isEmpty() && box->property("inputFocused").toBool(),
+        u"the box opens for the app's name"_s);
+    if (box->isVisible())
+        check(saveGrab(window, output.filePath(u"app-alias-box.png"_s)), u"the box's picture"_s);
+    box->setProperty("text", u"  微信防撤回  "_s);
+    press(Qt::Key_Return);
+    check(!box->isVisible() && asked.size() == 1 && asked.value(0) == std::pair {patcher, u"微信防撤回"_s},
+        u"Enter asks for the name, trimmed"_s);
+    check(launcher.results()->at(0) && launcher.results()->at(0)->name == u"微信防撤回", u"the row shows the name at once"_s);
+    check(launcher.statusText().contains(u"微信防撤回"), u"the footer says so"_s);
+    check(window->activeFocusItem() == field, u"the search box has the keyboard again"_s);
+
+    // F2 on an installed app's row: its name too; Esc asks for nothing.
+    view->setProperty("currentIndex", 1);
+    field->forceActiveFocus();
+    press(Qt::Key_F2);
+    check(box->isVisible() && box->property("alias").toBool() && box->property("text").toString() == u"Word",
+        u"F2 on an app's row opens the box for its name"_s);
+    press(Qt::Key_Escape);
+    check(!box->isVisible() && asked.size() == 1, u"Esc leaves it as it was"_s);
+    // Its own name typed: nothing to ask for (it has no other).
+    QMetaObject::invokeMethod(window, "startRename", Q_ARG(QVariant, 1), Q_ARG(QVariant, true));
+    settle(window);
+    press(Qt::Key_Return);
+    check(!box->isVisible() && asked.size() == 1, u"its own name again: nothing asked"_s);
+
+    // A program file's row: its name without the extension; F2 there renames the file.
+    QMetaObject::invokeMethod(window, "startRename", Q_ARG(QVariant, 2), Q_ARG(QVariant, true));
+    settle(window);
+    check(box->isVisible() && box->property("text").toString() == u"Tool", u"a program file's alias starts from its name"_s);
+    box->setProperty("text", u"小工具"_s);
+    press(Qt::Key_Return);
+    check(asked.size() == 2 && asked.value(1) == std::pair {tool, u"小工具"_s}, u"a program file is named by its path"_s);
+    QMetaObject::invokeMethod(window, "startRename", Q_ARG(QVariant, 2), Q_ARG(QVariant, false));
+    settle(window);
+    check(box->isVisible() && !box->property("alias").toBool() && box->property("text").toString() == u"Tool.exe"
+            && box->property("maximumLength").toInt() > kMaxAppNameLength,
+        u"rename on a program file is the file's own"_s);
+    press(Qt::Key_Escape);
+
+    window->hide();
+    say(u"app alias: %1"_s.arg(passed ? u"all checks passed"_s : u"FAILED"_s));
+    return passed;
+}
+
+// A command typed in 文件, 文件夹, a kind of file or 应用 (a user in the chat,
+// 2026-11-30: "fy" translated in 全部 only, not with the 文件夹 or 文件 chip
+// on): 全部 runs it, and the scope left comes back once it is gone from the
+// box. The keyword alone is a name there still (GitHub #193), and the scope
+// kept for the next start is the user's own. The real Main.qml, typed into.
+bool checkKeywordScope(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot("T:");
+        files->add(root, "sum 资料", EntryFlag::Directory);
+        files->add(root, "sum 报告.txt", 0);
+    }
+    const QString pluginFolder = temporary.filePath(u"plugins/test.keys"_s);
+    QDir().mkpath(pluginFolder);
+    {
+        QFile manifest(QDir(pluginFolder).filePath(u"plugin.json"_s));
+        if (!manifest.open(QIODevice::WriteOnly)) {
+            say(u"keyword scope: could not make the plugin FAILED"_s);
+            return false;
+        }
+        manifest.write(R"({"manifest":1,"id":"test.keys","name":"Keys fixture","version":"1.0.0","commands":[
+            {"id":"sum","keyword":"sum","title":"求和","run":{"items":[{"id":"r","title":"3*7 = 21"}]}},
+            {"id":"calc","keyword":"calc","mode":"instant","title":"Calc","run":{"items":[{"id":"r","title":"1+1 = 2"}]}}]})");
+    }
+    plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+    host.catalog().scan();
+    host.setEnabled(u"test.keys"_s, true);
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    Settings settings;
+    settings.fileTypes = Settings::defaultFileTypes();
+    launcher.setFileTypes(settings.namedFileTypes());
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setPluginHost(&host);
+    launcher.setWebShortcuts({{.keyword = u"example"_s, .name = u"Example"_s, .url = u"https://example.com/?q=%s"_s}});
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false); // the tabs: 全部, 文件, 应用
+    launcher.setAppsTab(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << "keyword scope:" << component.errorString();
+        return false;
+    }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& what) {
+        if (!okay)
+            say(u"keyword scope: %1 FAILED"_s.arg(what));
+        passed = okay && passed;
+    };
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    auto* tabs = visualNamed(window->contentItem(), u"searchScopeTabs"_s);
+    check(field && tabs, u"the search field and the scope tabs"_s);
+    if (!field || !tabs)
+        return false;
+    const auto settled = [&] {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (launcher.searching() && timeout.elapsed() < 3000)
+            pump(10);
+        settle(window);
+    };
+    const auto key = [&](int code, const QString& text = {}, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent down(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &down);
+        QKeyEvent up(QEvent::KeyRelease, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &up);
+    };
+    const auto type = [&](const QString& text) { // key by key, as typed
+        for (const QChar c : text)
+            key(c == u' ' ? Qt::Key_Space : 0, QString(c));
+        settled();
+    };
+    const auto erase = [&](int count) {
+        for (int i = 0; i < count; ++i)
+            key(Qt::Key_Backspace);
+        settled();
+    };
+    const auto pluginRows = [&] {
+        int count = 0;
+        for (int i = 0; i < launcher.results()->count(); ++i)
+            count += launcher.results()->at(i)->isPlugin() ? 1 : 0;
+        return count;
+    };
+    const auto kept = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString(); };
+    // The tabs show 全部 › 求和 (ScopeTabs: the plugin's chip in the first tab, current).
+    const auto commandShown = [&] {
+        return tabs->property("current").toInt() == 0 && tabs->property("pluginLabel").toString() == u"求和";
+    };
+
+    struct Start {
+        QString name;
+        bool merged;
+        std::function<void()> choose;
+        Launcher::Scope scope;
+        int tab; // ScopeTabs.current there
+    };
+    const QList<Start> starts {
+        {u"文件夹 chip, 全部 and 文件 one tab"_s, true, [&] { launcher.chooseFileType(Launcher::kFoldersChip); }, Launcher::Folders, 0},
+        {u"a kind's chip, 全部 and 文件 one tab"_s, true, [&] { launcher.chooseFileType(0); }, Launcher::Files, 0},
+        {u"文件 tab"_s, false, [&] { launcher.chooseScope(Launcher::Files); }, Launcher::Files, 1},
+        {u"应用 tab"_s, false, [&] { launcher.chooseScope(Launcher::Apps); }, Launcher::Apps, 2},
+    };
+    bool pictured = false;
+    for (const Start& start : starts) {
+        launcher.setMergeFileScope(start.merged);
+        launcher.chooseFileType(-1);
+        launcher.chooseScope(Launcher::All);
+        launcher.setQuery({});
+        start.choose();
+        settled();
+        field->forceActiveFocus();
+        const int fileType = launcher.fileType();
+        const QString keptBefore = kept();
+        check(launcher.scope() == start.scope && tabs->property("current").toInt() == start.tab, start.name + u": chosen"_s);
+
+        type(u"sum"_s);
+        check(launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty() && pluginRows() == 0,
+            start.name + u": \"sum\" alone stays a name, no plugin row (#193)"_s);
+        type(u" 3*7"_s);
+        check(launcher.query() == u"sum 3*7" && launcher.scope() == Launcher::All && launcher.pluginKeyword() == u"sum"
+                && pluginRows() > 0 && commandShown(),
+            start.name + u": \"sum 3*7\" opens the command in 全部 › 求和"_s);
+        const QString wordsGo = start.scope == Launcher::Apps ? QCoreApplication::translate("ws::Launcher", "改搜应用")
+                                                              : QCoreApplication::translate("ws::Launcher", "改搜文件名");
+        check(launcher.keyHints().value(u"tab"_s).toString() == wordsGo, start.name + u": Shift+Tab says where the words go"_s);
+        if (!pictured)
+            pictured = saveGrab(window, output.filePath(u"keyword-scope-command.png"_s));
+        erase(4);
+        check(launcher.query() == u"sum" && launcher.scope() == start.scope && launcher.fileType() == fileType
+                && launcher.pluginKeyword().isEmpty() && tabs->property("current").toInt() == start.tab,
+            start.name + u": the keyword's space erased, back where it was"_s);
+        if (start.merged && start.scope == Launcher::Folders)
+            saveGrab(window, output.filePath(u"keyword-scope-back.png"_s));
+        type(u" 3*7"_s);
+        key(Qt::Key_Backtab, {}, Qt::ShiftModifier); // the words searched where the box was
+        settled();
+        check(launcher.query() == u"\"sum\" 3*7" && launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty(),
+            start.name + u": Shift+Tab searches the words in the scope left"_s);
+        launcher.setQuery({});
+        type(u"calc 1+1"_s);
+        check(launcher.scope() == Launcher::All && launcher.pluginKeyword() == u"calc",
+            start.name + u": an instant command's keyword and words run it"_s);
+        launcher.setQuery({});
+        settled();
+        check(launcher.scope() == start.scope, start.name + u": the box emptied, back where it was"_s);
+        type(u"example 天气"_s);
+        const SearchResult* first = launcher.results()->at(0);
+        check(launcher.scope() == Launcher::All && first && first->isWeb(), start.name + u": a site's keyword and words offer its search"_s);
+        launcher.setQuery(u"sum 9"_s); // the command finds nothing: the list's hint says where Shift+Tab sends the words too
+        settled();
+        check(launcher.results()->count() == 0 && window->property("emptyHint").toString().contains(wordsGo),
+            start.name + u": the empty list's hint says where Shift+Tab sends the words"_s);
+        launcher.setQuery({});
+        settled();
+        type(u"sum 3*7"_s);
+        start.choose(); // chosen meanwhile: the user's, the words searched there
+        settled();
+        check(launcher.scope() == start.scope && launcher.pluginKeyword().isEmpty(), start.name + u": a scope chosen over the command stays"_s);
+        launcher.setQuery({});
+        settled();
+        check(launcher.scope() == start.scope && kept() == keptBefore, start.name + u": what is kept is the user's choice"_s);
+        say(u"keyword scope, %1: \"sum\" a name, \"sum 3*7\" in 全部 › 求和, back when erased"_s.arg(start.name));
+    }
+    check(pictured, u"the command's picture"_s);
+    launcher.setQuery({});
+    settled();
+    window->hide();
+    launcher.setPluginHost(nullptr);
+    say(u"keyword scope: %1"_s.arg(passed ? u"all checks passed"_s : u"FAILED"_s));
+    return passed;
+}
+
+void clickSearchHeaderItem(QQuickWindow* window, QQuickItem* item, Qt::MouseButton button)
+{
+    const QPointF at = item->mapToScene({item->width() / 2, item->height() / 2});
+    const QPointF global = window->mapToGlobal(at);
+    QMouseEvent down(QEvent::MouseButtonPress, at, global, button, button, {});
+    QCoreApplication::sendEvent(window, &down);
+    QMouseEvent up(QEvent::MouseButtonRelease, at, global, button, {}, {});
+    QCoreApplication::sendEvent(window, &up);
+    settle(window);
+}
+
+bool checkSearchFolderMenu(QQuickWindow* window, Launcher& launcher, IndexService& index,
+    const QTemporaryDir& temporary, const QDir& output)
+{
+    const QString folder = QDir::toNativeSeparators(temporary.filePath(u"项目 A"_s));
+    const QString inside = folder + u"\\scope-probe.txt"_s;
+    const QString outside = QDir::toNativeSeparators(temporary.filePath(u"scope-probe.txt"_s));
+    if (!QDir().mkpath(folder) || !QFile(inside).open(QIODevice::WriteOnly) || !QFile(outside).open(QIODevice::WriteOnly))
+        return false;
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const QStringList parts = QDir::toNativeSeparators(temporary.path()).split(u'\\', Qt::SkipEmptyParts);
+        EntryId root = files->addRoot(parts.first().toUtf8().toStdString());
+        for (qsizetype i = 1; i < parts.size(); ++i)
+            root = files->add(root, parts[i].toUtf8().toStdString(), EntryFlag::Directory);
+        const auto child = files->add(root, QFileInfo(folder).fileName().toUtf8().toStdString(), EntryFlag::Directory);
+        files->add(child, "scope-probe.txt", 0);
+        files->add(root, "scope-probe.txt", 0);
+    }
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& name) {
+        say(u"search folder menu: %1: %2"_s.arg(name, okay ? u"passed"_s : u"FAILED"_s));
+        passed = passed && okay;
+    };
+    const auto waitFor = [](auto ready) {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (!ready() && timeout.elapsed() < 3500)
+            pump(20);
+        return ready();
+    };
+    const auto open = [&](bool panel) -> QQuickWindow* {
+        auto* field = visualNamed(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
+        if (!field || !field->isVisible())
+            return nullptr;
+        field->forceActiveFocus();
+        clickSearchHeaderItem(window, field, Qt::RightButton);
+        auto* menu = window->findChild<QQuickWindow*>(panel ? u"panelEditMenu"_s : u"searchEditMenu"_s);
+        return menu && menu->isVisible() ? menu : nullptr;
+    };
+    const auto entry = [](QQuickWindow* menu, int row) {
+        return menu ? visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(row)) : nullptr;
+    };
+    const auto pick = [&](QQuickWindow* menu, bool cancel) {
+        auto* option = entry(menu, 6);
+        if (!option)
+            return false;
+        struct Dialog { HWND owner; HWND handle = nullptr; } dialog {reinterpret_cast<HWND>(window->winId())};
+        const std::wstring target = folder.toStdWString();
+        QElapsedTimer elapsed;
+        elapsed.start();
+        bool navigated = false;
+        bool answered = false;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            ::EnumWindows([](HWND handle, LPARAM arg) -> BOOL {
+                auto& found = *reinterpret_cast<Dialog*>(arg);
+                wchar_t type[16] {};
+                if (::GetWindow(handle, GW_OWNER) != found.owner || !::IsWindowVisible(handle)
+                    || !::GetClassNameW(handle, type, int(std::size(type))) || std::wstring_view(type) != L"#32770")
+                    return TRUE;
+                found.handle = handle;
+                return FALSE;
+            }, reinterpret_cast<LPARAM>(&dialog));
+            if (!dialog.handle)
+                return;
+            if (cancel || elapsed.elapsed() > 6000) {
+                answered = cancel;
+                ::PostMessageW(dialog.handle, WM_CLOSE, 0, 0);
+            } else if (!navigated) {
+                navigated = filedialog::goTo(dialog.handle, target);
+            } else if (filedialog::currentFolder(dialog.handle) == target) {
+                answered = true;
+                ::PostMessageW(dialog.handle, WM_COMMAND, IDOK, 0);
+            }
+        });
+        timer.start(60);
+        clickSearchHeaderItem(menu, option, Qt::LeftButton);
+        return answered;
+    };
+
+    // App::togglePanel supplies this transition in the running application.
+    QObject::connect(&launcher, &Launcher::panelToggleRequested, window, [&launcher] { launcher.setPanel(true); });
+    launcher.setScope(Launcher::Files);
+    launcher.setQuery(u"scope-probe"_s);
+    check(waitFor([&] { return launcher.results()->indexOf(inside) >= 0 && launcher.results()->indexOf(outside) >= 0; }),
+        u"both indexed files match the query"_s);
+    settle(window);
+    auto* menu = open(false);
+    check(menu && entry(menu, 6), u"the compact field menu has a folder picker"_s);
+    check(pick(menu, true) && !launcher.panel() && launcher.folderFilter().isEmpty() && launcher.query() == u"scope-probe",
+        u"cancelling the native picker keeps the compact window and query"_s);
+    check(pick(open(false), false) && launcher.panel() && launcher.folderFilter() == folder && launcher.query() == u"scope-probe",
+        u"choosing a folder expands the panel and keeps the query"_s);
+    check(waitFor([&] { return launcher.results()->indexOf(inside) >= 0 && launcher.results()->indexOf(outside) < 0; }),
+        u"the selected folder restricts actual search results"_s);
+    if (auto* panelMenu = open(true)) {
+        check(saveGrab(panelMenu, output.filePath(u"search-folder-menu.png"_s)), u"render the folder menu"_s);
+        if (auto* clear = entry(panelMenu, 7))
+            clickSearchHeaderItem(panelMenu, clear, Qt::LeftButton);
+    }
+    check(launcher.folderFilter().isEmpty() && waitFor([&] { return launcher.results()->indexOf(outside) >= 0; })
+        && launcher.panel() && launcher.query() == u"scope-probe", u"clearing the folder restores the original results"_s);
+    return passed;
+}
+
+bool checkSearchFavoritesMenu(QQuickWindow* window, Launcher& launcher, const QTemporaryDir& temporary,
+    const QDir& output)
+{
+    const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+    auto* button = named(u"searchFavoritesButton"_s);
+    auto* field = named(u"searchField"_s);
+    if (!button || !field || button->isVisible())
+        return false;
+
+    const QString target = QDir::toNativeSeparators(temporary.filePath(u"Favorite target"_s));
+    if (!QDir().mkpath(target))
+        return false;
+
+    Favorites favorites(temporary.filePath(u"favorites-menu.json"_s));
+    FavoriteList items;
+    for (int i = 0; i < 80; ++i) {
+        Favorite favorite = favoriteForPath(temporary.filePath(u"folder-%1"_s.arg(i)), true);
+        favorite.name = i == 0 ? u"Project & plans <draft>"_s : u"Favorite folder %1"_s.arg(i);
+        items.append(std::move(favorite));
+    }
+    items.append(favoriteForPath(target, true));
+    if (favorites.addAll(items) != items.size())
+        return false;
+    launcher.setFavorites(&favorites);
+    const auto clearFavorites = qScopeGuard([&] { launcher.setFavorites(nullptr); });
+    QString opened;
+    launcher.setFolderOpener([&opened](const QString& folder) { opened = folder; return true; });
+    const auto clearOpener = qScopeGuard([&] { launcher.setFolderOpener({}); });
+    settle(window);
+
+    bool passed = true;
+    const auto check = [&](bool okay, const QString& name) {
+        say(u"search favorites: %1: %2"_s.arg(name, okay ? u"passed"_s : u"FAILED"_s));
+        passed = okay && passed;
+    };
+    const auto menuWindow = [&] { return window->findChild<QQuickWindow*>(u"searchFavoritesMenu"_s); };
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString& text = {}) {
+        QKeyEvent press(QEvent::KeyPress, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, code, modifiers, text);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+    const auto shortcut = [&] {
+        key(Qt::Key_Alt, Qt::AltModifier);
+        key(Qt::Key_B, Qt::AltModifier);
+    };
+
+    check(launcher.query().isEmpty() && button->isVisible() && field->x() + field->width() <= button->x(),
+        u"the star sits to the right of the empty input"_s);
+    field->forceActiveFocus();
+    clickSearchHeaderItem(window, button, Qt::LeftButton);
+    auto* menu = menuWindow();
+    if (!menu || !menu->isVisible())
+        return false;
+    const QVariant model = menu->property("entries");
+    const QVariantList entries = model.metaType() == QMetaType::fromType<QJSValue>()
+        ? model.value<QJSValue>().toVariant().toList() : model.toList();
+    check(entries.size() == items.size() && entries.first().toMap().value(u"text"_s) == items.first().name,
+        u"all saved entries are listed in order"_s);
+    clickSearchHeaderItem(window, button, Qt::LeftButton);
+    check(!menu->isVisible() && launcher.query().isEmpty(), u"clicking the star again closes the menu"_s);
+
+    launcher.setQuery(u"unrelated search"_s);
+    QMetaObject::invokeMethod(field, "select", 2, 6);
+    const int caret = field->property("cursorPosition").toInt();
+    const QString selected = field->property("selectedText").toString();
+    shortcut();
+    check(menu->isVisible() && field->hasActiveFocus() && selected == u"rela"_s,
+        u"Alt+B opens with an unrelated query and leaves the input focused"_s);
+    emit launcher.resultsReplaced();
+    check(menu->isVisible(), u"results arriving in the background leave favorites open"_s);
+    const QRectF area = launcher.screenArea(menu->position());
+    const QRectF anchor(button->mapToGlobal({0, 0}), QSizeF(button->width(), button->height()));
+    check(area.contains(menu->geometry()) && !anchor.intersects(menu->geometry()),
+        u"the menu fits the screen without covering its button"_s);
+    key(Qt::Key_Escape);
+    check(!menu->isVisible() && window->isVisible() && field->hasActiveFocus() && launcher.query() == u"unrelated search"_s
+            && field->property("selectedText").toString() == selected && field->property("cursorPosition").toInt() == caret,
+        u"Escape preserves the query, selection and cursor"_s);
+
+    shortcut();
+    shortcut();
+    check(!menu->isVisible(), u"Alt+B also toggles an open menu"_s);
+    shortcut();
+    key(Qt::Key_X, {}, u"x"_s);
+    check(!menu->isVisible() && launcher.query() == u"unxted search"_s, u"typing closes the menu and continues editing"_s);
+
+    shortcut();
+    key(Qt::Key_End);
+    auto* viewport = visualNamed(menu->contentItem(), u"contextMenuViewport"_s);
+    auto* last = visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(items.size() - 1));
+    check(menu->isVisible() && viewport && last && viewport->property("contentY").toReal() > 0
+            && menu->property("highlighted").toInt() == items.size() - 1 && last->mapToScene({0, last->height()}).y() <= menu->height(),
+        u"End scrolls to the last favorite under a stationary pointer"_s);
+    check(menu->isVisible() && saveGrab(menu, output.filePath(u"search-favorites-menu.png"_s)), u"render the menu"_s);
+    key(Qt::Key_Return);
+    check(!menu->isVisible() && opened == target && launcher.query() == u"unxted search"_s,
+        u"Enter opens the selected folder independently of the search query"_s);
+
+    shortcut();
+    key(Qt::Key_Down);
+    const auto pointAt = [&](QPointF position) {
+        return QMetaObject::invokeMethod(menu, "pointAt", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(position)));
+    };
+    const QPointF lastPointer = menu->property("pointerPosition").toPointF();
+    const QPointF stationary = lastPointer.x() >= 0 ? lastPointer : QPointF(20, 20);
+    check(pointAt(stationary) && menu->property("highlighted").toInt() == 1,
+        u"the same pointer position keeps the keyboard selection"_s);
+    check(pointAt(stationary + QPointF(8, 0)) && menu->property("highlighted").toInt() == 0,
+        u"a changed pointer position gives selection back to hover"_s);
+    key(Qt::Key_Escape);
+
+    launcher.setPreviewHotkey(u"Alt+B"_s);
+    shortcut();
+    check(!menu->isVisible() && button->isVisible() && button->property("shortcut").toString().isEmpty(),
+        u"a previously assigned Alt+B takes precedence"_s);
+    launcher.setPreviewHotkey(u"Alt+P"_s);
+
+    launcher.setPureSearch(true);
+    settle(window);
+    shortcut();
+    check(!button->isVisible() && menu->isVisible(), u"Minimal search keeps the shortcut"_s);
+    key(Qt::Key_Escape);
+    return passed;
+}
+
+bool checkFavoriteGroups(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid())
+        return false;
+    const QString workDir = QDir::toNativeSeparators(temporary.filePath(u"项目方案"_s));
+    const QString designDir = QDir::toNativeSeparators(temporary.filePath(u"设计素材"_s));
+    const QString toolDir = QDir::toNativeSeparators(temporary.filePath(u"脚本工具"_s));
+    const QString plainDir = QDir::toNativeSeparators(temporary.filePath(u"日常下载"_s));
+    QDir().mkpath(workDir);
+    QDir().mkpath(designDir);
+    QDir().mkpath(toolDir);
+    QDir().mkpath(plainDir);
+
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    const QString workId = favorites.addGroup(u"工作"_s);
+    const QString toolsId = favorites.addGroup(u"常用工具"_s);
+    const QString emptyId = favorites.addGroup(u"归档"_s);
+    Favorite fWork = favoriteForPath(workDir, true);
+    fWork.keyword = u"xm"_s;
+    fWork.group = workId;
+    Favorite fDesign = favoriteForPath(designDir, true);
+    fDesign.group = workId;
+    Favorite fTool = favoriteForPath(toolDir, true);
+    fTool.keyword = u"gj"_s;
+    fTool.group = toolsId;
+    Favorite fPlain = favoriteForPath(plainDir, true);
+    favorites.addAll({fPlain, fWork, fDesign, fTool});
+
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, temporary.filePath(u"state.ini"_s));
+    launcher.setStartOptions(5, true);
+    launcher.setFavoriteTiles(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    store.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window)
+        return false;
+    window->create();
+    launcher.setWindow(window);
+    showOffScreen(window);
+    launcher.handleShown();
+
+    bool passed = true;
+    const auto check = [&](bool ok, const QString& what) {
+        say(u"favorite groups: %1: %2"_s.arg(what, ok ? u"passed"_s : u"FAILED"_s));
+        passed = ok && passed;
+    };
+    const auto waitFor = [&](const auto& pred) {
+        QElapsedTimer t;
+        t.start();
+        while (!pred() && t.elapsed() < 3000)
+            pump(15);
+        settle(window, 2);
+        return pred();
+    };
+
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 4; }), u"tiles show all 4 favorites initially"_s);
+    auto* tilesStrip = visualNamed(window->contentItem(), u"favoriteTilesGroupStrip"_s);
+    check(tilesStrip && tilesStrip->isVisible(), u"tiles header shows group strip"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-all.png"_s)), u"capture tiles all"_s);
+
+    // Filter tiles to "工作" (2 items).
+    launcher.setFavoriteGroup(workId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 2; }), u"tiles filter to 工作 (2 items)"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-work.png"_s)), u"capture tiles work"_s);
+
+    // Filter tiles to empty group "归档" (0 items): tiles header stays visible with friendly hint.
+    launcher.setFavoriteGroup(emptyId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 0; }), u"tiles filter to empty group"_s);
+    auto* tilesItem = visualNamed(window->contentItem(), u"favoriteTiles"_s);
+    check(tilesItem && tilesItem->isVisible() && tilesItem->height() > 40, u"empty group keeps tiles header visible"_s);
+    check(saveGrab(window, output.filePath(u"launcher-tiles-empty.png"_s)), u"capture tiles empty group"_s);
+
+    // Assign ungrouped item into "常用工具" (simulating drag-to-group-pill drop).
+    launcher.setFavoriteGroup(toolsId);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 1; }), u"tools group starts with 1 item"_s);
+    check(launcher.assignFavoriteGroup(plainDir, toolsId), u"assignFavoriteGroup moves item to tools"_s);
+    check(waitFor([&] { return launcher.favoriteTiles()->count() == 2; }), u"tools group now has 2 items"_s);
+    // Move plainDir back to ungrouped for menu/dialog tests.
+    check(launcher.assignFavoriteGroup(plainDir, kUngroupedFavoriteFilter.toString()), u"assignFavoriteGroup moves item back to ungrouped"_s);
+
+    // Typing ignores active group filter and finds items by group name.
+    launcher.setFavoriteGroup(toolsId);
+    launcher.setQuery(u"工作"_s);
+    check(waitFor([&] {
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            if (const SearchResult* r = launcher.results()->at(i); r && r->path == workDir)
+                return true;
+        }
+        return false;
+    }), u"typing group name finds its favorites regardless of active pill"_s);
+    launcher.setQuery({});
+
+    // List mode (favoriteTiles off): shows favoriteListGroups strip and group badges on rows.
+    launcher.setFavoriteTiles(false);
+    launcher.setFavoriteGroup({});
+    check(waitFor([&] { return launcher.results()->count() >= 4; }), u"list mode shows favorites"_s);
+    auto* listGroupBar = visualNamed(window->contentItem(), u"favoriteListGroups"_s);
+    check(listGroupBar && listGroupBar->isVisible(), u"list mode shows group bar"_s);
+    check(saveGrab(window, output.filePath(u"launcher-list-groups.png"_s)), u"capture list mode groups"_s);
+
+    // Alt+B star menu: ungrouped first, then separator + non-clickable group headings + items.
+    const QVariantList menuItems = launcher.favoriteMenuItems();
+    check(menuItems.size() == 8 && menuItems[0].toMap().value(u"text"_s) == u"日常下载"_s
+            && menuItems[1].toMap().value(u"separator"_s).toBool()
+            && menuItems[2].toMap().value(u"heading"_s).toBool()
+            && menuItems[2].toMap().value(u"text"_s) == u"工作"_s,
+        u"favoriteMenuItems sections ungrouped items and custom group headings"_s);
+    QString opened;
+    launcher.setFolderOpener([&opened](const QString& path) { opened = path; return true; });
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    if (field)
+        field->forceActiveFocus();
+    const auto sendKey = [&](int code, Qt::KeyboardModifiers mods = {}) {
+        QKeyEvent press(QEvent::KeyPress, code, mods);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, code, mods);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window, 2);
+    };
+    sendKey(Qt::Key_Alt, Qt::AltModifier);
+    sendKey(Qt::Key_B, Qt::AltModifier);
+    auto* menu = window->findChild<QQuickWindow*>(u"searchFavoritesMenu"_s);
+    check(menu && menu->isVisible(), u"Alt+B opens grouped favorites menu"_s);
+    if (menu && menu->isVisible()) {
+        check(saveGrab(menu, output.filePath(u"launcher-favorites-menu-groups.png"_s)), u"capture grouped star menu"_s);
+        // Down skips separator (1) and heading (2) directly to index 3 (项目方案).
+        sendKey(Qt::Key_Down);
+        check(menu->property("highlighted").toInt() == 3, u"Down skips separator and group heading"_s);
+        sendKey(Qt::Key_Return);
+        check(!menu->isVisible() && opened == workDir, u"Enter opens the item under the group heading"_s);
+    }
+
+    // DialogBar Favorites quick view: shows group strip and filters visible favorites.
+    DialogBar bar(&search, &history, &favorites, [](HWND, std::wstring, filedialog::Destination) {});
+    QQmlComponent dialogComp(engine, u"WinShun"_s, u"DialogBarWindow"_s);
+    std::unique_ptr<QObject> dialogObj(dialogComp.createWithInitialProperties({{u"bar"_s, QVariant::fromValue(&bar)}}));
+    auto* dialogWin = qobject_cast<QQuickWindow*>(dialogObj.get());
+    check(dialogWin != nullptr, u"DialogBarWindow creates cleanly"_s);
+    if (dialogWin) {
+        bar.setWindow(dialogWin);
+        dialogWin->resize(760, bar.barHeight() + DialogBar::kGroupStripHeight + DialogBar::kListChrome + 4 * bar.rowHeight());
+        showOffScreen(dialogWin);
+        bar.refreshSuggestions();
+        QElapsedTimer dt;
+        dt.start();
+        while (!bar.hasFavorites() && dt.elapsed() < 2000)
+            pump(15);
+        bar.toggleQuickView(DialogBar::FavoritesView);
+        settle(dialogWin, 3);
+        check(!bar.favoriteGroups().isEmpty() && bar.results()->count() == 4, u"DialogBar FavoritesView exposes groups"_s);
+        check(bar.tags().contains(u"工作 · xm"_s) && bar.tags().contains(u"收藏 · 工作"_s),
+            u"DialogBar favorite tags show group name"_s);
+        bar.setFavoriteGroup(workId);
+        if (auto* groupBar = visualNamed(dialogWin->contentItem(), u"dialogFavoriteGroupBar"_s)) {
+            groupBar->setVisible(true);
+            groupBar->setY(bar.barHeight() + 1);
+            groupBar->setHeight(DialogBar::kGroupStripHeight);
+        }
+        if (auto* dialogList = visualNamed(dialogWin->contentItem(), u"dialogResults"_s)) {
+            dialogList->setVisible(true);
+            dialogList->setY(bar.barHeight() + 1 + DialogBar::kGroupStripHeight);
+            dialogList->setHeight(bar.results()->count() * bar.rowHeight() + DialogBar::kListChrome - 1);
+        }
+        dialogWin->resize(760,
+            bar.barHeight() + DialogBar::kGroupStripHeight + DialogBar::kListChrome + bar.results()->count() * bar.rowHeight());
+        settle(dialogWin, 3);
+        check(bar.results()->count() == 2, u"DialogBar group pill filters FavoritesView"_s);
+        check(saveGrab(dialogWin, output.filePath(u"dialog-favorites-groups.png"_s)), u"capture dialog bar groups"_s);
+        dialogWin->close();
+    }
+
+    window->close();
+    return passed;
+}
+
+enum class SearchHeaderProbe { Logo, EditMenu, Folder, Favorites };
+
+// Actual native hit testing/messages and production QML, isolated from the
+// user's profile. No global mouse or keyboard input is injected.
+bool checkSearchHeader(QQmlEngine* engine, const QDir& output, SearchHeaderProbe probe = SearchHeaderProbe::Logo)
+{
+    const bool editMenuOnly = probe == SearchHeaderProbe::EditMenu;
+    QClipboard* editClipboard = nullptr;
+    if (editMenuOnly) {
+        // Do not replace clipboard contents on the user's desktop or in a
+        // noninteractive station that shares a clipboard with other tests.
+        USEROBJECTFLAGS flags {};
+        DWORD size = 0;
+        if (!::GetUserObjectInformationW(::GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof flags, &size)
+            || (flags.dwFlags & WSF_VISIBLE) || !::OpenClipboard(nullptr))
+            return false;
+        const bool empty = ::CountClipboardFormats() == 0;
+        ::CloseClipboard();
+        if (!empty)
+            return false;
+        editClipboard = QGuiApplication::clipboard();
+        editClipboard->blockSignals(true); // as in the application
+    }
+    const auto clearClipboard = qScopeGuard([editClipboard] {
+        if (editClipboard)
+            editClipboard->clear();
+    });
     QTemporaryDir temporary;
     IndexService index(temporary.path(), IndexService::Options{});
     AppCatalog apps;
@@ -3444,6 +8551,14 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
     placement.setWindow(window);
     placement.rememberWidth(760, 640);
     showOffScreen(window);
+    if (probe == SearchHeaderProbe::Folder) {
+        placement.placeOn(window->screen());
+        return checkSearchFolderMenu(window, launcher, index, temporary, output);
+    }
+    if (probe == SearchHeaderProbe::Favorites) {
+        placement.placeOn(window->screen());
+        return checkSearchFavoritesMenu(window, launcher, temporary, output);
+    }
     launcher.setQuery(u"Logo 测试"_s);
     launcher.results()->assign({SearchResult{.name = u"Example.txt"_s, .path = u"T:\\Example.txt"_s}}, {});
     int settingsRequests = 0;
@@ -3455,7 +8570,17 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
     const auto check = [&](bool okay, const QString& name) {
         checks.append(QJsonObject {{u"name"_s, name}, {u"passed"_s, okay}});
         passed = okay && passed;
-        if (!okay) qWarning("search logo regression: %s", qUtf8Printable(name));
+        if (!okay) qWarning("search header regression: %s", qUtf8Printable(name));
+    };
+    const auto reportChecks = [&] {
+        QFile report(output.filePath(editMenuOnly ? u"search-edit-menu.json"_s : u"search-logo.json"_s));
+        if (!report.open(QIODevice::WriteOnly)) {
+            qWarning("Cannot write search header report");
+            return false;
+        }
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
+        say(u"search header: %1 checks, native WindowFrame and production Main, %2"_s.arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
+        return passed;
     };
     const HWND hwnd = reinterpret_cast<HWND>(window->winId());
     for (const bool panel : {false, true}) {
@@ -3469,6 +8594,50 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         auto* field = visualNamed(window->contentItem(), panel ? u"panelSearchField"_s : u"searchField"_s);
         check(logo && field && logo->isVisible(), mode + u"production logo and field are visible"_s);
         if (!logo || !field) continue;
+        if (editMenuOnly) {
+            launcher.setQuery(u"Logo 测试"_s);
+            settle(window);
+            editClipboard->clear();
+            field->forceActiveFocus();
+            QMetaObject::invokeMethod(field, "select", Q_ARG(int, 0), Q_ARG(int, 4));
+            const auto open = [&] { clickSearchHeaderItem(window, field, Qt::RightButton); };
+            open();
+            auto* menu = window->findChild<QQuickWindow*>(panel ? u"panelEditMenu"_s : u"searchEditMenu"_s);
+            check(menu && menu->isVisible(), mode + u"right click opens the text edit menu"_s);
+            if (!menu || !menu->isVisible())
+                continue;
+            const auto entry = [menu](int row) {
+                return visualNamed(menu->contentItem(), u"contextMenuEntry-%1"_s.arg(row));
+            };
+            const auto choose = [&](int row) {
+                auto* item = entry(row);
+                if (!menu->isVisible() || !item || item->property("disabled").toBool())
+                    return false;
+                clickSearchHeaderItem(menu, item, Qt::LeftButton);
+                return !menu->isVisible();
+            };
+            check(field->property("selectedText").toString() == u"Logo", mode + u"right click preserves the selection"_s);
+            check(entry(2) && entry(2)->property("disabled").toBool(), mode + u"empty clipboard disables paste"_s);
+            emit launcher.resultsReplaced();
+            check(menu->isVisible(), mode + u"refreshing results leaves the text menu open"_s);
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+            QCoreApplication::sendEvent(window, &escape);
+            check(!menu->isVisible() && window->isVisible(), mode + u"Escape closes the menu and leaves the search open"_s);
+            open();
+            check(choose(1) && editClipboard->text() == u"Logo", mode + u"copy writes just the selection"_s);
+            editClipboard->setText(u"搜索"_s);
+            open();
+            check(saveGrab(menu, output.filePath(panel ? u"edit-menu-panel.png"_s : u"edit-menu-box.png"_s)),
+                mode + u"render the text edit menu"_s);
+            check(choose(2) && launcher.query() == u"搜索 测试", mode + u"paste replaces the selection and updates the query"_s);
+            open();
+            check(entry(0) && entry(0)->property("disabled").toBool(), mode + u"no selection disables cut"_s);
+            check(choose(4) && field->property("selectedText").toString() == u"搜索 测试", mode + u"select all keeps the field editable"_s);
+            open();
+            check(choose(0) && launcher.query().isEmpty() && editClipboard->text() == u"搜索 测试",
+                mode + u"cut copies and removes the selection"_s);
+            continue;
+        }
         auto* image = visualNamed(logo, u"searchLogoImage"_s);
         auto* badge = visualNamed(logo, u"searchLogoPinBadge"_s);
         check(image && image->property("status").toInt() == 1 && !image->property("source").toUrl().isEmpty(),
@@ -3491,7 +8660,7 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         // #173: cover the whole visible handle, rather than only its centre.
         // Measure the native client extent independently of Qt's reported DPR.
         const QString previousUiSize = SystemTheme::uiSize();
-        for (const QString& size : {u"compact"_s, u"standard"_s, u"roomy"_s}) {
+        for (const QString& size : {u"dense"_s, u"compact"_s, u"standard"_s, u"roomy"_s}) {
             SystemTheme::setUiSize(size);
             settle(window);
             // #162: the type strip shown once (文件) and closed again keeps
@@ -3635,6 +8804,53 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         pump(300);
         check((window->position() - draggedPosition).manhattanLength() <= 2,
             mode + u"restore returns to the dragged position after centering"_s);
+        auto* positionBar = window->property("searchBar").value<QQuickItem*>();
+        auto* expand = visualNamed(window->contentItem(), panel ? u"panelCollapseButton"_s : u"searchExpandButton"_s);
+        auto* expandGlyph = expand ? visualNamed(expand, u"searchExpandGlyph"_s) : nullptr;
+        check(positionBar && expandGlyph && expandGlyph->width() < expand->width() && expandGlyph->height() < expand->height(),
+            mode + u"compact expand glyph retains the larger click target"_s);
+        if (positionBar && positionMenu) {
+            launcher.setLogoRightClick(u"center"_s);
+            click(WM_NCRBUTTONDOWN, WM_NCRBUTTONUP);
+            pump(350);
+            check(positionMenu && !positionMenu->isVisible() && (window->position() - wanted).manhattanLength() <= 2,
+                mode + u"configured center action returns in one native right click without a menu"_s);
+            check(logo->property("help").toString().contains(QCoreApplication::translate("SearchBar", "居中")),
+                mode + u"logo help reflects the configured center action"_s);
+            click(WM_NCRBUTTONDOWN, WM_NCRBUTTONUP);
+            pump(350);
+            check((window->position() - wanted).manhattanLength() <= 2 && !positionMenu->isVisible(),
+                mode + u"repeated direct right click keeps the chosen position"_s);
+            if (!panel) {
+                placement.attach(QRect(area.topLeft() + QPoint(24, 36), QSize(200, 40)), window->screen());
+                settle(window);
+            }
+            launcher.setLogoRightClick(u"top"_s);
+            click(WM_NCRBUTTONDOWN, WM_NCRBUTTONUP);
+            pump(350);
+            const QPoint home(area.x() + (area.width() - size.width()) / 2,
+                std::clamp(qRound(area.y() + area.height() * 0.2), area.top(), std::max(area.top(), area.y() + area.height() - size.height())));
+            check((window->position() - (panel ? wanted : home)).manhattanLength() <= 2 && !positionMenu->isVisible(),
+                mode + u"top action moves the search box up and centers the expanded panel"_s);
+            check(positionBar->property("positionAction").toString() == (panel ? u"center" : u"top"),
+                mode + u"effective position action matches the current window mode"_s);
+            check(saveGrab(window, output.filePath(panel ? u"logo-panel-quick-top.png"_s : u"logo-box-quick-top.png"_s)),
+                mode + u"capture compact expand icon and direct positioning"_s);
+            launcher.setLogoRightClick(u"restore"_s);
+            click(WM_NCRBUTTONDOWN, WM_NCRBUTTONUP);
+            pump(350);
+            check((window->position() - draggedPosition).manhattanLength() <= 2 && !positionMenu->isVisible(),
+                mode + u"direct restore returns to the separately remembered drag position"_s);
+            check(window->size() == size && launcher.query() == query && !launcher.pinned() && settingsRequests == before + 2,
+                mode + u"direct position actions preserve size, query, pin state and settings requests"_s);
+            launcher.setLogoRightClick(u"menu"_s);
+            click(WM_NCRBUTTONDOWN, WM_NCRBUTTONUP);
+            check(positionMenu->isVisible(), mode + u"switching back to menu mode restores its native right-click entry"_s);
+            launcher.setLogoRightClick(u"center"_s);
+            check(!positionMenu->isVisible(), mode + u"changing the right-click setting closes an existing menu"_s);
+            launcher.setLogoRightClick(u"menu"_s);
+            settle(window); // finish the native menu's hide before the next synthetic hover
+        }
         check(saveGrab(window, output.filePath(panel ? u"logo-panel.png"_s : u"logo-box.png"_s)), mode + u"unpinned state screenshot"_s);
         ::SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, point());
         // Keep the user's real cursor where it is: the synthetic hover owns
@@ -3716,6 +8932,46 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
             check(rangeHint && !rangeHint->property("label").toString().isEmpty() && !rangeHint->isVisible(),
                 mode + u"footer omits the duplicated scope-switch hint"_s);
         }
+        // GitHub #433: the Logo switched off. The words start where its left
+        // edge was and nothing there moves the window; the grip still does;
+        // a pinned box says so by a key before the scopes, a click on which unpins.
+        {
+            const qreal logoInk = logo->mapToScene({logo->property("inkInset").toReal(), 0}).x();
+            const QPointF logoSpot = logo->mapToScene({logo->width() / 2, logo->height() / 2});
+            const qreal fieldEnd = field->mapToScene({field->width(), 0}).x();
+            launcher.setSearchLogo(false);
+            settle(window);
+            auto* pinChip = visualNamed(window->contentItem(), panel ? u"panelPinKey"_s : u"searchPinKey"_s);
+            check(!logo->isVisible() && std::abs(field->mapToScene({0, 0}).x() - logoInk) < 0.01,
+                mode + u"Logo off: the words start where the Logo's left edge was"_s);
+            check(hit(logoSpot) == HTCLIENT && modeGrip && hit(modeGrip->mapToScene({modeGrip->width() / 2, modeGrip->height() / 2})) == HTCAPTION,
+                mode + u"Logo off: its place is the field's, the grip still moves the window"_s);
+            check(pinChip && !pinChip->isVisible() && std::abs(field->mapToScene({field->width(), 0}).x() - fieldEnd) < 0.01,
+                mode + u"Logo off, not pinned: no key more, the field as wide to the right"_s);
+            check(saveGrab(window, output.filePath(panel ? u"logo-panel-off.png"_s : u"logo-box-off.png"_s)), mode + u"Logo off screenshot"_s);
+            launcher.setPinned(true);
+            settle(window);
+            if (pinChip && scopes) {
+                const QRectF pinRect = pinChip->mapRectToScene(QRectF(0, 0, pinChip->width(), pinChip->height()));
+                check(pinChip->isVisible() && pinRect.right() <= scopes->mapToScene({0, 0}).x() - 5.99
+                        && field->mapToScene({field->width(), 0}).x() <= pinRect.left() - 7.99,
+                    mode + u"Logo off, pinned: the pin key stands between the field and the scopes"_s);
+                check(saveGrab(window, output.filePath(panel ? u"logo-panel-off-pinned.png"_s : u"logo-box-off-pinned.png"_s)),
+                    mode + u"Logo off pinned screenshot"_s);
+                const QPointF at = pinRect.center();
+                QMouseEvent pinPress(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(window, &pinPress);
+                QMouseEvent pinRelease(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+                QCoreApplication::sendEvent(window, &pinRelease);
+                settle(window);
+                check(!launcher.pinned() && !pinChip->isVisible(), mode + u"Logo off: a click on the pin key unpins"_s);
+            }
+            launcher.setPinned(false);
+            launcher.setSearchLogo(true);
+            settle(window);
+            check(logo->isVisible() && field->mapToScene({0, 0}).x() > logoInk + logo->property("inkInset").toReal(),
+                mode + u"Logo back on: where it was, the words after it"_s);
+        }
         if (!panel) {
             launcher.setPureSearch(true);
             launcher.setQuery({});
@@ -3758,6 +9014,44 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
             }
         }
     }
+    if (editMenuOnly)
+        return reportChecks();
+    {
+        // The native window made anew (Qt can; the old handle takes the
+        // subclass with it): the logo and the grip still drag the window. A
+        // user's did not until the program was started again.
+        const int warned = g_warnings;
+        window->destroy();
+        window->create();
+        showOffScreen(window);
+        settle(window);
+        // Placement and the frame each say so in the log (a warning: it is
+        // rare, and worth a line in a user's diagnostics). Wanted here, so
+        // not counted against the run.
+        check(g_warnings == warned + 2, u"a native window made anew is logged once by the placement and once by the frame"_s);
+        g_warnings = warned;
+        const HWND fresh = reinterpret_cast<HWND>(window->winId());
+        RECT client {};
+        ::GetClientRect(fresh, &client);
+        const auto hitOn = [&](const QString& boxName, const QString& panelName) {
+            auto* item = visualNamed(window->contentItem(), launcher.panel() ? panelName : boxName);
+            if (!item || !item->isVisible())
+                return LRESULT(HTNOWHERE);
+            const QPointF scene = item->mapToScene({item->width() / 2, item->height() / 2});
+            POINT native {qRound(scene.x() * client.right / window->width()), qRound(scene.y() * client.bottom / window->height())};
+            ::ClientToScreen(fresh, &native);
+            return ::SendMessageW(fresh, WM_NCHITTEST, 0, MAKELPARAM(native.x, native.y));
+        };
+        check(!::IsWindow(hwnd) && fresh && hitOn(u"searchLogo"_s, u"panelSearchLogo"_s) == HTCAPTION
+            && hitOn(u"searchGrip"_s, u"panelSearchGrip"_s) == HTCAPTION,
+            u"a native window made anew keeps the logo and the grip as drag regions"_s);
+        const bool wasMoving = placement.moving();
+        ::SendMessageW(fresh, WM_ENTERSIZEMOVE, 0, 0);
+        const bool moving = placement.moving();
+        ::SendMessageW(fresh, WM_EXITSIZEMOVE, 0, 0);
+        pump(1);
+        check(!wasMoving && moving && !placement.moving(), u"a native window made anew is still followed while it is moved"_s);
+    }
     window->hide();
     QQuickWindow appearance;
     QQmlComponent sample(engine, u"WinShun"_s, u"AppearancePreview"_s);
@@ -3768,7 +9062,7 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         sampleRoot->setParentItem(appearance.contentItem());
         const QString previousSize = SystemTheme::uiSize();
         showOffScreen(&appearance);
-        for (const QString& size : {u"compact"_s, u"standard"_s, u"roomy"_s}) {
+        for (const QString& size : {u"dense"_s, u"compact"_s, u"standard"_s, u"roomy"_s}) {
             SystemTheme::setUiSize(size);
             sampleRoot->setSize({760, sampleRoot->implicitHeight()});
             appearance.resize(760, qRound(sampleRoot->height()));
@@ -3782,59 +9076,31 @@ bool checkSearchLogo(QQmlEngine* engine, const QDir& output)
         SystemTheme::setUiSize(previousSize);
         appearance.hide();
     }
-    QFile report(output.filePath(u"search-logo.json"_s));
-    if (!report.open(QIODevice::WriteOnly)) {
-        qWarning("Cannot write search logo report");
-        return false;
-    }
-    report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"checks"_s, checks}}).toJson());
-    say(u"search logo: %1 checks, native WindowFrame and production Main, %2"_s.arg(checks.size()).arg(passed ? u"passed" : u"FAILED"));
-    return passed;
+    return reportChecks();
 }
 
 // The production window, real temporary images, and local Qt input events;
 // no global shortcuts, external file opening, or user's profile involved.
-void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engine, const QDir& output)
+void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& places, QQmlEngine* engine, const QDir& output)
 {
     QTemporaryDir temporary;
     const auto check = [](bool okay, const char* reason) {
         if (!okay) qWarning("file gallery regression: %s", reason);
     };
-    launcher.setPanel(true);
-    ClipStore store(temporary.filePath(u"clipboard"_s));
-    check(store.open(QDateTime::currentMSecsSinceEpoch()), "could not open isolated clipboard");
-    ClipboardWatcher watcher({}, {});
-    Clipboard clipboard(&store, &watcher);
-    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
-    WindowFrame frame(false);
-    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
-    std::unique_ptr<QObject> object(component.createWithInitialProperties({
-        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
-        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
-    auto* window = qobject_cast<QQuickWindow*>(object.get());
-    if (!window) { qWarning().noquote() << "gallery main:" << component.errorString(); return; }
-    window->create();
-    window->resize(1200, 680);
-    launcher.setWindow(window);
-    frame.setWindow(window);
-    placement.setWindow(window);
-    showOffScreen(window);
-    FilePreview filePreview;
-    WindowFrame previewFrame(false);
-    std::unique_ptr<QObject> previewObject;
-    engine->addImageProvider(u"preview"_s, filePreview.imageProvider());
-    filePreview.setBuiltInOnly(true);
-    filePreview.setLauncherWindow(window);
-    filePreview.setWindowFactory([&]() -> QQuickWindow* {
-        QQmlComponent previewComponent(engine, u"WinShun"_s, u"PreviewWindow"_s);
-        previewObject.reset(previewComponent.createWithInitialProperties({
-            {u"preview"_s, QVariant::fromValue(&filePreview)}, {u"frame"_s, QVariant::fromValue(&previewFrame)}}));
-        auto* previewWindow = qobject_cast<QQuickWindow*>(previewObject.get());
-        if (previewWindow)
-            previewFrame.setWindow(previewWindow);
-        return previewWindow;
-    });
-    launcher.setPreview(&filePreview);
+    // Nothing of the setup is under way while the next is made: the search
+    // the launcher was asked for as it was set up (its window, its options)
+    // answered, then the files, the window drawn once, the preview; only
+    // then is the list asked for the rows looked at here. Made while a
+    // search is under way, they would keep its rows from the screen (the
+    // GUI thread busy), and the launcher would rightly log them late
+    // (Launcher::showRows).
+    const auto answered = [&] {
+        QElapsedTimer waited;
+        waited.start();
+        while (launcher.searching() && waited.elapsed() < 2000)
+            pump(10);
+    };
+    answered();
     SearchResults pictures;
     for (int i = 0; i < 18; ++i) {
         const bool portrait = i % 3 == 0;
@@ -3863,6 +9129,45 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
             files->setSize(id, packSize(QFileInfo(picture.path).size()));
         }
     }
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), "could not open isolated clipboard");
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "gallery main:" << component.errorString(); return; }
+    window->create();
+    window->resize(1200, 680);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    settle(window); // drawn once, and what showing it asked for answered
+    answered();
+    FilePreview filePreview;
+    WindowFrame previewFrame(false);
+    std::unique_ptr<QObject> previewObject;
+    engine->addImageProvider(u"preview"_s, filePreview.imageProvider());
+    auto& panelPreview = *launcher.contentPane()->filePreview();
+    engine->addImageProvider(u"panepreview"_s, panelPreview.imageProvider());
+    filePreview.setBuiltInOnly(true);
+    filePreview.setLauncherWindow(window);
+    filePreview.setWindowFactory([&]() -> QQuickWindow* {
+        QQmlComponent previewComponent(engine, u"WinShun"_s, u"PreviewWindow"_s);
+        previewObject.reset(previewComponent.createWithInitialProperties({
+            {u"preview"_s, QVariant::fromValue(&filePreview)}, {u"frame"_s, QVariant::fromValue(&previewFrame)}}));
+        auto* previewWindow = qobject_cast<QQuickWindow*>(previewObject.get());
+        if (previewWindow)
+            previewFrame.setWindow(previewWindow);
+        return previewWindow;
+    });
+    launcher.setPreview(&filePreview);
+    launcher.setPanel(true);
     launcher.chooseFileType(1);
     launcher.setQuery(u"测试照片"_s);
     QElapsedTimer timeout;
@@ -3873,8 +9178,9 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
         "real image search did not produce the gallery rows");
     if (auto* field = visualNamed(window->contentItem(), u"panelSearchField"_s))
         field->setProperty("text", u"测试照片"_s);
-    checkPreviewPlacement(launcher, window, filePreview);
-    checkSearchMenuKeys(launcher, window, filePreview, output);
+    checkPreviewPlacement(launcher, window, filePreview, &output);
+    checkSearchMenuKeys(launcher, places, window, filePreview, output);
+    checkFolderSteps(launcher, index, window, output);
     checkDialogSearchKeys(index, engine, output);
     launcher.setGallery(true);
     settle(window);
@@ -3887,6 +9193,49 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
         check(longest >= 128, "large previews reused a small list thumbnail");
     } else check(false, "gallery thumbnail missing");
     check(saveGrab(window, output.filePath(u"files-large-icons.png"_s)), "could not render the gallery");
+    // The big pictures have no column headers: the footer's chips order
+    // the panel, and say what its order is (GitHub #483).
+    {
+        QQuickItem* order = visualNamed(window->contentItem(), u"footerOrder"_s);
+        const auto current = [&] { return order ? order->property("current").toInt() : -1; };
+        const auto lastLabel = [&] {
+            QVariant labels = order ? order->property("labels") : QVariant();
+            if (labels.canConvert<QJSValue>())
+                labels = labels.value<QJSValue>().toVariant();
+            return labels.toStringList().value(3);
+        };
+        check(order && order->isVisible() && current() == Launcher::BestMatch, "the big pictures have no order chips in the footer");
+        if (order) {
+            // The second chip, clicked: the newest first, as the 修改时间 header's first click.
+            const QPointF at = order->mapToScene({order->width() * 0.45, order->height() / 2});
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &release);
+            pump(150);
+        }
+        check(launcher.panelSortKey() == int(SortKey::Modified) && launcher.panelSortDescending() && current() == Launcher::NewestFirst,
+            "a click on the footer's second chip did not put the newest pictures first");
+        settle(window);
+        check(saveGrab(window, output.filePath(u"files-large-icons-order.png"_s)), "could not render the gallery's order chips");
+        launcher.switchOrder(); // Ctrl+S: the chips follow
+        check(launcher.panelSortChoice() == Launcher::OldestFirst && current() == Launcher::OldestFirst, "Ctrl+S did not move the gallery's chip");
+        launcher.choosePanelSort(Launcher::LargestFirst);
+        check(launcher.panelSortKey() == int(SortKey::Size) && launcher.panelSortDescending() && current() == 3 && lastLabel() == u"大在前",
+            "the largest first, from the menu, is not named in the last chip");
+        launcher.sortBy(int(SortKey::Name));
+        launcher.sortBy(int(SortKey::Name)); // a header clicked twice in the list: z to a, which no chip has
+        check(launcher.panelSortChoice() == -1 && current() == 3 && lastLabel() == u"名称倒序", "a header's order no chip has is not named in the last chip");
+        launcher.setGallery(false);
+        settle(window);
+        check(order && !order->isVisible(), "the panel's list has the chips as well as its headers");
+        launcher.choosePanelSort(Launcher::BestMatch);
+        launcher.setGallery(true);
+        settle(window);
+        pump(300);
+        check(current() == Launcher::BestMatch && launcher.results()->count() == 18, "the gallery did not come back as ranked");
+        say(u"gallery order: the footer's chips set and show the panel's order"_s);
+    }
     if (grid) {
         const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}, const QString& text = {}) {
             QKeyEvent event(QEvent::KeyPress, code, modifiers, text);
@@ -3900,15 +9249,15 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
             const QString typed = launcher.query();
             launcher.setPreviewHotkey(u"Alt+P"_s);
             key(Qt::Key_P, Qt::AltModifier);
-            check(filePreview.isOpen(), "default preview key did not reach FilePreview through Main.qml");
+            check(launcher.panelPreviewOpen() && !filePreview.isOpen(), "default preview key did not open the preview inside the panel");
             key(Qt::Key_P, Qt::AltModifier);
-            check(!filePreview.isOpen(), "default preview key did not close the preview");
+            check(!launcher.panelPreviewOpen(), "default preview key did not close the preview");
             launcher.setPreviewHotkey(u"Space"_s);
             QInputMethodEvent composing(u"shi"_s, {});
             QCoreApplication::sendEvent(field, &composing);
             check(field->property("preeditText").toString() == u"shi", "IME preedit fixture did not reach the search field");
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen(), "preview stole Space during IME composition");
+            check(!launcher.panelPreviewOpen(), "preview stole Space during IME composition");
             QInputMethodEvent ended;
             QCoreApplication::sendEvent(field, &ended);
             launcher.setQuery(typed);
@@ -3916,45 +9265,45 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen() && launcher.query() == typed + u' ', "Space right after typing did not type a space");
+            check(!launcher.panelPreviewOpen() && launcher.query() == typed + u' ', "Space right after typing did not type a space");
             launcher.setQuery(typed);
             timeout.restart();
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             key(Qt::Key_Up); // the selection was moved: Space is the preview key now
             key(Qt::Key_Space, {}, u" "_s);
-            check(filePreview.isOpen() && launcher.query() == typed, "Space did not preview without changing the query");
+            check(launcher.panelPreviewOpen() && launcher.query() == typed, "Space did not preview without changing the query");
             QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Space, {}, u" "_s, true);
             QCoreApplication::sendEvent(window, &repeat);
-            check(filePreview.isOpen(), "holding the preview key repeatedly toggled the window");
+            check(launcher.panelPreviewOpen(), "holding the preview key repeatedly toggled the window");
+            settle(window, 1);
             QElapsedTimer loaded;
             loaded.start();
-            while (filePreview.kind() == FilePreview::Loading && loaded.elapsed() < 3000)
+            while (panelPreview.kind() == FilePreview::Loading && loaded.elapsed() < 3000)
                 pump(10);
-            check(filePreview.kind() == FilePreview::Picture, "preview did not decode the actual selected file");
-            if (filePreview.window())
-                check(saveGrab(filePreview.window(), output.filePath(u"preview-space.png"_s)), "could not render the real preview window");
+            check(panelPreview.kind() == FilePreview::Picture, "preview did not decode the actual selected file");
+            check(saveGrab(window, output.filePath(u"preview-space.png"_s)), "could not render the preview inside the panel");
             key(Qt::Key_Space, {}, u" "_s);
-            check(!filePreview.isOpen(), "Space did not close the preview");
+            check(!launcher.panelPreviewOpen(), "Space did not close the preview");
             key(Qt::Key_Space, Qt::ShiftModifier, u" "_s);
-            check(!filePreview.isOpen() && launcher.query() == typed + u' ', "Shift+Space did not preserve multiword search input");
+            check(!launcher.panelPreviewOpen() && launcher.query() == typed + u' ', "Shift+Space did not preserve multiword search input");
             launcher.setQuery(typed);
             timeout.restart();
             while (launcher.searching() && timeout.elapsed() < 2000)
                 pump(10);
             launcher.setPreviewHotkey(u"Ctrl+Shift+P"_s);
             key(Qt::Key_P, Qt::AltModifier);
-            check(!filePreview.isOpen(), "old preview key remained active after reassignment");
+            check(!launcher.panelPreviewOpen(), "old preview key remained active after reassignment");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
-            check(!filePreview.isOpen(), "preview accepted additional modifiers");
+            check(!launcher.panelPreviewOpen(), "preview accepted additional modifiers");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-            check(filePreview.isOpen(), "custom preview chord did not open the preview");
+            check(launcher.panelPreviewOpen(), "custom preview chord did not open the preview");
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
             launcher.setPreviewHotkey({});
             key(Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-            check(!filePreview.isOpen(), "clearing the shortcut did not disable it");
+            check(!launcher.panelPreviewOpen(), "clearing the shortcut did not disable it");
             launcher.setPreviewHotkey(u"Alt+P"_s);
-            say(u"preview hotkeys: production Main.qml + FilePreview; default, Space, IME preedit, repeat, Shift+Space, reassignment, modifiers, disabled"_s);
+            say(u"preview hotkeys: production Main.qml + in-panel FilePreview; default, Space, IME preedit, repeat, Shift+Space, reassignment, modifiers, disabled"_s);
             key(Qt::Key_Down);
             const int row = grid->property("currentIndex").toInt();
             check(row == grid->property("columns").toInt(), "Down did not navigate a grid row");
@@ -3995,23 +9344,24 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
             grid->setProperty("currentIndex", 0);
             const QString before = launcher.query();
             middleClick(2);
-            check(filePreview.isOpen() && filePreview.isShowing(launcher.results()->pathAt(2))
+            settle(window, 1);
+            check(launcher.panelPreviewOpen() && panelPreview.isShowing(launcher.results()->pathAt(2))
                     && grid->property("currentIndex").toInt() == 2 && launcher.query() == before,
                 "middle click did not preview its tile");
             mouse(3, QEvent::MouseMove, Qt::NoButton);
             pump(60);
-            check(filePreview.isShowing(launcher.results()->pathAt(2)), "the preview followed the mouse before its moment passed");
+            check(panelPreview.isShowing(launcher.results()->pathAt(2)), "the preview followed the mouse before its moment passed");
             pump(250);
-            check(filePreview.isShowing(launcher.results()->pathAt(3)) && grid->property("currentIndex").toInt() == 2,
+            check(panelPreview.isShowing(launcher.results()->pathAt(3)) && grid->property("currentIndex").toInt() == 2,
                 "hovering a tile did not show it in the open preview");
             key(Qt::Key_Left);
-            check(grid->property("currentIndex").toInt() == 1 && filePreview.isShowing(launcher.results()->pathAt(1)),
+            check(grid->property("currentIndex").toInt() == 1 && panelPreview.isShowing(launcher.results()->pathAt(1)),
                 "an arrow key did not bring the preview back to the current tile");
             middleClick(1);
-            check(!filePreview.isOpen(), "middle click on the shown tile did not close the preview");
+            check(!launcher.panelPreviewOpen(), "middle click on the shown tile did not close the preview");
             mouse(3, QEvent::MouseMove, Qt::NoButton);
             pump(250);
-            check(!filePreview.isOpen(), "hovering opened a closed preview");
+            check(!launcher.panelPreviewOpen(), "hovering opened a closed preview");
             say(u"preview mouse: middle click toggles, hover follows after 100 ms, arrows return to the current tile"_s);
             // Text: dragging picks across lines instead of flicking, wheel still scrolls.
             {
@@ -4054,6 +9404,278 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
                     check(filePreview.selectedText().isEmpty(), "the pick stayed after the preview closed");
                 }
             }
+            // Drawings and layered pictures (GitHub #297): an Illustrator
+            // file by its PDF part, a Photoshop one by its flattened picture,
+            // drawn in the document reader's process and shown as pictures
+            // (fitted, the wheel zooms). A small drawing on a large artboard
+            // comes without the empty paper. --preview-file <path>: that
+            // file too, for a look at a real one.
+            {
+                QTemporaryDir drawings; // of their own: the folder listed keeps its rows
+                check(drawings.isValid(), "could not create a folder for the drawings");
+                const auto showDrawn = [&](const QString& path, const char* grab) -> QSize {
+                    // The launcher's selected row may take the preview back
+                    // once (the preview follows it, and a row under the
+                    // pointer after 100 ms): shown again then, until it stays.
+                    const QString native = QDir::toNativeSeparators(path);
+                    timeout.restart();
+                    for (;;) {
+                        if (!filePreview.isShowing(native))
+                            filePreview.show({.path = native, .name = QFileInfo(path).fileName()});
+                        pump(10);
+                        if (timeout.elapsed() >= 15000)
+                            break;
+                        if (filePreview.isShowing(native) && filePreview.kind() != FilePreview::Loading) {
+                            pump(300);
+                            if (filePreview.isShowing(native))
+                                break;
+                        }
+                    }
+                    if (filePreview.window())
+                        check(saveGrab(filePreview.window(), output.filePath(QString::fromLatin1(grab))), "could not render a drawn preview");
+                    return filePreview.kind() == FilePreview::Picture ? filePreview.imageSize() : QSize();
+                };
+                const auto big = [](QByteArray& to, quint64 value, int size) {
+                    for (int i = size - 1; i >= 0; --i)
+                        to.append(static_cast<char>(value >> (8 * i)));
+                };
+                // 320 x 200, RGB, raw: red grows to the right, green down.
+                QByteArray psd("8BPS");
+                big(psd, 1, 2);
+                psd.append(6, '\0');
+                big(psd, 3, 2);
+                big(psd, 200, 4);
+                big(psd, 320, 4);
+                big(psd, 8, 2);
+                big(psd, 3, 2);
+                big(psd, 0, 4);
+                big(psd, 0, 4);
+                big(psd, 0, 4);
+                big(psd, 0, 2);
+                for (int plane = 0; plane < 3; ++plane) {
+                    for (int y = 0; y < 200; ++y) {
+                        for (int x = 0; x < 320; ++x)
+                            psd.append(static_cast<char>(plane == 0 ? x * 255 / 319 : plane == 1 ? y * 255 / 199 : 64));
+                    }
+                }
+                QFile psdFile(drawings.filePath(u"layers.psd"_s));
+                check(psdFile.open(QIODevice::WriteOnly) && psdFile.write(psd) == psd.size(), "could not create the .psd fixture");
+                psdFile.close();
+                const QSize psdSize = showDrawn(psdFile.fileName(), "preview-psd.png");
+                check(psdSize == QSize(320, 200), "a .psd was not shown as its picture");
+                check(filePreview.summary().contains(u"320 × 200"), "a .psd's summary lacks its size");
+                // A bag 60 x 150 points in the middle of a sheet 2400 x 1700.
+                const std::string content = "0.29 0.33 0.19 rg 1170 775 60 150 re f";
+                const std::vector<std::string> objects {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 2400 1700] /Contents 4 0 R >>",
+                    "<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "\nendstream"};
+                std::string pdf = "%PDF-1.4\n";
+                std::vector<std::size_t> offsets;
+                for (std::size_t i = 0; i < objects.size(); ++i) {
+                    offsets.push_back(pdf.size());
+                    pdf += std::to_string(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+                }
+                const std::size_t xref = pdf.size();
+                pdf += "xref\n0 5\n0000000000 65535 f \n";
+                for (const std::size_t o : offsets) {
+                    char line[24];
+                    std::snprintf(line, sizeof line, "%010zu 00000 n \n", o);
+                    pdf += line;
+                }
+                pdf += "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" + std::to_string(xref) + "\n%%EOF\n";
+                QFile aiFile(drawings.filePath(u"bag.ai"_s));
+                check(aiFile.open(QIODevice::WriteOnly) && aiFile.write(pdf.data(), static_cast<qint64>(pdf.size())) > 0,
+                    "could not create the .ai fixture");
+                aiFile.close();
+                const QSize aiSize = showDrawn(aiFile.fileName(), "preview-ai.png");
+                // The bag and a little paper: tall, not the sheet's wide shape, and large.
+                check(!aiSize.isEmpty() && aiSize.height() > aiSize.width() && aiSize.height() >= 1000,
+                    "an .ai was not shown as its drawing without the empty artboard");
+                // One that is no PDF (Illustrator 8 and before) is not a picture: it goes on as before.
+                QFile oldFile(drawings.filePath(u"old.ai"_s));
+                check(oldFile.open(QIODevice::WriteOnly) && oldFile.write("%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n") > 0,
+                    "could not create the old .ai fixture");
+                oldFile.close();
+                check(showDrawn(oldFile.fileName(), "preview-ai-old.png").isEmpty() && filePreview.kind() != FilePreview::Loading,
+                    "an .ai without a PDF part did not fall back");
+                say(u"drawn previews: .psd %1x%2, .ai %3x%4 (sheet 2400x1700), old .ai falls back"_s.arg(psdSize.width())
+                        .arg(psdSize.height()).arg(aiSize.width()).arg(aiSize.height()));
+                if (const QString real = valueAfter(QCoreApplication::arguments(), u"--preview-file"); !real.isEmpty()) {
+                    const QSize size = showDrawn(real, "preview-file.png");
+                    say(u"--preview-file %1: kind %2, picture %3x%4, %5"_s.arg(real).arg(int(filePreview.kind())).arg(size.width())
+                            .arg(size.height()).arg(filePreview.summary()));
+                }
+                filePreview.close();
+            }
+            // Colours (GitHub #291): code, data and Markdown by the kind of
+            // file, the words searched for marked, the first of them in sight.
+            {
+                const auto showText = [&](const QString& name, const QByteArray& content, const QStringList& words) -> QQuickWindow* {
+                    QFile file(temporary.filePath(name));
+                    check(file.open(QIODevice::WriteOnly), "could not create a fixture for the colours");
+                    file.write(content);
+                    file.close();
+                    filePreview.show({.path = QDir::toNativeSeparators(file.fileName()), .name = name, .words = words});
+                    timeout.restart();
+                    while ((filePreview.kind() != FilePreview::Text || !filePreview.isShowing(QDir::toNativeSeparators(file.fileName())))
+                        && timeout.elapsed() < 3000)
+                        pump(10);
+                    pump(300);
+                    return qobject_cast<QQuickWindow*>(filePreview.window());
+                };
+                const auto kindsOf = [&](int row) {
+                    QList<int> kinds;
+                    const QList<int> spans = filePreview.spansAt(row);
+                    for (qsizetype i = 2; i < spans.size(); i += 3)
+                        kinds.append(spans[i]);
+                    return kinds;
+                };
+                QByteArray code = "// A sample: comments, keywords, strings, numbers.\n#include <vector>\n\n"
+                                  "/* A block comment\n   over two lines. */\nnamespace demo {\n\n"
+                                  "constexpr int kLimit = 0x40; // how many\n\n"
+                                  "bool contains(const std::vector<int>& values, int wanted)\n{\n"
+                                  "    for (const int value : values) {\n        if (value == wanted)\n            return true;\n    }\n"
+                                  "    return false;\n}\n\nconst char* name() { return \"Win\\\"shun\"; }\n\n";
+                for (int i = 0; i < 60; ++i)
+                    code += "int filler" + QByteArray::number(i) + "() { return " + QByteArray::number(i) + "; }\n";
+                code += "\n// The needle is down here, far below the first screen.\nint needle() { return 42; }\n} // namespace demo\n";
+                QQuickWindow* shown = showText(u"sample.cpp"_s, code, {u"needle"_s});
+                auto* lines = shown ? visualNamed(shown->contentItem(), u"previewTextLines"_s) : nullptr;
+                check(filePreview.kind() == FilePreview::Text && lines, "the code did not show as text");
+                check(kindsOf(0) == QList<int> {0} && kindsOf(7).contains(3) && kindsOf(7).contains(4) && kindsOf(7).contains(2),
+                    "the code's first lines have no colours (comment; keyword, type, number)");
+                check(kindsOf(4) == QList<int> {0}, "the second line of a block comment is not a comment");
+                check(filePreview.firstMarkRow() > 60 && filePreview.marksAt(filePreview.firstMarkRow()).size() == 2,
+                    "the word searched for was not found in the text");
+                check(lines && lines->property("contentY").toReal() > lines->property("originY").toReal(),
+                    "the first line with the word searched for was not brought into sight");
+                if (shown)
+                    check(saveGrab(shown, output.filePath(u"preview-code.png"_s)), "could not save the code's picture");
+                // The words searched for have a marker's fill under them, and
+                // the first one's line a band across the card (GitHub #482).
+                const auto filled = [&](QQuickWindow* in) {
+                    const QImage grab = in ? in->grabWindow() : QImage();
+                    const QRgb fill = lines ? lines->property("markFill").value<QColor>().rgb() : 0;
+                    int count = 0;
+                    for (int y = 0; y < grab.height(); ++y) {
+                        for (int x = 0; x < grab.width(); ++x)
+                            count += (grab.pixel(x, y) & 0xFFFFFF) == (fill & 0xFFFFFF);
+                    }
+                    return count;
+                };
+                const auto band = [&](int row) {
+                    QQuickItem* item = nullptr;
+                    if (lines)
+                        QMetaObject::invokeMethod(lines, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+                    const QQuickItem* first = item ? item->childItems().value(0) : nullptr;
+                    return first && first->isVisible();
+                };
+                const int codeFill = filled(shown);
+                check(codeFill > 200, "the word searched for has no marker's fill in the code");
+                check(band(filePreview.firstMarkRow()) && !band(filePreview.firstMarkRow() - 1), "the first match's line has no band, or its neighbour has one");
+                const QByteArray markdown = QString::fromUtf8(
+                    "# 使用说明\n\n这是一段**很重要**的话，也有 *轻一点* 的，还有 `inline code` 和 [链接](https://example.com)。\n\n"
+                    "## 第二章 安装\n\n- 第一步：下载\n- [x] 第二步：安装\n1. 有序的一项\n\n> 引用的一句话\n\n"
+                    "```powershell\n# 这不是标题\nGet-ChildItem -Recurse\n```\n\n### 更深的标题\n\n普通的一行，带 chapter 这个词。\n").toUtf8();
+                shown = showText(u"sample.md"_s, markdown, {u"chapter"_s});
+                check(kindsOf(0).contains(7) && kindsOf(4).contains(8) && kindsOf(13) == QList<int> {12},
+                    "Markdown's headings and fenced code are not told");
+                // After a long file scrolled down, the rows are this file's (rows kept for reuse told the last one's).
+                lines = shown ? visualNamed(shown->contentItem(), u"previewTextLines"_s) : nullptr;
+                QQuickItem* firstRow = nullptr;
+                if (lines)
+                    QMetaObject::invokeMethod(lines, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, firstRow), Q_ARG(int, 0));
+                check(firstRow && firstRow->property("content").toString() == QString::fromUtf8("# 使用说明"),
+                    "the rows show the last file's text");
+                if (shown)
+                    check(saveGrab(shown, output.filePath(u"preview-markdown.png"_s)), "could not save Markdown's picture");
+                const QByteArray json = "{\n  \"name\": \"Win顺\",\n  \"version\": 24,\n  \"plugins\": [\"ocr\", \"rename\"],\n  \"enabled\": true,\n  \"note\": null\n}\n";
+                shown = showText(u"sample.json"_s, QString::fromUtf8(json).toUtf8(), {});
+                check(kindsOf(1).contains(5) && kindsOf(2).contains(2) && kindsOf(4).contains(4), "JSON's keys, numbers and constants are not told");
+                check(filePreview.firstMarkRow() < 0, "words marked with none searched for");
+                check(filled(shown) == 0, "a marker's fill with no word searched for");
+                if (shown)
+                    check(saveGrab(shown, output.filePath(u"preview-json.png"_s)), "could not save JSON's picture");
+                // The word inside a string of its own colour (GitHub #482).
+                const QByteArray settingsJson = "[\n  {\n    \"SchemaVersion\": 5,\n    \"Name\": \"openai-compatible\",\n"
+                                                "    \"UserConfigurationId\": \"magpie\",\n    \"IsApiKeyAvailable\": true,\n"
+                                                "    \"Models\": [\n      { \"Id\": \"magpie-flash\", \"MaxInputTokens\": 1024000 }\n    ]\n  }\n]\n";
+                shown = showText(u"models.json"_s, settingsJson, {u"magpie"_s});
+                lines = shown ? visualNamed(shown->contentItem(), u"previewTextLines"_s) : nullptr;
+                const int jsonFill = filled(shown);
+                check(filePreview.firstMarkRow() == 4 && jsonFill > 200 && band(4) && !band(7),
+                    "the word in a JSON string is not marked, or the band is not on the first match's line alone");
+                if (shown)
+                    check(saveGrab(shown, output.filePath(u"preview-json-match.png"_s)), "could not save the marked JSON's picture");
+                say(u"preview marks: %1 px of fill in the code, %2 in the JSON"_s.arg(codeFill).arg(jsonFill));
+                // A plain text file: no colours of its own, the words still marked.
+                shown = showText(u"plain.txt"_s, "int x = 1; // not code\nthe chapter here\n", {u"chapter"_s});
+                check(kindsOf(0).isEmpty() && filePreview.firstMarkRow() == 1, "a plain text file got colours, or lost its marks");
+                filePreview.close();
+                say(u"preview colours: code, Markdown, JSON by the file's kind; searched words marked and scrolled to"_s);
+            }
+            // A file whose place does not answer (GitHub #307: the preview
+            // stayed at 正在读取… for good, for every file after it too). The
+            // reading thread is left to that file and the next one is read
+            // on another; the window says the place may not be answering.
+            {
+                const auto fixture = [&](const QString& name) {
+                    QFile file(temporary.filePath(name));
+                    check(file.open(QIODevice::WriteOnly) && file.write("# A chapter\n\nSome text.\n") > 0, "could not create a fixture for the stalled reading");
+                    file.close();
+                    return QDir::toNativeSeparators(file.fileName());
+                };
+                const QString stuck = fixture(u"stuck.md"_s);
+                const QString fine = fixture(u"fine.md"_s);
+                std::atomic<bool> answer {false};
+                std::atomic<int> held {0};
+                const int warned = g_warnings; // the log's two lines of it, wanted here
+                FilePreview::setReadProbe([&](const QString& path) {
+                    if (path.compare(stuck, Qt::CaseInsensitive) != 0)
+                        return;
+                    ++held;
+                    while (!answer.load())
+                        ::Sleep(10);
+                    --held;
+                });
+                // Shown until `done` or `ms` passed (the launcher's row may take the preview back once).
+                const auto showUntil = [&](const QString& path, int ms, const std::function<bool()>& done) {
+                    timeout.restart();
+                    do {
+                        if (!filePreview.isShowing(path))
+                            filePreview.show({.path = path, .name = QFileInfo(path).fileName()});
+                        pump(10);
+                    } while (!(filePreview.isShowing(path) && done()) && timeout.elapsed() < ms);
+                    return filePreview.isShowing(path) && done();
+                };
+                check(!showUntil(stuck, 2300, [&] { return filePreview.kind() != FilePreview::Loading; }) && filePreview.slow(),
+                    "a file that does not read is not shown as being read");
+                check(!filePreview.stalled(), "a file is said not to answer within its first seconds");
+                check(showUntil(fine, 2000, [&] { return filePreview.kind() == FilePreview::Text; }),
+                    "after a file that does not read, the next one is not shown");
+                check(held.load() == 1, "the file that does not read was asked for again behind itself");
+                // Back on it: seconds later the window says so (and the log where it stands).
+                check(showUntil(stuck, 6500, [&] { return filePreview.stalled(); }) && filePreview.kind() == FilePreview::Loading,
+                    "a file that does not read for seconds is not said to be one");
+                if (filePreview.window())
+                    check(saveGrab(filePreview.window(), output.filePath(u"preview-stalled.png"_s)), "could not save the stalled preview's picture");
+                // It answers at last: shown, and nothing said of waiting any more.
+                answer = true;
+                check(showUntil(stuck, 2000, [&] { return filePreview.kind() == FilePreview::Text; }) && !filePreview.slow() && !filePreview.stalled(),
+                    "a file that answered at last is not shown");
+                timeout.restart();
+                while (held.load() > 0 && timeout.elapsed() < 2000)
+                    pump(10);
+                FilePreview::setReadProbe({});
+                // Where the reading stood is in the log, for a report: the
+                // thread left to the file, and the wait of seconds (twice
+                // the first where the launcher's row took the preview back).
+                check(g_warnings - warned >= 2, "the log does not tell of the file that did not read");
+                g_warnings = warned;
+                check(showUntil(fine, 2000, [&] { return filePreview.kind() == FilePreview::Text; }), "the threads freed do not read the next file");
+                filePreview.close();
+                say(u"preview of a file that does not read: the next file shown on another thread, the wait said after seconds"_s);
+            }
         }
         const auto click = [&](QQuickItem* item) {
             if (!item) { check(false, "click target missing"); return; }
@@ -4063,6 +9685,48 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
             QCoreApplication::sendEvent(window, &press);
             QCoreApplication::sendEvent(window, &release);
         };
+        const auto pressKey = [&](int code) {
+            if (code == Qt::Key_F2) { // taken by the search field in use
+                auto* panelField = visualNamed(window->contentItem(), u"panelSearchField"_s);
+                auto* field = panelField && panelField->isVisible() ? panelField : visualNamed(window->contentItem(), u"searchField"_s);
+                if (field)
+                    field->forceActiveFocus();
+            }
+            QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &down);
+            QKeyEvent up(QEvent::KeyRelease, code, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &up);
+            pump(60);
+        };
+        // GitHub #335: the rename box beside the current row's name, never
+        // over it (a delegate without nameTop/nameBottom is one line), and
+        // inside the list.
+        const auto renameBesideName = [&](QObject* list) {
+            auto* box = visualNamed(window->contentItem(), u"renameBox"_s);
+            auto* listItem = qobject_cast<QQuickItem*>(list);
+            auto* item = list ? list->property("currentItem").value<QQuickItem*>() : nullptr;
+            if (!box || !box->isVisible() || !item || !listItem)
+                return false;
+            const QVariant top = item->property("nameTop");
+            const QVariant bottom = item->property("nameBottom");
+            const qreal nameTop = item->mapToScene(QPointF(0, top.isValid() ? top.toReal() : 0)).y();
+            const qreal nameBottom = item->mapToScene(QPointF(0, bottom.isValid() ? bottom.toReal() : item->height())).y();
+            const qreal boxTop = box->mapToScene(QPointF(0, 0)).y();
+            const qreal boxBottom = boxTop + box->height();
+            const qreal listTop = listItem->mapToScene(QPointF(0, 0)).y();
+            const qreal listBottom = listTop + listItem->height();
+            // Where the row says where its name starts, the box's text starts there too.
+            const QVariant left = item->property("nameLeft");
+            const bool aligned = !left.isValid()
+                || std::abs(item->mapToScene(QPointF(left.toReal(), 0)).x()
+                       - box->mapToScene(QPointF(box->property("textInset").toReal(), 0)).x()) <= 1;
+            // Within its row or tile across, not over the next tile.
+            const qreal boxLeft = box->mapToScene(QPointF(0, 0)).x();
+            const bool across = boxLeft >= item->mapToScene(QPointF(0, 0)).x() - 1
+                && boxLeft + box->width() <= item->mapToScene(QPointF(item->width(), 0)).x() + 1;
+            return aligned && across && (boxTop >= nameBottom - 1 || boxBottom <= nameTop + 1) && boxTop >= listTop - 1
+                && boxBottom <= listBottom + 1;
+        };
         grid->setProperty("currentIndex", 5);
         const QString chosen = launcher.results()->pathAt(5);
         click(visualNamed(window->contentItem(), u"fileViewList"_s));
@@ -4070,10 +9734,76 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
         auto* view = window->property("view").value<QObject*>();
         check(!launcher.gallery() && view && launcher.results()->pathAt(view->property("currentIndex").toInt()) == chosen,
             "switching to list lost the current file");
+        // Renaming in place (GitHub #285): F2 opens a box over the row with
+        // the name up to its extension picked; a name Windows does not take
+        // keeps the box; Enter renames the file on the disk and the row; Esc
+        // leaves both alone. Put back afterwards (the checks below go by path).
+        if (view) {
+            const int row = view->property("currentIndex").toInt();
+            const QString was = launcher.results()->pathAt(row);
+            const QFileInfo file(was);
+            // The search field in use: the panel's own while the panel is open.
+            auto* panelField = visualNamed(window->contentItem(), u"panelSearchField"_s);
+            auto* field = panelField && panelField->isVisible() ? panelField : visualNamed(window->contentItem(), u"searchField"_s);
+            const auto press = [&](int code) {
+                QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &down);
+                QKeyEvent up(QEvent::KeyRelease, code, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &up);
+                pump(60);
+            };
+            const auto waitFor = [&](const QString& path) {
+                QElapsedTimer waited;
+                waited.start();
+                while (!QFileInfo::exists(path) && waited.elapsed() < 5000)
+                    pump(20);
+                pump(150); // the row follows on the GUI thread
+                return QFileInfo::exists(path);
+            };
+            if (field)
+                field->forceActiveFocus();
+            press(Qt::Key_F2);
+            auto* box = visualNamed(window->contentItem(), u"renameBox"_s);
+            check(file.exists() && box && box->isVisible() && box->property("text").toString() == file.fileName()
+                    && box->property("inputFocused").toBool(),
+                "F2 did not open the rename box with the file's name");
+            check(renameBesideName(view), "the rename box covers the name in the panel's list");
+            if (box && box->isVisible())
+                check(saveGrab(window, output.filePath(u"rename-box.png"_s)), "could not save the rename box's picture");
+            if (box && box->isVisible()) {
+                const QString renamed = file.absolutePath() + u"/renamed-"_s + file.fileName();
+                box->setProperty("text", u"bad:name"_s + u'.' + file.suffix());
+                press(Qt::Key_Return);
+                check(box->isVisible() && file.exists() && launcher.results()->pathAt(row) == was, "a name with a colon was taken");
+                box->setProperty("text", u"renamed-"_s + file.fileName());
+                press(Qt::Key_Return);
+                check(waitFor(renamed) && !QFileInfo::exists(was), "Enter did not rename the file on the disk");
+                check(!box->isVisible() && field && window->activeFocusItem() == field,
+                    "the search box did not get the keyboard back after renaming");
+                check(QDir::cleanPath(launcher.results()->pathAt(row)) == QDir::cleanPath(renamed)
+                        && view->property("currentIndex").toInt() == row,
+                    "the row did not take the new name where it was");
+                press(Qt::Key_F2);
+                check(box->isVisible() && box->property("text").toString() == u"renamed-"_s + file.fileName(), "F2 on the renamed row shows its new name");
+                press(Qt::Key_Escape);
+                check(!box->isVisible() && QFileInfo::exists(renamed) && window->isVisible(), "Esc in the box did more than close it");
+                press(Qt::Key_F2);
+                box->setProperty("text", file.fileName());
+                press(Qt::Key_Return);
+                check(waitFor(was) && QDir::cleanPath(launcher.results()->pathAt(row)) == QDir::cleanPath(was), "renaming back did not work");
+                if (box->isVisible())
+                    press(Qt::Key_Escape);
+                say(u"rename in place: F2, a refused name, Enter (disk and row), Esc, and back"_s);
+            }
+        }
         click(visualNamed(window->contentItem(), u"fileViewGallery"_s));
         settle(window);
         check(launcher.gallery() && launcher.results()->pathAt(grid->property("currentIndex").toInt()) == chosen,
             "switching back to gallery lost the current file");
+        pressKey(Qt::Key_F2);
+        check(renameBesideName(grid), "the rename box covers the name on a gallery tile");
+        check(saveGrab(window, output.filePath(u"rename-box-gallery.png"_s)), "could not save the gallery's rename box");
+        pressKey(Qt::Key_Escape);
         launcher.setResultOptions(KindOrder::FilesFirst, true, false, false, u"ctrl"_s);
         check(launcher.results()->data(launcher.results()->index(0), ResultModel::ThumbnailRole).toString().isEmpty()
             && !launcher.results()->data(launcher.results()->index(0), ResultModel::GalleryThumbnailRole).toString().isEmpty(),
@@ -4093,6 +9823,31 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
         window->resize(640, 480);
         settle(window);
         check(saveGrab(window, output.filePath(u"files-large-icons-compact.png"_s)), "could not render minimum width");
+
+        // The box's own list, two lines a row: under the name, over its
+        // folder; on the last row, above the name.
+        launcher.setGallery(false);
+        launcher.setPanel(false);
+        window->resize(900, 600);
+        settle(window);
+        auto* list = window->property("view").value<QObject*>();
+        if (list) {
+            for (const int row : {0, list->property("count").toInt() - 1}) {
+                list->setProperty("currentIndex", row);
+                settle(window);
+                pressKey(Qt::Key_F2);
+                check(renameBesideName(list), row == 0 ? "the rename box covers the name in the box's list"
+                                                       : "the rename box covers the name on the box's last row");
+                check(saveGrab(window, output.filePath(row == 0 ? u"rename-box-list.png"_s : u"rename-box-list-last.png"_s)),
+                    "could not save the box list's rename box");
+                pressKey(Qt::Key_Escape);
+            }
+        } else {
+            check(false, "no list in the box");
+        }
+        launcher.setPanel(true);
+        settle(window);
+        say(u"rename box beside the name: panel list, gallery tile, the box's first and last row"_s);
     }
     launcher.setGallery(false);
     settle(window);
@@ -4102,6 +9857,137 @@ void checkFileGallery(Launcher& launcher, IndexService& index, QQmlEngine* engin
     check(saveGrab(window, output.filePath(u"files-large-icons-empty.png"_s)), "could not render empty gallery");
     launcher.setGallery(false);
     say(u"large icons: production QML/model, real temporary PNGs, Alt+wheel, viewport retention, minimum width"_s);
+}
+
+// --drop-pie-hit [--renderer software|d3d11]: where Windows takes the pie's
+// window to be (GitHub #150). The pie is see-through round its chips, and a
+// drag reaches it only where WindowFromPoint finds it: a layered window (what
+// the software renderer makes of one with an alpha channel) is not found
+// where its pixels are fully transparent. Shown at the middle of the primary
+// screen for a moment, never active, no input sent; drop-pie-hit.json says
+// whether it is layered and how many of the points over its rectangle are
+// its own. Another window above it there would count as a miss too: the two
+// renderers are to be compared under the same conditions.
+int checkDropPieHit(const QDir& output, const QStringList& args)
+{
+    const QString renderer = valueAfter(args, u"--renderer", u"d3d11"_s);
+    QQuickWindow::setGraphicsApi(renderer == u"software" ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+    QTemporaryDir temporary;
+    QQmlEngine engine;
+    Favorites favorites(temporary.filePath(u"pie-favorites.json"_s));
+    for (const QString& name : {u"项目资料"_s, u"年度报告"_s, u"设计素材"_s, u"客户合同"_s, u"归档备份"_s}) {
+        const QString folder = temporary.filePath(name);
+        QDir().mkpath(folder);
+        favorites.add({Favorite::Kind::Folder, QDir::toNativeSeparators(folder), name});
+    }
+    piedrop::FileOperations operations;
+    DropPie pie(&favorites, nullptr, &operations, {});
+    QQmlComponent component(&engine, u"WinShun"_s, u"DropPieWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(&pie)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) {
+        qWarning().noquote() << u"drop pie hit: no window: "_s + component.errorString();
+        return 4;
+    }
+    pie.setWindow(window);
+    QElapsedTimer waiting;
+    waiting.start();
+    while (pie.sectors().size() < 5 && waiting.elapsed() < 5000)
+        pump(20);
+    QScreen* primary = QGuiApplication::primaryScreen();
+    const qreal scale = primary->devicePixelRatio();
+    const QPoint middle = primary->geometry().center();
+    // The window takes real drops while it is up, into folders that go with
+    // this run: never shown while a button is held (a drag of the user's
+    // could be under way).
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) {
+        if (::GetAsyncKeyState(button) & 0x8000) {
+            qWarning("drop pie hit: a mouse button is held; not shown");
+            return 5;
+        }
+    }
+    const POINT at {LONG(std::lround(middle.x() * scale)), LONG(std::lround(middle.y() * scale))};
+    // --unrevealed: the window as a summons leaves it until a drag comes
+    // over it, shown with nothing of it drawn yet (DropPieWindow's reveal at
+    // 0). Not through the summons itself: that waits for the drag where the
+    // pointer is, and hides the window 150 ms on when the pointer has moved
+    // (a person at the PC: the measure was of a hidden window, twice). Put
+    // at the middle of the screen as it would lie there, and shown; the
+    // pointer is not asked about, nor touched.
+    const bool unrevealed = args.contains(u"--unrevealed"_s);
+    if (unrevealed) {
+        // Never opened, the pie is not revealed and takes no drop
+        // (DropPie::dragEnter). About the size it has revealed.
+        const QSize size(360, 240);
+        window->setGeometry(QRect(middle - QPoint(size.width() / 2, size.height() / 2), size));
+    } else {
+        pie.preview(at, -1);
+    }
+    window->show();
+    window->raise();
+    pump(600); // its reveal if any, and the frame that carries it
+    const bool shownStill = window->isVisible(); // hidden meanwhile, the answer would be about nothing
+    const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    RECT rect {};
+    ::GetWindowRect(hwnd, &rect);
+    const auto ours = [hwnd](POINT pt) {
+        const HWND under = ::WindowFromPoint(pt);
+        return under && ::GetAncestor(under, GA_ROOT) == hwnd;
+    };
+    int points = 0;
+    int hits = 0;
+    for (LONG y = rect.top + 3; y < rect.bottom; y += 6) {
+        for (LONG x = rect.left + 3; x < rect.right; x += 6) {
+            ++points;
+            hits += ours({x, y}) ? 1 : 0;
+        }
+    }
+    // Unrevealed, it has no middle laid out (and nothing drawn to tell one
+    // point from another): the middle of its rectangle.
+    const POINT centre = unrevealed ? POINT {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2}
+        : POINT {rect.left + LONG(std::lround(pie.centre().x() * scale)), rect.top + LONG(std::lround(pie.centre().y() * scale))};
+    const POINT besideHub {centre.x + LONG(std::lround((pie.hubRadius() + 6) * scale)), centre.y};
+    // What the window draws with, as it says itself: asked for is not had.
+    const QSGRendererInterface* drawing = window->rendererInterface();
+    const auto api = drawing ? drawing->graphicsApi() : QSGRendererInterface::Unknown;
+    const QJsonObject report {
+        {u"renderer"_s, renderer},
+        {u"renderer_in_use"_s, api == QSGRendererInterface::Software ? u"software"_s
+                               : api == QSGRendererInterface::Direct3D11 ? u"d3d11"_s : u"other (%1)"_s.arg(int(api))},
+        {u"layered"_s, bool(::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)},
+        {u"state"_s, unrevealed ? u"unrevealed"_s : u"revealed"_s},
+        {u"revealed"_s, pie.revealed()},
+        {u"visible_when_measured"_s, shownStill && window->isVisible()},
+        {u"window"_s, QJsonArray {int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top)}},
+        {u"scale"_s, scale},
+        {u"sectors"_s, int(pie.sectors().size())},
+        {u"points"_s, points},
+        {u"points_ours"_s, hits},
+        {u"centre_ours"_s, ours(centre)},
+        {u"beside_hub_ours"_s, ours(besideHub)},
+    };
+    window->hide();
+    // All of it its own, in the state asked for and seen until measured, by
+    // the renderer asked for: anything less and a drag may miss it. A
+    // window of another program above it there fails this too (run again).
+    const bool measured = report.value(u"visible_when_measured"_s).toBool() && pie.sectors().size() >= 5
+        && report.value(u"renderer_in_use"_s).toString() == renderer && report.value(u"revealed"_s).toBool() != unrevealed;
+    const bool passed = measured && hits == points && points > 0 && report.value(u"centre_ours"_s).toBool();
+    QJsonObject written = report;
+    written.insert(u"measured"_s, measured);
+    written.insert(u"passed"_s, passed);
+    QFile file(output.filePath(u"drop-pie-hit.json"_s));
+    if (file.open(QIODevice::WriteOnly))
+        file.write(QJsonDocument(written).toJson());
+    say(u"drop pie hit (%1): layered %2, %3 of %4 points its own, centre %5, beside the hub %6"_s.arg(renderer)
+            .arg(report.value(u"layered"_s).toBool() ? u"yes"_s : u"no"_s).arg(hits).arg(points)
+            // From the report: asked again here, the window hidden by now, every point is another's.
+            .arg(report.value(u"centre_ours"_s).toBool() ? u"yes"_s : u"no"_s,
+                report.value(u"beside_hub_ours"_s).toBool() ? u"yes"_s : u"no"_s));
+    say(!measured ? u"drop pie hit: NOT MEASURED (hidden meanwhile, not the state or the renderer asked for)"_s
+            : passed ? u"drop pie hit: passed"_s : u"drop pie hit: FAILED"_s);
+    return passed ? 0 : measured ? 4 : 6;
 }
 
 void checkDropPieHelper(const QDir& output)
@@ -4158,6 +10044,28 @@ void checkDropPieHelper(const QDir& output)
     const bool updatedAppearance = waitFor([](const QJsonObject& state) {
         return state.value(u"folders"_s).toInt() == 3 && state.value(u"theme"_s).toString() == u"dark";
     });
+    // 收藏 let go on in the helper's pie (GitHub #505): its request, as the
+    // helper writes it, becomes a favorite here, and the file favorite is in
+    // the helper's snapshot (to tell what is there already) though no chip.
+    const QString file = QDir::toNativeSeparators(profile.filePath(u"report.txt"_s));
+    {
+        FavoriteRequest request;
+        request.add = {favoriteForPath(file, false)};
+        QSaveFile asked(helper->profilePath() + u"/favorite-request.json"_s); // whole, as the helper's
+        if (asked.open(QIODevice::WriteOnly) && asked.write(writeFavoriteRequest(request)) > 0 && !asked.commit())
+            say(u"drop pie: the request not written"_s);
+    }
+    QElapsedTimer relaying;
+    relaying.start();
+    while (!favorites.contains(file) && relaying.elapsed() < 3000)
+        pump(20);
+    const auto snapshotted = [&]() -> std::optional<FavoritesFile> {
+        QFile snapshot(helper->profilePath() + u"/favorites.json"_s); // closed at once: the folder goes at the end
+        return snapshot.open(QIODevice::ReadOnly) ? readFavoritesFile(snapshot.readAll()) : std::nullopt;
+    }();
+    const bool relayedFavorite = favorites.contains(file) && snapshotted
+        && indexOfFavorite(snapshotted->favorites, file) >= 0
+        && waitFor(folders(3)) && !QFile::exists(helper->profilePath() + u"/favorite-request.json"_s);
     // Ended from outside (or crashed): started again by itself (GitHub #172).
     // Its two log lines (the exit, then running again) are expected here.
     const qint64 first = helper->state().value(u"pid"_s).toInteger();
@@ -4210,8 +10118,10 @@ void checkDropPieHelper(const QDir& output)
     state.insert(u"stop_ms"_s, stopping.elapsed());
     if (clickRetry)
         clickRetry(); // the helper gone: nothing (it once was a use after free)
-    passed = passed && updatedFavorites && updatedAppearance && restarted && toldOnce && stopped && relayedAll;
+    passed = passed && updatedFavorites && updatedAppearance && relayedFavorite && restarted && toldOnce && stopped
+        && relayedAll;
     state.insert(u"relayedAll"_s, relayedAll);
+    state.insert(u"relayedFavorite"_s, relayedFavorite);
     state.insert(u"updatedFavorites"_s, updatedFavorites);
     state.insert(u"updatedAppearance"_s, updatedAppearance);
     state.insert(u"restarted"_s, restarted);
@@ -4223,7 +10133,356 @@ void checkDropPieHelper(const QDir& output)
     QFile report(output.filePath(u"drop-pie-helper.json"_s));
     if (report.open(QIODevice::WriteOnly)) report.write(QJsonDocument(state).toJson());
     if (!passed) qWarning().noquote() << "Drop pie helper regression failed:" << notices << state;
-    else say(u"drop pie: real ordinary-user helper, OLE target registration, favorite and appearance refresh, restart after it ends, the notice after three failures (its retry harmless once the helper is gone), its log lines relayed and shutdown checked"_s);
+    else say(u"drop pie: real ordinary-user helper, OLE target registration, favorite and appearance refresh, restart after it ends, the notice after three failures (its retry harmless once the helper is gone), 收藏's request taken in, its log lines relayed and shutdown checked"_s);
+}
+
+// --scope-memory: the scope the user chose comes back at the next start
+// (GitHub #263). The real Launcher over an empty index and a state.ini of
+// this run; a "start" is a new Launcher given what App gives it, in App's
+// order (the state file, the kinds and the options, the strip's choice, then
+// restoreScope). What only passes through a scope must not be kept: a prefix
+// typed, the scope set from inside (as a plugin's row or a hint sets it).
+bool checkScopeMemory(QQuickWindow* window, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine engine(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Settings settings;
+    settings.fileTypes = Settings::defaultFileTypes();
+    bool passed = true;
+    QStringList failures;
+    QString typedChoiceKept; // Search/FileType while a prefix was typed: reported, see there
+    const auto check = [&](bool condition, const QString& message) {
+        if (condition)
+            return;
+        passed = false;
+        failures.append(message);
+        qWarning().noquote() << u"scope memory: "_s + message;
+    };
+    const auto kept = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Search/Scope"_s).toString(); };
+    struct Options {
+        bool content = true;
+        bool merged = false;
+    };
+    // One run of the program: `body` is what the user does in it.
+    const auto start = [&](const Options& options, const std::function<void(Launcher&)>& body) {
+        Launcher launcher(&index, &apps, &places, &engine, &history);
+        launcher.setWindow(window);
+        launcher.setSwitches(nullptr, stateFile);
+        launcher.setMergeFileScope(options.merged);
+        launcher.setContentOptions(options.content, {u"txt"_s}, ContentSizeLimits {}, false, false);
+        launcher.setFileTypes(settings.namedFileTypes());
+        // The strip's choice is App's to keep (Search/FileType): as App does.
+        launcher.setFileChoice(QSettings(stateFile, QSettings::IniFormat).value(u"Search/FileType"_s).toString());
+        QObject::connect(&launcher, &Launcher::fileChoiceChanged, &launcher, [&launcher, &stateFile] {
+            QSettings(stateFile, QSettings::IniFormat).setValue(u"Search/FileType"_s, launcher.fileChoice());
+        });
+        launcher.restoreScope();
+        body(launcher);
+        QElapsedTimer settling; // a search under way ends before its launcher goes
+        settling.start();
+        while (launcher.searching() && settling.elapsed() < 2000)
+            pump(10);
+        check(!launcher.searching(), u"a search did not settle before the run ended"_s);
+        launcher.setSwitches(nullptr, {});
+    };
+
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::All && kept().isEmpty(), u"a first start is not in 全部 with nothing kept"_s);
+        launcher.chooseScope(Launcher::Files);
+        check(kept() == u"files", u"文件 chosen by its tab was not kept"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Files, u"文件 did not come back"_s);
+        launcher.chooseScope(Launcher::Content);
+        check(kept() == u"content", u"内容 chosen by its tab was not kept"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Content, u"内容 did not come back"_s);
+        launcher.chooseScope(Launcher::All);
+        check(kept() == u"all", u"全部 chosen by its tab was not kept"_s);
+        // What only passes: set from inside, and a prefix typed and taken away.
+        launcher.setScope(Launcher::Content);
+        check(launcher.scope() == Launcher::Content, u"a scope set from inside did not take"_s);
+        check(kept() == u"all", u"after a scope set from inside, what is kept is \"%1\", not the user's 全部"_s.arg(kept()));
+        launcher.setScope(Launcher::All);
+        launcher.setQuery(u":pictures"_s);
+        check(launcher.scope() == Launcher::Files, u"the prefix typed did not take the scope to 文件"_s);
+        check(kept() == u"all", u"while a prefix is typed, what is kept is \"%1\", not the user's 全部"_s.arg(kept()));
+        // The strip shows the prefix's kind while it is typed; what is kept
+        // of the strip stays the user's own (不限 here), or a quit with the
+        // prefix still typed leaves the strip on that kind at the next start.
+        typedChoiceKept = QSettings(stateFile, QSettings::IniFormat).value(u"Search/FileType"_s).toString();
+        check(launcher.selectedFileTypes().size() == 1, u"the prefix typed did not show its kind on the strip"_s);
+        check(typedChoiceKept.isEmpty(),
+            u"while a prefix is typed, the strip's choice kept is \"%1\", not the user's 不限"_s.arg(typedChoiceKept));
+        launcher.setQuery({});
+        check(launcher.scope() == Launcher::All, u"the prefix gone, the scope is not 全部 again"_s);
+        check(kept() == u"all", u"the prefix gone, what is kept is \"%1\", not the user's 全部"_s.arg(kept()));
+        check(QSettings(stateFile, QSettings::IniFormat).value(u"Search/FileType"_s).toString().isEmpty(),
+            u"the prefix gone, the strip's choice kept is not 不限 again"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::All, u"全部 did not come back after scopes that only passed"_s);
+        // As a tab writes it: the property, through its WRITE (QML's launcher.scope = …).
+        check(launcher.setProperty("scope", QVariant::fromValue(Launcher::Files)), u"the scope property could not be written"_s);
+        check(launcher.scope() == Launcher::Files && kept() == u"files",
+            u"the scope written as a tab writes it was not kept (what is kept is \"%1\")"_s.arg(kept()));
+        launcher.chooseScope(Launcher::All);
+        // A chip of 内容's strip clicked while the strip is on its way out
+        // (TypeStrip keeps the departing chips a moment), the one without a
+        // folder: into 内容 by it, the user's own.
+        launcher.chooseFolderChip({});
+        check(launcher.scope() == Launcher::Content && kept() == u"content",
+            u"into 内容 by a chip of its strip was not kept (what is kept is \"%1\")"_s.arg(kept()));
+        launcher.chooseScope(Launcher::All);
+        // Tab goes 全部 → 文件 → 内容, each the user's.
+        launcher.cycleScope(1);
+        check(launcher.scope() == Launcher::Files && kept() == u"files", u"Tab into 文件 was not kept"_s);
+        launcher.cycleScope(1);
+        check(launcher.scope() == Launcher::Content && kept() == u"content", u"Tab into 内容 was not kept"_s);
+        // A chip of the strip takes it to 文件夹, kept under 文件's tab.
+        launcher.chooseFileType(Launcher::kFoldersChip);
+        check(launcher.scope() == Launcher::Folders && kept() == u"files", u"the 文件夹 chip was not kept under 文件"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Folders, u"文件夹 did not come back (the strip's choice with the scope)"_s);
+        launcher.chooseFileType(-1); // 不限: 文件
+        launcher.toggleFileType(1);
+        check(launcher.scope() == Launcher::Files && launcher.selectedFileTypes() == (QList<int> {1}) && kept() == u"files",
+            u"a kind's chip was not kept as 文件"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Files && launcher.selectedFileTypes() == (QList<int> {1}),
+            u"文件 with its kind did not come back"_s);
+    });
+    // Where the tabs have no 文件 (全部 and 内容 only): 文件 with a kind stays, without one it is 全部.
+    start({.merged = true}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Files, u"merged tabs: 文件 with a kind chosen did not come back"_s);
+        launcher.chooseFileType(-1);
+        check(launcher.scope() == Launcher::All, u"merged tabs: 不限 did not go to 全部"_s);
+    });
+    QSettings(stateFile, QSettings::IniFormat).setValue(u"Search/Scope"_s, u"files"_s); // as left by a run with the three tabs
+    start({.merged = true}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::All, u"merged tabs: 文件 without a kind came back, where there is no such tab"_s);
+    });
+    // 内容 kept, then content search turned off in the settings: 全部.
+    QSettings(stateFile, QSettings::IniFormat).setValue(u"Search/Scope"_s, u"content"_s);
+    start({.content = false}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::All && kept() == u"content", u"内容 came back with content search off (or what is kept changed)"_s);
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Content, u"内容 did not come back once content search is on again"_s);
+    });
+    // A prefix typed, then a choice made: the prefix's kind is the user's own
+    // from there on, kept as the strip shows it.
+    QFile::remove(stateFile);
+    QList<int> prefixKind;
+    start({}, [&](Launcher& launcher) {
+        launcher.setQuery(u":pictures"_s);
+        prefixKind = launcher.selectedFileTypes();
+        check(prefixKind.size() == 1, u"the prefix typed did not show one kind"_s);
+        launcher.chooseFileType(prefixKind.value(0)); // the chip the prefix shows, clicked
+        const QString keptChoice = QSettings(stateFile, QSettings::IniFormat).value(u"Search/FileType"_s).toString();
+        check(launcher.query().isEmpty() && !keptChoice.isEmpty() && keptChoice == launcher.fileChoice() && kept() == u"files",
+            u"the prefix's chip clicked: kept \"%1\" in \"%2\", the strip shows \"%3\""_s.arg(keptChoice, kept(), launcher.fileChoice()));
+    });
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::Files && launcher.selectedFileTypes() == prefixKind,
+            u"the kind chosen while its prefix was typed did not come back"_s);
+        launcher.chooseFileType(-1);
+        launcher.chooseScope(Launcher::All);
+        launcher.setQuery(u":pictures"_s);
+        launcher.chooseScope(Launcher::All); // a tab clicked: the prefix goes, its kind stays on the strip
+        const QString keptChoice = QSettings(stateFile, QSettings::IniFormat).value(u"Search/FileType"_s).toString();
+        check(keptChoice == launcher.fileChoice(),
+            u"a tab clicked while a prefix is typed: kept \"%1\", the strip shows \"%2\""_s.arg(keptChoice, launcher.fileChoice()));
+    });
+    // The strip's choice read at a start is not a choice of scope: nothing kept by it.
+    QFile::remove(stateFile);
+    QSettings(stateFile, QSettings::IniFormat).setValue(u"Search/FileType"_s, u"pictures"_s);
+    start({}, [&](Launcher& launcher) {
+        check(launcher.scope() == Launcher::All && kept().isEmpty(), u"reading the strip's choice at a start kept a scope"_s);
+    });
+
+    QFile report(output.filePath(u"scope-memory.json"_s));
+    if (report.open(QIODevice::WriteOnly))
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"failures"_s, QJsonArray::fromStringList(failures)},
+            {u"file_type_kept_while_prefix_typed"_s, typedChoiceKept}}).toJson());
+    say(passed ? u"scope memory: the scope chosen by tab, Tab or chip comes back at the next start; what only passes is not kept"_s
+               : u"scope memory: FAILED (%1)"_s.arg(failures.join(u"; "_s)));
+    return passed;
+}
+
+// The footer's word about pinning (Launcher::tellPinHint): a result opened,
+// the box up again within the minute with the same words. Real Launcher,
+// SearchEngine and index over a temporary folder; what is opened is a folder
+// handed to a folder opener of the check's own, so nothing opens for real.
+bool checkPinHint(QQuickWindow* window, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine engine(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    bool passed = true;
+    QStringList failures;
+    const auto check = [&](bool condition, const QString& message) {
+        if (condition)
+            return;
+        passed = false;
+        failures.append(message);
+        qWarning().noquote() << u"pin hint: "_s + message;
+    };
+    const QStringList names {u"zqpinhint 合同"_s, u"zqpinhint 报价"_s, u"zqother 图纸"_s};
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(QDir::toNativeSeparators(temporary.path()).toStdString());
+        for (const QString& name : names) {
+            check(QDir(temporary.path()).mkdir(name), u"could not make the folder "_s + name);
+            files->add(root, name.toStdString(), EntryFlag::Directory);
+        }
+    }
+    const auto told = [&] { return QSettings(stateFile, QSettings::IniFormat).value(u"Hints/PinAfterOpen"_s).toInt(); };
+    QString shownHint;
+    // One run of the program: `body` is what the user does in it.
+    const auto start = [&](const std::function<void(Launcher&)>& body) {
+        Launcher launcher(&index, &apps, &places, &engine, &history);
+        launcher.setWindow(window);
+        launcher.setSwitches(nullptr, stateFile);
+        launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+        body(launcher);
+        QElapsedTimer settling;
+        settling.start();
+        while (launcher.searching() && settling.elapsed() < 2000)
+            pump(10);
+        launcher.setSwitches(nullptr, {});
+    };
+    const auto type = [&](Launcher& launcher, const QString& words, int rows) {
+        launcher.setQuery(words);
+        QElapsedTimer timeout;
+        timeout.start();
+        while ((launcher.searching() || launcher.results()->count() != rows) && timeout.elapsed() < 3000)
+            pump(10);
+        check(launcher.results()->count() == rows, u"“%1” found %2 rows, not %3"_s.arg(words).arg(launcher.results()->count()).arg(rows));
+    };
+    // Enter on the first row, the box hidden for it (as App hides it, unless
+    // pinned), and up again: what the footer says then.
+    // `revealed`: as App shows it, the same rows on the screen at once and
+    // searched again only after (finishShownRefresh), which is when it is said.
+    const auto openAndReturn = [&](Launcher& launcher, const QString& wordsOnReturn = {}, bool revealed = false) {
+        int opened = 0, dismissed = 0;
+        launcher.setFolderOpener([&](const QString&) { ++opened; return true; });
+        const auto connection = QObject::connect(&launcher, &Launcher::dismissRequested, &launcher, [&] { ++dismissed; });
+        launcher.trigger(0, Launcher::Open);
+        QObject::disconnect(connection);
+        launcher.setFolderOpener({});
+        check(opened == 1 && dismissed == 1, u"Enter did not open the folder once and ask to be hidden"_s);
+        if (!launcher.pinned())
+            launcher.handleHidden();
+        if (!wordsOnReturn.isEmpty())
+            launcher.setQuery(wordsOnReturn);
+        launcher.handleShown(revealed);
+        if (revealed) {
+            check(!launcher.statusText().contains(u"Ctrl+T"), u"said before the search that would have cleared it"_s);
+            launcher.finishShownRefresh();
+        }
+        return launcher.statusText();
+    };
+    const auto isHint = [](const QString& status) { return status.contains(u"Ctrl+T"); };
+
+    start([&](Launcher& launcher) {
+        type(launcher, u"zqpinhint"_s, 2);
+        check(!isHint(launcher.statusText()) && told() == 0, u"said before anything was opened"_s);
+        shownHint = openAndReturn(launcher);
+        check(isHint(shownHint) && told() == 1, u"opened and back with the same words: not said (“%1”, told %2)"_s.arg(shownHint).arg(told()));
+        // Typing takes it away, as any word in the footer.
+        type(launcher, u"zqpinhint 合"_s, 1);
+        check(!isHint(launcher.statusText()), u"it stayed while typing"_s);
+        // Back with other words: looking for something else, not said.
+        const QString other = openAndReturn(launcher, u"zqother"_s);
+        check(!isHint(other) && told() == 1, u"said though the words had changed"_s);
+    });
+    // The next run: once more, and then never again.
+    start([&](Launcher& launcher) {
+        type(launcher, u"zqpinhint"_s, 2);
+        check(isHint(openAndReturn(launcher, {}, true)) && told() == 2, u"not said a second time (the box revealed first, searched after)"_s);
+        check(!isHint(openAndReturn(launcher)) && told() == 2, u"said a third time"_s);
+    });
+    // Pinned: nothing is hidden, nothing to say; and who has pinned once knows.
+    QFile::remove(stateFile);
+    start([&](Launcher& launcher) {
+        type(launcher, u"zqpinhint"_s, 2);
+        launcher.setPinned(true);
+        check(!isHint(openAndReturn(launcher)), u"said while pinned"_s);
+        launcher.setPinned(false);
+        check(!isHint(openAndReturn(launcher)) && told() == 2, u"said to someone who has pinned before"_s);
+    });
+    // Pinned, a result opened and the box back in front: the list as it was
+    // left (the row, the order, no search), for the next result. With nothing
+    // typed, the start list shown anew.
+    start([&](Launcher& launcher) {
+        type(launcher, u"zqpinhint"_s, 2);
+        launcher.setPinned(true);
+        launcher.setCurrentRow(1);
+        const QString second = launcher.results()->at(1)->path;
+        int opened = 0, replaced = 0, forward = 0, shown = 0;
+        launcher.setFolderOpener([&](const QString&) { ++opened; return true; });
+        launcher.trigger(1, Launcher::Open);
+        launcher.setFolderOpener({});
+        const auto c1 = QObject::connect(&launcher, &Launcher::resultsReplaced, &launcher, [&] { ++replaced; });
+        const auto c2 = QObject::connect(&launcher, &Launcher::broughtForward, &launcher, [&] { ++forward; });
+        const auto c3 = QObject::connect(&launcher, &Launcher::shown, &launcher, [&] { ++shown; });
+        launcher.handleBroughtForward();
+        pump(300);
+        check(opened == 1 && forward == 1 && shown == 0, u"pinned and back in front: not told as such (%1 %2 %3)"_s.arg(opened).arg(forward).arg(shown));
+        check(!launcher.searching() && replaced == 0, u"pinned and back in front: searched again"_s);
+        check(launcher.currentRow() == 1 && launcher.results()->count() == 2 && launcher.results()->at(1)->path == second,
+            u"pinned and back in front: the row or the order changed"_s);
+        // 已打开: the row opened, not the other; kept as the same words are
+        // searched again, forgotten with other words.
+        const QString first = launcher.results()->at(0)->path;
+        const auto tagged = [&](int row) { return launcher.results()->data(launcher.results()->index(row), ResultModel::OpenedRole).toBool(); };
+        check(tagged(1) && !tagged(0), u"opened: the row opened is not the one tagged"_s);
+        launcher.handleShown();
+        pump(300);
+        check(launcher.results()->opened(second) && !launcher.results()->opened(first), u"opened: lost as the same words were searched again"_s);
+        launcher.setQuery({});
+        pump(300);
+        check(!launcher.results()->opened(second), u"opened: kept with other words"_s);
+        launcher.setQuery(u"zqpinhint"_s);
+        pump(300);
+        check(!launcher.results()->opened(second), u"opened: back with the words typed again"_s);
+        launcher.setQuery({});
+        pump(300);
+        forward = shown = 0;
+        launcher.handleBroughtForward();
+        pump(100);
+        check(shown == 1 && forward == 0, u"nothing typed: the start list was not shown anew"_s);
+        QObject::disconnect(c1);
+        QObject::disconnect(c2);
+        QObject::disconnect(c3);
+        launcher.setPinned(false);
+    });
+
+    QFile report(output.filePath(u"pin-hint.json"_s));
+    if (report.open(QIODevice::WriteOnly))
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, passed}, {u"failures"_s, QJsonArray::fromStringList(failures)},
+            {u"hint"_s, shownHint}}).toJson());
+    say(passed ? u"pin hint: said when a result was opened and the box came back with the same words, twice at most, never once pinned (“%1”)"_s.arg(shownHint)
+               : u"pin hint: FAILED (%1)"_s.arg(failures.join(u"; "_s)));
+    return passed;
 }
 
 bool checkSwitchProvider(QQuickWindow* window, const QDir& output)
@@ -4288,6 +10547,17 @@ bool checkSwitchProvider(QQuickWindow* window, const QDir& output)
     const bool appeared = waitFor(hasStatus);
     report.insert(u"async_status_appeared"_s, appeared);
     passed = appeared && passed;
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    launcher.setFavorites(&favorites);
+    launcher.setStartOptions(5, true);
+    favorites.add({Favorite::Kind::Place, awake.path(), u"我的唤醒开关"_s, {}});
+    const bool oneAwake = waitFor([&] {
+        const auto* row = launcher.results()->at(0);
+        return !launcher.busy() && launcher.results()->count() == 1 && row && row->favorite && row->statusRow
+            && row->name == u"我的唤醒开关";
+    });
+    report.insert(u"awake_status_and_favorite_share_one_row"_s, oneAwake);
+    passed = oneAwake && passed;
     state.on = SwitchState::Value::Unknown;
     state.availability = SwitchState::Availability::Blocked;
     cache.refresh(u"keep-awake");
@@ -4311,7 +10581,8 @@ bool checkSwitchProvider(QQuickWindow* window, const QDir& output)
     return passed;
 }
 
-void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDir& output, bool gallery, bool previewOnly = false)
+void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDir& output, bool gallery,
+    bool previewOnly = false, bool* folderScopePassed = nullptr)
 {
     QTemporaryDir temporary;
     IndexService index(temporary.path(), IndexService::Options{});
@@ -4328,7 +10599,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     launcher.setFileTypes(settings.namedFileTypes());
     launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits{}, false, false);
     if (previewOnly) {
-        checkFileGallery(launcher, index, qmlEngine, output);
+        checkFileGallery(launcher, index, places, qmlEngine, output);
         return;
     }
     {
@@ -4342,10 +10613,17 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         files->setSize(empty, packSize(0));
         files->add(root, "假日视频.mp4", 0);
         files->add(root, "报告.txt", 0);
+        const auto work = files->add(root, "__work__", EntryFlag::Directory);
+        files->add(work, "direct.csv", 0);
+        files->add(files->add(work, "sub", EntryFlag::Directory), "nested.CSV", 0);
+        files->add(root, "outside.csv", 0);
     }
-    const auto check = [](bool condition, const char* reason) {
-        if (!condition)
+    const auto check = [folderScopePassed](bool condition, const char* reason) {
+        if (!condition) {
+            if (folderScopePassed)
+                *folderScopePassed = false;
             qWarning("launcher regression: %s", reason);
+        }
     };
     // #80: applying a preference updates the existing controller immediately,
     // independently of dates and without resetting the result model.
@@ -4401,6 +10679,81 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     query({});
     check(launcher.selectedFileTypes() == (QList<int>{1, 2}), "removing the prefix lost the previous multiple selection");
     launcher.chooseFileType(-1);
+    settings.fileTypes.append({u"工作 CSV"_s, {u"csv"_s}, {}, u"cw"_s, u"T:\\__work__"_s});
+    launcher.setFileTypes(settings.namedFileTypes());
+    query(u"cw:"_s);
+    check(launcher.scope() == Launcher::Files && launcher.results()->count() == 2,
+        "cw: 没有直接列出指定目录及子目录的 CSV");
+    query(u"cw: nested"_s);
+    check(launcher.results()->count() == 1, "范围前缀没有保留搜索文字");
+    query(u"cw:"_s);
+    settings.fileTypes.last().folder = u"T:\\missing"_s;
+    launcher.setFileTypes(settings.namedFileTypes());
+    query(u":cw"_s);
+    check(launcher.results()->count() == 0, "修改范围后仍显示旧目录的结果");
+    settings.fileTypes.last().folder = u"T:\\__work__"_s;
+    launcher.setFileTypes(settings.namedFileTypes());
+    query(u"cw:"_s);
+    check(launcher.results()->count() == 2, "改回范围没有更新结果");
+    query({});
+    launcher.chooseFileType(static_cast<int>(settings.fileTypes.size()) - 1);
+    query({});
+    check(launcher.results()->count() == 2, "点击类型没有使用绑定范围");
+    launcher.toggleFileType(1); // 同时选中不限范围的图片类型
+    query({});
+    check(launcher.results()->count() == 5, "不限范围的类型没有解除合并范围约束");
+    launcher.chooseFileType(-1);
+    settings.fileTypes = Settings::defaultFileTypes();
+    launcher.setFileTypes(settings.namedFileTypes());
+    // GitHub #392: a quick filter named alone (":pngq") is put in the order
+    // chosen; one with an order of its own is in it while it is on, the one
+    // chosen given back after and never taken for it (chosenSort).
+    {
+        const auto settle = [&] {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (launcher.searching() && timeout.elapsed() < 2000)
+                pump(10);
+        };
+        const auto first = [&] {
+            const SearchResult* row = launcher.results()->at(0);
+            return row ? row->path : QString();
+        };
+        const QString big = u"T:\\报告图片.png"_s; // 1234567 bytes
+        const QString tiny = u"T:\\照片.png"_s; // none
+        launcher.setScope(Launcher::All);
+        query({});
+        launcher.setSort(Launcher::BestMatch);
+        launcher.setQuickFilters({{u"大图"_s, u"ext:png"_s, u"bigq"_s, u"largest"_s}, {u"图片"_s, u"ext:png"_s, u"pngq"_s, {}}});
+        query(u":pngq"_s);
+        check(launcher.results()->count() == 2 && launcher.sort() == Launcher::BestMatch, "a quick filter named alone did not list its own");
+        launcher.setSort(Launcher::LargestFirst);
+        settle();
+        check(first() == big, "#392: a sort chosen did not order a quick filter named alone (largest)");
+        launcher.setSort(Launcher::SmallestFirst);
+        settle();
+        check(first() == tiny, "#392: a sort chosen did not order a quick filter named alone (smallest)");
+        launcher.setSort(Launcher::BestMatch);
+        query(u":bigq"_s);
+        check(launcher.sort() == Launcher::LargestFirst && launcher.chosenSort() == Launcher::BestMatch && first() == big,
+            "#392: a quick filter's own order was not in force");
+        query(u":bigq 照片"_s); // typed on: still its order
+        check(launcher.sort() == Launcher::LargestFirst, "#392: a quick filter's own order went with a word typed");
+        query({});
+        check(launcher.sort() == Launcher::BestMatch, "#392: the order chosen was not given back after the quick filter");
+        query(u":bigq"_s);
+        launcher.setSort(Launcher::SmallestFirst); // chosen over it: kept, and remembered as chosen
+        settle();
+        check(launcher.chosenSort() == Launcher::SmallestFirst && first() == tiny, "#392: a sort chosen did not set the filter's aside");
+        query(u":bigq 图"_s);
+        check(launcher.sort() == Launcher::SmallestFirst, "#392: a filter's order set aside came back while it stayed on");
+        query({});
+        check(launcher.sort() == Launcher::SmallestFirst, "#392: the sort chosen over a filter's own was not kept");
+        launcher.setSort(Launcher::BestMatch);
+        launcher.setQuickFilters({});
+    }
+    if (folderScopePassed)
+        return; // 独立范围探针到此结束，不跑后面的网络、剪贴板等验证。
     query(u"regex:["_s);
     check(!launcher.queryError().isEmpty() && launcher.results()->count() == 0,
         "invalid regex was not reported or retained stale results");
@@ -4417,7 +10770,8 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     const SortCase sorts[]{{Launcher::BestMatch, SortKey::Rank, false}, {Launcher::NewestFirst, SortKey::Modified, true},
         {Launcher::OldestFirst, SortKey::Modified, false}, {Launcher::ByName, SortKey::Name, false},
         {Launcher::ByFolder, SortKey::Path, false}, {Launcher::ByType, SortKey::Type, false},
-        {Launcher::LargestFirst, SortKey::Size, true}, {Launcher::SmallestFirst, SortKey::Size, false}};
+        {Launcher::LargestFirst, SortKey::Size, true}, {Launcher::SmallestFirst, SortKey::Size, false},
+        {Launcher::MostOpened, SortKey::Rank, false}};
     for (const auto& test : sorts) {
         launcher.setPanel(false);
         launcher.setSort(test.sort);
@@ -4440,6 +10794,113 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         launcher.setCurrentRow(-1);
         launcher.setCurrentRow(0);
     };
+    // A picture file's row: 贴到屏幕 and 编辑 by the screenshot plugin, only
+    // while one does them; 编辑 hands the file over, the launcher going first.
+    {
+        const QString picturePath = QDir::toNativeSeparators(temporary.filePath(u"图表.png"_s));
+        QImage picture(32, 24, QImage::Format_RGB32);
+        picture.fill(Qt::darkCyan);
+        check(picture.save(picturePath), "the picture file could not be written");
+        const auto offers = [&](int action) {
+            return std::ranges::any_of(launcher.menuItems(0), [action](const QVariant& entry) {
+                const QVariantMap item = entry.toMap();
+                return item.contains(u"action"_s) && item.value(u"action"_s).toInt() == action;
+            });
+        };
+        const SearchResult pictureRow {.name = u"图表.png"_s, .path = picturePath};
+        showRow(pictureRow);
+        check(!offers(Launcher::PinPicture) && !offers(Launcher::EditPicture),
+            "a picture file's row offered the screenshot plugin's verbs without the plugin");
+        launcher.setPictureVerbs(true, true);
+        showRow(pictureRow);
+        check(offers(Launcher::PinPicture) && offers(Launcher::EditPicture), "a picture file's row lacks 贴到屏幕 or 编辑");
+        QString edited;
+        int dismissedFirst = 0;
+        const auto editing = QObject::connect(&launcher, &Launcher::editPictureRequested, &launcher,
+            [&](const QString& path) { edited = path; });
+        const auto dismissing = QObject::connect(&launcher, &Launcher::dismissRequested, &launcher,
+            [&] { dismissedFirst += edited.isEmpty(); });
+        launcher.trigger(0, Launcher::EditPicture);
+        QObject::disconnect(editing);
+        QObject::disconnect(dismissing);
+        check(edited == picturePath && dismissedFirst == 1, "编辑 did not hand the picture file over after the launcher went");
+        showRow(SearchResult {.name = u"说明.txt"_s, .path = QDir::toNativeSeparators(temporary.filePath(u"说明.txt"_s))});
+        check(!offers(Launcher::PinPicture) && !offers(Launcher::EditPicture), "a text file's row offered the picture verbs");
+        launcher.setPictureVerbs(false, false);
+
+        // GitHub #448: a plugin's row that stands for a file (图片文字搜索's in
+        // 内容) is copied as that file, Ctrl+Shift+C its path, its text from the
+        // menu's 复制文字; dragged out and shown in its folder as the file's
+        // row. A plugin's row of text (a sum) still copies its text. The
+        // clipboard, and the user's history in it, left alone.
+        QStringList filesCopied;
+        QStringList textsCopied;
+        launcher.setFileCopier([&](const QStringList& files) { filesCopied.append(files); });
+        launcher.setTextCopier([&](const QString& text) { textsCopied.append(text); });
+        const auto pluginRow = [](const QString& name, const QString& copy, const QString& file) {
+            auto row = std::make_shared<PluginRow>();
+            row->pluginId = u"test.ocr"_s;
+            row->commandId = u"q"_s;
+            row->itemId = name;
+            row->source = u"图片文字搜索"_s;
+            row->copy = copy;
+            if (!file.isEmpty()) {
+                row->openKind = PluginRow::OpenKind::Path;
+                row->openTarget = file;
+            }
+            SearchResult result {.name = name, .path = u"winshun-plugin:test.ocr/q/"_s + name};
+            result.app = AppKind::Plugin;
+            result.plugin.row = std::move(row);
+            return result;
+        };
+        const SearchResult ocrRow = pluginRow(u"图表.png"_s, u"牛蛙 识别出的文字"_s, picturePath);
+        showRow(ocrRow);
+        const QModelIndex at = launcher.results()->index(0, 0);
+        const auto role = [&](int r) { return launcher.results()->data(at, r).toBool(); };
+        check(role(ResultModel::PluginFileRole) && role(ResultModel::CopyableRole) && role(ResultModel::RevealableRole),
+            "#448: a plugin's row of a file is not marked as one (drag, copy button, 打开所在位置)");
+        check(offers(Launcher::CopyItem) && offers(Launcher::CopyPath) && offers(Launcher::CopyText) && offers(Launcher::Reveal),
+            "#448: the menu of a plugin's row of a file lacks 复制, 复制完整路径, 复制文字 or 打开所在位置");
+        launcher.trigger(0, Launcher::CopyItem);
+        const bool fileCopied = filesCopied == QStringList {picturePath} && textsCopied.isEmpty()
+            && launcher.statusText() == QCoreApplication::translate("ws::Launcher", "已复制，可在资源管理器中粘贴");
+        launcher.trigger(0, Launcher::CopyPath);
+        launcher.trigger(0, Launcher::CopyText);
+        const bool pathAndText = textsCopied == QStringList {picturePath, u"牛蛙 识别出的文字"_s};
+        check(fileCopied && pathAndText, "#448: Ctrl+C on a plugin's row of a file did not copy the file, or Ctrl+Shift+C / 复制文字 the path / text");
+        say(u"#448 plugin's row of a file: Ctrl+C copied %1, then %2 text(s) copied: %3"_s
+                .arg(filesCopied.join(u", "_s))
+                .arg(textsCopied.size())
+                .arg(textsCopied.join(u" | "_s)));
+
+        // Its own text (a sum): no file to copy, path or folder; Ctrl+C its text.
+        filesCopied.clear();
+        textsCopied.clear();
+        showRow(pluginRow(u"6 × 7 = 42"_s, u"42"_s, {}));
+        check(!role(ResultModel::PluginFileRole) && !role(ResultModel::CopyableRole) && !offers(Launcher::CopyText)
+                && !offers(Launcher::CopyPath) && !offers(Launcher::Reveal),
+            "#448: a plugin's row of text was taken for a file's");
+        launcher.trigger(0, Launcher::CopyItem);
+        check(filesCopied.isEmpty() && textsCopied == QStringList {u"42"_s}, "#448: Ctrl+C on a plugin's row of text did not copy its text");
+
+        // Selected with a file's own row: Ctrl+C copies both files, Ctrl+Shift+C both paths.
+        filesCopied.clear();
+        textsCopied.clear();
+        const QString notePath = QDir::toNativeSeparators(temporary.filePath(u"说明.txt"_s));
+        QFile note(notePath);
+        check(note.open(QIODevice::WriteOnly) && note.write("note") == 4, "the text file could not be written");
+        note.close();
+        launcher.results()->assign({ocrRow, SearchResult {.name = u"说明.txt"_s, .path = notePath}}, {});
+        launcher.setCurrentRow(0);
+        launcher.selectRange(0, 1, false);
+        launcher.triggerSelection(Launcher::CopyItem);
+        launcher.triggerSelection(Launcher::CopyPath);
+        check(filesCopied == QStringList {picturePath, notePath} && textsCopied == QStringList {picturePath + u'\n' + notePath},
+            "#448: a selection with a plugin's row of a file did not copy both files or both paths");
+        launcher.clearSelection();
+        launcher.setFileCopier({});
+        launcher.setTextCopier({});
+    }
     const auto tabHint = [&] { return launcher.keyHints().value(u"tab"_s).toString(); };
     const QString folderHint = QCoreApplication::translate("ws::Launcher", "进入文件夹");
     const auto hasBrowseAction = [&] {
@@ -4484,10 +10945,235 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     showRow(folder);
     launcher.setTabEntersFavoriteFolder(false);
     check(tabHint().isEmpty() && !launcher.autocomplete(0), "turning the Tab setting off left stale behavior or hints");
+    {
+        // GitHub #361, the controller's side (Main.qml's keys: checkFolderSteps):
+        // Tab steps into a folder chosen (chooseRow) or completing the path
+        // typed, never into one the list put under the keyboard by itself
+        // (#81); stepOut goes back the way Tab came, the folder chosen again,
+        // and on a path typed a level up.
+        QDir(temporary.path()).mkpath(u"ordinary/内层"_s);
+        const QString base = QDir::toNativeSeparators(temporary.path());
+        const QString inner = ordinaryPath + u"\\内层"_s;
+        const QString backHint = QCoreApplication::translate("ws::Launcher", "返回上一级");
+        const auto settled = [&] {
+            QElapsedTimer timeout;
+            timeout.start();
+            while (launcher.searching() && timeout.elapsed() < 2000)
+                pump(10);
+        };
+        const auto rowOf = [&](const QString& path) { return launcher.results()->indexOf(path); };
+        const auto startRow = [&] { // as Main.qml's selectFirst puts the keyboard
+            const int row = launcher.results()->defaultRow();
+            launcher.setCurrentRow(row);
+            return launcher.results()->pathAt(row);
+        };
+        const auto tabKeys = [&] { return launcher.keyHints().value(u"tabKeys"_s).toString(); };
+        launcher.setScope(Launcher::All);
+        query(base + u'\\');
+        check(startRow() == base && tabHint() == backHint && tabKeys() == u"Ctrl+Backspace",
+            "#361 a folder's listing did not start on the folder itself, offering the way up");
+        int row = rowOf(ordinaryPath);
+        launcher.setCurrentRow(row);
+        check(row > 0 && tabHint() != folderHint && !launcher.autocomplete(row) && launcher.query() == base + u'\\',
+            "#361 Tab stepped into a folder nobody chose");
+        launcher.chooseRow(row);
+        check(tabHint() == folderHint && launcher.autocomplete(row) && launcher.query() == ordinaryPath + u'\\',
+            "#361 Tab did not step into the folder chosen");
+        settled();
+        row = rowOf(inner);
+        launcher.setCurrentRow(row);
+        launcher.chooseRow(row);
+        check(row > 0 && launcher.autocomplete(row) && launcher.query() == inner + u'\\', "#361 Tab did not step on down");
+        settled();
+        check(launcher.stepOut() && launcher.query() == ordinaryPath + u'\\', "#361 stepOut did not come back a level");
+        settled();
+        check(startRow() == inner && tabHint() == folderHint, "#361 back out, the folder left was not chosen again");
+        check(launcher.stepOut() && launcher.query() == base + u'\\', "#361 stepOut did not come back to the first folder");
+        settled();
+        check(startRow() == ordinaryPath && tabHint() == folderHint, "#361 back out twice, its folder was not chosen again");
+        // A part of a name typed: the folder it completes takes Tab by itself.
+        query(base + u"\\ordin"_s);
+        check(startRow() == ordinaryPath && tabHint() == folderHint && launcher.autocomplete(0)
+                && launcher.query() == ordinaryPath + u'\\',
+            "#361 Tab did not complete the folder typed in part");
+        settled();
+        check(launcher.stepOut() && launcher.query() == base + u"\\ordin"_s, "#361 stepOut did not bring back the path as typed");
+        settled();
+        check(launcher.stepOut() && launcher.query() == base + u'\\', "#361 stepOut did not take the name typed away first");
+        // Typed, not stepped into: a level up, the folder left chosen there.
+        query(inner + u'\\');
+        check(launcher.stepOut() && launcher.query() == ordinaryPath + u'\\', "#361 stepOut on a path typed did not go up");
+        settled();
+        check(startRow() == inner && tabHint() == folderHint, "#361 up from a path typed, its folder was not chosen");
+        // From the words of a search, in 文件夹: back to them, and to 文件夹.
+        launcher.setScope(Launcher::Folders);
+        query(u"报告"_s);
+        row = rowOf(u"T:\\报告资料"_s);
+        launcher.setCurrentRow(row);
+        check(row >= 0 && !launcher.autocomplete(row) && launcher.query() == u"报告", "#361 Tab took a folder found but not chosen");
+        launcher.chooseRow(row);
+        check(launcher.autocomplete(row) && launcher.scope() == Launcher::All && launcher.query() == u"T:\\报告资料\\",
+            "#361 Tab did not step into a folder found by the words");
+        settled();
+        check(launcher.stepOut() && launcher.scope() == Launcher::Folders && launcher.query() == u"报告",
+            "#361 stepOut did not bring back the words and their scope");
+        settled();
+        check(startRow() == u"T:\\报告资料" && tabHint() == folderHint, "#361 back at the words, the folder was not chosen again");
+        check(!launcher.stepOut() && launcher.query() == u"报告", "#361 stepOut did something to words that are no path");
+        // A prefix's scope comes back with the prefix.
+        launcher.setScope(Launcher::All);
+        query(u":folder 报告"_s);
+        row = rowOf(u"T:\\报告资料"_s);
+        launcher.setCurrentRow(row);
+        launcher.chooseRow(row);
+        check(launcher.autocomplete(row) && launcher.scope() == Launcher::All && launcher.query() == u"T:\\报告资料\\",
+            "#361 Tab did not step out of a :folder search");
+        settled();
+        check(launcher.stepOut() && launcher.query() == u":folder 报告" && launcher.scope() == Launcher::Folders,
+            "#361 stepOut lost the :folder prefix");
+        settled();
+        query({});
+        check(launcher.scope() == Launcher::All, "#361 the prefix went, its scope did not");
+        // Regex mode: the words are patterns, no names to step into.
+        launcher.setRegexMode(true);
+        query(u"报告"_s);
+        row = rowOf(u"T:\\报告资料"_s);
+        launcher.setCurrentRow(row);
+        launcher.chooseRow(row);
+        check(row >= 0 && !launcher.autocomplete(row) && launcher.query() == u"报告", "#361 Tab stepped into a folder in regex mode");
+        launcher.setRegexMode(false);
+        query({});
+        // GitHub #454, typed in a folder's window: the words are a path from
+        // that folder. A part of a name is completed by its folder there, the
+        // box going on as the path in full; stepOut brings the window's folder
+        // back with the words, searched as it was. A folder found elsewhere,
+        // chosen by nobody, keeps Tab for the scopes.
+        const QString prefix = base + u"\\ "_s;
+        const auto typeIn = [&](const QString& words) {
+            launcher.setTypingFolder(prefix);
+            query(prefix + words);
+            settled();
+        };
+        typeIn(u"ordin"_s);
+        check(startRow() == ordinaryPath && tabHint() == folderHint && launcher.autocomplete(0)
+                && launcher.query() == ordinaryPath + u'\\' && launcher.typingFolder().isEmpty(),
+            "#454 Tab did not complete the folder typed in part in a folder's window");
+        settled();
+        check(launcher.stepOut() && launcher.query() == prefix + u"ordin"_s && !launcher.typingFolder().isEmpty(),
+            "#454 stepOut did not come back to the folder's window and its words");
+        settled();
+        check(startRow() == ordinaryPath && tabHint() == folderHint, "#454 back out, the folder left was not chosen again");
+        typeIn(u"ordinary\\内"_s);
+        row = rowOf(inner);
+        launcher.setCurrentRow(row);
+        check(row >= 0 && launcher.autocomplete(row) && launcher.query() == inner + u'\\',
+            "#454 Tab did not complete a path typed from the window's folder");
+        settled();
+        check(launcher.stepOut() && launcher.query() == prefix + u"ordinary\\内"_s, "#454 stepOut lost the path typed from the window's folder");
+        typeIn(u"报告"_s);
+        row = rowOf(u"T:\\报告资料"_s);
+        launcher.setCurrentRow(row);
+        check(row >= 0 && !launcher.autocomplete(row) && launcher.query() == prefix + u"报告"_s,
+            "#454 Tab took a folder found elsewhere that nobody chose");
+        launcher.chooseRow(row);
+        check(launcher.autocomplete(row) && launcher.query() == u"T:\\报告资料\\", "#454 Tab did not step into the folder chosen");
+        settled();
+        check(launcher.stepOut() && launcher.query() == prefix + u"报告"_s && !launcher.typingFolder().isEmpty(),
+            "#454 stepOut from a folder chosen did not come back to the folder's window");
+        {
+            // GitHub #430: a terminal opened while typing in a folder's window
+            // opens in that folder, whichever row found it: its program as a
+            // file (pwsh.exe: the row Enter was on for the reporter, whose
+            // terminal came up in its own folder with 0.51.0, which only
+            // looked at the app's row), or the app. Said in the footer before
+            // Enter. Never for an app that runs something else in a terminal.
+            QDir(temporary.path()).mkpath(u"tools"_s);
+            const QString program = QDir::toNativeSeparators(temporary.filePath(u"tools/pwsh.exe"_s));
+            {
+                QFile file(program);
+                check(file.open(QIODevice::WriteOnly), "#430 the terminal's program could not be written");
+            }
+            std::optional<Launcher::TerminalRequest> asked;
+            launcher.setTerminalOpener([&](const Launcher::TerminalRequest& request) {
+                asked = request;
+                return true;
+            });
+            const auto found = [&](const SearchResult& row, const QString& typed) {
+                query(typed);
+                settled();
+                launcher.results()->assign({row}, {});
+                launcher.setCurrentRow(-1);
+                launcher.setCurrentRow(0);
+                asked.reset();
+            };
+            const auto enterHint = [&] { return launcher.keyHints().value(u"enter"_s).toString(); };
+            const QString hereHint = QCoreApplication::translate("ws::Launcher", "在此文件夹打开");
+            const QString openHint = QCoreApplication::translate("ws::Launcher", "打开");
+            const auto askedFor = [&](const QString& terminal, const QString& itsProgram, bool admin) {
+                return asked && asked->terminal == terminal && asked->program == itsProgram
+                    && pathtext::sameFolder(asked->folder, base) && asked->asAdministrator == admin;
+            };
+            const SearchResult file {.name = u"pwsh.exe"_s, .path = program};
+            launcher.setTypingFolder(prefix);
+            found(file, prefix + u"pwsh"_s);
+            check(enterHint() == hereHint, "#430 the footer did not say a terminal's program opens in the folder typed in");
+            launcher.trigger(0, Launcher::Open);
+            check(askedFor(u"pwsh"_s, program, false), "#430 a terminal's program found as a file did not open in the folder typed in");
+            const SearchResult app {.name = u"PowerShell 7 (x64)"_s, .path = u"shell:AppsFolder\\WinShun.Test.Pwsh"_s,
+                .app = AppKind::Desktop, .elevatable = true, .target = program};
+            found(app, prefix + u"pwsh"_s);
+            check(enterHint() == hereHint, "#430 the footer did not say a terminal app opens in the folder typed in");
+            launcher.trigger(0, Launcher::Open);
+            check(askedFor(u"pwsh"_s, program, false), "#430 a terminal app did not open in the folder typed in");
+            // What a row does is asked of terminalTypedIn alone, which the
+            // footer shows: nothing is started for the rows that keep 打开.
+            SearchResult prompt = app; // x64 Native Tools Command Prompt: cmd /k vcvars64.bat
+            prompt.hosted = true;
+            found(prompt, prefix + u"pwsh"_s);
+            check(enterHint() == openHint, "#430 an app that runs something else in a terminal was taken for the terminal");
+            found({.name = u"报告.txt"_s, .path = QDir::toNativeSeparators(temporary.filePath(u"报告.txt"_s))}, prefix + u"报告"_s);
+            check(enterHint() == openHint, "#430 a file that is no terminal lost its 打开");
+            found({.name = u"pwsh.exe"_s, .path = QDir::toNativeSeparators(temporary.filePath(u"tools"_s)), .isDir = true},
+                prefix + u"pwsh"_s);
+            check(enterHint() != hereHint, "#430 a folder named as a terminal was taken for one");
+            launcher.setTypingFolder({});
+            found(file, u"pwsh"_s);
+            check(enterHint() == openHint, "#430 not typed in a folder, a terminal's program lost its 打开");
+            found(app, u"pwsh"_s);
+            check(enterHint() == openHint, "#430 not typed in a folder, a terminal app lost its 打开");
+            // Last: as administrator may be remembered for the row (GitHub #313).
+            launcher.setTypingFolder(prefix);
+            found(file, prefix + u"pwsh"_s);
+            launcher.trigger(0, Launcher::RunAsAdmin);
+            check(askedFor(u"pwsh"_s, program, true), "#430 as administrator, a terminal's program did not open in the folder typed in");
+            launcher.setTerminalOpener({});
+        }
+        launcher.setTypingFolder({});
+        query({});
+    }
     SearchResult suggestion {.name = u"Search suggestion"_s, .app = AppKind::Web,
         .keyword = u"example"_s, .words = u"report"_s, .suggestion = true};
     showRow(suggestion);
     check(launcher.autocomplete(0) && launcher.query() == u"example report", "web suggestion completion changed");
+    {
+        // GitHub #303: a site's own row (found by a part of its keyword, or
+        // by its name) takes Tab too: its keyword and a space, to type the
+        // words after. A page that searches nothing keeps Tab for the scopes.
+        launcher.setWebShortcuts({{.keyword = u"example"_s, .name = u"Example"_s, .url = u"https://example.com/?q=%s"_s},
+            {.keyword = u"page"_s, .name = u"Page"_s, .url = u"https://example.com/page"_s}});
+        const QString completeHint = QCoreApplication::translate("ws::Launcher", "补全");
+        const SearchResult site {.name = u"Example"_s, .app = AppKind::Web, .keyword = u"example"_s};
+        showRow(site);
+        check(tabHint() == completeHint && launcher.autocomplete(0) && launcher.query() == u"example ",
+            "Tab on a site's row did not put its keyword in the box");
+        launcher.results()->assign({site}, {});
+        launcher.setCurrentRow(-1);
+        launcher.setCurrentRow(0);
+        check(!launcher.autocomplete(0) && launcher.query() == u"example ", "Tab completed a site's keyword already in the box");
+        showRow(SearchResult {.name = u"Page"_s, .app = AppKind::Web, .keyword = u"page"_s});
+        check(tabHint().isEmpty() && !launcher.autocomplete(0), "Tab completed the keyword of a page that takes no words");
+        launcher.setWebShortcuts({});
+    }
     {
         // GitHub #116: Enter on a file whose server does not answer
         // (TEST-NET-1, nothing there) says "正在连接 …" at once, the window
@@ -4588,6 +11274,165 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     query({}); // let the last search settle before its controller and engine go away
     say(u"launcher prefix, panel-sort and favorite Tab regressions: real controllers/engine over isolated fixtures"_s);
 
+    // GitHub #344: a program command's words looked for as paths, listed
+    // above its own row; the first one current, Enter named by the command.
+    {
+        const QString suggestFolder = temporary.filePath(u"plugins/test.suggest"_s);
+        QDir().mkpath(suggestFolder);
+        QFile suggest(QDir(suggestFolder).filePath(u"plugin.json"_s));
+        check(suggest.open(QIODevice::WriteOnly), "could not create the isolated suggest plugin");
+        suggest.write(R"({"manifest":1,"id":"test.suggest","name":"Suggest fixture","version":"1.0.0","commands":[
+            {"id":"open","keyword":"edit","title":"用编辑器打开","run":{"program":"C:\\none\\editor.exe","args":"%s","suggest":"paths"}},
+            {"id":"dir","keyword":"indir","title":"在终端打开","run":{"program":"C:\\none\\term.exe","args":"-d %s","suggest":"folders"}},
+            {"id":"txt","keyword":"note","title":"用记事本打开","run":{"program":"C:\\none\\note.exe","args":"%s","suggest":"files"}}]})");
+        suggest.close();
+        plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+        host.catalog().scan();
+        host.setEnabled(u"test.suggest"_s, true);
+        launcher.setPluginHost(&host);
+        launcher.setPanel(false);
+        const auto rows = [&] {
+            QStringList names;
+            for (int i = 0; i < launcher.results()->count(); ++i) {
+                const SearchResult* r = launcher.results()->at(i);
+                names.append(r->isPlugin() ? u"[" + r->name + u"]" : r->name);
+            }
+            return names;
+        };
+        const auto settled = [&](const QString& text) {
+            query(text);
+            pump(100);
+            query(text); // the plugin's row and the names', both in
+        };
+        settled(u"edit 报告"_s);
+        const QStringList paths = rows();
+        check(paths.size() == 4 && paths.last() == u"[用编辑器打开]" && !paths.first().startsWith(u'['),
+            "#344: paths were not listed above the command's row");
+        check(paths.contains(u"报告资料"_s) && paths.contains(u"报告.txt"_s), "#344: a file or a folder was missing");
+        check(launcher.currentRow() == 0 && launcher.keyHints().value(u"enter"_s).toString() == u"用编辑器打开",
+            "#344: the first path was not current, or Enter did not say what it does");
+        say(u"#344 edit 报告: %1; Enter: %2"_s.arg(paths.join(u", "_s), launcher.keyHints().value(u"enter"_s).toString()));
+        settled(u"indir 报告"_s);
+        check(rows() == QStringList({u"报告资料"_s, u"[在终端打开]"_s}), "#344: folders only listed something else");
+        say(u"#344 indir 报告: %1"_s.arg(rows().join(u", "_s)));
+        settled(u"note 报告"_s);
+        check(!rows().contains(u"报告资料"_s) && rows().contains(u"报告.txt"_s) && rows().last() == u"[用记事本打开]",
+            "#344: files only listed a folder");
+        say(u"#344 note 报告: %1"_s.arg(rows().join(u", "_s)));
+        settled(u"edit "_s);
+        check(rows() == QStringList({u"[用编辑器打开]"_s}), "#344: the keyword alone listed paths");
+        query({});
+        launcher.setPluginHost(nullptr);
+    }
+    // ... and Enter on one: the program started with that path as %s.
+    {
+        const QString picked = QDir::toNativeSeparators(temporary.filePath(u"picked.txt"_s));
+        const QString folder = temporary.filePath(u"plugins/test.pick"_s);
+        QDir().mkpath(folder);
+        QFile manifest(QDir(folder).filePath(u"plugin.json"_s));
+        check(manifest.open(QIODevice::WriteOnly), "could not create the isolated pick plugin");
+        const QJsonObject run {{u"program"_s, u"%SystemRoot%\\System32\\cmd.exe"_s},
+            {u"args"_s, u"/d /c echo %s>\""_s + picked + u'"'}, {u"suggest"_s, u"paths"_s}};
+        manifest.write(QJsonDocument(QJsonObject {{u"manifest"_s, 1}, {u"id"_s, u"test.pick"_s}, {u"name"_s, u"Pick fixture"_s},
+            {u"version"_s, u"1.0.0"_s}, {u"permissions"_s, QJsonArray {u"processes"_s}},
+            {u"commands"_s, QJsonArray {QJsonObject {{u"id"_s, u"pick"_s}, {u"keyword"_s, u"pick"_s}, {u"title"_s, u"交给 cmd"_s}, {u"run"_s, run}}}}})
+                .toJson());
+        manifest.close();
+        plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+        host.catalog().scan();
+        host.setEnabled(u"test.pick"_s, true);
+        launcher.setPluginHost(&host);
+        query(u"pick outside"_s);
+        pump(100);
+        query(u"pick outside"_s);
+        const SearchResult* first = launcher.results()->at(0);
+        check(first && !first->isPlugin() && first->name == u"outside.csv", "#344: the path was not the first row");
+        launcher.trigger(0, Launcher::Open);
+        QElapsedTimer wait;
+        wait.start();
+        QByteArray got;
+        while (wait.elapsed() < 5000 && got.trimmed().isEmpty()) {
+            pump(50);
+            QFile out(picked);
+            if (out.open(QIODevice::ReadOnly))
+                got = out.readAll();
+        }
+        // An ASCII path: the same in whatever code page cmd writes.
+        check(QString::fromLatin1(got.trimmed()) == QDir::toNativeSeparators(first ? first->path : QString()),
+            "#344: Enter did not hand the path over");
+        say(u"#344 Enter on %1: the program got \"%2\""_s.arg(first ? first->path : QString(), QString::fromLatin1(got.trimmed())));
+        query({});
+        launcher.setPluginHost(nullptr);
+    }
+    // GitHub #395: what is typed after a plugin's keyword goes into the
+    // search history too, unless its command keeps it out ("history": false).
+    {
+        const QString folder = temporary.filePath(u"plugins/test.history"_s);
+        QDir().mkpath(folder);
+        QFile manifest(QDir(folder).filePath(u"plugin.json"_s));
+        check(manifest.open(QIODevice::WriteOnly), "could not create the isolated history plugin");
+        manifest.write(R"({"manifest":1,"id":"test.history","name":"History fixture","version":"1.0.0","commands":[
+            {"id":"sum","keyword":"sum","title":"Sum","run":{"items":[{"id":"r","title":"21"}]}},
+            {"id":"hide","keyword":"hide","title":"Hidden","history":false,"run":{"items":[{"id":"r","title":"x"}]}},
+            {"id":"calc","keyword":"calc","mode":"instant","title":"Calc","run":{"items":[{"id":"r","title":"42"}]}}]})");
+        manifest.close();
+        plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+        host.catalog().scan();
+        host.setEnabled(u"test.history"_s, true);
+        launcher.setPluginHost(&host);
+        query(u"sum 3*7"_s);
+        launcher.rememberQuery();
+        check(launcher.pluginKeyword() == u"sum" && launcher.queryHistory().value(0) == u"sum 3*7",
+            "#395: a plugin keyword's search did not go into the search history");
+        query(u"hide p@ss"_s);
+        launcher.rememberQuery();
+        check(launcher.pluginKeyword() == u"hide" && launcher.queryHistory().value(0) == u"sum 3*7"
+                && !launcher.queryHistory().contains(u"hide p@ss"_s),
+            "#395: a command with \"history\": false was kept in the search history");
+        say(u"#395 search history after \"sum 3*7\" and \"hide p@ss\": %1"_s.arg(launcher.queryHistory().join(u" | "_s)));
+        // GitHub #411: the keyword and its words looked for as names instead (Shift+Tab).
+        query(u"sum 3*7"_s);
+        check(launcher.keyHints().value(u"tabKeys"_s).toString() == u"Shift+Tab", "#411: keyword mode did not offer Shift+Tab");
+        check(launcher.searchKeywordAsWords(), "#411: Shift+Tab was refused in keyword mode");
+        query(launcher.query());
+        check(launcher.query() == u"\"sum\" 3*7" && launcher.pluginKeyword().isEmpty() && launcher.queryError().isEmpty(),
+            "#411: Shift+Tab did not turn the keyword into a quoted word of the name search");
+        check(!launcher.searchKeywordAsWords(), "#411: Shift+Tab claimed a keyword with none there");
+        say(u"#411 Shift+Tab on \"sum 3*7\": the box reads %1, keyword \"%2\""_s.arg(launcher.query(), launcher.pluginKeyword()));
+        // GitHub #479: a keyword typed alone, nothing after it, is no keyword
+        // mode, though its row leads the list (a list command's hint row, an
+        // instant one's answer): Shift+Tab went back a scope, to 内容. It
+        // quotes the word as in keyword mode, and the footer says so where Tab
+        // has nothing of its own to say.
+        for (const QString& alone : {u"sum"_s, u"calc"_s}) {
+            query(alone);
+            pump(100);
+            query(alone); // the plugin's answer in
+            const SearchResult* first = launcher.results()->at(0);
+            check(launcher.pluginKeyword().isEmpty() && first && first->isPlugin(),
+                "#479: the keyword typed alone did not lead the list, or took it");
+            const QString tabHint = launcher.keyHints().value(u"tabKeys"_s).toString() + u' '
+                + launcher.keyHints().value(u"tab"_s).toString();
+            check(launcher.searchKeywordAsWords(), "#479: Shift+Tab did not quote a keyword typed alone");
+            query(launcher.query());
+            bool pluginRow = false;
+            for (int i = 0; i < launcher.results()->count(); ++i)
+                pluginRow = pluginRow || launcher.results()->at(i)->isPlugin();
+            check(launcher.query() == u'"' + alone + u"\" " && launcher.scope() == Launcher::All && !pluginRow,
+                "#479: the quoted keyword still opened its plugin, or the scope changed");
+            say(u"#479 Shift+Tab on \"%1\" alone (footer: %2): the box reads %3"_s.arg(alone, tabHint, launcher.query()));
+        }
+        query(u"calc"_s);
+        pump(100);
+        query(u"calc"_s);
+        check(launcher.keyHints().value(u"tabKeys"_s).toString() == u"Shift+Tab",
+            "#479: an instant command's keyword alone did not offer Shift+Tab");
+        query(u"su"_s); // keywords only begin with it: the list is the search's, Shift+Tab the scopes'
+        check(!launcher.searchKeywordAsWords(), "#479: Shift+Tab claimed a word a keyword only begins with");
+        query({});
+        launcher.setPluginHost(nullptr);
+    }
+
     const QString pluginFolder = temporary.filePath(u"plugins/test.columns"_s);
     QDir().mkpath(pluginFolder);
     QFile manifest(QDir(pluginFolder).filePath(u"plugin.json"_s));
@@ -4610,6 +11455,17 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     launcher.setDateRange(u"2026-01-01"_s, u"2026-12-31"_s);
     pump(50);
     check(launcher.results()->count() == 3, "plugin date filtering or legacy compatibility failed");
+    // The boxes take a unit as well as a bare number of MB, and mark what they cannot read (GitHub #394).
+    check(launcher.readsAsSize(u"40 kb"_s) && launcher.readsAsSize(u"1.5"_s) && launcher.readsAsSize(u" "_s)
+            && !launcher.readsAsSize(u"40 kilo"_s) && launcher.readsAsDate(u"2026"_s) && launcher.readsAsDate(u"2026/3/5"_s)
+            && !launcher.readsAsDate(u"2026-13"_s),
+        "the panel's size or date boxes misread what was typed");
+    launcher.setSizeRange({}, u"1 KB"_s);
+    pump(50);
+    bool bigKept = false;
+    for (int i = 0; i < launcher.results()->count(); ++i)
+        bigKept = bigKept || (launcher.results()->at(i) && launcher.results()->at(i)->name == u"New.pdf");
+    check(!bigKept, "a size typed with its unit (1 KB) was not taken as the bound");
     launcher.setSizeRange(u"1"_s, {});
     pump(50);
     check(launcher.results()->count() == 2, "plugin size filtering or unknown sizes failed");
@@ -4665,6 +11521,13 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     pump(250);
     settle(panelWindow);
     check(saveGrab(panelWindow, output.filePath(u"panel-default.png"_s)), "could not render default panel");
+    // The 自定义 size boxes (GitHub #394): "40 kb" taken, what cannot be read marked.
+    launcher.setSizeRange(u"40 kb"_s, u"abc"_s);
+    settle(panelWindow);
+    check(saveGrab(panelWindow, output.filePath(u"panel-size-bounds.png"_s)), "could not render the size boxes");
+    launcher.setSizeRange({}, {});
+    launcher.setSizeChoice(0);
+    settle(panelWindow);
     bool sawFolderSize = false;
     for (int row = 0; row < launcher.results()->count(); ++row) {
         if (!launcher.results()->at(row)->isDir) continue;
@@ -4709,6 +11572,39 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
             settle(panelWindow, 2);
         }
     }
+    // The columns' own scroll bar: there only while they are wider than the
+    // list, and no room is kept for it under the rows otherwise (GitHub #310:
+    // it lay across the whole list whatever the widths).
+    {
+        auto* list = visualNamed(panelWindow->contentItem(), u"panelResultList"_s);
+        auto* bar = visualNamed(panelWindow->contentItem(), u"panelColumnsScrollBar"_s);
+        check(list && bar, "panel list or its columns scroll bar missing");
+        if (list && bar) {
+            const auto widths = [&] {
+                int total = 0;
+                for (const QVariant& column : launcher.panelColumns()->visibleColumns())
+                    total += column.toMap().value(u"width"_s).toInt();
+                return total;
+            };
+            const int name = launcher.panelColumns()->visibleColumns()[0].toMap().value(u"width"_s).toInt();
+            launcher.panelColumns()->resize(u"name"_s, 120);
+            settle(panelWindow, 2);
+            check(widths() < list->width(), "columns scroll bar regression needs columns narrower than the list");
+            check(!bar->isVisible(), "columns scroll bar shown although every column fits");
+            check(list->property("bottomMargin").toReal() == 4, "room kept under the rows for a scroll bar that is not there");
+            check(saveGrab(panelWindow, output.filePath(u"panel-columns-fit.png"_s)), "could not render fitting columns");
+            launcher.panelColumns()->resize(u"name"_s, 2000);
+            settle(panelWindow, 2);
+            check(widths() > list->width() && bar->isVisible() && bar->property("size").toReal() < 1,
+                "columns scroll bar missing although the columns are wider than the list");
+            check(list->property("bottomMargin").toReal() == 14, "rows not kept clear of the columns scroll bar");
+            check(saveGrab(panelWindow, output.filePath(u"panel-columns-wide.png"_s)), "could not render overflowing columns");
+            launcher.panelColumns()->resize(u"name"_s, name);
+            settle(panelWindow, 2);
+            check(launcher.panelColumns()->visibleColumns()[0].toMap().value(u"width"_s).toInt() == name,
+                "columns scroll bar regression did not put the name column back");
+        }
+    }
     const auto mouse = [&](QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons held) {
         QMouseEvent event(type, at, panelWindow->mapToGlobal(at.toPoint()), button, held, {});
         QCoreApplication::sendEvent(panelWindow, &event);
@@ -4746,6 +11642,24 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
         .openKind = PluginRow::OpenKind::Path, .openTarget = u"C:\\发票\\2026 年项目发票.pdf"_s});
     SearchResult legacy {.name = u"未提供文件信息的插件条目"_s, .path = u"plugin:fixture:legacy"_s, .app = AppKind::Plugin};
     legacy.plugin.row = std::make_shared<PluginRow>(PluginRow {.source = u"旧版插件"_s, .icon = u"glyph:U+EA86"_s});
+    {
+        // GitHub #448: 大图 of a plugin's row that opens a picture (图片文字搜索's)
+        // is that picture, as the file's own row's; with no file, the icon.
+        SearchResult picture {.name = u"牛蛙.jpg"_s, .path = u"plugin:fixture:ocr"_s, .modified = 1792857600, .app = AppKind::Plugin};
+        picture.plugin.row = std::make_shared<PluginRow>(PluginRow {.source = u"图片文字搜索"_s, .icon = u"glyph:U+EB9F"_s,
+            .openKind = PluginRow::OpenKind::Path, .openTarget = u"C:/图片/牛蛙.jpg"_s});
+        SearchResult mail = legacy;
+        mail.path = u"plugin:fixture:mail"_s;
+        mail.plugin.row = std::make_shared<PluginRow>(PluginRow {.source = u"邮件"_s, .openKind = PluginRow::OpenKind::Path,
+            .openTarget = u"C:\\邮件\\牛蛙.jpg"_s, .item = QJsonObject {{u"details"_s, true}}});
+        launcher.results()->assign({picture, legacy, mail}, {});
+        const auto bigPicture = [&](int row) {
+            return launcher.results()->data(launcher.results()->index(row), ResultModel::GalleryThumbnailRole).toString();
+        };
+        check(bigPicture(0) == ThumbnailProvider::url(u"C:\\图片\\牛蛙.jpg"_s, 1792857600),
+            "大图 of a plugin's picture row is not that picture (GitHub #448)");
+        check(bigPicture(1).isEmpty() && bigPicture(2).isEmpty(), "大图 of a plugin's row with no file of its own is not its icon");
+    }
     launcher.results()->assign({plugin, legacy}, {});
     settle(panelWindow);
     check(saveGrab(panelWindow, output.filePath(u"panel-plugin-metadata.png"_s)), "could not render plugin metadata columns");
@@ -4836,7 +11750,7 @@ void checkLauncherFilters(QQuickWindow* window, QQmlEngine* qmlEngine, const QDi
     query({});
     if (gallery) {
         launcher.setWindow(panelWindow);
-        checkFileGallery(launcher, index, qmlEngine, output);
+        checkFileGallery(launcher, index, places, qmlEngine, output);
         launcher.setWindow(window);
         query({});
     }
@@ -4903,6 +11817,23 @@ bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement&
         && numberedRow->property("hintModifier").toString() == u"Ctrl"
         && number->property("font").value<QFont>().strikeOut());
     clipboard.setNumberKeysLeft(0);
+    // With clipboard number keys off and 字母直达 on, passive letters preview calmly and arm into keycaps.
+    clipboard.setNumberKeys(u"off"_s);
+    clipboard.setLetterJump(true, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+    settle(window);
+    auto* clipHints = visualNamed(page, u"clipboardNumberHints"_s);
+    auto* clipCap = numberSlot ? visualNamed(numberSlot, u"hintKeyCap"_s) : nullptr;
+    check("clipboard_passive_letter_preview", number && numberSlot && clipCap
+        && numberSlot->isVisible() && number->property("text").toString() == u"A" && !clipCap->isVisible());
+    if (clipHints) {
+        clipHints->setProperty("jumping", true);
+        settle(window);
+        check("clipboard_armed_letter_keycap", number && clipCap
+            && number->property("text").toString() == u"A" && clipCap->isVisible());
+        clipHints->setProperty("jumping", false);
+        settle(window);
+    }
+    clipboard.setLetterJump(false, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
     clipboard.setNumberKeys(u"alt"_s);
     settle(window);
     const auto resize = [&](int edge, int dw, int dh, bool cancel = false) {
@@ -4984,7 +11915,7 @@ bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement&
         && clipboard.listWidth() == beforeList + 30);
     check("preview_scrollbar_does_not_resize", scrollbarWorks(u"clipboardPreviewScrollBar"_s));
     check("preview_screenshot", saveGrab(window, output.filePath(u"clipboard-sizing-preview.png"_s)));
-    QMetaObject::invokeMethod(page, "closePreview");
+    QMetaObject::invokeMethod(page, "closePreview", Q_ARG(QVariant, QVariant(false))); // closePreview(keepWanted)
     settle(window);
     check("preview_close_keeps_list_size", window->width() == clipboard.listWidth() && window->height() == clipboard.windowHeight());
     clipboard.setWindowHeight(qRound(area.height() * 0.75));
@@ -5022,27 +11953,52 @@ bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement&
         RECT rect {};
         ::GetWindowRect(hwnd, &rect);
         const QSize before = window->size();
-        std::jthread input([rect] {
-            const auto button = [](DWORD flags) {
-                INPUT event {};
-                event.type = INPUT_MOUSE;
-                event.mi.dwFlags = flags;
-                ::SendInput(1, &event, sizeof event);
-            };
-            ::SetCursorPos(rect.right - 2, rect.bottom - 2);
-            ::Sleep(50);
-            button(MOUSEEVENTF_LEFTDOWN);
-            ::Sleep(100);
-            ::SetCursorPos(rect.right + 28, rect.bottom + 28);
-            ::Sleep(100);
-            button(MOUSEEVENTF_LEFTUP);
-        });
-        pump(600);
-        input.join();
-        settle(window);
-        check("real_mouse_corner_drag", window->width() > before.width() && window->height() > before.height()
-            && clipboard.listWidth() == window->width() && clipboard.windowHeight() == window->height() && !placement.windowSizing());
-        check("resize_does_not_activate", ::GetForegroundWindow() == foreground && !window->isActive());
+        // The pointer goes to the corner first: where the user left it, it
+        // may be on a row, and that row's hover preview would lie over the
+        // corner and take the press. Until the corner is the window's own.
+        const POINT corner {rect.right - 2, rect.bottom - 2};
+        ::SetCursorPos(corner.x, corner.y);
+        QElapsedTimer clear;
+        clear.start();
+        while (::GetAncestor(::WindowFromPoint(corner), GA_ROOT) != hwnd && clear.elapsed() < 3000)
+            pump(50);
+        const HWND atCorner = ::GetAncestor(::WindowFromPoint(corner), GA_ROOT);
+        check("corner_is_the_windows_own", atCorner == hwnd);
+        if (atCorner != hwnd) {
+            // Another window lies over it (one of the user's, always on top):
+            // no press there, which would land on that window. Said by name.
+            wchar_t className[128] {};
+            wchar_t title[128] {};
+            ::GetClassNameW(atCorner, className, int(std::size(className)));
+            ::GetWindowTextW(atCorner, title, int(std::size(title)));
+            DWORD process = 0;
+            ::GetWindowThreadProcessId(atCorner, &process);
+            results.insert(u"corner_covered_by"_s, u"%1 \"%2\" (process %3)"_s.arg(QString::fromWCharArray(className),
+                                                     QString::fromWCharArray(title)).arg(process));
+            check("real_mouse_corner_drag", false);
+        } else {
+            std::jthread input([rect] {
+                const auto button = [](DWORD flags) {
+                    INPUT event {};
+                    event.type = INPUT_MOUSE;
+                    event.mi.dwFlags = flags;
+                    ::SendInput(1, &event, sizeof event);
+                };
+                ::SetCursorPos(rect.right - 2, rect.bottom - 2);
+                ::Sleep(50);
+                button(MOUSEEVENTF_LEFTDOWN);
+                ::Sleep(100);
+                ::SetCursorPos(rect.right + 28, rect.bottom + 28);
+                ::Sleep(100);
+                button(MOUSEEVENTF_LEFTUP);
+            });
+            pump(600);
+            input.join();
+            settle(window);
+            check("real_mouse_corner_drag", window->width() > before.width() && window->height() > before.height()
+                && clipboard.listWidth() == window->width() && clipboard.windowHeight() == window->height() && !placement.windowSizing());
+            check("resize_does_not_activate", ::GetForegroundWindow() == foreground && !window->isActive());
+        }
     }
     QFile report(output.filePath(u"clipboard-sizing.json"_s));
     if (report.open(QIODevice::WriteOnly)) report.write(QJsonDocument(results).toJson(QJsonDocument::Indented));
@@ -5050,7 +12006,109 @@ bool checkClipboardSizing(QQuickWindow* window, Clipboard& clipboard, Placement&
     return ok;
 }
 
-bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QString& galleryImage, bool sizingOnly = false)
+// --clipboard-send --simple-poster: the 0.56.0 poster of 简洁样式, a day's
+// copying as the history keeps it (a chart taken in a screenshot, a formula
+// 公式识别 copied, words, a link, code), the fixture's own rows aside.
+// clipboard-simple-poster.png; the history is left empty and the look off.
+bool saveSimpleLookPoster(ClipStore& store, Clipboard& clipboard, QQuickWindow* window, QQuickItem* page, const QDir& output)
+{
+    const auto png = [](const QImage& image) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        return buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG") ? bytes : QByteArray();
+    };
+    QImage chart(960, 540, QImage::Format_RGB32); // a sales chart as a screenshot would take it
+    chart.fill(Qt::white);
+    {
+        QPainter painter(&chart);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QFont title(u"Microsoft YaHei UI"_s);
+        title.setPixelSize(34);
+        title.setBold(true);
+        painter.setFont(title);
+        painter.setPen(QColor(0x1f, 0x29, 0x37));
+        painter.drawText(QRect(56, 30, 860, 60), Qt::AlignLeft | Qt::AlignVCenter, u"第三季度销售额（万元）"_s);
+        const struct { const char16_t* region; int amount; QColor color; } bars[] {
+            {u"华东", 428, QColor(0x25, 0x63, 0xeb)}, {u"华南", 395, QColor(0x0e, 0xa5, 0xe9)},
+            {u"华北", 312, QColor(0x14, 0xb8, 0xa6)}, {u"西南", 236, QColor(0xf5, 0x9e, 0x0b)}};
+        const int baseline = 450;
+        painter.setPen(QPen(QColor(0xd1, 0xd5, 0xdb), 2));
+        painter.drawLine(56, baseline, 904, baseline);
+        QFont label(u"Microsoft YaHei UI"_s);
+        label.setPixelSize(26);
+        painter.setFont(label);
+        for (int i = 0; i < 4; ++i) {
+            const int x = 96 + i * 208;
+            const int height = bars[i].amount * 300 / 428;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(bars[i].color);
+            painter.drawRoundedRect(QRect(x, baseline - height, 128, height), 8, 8);
+            painter.setPen(QColor(0x37, 0x41, 0x51));
+            painter.drawText(QRect(x - 20, baseline - height - 44, 168, 40), Qt::AlignCenter, QString::number(bars[i].amount));
+            painter.drawText(QRect(x - 20, baseline + 12, 168, 40), Qt::AlignCenter, QString::fromUtf16(bars[i].region));
+        }
+    }
+    QImage formula(390, 126, QImage::Format_RGB32); // 3 times its size, as 公式识别 draws it
+    formula.fill(Qt::white);
+    {
+        QPainter painter(&formula);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        QFont font(u"Cambria Math"_s);
+        font.setPixelSize(60);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(formula.rect(), Qt::AlignCenter, u"a² + b² = c²"_s);
+    }
+    const QByteArray chartPng = png(chart);
+    const QByteArray formulaPng = png(formula);
+    if (chartPng.isEmpty() || formulaPng.isEmpty())
+        return false;
+
+    std::vector<qint64> shown;
+    for (const Clip& clip : store.clips())
+        shown.push_back(clip.id);
+    store.remove(shown);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    qint64 at = now - 600000;
+    std::vector<qint64> ids;
+    const auto add = [&](ClipCapture capture) { ids.push_back(store.add(std::move(capture), at += 60000)); };
+    add({.kind = ClipKind::Text, .text = u"SELECT region, SUM(amount) FROM sales GROUP BY region;"_s, .source = u"记事本"_s});
+    add({.kind = ClipKind::Link, .text = u"https://github.com/LingCore/WinShun"_s, .source = u"浏览器"_s});
+    add({.kind = ClipKind::Image, .imageData = chartPng, .hash = "simple-poster-chart", .width = chart.width(),
+        .height = chart.height(), .source = u"Win顺 截图"_s, .screenshot = true});
+    add({.kind = ClipKind::Text, .text = u"上海市浦东新区张江路 88 号 3 号楼 502 室"_s, .source = u"微信"_s});
+    ClipCapture copied {.kind = ClipKind::Text, .text = u"a^{2} + b^{2} = c^{2}"_s, .width = formula.width(),
+        .height = formula.height(), .source = u"Win顺"_s};
+    copied.look = formulaPng;
+    copied.formula = ClipFormula::Latex;
+    add(std::move(copied));
+    add({.kind = ClipKind::Text,
+        .text = u"会议纪要：周五前确认年度报告，补齐华东、华南两个区的销售图表，下周一上午发给全组，有问题在群里说。"_s,
+        .source = u"记事本"_s});
+    add({.kind = ClipKind::Text, .text = u"收到，我马上处理，稍后给您回复。"_s, .source = u"微信"_s});
+    for (int wait = 0; wait < 100 && std::ranges::any_of(ids, [&](qint64 id) { return store.imagePending(id); }); ++wait)
+        pump(50);
+    clipboard.setSimple(true);
+    clipboard.historyChanged();
+    QMetaObject::invokeMethod(page, "focusSearch");
+    if (auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s))
+        list->setProperty("currentIndex", 0);
+    // The checks before left the pointer over the list: a row under it
+    // would show hovered beside the chosen one.
+    const QPointF away(-50, -50);
+    QMouseEvent leave(QEvent::MouseMove, away, window->mapToGlobal(away), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &leave);
+    settle(window, 3);
+    const bool saved = saveGrab(window, output.filePath(u"clipboard-simple-poster.png"_s));
+    store.remove(ids);
+    clipboard.setSimple(false);
+    clipboard.historyChanged();
+    settle(window);
+    return saved;
+}
+
+bool checkClipboardInteractions(
+    QQmlEngine* engine, const QDir& output, const QString& galleryImage, bool sizingOnly = false, bool simplePoster = false)
 {
     QTemporaryDir temporary;
     ClipStore store(temporary.path());
@@ -5066,7 +12124,7 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
         .text = QDir::toNativeSeparators(temporary.filePath(u"不存在的演示文件.txt"_s))}, QDateTime::currentMSecsSinceEpoch());
     ClipboardWatcher watcher({}, {});
     Clipboard clipboard(&store, &watcher);
-    clipboard.setRowOptions(false, false, SystemTheme::uiSize());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
     clipboard.setPreviewOpen(false);
     clipboard.setActive(true);
     clipboard.handleShown();
@@ -5109,6 +12167,440 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
                 "clipboard search logo must render in either header position");
         }
         clipboard.setLayoutOptions(true, false);
+        // An entry's note (GitHub #267): 备注 in its menu opens the box the
+        // groups are named in; the note then leads the entry's line.
+        if (!store.clips().empty()) {
+            const qint64 id = store.clips().front().id;
+            qint64 asked = 0;
+            const QMetaObject::Connection heard
+                = QObject::connect(&clipboard, &Clipboard::noteRequested, &clipboard, [&asked](qint64 entry) { asked = entry; });
+            clipboard.trigger(0, Clipboard::EditNote);
+            settle(window);
+            QObject::disconnect(heard);
+            check(asked == id, "备注 did not ask for the entry's note");
+            check(saveGrab(window, output.filePath(u"clipboard-note-box.png"_s)), "the note's box did not render");
+            // The box offers the colours (GitHub #398): Tab picks the next one.
+            QQuickItem* tabs = page->findChild<QQuickItem*>(u"clipTabs"_s);
+            check(tabs && tabs->property("colored").toBool(), "the note's box offers no colours");
+            if (tabs) {
+                const auto press = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+                    QKeyEvent down(QEvent::KeyPress, code, modifiers), up(QEvent::KeyRelease, code, modifiers);
+                    QCoreApplication::sendEvent(window, &down);
+                    QCoreApplication::sendEvent(window, &up);
+                };
+                press(Qt::Key_Tab);
+                press(Qt::Key_Tab);
+                check(tabs->property("noteColor").toInt() == 2, "Tab does not pick the next colour");
+                for (int i = 0; i < 3; ++i)
+                    press(Qt::Key_Backtab, Qt::ShiftModifier);
+                check(tabs->property("noteColor").toInt() == ClipStore::kNoteColors, "Shift+Tab does not go round to the last colour");
+                check(tabs->property("naming").toBool(), "Tab left the note's box");
+                tabs->setProperty("noteColor", 5);
+                settle(window);
+            }
+            check(saveGrab(window, output.filePath(u"clipboard-note-colors.png"_s)), "the note's colours did not render");
+            clipboard.setNote(id, u"学校 收件地址"_s, 0);
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            const QString title = clipboard.items()->data(clipboard.items()->index(0), ClipModel::TitleRole).toString();
+            check(title.startsWith(u"<b>学校 收件地址</b>"), "the note does not lead the entry's line");
+            check(saveGrab(window, output.filePath(u"clipboard-note.png"_s)), "the noted entry did not render");
+            // In a colour of the theme's own (Theme.noteColors), the rest of the line as it was.
+            const QStringList palette = clipboard.items()->notePalette();
+            check(palette.size() == ClipStore::kNoteColors, "the clipboard has no note colours");
+            clipboard.setNote(id, u"学校 收件地址"_s, 5);
+            settle(window);
+            const QString blue = clipboard.items()->data(clipboard.items()->index(0), ClipModel::TitleRole).toString();
+            check(palette.size() == ClipStore::kNoteColors
+                    && blue.startsWith(u"<font color=\"%1\"><b>学校 收件地址</b></font>"_s.arg(QColor::fromString(palette.at(4)).name())),
+                "the note is not in its colour");
+            check(saveGrab(window, output.filePath(u"clipboard-note-blue.png"_s)), "the coloured note did not render");
+            clipboard.setNote(id, QString(), 5); // no note, no colour
+            check(store.clip(id) && store.clip(id)->noteColor == 0, "a colour stayed without its note");
+            clipboard.setNote(id, u"学校 收件地址"_s, 0);
+        }
+        // An entry's own words changed (GitHub #267): 修改文字 in its menu puts
+        // an editor where the preview is; Ctrl+Enter saves, Esc does not, and
+        // words another entry has already are refused with the editor open.
+        {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const qint64 other = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"another entry"_s}, now + 5);
+            const qint64 id = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"sk-old-key"_s}, now + 6);
+            clipboard.historyChanged();
+            settle(window);
+            QQuickItem* const editor = window->findChild<QQuickItem*>(u"clipboardTextEditor"_s);
+            const auto editing = [&] { return page->property("editingId").toLongLong(); };
+            const auto key = [&](int code, Qt::KeyboardModifiers modifiers, const QString& text = {}) {
+                QKeyEvent press(QEvent::KeyPress, code, modifiers, text);
+                QCoreApplication::sendEvent(window, &press);
+                QKeyEvent release(QEvent::KeyRelease, code, modifiers, text);
+                QCoreApplication::sendEvent(window, &release);
+            };
+            const auto type = [&](const QString& words) {
+                key(Qt::Key_A, Qt::ControlModifier);
+                for (const QChar c : words)
+                    key(0, {}, QString(c));
+            };
+            const auto listed = [&] {
+                for (const QVariant& item : clipboard.menuItems(0)) {
+                    if (item.toMap().value(u"action"_s).toInt() == Clipboard::EditText)
+                        return true;
+                }
+                return false;
+            };
+            check(editor && listed(), "修改文字 is not in a text entry's menu");
+            clipboard.trigger(0, Clipboard::EditText);
+            settle(window);
+            check(editing() == id && page->property("previewOpen").toBool() && !clipboard.previewOpen(),
+                "修改文字 did not open the editor in the preview's place");
+            check(editor && editor->isVisible() && window->activeFocusItem()
+                    && window->activeFocusItem()->parentItem() && window->activeFocusItem()->property("text").toString() == u"sk-old-key",
+                "the editor does not hold the entry's words and the keys");
+            check(saveGrab(window, output.filePath(u"clipboard-edit-text.png"_s)), "the editor did not render");
+            type(u"another entry"_s);
+            key(Qt::Key_Return, Qt::ControlModifier);
+            settle(window);
+            check(editing() == id && store.clip(id)->text == u"sk-old-key"
+                    && clipboard.statusText() == Clipboard::tr("已有一条内容相同的记录"),
+                "another entry's words were not refused with the editor open");
+            type(u"sk-new-key"_s);
+            key(Qt::Key_Return, Qt::ControlModifier);
+            settle(window);
+            check(editing() == 0 && store.clip(id)->text == u"sk-new-key" && !page->property("previewOpen").toBool(),
+                "Ctrl+Enter did not save the words and close the editor");
+            check(clipboard.items()->data(clipboard.items()->index(0), ClipModel::TitleRole).toString().contains(u"sk-new-key"),
+                "the list does not show the new words");
+            check(saveGrab(window, output.filePath(u"clipboard-edit-saved.png"_s)), "the edited entry did not render");
+            // Esc: as it was, and nothing put by for the next time.
+            clipboard.trigger(0, Clipboard::EditText);
+            settle(window);
+            type(u"thrown away"_s);
+            key(Qt::Key_Escape, {});
+            settle(window);
+            check(editing() == 0 && store.clip(id)->text == u"sk-new-key", "Esc did not leave the words as they were");
+            clipboard.trigger(0, Clipboard::EditText);
+            settle(window);
+            check(window->activeFocusItem() && window->activeFocusItem()->property("text").toString() == u"sk-new-key",
+                "words thrown away with Esc came back");
+            // Left for the search field: put by, and there again.
+            type(u"half done"_s);
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            check(editing() == 0 && store.clip(id)->text == u"sk-new-key", "leaving the editor saved or kept it open");
+            clipboard.trigger(0, Clipboard::EditText);
+            settle(window);
+            check(window->activeFocusItem() && window->activeFocusItem()->property("text").toString() == u"half done",
+                "words typed and left were lost");
+            key(Qt::Key_Escape, {});
+            settle(window);
+            std::vector<qint64> gone {id, other};
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
+        // 显示搜索框 off (feedback 2026-11-08): the row keeps its buttons, the
+        // field is hidden yet still takes the keys; letters search nothing,
+        // arrows move through the list, and naming a group shows it again.
+        {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const std::vector<qint64> added {store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第一条"_s}, now + 10),
+                store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第二条"_s}, now + 11)};
+            clipboard.historyChanged();
+            clipboard.setLayoutOptions(true, false, false);
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+            const auto press = [&](int code, const QString& text = {}) {
+                QKeyEvent down(QEvent::KeyPress, code, {}, text);
+                QCoreApplication::sendEvent(window, &down);
+                QKeyEvent up(QEvent::KeyRelease, code, {}, text);
+                QCoreApplication::sendEvent(window, &up);
+            };
+            check(!page->property("fieldShown").toBool() && searchField->opacity() == 0
+                    && searchField->property("readOnly").toBool() && searchField->hasFocus(),
+                "with the search box off the field must be hidden, read-only and still take the keys");
+            for (const QChar c : u"abc"_s)
+                press(0, QString(c));
+            settle(window);
+            check(clipboard.query().isEmpty() && searchField->property("text").toString().isEmpty(),
+                "with the search box off typed letters must search nothing");
+            // From the middle row ↑ moves one way or the other (flipped or not).
+            if (list) list->setProperty("currentIndex", 1);
+            press(Qt::Key_Up);
+            settle(window);
+            check(list && qAbs(list->property("currentIndex").toInt() - 1) == 1,
+                "with the search box off the arrows must still move through the list");
+            check(saveGrab(window, output.filePath(u"clipboard-no-search.png"_s)), "the window without a search box did not render");
+            QMetaObject::invokeMethod(page, "beginGroupSearch");
+            settle(window);
+            check(page->property("fieldShown").toBool() && searchField->opacity() == 1 && !searchField->property("readOnly").toBool(),
+                "naming a group to find must show the field even with the search box off");
+            check(saveGrab(window, output.filePath(u"clipboard-no-search-group.png"_s)), "naming a group without a search box did not render");
+            QMetaObject::invokeMethod(page, "cancelGroupSearch");
+            settle(window);
+            check(!page->property("fieldShown").toBool(), "the field must hide again once the group is named");
+            clipboard.setLayoutOptions(true, false, true);
+            settle(window);
+            check(page->property("fieldShown").toBool() && searchField->opacity() == 1 && !searchField->property("readOnly").toBool(),
+                "the search box must come back when switched on");
+            std::vector<qint64> gone = added;
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
+        // 简洁样式 (feedback 2026-11-30): what was copied alone. No buttons on
+        // the top row, no sign on words (long ones on two lines), a picture
+        // without its name or 截图 tag, no footer (its room the list's) until
+        // something is said in it or rows are picked; off, all as before.
+        {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            QByteArray png;
+            {
+                QBuffer buffer(&png);
+                QImage picture(320, 180, QImage::Format_RGB32);
+                picture.fill(QColor(0x2f, 0x7d, 0xd8));
+                check(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"), "the picture could not be made");
+            }
+            const std::vector<qint64> added {
+                store.add(ClipCapture {.kind = ClipKind::Image, .imageData = png, .hash = "simple-style", .width = 320, .height = 180,
+                              .source = u"Win顺 截图"_s, .screenshot = true}, now + 30),
+                store.add(ClipCapture {.kind = ClipKind::Text, .text = u"篡改猴"_s, .source = u"Photos"_s}, now + 31),
+                store.add(ClipCapture {.kind = ClipKind::Text,
+                              .text = u"简洁样式下，一段很长的文字最多显示两行：后面放不下的部分用省略号收尾，和 Windows 自带的剪贴板一样，一眼能认出是哪一条，又不会占满整个窗口。"_s,
+                              .source = u"记事本"_s}, now + 32)};
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+            const auto shown = [&](const QString& name) { return shownNamed(window->contentItem(), name) != nullptr; };
+            const auto rowPart = [&](int index, const QString& name) -> QQuickItem* {
+                QQuickItem* entry = visualNamed(window->contentItem(), u"clipboardRow-"_s + QString::number(index));
+                return entry ? visualNamed(entry, name) : nullptr;
+            };
+            const qreal listBefore = list ? list->height() : 0;
+            const int windowBefore = window->height();
+            check(shown(u"clipboardGroupButton"_s) && shown(u"clipboardFooter"_s) && shown(u"clipboardTextTile"_s),
+                "the usual look must have its buttons, footer and signs");
+            clipboard.setSimple(true);
+            settle(window);
+            check(!shown(u"clipboardGroupButton"_s) && !shown(u"clipboardFooter"_s) && !shown(u"shortcutsButton"_s),
+                "simple: no buttons on the top row and no footer while nothing is said");
+            check(!shown(u"clipboardTextTile"_s), "simple: words must have no sign");
+            // As many rows as before in a window shorter by the footer; one sized by hand keeps its height, the list taller.
+            check(list && (window->height() < windowBefore || list->height() > listBefore),
+                "simple: the footer's room must go (a shorter window, or a taller list)");
+            QQuickItem* longTitle = rowPart(0, u"clipboardRowTitle"_s);
+            QQuickItem* shortTitle = rowPart(1, u"clipboardRowTitle"_s);
+            QQuickItem* pictureTitle = rowPart(2, u"clipboardRowTitle"_s);
+            check(longTitle && longTitle->property("lineCount").toInt() == 2 && longTitle->property("truncated").toBool(),
+                "simple: long words must take two lines, the rest elided");
+            check(shortTitle && shortTitle->isVisible() && shortTitle->property("lineCount").toInt() == 1,
+                "simple: short words stay one line");
+            check(pictureTitle && !pictureTitle->isVisible(), "simple: a picture must show without its name");
+            check(saveGrab(window, output.filePath(u"clipboard-simple.png"_s)), "the simple look did not render");
+            clipboard.setRowOptions(false, u"small"_s, SystemTheme::uiSize());
+            settle(window);
+            QQuickItem* pictureRow = visualNamed(window->contentItem(), u"clipboardRow-2"_s);
+            QQuickItem* wordsRow = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
+            QQuickItem* thumbnail = rowPart(2, u"clipboardThumbnail"_s);
+            check(pictureRow && wordsRow && pictureRow->height() == wordsRow->height(), "simple + small: a picture's row as high as words'");
+            check(thumbnail && thumbnail->height() > 32, "simple + small: the thumbnail as high as its row allows, not an icon's");
+            check(saveGrab(window, output.filePath(u"clipboard-simple-small.png"_s)), "the simple look with small pictures did not render");
+            clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+            // Something said: the footer comes for it, its room taken from the list.
+            const qreal listQuiet = list ? list->height() : 0;
+            clipboard.setPinnedFirst(!clipboard.pinnedFirst());
+            settle(window);
+            check(shown(u"clipboardFooter"_s) && list && list->height() < listQuiet,
+                "simple: a passing message must bring the footer, out of the list's room");
+            clipboard.setPinnedFirst(!clipboard.pinnedFirst());
+            pump(3200); // the message passes (3 s)
+            settle(window);
+            check(!shown(u"clipboardFooter"_s) && list && list->height() == listQuiet,
+                "simple: the footer must go again once the message has passed");
+            clipboard.toggleSelected(0);
+            settle(window);
+            check(shown(u"clipboardFooter"_s), "simple: picked rows must bring the footer (what joins them)");
+            clipboard.clearSelection();
+            clipboard.setSimple(false);
+            settle(window);
+            check(shown(u"clipboardGroupButton"_s) && shown(u"clipboardFooter"_s) && shown(u"clipboardTextTile"_s)
+                    && pictureTitle && pictureTitle->isVisible(),
+                "switched off, the usual look must come back");
+            std::vector<qint64> gone = added;
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            if (simplePoster) // the 0.56.0 poster
+                check(saveSimpleLookPoster(store, clipboard, window, page, output), "the simple look's poster did not render");
+        }
+        // A formula 公式识别 copied (GitHub #514): listed drawn where words show
+        // their first line (not its code), the form it was copied in where a
+        // text's count of letters is; the preview shows it over its source
+        // and says the form too. A long one fits the row's width.
+        {
+            // As 公式识别 draws a look: 11 pt letters 3 times over, black on
+            // white, a small margin around.
+            const auto drawnLook = [&](ClipCapture& capture, const QString& formula) {
+                QFont font(u"Cambria Math"_s);
+                font.setPixelSize(44);
+                const QRect bounds = QFontMetrics(font).boundingRect(formula).adjusted(-6, -6, 6, 6);
+                QImage drawn(bounds.size(), QImage::Format_RGB32);
+                drawn.fill(Qt::white);
+                QPainter painter(&drawn);
+                painter.setRenderHint(QPainter::TextAntialiasing);
+                painter.setFont(font);
+                painter.setPen(Qt::black);
+                painter.drawText(-bounds.left(), -bounds.top(), formula);
+                painter.end();
+                QBuffer buffer(&capture.look);
+                check(buffer.open(QIODevice::WriteOnly) && drawn.save(&buffer, "PNG"), "the formula's picture could not be made");
+                capture.width = drawn.width();
+                capture.height = drawn.height();
+            };
+            ClipCapture copied {.kind = ClipKind::Text, .text = u"E = mc^{2}"_s, .source = u"Win顺"_s};
+            drawnLook(copied, u"E = mc²"_s);
+            copied.formula = ClipFormula::Latex;
+            ClipCapture longer {.kind = ClipKind::Text,
+                .text = u"$$\n\\Delta C_{\\mathrm{GAIN},t} = \\sum_i \\left[A_{i,t} \\times \\left(1 - CC_{\\mathrm{E},i,t}\\right)\\right] \\times \\frac{44}{12}\n$$"_s,
+                .source = u"Win顺"_s};
+            drawnLook(longer, u"ΔC₍GAIN,t₎ = Σᵢ [Aᵢ,ₜ × (1 − CC₍E,i,t₎) × Δc₍BIOM,i,t₎] × 44⁄12"_s);
+            longer.formula = ClipFormula::Markdown;
+            const qint64 longId = store.add(longer, QDateTime::currentMSecsSinceEpoch() + 39);
+            const qint64 id = store.add(copied, QDateTime::currentMSecsSinceEpoch() + 40);
+            for (int wait = 0; wait < 60 && (store.imagePending(id) || store.imagePending(longId)); ++wait)
+                pump(50);
+            check(!store.imagePending(id) && !store.imagePending(longId), "the formula's picture was not written");
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+            QQuickItem* entry = visualNamed(window->contentItem(), u"clipboardRow-0"_s);
+            QQuickItem* drawn = entry ? visualNamed(entry, u"clipboardFormula"_s) : nullptr;
+            QQuickItem* title = entry ? visualNamed(entry, u"clipboardRowTitle"_s) : nullptr;
+            QQuickItem* thumbnail = entry ? visualNamed(entry, u"clipboardThumbnail"_s) : nullptr;
+            QQuickItem* detail = entry ? visualNamed(entry, u"clipboardRowDetail"_s) : nullptr;
+            const QString form = ClipModel::formulaName(ClipFormula::Latex);
+            check(drawn && drawn->isVisible() && drawn->property("status").toInt() == 1 && title && !title->isVisible()
+                    && thumbnail && !thumbnail->isVisible(),
+                "a formula must be listed drawn where words show their first line, not as its code");
+            check(detail && detail->property("text").toString().endsWith(form)
+                    && !detail->property("text").toString().contains(u"字"_s),
+                "a formula's row must say its form, not its count of letters");
+            QQuickItem* longEntry = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
+            QQuickItem* longDrawn = longEntry ? visualNamed(longEntry, u"clipboardFormula"_s) : nullptr;
+            QQuickItem* longLine = longEntry ? visualNamed(longEntry, u"clipboardRowFormula"_s) : nullptr;
+            const int rowHeight = page->property("rowHeight").toInt();
+            const auto* metrics = page->property("metrics").value<QObject*>();
+            check(longDrawn && longLine && metrics && longDrawn->property("status").toInt() == 1
+                    && (longDrawn->width() <= longEntry->property("textRoom").toReal() + 0.5 || longLine->property("cut").toBool())
+                    && longEntry->property("formulaLetters").toReal() >= metrics->property("uiCaption").toReal()
+                    && longEntry->height() >= rowHeight && longEntry->height() <= page->property("pictureRowHeight").toInt()
+                    && entry->height() >= rowHeight,
+                "a long formula must fit the row's width or be cut short, its letters no smaller than the detail line's, "
+                "its row from a text's height to a picture's");
+            const QVariantMap shownPreview = clipboard.preview(0);
+            check(!shownPreview.value(u"look"_s).toString().isEmpty() && shownPreview.value(u"text"_s).toString() == copied.text
+                    && shownPreview.value(u"size"_s).toString().startsWith(form + u" · "_s),
+                "a formula's preview must show it drawn over its source, and its form");
+            check(saveGrab(window, output.filePath(u"clipboard-formula.png"_s)), "the formula's row did not render");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            settle(window, 3);
+            check(page->property("previewOpen").toBool() && saveGrab(window, output.filePath(u"clipboard-formula-preview.png"_s)),
+                "the formula's preview did not render");
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+            std::vector<qint64> gone {id, longId};
+            store.remove(gone);
+            clipboard.historyChanged();
+            QMetaObject::invokeMethod(page, "focusSearch");
+            settle(window);
+        }
+        // The tab it opens on (GitHub #404): 全部 as before, a group chosen in
+        // the settings or in its tab's menu, or the one it was left on.
+        {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const qint64 work = store.addGroup(u"常用回复"_s);
+            const qint64 entry = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"收到，马上处理"_s}, now + 20);
+            store.setGroup(std::array {entry}, work);
+            clipboard.historyChanged();
+            const auto indexOf = [&](qint64 group) {
+                const QVariantList tabs = clipboard.categories();
+                for (int i = 0; i < tabs.size(); ++i)
+                    if (tabs[i].toMap().value(u"group"_s).toLongLong() == group)
+                        return i;
+                return -1;
+            };
+            const int workTab = indexOf(work);
+            const auto reopen = [&] {
+                clipboard.handleHidden();
+                clipboard.handleShown();
+                settle(window);
+            };
+            check(workTab > 0, "a new group must have a tab");
+            clipboard.setCategory(workTab);
+            reopen();
+            check(clipboard.category() == 0, "by default the clipboard must open on 全部 whatever tab it was left on");
+
+            const QString workKey = u"group:"_s + QString::number(work);
+            const QVariantList choices = clipboard.openTabChoices();
+            const auto choice = [&](int i, const char* field) { return choices.value(i).toMap().value(QString::fromLatin1(field)).toString(); };
+            check(choices.size() == clipboard.categories().size() + 1 && choice(0, "value") == u"all" && choice(1, "value") == u"last"
+                    && choice(1, "text") == u"上次看的" && choice(workTab + 1, "value") == workKey && choice(workTab + 1, "text") == u"常用回复",
+                "the settings must offer 全部, 上次看的 and then every tab, groups by their names");
+
+            clipboard.setOpenTab(workKey);
+            reopen();
+            check(clipboard.category() == workTab && clipboard.items()->count() == 1,
+                "a group chosen in the settings must be the tab the clipboard opens on");
+            check(saveGrab(window, output.filePath(u"clipboard-open-tab.png"_s)), "the clipboard opened on a group did not render");
+
+            clipboard.setOpenTab(u"last"_s);
+            clipboard.setCategory(1); // 文本
+            reopen();
+            store.flush();
+            check(clipboard.category() == 1 && store.value(u"lastTab"_s) == u"text",
+                "上次看的 must open on the tab it was left on, and keep it for the next run");
+
+            QString told;
+            const auto connection = QObject::connect(&clipboard, &Clipboard::openTabChosen, [&](const QString& key) { told = key; });
+            QVariantList menu = clipboard.categoryMenuItems(workTab);
+            check(!menu.isEmpty() && menu.first().toMap().value(u"action"_s).toInt() == Clipboard::OpenHere
+                    && !menu.first().toMap().value(u"checked"_s).toBool() && menu.size() == 4,
+                "a group's tab menu must start with 打开时显示这里, then rename and remove");
+            check(clipboard.categoryMenuItems(0).size() == 1 && clipboard.categoryMenuItems(indexOf(ClipStore::kPinned)).size() == 1,
+                "全部 and 固定 must have 打开时显示这里 alone in their menus");
+            // Through the tab's own menu, as a right click opens it and a click picks the entry.
+            const QPoint at = window->mapToGlobal(QPoint(200, 60));
+            check(QMetaObject::invokeMethod(page, "openCategoryMenu", Q_ARG(QVariant, QVariant(workTab)), Q_ARG(QVariant, QVariant(QPointF(at)))),
+                "a group's tab menu did not open");
+            if (auto* tabMenu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>())) {
+                settle(tabMenu);
+                check(saveGrab(tabMenu, output.filePath(u"clipboard-tab-menu.png"_s)), "a group's tab menu did not render");
+                QMetaObject::invokeMethod(tabMenu, "triggered", Q_ARG(int, workTab), Q_ARG(int, Clipboard::OpenHere));
+                QMetaObject::invokeMethod(tabMenu, "dismiss");
+                settle(window);
+            } else {
+                check(false, "the production tab menu is missing");
+            }
+            menu = clipboard.categoryMenuItems(workTab);
+            check(told == workKey && clipboard.openTab() == workKey && menu.first().toMap().value(u"checked"_s).toBool(),
+                "打开时显示这里 must choose that tab, tell the settings and be checked afterwards");
+            clipboard.triggerCategory(workTab, Clipboard::OpenHere);
+            check(told == u"all" && clipboard.openTab() == u"all", "打开时显示这里 picked again must go back to 全部");
+            QObject::disconnect(connection);
+
+            clipboard.setOpenTab(workKey);
+            store.removeGroup(work);
+            clipboard.historyChanged();
+            reopen();
+            check(clipboard.category() == 0, "a chosen group since removed must open on 全部");
+            store.discardImages(std::array {entry});
+            clipboard.setOpenTab(u"all"_s);
+            reopen();
+            QMetaObject::invokeMethod(page, "focusSearch");
+        }
         settle(window);
         say(u"clipboard search logo: shared SVG loaded; spacing, focus and both header positions checked"_s);
     } else {
@@ -5202,10 +12694,3065 @@ bool checkClipboardInteractions(QQmlEngine* engine, const QDir& output, const QS
         clipboard.handleShown();
         settle(window);
         check(saveGrab(window, output.filePath(u"clipboard-gallery.png"_s)), "could not render the clipboard gallery");
+        // Notes in colour (GitHub #398) for the poster: entries noted as the
+        // release notes tell, the newest one's box open on its colours.
+        std::vector<qint64> shown;
+        for (const auto& clip : store.clips()) shown.push_back(clip.id);
+        store.remove(shown);
+        struct Noted { ClipKind kind; QString text, source, note; int color; };
+        const Noted rows[] { // oldest first, as copied; colours 1 red … 7 grey
+            {ClipKind::Text, u"SELECT region, SUM(amount) FROM sales GROUP BY region;"_s, u"记事本"_s, u"常用查询"_s, 6},
+            {ClipKind::Link, u"https://github.com/LingCore/WinShun"_s, u"浏览器"_s, {}, 0},
+            {ClipKind::Text, u"下周一 10:00 前提交董事会汇报讲稿"_s, u"记事本"_s, u"待办"_s, 1},
+            {ClipKind::Files, QDir::toNativeSeparators(imageFile), u"资源管理器"_s, u"汇报用图"_s, 2},
+            {ClipKind::Text, u"demo@example.com"_s, u"浏览器"_s, u"测试账号"_s, 5},
+            {ClipKind::Text, u"上海市浦东新区张江路 88 号 3 号楼 502 室"_s, u"微信"_s, u"收件地址"_s, 4},
+        };
+        std::vector<std::pair<qint64, const Noted*>> added;
+        qint64 at = now - 600000;
+        for (const Noted& row : rows)
+            added.emplace_back(store.add(ClipCapture {.kind = row.kind, .text = row.text, .source = row.source}, at += 60000), &row);
+        clipboard.handleShown();
+        for (const auto& [id, row] : added)
+            if (!row->note.isEmpty()) clipboard.setNote(id, row->note, row->color);
+        settle(window);
+        clipboard.trigger(0, Clipboard::EditNote);
+        settle(window);
+        check(saveGrab(window, output.filePath(u"clipboard-notes.png"_s)), "could not render the notes in colour");
+        QMetaObject::invokeMethod(page, "focusSearch"); // the box done with, as a user leaves it
+        settle(window);
     }
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
     say(u"clipboard double-click preview and list resizing: real QML, temporary history; native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-crashed-reading: a picture whose reading the program did not
+// live through (the recognizer's guard file, found at a start) is read once
+// more, after the others; the second time it is given up as a picture
+// without words, and later starts leave it alone. Three starts of the real
+// Clipboard over a temporary history; nothing is recognized.
+bool checkClipboardCrashedReading()
+{
+    bool ok = true;
+    const auto check = [&](bool passed, const char* what) {
+        if (!passed) {
+            say(u"crashed reading: "_s + QString::fromUtf8(what));
+            ok = false;
+        }
+    };
+    QTemporaryDir temporary;
+    const QString folder = temporary.filePath(u"clipboard"_s);
+    const QString guard = folder + u"/reading-picture"_s;
+    qint64 id = 0;
+    {
+        ClipStore store(folder);
+        check(store.open(QDateTime::currentMSecsSinceEpoch()), "could not open the temporary history");
+        QImage image(64, 32, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const QString png = temporary.filePath(u"picture.png"_s);
+        QFile file(png);
+        check(image.save(png) && file.open(QIODevice::ReadOnly), "could not make the picture");
+        ClipCapture picture;
+        picture.kind = ClipKind::Image;
+        picture.imageData = file.readAll();
+        picture.hash = "crashed-reading";
+        picture.width = image.width();
+        picture.height = image.height();
+        id = store.add(picture, QDateTime::currentMSecsSinceEpoch());
+        store.close(); // its file written
+    }
+    check(id > 0, "the picture was not kept");
+    // A start after a run that ended while reading it (or not), then what it left.
+    const auto start = [&](bool endedWhileReading, const auto& look) {
+        if (endedWhileReading) {
+            QFile file(guard);
+            check(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(QByteArray::number(id)) > 0,
+                "could not leave the guard file");
+        }
+        ClipStore store(folder);
+        check(store.open(QDateTime::currentMSecsSinceEpoch()), "could not open the history again");
+        ClipboardWatcher watcher({}, {});
+        Clipboard clipboard(&store, &watcher); // gone again long before its backlog's 20 s
+        const std::vector<qint64> unread = store.unreadPictures();
+        look(store.value(u"crashedReading"_s), std::ranges::find(unread, id) != unread.end());
+        check(!QFile::exists(guard), "the guard file was left behind");
+    };
+    start(true, [&](const QString& noted, bool unread) {
+        check(noted == QString::number(id), "the first time, the picture was not noted");
+        check(unread, "the first time, the picture was given up already");
+    });
+    start(true, [&](const QString& noted, bool unread) {
+        check(noted.isEmpty(), "the second time, the note stayed");
+        check(!unread, "the second time, the picture was still to be read");
+    });
+    start(false, [&](const QString& noted, bool unread) {
+        check(noted.isEmpty() && !unread, "a start after that went back to the picture");
+    });
+    say(u"crashed reading: read once more the first time, given up the second, left alone after: %1"_s
+            .arg(ok ? u"checked"_s : u"FAILED"_s));
+    return ok;
+}
+
+// --clipboard-file (GitHub #324): one copied text file, in the preview
+// beside the clipboard's list, shows as the search's preview shows it (its
+// lines, FilePreview) in place of the list of files; another row's entry
+// closes it, coming back shows it again, the window put away closes it. The
+// hover's light preview keeps the file's start (Clipboard.preview). A
+// temporary history and file; the native clipboard untouched.
+bool checkClipboardFilePreview(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard file preview regression: %s", reason);
+    };
+    const auto waitFor = [](const auto& condition, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!condition() && timer.elapsed() < ms)
+            pump(50);
+        return condition();
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const QString textFile = QDir::toNativeSeparators(temporary.filePath(u"会议纪要.md"_s));
+    {
+        QFile file(textFile);
+        check(file.open(QIODevice::WriteOnly) && file.write(u"# 会议纪要\n\n- 周五前确认年度报告\n- 补齐销售图表\n"_s.toUtf8()) > 0,
+            "the text file could not be written");
+    }
+    const QString pictureFile = QDir::toNativeSeparators(temporary.filePath(u"图表.png"_s));
+    {
+        QImage picture(240, 160, QImage::Format_RGB32);
+        picture.fill(QColor(0x2f, 0x7d, 0xd8));
+        check(picture.save(pictureFile), "the picture file could not be written");
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = pictureFile, .source = u"资源管理器"_s}, now - 2000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"一段文字"_s, .source = u"记事本"_s}, now - 1000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = textFile, .source = u"资源管理器"_s}, now);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard file preview regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true); // as App does once the window is uncloaked
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+    FilePreview* preview = clipboard.filePreview();
+    const auto fileView = [&] { return visualNamed(window->contentItem(), u"clipboardPreviewFile"_s); };
+    const auto content = [&] { return visualNamed(window->contentItem(), u"clipboardPreviewContent"_s); };
+    const auto shownAsFile = [&] {
+        QQuickItem* view = fileView();
+        QQuickItem* list = content();
+        return view && view->isVisible() && list && !list->isVisible();
+    };
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    check(page->property("previewOpen").toBool() && entries->property("currentIndex").toInt() == 0,
+        "the copied file's row did not open the preview");
+    check(shownAsFile(), "one copied file does not show as the search's preview");
+    check(waitFor([&] { return preview->kind() == FilePreview::Text; }, 5000) && preview->lineCount() >= 4
+            && preview->lineAt(0) == u"# 会议纪要" && !preview->summary().isEmpty(),
+        "the copied text file's lines are not shown");
+    // Its lines picked with the mouse: what Ctrl+C copies (not copied here).
+    preview->setSelection(2, 2, 3, 4);
+    check(preview->selectedText() == u"周五前确认年度报告\n- 补齐", "the picked lines are not what Ctrl+C would copy");
+    preview->setSelection(0, 0, 0, 0);
+    settle(window);
+    check(saveGrab(window, output.filePath(u"clipboard-file-text.png"_s)), "the copied file's preview did not render");
+    // The hover's preview: still the light look, the file's start.
+    check(waitFor([&] { return !clipboard.preview(0).value(u"fileText"_s).toString().isEmpty(); }, 5000)
+            && clipboard.preview(0).value(u"filePath"_s).toString() == textFile,
+        "the entry no longer tells the file and its start");
+    // Another row's entry: the list's own look, the file closed.
+    entries->setProperty("currentIndex", 1);
+    settle(window);
+    check(!preview->isOpen() && fileView() && !fileView()->isVisible() && content() && content()->isVisible(),
+        "a text entry still shows the file's preview");
+    // A copied picture: its pixels, through this preview's own image provider.
+    entries->setProperty("currentIndex", 2);
+    settle(window);
+    check(shownAsFile() && waitFor([&] { return preview->kind() == FilePreview::Picture; }, 5000)
+            && preview->imageUrl().startsWith(u"image://clippreview/"),
+        "the copied picture is not shown as a picture");
+    settle(window);
+    auto* picture = visualNamed(window->contentItem(), u"previewPicture"_s);
+    check(picture && picture->property("status").toInt() == 1 && picture->property("sourceSize").toSize() == QSize(240, 160)
+            && picture->width() > 0,
+        "the copied picture's pixels did not load");
+    check(saveGrab(window, output.filePath(u"clipboard-file-picture.png"_s)), "the copied picture's preview did not render");
+    entries->setProperty("currentIndex", 0);
+    settle(window);
+    check(shownAsFile() && waitFor([&] { return preview->kind() == FilePreview::Text; }, 5000),
+        "the copied file did not show again");
+    clipboard.setSeen(false); // put away (or left behind the display process's window)
+    check(!preview->isOpen(), "the file stays open with the window away");
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard file preview: a copied text file shows its lines beside the list, follows rows, closes with the window"_s);
+    return ok;
+}
+
+// --clipboard-pin-files: pictures copied as files (微信, QQ, Explorer) go on
+// the screen and into the editing window as the history's own pictures do:
+// 贴到屏幕 (F3) and 编辑 (Ctrl+E) in a 文件 entry's menu when every file is
+// a picture Windows reads; several at once, each in a slot of its own, at
+// most Clipboard::kPinAtOnce; picked entries together; files gone said so.
+// A temporary history; the native clipboard untouched; nothing is pinned
+// (the requests are caught where App would hand them to the plugin).
+bool checkClipboardPinFiles(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard pin files regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const auto pictureFile = [&](const QString& name, const QColor& color) {
+        const QString path = QDir::toNativeSeparators(temporary.filePath(name));
+        QImage picture(160, 120, QImage::Format_RGB32);
+        picture.fill(color);
+        check(picture.save(path), "a picture file could not be written");
+        return path;
+    };
+    const QString chat = pictureFile(u"微信图片_20261124.png"_s, QColor(0x2f, 0x7d, 0xd8));
+    const QString second = pictureFile(u"截图 2.bmp"_s, QColor(0x3c, 0xa0, 0x5a));
+    const QString notes = QDir::toNativeSeparators(temporary.filePath(u"说明.txt"_s));
+    {
+        QFile file(notes);
+        check(file.open(QIODevice::WriteOnly) && file.write("notes") > 0, "the text file could not be written");
+    }
+    const QString cleared = QDir::toNativeSeparators(temporary.filePath(u"已清理的缓存.jpg"_s)); // never written
+    QStringList dozen;
+    for (int i = 1; i <= Clipboard::kPinAtOnce + 2; ++i)
+        dozen.append(pictureFile(u"照片 %1.png"_s.arg(i), QColor::fromHsv(i * 25, 160, 220)));
+    QByteArray png;
+    {
+        QBuffer buffer(&png);
+        QImage picture(200, 140, QImage::Format_RGB32);
+        picture.fill(QColor(0xd8, 0x6a, 0x2f));
+        check(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"), "the picture could not be made");
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Newest first: rows 0 (one picture from 微信) to 6 (a dozen photos).
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = dozen.join(u'\n'), .source = u"资源管理器"_s}, now - 6000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = cleared, .source = u"微信"_s}, now - 5000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = chat + u'\n' + notes, .source = u"资源管理器"_s}, now - 4000);
+    ClipCapture copied;
+    copied.kind = ClipKind::Image;
+    copied.imageData = png;
+    copied.hash = "pin-files";
+    copied.width = 200;
+    copied.height = 140;
+    copied.source = u"QQ"_s;
+    const qint64 pictureId = store.add(copied, now - 3000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"一段文字"_s, .source = u"记事本"_s}, now - 2000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = chat + u'\n' + second, .source = u"资源管理器"_s}, now - 1000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = chat, .source = u"微信"_s}, now);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard pin files regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+
+    struct Asked {
+        qint64 id = 0;
+        QString file;
+        int slot = -1;
+        bool operator==(const Asked&) const = default;
+    };
+    std::vector<Asked> pinned;
+    std::vector<Asked> edited;
+    int dismissed = 0;
+    QObject::connect(&clipboard, &Clipboard::pinRequested, &clipboard,
+        [&](qint64 id, const QString& file, int slot) { pinned.push_back({id, file, slot}); });
+    QObject::connect(&clipboard, &Clipboard::editRequested, &clipboard,
+        [&](qint64 id, const QString& file) { edited.push_back({id, file}); });
+    QObject::connect(&clipboard, &Clipboard::dismissRequested, &clipboard, [&] { dismissed += edited.empty(); });
+    const auto item = [&](int row, int action) {
+        for (const QVariant& entry : clipboard.menuItems(row)) {
+            const QVariantMap map = entry.toMap();
+            if (map.contains(u"action"_s) && map.value(u"action"_s).toInt() == action)
+                return map;
+        }
+        return QVariantMap();
+    };
+    const auto title = [&](int row, int action) { return item(row, action).value(u"text"_s).toString(); };
+    const auto shortcut = [&](int row, int action) { return item(row, action).value(u"shortcut"_s).toString(); };
+    const QString pinOne = Clipboard::tr("贴到屏幕");
+
+    // No plugin that pins: nothing new in the menu.
+    check(item(0, Clipboard::PinImage).isEmpty() && item(0, Clipboard::EditImage).isEmpty(),
+        "a picture file offered 贴到屏幕 or 编辑 without the screenshot plugin");
+    clipboard.setPictureVerbs(true, true);
+    // One picture copied in 微信: as a picture of the history.
+    check(title(0, Clipboard::PinImage) == pinOne && shortcut(0, Clipboard::PinImage) == u"F3"_s,
+        "one copied picture file has no 贴到屏幕 (F3)");
+    check(title(0, Clipboard::EditImage) == Clipboard::tr("编辑") && shortcut(0, Clipboard::EditImage) == u"Ctrl+E"_s,
+        "one copied picture file has no 编辑 (Ctrl+E)");
+    check(!item(0, Clipboard::Reveal).isEmpty() && item(0, Clipboard::OpenImage).isEmpty(),
+        "a copied file's own entries changed");
+    // Two: both go, the editing window takes one only.
+    check(title(1, Clipboard::PinImage) == Clipboard::tr("贴 %Ln 张到屏幕", nullptr, 2) && item(1, Clipboard::EditImage).isEmpty(),
+        "two copied picture files are not offered together");
+    // Words and the history's own picture: as before.
+    check(title(2, Clipboard::PinImage) == pinOne && item(2, Clipboard::EditImage).isEmpty(), "words lost their 贴到屏幕");
+    check(title(3, Clipboard::PinImage) == pinOne && !item(3, Clipboard::EditImage).isEmpty()
+            && !item(3, Clipboard::OpenImage).isEmpty(),
+        "a copied picture lost its own entries");
+    // A picture with a text file: not pictures.
+    check(item(4, Clipboard::PinImage).isEmpty() && item(4, Clipboard::EditImage).isEmpty(),
+        "a picture copied with a text file was offered as pictures");
+    // A dozen: the first ten.
+    check(title(6, Clipboard::PinImage) == Clipboard::tr("贴前 %Ln 张到屏幕", nullptr, Clipboard::kPinAtOnce),
+        "a dozen copied pictures do not say only the first go");
+
+    clipboard.trigger(1, Clipboard::PinImage);
+    check(pinned == std::vector<Asked> {{0, chat, 0}, {0, second, 1}}, "two picture files were not pinned in order, a slot each");
+    pinned.clear();
+    clipboard.trigger(6, Clipboard::PinImage);
+    check(std::ssize(pinned) == Clipboard::kPinAtOnce && pinned.front() == Asked {0, dozen.front(), 0}
+            && pinned.back() == Asked {0, dozen[Clipboard::kPinAtOnce - 1], Clipboard::kPinAtOnce - 1},
+        "a dozen pictures did not pin the first ten in their slots");
+    pinned.clear();
+    // 微信 cleared its cache since: said, nothing asked of the plugin.
+    clipboard.trigger(5, Clipboard::PinImage);
+    check(pinned.empty() && clipboard.statusText() == Clipboard::tr("这些文件已经不存在了"), "a file gone was not said");
+    clipboard.trigger(5, Clipboard::EditImage);
+    check(edited.empty() && dismissed == 0, "a file gone was handed to the editing window");
+    // Picked together: the history's picture and the file's, in the list's order.
+    clipboard.toggleSelected(0);
+    clipboard.toggleSelected(3);
+    check(title(0, Clipboard::PinImage) == Clipboard::tr("贴 %Ln 张到屏幕", nullptr, 2) && item(0, Clipboard::EditImage).isEmpty(),
+        "a picture file and a picture picked together are not offered together");
+    clipboard.trigger(0, Clipboard::PinImage);
+    const auto pinnedOnce = [&](qint64 id, const QString& file) {
+        return std::ranges::count_if(pinned, [&](const Asked& a) { return a.id == id && a.file == file; }) == 1;
+    };
+    check(pinned.size() == 2 && pinned[0].slot == 0 && pinned[1].slot == 1 && pinnedOnce(0, chat) && pinnedOnce(pictureId, {}),
+        "picked pictures were not pinned together");
+    pinned.clear();
+    clipboard.toggleSelected(2); // words among them: no 贴到屏幕 for all
+    check(item(0, Clipboard::PinImage).isEmpty(), "words picked with pictures were offered as pictures");
+    clipboard.clearSelection();
+    settle(window);
+
+    // The menu as shown (the screenshot plugin's entries under 打开所在位置).
+    entries->setProperty("currentIndex", 0);
+    settle(window);
+    check(QMetaObject::invokeMethod(page, "openContextMenu", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant())),
+        "clipboard context menu did not open");
+    if (auto* menu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>())) {
+        settle(menu);
+        check(saveGrab(menu, output.filePath(u"clipboard-pin-files-menu.png"_s)), "the menu did not render");
+        QMetaObject::invokeMethod(menu, "dismiss");
+        settle(window);
+    } else {
+        check(false, "production clipboard menu is missing");
+    }
+    check(saveGrab(window, output.filePath(u"clipboard-pin-files.png"_s)), "the clipboard window did not render");
+
+    // Its keys with the menu closed (GitHub #379): F3 pins, Ctrl+E edits, the window going first.
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers) {
+        QKeyEvent press(QEvent::KeyPress, code, modifiers), release(QEvent::KeyRelease, code, modifiers);
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+    if (QQuickItem* field = visualNamed(window->contentItem(), u"clipboardSearchField"_s))
+        field->forceActiveFocus(Qt::OtherFocusReason);
+    key(Qt::Key_F3, Qt::NoModifier);
+    check(pinned == std::vector<Asked> {{0, chat, 0}}, "F3 did not pin the copied picture file");
+    key(Qt::Key_E, Qt::ControlModifier);
+    check(edited == std::vector<Asked> {{0, chat}} && dismissed == 1, "Ctrl+E did not hand the picture file to the editing window");
+    // The plugin turned off: gone again.
+    clipboard.setPictureVerbs(false, false);
+    check(item(0, Clipboard::PinImage).isEmpty() && item(0, Clipboard::EditImage).isEmpty(),
+        "the picture verbs stayed with the plugin off");
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard pin files: picture files copied in 微信/QQ/Explorer pin (F3, a slot each, ten at most) and edit (Ctrl+E); native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-entry-hotkey: an entry's own shortcut (Clip::hotkey) in the
+// window. Its badge says the keys (in its group's place); the menu offers
+// 设置快捷键… on one entry, 更改快捷键（keys）… and 去掉快捷键 once it has
+// some, nothing on several picked; 设置快捷键 asks the settings for it
+// (hotkeyRequested), 去掉快捷键 takes the keys away and leaves it pinned.
+// A temporary history; the native clipboard untouched. With poster (the
+// --entry-hotkey-poster flag): clipboard-hotkeys-poster.png after.
+bool checkClipboardEntryHotkey(QQmlEngine* engine, const QDir& output, bool poster)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard entry hotkey regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Newest first: rows 0 (no keys) to 2 (keys, a note).
+    const qint64 mailId = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"lingcore@example.com"_s, .source = u"浏览器"_s}, now - 3000);
+    const qint64 addressId = store.add(ClipCapture {.kind = ClipKind::Text,
+        .text = u"上海市浦东新区世纪大道 100 号 3 号楼 502 室"_s, .source = u"微信"_s}, now - 2000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"会议纪要：周五前确认年度报告。"_s, .source = u"记事本"_s}, now - 1000);
+    check(store.setHotkey(mailId, u"Ctrl+Alt+1"_s) && store.setHotkey(addressId, u"Ctrl+Alt+D"_s), "the keys were not kept");
+    store.setNote(mailId, u"工作邮箱"_s, 0);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard entry hotkey regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    if (!page) { check(false, "production clipboard page missing"); return false; }
+
+    ClipModel& model = *clipboard.items();
+    const auto rowOf = [&](qint64 id) {
+        for (int row = 0; row < model.rowCount(); ++row)
+            if (model.data(model.index(row), ClipModel::IdRole).toLongLong() == id)
+                return row;
+        return -1;
+    };
+    const auto texts = [&](int row) {
+        QStringList words;
+        for (const QVariant& entry : clipboard.menuItems(row))
+            words << entry.toMap().value(u"text"_s).toString();
+        return words;
+    };
+    const int mail = rowOf(mailId);
+    const int plain = rowOf(store.clips().front().id);
+    check(mail >= 0 && plain >= 0, "the entries are not listed");
+    check(model.data(model.index(mail), ClipModel::HotkeyRole).toString() == u"Ctrl+Alt+1"_s
+            && model.data(model.index(plain), ClipModel::HotkeyRole).toString().isEmpty(),
+        "the rows do not say their keys");
+    // The keys in the badge, in the rows as drawn (the current row shows its buttons there instead).
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!entries) { check(false, "production clipboard list missing"); return false; }
+    entries->setProperty("currentIndex", plain);
+    settle(window);
+    const std::function<bool(QQuickItem*, const QString&)> shows = [&shows](QQuickItem* item, const QString& words) {
+        if (item->isVisible() && item->inherits("QQuickText") && item->property("text").toString() == words)
+            return true;
+        return std::ranges::any_of(item->childItems(), [&](QQuickItem* child) { return shows(child, words); });
+    };
+    check(shows(window->contentItem(), u"Ctrl+Alt+1"_s) && shows(window->contentItem(), u"Ctrl+Alt+D"_s),
+        "the rows' badges do not show their keys");
+    check(texts(plain).contains(Clipboard::tr("设置快捷键…")) && !texts(plain).contains(Clipboard::tr("去掉快捷键")),
+        "an entry without keys is not offered 设置快捷键…");
+    check(texts(mail).contains(Clipboard::tr("更改快捷键（%1）…").arg(u"Ctrl+Alt+1"_s))
+            && texts(mail).contains(Clipboard::tr("去掉快捷键")),
+        "an entry with keys is not offered 更改快捷键 and 去掉快捷键");
+    clipboard.toggleSelected(mail);
+    clipboard.toggleSelected(plain);
+    check(!texts(mail).join(u'|').contains(u"快捷键"_s), "several picked are offered one shortcut");
+    clipboard.clearSelection();
+
+    // The menu as shown, then the window.
+    check(QMetaObject::invokeMethod(page, "openContextMenu", Q_ARG(QVariant, QVariant(mail)), Q_ARG(QVariant, QVariant())),
+        "clipboard context menu did not open");
+    if (auto* menu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>())) {
+        settle(menu);
+        check(saveGrab(menu, output.filePath(u"clipboard-entry-hotkey-menu.png"_s)), "the menu did not render");
+        QMetaObject::invokeMethod(menu, "dismiss");
+        settle(window);
+    } else {
+        check(false, "production clipboard menu is missing");
+    }
+    check(saveGrab(window, output.filePath(u"clipboard-entry-hotkey.png"_s)), "the clipboard window did not render");
+
+    // 设置快捷键… asks the settings for that entry.
+    qint64 asked = 0;
+    QObject::connect(&clipboard, &Clipboard::hotkeyRequested, &clipboard, [&](qint64 id) { asked = id; });
+    clipboard.trigger(plain, Clipboard::SetHotkey);
+    check(asked == store.clips().front().id, "设置快捷键… did not ask for the entry's keys");
+    // 去掉快捷键: gone from the entry and the window's list, still pinned.
+    int listChanged = 0;
+    QObject::connect(&clipboard, &Clipboard::entryHotkeysChanged, &clipboard, [&] { ++listChanged; });
+    clipboard.trigger(rowOf(mailId), Clipboard::RemoveHotkey);
+    const Clip* removed = store.clip(mailId);
+    check(removed && removed->hotkey.isEmpty() && removed->group == ClipStore::kPinned, "去掉快捷键 did not take the keys away, or unpinned it");
+    check(listChanged == 1 && clipboard.entryHotkeys().size() == 1 && clipboard.entryHotkeys().front().first == addressId,
+        "the shortcuts to register were not said again");
+    if (poster) { // the 0.47.0 poster: what a person keeps keys for, among what they copied lately
+        std::vector<qint64> shown;
+        for (const auto& clip : store.clips()) shown.push_back(clip.id);
+        store.remove(shown);
+        struct Entry { ClipKind kind; QString text, source, note, keys; };
+        const Entry rows[] { // oldest first
+            {ClipKind::Text, u"SELECT region, SUM(amount) FROM sales GROUP BY region;"_s, u"记事本"_s, {}, {}},
+            {ClipKind::Text, u"上海市浦东新区张江路 88 号 3 号楼 502 室"_s, u"微信"_s, u"收件地址"_s, u"Ctrl+Alt+3"_s},
+            {ClipKind::Link, u"https://github.com/LingCore/WinShun"_s, u"浏览器"_s, {}, {}},
+            {ClipKind::Text, u"demo@example.com"_s, u"浏览器"_s, u"工作邮箱"_s, u"Ctrl+Alt+2"_s},
+            {ClipKind::Text, u"会议纪要：周五前确认年度报告，补齐销售图表。"_s, u"记事本"_s, {}, {}},
+            {ClipKind::Text, u"收到，我马上处理，稍后给您回复。"_s, u"微信"_s, {}, u"Ctrl+Alt+1"_s},
+            {ClipKind::Text, u"第三季度销售额：华东 428 万，华南 395 万。"_s, u"Excel"_s, {}, {}},
+        };
+        qint64 at = now - 600000;
+        for (const Entry& row : rows) {
+            const qint64 id = store.add(ClipCapture {.kind = row.kind, .text = row.text, .source = row.source}, at += 60000);
+            if (!row.note.isEmpty()) store.setNote(id, row.note, 0);
+            if (!row.keys.isEmpty()) store.setHotkey(id, row.keys);
+        }
+        clipboard.handleShown();
+        QMetaObject::invokeMethod(page, "focusSearch");
+        entries->setProperty("currentIndex", 0); // the newest, without keys: every badge in sight
+        settle(window);
+        check(saveGrab(window, output.filePath(u"clipboard-hotkeys-poster.png"_s)), "the poster did not render");
+    }
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard entry hotkey: badge shows the keys, menu sets/changes/removes them (one entry only), removing keeps it pinned; native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-paste-plain: 默认粘贴为纯文本 (Settings::clipboardPlainByDefault).
+// Off, as ever: a paste keeps the words' formatting, Shift drops it. On: the
+// usual paste (Enter, a click, Alt+1…9) drops it, Shift+Enter and the menu's
+// 保留格式粘贴 keep it; files and pictures paste as they are either way, a
+// copy keeps every format. The status line, the shortcut list and the
+// preview's hint say which. A temporary history; what each paste would
+// write is caught before the native clipboard (PasteWriteProbe).
+bool checkClipboardPastePlain(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard paste plain regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const QString notes = QDir::toNativeSeparators(temporary.filePath(u"会议纪要.docx"_s));
+    {
+        QFile file(notes);
+        check(file.open(QIODevice::WriteOnly) && file.write("notes") > 0, "the file could not be written");
+    }
+    QByteArray png;
+    {
+        QBuffer buffer(&png);
+        QImage picture(200, 140, QImage::Format_RGB32);
+        picture.fill(QColor(0x2f, 0x7d, 0xd8));
+        check(buffer.open(QIODevice::WriteOnly) && picture.save(&buffer, "PNG"), "the picture could not be made");
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Newest first: rows 0 (words from Word, formatted) to 3 (a picture).
+    const qint64 pictureId = store.add(ClipCapture {.kind = ClipKind::Image, .imageData = png, .hash = "paste-plain",
+        .width = 200, .height = 140, .source = u"QQ"_s}, now - 3000);
+    const qint64 fileId = store.add(ClipCapture {.kind = ClipKind::Files, .text = notes, .source = u"资源管理器"_s}, now - 2000);
+    const qint64 plainId = store.add(ClipCapture {.kind = ClipKind::Text, .text = u"记事本里的一行字"_s, .source = u"记事本"_s}, now - 1000);
+    const QString words = u"季度总结：收入增长 12%"_s;
+    const qint64 wordId = store.add(ClipCapture {.kind = ClipKind::Text, .text = words,
+        .html = "Version:0.9 <html><body><!--StartFragment--><b>季度总结</b>：收入增长 <span style=\"color:red\">12%</span><!--EndFragment--></body></html>",
+        .rtf = "{\\rtf1\\ansi {\\b Q}}", .source = u"Microsoft Word"_s}, now);
+    const Clip* word = store.clip(wordId);
+    const Clip* plain = store.clip(plainId);
+    const Clip* file = store.clip(fileId);
+    const Clip* image = store.clip(pictureId);
+    if (!word || !plain || !file || !image) { check(false, "the entries were not kept"); return false; }
+    check(word->html && word->rtf && !plain->html && !plain->rtf, "the fixture's formatting is not as meant");
+
+    // Which paste drops the formatting: words by the setting, Shift the other; the rest only by Shift.
+    using Clips = std::vector<const Clip*>;
+    check(!Clipboard::pastesPlain(Clips {word}, false, false) && Clipboard::pastesPlain(Clips {word}, false, true),
+        "off: the usual paste of words is not the formatted one");
+    check(Clipboard::pastesPlain(Clips {word}, true, false) && !Clipboard::pastesPlain(Clips {word}, true, true),
+        "on: the usual paste of words kept the formatting");
+    check(!Clipboard::pastesPlain(Clips {file}, true, false) && Clipboard::pastesPlain(Clips {file}, true, true)
+            && !Clipboard::pastesPlain(Clips {image}, true, false) && !Clipboard::pastesPlain(Clips {word, file}, true, false)
+            && !Clipboard::pastesPlain({}, true, false),
+        "on: files or a picture went as plain text the usual way");
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard paste plain regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+
+    const auto pasted = [&](int row, bool shift, bool quick = false) {
+        if (quick)
+            clipboard.quickPaste(row, shift);
+        else
+            clipboard.paste(row, shift);
+        return PasteWriteProbe::takeWrite(clipboard);
+    };
+    const auto formatted = [](const ClipWrite& w) { return !w.html.isEmpty() && !w.rtf.isEmpty(); };
+    const auto bare = [&](const ClipWrite& w) { return w.html.isEmpty() && w.rtf.isEmpty() && w.text == words; };
+    const auto item = [&](int row, int action) {
+        for (const QVariant& entry : clipboard.menuItems(row)) {
+            const QVariantMap map = entry.toMap();
+            if (map.contains(u"action"_s) && map.value(u"action"_s).toInt() == action)
+                return map;
+        }
+        return QVariantMap();
+    };
+    const auto title = [&](int row, int action) { return item(row, action).value(u"text"_s).toString(); };
+    const auto shortcut = [&](int row, int action) { return item(row, action).value(u"shortcut"_s).toString(); };
+    const QString asPlain = Clipboard::tr("粘贴为纯文本");
+    const QString keepFormat = Clipboard::tr("保留格式粘贴");
+    // The shortcut list as the footer's info button gives it this window.
+    const auto shortcutTexts = [&] {
+        QQmlExpression list(qmlContext(page), page,
+            u"Shortcuts.entries('clipboard', {numberModifier: 'Alt', intoField: false, holdKey: '', "
+            u"plainByDefault: clipboard.pastePlain}, false).map(e => e.text).join('|')"_s);
+        return list.evaluate().toString().split(u'|');
+    };
+    entries->setProperty("currentIndex", 0);
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    auto* hint = visualNamed(window->contentItem(), u"clipboardPreviewHint"_s);
+    check(hint && hint->isVisible(), "the preview of formatted words has no hint");
+    const auto hintText = [&] {
+        settle(window);
+        return hint ? hint->property("text").toString() : QString();
+    };
+
+    // Off, as ever.
+    check(!clipboard.pastePlain(), "默认粘贴为纯文本 is on before it was asked for");
+    check(formatted(pasted(0, false)) && bare(pasted(0, true)), "off: Enter dropped or Shift+Enter kept the formatting");
+    check(title(0, Clipboard::PasteOther) == asPlain && shortcut(0, Clipboard::PasteOther) == u"Shift+Enter"_s,
+        "off: the menu lost 粘贴为纯文本 (Shift+Enter)");
+    check(item(1, Clipboard::PasteOther).value(u"text"_s) == asPlain, "off: words without formatting lost 粘贴为纯文本");
+    QStringList texts = shortcutTexts();
+    check(texts.contains(u"粘贴为纯文本"_s) && texts.contains(u"第几条粘贴为纯文本"_s) && !texts.contains(u"保留格式粘贴"_s),
+        "off: the shortcut list changed");
+    check(hintText().contains(u"Shift+Enter 粘贴为纯文本"_s), "off: the preview's hint changed");
+
+    // On.
+    int optionsChanged = 0;
+    QObject::connect(&clipboard, &Clipboard::rowOptionsChanged, &clipboard, [&] { ++optionsChanged; });
+    clipboard.setPastePlain(true);
+    check(clipboard.pastePlain() && optionsChanged == 1, "默认粘贴为纯文本 was not taken");
+    clipboard.setPastePlain(true);
+    check(optionsChanged == 1, "the same setting again was said as a change");
+    check(bare(pasted(0, false)) && bare(pasted(0, false, true)), "on: Enter or Alt+1 kept the formatting");
+    check(formatted(pasted(0, true)) && formatted(pasted(0, true, true)), "on: Shift+Enter or Alt+Shift+1 dropped the formatting");
+    check(title(0, Clipboard::PasteOther) == keepFormat && shortcut(0, Clipboard::PasteOther) == u"Shift+Enter"_s,
+        "on: formatted words have no 保留格式粘贴 (Shift+Enter)");
+    check(item(1, Clipboard::PasteOther).isEmpty(), "on: words without formatting offer a second paste that is the same");
+    check(pasted(1, false).text == u"记事本里的一行字"_s, "on: words without formatting did not paste");
+    // Files as files, their paths by Shift; the picture as itself.
+    const ClipWrite files = pasted(2, false);
+    check(files.files == QStringList {notes} && files.text.isEmpty() && pasted(2, true).text == notes,
+        "on: a copied file went as its path, or Shift+Enter lost the path");
+    check(title(2, Clipboard::PasteOther) == asPlain, "on: a copied file lost 粘贴为纯文本");
+    check(!pasted(3, false).imagePath.isEmpty() && item(3, Clipboard::PasteOther).isEmpty(),
+        "on: the picture did not paste as a picture");
+    // Several picked go as their joined words either way: nothing to keep.
+    clipboard.toggleSelected(0);
+    clipboard.toggleSelected(1);
+    check(item(0, Clipboard::PasteOther).isEmpty(), "on: several picked offer 保留格式粘贴, which keeps nothing");
+    clipboard.clearSelection();
+    // A copy keeps every format.
+    check(clipboard.pasteEntry(wordId, nullptr) && formatted(PasteWriteProbe::takeWrite(clipboard)),
+        "on: 复制 dropped the formatting");
+    // What the window says.
+    clipboard.setPinned(true);
+    check(clipboard.statusText().endsWith(u"双击粘贴纯文本"_s), "on: the pinned status line does not say a double click pastes plain text");
+    clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
+    check(clipboard.statusText().endsWith(u"单击粘贴纯文本"_s), "on: the pinned status line does not say a click pastes plain text");
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setPinned(false);
+    texts = shortcutTexts();
+    check(texts.contains(u"保留格式粘贴"_s) && texts.contains(u"第几条保留格式粘贴"_s) && !texts.contains(u"粘贴为纯文本"_s),
+        "on: the shortcut list still says Shift pastes plain text");
+    check(hintText().contains(u"Shift+Enter 保留格式粘贴"_s), "on: the preview's hint still says Shift+Enter pastes plain text");
+
+    // The menu as shown.
+    check(QMetaObject::invokeMethod(page, "openContextMenu", Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant())),
+        "clipboard context menu did not open");
+    if (auto* menu = qobject_cast<QQuickWindow*>(page->property("contextMenu").value<QObject*>())) {
+        settle(menu);
+        check(saveGrab(menu, output.filePath(u"clipboard-paste-plain-menu.png"_s)), "the menu did not render");
+        QMetaObject::invokeMethod(menu, "dismiss");
+        settle(window);
+    } else {
+        check(false, "production clipboard menu is missing");
+    }
+    check(saveGrab(window, output.filePath(u"clipboard-paste-plain.png"_s)), "the clipboard window did not render");
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard paste plain: 默认粘贴为纯文本 drops the words' formatting on Enter/click/Alt+1, Shift+Enter keeps it; files, pictures and copies as ever; native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-hold-pick (GitHub #539): the clipboard's hotkey held (Clipboard::
+// beginSteps, as App begins it on the opening press), a row chosen by its
+// number key or the mouse is picked, not pasted; letting go (finishSteps)
+// pastes it, or the rows Ctrl+click picked, as Enter would. Without the hold
+// the number key pastes at once, as ever; a paste of its own while held ends
+// the hold. A temporary history; what each paste would write is caught
+// before the native clipboard (PasteWriteProbe).
+bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard hold pick regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    // Newest first: row 0 is 第 1 条.
+    const QStringList words {u"第 1 条：会议室在三楼"_s, u"第 2 条：下午三点开会"_s, u"第 3 条：带上笔记本"_s,
+        u"第 4 条：记得订午饭"_s, u"第 5 条：周五交周报"_s};
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (qsizetype i = words.size() - 1; i >= 0; --i)
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = words[i], .source = u"记事本"_s}, now - 1000 * i);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setNumberKeys(u"ctrl"_s);
+    clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize()); // 单击粘贴: a click pastes, unless held
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard hold pick regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    if (!page || !visualNamed(window->contentItem(), u"clipboardRow-4"_s)) { check(false, "production clipboard rows missing"); return false; }
+
+    int picks = 0;
+    int interrupted = 0;
+    QObject::connect(&clipboard, &Clipboard::holdPicked, &clipboard, [&picks] { ++picks; });
+    QObject::connect(&clipboard, &Clipboard::holdInterrupted, &clipboard, [&interrupted] { ++interrupted; });
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers) {
+        QMetaObject::invokeMethod(page, "focusSearch"); // the keys go to the search field, as the window's do
+        QKeyEvent down(QEvent::KeyPress, code, modifiers), up(QEvent::KeyRelease, code, modifiers);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        settle(window);
+    };
+    const auto click = [&](int row, Qt::KeyboardModifiers modifiers) {
+        auto* item = visualNamed(window->contentItem(), u"clipboardRow-%1"_s.arg(row));
+        if (!item)
+            return false;
+        const QPointF at = item->mapToScene({item->width() * 0.3, item->height() / 2});
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, modifiers);
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, modifiers);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+        return true;
+    };
+    const auto pasting = [&] { return PasteWriteProbe::pending(clipboard); };
+    const auto state = [&](const char* when) {
+        qInfo("clipboard hold pick %s: picks %d, held row %d, picked rows %d, pasting %d, holding %d", when, picks,
+            clipboard.heldRow(), clipboard.items()->selectedCount(), int(pasting()), int(clipboard.holding()));
+    };
+    const auto taken = [&] { return PasteWriteProbe::takeWrite(clipboard).text; };
+
+    // Not held: Ctrl+2 pastes the second row at once, as ever.
+    check(!clipboard.holding(), "held before the hotkey was");
+    key(Qt::Key_2, Qt::ControlModifier);
+    check(taken() == words[1], "Ctrl+2 without the hold did not paste the second row at once");
+
+    // Held: Ctrl+3 picks the third row; nothing goes until it is let go.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(clipboard.holding(), "the hold is not said to the page");
+    key(Qt::Key_3, Qt::ControlModifier);
+    state("after Ctrl+3");
+    check(picks == 1 && !pasting() && clipboard.heldRow() == 2 && clipboard.holdHint(),
+        "held, Ctrl+3 pasted at once or did not pick the third row");
+    check(saveGrab(window, output.filePath(u"clipboard-hold-pick.png"_s)), "the window did not render");
+    check(clipboard.finishSteps() && taken() == words[2] && !clipboard.holding(), "letting go did not paste the row Ctrl+3 picked");
+
+    // Held: Ctrl+click two rows, then let go: both, joined as Enter joins them.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(click(1, Qt::ControlModifier) && click(3, Qt::ControlModifier), "the rows could not be clicked");
+    state("after two Ctrl+clicks");
+    check(picks == 3 && !pasting() && clipboard.items()->selectedCount() == 2, "held, Ctrl+click did not pick the rows");
+    const QString joined = clipboard.finishSteps() ? taken() : QString();
+    check(joined.contains(words[1]) && joined.contains(words[3]) && !joined.contains(words[0]),
+        "letting go did not paste the two rows Ctrl+click picked");
+    clipboard.clearSelection();
+
+    // Held: a plain click, which pastes at once with 单击粘贴, picks the row instead.
+    clipboard.beginSteps(u"Ctrl"_s);
+    check(click(4, {}), "the row could not be clicked");
+    state("after a click");
+    check(picks == 4 && !pasting() && clipboard.heldRow() == 4, "held, a click pasted at once or did not pick its row");
+    check(clipboard.finishSteps() && taken() == words[4], "letting go did not paste the clicked row");
+
+    // Held: a step after a pick goes on from the picked row; a paste of its
+    // own (a double click, the row's button) ends the hold.
+    clipboard.beginSteps(u"Ctrl"_s);
+    key(Qt::Key_2, Qt::ControlModifier);
+    clipboard.step();
+    check(clipboard.heldRow() == 2, "a step after Ctrl+2 did not go on to the next row");
+    clipboard.paste(0, false);
+    check(interrupted == 1 && !clipboard.holding() && taken() == words[0], "a paste of its own did not end the hold");
+    check(!clipboard.finishSteps(), "letting go after a paste of its own pasted again");
+
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them; Ctrl+2 unheld pastes at once; native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-pinned-esc: a pinned clipboard (Ctrl+T, or 打开时钉住) closes on
+// Esc as an unpinned one does, after Esc has first dropped the picked rows;
+// its hotkey pressed again (Clipboard::dismiss) only gives the keys back and
+// leaves it up, pinned. A temporary history; nothing is pasted.
+bool checkClipboardPinnedEsc(QQmlEngine* engine, const QDir&)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard pinned Esc regression: %s", reason);
+    };
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!store.open(now)) { check(false, "temporary history could not open"); return false; }
+    for (int i = 2; i >= 0; --i)
+        store.add(ClipCapture {.kind = ClipKind::Text, .text = u"第 %1 条"_s.arg(i + 1), .source = u"记事本"_s}, now - 1000 * i);
+
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard pinned Esc regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    if (!page) { check(false, "production clipboard page missing"); return false; }
+
+    int closed = 0;
+    int released = 0;
+    QObject::connect(&clipboard, &Clipboard::dismissRequested, &clipboard, [&closed] { ++closed; });
+    QObject::connect(&clipboard, &Clipboard::keysReleased, &clipboard, [&released] { ++released; });
+    const auto escape = [&] {
+        QMetaObject::invokeMethod(page, "focusSearch"); // the keys go to the search field, as the window's do
+        QKeyEvent down(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier), up(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        settle(window);
+    };
+
+    // Pinned, its hotkey again: the keys back to the program, the window stays.
+    clipboard.setPinned(true);
+    clipboard.dismiss();
+    check(released == 1 && closed == 0 && clipboard.pinned(), "pinned, the hotkey again did not just give the keys back");
+
+    // Pinned, rows picked: Esc drops the picks first, then closes.
+    clipboard.toggleSelected(0);
+    clipboard.toggleSelected(1);
+    settle(window);
+    escape();
+    check(clipboard.items()->selectedCount() == 0 && closed == 0 && clipboard.pinned(), "pinned, Esc did not drop the picked rows first");
+    escape();
+    check(closed == 1 && released == 1 && !clipboard.pinned(), "pinned, Esc did not close the clipboard");
+
+    // Not pinned: as ever.
+    escape();
+    check(closed == 2 && released == 1, "not pinned, Esc did not close the clipboard");
+
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    window->hide();
+    say(u"clipboard pinned Esc: Esc closes it pinned or not, after dropping picked rows; the hotkey again only gives the keys back"_s);
+    return ok;
+}
+
+// --list-row-names: what a screen reader (UI Automation, through
+// QAccessible) is told of the clipboard's rows and the launcher's results.
+// Each row a list item named by its words, plain (a clipboard entry's note
+// first, one kept from view by its note alone: ClipModel::SpokenRole),
+// described by where it is from; each list named. The row the keyboard is
+// on is said aloud (announceCurrent) only while its window has the
+// keyboard; pressing a clipboard row pastes it. The announcements are
+// caught here, never passed to the system; a temporary history, the
+// native clipboard untouched.
+bool checkListRowNames(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition) qWarning().noquote() << "list row names regression:" << reason;
+    };
+    static QStringList announced;
+    announced.clear();
+    const bool wasActive = QAccessible::isActive();
+    const QAccessible::UpdateHandler previous = QAccessible::installUpdateHandler([](QAccessibleEvent* event) {
+        if (event->type() == QAccessible::Announcement)
+            announced.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+    });
+    QAccessible::setActive(true);
+    const auto restore = qScopeGuard([&] {
+        QAccessible::installUpdateHandler(previous);
+        QAccessible::setActive(wasActive);
+    });
+    const auto told = [](QQuickItem* item, QAccessible::Text text) {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        return face ? face->text(text) : QString();
+    };
+    const auto roleOf = [](QQuickItem* item) {
+        QAccessibleInterface* face = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        return face ? face->role() : QAccessible::NoRole;
+    };
+    // The row the keyboard comes to (RowAnnouncer): unsaid while the window
+    // does not have the keyboard; said when the keyboard comes; rows passed
+    // quickly (a held key) said once, at the last; quiet again once it goes.
+    const auto announces = [&](QQuickWindow* window, QQuickItem* list, const QStringList& names, const QString& which) {
+        QObject* announcer = window->findChild<QObject*>(which + u"RowAnnouncer"_s);
+        check(announcer, which + u": the list has no RowAnnouncer"_s);
+        if (!announcer || !list || names.size() < 3)
+            return;
+        const auto heard = [&] { return u"["_s + announced.join(u" | "_s) + u"]"_s; };
+        announced.clear();
+        list->setProperty("currentIndex", 1);
+        pump(300);
+        check(announced.isEmpty(), which + u": said "_s + heard() + u" though its window does not have the keyboard"_s);
+        announcer->setProperty("listening", true); // the keyboard comes
+        pump(300);
+        check(announced == QStringList {names[1]}, which + u": the keyboard come, said "_s + heard() + u", not ["_s + names[1] + u"]"_s);
+        announced.clear();
+        for (int row = 0; row < names.size(); ++row) {
+            list->setProperty("currentIndex", row);
+            pump(20);
+        }
+        pump(300);
+        check(announced == QStringList {names.back()}, which + u": rows passed quickly said "_s + heard() + u", not once ["_s + names.back() + u"]"_s);
+        announced.clear();
+        announcer->setProperty("listening", false);
+        list->setProperty("currentIndex", 0);
+        pump(300);
+        check(announced.isEmpty(), which + u": said "_s + heard() + u" after the keyboard went"_s);
+    };
+
+    // The clipboard: newest first.
+    ClipStore store(temporary.filePath(u"history"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, u"temporary history could not open"_s); return false; }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const auto words = [](const QString& text, const QString& source) {
+        return ClipCapture {.kind = ClipKind::Text, .text = text, .source = source};
+    };
+    const qint64 hidden = store.add(words(u"sk-live-51HqTestKey"_s, u"浏览器"_s), now - 4000);
+    store.setNote(hidden, u"支付接口的密钥"_s);
+    store.setMasked(std::array {hidden}, true);
+    ClipCapture picture {.kind = ClipKind::Image, .source = u"截图工具"_s};
+    picture.width = 320;
+    picture.height = 240;
+    {
+        QImage pixels(320, 240, QImage::Format_RGB32);
+        pixels.fill(QColor(u"#2b6f77"_s));
+        QBuffer png(&picture.imageData);
+        png.open(QIODevice::WriteOnly);
+        pixels.save(&png, "PNG");
+    }
+    store.add(picture, now - 3000);
+    store.add(words(u"<b>会议纪要</b> & 待办"_s, u"记事本"_s), now - 2000);
+    const qint64 noted = store.add(words(u"下午三点在三楼开周会"_s, u"微信"_s), now - 1000);
+    store.setNote(noted, u"提醒"_s);
+    const QStringList names {u"提醒，下午三点在三楼开周会"_s, u"<b>会议纪要</b> & 待办"_s, u"图片 320 × 240"_s, u"支付接口的密钥"_s};
+    const QStringList sources {u"微信"_s, u"记事本"_s, u"截图工具"_s, u"浏览器"_s};
+    {
+        ClipboardWatcher watcher({}, {});
+        Clipboard clipboard(&store, &watcher);
+        clipboard.setRowOptions(true, u"standard"_s, SystemTheme::uiSize());
+        clipboard.setActive(true);
+        clipboard.handleShown();
+        Placement placement(temporary.filePath(u"clipboard-state.ini"_s), u"Clipboard"_s);
+        WindowFrame frame(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+            {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        if (!window) { qWarning().noquote() << "list row names regression:" << component.errorString(); return false; }
+        window->create();
+        frame.setWindow(window);
+        placement.setWindow(window);
+        placement.enableWindowSizing();
+        showOffScreen(window);
+        clipboard.handlePlaced();
+        clipboard.setSeen(true);
+        settle(window);
+        auto* list = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+        check(roleOf(list) == QAccessible::List && told(list, QAccessible::Name) == u"剪贴板历史", u"clipboard: the list is not a named list"_s);
+        for (int i = 0; i < names.size(); ++i) {
+            QQuickItem* row = visualNamed(window->contentItem(), u"clipboardRow-%1"_s.arg(i));
+            const QString name = told(row, QAccessible::Name);
+            const QString description = told(row, QAccessible::Description);
+            say(u"clipboard row %1: [%2] [%3]"_s.arg(i).arg(name, description));
+            check(roleOf(row) == QAccessible::ListItem, u"clipboard: row %1 is not a list item"_s.arg(i));
+            check(name == names[i], u"clipboard: row %1 is named [%2], not [%3]"_s.arg(i).arg(name, names[i]));
+            check(description.startsWith(sources[i]), u"clipboard: row %1 is described as [%2]"_s.arg(i).arg(description));
+        }
+        check(!told(visualNamed(window->contentItem(), u"clipboardRow-3"_s), QAccessible::Name).contains(u"sk-live"_s),
+            u"clipboard: an entry kept from view is said aloud"_s);
+        // A picture under 1 KB: its size as the launcher writes one ("802 B"),
+        // not Qt's untranslated "802 bytes".
+        const QString pictureSize = told(visualNamed(window->contentItem(), u"clipboardRow-2"_s), QAccessible::Description);
+        check(pictureSize.endsWith(u" B"_s), u"clipboard: the picture's size reads [%1]"_s.arg(pictureSize));
+        announces(window, list, names, u"clipboard"_s);
+        // Pressed (a screen reader's default action): it pastes, as Enter.
+        QAccessibleInterface* face = QAccessible::queryAccessibleInterface(visualNamed(window->contentItem(), u"clipboardRow-1"_s));
+        QAccessibleActionInterface* actions = face ? face->actionInterface() : nullptr;
+        check(actions && actions->actionNames().contains(QAccessibleActionInterface::pressAction()), u"clipboard: a row cannot be pressed"_s);
+        if (actions)
+            actions->doAction(QAccessibleActionInterface::pressAction());
+        const QString pasted = PasteWriteProbe::takeWrite(clipboard).text;
+        check(pasted == u"<b>会议纪要</b> & 待办", u"clipboard: pressing the second row pasted [%1]"_s.arg(pasted));
+        check(saveGrab(window, output.filePath(u"list-row-names-clipboard.png"_s)), u"clipboard: the window did not render"_s);
+        check(!watcher.running(), u"fixture must never start the native clipboard writer"_s);
+        window->hide();
+    }
+
+    // The launcher's results.
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    ClipStore launcherStore(temporary.filePath(u"launcher-clipboard"_s));
+    launcherStore.open(QDateTime::currentMSecsSinceEpoch());
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&launcherStore, &watcher);
+    Placement placement(temporary.filePath(u"launcher-state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "list row names regression:" << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.rememberWidth(760, 640);
+    showOffScreen(window);
+    placement.placeOn(window->screen());
+    const QString folder = QDir::toNativeSeparators(temporary.filePath(u"项目资料"_s));
+    const QStringList files {u"会议纪要.docx"_s, u"报销单.xlsx"_s, u"新版本发布说明.md"_s};
+    QList<SearchResult> results;
+    for (const QString& file : files)
+        results.append(SearchResult {.name = file, .path = folder + u'\\' + file});
+    launcher.setQuery(u"实测"_s);
+    pump(200); // its own (empty) search done first, so it does not replace the rows
+    launcher.results()->assign(results, {});
+    launcher.setCurrentRow(0);
+    settle(window);
+    auto* list = visualNamed(window->contentItem(), u"launcherResults"_s);
+    check(roleOf(list) == QAccessible::List && told(list, QAccessible::Name) == u"搜索结果", u"launcher: the list is not a named list"_s);
+    for (int i = 0; i < files.size(); ++i) {
+        QQuickItem* row = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(i));
+        const QString name = told(row, QAccessible::Name);
+        const QString description = told(row, QAccessible::Description);
+        say(u"launcher row %1: [%2] [%3]"_s.arg(i).arg(name, description));
+        check(roleOf(row) == QAccessible::ListItem, u"launcher: row %1 is not a list item"_s.arg(i));
+        check(name == files[i], u"launcher: row %1 is named [%2], not [%3]"_s.arg(i).arg(name, files[i]));
+        check(description.contains(u"项目资料"_s), u"launcher: row %1 is described as [%2]"_s.arg(i).arg(description));
+    }
+    announces(window, list, files, u"launcher"_s);
+    check(saveGrab(window, output.filePath(u"list-row-names-launcher.png"_s)), u"launcher: the window did not render"_s);
+    window->hide();
+    say(u"list row names: clipboard and launcher rows are named list items, the current row said aloud, a clipboard row pressed pastes"_s);
+    return ok;
+}
+
+// --clipboard-picture-view (GitHub #414): a copied picture's words folded
+// under their heading until asked for (remembered); a click on the picture,
+// or Space with nothing typed, shows it large beside the window
+// (ClipPictureViewer), zoomed by the wheel; ↑ ↓ to a row without a picture,
+// Esc, the window put away close it. One copied picture file too, through
+// its file preview's pixels. A temporary history; the native clipboard untouched.
+// With --gallery-image <picture>: the poster, clipboard-picture.png.
+bool checkClipboardPictureView(QQmlEngine* engine, const QDir& output, const QString& galleryImage = {})
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard picture view regression: %s", reason);
+    };
+    const auto waitFor = [](const auto& condition, int ms) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!condition() && timer.elapsed() < ms)
+            pump(50);
+        return condition();
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const auto drawn = [](QSize size, QColor a, QColor b) { // squares, so a zoom shows
+        QImage image(size, QImage::Format_RGB32);
+        QPainter painter(&image);
+        for (int y = 0; y < size.height(); y += 40)
+            for (int x = 0; x < size.width(); x += 40)
+                painter.fillRect(x, y, 40, 40, ((x + y) / 40) % 2 ? a : b);
+        painter.setPen(Qt::black);
+        painter.setFont(QFont(u"Microsoft YaHei UI"_s, 48));
+        painter.drawText(QRect(QPoint(), size), Qt::AlignCenter, u"Win顺 #414"_s);
+        return image;
+    };
+    const QString pictureFile = QDir::toNativeSeparators(temporary.filePath(u"截图.png"_s));
+    check(drawn({1200, 800}, QColor(0xd8, 0xe8, 0xfb), QColor(0xf4, 0xf8, 0xfe)).save(pictureFile),
+        "the picture file could not be written");
+    QByteArray png;
+    {
+        QBuffer buffer(&png);
+        check(buffer.open(QIODevice::WriteOnly) && drawn({2400, 1500}, QColor(0xfb, 0xe3, 0xc8), QColor(0xfe, 0xf6, 0xec))
+                                                       .save(&buffer, "PNG"),
+            "the picture could not be made");
+    }
+    QByteArray tallPng; // shown next while the one before is large
+    {
+        QBuffer buffer(&tallPng);
+        check(buffer.open(QIODevice::WriteOnly) && drawn({700, 1800}, QColor(0xd9, 0xf2, 0xe0), QColor(0xf1, 0xfa, 0xf3))
+                                                       .save(&buffer, "PNG"),
+            "the tall picture could not be made");
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    ClipCapture tall;
+    tall.kind = ClipKind::Image;
+    tall.imageData = tallPng;
+    tall.hash = "picture-view-tall";
+    tall.width = 700;
+    tall.height = 1800;
+    tall.source = u"PixPin"_s;
+    store.add(tall, now - 3000);
+    store.add(ClipCapture {.kind = ClipKind::Files, .text = pictureFile, .source = u"资源管理器"_s}, now - 2000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"一段文字"_s, .source = u"记事本"_s}, now - 1000);
+    ClipCapture picture;
+    picture.kind = ClipKind::Image;
+    picture.imageData = png;
+    picture.hash = "picture-view";
+    picture.width = 2400;
+    picture.height = 1500;
+    picture.source = u"PixPin"_s;
+    const qint64 pictureId = store.add(picture, now);
+    store.setPictureText(pictureId, u"Win顺 #414\n图里的第二行字"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    engine->addImageProvider(u"clippreview"_s, clipboard.filePreview()->imageProvider());
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard picture view regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+    const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+    const auto viewer = [&]() -> QQuickWindow* {
+        for (QWindow* shown : QGuiApplication::topLevelWindows())
+            if (shown->objectName() == u"clipboardPictureViewer"_s && shown->isVisible())
+                return qobject_cast<QQuickWindow*>(shown);
+        return nullptr;
+    };
+    const auto viewerItem = [&](const QString& name) { return viewer() ? visualNamed(viewer()->contentItem(), name) : nullptr; };
+    const auto press = [&](int code, const QString& text = {}) {
+        QKeyEvent down(QEvent::KeyPress, code, {}, text);
+        QKeyEvent up(QEvent::KeyRelease, code, {}, text);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+        pump(50);
+    };
+
+    // The picture's row in the preview: its words folded, then shown and remembered.
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    check(page->property("previewOpen").toBool() && entries->property("currentIndex").toInt() == 0,
+        "the picture's row did not open the preview");
+    auto* words = named(u"clipboardPictureWords"_s);
+    auto* heading = named(u"clipboardPictureWordsToggle"_s);
+    check(!clipboard.pictureWords() && heading && heading->isVisible() && words && !words->isVisible(),
+        "a picture's words are not folded at first");
+    check(saveGrab(window, output.filePath(u"clipboard-picture-folded.png"_s)), "the folded preview did not render");
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    clipboard.setPictureWords(true);
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    words = named(u"clipboardPictureWords"_s);
+    // (Read again by Windows' own OCR, the words given may become what it reads.)
+    check(words && words->isVisible() && !words->property("text").toString().isEmpty(),
+        "the words do not show once asked for");
+    check(store.value(u"pictureWords"_s) == u"shown"_s, "showing the words is not remembered");
+    check(saveGrab(window, output.filePath(u"clipboard-picture-words.png"_s)), "the preview with words did not render");
+    clipboard.setPictureWords(false);
+    settle(window);
+
+    // A click on the picture: large beside the window, fitted, then zoomed.
+    auto* zoom = named(u"clipboardPictureZoom"_s);
+    check(waitFor([&] { return zoom && zoom->property("enabled").toBool(); }, 5000), "the picture cannot be clicked");
+    if (zoom) {
+        const QPointF at = zoom->mapToScene(QPointF(zoom->width() / 2, zoom->height() / 2));
+        QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, {}, {});
+        QMouseEvent down(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent up(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &move);
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+    }
+    check(waitFor([&] { return viewer() != nullptr; }, 3000), "a click on the picture did not show it large");
+    auto* image = viewerItem(u"clipboardPictureViewerImage"_s);
+    check(waitFor([&] { image = viewerItem(u"clipboardPictureViewerImage"_s); return image && image->property("status").toInt() == 1; }, 5000),
+        "the large picture did not load");
+    if (QQuickWindow* large = viewer()) {
+        const QRect host = window->geometry();
+        const QRect area = large->screen()->availableGeometry();
+        check(area.contains(large->geometry()), "the large picture is not on the screen");
+        // Beside the window, or past its list (over its preview): the list stays to be pointed at.
+        const QRect list(host.topLeft(), QSize(page->property("listWidth").toInt(), host.height()));
+        check(!large->geometry().intersects(list) || std::abs(large->geometry().center().x() - area.center().x()) <= 1,
+            "the large picture covers the list without being in the middle of the screen");
+        check(large->width() > zoom->width() && large->height() > zoom->height(), "the large picture is not larger");
+        settle(large);
+        check(saveGrab(large, output.filePath(u"clipboard-picture-viewer.png"_s)), "the large picture did not render");
+        auto* view = viewerItem(u"clipboardPictureViewerView"_s);
+        const qreal fitted = view ? view->property("scale").toReal() : 0;
+        check(view && QMetaObject::invokeMethod(view, "zoomAt", Q_ARG(QVariant, 3.0), Q_ARG(QVariant, view->width() / 2),
+                                                Q_ARG(QVariant, view->height() / 2))
+                  && std::abs(view->property("scale").toReal() - std::min(16.0, fitted * 3)) < 1e-6,
+            "the large picture does not zoom");
+        settle(large);
+        check(saveGrab(large, output.filePath(u"clipboard-picture-viewer-zoomed.png"_s)), "the zoomed picture did not render");
+
+        // Another picture while it is large: the one before stays until the
+        // next is read, in every frame (never "正在加载图片…", never nothing),
+        // then the window takes the next one's size in one go (it only grows)
+        // and is on the screen again.
+        QList<QSize> sizes {large->size()};
+        const auto sized = [&] {
+            if (sizes.back() != large->size())
+                sizes.push_back(large->size());
+        };
+        const QMetaObject::Connection byWidth = QObject::connect(large, &QWindow::widthChanged, large, sized);
+        const QMetaObject::Connection byHeight = QObject::connect(large, &QWindow::heightChanged, large, sized);
+        int frames = 0;
+        int empty = 0;
+        const QMetaObject::Connection everyFrame = QObject::connect(large, &QQuickWindow::afterAnimating, large, [&] {
+            ++frames;
+            auto* shown = visualNamed(large->contentItem(), u"clipboardPictureViewerImage"_s);
+            auto* waiting = visualNamed(large->contentItem(), u"clipboardPictureViewerWaiting"_s);
+            if (!shown || shown->property("status").toInt() != 1 || (waiting && waiting->isVisible()))
+                ++empty;
+        }, Qt::DirectConnection);
+        const QString first = image ? image->property("source").toString() : QString();
+        const QSize before = large->size();
+        entries->setProperty("currentIndex", 3);
+        check(waitFor([&] {
+            auto* shown = viewerItem(u"clipboardPictureViewerImage"_s);
+            return shown && shown->property("status").toInt() == 1 && shown->property("source").toString() != first;
+        }, 5000), "the next picture does not take the one before's place");
+        settle(large);
+        QObject::disconnect(byWidth);
+        QObject::disconnect(byHeight);
+        QObject::disconnect(everyFrame);
+        check(viewer() == large && frames > 0 && empty == 0, "going to the next picture shows nothing or 正在加载图片… in between");
+        check(sizes.size() <= 2 && large->width() >= before.width() && large->height() >= before.height(),
+            "the window does not take the next picture's size in one go");
+        check(!isCloaked(reinterpret_cast<HWND>(large->winId())), "the window stays off the screen after taking its size");
+        auto* caption = viewerItem(u"clipboardPictureViewerCaption"_s);
+        check(caption && caption->property("text").toString().contains(u"700 × 1800"_s)
+                  && !caption->property("truncated").toBool(),
+            "the next picture's size is not said whole under it");
+        check(saveGrab(large, output.filePath(u"clipboard-picture-viewer-next.png"_s)), "the next picture did not render");
+        say(u"picture view: %1 frame(s) going to the next picture, sizes %2"_s.arg(frames).arg([&] {
+            QStringList shown;
+            for (const QSize& size : sizes) shown << u"%1×%2"_s.arg(size.width()).arg(size.height());
+            return shown.join(u" → "_s);
+        }()));
+    }
+    check(page->property("pictureViewOpen").toBool(), "the page does not know the picture is shown large");
+
+    // ↑ ↓ to a row without a picture: it goes.
+    entries->setProperty("currentIndex", 1);
+    settle(window);
+    check(waitFor([&] { return viewer() == nullptr && !page->property("pictureViewOpen").toBool(); }, 2000),
+        "the large picture stays over a text row");
+
+    // The preview following the pointer to a picture's row (the keyboard's
+    // stays on the text row): a click on that picture shows it large, the row
+    // becomes the current one, and the picture stays when the pointer goes on
+    // (GitHub #414: it went back to the text row, and the picture with it).
+    page->setProperty("hoverIndex", 3); // as the hover timer does beside an open preview
+    settle(window);
+    zoom = named(u"clipboardPictureZoom"_s);
+    check(waitFor([&] { return zoom && zoom->property("enabled").toBool(); }, 5000),
+        "the preview does not follow the pointer to the picture's row");
+    if (zoom) {
+        const QPointF at = zoom->mapToScene(QPointF(zoom->width() / 2, zoom->height() / 2));
+        QMouseEvent down(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent up(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &down);
+        QCoreApplication::sendEvent(window, &up);
+    }
+    check(waitFor([&] { return viewer() != nullptr; }, 3000), "a click on the pointer's picture did not show it large");
+    check(entries->property("currentIndex").toInt() == 3 && page->property("hoverIndex").toInt() == -1,
+        "the picture shown large is not the current row's");
+    QMetaObject::invokeMethod(page, "clearHover"); // the pointer leaves the row for the picture
+    settle(window);
+    pump(300);
+    check(viewer() != nullptr && page->property("pictureViewOpen").toBool(),
+        "the large picture goes when the pointer moves on to it");
+    entries->setProperty("currentIndex", 1);
+    settle(window);
+    check(waitFor([&] { return viewer() == nullptr; }, 2000), "the large picture stays over a text row the second time");
+
+    // Space with nothing typed: on a text row it is typed; on the picture's row it shows it, Esc closes it.
+    QMetaObject::invokeMethod(page, "focusSearch");
+    press(Qt::Key_Space, u" "_s);
+    check(viewer() == nullptr && clipboard.query() == u" "_s, "Space on a text row was not typed");
+    press(Qt::Key_Backspace);
+    check(clipboard.query().isEmpty(), "the space typed did not go");
+    entries->setProperty("currentIndex", 0);
+    settle(window);
+    press(Qt::Key_Space, u" "_s);
+    check(waitFor([&] { return viewer() != nullptr; }, 3000) && clipboard.query().isEmpty(),
+        "Space with nothing typed did not show the picture large");
+    press(Qt::Key_Escape);
+    check(waitFor([&] { return viewer() == nullptr; }, 2000) && window->isVisible(),
+        "Esc did not close the large picture first");
+
+    // One copied picture file: through its file preview's pixels.
+    entries->setProperty("currentIndex", 2);
+    settle(window);
+    FilePreview* preview = clipboard.filePreview();
+    check(waitFor([&] { return preview->kind() == FilePreview::Picture; }, 5000), "the copied picture file is not shown");
+    settle(window);
+    auto* badge = named(u"clipboardFilePictureZoom"_s);
+    check(badge != nullptr, "the copied picture file has no way to be shown large");
+    bool opened = false;
+    QMetaObject::invokeMethod(page, "togglePictureView", Q_RETURN_ARG(bool, opened));
+    check(opened && waitFor([&] { return viewer() != nullptr; }, 3000), "the copied picture file did not show large");
+    check(waitFor([&] {
+        image = viewerItem(u"clipboardPictureViewerImage"_s);
+        return image && image->property("status").toInt() == 1
+            && image->property("source").toString().startsWith(u"image://clippreview/"_s);
+    }, 5000), "the copied picture file's pixels did not load large");
+    if (QQuickWindow* large = viewer()) {
+        settle(large);
+        check(saveGrab(large, output.filePath(u"clipboard-picture-file-viewer.png"_s)), "the large picture file did not render");
+        // ↓ to the next row, a copied picture: the same window shows it.
+        press(Qt::Key_Down);
+        check(waitFor([&] {
+            image = viewerItem(u"clipboardPictureViewerImage"_s);
+            return viewer() == large && image && image->property("status").toInt() == 1
+                && !image->property("source").toString().startsWith(u"image://clippreview/"_s);
+        }, 5000), "↓ from the picture file does not show the next picture large");
+    }
+
+    // The poster (--gallery-image): a day's copies, the picture's row open
+    // and large beside the window, the two windows side by side as on the
+    // screen (their grabs put together: off the screen they are nowhere near
+    // each other). Its words are left folded, as they come.
+    if (!galleryImage.isEmpty() && ok) {
+        bool closed = false;
+        if (page->property("pictureViewOpen").toBool())
+            QMetaObject::invokeMethod(page, "togglePictureView", Q_RETURN_ARG(bool, closed));
+        waitFor([&] { return viewer() == nullptr; }, 2000);
+        std::vector<qint64> ids;
+        for (const auto& clip : store.clips()) ids.push_back(clip.id);
+        store.remove(ids);
+        QFile file(galleryImage);
+        const QImage chart(galleryImage);
+        check(file.open(QIODevice::ReadOnly) && !chart.isNull(), "the gallery picture could not be read");
+        const qint64 at = QDateTime::currentMSecsSinceEpoch();
+        store.add(ClipCapture {.kind = ClipKind::Text,
+            .text = u"会议纪要：周五前确认年度报告，补齐销售图表和项目验收记录。"_s, .source = u"记事本"_s}, at - 240000);
+        store.add(ClipCapture {.kind = ClipKind::Link, .text = u"https://github.com/LingCore/WinShun"_s, .source = u"浏览器"_s},
+            at - 180000);
+        store.add(ClipCapture {.kind = ClipKind::Text, // the chart's own figures
+            .text = u"第三季度销售额：华东 402 万，华南 371 万，华北 279 万，西南 208 万。"_s, .source = u"Excel"_s}, at - 60000);
+        ClipCapture copied;
+        copied.kind = ClipKind::Image;
+        copied.imageData = file.readAll();
+        copied.hash = "picture-view-gallery";
+        copied.width = chart.width();
+        copied.height = chart.height();
+        copied.source = u"PixPin"_s;
+        store.setPictureText(store.add(copied, at), u"区域销售额\n华东 华南 西南 华北"_s);
+        clipboard.handleShown();
+        settle(window);
+        entries->setProperty("currentIndex", 0);
+        if (!page->property("previewOpen").toBool())
+            QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+        settle(window);
+        zoom = named(u"clipboardPictureZoom"_s);
+        check(waitFor([&] { return zoom && zoom->property("enabled").toBool(); }, 5000), "the gallery picture is not in the preview");
+        bool large = false;
+        QMetaObject::invokeMethod(page, "togglePictureView", Q_RETURN_ARG(bool, large));
+        check(large && waitFor([&] {
+            image = viewerItem(u"clipboardPictureViewerImage"_s);
+            return image && image->property("status").toInt() == 1;
+        }, 5000), "the gallery picture did not show large");
+        if (QQuickWindow* beside = viewer()) {
+            settle(beside);
+            settle(window);
+            QImage host = window->grabWindow(), shown = beside->grabWindow();
+            const qreal dpr = window->devicePixelRatio();
+            host.setDevicePixelRatio(1);
+            shown.setDevicePixelRatio(1);
+            const int gap = qRound(beside->property("gap").toReal() * dpr);
+            const bool leftOfIt = beside->x() < window->x();
+            const int hostY = std::max(0, (shown.height() - host.height()) / 2);
+            const int shownY = std::max(0, (host.height() - shown.height()) / 2); // centred on the window, as with room
+            QImage both(host.width() + gap + shown.width(), std::max(host.height(), shown.height()),
+                QImage::Format_ARGB32_Premultiplied);
+            both.fill(Qt::transparent);
+            QPainter painter(&both);
+            painter.drawImage(leftOfIt ? shown.width() + gap : 0, hostY, host);
+            painter.drawImage(leftOfIt ? 0 : host.width() + gap, shownY, shown);
+            painter.end();
+            const bool saved = !host.isNull() && !shown.isNull() && both.save(output.filePath(u"clipboard-picture.png"_s), "PNG");
+            say(u"%1 clipboard-picture.png %2x%3 (window %4x%5, picture %6x%7)"_s.arg(saved ? u"saved"_s : u"NOT saved"_s)
+                    .arg(both.width()).arg(both.height()).arg(host.width()).arg(host.height())
+                    .arg(shown.width()).arg(shown.height()));
+            check(saved, "the poster of the large picture did not render");
+        }
+    }
+
+    // The window put away: the large picture with it.
+    clipboard.setSeen(false);
+    window->hide();
+    QMetaObject::invokeMethod(page, "windowHidden");
+    check(waitFor([&] { return viewer() == nullptr; }, 2000), "the large picture stays with the window away");
+    check(!watcher.running(), "fixture must never start the native clipboard writer");
+    say(u"clipboard picture view: words folded and remembered, large on a click or Space, zoomed, closed by rows, Esc, the window: %1"_s
+            .arg(ok ? u"checked"_s : u"FAILED"_s));
+    return ok;
+}
+
+// --clipboard-select (GitHub #375): part of a text entry, selected with the
+// mouse in the preview beside the list, without taking the keys from the
+// search field: the hint says Ctrl+C copies it and Enter pastes it, the lines
+// keep the 1.15 spacing they had as a Text, another entry drops the
+// selection. Nothing is copied or pasted here (that writes the real
+// clipboard): those keys are tried live. A temporary history.
+bool checkClipboardTextSelection(QQmlEngine* engine, const QDir& output)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard text selection regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const QString text = u"账号：lingcore\n密码：在密码管理器里\n备注：周五前把年度报告发给财务，顺便确认销售图表的口径"_s;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"另一段文字"_s, .source = u"记事本"_s}, now - 1000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = text, .source = u"记事本"_s}, now);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard text selection regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    auto* body = visualNamed(window->contentItem(), u"clipboardPreviewText"_s);
+    auto* hint = visualNamed(window->contentItem(), u"clipboardPreviewHint"_s);
+    if (!body || !hint || !body->isVisible()) { check(false, "the entry's text is not in the preview"); return false; }
+    check(body->property("text").toString() == text, "the preview does not show the whole entry");
+    const auto selected = [&] { return body->property("selectedText").toString(); };
+    // The lines as far apart as the Text's lineHeight 1.15 put them.
+    const int lines = body->property("lineCount").toInt();
+    const QFontMetricsF metrics(body->property("font").value<QFont>());
+    const double perLine = lines > 0 ? body->property("contentHeight").toDouble() / lines : 0;
+    check(lines >= 3 && perLine >= metrics.height() * 1.1 && perLine <= metrics.height() * 1.25,
+        "the selectable text lost its line spacing");
+    // Dragged across the second line: that part selected, the field keeping the keys.
+    const auto mouse = [&](QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, window->mapToGlobal(at), button, buttons, {});
+        QCoreApplication::sendEvent(window, &event);
+        settle(window);
+    };
+    QQuickItem* field = visualNamed(window->contentItem(), u"clipboardSearchField"_s);
+    const double lineY = perLine * 1.5;
+    const QPointF from = body->mapToScene({1, lineY});
+    const QPointF to = body->mapToScene({metrics.horizontalAdvance(u"密码：在密码"_s), lineY});
+    mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, (from + to) / 2, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+    const QString part = selected();
+    check(part.startsWith(u"密码"_s) && part.size() >= 4 && part.size() < 12 && !part.contains(u'\n'),
+        "a drag across a line did not select that part of it");
+    check(!body->hasFocus() && (!field || field->hasFocus()), "selecting took the keys from the search field");
+    const QString told = hint->property("text").toString();
+    check(hint->isVisible() && told.contains(u"Ctrl+C"_s) && told.contains(u"Enter"_s)
+            && told.contains(QString::number(part.size())),
+        "the hint does not say how to copy or paste the selected part");
+    check(saveGrab(window, output.filePath(u"clipboard-text-selected.png"_s)), "the selection did not render");
+    // Another entry: the selection gone, the hint back to the entry's own.
+    entries->setProperty("currentIndex", 1);
+    settle(window);
+    check(selected().isEmpty() && !hint->property("text").toString().contains(u"Ctrl+C"_s),
+        "another entry kept the selection");
+    // GitHub #379: the menu's keys, shown beside its entries, do them with
+    // the menu closed. Ctrl+E changes the words where the preview is;
+    // Ctrl+T pins the window as its button does.
+    const auto shortcutOf = [&](int row, int action) {
+        for (const QVariant& item : clipboard.menuItems(row))
+            if (item.toMap().value(u"action"_s).toInt() == action)
+                return item.toMap().value(u"shortcut"_s).toString();
+        return QString();
+    };
+    check(shortcutOf(1, Clipboard::EditText) == u"Ctrl+E"_s && shortcutOf(1, Clipboard::SaveFiles) == u"Ctrl+S"_s,
+        "the menu does not show Ctrl+E and Ctrl+S beside their entries");
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers) {
+        QKeyEvent press(QEvent::KeyPress, code, modifiers), release(QEvent::KeyRelease, code, modifiers);
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        settle(window);
+    };
+    if (field)
+        field->forceActiveFocus(Qt::OtherFocusReason);
+    key(Qt::Key_E, Qt::ControlModifier);
+    check(page->property("editingId").toLongLong() > 0, "Ctrl+E did not open the entry's words to change");
+    key(Qt::Key_Escape, Qt::NoModifier);
+    check(page->property("editingId").toLongLong() == 0, "Esc did not close the words being changed");
+    if (field)
+        field->forceActiveFocus(Qt::OtherFocusReason);
+    const bool pinned = clipboard.pinned();
+    key(Qt::Key_T, Qt::ControlModifier);
+    check(clipboard.pinned() != pinned, "Ctrl+T did not pin the window");
+    key(Qt::Key_T, Qt::ControlModifier);
+    check(clipboard.pinned() == pinned, "Ctrl+T again did not unpin it");
+    window->hide();
+    say(u"clipboard text selection and menu keys: real QML, temporary history; native clipboard untouched"_s);
+    return ok;
+}
+
+// --clipboard-hover-copy (GitHub #439): text selected with the mouse in the
+// preview that resting on a row brings up (a window that never takes the
+// keys) is what the page's Ctrl+C copies and Enter pastes, not the row the
+// keyboard is on, as in the preview beside the list (#375). Real QML and a
+// temporary history. Ctrl+C is the last step: its copy is read back from
+// the history, which it goes into at once, and the check returns before the
+// clipboard would be written (the copies marked as a test's meanwhile, so
+// that no history would record them even so).
+bool checkClipboardHoverCopy(QQmlEngine* engine, const QDir& output)
+{
+    qputenv("WINSHUN_TEST_NO_CLIP_HISTORY", "1");
+    QTemporaryDir temporary;
+    ClipStore store(temporary.filePath(u"history"_s));
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard hover copy regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const QString text = u"账号：lingcore\n密码：在密码管理器里\n备注：周五前把年度报告发给财务"_s;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = text, .source = u"记事本"_s}, now - 1000);
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"另一段文字"_s, .source = u"记事本"_s}, now);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setPreviewOpen(false);
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard hover copy regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    auto* field = visualNamed(window->contentItem(), u"clipboardSearchField"_s);
+    auto* row = visualNamed(window->contentItem(), u"clipboardRow-1"_s);
+    if (!page || !entries || !field || !row) { check(false, "production clipboard page missing"); return false; }
+    check(entries->property("currentIndex").toInt() == 0, "the newest entry is not the keyboard's row");
+    // The pointer rests on the second row: its preview comes up beside the
+    // list, as page.hoverTimer brings it.
+    const QPointF corner = row->mapToGlobal(QPointF(0, 0));
+    page->setProperty("hoverIndex", 1);
+    page->setProperty("hoverRect", QRectF(corner.x(), corner.y(), row->width(), row->height()));
+    page->setProperty("hoverShown", true);
+    QQuickWindow* hover = nullptr;
+    for (QWindow* w : QGuiApplication::topLevelWindows()) {
+        if (w->objectName() == u"clipboardHoverPreview" && w->isVisible())
+            hover = qobject_cast<QQuickWindow*>(w);
+    }
+    if (!hover) { check(false, "resting on a row brought up no preview"); return false; }
+    // It keeps to the screen; moved off it at once (before any event), its
+    // place no longer bound, beside its host.
+    QQmlProperty::write(hover, u"x"_s, window->x() + window->width() + 8);
+    QQmlProperty::write(hover, u"y"_s, window->y());
+    settle(hover);
+    check(hover->x() > window->x(), "the preview could not be kept off the screen");
+    auto* body = visualNamed(hover->contentItem(), u"clipboardPreviewText"_s);
+    auto* hint = visualNamed(hover->contentItem(), u"clipboardPreviewHint"_s);
+    if (!body || !hint) { check(false, "the preview's text missing"); return false; }
+    check(body->property("text").toString() == text, "the preview does not show the row under the pointer");
+    // Dragged across its second line: that part selected, the page's field keeping the keys.
+    const int lines = body->property("lineCount").toInt();
+    const double perLine = lines > 0 ? body->property("contentHeight").toDouble() / lines : 0;
+    const QFontMetricsF metrics(body->property("font").value<QFont>());
+    const auto mouse = [&](QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, at, hover->mapToGlobal(at), button, buttons, {});
+        QCoreApplication::sendEvent(hover, &event);
+        settle(hover);
+    };
+    const QPointF from = body->mapToScene({1, perLine * 1.5});
+    const QPointF to = body->mapToScene({metrics.horizontalAdvance(u"密码：在密码"_s), perLine * 1.5});
+    mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, (from + to) / 2, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+    const QString part = body->property("selectedText").toString();
+    check(part.startsWith(u"密码"_s) && part.size() >= 4 && part.size() < 12 && !part.contains(u'\n'),
+        "a drag in the preview did not select part of a line");
+    check(hover->isVisible(), "selecting closed the preview");
+    check(page->property("previewSelection").toString() == part, "Enter would not paste the part selected in the preview");
+    check(hint->property("text").toString().contains(u"Ctrl+C"_s), "the preview does not say that Ctrl+C copies the part");
+    check(saveGrab(hover, output.filePath(u"clipboard-hover-selected.png"_s)), "the preview did not render");
+    // Ctrl+C in the page, whose field has the keys: the part, on top of the
+    // history as a new entry; not the row the keyboard is on.
+    field->forceActiveFocus(Qt::OtherFocusReason);
+    const std::size_t before = store.clips().size();
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+    QCoreApplication::sendEvent(window, &press);
+    check(store.clips().size() == before + 1 && store.clips().front().text == part,
+        "Ctrl+C did not copy the part selected in the preview the pointer brought up");
+    // The new entry moved the rows: that preview closed, nothing left selected.
+    check(!page->property("hoverShown").toBool() && page->property("previewSelection").toString().isEmpty(),
+        "the preview stayed over rows that moved once the part was copied");
+    say(u"clipboard hover preview: a part selected there is what Ctrl+C copies and Enter pastes (real QML, temporary history)"_s);
+    return ok; // no event loop from here on: the clipboard is never written
+}
+
+// --content-kinds (GitHub #447): 内容 narrowed to kinds of file with 文件's
+// chips (the panel's 筛选): it stays 内容 and reads only those kinds, nor
+// counts other kinds of text as passed over; the placeholder and its strip
+// name them, the strip's chip takes one off, 文件's own kind is untouched,
+// and the choice outlives a trip to 文件. Real files read by the production
+// launcher and search workers, Main.qml shown.
+bool checkContentKinds(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(true, {u"txt"_s, u"md"_s}, ContentSizeLimits{}, false, false);
+    launcher.setFileTypes({FileType {u"文本"_s, {u"txt"_s}, u"text"_s}, FileType {u"笔记"_s, {u"md"_s}, u"notes"_s},
+        FileType {u"图片"_s, {u"jpg"_s, u"png"_s}, u"pictures"_s}});
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("content kinds regression: %s", reason);
+    };
+    const auto files = index.index();
+    // Indexed as a drive is, from "C:" down, so that the folder is one a chip can choose.
+    EntryId root = kNoEntry;
+    {
+        const auto lock = files->writeLock();
+        const QStringList parts = QDir::toNativeSeparators(temporary.path()).split(u'\\', Qt::SkipEmptyParts);
+        for (const QString& part : parts) {
+            const std::string name = part.toUtf8().toStdString();
+            root = root == kNoEntry ? files->addRoot(name) : files->add(root, name, EntryFlag::Directory);
+        }
+    }
+    const auto write = [&](const QString& name, const QByteArray& bytes) {
+        {
+            QFile file(temporary.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) return false;
+        }
+        // Read back once: the antivirus's first look at a new file (up to
+        // a second) taken here, not in the first search's time.
+        QFile back(temporary.filePath(name));
+        if (!back.open(QIODevice::ReadOnly) || back.readAll() != bytes) return false;
+        const auto lock = files->writeLock();
+        const EntryId id = files->add(root, name.toUtf8().toStdString(), 0);
+        if (id != kNoEntry) // when it was written, for the rows' date
+            files->setModified(id, static_cast<FileTime>(QDateTime::currentSecsSinceEpoch() - 3600));
+        return id != kNoEntry;
+    };
+    check(write(u"牛蛙.txt"_s, "关于牛蛙的笔记\n") && write(u"牛蛙.md"_s, "# 牛蛙\n") && write(u"牛蛙.py"_s, "# 牛蛙\n"),
+        "the files could not be written");
+    int finishes = 0;
+    QObject::connect(&search, &SearchEngine::contentProgress, &launcher,
+        [&](quint64, int, int, bool finished) { if (finished) ++finishes; });
+    // A change, then the content search it starts until it is over.
+    const auto run = [&](const auto& change) {
+        const int before = finishes;
+        change();
+        QElapsedTimer timer;
+        timer.start();
+        while (!(finishes > before && !launcher.searching()) && timer.elapsed() < 20000)
+            pump(10);
+        settle(window);
+        return finishes > before;
+    };
+    const auto names = [&] {
+        QStringList listed;
+        for (int i = 0; i < launcher.results()->count(); ++i)
+            listed.append(launcher.results()->at(i)->name);
+        listed.sort();
+        return listed;
+    };
+    const auto otherTypesOffered = [&] {
+        return std::ranges::any_of(launcher.leftOutHints(), [](const QVariant& h) { return h.toMap().value(u"kind"_s) == u"types"_s; });
+    };
+    const auto firstChip = [&] { return launcher.folderChips().value(0).toMap(); };
+
+    launcher.setScope(Launcher::Content);
+    check(run([&] { launcher.setQuery(u"牛蛙"_s); }), "the content search did not run");
+    check(names() == (QStringList {u"牛蛙.md"_s, u"牛蛙.txt"_s}), "内容 did not find the words in both kinds");
+    check(otherTypesOffered(), "the .py file passed over was not offered");
+
+    // Where the match is (第 1 行) on the current row too, whose buttons take
+    // the right end (QQ group 2026-11-28: they hid it): left of the buttons,
+    // the date left of it, the text short of both; on another row at the end.
+    for (int i = 0; i < 2; ++i) {
+        auto* row = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(i));
+        auto* where = row ? visualNamed(row, u"resultTrailing"_s) : nullptr;
+        auto* date = row ? visualNamed(row, u"modifiedLabel"_s) : nullptr;
+        auto* text = row ? visualNamed(row, u"resultText"_s) : nullptr;
+        check(row && where && date && text, "a content row's parts were not found");
+        if (!row || !where || !date || !text)
+            break;
+        const bool current = row->property("current").toBool();
+        check(current == (i == 0), "the first row is not the current one");
+        const QRectF at = where->mapRectToItem(row, QRectF(0, 0, where->width(), where->height()));
+        check(where->isVisible() && where->property("text").toString() == u"第 1 行" && at.width() > 0,
+            "a content row does not say where the match is");
+        auto* actions = row->property("actions").value<QQuickItem*>();
+        const qreal end = current && actions
+            ? row->width() - actions->property("actionsWidth").toReal() - row->property("actionsRightMargin").toReal()
+            : row->width();
+        check(!current || actions, "the current row shows no buttons");
+        check(at.right() <= end - 4, "the place of the match runs into the buttons");
+        const QRectF dateAt = date->mapRectToItem(row, QRectF(0, 0, date->width(), date->height()));
+        check(date->isVisible() && dateAt.width() > 0, "a content row shows no date");
+        check(dateAt.right() <= at.left() - 4, "the date runs into the place of the match");
+        const qreal textEnd = text->mapToItem(row, QPointF(text->width(), 0)).x();
+        check(textEnd <= dateAt.left(), "the text runs into the date");
+        say(u"content row %1 (%2): text to %3, date %4-%5, place %6-%7, buttons from %8"_s.arg(i)
+                .arg(current ? u"current"_s : u"other"_s).arg(textEnd).arg(dateAt.left()).arg(dateAt.right())
+                .arg(at.left()).arg(at.right()).arg(end));
+    }
+    check(saveGrab(window, output.filePath(u"content-row-place.png"_s)), "the window did not render");
+
+    // 文本 from the panel's 筛选 (as Panel.chooseType): still 内容, the .txt alone.
+    check(run([&] { launcher.toggleFileType(0); }), "choosing a kind did not search again");
+    check(launcher.scope() == Launcher::Content && launcher.contentFileTypes() == QList<int> {0},
+        "choosing a kind in 内容 left 内容 (GitHub #447)");
+    check(names() == QStringList {u"牛蛙.txt"_s}, "内容 was not narrowed to 文本");
+    check(launcher.placeholder() == u"搜索文本中的文字", "the placeholder does not name the kind");
+    check(firstChip().value(u"kind"_s).toInt() == 0 && firstChip().value(u"type"_s).toString().startsWith(u"type:"),
+        "the strip does not show the kind first");
+    check(launcher.selectedFileTypes().isEmpty() && launcher.fileType() == -1, "文件's own kind was changed");
+
+    // 图片: no file of it has the words, and the .py is not of it either.
+    check(run([&] { launcher.chooseFileType(2); }), "another kind did not search again");
+    check(launcher.contentFileTypes() == QList<int> {2} && names().isEmpty(), "图片 did not narrow 内容 to pictures");
+    check(!otherTypesOffered(), "text of another kind was offered while narrowed to pictures");
+
+    // Two kinds; then the strip's chip of one takes it off.
+    check(run([&] { launcher.toggleFileType(1); }), "a second kind did not search again");
+    check(launcher.contentFileTypes() == (QList<int> {2, 1}) && names() == QStringList {u"牛蛙.md"_s},
+        "two kinds were not both looked in");
+    auto* strip = visualNamed(window->contentItem(), u"searchTypeStrip"_s);
+    auto* chip = visualNamed(window->contentItem(), u"searchTypeChiptype:pictures"_s);
+    check(strip && strip->property("shown").toBool() && chip && chip->property("active").toBool()
+            && chip->property("glyph").toString().size() > 0,
+        "the strip does not show 图片 on, with its icon");
+    check(saveGrab(window, output.filePath(u"content-kinds.png"_s)), "the window did not render");
+    check(run([&] { launcher.chooseFolderChip(firstChip().value(u"type"_s).toString()); }), "the chip did not search again");
+    check(launcher.contentFileTypes() == QList<int> {1} && names() == QStringList {u"牛蛙.md"_s}, "the chip did not take 图片 off");
+    check(launcher.placeholder() == u"搜索笔记中的文字", "the placeholder does not name what is left");
+
+    // Kept through 文件 and back; 不限 clears it; 文件夹 is 文件夹's scope.
+    launcher.setScope(Launcher::Files);
+    check(launcher.selectedFileTypes().isEmpty(), "文件 took 内容's kind");
+    check(run([&] { launcher.setScope(Launcher::Content); }) && launcher.contentFileTypes() == QList<int> {1}
+            && names() == QStringList {u"牛蛙.md"_s},
+        "内容's kind was lost on the way through 文件");
+    // The strip's 不限 (在所有文件里搜) is off while kinds are on; a click takes them off.
+    const auto anyChip = [&] { return visualNamed(window->contentItem(), u"searchTypeChip"_s); }; // its key ""
+    check(anyChip() && !anyChip()->property("active").toBool(), "the strip's 不限 shows on while 内容 is narrowed");
+    check(run([&] { launcher.chooseFolderChip(QString()); }) && launcher.contentFileTypes().isEmpty()
+            && names() == (QStringList {u"牛蛙.md"_s, u"牛蛙.txt"_s}) && anyChip() && anyChip()->property("active").toBool(),
+        "the strip's 不限 did not give every kind back");
+    // Ctrl+Tab goes round the folders only: the kinds stay.
+    check(run([&] { launcher.toggleFileType(0); }) && launcher.contentFileTypes() == QList<int> {0}, "文本 again did not narrow");
+    const QString folder = QDir::toNativeSeparators(temporary.path());
+    const bool searchedThere = run([&] { launcher.chooseFolderChip(u"pin:"_s + folder); });
+    check(searchedThere && launcher.folderChip() == u"pin:"_s + folder
+            && launcher.contentFileTypes() == QList<int> {0} && names() == QStringList {u"牛蛙.txt"_s},
+        "a folder with a kind did not search the kind there");
+    check(launcher.placeholder().contains(u"文本中的文字"_s), "the placeholder does not name the kind in a folder");
+    check(run([&] { launcher.cycleFolderChip(1); }) && launcher.folderChip().isEmpty(), "Ctrl+Tab did not go to 不限");
+    check(launcher.contentFileTypes() == QList<int> {0} && names() == QStringList {u"牛蛙.txt"_s},
+        "Ctrl+Tab over the folders took the kind off");
+    // And the panel's 不限.
+    check(run([&] { launcher.chooseFileType(-1); }), "不限 did not search again");
+    check(launcher.contentFileTypes().isEmpty() && names() == (QStringList {u"牛蛙.md"_s, u"牛蛙.txt"_s}),
+        "不限 did not give every kind back");
+
+    // The files typed among the words ("牛蛙 *.md", "ext:txt;py 牛蛙"): only
+    // those are read, nor others counted as passed over; the strip shows
+    // what was understood first, on, and a click on it takes the words out
+    // of the box. In quotes it is text to find.
+    check(run([&] { launcher.setQuery(u"牛蛙 *.md"_s); }) && names() == QStringList {u"牛蛙.md"_s}, "\"*.md\" typed did not narrow 内容");
+    check(firstChip().value(u"type"_s).toString() == u"files" && firstChip().value(u"name"_s).toString() == u"*.md",
+        "the strip does not show the files typed first");
+    check(!otherTypesOffered(), "the .py file was offered while narrowed to *.md");
+    auto* typedChip = visualNamed(window->contentItem(), u"searchTypeChipfiles"_s);
+    check(typedChip && typedChip->property("active").toBool() && typedChip->property("glyph").toString().size() > 0,
+        "the strip's chip of the files typed is not on, with its icon");
+    check(launcher.folderHint() == u"或在词后加“文件夹名/”", "the hint still offers what was typed");
+    check(anyChip() && !anyChip()->property("active").toBool(), "the strip's 不限 shows on while files are typed");
+    check(saveGrab(window, output.filePath(u"content-files.png"_s)), "the window did not render");
+    check(run([&] { launcher.setQuery(u"ext:txt;py 牛蛙"_s); }) && names() == QStringList {u"牛蛙.txt"_s} && otherTypesOffered(),
+        "\"ext:txt;py\" typed did not narrow 内容 to those types");
+    check(run([&] { launcher.setQuery(u"牛蛙 !*.txt"_s); }) && names() == QStringList {u"牛蛙.md"_s}, "\"!*.txt\" typed did not leave the .txt out");
+    check(run([&] { launcher.chooseFolderChip(QString()); }) && launcher.query() == u"牛蛙" && anyChip() && anyChip()->property("active").toBool(),
+        "the strip's 不限 did not take the files typed out of the box");
+    check(run([&] { launcher.setQuery(u"牛蛙 !*.txt"_s); }), "the files typed again did not search");
+    check(run([&] { launcher.chooseFolderChip(u"files"_s); }) && launcher.query() == u"牛蛙"
+            && names() == (QStringList {u"牛蛙.md"_s, u"牛蛙.txt"_s}) && firstChip().value(u"type"_s).toString().isEmpty(),
+        "the chip of the files typed did not take them out of the box");
+    check(launcher.folderHint().contains(u"*.docx"_s), "the hint does not say a type can be typed");
+    check(run([&] { launcher.setQuery(u"牛蛙 \"*.md\""_s); }) && names().isEmpty() && firstChip().value(u"type"_s).toString().isEmpty(),
+        "a quoted \"*.md\" was taken for files, not text");
+    check(run([&] { launcher.setQuery(u"牛蛙"_s); }), "the words alone did not search again");
+
+    launcher.chooseFileType(Launcher::kFoldersChip);
+    check(launcher.scope() == Launcher::Folders, "文件夹 in 内容 is not 文件夹's scope");
+    window->hide();
+    say(u"content kinds: 内容 narrowed by 文件's chips, real files and search workers"_s);
+    return ok;
+}
+
+// --type-strip-scroll: more kinds than the strip has room for, all chosen,
+// in the 界面风格 --style names. A chip cut off at either end is hidden and
+// takes no clicks through its MouseArea alone: the chip itself stays enabled,
+// since a style's key may change with that (tactile's chosen key turns bold,
+// wider), and `whole` reads the chip's width (a binding loop, 2026-11-24).
+// --preview-results <dir> --type-strip-counts: 文件's chips with how many of
+// what is typed each lists (Launcher.fileTypeCounts): a tag after each name,
+// the chip as much wider; none for no numbers, and the chips as before.
+bool checkTypeStripCounts(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    FileTypes types;
+    for (const auto& [name, extension] : {std::pair {u"文档"_s, u"docx"_s}, {u"图片"_s, u"jpg"_s}, {u"视频"_s, u"mp4"_s},
+             {u"音频"_s, u"mp3"_s}, {u"压缩包"_s, u"zip"_s}})
+        types.append(FileType {name, {extension}});
+    launcher.setFileTypes(types);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("type strip counts regression: %s", reason);
+    };
+    launcher.setScope(Launcher::Files);
+    launcher.toggleFileType(0); // 文档 chosen: the others' numbers stay
+    settle(window);
+    const auto chipOf = [&](int type) { return visualNamed(window->contentItem(), u"searchTypeChip%1"_s.arg(type)); };
+    const auto tagOf = [&](int type) { QQuickItem* chip = chipOf(type); return chip ? visualNamed(chip, u"searchTypeChipCount"_s) : nullptr; };
+    const QList<int> shown {-1, -2, 0, 1, 2, 3, 4};
+    QList<qreal> plain;
+    for (const int type : shown) {
+        QQuickItem* chip = chipOf(type);
+        QQuickItem* tag = tagOf(type);
+        if (!chip || !tag) { check(false, "a chip or its tag is missing"); return false; }
+        check(!tag->isVisible(), "a tag shows with no numbers");
+        plain.append(chip->width());
+        // Laid out by the icon's container: an even square, as far from the chip's left edge as from
+        // its top and bottom, the name a fixed gap after it.
+        QQuickItem* icon = visualNamed(chip, u"searchTypeChipIcon"_s);
+        QQuickItem* name = visualNamed(chip, u"searchTypeChipName"_s);
+        if (!icon || !name) { check(false, "a chip's icon or name is missing"); return false; }
+        if (icon->isVisible()) {
+            const qreal left = icon->x();
+            const qreal top = icon->y();
+            const qreal bottom = chip->height() - top - icon->height();
+            const qreal gap = name->x() - (left + icon->width());
+            if (icon->width() != icon->height() || std::fmod(icon->width(), 2) != 0 || std::abs(left - top) > 0.01 || std::abs(top - bottom) > 0.7
+                || std::abs(gap - 4) > 0.01) {
+                qWarning("type strip counts regression: chip %d: icon box %.1fx%.1f, %.2f from the left, %.2f from the top, "
+                         "%.2f from the bottom, %.2f before the name", type, icon->width(), icon->height(), left, top, bottom, gap);
+                ok = false;
+            }
+        }
+    }
+    check(saveGrab(window, output.filePath(u"type-strip-counts-none.png"_s)), "the window did not render");
+    // all, folders, then the kinds: small, none, and too long to write out.
+    launcher.setFileTypeCounts({QVariant(1'254'380), QVariant(3), QVariant(128), QVariant(0), QVariant(9'999), QVariant(10'000), QVariant(356'000)});
+    settle(window);
+    const qreal dpr = window->effectiveDevicePixelRatio();
+    for (int i = 0; i < shown.size(); ++i) {
+        QQuickItem* chip = chipOf(shown.at(i));
+        QQuickItem* tag = tagOf(shown.at(i));
+        check(tag->isVisible(), "a tag does not show with numbers");
+        check(chip->width() > plain.at(i) + tag->width(), "a chip is not wider by its tag");
+        // Inside its chip, clear of the edge, on whole device pixels.
+        const QPointF at = tag->mapToItem(chip, QPointF(0, 0));
+        check(at.x() + tag->width() <= chip->width() - 4 && at.x() > 0, "a tag is not inside its chip");
+        const qreal left = tag->mapToScene(QPointF(0, 0)).x() * dpr;
+        check(std::abs(left - std::round(left)) < 0.01, "a tag is not on a whole device pixel");
+    }
+    check(launcher.countLabel(128) == u"128" && launcher.countLabel(0) == u"0" && launcher.countLabel(9'999) == u"9999",
+        "a small count is not written out");
+    check(launcher.countLabel(10'000) == u"1万" && launcher.countLabel(356'000) == u"35万"
+            && launcher.countLabel(1'254'380) == u"125万" && launcher.countLabel(19'999) == u"1.9万"
+            && launcher.countLabel(230'000'000) == u"2.3亿",
+        "a large count is not shortened");
+    check(saveGrab(window, output.filePath(u"type-strip-counts.png"_s)), "the window did not render");
+    // Switched off: the numbers go, the chips as wide as before.
+    launcher.setTypeCounts(false);
+    settle(window);
+    for (int i = 0; i < shown.size(); ++i)
+        check(!tagOf(shown.at(i))->isVisible() && chipOf(shown.at(i))->width() == plain.at(i), "switched off, a tag or its room stays");
+    return ok;
+}
+
+// --preview-results <dir> --type-strip-every-file: 文件 split as some users
+// want it, 文件夹 and a kind 文件 of every file ("*", kEveryFileExtension),
+// through the production Main.qml, Launcher and a real search. Chosen, the
+// rows are the files 不限 lists, with or without an extension, and no folder;
+// ext: typed still narrows them; chosen with another kind too, it is still
+// every file. Its chip counts the files, shows the files icon and says in its
+// tip what it lists.
+bool checkTypeStripEveryFile(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options{});
+    const QString base = QDir::toNativeSeparators(temporary.filePath(u"资料"_s));
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(base.toStdString());
+        for (const char* name : {"报告.docx", "报告.pdf", "报告"})
+            files->add(root, name, 0);
+        files->add(files->add(root, "报告 2026", EntryFlag::Directory), "附件.zip", 0);
+        files->add(root, "报告.旧", EntryFlag::Directory);
+    }
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFileTypes({FileType {u"文件"_s, {QString::fromLatin1(kEveryFileExtension)}},
+        FileType {u"文档"_s, {u"docx"_s, u"pdf"_s}}});
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("every file kind regression: %s", qUtf8Printable(reason));
+    };
+    // The rows of `text` (those of the index: the files and folders made above), once searched.
+    const auto rows = [&](const QString& text) {
+        launcher.setQuery(text);
+        QElapsedTimer timeout;
+        timeout.start();
+        do
+            pump(10);
+        while (launcher.searching() && timeout.elapsed() < 5000);
+        settle(window);
+        QStringList names;
+        for (int i = 0; i < launcher.results()->count(); ++i) {
+            const QString path = launcher.results()->pathAt(i);
+            if (path.startsWith(base + u'\\'))
+                names.append(path.mid(base.size() + 1) + (launcher.results()->at(i)->isDir ? u"\\"_s : QString()));
+        }
+        names.sort();
+        return names;
+    };
+    const QStringList files {u"报告"_s, u"报告.docx"_s, u"报告.pdf"_s};
+    launcher.setScope(Launcher::Files);
+    launcher.chooseFileType(-1);
+    QStringList found = rows(u"报告"_s);
+    check(found == QStringList({u"报告"_s, u"报告 2026\\"_s, u"报告.docx"_s, u"报告.pdf"_s, u"报告.旧\\"_s}), u"不限: "_s + found.join(u", "));
+    launcher.toggleFileType(0); // 文件
+    found = rows(u"报告"_s);
+    check(found == files, u"文件: "_s + found.join(u", "));
+    QElapsedTimer counted;
+    counted.start();
+    while (launcher.fileTypeCounts().size() < 4 && counted.elapsed() < 5000)
+        pump(10);
+    settle(window);
+    QList<qint64> counts;
+    for (const QVariant& count : launcher.fileTypeCounts())
+        counts.append(count.toLongLong());
+    check(counts == QList<qint64>({5, 2, 3, 2}), u"the chips' numbers (all, folders, 文件, 文档): "_s
+        + QString::fromUtf8(QJsonDocument(QJsonArray::fromVariantList(launcher.fileTypeCounts())).toJson(QJsonDocument::Compact)));
+    QQuickItem* chip = visualNamed(window->contentItem(), u"searchTypeChip0"_s);
+    QQuickItem* icon = chip ? visualNamed(chip, u"searchTypeChipIcon"_s) : nullptr;
+    check(icon && icon->isVisible() && icon->property("glyph").toString() == u"ph:files", u"文件's chip has no files icon"_s);
+    const QString tip = chip ? chip->property("modelData").toMap().value(u"tip"_s).toString() : QString();
+    check(tip == QCoreApplication::translate("TypeStrip", "所有文件，不含文件夹"), u"文件's tip does not say what it lists: "_s + tip);
+    check(saveGrab(window, output.filePath(u"type-strip-every-file.png"_s)), u"the window did not render"_s);
+    found = rows(u"报告 ext:pdf"_s);
+    check(found == QStringList {u"报告.pdf"_s}, u"文件 with ext:pdf: "_s + found.join(u", "));
+    launcher.toggleFileType(1); // 文档 too
+    found = rows(u"报告"_s);
+    check(launcher.selectedFileTypes() == QList<int>({0, 1}) && found == files, u"文件 and 文档: "_s + found.join(u", "));
+    return ok;
+}
+
+// --preview-results <dir> --type-strip-drag: 文件's chips held and dragged with
+// the mouse, as the user does it. 文件夹 and the kinds go anywhere after 不限
+// (Launcher.moveFileChip, applied as the app applies it: Settings::moveStripChip,
+// then setFileTypes); the others make way while one is dragged; the kind chosen
+// and the numbers stay with their kinds; Ctrl+Tab goes in the new order; a press
+// without a drag is still a click; 不限 stays first; with more kinds than room,
+// one held at the end scrolls the strip on.
+bool checkTypeStripDrag(QQmlEngine* qml, const QDir& output)
+{
+    static QtMessageHandler counted = nullptr;
+    static int loops = 0;
+    loops = 0;
+    counted = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& message) {
+        if (message.contains(u"Binding loop detected"_s))
+            ++loops;
+        counted(type, context, message);
+    });
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(counted); });
+    QTemporaryDir temporary;
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    Settings settings;
+    for (const auto& [name, extension] : {std::pair {u"文档"_s, u"docx"_s}, {u"图片"_s, u"jpg"_s}, {u"视频"_s, u"mp4"_s},
+             {u"音频"_s, u"mp3"_s}, {u"压缩包"_s, u"zip"_s}})
+        settings.fileTypes.append(FileType {name, {extension}});
+    int moves = 0;
+    QObject::connect(&launcher, &Launcher::fileChipMoveRequested, &launcher, [&](int from, int to) {
+        ++moves;
+        if (settings.moveStripChip(from, to))
+            launcher.setFileTypes(settings.fileTypes, settings.folderChipAt);
+    });
+    launcher.setFileTypes(settings.fileTypes, settings.folderChipAt);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("type strip drag regression: %s", reason);
+    };
+    auto* strip = visualNamed(window->contentItem(), u"searchTypeStrip"_s);
+    if (!strip) { check(false, "there is no strip"); return false; }
+    launcher.setScope(Launcher::Files);
+    launcher.toggleFileType(1); // 图片
+    settle(window);
+    // all, folders, then 文档 图片 视频 音频 压缩包
+    launcher.setFileTypeCounts({QVariant(100), QVariant(7), QVariant(10), QVariant(11), QVariant(12), QVariant(13), QVariant(14)});
+    settle(window);
+
+    const auto chipOf = [&](int type) { return visualNamed(window->contentItem(), u"searchTypeChip%1"_s.arg(type)); };
+    const auto countOn = [&](int type) {
+        QQuickItem* chip = chipOf(type);
+        QQuickItem* tag = chip ? visualNamed(chip, u"searchTypeChipCount"_s) : nullptr;
+        return tag ? tag->property("count").toInt() : -100;
+    };
+    const auto order = [&] {
+        QStringList names;
+        for (const QVariant& chip : strip->property("chips").toList())
+            names.append(chip.toMap().value(u"name"_s).toString());
+        return names;
+    };
+    const auto centre = [&](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+    // Pressed on the chip, moved sideways by `by` (inside the window) a few
+    // pixels at a time, held `hold` ms, `midway` before it is let go; then
+    // the glide into its place.
+    const auto drag = [&](QQuickItem* chip, qreal by, const std::function<void()>& midway, int hold = 0) {
+        const QPointF from = centre(chip);
+        by = std::clamp(from.x() + by, 2.0, window->width() - 2.0) - from.x();
+        systemMouse(window, QEvent::MouseButtonPress, from);
+        const int steps = std::max(1, static_cast<int>(std::abs(by) / 4));
+        for (int i = 1; i <= steps; ++i) {
+            systemMouse(window, QEvent::MouseMove, from + QPointF(by * i / steps, 0));
+            QCoreApplication::processEvents();
+        }
+        pump(250 + hold); // the others make way
+        settle(window, 2);
+        if (midway)
+            midway();
+        systemMouse(window, QEvent::MouseButtonRelease, from + QPointF(by, 0));
+        pump(300);
+        settle(window, 2);
+    };
+    // The chips shown side by side as they rest: none over another, the gaps
+    // between the kinds the row's, each on a whole device pixel.
+    // (Scrolling, the room left is shared out between the gaps: as wide each,
+    // and the first chip shown starts at the view's left edge, none left out before it.)
+    const qreal dpr = window->effectiveDevicePixelRatio();
+    auto* view = visualNamed(strip, u"searchTypeView"_s);
+    if (!view) { check(false, "there is no view of the chips"); return false; }
+    const auto laidOut = [&](const char* when) {
+        const QVariantList chips = strip->property("chips").toList();
+        qreal right = -1;
+        qreal gap = strip->property("scrolls").toBool() ? -1 : 4;
+        for (int i = 0; i < chips.size(); ++i) {
+            QQuickItem* chip = chipOf(chips.at(i).toMap().value(u"type"_s).toInt());
+            if (!chip || !chip->property("whole").toBool())
+                continue;
+            const qreal left = chip->mapToScene(QPointF(0, 0)).x();
+            if (right < 0 && strip->property("scrolls").toBool()
+                && (i != strip->property("firstChip").toInt() || std::abs(left - view->mapToScene(QPointF(0, 0)).x()) > 0.6)) {
+                qWarning("type strip drag regression: %s: chip %d is the first shown, %.2f from the left edge; firstChip is %d", when, i,
+                    left - view->mapToScene(QPointF(0, 0)).x(), strip->property("firstChip").toInt());
+                ok = false;
+            }
+            if (right >= 0 && i > 1 && gap < 0)
+                gap = left - right;
+            if (right >= 0 && (left < right - 0.5 || (i > 1 && std::abs(left - right - gap) > 0.6))) {
+                qWarning("type strip drag regression: %s: chip %d starts at %.2f, the one before ends at %.2f", when, i, left, right);
+                ok = false;
+            }
+            check(std::abs(left * dpr - std::round(left * dpr)) < 0.01, "a chip is not on a whole device pixel");
+            check(chip->property("way").toReal() == 0 && !chip->property("dragged").toBool(), "a chip still makes way or is dragged");
+            right = left + chip->width();
+        }
+    };
+    laidOut("at the start");
+    check(order() == QStringList({u"不限"_s, u"文件夹"_s, u"文档"_s, u"图片"_s, u"视频"_s, u"音频"_s, u"压缩包"_s}), "the strip does not start 不限, 文件夹");
+
+    // 文件夹 past 文档 and 图片: those two make way while it is held.
+    QQuickItem* documents = chipOf(0);
+    QQuickItem* pictures = chipOf(1);
+    drag(chipOf(-2), documents->width() + pictures->width() + 8, [&] {
+        check(strip->property("dragFrom").toInt() == 1 && strip->property("dragTo").toInt() == 3, "the strip does not know what is dragged where");
+        check(documents->property("makeWay").toReal() < 0 && pictures->property("makeWay").toReal() < 0
+                && chipOf(2)->property("makeWay").toReal() == 0,
+            "文档 and 图片 do not make way for 文件夹, or 视频 does");
+        check(saveGrab(window, output.filePath(u"type-strip-drag.png"_s)), "the window did not render");
+    });
+    check(moves == 1 && order() == QStringList({u"不限"_s, u"文档"_s, u"图片"_s, u"文件夹"_s, u"视频"_s, u"音频"_s, u"压缩包"_s}),
+        "文件夹 did not go after 图片");
+    check(settings.folderChipAt == 2 && launcher.folderChipAt() == 2, "the settings do not have 文件夹 after 图片");
+    check(strip->property("dragFrom").toInt() == -1, "the drag did not end");
+    check(launcher.scope() == Launcher::Files && launcher.selectedFileTypes() == QList<int> {1}, "the drag changed what is chosen");
+    laidOut("文件夹 dropped");
+    check(saveGrab(window, output.filePath(u"type-strip-dropped.png"_s)), "the window did not render");
+
+    // 压缩包 dragged far to the left: first after 不限, no further; the kinds' own order with it.
+    drag(chipOf(4), -1000, {});
+    check(moves == 2 && order() == QStringList({u"不限"_s, u"压缩包"_s, u"文档"_s, u"图片"_s, u"文件夹"_s, u"视频"_s, u"音频"_s}),
+        "压缩包 did not go first after 不限");
+    check(settings.fileTypes.value(0).name == u"压缩包" && settings.folderChipAt == 3, "the settings do not have 压缩包 first");
+    check(launcher.selectedFileTypes() == QList<int> {2}, "图片 was not still chosen where it went");
+    check(countOn(0) == 14 && countOn(2) == 11 && countOn(-2) == 7 && countOn(-1) == 100, "the numbers did not go with their kinds");
+    laidOut("压缩包 dropped");
+
+    // A press without a drag is a click: 视频 chosen too.
+    QQuickItem* videos = chipOf(3);
+    systemMouse(window, QEvent::MouseButtonPress, centre(videos));
+    systemMouse(window, QEvent::MouseButtonRelease, centre(videos));
+    settle(window);
+    check(moves == 2 && launcher.selectedFileTypes() == (QList<int> {2, 3}), "a click on a chip did not choose it");
+    // 不限 does not move: dragged a little it is clicked; far, nothing.
+    drag(chipOf(-1), 300, {});
+    check(moves == 2 && order().first() == u"不限", "不限 moved");
+    // Ctrl+Tab in the strip's order.
+    launcher.chooseFileType(-1);
+    QList<int> stops;
+    for (int i = 0; i < 7; ++i) {
+        launcher.cycleFileType(1);
+        stops.append(launcher.scope() == Launcher::Folders ? Launcher::kFoldersChip : launcher.fileType());
+    }
+    check(stops == QList<int>({0, 1, 2, Launcher::kFoldersChip, 3, 4, -1}), "Ctrl+Tab does not go in the strip's order");
+    settle(window);
+
+    // More kinds than room: one held at the right end scrolls the chips on, and goes there.
+    for (const auto& [name, extension] : {std::pair {u"表格"_s, u"xlsx"_s}, {u"演示"_s, u"pptx"_s}, {u"PDF"_s, u"pdf"_s},
+             {u"程序"_s, u"exe"_s}, {u"代码"_s, u"cpp"_s}, {u"文本"_s, u"txt"_s}, {u"电子书"_s, u"epub"_s}, {u"设计稿"_s, u"psd"_s},
+             {u"字体"_s, u"ttf"_s}})
+        settings.fileTypes.append(FileType {name, {extension}});
+    launcher.setFileTypes(settings.fileTypes, settings.folderChipAt);
+    launcher.chooseFileType(0);
+    settle(window);
+    check(strip->property("scrolls").toBool() && strip->property("firstChip").toInt() == 0, "the strip does not scroll, or does not start at 不限");
+    const int count = static_cast<int>(strip->property("chips").toList().size());
+    drag(chipOf(1), 2000, [&] { // 文档
+        check(strip->property("firstChip").toInt() > 0, "held at the end, the chips did not scroll on");
+        check(chipOf(1)->property("whole").toBool() && chipOf(1)->opacity() == 1, "the chip dragged was hidden");
+        // The chips that made way past the left edge show cut off by it: no room left empty there.
+        const qreal viewLeft = view->mapToScene(QPointF(0, 0)).x();
+        qreal shownFrom = viewLeft + view->width();
+        for (const QVariant& each : strip->property("chips").toList()) {
+            QQuickItem* chip = chipOf(each.toMap().value(u"type"_s).toInt());
+            const qreal left = chip ? chip->mapToScene(QPointF(0, 0)).x() : 0;
+            if (chip && chip->opacity() > 0.99 && left + chip->width() > viewLeft + 0.5)
+                shownFrom = std::min(shownFrom, std::max(left, viewLeft));
+        }
+        check(shownFrom - viewLeft <= 4 + strip->property("spreadGap").toReal() + 1, "held at the end, the strip left room empty at its start");
+        check(saveGrab(window, output.filePath(u"type-strip-drag-scroll.png"_s)), "the window did not render");
+    }, 2000);
+    const QStringList last = order();
+    check(moves == 3 && last.indexOf(u"文档"_s) > 6, "文档 did not go towards the end");
+    check(last.size() == count && last.first() == u"不限", "a chip was lost or 不限 moved");
+    check(strip->property("firstChip").toInt() > 0, "the drop scrolled back to the start");
+    QQuickItem* dropped = chipOf(strip->property("chips").toList().value(last.indexOf(u"文档"_s)).toMap().value(u"type"_s).toInt());
+    check(dropped && dropped->property("whole").toBool(), "文档, let go at the end, is not in view");
+    laidOut("scrolled and dropped");
+    check(loops == 0, "a binding loop while dragging");
+    window->hide();
+    say(u"type strip drag: 文件夹 and the kinds reordered by the mouse (%1)"_s.arg(SystemTheme::uiStyle()));
+    return ok;
+}
+
+bool checkTypeStripScroll(QQmlEngine* qml, const QDir& output)
+{
+    static QtMessageHandler counted = nullptr;
+    static int loops = 0;
+    loops = 0;
+    counted = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& context, const QString& message) {
+        if (message.contains(u"Binding loop detected"_s))
+            ++loops;
+        counted(type, context, message);
+    });
+    const auto restore = qScopeGuard([] { qInstallMessageHandler(counted); });
+    QTemporaryDir temporary;
+    IndexService index(temporary.filePath(u"index"_s), IndexService::Options{});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    FileTypes types;
+    for (const auto& [name, extension] : {std::pair {u"图片"_s, u"jpg"_s}, {u"文档"_s, u"docx"_s}, {u"表格"_s, u"xlsx"_s},
+             {u"演示"_s, u"pptx"_s}, {u"PDF"_s, u"pdf"_s}, {u"音乐"_s, u"mp3"_s}, {u"视频"_s, u"mp4"_s},
+             {u"压缩包"_s, u"zip"_s}, {u"程序"_s, u"exe"_s}, {u"代码"_s, u"cpp"_s}, {u"文本"_s, u"txt"_s},
+             {u"电子书"_s, u"epub"_s}, {u"设计稿"_s, u"psd"_s}, {u"字体"_s, u"ttf"_s}})
+        types.append(FileType {name, {extension}});
+    launcher.setFileTypes(types);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("type strip scroll regression: %s", reason);
+    };
+    launcher.setScope(Launcher::Files);
+    for (int i = 0; i < types.size(); ++i)
+        launcher.toggleFileType(i);
+    settle(window);
+    auto* strip = visualNamed(window->contentItem(), u"searchTypeStrip"_s);
+    check(strip && strip->property("shown").toBool() && strip->property("scrolls").toBool()
+            && launcher.selectedFileTypes().size() == types.size(),
+        "the strip does not scroll with every kind chosen");
+    if (!strip) return false;
+    const auto chipOf = [&](int type) { return visualNamed(window->contentItem(), u"searchTypeChip%1"_s.arg(type)); };
+    const auto areaOf = [](QQuickItem* chip) { return visualNamed(chip, u"searchTypeChipArea"_s); };
+    // Each kind's chip: shown whole and clickable, or cut off, hidden and
+    // not; enabled either way, as wide wherever it is.
+    QList<qreal> widths;
+    const auto agree = [&](const char* where) {
+        int shown = 0;
+        int cut = 0;
+        QList<qreal> now;
+        for (int type = 0; type < types.size(); ++type) {
+            QQuickItem* chip = chipOf(type);
+            QQuickItem* area = chip ? areaOf(chip) : nullptr;
+            if (!chip || !area) { check(false, "a kind's chip or its MouseArea is missing"); return; }
+            const bool whole = chip->property("whole").toBool();
+            (whole ? shown : cut) += 1;
+            now.append(chip->width());
+            // MouseArea.enabled is its own (mouse events only), not Item's isEnabled().
+            const bool clickable = area->property("enabled").toBool();
+            if (!chip->isEnabled() || clickable != whole || (chip->opacity() > 0.5) != whole) {
+                qWarning("type strip scroll regression: %s: chip %d whole %d enabled %d clickable %d opacity %.2f", where, type,
+                    whole, chip->isEnabled(), clickable, chip->opacity());
+                ok = false;
+            }
+        }
+        check(shown > 1 && cut > 0, "the strip does not show some chips whole and cut others off");
+        check(widths.isEmpty() || widths == now, "a chip's width changed with where it is");
+        widths = now;
+    };
+    agree("at the start");
+    check(saveGrab(window, output.filePath(u"type-strip-start.png"_s)), "the window did not render");
+    // Scrolled to the end, as Ctrl+Tab past the last chip shows it: the first ones cut off now.
+    QQmlExpression toEnd(qmlContext(strip), strip, u"scrollTo(lastFirst(), false)"_s);
+    toEnd.evaluate();
+    check(!toEnd.hasError(), "the strip could not be scrolled");
+    settle(window);
+    check(strip->property("firstChip").toInt() > 0 && !chipOf(0)->property("whole").toBool()
+            && chipOf(types.size() - 1)->property("whole").toBool(),
+        "the strip did not scroll to its last chip");
+    agree("at the end");
+    check(saveGrab(window, output.filePath(u"type-strip-end.png"_s)), "the window did not render");
+    // A whole chip still takes its click: the last kind off.
+    QQuickItem* last = chipOf(types.size() - 1);
+    const QPointF at = last->mapToScene(QPointF(last->width() / 2, last->height() / 2));
+    for (const auto& [type, buttons] : {std::pair {QEvent::MouseButtonPress, Qt::MouseButtons(Qt::LeftButton)},
+             {QEvent::MouseButtonRelease, Qt::MouseButtons()}}) {
+        QMouseEvent event(type, at, window->mapToGlobal(at), Qt::LeftButton, buttons, {});
+        QCoreApplication::sendEvent(window, &event);
+    }
+    settle(window);
+    check(!launcher.selectedFileTypes().contains(int(types.size() - 1)) && launcher.selectedFileTypes().size() == types.size() - 1,
+        "a click on a whole chip did not take its kind off");
+    check(loops == 0, "a binding loop while the chips scroll");
+    window->hide();
+    say(u"type strip scroll: cut-off chips hidden and not clickable, enabled and as wide (%1)"_s.arg(SystemTheme::uiStyle()));
+    return ok;
+}
+
+// --apps-grid (GitHub #296): 应用 as the settings bring it, with this PC's own
+// apps: the tab last among the scopes and gone with the setting, the grid in
+// place of the rows, the strip's three choices, words typed matched as 全部
+// matches apps, the star, and the keys along the tiles.
+bool checkAppsGrid(QQmlEngine* qmlEngine, const QDir& output)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << u"apps grid: "_s + reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    std::stop_source stop;
+    apps.setApps(std::make_shared<const AppList>(loadInstalledApps(stop.get_token())));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    SearchEngine search(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setContentOptions(true, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    Settings settings;
+    settings.fileTypes = Settings::defaultFileTypes();
+    launcher.setFileTypes(settings.namedFileTypes());
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    settle(window);
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers);
+        QCoreApplication::sendEvent(window, &event);
+        settle(window, 2);
+    };
+    const auto count = [&] { return launcher.results()->count(); };
+    const auto name = [&](int row) { return launcher.results()->data(launcher.results()->index(row), ResultModel::NameRole).toString(); };
+    const auto favorite = [&](int row) { return launcher.results()->data(launcher.results()->index(row), ResultModel::FavoriteRole).toBool(); };
+    auto* tabs = visualNamed(window->contentItem(), u"searchScopeTabs"_s);
+    auto* grid = visualNamed(window->contentItem(), u"appsGrid"_s);
+    auto* strip = visualNamed(window->contentItem(), u"searchTypeStrip"_s);
+    auto* field = visualNamed(window->contentItem(), u"searchField"_s);
+    check(tabs && grid && strip && field, u"the production tabs, grid, strip and field"_s);
+    if (!tabs || !grid || !strip || !field)
+        return false;
+    field->forceActiveFocus();
+
+    // Off, as it comes: no tab, Tab never reaches it, and it cannot be set.
+    check(tabs->property("labels").toList().size() == 3, u"without the setting there are not three tabs"_s);
+    launcher.setScope(Launcher::Apps);
+    check(launcher.scope() == Launcher::All, u"应用 could be chosen without its tab"_s);
+    for (int i = 0; i < 3; ++i)
+        launcher.cycleScope(1);
+    check(launcher.scope() == Launcher::All, u"Tab did not go 全部, 文件, 内容 and back without the tab"_s);
+
+    launcher.setAppsTab(true);
+    settle(window);
+    check(tabs->property("labels").toList().size() == 4 && tabs->property("labels").toList().last().toString() == u"应用",
+        u"应用 is not the fourth and last tab"_s);
+    launcher.cycleScope(-1); // Shift+Tab from 全部
+    settle(window, 6);
+    check(launcher.scope() == Launcher::Apps && tabs->property("current").toInt() == 3, u"Shift+Tab from 全部 is not 应用, shown current"_s);
+    check(grid->isVisible() && window->property("view").value<QObject*>() == grid, u"the grid is not the window's view"_s);
+    check(strip->property("shown").toBool() && strip->property("apps").toBool() && strip->property("chips").toList().size() == 4,
+        u"the strip does not show the apps' four choices"_s);
+    const QList<int> counts = launcher.appCounts();
+    say(u"apps: %1 frequent, %2 favorites, %3 in all; %4 columns"_s.arg(counts.value(0)).arg(counts.value(1)).arg(counts.value(2))
+            .arg(grid->property("columns").toInt()));
+    check(counts.value(2) > 10, u"this PC's apps were not read"_s);
+    check(launcher.appsView() == Launcher::FrequentApps && count() == counts.value(0), u"常用 does not list the frequent apps"_s);
+    check(saveGrab(window, output.filePath(u"apps-frequent.png"_s)), u"render 常用"_s);
+
+    key(Qt::Key_Tab, Qt::ControlModifier);
+    check(launcher.appsView() == Launcher::FavoriteApps && count() == 0, u"Ctrl+Tab did not go on to an empty 收藏"_s);
+    check(saveGrab(window, output.filePath(u"apps-favorites-empty.png"_s)), u"render 收藏, empty"_s);
+    key(Qt::Key_Tab, Qt::ControlModifier);
+    check(launcher.appsView() == Launcher::AllApps && count() == counts.value(2), u"全部 does not list every app"_s);
+    check(QSettings(stateFile, QSettings::IniFormat).value(u"Search/AppsView"_s).toString() == u"all", u"the strip's choice was not kept"_s);
+    check(grid->property("count").toInt() == count() && grid->property("currentIndex").toInt() == 0, u"the grid's tiles are not the rows, the first current"_s);
+    settle(window, 8);
+    check(saveGrab(window, output.filePath(u"apps-all.png"_s)), u"render 全部"_s);
+
+    // The keys along the tiles: nothing typed, so ← → move too.
+    const int columns = grid->property("columns").toInt();
+    key(Qt::Key_Right);
+    check(grid->property("currentIndex").toInt() == 1, u"→ did not go to the second tile"_s);
+    key(Qt::Key_Down);
+    check(grid->property("currentIndex").toInt() == 1 + columns, u"↓ did not go one row of tiles down"_s);
+    key(Qt::Key_Left);
+    check(grid->property("currentIndex").toInt() == columns, u"← did not go one tile back"_s);
+    key(Qt::Key_Up);
+    check(grid->property("currentIndex").toInt() == 0, u"↑ did not go one row of tiles up"_s);
+    key(Qt::Key_PageDown);
+    const int paged = grid->property("currentIndex").toInt();
+    check(paged > 0 && paged % columns == 0, u"Page Down did not go whole rows down (%1)"_s.arg(paged));
+    check(grid->property("contentY").toReal() > 0, u"the grid did not scroll to the current tile"_s);
+    check(saveGrab(window, output.filePath(u"apps-all-paged.png"_s)), u"render a page down"_s);
+
+    // The star: the row's own favorite action.
+    grid->setProperty("currentIndex", 0);
+    const QString starred = name(0);
+    launcher.trigger(0, Launcher::AddFavorite);
+    settle(window, 4);
+    check(favorite(0) && launcher.appCounts().value(1) == 1, u"the star did not make the first app a favorite"_s);
+    launcher.setAppsView(Launcher::FavoriteApps);
+    settle(window, 4);
+    check(count() == 1 && name(0) == starred && favorite(0), u"收藏 does not list the starred app"_s);
+    check(saveGrab(window, output.filePath(u"apps-favorites.png"_s)), u"render 收藏"_s);
+    launcher.trigger(0, Launcher::RemoveFavorite);
+    settle(window, 4);
+    check(count() == 0 && launcher.appCounts().value(1) == 0, u"the star taken away, the app is still in 收藏"_s);
+
+    // Words typed: as 全部 finds apps, among the ones chosen.
+    launcher.setAppsView(Launcher::AllApps);
+    launcher.setQuery(u"jsq"_s);
+    settle(window, 4);
+    say(u"jsq: %1 tile(s), first \"%2\""_s.arg(count()).arg(count() > 0 ? name(0) : QString()));
+    check(count() > 0 && count() < counts.value(2), u"the pinyin initials jsq did not narrow the apps"_s);
+    check(saveGrab(window, output.filePath(u"apps-typed.png"_s)), u"render the typed search"_s);
+    // What Windows lists the software under, not what its shortcuts are called
+    // (said, not checked: it is this PC's own software).
+    for (const QString& typed : {u"microsoft office"_s, u"office ltsc"_s, u"visio"_s, u"blender foundation"_s}) {
+        launcher.setQuery(typed);
+        settle(window, 4);
+        QStringList found;
+        for (int i = 0; i < qMin(count(), 6); ++i)
+            found.append(name(i));
+        say(u"%1: %2 tile(s): %3"_s.arg(typed).arg(count()).arg(found.join(u", "_s)));
+    }
+    launcher.setQuery(u"zzzqqqxxx"_s);
+    settle(window, 4);
+    check(count() == 0 && !window->property("showEmptyState").toBool(), u"nothing found is not the grid's own line alone"_s);
+    check(saveGrab(window, output.filePath(u"apps-none.png"_s)), u"render nothing found"_s);
+    launcher.setQuery({});
+    settle(window, 4);
+    check(count() == counts.value(2), u"the words gone, the apps are not all back"_s);
+
+    // 运行: the windows open now as tiles (this probe's own are not among
+    // them), no star on them, narrowed by the words typed; kept as the choice.
+    launcher.setAppsView(Launcher::RunningApps);
+    settle(window, 6);
+    const int running = launcher.appCounts().value(Launcher::RunningApps);
+    say(u"运行: %1 window(s), first \"%2\""_s.arg(running).arg(count() > 0 ? name(0) : QString()));
+    check(running > 0 && count() == running, u"运行 does not list the open windows"_s);
+    check(count() == 0 || launcher.results()->data(launcher.results()->index(0), ResultModel::WindowResultRole).toBool(),
+        u"运行's tiles are not windows"_s);
+    check(QSettings(stateFile, QSettings::IniFormat).value(u"Search/AppsView"_s).toString() == u"running", u"运行 was not kept as the choice"_s);
+    check(saveGrab(window, output.filePath(u"apps-running.png"_s)), u"render 运行"_s);
+    grid->setProperty("currentIndex", qMin(1, count() - 1));
+    pump(1700); // past a tick: the same windows are not laid out again
+    check(grid->property("currentIndex").toInt() == qMin(1, count() - 1), u"运行's tick took the selection back to the first tile"_s);
+    launcher.setQuery(u"zzzqqqxxx"_s);
+    settle(window, 4);
+    check(count() == 0, u"words no window has still list windows"_s);
+    launcher.setQuery({});
+    key(Qt::Key_Tab, Qt::ControlModifier);
+    check(launcher.appsView() == Launcher::FrequentApps, u"Ctrl+Tab from 运行 is not 常用"_s);
+    launcher.setAppsView(Launcher::AllApps);
+    settle(window, 4);
+
+    // The panel has no grid: 应用 gives way to 全部 there, and is back with the box.
+    launcher.setPanel(true);
+    settle(window, 6);
+    check(launcher.scope() == Launcher::All && !launcher.appsTab(), u"应用 stayed in the panel"_s);
+    launcher.setPanel(false);
+    settle(window, 6);
+    check(launcher.scope() == Launcher::Apps, u"应用 did not come back with the box"_s);
+    launcher.cycleScope(1);
+    check(launcher.scope() == Launcher::All, u"Tab from 应用 is not 全部"_s);
+    launcher.setScope(Launcher::Apps);
+    launcher.setAppsTab(false);
+    settle(window, 4);
+    check(launcher.scope() == Launcher::All && tabs->property("labels").toList().size() == 3 && !grid->isVisible(),
+        u"the setting off, 应用 is still there"_s);
+    QElapsedTimer settling;
+    settling.start();
+    while (launcher.searching() && settling.elapsed() < 2000)
+        pump(10);
+    launcher.setSwitches(nullptr, {});
+    return ok;
+}
+
+// --home-apps: the row of apps in the box opened from the taskbar, with
+// programs of Windows' own standing for the user's apps. Those opened most;
+// the row's menu by a right click, its ⋯ and the Menu key; one app taken out
+// of it and the next moving up; the favorite apps instead, the line that says
+// there is none yet, one unfavorited from the row; no row; the choices handed
+// on for the settings to keep. No app is ever opened: nothing here clicks a
+// tile with the left button or presses Enter on one.
+bool checkHomeApps(QQmlEngine* qmlEngine, const QDir& output)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << u"home apps: "_s + reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    const QString windows = QDir::toNativeSeparators(qEnvironmentVariable("SystemRoot", u"C:\\Windows"_s));
+    const auto program = [&](const QString& name, const QString& file) {
+        AppInfo app;
+        app.name = name;
+        app.id = app.target = windows + u'\\' + file;
+        app.portable = true; // opened by its path, its icon the file's
+        app.prepare();
+        return app;
+    };
+    const AppList list {program(u"记事本"_s, u"System32\\notepad.exe"_s),
+        program(u"Windows PowerShell ISE"_s, u"System32\\WindowsPowerShell\\v1.0\\powershell_ise.exe"_s),
+        program(u"画图"_s, u"System32\\mspaint.exe"_s), program(u"命令提示符"_s, u"System32\\cmd.exe"_s),
+        program(u"注册表编辑器"_s, u"regedit.exe"_s), program(u"任务管理器"_s, u"System32\\Taskmgr.exe"_s),
+        program(u"字符映射表"_s, u"System32\\charmap.exe"_s), program(u"磁盘清理"_s, u"System32\\cleanmgr.exe"_s)};
+    apps.setApps(std::make_shared<const AppList>(list));
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (std::size_t i = 0; i < list.size(); ++i) { // the first opened most, and so on down
+        for (std::size_t n = i; n < list.size(); ++n)
+            history.record(list[i].launchPath(), now - 60'000 * static_cast<qint64>(n + 1));
+    }
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    SearchEngine search(&index, &apps, &places);
+    const QString stateFile = temporary.filePath(u"state.ini"_s);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setFavorites(&favorites);
+    launcher.setSwitches(nullptr, stateFile);
+    launcher.setRecordHistory(true);
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(now), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(stateFile, u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    // The row shows only in the box standing on the taskbar, which Placement
+    // keeps there: on the screen, then, but unseen and taking no click.
+    window->setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
+    window->setProperty("_q_showWithoutActivating", true);
+    window->setOpacity(0);
+    std::optional<taskbar::Spot> spot = taskbar::locate(false);
+    if (!spot) { // no taskbar here: one along the bottom of the main screen
+        const QRect screen = QGuiApplication::primaryScreen()->geometry();
+        const qreal ratio = QGuiApplication::primaryScreen()->devicePixelRatio();
+        const QPoint corner = screen.topLeft();
+        const LONG right = corner.x() + qRound(screen.width() * ratio);
+        const LONG bottom = corner.y() + qRound(screen.height() * ratio);
+        spot = taskbar::Spot {RECT {corner.x(), bottom - qRound(48 * ratio), right, bottom}, taskbar::Edge::Bottom,
+            POINT {(corner.x() + right) / 2, bottom - qRound(24 * ratio)}};
+    }
+    placement.attachTaskbar(*spot);
+    window->show();
+    launcher.handleShown(true); // not this PC's apps read in place of the ones above, nor Windows' record of the ones started
+    settle(window);
+
+    const auto key = [&](int code, Qt::KeyboardModifiers modifiers = {}) {
+        QKeyEvent event(QEvent::KeyPress, code, modifiers);
+        QCoreApplication::sendEvent(window, &event);
+        settle(window, 2);
+    };
+    const auto mouse = [&](QQuickItem* item, Qt::MouseButton button) {
+        if (!item)
+            return;
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), button, button, {});
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), button, {}, {});
+        QCoreApplication::sendEvent(window, &release);
+        settle(window, 2);
+    };
+    const auto named = [&](const QString& name) { return visualNamed(window->contentItem(), name); };
+    const auto shown = [&] {
+        QStringList names;
+        for (const QVariant& app : launcher.frequentApps())
+            names.append(app.toMap().value(u"name"_s).toString());
+        return names;
+    };
+    const auto names = [&](std::initializer_list<int> order) {
+        QStringList out;
+        for (const int i : order)
+            out.append(list[static_cast<std::size_t>(i)].name);
+        return out;
+    };
+    const auto home = [&] { return window->property("showHome").toBool(); };
+    const auto homeIndex = [&] { return window->property("homeIndex").toInt(); };
+    const auto heading = [&] {
+        QQuickItem* text = named(u"homeAppsHeading"_s);
+        return text && text->isVisible() ? text->property("text").toString() : QString();
+    };
+    // The row's menu: its entries' words (— for a line), and the entry of an action.
+    const auto menu = [&]() -> QQuickWindow* { return qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>()); };
+    const auto menuOpen = [&] { return window->property("menuOpen").toBool(); };
+    // An entry as its action's number, ✓ before the one that is on (the words are the language's).
+    QStringList texts; // of the menu read last, to say
+    const auto on = [](Launcher::HomeAction action) { return u"✓"_s + QString::number(action); };
+    const auto entry = [](Launcher::HomeAction action) { return QString::number(action); };
+    const auto entries = [&] {
+        QStringList words;
+        texts.clear();
+        if (QQuickWindow* m = menu(); m && menuOpen()) {
+            for (const QVariant& entry : m->property("entries").toList()) {
+                const QVariantMap e = entry.toMap();
+                words.append(e.value(u"separator"_s).toBool() ? u"—"_s
+                        : (e.value(u"checked"_s).toBool() ? u"✓"_s : QString()) + QString::number(e.value(u"action"_s).toInt()));
+                texts.append(e.value(u"text"_s).toString());
+            }
+        }
+        return words;
+    };
+    const auto entryOf = [&](Launcher::HomeAction action) {
+        const QVariantList all = menu() ? menu()->property("entries").toList() : QVariantList();
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            const QVariantMap e = all[i].toMap();
+            if (!e.value(u"separator"_s).toBool() && e.value(u"action"_s).toInt() == action)
+                return static_cast<int>(i);
+        }
+        return -1;
+    };
+    const auto choose = [&](Launcher::HomeAction action) {
+        const int at = entryOf(action);
+        if (!menuOpen() || at < 0)
+            return false;
+        QMetaObject::invokeMethod(menu(), "activate", Q_ARG(QVariant, at));
+        settle(window, 3);
+        return true;
+    };
+    QStringList kept; // what the settings would be handed
+    QObject::connect(&launcher, &Launcher::homeAppsChanged, window, [&] { kept.append(QString::number(launcher.homeApps())); });
+    int settingsAsked = 0;
+    QObject::connect(&launcher, &Launcher::homeAppsSettingsRequested, window, [&] { ++settingsAsked; });
+
+    QQuickItem* field = named(u"searchField"_s);
+    QQuickItem* more = named(u"homeAppsMore"_s);
+    check(field && more, u"the production field and the row's ⋯"_s);
+    if (!field || !more)
+        return false;
+    field->forceActiveFocus();
+    QMetaObject::invokeMethod(window, "prewarmMenus"); // the menu's window made, unseen: to stay so when it opens
+    settle(window, 2);
+    if (QQuickWindow* m = menu())
+        m->setOpacity(0);
+
+    // As it comes: the six opened most, in that order, under 常用应用.
+    say(u"window %1x%2 at the taskbar %3, opacity %4; row: %5"_s.arg(window->width()).arg(window->height())
+            .arg(placement.atTaskbar()).arg(window->opacity()).arg(shown().join(u", "_s)));
+    check(placement.atTaskbar() && home(), u"the box on the taskbar does not show the row"_s);
+    const QString frequentHeading = heading(); // 常用应用
+    check(launcher.homeApps() == Launcher::FrequentHome && !frequentHeading.isEmpty(), u"the row has no heading"_s);
+    check(shown() == names({0, 1, 2, 3, 4, 5}), u"the row is not the six apps opened most: %1"_s.arg(shown().join(u", "_s)));
+    QQuickItem* first = named(u"homeApp-0"_s);
+    QQuickItem* last = named(u"homeApp-5"_s);
+    check(first && last && !named(u"homeApp-6"_s), u"six tiles"_s);
+    if (!first || !last)
+        return false;
+    {
+        // The ⋯ on the heading's line, its right edge 12 off the window's, clear of the tiles.
+        const QRectF button = more->mapRectToScene(QRectF(0, 0, more->width(), more->height()));
+        const QRectF tile = last->mapRectToScene(QRectF(0, 0, last->width(), last->height()));
+        const QQuickItem* line = more->parentItem();
+        const QRectF lineBox = line->mapRectToScene(QRectF(0, 0, line->width(), line->height()));
+        say(u"⋯ at %1,%2 %3x%4; heading line %5..%6; tiles from %7; window %8 wide"_s.arg(button.x()).arg(button.y()).arg(button.width())
+                .arg(button.height()).arg(lineBox.top()).arg(lineBox.bottom()).arg(tile.top()).arg(window->width()));
+        check(qAbs(button.right() - (window->width() - 12)) < 0.01 && qAbs(button.center().y() - lineBox.center().y()) <= 0.5
+                && button.bottom() <= tile.top() + 0.01 && tile.right() <= window->width(),
+            u"the ⋯ is not on the heading's line at the right, clear of the tiles"_s);
+    }
+    check(saveGrab(window, output.filePath(u"home-frequent.png"_s)), u"render the row"_s);
+
+    // ↑ from the first row goes to the row, → along it; the Menu key there is the app's menu.
+    key(Qt::Key_Up);
+    key(Qt::Key_Right);
+    check(homeIndex() == 1, u"↑ then → is not the second app (%1)"_s.arg(homeIndex()));
+    key(Qt::Key_O, Qt::ControlModifier); // the menu's own key
+    check(menuOpen() && entries().size() == 8, u"Ctrl+O on an app did not open its menu"_s);
+    key(Qt::Key_Escape);
+    check(!menuOpen() && homeIndex() == 1, u"Esc did not close the menu and leave the keyboard on the app"_s);
+    emit launcher.contextMenuKeyPressed(false); // the Menu key, as App hands it on
+    settle(window, 2);
+    check(entries() == QStringList({entry(Launcher::HomeOpen), entry(Launcher::HomeHide), u"—"_s, on(Launcher::HomeShowFrequent),
+                         entry(Launcher::HomeShowFavorites), entry(Launcher::HomeShowNone), u"—"_s, entry(Launcher::HomeSettings)}),
+        u"the Menu key on an app did not open its menu: %1"_s.arg(entries().join(u' ')));
+    say(u"menu of an app: %1"_s.arg(texts.join(u" | "_s)));
+    if (QQuickWindow* m = menu(); m && menuOpen()) {
+        say(u"menu window %1x%2, opacity %3"_s.arg(m->width()).arg(m->height()).arg(m->opacity()));
+        check(saveGrab(m, output.filePath(u"home-menu-app.png"_s)), u"render the app's menu"_s);
+    }
+    check(saveGrab(window, output.filePath(u"home-keyboard.png"_s)), u"render the keyboard on the row"_s);
+    // ↓ to 不在常用应用里显示, and Enter only if that is where it is: never on 打开.
+    key(Qt::Key_Down);
+    const int highlighted = menu() ? menu()->property("highlighted").toInt() : -1;
+    check(highlighted == entryOf(Launcher::HomeHide) && highlighted > 0, u"↓ in the menu is not on 不在常用应用里显示 (%1)"_s.arg(highlighted));
+    if (highlighted == entryOf(Launcher::HomeHide) && highlighted > 0)
+        key(Qt::Key_Return);
+    else
+        key(Qt::Key_Escape);
+    check(!menuOpen(), u"the menu stayed open"_s);
+    check(launcher.homeAppsHidden() == QStringList {list[1].launchPath()}, u"the second app was not taken out of the row"_s);
+    check(shown() == names({0, 2, 3, 4, 5, 6}), u"the next app did not move up: %1"_s.arg(shown().join(u", "_s)));
+    check(launcher.statusText().contains(list[1].name) && homeIndex() == 1, u"taking it out is not said, or the keyboard left the row (%1, %2)"_s
+            .arg(launcher.statusText()).arg(homeIndex()));
+    say(u"said: %1"_s.arg(launcher.statusText()));
+    check(saveGrab(window, output.filePath(u"home-hidden-one.png"_s)), u"render the row without it"_s);
+    key(Qt::Key_Down);
+    check(homeIndex() == -1, u"↓ did not leave the row"_s);
+
+    // A right click on an app: the same menu, for that one; Esc closes it. On
+    // the heading's line, and from the ⋯: the row's alone.
+    first = named(u"homeApp-0"_s);
+    mouse(first, Qt::RightButton);
+    check(entries().value(0) == entry(Launcher::HomeOpen) && entries().size() == 8 && window->property("homeMenuIndex").toInt() == 0,
+        u"a right click on an app is not its menu: %1"_s.arg(entries().join(u' ')));
+    key(Qt::Key_Escape);
+    check(!menuOpen(), u"Esc did not close the menu"_s);
+    mouse(more->parentItem(), Qt::RightButton);
+    check(entries() == QStringList({on(Launcher::HomeShowFrequent), entry(Launcher::HomeShowFavorites), entry(Launcher::HomeShowNone), u"—"_s,
+                         entry(Launcher::HomeSettings)}),
+        u"a right click on the heading's line is not the row's menu: %1"_s.arg(entries().join(u' ')));
+    key(Qt::Key_Escape);
+    mouse(more, Qt::LeftButton);
+    check(entries().size() == 5 && window->property("homeMenuIndex").toInt() == -1, u"the ⋯ did not open the row's menu"_s);
+    if (QQuickWindow* m = menu(); m && menuOpen())
+        check(saveGrab(m, output.filePath(u"home-menu-row.png"_s)), u"render the row's menu"_s);
+
+    // 显示收藏的应用, and none yet: the row stays, with how one gets there; the keyboard has nowhere to go in it.
+    check(choose(Launcher::HomeShowFavorites), u"显示收藏的应用 could not be chosen"_s);
+    check(launcher.homeApps() == Launcher::FavoriteHome && shown().isEmpty() && home() && !heading().isEmpty() && heading() != frequentHeading,
+        u"the favorite apps, none yet: the row is gone or not headed so (%1)"_s.arg(heading()));
+    QQuickItem* empty = named(u"homeAppsEmpty"_s);
+    check(empty && empty->isVisible() && !empty->property("truncated").toBool(), u"the line on how to get one is not there, or cut"_s);
+    key(Qt::Key_Up);
+    check(homeIndex() == -1, u"↑ went to a row with no app"_s);
+    check(saveGrab(window, output.filePath(u"home-favorites-empty.png"_s)), u"render the favorite apps, none"_s);
+
+    // Three favorites, in the favorites' order; the one taken out of the ones opened most is among them all the same.
+    for (const int i : {6, 1, 3}) {
+        Favorite favorite;
+        favorite.kind = Favorite::Kind::App;
+        favorite.path = list[static_cast<std::size_t>(i)].launchPath();
+        favorite.name = list[static_cast<std::size_t>(i)].name;
+        favorites.add(favorite);
+    }
+    settle(window, 3);
+    check(shown() == names({6, 1, 3}) && empty && !empty->isVisible(),
+        u"the row is not the favorite apps in their order: %1"_s.arg(shown().join(u", "_s)));
+    check(saveGrab(window, output.filePath(u"home-favorites.png"_s)), u"render the favorite apps"_s);
+    mouse(named(u"homeApp-1"_s), Qt::RightButton);
+    check(entries().value(1) == entry(Launcher::HomeUnfavorite) && entries().value(4) == on(Launcher::HomeShowFavorites),
+        u"a favorite app's menu: %1"_s.arg(entries().join(u' ')));
+    check(choose(Launcher::HomeUnfavorite), u"从收藏夹移除 could not be chosen"_s);
+    check(shown() == names({6, 3}) && favorites.items().size() == 2, u"the app unfavorited is still in the row: %1"_s.arg(shown().join(u", "_s)));
+    launcher.setRecordHistory(false); // the user's own choice: kept without the history
+    settle(window, 2);
+    check(shown() == names({6, 3}), u"the favorite apps went with the history"_s);
+    launcher.setRecordHistory(true);
+
+    // Words typed: no row; gone again, it is back.
+    launcher.setQuery(u"zz"_s);
+    settle(window, 3);
+    check(!home(), u"the row stayed over what was typed"_s);
+    launcher.setQuery({});
+    settle(window, 3);
+    check(home(), u"the row did not come back"_s);
+
+    // 设置… asks for the settings' row; 不显示这一行: gone, and said where it comes back.
+    mouse(more, Qt::LeftButton);
+    check(choose(Launcher::HomeSettings) && settingsAsked == 1, u"设置… did not ask for the settings"_s);
+    mouse(more, Qt::LeftButton);
+    const QString saidBefore = launcher.statusText();
+    check(choose(Launcher::HomeShowNone), u"不显示这一行 could not be chosen"_s);
+    check(launcher.homeApps() == Launcher::NoHome && !home() && shown().isEmpty() && launcher.statusText() != saidBefore
+            && !launcher.statusText().isEmpty(),
+        u"不显示这一行 left the row, or does not say where it comes back (%1)"_s.arg(launcher.statusText()));
+    say(u"said: %1"_s.arg(launcher.statusText()));
+    check(saveGrab(window, output.filePath(u"home-none.png"_s)), u"render no row"_s);
+
+    // Back from the settings: the ones opened most, still without the one taken out; restored, all six as at first.
+    launcher.setHomeApps(Launcher::FrequentHome);
+    settle(window, 3);
+    check(home() && shown() == names({0, 2, 3, 4, 5, 6}), u"back to the ones opened most: %1"_s.arg(shown().join(u", "_s)));
+    launcher.setHomeAppsHidden({});
+    settle(window, 3);
+    check(shown() == names({0, 1, 2, 3, 4, 5}), u"restored, the app is not back: %1"_s.arg(shown().join(u", "_s)));
+    check(kept == QStringList({u"1"_s, u"2"_s, u"0"_s}), u"the choices were not handed on for the settings: %1"_s.arg(kept.join(u' ')));
+    say(u"window opacity at the end %1"_s.arg(window->opacity()));
+
+    QElapsedTimer settling;
+    settling.start();
+    while (launcher.searching() && settling.elapsed() < 2000)
+        pump(10);
+    window->hide();
+    launcher.setSwitches(nullptr, {});
     return ok;
 }
 
@@ -5229,6 +15776,7 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     launcher.setResultOptions(KindOrder::FilesFirst, true, false, false, u"ctrl"_s);
     launcher.setNumberHints(u"always"_s);
     launcher.setNumberKeysLeft(0);
+    EntryId firstFolderId = kNoEntry;
     {
         const auto files = index.index();
         const auto lock = files->writeLock();
@@ -5236,7 +15784,9 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
         for (int i = 1; i <= 24; ++i) {
             const QString name = u"编号_%1"_s.arg(i, 2, 10, QLatin1Char('0'));
             check(QDir(temporary.path()).mkdir(name), "could not create isolated folder");
-            files->add(root, name.toStdString(), EntryFlag::Directory);
+            const EntryId id = files->add(root, name.toStdString(), EntryFlag::Directory);
+            if (i == 1)
+                firstFolderId = id;
         }
     }
     ClipStore store(temporary.filePath(u"clipboard"_s));
@@ -5287,12 +15837,41 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
         }
     };
     verifyRows();
+    auto* footerStatus = visualNamed(window->contentItem(), u"footerStatus"_s);
+    check(footerStatus && footerStatus->property("text").toString().isEmpty(),
+        "launcher footer stays quiet at the top of the list");
     check(saveGrab(window, output.filePath(u"number-column-main.png"_s)), "main did not render");
     auto* firstRow = visualNamed(window->contentItem(), u"resultRow-0"_s);
     auto* icon = firstRow ? visualNamed(firstRow, u"resultIcon"_s) : nullptr;
     auto* text = firstRow ? visualNamed(firstRow, u"resultText"_s) : nullptr;
     if (!icon || !text || !view)
         return false;
+    // Hovering a left shortcut number explains the shortcut (and conflict when taken).
+    auto* firstSlot = visualNamed(firstRow, u"resultNumberSlot"_s);
+    auto* firstTip = firstRow->findChild<QObject*>(u"resultRowTip"_s);
+    if (firstSlot && firstTip) {
+        const QPointF at = firstSlot->mapToScene(QPointF(firstSlot->width() / 2, firstSlot->height() / 2));
+        QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+        settle(window);
+        check(firstTip->property("target").value<QObject*>() == firstSlot
+                && firstTip->property("shortcut").toString() == u"Ctrl+1"
+                && !firstTip->property("text").toString().isEmpty(),
+            "hovering a launcher shortcut number explains Ctrl+1");
+        launcher.setNumberKeysLeft(1u << 1);
+        settle(window);
+        check(firstTip->property("target").value<QObject*>() == firstSlot
+                && firstTip->property("shortcut").toString().isEmpty()
+                && firstTip->property("text").toString().contains(u"Ctrl+1"_s),
+            "hovering a taken launcher shortcut number explains the conflict");
+        launcher.setNumberKeysLeft(0);
+        QMouseEvent away(QEvent::MouseMove, QPointF(window->width() - 4, 4), window->mapToGlobal(QPointF(window->width() - 4, 4)),
+            Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &away);
+        settle(window);
+    } else {
+        check(false, "launcher shortcut HoverTip missing");
+    }
     const qreal iconX = icon->x();
     const qreal textX = text->x();
     launcher.setNumberHints(u"held"_s);
@@ -5322,12 +15901,41 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     const QString expected = launcher.results()->at(2)->path;
     press(3, Qt::ControlModifier);
     check(opened == expected, "Ctrl+3 did not open the numbered result");
+    // Smooth wheel gliding keeps the left 1–9 slots visually steady via hintOffsetY
+    // instead of sliding and snapping every half-row, then returns hintOffsetY to 0.
+    if (auto* wheelScroll = window->contentItem()->findChild<QObject*>(u"boxWheelScroll"_s)) {
+        const auto* topRow = visualNamed(window->contentItem(), u"resultRow-0"_s);
+        const auto* topSlot = topRow ? visualNamed(const_cast<QQuickItem*>(topRow), u"resultNumberSlot"_s) : nullptr;
+        const qreal restingSlotY = topSlot ? topSlot->mapToScene(QPointF(0, 0)).y() : -1;
+        wheelScroll->setProperty("animate", true);
+        QMetaObject::invokeMethod(wheelScroll, "wheel", Q_ARG(QVariant, -240));
+        pump(60); // mid-glide
+        if (wheelScroll->property("running").toBool()) {
+            const int midFirst = window->property("firstShownRow").toInt();
+            auto* midRow = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(midFirst));
+            auto* midSlot = midRow ? visualNamed(midRow, u"resultNumberSlot"_s) : nullptr;
+            if (midSlot && restingSlotY >= 0) {
+                const qreal midY = midSlot->mapToScene(QPointF(0, 0)).y();
+                check(std::abs(midY - restingSlotY) <= 1.5,
+                    "shortcut number 1 drifted vertically during smooth wheel scroll");
+            }
+        }
+        pump(300); // settle after 200ms glide
+        settle(window, 2);
+        check(qFuzzyIsNull(window->property("hintOffsetY").toDouble()),
+            "hintOffsetY did not return to 0 after wheel scroll settled");
+        verifyRows();
+    }
     const double rowHeight = window->property("rowHeight").toDouble();
     view->setProperty("contentY", 11.25 * rowHeight);
     settle(window, 3);
     verifyRows();
     const int first = window->property("firstShownRow").toInt();
+    const int lastInView = window->property("lastRowInView").toInt();
     check(first > 0, "list did not scroll");
+    const QString expectedRange = u"%1–%2 / 24"_s.arg(first + 1).arg(lastInView + 1);
+    check(footerStatus && footerStatus->property("text").toString() == expectedRange,
+        "launcher footer shows the scrolled range while 1-9 stay shortcuts");
     opened.clear();
     const auto* target = launcher.results()->at(first + 1);
     const QString scrolled = target ? target->path : QString();
@@ -5335,17 +15943,201 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     press(2, Qt::AltModifier);
     check(!scrolled.isEmpty() && opened == scrolled, "Alt+2 did not follow the scrolled numbering");
     check(saveGrab(window, output.filePath(u"number-column-scrolled.png"_s)), "scrolled results did not render");
-    query(u"编号_0"_s);
-    check(launcher.results()->count() > 0 && launcher.results()->count() < 24, "query did not replace the result set");
+    // Reproduces scrolling past page 1 and then replacing with a short list
+    // (e.g. Ctrl+A, Ctrl+X -> recent rows): Qt ListView retains a non-zero
+    // originY, which must never hide or offset the 1–9 hints or shortcuts.
+    query(u"编号_01"_s);
+    check(launcher.results()->count() == 1, "single-result query did not replace the scrolled result set");
     verifyRows();
-    // A programmatic refresh may retain the viewport. Its visible "1"
-    // still means that first visible result, rather than absolute row 1.
-    const int refreshedFirst = window->property("firstShownRow").toInt();
-    const auto* refreshed = launcher.results()->at(refreshedFirst);
-    const QString refreshedPath = refreshed ? refreshed->path : QString();
+    check(window->property("firstShownRow").toInt() == 0,
+        "shrinking a scrolled launcher list lost firstShownRow == 0 (originY drift)");
+    check(footerStatus && footerStatus->property("text").toString().isEmpty(),
+        "launcher footer stayed non-empty after returning to the top");
     opened.clear();
     press(1, Qt::AltModifier);
-    check(!refreshedPath.isEmpty() && opened == refreshedPath, "refreshed numbering did not match Alt+1");
+    check(opened == launcher.results()->at(0)->path, "Alt+1 failed after shrinking a scrolled list");
+    // Re-searching after an originY shift must keep row 0 numbered 1 (no blank leading rows).
+    query(u"编号"_s);
+    check(launcher.results()->count() == 24, "re-query did not restore 24 results");
+    verifyRows();
+    check(window->property("firstShownRow").toInt() == 0,
+        "re-query after scrolled shrink left leading rows unnumbered");
+    opened.clear();
+    press(1, Qt::AltModifier);
+    check(opened == launcher.results()->at(0)->path, "Alt+1 did not open row 0 after re-query");
+    // Scrolling a 6–9 row list in a 5-row viewport keeps every row's icon aligned.
+    // GitHub #425: Open in Terminal as administrator from context menu and Shift+click on the row's terminal button.
+    {
+        QString termFolder;
+        bool termAdmin = false;
+        int termCalls = 0;
+        launcher.setTerminalOpener([&](const Launcher::TerminalRequest& request) {
+            termFolder = request.folder;
+            termAdmin = request.asAdministrator;
+            ++termCalls;
+            return true;
+        });
+        const QVariantList menu = launcher.menuItems(0);
+        int idxTerminal = -1, idxTerminalAdmin = -1;
+        for (int i = 0; i < menu.size(); ++i) {
+            const int act = menu[i].toMap().value(u"action"_s, -1).toInt();
+            if (act == Launcher::OpenTerminal)
+                idxTerminal = i;
+            else if (act == Launcher::OpenTerminalAdmin)
+                idxTerminalAdmin = i;
+        }
+        check(idxTerminal >= 0 && idxTerminalAdmin == idxTerminal + 1,
+            "context menu offers Open in Terminal as administrator right below Open in Terminal");
+        const QString row0Path = launcher.results()->at(0)->path;
+        launcher.trigger(0, Launcher::OpenTerminal);
+        check(termCalls == 1 && termFolder == row0Path && !termAdmin,
+            "OpenTerminal opens the folder with normal rights");
+        launcher.trigger(0, Launcher::OpenTerminalAdmin);
+        check(termCalls == 2 && termFolder == row0Path && termAdmin,
+            "OpenTerminalAdmin opens the folder as administrator");
+        if (auto* row0 = visualNamed(window->contentItem(), u"resultRow-0"_s)) {
+            if (auto* termBtn = visualNamed(row0, u"terminalAction"_s)) {
+                const QPointF center = termBtn->mapToScene(QPointF(termBtn->width() / 2, termBtn->height() / 2));
+                const QPointF global = window->mapToGlobal(center);
+                auto clickBtn = [&](Qt::KeyboardModifiers mods) {
+                    QMouseEvent down(QEvent::MouseButtonPress, center, global, Qt::LeftButton, Qt::LeftButton, mods);
+                    QMouseEvent up(QEvent::MouseButtonRelease, center, global, Qt::LeftButton, Qt::NoButton, mods);
+                    QCoreApplication::sendEvent(window, &down);
+                    QCoreApplication::sendEvent(window, &up);
+                    settle(window);
+                };
+                clickBtn(Qt::NoModifier);
+                check(termCalls == 3 && termFolder == row0Path && !termAdmin,
+                    "clicking the terminal button opens normally");
+                clickBtn(Qt::ShiftModifier);
+                check(termCalls == 4 && termFolder == row0Path && termAdmin,
+                    "Shift+clicking the terminal button opens as administrator");
+            } else {
+                check(false, "terminalAction button missing on row 0");
+            }
+        }
+        // On a file inside a folder, OpenTerminalAdmin opens the file's parent folder as admin.
+        const QString folder1Path = QDir(temporary.path()).filePath(u"编号_01"_s);
+        const QString subFile = QDir(folder1Path).filePath(u"readme.txt"_s);
+        {
+            QFile f(subFile);
+            check(f.open(QIODevice::WriteOnly), "could not create fixture file for terminal admin check");
+            if (f.isOpen()) f.write("ok");
+        }
+        {
+            const auto files = index.index();
+            const auto lock = files->writeLock();
+            if (firstFolderId != kNoEntry)
+                files->add(firstFolderId, "readme.txt", 0);
+        }
+        launcher.setScope(Launcher::All);
+        query(u"readme.txt"_s);
+        check(launcher.results()->count() >= 1 && !launcher.results()->at(0)->isDir,
+            "fixture file not found for OpenTerminalAdmin parent-folder check");
+        if (launcher.results()->count() >= 1) {
+            launcher.trigger(0, Launcher::OpenTerminalAdmin);
+            check(termCalls == 5 && termAdmin
+                    && QDir::toNativeSeparators(termFolder).compare(QDir::toNativeSeparators(folder1Path), Qt::CaseInsensitive) == 0,
+                "OpenTerminalAdmin on a file opens its parent folder as administrator");
+        }
+        launcher.setScope(Launcher::Folders);
+        query(u"编号"_s);
+    }
+    // 字母直达 with number keys off: passive preview follows numberHints ("always" | "held" | "off"),
+    // stays distinct from armed mode (no keycap, editable search box), and pops into accent keycaps on tap.
+    {
+        auto* hints = visualNamed(window->contentItem(), u"launcherNumberHints"_s);
+        auto* bar = window->property("searchBar").value<QObject*>();
+        check(hints && bar, "launcher numberHints or searchBar missing");
+        if (hints && bar) {
+            launcher.setResultOptions(KindOrder::FilesFirst, true, false, false, u"off"_s);
+            launcher.setNumberHints(u"always"_s);
+            launcher.setLetterJump(true, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+            settle(window, 2);
+            auto* row0 = visualNamed(window->contentItem(), u"resultRow-0"_s);
+            auto* row1 = visualNamed(window->contentItem(), u"resultRow-1"_s);
+            auto* slot0 = row0 ? visualNamed(row0, u"resultNumberSlot"_s) : nullptr;
+            auto* num0 = row0 ? visualNamed(row0, u"resultNumber"_s) : nullptr;
+            auto* num1 = row1 ? visualNamed(row1, u"resultNumber"_s) : nullptr;
+            auto* cap0 = slot0 ? visualNamed(slot0, u"hintKeyCap"_s) : nullptr;
+            auto* row0Icon = row0 ? visualNamed(row0, u"resultIcon"_s) : nullptr;
+            auto* tip0 = row0 ? row0->findChild<QObject*>(u"resultRowTip"_s) : nullptr;
+            check(slot0 && num0 && num1 && cap0 && row0Icon && tip0,
+                "letter preview row slot/cap/tip missing");
+            if (auto* hl = view->property("highlightItem").value<QQuickItem*>())
+                check(row0 && row0->z() > hl->z(), "result delegate fell behind ListView highlightItem");
+            if (slot0 && num0 && num1 && cap0 && row0Icon && tip0) {
+                check(slot0->isVisible() && slot0->opacity() > 0.99
+                        && num0->property("text").toString() == u"A"
+                        && num1->property("text").toString() == u"S"
+                        && !cap0->isVisible()
+                        && !bar->property("keysOnly").toBool(),
+                    "passive letter preview shows calm letters without arming search box");
+                const QPointF at = slot0->mapToScene(QPointF(slot0->width() / 2, slot0->height() / 2));
+                QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &move);
+                settle(window);
+                check(tip0->property("target").value<QObject*>() == slot0
+                        && tip0->property("shortcut").toString().contains(u"Ctrl"_s)
+                        && tip0->property("shortcut").toString().contains(u"A"_s),
+                    "hovering passive letter explains how to tap jump key then letter");
+                QMouseEvent away(QEvent::MouseMove, QPointF(window->width() - 4, 4),
+                    window->mapToGlobal(QPointF(window->width() - 4, 4)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &away);
+                settle(window);
+                check(saveGrab(window, output.filePath(u"number-column-letter-preview.png"_s)),
+                    "passive letter preview did not render");
+
+                // Arm letter jump: accent keycaps appear, search box becomes read-only, letter opens row.
+                hints->setProperty("jumping", true);
+                settle(window, 2);
+                check(cap0->isVisible() && bar->property("keysOnly").toBool()
+                        && num0->property("text").toString() == u"A",
+                    "arming letter jump switches passive letters into accent keycaps");
+                check(saveGrab(window, output.filePath(u"number-column-letter-armed.png"_s)),
+                    "armed letter jump did not render");
+                opened.clear();
+                const QString expectedD = launcher.results()->at(2)->path;
+                QMetaObject::invokeMethod(bar, "focusAtEnd");
+                QKeyEvent pressD(QEvent::KeyPress, Qt::Key_D, Qt::NoModifier);
+                QCoreApplication::sendEvent(window, &pressD);
+                settle(window, 2);
+                check(opened == expectedD && !hints->property("jumping").toBool()
+                        && !cap0->isVisible() && num0->property("text").toString() == u"A",
+                    "pressing D while armed opens row 3 and returns to calm passive preview");
+
+                // With numberHints = off: passive letters hide, gutter stays reserved, arming still shows keycaps.
+                launcher.setNumberHints(u"off"_s);
+                settle(window, 2);
+                check(!slot0->isVisible() && row0Icon->x() == iconX,
+                    "numberHints=off hides passive letters while keeping letter-jump gutter");
+                hints->setProperty("jumping", true);
+                settle(window, 2);
+                check(slot0->isVisible() && cap0->isVisible() && num0->property("text").toString() == u"A",
+                    "arming letter jump still shows accent keycaps when numberHints=off");
+                hints->setProperty("jumping", false);
+                settle(window);
+            }
+            launcher.setLetterJump(false, u"auto"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+            launcher.setNumberHints(u"always"_s);
+            launcher.setResultOptions(KindOrder::FilesFirst, true, false, false, u"alt"_s);
+            settle(window, 2);
+        }
+    }
+    launcher.setMaxRows(5);
+    query(u"编号_0"_s);
+    check(launcher.results()->count() == 9, "expected 9 results for 5-row alignment check");
+    view->setProperty("contentY", view->property("originY").toDouble() + 2.0 * rowHeight);
+    settle(window, 3);
+    verifyRows();
+    if (auto* row1 = visualNamed(window->contentItem(), u"resultRow-1"_s)) {
+        auto* row2 = visualNamed(window->contentItem(), u"resultRow-2"_s);
+        auto* icon1 = visualNamed(row1, u"resultIcon"_s);
+        auto* icon2 = row2 ? visualNamed(row2, u"resultIcon"_s) : nullptr;
+        check(icon1 && icon2 && icon1->x() == icon2->x(),
+            "scrolling a <=9-row list shifted unnumbered rows horizontally");
+    }
+    launcher.setMaxRows(8);
     query(u"没有这个结果145"_s);
     opened.clear();
     press(1, Qt::AltModifier);
@@ -5353,6 +16145,208 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     check(!watcher.running(), "fixture must not start clipboard capture");
     window->hide();
     say(u"number column: real Main/Launcher, Ctrl/Alt targets, occupied digits, scrolling, refresh and stable layout checked"_s);
+    return ok;
+}
+
+// The footer while a plugin that joins ordinary searches is slow to answer
+// (图片文字搜索 does: a content provider): its wait shows on the divider; the
+// footer's words and key hints stay as they were. A "正在等 图片文字搜索…"
+// there pushed Ctrl+Enter's hint out and back with each key typed. Real
+// Main.qml, Launcher and plugin host, with a resident PowerShell plugin that
+// answers 1.5 s late; nothing of the user's is touched.
+bool checkFooterStatus(QQmlEngine* qmlEngine, const QDir& output, int width)
+{
+    bool ok = true;
+    QStringList failures;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition) {
+            failures.append(reason);
+            qWarning().noquote() << "footer status:" << reason;
+        }
+    };
+    QTemporaryDir temporary;
+    const QString pluginFolder = temporary.filePath(u"plugins/test.slow"_s);
+    QDir().mkpath(pluginFolder);
+    {
+        // Named as the one seen: the width of its name is what pushed the hints.
+        QFile manifest(QDir(pluginFolder).filePath(u"plugin.json"_s));
+        check(manifest.open(QIODevice::WriteOnly), u"could not write the fixture plugin"_s);
+        manifest.write(R"({"manifest":1,"id":"test.slow","name":{"zh":"图片文字搜索","en":"Image text search"},"version":"1.0.0",
+            "runtime":{"mode":"resident","program":"powershell","script":"main.ps1","timeoutMs":10000},
+            "commands":[{"id":"find","keyword":"slowfind","title":"Slow","triggers":[{"regex":".+"}]}]})");
+        QFile script(QDir(pluginFolder).filePath(u"main.ps1"_s));
+        check(script.open(QIODevice::WriteOnly), u"could not write the fixture script"_s);
+        script.write(R"([Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+$in = [Console]::In
+$out = [Console]::Out
+function Send($m) { $m.jsonrpc = '2.0'; $out.WriteLine(($m | ConvertTo-Json -Compress -Depth 8)); $out.Flush() }
+while ($null -ne ($line = $in.ReadLine())) {
+    if ($line.Trim() -eq '') { continue }
+    try { $m = $line | ConvertFrom-Json } catch { continue }
+    switch ($m.method) {
+        'initialize' { Send @{ id = $m.id; result = @{ protocolVersion = '1'; name = 'test.slow' } } }
+        'query' { Start-Sleep -Milliseconds 1500; Send @{ id = $m.id; result = @{ items = @() } } }
+        'shutdown' { Send @{ id = $m.id; result = @{} }; exit 0 }
+        default { if ($null -ne $m.id) { Send @{ id = $m.id; result = @{} } } }
+    }
+}
+)");
+    }
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(QDir::toNativeSeparators(temporary.path()).toStdString());
+        for (int i = 1; i <= 12; ++i) {
+            const QString name = u"编号_%1"_s.arg(i, 2, 10, QLatin1Char('0'));
+            check(QDir(temporary.path()).mkdir(name), u"could not create isolated folder"_s);
+            files->add(root, name.toStdString(), EntryFlag::Directory);
+        }
+    }
+    QStringList hostLog; // before the host: it logs as it stops
+    plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s),
+        .runnerExe = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s)});
+    QObject::connect(&host, &plugin::Host::logged, &host, [&](const QString& line) { hostLog.append(line); });
+    host.catalog().scan();
+    host.setEnabled(u"test.slow"_s, true);
+    launcher.setPluginHost(&host);
+    const auto detach = qScopeGuard([&] { launcher.setPluginHost(nullptr); });
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    window->resize(width, 620);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    launcher.setScope(Launcher::All);
+    auto* status = visualNamed(window->contentItem(), u"footerStatus"_s);
+    auto* hints = visualNamed(window->contentItem(), u"footerKeyHints"_s);
+    if (!status || !hints) {
+        check(false, u"footer status or key hints missing"_s);
+        return false;
+    }
+
+    // Typed as a person types, then left until the plugin has answered:
+    // every 20 ms what the footer says, how many hints gave way, and whether
+    // the divider shows the wait.
+    QJsonArray rounds;
+    QString grabbed;
+    const auto type = [&](const QString& name, const QStringList& keys) {
+        QSet<QString> said;
+        int mostGiven = 0, givenChanges = 0, lastGiven = hints->property("given").toInt();
+        bool busyWhileWaiting = false, waited = false;
+        const auto sample = [&] {
+            if (const QString text = status->property("text").toString(); !text.isEmpty())
+                said.insert(text);
+            const int given = hints->property("given").toInt();
+            mostGiven = std::max(mostGiven, given);
+            givenChanges += given != lastGiven;
+            lastGiven = given;
+        };
+        for (const QString& text : keys) {
+            launcher.setQuery(text);
+            QElapsedTimer between;
+            between.start();
+            while (between.elapsed() < 180) {
+                pump(20);
+                sample();
+            }
+        }
+        QElapsedTimer waiting;
+        waiting.start();
+        while (launcher.searching() && waiting.elapsed() < 8000) {
+            pump(20);
+            sample();
+            if (waiting.elapsed() > 450) { // past the plugin's 150 ms and the divider's 400 ms
+                waited = true;
+                busyWhileWaiting = busyWhileWaiting || launcher.busy();
+                if (grabbed.isEmpty()) {
+                    settle(window, 2);
+                    grabbed = u"footer-status-%1.png"_s.arg(name);
+                    check(saveGrab(window, output.filePath(grabbed)), u"%1: the window did not render"_s.arg(name));
+                }
+            }
+        }
+        check(!launcher.searching(), u"%1: the plugin never answered"_s.arg(name));
+        check(waited, u"%1: the plugin answered before it was slow (fixture too fast)"_s.arg(name));
+        pump(60);
+        sample();
+        QStringList saidList(said.begin(), said.end());
+        saidList.sort();
+        rounds.append(QJsonObject {{u"round"_s, name}, {u"said"_s, QJsonArray::fromStringList(saidList)},
+            {u"mostHintsGivenWay"_s, mostGiven}, {u"hintChanges"_s, givenChanges},
+            {u"dividerBusyWhileWaiting"_s, busyWhileWaiting}, {u"busyAfter"_s, launcher.busy()}});
+        return std::tuple {saidList, givenChanges, busyWhileWaiting};
+    };
+
+    // Once first, as in use: the index has listed something and the plugin's
+    // process is up (no 正在加载索引… of an index that is not loaded).
+    launcher.setQuery(u"编号"_s);
+    {
+        QElapsedTimer warming;
+        warming.start();
+        while ((launcher.searching() || launcher.results()->count() == 0) && warming.elapsed() < 15000)
+            pump(20);
+        check(!launcher.searching() && launcher.results()->count() > 0, u"warming up: the search or the plugin did not settle"_s);
+    }
+    // Ordinary search (the plugin pushes into 全部): the footer says nothing of the wait.
+    {
+        // The same kind of row all along: the hints have no reason to change
+        // (in a narrow window Ctrl+Enter's may be out from the start).
+        const auto [said, changes, busy] = type(u"typing"_s, {u"编号_"_s, u"编号_0"_s, u"编号_01"_s, u"编号_0"_s});
+        check(said.isEmpty(), u"typing: the footer spoke of the wait: %1"_s.arg(said.join(u" | "_s)));
+        check(changes == 0, u"typing: the key hints gave way and came back %1 time(s)"_s.arg(changes));
+        check(busy, u"typing: the divider did not show the plugin being waited for"_s);
+        check(!launcher.busy(), u"typing: the divider still showed work once the plugin answered"_s);
+    }
+    // The plugin's own list (its keyword): the list area says who is being
+    // waited for while it is empty; the footer does not.
+    {
+        QString waitingWords;
+        const auto watch = QObject::connect(&launcher, &Launcher::statusChanged, &launcher, [&] {
+            if (const QString w = launcher.pluginWaiting(); !w.isEmpty())
+                waitingWords = w;
+        });
+        // (Its rows have other key hints: what they change to is not looked at.)
+        const auto [said, changes, busy] = type(u"keyword"_s, {u"slowfind 编号"_s});
+        Q_UNUSED(changes);
+        QObject::disconnect(watch);
+        check(said.isEmpty(), u"keyword: the footer spoke of the wait: %1"_s.arg(said.join(u" | "_s)));
+        check(busy, u"keyword: the divider did not show the plugin being waited for"_s);
+        check(waitingWords.contains(u"图片文字搜索"_s) || waitingWords.contains(u"Slow"_s),
+            u"keyword: the empty list no longer said who is being waited for"_s);
+    }
+    launcher.setQuery({});
+    pump(50);
+    window->hide();
+
+    QFile report(output.filePath(u"footer-status.json"_s));
+    if (report.open(QIODevice::WriteOnly))
+        report.write(QJsonDocument(QJsonObject {{u"passed"_s, ok}, {u"width"_s, width}, {u"rounds"_s, rounds},
+            {u"failures"_s, QJsonArray::fromStringList(failures)}, {u"grab"_s, grabbed},
+            {u"hostLog"_s, QJsonArray::fromStringList(hostLog)}}).toJson());
+    say(ok ? u"footer status: a slow plugin's wait shows on the divider; the footer's words and key hints stay put (width %1)"_s.arg(width)
+           : u"footer status: FAILED (%1)"_s.arg(failures.join(u"; "_s)));
     return ok;
 }
 
@@ -5448,6 +16442,19 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     const EntryId uncachedDoc = write(u"pending-match.docx"_s, matchingDoc);
     const EntryId dirtyDoc = write(u"changed.docx"_s, matchingDoc);
     const EntryId missingText = write(u"missing-cache.docx"_s, docx);
+    // Written just now: plain text the indexer has not come to is read by the
+    // automatic search all the same (SearchEngine's kFresh*), a document not.
+    const EntryId freshText = write(u"fresh-note.txt"_s, text);
+    const EntryId freshDoc = write(u"fresh-match.docx"_s, matchingDoc);
+    {
+        const auto lock = files->writeLock();
+        const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+        for (const auto& [id, bytes] : {std::pair {freshText, text.size()}, std::pair {freshDoc, matchingDoc.size()}}) {
+            files->setModified(id, now);
+            files->setCreated(id, now);
+            files->setSize(id, packSize(static_cast<std::uint64_t>(bytes))); // closed: the journal's stat told it
+        }
+    }
     auto content = std::const_pointer_cast<ContentIndex>(index.contentIndex());
     const auto read = ContentIndexer::readFile(QDir::toNativeSeparators(temporary.filePath(u"indexed.txt"_s)).toStdWString(), 0, {}, nullptr);
     doctext::DocText cached;
@@ -5511,6 +16518,8 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     check(u"automatic_defers_uncached_text"_s, !contains(uncachedText));
     check(u"automatic_defers_uncached_document"_s, !contains(uncachedDoc));
     check(u"automatic_defers_changed_document"_s, !contains(dirtyDoc));
+    check(u"automatic_reads_fresh_text"_s, contains(freshText));
+    check(u"automatic_defers_fresh_document"_s, !contains(freshDoc));
     QVariantMap deferred;
     int deferredIndex = -1;
     const QVariantList hints = launcher.leftOutHints();
@@ -5521,7 +16530,7 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
         }
     }
     check(u"offers_content_search"_s, !deferred.isEmpty());
-    check(u"counts_unindexed_changed_and_missing_cache"_s, deferred.value(u"text"_s).toString().contains(u"68"));
+    check(u"counts_unindexed_changed_and_missing_cache"_s, deferred.value(u"text"_s).toString().contains(u"69"));
     const int settled = starts;
     const double idleBefore = cpuMs(GetCurrentProcess());
     wait(2000);
@@ -5537,6 +16546,7 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     check(u"explicit_reads_uncached_text"_s, contains(uncachedText));
     check(u"explicit_reads_uncached_document"_s, contains(uncachedDoc));
     check(u"explicit_reads_changed_document"_s, contains(dirtyDoc));
+    check(u"explicit_reads_fresh_document"_s, contains(freshDoc));
     check(u"explicit_keeps_cached_document"_s, contains(cachedDoc));
     settle(window);
     check(u"explicit_screenshot"_s, saveGrab(window, output.filePath(u"search-workload-content.png"_s)));
@@ -5606,6 +16616,708 @@ bool checkSearchWorkload(QQmlEngine* qml, const QDir& output)
     window->hide();
     report.insert(u"passed"_s, passed);
     QFile result(output.filePath(u"search-workload.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
+// --excluded-recovery: production Main.qml/Panel.qml/Launcher/SearchEngine
+// covering excluded-folder discovery & one-off walk, everythingCompat hidden
+// matches, skipped file reveal / auto-unhide, and typed excluded paths.
+bool checkExcludedRecovery(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    const QString excludedRoot = QDir::toNativeSeparators(temporary.filePath(u"excluded_temp"_s));
+    const QString otherExcluded = QDir::toNativeSeparators(temporary.filePath(u"excluded_other"_s));
+    const QString targetFile = QDir::toNativeSeparators(
+        temporary.filePath(u"excluded_temp/claude/f3848bdcdc85cc89/ac8bbb5d/scratchpad/members-agy.png"_s));
+    const QString indexedBak = QDir::toNativeSeparators(temporary.filePath(u"indexed/report.bak"_s));
+    const QString indexedDoc = QDir::toNativeSeparators(temporary.filePath(u"indexed/notes.txt"_s));
+    QDir().mkpath(QFileInfo(targetFile).absolutePath());
+    QDir().mkpath(otherExcluded);
+    QDir().mkpath(QFileInfo(indexedBak).absolutePath());
+    for (const QString& p : {targetFile, indexedBak, indexedDoc}) {
+        QFile f(p);
+        if (!f.open(QIODevice::WriteOnly) || f.write("fixture\n") < 0) return false;
+    }
+
+    const auto ensureFolder = [](FileIndex& files, const QString& nativePath) {
+        const QStringList parts = QDir::toNativeSeparators(nativePath).split(u'\\', Qt::SkipEmptyParts);
+        if (parts.isEmpty()) return kNoEntry;
+        EntryId cur = kNoEntry;
+        const std::string rootName = parts.first().toUtf8().toStdString();
+        for (const EntryId r : files.roots()) {
+            if (files.name(r) == rootName) {
+                cur = r;
+                break;
+            }
+        }
+        if (cur == kNoEntry)
+            cur = files.addRoot(rootName);
+        for (qsizetype i = 1; i < parts.size(); ++i) {
+            const std::string seg = parts[i].toUtf8().toStdString();
+            EntryId child = files.findChild(cur, seg);
+            if (child == kNoEntry)
+                child = files.add(cur, seg, EntryFlag::Directory);
+            cur = child;
+        }
+        return cur;
+    };
+
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const EntryId indexedDir = ensureFolder(*files, temporary.filePath(u"indexed"_s));
+        files->add(indexedDir, "report.bak", 0);
+        files->add(indexedDir, "notes.txt", 0);
+    }
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits{}, false, false);
+    launcher.setExcludedFolders({excludedRoot, otherExcluded}, {u"node_modules"_s}, false);
+    launcher.setExcludedFiles({u"bak"_s}, {u"~$*"_s});
+
+    int excludedSettingsCalls = 0;
+    QObject::connect(&launcher, &Launcher::excludedSettingsRequested, &launcher, [&] { ++excludedSettingsCalls; });
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < 15000) wait(10);
+        return ready();
+    };
+    const auto findHint = [&](const QString& kind) -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"kind"_s).toString() == kind) return m;
+        }
+        return {};
+    };
+    const auto hasPath = [&](const QString& path) {
+        return launcher.results()->indexOf(path) >= 0;
+    };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"excluded recovery failed: "_s + name);
+    };
+
+    // 1. Default mode: searching members-agy.png gives 0 rows + excluded-folders hint #0.
+    launcher.setScope(Launcher::All);
+    launcher.setQuery(u"members-agy.png"_s);
+    check(u"empty_search_settled"_s, waitFor([&] {
+        return !launcher.searching() && window->property("showEmptyState").toBool() && !launcher.leftOutHints().isEmpty();
+    }));
+    const QVariantList emptyHints = launcher.leftOutHints();
+    check(u"empty_zero_rows"_s, launcher.results()->count() == 0);
+    check(u"excluded_hint_first"_s, !emptyHints.isEmpty() && emptyHints.first().toMap().value(u"kind"_s) == u"excluded-folders"_s);
+    check(u"excluded_hint_has_settings"_s, !emptyHints.isEmpty() && emptyHints.first().toMap().value(u"kind2"_s) == u"excluded-settings"_s);
+    wait(60);
+    check(u"empty_screenshot"_s, saveGrab(window, output.filePath(u"excluded-empty.png"_s)));
+
+    // Clicking settings link opens ExcludedPaths settings.
+    launcher.searchLeftOut(u"excluded-settings"_s);
+    check(u"settings_link_fires"_s, excludedSettingsCalls == 1);
+
+    // Taking the excluded-folders hint walks disk and finds members-agy.png.
+    launcher.searchLeftOut(u"excluded-folders"_s);
+    check(u"walk_finds_target"_s, waitFor([&] {
+        return !launcher.busy() && hasPath(targetFile);
+    }));
+    wait(60);
+    check(u"found_screenshot"_s, saveGrab(window, output.filePath(u"excluded-found.png"_s)));
+
+    // 2. Typing an excluded folder path directly offers walking that folder + settings.
+    launcher.setQuery(excludedRoot + u"\\members-agy.png"_s);
+    check(u"typed_excluded_settled"_s, waitFor([&] {
+        return !launcher.searching() && !findHint(u"folder:"_s + excludedRoot).isEmpty();
+    }));
+    const QVariantMap folderHint = findHint(u"folder:"_s + excludedRoot);
+    check(u"typed_excluded_hint_settings"_s, folderHint.value(u"kind2"_s) == u"excluded-settings"_s);
+    launcher.searchLeftOut(u"folder:"_s + excludedRoot);
+    check(u"typed_excluded_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(targetFile); }));
+
+    // 3. Skipped extension: typing report.bak auto-unhides; typing report offers excluded-files reveal.
+    launcher.setQuery(u"report.bak"_s);
+    check(u"typed_skipped_ext_found"_s, waitFor([&] { return !launcher.searching() && hasPath(indexedBak); }));
+    launcher.setQuery(u"report"_s);
+    check(u"skipped_files_hint_offered"_s, waitFor([&] {
+        return !launcher.searching() && !findHint(u"excluded-files"_s).isEmpty();
+    }));
+    check(u"skipped_files_hidden_initially"_s, !hasPath(indexedBak));
+    launcher.searchLeftOut(u"excluded-files"_s);
+    check(u"skipped_files_revealed"_s, waitFor([&] { return !launcher.busy() && hasPath(indexedBak); }));
+
+    // 4. Panel empty state shows recovery hint cleanly.
+    launcher.setPanel(true);
+    window->resize(760, 500);
+    launcher.setQuery(u"members-agy.png"_s);
+    check(u"panel_empty_hint"_s, waitFor([&] {
+        return !launcher.searching() && launcher.results()->count() == 0 && !findHint(u"excluded-folders"_s).isEmpty();
+    }));
+    wait(60);
+    check(u"panel_screenshot"_s, saveGrab(window, output.filePath(u"excluded-panel-empty.png"_s)));
+    // Panel folder filter inside an excluded subtree also offers walking that subtree directly.
+    const QString excludedSub = QDir::toNativeSeparators(temporary.filePath(u"excluded_temp/claude"_s));
+    launcher.setFolderFilter(excludedSub);
+    check(u"panel_excluded_sub_hint"_s, waitFor([&] {
+        return !launcher.searching() && !findHint(u"folder:"_s + excludedSub).isEmpty();
+    }));
+    launcher.searchLeftOut(u"folder:"_s + excludedSub);
+    check(u"panel_excluded_sub_walk_finds"_s, waitFor([&] { return !launcher.busy() && hasPath(targetFile); }));
+    launcher.setFolderFilter({});
+    launcher.setPanel(false);
+
+    // 5. everythingCompat = true: in-memory HiddenFolders count + instant reveal + typed-path auto-unhide.
+    const QString fullExcluded = QString::fromStdWString(Settings::excludedCompareKey(excludedRoot));
+    {
+        IndexService::Options compatOpts;
+        compatOpts.content.enabled = false;
+        compatOpts.hidden.excludedPaths = {Settings::excludedCompareKey(excludedRoot)};
+        index.setOptions(compatOpts);
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const EntryId sp = ensureFolder(*files, fullExcluded + u"\\claude\\f3848bdcdc85cc89\\ac8bbb5d\\scratchpad"_s);
+        files->add(sp, "members-agy.png", 0);
+    }
+    const QString fullTarget = QString::fromStdWString(Settings::excludedCompareKey(targetFile));
+    launcher.setQuery({});
+    launcher.setExcludedFolders({excludedRoot, otherExcluded}, {u"node_modules"_s}, true);
+    launcher.setQuery(u"members-agy.png"_s);
+    check(u"compat_hidden_hint_offered"_s, waitFor([&] {
+        return !launcher.searching() && launcher.results()->count() == 0 && !findHint(u"hidden-folders"_s).isEmpty();
+    }));
+    launcher.searchLeftOut(u"hidden-folders"_s);
+    check(u"compat_hidden_revealed"_s, waitFor([&] { return !launcher.busy() && hasPath(fullTarget); }));
+    launcher.setQuery(fullExcluded + u"\\members-agy.png"_s);
+    check(u"compat_typed_path_auto_unhides"_s, waitFor([&] { return !launcher.searching() && hasPath(fullTarget); }));
+
+    window->hide();
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"excluded-recovery.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
+// --unindexed-drives: production Main.qml/Launcher/SearchEngine. A file on
+// one of the computer's own disks the index does not hold (unchecked in
+// 搜索范围, or no chosen folder on it: GitHub #52) was 没有找到 with nothing
+// said (feedback 2026-11-30: "身份证" on D:). The empty state now names the
+// disk, walks it this once on request, and says how to keep it: 搜索范围…, or
+// 加入索引 when only chosen folders are indexed. Not before the index has
+// planned its volumes, not under rows found, not for a folder asked for, not
+// for a disk excluded whole (its own hint). Nothing of the disk is read but
+// the walk taken up, stopped at once.
+bool checkUnindexedDrives(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    wchar_t windows[MAX_PATH] {};
+    if (GetSystemWindowsDirectoryW(windows, MAX_PATH) < 3) return false;
+    const QString disk = QString::fromWCharArray(windows, 2).toUpper(); // "C:": a disk of this computer's own
+    const QString driveKind = u"drive:"_s + disk;
+    const QString missing = u"unindexed-drive-zq"_s; // in no name
+    const QString found = u"unindexed-drive-found.txt"_s;
+
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {}; // no local disk: none is read
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    launcher.setExcludedFolders({}, {}, false, QStringList {}); // every disk unchecked
+    int scopeSettings = 0;
+    QStringList added;
+    QObject::connect(&launcher, &Launcher::folderSettingsRequested, &launcher, [&] { ++scopeSettings; });
+    QObject::connect(&launcher, &Launcher::folderAddRequested, &launcher, [&](const QString& path) { added.push_back(path); });
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready, int ms = 15000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms) wait(10);
+        return ready();
+    };
+    const auto findHint = [&](const QString& kind) -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"kind"_s).toString() == kind) return m;
+        }
+        return {};
+    };
+    // A new query each time (the hints taken are the query's), searched to its end.
+    int queries = 0;
+    const auto searchFor = [&](const QString& text) {
+        launcher.setQuery(text);
+        return waitFor([&] { return !launcher.searching() && !launcher.stale(); });
+    };
+    const auto nowhere = [&] { return missing + u'-' + QString::number(++queries); };
+    const auto emptyShown = [&] {
+        return window->property("showEmptyState").toBool() && launcher.results()->count() == 0;
+    };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"unindexed drives failed: "_s + name);
+    };
+    launcher.setScope(Launcher::All);
+
+    // Before the index has planned its volumes (loading, the first build) no
+    // disk is in its list, and none is named.
+    check(u"unplanned_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    wait(800); // the drives' report comes after the names
+    check(u"unplanned_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    index.start();
+    check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        files->add(files->addRoot("Q:"), found.toStdString(), 0); // on a disk the index holds
+    }
+    wait(3100); // the drives as looked at a moment ago are kept 3 s
+
+    // 1. Nothing found, every disk unchecked: the disk named, walked on
+    // request, kept from 搜索范围.
+    check(u"unchecked_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"unchecked_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    const QVariantMap unchecked = findHint(driveKind);
+    report.insert(u"unchecked_hint"_s, QJsonObject::fromVariantMap(unchecked));
+    check(u"unchecked_text"_s, unchecked.value(u"text"_s).toString() == u"%1 盘没收录"_s.arg(disk.left(1)));
+    check(u"unchecked_walks"_s, unchecked.value(u"action"_s).toString() == u"这次也搜它"_s);
+    check(u"unchecked_to_settings"_s, unchecked.value(u"kind2"_s).toString() == u"scope-settings"_s
+        && unchecked.value(u"action2"_s).toString() == u"搜索范围…"_s);
+    check(u"unchecked_in_empty_state"_s, waitFor([&] {
+        const QVariantList shown = window->property("emptyShownHints").toList();
+        return std::ranges::any_of(shown, [&](const QVariant& h) { return h.toMap().value(u"kind"_s) == driveKind; });
+    }, 3000));
+    wait(60);
+    check(u"unchecked_screenshot"_s, saveGrab(window, output.filePath(u"unindexed-drive-empty.png"_s)));
+    launcher.searchLeftOut(u"scope-settings"_s);
+    check(u"unchecked_settings_opened"_s, scopeSettings == 1);
+
+    // 2. Rows found: the disks are not named under them.
+    check(u"found_searched"_s, searchFor(u"unindexed-drive-found"_s) && waitFor([&] {
+        return launcher.results()->count() > 0;
+    }));
+    wait(800);
+    check(u"found_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    // 3. A folder typed: only it was asked for (its own hint says it is not indexed).
+    const QString typedFolder = QString::fromWCharArray(windows);
+    check(u"typed_searched"_s, searchFor(typedFolder + u'\\' + nowhere()) && waitFor(emptyShown));
+    check(u"typed_folder_hint"_s, waitFor([&] { return !findHint(u"folder:"_s + typedFolder).isEmpty(); }, 5000));
+    check(u"typed_no_disk_named"_s, findHint(driveKind).isEmpty());
+
+    // 4. Only the chosen folders indexed (GitHub #52), none on the disk, the
+    // general note closed for good: the disk named all the same, 加入索引
+    // takes it whole.
+    launcher.setExcludedFolders({}, {}, false, std::nullopt);
+    launcher.setChosenFolders(true, {u"Q:\\chosen"_s}, true);
+    check(u"folders_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"folders_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    const QVariantMap chosen = findHint(driveKind);
+    report.insert(u"folders_hint"_s, QJsonObject::fromVariantMap(chosen));
+    check(u"folders_to_index"_s, chosen.value(u"kind2"_s).toString() == u"addfolder:"_s + disk + u"\\"_s
+        && chosen.value(u"action2"_s).toString() == u"加入索引"_s);
+    launcher.searchLeftOut(u"addfolder:"_s + disk + u"\\"_s);
+    check(u"folders_added_whole"_s, added == QStringList {disk + u"\\"_s});
+    const QVariantMap afterAdd = findHint(driveKind);
+    check(u"folders_walk_still_offered"_s, !afterAdd.isEmpty() && afterAdd.value(u"kind2"_s).toString().isEmpty());
+
+    // 5. The disk excluded whole (GitHub #17): named, kept from 排除设置.
+    launcher.setChosenFolders(false, {}, false);
+    launcher.setExcludedFolders({disk + u"\\"_s}, {}, false, std::nullopt);
+    check(u"excluded_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"excluded_disk_named"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    check(u"excluded_to_settings"_s, findHint(driveKind).value(u"kind2"_s).toString() == u"excluded-settings"_s
+        && findHint(driveKind).value(u"action2"_s).toString() == u"排除设置…"_s);
+
+    // 6. Taken up: the disk walked for the query, with how far it is, and stopped.
+    launcher.setExcludedFolders({}, {}, false, QStringList {});
+    check(u"walk_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    check(u"walk_offered"_s, waitFor([&] { return !findHint(driveKind).isEmpty(); }, 5000));
+    launcher.searchLeftOut(driveKind);
+    const QVariantMap running = findHint(driveKind);
+    check(u"walk_running"_s, launcher.busy() && running.value(u"running"_s).toBool()
+        && running.value(u"action"_s).toString() == u"停止"_s);
+    wait(400);
+    check(u"walk_screenshot"_s, saveGrab(window, output.filePath(u"unindexed-drive-walking.png"_s)));
+    launcher.stopLeftOut();
+    check(u"walk_stopped"_s, waitFor([&] { return !launcher.busy(); }, 5000));
+
+    // 7. Content scope empty search also surfaces unindexed local disks (e.g.
+    // D: missing at boot), pointing to 搜索范围… without a name-only walk button.
+    launcher.setContentOptions(true, {u"txt"_s}, ContentSizeLimits {}, false, false);
+    launcher.setScope(Launcher::Content);
+    launcher.setExcludedFolders({}, {}, false, QStringList {});
+    check(u"content_searched"_s, searchFor(nowhere()) && waitFor(emptyShown));
+    const QString expectedContentDisk = u"%1 盘没收录"_s.arg(disk.left(1));
+    const auto findContentDiskHint = [&]() -> QVariantMap {
+        for (const QVariant& h : launcher.leftOutHints()) {
+            const QVariantMap m = h.toMap();
+            if (m.value(u"text"_s).toString() == expectedContentDisk)
+                return m;
+        }
+        return {};
+    };
+    check(u"content_disk_named"_s, waitFor([&] { return !findContentDiskHint().isEmpty(); }, 5000));
+    const QVariantMap contentHint = findContentDiskHint();
+    report.insert(u"content_disk_hint"_s, QJsonObject::fromVariantMap(contentHint));
+    check(u"content_disk_to_settings"_s, contentHint.value(u"kind"_s).toString() == u"scope-settings"_s
+        && contentHint.value(u"action"_s).toString() == u"搜索范围…"_s
+        && contentHint.value(u"kind2"_s).toString().isEmpty());
+    check(u"content_disk_in_empty_state"_s, waitFor([&] {
+        const QVariantList shown = window->property("emptyShownHints").toList();
+        return std::ranges::any_of(shown, [&](const QVariant& h) {
+            return h.toMap().value(u"text"_s).toString() == expectedContentDisk;
+        });
+    }, 3000));
+
+    // 8. VolumeNotifier catches silent drive arrivals via DBT_DEVNODES_CHANGED
+    // when GetLogicalDrives() changes, and ignores unrelated PnP events.
+    {
+        DWORD fakeMask = 1u << 2; // C: only
+        int changes = 0;
+        VolumeNotifier::Callbacks cb;
+        cb.volumesChanged = [&] { ++changes; };
+        cb.driveMask = [&] { return fakeMask; };
+        VolumeNotifier notifier(nullptr, std::move(cb));
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_unchanged_ignored"_s, changes == 0);
+        fakeMask |= (1u << 3); // D: mounts without DBT_DEVTYP_VOLUME
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_arrival_detected"_s, changes == 1);
+        notifier.handle(DBT_DEVNODES_CHANGED, 0);
+        check(u"devnodes_repeat_ignored"_s, changes == 1);
+    }
+
+    window->hide();
+    index.shutdown();
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"unindexed-drives.json"_s));
+    if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
+    return passed;
+}
+
+// --plugin-favorite-reopen: production Main.qml/Launcher/SearchEngine. A
+// plugin's function kept in the favorites (局域网传输, the command's own row)
+// came once more each time the window was closed and opened again
+// (feedback 2026-11-30): reopened, the same words are searched again in
+// place, and the plugins' rows on screen were put back among the new ones,
+// though the favorites' come with them. Nothing typed (the tiles) and typed
+// (the favorite promoted), each reopened twice: the favorite there once.
+bool checkPluginFavoriteReopen(QQmlEngine* qml, const QDir& output)
+{
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) return false;
+    IndexService::Options opts;
+    opts.content.enabled = false;
+    opts.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+    opts.selectedDrives = std::vector<std::wstring> {}; // no local disk: none is read
+    opts.rescanOnStartup = false;
+    IndexService index(temporary.filePath(u"index"_s), opts);
+
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    launcher.setContentOptions(false, {u"txt"_s}, ContentSizeLimits {}, false, false);
+
+    const QString file = QDir::toNativeSeparators(temporary.filePath(u"收藏的文件.txt"_s));
+    {
+        QFile f(file);
+        if (!f.open(QIODevice::WriteOnly) || f.write("kept\n") != 5) return false;
+    }
+    const QString pluginPath = u"winshun-plugin:winshun.localsend/send/#hint"_s;
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    favorites.load();
+    Favorite kept = favoriteForPath(file, false);
+    Favorite plugin {Favorite::Kind::Plugin, pluginPath, u"局域网传输"_s, {}};
+    plugin.pluginItem = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"局域网传输"_s}};
+    if (!favorites.add(kept) || !favorites.add(plugin)) return false;
+    launcher.setFavorites(&favorites);
+    launcher.setStartOptions(5, true);
+    launcher.setFavoriteTiles(true);
+
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) return false;
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qml, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { say(component.errorString()); return false; }
+    window->create();
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+
+    const auto wait = [](int ms) {
+        QEventLoop loop;
+        QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+        loop.exec();
+    };
+    const auto waitFor = [&](const auto& ready, int ms = 15000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!ready() && timer.elapsed() < ms) wait(10);
+        return ready();
+    };
+    const auto settled = [&] { return waitFor([&] { return !launcher.searching() && !launcher.stale(); }); };
+    const auto times = [&](const ResultModel& model, const QString& path) {
+        int n = 0;
+        for (int i = 0; i < model.count(); ++i) n += model.at(i) && model.at(i)->path == path;
+        return n;
+    };
+    // Closed and opened again, as the app does it (App::hideLauncher, showLauncher).
+    const auto reopen = [&] {
+        launcher.handleHidden();
+        window->hide();
+        showOffScreen(window);
+        launcher.handleShown();
+        wait(100);
+        return settled();
+    };
+
+    QJsonObject report;
+    bool passed = true;
+    const auto check = [&](const QString& name, bool okay) {
+        report.insert(name, okay);
+        passed = passed && okay;
+        if (!okay) say(u"plugin favorite reopen failed: "_s + name);
+    };
+    index.start();
+    check(u"index_ready"_s, waitFor([&] { return index.state() == IndexService::State::Ready; }, 30000));
+    launcher.setScope(Launcher::All);
+    showOffScreen(window);
+    launcher.handleShown();
+    check(u"first_shown"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }));
+
+    // Nothing typed: the two favorites as tiles, the plugin's once, each time.
+    for (int i = 1; i <= 2; ++i) {
+        const QString at = u"blank_reopen_%1_"_s.arg(i);
+        check(at + u"settled"_s, reopen());
+        report.insert(at + u"tile_rows"_s, launcher.tileRows());
+        report.insert(at + u"plugin_rows"_s, times(*launcher.results(), pluginPath));
+        check(at + u"tiles"_s, launcher.tileRows() == 2 && launcher.favoriteTiles()->count() == 2);
+        check(at + u"plugin_once_in_tiles"_s, times(*launcher.favoriteTiles(), pluginPath) == 1);
+        check(at + u"plugin_once_in_rows"_s, times(*launcher.results(), pluginPath) == 1);
+        check(at + u"file_once"_s, times(*launcher.results(), file) == 1);
+    }
+    check(u"blank_screenshot"_s, saveGrab(window, output.filePath(u"plugin-favorite-reopen.png"_s)));
+
+    // Typed: the favorite found by its name, on top, once, reopened or not.
+    launcher.setQuery(u"局域网"_s);
+    check(u"typed_settled"_s, settled());
+    check(u"typed_listed"_s, times(*launcher.results(), pluginPath) == 1);
+    for (int i = 1; i <= 2; ++i) {
+        const QString at = u"typed_reopen_%1_"_s.arg(i);
+        check(at + u"settled"_s, reopen());
+        report.insert(at + u"plugin_rows"_s, times(*launcher.results(), pluginPath));
+        check(at + u"plugin_once"_s, times(*launcher.results(), pluginPath) == 1);
+    }
+
+    // Taken out of the favorites with nothing typed: its tile goes at once
+    // (the rows refreshed in place keep no plugin favorite of before).
+    launcher.setQuery(QString());
+    check(u"cleared_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }));
+    check(u"removed"_s, favorites.remove(pluginPath));
+    check(u"removed_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 1; }, 3000));
+    report.insert(u"removed_plugin_rows"_s, times(*launcher.results(), pluginPath));
+    check(u"removed_gone"_s, times(*launcher.results(), pluginPath) == 0 && times(*launcher.favoriteTiles(), pluginPath) == 0);
+
+    // GitHub #537: a command kept in the favorites, its plugin there (one of
+    // no code, standing for 局域网传输 and its keyword 传). Nothing typed, Tab
+    // on another row is that row's or the scopes', never the keyword; on the
+    // command itself, and with its keyword typed, Tab completes it.
+    {
+        const QString pluginDir = temporary.filePath(u"plugins/test.send"_s);
+        QDir().mkpath(pluginDir);
+        QFile manifest(QDir(pluginDir).filePath(u"plugin.json"_s));
+        check(u"tab_plugin_written"_s, manifest.open(QIODevice::WriteOnly)
+            && manifest.write(R"({"manifest":1,"id":"test.send","name":"局域网传输","version":"1.0.0","commands":[
+                {"id":"send","keyword":"传","title":"局域网传输","run":{"items":[{"id":"r","title":"要发送的文件"}]}}]})") > 0);
+        manifest.close();
+        plugin::Host host({.userPluginDir = temporary.filePath(u"plugins"_s)});
+        host.catalog().scan();
+        host.setEnabled(u"test.send"_s, true);
+        launcher.setPluginHost(&host);
+        const QString sendPath = u"winshun-plugin:test.send/send/#hint"_s;
+        Favorite send {Favorite::Kind::Plugin, sendPath, u"局域网传输"_s, {}};
+        send.pluginItem = QJsonObject {{u"id"_s, u"#hint"_s}, {u"title"_s, u"局域网传输"_s}};
+        check(u"tab_favorite_added"_s, favorites.add(send));
+        check(u"tab_blank_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }, 3000));
+        const int fileRow = launcher.results()->indexOf(file);
+        const int sendRow = launcher.results()->indexOf(sendPath);
+        const SearchResult* sendResult = launcher.results()->at(sendRow);
+        check(u"tab_command_is_hint_row"_s, sendResult && sendResult->isPlugin() && sendResult->plugin->autocomplete == u"传 "_s);
+        launcher.setCurrentRow(fileRow);
+        report.insert(u"tab_blank_hint"_s, launcher.keyHints().value(u"tab"_s).toString());
+        check(u"tab_blank_not_completion"_s, fileRow >= 0 && launcher.keyHints().value(u"tab"_s).toString() != u"补全"_s);
+        check(u"tab_blank_screenshot"_s, saveGrab(window, output.filePath(u"plugin-favorite-tab-blank.png"_s)));
+        // The key itself, as Main.qml takes it: the scopes, the box left as it was.
+        if (QObject* list = window->property("view").value<QObject*>())
+            list->setProperty("currentIndex", fileRow);
+        QKeyEvent tabPress(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &tabPress);
+        QKeyEvent tabRelease(QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &tabRelease);
+        report.insert(u"tab_blank_query"_s, launcher.query());
+        check(u"tab_blank_key_keeps_box"_s, launcher.query().isEmpty() && launcher.scope() != Launcher::All);
+        launcher.setScope(Launcher::All);
+        check(u"tab_blank_back_in_all"_s, settled() && waitFor([&] { return launcher.tileRows() == 2; }, 3000));
+        // On the command's own tile, Tab is its keyword.
+        launcher.setCurrentRow(launcher.results()->indexOf(sendPath));
+        check(u"tab_on_command_completes"_s, launcher.keyHints().value(u"tab"_s).toString() == u"补全"_s);
+        // Its keyword typed: completed, as ever.
+        launcher.setQuery(u"传"_s);
+        check(u"tab_typed_settled"_s, settled());
+        report.insert(u"tab_typed_hint"_s, launcher.keyHints().value(u"tab"_s).toString());
+        check(u"tab_typed_completes"_s, launcher.keyHints().value(u"tab"_s).toString() == u"补全"_s
+            && launcher.autocomplete(launcher.currentRow()) && launcher.query() == u"传 "_s);
+        launcher.setQuery(QString());
+        check(u"tab_favorite_removed"_s, favorites.remove(sendPath));
+        launcher.setPluginHost(nullptr);
+        check(u"tab_cleanup_settled"_s, settled() && waitFor([&] { return launcher.tileRows() == 1; }, 3000));
+    }
+
+    // #527: the volume favorite keeps its live controls below the ordinary tiles.
+    PlaceInfo volume;
+    volume.key = u"winshun/switch-volume"_s;
+    volume.name = u"音量"_s;
+    volume.command = u"ms-settings:sound"_s;
+    volume.kind = AppKind::Setting;
+    volume.switchId = u"volume"_s;
+    volume.prepare();
+    places.setPlaces(std::make_shared<const PlaceList>(PlaceList {volume}));
+    SwitchState sound;
+    sound.availability = SwitchState::Availability::Ready;
+    sound.on = SwitchState::Value::On;
+    sound.level = 40;
+    Switches::Remote remote;
+    remote.ids = {volume.switchId};
+    remote.read = [&](const QString&, auto done) { done(sound); };
+    remote.write = [&](const QString&, SwitchIntent intent, auto done) {
+        sound.level = static_cast<qint8>(intent.value);
+        done(SwitchWrite {true, true, {}, sound});
+    };
+    Switches switches(std::move(remote));
+    launcher.setSwitches(&switches, temporary.filePath(u"state.ini"_s));
+    const auto volumeRow = [&] { return launcher.results()->indexOf(volume.path()); };
+    const auto menuHas = [&](Launcher::Action action) {
+        const QVariantList menu = launcher.menuItems(volumeRow());
+        return std::ranges::any_of(menu, [action](const QVariant& item) {
+            return item.toMap().value(u"action"_s).toInt() == action;
+        });
+    };
+    launcher.setQuery(volume.name);
+    check(u"volume_has_add_action"_s, settled() && volumeRow() >= 0 && menuHas(Launcher::AddFavorite));
+    launcher.trigger(volumeRow(), Launcher::AddFavorite);
+    check(u"volume_favorited"_s, favorites.contains(volume.path()));
+    launcher.setQuery({});
+    check(u"volume_kept_after_reopen"_s, reopen() && volumeRow() >= 0 && times(*launcher.results(), volume.path()) == 1);
+    settle(window);
+    auto* controlRow = visualNamed(window->contentItem(), u"resultRow-%1"_s.arg(volumeRow()));
+    check(u"volume_controls_below_tiles"_s, launcher.tileRows() == 1 && volumeRow() >= launcher.tileRows() && controlRow
+        && controlRow->isVisible() && controlRow->property("levelShown").toBool() && sound.level == 40);
+    QObject* view = window->property("view").value<QObject*>();
+    if (view && volumeRow() >= 0) {
+        view->setProperty("currentIndex", volumeRow());
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::AltModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Right, Qt::AltModifier);
+        QCoreApplication::sendEvent(window, &release);
+    }
+    check(u"volume_adjusts_from_favorite"_s, waitFor([&] { return sound.level == 45; }, 1500));
+    check(u"volume_favorite_screenshot"_s, saveGrab(window, output.filePath(u"volume-favorite.png"_s)));
+    check(u"volume_has_remove_action"_s, menuHas(Launcher::RemoveFavorite));
+    launcher.trigger(volumeRow(), Launcher::RemoveFavorite);
+    check(u"volume_removed_from_favorites"_s, !favorites.contains(volume.path()));
+    check(u"volume_removed_from_start"_s, waitFor([&] { return volumeRow() < 0 && !launcher.searching(); }, 3000));
+    launcher.setSwitches(nullptr, {});
+
+    launcher.handleHidden();
+    window->hide();
+    index.shutdown();
+    report.insert(u"passed"_s, passed);
+    QFile result(output.filePath(u"plugin-favorite-reopen.json"_s));
     if (!result.open(QIODevice::WriteOnly) || result.write(QJsonDocument(report).toJson()) < 0) return false;
     return passed;
 }
@@ -5687,7 +17399,7 @@ bool checkStyleButtons(QQmlEngine* engine, const QDir& output)
     // A component's private ids are not in its caller's QQmlContext. Inspect
     // the actual visual Hook instead of evaluating "track" from that context.
     std::function<QObject*(QQuickItem*)> findHook = [&](QQuickItem* item) -> QObject* {
-        if (item->property("built").isValid() && item->property("names").isValid()) return item;
+        if (item->property("part").isValid() && item->property("hoveredIndex").isValid()) return item; // a Hook
         for (QQuickItem* child : item->childItems())
             if (QObject* found = findHook(child)) return found;
         return nullptr;
@@ -5751,6 +17463,566 @@ bool checkStyleButtons(QQmlEngine* engine, const QDir& output)
     return passed;
 }
 
+// --drop-pie-pages: the drop pie with more folders than a page holds (#405),
+// as DropPie and DropPieWindow.qml make it, off the screen: twenty favorites
+// (three pages: the first, the second with the pointer on a chip, the last of
+// four), a turn caught half way through its fade, and forty, forty-eight and
+// fifty-six (five and six pages: dots; seven: the middle says "4/7"), and eight
+// (one page: nothing of paging shows). `--scale` as for the others.
+bool checkDropPiePages(QQmlEngine* engine, const QDir& output)
+{
+    bool passed = true;
+    const auto check = [&](bool condition, const QString& what) {
+        if (!condition)
+            say(u"drop pie pages: %1 FAILED"_s.arg(what));
+        passed = passed && condition;
+    };
+    QTemporaryDir temporary;
+    const QStringList names {u"项目资料"_s, u"年度报告"_s, u"设计素材"_s, u"客户合同"_s, u"归档备份"_s, u"Downloads"_s,
+        u"Client Projects 2026"_s, u"财务报销单据与发票"_s, u"Invoices"_s, u"Meeting Notes and Minutes"_s, u"照片"_s,
+        u"Source Code"_s, u"学习资料"_s, u"Tax"_s, u"旅行计划与行程安排"_s, u"Music"_s, u"备份"_s, u"Screenshots"_s,
+        u"工作周报"_s, u"合同扫描件"_s};
+    // `count` favorites, the pie opened on the screen's middle, then each of `shots` taken:
+    // {page, sector the pointer is on, file name}.
+    struct Shot {
+        int page;
+        int hovered;
+        QString name;
+    };
+    const auto run = [&](int count, const QString& tag, const QList<Shot>& shots, bool fade) {
+        Favorites favorites(temporary.filePath(tag + u".json"_s));
+        for (int i = 0; i < count; ++i) {
+            const QString name = names.value(i % names.size()) + (i >= names.size() ? u" "_s + QString::number(i / names.size() + 1) : QString());
+            const QString folder = temporary.filePath(tag + u"/"_s + name);
+            QDir().mkpath(folder);
+            favorites.add({Favorite::Kind::Folder, QDir::toNativeSeparators(folder), name});
+        }
+        piedrop::FileOperations operations;
+        DropPie pie(&favorites, nullptr, &operations, {});
+        QQmlComponent component(engine, u"WinShun"_s, u"DropPieWindow"_s);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(&pie)}}));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        check(window, tag + u": "_s + component.errorString());
+        if (!window)
+            return;
+        pie.setWindow(window);
+        QElapsedTimer waiting;
+        waiting.start();
+        while (pie.folderCount() < count && waiting.elapsed() < 5000)
+            pump(20);
+        check(pie.folderCount() == count, tag + u": its folders"_s);
+        check(pie.pageCount() == (count + 7) / 8, tag + u": its pages"_s);
+        QScreen* primary = QGuiApplication::primaryScreen();
+        const QPoint centre = primary->geometry().center();
+        const qreal scale = primary->devicePixelRatio();
+        pie.preview(POINT {LONG(std::lround(centre.x() * scale)), LONG(std::lround(centre.y() * scale))}, -1);
+        const QSize size = window->size();
+        showOffScreen(window);
+        window->resize(size);
+        pump(400);
+        const auto shoot = [&](const QString& name) {
+            settle(window);
+            pump(300);
+            settle(window, 2);
+            const QRectF drawn = pie.drawnRect();
+            check(saveGrab(window, output.filePath(name + u".png"_s), drawn), name);
+            // Where the middle is in the picture (device pixels), for measuring the dots on its pixels.
+            const qreal dpr = window->devicePixelRatio();
+            const QPoint corner = cropPixels(window, drawn).topLeft();
+            say(u"%1: hub centre %2,%3 radius %4 (device pixels)"_s.arg(name)
+                    .arg(window->property("cx").toReal() * dpr - corner.x())
+                    .arg(window->property("cy").toReal() * dpr - corner.y()).arg(pie.hubRadius() * dpr));
+        };
+        for (const Shot& shot : shots) {
+            pie.previewPage(shot.page, shot.hovered);
+            pump(100);
+            check(pie.page() == shot.page, shot.name + u": the page"_s);
+            check(pie.sectors().size() == std::min(8, count - 8 * shot.page), shot.name + u": its chips"_s);
+            // The hint to turn the page is there with several pages and nothing chosen, and only then.
+            if (shot.hovered < 0)
+                check(pie.statusHint().isEmpty() == (pie.pageCount() == 1), shot.name + u": the page hint"_s);
+            shoot(shot.name);
+        }
+        if (fade) {
+            // Tab at the first page: the chips of both pages on the screen at once.
+            pie.previewPage(0);
+            pump(100);
+            pie.pageKey(false);
+            pump(50);
+            const qreal turn = window->property("turn").toReal();
+            check(pie.page() == 1 && !pie.leavingSectors().isEmpty(), tag + u": a turn"_s);
+            check(saveGrab(window, output.filePath(tag + u"-fade.png"_s), pie.drawnRect()), tag + u"-fade"_s);
+            say(u"drop pie pages: the fade was at %1 when grabbed"_s.arg(turn));
+            pump(400);
+            check(window->property("turn").toReal() == 1, tag + u": the fade ends"_s);
+            // Shift+Tab back to the first, and round to the last.
+            pie.pageKey(true);
+            pump(50);
+            check(pie.page() == 0, tag + u": back"_s);
+            pie.pageKey(true);
+            pump(50);
+            check(pie.page() == pie.pageCount() - 1, tag + u": round to the last"_s);
+            pie.pageKey(false);
+            pump(50);
+            check(pie.page() == 0, tag + u": round to the first"_s);
+        }
+        window->hide();
+    };
+    run(20, u"droppie-pages"_s, {{0, -1, u"droppie-pages-1"_s}, {1, -1, u"droppie-pages-2"_s}, {1, 2, u"droppie-pages-2-hover"_s},
+        {2, 3, u"droppie-pages-3"_s}}, true);
+    run(56, u"droppie-pages-many"_s, {{3, -1, u"droppie-pages-many-4"_s}}, false);
+    run(48, u"droppie-pages-six"_s, {{5, -1, u"droppie-pages-six-6"_s}}, false);
+    run(40, u"droppie-pages-five"_s, {{2, -1, u"droppie-pages-five-3"_s}}, false);
+    run(12, u"droppie-pages-two"_s, {{0, 1, u"droppie-pages-two-1"_s}}, false);
+    // Eight or fewer: no pages, no dots, no hint, as before.
+    run(8, u"droppie-pages-single"_s, {{0, -1, u"droppie-pages-single-1"_s}}, false);
+    say(u"drop pie pages: %1"_s.arg(passed ? u"passed"_s : u"FAILED"_s));
+    return passed;
+}
+
+// --drop-pie-columns: the folders inside a chip's folder, and inside a row's
+// (GitHub #463), as DropPie and DropPieWindow.qml make them, off the screen:
+// a column on the right with the pointer on a row (droppie-columns-right),
+// one further in (-second), one on the left (-left), one too long for the
+// screen scrolled down a way with the pointer on its lower strip (-scroll),
+// and an empty folder's (-empty). `--scale` as for the others.
+bool checkDropPieColumns(QQmlEngine* engine, const QDir& output)
+{
+    bool passed = true;
+    const auto check = [&](bool condition, const QString& what) {
+        if (!condition)
+            say(u"drop pie columns: %1 FAILED"_s.arg(what));
+        passed = passed && condition;
+    };
+    QTemporaryDir temporary;
+    const auto make = [&](const QString& path) {
+        QDir().mkpath(temporary.filePath(path));
+        return QDir::toNativeSeparators(temporary.filePath(path));
+    };
+    // Six chips: 0 above, 1 and 2 on the right, 3 below, 4 and 5 on the left.
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    const QStringList favoriteNames {u"年度报告"_s, u"项目资料"_s, u"照片"_s, u"空文件夹"_s, u"客户合同"_s, u"设计素材"_s};
+    for (const QString& name : favoriteNames)
+        favorites.add({Favorite::Kind::Folder, make(name), name});
+    // As File Explorer orders them: 2 before 10.
+    const QStringList projects {u"2024"_s, u"2025"_s, u"2026"_s, u"客户 A"_s, u"客户 B"_s, u"设计稿"_s, u"归档"_s};
+    for (const QString& name : projects)
+        make(u"项目资料/"_s + name);
+    for (int month = 1; month <= 12; ++month)
+        make(u"项目资料/2026/%1 月"_s.arg(month));
+    for (const QString& name : {u"财务年报"_s, u"季度报告"_s})
+        make(u"年度报告/"_s + name);
+    for (int day = 1; day <= 60; ++day)
+        make(u"照片/2026-03-%1 旅行"_s.arg(day, 2, 10, u'0'));
+    make(u"客户合同/已签"_s);
+    make(u"设计素材/图标"_s);
+
+    piedrop::FileOperations operations;
+    DropPie pie(&favorites, nullptr, &operations, {});
+    QQmlComponent component(engine, u"WinShun"_s, u"DropPieWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(&pie)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    check(window, component.errorString());
+    if (!window)
+        return false;
+    pie.setWindow(window);
+    QElapsedTimer waiting;
+    waiting.start();
+    while (pie.folderCount() < favoriteNames.size() && waiting.elapsed() < 5000)
+        pump(20);
+    check(pie.folderCount() == favoriteNames.size(), u"its folders"_s);
+    QScreen* primary = QGuiApplication::primaryScreen();
+    const QPoint centre = primary->geometry().center();
+    const qreal scale = primary->devicePixelRatio();
+    const auto open = [&] {
+        pie.preview(POINT {LONG(std::lround(centre.x() * scale)), LONG(std::lround(centre.y() * scale))}, -1);
+        pump(50);
+    };
+    open();
+    const QSize size = window->size();
+    showOffScreen(window);
+    window->resize(size);
+    pump(400);
+    const auto shoot = [&](const QString& name) {
+        settle(window);
+        pump(300);
+        settle(window, 2);
+        check(saveGrab(window, output.filePath(name + u".png"_s), pie.drawnRect()), name);
+    };
+    const auto box = [&](int column) {
+        const QVariantMap item = pie.columns().value(column).toMap();
+        return QRectF(item.value(u"x"_s).toReal(), item.value(u"y"_s).toReal(), item.value(u"width"_s).toReal(),
+            item.value(u"height"_s).toReal());
+    };
+    const auto texts = [&](int column) {
+        QStringList shown;
+        for (const QVariant& row : pie.columns().value(column).toMap().value(u"rows"_s).toList())
+            shown.append(row.toMap().value(u"text"_s).toString());
+        return shown;
+    };
+    const auto chip = [&](int sector) {
+        const QVariantMap item = pie.sectors().value(sector).toMap();
+        return QRectF(pie.centre() + QPointF(item.value(u"x"_s).toReal(), item.value(u"y"_s).toReal()),
+            QSizeF(item.value(u"width"_s).toReal(), pie.chipHeight()));
+    };
+    const QRectF screen(QPointF(0, 0), QSizeF(window->size()));
+
+    // On the right: beside the pie, its first row level with the chip, clear of the line under the chips.
+    check(pie.previewOpen(1), u"right: opened"_s);
+    pie.previewColumnPointer(0, 2);
+    check(pie.columns().size() == 1, u"right: one column"_s);
+    check(texts(0).size() == projects.size() && texts(0).first(3) == projects.first(3),
+        u"right: its rows in File Explorer's order (%1)"_s.arg(texts(0).join(u", ")));
+    check(box(0).left() >= chip(1).right(), u"right: beside the chip"_s);
+    check(!box(0).intersects(pie.statusRect()), u"right: clear of the line under the chips"_s);
+    check(screen.contains(box(0)), u"right: on the screen"_s);
+    check(pie.statusName() == projects[2] && pie.statusDetail().contains(projects[2]), u"right: the line names the row"_s);
+    check(pie.columnStates().value(0).toMap().value(u"target"_s).toBool(), u"right: the row is where they go"_s);
+    shoot(u"droppie-columns-right"_s);
+
+    // Further in: the next beside the first, level with the row it came from.
+    check(pie.previewOpen(2), u"second: opened"_s);
+    pie.previewColumnPointer(1, 5);
+    check(pie.columns().size() == 2, u"second: two columns"_s);
+    check(texts(1).size() == 12 && texts(1).first() == u"1 月"_s && texts(1).at(9) == u"10 月"_s, u"second: 1 to 12"_s);
+    check(box(1).left() >= box(0).right(), u"second: beside the first"_s);
+    check(pie.columnStates().value(0).toMap().value(u"opener"_s).toInt() == 2, u"second: the row it came from shown"_s);
+    shoot(u"droppie-columns-second"_s);
+
+    // A chip on the left: its column on the left.
+    open();
+    check(pie.previewOpen(5), u"left: opened"_s);
+    pie.previewColumnPointer(0, 0);
+    check(box(0).right() <= chip(5).left(), u"left: beside the chip"_s);
+    shoot(u"droppie-columns-left"_s);
+
+    // Too long for the screen: the strips, scrolled.
+    open();
+    check(pie.previewOpen(2), u"scroll: opened"_s);
+    const QVariantMap tall = pie.columns().value(0).toMap();
+    check(tall.value(u"scrolls"_s).toBool() && tall.value(u"shown"_s).toInt() < 60, u"scroll: scrolls"_s);
+    check(screen.contains(box(0)), u"scroll: on the screen"_s);
+    pie.previewColumnPointer(0, -1, 10, 1);
+    const QVariantMap scrolled = pie.columnStates().value(0).toMap();
+    check(scrolled.value(u"first"_s).toInt() == 10 && scrolled.value(u"up"_s).toBool() && scrolled.value(u"down"_s).toBool(),
+        u"scroll: scrolled a way"_s);
+    check(scrolled.value(u"strip"_s).toInt() == 1, u"scroll: the pointer on the lower strip"_s);
+    shoot(u"droppie-columns-scroll"_s);
+
+    // An empty folder: one row that says so, nothing to drop on.
+    open();
+    check(pie.previewOpen(3), u"empty: opened"_s);
+    pie.previewColumnPointer(0, -1);
+    check(texts(0).size() == 1 && pie.columns().value(0).toMap().value(u"rows"_s).toList().value(0).toMap()
+        .value(u"message"_s).toBool(), u"empty: says so"_s);
+    shoot(u"droppie-columns-empty"_s);
+
+    // Driven as a drag drives it: a DragOver at every move, and again every
+    // 50 ms while the pointer is still (OLE's own asking), the pie's timers
+    // and its reading of folders as they are.
+    open();
+    QPointF at = pie.centre();
+    pie.previewPointer(at);
+    const auto moveTo = [&](QPointF to, int steps, const std::function<void()>& each = {}) {
+        const QPointF from = at;
+        for (int i = 1; i <= steps; ++i) {
+            at = from + (to - from) * (double(i) / steps);
+            pie.previewPointer(at);
+            pump(16);
+            if (each)
+                each();
+        }
+    };
+    const auto rest = [&](int ms) {
+        for (int waited = 0; waited < ms; waited += 50) {
+            pie.previewPointer(at);
+            pump(50);
+        }
+    };
+    const auto state = [&](int column) { return pie.columnStates().value(column).toMap(); };
+    const auto rowAt = [&](int column, int row) {
+        const QVariantMap item = pie.columns().value(column).toMap();
+        const double strip = item.value(u"scrolls"_s).toBool() ? item.value(u"strip"_s).toReal() : 0;
+        return QPointF(box(column).left() + 40, box(column).top() + window->property("columnPadding").toReal() + strip
+                + (row - state(column).value(u"first"_s).toInt() + 0.5) * window->property("columnRow").toReal());
+    };
+
+    // Passing over chips opens nothing; resting on one opens its column.
+    moveTo(chip(0).center(), 6);
+    moveTo(chip(1).center(), 6);
+    check(pie.columns().isEmpty() && pie.hovered() == 1, u"drag: passing opens nothing"_s);
+    rest(600);
+    check(pie.columns().size() == 1 && pie.openedSector() == 1 && texts(0).size() == projects.size(),
+        u"drag: resting on a chip opens its column"_s);
+
+    // On the way to a lower row the pointer crosses the next chip's direction:
+    // the chip it came from stays chosen, its column up.
+    bool crossed = false;
+    bool kept = true;
+    const QPointF lower = rowAt(0, 5);
+    moveTo(lower, 14, [&] {
+        crossed = crossed || (!box(0).contains(at) && pie::sectorAt(pie::angleOf(at - pie.centre()), 6) == 2);
+        kept = kept && pie.hovered() != 2 && pie.columns().size() == 1;
+    });
+    check(crossed, u"drag: the way to the row crosses the next chip's direction"_s);
+    check(kept, u"drag: aiming at the column keeps the chip it came from"_s);
+    rest(100);
+    check(state(0).value(u"hovered"_s).toInt() == 5 && state(0).value(u"target"_s).toBool()
+            && pie.statusName() == texts(0).value(5) && pie.previewPointer(at) == DROPEFFECT_COPY,
+        u"drag: on the row, letting go puts them there"_s);
+
+    // Resting on a row opens the next column beside it.
+    moveTo(rowAt(0, 2), 6);
+    rest(600);
+    check(pie.columns().size() == 2 && texts(1).size() == 12 && state(0).value(u"opener"_s).toInt() == 2,
+        u"drag: resting on a row opens its column"_s);
+
+    // Heading for that column but stopping on the row below: the row it came
+    // from stays chosen a moment (kAim), then the one under the pointer is,
+    // and resting there opens its own column (an empty folder's) instead.
+    moveTo(QPointF(at.x() + (box(1).left() - at.x()) / 2, rowAt(0, 3).y()), 4);
+    rest(50);
+    check(state(0).value(u"hovered"_s).toInt() == 2, u"drag: aimed past, the row it came from still chosen"_s);
+    rest(300);
+    check(state(0).value(u"hovered"_s).toInt() == 3, u"drag: stopped, the row under it chosen"_s);
+    rest(500);
+    check(pie.columns().size() == 2 && state(0).value(u"opener"_s).toInt() == 3
+            && pie.columns().value(1).toMap().value(u"rows"_s).toList().value(0).toMap().value(u"message"_s).toBool(),
+        u"drag: its column in place of the other"_s);
+
+    // Back to the middle: the columns go.
+    moveTo(pie.centre(), 12);
+    rest(600);
+    check(pie.columns().isEmpty() && pie.inMiddle() && pie.previewPointer(at) == DROPEFFECT_NONE,
+        u"drag: resting in the middle closes them"_s);
+
+    // A long column scrolls while the pointer rests on its strip.
+    moveTo(chip(2).center(), 8);
+    rest(600);
+    const QVariantMap photos = pie.columns().value(0).toMap();
+    check(photos.value(u"scrolls"_s).toBool(), u"drag: the long column scrolls"_s);
+    const double strip = photos.value(u"strip"_s).toReal();
+    moveTo(QPointF(box(0).center().x(), box(0).bottom() - window->property("columnPadding").toReal() - strip / 2), 10);
+    rest(1000);
+    const int down = state(0).value(u"first"_s).toInt();
+    check(down >= 8 && state(0).value(u"strip"_s).toInt() == 1 && state(0).value(u"up"_s).toBool(),
+        u"drag: resting on the lower strip scrolls it down (%1 rows)"_s.arg(down));
+    moveTo(QPointF(box(0).center().x(), box(0).top() + window->property("columnPadding").toReal() + strip / 2), 10);
+    rest(300);
+    check(state(0).value(u"first"_s).toInt() < down, u"drag: the upper strip scrolls it back"_s);
+
+    // Resting just past a chip, where its column then comes: that folder stays
+    // chosen (letting go still puts them there) until the pointer moves.
+    open();
+    at = pie.centre();
+    pie.previewPointer(at);
+    double right = 0;
+    for (qsizetype i = 0; i < pie.sectors().size(); ++i)
+        right = std::max(right, chip(int(i)).right());
+    moveTo(QPointF(right + 20, chip(1).center().y()), 8);
+    rest(600);
+    check(pie.columns().size() == 1 && box(0).contains(at), u"drag: the column came under the pointer"_s);
+    check(pie.hovered() == 1 && pie.statusName() == favoriteNames[1] && pie.previewPointer(at) == DROPEFFECT_COPY,
+        u"drag: under it, the chip stays chosen"_s);
+    moveTo(at + QPointF(0, 8), 2);
+    check(pie.hovered() == -1 && state(0).value(u"hovered"_s).toInt() >= 0, u"drag: moved, the row under it"_s);
+
+    // Out past the columns' and the chips' reach: it goes.
+    moveTo(QPointF(1, 1), 6);
+    check(!pie.revealed() && pie.columns().isEmpty(), u"drag: leaving it, it goes"_s);
+
+    window->hide();
+    say(u"drop pie columns: %1"_s.arg(passed ? u"passed"_s : u"FAILED"_s));
+    return passed;
+}
+
+// --drop-pie-favorite: 收藏 past the line under the chips (GitHub #505), as
+// DropPie and DropPieWindow.qml make it, off the screen, the pointer moved as
+// DragOver brings it: a file let go there becomes a favorite, then is taken
+// out again; a folder let go there is a chip the next time; more than ten,
+// or nothing at all, it cannot take. A drop meant for the chip below the
+// middle that goes a little far still goes into its folder; the line and on
+// the way to 收藏 the pie stays. By a screen's bottom it is above them all.
+// droppie-favorite-add, -done, -remove, -empty and -flipped.png.
+bool checkDropPieFavorite(QQmlEngine* engine, const QDir& output)
+{
+    bool passed = true;
+    const auto check = [&](bool condition, const QString& what) {
+        if (!condition)
+            say(u"drop pie favorite: %1 FAILED"_s.arg(what));
+        passed = passed && condition;
+    };
+    QTemporaryDir temporary;
+    const auto make = [&](const QString& path, bool folder) {
+        const QString full = temporary.filePath(path);
+        if (folder) {
+            QDir().mkpath(full);
+        } else {
+            QFile file(full);
+            if (!file.open(QIODevice::WriteOnly))
+                say(u"drop pie favorite: %1 not made"_s.arg(path));
+        }
+        return QDir::toNativeSeparators(full);
+    };
+    Favorites favorites(temporary.filePath(u"favorites.json"_s));
+    for (const QString& name : {u"年度报告"_s, u"项目资料"_s, u"照片"_s, u"下载"_s, u"客户合同"_s, u"设计素材"_s})
+        favorites.add({Favorite::Kind::Folder, make(name, true), name});
+    const QString report = make(u"下载/季度报告.docx"_s, false);
+    const QString travel = make(u"旅行计划"_s, true);
+
+    piedrop::FileOperations operations;
+    QQmlComponent component(engine, u"WinShun"_s, u"DropPieWindow"_s);
+    QScreen* primary = QGuiApplication::primaryScreen();
+    const qreal scale = primary->devicePixelRatio();
+    const auto physical = [&](QPoint logical) {
+        return POINT {LONG(std::lround(logical.x() * scale)), LONG(std::lround(logical.y() * scale))};
+    };
+    // A pie on `store`, opened at `at` (logical, on the primary screen) and shown off the screen.
+    struct Shown {
+        std::unique_ptr<DropPie> pie;
+        std::unique_ptr<QObject> window;
+    };
+    const auto show = [&](Favorites* store, int folders) -> Shown {
+        Shown shown;
+        shown.pie = std::make_unique<DropPie>(store, nullptr, &operations, DropPie::Notify {});
+        shown.window.reset(component.createWithInitialProperties({{u"dropPie"_s, QVariant::fromValue(shown.pie.get())}}));
+        auto* window = qobject_cast<QQuickWindow*>(shown.window.get());
+        check(window, component.errorString());
+        if (!window)
+            return shown;
+        shown.pie->setWindow(window);
+        QElapsedTimer waiting;
+        waiting.start();
+        while (shown.pie->folderCount() < folders && waiting.elapsed() < 5000)
+            pump(20);
+        pump(200); // none: gathered all the same (a pie up then would go)
+        check(shown.pie->folderCount() == folders, u"its %1 folders"_s.arg(folders));
+        return shown;
+    };
+    const auto open = [&](Shown& shown, QPoint at, const QStringList& items) {
+        auto* window = qobject_cast<QQuickWindow*>(shown.window.get());
+        shown.pie->preview(physical(at), -1);
+        const QSize size = window->size();
+        showOffScreen(window);
+        window->resize(size);
+        shown.pie->previewItems(items);
+        pump(300);
+    };
+    const auto shoot = [&](Shown& shown, const QString& name) {
+        auto* window = qobject_cast<QQuickWindow*>(shown.window.get());
+        settle(window);
+        pump(300);
+        settle(window, 2);
+        check(saveGrab(window, output.filePath(name + u".png"_s), shown.pie->drawnRect()), name);
+    };
+
+    Shown main = show(&favorites, 6);
+    if (!main.pie || !main.window)
+        return false;
+    DropPie& pie = *main.pie;
+    const QPoint middle = primary->availableGeometry().center();
+    open(main, middle, {report});
+    const QRectF star = pie.starRect();
+    const QRectF line = pie.statusRect();
+    check(!star.isEmpty() && star.top() >= line.bottom() && std::abs(star.center().x() - line.center().x()) < 1,
+        u"收藏 under the line, in its middle"_s);
+    check(pie.starText() == u"收藏" && !pie.starDisabled() && !pie.starRemoves(), u"a file not there yet: 收藏"_s);
+
+    // The chip below the middle (sector 3 of six), let go a little past it: still its folder.
+    const QVariantMap below = pie.sectors().value(3).toMap();
+    const QPointF chipBottom = pie.centre() + QPointF(below.value(u"x"_s).toReal() + below.value(u"width"_s).toReal() / 2,
+        below.value(u"y"_s).toReal() + pie.chipHeight());
+    pie.previewPointer(chipBottom + QPointF(0, 20));
+    check(pie.hovered() == 3 && pie.revealed(), u"a little past the chip below: its folder"_s);
+    // On the line, and between it and 收藏: on the pie, nothing chosen.
+    pie.previewPointer(QPointF(line.center().x(), line.bottom() - 4));
+    check(pie.revealed() && pie.hovered() == -1 && !pie.onStar(), u"on the line: nothing chosen, the pie stays"_s);
+    pie.previewPointer(QPointF(star.left() - 12, (line.bottom() + star.top()) / 2));
+    check(pie.revealed() && !pie.onStar(), u"beside the way to 收藏: the pie stays, nothing chosen"_s);
+    // On 收藏: the line says what letting go does.
+    const DWORD effect = pie.previewPointer(star.center());
+    check(pie.onStar() && effect == DROPEFFECT_COPY, u"on 收藏: chosen, a copy's pointer (no link allowed)"_s);
+    check(pie.statusVerb() == u"收藏" && pie.statusName() == u"季度报告.docx" && pie.statusDetail().contains(u"季度报告"),
+        u"on 收藏: the line names the file (%1 %2)"_s.arg(pie.statusVerb(), pie.statusName()));
+    shoot(main, u"droppie-favorite-add"_s);
+    pie.previewDrop(star.center());
+    check(favorites.contains(report) && favorites.items().constLast().kind == Favorite::Kind::File,
+        u"let go: the file is a favorite"_s);
+    check(pie.confirming() && pie.statusVerb() == u"已收藏" && pie.starFilled(), u"let go: the line says so, the star filled"_s);
+    // Grabbed at once: it goes in under a second.
+    settle(qobject_cast<QQuickWindow*>(main.window.get()));
+    check(saveGrab(qobject_cast<QQuickWindow*>(main.window.get()), output.filePath(u"droppie-favorite-done.png"_s),
+              pie.drawnRect()),
+        u"droppie-favorite-done"_s);
+    check(pie.revealed() && pie.folderCount() == 6, u"let go: the pie stays a moment, its chips as they were"_s);
+    QElapsedTimer waiting;
+    waiting.start();
+    while (pie.revealed() && waiting.elapsed() < 3000)
+        pump(50);
+    check(!pie.revealed(), u"let go: then it goes"_s);
+
+    // The same file again: taken out.
+    open(main, middle, {report});
+    check(pie.starText() == u"取消收藏" && pie.starRemoves(), u"a favorite file: 取消收藏"_s);
+    pie.previewPointer(star.center());
+    check(pie.statusVerb() == u"取消收藏", u"on 取消收藏: the line says so"_s);
+    shoot(main, u"droppie-favorite-remove"_s);
+    pie.previewDrop(star.center());
+    check(!favorites.contains(report) && pie.statusVerb() == u"已取消收藏" && !pie.starFilled(),
+        u"let go: it is a favorite no more, the star empty"_s);
+    waiting.restart();
+    while (pie.revealed() && waiting.elapsed() < 3000)
+        pump(50);
+
+    // A folder: a chip of the pie once it has gone.
+    open(main, middle, {travel});
+    pie.previewDrop(star.center());
+    check(favorites.contains(travel) && favorites.items().constLast().kind == Favorite::Kind::Folder,
+        u"a folder let go there: a folder favorite"_s);
+    pump(100);
+    check(pie.revealed() && pie.folderCount() == 6, u"... no chip moves while the line says so"_s);
+    waiting.restart();
+    while ((pie.revealed() || pie.folderCount() < 7) && waiting.elapsed() < 3000)
+        pump(50);
+    check(pie.folderCount() == 7, u"... and a chip once the pie has gone"_s);
+
+    // Eleven files, and items with no lasting path: nothing it can take.
+    QStringList many;
+    for (int i = 1; i <= 11; ++i)
+        many.append(make(u"下载/照片 %1.jpg"_s.arg(i), false));
+    open(main, middle, many);
+    check(pie.starDisabled() && pie.previewPointer(star.center()) == DROPEFFECT_NONE
+            && pie.statusDetail().contains(u"10"_s),
+        u"eleven: more than it takes (%1)"_s.arg(pie.statusDetail()));
+    open(main, middle, {});
+    check(pie.starDisabled(), u"nothing with a path: nothing it takes"_s);
+    qobject_cast<QQuickWindow*>(main.window.get())->hide();
+
+    // No favorites yet: 收藏 is how to have one.
+    Favorites none(temporary.filePath(u"none.json"_s));
+    Shown empty = show(&none, 0);
+    if (empty.pie) {
+        open(empty, middle, {travel});
+        check(empty.pie->statusDetail().contains(u"收藏"_s), u"none yet: the line says to drop on 收藏"_s);
+        shoot(empty, u"droppie-favorite-empty"_s);
+        qobject_cast<QQuickWindow*>(empty.window.get())->hide();
+    }
+
+    // By the screen's bottom: the line and 收藏 above the chips.
+    const QRect area = primary->availableGeometry();
+    open(main, QPoint(area.center().x(), area.bottom() - 20), {report});
+    const QRectF high = pie.starRect();
+    check(high.bottom() <= pie.statusRect().top() && pie.statusRect().bottom() <= pie.centre().y(),
+        u"by the bottom: 收藏 above the line, the line above the chips"_s);
+    pie.previewPointer(high.center());
+    check(pie.onStar(), u"by the bottom: 收藏 chosen"_s);
+    shoot(main, u"droppie-favorite-flipped"_s);
+    qobject_cast<QQuickWindow*>(main.window.get())->hide();
+
+    say(u"drop pie favorite: %1"_s.arg(passed ? u"passed"_s : u"FAILED"_s));
+    return passed;
+}
+
 // --style-windows: the small windows of every 界面风格 (themes/README.md),
 // each as the app makes it, off the screen: a menu dropped from a button and
 // a field with its caret (style-controls), the screenshot question
@@ -5765,11 +18037,11 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
             say(u"style windows: %1 FAILED"_s.arg(what));
         passed = passed && condition;
     };
-    const auto shoot = [&](QQuickWindow* window, const QString& name) {
+    const auto shoot = [&](QQuickWindow* window, const QString& name, const QRectF& crop = {}) {
         settle(window);
         pump(300);
         settle(window, 2);
-        check(saveGrab(window, output.filePath(name + u".png"_s)), name);
+        check(saveGrab(window, output.filePath(name + u".png"_s), crop), name);
     };
     const auto evaluate = [](QObject* object, const QString& expression) {
         QQmlExpression run(qmlContext(object), object, expression);
@@ -5894,6 +18166,82 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
             pump(100);
             window->setProperty("highlighted", 3);
             shoot(window, u"style-foldermenu"_s);
+            // 收藏夹 opened by the keys: its column beside the menu (#348),
+            // the two as they stand side by side.
+            QMetaObject::invokeMethod(window, "activate", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0), Q_ARG(QVariant, false));
+            auto* column = window->findChild<QQuickWindow*>(u"folderMenuColumn1"_s);
+            check(column && column->isVisible(), u"folder menu column"_s);
+            if (column) {
+                settle(window);
+                settle(column);
+                pump(300);
+                const qreal dpr = window->devicePixelRatio();
+                const QRect bounds = window->geometry() | column->geometry();
+                QImage image(bounds.size() * dpr, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                QPainter painter(&image);
+                for (QQuickWindow* shown : {window, column}) {
+                    QImage grab = shown->grabWindow();
+                    grab.setDevicePixelRatio(1);
+                    painter.drawImage(QPointF((shown->x() - bounds.x()) * dpr, (shown->y() - bounds.y()) * dpr), grab);
+                }
+                painter.end();
+                check(image.save(output.filePath(u"style-foldermenu-cascade.png"_s)), u"style-foldermenu-cascade"_s);
+            }
+            menu.dismiss();
+            window->hide();
+        }
+    }
+
+    { // FolderMenuWindow with its groups at the first level (收藏夹 and 最近的文件夹 全部,
+      // the favorite apps' section unfolded, 已打开的文件夹 a submenu): the rows as
+      // FolderMenu groups them (favoriteGroupEntries, groupEntries, assembleGroups).
+        Favorites favorites(temporary.filePath(u"favorites-inline.json"_s));
+        FolderMenu menu(nullptr, &favorites);
+        menu.setRecordHistory(false);
+        QQmlComponent component(engine, u"WinShun"_s, u"FolderMenuWindow"_s);
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"folderMenu"_s, QVariant::fromValue(&menu)}}));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        check(window, u"folder menu inline: "_s + component.errorString());
+        if (window) {
+            menu.setWindow(window);
+            const auto row = [](const QString& text, const QString& glyph, const QString& icon, const QString& detail = {}) {
+                return QVariantMap {{u"text"_s, text}, {u"detail"_s, detail}, {u"glyph"_s, glyph}, {u"icon"_s, icon},
+                    {u"action"_s, 0}};
+            };
+            const QString folderIcon = FileIconProvider::iconUrl({}, true);
+            const QVariantList primary {row(u"项目资料"_s, u""_s, folderIcon, u"xm"_s),
+                row(u"年度报告"_s, u""_s, folderIcon, u"nb"_s),
+                row(u"合同扫描件.pdf"_s, u""_s, FileIconProvider::iconUrl(u"合同扫描件.pdf"_s, false))};
+            const QVariantList apps {
+                row(u"微信"_s, u""_s,
+                    FileIconProvider::appIconUrl(u"{6D809377-6AF0-444B-8957-A3773F02200E}\\Tencent\\Weixin\\Weixin.exe"_s, false, false)),
+                row(u"Visual Studio Code"_s, u""_s, FileIconProvider::appIconUrl(u"Microsoft.VisualStudioCode"_s, false, false)),
+                row(u"终端"_s, u""_s, FileIconProvider::appIconUrl(u"Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"_s, true, false))};
+            const QVariantList recent {row(u"2026 第三季度"_s, u""_s, folderIcon), row(u"客户资料"_s, u""_s, folderIcon),
+                row(u"下载"_s, u""_s, folderIcon)};
+            const QVariantList windows {row(u"发票"_s, u""_s, folderIcon), row(u"照片"_s, u""_s, folderIcon)};
+            QVariantList entries = FolderMenu::assembleGroups({
+                FolderMenu::favoriteGroupEntries(u"收藏夹"_s, u""_s, primary, apps, true, FolderMenu::kInlineAll),
+                FolderMenu::groupEntries(u"最近的文件夹"_s, u""_s, recent, FolderMenu::kInlineAll),
+                FolderMenu::groupEntries(u"已打开的文件夹"_s, u""_s, windows, 0)});
+            entries.append(QVariantMap {{u"separator"_s, true}});
+            entries.append(row(u"在“项目资料”里搜索"_s, u""_s, {}));
+            entries.append(row(u"在此打开命令提示符"_s, u""_s, {}));
+            entries.append(QVariantMap {{u"separator"_s, true}});
+            entries.append(row(u"Win顺 设置…"_s, u""_s, {}));
+            int highlight = -1; // Visual Studio Code's row
+            for (int i = 0; i < entries.size(); ++i) {
+                if (entries.at(i).toMap().value(u"text"_s).toString() == u"Visual Studio Code"_s)
+                    highlight = i;
+            }
+            check(highlight >= 0, u"folder menu inline: the apps' rows unfolded"_s);
+            menu.previewEntries(entries);
+            showOffScreen(window);
+            pump(400); // the icons, read on the provider's threads
+            window->setProperty("highlighted", highlight);
+            shoot(window, u"style-foldermenu-inline"_s);
+            menu.dismiss();
             window->hide();
         }
     }
@@ -5926,7 +18274,7 @@ bool checkStyleWindows(QQmlEngine* engine, const QDir& output)
             showOffScreen(window);
             window->resize(size);
             pump(400); // its reveal
-            shoot(window, u"style-droppie"_s);
+            shoot(window, u"style-droppie"_s, pie.drawnRect());
             window->hide();
         }
     }
@@ -5946,9 +18294,13 @@ int runResults(const QStringList& args)
     const QString corners = valueAfter(args, u"--corners", Settings::defaults().corners);
     if (corners == u"round" || corners == u"square")
         SystemTheme::setRoundedCorners(corners == u"round");
+    if (args.contains(u"--drop-pie-hit"_s)) // its own renderer, set before any window is made
+        return checkDropPieHit(out, args);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     QFont font = QGuiApplication::font();
+    if (const QString family = valueAfter(args, u"--font"); !family.isEmpty())
+        font.setFamily(family); // 界面字体, as chosen in the settings
     font.setStyleStrategy(QFont::NoSubpixelAntialias);
     QGuiApplication::setFont(font);
     if (args.contains(u"--clipboard-scroll"_s)) // its own engine: --qml-debug comes before one exists
@@ -5956,6 +18308,16 @@ int runResults(const QStringList& args)
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
     engine.addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider); // the clipboard rows' pictures
+    if (args.contains(u"--search-edit-menu"_s))
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::EditMenu) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--search-folder-menu"_s))
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::Folder) ? 0 : 4;
+    if (args.contains(u"--search-favorites-menu"_s))
+        return checkSearchHeader(&engine, out, SearchHeaderProbe::Favorites) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--favorite-groups"_s))
+        return checkFavoriteGroups(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--menu-first-frame"_s))
+        return checkMenuFirstFrame(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--foreground-memory"_s))
         return checkForegroundMemory(&engine, out, args.contains(u"--require-lazy-panel"_s), args.contains(u"--preload-panel"_s))
             ? std::min(g_warnings, 100) : 4;
@@ -5963,14 +18325,83 @@ int runResults(const QStringList& args)
         return checkPreviewInteractions(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--style-buttons"_s))
         return checkStyleButtons(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--drop-pie-pages"_s))
+        return checkDropPiePages(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--drop-pie-columns"_s))
+        return checkDropPieColumns(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--drop-pie-favorite"_s))
+        return checkDropPieFavorite(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-sizing"_s))
         return checkClipboardInteractions(&engine, out, {}, true) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-file"_s))
+        return checkClipboardFilePreview(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-pin-files"_s))
+        return checkClipboardPinFiles(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-paste-plain"_s))
+        return checkClipboardPastePlain(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-hold-pick"_s))
+        return checkClipboardHoldPick(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-pinned-esc"_s))
+        return checkClipboardPinnedEsc(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--list-row-names"_s))
+        return checkListRowNames(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-entry-hotkey"_s))
+        return checkClipboardEntryHotkey(&engine, out, args.contains(u"--entry-hotkey-poster"_s)) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-picture-view"_s))
+        return checkClipboardPictureView(&engine, out, valueAfter(args, u"--gallery-image")) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-select"_s))
+        return checkClipboardTextSelection(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-hover-copy"_s))
+        return checkClipboardHoverCopy(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--content-kinds"_s))
+        return checkContentKinds(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--type-strip-scroll"_s))
+        return checkTypeStripScroll(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--type-strip-drag"_s))
+        return checkTypeStripDrag(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--type-strip-counts"_s)) // by its own checks: the empty index's first searches may warn of being slow on a busy PC
+        return checkTypeStripCounts(&engine, out) ? 0 : 4;
+    if (args.contains(u"--type-strip-every-file"_s)) // by its own checks, as --type-strip-counts
+        return checkTypeStripEveryFile(&engine, out) ? 0 : 4;
+    if (args.contains(u"--clipboard-crashed-reading"_s)) // its warning when it gives up is expected
+        return checkClipboardCrashedReading() ? 0 : 4;
+    if (const qsizetype at = args.indexOf(u"--terminal-launch"_s); at >= 0 && at + 2 < args.size()) {
+        // 在终端中打开 for real (GitHub #386, #425): <id> <folder> [command] [--admin]. Only
+        // started here; the script that runs it finds the new shell, checks
+        // its folder and closes it.
+        const bool asAdmin = args.contains(u"--admin"_s);
+        const QString id = args[at + 1], folder = args[at + 2];
+        const QString candidate = args.value(at + 3);
+        const QString command = candidate == u"--admin"_s ? QString() : candidate;
+        auto result = std::make_shared<std::atomic<int>>(-1);
+        shell::openTerminalIn(id, command, folder, [result](bool ok) { *result = ok ? 1 : 0; }, asAdmin);
+        QElapsedTimer waited;
+        waited.start();
+        while (*result < 0 && waited.elapsed() < 10000)
+            pump(50);
+        say(u"terminal %1 in %2: %3"_s.arg(id, folder, *result == 1 ? u"started"_s : *result == 0 ? u"failed"_s : u"no answer"_s));
+        return *result == 1 ? 0 : 4;
+    }
     if (args.contains(u"--navigation-workflows"_s))
         return checkNavigationWorkflows(&engine, out, args.contains(u"--flipped"_s)) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--letter-jump-open"_s))
+        return checkLetterJumpOnOpen(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--name-filter-poster"_s))
+        return checkNameFilterPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--row-states"_s))
+        return checkRowStatesPoster(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--pointer-row-keys"_s))
+        return checkPointerRowKeys(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--search-experience"_s))
         return checkSearchExperience(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--pure-search"_s))
         return checkPureSearch(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--apps-grid"_s))
+        return checkAppsGrid(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--home-apps"_s))
+        return checkHomeApps(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--result-row-spacing"_s))
+        return checkResultRowSpacing(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--window-search-menu"_s))
         return checkWindowSearchAndMenu(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-alignment"_s))
@@ -5982,6 +18413,18 @@ int runResults(const QStringList& args)
     if (args.contains(u"--search-workload"_s)) {
         engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
         return checkSearchWorkload(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--excluded-recovery"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkExcludedRecovery(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--unindexed-drives"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkUnindexedDrives(&engine, out) ? std::min(g_warnings, 100) : 4;
+    }
+    if (args.contains(u"--plugin-favorite-reopen"_s)) {
+        engine.addImageProvider(u"thumbnail"_s, new ThumbnailProvider);
+        return checkPluginFavoriteReopen(&engine, out) ? std::min(g_warnings, 100) : 4;
     }
     ResultModel results;
     results.setThumbnails(false); // synthetic paths: no thumbnail handler or real file access
@@ -6046,7 +18489,10 @@ int runResults(const QStringList& args)
         return 3;
     }
     QTimer watchdog;
-    armWatchdog(watchdog, 90); // GitHub #116's readouts wait about 30 s for a server that never answers
+    // GitHub #116's readouts wait about 30 s for a server that never answers,
+    // and the file gallery's checks have grown past a minute and a half
+    // (cut short at 90 s, the clipboard's and the last rows' never ran).
+    armWatchdog(watchdog, 240);
     showOffScreen(window);
     settle(window);
     pump(500);
@@ -6108,15 +18554,27 @@ int runResults(const QStringList& args)
     key(QEvent::KeyRelease);
     if (args.contains(u"--switch-provider-probe"_s))
         return finish(window, checkSwitchProvider(window, out) && saved);
+    if (args.contains(u"--scope-memory"_s))
+        return finish(window, checkScopeMemory(window, out) && saved);
+    if (args.contains(u"--pin-hint"_s))
+        return finish(window, checkPinHint(window, out) && saved);
     if (args.contains(u"--number-column"_s))
         return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+    if (args.contains(u"--footer-status"_s))
+        return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))
-        return finish(window, checkClipboardInteractions(&engine, out, {}) && saved);
+        return finish(window, checkClipboardInteractions(&engine, out, {}, false, args.contains(u"--simple-poster"_s)) && saved);
     if (args.contains(u"--shortcut-panel"_s))
         return finish(window, checkShortcutPanels(&engine, out) && saved);
     if (args.contains(u"--search-logo"_s)) {
-        return finish(window, checkSearchLogo(&engine, out) && saved);
+        return finish(window, checkSearchHeader(&engine, out) && saved);
     }
+    if (args.contains(u"--search-caret"_s))
+        return finish(window, checkSearchCaret(&engine, out) && saved);
+    if (args.contains(u"--app-alias"_s))
+        return finish(window, checkAppAlias(&engine, out) && saved);
+    if (args.contains(u"--keyword-scope"_s))
+        return finish(window, checkKeywordScope(&engine, out) && saved);
     if (args.contains(u"--style-windows"_s))
         return finish(window, checkStyleWindows(&engine, out) && saved);
     if (args.contains(u"--preview-hotkeys"_s) || args.contains(u"--search-navigation"_s)) {
@@ -6124,6 +18582,12 @@ int runResults(const QStringList& args)
         return finish(window, saved);
     }
     if (args.contains(u"--drop-pie-check"_s)) checkDropPieHelper(out);
+    if (args.contains(u"--file-type-folder"_s)) {
+        bool passed = true;
+        checkLauncherFilters(window, &engine, out, false, false, &passed);
+        say(passed ? u"文件类型范围：cw:、范围更新、直接选择和多选验证通过"_s : u"文件类型范围验证失败"_s);
+        return finish(window, passed && saved);
+    }
     if (args.contains(u"--file-metadata"_s)) {
         const QString galleryImage = valueAfter(args, u"--gallery-image");
         checkLauncherFilters(window, &engine, out, !galleryImage.isEmpty() || args.contains(u"--file-gallery"_s));
@@ -6210,7 +18674,15 @@ int runResults(const QStringList& args)
                         if (meta->isVisible() && (text->width() < 0 || text->x() + text->width() + 15 > meta->x()
                             || meta->x() + meta->width() > row->width()))
                             qWarning("preview: metadata overlaps text or leaves row %d", i);
-                        if (sizeVisible && dateVisible && size->y() + size->height() > date->y())
+                        // Two lines set on the name's and the folder's baselines (ResultRow):
+                        // their boxes may touch, their letters must not. A line's letters
+                        // stand on its baseline, no taller than its font.
+                        const auto baseline = [](QQuickItem* label) { return label->y() + label->property("baselineOffset").toReal(); };
+                        // 密集 (GitHub #352): side by side on one baseline, 12 apart.
+                        const bool sideBySide = SystemTheme::uiSize() == u"dense";
+                        if (sizeVisible && dateVisible
+                            && (sideBySide ? size->x() + size->width() + 12 > date->x() + 0.5
+                                           : baseline(date) - baseline(size) < date->property("font").value<QFont>().pixelSize()))
                             qWarning("preview: size and date overlap in row %d", i);
                     }
                 }
@@ -6351,6 +18823,35 @@ bool forgetRuntimeIdentity()
     return true;
 }
 
+// Every place and size a window is given while this lives, as Windows
+// tells it (WM_WINDOWPOSCHANGED): where its bottom edge has been.
+class BottomWatch : public QAbstractNativeEventFilter {
+public:
+    explicit BottomWatch(HWND window)
+        : m_window(window)
+    {
+        QCoreApplication::instance()->installNativeEventFilter(this);
+    }
+    ~BottomWatch() override { QCoreApplication::instance()->removeNativeEventFilter(this); }
+    bool nativeEventFilter(const QByteArray&, void* message, qintptr*) override
+    {
+        const MSG* msg = static_cast<const MSG*>(message);
+        RECT at {};
+        if (msg->hwnd == m_window && msg->message == WM_WINDOWPOSCHANGED && ::GetWindowRect(m_window, &at)) {
+            ++changes;
+            lowest = std::max(lowest, at.bottom);
+            highest = std::min(highest, at.bottom);
+            tallest = std::max(tallest, at.bottom - at.top);
+        }
+        return false;
+    }
+    int changes = 0;
+    LONG lowest = LONG_MIN, highest = LONG_MAX, tallest = 0;
+
+private:
+    HWND m_window;
+};
+
 bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonObject& report)
 {
     using Microsoft::WRL::ComPtr;
@@ -6454,7 +18955,7 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
         return result;
     };
     ::SetForegroundWindow(root);
-    app.showFolderSearch(root, tab, false, folder);
+    app.showFolderSearch(root, tab, App::TypingIn::Explorer, folder);
     QQuickWindow* window = nullptr;
     Launcher* launcher = nullptr;
     for (auto* candidate : QGuiApplication::allWindows()) {
@@ -6464,6 +18965,7 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     }
     if (!window || !launcher) return false;
     const QString prefix = folder + u"\\ "_s;
+    int lowTall = 0; // the box with kFolderTypingMany rows in a window low on the screen
     const auto search = [&](const QString& words, int count) {
         launcher->setQuery(prefix + words);
         waiting.restart();
@@ -6501,10 +19003,13 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     RECT searchRect {}, sourceRect {};
     ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &searchRect);
     ::GetWindowRect(root, &sourceRect);
-    const RECT fileList = folderview::explorerFileList(root, tab);
+    const RECT fileList = folderview::explorerTypingCorner(root, tab);
     check(searchRect.right <= sourceRect.right && searchRect.left >= sourceRect.left
-            && searchRect.top >= fileList.top && searchRect.bottom <= fileList.bottom,
+            && searchRect.top >= fileList.top && searchRect.bottom <= fileList.bottom + 1, // Qt rounds its top and its height each
         "compact search stays inside the originating Explorer file area");
+    report.insert(u"compact_box"_s, QJsonArray {int(searchRect.left), int(searchRect.top), int(searchRect.right), int(searchRect.bottom)});
+    report.insert(u"compact_list"_s, QJsonArray {int(fileList.left), int(fileList.top), int(fileList.right), int(fileList.bottom)});
+    report.insert(u"compact_window"_s, QJsonArray {int(sourceRect.left), int(sourceRect.top), int(sourceRect.right), int(sourceRect.bottom)});
     check(window->width() <= 460, "folder search uses a compact width");
     check(field && field->property("text").toString() == u"follow_"_s,
         "folder input shows only the query, keeping its path out of editable text");
@@ -6536,6 +19041,88 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
         check(desktop.copy(region(searchRect)).save(out.filePath(u"typing-search.png"_s)), "production search screenshot saved");
         check(desktop.copy(region(sourceRect)).save(out.filePath(u"typing-explorer.png"_s)), "Explorer selection screenshot saved");
     }
+
+    // GitHub #246: only the folder searched, and more rows than the box
+    // shows. Where it looked and the ways to widen or narrow that stay in
+    // sight under the rows (ScopeBar), not after the last row; its link,
+    // clicked, searches everywhere.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> named = [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name)
+            return item;
+        for (QQuickItem* child : item->childItems())
+            if (QQuickItem* found = named(child, name))
+                return found;
+        return nullptr;
+    };
+    launcher->setTypingScope(Launcher::TypingScope::Folder);
+    if (search(u"many_"_s, kFolderTypingMany)) {
+        settle(window, 3);
+        const auto* rows = window->property("view").value<QQuickItem*>();
+        check(rows && rows->property("contentHeight").toReal() > rows->height(), "folder only: more rows than the box shows");
+        QQuickItem* bar = named(window->contentItem(), u"scopeBar"_s);
+        const QRectF barRect = bar ? bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height())) : QRectF();
+        check(bar && bar->isVisible() && barRect.height() > 0 && barRect.top() >= 0 && barRect.bottom() <= window->height(),
+            "the scope bar is in sight without scrolling");
+        const QVariantList footer = window->property("hints").toList();
+        check(std::none_of(footer.cbegin(), footer.cend(), [](const QVariant& hint) {
+            const QString kind = hint.toMap().value(u"kind"_s).toString();
+            return kind == u"everywhere" || kind == u"level";
+        }), "the scope links are not repeated after the last row");
+        report.insert(u"scope_bar"_s, QJsonArray {barRect.x(), barRect.y(), barRect.width(), barRect.height()});
+        if (window->screen()) {
+            RECT box {};
+            ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &box);
+            const QPoint origin(box.left - monitor.rcMonitor.left, box.top - monitor.rcMonitor.top);
+            const QPixmap picture = window->screen()->grabWindow(0).copy(QRect(origin, QSize(box.right - box.left, box.bottom - box.top)));
+            check(picture.save(out.filePath(u"typing-scope.png"_s)), "scope bar screenshot saved");
+        }
+        QQuickItem* widen = named(window->contentItem(), u"scopeLink-everywhere"_s);
+        if (widen) {
+            const QPointF at = widen->mapToScene(QPointF(widen->width() / 2, widen->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &press);
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &release);
+            pump(100);
+        }
+        waiting.restart();
+        while ((launcher->searching() || launcher->typingFolderOnly()) && waiting.elapsed() < 5000)
+            pump(20);
+        settle(window, 2);
+        check(widen && !launcher->typingFolderOnly() && !window->property("showScopeBar").toBool(),
+            "its link, clicked, searches everywhere and the bar goes");
+    } else {
+        check(false, "folder only: every row of a long list found");
+    }
+    launcher->setTypingScope(Launcher::TypingScope::Everywhere); // as the setting (FolderTyping=first)
+    check(search(u"follow_"_s, 3), "query restored after the scope bar");
+    {
+        // A kind of file named with the words (GitHub #366): the folder first,
+        // then elsewhere, as without it; not "nothing found" for a folder
+        // that holds none, and only the kind named.
+        const QString childPrefix = folder + u"\\child\\ "_s;
+        launcher->setTypingFolder(childPrefix);
+        launcher->setTypingScope(Launcher::TypingScope::Everywhere);
+        bool kindElsewhere = false;
+        for (const QString& words : {u"documents: type-elsewhere"_s, u"type-elsewhere :documents"_s}) {
+            launcher->setQuery(childPrefix + words);
+            waiting.restart();
+            while ((launcher->searching() || launcher->results()->count() != 1) && waiting.elapsed() < 5000)
+                pump(20);
+            const QString row = launcher->results()->count() == 1 ? launcher->results()->pathAt(0) : QString();
+            kindElsewhere = !launcher->searching() && launcher->typingFolder() == u"child"_s
+                && QDir::toNativeSeparators(row).compare(folder + u"\\type-elsewhere.docx"_s, Qt::CaseInsensitive) == 0;
+            report.insert(u"kind_elsewhere"_s, QJsonObject {{u"words"_s, words}, {u"rows"_s, launcher->results()->count()},
+                {u"first"_s, row}, {u"typing_folder"_s, launcher->typingFolder()}});
+            if (!kindElsewhere)
+                break;
+        }
+        check(kindElsewhere, "a kind of file typed in a folder still lists what is found elsewhere");
+        launcher->setTypingFolder(prefix);
+        launcher->setTypingScope(Launcher::TypingScope::Everywhere);
+        check(search(u"follow_"_s, 3), "query restored after the kind of file");
+    }
+    settle(window, 3);
     check(search(u"follow_1"_s, 1) && launcher->currentRow() == 0 && follows(),
         "a unique result is selected in the source view");
     check(search(u"follow_2"_s, 1) && launcher->currentRow() == 0 && follows(),
@@ -6641,7 +19228,7 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     });
     shown = second.Get();
     ::SetForegroundWindow(root);
-    app.showFolderSearch(root, secondTab, false, folder);
+    app.showFolderSearch(root, secondTab, App::TypingIn::Explorer, folder);
     const bool again = search(u"follow_"_s, 3);
     check(again, "production search found the three children again for the second tab");
     if (!again)
@@ -6686,25 +19273,180 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
         (area.right - area.left) * 3 / 4, (area.bottom - area.top) * 3 / 4, SWP_NOZORDER | SWP_NOACTIVATE);
     pump(500);
     ::SetForegroundWindow(root);
-    app.showFolderSearch(root, secondTab, false, QString::fromStdWString(filemanager::explorerFolder(secondTab)));
+    app.showFolderSearch(root, secondTab, App::TypingIn::Explorer, QString::fromStdWString(filemanager::explorerFolder(secondTab)));
     pump(600);
     settle(window, 3);
     {
-        const RECT list = folderview::explorerFileList(root, secondTab);
+        const RECT list = folderview::explorerTypingCorner(root, secondTab);
         RECT box {}, client {};
         ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &box);
         ::GetClientRect(root, &client);
         ::MapWindowPoints(root, nullptr, reinterpret_cast<POINT*>(&client), 2);
-        const int gap = qRound(12 * (window->screen() ? window->screen()->devicePixelRatio() : 1.0));
+        const int gap = qRound(windowavoidance::kExplorerListGap * (window->screen() ? window->screen()->devicePixelRatio() : 1.0));
         check(box.left >= client.left && box.top >= client.top && box.right <= client.right && box.bottom <= client.bottom,
             "too large to keep clear of: the box is inside the Explorer window");
-        check(std::abs(list.right - box.right - gap) <= 2 && box.bottom <= list.bottom - gap + 2,
-            "too large to keep clear of: 12 px in from the right of its file list, the rows ending above its bottom");
+        check(std::abs(list.right - box.right - gap) <= 2
+                && std::abs(std::min(client.bottom, area.bottom) - box.bottom) <= 2,
+            "too large to keep clear of: at the right of its file list, down to the window's bottom (over the status bar)");
         check(box.left != area.left || box.top != area.top, "too large to keep clear of: not at the top left of the screen");
+        // Low on the screen, its rows have the room it opened with above it,
+        // not what is left under its top (GitHub #234).
+        const bool many = search(u"many_"_s, kFolderTypingMany);
+        settle(window, 3);
+        RECT grown {};
+        ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &grown);
+        lowTall = window->height();
+        check(many && std::abs(grown.bottom - box.bottom) <= 1, "low on the screen: grown with its rows, its bottom where it was");
+        report.insert(u"low_grown_height"_s, lowTall);
+        launcher->setQuery(prefix);
+        pump(200);
         report.insert(u"centred_explorer_list"_s, QJsonArray {int(list.left), int(list.top), int(list.right - list.left),
             int(list.bottom - list.top)});
         report.insert(u"centred_explorer_box"_s, QJsonArray {int(box.left), int(box.top), int(box.right - box.left),
             int(box.bottom - box.top)});
+    }
+    app.hideLauncher();
+    pump(300);
+
+    // GitHub #234: more rows and wider columns than the list shows, so that
+    // Explorer shows both its scroll bars. The box sits against them, in the
+    // corner they leave, as it sits in the corner of a list without any, and
+    // over neither. Opened by typing it lists nothing until the words come,
+    // and as its rows come its bottom stays where it is, the window made
+    // taller and moved up in one step.
+    {
+        // The probe's own folder: rows enough for the bar on the right.
+        filemanager::goTo(secondTab, folder.toStdWString());
+        waiting.restart();
+        while (QString::fromStdWString(filemanager::explorerFolder(secondTab)) != folder && waiting.elapsed() < 5000)
+            pump(50);
+        pump(500);
+        const qreal scale = window->screen() ? window->screen()->devicePixelRatio() : 1.0;
+        if (ComPtr<IShellView> shellView; SUCCEEDED(second->QueryActiveShellView(&shellView))) {
+            if (ComPtr<IFolderView> folderView; SUCCEEDED(shellView.As(&folderView)))
+                folderView->SetCurrentViewMode(FVM_DETAILS);
+            // A name column wider than the list: the bar at the bottom.
+            UINT count = 0;
+            if (ComPtr<IColumnManager> columns; SUCCEEDED(shellView.As(&columns))
+                && SUCCEEDED(columns->GetColumnCount(CM_ENUM_VISIBLE, &count)) && count > 0) {
+                std::vector<PROPERTYKEY> keys(count);
+                CM_COLUMNINFO name {sizeof(CM_COLUMNINFO), CM_MASK_WIDTH};
+                name.uWidth = UINT(qRound(900 * scale));
+                if (SUCCEEDED(columns->GetColumns(CM_ENUM_VISIBLE, keys.data(), count)))
+                    columns->SetColumnInfo(keys.front(), &name);
+            }
+        }
+        struct Bars {
+            HWND view = nullptr;
+            RECT vertical {}, horizontal {};
+        };
+        const auto barsOf = [secondTab] {
+            Bars bars;
+            ::EnumChildWindows(secondTab, [](HWND child, LPARAM param) -> BOOL {
+                auto& bars = *reinterpret_cast<Bars*>(param);
+                wchar_t name[32] {};
+                ::GetClassNameW(child, name, 32);
+                RECT at {};
+                if (std::wstring_view(name) == L"SHELLDLL_DefView" && ::IsWindowVisible(child) && !bars.view)
+                    bars.view = child;
+                else if (std::wstring_view(name) == L"ScrollBar" && bars.view && ::IsChild(bars.view, child)
+                    && ::IsWindowVisible(child) && ::GetWindowRect(child, &at))
+                    (at.bottom - at.top > at.right - at.left ? bars.vertical : bars.horizontal) = at;
+                return TRUE;
+            }, reinterpret_cast<LPARAM>(&bars));
+            return bars;
+        };
+        // The list 560 px wide whatever the navigation pane takes: room for
+        // the box beside the bar on the right, too little for the columns.
+        const int height = qRound(600 * scale);
+        int width = qRound(760 * scale);
+        ::SetWindowPos(root, nullptr, area.left + 40, area.top + 40, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        pump(500);
+        if (RECT view {}; ::GetWindowRect(barsOf().view, &view))
+            width += qRound(560 * scale) - (view.right - view.left);
+        ::SetWindowPos(root, nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
+        pump(800);
+        const Bars bars = barsOf();
+        const bool both = !::IsRectEmpty(&bars.vertical) && !::IsRectEmpty(&bars.horizontal);
+        check(both, "a folder of more rows and columns than fit: Explorer shows both scroll bars");
+        ::SetForegroundWindow(root);
+        app.showFolderSearch(root, secondTab, App::TypingIn::Explorer, folder);
+        pump(600);
+        settle(window, 3);
+        RECT box {}, overlap {};
+        ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &box);
+        const int gap = qRound(windowavoidance::kExplorerListGap * scale);
+        check(launcher->results()->count() == 0 && !launcher->searching(),
+            "opened by typing: nothing is listed before the words typed");
+        if (both) {
+            RECT client {};
+            ::GetClientRect(root, &client);
+            ::MapWindowPoints(root, nullptr, reinterpret_cast<POINT*>(&client), 2);
+            check(!::IntersectRect(&overlap, &box, &bars.vertical), "with scroll bars: the box is not over the one on the right");
+            check(std::abs(bars.vertical.left - box.right - gap) <= 2
+                    && std::abs(std::min(client.bottom, area.bottom) - box.bottom) <= 2,
+                "with scroll bars: against the one on the right, down to the window's bottom");
+        }
+        {
+            const int shortBox = box.bottom - box.top;
+            BottomWatch watch(reinterpret_cast<HWND>(window->winId()));
+            const bool listed = search(u"many_"_s, kFolderTypingMany);
+            settle(window, 3);
+            check(listed, "the words typed: their rows are listed");
+            check(watch.changes > 0 && watch.tallest > shortBox, "the box grew taller with its rows");
+            check(watch.lowest == box.bottom && watch.highest == box.bottom,
+                "growing, its bottom never left the corner: taller and moved up in one step");
+            report.insert(u"grow_changes"_s, watch.changes);
+            report.insert(u"grow_bottoms"_s, QJsonArray {int(watch.highest), int(watch.lowest), int(box.bottom)});
+            ::GetWindowRect(reinterpret_cast<HWND>(window->winId()), &box);
+        }
+        // Opened by a key whose rows come while it is still kept from view:
+        // first seen with them, as tall as they make it (GitHub #234).
+        {
+            app.hideLauncher();
+            pump(300);
+            ::SetForegroundWindow(root);
+            app.showFolderSearch(root, secondTab, App::TypingIn::Explorer, folder);
+            const HWND own = reinterpret_cast<HWND>(window->winId());
+            waiting.restart();
+            while (window->height() == 0 && waiting.elapsed() < 200)
+                pump(5);
+            pump(80); // its first frame is drawn; the key's rows are awaited (App::kTypedRowsCap is 700 ms)
+            const bool held = window->isVisible() && isCloaked(own);
+            const int emptyHeight = window->height();
+            launcher->setQuery(prefix + u"many_"_s);
+            int seenAt = 0;
+            waiting.restart();
+            while (waiting.elapsed() < 2000) {
+                pump(2);
+                if (!isCloaked(own)) {
+                    seenAt = window->height();
+                    break;
+                }
+            }
+            const bool rows = launcher->results()->count() == kFolderTypingMany;
+            BottomWatch watch(own);
+            settle(window, 3);
+            pump(300);
+            check(held, "opened by a key typed: kept from view until that key's rows are in it");
+            check(seenAt > emptyHeight && rows, "first seen with the rows of the key typed, taller than the empty box");
+            check(window->height() == seenAt, "seen once, at its final height: it does not grow after");
+            check(lowTall == seenAt, "low on the screen: as tall with as many rows as anywhere");
+            report.insert(u"typed_reveal"_s, QJsonArray {held, emptyHeight, seenAt, window->height(), int(watch.changes)});
+            ::GetWindowRect(own, &box);
+        }
+        const auto rectOf = [](const RECT& r) { return QJsonArray {int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)}; };
+        report.insert(u"scrollbars_vertical"_s, rectOf(bars.vertical));
+        report.insert(u"scrollbars_horizontal"_s, rectOf(bars.horizontal));
+        report.insert(u"scrollbars_box"_s, rectOf(box));
+        if (window->screen()) {
+            RECT frame {};
+            ::GetWindowRect(root, &frame);
+            const QRect region(frame.left - monitor.rcMonitor.left, frame.top - monitor.rcMonitor.top,
+                frame.right - frame.left, frame.bottom - frame.top);
+            check(window->screen()->grabWindow(0).copy(region).save(out.filePath(u"typing-scrollbars.png"_s)),
+                "with scroll bars: screenshot saved");
+        }
     }
     app.hideLauncher();
     pump(300);
@@ -6737,7 +19479,7 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     if (!list)
         return false;
     pump(300);
-    app.showFolderSearch(lister, list, true, folder);
+    app.showFolderSearch(lister, list, App::TypingIn::Opus, folder);
     pump(600);
     settle(window, 3);
     RECT listRect {}, boxRect {};
@@ -6769,7 +19511,7 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     app.hideLauncher();
     pump(300);
     ::MoveWindow(list, 700, 120, qRound(540 * scale), client.bottom - 140, TRUE);
-    app.showFolderSearch(lister, list, true, folder);
+    app.showFolderSearch(lister, list, App::TypingIn::Opus, folder);
     pump(600);
     settle(window, 3);
     ::GetWindowRect(list, &listRect);
@@ -6796,6 +19538,125 @@ bool probeFolderTyping(App& app, const QDir& out, const QString& folder, QJsonOb
     pump(500);
     g_warnings = warned;
     return ok;
+}
+
+// Typing in the bar under a dialog, a key every 120 ms, over the few thousand
+// files --file-dialog-typing makes: for each key, how long setQuery kept this
+// thread, when the rows came, when the frame with them was shown, the longest
+// this thread was kept by one thing meanwhile, and the height of the window
+// (it grows and shrinks with the rows).
+// Which event kept this thread longest: told before each one is delivered,
+// so one's time runs till the next is, or till done() after the loop's turn.
+class SlowestEvent : public QObject {
+public:
+    SlowestEvent() { m_clock.start(); qApp->installEventFilter(this); }
+    void done() { close(); m_from = -1; }
+    QString take()
+    {
+        const QString told = m_slowestNs > 0 ? u"%1 ms: %2"_s.arg(m_slowestNs / 1e6, 0, 'f', 1).arg(m_slowest) : QString();
+        m_slowestNs = 0;
+        return told;
+    }
+
+protected:
+    bool eventFilter(QObject* receiver, QEvent* event) override
+    {
+        close();
+        m_from = m_clock.nsecsElapsed();
+        m_what = u"%1 %2 event %3"_s.arg(QLatin1StringView(receiver->metaObject()->className()), receiver->objectName())
+                     .arg(static_cast<int>(event->type()));
+        return false;
+    }
+
+private:
+    void close()
+    {
+        if (m_from >= 0 && m_clock.nsecsElapsed() - m_from > m_slowestNs) {
+            m_slowestNs = m_clock.nsecsElapsed() - m_from;
+            m_slowest = m_what;
+        }
+    }
+    QElapsedTimer m_clock;
+    qint64 m_from = -1;
+    qint64 m_slowestNs = 0;
+    QString m_what;
+    QString m_slowest;
+};
+
+// `keys`: each letter as a key of the keyboard (SendInput, a Unicode key: no
+// input method composes it), sent only while the bar's window is in front;
+// else the text is set as the field sets it.
+QJsonArray typeInDialogBar(DialogBar* bar, QQuickWindow* window, bool keys_)
+{
+    QJsonArray keys;
+    SlowestEvent slowest;
+    const QString words[] = {u"report 12"_s, u"notes"_s, u"report 1234 x"_s};
+    for (const QString& word : words) {
+        bar->setQuery({});
+        pump(400);
+        for (qsizetype typed = 1; typed <= word.size(); ++typed) {
+            QElapsedTimer since;
+            since.start();
+            qint64 rowsAt = -1;
+            std::atomic<qint64> frameAt {-1};
+            std::atomic<bool> rowsIn {false};
+            const auto onRows = QObject::connect(bar, &DialogBar::resultsReplaced, bar, [&] {
+                if (rowsAt < 0) {
+                    rowsAt = since.nsecsElapsed();
+                    rowsIn = true;
+                    window->update();
+                }
+            });
+            const auto onFrame = QObject::connect(window, &QQuickWindow::frameSwapped, window, [&] {
+                if (rowsIn && frameAt < 0)
+                    frameAt = since.nsecsElapsed();
+            }, Qt::DirectConnection);
+            qint64 queryAt = -1;
+            const auto onQuery = QObject::connect(bar, &DialogBar::queryChanged, bar, [&] {
+                if (queryAt < 0)
+                    queryAt = since.nsecsElapsed();
+            });
+            if (keys_) {
+                if (GetForegroundWindow() != reinterpret_cast<HWND>(window->winId())) {
+                    QObject::disconnect(onRows);
+                    QObject::disconnect(onFrame);
+                    QObject::disconnect(onQuery);
+                    keys.append(QJsonObject {{u"query"_s, word.left(typed)}, {u"skipped"_s, u"the bar is not in front"_s}});
+                    return keys;
+                }
+                INPUT strokes[2] {};
+                strokes[0].type = strokes[1].type = INPUT_KEYBOARD;
+                strokes[0].ki.wScan = strokes[1].ki.wScan = word[typed - 1].unicode();
+                strokes[0].ki.dwFlags = KEYEVENTF_UNICODE;
+                strokes[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+                since.restart();
+                SendInput(2, strokes, sizeof(INPUT));
+            } else {
+                bar->setQuery(word.left(typed));
+            }
+            const qint64 call = since.nsecsElapsed();
+            qint64 last = since.nsecsElapsed();
+            qint64 kept = 0;
+            while (since.elapsed() < 120 || (frameAt < 0 && since.elapsed() < 1500)) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents);
+                slowest.done();
+                const qint64 now = since.nsecsElapsed();
+                kept = std::max(kept, now - last);
+                QThread::usleep(300);
+                last = since.nsecsElapsed();
+            }
+            QObject::disconnect(onRows);
+            QObject::disconnect(onFrame);
+            QObject::disconnect(onQuery);
+            const auto ms = [](qint64 ns) { return ns < 0 ? -1.0 : qRound(ns / 10000.0) / 100.0; };
+            keys.append(QJsonObject {{u"query"_s, bar->query()}, {u"set_query_ms"_s, ms(call)}, {u"query_ms"_s, ms(queryAt)}, {u"rows_ms"_s, ms(rowsAt)},
+                {u"frame_ms"_s, ms(frameAt.load())}, {u"longest_kept_ms"_s, ms(kept)}, {u"slowest_event"_s, slowest.take()}, {u"rows"_s, bar->rows()},
+                {u"found"_s, bar->results()->rowCount()}, {u"height"_s, window->height()}});
+        }
+    }
+    bar->setQuery({});
+    pump(300);
+    return keys;
 }
 
 bool probeFileDialog(const QStringList& args, const QDir& out, const QString& selected, QJsonObject& report)
@@ -6842,6 +19703,8 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
     report.insert(u"dialog_bar_focused"_s, window->isActive());
     if (!window->isActive())
         return false;
+    if (args.contains(u"--file-dialog-typing"_s))
+        report.insert(u"dialog_typing"_s, typeInDialogBar(bar, window, args.contains(u"--file-dialog-keys"_s)));
     bar->setQuery(QFileInfo(selected).completeBaseName());
     int row = -1;
     waiting.restart();
@@ -6872,12 +19735,54 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
             combined.right - combined.left, combined.bottom - combined.top).save(out.filePath(u"dialog-with-search.png"_s));
     }
     // The production controller hands focus back and calls DialogJump::go.
-    // The fixture's independent observer confirms Blender actually changed.
-    bar->choose(row, false);
+    // The fixture's independent observer confirms Blender actually changed;
+    // with none (a window that takes folders), the window itself tells where
+    // it is now.
+    const bool keepName = args.contains(u"--file-dialog-keep-name"_s);
+    if (keepName) {
+        auto* list = window->findChild<QQuickItem*>(u"dialogResults"_s);
+        if (!list)
+            return false;
+        list->setProperty("currentIndex", row);
+        const auto key = [window](int code, Qt::KeyboardModifiers mods = {}) {
+            QKeyEvent press(QEvent::KeyPress, code, mods);
+            QCoreApplication::sendEvent(window, &press);
+        };
+        key(Qt::Key_O, Qt::ControlModifier);
+        pump(80);
+        auto* menu = qobject_cast<QQuickWindow*>(window->property("contextMenu").value<QObject*>());
+        if (!menu || !menu->isVisible() || !saveGrab(menu, out.filePath(u"dialog-file-menu.png"_s)))
+            return false;
+        const QVariantList entries = bar->menuItems(row);
+        const auto reveal = std::ranges::find_if(entries, [](const QVariant& item) {
+            return item.toMap().value(u"action"_s, -1).toInt() == DialogBar::RevealFile;
+        });
+        if (reveal == entries.end())
+            return false;
+        for (auto it = entries.begin(); it != reveal; ++it)
+            key(Qt::Key_Down);
+        key(Qt::Key_Return);
+    } else {
+        bar->choose(row, false);
+    }
     waiting.restart();
     bool selectedInDialog = false;
-    while (!selectedInDialog && waiting.elapsed() < 5000) {
+    const bool observed = args.contains(u"--file-dialog-state"_s);
+    // Bandizip answers nothing while its tree opens down to the folder: for
+    // seconds, with the folder made here under a Temp of thousands.
+    while (!selectedInDialog && waiting.elapsed() < (observed ? 5000 : 20000)) {
         pump(50);
+        if (!observed) {
+            const QString folder = QString::fromStdWString(filedialog::currentFolder(target));
+            if (keepName) {
+                DWORD markerPid = 0;
+                ::GetWindowThreadProcessId(::FindWindowW(L"WinShun.DialogFileHighlight", nullptr), &markerPid);
+                selectedInDialog = markerPid == ::GetCurrentProcessId() && pathtext::sameFolder(folder, QFileInfo(selected).absolutePath());
+            } else {
+                selectedInDialog = samePath(folder);
+            }
+            continue;
+        }
         QFile observer(valueAfter(args, u"--file-dialog-state"));
         if (!observer.open(QIODevice::ReadOnly))
             continue;
@@ -6893,7 +19798,11 @@ bool probeFileDialog(const QStringList& args, const QDir& out, const QString& se
         }
     }
     report.insert(u"dialog_selection_confirmed"_s, selectedInDialog);
-    return selectedInDialog;
+    report.insert(u"dialog_selection_ms"_s, waiting.elapsed());
+    if (!observed)
+        report.insert(u"dialog_folder_shown"_s, QString::fromStdWString(filedialog::currentFolder(target)));
+    report.insert(u"dialog_still_open"_s, IsWindow(target) != FALSE);
+    return selectedInDialog && IsWindow(target);
 }
 
 bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& report)
@@ -6959,6 +19868,24 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
     for (const QString& name : {u"onboardingSearch"_s, u"onboardingActivation"_s, u"onboardingClipboard"_s, u"onboardingCapture"_s})
         check(name, visualNamed(window->contentItem(), name));
     check(u"initial_screenshot"_s, saveGrab(window, out.filePath(u"onboarding.png"_s)));
+    {
+        // A window of one size (WindowFrame::setFixedSize), asked as Windows asks: its edges do not
+        // size it and nothing maximises it; its top drags it, but for the caption buttons.
+        const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+        RECT rect {};
+        ::GetWindowRect(hwnd, &rect);
+        const auto hit = [hwnd](long x, long y) { return ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y)); };
+        const long midX = (rect.left + rect.right) / 2;
+        const long midY = (rect.top + rect.bottom) / 2;
+        const long inCaption = rect.top + std::lround(20 * window->effectiveDevicePixelRatio());
+        const long inCloseButton = rect.right - std::lround(20 * window->effectiveDevicePixelRatio());
+        check(u"edges_do_not_size"_s, hit(rect.left + 1, midY) == HTCLIENT && hit(rect.right - 2, midY) == HTCLIENT
+            && hit(midX, rect.bottom - 2) == HTCLIENT && hit(midX, rect.top + 1) == HTCAPTION
+            && hit(rect.left + 1, rect.top + 1) == HTCAPTION);
+        check(u"nothing_maximises"_s, !(::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_MAXIMIZEBOX));
+        check(u"top_drags_the_window"_s, hit(midX, inCaption) == HTCAPTION && hit(rect.left + 40, inCaption) == HTCAPTION);
+        check(u"close_button_is_its_own"_s, hit(inCloseButton, inCaption) == HTCLIENT);
+    }
     check(u"page_one_groups"_s, setup->page() == 0 && visible(u"onboardingSearch"_s) && visible(u"onboardingActivation"_s)
         && !visible(u"onboardingClipboard"_s) && !visible(u"onboardingCapture"_s));
     check(u"next_button"_s, navigate(u"onboardingNext"_s));
@@ -7082,6 +20009,13 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
         && setup->property("clipboard").toBool() && setup->property("clipboardWinV").toBool()
         && setup->property("capture").toBool() && setup->property("captureHotkey").toString() == captureHotkey);
     check(u"navigation_releases_key_capture"_s, !setup->testing() && !setup->recording());
+    // The window is as tall as its taller step with everything on it: nothing is scrolled.
+    const auto wholeStepShown = [&] {
+        const auto* scroll = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"onboardingScroll"_s));
+        return scroll && !scroll->property("interactive").toBool()
+            && scroll->property("contentHeight").toDouble() <= scroll->height() + 0.5;
+    };
+    check(u"first_page_needs_no_scrolling"_s, wholeStepShown());
     check(u"first_page_choices_screenshot"_s, saveGrab(window, out.filePath(u"onboarding-page1-choices.png"_s)));
     check(u"return_to_page_two"_s, navigate(u"onboardingNext"_s) && setup->page() == 1);
     setup->setProperty("clipboard", false); // layout/consent tests never record the user's clipboard
@@ -7108,7 +20042,7 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
     setup->setProperty("launchHotkey", launchHotkey);
     check(u"repair_first_page_and_continue"_s, navigate(u"onboardingNext"_s) && setup->page() == 1
         && setup->property("captureHotkey").toString() == captureHotkey);
-    const bool capturing = action == u"capture" || action == u"decline" || action == u"offline" || action == u"incompatible" || action == u"retry";
+    const bool capturing = action == u"capture" || action == u"offline" || action == u"incompatible" || action == u"retry";
     setup->setProperty("capture", capturing);
     {
         QTemporaryDir blocked;
@@ -7128,8 +20062,14 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
     setup->setProperty("clipboard", true);
     setup->setProperty("clipboardWinV", true);
     setup->setProperty("capture", true);
-    window->resize(660, 480);
     settle(window);
+    check(u"second_page_needs_no_scrolling"_s, wholeStepShown());
+    // A screen with less room than that: a shorter window, whose step scrolls.
+    const QVariant room = window->property("roomHeight");
+    const int shortRoom = 400;
+    window->setProperty("roomHeight", shortRoom);
+    settle(window);
+    check(u"short_screen_gets_short_window"_s, window->height() == shortRoom);
     auto* flick = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"onboardingScroll"_s));
     if (flick)
         flick->setProperty("contentY", std::max(0.0, flick->property("contentHeight").toDouble() - flick->height()));
@@ -7138,9 +20078,10 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
     check(u"last_feature_reachable_at_minimum_size"_s, capture && flick
         && capture->mapToItem(flick, QPointF(0, capture->height())).y() <= flick->height() + 1);
     check(u"compact_screenshot"_s, saveGrab(window, out.filePath(u"onboarding-compact.png"_s)));
-    window->resize(guideSize);
+    window->setProperty("roomHeight", room);
     if (flick) flick->setProperty("contentY", 0);
     settle(window);
+    check(u"window_back_to_its_size"_s, window->size() == guideSize);
     check(u"choices_screenshot"_s, saveGrab(window, out.filePath(u"onboarding-choices.png"_s)));
     setup->setProperty("clipboard", false);
     setup->setProperty("clipboardWinV", false);
@@ -7157,30 +20098,10 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
         bool retried = false;
         while (waiting.elapsed() < 30000) {
             pump(20);
-            auto* permissions = window->findChild<QObject*>(u"onboardingPermissions"_s);
-            if (permissions && permissions->property("open").toBool()) {
-                permissionSeen = true;
-                settle(window);
-                check(u"permission_screenshot"_s, saveGrab(window, out.filePath(u"onboarding-permissions.png"_s)));
-                window->resize(660, 480);
-                settle(window);
-                auto* permissionCard = permissions->findChild<QQuickItem*>(u"pluginDialogCard"_s);
-                auto* permissionScroll = permissions->findChild<QQuickItem*>(u"pluginDialogScroll"_s);
-                auto* acceptButton = permissions->findChild<QQuickItem*>(u"pluginDialogAccept"_s);
-                check(u"compact_permission_card_fits"_s, permissionCard
-                    && QRectF(QPointF(), window->size()).contains(permissionCard->mapRectToItem(window->contentItem(), QRectF(QPointF(), permissionCard->size()))));
-                if (acceptButton) acceptButton->forceActiveFocus(Qt::TabFocusReason);
-                settle(window);
-                check(u"compact_permission_button_reachable"_s, acceptButton
-                    && QRectF(QPointF(), window->size()).contains(acceptButton->mapRectToItem(window->contentItem(), QRectF(QPointF(), acceptButton->size()))));
-                check(u"compact_permission_screenshot"_s, saveGrab(window, out.filePath(u"onboarding-permissions-compact.png"_s)));
-                window->resize(guideSize);
-                if (permissionScroll) permissionScroll->setProperty("contentY", 0);
-                settle(window);
-                if (action == u"decline")
-                    QMetaObject::invokeMethod(permissions, "reject");
-                else
-                    QMetaObject::invokeMethod(permissions, "accept", Q_ARG(QVariant, QVariant(false)));
+            // Turning the screenshot on was the yes: no question over the setup.
+            for (QObject* asked : window->findChildren<QObject*>()) {
+                if (asked->objectName() == u"pluginDialogCard" && asked->property("visible").toBool())
+                    permissionSeen = true;
             }
             if (setup->canRetry() && action == u"retry" && !retried) {
                 check(u"offline_before_retry"_s, true);
@@ -7196,7 +20117,7 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
         }
         check(u"capture_committed"_s, setup->committed());
         const bool accepted = action == u"capture" || action == u"retry";
-        check(u"permission_is_explicit"_s, accepted || action == u"decline" ? permissionSeen : !permissionSeen);
+        check(u"no_second_permission_question"_s, !permissionSeen);
         check(u"capture_expected_state"_s, accepted ? setup->captureReady() : setup->canRetry());
         QSettings captureIni(Settings::dataDir() + u"/plugins/winshun.capture.data/capture.ini"_s, QSettings::IniFormat);
         check(u"capture_shortcut_saved"_s, captureIni.value(u"Capture/Hotkey"_s).toString() == captureHotkey);
@@ -7239,6 +20160,231 @@ bool probeOnboarding(const QStringList& args, const QDir& out, QJsonObject& repo
 
 // Production App, launcher, settings model and plugin installation on the
 // runtime probe's isolated profile. Opens no browser and uses no user data.
+// --ws-plugin-check <ws.exe> (GitHub #251): the real ws.exe against this App
+// over a pipe of the probe's own, through everything between: the server,
+// the tools kept for ws, PluginCommands, the 插件 page and its dialogs. What
+// the user would click is answered here through the dialog's own accept and
+// reject. The library is a list and two packages made beside the report
+// (wsPluginFixture, before the App starts).
+const QString kWsPluginPipe = u"WinShun.Probe.WsPlugin.%1"_s.arg(QCoreApplication::applicationPid());
+
+QByteArray probePluginManifest(const QString& id, const QString& version, bool program = false)
+{
+    QJsonObject o {{u"manifest"_s, 1}, {u"id"_s, id}, {u"name"_s, QJsonObject {{u"zh"_s, u"探针插件"_s}, {u"en"_s, u"Probe plugin"_s}}},
+        {u"version"_s, version}, {u"permissions"_s, QJsonArray {u"network"_s}},
+        {u"commands"_s, QJsonArray {QJsonObject {{u"id"_s, u"list"_s}, {u"keyword"_s, u"zzprobe"_s}, {u"title"_s, u"List"_s},
+                            {u"run"_s, QJsonObject {{u"items"_s, QJsonArray {QJsonObject {{u"id"_s, u"a"_s}, {u"title"_s, u"Alpha"_s}}}}}}}}}};
+    if (program) { // a program of its own: the library lists it as nobody's review
+        o.insert(u"runtime"_s, QJsonObject {{u"mode"_s, u"once"_s}, {u"program"_s, u"probe.exe"_s}});
+        o.insert(u"minWinShun"_s, u"0.22.0"_s);
+        QJsonArray commands = o.value(u"commands"_s).toArray();
+        QJsonObject command = commands[0].toObject();
+        command.remove(u"run"_s);
+        commands[0] = command;
+        o.insert(u"commands"_s, commands);
+    }
+    return QJsonDocument(o).toJson();
+}
+
+bool wsPluginFixture(const QDir& out)
+{
+    const auto package = [&](const QString& id, const QString& review, bool program) -> QJsonObject {
+        mz_zip_archive zip {};
+        if (!mz_zip_writer_init_heap(&zip, 0, 0))
+            return {};
+        const QByteArray manifest = probePluginManifest(id, u"1.0.0"_s, program);
+        bool ok = mz_zip_writer_add_mem(&zip, "plugin.json", manifest.constData(), static_cast<size_t>(manifest.size()), MZ_DEFAULT_LEVEL);
+        if (program)
+            ok = ok && mz_zip_writer_add_mem(&zip, "probe.exe", "MZ", 2, MZ_DEFAULT_LEVEL);
+        void* buffer = nullptr;
+        size_t size = 0;
+        ok = ok && mz_zip_writer_finalize_heap_archive(&zip, &buffer, &size);
+        mz_zip_writer_end(&zip);
+        if (!ok)
+            return {};
+        const QByteArray bytes(static_cast<const char*>(buffer), static_cast<qsizetype>(size));
+        mz_free(buffer);
+        const QString name = id + u"-1.0.0.wsplugin"_s;
+        QFile file(out.filePath(name));
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
+            return {};
+        QJsonObject entry {{u"id"_s, id}, {u"name"_s, QJsonObject {{u"zh"_s, u"探针插件"_s}}}, {u"version"_s, u"1.0.0"_s},
+            {u"url"_s, name}, {u"sha256"_s, QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+            {u"size"_s, bytes.size()}, {u"review"_s, review}, {u"permissions"_s, QJsonArray {u"network"_s}}};
+        if (program)
+            entry.insert(u"runtime"_s, QJsonObject {{u"mode"_s, u"once"_s}, {u"program"_s, u"probe.exe"_s}});
+        return entry;
+    };
+    const QJsonObject listed = package(u"probe.listed"_s, u"reviewed"_s, false);
+    const QJsonObject native = package(u"probe.native"_s, u"unreviewed-native"_s, true);
+    if (listed.isEmpty() || native.isEmpty())
+        return false;
+    QFile index(out.filePath(u"ws-plugin-index.json"_s));
+    if (!index.open(QIODevice::WriteOnly)
+        || index.write(QJsonDocument(QJsonObject {{u"schema"_s, 1}, {u"plugins"_s, QJsonArray {listed, native}}}).toJson()) <= 0)
+        return false;
+    _wputenv_s(L"WINSHUN_PLUGIN_INDEX", QDir::toNativeSeparators(index.fileName()).toStdWString().c_str());
+    QSettings settings(Settings::filePath(), QSettings::IniFormat);
+    settings.setValue(u"Mcp/Enabled"_s, true); // the connection ws shares with AI clients
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+bool probeWsPlugin(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
+{
+    Q_UNUSED(app);
+    QJsonObject checks;
+    QJsonArray runs;
+    bool passed = true;
+    const auto check = [&](bool ok, const QString& key) {
+        checks.insert(key, ok);
+        if (!ok) { qWarning().noquote() << "ws plugin:" << key; passed = false; }
+        return ok;
+    };
+    const auto finish = qScopeGuard([&] { report.insert(u"ws_plugin"_s, QJsonObject {{u"checks"_s, checks}, {u"runs"_s, runs}, {u"passed"_s, passed}}); });
+    const QString wsExe = valueAfter(args, u"--ws-plugin-check");
+    if (!check(QFileInfo::exists(wsExe), u"ws_exe_given"_s))
+        return false;
+
+    struct Ran {
+        int code = -1;
+        QString out;
+        QString err;
+    };
+    // ws as a person or an agent runs it, this App answering meanwhile.
+    const auto ws = [&](const QStringList& words) {
+        QProcess process;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(u"WS_SETTINGS"_s, QDir::toNativeSeparators(Settings::filePath()));
+        environment.insert(u"WS_LANG"_s, u"zh"_s);
+        environment.insert(u"WS_ENCODING"_s, u"utf8"_s);
+        environment.remove(u"QT_QPA_PLATFORM"_s);
+        process.setProcessEnvironment(environment);
+        process.start(wsExe, QStringList {u"--pipe"_s, kWsPluginPipe, u"--no-start"_s, u"plugin"_s} + words);
+        QElapsedTimer timer;
+        timer.start();
+        while (process.state() != QProcess::NotRunning && timer.elapsed() < 60000)
+            pump(20);
+        Ran ran;
+        if (process.state() != QProcess::NotRunning)
+            process.kill();
+        else
+            ran.code = process.exitCode();
+        ran.out = QString::fromUtf8(process.readAllStandardOutput());
+        ran.err = QString::fromUtf8(process.readAllStandardError());
+        runs.push_back(QJsonObject {{u"ws"_s, words.join(u' ')}, {u"code"_s, ran.code}, {u"out"_s, ran.out}, {u"err"_s, ran.err}});
+        return ran;
+    };
+    const auto stateOf = [&](const QString& id) -> QString {
+        const Ran listed = ws({u"list"_s, u"--json"_s});
+        for (const QJsonValue plugin : QJsonDocument::fromJson(listed.out.toUtf8()).array()) {
+            if (plugin.toObject().value(u"id"_s).toString() == id)
+                return plugin.toObject().value(u"version"_s).toString() + u' ' + plugin.toObject().value(u"state"_s).toString();
+        }
+        return listed.code == 0 ? u"absent"_s : u"list failed"_s;
+    };
+    QQuickWindow* window = nullptr;
+    const auto settingsWindow = [&]() -> QQuickWindow* {
+        for (auto* candidate : QGuiApplication::allWindows()) {
+            if (candidate->property("editor").value<SettingsEditor*>())
+                return qobject_cast<QQuickWindow*>(candidate);
+        }
+        return nullptr;
+    };
+    // The page's question, as it stands over the settings window: its kind while it is up.
+    const auto question = [&]() -> QQuickItem* {
+        window = settingsWindow();
+        if (!window || !window->isVisible())
+            return nullptr;
+        settle(window, 2);
+        QQuickItem* card = visualNamed(window->contentItem(), u"pluginDialogCard"_s);
+        QQuickItem* dialog = card ? card->parentItem() : nullptr;
+        return dialog && dialog->property("open").toBool() ? dialog : nullptr;
+    };
+    const auto questionKind = [&] {
+        QQuickItem* dialog = question();
+        return dialog ? dialog->property("kind").toString() : QString();
+    };
+    const auto answer = [&](bool yes) {
+        QQuickItem* dialog = question();
+        if (!dialog)
+            return false;
+        const bool called = yes ? QMetaObject::invokeMethod(dialog, "accept", Q_ARG(QVariant, QVariant(false)))
+                                : QMetaObject::invokeMethod(dialog, "reject");
+        pump(300);
+        return called;
+    };
+    const QString userDir = Settings::dataDir() + u"/plugins"_s;
+    const QString source = out.filePath(u"ws-plugin-src"_s);
+    const auto writeSource = [&](const QString& version) {
+        QDir().mkpath(source);
+        QFile file(source + u"/plugin.json"_s);
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(probePluginManifest(u"probe.hello"_s, version)) > 0;
+    };
+
+    // A folder of one's own: installed at once, off, and no window comes up for it.
+    check(ws({u"list"_s}).code <= 1, u"list_answers"_s); // 1: a build folder without the plugins that come with Win顺
+    check(writeSource(u"1.0.0"_s), u"source_written"_s);
+    Ran ran = ws({u"install"_s, QDir::toNativeSeparators(source)});
+    check(ran.code == 0 && ran.out.contains(u"ws plugin enable probe.hello"_s), u"install_folder_done"_s);
+    check(QFileInfo::exists(userDir + u"/probe.hello/plugin.json"_s), u"install_folder_in_place"_s);
+    check(stateOf(u"probe.hello"_s) == u"1.0.0 off", u"installed_is_off"_s);
+    check(!settingsWindow() || !settingsWindow()->isVisible(), u"install_folder_shows_no_window"_s);
+
+    // Turned on for the first time: the user's to answer, in the settings window.
+    ran = ws({u"enable"_s, u"probe.hello"_s});
+    check(ran.code == 1, u"enable_first_time_asks"_s);
+    check(questionKind() == u"permissions", u"permission_dialog_up"_s);
+    check(window && saveGrab(window, out.filePath(u"ws-plugin-permissions.png"_s)), u"permission_screenshot"_s);
+    check(stateOf(u"probe.hello"_s) == u"1.0.0 off", u"off_until_answered"_s);
+    check(answer(false) && stateOf(u"probe.hello"_s) == u"1.0.0 off", u"declined_stays_off"_s);
+    check(ws({u"enable"_s, u"probe.hello"_s}).code == 1 && questionKind() == u"permissions", u"asks_again_after_no"_s);
+    check(answer(true) && stateOf(u"probe.hello"_s) == u"1.0.0 on", u"agreed_turns_on"_s);
+    check(ws({u"enable"_s, u"probe.hello"_s}).code == 0 && questionKind().isEmpty(), u"enable_again_asks_nothing"_s);
+
+    // The loop of someone writing a plugin: changed, installed again, still on.
+    check(writeSource(u"1.1.0"_s), u"source_changed"_s);
+    ran = ws({u"install"_s, QDir::toNativeSeparators(source)});
+    check(ran.code == 0 && questionKind().isEmpty(), u"reinstall_done_unasked"_s);
+    check(stateOf(u"probe.hello"_s) == u"1.1.0 on", u"reinstall_stays_on"_s);
+    check(ws({u"disable"_s, u"probe.hello"_s}).code == 0 && stateOf(u"probe.hello"_s) == u"1.1.0 off", u"disable"_s);
+    check(ws({u"enable"_s, u"probe.hello"_s}).code == 0 && stateOf(u"probe.hello"_s) == u"1.1.0 on", u"enable_once_agreed_unasked"_s);
+
+    // The library: found, installed on its page; a package nobody reviewed is asked about.
+    ran = ws({u"search"_s, u"probe"_s});
+    check(ran.code == 0 && ran.out.contains(u"probe.listed"_s) && ran.out.contains(u"probe.native"_s), u"search_lists_library"_s);
+    ran = ws({u"install"_s, u"probe.listed"_s});
+    check(ran.code == 0 && QFileInfo::exists(userDir + u"/probe.listed/plugin.json"_s), u"install_listed_done"_s);
+    check(stateOf(u"probe.listed"_s) == u"1.0.0 off", u"listed_is_off"_s);
+    check(ws({u"install"_s, u"probe.listed"_s}).code == 0, u"install_listed_again_is_done"_s);
+    ran = ws({u"install"_s, u"probe.native"_s});
+    check(ran.code == 1 && questionKind() == u"install", u"unreviewed_package_asks"_s);
+    check(window && saveGrab(window, out.filePath(u"ws-plugin-unreviewed.png"_s)), u"unreviewed_screenshot"_s);
+    check(answer(false) && !QFileInfo::exists(userDir + u"/probe.native"_s), u"unreviewed_declined_not_installed"_s);
+    check(ws({u"install"_s, u"probe.absent"_s}).code == 7, u"unknown_id_fails"_s);
+
+    // Removing: always the user's to answer.
+    ran = ws({u"remove"_s, u"probe.hello"_s});
+    check(ran.code == 1 && questionKind() == u"uninstall", u"remove_asks"_s);
+    check(window && saveGrab(window, out.filePath(u"ws-plugin-remove.png"_s)), u"remove_screenshot"_s);
+    check(QFileInfo::exists(userDir + u"/probe.hello/plugin.json"_s), u"there_until_answered"_s);
+    check(answer(true) && !QFileInfo::exists(userDir + u"/probe.hello"_s), u"confirmed_removes"_s);
+    check(stateOf(u"probe.hello"_s) == u"absent", u"removed_is_gone"_s);
+    check(ws({u"enable"_s, u"probe.hello"_s}).code == 6, u"gone_is_not_found"_s);
+    if (QQuickWindow* shown = settingsWindow()) { // put away as the user would
+        shown->close();
+        pump(300);
+    }
+    // The cards the list made again (a plugin came, went, changed) were left
+    // to deleteLater, which nothing runs here: this probe has no event loop,
+    // only pump(). Left alive, a card would outlive the theme at the App's
+    // end, and the glyph of its switch, its font's family then empty
+    // (Toggle.qml), has Qt look for its default "MS Sans Serif": a
+    // DirectWrite warning that is this probe's, not the App's.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return passed;
+}
+
 bool probeWebPlugin(App& app, const QStringList& args, const QDir& out, QJsonObject& report)
 {
     QJsonObject checks;
@@ -7982,8 +21128,13 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         // pages cost ~20 MB each. The search box taking the keyboard makes the
         // rest (fillInBackground); a letter typed (--settings-type-at) does too.
         pump(500);
+        say(u"settings after the first frame: made %1, pointer on %2"_s.arg(
+            js(w, u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(i => pageItem(i) !== null).join(',')"_s).toString(),
+            js(w, u"String(navHovered)"_s).toString()));
+        // (The page of a category the real pointer happens to rest on is made ahead, hoverNav: not "by itself".)
         if (!allFirst)
-            check(js(w, u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => pageItem(i) !== null).join(',')"_s).toString() == madeFirst,
+            check(js(w, u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i => pageItem(i) !== null && i !== navHovered).join(',')"_s).toString()
+                    == js(w, u"'%1'.split(',').filter(i => Number(i) !== navHovered).join(',')"_s.arg(madeFirst)).toString(),
                 u"nothing_made_after_first_frame"_s);
         if (valueAfter(args, u"--settings-type-at").isEmpty())
             js(w, u"fillInBackground()"_s);
@@ -8097,7 +21248,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         QJsonArray times;
         double slowest = 0;
         for (int i = 0; i < kSettingsPages; ++i) {
-            const double ms = js(w, u"slot%1.loadMs"_s.arg(i)).toDouble();
+            const double ms = js(w, u"pageSlots[%1].loadMs"_s.arg(i)).toDouble();
             times.append(ms);
             if (i > 0)
                 slowest = std::max(slowest, ms);
@@ -8157,7 +21308,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         for (QWindow* other : QGuiApplication::allWindows())
             othersShown += other != window && other->isVisible();
         incubation.insert(u"other_windows_shown"_s, othersShown);
-        QQmlExpression start(qmlContext(window), window, u"slot2.content.incubateObject(slot2, {}, Qt.Asynchronous)"_s);
+        QQmlExpression start(qmlContext(window), window, u"scopeSlot.content.incubateObject(scopeSlot, {}, Qt.Asynchronous)"_s);
         const QJSValue incubator = start.evaluate().value<QJSValue>();
         const int atOnce = incubator.property(u"status"_s).toInt(); // Component.Ready 1, Loading 2
         qint64 took = 0;
@@ -8179,7 +21330,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
 
     // Left in a state: another page, scrolled, a search typed, dialogs and a
     // form open, a card unfolded, a field half filled, a hotkey being recorded.
-    js(window, u"showPage(3, 2)"_s);
+    js(window, u"showPage('results', 2)"_s);
     settle(window, 2);
     js(window, u"flick.contentY = 200"_s);
     js(window, u"searchBox.setText('主题')"_s);
@@ -8187,8 +21338,8 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     js(window, u"updateDialog.show()"_s);
     js(window, u"pluginDialog.ask('uninstall', {id: 'zz.fixture', name: 'Fixture'})"_s);
     js(window, u"webEditing = -1"_s);
-    js(window, u"part(2, 'nameInput').text = '半截'"_s);
-    js(window, u"part(6, 'captureKeywordError').text = 'stale'"_s);
+    js(window, u"part('scope', 'nameInput').text = '半截'"_s);
+    js(window, u"part('clipboard', 'captureKeywordError').text = 'stale'"_s);
     js(window, u"part(pluginsPage, 'pluginsSection').expand('zz.fixture')"_s);
     js(window, u"editor.plugins.recordingHotkey = true"_s);
     pump(100);
@@ -8222,7 +21373,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
         u"reopened_search_empty"_s);
     check(js(window, u"!updateDialog.open && !pluginDialog.open && !webDialog.active && webEditing === -2"_s).toBool(),
         u"reopened_no_dialogs"_s);
-    check(js(window, u"part(2, 'nameInput').text === '' && part(6, 'captureKeywordError').text === ''"
+    check(js(window, u"part('scope', 'nameInput').text === '' && part('clipboard', 'captureKeywordError').text === ''"
                      u" && part(pluginsPage, 'pluginsSection').expandedIds.length === 0"_s).toBool(),
         u"reopened_fields_cleared"_s);
     check(!js(window, u"editor.recordingHotkey || editor.plugins.recordingHotkey"_s).toBool(), u"reopened_not_recording"_s);
@@ -8233,8 +21384,8 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     check(js(window, u"currentPage === clipboardPage"_s).toBool(), u"deep_link_clipboard_page"_s);
 
     close(window);
-    window = open([&] { showAt("showPlace", u"3,2"_s); }, u"place 3,2"_s);
-    check(js(window, u"currentPage === 3 && currentTab === 2"_s).toBool(), u"deep_link_place"_s);
+    window = open([&] { showAt("showPlace", u"results,2"_s); }, u"place results,2"_s);
+    check(js(window, u"currentPage === resultsPage && currentTab === 2"_s).toBool(), u"deep_link_place"_s);
 
     close(window);
     const QString key = u"Launcher/Autostart"_s;
@@ -8242,7 +21393,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     const aisettings::Section* section = entry ? aisettings::sectionOf(entry->section) : nullptr;
     window = open([&] { app.showSettingsFor(key); }, u"setting "_s + key);
     pump(300); // showSetting finds the row after its search (Qt.callLater)
-    check(section && js(window, u"currentPage"_s).toInt() == section->page
+    check(section && js(window, u"pages[currentPage].id"_s).toString() == section->page
             && (entry->tab < 0 || js(window, u"currentTab"_s).toInt() == entry->tab)
             && js(window, u"!searching"_s).toBool(),
         u"deep_link_setting"_s);
@@ -8262,7 +21413,7 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     }
 
     window = open([&] { app.showUpdate(); }, u"update dialog"_s);
-    check(js(window, u"updateDialog.open && currentPage === 0"_s).toBool(), u"deep_link_update_dialog"_s);
+    check(js(window, u"updateDialog.open && currentPage === generalPage"_s).toBool(), u"deep_link_update_dialog"_s);
     close(window);
 
     // Minimized, then closed (the taskbar's 关闭窗口): opens normal again.
@@ -8273,6 +21424,98 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     window = open([&] { app.showSettings(); }, u"after minimized"_s);
     check(!(window->windowStates() & Qt::WindowMinimized) && window->isVisible(), u"reopened_not_minimized"_s);
     close(window);
+
+    // Closed a while: the pages made for that opening are put away, all but
+    // the first (SettingsWindow.unloadPages, GitHub #459), and what they held
+    // goes back; the next opening is as any, each page made again when gone to.
+    {
+        const auto commitMb = [] {
+            PROCESS_MEMORY_COUNTERS counters {sizeof counters};
+            GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters);
+            return static_cast<double>(counters.PagefileUsage) / (1024.0 * 1024.0);
+        };
+        const QString others = u"[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(i => pageItem(i) !== null).length"_s;
+        window = open([&] { app.showSettings(); }, u"all pages"_s);
+        js(window, u"loadAllPages()"_s);
+        pump(1500); // drawn, and what the pages set going has ended
+        check(js(window, others).toInt() == 10 && js(window, u"searchReady"_s).toBool(), u"unload_all_pages_were_made"_s);
+        const double withPages = commitMb();
+        app.setSettingsUnloadAfter(400);
+        close(window);
+        check(js(window, others).toInt() == 10, u"unload_not_at_once"_s); // opened again soon: as it was left
+        guiThreadIdle(2500); // in an event loop that runs: destroy() is a deleteLater, which pump() never carries out
+        const double after = commitMb();
+        check(js(window, others).toInt() == 0 && js(window, u"pageItem(0) !== null && !allPagesLoaded && !searchReady"_s).toBool(),
+            u"unload_pages_put_away"_s);
+        check(runningInWindow(window).isEmpty(), u"unload_leaves_nothing_running"_s);
+        report.insert(u"unload_commit_mb"_s, QJsonObject {{u"with_pages"_s, std::round(withPages)}, {u"after"_s, std::round(after)}});
+        say(u"settings pages put away: commit with all pages %1 MB, after %2 MB"_s.arg(std::round(withPages)).arg(std::round(after)));
+        // The ten pages' heap blocks (~480,000) go back to Windows with them,
+        // and what the window draws with: ~95 MB at 150% (the heap the manifest
+        // asks for; the default one kept what was freed, and ~38 MB went back).
+        // It was ~150 MB while the pages were half as heavy again (GitHub #500).
+        check(withPages - after > 60, u"unload_gives_memory_back"_s);
+
+        window = open([&] { app.showSettings(); }, u"after pages were put away"_s);
+        check(app.settingsOpening().reused && js(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool()
+                && js(window, others).toInt() == 0,
+            u"unload_reopened_on_first_page"_s);
+        js(window, u"showPage(keysPage, keysListTab)"_s); // 按键一览, its sections made anew
+        pump(500);
+        check(js(window, u"currentPage === keysPage && pageItem(keysPage) !== null && shortcutModel.count === shortcutSections.length"_s).toBool(),
+            u"unload_page_made_again"_s);
+        js(window, u"loadAllPages()"_s);
+        check(js(window, u"searchReady"_s).toBool() && js(window, others).toInt() == 10, u"unload_search_ready_again"_s);
+
+        // Left open: the pages left behind go too, all but the one on show
+        // (SettingsWindow.putPagesAway, GitHub #467), and one gone back to is
+        // made again where it was left. Not while the search has them.
+        const QString madeNow = u"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(i => pageItem(i) !== null).join(',')"_s;
+        // What Task Manager's 内存 follows: the freed pages' memory is given back
+        // at once though the window is in use (App, IdleTrim::freed).
+        const auto workingSetMb = [] {
+            PROCESS_MEMORY_COUNTERS counters {sizeof counters};
+            GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters);
+            return static_cast<double>(counters.WorkingSetSize) / (1024.0 * 1024.0);
+        };
+        const double openWithPages = workingSetMb();
+        js(window, u"leftPagesMs = 300"_s);
+        js(window, u"showPage(scopePage)"_s);
+        pump(300);
+        const int leftAt = js(window, u"flick.contentY = Math.min(120, Math.max(0, flick.contentHeight - flick.height)); flick.contentY"_s).toInt();
+        guiThreadIdle(4000); // put away one per turn, then given back a second later, on a thread
+        // The page under the real pointer is kept (hoverNav): said, to tell that from a page left by mistake.
+        say(u"settings pages left: made %1, pointer on %2"_s.arg(js(window, madeNow).toString(), js(window, u"String(navHovered)"_s).toString()));
+        check(js(window, madeNow).toString() == js(window, u"String(scopePage)"_s).toString()
+                && js(window, u"visible && !allPagesLoaded && !searchReady"_s).toBool(),
+            u"left_pages_put_away"_s);
+        const double openAfter = workingSetMb();
+        report.insert(u"left_pages_working_set_mb"_s, QJsonObject {{u"with_pages"_s, std::round(openWithPages)}, {u"after"_s, std::round(openAfter)}});
+        say(u"settings pages left behind put away: working set with all pages %1 MB, after %2 MB"_s.arg(std::round(openWithPages)).arg(std::round(openAfter)));
+        check(openWithPages - openAfter > 50, u"left_pages_give_memory_back"_s);
+        js(window, u"showPage(resultsPage)"_s);
+        guiThreadIdle(1500);
+        check(js(window, madeNow).toString() == js(window, u"String(resultsPage)"_s).toString(), u"left_pages_follow_the_page_on_show"_s);
+        js(window, u"navigateBack()"_s);
+        pump(400);
+        check(js(window, u"currentPage === scopePage && pageItem(scopePage) !== null"_s).toBool()
+                && js(window, u"Math.round(flick.contentY)"_s).toInt() == leftAt,
+            u"left_page_made_again_where_it_was"_s);
+        js(window, u"searchBox.setText('a')"_s); // the search makes them all, and keeps them while it is on
+        QElapsedTimer filling;
+        filling.start();
+        while (filling.elapsed() < 5000 && !js(window, u"searchReady"_s).toBool())
+            pump(20);
+        guiThreadIdle(1500);
+        check(js(window, u"searchReady"_s).toBool() && js(window, others).toInt() == 10, u"left_pages_kept_for_the_search"_s);
+        js(window, u"searchBox.clear()"_s);
+        guiThreadIdle(2500);
+        check(js(window, madeNow).toString() == js(window, u"String(currentPage)"_s).toString(), u"left_pages_put_away_after_the_search"_s);
+        js(window, u"leftPagesMs = 30000"_s);
+
+        app.setSettingsUnloadAfter(60'000); // not during what follows
+        close(window);
+    }
 
     // More openings, for their times.
     const int more = std::clamp(valueAfter(args, u"--settings-opens", u"5"_s).toInt(), 0, 100);
@@ -8294,13 +21537,133 @@ bool probeSettingsReopen(App& app, const QStringList& args, const QDir& out, QJs
     return passed;
 }
 
+// ---- --settings-memory-check (runtime probe) ----------------------------------------
+// What the settings window costs the production App, on a real window (its own
+// Direct3D device and swap chain, which the off-screen previews do not have):
+// before it was ever opened, opened on its first page, with every page made,
+// closed, and closed a while (App::putSettingsAway). Each stage: private memory
+// committed and in use, the heaps' share of it and how much of that is blocks in
+// use, the rest (the JavaScript heap, the graphics driver's). Written to
+// settings-memory.json. Shown without activation, no input sent.
+bool probeSettingsMemory(App& app, const QDir& out)
+{
+    QJsonArray stages;
+    const auto mb = [](std::uint64_t bytes) { return std::round(static_cast<double>(bytes) / 1048576.0 * 10) / 10; };
+    const auto stage = [&](const QString& name) {
+        const memory::Census now = memory::census(true);
+        stages.append(QJsonObject {{u"stage"_s, name}, {u"commit_mb"_s, mb(now.commit)}, {u"private_mb"_s, mb(now.privateWorkingSet)},
+            {u"heaps_committed_mb"_s, mb(now.heapCommitted)}, {u"heaps_in_use_mb"_s, mb(now.heapBytes)},
+            {u"outside_heaps_mb"_s, mb(now.privateOutsideHeaps)}, {u"video_dedicated_mb"_s, mb(now.videoDedicated)},
+            {u"video_shared_mb"_s, mb(now.videoShared)}});
+        say(u"settings memory: %1: commit %2 MB, private %3 MB, heaps %4 MB committed with %5 MB in use, outside heaps %6 MB, video %7 + %8 MB"_s
+                .arg(name).arg(mb(now.commit)).arg(mb(now.privateWorkingSet)).arg(mb(now.heapCommitted)).arg(mb(now.heapBytes))
+                .arg(mb(now.privateOutsideHeaps)).arg(mb(now.videoDedicated)).arg(mb(now.videoShared)));
+        QStringList large; // what is no heap's, a megabyte and more: the JavaScript heap's segments, pictures, a driver's buffers
+        for (const auto& one : now.large) {
+            if (!one.heap && large.size() < 40)
+                large.append(u"%1%2"_s.arg(mb(one.bytes)).arg(one.code ? u"x"_s : QString()));
+        }
+        say(u"settings memory:   outside heaps, 1 MB and more: "_s + large.join(u' '));
+        return now;
+    };
+    const auto open = [&](const QString& what) -> QQuickWindow* {
+        const int before = app.settingsOpening().count;
+        app.showSettings();
+        QElapsedTimer waited;
+        waited.start();
+        while (waited.elapsed() < 5000 && (app.settingsOpening().count == before || app.settingsOpening().firstFrameMs < 0))
+            pump(10);
+        pump(300);
+        say(u"settings memory: %1: %2, first frame after %3 ms"_s.arg(what, app.settingsOpening().reused ? u"shown again"_s : u"made"_s)
+                .arg(app.settingsOpening().firstFrameMs));
+        return productionSettingsWindow();
+    };
+    QJsonArray openings;
+    const auto opened = [&](const QString& what) {
+        openings.append(QJsonObject {{u"what"_s, what}, {u"reused"_s, app.settingsOpening().reused},
+            {u"first_frame_ms"_s, app.settingsOpening().firstFrameMs}});
+    };
+
+    guiThreadIdle(2000);
+    const memory::Census before = stage(u"no settings window yet"_s);
+    QQuickWindow* window = open(u"first opening"_s);
+    if (!window)
+        return false;
+    opened(u"first"_s);
+    stage(u"opened, first page"_s);
+    const QImage first = window->grabWindow();
+    evaluateIn(window, u"loadAllPages()"_s);
+    guiThreadIdle(2000);
+    const memory::Census all = stage(u"every page made"_s);
+    app.setSettingsUnloadAfter(500);
+    window->close();
+    guiThreadIdle(200);
+    stage(u"closed"_s);
+    guiThreadIdle(5000);
+    const memory::Census away = stage(u"closed a while"_s);
+    window = open(u"opened again"_s);
+    opened(u"after it was put away"_s);
+    const bool shownAgain = window && window->isVisible()
+        && evaluateIn(window, u"currentPage === 0 && pageItem(0) !== null"_s).toBool();
+    stage(u"opened again, first page"_s);
+    // What it draws with was given up meanwhile (App::settingsPagesWentAway):
+    // made again, the window shows what it showed. Pixels that differ by more
+    // than a rounding: none but a line that tells something of now.
+    const QImage again = window ? window->grabWindow() : QImage();
+    double differing = 1;
+    if (!first.isNull() && first.size() == again.size()) {
+        const QImage a = first.convertToFormat(QImage::Format_RGB32), b = again.convertToFormat(QImage::Format_RGB32);
+        qint64 off = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            const QRgb* la = reinterpret_cast<const QRgb*>(a.constScanLine(y));
+            const QRgb* lb = reinterpret_cast<const QRgb*>(b.constScanLine(y));
+            for (int x = 0; x < a.width(); ++x)
+                off += std::abs(qRed(la[x]) - qRed(lb[x])) > 24 || std::abs(qGreen(la[x]) - qGreen(lb[x])) > 24
+                    || std::abs(qBlue(la[x]) - qBlue(lb[x])) > 24;
+        }
+        differing = static_cast<double>(off) / (static_cast<double>(a.width()) * a.height());
+    }
+    const bool drawnAsBefore = differing < 0.01;
+    if (!drawnAsBefore) {
+        first.save(out.filePath(u"settings-memory-first.png"_s));
+        again.save(out.filePath(u"settings-memory-again.png"_s));
+    }
+    say(u"settings memory: drawn again after its graphics went: %1% of the pixels differ: %2"_s.arg(differing * 100, 0, 'f', 2)
+            .arg(drawnAsBefore ? u"ok"_s : u"FAILED"_s));
+    if (window)
+        window->close();
+    guiThreadIdle(5000);
+    const memory::Census awayAgain = stage(u"closed a while again"_s);
+
+    // What a closed settings window may leave behind, over what the App held
+    // before it was ever opened (--settings-memory-left, MB).
+    const double left = (static_cast<double>(away.commit) - static_cast<double>(before.commit)) / 1048576.0;
+    const double leftAgain = (static_cast<double>(awayAgain.commit) - static_cast<double>(before.commit)) / 1048576.0;
+    const double allowed = valueAfter(QCoreApplication::arguments(), u"--settings-memory-left", u"0"_s).toDouble();
+    // The card's memory, all of it back: the window's device went with its swap chain and textures.
+    const bool videoBack = away.videoDedicated + away.videoShared <= before.videoDedicated + before.videoShared + 4 * 1048576ULL;
+    if (!videoBack)
+        say(u"settings memory: FAILED: closed a while, it still holds graphics memory"_s);
+    const bool passed = shownAgain && drawnAsBefore && videoBack && (allowed <= 0 || (left <= allowed && leftAgain <= allowed));
+    say(u"settings memory: every page %1 MB over the start; closed a while %2 MB over it, again %3 MB%4: %5"_s
+            .arg(std::round((static_cast<double>(all.commit) - static_cast<double>(before.commit)) / 1048576.0)).arg(std::round(left))
+            .arg(std::round(leftAgain)).arg(allowed > 0 ? u" (allowed %1)"_s.arg(allowed) : QString(), passed ? u"passed"_s : u"FAILED"_s));
+    QFile json(out.filePath(u"settings-memory.json"_s));
+    return json.open(QIODevice::WriteOnly)
+        && json.write(QJsonDocument(QJsonObject {{u"stages"_s, stages}, {u"openings"_s, openings}, {u"left_mb"_s, std::round(left)},
+                                        {u"left_again_mb"_s, std::round(leftAgain)}, {u"passed"_s, passed}}).toJson()) > 0
+        && passed;
+}
+
 // --probe-runtime <folder> --live: the production App on the real desktop, at
 // the screen's own scale, beside the Win顺 that runs (this one never took the
 // instance mutex), until <folder>\stop appears. Lines in <folder>\cmd.txt
 // (taken and deleted as they come) open its windows for a look at them:
 //   show [text] | hide | clip | settings [place] | style <fluent|brand|tactile>
 //   | theme <light|dark|system> | set <SettingsEditor property> <value>
-//   | windows (their places into windows.json)
+//   | call <SettingsEditor method> (one without arguments: exportDiagnostics)
+//   | windows (their places into windows.json) | press <objectName> (its clicked())
+//   | profile (the profile folder into profile.txt)
 // Each batch done is counted in <folder>\ack.txt.
 int runLive(App& app, const QDir& out)
 {
@@ -8401,6 +21764,13 @@ int runLive(App& app, const QDir& out)
             } else if (verb == u"set") { // set <SettingsEditor property> <value>
                 if (SettingsEditor* found = editor())
                     found->setProperty(rest.section(u' ', 0, 0).toLatin1().constData(), rest.section(u' ', 1));
+            } else if (verb == u"call") { // call <SettingsEditor method without arguments>: what its button does
+                // The diagnostics journal is off in a probe: for its export, kept
+                // in <folder>\journal, where the package is found afterwards.
+                if (rest == u"exportDiagnostics" && !diagnostics::current())
+                    diagnostics::initialize(out.filePath(u"journal"_s));
+                if (SettingsEditor* found = editor())
+                    QMetaObject::invokeMethod(found, rest.toLatin1().constData());
             } else if (verb == u"windows") {
                 QJsonArray list;
                 for (QWindow* window : QGuiApplication::topLevelWindows()) {
@@ -8418,6 +21788,26 @@ int runLive(App& app, const QDir& out)
                 QFile json(out.filePath(u"windows.json"_s));
                 if (json.open(QIODevice::WriteOnly))
                     json.write(QJsonDocument(list).toJson());
+            } else if (verb == u"profile") { // profile.txt: this run's profile folder (its state.ini, between two runs)
+                QFile text(out.filePath(u"profile.txt"_s));
+                if (text.open(QIODevice::WriteOnly))
+                    text.write(QDir::toNativeSeparators(Settings::profile()).toUtf8());
+            } else if (verb == u"press") { // press <objectName>: its clicked(), as a click would, to look at what it opens
+                // By the items on show (a list's rows are not QObject children of the list).
+                const std::function<QQuickItem*(QQuickItem*)> find = [&](QQuickItem* item) -> QQuickItem* {
+                    if (item->objectName() == rest && item->isVisible())
+                        return item;
+                    for (QQuickItem* child : item->childItems())
+                        if (QQuickItem* found = find(child))
+                            return found;
+                    return nullptr;
+                };
+                for (QWindow* window : QGuiApplication::topLevelWindows()) {
+                    auto* quick = qobject_cast<QQuickWindow*>(window);
+                    QQuickItem* found = quick && window->isVisible() ? find(quick->contentItem()) : nullptr;
+                    if (found && QMetaObject::invokeMethod(found, "clicked"))
+                        break;
+                }
             } else if (verb == u"parts") { // parts.txt: every style part alive in the visible windows
                 QStringList found;
                 const std::function<void(QQuickItem*, int)> walk = [&](QQuickItem* item, int depth) {
@@ -8456,8 +21846,64 @@ int runLive(App& app, const QDir& out)
     return 0;
 }
 
+// --probe-runtime <folder> --window-memory <a.qml;b.qml> [--renderer d3d11] [--scale 2]
+// What a window costs by itself: each file (a Window) made, shown without
+// activation and deleted again, in an engine of its own with the app's
+// graphics settings; before, with it on show and after, this process's memory
+// and its share of the graphics cards'. For telling what of a window's cost
+// is the window (its Direct3D device, swap chain, atlas) and what its content.
+int runWindowMemory(const QStringList& args)
+{
+    const auto mb = [](std::uint64_t bytes) { return std::round(static_cast<double>(bytes) / 1048576.0 * 10) / 10; };
+    memory::Census last = memory::census(false);
+    const auto stage = [&](const QString& name) {
+        const memory::Census now = memory::census(false);
+        say(u"window memory: %1: commit %2 MB (%3), video %4 MB (%5) + %6 MB (%7)"_s.arg(name).arg(mb(now.commit))
+                .arg((static_cast<double>(now.commit) - static_cast<double>(last.commit)) / 1048576.0, 0, 'f', 1, u'+')
+                .arg(mb(now.videoDedicated))
+                .arg((static_cast<double>(now.videoDedicated) - static_cast<double>(last.videoDedicated)) / 1048576.0, 0, 'f', 1, u'+')
+                .arg(mb(now.videoShared))
+                .arg((static_cast<double>(now.videoShared) - static_cast<double>(last.videoShared)) / 1048576.0, 0, 'f', 1, u'+'));
+        last = now;
+    };
+    QQmlEngine engine;
+    pump(500);
+    stage(u"no window"_s);
+    bool ok = true;
+    for (const QString& file : valueAfter(args, u"--window-memory").split(u';', Qt::SkipEmptyParts)) {
+        QQmlComponent component(&engine, QUrl::fromLocalFile(file));
+        std::unique_ptr<QObject> object(component.create());
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        if (!window) {
+            say(u"window memory: %1: %2"_s.arg(file, component.errorString()));
+            ok = false;
+            continue;
+        }
+        window->setFlag(Qt::WindowDoesNotAcceptFocus);
+        window->setProperty("_q_showWithoutActivating", true);
+        window->show();
+        pump(2500);
+        stage(u"%1 on show (%2x%3 at %4)"_s.arg(QFileInfo(file).fileName()).arg(window->width()).arg(window->height())
+                  .arg(window->devicePixelRatio()));
+        window->hide();
+        pump(1000);
+        stage(u"%1 hidden"_s.arg(QFileInfo(file).fileName()));
+        object.reset();
+        pump(1500);
+        stage(u"%1 deleted"_s.arg(QFileInfo(file).fileName()));
+    }
+    engine.collectGarbage();
+    // The profile prepare() named: only the engine's cache folder is in it.
+    if (const QFileInfo profile(Settings::profile()); profile.fileName().startsWith(u"WinShun-preview-")
+        && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
+        QDir(profile.absoluteFilePath()).removeRecursively();
+    return ok ? 0 : 4;
+}
+
 int runRuntime(const QStringList& args)
 {
+    if (args.contains(u"--window-memory"_s))
+        return runWindowMemory(args);
     const QDir out(valueAfter(args, kRuntimeFlag));
     const QString probeHotkey = valueAfter(args, u"--probe-hotkey", u"Ctrl+Alt+Shift+F24"_s);
     // Redirect this process's HKCU writes too: profiles alone do not isolate
@@ -8508,12 +21954,16 @@ int runRuntime(const QStringList& args)
     settings.dialogBarPlace = u"below"_s;
     settings.dialogAutoJump = false;
     settings.explorerMenu = false;
+    settings.explorerPinPicture = false;
+    settings.uriProtocol = false;
     settings.explorerTyping = false;
     settings.opusTyping = false;
     settings.folderMenu = u"off"_s;
     settings.folderMenuHotkey.clear();
     settings.taskbarSearchBox = false;
     settings.autoUpdate = false;
+    settings.pluginAutoUpdate = false;
+    settings.usageReport = false;
     settings.proxyMode = u"none"_s; // loopback/file fixtures never use the user's proxy
     settings.mcp = false;
     settings.clipboard = args.contains(u"--with-clipboard"_s);
@@ -8535,13 +21985,28 @@ int runRuntime(const QStringList& args)
     const bool typingProbe = args.contains(u"--folder-typing"_s);
     if (settings.dialogBar || typingProbe) {
         // App's data directory is always excluded. Keep the searchable
-        // fixture in a separate owned folder, outside the private profile.
-        dialogFiles = std::make_unique<QTemporaryDir>(QDir::temp().filePath(u"WinShun-dialog-files-XXXXXX"_s));
-        if (!dialogFiles->isValid())
-            return 4;
-        settings.indexFolders = {dialogFiles->path()};
-        settings.selectedDrives = QStringList {QDir::toNativeSeparators(QStorageInfo(dialogFiles->path()).rootPath())};
+        // fixture in a separate owned folder, outside the private profile:
+        // the caller's (--dialog-files, where its dialog shows already), or one made here.
+        const QString givenFiles = valueAfter(args, u"--dialog-files");
+        if (givenFiles.isEmpty()) {
+            dialogFiles = std::make_unique<QTemporaryDir>(QDir::temp().filePath(u"WinShun-dialog-files-XXXXXX"_s));
+            if (!dialogFiles->isValid())
+                return 4;
+        }
+        settings.indexFolders = {givenFiles.isEmpty() ? dialogFiles->path() : QDir::cleanPath(QDir::fromNativeSeparators(givenFiles))};
+        settings.selectedDrives = QStringList {QDir::toNativeSeparators(QStorageInfo(settings.indexFolders.front()).rootPath())};
         settings.excludedPaths = {Settings::profile() + u"/excluded"_s}; // an empty list reloads the TEMP-excluding defaults
+    }
+    // --idle-open-index: folders with enough in them for an index of a real size.
+    if (const QString folders = valueAfter(args, u"--idle-open-index"); !folders.isEmpty()) {
+        settings.indexFolders = folders.split(u';', Qt::SkipEmptyParts);
+        QStringList drives;
+        for (const QString& folder : std::as_const(settings.indexFolders)) {
+            const QString drive = QDir::toNativeSeparators(QStorageInfo(folder).rootPath());
+            if (!drives.contains(drive, Qt::CaseInsensitive))
+                drives.push_back(drive);
+        }
+        settings.selectedDrives = drives;
     }
     QDir().mkpath(settings.indexFolders.front());
     if (typingProbe) {
@@ -8552,18 +22017,48 @@ int runRuntime(const QStringList& args)
             QFile file(files.filePath(u"follow_%1.txt"_s.arg(i)));
             if (!file.open(QIODevice::WriteOnly) || file.write("isolated Explorer selection fixture\n") < 0) return 4;
         }
+        for (int i = 1; i <= kFolderTypingMany; ++i) { // more rows than the box shows (GitHub #246)
+            QFile file(files.filePath(u"many_%1.txt"_s.arg(i, 2, 10, QChar(u'0'))));
+            if (!file.open(QIODevice::WriteOnly)) return 4;
+        }
         files.mkdir(u"child"_s);
         QFile nested(files.filePath(u"child/nested-only.txt"_s));
         if (!nested.open(QIODevice::WriteOnly)) return 4;
+        // Found only outside child\, and only one of them a document (GitHub #366).
+        for (const QString& name : {u"type-elsewhere.docx"_s, u"type-elsewhere.png"_s}) {
+            QFile file(files.filePath(name));
+            if (!file.open(QIODevice::WriteOnly)) return 4;
+        }
     }
-    QFile fixture(settings.indexFolders.front() + u"/startup-probe.txt"_s);
+    // Not into a folder of the user's (--idle-open-index).
+    QDir().mkpath(Settings::profile());
+    QFile fixture(args.contains(u"--idle-open-index"_s) ? Settings::profile() + u"/startup-probe.txt"_s
+                                                        : settings.indexFolders.front() + u"/startup-probe.txt"_s);
     if (!fixture.open(QIODevice::WriteOnly))
         return 4;
     fixture.write("WinShun isolated startup probe\n");
     fixture.close();
-    const QString dialogSample = QDir(settings.indexFolders.front()).filePath(u"WinShun-dialog-验证.blend"_s);
-    if (settings.dialogBar && !QFile::copy(valueAfter(args, u"--file-dialog-sample"), dialogSample))
+    // What the bar is to find and give the window: a file copied here, or,
+    // with no sample (a window that takes folders: a path box, a folder
+    // picker), a folder made here.
+    const bool dialogFolder = settings.dialogBar && !args.contains(u"--file-dialog-sample"_s);
+    const QString dialogSample = QDir(settings.indexFolders.front()).filePath(
+        dialogFolder ? u"WinShun-dialog-验证 文件夹"_s
+        : args.contains(u"--file-dialog-keep-name"_s) ? u"WinShun-dialog-验证.txt"_s : u"WinShun-dialog-验证.blend"_s);
+    if (settings.dialogBar && !args.contains(u"--dialog-live-check"_s) // that one's files are the caller's
+        && !(dialogFolder ? QDir().mkpath(dialogSample) : QFile::copy(valueAfter(args, u"--file-dialog-sample"), dialogSample)))
         return 4;
+    if (args.contains(u"--file-dialog-typing"_s)) { // something to search through
+        const QDir files(settings.indexFolders.front());
+        for (int i = 0; i < 6000; ++i) {
+            const QString group = u"group %1"_s.arg(i / 200, 2, 10, QLatin1Char('0'));
+            if (i % 200 == 0 && !files.mkpath(group))
+                return 4;
+            QFile file(files.filePath(group + (i % 3 ? u"/report %1 季度.xlsx"_s : u"/notes %1 会议.docx"_s).arg(i, 4, 10, QLatin1Char('0'))));
+            if (!file.open(QIODevice::WriteOnly))
+                return 4;
+        }
+    }
 
     const QDir plugins(valueAfter(args, u"--runtime-plugins"));
     if (args.contains(u"--runtime-plugins"_s)) {
@@ -8601,8 +22096,103 @@ int runRuntime(const QStringList& args)
     const bool live = args.contains(u"--live"_s);
     if (live)
         settings.clipboard = true; // its window to look at; the history below, nothing of the user's shown
+    // --scope-restore-check <all|files|content> [--clear-on-open]: App's part
+    // of GitHub #263. state.ini of this run's profile says the scope was left
+    // there; the real App::start is to have the launcher in it (in 全部 with
+    // 每次打开时清空搜索 on). Read off the launcher the windows are given.
+    const QString scopeLeft = valueAfter(args, u"--scope-restore-check");
+    bool scopeRestoreOk = true;
+    if (!scopeLeft.isEmpty() && args.contains(u"--clear-on-open"_s))
+        settings.clearOnOpen = true;
+    if (args.contains(u"--paste-plain-check"_s)) { // GitHub #408: a chord nobody else has
+        if (!pastePlainChordFree()) {
+            qWarning("paste plain: %s is someone else's already", qPrintable(QString(kPastePlainProbeChord)));
+            return 4;
+        }
+        settings.pastePlainHotkey = QString(kPastePlainProbeChord);
+    }
+    const bool duplicatesCheck = args.contains(u"--duplicates-check"_s);
+    const bool entryHotkey = duplicatesCheck || args.contains(u"--entry-hotkey-check"_s);
+    if (duplicatesCheck)
+        settings.clipboardKeepPlace = args.contains(u"--keep-place"_s);
+    if (entryHotkey) { // an entry's own shortcut: a chord nobody else has
+        if (!entryHotkeyChordFree()) {
+            qWarning("entry hotkey: %s is someone else's already", qPrintable(QString(kEntryHotkeyProbeChord)));
+            return 4;
+        }
+        settings.clipboard = true;
+        settings.clipboardDuplicates = true;
+    }
+    if (args.contains(u"--command-hotkey-check"_s)) { // GitHub #466: a plugin command's own shortcut, a chord nobody else has
+        if (!commandHotkeyChordFree()) {
+            qWarning("command hotkey: %s is someone else's already", qPrintable(QString(kCommandHotkeyProbeChord)));
+            return 4;
+        }
+        if (!seedCommandHotkey(settings))
+            return 4;
+    }
+    const bool favoriteKeys = args.contains(u"--favorite-keys-check"_s); // 收藏夹 › 添加快捷键: a chord nobody else has
+    if (favoriteKeys && !favoriteKeysChordFree()) {
+        qWarning("favorite keys: %s is someone else's already", qPrintable(QString(kFavoriteKeysProbeChord)));
+        return 4;
+    }
+    const bool activationPaste = args.contains(u"--activation-paste-check"_s);
+    const bool gameCheck = args.contains(u"--full-screen-game-check"_s); // GitHub #452
+    const bool pinnedEsc = args.contains(u"--pinned-esc-check"_s); // 打开时钉住: Esc closes it
+    const bool fieldFocus = gameCheck || pinnedEsc || args.contains(u"--field-focus-check"_s);
+    settings.clipboardKeepPinned = pinnedEsc;
+    if (activationPaste || fieldFocus) { // GitHub #432: the clipboard's own chord, nobody else's
+        if (!activationPasteChordFree()) {
+            qWarning("activation paste: %s is someone else's already", qPrintable(QString(kActivationPasteProbeChord)));
+            return 4;
+        }
+        settings.clipboard = true;
+        settings.clipboardHotkey = QString(kActivationPasteProbeChord);
+    }
+    if (args.contains(u"--favorite-tiles-check"_s) && !seedFavoriteTiles(settings, Settings::dataDir(), out))
+        return 4;
+    if (args.contains(u"--tiles-low"_s)) { // the launcher's spot low on the screen: little room under it
+        QSettings state(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat);
+        state.setValue(u"Launcher/CenterX"_s, 0.5);
+        bool given = false;
+        const double top = valueAfter(args, u"--tiles-low").toDouble(&given); // a fraction of the work area's height
+        state.setValue(u"Launcher/Top"_s, given ? std::clamp(top, 0.3, 0.9) : 0.55);
+        state.sync();
+    }
+    const bool liveKeys = args.contains(u"--live-keys-check"_s);
+    if (liveKeys) {
+        if (!liveKeysChordsFree()) {
+            qWarning("live keys: Ctrl+Alt+Shift+F17 or F16 is someone else's already");
+            return 4;
+        }
+        if (!seedLiveKeys(settings, Settings::dataDir()))
+            return 4;
+    }
+    const bool dialogLive = args.contains(u"--dialog-live-check"_s);
+    if (dialogLive && !seedDialogLive(settings, Settings::dataDir(), args))
+        return 4;
+    const bool dropPieLive = args.contains(u"--drop-pie-live-check"_s);
+    if (dropPieLive && !seedDropPieLive(Settings::dataDir(), args))
+        return 4;
     settings.save(); // prepared profiles normally skip onboarding
-    if (args.contains(u"--clipboard-display-probe"_s) || args.contains(u"--clipboard-display-service-probe"_s) || live) {
+    if (entryHotkey && !seedEntryHotkey(Settings::dataDir() + u"/clipboard"_s))
+        return 4;
+    if (favoriteKeys && !seedFavoriteKeys(Settings::dataDir()))
+        return 4;
+    if (activationPaste
+        && !seedActivationPastePicture(Settings::dataDir() + u"/clipboard"_s,
+            std::clamp(valueAfter(args, u"--picture-width", u"240"_s).toInt(), 16, 6000)))
+        return 4;
+    if (fieldFocus && !seedFieldFocus(Settings::dataDir() + u"/clipboard"_s))
+        return 4;
+    if (!scopeLeft.isEmpty()) {
+        QSettings state(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat);
+        state.setValue(u"Search/Scope"_s, scopeLeft);
+        state.sync();
+    }
+    if (args.contains(u"--clipboard-display-probe"_s) || args.contains(u"--clipboard-display-service-probe"_s) || live
+        || args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s)
+        || args.contains(u"--clipboard-animation-check"_s)) {
         ClipStore store(Settings::dataDir() + u"/clipboard"_s);
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (!store.open(now)) return 4;
@@ -8645,15 +22235,20 @@ int runRuntime(const QStringList& args)
             report.insert(u"error"_s, QString::fromUtf8(error.what()));
             say(u"onboarding probe aborted: "_s + QString::fromUtf8(error.what()));
         }
-        int expectedWarnings = 0;
-        if (onboardingAction == u"offline" || onboardingAction == u"retry") {
-            QFile log(g_logPath);
-            if (log.open(QIODevice::ReadOnly))
-                expectedWarnings = static_cast<int>(log.readAll().count("WARNING: Plugin library: no list from http://127.0.0.1:1/unreachable.json"));
-        }
+        QByteArray logged;
+        if (QFile log(g_logPath); log.open(QIODevice::ReadOnly))
+            logged = log.readAll();
+        // The probe's own: showOffScreen gives the guide, shown already, new
+        // window flags, and Qt a new native handle for them (WindowFrame says so).
+        qsizetype expectedWarnings = logged.count("WARNING: Window frame: the window has a new native handle (onboardingWindow), hooked again");
+        if (onboardingAction == u"offline" || onboardingAction == u"retry")
+            expectedWarnings += logged.count("WARNING: Plugin library: no list from http://127.0.0.1:1/unreachable.json");
+        // The screenshot's copy made unreadable on purpose (verify-onboarding.ps1, included-broken): the library instead.
+        if (args.contains(u"--copy-fallback"_s))
+            expectedWarnings += logged.count("WARNING: Onboarding: screenshot not installed from");
         report.insert(u"warnings"_s, g_warnings);
-        report.insert(u"expected_network_diagnostics"_s, expectedWarnings);
-        const int unexpected = std::max(0, g_warnings - expectedWarnings);
+        report.insert(u"expected_warnings"_s, static_cast<int>(expectedWarnings));
+        const int unexpected = std::max(0, g_warnings - static_cast<int>(expectedWarnings));
         report.insert(u"unexpected_warnings"_s, unexpected);
         report.insert(u"passed"_s, passed);
         QFile json(out.filePath(u"onboarding.json"_s));
@@ -8666,18 +22261,56 @@ int runRuntime(const QStringList& args)
             return 4;
         return passed && saved ? std::min(unexpected, 100) : 4;
     }
+    if (args.contains(u"--ws-plugin-check"_s)) { // a check of its own: none of the startup probe's other measurements
+        bool passed = wsPluginFixture(out);
+        if (passed) {
+            App app;
+            passed = app.start({.background = true, .settingsProbe = true, .mcpPipe = kWsPluginPipe}) && probeWsPlugin(app, args, out, report);
+        }
+        const int warnings = g_warnings; // the App's end included
+        report.insert(u"warnings"_s, warnings);
+        QFile json(out.filePath(u"ws-plugin.json"_s));
+        const bool saved = json.open(QIODevice::WriteOnly) && json.write(QJsonDocument(report).toJson()) > 0;
+        QDir(Settings::profile()).removeRecursively();
+        say(u"ws plugin: %1, %2 warning(s)"_s.arg(passed ? u"passed"_s : u"FAILED"_s).arg(warnings));
+        return passed && saved ? std::min(warnings, 100) : 4;
+    }
     {
+        // --idle-open-check, --live …: its profile goes once the App is gone.
+        // Removed while the App lived, the folder came back as it saved its
+        // index or its clipboard on the way out (left in %TEMP%, a run each).
+        const auto probeProfile = qScopeGuard([&args] {
+            const QFileInfo profile(Settings::profile());
+            if ((args.contains(u"--idle-open-check"_s) || args.contains(u"--foreground-use-check"_s) || args.contains(u"--live"_s)
+                    || args.contains(u"--clipboard-animation-check"_s) || args.contains(u"--settings-motion-check"_s)
+                    || args.contains(u"--search-shadow-check"_s) || args.contains(u"--paste-plain-check"_s)
+                    || args.contains(u"--activation-paste-check"_s) || args.contains(u"--entry-hotkey-check"_s)
+                    || args.contains(u"--command-hotkey-check"_s) || args.contains(u"--favorite-keys-check"_s)
+                    || args.contains(u"--favorite-tiles-check"_s) || args.contains(u"--live-keys-check"_s)
+                    || args.contains(u"--dialog-live-check"_s) || args.contains(u"--drop-pie-live-check"_s)
+                    || args.contains(u"--duplicates-check"_s) || args.contains(u"--field-focus-check"_s)
+                    || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
+                    || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
+                    || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
+                    || args.contains(u"--pinned-stacking-check"_s))
+                && profile.fileName().startsWith(u"WinShun-preview-")
+                && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
+                QDir(profile.absoluteFilePath()).removeRecursively();
+        });
+        // Before the App is made, so that what it holds from its start is told too.
+        if (args.contains(u"--foreground-use-trace"_s) && !(memory::allocationTrace::start() && checkAllocationTrace()))
+            return 4;
+        if (args.contains(u"--settings-motion-check"_s))
+            copyGalleryCacheForMotionCheck();
         App app;
         QElapsedTimer since;
         since.start();
         if (!app.start({.background = true, .clipboardDisplayProbe = args.contains(u"--clipboard-display-probe"_s),
-                .settingsProbe = args.contains(u"--settings-reopen-check"_s)}))
+                .settingsProbe = args.contains(u"--settings-reopen-check"_s) || args.contains(u"--settings-motion-check"_s)
+                    || args.contains(u"--settings-memory-check"_s)}))
             return 4;
-        if (args.contains(u"--live"_s)) {
-            const int code = runLive(app, out);
-            QDir(Settings::profile()).removeRecursively();
-            return code;
-        }
+        if (args.contains(u"--live"_s))
+            return runLive(app, out); // its profile: probeProfile
         if (args.contains(u"--capture-hotkey-probe"_s) && !probeCaptureHotkeys(app, args, out, report)) {
             QFile failed(out.filePath(u"capture-hotkey-failed.json"_s));
             if (failed.open(QIODevice::WriteOnly)) failed.write(QJsonDocument(report).toJson());
@@ -8690,10 +22323,78 @@ int runRuntime(const QStringList& args)
         }
         report.insert(u"start_ms"_s, static_cast<double>(since.elapsed()));
         pump(std::clamp(valueAfter(args, u"--settle-ms", u"3000"_s).toInt(), 100, 60000));
+        if (!scopeLeft.isEmpty()) {
+            // Not returned from here: the profile and what else this probe
+            // made are put away at its end.
+            QObject* launcher = nullptr;
+            for (QWindow* candidate : QGuiApplication::allWindows()) {
+                launcher = candidate->property("launcher").value<QObject*>();
+                if (launcher)
+                    break;
+            }
+            const int expected = settings.clearOnOpen || scopeLeft == u"all" ? Launcher::All
+                : scopeLeft == u"content" ? Launcher::Content : Launcher::Files;
+            const int scope = launcher ? launcher->property("scope").toInt() : -1;
+            scopeRestoreOk = launcher && scope == expected;
+            report.insert(u"scope_restore"_s, QJsonObject {{u"left"_s, scopeLeft}, {u"clear_on_open"_s, settings.clearOnOpen},
+                {u"state_file_says"_s, QSettings(Settings::dataDir() + u"/state.ini"_s, QSettings::IniFormat).value(u"Search/Scope"_s).toString()},
+                {u"launcher_found"_s, launcher != nullptr}, {u"scope"_s, scope}, {u"expected"_s, expected}, {u"passed"_s, scopeRestoreOk}});
+            if (!launcher)
+                qWarning("scope restore: NOT MEASURED, no window with the launcher was found");
+            else if (!scopeRestoreOk)
+                qWarning("scope restore: FAILED, the launcher is in scope %d, expected %d", scope, expected);
+            else
+                say(u"scope restore: left in %1%2, the started App's launcher is in scope %3"_s
+                        .arg(scopeLeft, settings.clearOnOpen ? u" with clear-on-open"_s : QString()).arg(scope));
+        }
         if (args.contains(u"--double-tap-plugin"_s) && !checkDoubleTapPlugin(app, out))
             return 4;
+        if (args.contains(u"--idle-open-check"_s))
+            return checkIdleOpen(app, args, out) ? 0 : 4; // its profile goes after the App (probeProfile)
+        if (args.contains(u"--foreground-use-check"_s))
+            return checkForegroundUse(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--clipboard-animation-check"_s))
+            return checkClipboardAnimation(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--launcher-settings-check"_s))
+            return checkLauncherToSettings(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--launcher-open-check"_s))
+            return checkLauncherOpen(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--pinned-stacking-check"_s))
+            return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--search-shadow-check"_s))
+            return checkSearchShadow(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--paste-plain-check"_s))
+            return checkPastePlain(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--activation-paste-check"_s))
+            return checkActivationPaste(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--full-screen-game-check"_s))
+            return checkFullScreenGame(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--field-focus-check"_s))
+            return checkFieldFocus(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--pinned-esc-check"_s))
+            return checkPinnedEscLive(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--entry-hotkey-check"_s))
+            return checkEntryHotkey(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--command-hotkey-check"_s))
+            return checkCommandHotkey(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--favorite-keys-check"_s))
+            return checkFavoriteKeys(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--favorite-tiles-check"_s))
+            return checkFavoriteTiles(app, args, out) ? 0 : 4; // its profile likewise
+        if (liveKeys)
+            return checkLiveKeys(app, args, out) ? 0 : 4; // its profile likewise
+        if (dialogLive)
+            return checkDialogLive(app, args, out) ? 0 : 4; // its profile likewise
+        if (dropPieLive)
+            return checkDropPieLive(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--duplicates-check"_s))
+            return checkDuplicates(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--settings-reopen-check"_s))
             return probeSettingsReopen(app, args, out, report) ? 0 : 4;
+        if (args.contains(u"--settings-memory-check"_s))
+            return probeSettingsMemory(app, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--settings-motion-check"_s))
+            return checkSettingsMotion(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--clipboard-shell-probe"_s)) {
             const bool ok = probeClipboardShell(valueAfter(args, u"--clipboard-shell-probe"_s), out, report,
                 args.contains(u"--clipboard-display-probe"_s) || args.contains(u"--clipboard-display-service-probe"_s),
@@ -8814,6 +22515,73 @@ int runRuntime(const QStringList& args)
                 const QString retry = valueAfter(args, u"--ocr-retry-source");
                 if (!retry.isEmpty() && !attempt(retry, false, false, 2))
                     return 4;
+                // --ocr-precise <the larger reading model's file>: its row shows
+                // once the package is there; installed from the file, in use,
+                // and removed again by the row's own button.
+                if (const QString precise = valueAfter(args, u"--ocr-precise"); !precise.isEmpty()) {
+                    auto* preciseRow = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"preciseOcrRow"_s));
+                    auto* preciseButton = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"preciseOcrButton"_s));
+                    OcrModel* larger = model->preciseModel();
+                    if (!preciseRow || !preciseButton)
+                        return 4;
+                    report.insert(u"precise_shown_with_package"_s, preciseRow->isVisible() == model->available());
+                    QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(preciseRow)));
+                    settle(window, 3);
+                    report.insert(u"precise_offer"_s, preciseRow->property("description").toString());
+                    report.insert(u"precise_offer_button"_s, preciseButton->property("text").toString());
+                    if (!saveGrab(window, out.filePath(u"ocr-precise-offer.png"_s)))
+                        return 4;
+                    larger->installFile(precise);
+                    QElapsedTimer waiting;
+                    waiting.start();
+                    while (larger->busy() && waiting.elapsed() < 20000)
+                        pump(20);
+                    settle(window, 3);
+                    const QRectF inRow = preciseButton->mapRectToItem(preciseRow, QRectF(QPointF(), preciseButton->size()));
+                    report.insert(u"precise_installed"_s, larger->installed() && !ocr::preciseModel().isEmpty());
+                    report.insert(u"precise_status"_s, larger->status());
+                    report.insert(u"precise_installed_text"_s, preciseRow->property("description").toString());
+                    report.insert(u"precise_installed_button"_s, preciseButton->property("text").toString());
+                    report.insert(u"precise_button_inside_row"_s, QRectF(QPointF(-1, -1), preciseRow->size() + QSizeF(2, 2)).contains(inRow));
+                    if (!saveGrab(window, out.filePath(u"ocr-precise-installed.png"_s)))
+                        return 4;
+                    QMetaObject::invokeMethod(preciseButton, "clicked");
+                    settle(window, 3);
+                    report.insert(u"precise_removed"_s, !larger->installed() && ocr::preciseModel().isEmpty());
+                    report.insert(u"precise_removed_button"_s, preciseButton->property("text").toString());
+                }
+                // --ocr-own <a reading model of the user's>: tried and taken
+                // through the row's model, named in the row, removed by its button.
+                if (const QString mine = valueAfter(args, u"--ocr-own"); !mine.isEmpty()) {
+                    auto* preciseRow = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"preciseOcrRow"_s));
+                    auto* preciseButton = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"preciseOcrButton"_s));
+                    auto* ownButton = qobject_cast<QQuickItem*>(visualNamed(window->contentItem(), u"chooseOwnOcrModel"_s));
+                    OcrModel* larger = model->preciseModel();
+                    if (!preciseRow || !preciseButton || !ownButton)
+                        return 4;
+                    QMetaObject::invokeMethod(window, "goTo", Q_ARG(QVariant, QVariant::fromValue(preciseRow)));
+                    settle(window, 3);
+                    report.insert(u"own_offer_button"_s, ownButton->property("text").toString());
+                    QElapsedTimer waiting;
+                    waiting.start();
+                    larger->useOwnFile(mine);
+                    while (larger->busy() && waiting.elapsed() < 60000)
+                        pump(20);
+                    settle(window, 3);
+                    const QRectF inRow = ownButton->mapRectToItem(preciseRow, QRectF(QPointF(), ownButton->size()));
+                    report.insert(u"own_ms"_s, waiting.elapsed());
+                    report.insert(u"own_name"_s, larger->ownName());
+                    report.insert(u"own_status"_s, larger->status());
+                    report.insert(u"own_text"_s, preciseRow->property("description").toString());
+                    report.insert(u"own_button"_s, preciseButton->property("text").toString());
+                    report.insert(u"own_change_button"_s, ownButton->property("text").toString());
+                    report.insert(u"own_buttons_inside_row"_s, QRectF(QPointF(-1, -1), preciseRow->size() + QSizeF(2, 2)).contains(inRow));
+                    if (!saveGrab(window, out.filePath(u"ocr-own.png"_s)))
+                        return 4;
+                    QMetaObject::invokeMethod(preciseButton, "clicked");
+                    settle(window, 3);
+                    report.insert(u"own_removed"_s, larger->ownName().isEmpty() && ocr::ownModel().file.isEmpty());
+                }
                 report.insert(u"ocr_attempts"_s, attempts);
             } else {
             QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, window->property("pluginsPage")), Q_ARG(QVariant, QVariant(0)));
@@ -8899,6 +22667,8 @@ int runRuntime(const QStringList& args)
     QDir(Settings::profile()).removeRecursively();
     say(u"production App startup: isolated profile, %1 process(es), %2 MiB private, %3 warning(s)"_s
         .arg(report.value(u"processes"_s).toArray().size()).arg(report.value(u"total_private_bytes"_s).toDouble() / 1048576.0, 0, 'f', 1).arg(g_warnings));
+    if (!scopeRestoreOk)
+        return 4; // --scope-restore-check: said above, and in runtime.json
     return saved ? std::min(g_warnings, 100) : 4;
 }
 
@@ -8906,7 +22676,8 @@ int runRuntime(const QStringList& args)
 
 bool wanted(const QStringList& args)
 {
-    return args.contains(kFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag);
+    return args.contains(kFlag) || args.contains(kSettingsFlag) || args.contains(kResultsFlag) || args.contains(kAiCardsFlag)
+        || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag);
 }
 
 void note(const QString& line)
@@ -8921,7 +22692,12 @@ void prepare(const QStringList& args)
     if (args.contains(kRuntimeFlag))
         qputenv("QT_D3D_NO_VBLANK_THREAD", "1"); // the production startup's renderer setting
     const bool resultsMode = args.contains(kResultsFlag);
-    const QString folder = valueAfter(args, args.contains(kRuntimeFlag) ? kRuntimeFlag : resultsMode ? kResultsFlag : args.contains(kAiCardsFlag) ? kAiCardsFlag : kSettingsFlag);
+    const QString folder = valueAfter(args,
+        args.contains(kRuntimeFlag) ? kRuntimeFlag
+            : resultsMode ? kResultsFlag
+            : args.contains(kAiCardsFlag) ? kAiCardsFlag
+            : args.contains(kPluginUiFlag) ? kPluginUiFlag
+            : kSettingsFlag);
     if (!folder.isEmpty()) {
         QDir().mkpath(folder);
         g_logPath = QDir(folder).filePath(u"preview.log"_s);
@@ -8938,7 +22714,8 @@ void prepare(const QStringList& args)
     }
     const bool webForm = args.contains(u"--web-form"_s);
     // --renderer d3d11: the window as the desktop shows it (for counting edge pixels), not the software renderer's.
-    const bool nativeWeb = (webForm || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag) || args.contains(kRuntimeFlag))
+    const bool nativeWeb = (webForm || args.contains(kFlag) || args.contains(QString(kSettingsFlag)) || args.contains(kAiCardsFlag)
+        || args.contains(kPluginUiFlag) || args.contains(kRuntimeFlag))
         && valueAfter(args, u"--renderer") == u"d3d11";
     if (nativeWeb)
         qputenv("QSG_RHI_BACKEND", "d3d11");
@@ -8963,6 +22740,7 @@ int run(const QStringList& args)
     const bool settingsMode = args.contains(kSettingsFlag);
     const bool resultsMode = args.contains(kResultsFlag);
     const bool cardsMode = args.contains(kAiCardsFlag);
+    const bool pluginUiMode = args.contains(kPluginUiFlag);
     const bool runtimeMode = args.contains(kRuntimeFlag);
     // --style fluent|brand|tactile: every preview in that 界面风格.
     SystemTheme::setUiStyle(valueAfter(args, u"--style", u"fluent"_s));
@@ -8975,16 +22753,16 @@ int run(const QStringList& args)
             && QDir::cleanPath(folder.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
             QDir(profile).removeRecursively();
     });
-    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
-        std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow] [--updates] [--page ai] [--elevated]\n"
-                             "       WinShun --preview-settings <folder> [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11]\n");
+    if (valueAfter(args, runtimeMode ? kRuntimeFlag : resultsMode ? kResultsFlag : cardsMode ? kAiCardsFlag : pluginUiMode ? kPluginUiFlag : settingsMode ? kSettingsFlag : kFlag).isEmpty()) {
+        std::fprintf(stderr, "usage: WinShun --preview-plugins <file.png> [--dark] [--scale 1.5] [--dialog | --dialog-allow | --dialog-aside] [--updates] [--log-many] [--page ai] [--elevated] [--open] [--gallery-check]\n"
+                             "       WinShun --preview-settings <folder> [--dark] [--scale 1.5] [--tree] [--edges] [--renderer d3d11] [--builtins] [--open]\n");
         return 2;
     }
     g_previous = qInstallMessageHandler(countWarnings);
     g_edges = args.contains(u"--edges"_s) || args.contains(u"--tree"_s);
     QGuiApplication::styleHints()->setColorScheme(args.contains(u"--dark"_s) ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
     SystemTheme::setBackdropAvailable(false); // plain colours, as a window without Mica
-    return runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : settingsMode ? runSettings(args) : runPlugins(args);
+    return runtimeMode ? runRuntime(args) : resultsMode ? runResults(args) : cardsMode ? runAiCards(args) : pluginUiMode ? runPluginUi(args) : settingsMode ? runSettings(args) : runPlugins(args);
 }
 
 } // namespace ws::preview

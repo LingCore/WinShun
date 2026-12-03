@@ -6,6 +6,7 @@
 
 #include <QEvent>
 #include <QFont>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QOperatingSystemVersion>
 #include <QPalette>
@@ -44,12 +45,17 @@ qreal SystemTheme::iconScale()
     return phosphor::kScale;
 }
 
-QVariant SystemTheme::phosphorIcon(const QString& glyph) const
+QFont SystemTheme::glyphFont(const QString& family, qreal pointSize, int pixelSize) const
 {
-    const std::optional<phosphor::Icon> icon = phosphor::forSegoe(glyph);
-    if (!icon)
-        return {};
-    return QVariantMap {{u"text"_s, icon->text}, {u"family"_s, icon->family}};
+    QFont font = QGuiApplication::font();
+    if (!family.isEmpty())
+        font.setFamilies({family});
+    if (pointSize > 0)
+        font.setPointSizeF(pointSize);
+    else if (pixelSize > 0)
+        font.setPixelSize(pixelSize);
+    font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoFontMerging));
+    return font;
 }
 
 namespace {
@@ -85,6 +91,15 @@ bool SystemTheme::hasGlyph(const QString& glyph) const
     return has;
 }
 
+qreal SystemTheme::textAdvance(const QString& text, int pixelSize) const
+{
+    if (text.isEmpty() || pixelSize <= 0)
+        return 0;
+    QFont font; // the application's, as a Text or a TextMetrics with only font.pixelSize set
+    font.setPixelSize(pixelSize);
+    return QFontMetricsF(font).horizontalAdvance(text);
+}
+
 bool SystemTheme::backdropSystem() const
 {
     return win::backdropSupported();
@@ -103,6 +118,43 @@ bool SystemTheme::nativeWindowBorder() const
 void SystemTheme::setRoundedCorners(bool on)
 {
     if (win::setRoundedCorners(on) && s_instance)
+        emit s_instance->changed();
+}
+
+void SystemTheme::setSearchShadow(const QString& shadow)
+{
+    const auto value = static_cast<int>(shadow == u"light" ? win::WindowShadow::Light
+            : shadow == u"none"                             ? win::WindowShadow::None
+                                                            : win::WindowShadow::Standard);
+    if (s_searchShadow == value)
+        return;
+    s_searchShadow = value;
+    if (s_instance)
+        emit s_instance->changed();
+}
+
+bool SystemTheme::searchNativeBorder() const
+{
+    return win::nativeBorder(static_cast<win::WindowShadow>(s_searchShadow));
+}
+
+void SystemTheme::setHoverTips(bool on)
+{
+    if (s_hoverTips == on)
+        return;
+    s_hoverTips = on;
+    if (s_instance)
+        emit s_instance->changed();
+}
+
+void SystemTheme::setHoverTipKinds(bool interfaceTips, bool actionTips, bool pathTips)
+{
+    if (s_hoverTipsInterface == interfaceTips && s_hoverTipsActions == actionTips && s_hoverTipsPaths == pathTips)
+        return;
+    s_hoverTipsInterface = interfaceTips;
+    s_hoverTipsActions = actionTips;
+    s_hoverTipsPaths = pathTips;
+    if (s_instance)
         emit s_instance->changed();
 }
 
@@ -133,6 +185,11 @@ void SystemTheme::setGlassAppearance(int transparency, int clarity)
 QMetaObject::Connection SystemTheme::onAppearanceChanged(QObject* context, std::function<void()> slot)
 {
     return s_instance ? QObject::connect(s_instance, &SystemTheme::changed, context, std::move(slot)) : QMetaObject::Connection{};
+}
+
+QMetaObject::Connection SystemTheme::onUiSizeChanged(QObject* context, std::function<void()> slot)
+{
+    return s_instance ? QObject::connect(s_instance, &SystemTheme::uiSizeChanged, context, std::move(slot)) : QMetaObject::Connection{};
 }
 
 void SystemTheme::setUiStyle(const QString& style)

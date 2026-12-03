@@ -200,6 +200,7 @@ void PresenterScreen::mouseMoved(qreal x, qreal y, int modifiers)
     const QPoint p = imageAt(x, y);
     if (m_pressed || m->gestureActive())
         m->move(p, Qt::KeyboardModifiers(modifiers));
+    m->pointerAt(p);
     showCursor(p);
 }
 
@@ -517,7 +518,7 @@ void Presenter::back()
     if (!s || m_mode != Mode::Draw)
         return;
     AnnotationModel* m = s->model();
-    const bool took = m->finishPath() || m->escape();
+    const bool took = m->finishPath() || m->escape(false);
     switch (presenter::backStep(took, m->selectedCount() > 0, s->board())) {
     case presenter::BackStep::Done:
         break;

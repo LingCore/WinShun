@@ -1,5 +1,6 @@
 #include "PluginHotkeys.h"
 #include "HotkeyText.h"
+#include "PlainHotkeys.h"
 
 #include <algorithm>
 #include <utility>
@@ -25,10 +26,22 @@ PluginHotkeys::PluginHotkeys(Pressed pressed) : m_pressed(std::move(pressed))
 PluginHotkeys::~PluginHotkeys()
 {
     if (m_window) {
-        for (const auto& [id, key] : m_keys)
-            ::UnregisterHotKey(m_window, id);
+        if (!m_suspended) {
+            for (const auto& [id, key] : m_keys)
+                plainkeys::unregisterHotkey(m_window, id);
+        }
         ::DestroyWindow(m_window);
     }
+}
+
+int PluginHotkeys::allocateId()
+{
+    // Do not immediately reuse retired IDs: WM_HOTKEY may already be queued.
+    while (m_keys.contains(m_nextId))
+        m_nextId = m_nextId == 0xBFFF ? 1 : m_nextId + 1;
+    const int id = m_nextId;
+    m_nextId = m_nextId == 0xBFFF ? 1 : m_nextId + 1;
+    return id;
 }
 
 bool PluginHotkeys::valid(const QStringList& keys)
@@ -55,7 +68,8 @@ QJsonObject PluginHotkeys::replace(const QString& owner, const QStringList& keys
         wanted.append(allowed(key) ? hotkeys::normalized(key) : QString());
     for (auto it = m_keys.begin(); it != m_keys.end();) {
         if (it->second.owner == owner && !wanted.contains(it->second.normalized)) {
-            ::UnregisterHotKey(m_window, it->first);
+            if (!m_suspended)
+                plainkeys::unregisterHotkey(m_window, it->first);
             it = m_keys.erase(it);
         } else {
             ++it;
@@ -82,14 +96,22 @@ QJsonObject PluginHotkeys::replace(const QString& owner, const QStringList& keys
             existing->second.text = keys[i];
             continue;
         }
+        if (m_suspended) {
+            const bool takenByOther = std::ranges::any_of(m_keys, [&](const auto& entry) {
+                return entry.second.owner != owner && entry.second.normalized == wanted[i];
+            });
+            if (takenByOther) {
+                errors.insert(keys[i], int(ERROR_HOTKEY_ALREADY_REGISTERED));
+            } else {
+                m_keys.emplace(allocateId(), Key {owner, keys[i], wanted[i]});
+            }
+            continue;
+        }
         UINT modifiers = 0, vk = 0;
         hotkeys::parse(wanted[i], &modifiers, &vk);
-        // Do not immediately reuse retired IDs: WM_HOTKEY may already be queued.
-        while (m_keys.contains(m_nextId))
-            m_nextId = m_nextId == 0xBFFF ? 1 : m_nextId + 1;
-        const int id = m_nextId;
-        m_nextId = m_nextId == 0xBFFF ? 1 : m_nextId + 1;
-        if (!m_window || !::RegisterHotKey(m_window, id, modifiers, vk)) {
+        const int id = allocateId();
+        // F1 or PrintScreen alone: also over administrators' windows (#243).
+        if (!m_window || !plainkeys::registerHotkey(m_window, id, modifiers, vk)) {
             errors.insert(keys[i], int(m_window ? ::GetLastError() : ERROR_INVALID_WINDOW_HANDLE));
         } else {
             m_keys.emplace(id, Key {owner, keys[i], wanted[i]});
@@ -103,6 +125,34 @@ void PluginHotkeys::remove(const QString& owner)
     replace(owner, {});
 }
 
+std::map<QString, QJsonObject> PluginHotkeys::setSuspended(bool suspended)
+{
+    std::map<QString, QJsonObject> failed;
+    if (m_suspended == suspended)
+        return failed;
+    m_suspended = suspended;
+    if (suspended) {
+        if (m_window) {
+            for (const auto& [id, key] : m_keys)
+                plainkeys::unregisterHotkey(m_window, id);
+        }
+        return failed;
+    }
+    std::map<int, Key> previous = std::move(m_keys);
+    m_keys.clear();
+    for (const auto& [oldId, key] : previous) {
+        UINT modifiers = 0, vk = 0;
+        hotkeys::parse(key.normalized, &modifiers, &vk);
+        const int id = allocateId();
+        if (!m_window || !plainkeys::registerHotkey(m_window, id, modifiers, vk)) {
+            failed[key.owner].insert(key.text, int(m_window ? ::GetLastError() : ERROR_INVALID_WINDOW_HANDLE));
+        } else {
+            m_keys.emplace(id, key);
+        }
+    }
+    return failed;
+}
+
 LRESULT CALLBACK PluginHotkeys::windowProc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
     if (message == WM_NCCREATE) {
@@ -111,10 +161,12 @@ LRESULT CALLBACK PluginHotkeys::windowProc(HWND window, UINT message, WPARAM w, 
     }
     auto* self = reinterpret_cast<PluginHotkeys*>(::GetWindowLongPtrW(window, GWLP_USERDATA));
     if (self && message == WM_HOTKEY) {
-        const auto it = self->m_keys.find(static_cast<int>(w));
-        if (it != self->m_keys.end() && self->m_pressed) {
-            const Key key = it->second; // the callback may replace the registrations
-            self->m_pressed(key.owner, key.text);
+        if (!self->m_suspended) {
+            const auto it = self->m_keys.find(static_cast<int>(w));
+            if (it != self->m_keys.end() && self->m_pressed) {
+                const Key key = it->second; // the callback may replace the registrations
+                self->m_pressed(key.owner, key.text);
+            }
         }
         return 0;
     }

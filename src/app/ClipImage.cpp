@@ -51,7 +51,7 @@ DecodedClipImage encodeClipImage(const QImage& image)
     return result;
 }
 
-DecodedClipImage decodeClipImage(QByteArray data)
+DecodedClipImage decodeClipImage(QByteArray data, bool hashed)
 {
     DecodedClipImage result;
     if (data.size() > kClipMaxImageBytes) {
@@ -83,7 +83,9 @@ DecodedClipImage decodeClipImage(QByteArray data)
         return {};
     if (format == "bmp")
         return encodeClipImage(result.firstFrame);
-    if (result.animated) {
+    if (!hashed) {
+        // nothing to tell it from the others by
+    } else if (result.animated) {
         QCryptographicHash hash(QCryptographicHash::Sha1);
         hash.addData(QByteArrayView("WinShun.animated-image"));
         hash.addData(data);
@@ -104,6 +106,81 @@ QByteArray imagePixelHash(const QImage& image)
     for (int y = 0; y < argb.height(); ++y)
         hash.addData(QByteArrayView(reinterpret_cast<const char*>(argb.constScanLine(y)), argb.width() * 4));
     return hash.result();
+}
+
+bool dibRowsReady(const QImage& image)
+{
+    const QImage::Format format = image.format();
+    return format == QImage::Format_RGB32 || format == QImage::Format_ARGB32 || format == QImage::Format_ARGB32_Premultiplied;
+}
+
+std::size_t dibRowsSize(const QImage& image)
+{
+    return static_cast<std::size_t>(image.width()) * 4 * static_cast<std::size_t>(image.height());
+}
+
+void writeDibRows(const QImage& image, uchar* target)
+{
+    Q_ASSERT(dibRowsReady(image));
+    const std::size_t row = static_cast<std::size_t>(image.width()) * 4;
+    const QImage::Format format = image.format();
+    for (int y = image.height() - 1; y >= 0; --y, target += row) {
+        if (format == QImage::Format_ARGB32) {
+            std::memcpy(target, image.constScanLine(y), row);
+            continue;
+        }
+        const auto* from = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            // RGB32's fourth byte means nothing and need not be 0xFF (a screen
+            // grab's is what GDI left, 0): opaque, or a program that reads
+            // CF_DIBV5's alpha gets an empty picture. Opaque premultiplied
+            // pixels, a screenshot's all, are the same either way.
+            const QRgb pixel = format == QImage::Format_RGB32 ? from[x] | 0xFF000000u
+                               : qAlpha(from[x]) == 255 ? from[x] : qUnpremultiply(from[x]);
+            std::memcpy(target + static_cast<std::size_t>(x) * 4, &pixel, sizeof pixel);
+        }
+    }
+}
+
+namespace {
+
+std::size_t dib24Stride(int width)
+{
+    return (static_cast<std::size_t>(width) * 3 + 3) & ~std::size_t {3};
+}
+
+} // namespace
+
+std::size_t dib24RowsSize(const QImage& image)
+{
+    return dib24Stride(image.width()) * static_cast<std::size_t>(image.height());
+}
+
+void writeDib24Rows(const QImage& image, uchar* target)
+{
+    Q_ASSERT(dibRowsReady(image));
+    const std::size_t stride = dib24Stride(image.width());
+    const QImage::Format format = image.format();
+    for (int y = image.height() - 1; y >= 0; --y, target += stride) {
+        const auto* from = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        uchar* to = target;
+        for (int x = 0; x < image.width(); ++x, to += 3) {
+            QRgb pixel = from[x];
+            // RGB32's fourth byte means nothing (a screen grab's is 0).
+            if (const int alpha = qAlpha(pixel); format != QImage::Format_RGB32 && alpha != 255) {
+                // On white: the colour's share (premultiplied) plus white's.
+                if (format == QImage::Format_ARGB32)
+                    pixel = qPremultiply(pixel);
+                const int white = 255 - alpha;
+                pixel = qRgb(std::min(qRed(pixel) + white, 255), std::min(qGreen(pixel) + white, 255),
+                    std::min(qBlue(pixel) + white, 255));
+            }
+            to[0] = static_cast<uchar>(qBlue(pixel));
+            to[1] = static_cast<uchar>(qGreen(pixel));
+            to[2] = static_cast<uchar>(qRed(pixel));
+        }
+        std::fill(to, target + stride, uchar {0}); // the row's padding
+    }
 }
 
 // A DIB (CF_DIB, CF_DIBV5) is a BMP file without its 14-byte file header:
@@ -138,11 +215,11 @@ QImage imageFromDib(const QByteArray& dib)
     return QImage::fromData(bmp, "BMP");
 }
 
-QImage imageFromEmf(const QByteArray& bits)
+QImage imageFromEmf(const QByteArray& bits, double times, bool whole)
 {
-    constexpr double kScale = 2 * 96 / 2540.0; // from hundredths of a millimetre (rclFrame)
+    const double kScale = times * 96 / 2540.0; // from hundredths of a millimetre (rclFrame)
     constexpr double kMaxSide = 4096; // pixels (64 MB drawn at most): a bigger frame is drawn smaller
-    constexpr int kMargin = 8; // pixels of white kept around what it draws
+    const int kMargin = static_cast<int>(4 * times + 0.5); // pixels of white kept around what it draws
     if (bits.size() < static_cast<qsizetype>(sizeof(ENHMETAHEADER)))
         return {};
     const HENHMETAFILE emf
@@ -154,7 +231,7 @@ QImage imageFromEmf(const QByteArray& bits)
     const double frameWidth = header.rclFrame.right - header.rclFrame.left;
     const double frameHeight = header.rclFrame.bottom - header.rclFrame.top;
     QImage image;
-    if (frameWidth > 0 && frameHeight > 0) {
+    if (frameWidth > 0 && frameHeight > 0 && (!whole || std::max(frameWidth, frameHeight) * kScale <= kMaxSide)) {
         const double scale = std::min(kScale, kMaxSide / std::max(frameWidth, frameHeight));
         const int width = std::max(1, static_cast<int>(frameWidth * scale + 0.5));
         const int height = std::max(1, static_cast<int>(frameHeight * scale + 0.5));

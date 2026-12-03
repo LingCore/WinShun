@@ -22,7 +22,7 @@ Rectangle {
     readonly property bool recording: activeFocus
     property string partial // modifiers held so far, or a hint
     property bool partialIsHint: false
-    readonly property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
+    property real dpr: Screen.devicePixelRatio // one Screen attached object for all its items (GitHub #111)
 
     signal recorded(string hotkey)
     signal keyPressed(int key, int modifiers, int scanCode)
@@ -42,6 +42,10 @@ Rectangle {
         if (key >= Qt.Key_0 && key <= Qt.Key_9) return String.fromCharCode(key)
         if (key >= Qt.Key_F1 && key <= Qt.Key_F24) return "F" + (key - Qt.Key_F1 + 1)
         if (key === Qt.Key_Space) return "Space"
+        if (key === Qt.Key_Home) return "Home"
+        if (key === Qt.Key_End) return "End"
+        if (key === Qt.Key_PageUp) return "PgUp"
+        if (key === Qt.Key_PageDown) return "PgDown"
         if (key === Qt.Key_QuoteLeft || key === Qt.Key_AsciiTilde) return "`"
         const shiftedDigit = ")!@#$%^&*(".indexOf(String.fromCharCode(key)) // from Qt, without the capture, Shift+1 arrives as "!"
         if (key < 128 && shiftedDigit >= 0) return String(shiftedDigit)
@@ -68,9 +72,10 @@ Rectangle {
         font.weight: Theme.fontStrong
         text: qsTr("请同时按住 Ctrl、Alt 或 Win")
     }
-    // keyMode: as narrow as a key's box can be, wider only for a long chord.
-    implicitWidth: keyMode ? Math.max(keyMinimumWidth, keycaps.implicitWidth + 24) : Math.max(150, widest.width, widest2.width) + 28
-    implicitHeight: 36
+    // Keep the keycaps inside the field when a chord has several modifiers.
+    implicitWidth: Math.max(keyMode ? keyMinimumWidth : Math.max(150, widest.width, widest2.width) + 28,
+                            keycaps.implicitWidth + 24)
+    implicitHeight: [32, 36, 40][Theme.step]
     radius: Theme.controlRadius
     activeFocusOnTab: true
     // For screen readers and UI Automation: a button that records, named
@@ -143,7 +148,8 @@ Rectangle {
             }
             break
         }
-        const key = keyName(event.key)
+        // The number pad's keys make no hotkey: "Ctrl+0" would be the main row's 0.
+        const key = event.modifiers & Qt.KeypadModifier ? "" : keyName(event.key)
         const combination = mods.concat([key]).join("+")
         if (key.length === 0) {
             partial = qsTr("这个键不能用，换一个试试")
@@ -183,7 +189,7 @@ Rectangle {
         Glyph {
             anchors.verticalCenter: parent.verticalCenter
             glyph: "\uE765"
-            size: 14
+            size: 16
             color: area.containsMouse ? Theme.accent : Theme.subtext
         }
 
@@ -209,13 +215,13 @@ Rectangle {
                 required property int index
                 required property string modelData
 
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 spacing: 4
 
                 Text {
                     visible: index > 0
                     width: Theme.snapUp(implicitWidth, recorder.dpr)
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     horizontalAlignment: Text.AlignHCenter
                     text: "+"
                     color: Theme.subtext
@@ -223,7 +229,7 @@ Rectangle {
                 }
 
                 Item {
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     width: Math.max(24, Theme.snapUp(keyPartText.implicitWidth + 12, recorder.dpr))
                     height: 24
 

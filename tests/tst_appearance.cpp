@@ -1,6 +1,10 @@
+#include "FileFacts.h"
 #include "Phosphor.h"
+#include "platform/IniStore.h"
+#include "PhosphorIcons.generated.h"
 #include "Settings.h"
 #include "PhosphorGlyph.h"
+#include "PopupReveal.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
 #include "platform/WindowEffects.h"
@@ -16,6 +20,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QScreen>
 #include <QScopeGuard>
@@ -25,6 +30,8 @@
 #include <QTest>
 
 #include <dwmapi.h>
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace ws;
@@ -43,12 +50,86 @@ QUrl qmlFolder()
         qmlRegisterType<PhosphorGlyph>("WinShun", 1, 0, "PhosphorGlyph");
         const QUrl url = QUrl::fromLocalFile(QStringLiteral(WINSHUN_QML_DIR) + u'/');
         qmlRegisterSingletonType(url.resolved(QUrl(u"Theme.qml"_s)), "WinShun", 1, 0, "Theme");
+        qmlRegisterSingletonType(url.resolved(QUrl(u"SearchKeys.qml"_s)), "WinShun", 1, 0, "SearchKeys");
         return url;
     }();
     return folder;
 }
 
+// What the system icon font draws of a Glyph (GlyphFont.qml, made by the
+// Glyph where PhosphorGlyph.fontDrawn); empty when there is no such part, or
+// the font has no such glyph.
+QString fontShown(const QObject* glyph)
+{
+    const auto* part = glyph->property("fontPart").value<QQuickItem*>();
+    return part ? part->property("shown").toString() : QString();
+}
+
+// CIE76 ΔE between two colours (sRGB, D65): ~2 is just seen side by side,
+// ~10 is a step anyone sees across a room on a poor screen.
+double deltaE(const QColor& a, const QColor& b)
+{
+    const auto lab = [](const QColor& c) {
+        const auto lin = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        const double r = lin(c.redF()), g = lin(c.greenF()), bl = lin(c.blueF());
+        const double x = (0.4124 * r + 0.3576 * g + 0.1805 * bl) / 0.95047;
+        const double y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+        const double z = (0.0193 * r + 0.1192 * g + 0.9505 * bl) / 1.08883;
+        const auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116; };
+        return std::array<double, 3> {116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))};
+    };
+    const auto p = lab(a), q = lab(b);
+    return std::hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+}
+
+// WCAG 2.1 contrast ratio of two opaque colours.
+double contrast(const QColor& a, const QColor& b)
+{
+    const auto luminance = [](const QColor& c) {
+        const auto lin = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    const auto [dark, light] = std::minmax(luminance(a), luminance(b));
+    return (light + 0.05) / (dark + 0.05);
+}
+
+// `top` (maybe see-through) laid on the opaque `bottom`, as the scene graph blends them.
+QColor over(const QColor& top, const QColor& bottom)
+{
+    const double a = top.alphaF();
+    const auto mix = [a](double t, double b) { return a * t + (1 - a) * b; };
+    return QColor::fromRgbF(mix(top.redF(), bottom.redF()), mix(top.greenF(), bottom.greenF()), mix(top.blueF(), bottom.blueF()));
+}
+
+// The keyboard's row or tile reads at a glance (GitHub #474): this far, in
+// ΔE, off the floor it lies on and off the one under the pointer, about
+// Fluent's accent-tinted row. Dark asks more: the same step near black is
+// the first one a dim or poor screen loses.
+struct SelectionContrast {
+    double offFloor;
+    double offHover;
+};
+constexpr SelectionContrast kSelectionLight {6.5, 4.5};
+constexpr SelectionContrast kSelectionDark {9.0, 6.0};
+
+// The words on it stay readable (docs/colors.md): text and subtext as body
+// text, faint as a hint.
+void verifyTextOn(const QObject& look, const QColor& face)
+{
+    for (const auto& [name, least] : {std::pair {"text", 4.5}, {"subtext", 4.5}, {"faint", 3.0}}) {
+        const double ratio = contrast(look.property(name).value<QColor>(), face);
+        QVERIFY2(ratio >= least, qPrintable(u"%1 on %2: %3:1"_s.arg(QLatin1StringView(name), face.name()).arg(ratio, 0, 'f', 2)));
+    }
+}
+
 } // namespace
+
+// The file as written: Settings::save() writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
 
 class AppearanceTest : public QObject {
     Q_OBJECT
@@ -118,6 +199,192 @@ private slots:
         }
     }
 
+    // GitHub #368, #440: with 悬停提示 off, all non-essential tips stay down;
+    // while on, each category (interface, action, path) is gated independently
+    // across HoverTip and MenuPathTip, and essential tips (InfoDot's "i",
+    // cut-off menu names) always show.
+    void hoverTipsSwitch()
+    {
+        const auto restore = qScopeGuard([] {
+            SystemTheme::setHoverTips(true);
+            SystemTheme::setHoverTipKinds(true, true, true);
+        });
+        SystemTheme::setHoverTips(true);
+        SystemTheme::setHoverTipKinds(true, true, true);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    id: root\n"
+            "    width: 320; height: 220; visible: true\n"
+            "    property QtObject plain: plainTip\n"
+            "    property QtObject action: actionTip\n"
+            "    property QtObject dynamicTip: sharedTip\n"
+            "    property QtObject essential: essentialTip\n"
+            "    property QtObject pathTip: folderPathTip\n"
+            "    property Item first: a\n"
+            "    property Item second: b\n"
+            "    property Item third: c\n"
+            "    Rectangle { id: a; x: 20; y: 150; width: 40; height: 30 }\n"
+            "    Rectangle { id: b; x: 120; y: 150; width: 40; height: 30 }\n"
+            "    Rectangle { id: c; x: 220; y: 150; width: 40; height: 30 }\n"
+            "    HoverTip { id: plainTip; delay: 20; linger: 20; text: \"plain\" }\n"
+            "    HoverTip { id: actionTip; delay: 20; linger: 20; kind: \"action\"; text: \"action\" }\n"
+            "    HoverTip { id: sharedTip; delay: 20; linger: 20; kind: \"interface\"; text: \"shared\" }\n"
+            "    HoverTip { id: essentialTip; delay: 20; linger: 20; essential: true; text: \"essential\" }\n"
+            "    MenuPathTip { id: folderPathTip; host: root; availableArea: Qt.rect(0, 0, 320, 220); text: \"D:\\\\Work\" }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"HoverTipsTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* plain = window->property("plain").value<QObject*>();
+        QObject* action = window->property("action").value<QObject*>();
+        QObject* shared = window->property("dynamicTip").value<QObject*>();
+        QObject* essential = window->property("essential").value<QObject*>();
+        QObject* pathTip = window->property("pathTip").value<QObject*>();
+        const QVariant first = window->property("first");
+        const QVariant second = window->property("second");
+        const QVariant third = window->property("third");
+        QVERIFY(plain && action && shared && essential && pathTip);
+        const auto shown = [](QObject* tip) { return tip->property("shown").toBool(); };
+        const QVariant none = QVariant::fromValue<QQuickItem*>(nullptr);
+
+        plain->setProperty("target", first); // all on: as ever
+        QTRY_VERIFY_WITH_TIMEOUT(shown(plain), 1000);
+        plain->setProperty("target", none);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(plain), 1000);
+
+        // #440 workflow: UI chrome off, row actions & folder menu paths on.
+        SystemTheme::setHoverTipKinds(false, true, true);
+        plain->setProperty("target", first);
+        action->setProperty("target", second);
+        pathTip->setProperty("target", third);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(action), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(pathTip), 1500);
+        QVERIFY(!shown(plain));
+
+        // Shared row tip dynamically switching kind (onKeys "interface" -> hovered "action").
+        shared->setProperty("target", first);
+        QTest::qWait(80);
+        QVERIFY(!shown(shared));
+        shared->setProperty("kind", u"action"_s);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(shared), 1000);
+        shared->setProperty("kind", u"interface"_s);
+        QVERIFY(!shown(shared)); // dismissed immediately on disallow
+
+        // Turning off folder menu paths hides MenuPathTip unless essential (cut-off name).
+        SystemTheme::setHoverTipKinds(false, true, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(pathTip), 1000);
+        pathTip->setProperty("essential", true);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(pathTip), 1500);
+        pathTip->setProperty("essential", false);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown(pathTip), 1000);
+        pathTip->setProperty("target", none);
+        action->setProperty("target", none);
+        shared->setProperty("target", none);
+
+        // Master switch off: every non-essential category stays down, essential stays up.
+        SystemTheme::setHoverTipKinds(true, true, true);
+        SystemTheme::setHoverTips(false);
+        plain->setProperty("target", first);
+        action->setProperty("target", second);
+        essential->setProperty("target", third);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(essential), 1000);
+        QTest::qWait(120);
+        QVERIFY(!shown(plain));
+        QVERIFY(!shown(action));
+
+        plain->setProperty("target", none);
+        action->setProperty("target", none);
+        SystemTheme::setHoverTips(true);
+        plain->setProperty("target", first);
+        QTRY_VERIFY_WITH_TIMEOUT(shown(plain), 1000);
+        SystemTheme::setHoverTips(false); // turned off while up: gone at once
+        QVERIFY(!shown(plain));
+        QVERIFY(shown(essential));
+    }
+
+    // The tip of a favorite or picture tile (NameTip) says what the tile does
+    // not show: one of 悬停提示's 完整路径 tips, down with that off. A name
+    // shown cut, and a row's tip (offered only when cut), come all the same.
+    void tileTipsFollowHoverTips()
+    {
+        const auto restore = qScopeGuard([] {
+            SystemTheme::setHoverTips(true);
+            SystemTheme::setHoverTipKinds(true, true, true);
+        });
+        SystemTheme::setHoverTips(true);
+        SystemTheme::setHoverTipKinds(true, true, true);
+        static const bool registered = [] {
+            qmlFolder();
+            qmlRegisterType<PopupReveal>("WinShun", 1, 0, "PopupReveal");
+            qmlRegisterSingletonType<FileFacts>("WinShun", 1, 0, "FileFacts",
+                [](QQmlEngine*, QJSEngine*) -> QObject* { return new FileFacts; });
+            return true;
+        }();
+        Q_UNUSED(registered)
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    id: root\n"
+            "    x: 12000; y: 12000; width: 320; height: 220; visible: true\n" // off the screen: nothing of it is seen
+            "    property alias tip: nameTip\n"
+            "    property int moves: 0\n"
+            "    QtObject {\n"
+            "        id: stubHost\n"
+            "        function screenArea(at) { return Qt.rect(0, 0, 0, 0) }\n"
+            "        function prepareMenuWindow(window) {}\n"
+            "    }\n"
+            "    Rectangle { id: tile; x: 20; y: 20; width: 80; height: 60; Text { id: label; text: \"QQ\" } }\n"
+            "    NameTip { id: nameTip; host: stubHost }\n"
+            "    function facts() { return { name: \"QQ\", folder: \"E:\\\\QQNT\", path: \"E:\\\\QQNT\\\\QQ.exe\", onDisk: false, at: Qt.point(++moves, 5) } }\n"
+            "    function offerTile(cut) { const f = facts(); f.essential = cut; nameTip.offer(tile, label, f) }\n"
+            "    function offerRow() { nameTip.offer(tile, label, facts()) }\n"
+            "}\n",
+            qmlFolder().resolved(QUrl(u"NameTipTest.qml"_s)));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject* tip = window->property("tip").value<QObject*>();
+        QVERIFY(tip);
+        const auto up = [tip] { return tip->property("visible").toBool(); };
+        const auto offerTile = [&window](bool cut) { QMetaObject::invokeMethod(window.get(), "offerTile", Q_ARG(QVariant, cut)); };
+        const auto dismiss = [tip] { QMetaObject::invokeMethod(tip, "dismiss"); };
+        const int rest = SystemTheme::hoverTime() + 200; // had it been taken, it would be up by now
+
+        offerTile(false); // all on: as ever
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        SystemTheme::setHoverTips(false); // turned off while up: gone at once
+        QVERIFY(!up());
+
+        offerTile(false);
+        QTest::qWait(rest);
+        QVERIFY(!up());
+        QVERIFY(!tip->property("source").value<QQuickItem*>());
+
+        offerTile(true); // its name cut: the whole of it, as a row's
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        dismiss();
+        QMetaObject::invokeMethod(window.get(), "offerRow");
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        dismiss();
+
+        SystemTheme::setHoverTips(true); // by its kind: 完整路径
+        SystemTheme::setHoverTipKinds(true, true, false);
+        offerTile(false);
+        QTest::qWait(rest);
+        QVERIFY(!up());
+        SystemTheme::setHoverTipKinds(false, false, true);
+        offerTile(false);
+        QTRY_VERIFY_WITH_TIMEOUT(up(), 3000);
+        SystemTheme::setHoverTipKinds(true, true, false); // unticked while up
+        QVERIFY(!up());
+    }
+
     void glassAppearance()
     {
         QTest::failOnWarning();
@@ -133,7 +400,7 @@ private slots:
         restored.load();
         QCOMPARE(restored.glassTransparency, 81);
         QCOMPARE(restored.glassClarity, 23);
-        QSettings ini(Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Appearance/GlassTransparency"_s, -30);
         ini.setValue(u"Appearance/GlassClarity"_s, 150);
         ini.sync();
@@ -190,7 +457,7 @@ private slots:
             QCOMPARE(restored.uiStyle, style);
         }
         for (const QString& value : {u" LIQUID "_s, u"invalid"_s}) {
-            QSettings ini(Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Appearance/UiStyle"_s, value);
             ini.sync();
             Settings restored;
@@ -283,6 +550,139 @@ private slots:
                     QVERIFY(part->setProperty(state, true));
             checkRadii(checkRadii, part.get());
         }
+    }
+
+    // The row the keyboard is on reads at a glance in every 界面风格, light
+    // and dark, on the list's own colour and on Mica (a plain one and a
+    // wallpaper-tinted one, as GitHub #474's): its face stands off the list
+    // and off the row under the pointer by CIELAB ΔE, measured on the
+    // pixels the style's own part draws. Fluent's accent tint sets the bar.
+    void rowStates_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<QColor>("mica"); // invalid: no Mica, the list's own colour
+        for (const QString style : {u"fluent"_s, u"brand"_s, u"tactile"_s, u"liquid"_s}) {
+            for (const bool dark : {false, true}) {
+                const char* name = dark ? "dark" : "light";
+                QTest::addRow("%s-%s-solid", qPrintable(style), name) << style << dark << QColor();
+                if (style == u"tactile")
+                    continue; // never see-through
+                QTest::addRow("%s-%s-mica", qPrintable(style), name) << style << dark << QColor(dark ? "#202020" : "#F3F3F3");
+                QTest::addRow("%s-%s-tinted", qPrintable(style), name) << style << dark << QColor(dark ? "#1D2332" : "#E9EEF6");
+            }
+        }
+    }
+
+    void rowStates()
+    {
+        QFETCH(QString, style);
+        QFETCH(bool, dark);
+        QFETCH(QColor, mica);
+        const auto restore = qScopeGuard([] {
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+            SystemTheme::setBackdropAvailable(false);
+        });
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        SystemTheme::setBackdropAvailable(mica.isValid());
+        SystemTheme::setBackdropOn(true);
+        if (mica.isValid() && !win::materialsEnabled())
+            QSKIP("no Mica on this Windows");
+        QQmlEngine engine;
+        QQmlComponent source(&engine, qmlFolder().resolved(QUrl(u"themes/%1/Look.qml"_s.arg(style))));
+        std::unique_ptr<QObject> look(source.create());
+        QVERIFY2(look, qPrintable(source.errorString()));
+        auto* component = look->property("rowHighlight").value<QQmlComponent*>();
+        QVERIFY(component);
+
+        // Three result rows as the launcher has them: the keyboard's, the pointer's, one at rest.
+        const QSize rowSize(320, 52);
+        QQuickWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(rowSize.width() + 40, 3 * rowSize.height() + 40);
+        const QColor base = mica.isValid() ? mica : look->property("background").value<QColor>();
+        window.setColor(base);
+        std::vector<std::unique_ptr<QObject>> parts;
+        // On the style's tray where it lays one under the rows (tactile's groove).
+        if (auto* tray = look->property("tray").value<QQmlComponent*>()) {
+            std::unique_ptr<QObject> part(tray->create(tray->creationContext()));
+            QVERIFY2(part, qPrintable(tray->errorString()));
+            auto* item = qobject_cast<QQuickItem*>(part.get());
+            QVERIFY(item);
+            item->setParentItem(window.contentItem());
+            item->setSize(QSizeF(window.width(), window.height()));
+            parts.push_back(std::move(part));
+        }
+        for (int i = 0; i < 3; ++i) {
+            std::unique_ptr<QObject> part(component->create(component->creationContext()));
+            QVERIFY2(part, qPrintable(component->errorString()));
+            auto* item = qobject_cast<QQuickItem*>(part.get());
+            QVERIFY(item);
+            item->setParentItem(window.contentItem());
+            item->setPosition(QPointF(20, 20 + i * rowSize.height()));
+            item->setSize(rowSize);
+            item->setProperty("role", u"list"_s);
+            item->setProperty("dpr", window.devicePixelRatio());
+            item->setProperty("current", i == 0); // as the launcher's: current and selected
+            item->setProperty("selected", i == 0);
+            item->setProperty("hovered", i == 1);
+            parts.push_back(std::move(part));
+        }
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::qWait(400); // past the parts' fades
+        const QImage pixels = window.grabWindow();
+        QVERIFY(!pixels.isNull());
+        const qreal dpr = qreal(pixels.width()) / window.width(); // the software grab's own ratio can say 1
+        // Clear of the bar at the rows' left: a face's middle, and its top
+        // device pixel (the edge, where the style draws one).
+        const int x = qRound((20 + rowSize.width() * 0.7) * dpr);
+        const auto face = [&](int row) { return pixels.pixelColor(x, qRound((20 + (row + 0.5) * rowSize.height()) * dpr)); };
+        const auto edge = [&](int row) { return pixels.pixelColor(x, qRound((20 + row * rowSize.height()) * dpr)); };
+        // Its mark: the face, or a white face's 1 px edge (brand, light: a
+        // raised card on a near-white list, GitHub #267), whichever stands off more.
+        const double offList = std::max(deltaE(face(0), face(2)), deltaE(edge(0), edge(2)));
+        const double offHover = std::max(deltaE(face(0), face(1)), deltaE(edge(0), edge(1)));
+        qInfo("%s: selected %s (edge %s), hovered %s, list %s: dE %.1f off the list, %.1f off the hovered row", QTest::currentDataTag(),
+            qPrintable(face(0).name()), qPrintable(edge(0).name()), qPrintable(face(1).name()), qPrintable(face(2).name()), offList, offHover);
+        const SelectionContrast least = dark ? kSelectionDark : kSelectionLight;
+        QVERIFY2(offList >= least.offFloor, qPrintable(u"the selected row is %1 off the list"_s.arg(offList, 0, 'f', 1)));
+        QVERIFY2(offHover >= least.offHover, qPrintable(u"the selected row is %1 off the hovered row"_s.arg(offHover, 0, 'f', 1)));
+        verifyTextOn(*look, face(0));
+    }
+
+    // The same for what Theme.selection marks against Theme.hover: the
+    // keyboard's tile (results, apps, favourites) and the chosen chips and cards.
+    void selectionTokens_data() { rowStates_data(); }
+
+    void selectionTokens()
+    {
+        QFETCH(QString, style);
+        QFETCH(bool, dark);
+        QFETCH(QColor, mica);
+        const auto restore = qScopeGuard([] {
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+            SystemTheme::setBackdropAvailable(false);
+        });
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        SystemTheme::setBackdropAvailable(mica.isValid());
+        SystemTheme::setBackdropOn(true);
+        if (mica.isValid() && !win::materialsEnabled())
+            QSKIP("no Mica on this Windows");
+        QQmlEngine engine;
+        QQmlComponent source(&engine, qmlFolder().resolved(QUrl(u"themes/%1/Look.qml"_s.arg(style))));
+        std::unique_ptr<QObject> look(source.create());
+        QVERIFY2(look, qPrintable(source.errorString()));
+        const QColor floor = mica.isValid() ? mica : look->property("background").value<QColor>();
+        const QColor selected = over(look->property("selection").value<QColor>(), floor);
+        const QColor hovered = over(look->property("hover").value<QColor>(), floor);
+        const double offFloor = deltaE(selected, floor), offHover = deltaE(selected, hovered);
+        qInfo("%s: selection %s, hover %s, floor %s: dE %.1f off the floor, %.1f off hover", QTest::currentDataTag(),
+            qPrintable(selected.name()), qPrintable(hovered.name()), qPrintable(floor.name()), offFloor, offHover);
+        const SelectionContrast least = dark ? kSelectionDark : kSelectionLight;
+        QVERIFY2(offFloor >= least.offFloor, qPrintable(u"selection is %1 off the floor"_s.arg(offFloor, 0, 'f', 1)));
+        QVERIFY2(offHover >= least.offHover, qPrintable(u"selection is %1 off hover"_s.arg(offHover, 0, 'f', 1)));
+        verifyTextOn(*look, selected);
     }
 
     void liveComposedOutline_data()
@@ -431,6 +831,40 @@ private slots:
         }
     }
 
+    // GitHub #121: a game its anti-cheat guards cannot be opened, even for
+    // its name; the lists and the full-screen checks still know it. Here a
+    // process made with no one let in (an empty DACL).
+    void programOfGuardedProcess()
+    {
+        ACL acl {};
+        QVERIFY(::InitializeAcl(&acl, sizeof acl, ACL_REVISION));
+        SECURITY_DESCRIPTOR descriptor {};
+        QVERIFY(::InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION));
+        QVERIFY(::SetSecurityDescriptorDacl(&descriptor, TRUE, &acl, FALSE));
+        SECURITY_ATTRIBUTES guarded {sizeof guarded, &descriptor, FALSE};
+        wchar_t system[MAX_PATH] {};
+        QVERIFY(::GetSystemDirectoryW(system, MAX_PATH) > 0);
+        const std::wstring ping = std::wstring(system) + L"\\PING.EXE";
+        std::wstring command = L"\"" + ping + L"\" -n 30 127.0.0.1";
+        STARTUPINFOW startup {sizeof startup};
+        PROCESS_INFORMATION info {};
+        QVERIFY(::CreateProcessW(ping.c_str(), command.data(), &guarded, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+            &startup, &info));
+        const auto end = qScopeGuard([&] {
+            ::TerminateProcess(info.hProcess, 0);
+            ::WaitForSingleObject(info.hProcess, 5000);
+            ::CloseHandle(info.hThread);
+            ::CloseHandle(info.hProcess);
+        });
+        if (const HANDLE opened = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, info.dwProcessId)) {
+            ::CloseHandle(opened);
+            QSKIP("This account opens any process (the debug privilege on)");
+        }
+        QCOMPARE(foreground::programOfProcess(info.dwProcessId).toLower(), u"ping.exe"_s);
+        QCOMPARE(foreground::programOfProcess(::GetCurrentProcessId()).toLower(), u"tst_appearance.exe"_s);
+        QVERIFY(foreground::programOfProcess(0).isEmpty());
+    }
+
     void settingsRoundTrip()
     {
         QTemporaryDir profile;
@@ -450,11 +884,27 @@ private slots:
             QCOMPARE(loaded.corners, value);
         }
         for (const QString& value : {u"invalid"_s, u""_s, u" SQUARE "_s}) {
-            QSettings ini(Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Appearance/Corners"_s, value);
             ini.sync();
             settings.load();
             QCOMPARE(settings.corners, value == u" SQUARE " ? u"square"_s : expected);
+        }
+        // 搜索框阴影 (GitHub #412): standard by default, unknown values back to it.
+        QCOMPARE(settings.searchShadow, u"standard"_s);
+        for (const QString& value : {u"light"_s, u"none"_s, u"standard"_s}) {
+            settings.searchShadow = value;
+            settings.save();
+            Settings loaded;
+            loaded.load();
+            QCOMPARE(loaded.searchShadow, value);
+        }
+        for (const QString& value : {u"dark"_s, u""_s, u" NONE "_s}) {
+            QSettings ini(settled(Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Appearance/SearchShadow"_s, value);
+            ini.sync();
+            settings.load();
+            QCOMPARE(settings.searchShadow, value == u" NONE " ? u"none"_s : u"standard"_s);
         }
     }
 
@@ -483,6 +933,34 @@ private slots:
             QCOMPARE(preference(reinterpret_cast<HWND>(createdAfter.winId())), round ? 2 : 1);
         }
         ::DestroyWindow(page);
+
+        // 搜索框阴影 (GitHub #412): the caption gives the full shadow; none is
+        // square whatever the 圆角 setting, and stays so through a restyle
+        // (applyTheme) and a change of that setting.
+        const auto hwnd = reinterpret_cast<HWND>(normal.winId());
+        const auto caption = [hwnd] { return (::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION; };
+        SystemTheme::setRoundedCorners(true);
+        win::setWindowShadow(&normal, win::WindowShadow::Light);
+        QVERIFY(!caption());
+        QCOMPARE(preference(hwnd), 2);
+        QVERIFY(win::nativeBorder(win::WindowShadow::Light));
+        win::setWindowShadow(&normal, win::WindowShadow::None);
+        QVERIFY(!caption());
+        QCOMPARE(preference(hwnd), 1);
+        QVERIFY(!win::nativeBorder(win::WindowShadow::None));
+        win::styleFramelessWindow(&normal); // sets the caption again: kept off
+        QVERIFY(!caption());
+        QCOMPARE(preference(hwnd), 1);
+        SystemTheme::setRoundedCorners(false);
+        SystemTheme::setRoundedCorners(true);
+        QCOMPARE(preference(hwnd), 1);
+        QVERIFY(win::nativeBorder(win::WindowShadow::Standard));
+        SystemTheme::setRoundedCorners(false);
+        QVERIFY(!win::nativeBorder(win::WindowShadow::Light)); // a square popup: no edge from DWM
+        SystemTheme::setRoundedCorners(true);
+        win::setWindowShadow(&normal, win::WindowShadow::Standard);
+        QVERIFY(caption());
+        QCOMPARE(preference(hwnd), 2);
     }
 
     void liveTokensAndSquarePixels()
@@ -501,6 +979,10 @@ private slots:
                 readonly property int header: Theme.headerHeight
                 readonly property int row: Theme.rowHeight
                 readonly property int body: Theme.uiBody
+                readonly property int fontDisplay: Theme.fontDisplay
+                readonly property int fontTitle: Theme.fontTitle
+                readonly property int fontBody: Theme.fontBody
+                readonly property int fontCaption: Theme.fontCaption
             }
         )", folder);
         std::unique_ptr<QObject> values(probe.create());
@@ -513,15 +995,25 @@ private slots:
         }
         QVERIFY(changed.count() >= 3);
         QSignalSpy resized(values.get(), SIGNAL(rowChanged()));
-        const QStringList sizes {u"compact"_s, u"standard"_s, u"roomy"_s, u"standard"_s};
+        // 密集 (one line per result, GitHub #352), 紧凑, 标准, 宽松, 标准 again.
+        const QStringList sizes {u"dense"_s, u"compact"_s, u"standard"_s, u"roomy"_s, u"standard"_s};
+        const int headers[] {44, 56, 64, 72, 64};
+        const int rows[] {32, 52, 60, 68, 60};
+        const int bodies[] {14, 14, 16, 18, 16};
+        const int displays[] {24, 24, 28, 32, 28};
+        const int titles[] {16, 16, 18, 20, 18};
+        const int captions[] {12, 12, 14, 16, 14};
         for (int i = 0; i < sizes.size(); ++i) {
             SystemTheme::setUiSize(sizes[i]);
-            const int step = i == 3 ? 1 : i;
-            QCOMPARE(values->property("header").toInt(), 56 + 8 * step);
-            QCOMPARE(values->property("row").toInt(), 52 + 8 * step);
-            QCOMPARE(values->property("body").toInt(), 14 + 2 * step);
+            QCOMPARE(values->property("header").toInt(), headers[i]);
+            QCOMPARE(values->property("row").toInt(), rows[i]);
+            QCOMPARE(values->property("body").toInt(), bodies[i]);
+            QCOMPARE(values->property("fontDisplay").toInt(), displays[i]);
+            QCOMPARE(values->property("fontTitle").toInt(), titles[i]);
+            QCOMPARE(values->property("fontBody").toInt(), bodies[i]);
+            QCOMPARE(values->property("fontCaption").toInt(), captions[i]);
         }
-        QCOMPARE(resized.count(), 4);
+        QCOMPARE(resized.count(), 5);
 
         QQuickWindow window;
         window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
@@ -577,10 +1069,12 @@ private slots:
         QVERIFY(!phosphor::forSegoe(minimize));
         std::unique_ptr<QObject> shown(glyph.createWithInitialProperties({{u"glyph"_s, minimize}}));
         QVERIFY2(shown, qPrintable(glyph.errorString()));
-        QCOMPARE(shown->property("shown").toString(), minimize);
+        QVERIFY(shown->property("fontDrawn").toBool()); // the system font's part, made for this icon
+        QCOMPARE(fontShown(shown.get()), minimize);
         std::unique_ptr<QObject> lacking(glyph.createWithInitialProperties({{u"glyph"_s, QString(QChar(0xE000))}, {u"size"_s, 20}}));
         QVERIFY2(lacking, qPrintable(glyph.errorString()));
-        QCOMPARE(lacking->property("shown").toString(), QString());
+        QVERIFY(lacking->property("fontDrawn").toBool());
+        QCOMPARE(fontShown(lacking.get()), QString());
         QCOMPARE(lacking->property("implicitWidth").toReal(), 20.0);
         QCOMPARE(lacking->property("implicitHeight").toReal(), 20.0);
     }
@@ -609,6 +1103,15 @@ private slots:
         }
         QCOMPARE(phosphor::forSegoe(QString(QChar(0xE841)))->family, fill.familyName()); // PinnedFill
         QCOMPARE(phosphor::forSegoe(QString(QChar(0xE718)))->family, regular.familyName()); // Pin
+        // SearchBar's filter keys (#279): the shown state is the filled funnel,
+        // the idle one the outline. Both are Segoe code points that resolve
+        // only through the alias table, so an upstream rebase must keep them.
+        const auto filterShown = phosphor::forSegoe(QString(QChar(0xE16E)));
+        const auto filterIdle = phosphor::forSegoe(QString(QChar(0xE71C)));
+        QVERIFY(filterShown && filterIdle);
+        QCOMPARE(filterShown->family, fill.familyName());
+        QCOMPARE(filterIdle->family, regular.familyName());
+        QCOMPARE(filterShown->text, filterIdle->text);
         QVERIFY(!phosphor::forSegoe(QString(2, QChar(0xE718))));
         QVERIFY(!phosphor::forSegoe(QString()));
 
@@ -619,25 +1122,24 @@ private slots:
         const QString view(QChar(0xE890));
         std::unique_ptr<QObject> eye(glyph.createWithInitialProperties({{u"glyph"_s, view}, {u"size"_s, 20}, {u"overlay"_s, QString(QChar(0xE718))}}));
         QVERIFY2(eye, qPrintable(glyph.errorString()));
-        QCOMPARE(eye->property("shown").toString(), phosphor::forSegoe(view)->text);
         QCOMPARE(eye->property("implicitWidth").toReal(), 20.0);
         QCOMPARE(eye->property("implicitHeight").toReal(), 20.0);
-        int drawn = 0;
-        for (const QQuickItem* item : eye->findChildren<QQuickItem*>()) {
-            if (!item->isVisible() || item->property("text").toString().isEmpty())
-                continue;
-            ++drawn;
-            const auto* outline = qobject_cast<const PhosphorGlyph*>(item); // not text: see PhosphorGlyph.h
-            QVERIFY2(outline, item->metaObject()->className());
-            QCOMPARE(outline->family(), regular.familyName());
-            QVERIFY(qAbs(outline->em() - 20 * phosphor::kScale) <= 1);
-        }
-        QCOMPARE(drawn, 1);
+        // The icon is the item itself, an outline (not text: see PhosphorGlyph.h),
+        // with nothing made beside it: no Text, no Loader, no part for the system font.
+        const auto* eyeItem = qobject_cast<const PhosphorGlyph*>(eye.get());
+        QVERIFY2(eyeItem, eye->metaObject()->className());
+        QCOMPARE(eyeItem->text(), phosphor::forSegoe(view)->text);
+        QCOMPARE(eyeItem->family(), regular.familyName());
+        QCOMPARE(eyeItem->em(), 20.0); // the container is the em, whatever the font DPI
+        QVERIFY(!eyeItem->fontDrawn());
+        QVERIFY(eyeItem->childItems().isEmpty());
+        QVERIFY(eye->findChildren<QObject*>().isEmpty());
         // A caption button keeps Windows' own close glyph.
         const QString close(QChar(0xE8BB));
         std::unique_ptr<QObject> caption(glyph.createWithInitialProperties({{u"glyph"_s, close}, {u"caption"_s, true}}));
         QVERIFY2(caption, qPrintable(glyph.errorString()));
-        QCOMPARE(caption->property("shown").toString(), close);
+        QVERIFY(qobject_cast<const PhosphorGlyph*>(caption.get())->text().isEmpty());
+        QCOMPARE(fontShown(caption.get()), close);
 
         // Both families are what Qt picks by those names, and drawn: the
         // pinned pin (Fill) has much more ink than the outlined one.
@@ -673,6 +1175,67 @@ private slots:
         const int pinned = ink(0, half);
         const int outline = ink(half, pixels.width());
         QVERIFY2(outline > 0 && pinned > outline * 3 / 2, qPrintable(u"pinned %1, outline %2"_s.arg(pinned).arg(outline)));
+    }
+
+    // The generated name table is the whole bundled icon set: every name
+    // resolves in both weights, and a name nobody has never reaches the
+    // system icon font (Glyph.qml keeps the room but draws nothing).
+    void phosphorNames()
+    {
+        const QUrl folder = qmlFolder(); // loads the fonts
+        const auto fontFile = [](const QString& name) {
+            QFile file(u":/fonts/"_s + name);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QRawFont regular(fontFile(u"Phosphor.ttf"_s), 16);
+        const QRawFont fill(fontFile(u"Phosphor-Fill.ttf"_s), 16);
+        QVERIFY(regular.isValid() && fill.isValid());
+
+        qsizetype named = 0;
+        for (const phosphor::generated::Entry& entry : phosphor::generated::kNames) {
+            const QString name = QString::fromLatin1(entry.name.data(), qsizetype(entry.name.size()));
+            const std::optional<phosphor::Icon> icon = phosphor::forName(name);
+            QVERIFY2(icon, qPrintable(name));
+            QCOMPARE(icon->text, QString(QChar(entry.code)));
+            QCOMPARE(icon->family, regular.familyName());
+            QVERIFY2(regular.supportsCharacter(icon->text.front()), qPrintable(name));
+            QVERIFY2(fill.supportsCharacter(icon->text.front()), qPrintable(name));
+            const std::optional<phosphor::Icon> filled = phosphor::forName(name, phosphor::Weight::Fill);
+            QVERIFY2(filled, qPrintable(name));
+            QCOMPARE(filled->family, fill.familyName());
+            QCOMPARE(filled->text, icon->text);
+            ++named;
+        }
+        QCOMPARE(named, qsizetype(phosphor::generated::kNames.size()));
+        QVERIFY(phosphor::generated::kIconCount == 1512);
+        QVERIFY(!phosphor::forName(u"no-such-icon"_s));
+        QVERIFY(!phosphor::forName(QString()));
+
+        const std::optional<phosphor::Icon> heart = phosphor::forName(u"heart"_s);
+        QVERIFY(heart);
+        const std::optional<phosphor::Icon> bySpec = phosphor::resolve(u"ph:heart"_s);
+        QVERIFY(bySpec);
+        QCOMPARE(bySpec->text, heart->text);
+        const std::optional<phosphor::Icon> filledSpec = phosphor::resolve(u"ph-fill:heart"_s);
+        QVERIFY(filledSpec);
+        QCOMPARE(filledSpec->family, fill.familyName());
+        QVERIFY(!phosphor::resolve(u"ph:no-such-icon"_s));
+        QVERIFY(!phosphor::resolve(u"ph:"_s));
+        QVERIFY(!phosphor::resolve(u"heart"_s)); // a bare name is not a spec
+        const QString pin(QChar(0xE718));
+        QCOMPARE(phosphor::resolve(pin)->text, phosphor::forSegoe(pin)->text);
+
+        QQmlEngine engine;
+        QQmlComponent glyph(&engine, folder.resolved(QUrl(u"Glyph.qml"_s)));
+        std::unique_ptr<QObject> byName(glyph.createWithInitialProperties({{u"iconName"_s, u"heart"_s}, {u"size"_s, 20}}));
+        QVERIFY2(byName, qPrintable(glyph.errorString()));
+        QCOMPARE(qobject_cast<const PhosphorGlyph*>(byName.get())->text(), heart->text);
+        std::unique_ptr<QObject> unknown(glyph.createWithInitialProperties({{u"iconName"_s, u"no-such-icon"_s}, {u"size"_s, 20}}));
+        QVERIFY2(unknown, qPrintable(glyph.errorString()));
+        QCOMPARE(qobject_cast<const PhosphorGlyph*>(unknown.get())->text(), QString());
+        QVERIFY(!unknown->property("fontDrawn").toBool()); // nor the system font's
+        QVERIFY(!unknown->property("fontPart").value<QQuickItem*>());
+        QCOMPARE(unknown->property("implicitWidth").toReal(), 20.0);
     }
 
     // A symmetric icon is drawn symmetric in pixels at this scale (the
@@ -741,6 +1304,336 @@ private slots:
             QVERIFY2(std::abs(middleX - middleY) < 0.05, qPrintable(what));
             QVERIFY2(std::abs(middleX) <= 0.55, qPrintable(what));
         }
+    }
+
+    // SearchKeys.uiZoomAction, UiSizeToast rendering, and Qt Quick Shortcut
+    // delivery for Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0 (main and numpad keys).
+    void uiZoomKeysAndToast()
+    {
+        QTest::failOnWarning();
+        const auto restore = qScopeGuard([] { SystemTheme::setUiSize(u"standard"_s); });
+        const QUrl folder = qmlFolder();
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\n"
+            "import WinShun\n"
+            "Window {\n"
+            "    id: root\n"
+            "    width: 360; height: 180; visible: true\n"
+            "    property var deltas: []\n"
+            "    property Item toastItem: toast\n"
+            "    function checkZoom(key: int, mods: int): int { return SearchKeys.uiZoomAction(key, mods) }\n"
+            "    Shortcut { sequences: SearchKeys.zoomInSequences; autoRepeat: false; onActivated: root.deltas = root.deltas.concat([1]) }\n"
+            "    Shortcut { sequences: SearchKeys.zoomOutSequences; autoRepeat: false; onActivated: root.deltas = root.deltas.concat([-1]) }\n"
+            "    Shortcut { sequences: SearchKeys.zoomResetSequences; autoRepeat: false; onActivated: root.deltas = root.deltas.concat([0]) }\n"
+            "    UiSizeToast { id: toast; anchors.centerIn: parent; dpr: Screen.devicePixelRatio }\n"
+            "}\n",
+            folder.resolved(QUrl(u"UiZoomTest.qml"_s)));
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* window = qobject_cast<QQuickWindow*>(object.get());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        const auto action = [&](int key, Qt::KeyboardModifiers mods) {
+            int result = -99;
+            QMetaObject::invokeMethod(window, "checkZoom", Q_RETURN_ARG(int, result),
+                Q_ARG(int, key), Q_ARG(int, int(mods)));
+            return result;
+        };
+        // Zoom in: Ctrl+=, Ctrl++, Ctrl+Shift+=, Ctrl+Numpad+
+        QCOMPARE(action(Qt::Key_Equal, Qt::ControlModifier), 1);
+        QCOMPARE(action(Qt::Key_Plus, Qt::ControlModifier), 1);
+        QCOMPARE(action(Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier), 1);
+        QCOMPARE(action(Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier), 1);
+        QCOMPARE(action(Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier), 1);
+        // Zoom out: Ctrl+-, Ctrl+Numpad-
+        QCOMPARE(action(Qt::Key_Minus, Qt::ControlModifier), -1);
+        QCOMPARE(action(Qt::Key_Minus, Qt::ControlModifier | Qt::KeypadModifier), -1);
+        // Reset: Ctrl+0, Ctrl+Numpad0
+        QCOMPARE(action(Qt::Key_0, Qt::ControlModifier), 2);
+        QCOMPARE(action(Qt::Key_0, Qt::ControlModifier | Qt::KeypadModifier), 2);
+        // Rejected chords: plain, Alt, AltGr, Win, shifted minus/zero, digits 1..9
+        QCOMPARE(action(Qt::Key_Plus, Qt::NoModifier), 0);
+        QCOMPARE(action(Qt::Key_Equal, Qt::AltModifier), 0);
+        QCOMPARE(action(Qt::Key_Equal, Qt::ControlModifier | Qt::AltModifier), 0);
+        QCOMPARE(action(Qt::Key_Plus, Qt::ControlModifier | Qt::MetaModifier), 0);
+        QCOMPARE(action(Qt::Key_Minus, Qt::ControlModifier | Qt::ShiftModifier), 0);
+        QCOMPARE(action(Qt::Key_0, Qt::ControlModifier | Qt::ShiftModifier), 0);
+        QCOMPARE(action(Qt::Key_1, Qt::ControlModifier), 0);
+
+        // UiSizeToast presentation and dismissal.
+        auto* toast = window->property("toastItem").value<QQuickItem*>();
+        QVERIFY(toast);
+        QVERIFY(!toast->isVisible());
+        QMetaObject::invokeMethod(toast, "present", Q_ARG(QString, u"界面大小：宽松"_s), Q_ARG(int, 3), Q_ARG(int, 4));
+        QCOMPARE(toast->property("shown").toBool(), true);
+        QCOMPARE(toast->property("message").toString(), u"界面大小：宽松"_s);
+        QCOMPARE(toast->property("level").toInt(), 3);
+        QVERIFY(toast->implicitWidth() > 40);
+        QVERIFY(toast->implicitHeight() >= 32);
+        QMetaObject::invokeMethod(toast, "dismiss");
+        QCOMPARE(toast->property("shown").toBool(), false);
+
+        // Live Shortcut delivery via QTest::keyClick.
+        const auto click = [&](Qt::Key key, Qt::KeyboardModifiers mods, int expected) {
+            window->setProperty("deltas", QVariantList {});
+            QTest::keyClick(window, key, mods);
+            QCOMPARE(window->property("deltas").toList(), QVariantList {expected});
+        };
+        click(Qt::Key_Equal, Qt::ControlModifier, 1);
+        click(Qt::Key_Plus, Qt::ControlModifier, 1);
+        click(Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier, 1);
+        click(Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier, 1);
+        click(Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier, 1);
+        click(Qt::Key_Minus, Qt::ControlModifier, -1);
+        click(Qt::Key_Minus, Qt::ControlModifier | Qt::KeypadModifier, -1);
+        click(Qt::Key_0, Qt::ControlModifier, 0);
+        click(Qt::Key_0, Qt::ControlModifier | Qt::KeypadModifier, 0);
+    }
+
+    // A window handed over before it has a native handle (the preview's,
+    // made by its factory): the handle made then is its first, not a new one
+    // to hook again with a warning. One really made anew is still followed.
+    void windowFrameTakesAWindowNotYetMade_data()
+    {
+        QTest::addColumn<bool>("madeAnew");
+        QTest::newRow("first handle") << false;
+        QTest::newRow("handle made anew") << true;
+    }
+    void windowFrameTakesAWindowNotYetMade()
+    {
+        QFETCH(bool, madeAnew);
+        QWindow window;
+        window.setFlags(Qt::Window | Qt::FramelessWindowHint);
+        window.setGeometry(140, 140, 320, 200);
+        QVERIFY(!window.handle());
+        WindowFrame frame(true);
+        const auto styled = [&] {
+            const auto hwnd = reinterpret_cast<HWND>(window.winId());
+            return (::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0; // ownFrame's WS_OVERLAPPEDWINDOW
+        };
+        if (!madeAnew)
+            QTest::failOnWarning(QRegularExpression(u"new native handle"_s));
+        frame.setWindow(&window);
+        QVERIFY(window.handle());
+        QVERIFY(styled());
+        if (madeAnew) {
+            window.destroy();
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"new native handle"_s));
+            window.create();
+            QVERIFY(styled());
+        }
+    }
+
+    // WindowFrame + WS_EX_LAYERED (both panel-style setResizable and ownFrame
+    // WS_OVERLAPPEDWINDOW) must suppress GDI WM_NCPAINT so the legacy Aero
+    // Basic frame never bleeds through transparent Mica/Acrylic surfaces.
+    void windowFrameSuppressesLayeredNcPaint()
+    {
+        for (const bool ownFrame : {false, true}) {
+            QWindow window;
+            window.setFlags(ownFrame ? (Qt::Window | Qt::FramelessWindowHint)
+                                     : (Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint));
+            window.setGeometry(140, 140, 480, 320);
+            window.create();
+            const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+            ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED);
+            ::SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            WindowFrame frame(ownFrame);
+            frame.setWindow(&window);
+            win::styleFramelessWindow(&window, true);
+            if (!ownFrame)
+                win::setWindowShadow(&window, win::WindowShadow::Light);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+            if (!ownFrame) {
+                win::setWindowShadow(&window, win::WindowShadow::Standard);
+                frame.setResizable(true);
+                window.resize(640, 400);
+            }
+            ::SendMessageW(hwnd, WM_NCPAINT, 1, 0);
+            ::SendMessageW(hwnd, WM_NCACTIVATE, TRUE, 0);
+            ::SendMessageW(hwnd, WM_NCACTIVATE, FALSE, 0);
+            ::SendMessageW(hwnd, WM_NCACTIVATE, TRUE, 0);
+            QTest::qWait(30);
+            ::DwmFlush();
+
+            RECT rc {};
+            QVERIFY(::GetWindowRect(hwnd, &rc));
+            const int w = rc.right - rc.left;
+            const int h = rc.bottom - rc.top;
+            const HDC screen = ::GetDC(nullptr);
+            const HDC mem = ::CreateCompatibleDC(screen);
+            BITMAPINFO bi {};
+            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+            void* bits = nullptr;
+            const HBITMAP bmp = ::CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            const HGDIOBJ old = ::SelectObject(mem, bmp);
+            const BOOL ok = ::PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT);
+            QImage shot;
+            if (ok && bits)
+                shot = QImage(static_cast<const uchar*>(bits), w, h, w * 4, QImage::Format_ARGB32).copy();
+            ::SelectObject(mem, old);
+            ::DeleteObject(bmp);
+            ::DeleteDC(mem);
+            ::ReleaseDC(nullptr, screen);
+            QVERIFY(!shot.isNull());
+            const auto diff = [](QRgb a, QRgb b) {
+                return std::max({std::abs(qRed(a) - qRed(b)), std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b))});
+            };
+            QVERIFY2(diff(shot.pixel(w / 2, 10), shot.pixel(w / 2, 60)) <= 20, ownFrame ? "ownFrame top NC bleed" : "panel top NC bleed");
+            QVERIFY2(diff(shot.pixel(4, h / 2), shot.pixel(28, h / 2)) <= 20, ownFrame ? "ownFrame left NC bleed" : "panel left NC bleed");
+            QVERIFY2(diff(shot.pixel(w - 5, h / 2), shot.pixel(w - 29, h / 2)) <= 20, ownFrame ? "ownFrame right NC bleed" : "panel right NC bleed");
+            window.hide();
+        }
+    }
+
+    // Every filled/active chipSurface and keySurface must itself enforce readable
+    // foreground & iconColor contrast (WCAG >= 4.5:1 on solid fills) in every
+    // theme style and in both light and dark modes, even when a host supplies a
+    // plain neutral fallback (look.text).
+    void surfaceForegroundContrast_data()
+    {
+        QTest::addColumn<QString>("style");
+        QTest::addColumn<bool>("dark");
+        for (const QString style : {u"fluent"_s, u"brand"_s, u"tactile"_s, u"liquid"_s}) {
+            for (const bool dark : {false, true})
+                QTest::addRow("%s-%s", qPrintable(style), dark ? "dark" : "light") << style << dark;
+        }
+    }
+
+    void surfaceForegroundContrast()
+    {
+        QFETCH(QString, style);
+        QFETCH(bool, dark);
+        const auto restore = qScopeGuard([] {
+            QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
+            SystemTheme::setUiStyle(u"fluent"_s);
+            SystemTheme::setBackdropAvailable(false);
+        });
+        QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        SystemTheme::setUiStyle(style);
+        SystemTheme::setBackdropAvailable(false);
+
+        QQmlEngine engine;
+        QQmlComponent source(&engine, qmlFolder().resolved(QUrl(u"themes/%1/Look.qml"_s.arg(style))));
+        std::unique_ptr<QObject> look(source.create());
+        QVERIFY2(look, qPrintable(source.errorString()));
+        const QColor floor = look->property("background").value<QColor>();
+        const QColor neutralFallback = look->property("text").value<QColor>();
+
+        struct Case {
+            const char* label;
+            const char* hook;
+            QVariantMap props;
+            double minText;
+            double minIcon;
+        };
+        const std::vector<Case> cases {
+            {"chip-checked-group", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, false}, {u"hueIndex"_s, -1}, {u"role"_s, u"group"_s}}, 4.5, 4.5},
+            {"chip-checked-type", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, false}, {u"hueIndex"_s, 0}, {u"role"_s, u"type"_s}}, 4.5, 4.5},
+            {"chip-checked-all", "chipSurface", {{u"checked"_s, true}, {u"isAll"_s, true}, {u"hueIndex"_s, -1}, {u"role"_s, u"group"_s}}, 4.5, 3.0},
+            {"key-checked", "keySurface", {{u"checked"_s, true}, {u"flat"_s, true}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-highlighted", "keySurface", {{u"highlighted"_s, true}, {u"flat"_s, false}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-danger", "keySurface", {{u"danger"_s, true}, {u"flat"_s, false}, {u"role"_s, u"toolbar"_s}}, 4.5, 4.5},
+            {"key-current", "keySurface", {{u"current"_s, true}, {u"flat"_s, true}, {u"role"_s, u"dialog"_s}}, 3.0, 3.0},
+        };
+
+        const QSize box(88, 32);
+        QQuickWindow window;
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+        window.resize(box.width() + 40, static_cast<int>(cases.size()) * (box.height() + 8) + 40);
+        window.setColor(floor);
+        std::vector<std::unique_ptr<QObject>> parts;
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            auto* comp = look->property(cases[i].hook).value<QQmlComponent*>();
+            QVERIFY2(comp, cases[i].label);
+            std::unique_ptr<QObject> part(comp->create(comp->creationContext()));
+            QVERIFY2(part, qPrintable(comp->errorString()));
+            auto* item = qobject_cast<QQuickItem*>(part.get());
+            QVERIFY(item);
+            item->setParentItem(window.contentItem());
+            item->setPosition(QPointF(20, 20 + static_cast<qreal>(i) * (box.height() + 8)));
+            item->setSize(box);
+            item->setProperty("dpr", window.devicePixelRatio());
+            for (auto it = cases[i].props.cbegin(); it != cases[i].props.cend(); ++it) {
+                if (part->metaObject()->indexOfProperty(it.key().toUtf8().constData()) >= 0)
+                    part->setProperty(it.key().toUtf8().constData(), it.value());
+            }
+            parts.push_back(std::move(part));
+        }
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::qWait(300); // past color animations
+        const QImage pixels = window.grabWindow();
+        QVERIFY(!pixels.isNull());
+        const qreal dpr = qreal(pixels.width()) / window.width();
+        const auto readInk = [&](QObject* part, const char* name) {
+            const QVariant v = part->property(name);
+            if (!v.isValid() || v.isNull())
+                return neutralFallback;
+            const QColor c = v.value<QColor>();
+            return c.isValid() && c.alpha() > 0 ? c : neutralFallback;
+        };
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const int cx = qRound((20 + box.width() * 0.65) * dpr);
+            const int cy = qRound((20 + static_cast<qreal>(i) * (box.height() + 8) + box.height() * 0.5) * dpr);
+            const QColor face = pixels.pixelColor(cx, cy);
+            const QColor fg = readInk(parts[i].get(), "foreground");
+            const QColor icon = readInk(parts[i].get(), "iconColor");
+            const double fgRatio = contrast(fg, face);
+            const double iconRatio = contrast(icon, face);
+            QVERIFY2(fgRatio >= cases[i].minText,
+                qPrintable(u"%1 %2: foreground %3 on face %4 is %5:1 (< %6:1)"_s
+                               .arg(QString::fromLatin1(QTest::currentDataTag()), QLatin1StringView(cases[i].label),
+                                   fg.name(), face.name())
+                               .arg(fgRatio, 0, 'f', 2)
+                               .arg(cases[i].minText, 0, 'f', 1)));
+            QVERIFY2(iconRatio >= cases[i].minIcon,
+                qPrintable(u"%1 %2: iconColor %3 on face %4 is %5:1 (< %6:1)"_s
+                               .arg(QString::fromLatin1(QTest::currentDataTag()), QLatin1StringView(cases[i].label),
+                                   icon.name(), face.name())
+                               .arg(iconRatio, 0, 'f', 2)
+                               .arg(cases[i].minIcon, 0, 'f', 1)));
+        }
+    }
+
+    // ScopeTabs' plugin chip sits on solid accentFill: monochrome plugin icons
+    // from both glyph/ and ph/ URLs must be treated as mono so they render white
+    // rather than dark grey on dark blue.
+    void scopePluginChipMonoIcon()
+    {
+        QTest::failOnWarning();
+        QQmlEngine engine;
+        QQmlComponent component(&engine, qmlFolder().resolved(QUrl(u"ScopeTabs.qml"_s)));
+        std::unique_ptr<QObject> obj(component.createWithInitialProperties({
+            {u"pluginLabel"_s, u"计算器"_s},
+            {u"pluginIcon"_s, u"image://fileicon/ph/cGg6Y2FsY3VsYXRvcg/light"_s},
+        }));
+        QVERIFY2(obj, qPrintable(component.errorString()));
+        auto* root = qobject_cast<QQuickItem*>(obj.get());
+        QVERIFY(root);
+        std::function<QQuickItem*(QQuickItem*)> findMonoImage = [&](QQuickItem* item) -> QQuickItem* {
+            if (!item)
+                return nullptr;
+            if (item->property("mono").isValid())
+                return item;
+            for (QQuickItem* child : item->childItems()) {
+                if (QQuickItem* hit = findMonoImage(child))
+                    return hit;
+            }
+            return nullptr;
+        };
+        QQuickItem* img = findMonoImage(root);
+        QVERIFY2(img, "ScopeTabs plugin chip image not found");
+        QVERIFY2(img->property("mono").toBool(), "ph: plugin icon must be treated as monochrome on accentFill");
+        obj->setProperty("pluginIcon", u"image://fileicon/glyph/VTArRTczNA/light"_s);
+        QVERIFY(img->property("mono").toBool());
+        obj->setProperty("pluginIcon", u"image://fileicon/plugin/id/logo/light"_s);
+        QVERIFY(!img->property("mono").toBool());
     }
 };
 

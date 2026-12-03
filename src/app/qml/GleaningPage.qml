@@ -10,6 +10,13 @@ Flickable {
     id: page
 
     required property SettingsEditor editor
+    required property Updater updater
+    property real edgePullY: 0
+    property real shownPullY: edgePullY
+    Behavior on shownPullY {
+        enabled: SystemTheme.animations
+        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+    }
 
     readonly property var works: Gleaning.works.slice().sort((a, b) => Number(b.openSource) - Number(a.openSource))
     readonly property int openSourceCount: Gleaning.works.filter(w => w.openSource).length
@@ -22,7 +29,12 @@ Flickable {
     clip: true
 
     // Each time the page opens, the avatar pops up to say hello.
-    onVisibleChanged: if (visible) AuthorClock.play()
+    onVisibleChanged: {
+        if (!visible)
+            return;
+        AuthorClock.play();
+        updater.fetchUserCounts();
+    }
 
     component Tag: Rectangle {
         property alias text: tagLabel.text
@@ -101,7 +113,7 @@ Flickable {
                     anchors.verticalCenter: title.verticalCenter
                     anchors.verticalCenterOffset: link.containsMouse ? -1 : 0
                     glyph: "" // OpenInNewWindow
-                    size: 12
+                    size: 14
                     color: link.containsMouse ? WarmPalette.ink : WarmPalette.inkSoft
                 }
                 MouseArea {
@@ -126,6 +138,11 @@ Flickable {
 
                 Tag { text: work.modelData.openSource ? qsTr("开源") : qsTr("付费") }
                 Tag { visible: work.current; text: qsTr("正在使用") }
+                Tag {
+                    readonly property int users: page.updater.userCounts[work.modelData.id] ?? 0
+                    visible: users > 0
+                    text: qsTr("%1 位用户").arg(users.toLocaleString(Qt.locale(), "f", 0))
+                }
             }
         }
     }
@@ -153,7 +170,7 @@ Flickable {
             Glyph {
                 anchors.centerIn: parent
                 glyph: "" // FavoriteStar
-                size: 16
+                size: 18
                 color: WarmPalette.ink
             }
         }
@@ -182,7 +199,7 @@ Flickable {
         y: {
             const dpr = Screen.devicePixelRatio
             const deviceY = (page.y + page.contentItem.y + item.y) * dpr
-            return (Math.round(deviceY) - deviceY + 0.02) / dpr
+            return (Math.round(deviceY) - deviceY + 0.02) / dpr + page.shownPullY
         }
     }
     // A line further down in `bottom`, which Snapped puts on a device pixel:
@@ -281,36 +298,65 @@ Flickable {
                     font.weight: Font.Bold
                 }
             }
-            Rectangle { // homepage
-                visible: Gleaning.authorUrl.length > 0
+            Row { // at the row's end: 捐赠 (when moved here from the title bar), the homepage
                 anchors.right: parent.right
                 anchors.verticalCenter: avatar.verticalCenter
-                width: homepage.implicitWidth + 28
-                height: homepage.implicitHeight + 14
-                radius: Theme.pillRadius(height)
-                color: WarmPalette.chip
+                spacing: 10
 
-                Row {
-                    id: homepage
-                    anchors.centerIn: parent
-                    spacing: 6
-                    Text {
-                        text: qsTr("作者主页")
-                        color: WarmPalette.ink
-                        font.pixelSize: Theme.fontCaption
-                        font.weight: Theme.fontStrong
-                    }
-                    Glyph {
+                Row { // moved here from the title bar (GitHub #402); the arrow beside it puts it back
+                    objectName: "pageDonateButton"
+                    visible: Gleaning.donateUrl.length > 0 && page.editor.donateOnGleaningPage
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    DonateButton {
                         anchors.verticalCenter: parent.verticalCenter
-                        glyph: "" // OpenInNewWindow
-                        size: 12
-                        color: WarmPalette.ink
+                        height: 32
+                        dpr: Screen.devicePixelRatio
+                        onClicked: page.editor.openUrl(Gleaning.donateUrl)
+                    }
+                    DonateSideKey {
+                        objectName: "pageDonateBack"
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 32
+                        iconName: "arrow-line-up"
+                        tip: qsTr("放回标题栏")
+                        dpr: Screen.devicePixelRatio
+                        ink: WarmPalette.inkSoft
+                        strongInk: WarmPalette.ink
+                        onClicked: page.editor.donateOnGleaningPage = false
                     }
                 }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: page.editor.openUrl(Gleaning.authorUrl)
+                Rectangle { // homepage
+                    visible: Gleaning.authorUrl.length > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: homepage.implicitWidth + 28
+                    height: homepage.implicitHeight + 14
+                    radius: Theme.pillRadius(height)
+                    color: WarmPalette.chip
+
+                    Row {
+                        id: homepage
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            text: qsTr("作者主页")
+                            color: WarmPalette.ink
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Theme.fontStrong
+                        }
+                        Glyph {
+                            anchors.verticalCenter: parent.verticalCenter
+                            glyph: "" // OpenInNewWindow
+                            size: 14
+                            color: WarmPalette.ink
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.editor.openUrl(Gleaning.authorUrl)
+                    }
                 }
             }
         }
@@ -407,7 +453,7 @@ Flickable {
                         Glyph {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "" // Send
-                            size: 13
+                            size: 14
                             color: "white"
                         }
                         Text {
@@ -426,6 +472,49 @@ Flickable {
                     }
                 }
 
+                Rectangle { // the users' QQ group: its card with the QR code
+                    id: qqButton
+
+                    visible: !!Gleaning.qqGroup
+                    width: qqLabel.implicitWidth + 36
+                    height: writeButton.height
+                    radius: Theme.pillRadius(height)
+                    color: qqArea.containsMouse || qqCard.opened ? Qt.lighter(WarmPalette.chip, 1.25) : WarmPalette.chip
+                    border.width: 1
+                    border.color: WarmPalette.iconStroke
+
+                    Row {
+                        id: qqLabel
+                        anchors.centerIn: parent
+                        spacing: 7
+                        Glyph {
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "chats-circle"
+                            size: 16
+                            color: WarmPalette.ink
+                        }
+                        Text {
+                            text: qsTr("加入 QQ 群")
+                            color: WarmPalette.ink
+                            font.pixelSize: Theme.fontCaption
+                            font.weight: Theme.fontStrong
+                        }
+                    }
+                    MouseArea {
+                        id: qqArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: qqCard.opened ? qqCard.close() : qqCard.open()
+                    }
+
+                    QqGroupCard {
+                        id: qqCard
+                        editor: page.editor
+                        x: Math.round((qqButton.width - width) / 2)
+                        y: -height - 10
+                    }
+                }
             }
         }
 
@@ -489,7 +578,7 @@ Flickable {
                                 Glyph {
                                     anchors.verticalCenter: thanksTitle.verticalCenter
                                     glyph: "" // OpenInNewWindow
-                                    size: 12
+                                    size: 14
                                     color: thanksArea.containsMouse ? WarmPalette.ink : WarmPalette.inkSoft
                                 }
                             }

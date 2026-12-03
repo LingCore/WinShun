@@ -14,12 +14,20 @@ Rectangle {
     property alias tabFocus: input.activeFocusOnTab
     property string placeholder
     readonly property bool inputFocused: input.activeFocus
+    readonly property real textInset: input.anchors.leftMargin // from the box's left edge to its text
 
     signal accepted()
     signal editingFinished()
 
     function clear() { input.text = "" }
     function takeFocus() { input.forceActiveFocus() }
+    function select(from: int, to: int) { input.select(from, to) }
+    function showStart() { input.cursorPosition = 0 } // a text longer than the box: its beginning in view
+
+    // A filter's box: an x at its right end empties it while it has text, so
+    // what is being filtered by is never left there unnoticed.
+    property bool clearable: false
+    signal cleared()
 
     property bool error: false // the value is not taken: the style's error mark
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)
@@ -28,7 +36,7 @@ Rectangle {
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
 
     implicitWidth: 220
-    implicitHeight: 36
+    implicitHeight: [32, 36, 40][Theme.step]
     radius: Theme.controlRadius
     color: "transparent"
     opacity: enabled ? 1 : field.out("disabledOpacity", 0.4)
@@ -61,7 +69,7 @@ Rectangle {
         id: input
         anchors.fill: parent
         anchors.leftMargin: 10
-        anchors.rightMargin: 10
+        anchors.rightMargin: clearButton.visible ? clearButton.width + 4 : 10
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         color: field.out("textColor", Theme.text)
@@ -97,4 +105,47 @@ Rectangle {
         }
     }
 
+    Loader { // made in a box that can be emptied: few are
+        id: clearButton
+        active: box.clearable
+        visible: box.clearable && !input.readOnly && input.text.length > 0
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        width: 24
+        height: 24
+
+        sourceComponent: Item {
+            id: clearItem
+            objectName: "inputClear"
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("清空")
+            Accessible.onPressAction: clearItem.empty()
+
+            function empty() {
+                input.text = ""
+                input.forceActiveFocus(Qt.MouseFocusReason)
+                box.cleared()
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.controlRadius
+                color: Theme.text
+                opacity: clearArea.pressed ? 0.12 : clearArea.containsMouse ? 0.07 : 0
+            }
+            Glyph {
+                anchors.centerIn: parent
+                iconName: "x"
+                size: 14
+                color: clearArea.containsMouse ? Theme.text : Theme.subtext
+            }
+            MouseArea {
+                id: clearArea
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: clearItem.empty()
+            }
+        }
+    }
 }

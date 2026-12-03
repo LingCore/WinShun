@@ -4,6 +4,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Where the index service's executable must live before it is registered as a
 // LocalSystem service (a local privilege-escalation fix). A portable copy of
@@ -20,28 +21,23 @@
 namespace ws::svcloc {
 
 // What counts as "a non-administrator can tamper with this" depends on what
-// the object is:
-//  - Object:   the executable itself (or the folder being judged). Any right
-//              that lets a non-admin write to, add to, delete or re-permission
-//              it.
-//  - Parent:   the folder the executable is in. The Ancestor rights, and also
-//              adding a file or a folder to it: Windows looks for a program's
-//              DLLs in the program's own folder before System32 (wtsapi32.dll,
-//              say, is not a KnownDLL), so a DLL planted beside a SYSTEM
-//              service would run as SYSTEM.
-//  - Ancestor: a directory further up. Only the rights that let a non-admin
-//              swap the child below it (delete a child, rename or re-permission
-//              the directory, take its ownership). Merely being allowed to
-//              create a *sibling* does not count — the default DACLs on C:\
-//              and %ProgramData% grant exactly that to ordinary users, and
-//              treating it as unsafe would flag every path, including the
-//              official Program Files install.
-enum class Role { Object, Parent, Ancestor };
+// the object is. Only the executable and its own folder are judged: what is
+// above them (Program Files, a drive's root) is the machine owner's to set,
+// and judging it only ever stopped the service from installing on machines
+// whose folders had been opened up by hand (GitHub #424, #426, #504).
+//  - Object: the executable itself (or the folder being judged). Any right
+//            that lets a non-admin write to, add to, delete or re-permission
+//            it.
+//  - Parent: the folder the executable is in. Deleting a child, adding a file
+//            or a folder, renaming or re-permissioning it: Windows looks for a
+//            program's DLLs in the program's own folder before System32
+//            (wtsapi32.dll, say, is not a KnownDLL), so a DLL planted beside a
+//            SYSTEM service would run as SYSTEM.
+enum class Role { Object, Parent };
 
 // True when a principal that is not SYSTEM, the Administrators group or
-// TrustedInstaller could modify this object (Role::Object), plant a file in
-// it (Role::Parent) or replace the child inside it (Role::Parent and
-// Role::Ancestor), judging only from its owner and DACL.
+// TrustedInstaller could modify this object (Role::Object) or plant or swap a
+// file in it (Role::Parent), judging only from its owner and DACL.
 // A non-admin owner is always unsafe (an owner can rewrite the DACL); a NULL
 // DACL (everyone, everything) is unsafe; DENY aces are ignored (they only
 // take rights away, and an attacker would not add one); INHERIT_ONLY aces are
@@ -49,38 +45,51 @@ enum class Role { Object, Parent, Ancestor };
 // hand-built security descriptors.
 bool writableByNonAdmin(PSID owner, PACL dacl, Role role) noexcept;
 
-// Reads the owner and DACL of the executable `path` (as an Object), of its
-// folder (as its Parent) and of every directory above it up to the volume root
-// (as Ancestors); false if any is unsafe, or if any one of them cannot be read
-// (unknown is treated as unsafe). `why`, if given, gets the first path that
-// failed. A read-only check: it opens nothing for writing.
+// Reads the owner and DACL of the executable `path` (as an Object) and of its
+// folder (as its Parent); false if either is unsafe or cannot be read
+// (unknown is treated as unsafe). `why`, if given, gets the path that failed.
+// A read-only check: it opens nothing for writing.
 bool pathProtected(const std::wstring& path, std::wstring* why = nullptr);
 
-// The same for a folder whose contents this code decides (the protected
-// service folder, the log folder): `dir` as an Object — so no one else may add
-// to it — and every directory above it as an Ancestor.
+// The same for a folder whose contents this code decides (the log folder):
+// `dir` as an Object, so no one else may add to it.
 bool folderProtected(const std::wstring& dir, std::wstring* why = nullptr);
 
-// The fixed protected folder a portable --install copies the service into:
-// %ProgramFiles%\WinShun Service (SHGetKnownFolderPath, not the %ProgramFiles%
-// environment variable, which a caller could spoof). Deliberately not under
-// the installer's {app}: uninstalling the Program Files copy must not take a
-// portable service's folder with it. Empty if Program Files cannot be found.
+// The fixed protected folders a portable --install may copy the service into,
+// in preference order: %ProgramFiles%\WinShun Service, %ProgramData%\WinShun
+// Service, %ProgramFiles(x86)%\WinShun Service (all via SHGetKnownFolderPath,
+// never spoofable environment variables). Deliberately not under the
+// installer's {app}: uninstalling the Program Files copy must not take a
+// portable service's folder with it.
+std::vector<std::wstring> protectedServiceDirs();
+
+// The primary protected service folder (the first entry of protectedServiceDirs),
+// or empty if none can be found.
 std::wstring protectedServiceDir();
 
+// True when `path`'s parent directory is one of protectedServiceDirs().
+bool inProtectedServiceDir(const std::wstring& path);
+
 // Ensures `dir` exists and only administrators / SYSTEM can write to it:
-// creates it (Administrators as owner, Administrators & SYSTEM full control,
-// Users read/execute, nothing inherited) when it is absent, or, when it
-// already exists, verifies it with folderProtected and refuses an unsafe folder
-// — a folder someone else made is never trusted. Needs administrator rights
-// to create under Program Files. On failure `error`, if given, says why.
+// creates it when it is absent, and in either case gives it Administrators as
+// owner, Administrators & SYSTEM full control, Users read/execute, nothing
+// inherited (a folder an older version or someone else made is taken over,
+// not refused). A link is refused: its security is its target's. Needs
+// administrator rights under Program Files / ProgramData. On failure
+// `error`, if given, says why.
 bool ensureProtectedDir(const std::wstring& dir, std::wstring* error);
+
+// Tries `candidates` in order with ensureProtectedDir(), placing the first
+// usable directory into `chosen`. If none are usable, combines their errors
+// into `error` and returns false.
+bool ensureAnyProtectedDir(
+    const std::vector<std::wstring>& candidates, std::wstring& chosen, std::wstring* error);
 
 // Copies `sourceExe` into `dir` as `name`, atomically and verified: reads the
 // source once into memory, writes a CREATE_NEW temp file inside `dir` (which
 // must already be protected, so nothing can pre-plant it), replaces the target
-// with MoveFileEx(REPLACE_EXISTING), then checks the result is not writable by
-// a non-admin and that its bytes equal what was read. The caller must stop the
+// with MoveFileEx(REPLACE_EXISTING), then checks that its bytes equal what
+// was read. The caller must stop the
 // service first if the target is the running executable. On success `dest`,
 // if given, gets the final path. On failure `error`, if given, says why.
 bool copyExeInto(const std::wstring& dir, const std::wstring& name, const std::wstring& sourceExe,

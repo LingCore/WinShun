@@ -43,13 +43,18 @@ Item {
     readonly property int padY: 10
     readonly property int rowGap: 6
     readonly property int columnGap: 12 // keycaps to what they do
-    readonly property int capHeight: 20
     readonly property int capPad: 6 // each side of a keycap's label
     readonly property int capGap: 4 // between the keycaps of a row, round the "/"
-    readonly property int capFont: 12
     readonly property int footerGap: 8 // the rows to the line, the line to the footer
-    readonly property int buttonHeight: 24
     readonly property int buttonPad: 8
+    // The type of a menu at this 界面大小, as every key list and the pin's
+    // card (PinKeyCard): what a row does in the menus' words, the keycaps and
+    // the footer in their captions (14 and 12 px at 紧凑, 16 and 14 at 标准).
+    readonly property int textSize: Theme.menuTextSize
+    readonly property int capFont: Theme.menuCaptionSize
+    readonly property int capHeight: Theme.keycapHeight
+    readonly property int rowHeight: Math.max(capHeight, textSize + 6)
+    readonly property int buttonHeight: capHeight + 4
     readonly property real edge: Theme.edge(dpr)
 
     function snap(v) { return Theme.snap(v, dpr) }
@@ -72,14 +77,21 @@ Item {
 
     // The overlay's own keys: R and A pick the area there, so the rectangle and the arrow are 1 and 3.
     readonly property var tool: annot && annot.tool >= 0 ? annot.tools[annot.tool] : null
-    readonly property string toolKey: !tool ? "" : tool.letter === "R" ? "1" : tool.letter === "A" ? "3" : tool.letter
-    // annot::Kind: 0 rectangle, 1 ellipse, 2 arrow, 3 line, 4 pen, 5 marker, 6 text, 7 number, 8 redaction.
+    // A tool whose letter the user gave to a key of their own (#455) has its digit.
+    readonly property string toolKey: !tool ? "" : tool.letter === "R" ? "1" : tool.letter === "A" ? "3"
+                                    : tool.letter.length > 0 ? tool.letter : String(tool.digit)
+    readonly property string longKey: annot ? annot.longKeyText : ""
+    readonly property string recordKey: annot ? annot.recordKeyText : ""
+    // annot::Kind: 0 rectangle, 1 ellipse, 2 arrow, 3 line, 4 pen, 5 marker, 6 text, 7 number, 8 redaction, 9 spotlight.
     readonly property int toolKind: tool ? tool.kind : -1
 
     function describe(id) {
         switch (id) {
         case "wheel": return { keys: [qsTr("滚轮")], text: qsTr("扩大 / 缩小框选范围") }
+        // 只检测窗口 (#360): the state now, which Tab turns over (also where no size label shows, as in 识别屏幕文字).
+        case "tab": return { keys: ["Tab"], text: session.windowsOnly ? qsTr("只检测窗口：开") : qsTr("只检测窗口：关") }
         case "wasd": return { keys: ["WASD"], text: qsTr("微调光标 1 像素，加 Shift 10 像素") }
+        case "size": return { keys: ["F"], text: session.hasSelection ? qsTr("输入尺寸、锁定比例、选预设") : qsTr("按预设尺寸或比例框选") }
         case "recall": return { keys: ["R", "Shift+R"], text: qsTr("恢复最近选区") }
         case "history": return { keys: [",", "."], text: qsTr("翻看之前的截图") }
         case "ocr": return { keys: ["Shift+C"], text: qsTr("识别文字并复制") }
@@ -88,16 +100,18 @@ Item {
         case "save": return { keys: [annot ? annot.saveKeyText : ""], text: annot && annot.saveDirect ? qsTr("保存") : qsTr("另存为") } // as the user set them (#187), #194
         case "pin": return { keys: [annot ? annot.pinKeyText : ""], text: qsTr("贴到屏幕上") }
         case "arrows": return { keys: ["← ↑ ↓ →"], text: qsTr("移动选区，加 Shift 改大小") }
-        case "long": return { keys: ["Ctrl+L", "Ctrl+R"], text: qsTr("长截图 / 录屏") }
+        case "long": return { keys: [longKey, recordKey].filter(key => key.length > 0), // as the user set them (#455)
+                              text: longKey.length === 0 ? qsTr("录屏") : recordKey.length === 0 ? qsTr("长截图") : qsTr("长截图 / 录屏") }
         case "recalled": return { keys: ["R", "Shift+R"],
                                   text: qsTr("最近选区 %1/%2").arg(session.recalledSelection + 1).arg(session.selectionHistoryCount) }
-        case "shift": return { keys: ["Shift"], text: toolKind <= 1 ? qsTr("按住画正方形、正圆")
+        case "shift": return { keys: ["Shift"], text: toolKind <= 1 || toolKind === 9 ? qsTr("按住画正方形、正圆")
                                                    : toolKind <= 3 ? qsTr("按住让线吸附 15°") : qsTr("按住画直线") }
         case "width": return { keys: ["[", "]"], text: toolKind === 6 || toolKind === 7 ? qsTr("字号小一档 / 大一档")
-                                                   : toolKind === 8 ? qsTr("格子小一档 / 大一档") : qsTr("细一档 / 粗一档") }
+                                                   : toolKind === 8 ? qsTr("格子小一档 / 大一档")
+                                                   : toolKind === 9 ? qsTr("遮罩浅一档 / 深一档") : qsTr("细一档 / 粗一档") }
         case "undo": return { keys: ["Ctrl+Z", "Ctrl+Y"], text: qsTr("撤销 / 重做") }
         case "delete": return { keys: ["Delete"], text: qsTr("删除选中的对象") }
-        case "toolOff": return { keys: [toolKey], text: tool ? qsTr("关掉“%1”").arg(tool.name) : "" }
+        case "toolOff": return { keys: [toolKey, "Esc"], text: tool ? qsTr("关掉“%1”").arg(tool.name) : "" }
         case "hide": return { keys: ["H"], text: qsTr("隐藏工具条") }
         }
         return { keys: [], text: "" }
@@ -216,11 +230,12 @@ Item {
                     readonly property bool isKeys: modelData.keys !== undefined
 
                     width: isKeys ? caps.implicitWidth : label.implicitWidth
-                    height: hints.capHeight
+                    height: hints.rowHeight
 
                     Row {
                         id: caps
                         visible: cell.isKeys
+                        y: hints.snap((hints.rowHeight - hints.capHeight) / 2)
                         spacing: hints.capGap
 
                         Repeater {
@@ -248,11 +263,12 @@ Item {
 
                     Text {
                         id: label
+                        objectName: "captureKeyHintsText"
                         visible: !cell.isKeys
-                        y: hints.snap((hints.capHeight - height) / 2)
+                        y: hints.snap((hints.rowHeight - height) / 2)
                         text: cell.isKeys ? "" : cell.modelData.text
                         color: Theme.text
-                        font.pixelSize: Theme.fontCaption
+                        font.pixelSize: hints.textSize
                     }
                 }
             }

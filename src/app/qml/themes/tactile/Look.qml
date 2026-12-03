@@ -69,8 +69,9 @@ QtObject {
     readonly property int toggleWidth: 40
     readonly property int toggleHeight: 20
     readonly property int checkSize: 20
-    readonly property int animFast: 120          // key travel, colours
-    readonly property int animSlide: 180         // knobs, the card sliding between rows
+    readonly property bool animations: SystemTheme.animations
+    readonly property int animFast: animations ? 120 : 0          // key travel, colours
+    readonly property int animSlide: animations ? 180 : 0         // knobs, the card sliding between rows
     readonly property int animMove: animSlide
 
     // ---- geometry the hosts lay out by (Theme reads these names) ---------------
@@ -221,7 +222,8 @@ QtObject {
     readonly property color subtext: ink2
     readonly property color faint: ink3
     readonly property color hover: rowHover
-    readonly property color selection: dark ? white(0.07) : warm(0.06)
+    // The keyboard's tile, a chosen chip or card: clearly more than hover (GitHub #474).
+    readonly property color selection: dark ? white(0.10) : warm(0.11)
     readonly property color textSelection: Qt.rgba(led.r, led.g, led.b, 0.30)
     readonly property color badge: dark ? Qt.rgba(1, 122 / 255, 48 / 255, 0.14) : Qt.rgba(242 / 255, 96 / 255, 15 / 255, 0.10)
     readonly property color track: slot
@@ -254,7 +256,6 @@ QtObject {
     readonly property color closePressed: Qt.rgba(0.769, 0.169, 0.110, 0.9)
     readonly property color accent: accentInk
     readonly property color accentFill: accentFillColor
-    readonly property color previewAccent: accentFillColor // the theme pictures of the settings (ThemeCard): this style's colour, not the Windows one
     readonly property color accentLine: led                 // markers and the caret: the lamp orange
     readonly property color accentTint: selection           // a selected row is lifted, not tinted
     // The chrome (search row, type strip, footer) is the window's own panel:
@@ -269,11 +270,15 @@ QtObject {
     readonly property color menuEdge: cardLine
     readonly property int menuShadowSpread: 6
     readonly property string iconFont: SystemTheme.iconFont
+    // A Text's font for one of its glyphs, `pixels` high: that font alone,
+    // never merged with another (SystemTheme.glyphFont).
+    function glyphFont(pixels: int): font { return SystemTheme.glyphFont(iconFont, 0, pixels) }
     // radii (Theme gates them by SystemTheme.roundedCorners)
     readonly property int cardRadius: r(8)          // settings plates
     readonly property int largeCardRadius: r(10)
     readonly property int insetCardRadius: r(6)
     readonly property int controlRadius: keyRadius
+    readonly property int chipRadius: keyRadius // chipSurface's own corner, for the keys beside the chips
     readonly property int largeControlRadius: r(8)
     readonly property int smallControlRadius: r(4)
     readonly property real smallRadius: r(2)

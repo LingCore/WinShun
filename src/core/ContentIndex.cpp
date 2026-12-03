@@ -1,5 +1,6 @@
 #include "ContentIndex.h"
 
+#include "ContentPattern.h"
 #include "ContentScanner.h"
 #include "Documents.h"
 #include "TextUtil.h"
@@ -9,7 +10,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 
 #include <windows.h>
 
@@ -400,6 +400,13 @@ public:
         m_ok = m_file.open(QIODevice::WriteOnly) && put(&placeholder, sizeof placeholder)
             && put(prints.data(), prints.size() * sizeof(Print)) && put(listed.data(), listed.size_bytes());
     }
+    ~SegmentWriter()
+    {
+        if (!m_finished)
+            m_file.remove(); // no part of a segment under a segment's name (but after a crash)
+    }
+    SegmentWriter(const SegmentWriter&) = delete;
+    SegmentWriter& operator=(const SegmentWriter&) = delete;
 
     // Keys ascending; contents ascending (others are dropped). For a segment
     // whose table lists contents themselves.
@@ -466,9 +473,11 @@ public:
         const std::uint64_t end
             = sizeof header + m_printCount * sizeof(Print) + m_listedCount * sizeof(std::uint32_t) + postingBytes;
         constexpr char zeros[8] = {};
-        return put(zeros, static_cast<std::size_t>(aligned8(end) - end))
+        m_finished = put(zeros, static_cast<std::size_t>(aligned8(end) - end))
             && put(m_blocks.data(), m_blocks.size() * sizeof(SegmentBlock)) && put(&sentinel, sizeof sentinel)
-            && put(m_table.data(), m_table.size()) && m_file.seek(0) && put(&header, sizeof header) && m_file.commit();
+            && put(m_table.data(), m_table.size()) && m_file.seek(0) && put(&header, sizeof header) && m_file.flush();
+        m_file.close();
+        return m_finished;
     }
 
 private:
@@ -486,7 +495,13 @@ private:
         m_buffer.clear();
     }
 
-    QSaveFile m_file;
+    // A new file of its own, which nothing refers to until it is whole; not
+    // a QSaveFile, which waits for the disk to have it. Most segments are
+    // merged away before a snapshot names any; serialize() sees to the ones
+    // it names (Segment::makeDurable). Waiting for each held a first build's
+    // reads back: about 20 ms a segment, one segment at a time.
+    QFile m_file;
+    bool m_finished = false;
     std::uint32_t m_contentBegin;
     std::uint32_t m_contentEnd;
     std::uint32_t m_level;
@@ -1340,7 +1355,8 @@ bool ExtensionFilter::matches(std::string_view name, std::size_t extLength) cons
 
 class ContentIndex::Segment {
 public:
-    static std::shared_ptr<const Segment> open(const QString& path, std::uint64_t number);
+    // `written`: just now (SegmentWriter), so maybe in the system's cache alone.
+    static std::shared_ptr<const Segment> open(const QString& path, std::uint64_t number, bool written = false);
     ~Segment()
     {
         if (m_view)
@@ -1351,6 +1367,10 @@ public:
 
     std::uint64_t number() const noexcept { return m_number; }
     std::uint64_t bytes() const noexcept { return m_size; }
+    // On the disk, as a segment a snapshot names must be: one written is
+    // flushed to it, once. Called by the one thread that saves snapshots.
+    bool durable() const noexcept { return m_durable.load(std::memory_order_acquire); }
+    void makeDurable() const;
     std::uint64_t grams() const noexcept { return m_header.keyCount; }
     std::uint64_t postingBytes() const noexcept { return m_header.postingBytes; }
     ContentId contentBegin() const noexcept { return m_header.contentBegin; }
@@ -1451,6 +1471,8 @@ private:
     static void readEntry(NumberReader& r, Entry& e, std::uint64_t& posting) noexcept;
 
     std::uint64_t m_number;
+    std::wstring m_path; // to flush it, while it is not durable
+    mutable std::atomic<bool> m_durable {true};
     win32::UniqueHandle m_file;
     win32::UniqueHandle m_mapping;
     void* m_view = nullptr;
@@ -1463,12 +1485,18 @@ private:
     const std::uint8_t* m_table = nullptr;
 };
 
-std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(const QString& path, std::uint64_t number)
+std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(
+    const QString& path, std::uint64_t number, bool written)
 {
     std::shared_ptr<Segment> s(new Segment(number));
-    const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
-    s->m_file.reset(::CreateFileW(win32::longPath(native).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+    const std::wstring native = win32::longPath(QDir::toNativeSeparators(path).toStdWString());
+    // Shared for writing too: makeDurable() opens it so, for a moment.
+    s->m_file.reset(::CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (written) {
+        s->m_path = native;
+        s->m_durable.store(false, std::memory_order_relaxed);
+    }
     LARGE_INTEGER size {};
     if (!s->m_file.valid() || !::GetFileSizeEx(s->m_file.get(), &size)
         || size.QuadPart < static_cast<LONGLONG>(sizeof(SegmentHeader)))
@@ -1503,6 +1531,20 @@ std::shared_ptr<const ContentIndex::Segment> ContentIndex::Segment::open(const Q
     if (!s->validate())
         return nullptr;
     return s;
+}
+
+void ContentIndex::Segment::makeDurable() const
+{
+    if (durable())
+        return;
+    // FlushFileBuffers wants a handle that may write. A disk that cannot
+    // flush is not asked again (QSaveFile did not mind either).
+    const win32::UniqueHandle file(::CreateFileW(m_path.c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file.valid() || !::FlushFileBuffers(file.get()))
+        qWarning("WinShun: segment %llu of the content index could not be flushed to the disk (error %lu)",
+            static_cast<unsigned long long>(m_number), ::GetLastError());
+    m_durable.store(true, std::memory_order_release);
 }
 
 // Every lookup stays inside the file, whatever it holds: the table is read
@@ -1978,21 +2020,32 @@ std::optional<std::uint32_t> ContentIndex::docStamp(EntryId entry) const
     return m_docStamp[d];
 }
 
-ContentIndex::Lookup ContentIndex::lookup(std::span<const QString> terms) const
+namespace {
+
+// What both have.
+void keepCommon(std::vector<std::uint32_t>& matched, const std::vector<std::uint32_t>& other)
 {
-    Lookup out;
-    std::vector<grams::Key> keys;
-    bool decisive = true;
-    for (const QString& term : terms) {
-        std::ranges::copy(grams::ofPhrase(term), std::back_inserter(keys));
-        decisive = decisive && grams::decides(term);
+    std::size_t kept = 0;
+    std::size_t j = 0;
+    for (const std::uint32_t c : matched) {
+        while (j < other.size() && other[j] < c)
+            ++j;
+        if (j < other.size() && other[j] == c)
+            matched[kept++] = c;
     }
+    matched.resize(kept);
+}
+
+} // namespace
+
+ContentIndex::Contents ContentIndex::contentsWithAll(std::vector<grams::Key> keys) const
+{
+    Contents out;
     std::ranges::sort(keys);
     keys.erase(std::ranges::unique(keys).begin(), keys.end());
-    out.usable = !keys.empty();
-    out.decisive = out.usable && decisive;
-
-    std::shared_lock lock(m_mutex);
+    if (keys.empty())
+        return out;
+    out.any = false;
     // Rarest first: intersecting with it keeps the lists short.
     std::vector<std::pair<std::uint64_t, grams::Key>> order;
     for (const grams::Key key : keys) {
@@ -2005,27 +2058,105 @@ ContentIndex::Lookup ContentIndex::lookup(std::span<const QString> terms) const
         order.emplace_back(count, key);
     }
     std::sort(order.begin(), order.end());
-    std::vector<ContentId> matched;
     std::vector<ContentId> next;
     for (std::size_t k = 0; k < order.size(); ++k) {
         next.clear();
         contentsOf(order[k].second, next);
-        if (k == 0) {
-            matched.swap(next);
-        } else {
-            std::size_t kept = 0;
-            std::size_t j = 0;
-            for (const ContentId c : matched) {
-                while (j < next.size() && next[j] < c)
-                    ++j;
-                if (j < next.size() && next[j] == c)
-                    matched[kept++] = c;
-            }
-            matched.resize(kept);
-        }
-        if (matched.empty())
+        if (k == 0)
+            out.ids.swap(next);
+        else
+            keepCommon(out.ids, next);
+        if (out.ids.empty())
             break;
     }
+    return out;
+}
+
+ContentIndex::Contents ContentIndex::contentsWith(const RegexNeed& need) const
+{
+    Contents out;
+    switch (need.kind) {
+    case RegexNeed::Kind::Any:
+        break;
+    case RegexNeed::Kind::Literal:
+        out = contentsWithAll(grams::ofPhrase(need.text));
+        break;
+    case RegexNeed::Kind::All:
+        for (const RegexNeed& part : need.parts) {
+            Contents with = contentsWith(part);
+            if (with.any)
+                continue;
+            if (out.any)
+                out = std::move(with);
+            else
+                keepCommon(out.ids, with.ids);
+        }
+        break;
+    case RegexNeed::Kind::OneOf:
+        out.any = false;
+        for (const RegexNeed& part : need.parts) {
+            const Contents with = contentsWith(part);
+            if (with.any)
+                return {}; // one of them tells nothing: nor do they together
+            std::vector<ContentId> both;
+            std::ranges::set_union(out.ids, with.ids, std::back_inserter(both));
+            out.ids = std::move(both);
+        }
+        break;
+    }
+    return out;
+}
+
+ContentIndex::Lookup ContentIndex::lookup(const ContentPattern& pattern) const
+{
+    Lookup out;
+    std::shared_lock lock(m_mutex);
+    // Each way: the grams of all its words at once, then what its
+    // expressions need; a file that may match any of the ways may match.
+    std::vector<ContentId> matched;
+    bool usable = !pattern.ways.empty();
+    bool decisive = true;
+    std::vector<std::optional<Contents>> ofExpression(pattern.needles.size());
+    for (const std::uint32_t way : pattern.ways) {
+        std::vector<grams::Key> keys;
+        Contents with; // any, so far
+        for (std::size_t n = 0; n < pattern.needles.size(); ++n) {
+            if (!(way >> n & 1))
+                continue;
+            const ContentNeedle& needle = pattern.needles[n];
+            if (!needle.regex) {
+                std::ranges::copy(grams::ofPhrase(needle.text), std::back_inserter(keys));
+                decisive = decisive && grams::decides(needle.text);
+                continue;
+            }
+            decisive = false; // the expression is yet to be run
+            if (!ofExpression[n])
+                ofExpression[n] = contentsWith(needle.need);
+            if (ofExpression[n]->any)
+                continue;
+            if (with.any)
+                with = *ofExpression[n];
+            else
+                keepCommon(with.ids, ofExpression[n]->ids);
+        }
+        if (Contents words = contentsWithAll(std::move(keys)); !words.any) {
+            if (with.any)
+                with = std::move(words);
+            else
+                keepCommon(with.ids, words.ids);
+        }
+        if (with.any) {
+            usable = false;
+            break;
+        }
+        std::vector<ContentId> both;
+        std::ranges::set_union(matched, with.ids, std::back_inserter(both));
+        matched = std::move(both);
+    }
+    if (!usable)
+        matched.clear();
+    out.usable = usable;
+    out.decisive = usable && decisive;
 
     std::vector<std::uint64_t> bits((m_contentEnd + std::size_t {63}) / 64, 0);
     for (const ContentId c : matched) {
@@ -2046,31 +2177,39 @@ ContentIndex::Lookup ContentIndex::lookup(std::span<const QString> terms) const
     return out;
 }
 
-void ContentIndex::markChanged(std::span<const EntryId> entries)
+void ContentIndex::markChanged(std::span<const EntryId> written, std::span<const EntryId> closed)
 {
-    if (entries.empty())
+    if (written.empty() && closed.empty())
         return;
-    std::function<void()> listener;
+    ChangeListener listener;
+    std::vector<EntryId> toRead;
     {
         std::unique_lock lock(m_mutex);
-        const std::uint64_t sequence = m_changeSequence.fetch_add(1) + 1;
-        bool any = false;
-        for (const EntryId e : entries) {
-            if (m_reads > 0)
-                m_changedWhileReading[e] = sequence;
+        if (!written.empty()) {
+            const std::uint64_t sequence = m_changeSequence.fetch_add(1) + 1;
+            for (const EntryId e : written) {
+                if (m_reads > 0)
+                    m_changedWhileReading[e] = sequence;
+                const DocId d = findDoc(e);
+                if (d == kNoDoc || (m_docState[d] & kDirty))
+                    continue;
+                m_docState[d] |= kDirty;
+                m_changed = true;
+            }
+        }
+        // A file renamed with its content as it was keeps its document, and
+        // is not read again.
+        for (const EntryId e : closed) {
             const DocId d = findDoc(e);
             if (d == kNoDoc || (m_docState[d] & kDirty))
-                continue;
-            m_docState[d] |= kDirty;
-            any = true;
+                toRead.push_back(e);
         }
-        if (!any)
+        if (toRead.empty())
             return;
-        m_changed = true;
         listener = m_listener;
     }
     if (listener)
-        listener();
+        listener(toRead);
 }
 
 void ContentIndex::markUnsure(const std::function<bool(EntryId)>& which)
@@ -2156,7 +2295,7 @@ void ContentIndex::clear()
     m_changed = true;
 }
 
-void ContentIndex::setChangeListener(std::function<void()> listener)
+void ContentIndex::setChangeListener(ChangeListener listener)
 {
     std::unique_lock lock(m_mutex);
     m_listener = std::move(listener);
@@ -2362,6 +2501,7 @@ ContentIndex::DocId ContentIndex::addDocLocked(
     m_docStamp.push_back(stamp);
     m_docContent.push_back(content);
     m_changed = true;
+    m_added.fetch_add(1, std::memory_order_relaxed);
     return doc;
 }
 
@@ -2440,7 +2580,7 @@ bool ContentIndex::flush(std::unique_lock<std::shared_mutex>& lock)
     SegmentWriter writer(path, begin, end, 0, prints);
     for (const EncodedKeys& e : encoded)
         writer.add(e);
-    auto segment = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto segment = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     lock.lock();
     m_flushing = false;
@@ -2628,7 +2768,7 @@ bool ContentIndex::mergeTail(std::size_t count)
     SegmentWriter writer(path, segments.front()->contentBegin(), segments.back()->contentEnd(), level, prints);
     forEachKey(segments, {}, 0, std::numeric_limits<grams::Key>::max(),
         [&](grams::Key key, const std::vector<ContentId>& contents) { writer.add(key, contents); });
-    auto merged = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     // The same segments must still be there, side by side: clear() may have
@@ -2921,7 +3061,7 @@ bool ContentIndex::merge(int threads)
             readyChanged.notify_all();
         }
     } // joins
-    auto merged = writer.finish() ? Segment::open(path, number) : nullptr;
+    auto merged = writer.finish() ? Segment::open(path, number, true) : nullptr;
 
     std::unique_lock lock(m_mutex);
     const std::size_t inMemory = m_memory.size() + (m_writing ? m_writing->size() : 0); // what it took, unless more came
@@ -3117,6 +3257,18 @@ private:
 //   printCount:u32 (offset:u64 high:u64 low:u32)[]   the texts' fingerprints (textWithPrint)
 std::vector<char> ContentIndex::serialize(const std::vector<EntryId>& newIds, std::vector<std::uint64_t>& segments) const
 {
+    // The segments it names on the disk first (SegmentWriter does not wait
+    // for that): outside the lock, but for one written meanwhile.
+    std::vector<std::shared_ptr<const Segment>> written;
+    {
+        std::shared_lock lock(m_mutex);
+        for (const auto& s : m_segments) {
+            if (!s->durable())
+                written.push_back(s);
+        }
+    }
+    for (const auto& s : written)
+        s->makeDurable();
     std::shared_lock lock(m_mutex);
     Blob b;
     b.put(kStateVersion);
@@ -3125,6 +3277,7 @@ std::vector<char> ContentIndex::serialize(const std::vector<EntryId>& newIds, st
     b.put(static_cast<std::uint32_t>(m_segments.size()));
     segments.clear();
     for (const auto& s : m_segments) {
+        s->makeDurable();
         b.put(s->number());
         segments.push_back(s->number());
     }
@@ -3325,7 +3478,7 @@ bool ContentIndex::relocate(QString directory)
     std::vector<std::shared_ptr<const Segment>> reopened;
     reopened.reserve(m_segments.size());
     for (const auto& s : m_segments) {
-        auto segment = Segment::open(segmentPath(directory, s->number()), s->number());
+        auto segment = Segment::open(segmentPath(directory, s->number()), s->number(), !s->durable());
         if (!segment)
             return false;
         reopened.push_back(std::move(segment));

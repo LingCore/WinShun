@@ -32,7 +32,19 @@ namespace ws {
 // open (its keys are the menu's: 属性(R), GitHub #37) is taken the same way,
 // and the launcher is asked for with that window's folder (typedInExplorer).
 // Opus uses the same handoff for a letter or digit in its file display
-// (typedInOpus); symbols keep its own find modes. That
+// (typedInOpus); symbols keep its own find modes. OneCommander likewise
+// (typedInOneCommander): a WPF window, one HWND for all of it, so the key
+// only tells that its main window is in front with no menu open; what has
+// the keyboard inside it is asked by UI Automation off this thread (App),
+// and keys typed elsewhere in it (its sidebar, a toolbar) are given back,
+// those after them then let through at once until its focus moves
+// (giveBack's notFileList, an out-of-context focus event of its process)
+// or two seconds pass without a key. Its rename and address fields are
+// windows of their own (WPF popups): never in front as its main window.
+// On the desktop (one
+// more setting, off by default, GitHub #314) a key typed while its icons
+// have the keyboard is taken likewise, and the launcher is asked for as its
+// hotkey would open it, to search the whole PC (typedOnDesktop). That
 // key and the ones typed after it are held back until the launcher has the
 // keyboard (deliver), then typed again in order (SendInput, marked as
 // Win顺's own): they go through the input method as if typed into the search
@@ -69,7 +81,11 @@ namespace ws {
 // The launcher then takes its keys from a KeyRouter of its own while that
 // window keeps the focus (App's launcher routing): the keys held are handed
 // over to it instead (handOver, handedOver), and meanwhile no key starts a
-// hold, nor is Ctrl+V pasted as a file (setLauncherRouted): they are its.
+// hold, nor is Ctrl+V pasted as a file (setRouted): they are its. The same
+// goes for the clipboard and the folder menu shown over a folder: their
+// KeyRouter asks the hooks after it first, and the first digit or letter
+// typed for their search, or for a row's letter (字母直达), was taken here
+// for a search of the folder instead (GitHub #385).
 //
 // 粘贴为文件 (a third setting, off by default) takes Ctrl+V from the files
 // and folders of an Explorer folder window or the desktop's icons when the
@@ -86,6 +102,8 @@ public:
         bool startMenu = false;
         bool explorer = false; // typing searches the folder
         bool opus = false; // independent opt-in for Directory Opus
+        bool oneCommander = false; // ... and for OneCommander
+        bool desktop = false; // typing with the desktop's icons focused opens the launcher
         bool pasteFile = false; // Ctrl+V pastes the clipboard as a file
         bool operator==(const Surfaces&) const = default;
     };
@@ -98,6 +116,11 @@ public:
         std::function<void(HWND root, HWND tab, unsigned vk, RequestId request)> typedInExplorer;
         // ... in Opus's focused file display; `tab` is its native window.
         std::function<void(HWND root, HWND tab, unsigned vk, RequestId request)> typedInOpus;
+        // ... in OneCommander's main window `root`, no menu of it open.
+        std::function<void(HWND root, unsigned vk, RequestId request)> typedInOneCommander;
+        // ... with the icons of the desktop (`desktop`: Progman or WorkerW)
+        // having the keyboard.
+        std::function<void(HWND desktop, unsigned vk, RequestId request)> typedOnDesktop;
         // Ctrl+V was taken in `view`: the Explorer tab, or the desktop's
         // window (Progman or WorkerW). On the hook's thread.
         std::function<void(HWND view)> pastedInto;
@@ -120,15 +143,27 @@ public:
     // Start menu; searchtyping::delivery). Any thread.
     void deliver(bool ready = true);
     // The launcher is not coming (no folder there): the keys held back go on
-    // to the window they were typed in. Any thread.
-    void giveBack(RequestId request = 0);
+    // to the window they were typed in. Any thread. `notFileList`: typed in
+    // OneCommander, something other than a file list has its keyboard; the
+    // keys after them go straight to it until its focus moves.
+    void giveBack(RequestId request = 0, bool notFileList = false);
     // The launcher is up, refused the front, its keys routed to it (App):
     // the keys held back go to it as they are (handedOver), and the hold
     // ends. Any thread.
     void handOver();
-    // While its keys are routed to it, the launcher's are all keys typed:
-    // none starts a hold, no Ctrl+V is pasted as a file. Any thread.
-    void setLauncherRouted(bool routed) noexcept { m_launcherRouted = routed; }
+    // The windows of Win顺's that take their keys through a KeyRouter over the
+    // program in front. While one does, the keys typed are all its: none
+    // starts a hold, and Ctrl+V is not pasted as a file (but for the
+    // clipboard's and the menu's own paste: input of Win顺's). Any thread.
+    enum class Router : unsigned { Launcher = 1, Clipboard = 2, FolderMenu = 4 };
+    void setRouted(Router router, bool routed) noexcept
+    {
+        const auto bit = static_cast<unsigned>(router);
+        if (routed)
+            m_routed.fetch_or(bit);
+        else
+            m_routed.fetch_and(~bit);
+    }
     // A delayed folder query belongs only to the hold that asked for it,
     // even after a timeout or a settings change made a new hook instance.
     bool pending(RequestId request) const noexcept { return request && m_pendingRequest.load() == request; }
@@ -146,6 +181,7 @@ public:
 private:
     static LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam);
     static void CALLBACK foregroundProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD);
+    static void CALLBACK focusProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD); // OneCommander's
     bool handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event); // true: taken
     bool startsHold(UINT vk, bool press);
     void passedOn(WPARAM message, const KBDLLHOOKSTRUCT& event, bool delivered); // delivered: no hook after took it
@@ -153,6 +189,8 @@ private:
     bool explorerInFront(); // m_explorer or m_explorerBehind is in front, m_explorer then
     bool explorerFocused(HWND& tab) const; // the view of m_explorer's folder has the focus: its tab
     bool opusFocused(HWND& tab) const;
+    bool oneCommanderFocused(); // its main window in front, no menu, not known to be typed in elsewhere
+    void watchOneCommander(HWND window); // its focus events while it is in front (null: none)
     bool sourceFocused() const; // keys returned only to their original file display
     bool desktopFocused() const; // m_desktop is in front, its icons have the focus
     void foregroundChanged(HWND window, HWND named); // window: in front now; named: the event's
@@ -171,7 +209,7 @@ private:
     Callbacks m_callbacks;
     std::atomic<DWORD> m_threadId = 0;
     std::atomic<RequestId> m_pendingRequest = 0;
-    std::atomic<bool> m_launcherRouted = false;
+    std::atomic<unsigned> m_routed = 0; // Router bits
     // timing(): steady_clock ticks, written on the hook's thread.
     std::atomic<std::chrono::steady_clock::rep> m_firstKeyAt = 0;
     std::atomic<std::chrono::steady_clock::rep> m_sentAt = 0;
@@ -186,11 +224,21 @@ private:
     // later events while it is still its thread's active window (activeBehind)
     HWND m_explorerBehind = nullptr;
     HWND m_opus = nullptr; // the Opus lister in front, if opted in
+    HWND m_oneCommander = nullptr; // OneCommander's main window in front, if opted in
+    DWORD m_oneCommanderProcess = 0; // ... whose focus events m_focusHook gets
+    HWINEVENTHOOK m_focusHook = nullptr;
+    unsigned m_focusMoves = 0; // its focus events so far
+    unsigned m_focusMovesAtHold = 0; // ... when the hold began
+    // Its keys go straight to it (giveBack's notFileList): while no focus
+    // event came since (m_focusMoves) and a key came in the last 2 s.
+    std::optional<unsigned> m_elsewhereAt;
+    DWORD m_elsewhereKey = 0; // GetTickCount of the last key let through so
     HWND m_sourceWindow = nullptr; // the hold's originating folder window and focus
     HWND m_sourceFocus = nullptr;
-    HWND m_desktop = nullptr; // the desktop in front, when pasting there counts
+    HWND m_desktop = nullptr; // the desktop in front, when typing or pasting there counts
     bool m_pasteTaken = false; // Ctrl+V taken, V not let go yet: its repeats and release are taken too
     bool m_windowsSearch = false; // Left Alt in the Start menu: its own search this time
+    bool m_capsLockHeld = false; // Caps Lock down, seen going by here: a chord, as CapsLock+ has it
     // The keys held back for the launcher (or the file display they were
     // typed in), the keys typed again, Shift, and how the hold ends.
     searchtyping::Hold m_hold;

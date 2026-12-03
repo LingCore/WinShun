@@ -1,6 +1,7 @@
 // C++/WinRT before Qt's headers: Qt's "signals" and "slots" macros would
 // rewrite what is in it (as in platform/TextRecognizer.cpp).
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Graphics.DirectX.h>
@@ -52,10 +53,14 @@ QRect toRect(const RECT& r)
 
 // The screen's pixels in `r` through GDI: CAPTUREBLT takes layered windows
 // in too. SDR only (HDR monitors come out washed out).
+//
+// Straight into a DIB section whose pixels the picture then is: a
+// compatible bitmap read back with GetDIBits is the same pixels copied a
+// second time, into memory touched for the first time (4,000 page faults
+// for 2560x1600). The section goes with the last copy of the picture.
 QImage bitblt(const QRect& r)
 {
-    QImage image(r.width(), r.height(), QImage::Format_RGB32);
-    if (image.isNull())
+    if (r.isEmpty())
         return {};
     const HDC screen = ::GetDC(nullptr);
     if (!screen)
@@ -65,16 +70,6 @@ QImage bitblt(const QRect& r)
     if (!memory)
         return {};
     const auto releaseMemory = qScopeGuard([memory] { ::DeleteDC(memory); });
-    const HBITMAP bitmap = ::CreateCompatibleBitmap(screen, r.width(), r.height());
-    if (!bitmap)
-        return {};
-    const auto releaseBitmap = qScopeGuard([bitmap] { ::DeleteObject(bitmap); });
-    const HGDIOBJ old = ::SelectObject(memory, bitmap);
-    if (!old || old == HGDI_ERROR)
-        return {};
-    const bool ok = ::BitBlt(memory, 0, 0, r.width(), r.height(), screen, r.x(), r.y(), SRCCOPY | CAPTUREBLT);
-    // GetDIBits requires the bitmap to be deselected from every DC.
-    ::SelectObject(memory, old);
     BITMAPINFO info {};
     info.bmiHeader.biSize = sizeof info.bmiHeader;
     info.bmiHeader.biWidth = r.width();
@@ -82,8 +77,29 @@ QImage bitblt(const QRect& r)
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
-    const int lines = ok ? ::GetDIBits(memory, bitmap, 0, static_cast<UINT>(r.height()), image.bits(), &info, DIB_RGB_COLORS) : 0;
-    return lines == r.height() ? image : QImage();
+    void* bits = nullptr;
+    const HBITMAP bitmap = ::CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap || !bits) {
+        if (bitmap)
+            ::DeleteObject(bitmap);
+        return {};
+    }
+    auto releaseBitmap = qScopeGuard([bitmap] { ::DeleteObject(bitmap); });
+    const HGDIOBJ old = ::SelectObject(memory, bitmap);
+    if (!old || old == HGDI_ERROR)
+        return {};
+    const bool ok = ::BitBlt(memory, 0, 0, r.width(), r.height(), screen, r.x(), r.y(), SRCCOPY | CAPTUREBLT);
+    ::SelectObject(memory, old); // out of the DC before the pixels are read
+    ::GdiFlush();
+    if (!ok)
+        return {};
+    // A 32-bit section's rows are width x 4 bytes, as QImage's.
+    QImage image(static_cast<uchar*>(bits), r.width(), r.height(), r.width() * 4, QImage::Format_RGB32,
+        [](void* handle) { ::DeleteObject(static_cast<HBITMAP>(handle)); }, bitmap);
+    if (image.isNull())
+        return {};
+    releaseBitmap.dismiss(); // the picture's now
+    return image;
 }
 
 } // namespace
@@ -264,6 +280,20 @@ struct Grabber::Worker {
         try {
             if (!wgc::GraphicsCaptureSession::IsSupported()) {
                 qWarning() << "Screen capture: Windows.Graphics.Capture is not supported here; BitBlt is used";
+                return false;
+            }
+            // Borderless capture (GraphicsCaptureAccess) came with build
+            // 20348: on Windows 10 every session draws a yellow border round
+            // the screen, and before 2004 the pointer cannot be left out.
+            // BitBlt there, as before, yet said so at once: asking threw
+            // after a Direct3D device had been made for nothing.
+            static const bool access = winrt::Windows::Foundation::Metadata::ApiInformation::IsTypePresent(
+                L"Windows.Graphics.Capture.GraphicsCaptureAccess");
+            if (!access) {
+                static std::once_flag told;
+                std::call_once(told, [] {
+                    qInfo() << "Screen capture: no borderless Windows.Graphics.Capture before Windows 11; BitBlt is used";
+                });
                 return false;
             }
             if (!device) {
@@ -668,6 +698,9 @@ std::vector<Grabber::Shot> Grabber::grab(QString* report, bool keepHdr)
 
 std::unique_ptr<Grabber::Stream> Grabber::stream(const QRect& region)
 {
+    // The way out where WGC cannot, tried where it can (the long screenshot's probe, --bitblt).
+    if (qEnvironmentVariableIsSet("WINSHUN_TEST_BITBLT_FRAMES"))
+        return nullptr;
     auto state = std::make_shared<StreamState>(region);
     std::future<bool> started = state->started.get_future();
     std::future<void> finished = state->finished.get_future();

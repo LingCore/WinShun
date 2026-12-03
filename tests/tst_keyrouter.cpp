@@ -16,10 +16,13 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <memory>
 
 using namespace ws;
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -94,6 +97,39 @@ struct PassiveWindow {
     ~PassiveWindow() { if (hwnd) ::DestroyWindow(hwnd); }
 };
 
+// The temporary window of another process that the keys are typed into: its
+// own, in front, saying what reached it.
+struct Receiver {
+    QProcess process;
+    HWND window = nullptr;
+    QByteArray output;
+
+    bool start()
+    {
+        process.setProcessChannelMode(QProcess::MergedChannels);
+        process.start(QCoreApplication::applicationFilePath(), {u"--key-receiver"_s});
+        if (!process.waitForStarted(5000))
+            return false;
+        if (!QTest::qWaitFor([&] { return read().contains("window:"); }, 5000))
+            return false;
+        const QByteArray handle = output.mid(output.indexOf("window:") + 7).split('\n').front().trimmed();
+        window = reinterpret_cast<HWND>(handle.toULongLong());
+        return window && ::IsWindow(window) && QTest::qWaitFor([&] { return ::GetForegroundWindow() == window; }, 3000);
+    }
+    const QByteArray& read()
+    {
+        output += process.readAll();
+        return output;
+    }
+    ~Receiver()
+    {
+        if (window)
+            ::PostMessageW(window, WM_CLOSE, 0, 0);
+        if (process.state() != QProcess::NotRunning && !process.waitForFinished(3000))
+            process.kill();
+    }
+};
+
 bool send(HWND target, WORD vk, bool up)
 {
     // Never inject into a user window, or while a physical modifier is held.
@@ -130,6 +166,82 @@ private slots:
         key.key = Qt::Key_W;
         key.vk = 'W';
         QVERIFY(!KeyRouter::wantsKey(key)); // unrelated app shortcuts still pass through
+        // The clipboard menu's keys, pressed without the menu (GitHub #379): theirs while it is open.
+        for (const auto& [qtKey, vk] : {std::pair {Qt::Key_E, UINT('E')}, std::pair {Qt::Key_S, UINT('S')}, std::pair {Qt::Key_T, UINT('T')}}) {
+            key = {.key = qtKey, .modifiers = Qt::ControlModifier, .vk = vk};
+            QVERIFY(KeyRouter::wantsKey(key));
+            key.modifiers |= Qt::ShiftModifier;
+            QVERIFY(!KeyRouter::wantsKey(key));
+        }
+        key = {.key = Qt::Key_F3, .modifiers = Qt::NoModifier, .vk = VK_F3};
+        QVERIFY(KeyRouter::wantsKey(key));
+        QVERIFY(!KeyRouter::wantsKey(key, Qt::AltModifier, KeyRouter::Policy::Menu));
+        key.modifiers = Qt::ShiftModifier;
+        QVERIFY(!KeyRouter::wantsKey(key));
+        key = {.key = Qt::Key_F5, .modifiers = Qt::NoModifier, .vk = VK_F5};
+        QVERIFY(!KeyRouter::wantsKey(key)); // the program's (refresh)
+
+        // Ctrl++ / Ctrl+= / Ctrl+- / Ctrl+0 (main and numpad) route for UI & picture zoom.
+        for (const UINT vk : {UINT(VK_OEM_PLUS), UINT(VK_ADD), UINT(VK_OEM_MINUS), UINT(VK_SUBTRACT), UINT('0'), UINT(VK_NUMPAD0)}) {
+            key = {.key = Qt::Key_Equal, .modifiers = Qt::ControlModifier, .vk = vk};
+            QVERIFY2(KeyRouter::wantsKey(key), qPrintable(QString::number(vk, 16)));
+            QVERIFY(!KeyRouter::wantsKey(key, Qt::AltModifier, KeyRouter::Policy::Menu));
+            // AltGr / Ctrl+Alt without printable text stays free for other programs.
+            key.modifiers = Qt::ControlModifier | Qt::AltModifier;
+            QVERIFY(!KeyRouter::wantsKey(key));
+            // Shift is only allowed with VK_OEM_PLUS (Ctrl+Shift+= -> Ctrl++).
+            key.modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+            QCOMPARE(KeyRouter::wantsKey(key), vk == UINT(VK_OEM_PLUS));
+        }
+    }
+
+    // Customizable clipboard shortcuts (#530): custom chords route while the
+    // panel is unfocused, and cleared/replaced defaults pass through to the app behind.
+    void customClipboardChords()
+    {
+        const std::vector<KeyRouter::Chord> custom {
+            {UINT('Q'), Qt::AltModifier},
+            {UINT('C'), Qt::ControlModifier | Qt::ShiftModifier},
+            {UINT('P'), Qt::ControlModifier | Qt::AltModifier},
+            {UINT(VK_OEM_2), Qt::ControlModifier},
+            {UINT(VK_F2), Qt::NoModifier},
+            {UINT(VK_F3), Qt::ShiftModifier},
+        };
+        const auto wants = [&](int qtKey, Qt::KeyboardModifiers mods, UINT vk) {
+            const KeyRouter::Key k {.key = qtKey, .modifiers = mods, .vk = vk};
+            return KeyRouter::wantsKey(k, Qt::AltModifier, KeyRouter::Policy::Clipboard, &custom);
+        };
+
+        // Custom bindings are intercepted.
+        QVERIFY(wants(Qt::Key_Q, Qt::AltModifier, 'Q'));
+        QVERIFY(wants(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier, 'C'));
+        QVERIFY(wants(Qt::Key_P, Qt::ControlModifier | Qt::AltModifier, 'P'));
+        QVERIFY(wants(Qt::Key_Slash, Qt::ControlModifier, VK_OEM_2));
+        QVERIFY(wants(Qt::Key_F2, Qt::NoModifier, VK_F2));
+        QVERIFY(wants(Qt::Key_F3, Qt::ShiftModifier, VK_F3));
+
+        // Win + custom chord must never be intercepted.
+        QVERIFY(!wants(Qt::Key_Q, Qt::AltModifier | Qt::MetaModifier, 'Q'));
+        QVERIFY(!wants(Qt::Key_F2, Qt::MetaModifier, VK_F2));
+
+        // Defaults no longer in customChords pass through to the foreground app.
+        QVERIFY(!wants(Qt::Key_F3, Qt::NoModifier, VK_F3));
+        QVERIFY(!wants(Qt::Key_T, Qt::ControlModifier, 'T'));
+        QVERIFY(!wants(Qt::Key_P, Qt::AltModifier, 'P'));
+        QVERIFY(!wants(Qt::Key_G, Qt::ControlModifier, 'G'));
+        QVERIFY(!wants(Qt::Key_P, Qt::ControlModifier, 'P'));
+        QVERIFY(!wants(Qt::Key_E, Qt::ControlModifier, 'E'));
+        QVERIFY(!wants(Qt::Key_S, Qt::ControlModifier, 'S'));
+
+        // Fixed clipboard keys still route as before.
+        QVERIFY(wants(Qt::Key_C, Qt::ControlModifier, 'C'));
+        QVERIFY(wants(Qt::Key_V, Qt::ControlModifier, 'V'));
+        QVERIFY(wants(Qt::Key_A, Qt::ControlModifier, 'A'));
+        QVERIFY(wants(Qt::Key_Z, Qt::ControlModifier, 'Z'));
+        QVERIFY(wants(Qt::Key_F4, Qt::AltModifier, VK_F4));
+        QVERIFY(wants(Qt::Key_F10, Qt::ShiftModifier, VK_F10));
+        QVERIFY(wants(Qt::Key_1, Qt::AltModifier, '1'));
+        QVERIFY(wants(Qt::Key_Down, Qt::NoModifier, VK_DOWN));
     }
 
     // The names of the keys routed, and of those TypeToSearch hands over to
@@ -146,6 +258,9 @@ private slots:
         QCOMPARE(qtKeyOf(VK_BACK, false, false), int(Qt::Key_Backspace));
         QCOMPARE(qtKeyOf(VK_ESCAPE, false, false), int(Qt::Key_Escape));
         QCOMPARE(qtKeyOf(VK_F12, false, false), int(Qt::Key_F12));
+        QCOMPARE(qtKeyOf(VK_ADD, false, false), int(Qt::Key_Plus));
+        QCOMPARE(qtKeyOf(VK_SUBTRACT, false, false), int(Qt::Key_Minus));
+        QCOMPARE(qtKeyOf(VK_NUMPAD0, false, false), int(Qt::Key_0));
         QCOMPARE(qtKeyOf(VK_OEM_1, false, false), 0); // named after its character
         QCOMPARE(qtKeyOf(0xE7, false, false), 0); // VK_PACKET: a character, likewise
     }
@@ -168,6 +283,41 @@ private slots:
         QCOMPARE(keys.load(), 0);
     }
 
+    void drainFinishesBeforeCallbackAndIsIdempotent()
+    {
+        PassiveWindow passive;
+        QVERIFY(passive.hwnd);
+        std::atomic<int> drained {0};
+        std::atomic<bool> finishedInCallback {false};
+        std::unique_ptr<KeyRouter> router;
+        router = std::make_unique<KeyRouter>(nullptr, passive.hwnd, KeyRouter::Callbacks {.drained = [&] {
+            finishedInCallback = router->isFinished();
+            ++drained;
+        }});
+        QVERIFY(router->isActive());
+        QVERIFY(!router->isFinished());
+        router->drain();
+        router->drain(); // hideClipboard + stopKeyRouting call drain() twice
+        QTRY_COMPARE_WITH_TIMEOUT(drained.load(), 1, 2000);
+        QVERIFY(finishedInCallback.load());
+        QVERIFY(router->isFinished());
+        const auto start = std::chrono::steady_clock::now();
+        router.reset();
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start);
+        QVERIFY2(elapsed.count() < 500, qPrintable(u"join after finished took %1 ms"_s.arg(elapsed.count())));
+        QCOMPARE(drained.load(), 1);
+
+        // Destroying without drain() exits cleanly and never invokes drained.
+        std::atomic<int> undrained {0};
+        {
+            KeyRouter plain(nullptr, passive.hwnd, {.drained = [&] { ++undrained; }});
+            QVERIFY(plain.isActive());
+            QVERIFY(!plain.isFinished());
+        }
+        QCOMPARE(undrained.load(), 0);
+    }
+
     // The clipboard hotkey's hold watch (GitHub #107), its keys not down:
     // the hook goes in and out on its own thread, nothing to watch, done at once.
     void holdWatchWithItsKeysUpIsInactive()
@@ -175,7 +325,7 @@ private slots:
         std::atomic<int> notes {0};
         std::atomic<int> drained {0};
         constexpr unsigned all = hotkeysteps::kCtrl | hotkeysteps::kAlt | hotkeysteps::kShift | hotkeysteps::kWin;
-        HoldWatch watch(all, VK_F9, {.note = [&](auto, auto) { ++notes; }, .drained = [&] { ++drained; }});
+        HoldWatch watch(all, VK_F9, hotkeysteps::kCtrl, {.note = [&](auto, auto) { ++notes; }, .drained = [&] { ++drained; }});
         QVERIFY(!watch.isActive());
         QCOMPARE(QString::fromLatin1(watch.inactiveReason()), u"keys-up"_s);
         QCOMPARE(watch.setupError(), 0ul);
@@ -346,6 +496,240 @@ private slots:
         output += child.readAll();
         QVERIFY2(!output.contains("down:"), output.constData());
         QVERIFY2(!output.contains("up:"), output.constData());
+    }
+
+    // Hooks that are no longer called, with nothing to say so (Windows may
+    // take out one that answers late): what is typed goes to the program in
+    // front, and none of the window's keys work (GitHub #86). The router
+    // must be taking keys again by itself, within a second or so.
+    void liveHooksComeBackAfterTheyWereTakenOut()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start());
+        PassiveWindow passive;
+        QVERIFY(passive.hwnd);
+        ::ShowWindow(passive.hwnd, SW_SHOWNOACTIVATE);
+
+        std::array<std::atomic<int>, 256> presses {};
+        KeyRouter router(receiver.window, passive.hwnd, {.key = [&](const KeyRouter::Key& key) {
+            if (key.press && key.vk < presses.size())
+                ++presses[key.vk];
+        }});
+        QVERIFY(router.isActive());
+        const auto tap = [&](WORD vk) { return send(receiver.window, vk, false) && send(receiver.window, vk, true); };
+        QVERIFY(tap('A'));
+        QTRY_COMPARE_WITH_TIMEOUT(presses['A'].load(), 1, 2000);
+        QVERIFY2(!receiver.read().contains("down:"), receiver.output.constData());
+
+        // Out: the next key is the program's, as the report has it.
+        router.loseHooksForTest();
+        QTest::qWait(50);
+        QVERIFY(tap('U'));
+        QTRY_VERIFY_WITH_TIMEOUT(receiver.read().contains("down:85"), 2000);
+        QCOMPARE(presses['U'].load(), 0);
+
+        // Typing goes on, and is the window's again.
+        bool back = false;
+        for (int i = 0; i < 15 && !back; ++i) {
+            QVERIFY(tap('T'));
+            QTest::qWait(200);
+            back = presses['T'].load() > 0;
+        }
+        const QJsonObject status = router.diagnosticStatus();
+        QVERIFY2(back, QJsonDocument(status).toJson(QJsonDocument::Compact).constData());
+        QCOMPARE(status.value(u"hooks_recovered"_s).toInteger(), 1);
+        QCOMPARE(status.value(u"refresh_failed"_s).toInteger(), 0);
+        QCOMPARE(::GetForegroundWindow(), receiver.window);
+
+        // And stays so: no key more reaches the program, the hooks are not put in over and over.
+        receiver.read();
+        receiver.output.clear();
+        for (const WORD vk : {WORD('K'), WORD('L'), WORD(VK_DOWN)}) {
+            QVERIFY(tap(vk));
+            QTRY_COMPARE_WITH_TIMEOUT(presses[vk].load(), 1, 2000);
+            QTest::qWait(300);
+        }
+        QVERIFY2(!receiver.read().contains("down:"), receiver.output.constData());
+        QCOMPARE(router.diagnosticStatus().value(u"hooks_recovered"_s).toInteger(), 1);
+    }
+
+    // The router started for a window that is not the one in front (another
+    // came forward between the look at it and the router's start, with no
+    // event to say so): it would stay up taking no key, what is typed going
+    // to that program (GitHub #86). The owner is told, as of any other
+    // window coming forward, once.
+    void liveWindowInFrontUnannouncedIsTold()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start());
+        PassiveWindow passive;
+        PassiveWindow earlier; // the window that was in front as the owner looked
+        QVERIFY(passive.hwnd && earlier.hwnd);
+        ::ShowWindow(passive.hwnd, SW_SHOWNOACTIVATE);
+
+        std::atomic<int> keys {0};
+        std::atomic<int> told {0};
+        std::atomic<HWND> toldOf {nullptr};
+        KeyRouter router(earlier.hwnd, passive.hwnd, {.key = [&](const KeyRouter::Key&) { ++keys; },
+            .foregroundChanged = [&](HWND window) {
+                toldOf = window;
+                ++told;
+            }});
+        QVERIFY(router.isActive());
+        QTRY_COMPARE_WITH_TIMEOUT(told.load(), 1, 2000);
+        QCOMPARE(toldOf.load(), receiver.window);
+
+        // The keys are that program's, and it is not told again for each.
+        const auto tap = [&](WORD vk) { return send(receiver.window, vk, false) && send(receiver.window, vk, true); };
+        QVERIFY(tap('G'));
+        QVERIFY(tap('H'));
+        QTRY_VERIFY_WITH_TIMEOUT(receiver.read().contains("down:72"), 2000);
+        QCOMPARE(keys.load(), 0);
+        QCOMPARE(told.load(), 1);
+        const QJsonObject status = router.diagnosticStatus();
+        QCOMPARE(status.value(u"foreground_missed"_s).toInteger(), 1);
+        QCOMPARE(status.value(u"other_foreground"_s).toInteger(), 2);
+    }
+
+    // An answer that comes too late for Windows (the router's thread held
+    // up for more than a second): that press is the program's, whatever the
+    // hook says then. Its release must be too, or the key stays down for
+    // Windows and its next press goes to the program as well.
+    void liveLateAnswerCostsOneKeyOnly()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start());
+        PassiveWindow passive;
+        QVERIFY(passive.hwnd);
+        ::ShowWindow(passive.hwnd, SW_SHOWNOACTIVATE);
+
+        // Whatever comes of it, S is not left down for Windows (nor found so).
+        const auto letGo = [] {
+            if (::GetAsyncKeyState('S') & 0x8000) {
+                INPUT up {};
+                up.type = INPUT_KEYBOARD;
+                up.ki.wVk = 'S';
+                up.ki.wScan = static_cast<WORD>(::MapVirtualKeyW('S', MAPVK_VK_TO_VSC));
+                up.ki.dwFlags = KEYEVENTF_KEYUP;
+                up.ki.dwExtraInfo = kOwnInput;
+                ::SendInput(1, &up, sizeof up);
+            }
+        };
+        letGo();
+        const auto after = qScopeGuard(letGo);
+
+        std::array<std::atomic<int>, 256> presses {};
+        std::atomic<int> lateMs {1300};
+        KeyRouter router(receiver.window, passive.hwnd, {.key = [&](const KeyRouter::Key& key) {
+            if (key.press && key.vk < presses.size())
+                ++presses[key.vk];
+            if (key.press && key.vk == 'S')
+                ::Sleep(static_cast<DWORD>(lateMs.exchange(0))); // on the router's thread, inside the hook: once
+        }});
+        QVERIFY(router.isActive());
+        const auto tap = [&](WORD vk) { return send(receiver.window, vk, false) && send(receiver.window, vk, true); };
+        QVERIFY(tap('S'));
+        QTRY_COMPARE_WITH_TIMEOUT(presses['S'].load(), 1, 3000);
+        if (!QTest::qWaitFor([&] { return receiver.read().contains("down:83"); }, 1000))
+            QSKIP("Windows waited for the late answer: nothing went to the program.");
+        QTRY_VERIFY_WITH_TIMEOUT(receiver.read().contains("up:83"), 2000);
+        // Up for Windows too. (Where its limit is short the release went by
+        // the hook as well, late_answers 0; where it is a second the release
+        // came to the hook, which let it go on, late_answers 1.)
+        QVERIFY((::GetAsyncKeyState('S') & 0x8000) == 0);
+
+        // The same key again, once the late answer is through: the window's.
+        QTest::qWait(1500);
+        receiver.read();
+        receiver.output.clear();
+        QVERIFY(tap('S'));
+        QTRY_COMPARE_WITH_TIMEOUT(presses['S'].load(), 2, 2000);
+        QTest::qWait(150);
+        QVERIFY2(!receiver.read().contains("down:83"), receiver.output.constData());
+        const QJsonObject status = router.diagnosticStatus();
+        QCOMPARE(status.value(u"already_held"_s).toInteger(), 0);
+        QVERIFY(status.value(u"late_answers"_s).toInteger() <= 1);
+    }
+
+    // Draining while a taken key is held keeps eating that key's release,
+    // exits as soon as it is let go, and caps out on its own thread if held
+    // past the limit.
+    void liveDrainWaitsForHeldKeyAndRespectsCap()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_KEYROUTER_LIVE") != 1)
+            QSKIP("Opt-in desktop test: uses guarded keys in its own temporary receiver only.");
+        Receiver receiver;
+        QVERIFY(receiver.start());
+        PassiveWindow passive;
+        QVERIFY(passive.hwnd);
+        ::ShowWindow(passive.hwnd, SW_SHOWNOACTIVATE);
+
+        const auto releaseIfHeld = [](WORD vk) {
+            if (::GetAsyncKeyState(vk) & 0x8000) {
+                INPUT up {};
+                up.type = INPUT_KEYBOARD;
+                up.ki.wVk = vk;
+                up.ki.wScan = static_cast<WORD>(::MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+                up.ki.dwFlags = KEYEVENTF_KEYUP;
+                up.ki.dwExtraInfo = kOwnInput;
+                ::SendInput(1, &up, sizeof up);
+            }
+        };
+        const auto cleanup = qScopeGuard([&] {
+            releaseIfHeld('J');
+            releaseIfHeld('K');
+        });
+
+        // Case 1: release arrives before the drain cap.
+        {
+            std::atomic<int> presses {0};
+            std::atomic<int> drained {0};
+            KeyRouter router(receiver.window, passive.hwnd, {
+                .key = [&](const KeyRouter::Key& key) {
+                    if (key.press && key.vk == 'J')
+                        ++presses;
+                },
+                .drained = [&] { ++drained; },
+            });
+            QVERIFY(router.isActive());
+            QVERIFY(send(receiver.window, 'J', false));
+            QTRY_COMPARE_WITH_TIMEOUT(presses.load(), 1, 2000);
+            router.drain(2000ms);
+            QTest::qWait(80);
+            QCOMPARE(drained.load(), 0);
+            QVERIFY(!router.isFinished());
+            QVERIFY(send(receiver.window, 'J', true));
+            QTRY_COMPARE_WITH_TIMEOUT(drained.load(), 1, 1000);
+            QVERIFY(router.isFinished());
+            QTest::qWait(50);
+            QVERIFY2(!receiver.read().contains("up:74"), receiver.output.constData());
+        }
+
+        // Case 2: key stays held past the cap; router finishes on its own thread.
+        {
+            std::atomic<int> presses {0};
+            std::atomic<int> drained {0};
+            KeyRouter router(receiver.window, passive.hwnd, {
+                .key = [&](const KeyRouter::Key& key) {
+                    if (key.press && key.vk == 'K')
+                        ++presses;
+                },
+                .drained = [&] { ++drained; },
+            });
+            QVERIFY(router.isActive());
+            QVERIFY(send(receiver.window, 'K', false));
+            QTRY_COMPARE_WITH_TIMEOUT(presses.load(), 1, 2000);
+            router.drain(150ms);
+            QTRY_COMPARE_WITH_TIMEOUT(drained.load(), 1, 1500);
+            QVERIFY(router.isFinished());
+            releaseIfHeld('K');
+        }
     }
 };
 

@@ -3,10 +3,11 @@ import QtQuick
 
 // 拾穗计划: the author's other works, open source and paid. Every program of
 // the author's carries this page; the name comes from Millet's The Gleaners.
-// Ported from MacShun (Gleaning.swift). The content lives here and nothing is
-// fetched: the program does not go online.
+// Ported from MacShun (Gleaning.swift). The content lives here; only each
+// work's number of users comes from lcstp.com (Updater.userCounts, keyed by
+// `id`, the work's name on that site), shown when the page opens.
 // To use the page in another program, change only `thisApp`, `works`,
-// `authorUrl`, `feedbackUrl` and `thanks`.
+// `authorUrl`, `feedbackUrl`, `donateUrl`, `siteUrl`, `qqGroup` and `thanks`.
 QtObject {
     readonly property string title: qsTr("拾穗计划")
 
@@ -16,6 +17,21 @@ QtObject {
     readonly property string authorUrl: ""
     // The official feedback form for this program.
     readonly property url feedbackUrl: "https://lcstp.com/projects/winshun/feedback"
+    // Where the 捐赠 button in the settings' title bar leads: the author's
+    // 爱发电 page, as lcstp.com's own 向我捐赠 button; "" shows no button.
+    readonly property string donateUrl: "https://afdian.com/a/lingcore"
+    // The author's website, offered beside the 捐赠 button's question when it
+    // is moved off the title bar (DonateMoveDialog); "" offers none.
+    readonly property string siteUrl: "https://lcstp.com"
+    // The users' QQ group, for talking together (feedback still goes to the
+    // website); null shows no 加入 QQ 群 button.
+    //   url: the group's join link, also drawn as the QR code (tools/make_qq_qr.py)
+    readonly property var qqGroup: ({
+        name: qsTr("麦田"),
+        number: "576446871",
+        url: "https://qm.qq.com/q/btbyWvs5ag",
+        qr: "qrc:/qt/qml/WinShun/gleaning/qq-group.svg"
+    })
 
     // Sites that list this program, thanked at the foot of the page; [] shows nothing.
     //   logo:  the site's own logo, drawn on a light plate

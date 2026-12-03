@@ -7,14 +7,19 @@
 #include "Elide.h"
 #include "FileIndex.h"
 #include "FileIconProvider.h"
+#include "FuzzyMatch.h"
+#include "KeyChord.h"
 #include "ThumbnailProvider.h"
+#include "PathText.h"
 #include "Pinyin.h"
 #include "Query.h"
 #include "SwitchBackend.h"
 #include "Switches.h"
 #include "SystemCatalog.h"
+#include "TextUtil.h"
 #include "WebShortcut.h"
 #include "Wtf8.h"
+#include "Details.h"
 #include "platform/SiteIcons.h"
 #include "platform/Shell.h"
 #include "KeepAwakeText.h"
@@ -46,39 +51,103 @@ QString parentFolder(const QString& path)
     return folder;
 }
 
-// Where the terms are in a name: as they are, or read as pinyin ("bg" for
-// 报告: the characters it matched).
-QList<std::pair<qsizetype, qsizetype>> nameMatches(const QString& name, const QStringList& terms)
+void mergeRanges(QList<std::pair<qsizetype, qsizetype>>& ranges)
+{
+    if (ranges.size() <= 1)
+        return;
+    std::sort(ranges.begin(), ranges.end());
+    QList<std::pair<qsizetype, qsizetype>> merged;
+    merged.reserve(ranges.size());
+    for (const auto& [start, length] : std::as_const(ranges)) {
+        if (length <= 0)
+            continue;
+        if (!merged.isEmpty() && start <= merged.back().first + merged.back().second) {
+            const qsizetype end = std::max(merged.back().first + merged.back().second, start + length);
+            merged.back().second = end - merged.back().first;
+        } else {
+            merged.append({start, length});
+        }
+    }
+    ranges = std::move(merged);
+}
+
+bool isWordInitialsHighlight(const QString& name, const QString& term)
+{
+    if (term.size() < 2 || term.size() > 12)
+        return false;
+    const std::string folded = text::foldAscii(wtf8::fromUtf16(wtf8::view(term)));
+    return text::wordInitialsMatch(wtf8::fromUtf16(wtf8::view(name)), folded);
+}
+
+bool passesAutoFuzzyName(const QString& name, const QString& term)
+{
+    const std::string utf8Name = wtf8::fromUtf16(wtf8::view(name));
+    const std::string utf8Term = text::foldAscii(wtf8::fromUtf16(wtf8::view(term)));
+    const std::size_t patChars = fuzzy::codePointCount(utf8Term);
+    if (!fuzzy::isEligibleAutoTerm(utf8Term))
+        return false;
+    const auto matched = fuzzy::match(utf8Name, utf8Term);
+    return matched && fuzzy::passesAutoThreshold(matched->score, patChars);
+}
+
+// Where the terms are in a name: as they are, read as pinyin ("bg" for 报告),
+// or as discrete FZF character positions when the row/term matched fuzzily
+// (or via word initials such as "hsm" -> HiBit Startup Manager.exe).
+QList<std::pair<qsizetype, qsizetype>> nameMatches(const QString& name, const QStringList& terms,
+    bool rowFuzzy = false, const QStringList& fuzzyTerms = {}, bool allowInitials = false)
 {
     QList<std::pair<qsizetype, qsizetype>> ranges;
     for (const QString& term : terms) {
+        if (term.isEmpty())
+            continue;
+        const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
         const qsizetype i = name.indexOf(term, 0, Qt::CaseInsensitive);
         if (i >= 0) {
             ranges.append({i, term.size()});
             continue;
         }
-        const pinyin::Matcher matcher(term.toLower().toStdString());
-        if (const auto span = matcher.findUtf16(wtf8::view(name)))
-            ranges.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
+        if (!explicitFuzzy) {
+            const pinyin::Matcher matcher(term.toLower().toStdString());
+            if (const auto span = matcher.findUtf16(wtf8::view(name))) {
+                ranges.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
+                continue;
+            }
+            if (allowInitials && isWordInitialsHighlight(name, term)) {
+                ranges.append(fuzzy::highlightRanges(name, term));
+                continue;
+            }
+            if (rowFuzzy && passesAutoFuzzyName(name, term))
+                ranges.append(fuzzy::highlightRanges(name, term));
+            continue;
+        }
+        ranges.append(fuzzy::highlightRanges(name, term));
     }
+    mergeRanges(ranges);
     return ranges;
 }
 
 // Whether a name has a term (see nameMatches).
-bool nameHas(const QString& name, const QString& term)
+bool nameHas(const QString& name, const QString& term, bool rowFuzzy = false, const QStringList& fuzzyTerms = {})
 {
-    return name.contains(term, Qt::CaseInsensitive)
-        || pinyin::Matcher(term.toLower().toStdString()).findUtf16(wtf8::view(name)).has_value();
+    if (name.contains(term, Qt::CaseInsensitive))
+        return true;
+    const bool explicitFuzzy = fuzzyTerms.contains(term, Qt::CaseInsensitive);
+    if (explicitFuzzy)
+        return !fuzzy::highlightRanges(name, term).isEmpty();
+    if (pinyin::Matcher(term.toLower().toStdString()).findUtf16(wtf8::view(name)).has_value())
+        return true;
+    return rowFuzzy && passesAutoFuzzyName(name, term);
 }
 
 // Where the terms a name lacks are in its folder, found there ("弯管机" in
 // F:\模型\3轴弯管机模型): as they are, or as pinyin in a folder's name.
 QList<std::pair<qsizetype, qsizetype>> folderMatches(
-    const QString& name, const QString& folder, const QStringList& terms)
+    const QString& name, const QString& folder, const QStringList& terms, bool rowFuzzy = false,
+    const QStringList& fuzzyTerms = {})
 {
     QList<std::pair<qsizetype, qsizetype>> ranges;
     for (const QString& term : terms) {
-        if (nameHas(name, term))
+        if (nameHas(name, term, rowFuzzy, fuzzyTerms))
             continue;
         bool found = false;
         for (qsizetype i = folder.indexOf(term, 0, Qt::CaseInsensitive); i >= 0;
@@ -122,12 +191,18 @@ QString appOrigin(const SearchResult& r)
             ? ResultModel::tr("正在运行") : QFileInfo(r.target).completeBaseName());
     if (r.isSettings())
         return ResultModel::tr("外观、快捷键与插件");
+    if (r.isPluginSettings())
+        return ResultModel::tr("Win顺 设置 › 插件");
+    if (r.isCommand() && keychord::isCommand(r.target)) // a shortcut to press: which one
+        return ResultModel::tr("快捷键 · %1").arg(r.target.mid(keychord::kCommandPrefix.size()));
     if (r.isCommand())
         return ResultModel::tr("自定义命令 · %1").arg(r.words.isEmpty() ? r.target : r.words);
     switch (r.app) {
     case AppKind::Web:
         if (r.suggestion)
             return ResultModel::tr("%1 的搜索建议").arg(r.name);
+        if (r.keyword.isEmpty()) // an address typed out (Launcher::webAddressRow)
+            return ResultModel::tr("打开网址 · %1").arg(displayWebUrl(r.target));
         return r.words.isEmpty() ? ResultModel::tr("%1 · 关键词 %2").arg(displayWebUrl(r.target), r.keyword)
                                  : displayWebUrl(r.target);
     case AppKind::Store:
@@ -143,6 +218,25 @@ QString appOrigin(const SearchResult& r)
     case AppKind::Security:
         return ResultModel::tr("Windows 安全中心");
     case AppKind::Tool:
+        if (r.target == ws::kRestartElevatedCommand) // Win顺's own (GitHub #288): what Enter leads to, not the command
+            return ResultModel::tr("Windows 会请你确认一次");
+        if (ws::isPowerCommand(r.target)) { // Win顺's own power/session actions (GitHub #428)
+            const QStringView action = ws::powerCommandAction(r.target);
+            if (action == u"shutdown")
+                return ResultModel::tr("关闭电脑 · 需二次确认");
+            if (action == u"restart")
+                return ResultModel::tr("重新启动电脑 · 需二次确认");
+            if (action == u"sleep")
+                return ResultModel::tr("进入睡眠状态 · 需二次确认");
+            if (action == u"hibernate")
+                return ResultModel::tr("进入休眠状态 · 需二次确认");
+            if (action == u"signout")
+                return ResultModel::tr("退出当前 Windows 账户 · 需二次确认");
+            if (action == u"lock")
+                return ResultModel::tr("锁定当前 Windows 会话");
+        }
+        if (r.target.startsWith(u"https://")) // a page of Win顺's own (GitHub #254): where it leads
+            return displayWebUrl(r.target);
         return describeCommand(r.target); // "diskmgmt.msc", the folder
     case AppKind::Plugin:
         return r.plugin ? r.plugin->subtitle : QString();
@@ -259,11 +353,24 @@ void ResultModel::switchChanged(const QString& id)
 
 int ResultModel::defaultRow() const
 {
+    if (const int start = startRow(); start >= 0)
+        return start;
     for (int row = 0; row < count(); ++row) {
         if (!m_items[row].statusRow)
             return row;
     }
     return 0; // nothing else listed: the status row itself
+}
+
+int ResultModel::startRow() const
+{
+    if (m_startPath.isEmpty())
+        return -1;
+    for (int row = 0; row < count(); ++row) {
+        if (!m_items[row].statusRow && pathtext::samePath(m_items[row].path, m_startPath))
+            return row;
+    }
+    return -1;
 }
 
 QString ResultModel::switchWords(const SearchResult& row, const SwitchIntent& intent, bool title)
@@ -328,6 +435,31 @@ int ResultModel::indexOf(const QString& path) const
     return it == m_items.cend() ? -1 : static_cast<int>(it - m_items.cbegin());
 }
 
+QString ResultModel::iconFor(const SearchResult& r)
+{
+    if (!r.isWeb() && !r.isApp())
+        return FileIconProvider::iconUrl(r.path, r.isDir);
+    const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    if (r.isWindow())
+        return r.target.isEmpty() ? FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E8A7"_s, dark)
+                                  : FileIconProvider::iconUrl(r.target, false);
+    if (r.isSettings())
+        return FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E713"_s, dark);
+    if (r.isCommand())
+        return FileIconProvider::commandIconUrl(r.target, r.workingDirectory, r.icon, dark);
+    if (r.isWeb())
+        return FileIconProvider::webIconUrl(r.icon.isEmpty() ? r.target : r.icon, dark);
+    if (r.isPlugin())
+        return FileIconProvider::pluginIconUrl(r.plugin->pluginId, r.plugin->icon, dark);
+    if (r.isPlace() && r.icon.startsWith(u"app:")) // the logo of Settings, of Windows Security
+        return FileIconProvider::appIconUrl(r.icon.mid(4), true, dark);
+    if (r.isPlace())
+        return FileIconProvider::placeIconUrl(r.icon, dark);
+    if (!isAppLaunchPath(r.path)) // a portable program (#505): its file's
+        return FileIconProvider::iconUrl(r.path, false);
+    return FileIconProvider::appIconUrl(appIdOf(r.path), r.isPackagedApp(), dark);
+}
+
 QVariant ResultModel::data(const QModelIndex& index, int role) const
 {
     const SearchResult* r = at(index.row());
@@ -350,13 +482,21 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
             const QString title = webSearchTitle(*r, &words);
             return highlighted(title, {words}, m_highlightColor, elide::boldWeight(m_highlightWeight));
         }
-        return highlighted(r->name, nameMatches(r->name, m_highlights), m_highlightColor, elide::boldWeight(m_highlightWeight));
+        auto matches = nameMatches(r->name, m_highlights, r->fuzzy, m_fuzzyHighlights, true);
+        // An app the one letter typed brought back (searchApps, GitHub
+        // #292): the character that starts with it.
+        if (matches.isEmpty() && r->isApp() && m_highlights.size() == 1 && m_highlights.front().size() == 1) {
+            const char16_t letter = m_highlights.front().front().toLower().unicode();
+            if (const auto span = letter < 0x80 ? pinyin::findInitialUtf16(wtf8::view(r->name), static_cast<char>(letter)) : std::nullopt)
+                matches.append({static_cast<qsizetype>(span->start), static_cast<qsizetype>(span->length)});
+        }
+        return highlighted(r->name, matches, m_highlightColor, elide::boldWeight(m_highlightWeight));
     }
     case NameMatchesRole: {
         QVariantList out;
         if (r->isApp()) // short names; a web search's title is its own
             return out;
-        for (const auto& [start, length] : nameMatches(r->name, m_highlights))
+        for (const auto& [start, length] : nameMatches(r->name, m_highlights, r->fuzzy, m_fuzzyHighlights, true))
             out << start << length;
         return out;
     }
@@ -381,26 +521,7 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case IsDirRole:
         return r->isDir;
     case IconRole:
-        if (r->isWeb() || r->isApp()) {
-            const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-            if (r->isWindow())
-                return r->target.isEmpty() ? FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E8A7"_s, dark)
-                                          : FileIconProvider::iconUrl(r->target, false);
-            if (r->isSettings())
-                return FileIconProvider::pluginIconUrl(QString(), u"glyph:U+E713"_s, dark);
-            if (r->isCommand())
-                return FileIconProvider::commandIconUrl(r->target, r->workingDirectory, r->icon, dark);
-            if (r->isWeb())
-                return FileIconProvider::webIconUrl(r->icon.isEmpty() ? r->target : r->icon, dark);
-            if (r->isPlugin())
-                return FileIconProvider::pluginIconUrl(r->plugin->pluginId, r->plugin->icon, dark);
-            if (r->isPlace() && r->icon.startsWith(u"app:")) // the logo of Settings, of Windows Security
-                return FileIconProvider::appIconUrl(r->icon.mid(4), true, dark);
-            if (r->isPlace())
-                return FileIconProvider::placeIconUrl(r->icon);
-            return FileIconProvider::appIconUrl(appIdOf(r->path), r->isPackagedApp(), dark);
-        }
-        return FileIconProvider::iconUrl(r->path, r->isDir);
+        return iconFor(*r);
     case ThumbnailRole:
         if (!m_thumbnails && r->clipId <= 0)
             return QString();
@@ -408,6 +529,13 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case GalleryThumbnailRole:
         if (r->clipId > 0) // a screenshot (jt): its picture, whatever the option says
             return r->target.isEmpty() ? QString() : ThumbnailProvider::url(r->target, r->modified);
+        // A plugin's row that opens a file (图片文字搜索's): that file's
+        // picture, as its own row would show (GitHub #448). A mail asks
+        // its plugin for what it shows; it keeps the plugin's icon.
+        if (r->isPlugin() && !plugin::asksDetails(*r->plugin)) {
+            const QString file = plugin::fileOf(*r);
+            return file.isEmpty() || r->missing ? QString() : ThumbnailProvider::url(file, r->modified);
+        }
         if (r->isApp() || r->isDir || r->offline || r->missing)
             return QString();
         return ThumbnailProvider::url(r->path, r->modified);
@@ -434,12 +562,17 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
     case ElevatableRole:
         return !r->missing && !r->offline && (r->isApp() ? r->elevatable
             : !r->isDir && shell::canRunAsAdministrator(r->path));
+    case AdminRunRole:
+        return r->runAsAdmin && !r->isCommand() && !r->missing && !r->offline; // a command's row keeps its keyword in view
     case RevealableRole:
+        // A plugin's file: Ctrl+Enter is the plugin's own second action when it has one.
+        if (r->isPlugin())
+            return r->plugin && r->plugin->actions.size() < 2 && !plugin::fileOf(*r).isEmpty();
         return !r->isApp() || (!r->isWindow() && !r->isPlace() && !r->target.isEmpty());
     case CopyableRole:
-        return !r->isApp() || r->hasCopyableTarget();
+        return !r->isApp() || r->hasCopyableTarget() || !plugin::fileOf(*r).isEmpty();
     case SettingsActionRole:
-        return r->isSettings();
+        return r->isSettings() || (r->isPlace() && (r->target == ws::kRestartElevatedCommand || ws::isPowerCommand(r->target)));
     case SelectedRole:
         return m_selected.contains(r->path);
     case ModifiedRole:
@@ -471,13 +604,19 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return r->favorite;
     case FavoriteKeywordRole:
         return r->favoriteKeyword;
+    case FavoriteGroupRole:
+        return r->favoriteGroup;
     case MissingRole:
         return r->missing;
+    case OpenedRole:
+        return !m_opened.isEmpty() && m_opened.contains(r->path.toLower());
+    case EmptyRole: // an app's, a place's, a plugin's row has no size: never
+        return r->isDir ? r->emptyFolder : r->size == 0 && !r->isApp();
     case FolderMatchesRole: {
         QVariantList out;
         if (r->isApp() || r->line > 0) // a content match has every term in the file
             return out;
-        for (const auto& [start, length] : folderMatches(r->name, parentFolder(r->path), m_highlights))
+        for (const auto& [start, length] : folderMatches(r->name, parentFolder(r->path), m_highlights, r->fuzzy, m_fuzzyHighlights))
             out << start << length;
         return out;
     }
@@ -510,6 +649,8 @@ QVariant ResultModel::data(const QModelIndex& index, int role) const
         return !p.copy.isEmpty()
             || (p.valid && p.actions.isEmpty() && p.openKind == PluginRow::OpenKind::None && p.searchQuery.isEmpty() && p.setQuery.isEmpty());
     }
+    case PluginFileRole:
+        return !plugin::fileOf(*r).isEmpty();
     case FolderAwayRole:
         return r->isPlugin() && r->plugin ? r->plugin->subtitleAway : QString();
     default:
@@ -550,6 +691,7 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {SuggestionRole, "suggestion"},
         {PackagedAppRole, "packagedApp"},
         {ElevatableRole, "elevatable"},
+        {AdminRunRole, "adminRun"},
         {RevealableRole, "revealable"},
         {CopyableRole, "copyable"},
         {SettingsActionRole, "settingsAction"},
@@ -563,11 +705,15 @@ QHash<int, QByteArray> ResultModel::roleNames() const
         {FolderNameRole, "folderName"},
         {OfflineRole, "offline"},
         {PluginRole, "plugin"},
+        {PluginFileRole, "pluginFile"},
         {SourceRole, "source"},
         {WindowResultRole, "windowResult"},
         {FavoriteRole, "favorite"},
         {FavoriteKeywordRole, "favoriteKeyword"},
+        {FavoriteGroupRole, "favoriteGroup"},
         {MissingRole, "missing"},
+        {EmptyRole, "empty"},
+        {OpenedRole, "opened"},
         {FolderMatchesRole, "folderMatches"},
         {NameMatchesRole, "nameMatches"},
         {SwitchIdRole, "switchId"},
@@ -619,7 +765,7 @@ QString ResultModel::elidedHtml(
         diagnostics::watchHighlightFont(font); // GitHub #70: the highlights drawn as other characters
     return elide::shortenedHtml(text, ranges, width, font, color, elide::boldWeight(weight));
 }
-void ResultModel::assign(SearchResults items, QStringList highlights)
+void ResultModel::assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights)
 {
     if (m_folderSizes) m_folderSizes->reset();
     const int oldCount = count();
@@ -630,11 +776,12 @@ void ResultModel::assign(SearchResults items, QStringList highlights)
     // every row depends on the highlights.
     int first = -1;
     int last = -1;
-    if (highlights != m_highlights && common > 0) {
+    if ((highlights != m_highlights || fuzzyHighlights != m_fuzzyHighlights) && common > 0) {
         first = 0;
         last = common - 1;
     }
     m_highlights = std::move(highlights);
+    m_fuzzyHighlights = std::move(fuzzyHighlights);
     for (int i = 0; i < common; ++i) {
         if (m_items[i] == items[i])
             continue;
@@ -842,6 +989,29 @@ bool ResultModel::isSelected(int row) const
 {
     const SearchResult* r = at(row);
     return r && m_selected.contains(r->path);
+}
+
+void ResultModel::markOpened(const QString& path)
+{
+    const QString key = path.toLower();
+    if (key.isEmpty() || m_opened.contains(key))
+        return;
+    m_opened.insert(key);
+    for (int row = 0; row < count(); ++row) { // a content search lists a file once a line
+        if (m_items[row].path.compare(path, Qt::CaseInsensitive) == 0)
+            emit dataChanged(index(row), index(row), {OpenedRole});
+    }
+}
+
+void ResultModel::clearOpened()
+{
+    if (m_opened.isEmpty())
+        return;
+    const QSet<QString> were = std::exchange(m_opened, {});
+    for (int row = 0; row < count(); ++row) {
+        if (were.contains(m_items[row].path.toLower()))
+            emit dataChanged(index(row), index(row), {OpenedRole});
+    }
 }
 
 void ResultModel::setSelection(QSet<QString> paths)

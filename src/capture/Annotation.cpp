@@ -29,6 +29,17 @@ bool same(QPointF a, QPointF b)
     return a.x() == b.x() && a.y() == b.y();
 }
 
+QPainterPath outlineArrow(const QPainterPath& filled, int width)
+{
+    // Merge the head and shaft edges, then keep the inner half of the stroke
+    // so the arrow tip and the outside bounds stay in place.
+    const QPainterPath silhouette = filled.simplified();
+    QPainterPathStroker outline;
+    outline.setWidth(2 * std::max(1.0, width / 5.0));
+    outline.setJoinStyle(Qt::RoundJoin);
+    return silhouette.intersected(outline.createStroke(silhouette));
+}
+
 // Perceived brightness, 0..255000.
 int brightness(QRgb c)
 {
@@ -145,8 +156,12 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
         if (item.style.shape == RedactShape::Brush)
             return distanceToPolyline(q, item.points) <= w / 2.0 + tolerance;
         return QRectF(itemBox(item)).contains(q);
+    case Kind::Spotlight:
+        if (item.style.spotlightShape == SpotlightShape::Ellipse)
+            return nearEllipse(q, QRectF(itemBox(item)), 1, tolerance, true);
+        return QRectF(itemBox(item)).adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(q);
     case Kind::Arrow: {
-        if (item.style.lineMode == LineMode::Bezier) {
+        if (item.style.hollowArrow || item.style.lineMode == LineMode::Bezier) {
             const QPainterPath shape = arrowPath(item, dpr);
             QPainterPathStroker reach;
             reach.setWidth(std::max<qreal>(0.01, tolerance * 2));
@@ -174,9 +189,9 @@ bool hits(const Item& item, QPointF q, qreal tolerance, qreal dpr, int number, N
     case Kind::Text: {
         if (item.text.isEmpty())
             return false;
-        // The outline is part of the text: a click on it picks the text.
-        const int stroke = textStrokeWidth(item);
-        return QRectF(textGeometry(item).box).adjusted(-stroke, -stroke, stroke, stroke).contains(q);
+        // The outline is part of the text; tolerance covers the selection border around it too.
+        const qreal reach = textStrokeWidth(item) + tolerance;
+        return QRectF(textGeometry(item).box).adjusted(-reach, -reach, reach, reach).contains(q);
     }
     case Kind::Number: {
         const NumberGeometry g = numberGeometry(item, number, dpr, format);
@@ -201,7 +216,7 @@ QPointF snapAngle(QPointF from, QPointF to)
 
 bool isBox(Kind kind)
 {
-    return kind == Kind::Rect || kind == Kind::Ellipse || kind == Kind::Redact;
+    return kind == Kind::Rect || kind == Kind::Ellipse || kind == Kind::Redact || kind == Kind::Spotlight;
 }
 
 bool isLine(Kind kind)
@@ -263,6 +278,24 @@ std::optional<MarkerMode> markerModeFromName(QStringView name)
     return std::nullopt;
 }
 
+QString spotlightShapeName(SpotlightShape shape)
+{
+    switch (shape) {
+    case SpotlightShape::Rect: return QStringLiteral("rect");
+    case SpotlightShape::Ellipse: return QStringLiteral("ellipse");
+    }
+    return {};
+}
+
+std::optional<SpotlightShape> spotlightShapeFromName(QStringView name)
+{
+    for (SpotlightShape shape : {SpotlightShape::Rect, SpotlightShape::Ellipse}) {
+        if (name == spotlightShapeName(shape))
+            return shape;
+    }
+    return std::nullopt;
+}
+
 bool isBrush(const Item& item)
 {
     return item.kind == Kind::Redact && item.style.shape == RedactShape::Brush;
@@ -294,6 +327,8 @@ QString kindName(Kind kind)
         return u"number"_s;
     case Kind::Redact:
         return u"redact"_s;
+    case Kind::Spotlight:
+        return u"spotlight"_s;
     }
     return {};
 }
@@ -445,11 +480,20 @@ int redactionEnd(const Document& doc)
     return end;
 }
 
+int spotlightEnd(const Document& doc)
+{
+    int end = redactionEnd(doc);
+    while (end < doc.items.size() && doc.items[end].kind == Kind::Spotlight)
+        ++end;
+    return end;
+}
+
 int insertionIndex(const Document& doc, Kind kind, int at)
 {
-    const int end = redactionEnd(doc);
-    const int low = kind == Kind::Redact ? 0 : end;
-    const int high = kind == Kind::Redact ? end : int(doc.items.size());
+    const int rEnd = redactionEnd(doc);
+    const int sEnd = spotlightEnd(doc);
+    const int low = kind == Kind::Redact ? 0 : kind == Kind::Spotlight ? rEnd : sEnd;
+    const int high = kind == Kind::Redact ? rEnd : kind == Kind::Spotlight ? sEnd : int(doc.items.size());
     return at < 0 ? high : std::clamp(at, low, high);
 }
 
@@ -664,7 +708,7 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
             path.addPolygon(shape.shaft);
             path.closeSubpath();
         }
-        return path;
+        return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
     }
     const QPainterPath centre = linePath(item);
     const qreal length = centre.length();
@@ -699,7 +743,7 @@ QPainterPath arrowPath(const Item& item, qreal dpr)
         stroker.setCapStyle(Qt::RoundCap);
         path = path.united(stroker.createStroke(shaft));
     }
-    return path;
+    return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
 }
 
 QPainterPath strokeCentreline(const QList<QPointF>& points)
@@ -1000,6 +1044,7 @@ QRectF bounds(const Item& item, qreal dpr, int number, NumberFormat format)
     case Kind::Rect:
     case Kind::Ellipse:
     case Kind::Redact:
+    case Kind::Spotlight:
         return QRectF(itemBox(item));
     case Kind::Arrow: {
         const QRectF r = arrowPath(item, dpr).boundingRect();

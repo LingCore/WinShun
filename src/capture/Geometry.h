@@ -30,6 +30,14 @@ namespace ws::capture {
 double bufferScale(int logicalSize, double dpr);
 // The logical length that covers `physical` buffer pixels of such a window.
 double toLogical(double physical, int logicalSize, double dpr);
+// The native size of a window over `physical` pixels whose buffer is exactly
+// its size: Qt takes the native size to whole logical pixels and the buffer
+// back from them (2560 px at 150 %: 1707 logical, a buffer of 2561). The
+// overlay presents by copy, which stretches a buffer of another size onto
+// the window, and the frozen picture with it (GitHub #510). Never smaller
+// than `physical` and less than a logical pixel larger (one pixel at 150 %);
+// the pixels past `physical` are for a window region to cut off.
+QSize wholeBufferSize(QSize physical, double dpr);
 // The pixel under a mouse position Qt gave in logical units: Qt divided the
 // native position by the window's DPR, so multiplying gives it back.
 int toPhysical(double logical, double dpr);
@@ -51,6 +59,30 @@ QRect dragHandle(const QRect& start, Handle handle, QPoint delta, const QRect& b
 // `resize` (Shift) its right edge moves by dx and its bottom edge by dy
 // instead, never under 1x1. Kept in `bounds`.
 QRect nudge(const QRect& r, int dx, int dy, bool resize, const QRect& bounds);
+
+// ---- a selection of a size typed in or chosen (GitHub #308) -----------------
+
+// The size nearest `size` with the shape `ratio` (width : height): the side
+// along `lead` is kept and the other follows it; both shrink together where
+// that passes `most`. Never under 1x1. `size` itself when `ratio` is empty.
+QSize ratioSize(QSize size, QSize ratio, Qt::Orientation lead, QSize most);
+// `r` given `size`: its top left stays where there is room, else it moves in
+// from the edge of `bounds`; no larger than `bounds`, never under 1x1.
+QRect resized(const QRect& r, QSize size, const QRect& bounds);
+// A selection of `size` with `centre` in its middle, kept in `bounds`.
+QRect sizedAround(QPoint centre, QSize size, const QRect& bounds);
+// What dragHandle gave (`dragged`, from `start` by `handle`), made the shape
+// `ratio`: a corner keeps the one opposite it and the side dragged further
+// leads; an edge leads and the other side grows evenly about its middle.
+// Kept in `bounds`. `dragged` itself for Move, None and an empty ratio.
+QRect keepRatio(const QRect& dragged, const QRect& start, Handle handle, QSize ratio, const QRect& bounds);
+// A selection drawn from `from` to `to` (as spanRect) of the shape `ratio`:
+// `from` is a corner of it and it lies towards `to`. Kept in `bounds`.
+QRect spanRatio(QPoint from, QPoint to, QSize ratio, const QRect& bounds);
+// The arrow keys with Shift (nudge's resize) on a selection of the shape
+// `ratio`: the side asked for changes a pixel and the other follows.
+QRect nudgeRatio(const QRect& r, int dx, int dy, QSize ratio, const QRect& bounds);
+
 // The cursor shape (Qt::CursorShape) for a handle.
 int cursorFor(Handle handle);
 
@@ -63,12 +95,23 @@ struct ToolbarPlace {
     Where where = Below;
 };
 ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen, int gap);
+// The long screenshot's panel: as the toolbar, but inside the selection's
+// top when neither below nor above fits (a selection that fills the
+// screen). There it covers the window's own bars and what is captured
+// already as the page scrolls down, never the lines coming in; and the
+// stitch takes the top quarter of the frame from the first frame only,
+// taken before the panel shows (GitHub #519).
+QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap);
 // Long capture's four click-through strips: outside the selection where
 // there is room, inside the screen edge when the selection touches it.
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness);
-// The size label: over the selection's top left corner, inside it at the
-// top when the screen's edge is in the way.
-QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap);
+// The size label: over the selection's top left corner. Where the screen's
+// edge or `avoid` (the toolbar) is in the way it stays outside the
+// selection, so that what is picked there can still be drawn on (GitHub
+// #540): under that corner, else beside it on the left, else on the right.
+// Inside the selection's top only when none of those has room (a selection
+// that fills the screen).
+QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap, const QRect& avoid = {});
 // The magnifier: right of and below the cursor, flipped to the other side
 // where the screen ends.
 QPoint placeMagnifier(QPoint cursor, QSize box, const QRect& screen, int offset);
@@ -111,6 +154,10 @@ QSize zoomedSize(QSize image, double zoom);
 // A picture larger than the screen keeps its own pixels and is shown smaller:
 // scaling its pixels down instead loses the detail a zoom would show.
 double fitZoom(QSize image, QSize room);
+// Where a picture of `image` pixels with its top left at `origin` goes when
+// it is shown at `zoom` instead of 100%: its pixel at `anchor` stays there
+// (zoomAbout), then it moves in from any edge of `work` it hangs over.
+QPoint fitOrigin(QPoint origin, QSize image, double zoom, QPoint anchor, const QRect& work);
 // Where the picture's top left goes when its zoom changes from `oldZoom` to
 // `newZoom` with the cursor at `cursor` (all physical, virtual desktop): the
 // picture's pixel under the cursor stays under it. Whole pixels.
@@ -126,6 +173,7 @@ struct PinFrame {
     int border = 1;
     int shadow = 8;
     int margin() const { return border + shadow; }
+    void paintShadow(QImage& canvas) const; // outside the bordered picture, into its premultiplied DIB
 };
 PinFrame pinFrame(double dpr);
 // Whether a pin lets the mouse through (WS_EX_TRANSPARENT) right now. A pin
@@ -148,6 +196,22 @@ double ocrUpscale(QSize image, double dpr, int maxWidth = 2000);
 // whitespace (the line breaks) become one space, trimmed, cut at `most`
 // characters; empty when there are no words.
 QString ocrOneLine(const QString& text, int most = 256);
+// The words read as paragraphs for a translator (GitHub #191). The reader
+// gives a line per line on the screen, and a sentence cut in two there is
+// translated as two halves. A line of running text that reached the right
+// edge (four fifths of the widest line and kRunningColumns columns at least,
+// a CJK character two) and does not end its sentence goes on in the next one,
+// unless that one starts a list item: with a space between, none between two
+// CJK characters, and a word hyphenated at the break whole again. The other
+// line breaks stay, empty lines go; cut at `most` characters.
+QString ocrParagraphs(const QString& text, int most);
+// What the words say about it (both lines trimmed, not empty): false when
+// `line` ends its sentence or `next` starts a list item.
+bool ocrGoesOn(const QString& line, const QString& next);
+// `next` on the end of `text`, as one sentence: a space between, none between
+// two CJK characters, a word hyphenated at the break whole again.
+void ocrGlue(QString& text, const QString& next);
+inline constexpr int kRunningColumns = 24;
 
 // A window of `box` beside `anchor`: right of it, else left, else under,
 // else over, else inside the area's middle; always in `area`.

@@ -3,8 +3,8 @@
 #include "platform/HotkeyText.h"
 
 #include <QKeySequence>
+#include <QStringList>
 #include <algorithm>
-#include <initializer_list>
 
 namespace ws::previewkeys {
 
@@ -19,7 +19,7 @@ inline QString normalized(const QString& shortcut)
     const QString& key = parts.last();
     const bool ctrl = parts.contains(u"ctrl");
     const bool alt = parts.contains(u"alt");
-    if (parts.contains(u"win") || key == u"tab" || key == u"enter" || key == u"printscreen")
+    if (parts.contains(u"win") || key == u"tab" || key == u"enter" || key == u"printscreen" || hotkeys::navigationKey(key).vk)
         return {};
     if (key == u"space" && normal != u"space")
         return {};
@@ -45,13 +45,22 @@ inline bool allowed(const QString& shortcut)
     return !normalized(shortcut).isEmpty();
 }
 
+// A second key for Enter on a result (GitHub #293: one the left hand has
+// without leaving the letters). As the preview's, but never Space: that
+// separates the words of every search.
+inline QString normalizedOpen(const QString& shortcut)
+{
+    const QString normal = normalized(shortcut);
+    return normal == u"Space" ? QString() : normal;
+}
+
 inline bool matches(const QKeySequence& sequence, int key, int modifiers) noexcept
 {
     const auto mods = Qt::KeyboardModifiers(modifiers) & ~Qt::KeypadModifier;
     return !sequence.isEmpty() && sequence[0] == QKeyCombination(mods, Qt::Key(key));
 }
 
-inline bool usedGlobally(const QString& shortcut, std::initializer_list<QString> shortcuts)
+inline bool usedGlobally(const QString& shortcut, const QStringList& shortcuts)
 {
     const QString normal = hotkeys::normalized(shortcut);
     return !normal.isEmpty() && std::ranges::any_of(shortcuts, [&](const QString& other) {

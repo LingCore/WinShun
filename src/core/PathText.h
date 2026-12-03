@@ -114,6 +114,9 @@ struct OpusTab {
     quintptr tab = 0; // the file-display container HWND, parent of the focused file display in a dual lister
 };
 QList<OpusTab> opusTabs(const QByteArray& xml);
+// That answer is one (`<results ... result="1">`), whatever it lists: a tab
+// that shows no path (This PC) is left out of it (Opus 13.25, GitHub #82).
+bool opusAnswered(const QByteArray& xml);
 
 // A folder tab of XYplorer, from what its window answers when asked which
 // folders it shows (filemanager::, a script sent by WM_COPYDATA): a first
@@ -128,6 +131,13 @@ struct XYplorerTab {
     int state = 0; // as OpusTab::state
 };
 QList<XYplorerTab> xyplorerTabs(const QString& reply);
+
+// A folder read from XYplorer's address bar or window title when its scripting
+// interface cannot answer (XYplorerFree, elevated XYplorer, or a modal dialog).
+// Strips \\?\ prefixes and "?pattern" quick searches; empty for virtual places
+// or plain folder names without an absolute path.
+QString xyplorerFolderFromAddress(const QString& text);
+QString folderFromXYplorerTitle(const QString& title);
 
 // `text` as a string in an XYplorer script: in single quotes, in which
 // nothing is resolved (%VARIABLES%, <variables>), one inside doubled.
@@ -160,6 +170,27 @@ QList<PulseWindow> pulseWindows(const QByteArray& session);
 // own: the folder its panes have in common, or the user's.)
 QString pulseTitle(const QString& name);
 
+// Arke (GitHub #542) answers requests in JSON, by WM_COPYDATA or its command
+// line (its docs/integration.md, version 1: fields are only ever added).
+// The windows of its answer to "state", front to back, each with its handle
+// and its folders: the active pane of the active tab (state 1), that tab's
+// other pane (2), the other tabs' panes (0), as XYplorerTab. Only folders on
+// a drive or share: Home, the Recycle Bin, search results and servers
+// (kinds other than "folder") are left out.
+struct ArkeWindow {
+    quintptr window = 0;
+    QList<XYplorerTab> folders;
+};
+QList<ArkeWindow> arkeWindows(const QByteArray& reply);
+// The request for that: without the selected items, which nothing here
+// needs and Arke would take long to list.
+QByteArray arkeStateRequest();
+// The request that shows `folder` in the window asked, in a new tab or in
+// its active pane, with the items named `select` selected there.
+QByteArray arkeOpenRequest(const QString& folder, bool newTab, const QStringList& select = {});
+// Arke's answer to that says it will ({"v":1,"ok":true}).
+bool arkeAccepted(const QByteArray& reply);
+
 // A command line of the user's own for a file manager Win顺 does not know
 // (Settings::fileManagerOpenCommand, fileManagerRevealCommand), to run for
 // `path`: the program, in quotes when its path has spaces, then its
@@ -176,22 +207,32 @@ CustomCommand customCommand(const QString& commandLine, const QString& path);
 // backslashes before the closing quote doubled ("C:\" would end in \").
 QString commandArgument(const QString& path);
 
-// What Directory Opus runs on a left double click on the blank space of a
-// file display ("Preferences › File Displays › Mouse › Background Events",
-// the line "Default"), as its prefs.oxc keeps it: <dblclk> … <bg_commands>
-// <event command="…" enable="yes" id="0" />.
+// What Directory Opus runs on a click on the blank space of a file display
+// ("Preferences › File Displays › Mouse › Background Events", the line
+// "Default"), as its prefs.oxc keeps it: <dblclk> … <bg_commands> <event
+// command="…" enable="yes" id="0" />. The event's id says which click: 0 a
+// left double click, 4 a middle one (measured, Opus 13.25), which a single
+// middle click runs too with <bg_commands single_middle_click="yes"> (items
+// keep theirs: a middle click still selects one).
+enum class OpusClick { LeftDouble = 0, Middle = 4 };
 struct OpusBlankClick {
     bool hasPlace = false; // there is a <dblclk> to keep it in
     QByteArray element; // the <event> as written; empty when there is none
     QString command;
     bool enabled = false;
 };
-OpusBlankClick opusBlankClick(const QByteArray& prefs);
+OpusBlankClick opusBlankClick(const QByteArray& prefs, OpusClick click = OpusClick::LeftDouble);
 // The <event> that runs `command`.
-QByteArray opusBlankClickEvent(const QString& command);
+QByteArray opusBlankClickEvent(const QString& command, OpusClick click = OpusClick::LeftDouble);
 // `prefs` with that <event> replaced by `element` (an empty one takes it
 // away), a <bg_commands> put in for it if need be; every other byte as it
 // was. Empty when there is no place for it.
-QByteArray withOpusBlankClick(const QByteArray& prefs, const QByteArray& element);
+QByteArray withOpusBlankClick(const QByteArray& prefs, const QByteArray& element,
+    OpusClick click = OpusClick::LeftDouble);
+// <bg_commands single_middle_click>: false where it is not there.
+bool opusSingleMiddleClick(const QByteArray& prefs);
+// `prefs` with it set so (a <bg_commands> there already); empty when there
+// is no <bg_commands>.
+QByteArray withOpusSingleMiddleClick(const QByteArray& prefs, bool on);
 
 } // namespace ws::pathtext

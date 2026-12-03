@@ -6,12 +6,16 @@
 #include "CaptureApp.h"
 #include "CapturePreview.h"
 #include "DiagnosticLog.h"
+#include "FontFile.h"
 #include "Phosphor.h"
+#include "QmlRuntime.h"
 #include "PluginShell.h"
 #include "Protocol.h"
 #include "RecordingWorker.h"
 #include "SystemTheme.h"
 #include "WindowFrame.h"
+#include "platform/ClipboardTextMime.h"
+#include "platform/IniStore.h"
 #include "platform/WindowEffects.h"
 
 #include <QDir>
@@ -54,9 +58,7 @@ void applyUiFont(const QString& appDir)
         if (ascii) {
             id = QFontDatabase::addApplicationFont(fontDir + file);
         } else {
-            QFile data(fontDir + file);
-            if (data.open(QIODevice::ReadOnly))
-                id = QFontDatabase::addApplicationFontFromData(data.readAll());
+            id = ws::addFontFromFile(fontDir + file);
         }
         const QStringList families = QFontDatabase::applicationFontFamilies(id);
         if (family.isEmpty() && !families.isEmpty())
@@ -98,17 +100,47 @@ private:
     const QString m_exe;
 };
 
+// Qt's D3D11 swap chain waits up to a second at the start of every frame
+// for DWM to take one of the last two (main.cpp), which it does as it
+// composes the screen: a cloaked window's frames give it nothing to compose
+// (the pin editor draws up to four cloaked before it shows, the presenter's
+// ink one, an editor or overlay two as it closes), nor do those of one off
+// every screen. The GUI thread waits with the render thread.
+void dontWaitForDwm()
+{
+    if (!qEnvironmentVariableIsSet("QT_D3D_MAX_FRAME_LATENCY"))
+        qputenv("QT_D3D_MAX_FRAME_LATENCY", "0");
+}
+
+// Qt's messages to stderr, in UTF-8: without a console Qt gives them to
+// OutputDebugString, and none reached the log. Win顺 logs the plugin's
+// stderr (plugins.log), the plugin its recording worker's (RecordingWorker).
+// Debug messages stay out.
+void logToStderrAsUtf8(QtMsgType type, const QMessageLogContext& context, const QString& text)
+{
+    if (type == QtDebugMsg)
+        return;
+    const HANDLE err = ::GetStdHandle(STD_ERROR_HANDLE);
+    if (!err || err == INVALID_HANDLE_VALUE)
+        return;
+    const QByteArray line = qFormatLogMessage(type, context, text).toUtf8() + '\n';
+    DWORD put = 0;
+    ::WriteFile(err, line.constData(), static_cast<DWORD>(line.size()), &put, nullptr);
+}
+
 } // namespace
 
 extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirName)
 {
     const QString appDir = QString::fromWCharArray(appDirName);
+    qInstallMessageHandler(logToStderrAsUtf8);
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     QCoreApplication::setLibraryPaths({appDir});
     int argc = 1;
     char name[] = "WinShunCaptureWorker";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     applyUiFont(appDir);
     const QLocale locale(qEnvironmentVariable("WINSHUN_RECORDING_LOCALE", u"zh_CN"_s));
     QLocale::setDefault(locale);
@@ -121,6 +153,7 @@ extern "C" __declspec(dllexport) int winshunCaptureWorker(const wchar_t* appDirN
 extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirName)
 {
     const QString appDir = QString::fromWCharArray(appDirName);
+    qInstallMessageHandler(logToStderrAsUtf8);
     _setmaxstdio(8192); // FreeType's font faces, one C runtime stream each (main.cpp, raiseStreamLimit)
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     // High QoS, as TypeToSearch's hook thread: what the plugin does is asked
@@ -152,12 +185,15 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     // The font engine as Win顺 has it (main.cpp): FreeType, GDI for the software renderer.
     qputenv("QT_QPA_PLATFORM", software ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
     qputenv("QT_D3D_NO_VBLANK_THREAD", "1");
+    dontWaitForDwm();
+    ws::qmlruntime::prepare();
     QCoreApplication::setOrganizationName(u"WinShun"_s);
     QCoreApplication::setApplicationName(u"WinShun"_s);
     int argc = 1;
     char name[] = "WinShunCapture";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     qunsetenv("QT_QPA_PLATFORM");
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
@@ -165,13 +201,9 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     QQuickWindow::setGraphicsApi(software ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     ws::SystemTheme::setBackdropAvailable(!software && ws::win::backdropSupported());
-    applyUiFont(appDir);
-    if (ws::SystemTheme::backdropAvailable()) { // grey-scale text over Mica (App::start, GitHub #12)
-        QFont font = QGuiApplication::font();
-        font.setStyleStrategy(QFont::StyleStrategy(font.styleStrategy() | QFont::NoSubpixelAntialias));
-        QGuiApplication::setFont(font);
-    }
-    ws::phosphor::loadFonts();
+    // UI and icon fonts (Alibaba PuHuiTi + Phosphor) are loaded lazily by
+    // CaptureApp::ensureUiFonts() on first UI use so an unused background run
+    // avoids mapping font files and building FreeType caches.
     ws::WindowFrame::setIcon(u"image://winshunicon/app"_s);
 
     const QString dataDir = params.value(u"dataDir"_s).toString(qEnvironmentVariable("WS_DATA_DIR"));
@@ -183,7 +215,9 @@ extern "C" __declspec(dllexport) int winshunCaptureMain(const wchar_t* appDirNam
     capture.engine().addImageProvider(u"winshunicon"_s, new AppIcon(QDir::toNativeSeparators(appDir + u"/WinShun.exe"_s)));
     protocol.respond(first->value(u"id"_s), QJsonObject {{u"protocolVersion"_s, u"1"_s}, {u"name"_s, u"winshun.capture"_s}});
     capture.start(appearance, params.value(u"capabilities"_s).toObject().value(u"hostHotkeys"_s).toBool());
-    return app.exec();
+    const int code = app.exec();
+    ws::ini::flush(std::chrono::seconds(5)); // capture.ini, state.ini: written on their own thread
+    return code;
 }
 
 // A preview (CapturePreview.h): WinShunCapture.exe --preview-… with
@@ -209,12 +243,14 @@ extern "C" __declspec(dllexport) int winshunCapturePreview(const wchar_t* appDir
     if (::_wputenv_s(L"QML_IMPORT_PATH", (appDir + u"/qml"_s).toStdWString().c_str()) != 0)
         return 3;
     QCoreApplication::setLibraryPaths({appDir});
+    dontWaitForDwm(); // as the capture runs
     QCoreApplication::setOrganizationName(u"WinShun"_s);
     QCoreApplication::setApplicationName(u"WinShun"_s);
     int argc = 1;
     char name[] = "WinShunCapture";
     char* argv[] = {name, nullptr};
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
     preview::note(u"loading the font"_s);
     applyUiFont(appDir);

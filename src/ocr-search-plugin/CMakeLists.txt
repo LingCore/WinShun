@@ -1,9 +1,9 @@
 set(app_dir ${PROJECT_SOURCE_DIR}/src/app)
 qt_add_library(wsocrsearch STATIC OcrStore.cpp OcrStore.h OcrSource.cpp OcrSource.h
     OcrWorker.cpp OcrWorker.h
-    ${app_dir}/platform/PaddleOcr.cpp ${app_dir}/platform/OcrFiles.cpp ${app_dir}/PictureFile.cpp)
+    ${app_dir}/platform/PaddleOcr.cpp ${app_dir}/platform/OcrTable.cpp ${app_dir}/platform/OcrFiles.cpp ${app_dir}/PictureFile.cpp)
 target_include_directories(wsocrsearch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${app_dir})
-target_link_libraries(wsocrsearch PUBLIC wscore Qt6::Gui Qt6::Sql PRIVATE wsextract pdfium onnxruntime_headers windowscodecs)
+target_link_libraries(wsocrsearch PUBLIC wscore Qt6::Gui Qt6::Sql PRIVATE wsextract pdfium wsonnx windowscodecs)
 # Traditional to simplified Chinese characters for search: OpenCC's
 # data/dictionary/TSCharacters.txt (Apache-2.0) as published at commit
 # 5c764a5a886f46eb365656ed91a0410d7162fac6, unchanged (SHA-256
@@ -12,13 +12,14 @@ target_link_libraries(wsocrsearch PUBLIC wscore Qt6::Gui Qt6::Sql PRIVATE wsextr
 qt_add_resources(wsocrsearch "ocr_search_opencc" PREFIX /ocr-search BASE "${PROJECT_SOURCE_DIR}/third_party/opencc"
     FILES "${PROJECT_SOURCE_DIR}/third_party/opencc/TSCharacters.txt")
 
-add_executable(WinShunOcrSearch WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunOcrSearch.rc)
+add_executable(WinShunOcrSearch WIN32 stub/main.cpp ${PROJECT_SOURCE_DIR}/resources/WinShunOcrSearch.rc
+    ${PROJECT_SOURCE_DIR}/resources/plugin.manifest)
 target_link_libraries(WinShunOcrSearch PRIVATE winshun_options)
 target_link_options(WinShunOcrSearch PRIVATE /ENTRY:wmainCRTStartup)
 set_target_properties(WinShunOcrSearch PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(ocr_qml)
-foreach(name IN ITEMS Theme Hook UiScale WindowEdge HoverTip DropMenu Glyph TitleBar ToggleSwitch FlatButton InputBox Caret
+foreach(name IN ITEMS Theme Hook UiScale WindowEdge HoverTip DropMenu Glyph GlyphFont TitleBar ToggleSwitch ToggleGlow FlatButton FocusRing InputBox Caret
     ListScrollBar ListWheelScroll ScrollPixelAlignment)
     list(APPEND ocr_qml "${app_dir}/qml/${name}.qml")
 endforeach()
@@ -47,8 +48,12 @@ qt_add_library(WinShunOcrSearchApp SHARED OcrMain.cpp OcrController.cpp OcrContr
     ${app_dir}/SystemTheme.cpp ${app_dir}/SystemTheme.h
     ${app_dir}/PhosphorGlyph.cpp ${app_dir}/PhosphorGlyph.h
     ${app_dir}/WindowFrame.cpp ${app_dir}/WindowFrame.h
+    ${app_dir}/SavedWindowSize.cpp ${app_dir}/SavedWindowSize.h
+    ${app_dir}/platform/IniStore.cpp ${app_dir}/platform/IniStore.h
     ${app_dir}/Phosphor.cpp ${app_dir}/platform/WindowEffects.cpp ${app_dir}/platform/ShellDialogs.cpp
     ${app_dir}/platform/Foreground.cpp ${app_dir}/platform/DragOut.cpp
+    ${app_dir}/platform/ClipboardTextMime.cpp ${app_dir}/platform/ClipboardTextMime.h
+    ${app_dir}/platform/HotPages.cpp ${app_dir}/platform/HotPages.h
     ${app_dir}/platform/IdleTrim.cpp ${app_dir}/platform/IdleTrim.h)
 qt_add_qml_module(WinShunOcrSearchApp URI WinShun VERSION 1.0 NO_PLUGIN NO_IMPORT_SCAN NO_GENERATE_EXTRA_QMLDIRS
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/WinShun" QML_FILES ${ocr_qml} RESOURCES ${theme_images})

@@ -1,12 +1,14 @@
 #pragma once
 
 #include "ComWorker.h"
+#include "FileDialog.h"
 
 #include <QTimer>
 
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -63,10 +65,10 @@ public:
 
     void setHotkeyEnabled(bool on); // Ctrl+G; the dialogs are followed either way
     // On: a dialog goes by itself to the folder shown in the file manager
-    // when it comes up (`atOpen`), and when the user comes back to it from
-    // the file manager after going to another folder there (not after just
-    // looking). Not at open: it opens where Windows left it, and goes the
-    // first time the user comes back (after just looking too), then as above.
+    // when it comes up (`atOpen`), and each time the user comes back to it
+    // from the file manager, unless that folder is the one it was sent to
+    // last (the file manager only looked at). Not at open: it opens where
+    // Windows left it, and goes when the user comes back.
     void setAutoJump(bool on, bool atOpen = true)
     {
         m_autoJump = on;
@@ -81,14 +83,16 @@ public:
 
     void jump(); // Ctrl+G was pressed: to the folder shown in the file manager
 
-    // Takes `dialog` to a folder, or to a file's folder with the file's name
-    // in the file name box; `open`: and presses Open. In the background,
-    // after the moves asked for before.
-    void go(HWND dialog, std::wstring path, bool isFile, bool open = false);
+    // Queued on the same worker as previous moves.
+    void go(HWND dialog, std::wstring path, filedialog::Destination destination);
 
     // Re-evaluate Ctrl+G for the dialog in front: the service's ability to
     // navigate elevated dialogs changed (ServiceDialogNav availability).
     void refreshElevated();
+
+    // What counts as a file dialog changed (the user's rules, DialogRules):
+    // the window in front is looked at again, as if it had just come there.
+    void lookAgain() { follow(::GetForegroundWindow()); }
 
 private:
     static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG, DWORD, DWORD);
@@ -108,13 +112,13 @@ private:
     void recheck();
     void stopAwaiting();
     void setDialog(HWND dialog, bool fromManager);
+    void probeKingsoft(HWND hwnd, bool fromManager, bool allowRetry);
     void setRegistered(bool on);
     // A dialog we can take over: a normal one, or an elevated one the service
     // can drive for us. `elevatedNav`: elevated AND the service can.
     bool canFollow(HWND dialog) const;
     bool elevatedNav(HWND dialog) const;
-    void noteManager(HWND dialog); // on the worker
-    void autoJump(HWND dialog, bool first, bool atOpen); // on the worker
+    void autoJump(HWND dialog, bool first, std::atomic<bool>& told); // on the worker
 
     Callbacks m_callbacks;
     HWINEVENTHOOK m_foregroundHook = nullptr;
@@ -140,9 +144,10 @@ private:
     HWND m_probing = nullptr; // WPS Office's window being probed, while in front
     bool m_probingFromManager = false;
     std::vector<HWND> m_seen; // the dialogs that came up, for setAutoJump
-    // On the worker: what the file managers showed when the user left each dialog for one.
-    std::vector<std::pair<HWND, std::wstring>> m_leftFor;
-    std::vector<HWND> m_jumped; // on the worker: the dialogs gone to the file manager's folder by themselves
+    // On the worker: the folder each dialog was last sent to by itself (or
+    // found in already). Back from a file manager, a dialog goes only to
+    // another folder than that one.
+    std::vector<std::pair<HWND, std::wstring>> m_sentTo;
     ComWorker m_worker; // last: done with its task before the members above go
 };
 

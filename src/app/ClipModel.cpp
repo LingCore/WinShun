@@ -1,8 +1,10 @@
 #include "ClipModel.h"
 
+#include "ClipImage.h"
 #include "ClipThumbnailProvider.h"
 #include "ColorText.h"
 #include "FileIconProvider.h"
+#include "Query.h"
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -68,6 +70,13 @@ bool isLocal(const QString& path)
     return path.size() >= 3 && path[1] == u':' && path[0].isLetter();
 }
 
+// A formula 公式识别 copied, with the look it drew (GitHub #514): listed
+// drawn, as the document will show it; its letters are code few can read.
+bool drawnFormula(const Clip& clip)
+{
+    return clip.formula != ClipFormula::None && clip.look && clip.width > 0 && clip.height > 0;
+}
+
 } // namespace
 
 ClipModel::ClipModel(const ClipStore* store, QObject* parent)
@@ -120,6 +129,11 @@ QHash<int, QByteArray> ClipModel::roleNames() const
         {AfterPinnedRole, "afterPinned"},
         {ScreenshotRole, "screenshot"},
         {PastedRole, "pasted"},
+        {FileCountRole, "fileCount"},
+        {HotkeyRole, "hotkey"},
+        {FormulaWidthRole, "formulaWidth"},
+        {FormulaHeightRole, "formulaHeight"},
+        {SpokenRole, "spoken"},
     };
 }
 
@@ -128,13 +142,53 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
     const Clip* c = at(index.row());
     if (!c)
         return {};
+    // Kept from view (GitHub #260): a plain row of dots, whatever it is; its note still leads it.
+    if (c->masked) {
+        switch (role) {
+        case KindRole:
+            return static_cast<int>(ClipKind::Text);
+        case TitleRole: {
+            const QString dots = u"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"_s;
+            return c->note.isEmpty() ? dots : noteHtml(*c) + u"\u2002"_s + dots;
+        }
+        case SpokenRole:
+            return c->note.isEmpty() ? tr("已遮住的内容") : c->note;
+        case IconRole:
+        case ImageRole:
+        case ColorRole:
+            return QString();
+        case FileCountRole:
+        case FormulaWidthRole:
+        case FormulaHeightRole:
+            return 0;
+        case MissingRole:
+        case ScreenshotRole:
+            return false;
+        default:
+            break;
+        }
+    }
     switch (role) {
     case IdRole:
         return c->id;
     case KindRole:
         return static_cast<int>(c->kind);
-    case TitleRole:
-        return title(*c);
+    case TitleRole: {
+        // The user's note first, in bold (the words found in it marked as in
+        // the entry's own line). A formula shows drawn (FormulaWidthRole), not
+        // its code: only its note here.
+        const QString line = drawnFormula(*c) ? QString() : title(*c, true);
+        if (c->note.isEmpty())
+            return line;
+        return line.isEmpty() ? noteHtml(*c) : noteHtml(*c) + u"\u2002"_s + line;
+    }
+    case SpokenRole: {
+        // As the title, plain; a formula drawn, by its code (what it pastes).
+        const QString line = drawnFormula(*c) ? oneLine(c->text) : title(*c, false);
+        if (c->note.isEmpty())
+            return line;
+        return line.isEmpty() ? c->note : tr("%1，%2", "a clipboard entry read aloud: its note, its words").arg(c->note, line);
+    }
     case DetailRole:
         return detail(*c);
     case IconRole: {
@@ -153,19 +207,25 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         // None until its file is written (pictureSaved). Never rewritten, but
         // an entry restored from a backup can bring the same id back with
         // another picture: its copy time tells them apart.
-        if (c->kind == ClipKind::Image)
+        if (c->kind == ClipKind::Image || c->look) // a text's look: how it looked, a formula in it (GitHub #367)
             return m_store->imagePending(c->id) ? QString() : ClipThumbnailProvider::url(m_store->imagePath(c->id), c->created);
         if (c->kind != ClipKind::Files && c->kind != ClipKind::Path)
             return QString();
         const QStringList files = c->files();
-        if (files.size() != 1 || !isLocal(files.constFirst()))
+        if (files.isEmpty() || fileMissing(*c))
             return QString();
         const QString& path = files.constFirst();
-        // Presentation only: WeChat can copy a picture as a file. Keep its
-        // original kind and paste formats. MatchExtension never reads the
-        // file's contents on the GUI thread.
+        // Presentation only: WeChat can copy a picture as a file, and several
+        // pictures copied in Explorer are files (the first one's thumbnail,
+        // the row says how many: GitHub #328). The entry keeps its kind and
+        // its paste formats. By their names alone: MatchExtension never reads
+        // a file's contents on the GUI thread; the first few stand for the rest.
         static const QMimeDatabase mimes;
-        if (!mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(u"image/") || fileMissing(*c))
+        constexpr qsizetype kLooked = 16;
+        const auto picture = [](const QString& one) {
+            return isLocal(one) && mimes.mimeTypeForFile(one, QMimeDatabase::MatchExtension).name().startsWith(u"image/");
+        };
+        if (!std::all_of(files.cbegin(), files.cbegin() + std::min(files.size(), kLooked), picture))
             return QString();
         const QFileInfo file(path);
         if (!file.isFile())
@@ -187,8 +247,16 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
         return movable(index.row());
     case ScreenshotRole:
         return c->screenshot;
+    case FileCountRole:
+        return c->kind == ClipKind::Files || c->kind == ClipKind::Path ? static_cast<int>(c->files().size()) : 0;
     case PastedRole:
         return m_marksPasted && c->pasted > 0;
+    case HotkeyRole:
+        return c->hotkey;
+    case FormulaWidthRole:
+        return drawnFormula(*c) ? c->width / kClipLookScale : 0.0;
+    case FormulaHeightRole:
+        return drawnFormula(*c) ? c->height / kClipLookScale : 0.0;
     case AfterPinnedRole: {
         const Clip* above = at(index.row() - 1);
         return m_pinnedFirst && c->group != ClipStore::kPinned && above && above->group == ClipStore::kPinned;
@@ -198,9 +266,12 @@ QVariant ClipModel::data(const QModelIndex& index, int role) const
     }
 }
 
-QString ClipModel::title(const Clip& clip) const
+QString ClipModel::title(const Clip& clip, bool marked) const
 {
     const ClipMatcher& matcher = m_matcher;
+    const auto mark = [&](const QString& line) {
+        return marked ? highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600) : line;
+    };
     switch (clip.kind) {
     case ClipKind::Image: {
         // Found by the words in it (an equation: its own text): those, from
@@ -214,7 +285,7 @@ QString ClipModel::title(const Clip& clip) const
             first = std::min(first, span.first);
         const qsizetype from = std::max<qsizetype>(0, first - kLeadIn);
         const QString line = (from > 0 ? u"…"_s : QString()) + oneLine(QStringView(words).mid(from));
-        return tr("图片：") + highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+        return tr("图片：") + mark(line);
     }
     case ClipKind::Files: {
         const QStringList files = clip.files();
@@ -233,7 +304,7 @@ QString ClipModel::title(const Clip& clip) const
         }
         if (names.size() > 1)
             line = tr("%1 等 %Ln 个文件", nullptr, static_cast<int>(names.size())).arg(line);
-        return highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+        return mark(line);
     }
     default:
         break;
@@ -257,7 +328,7 @@ QString ClipModel::title(const Clip& clip) const
         const qsizetype from = std::max(firstChar, first - kLeadIn);
         line = (from > firstChar ? u"…"_s : QString()) + oneLine(text.mid(from));
     }
-    return highlighted(line, matcher.spans(line), m_highlightColor, m_highlightWeight >= 600);
+    return mark(line);
 }
 
 QString ClipModel::detail(const Clip& clip) const
@@ -266,6 +337,14 @@ QString ClipModel::detail(const Clip& clip) const
     if (!clip.source.isEmpty())
         parts.append(clip.source);
     parts.append(when(clip.used, m_now));
+    if (clip.masked) { // nothing of what it is
+        parts.append(tr("已遮住"));
+        return parts.join(u" · "_s);
+    }
+    if (clip.formula != ClipFormula::None) { // which of 公式识别's forms (GitHub #514): its letters say little
+        parts.append(formulaName(clip.formula));
+        return parts.join(u" · "_s);
+    }
     switch (clip.kind) {
     case ClipKind::Text:
         parts.append(tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(clip.textLength, INT_MAX))));
@@ -273,7 +352,7 @@ QString ClipModel::detail(const Clip& clip) const
     case ClipKind::Image:
         parts.append(clip.animated ? tr("%1 动图").arg(clipImageExtension(clip.imageFormat).toUpper())
                                    : clipImageExtension(clip.imageFormat).toUpper());
-        parts.append(QLocale().formattedDataSize(clip.bytes, 1, QLocale::DataSizeTraditionalFormat));
+        parts.append(sizeText(static_cast<std::uint64_t>(std::max<qint64>(clip.bytes, 0))));
         break;
     case ClipKind::Files: {
         const auto files = static_cast<int>(clip.files().size());
@@ -287,6 +366,23 @@ QString ClipModel::detail(const Clip& clip) const
     if (fileMissing(clip))
         parts.append(tr("已不存在"));
     return parts.join(u" · "_s);
+}
+
+QString ClipModel::formulaName(ClipFormula formula)
+{
+    switch (formula) {
+    case ClipFormula::Latex:
+        return tr("LaTeX 公式");
+    case ClipFormula::Markdown:
+        return tr("Markdown 公式");
+    case ClipFormula::MathMl:
+        return tr("Word 公式");
+    case ClipFormula::Typst:
+        return tr("Typst 公式");
+    case ClipFormula::None:
+        break;
+    }
+    return {};
 }
 
 QString ClipModel::groupName(qint64 group) const
@@ -459,7 +555,7 @@ void ClipModel::refreshTimes()
     m_now = QDateTime::currentMSecsSinceEpoch();
     m_missing.clear();
     if (count() > 0)
-        emit dataChanged(index(0), index(count() - 1), {TitleRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
+        emit dataChanged(index(0), index(count() - 1), {TitleRole, SpokenRole, DetailRole, MissingRole, IconRole, ImageRole, GroupRole, PinnedRole});
 }
 
 void ClipModel::pictureSaved(qint64 id)
@@ -469,11 +565,16 @@ void ClipModel::pictureSaved(qint64 id)
         emit dataChanged(index(row), index(row), {ImageRole});
 }
 
+void ClipModel::fileRead(qint64 id)
+{
+    pictureRead(id); // the same to a view: the row's preview is asked for again
+}
+
 void ClipModel::pictureRead(qint64 id)
 {
     const int row = rowOf(id);
     if (row >= 0)
-        emit dataChanged(index(row), index(row), {TitleRole});
+        emit dataChanged(index(row), index(row), {TitleRole, SpokenRole});
 }
 
 bool ClipModel::isSelected(int row) const
@@ -577,6 +678,27 @@ void ClipModel::setHighlightColor(const QColor& color)
     emit highlightColorChanged();
     if (count() > 0)
         emit dataChanged(index(0), index(count() - 1), {TitleRole});
+}
+
+void ClipModel::setNotePalette(const QStringList& colors)
+{
+    if (colors == m_notePalette)
+        return;
+    m_notePalette = colors;
+    emit highlightColorChanged();
+    if (count() > 0)
+        emit dataChanged(index(0), index(count() - 1), {TitleRole});
+}
+
+QString ClipModel::noteHtml(const Clip& clip) const
+{
+    const QString words
+        = u"<b>"_s + highlighted(clip.note, m_matcher.spans(clip.note), m_highlightColor, m_highlightWeight >= 600) + u"</b>"_s;
+    // In its colour (GitHub #398); the words found in it keep the match colour.
+    if (clip.noteColor == 0 || clip.noteColor > m_notePalette.size())
+        return words;
+    const QColor color = QColor::fromString(m_notePalette.at(clip.noteColor - 1));
+    return color.isValid() ? u"<font color=\"%1\">%2</font>"_s.arg(color.name(), words) : words;
 }
 
 } // namespace ws

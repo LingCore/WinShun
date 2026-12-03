@@ -11,6 +11,7 @@ Item {
     property alias text: input.text
     readonly property bool hasSelection: input.selectedText.length > 0
     readonly property string composition: input.preeditText // an input method's, not typed yet
+    readonly property bool inputMethodComposing: input.inputMethodComposing
     readonly property Item field: input // what the clipboard pastes into
     // Opened over Win顺's box on the taskbar: the field is drawn there (its
     // state reported, see Launcher.inTaskbarBox), here only the tabs show.
@@ -20,26 +21,116 @@ Item {
     // corner collapses the panel instead of expanding the box into it.
     property bool panelMode: false
     property bool minimal: false
+    // 纯净搜索模式: with words typed, the box keeps its scope tabs and hides
+    // the favorites, search history and panel buttons. Their shortcuts stay
+    // (GitHub #185, #244). Not the panel's own bar (the way
+    // back from it), a folder's or the taskbar box's, which the mode leaves alone.
+    // One key for the scopes in place of the tabs: a folder's box always (it
+    // is narrow), the launcher's where the settings ask for it (GitHub
+    // #185, #244). The panel has the room and keeps its tabs; the taskbar
+    // box's bar too.
+    readonly property bool scopeKey: bar.folderMode || (bar.launcher.scopeButton && !bar.panelMode && !bar.inBox)
+    readonly property bool pureKeys: bar.launcher.pureSearch && !bar.panelMode && !bar.folderMode && !bar.inBox
+    // The Logo at the left end (GitHub #433: off for a plainer box). Without
+    // it the words start where it was drawn, the grip alone moves the window,
+    // and a pinned box says so by the pin key at the right, as over the taskbar box.
+    readonly property bool logoShown: launcher.searchLogo
     readonly property bool menuOpen: headerMenu.item !== null && headerMenu.item.visible
+    readonly property bool editMenuOpen: menuOpen && headerMenu.item.key === "edit"
+    readonly property bool favoritesMenuOpen: menuOpen && headerMenu.item.key === "favorites"
+    readonly property bool favoritesAvailable: !panelMode && !folderMode && !inBox && launcher.hasFavorites
+    readonly property string favoritesShortcut: launcher.previewHotkey === "Alt+B" || launcher.openHotkey === "Alt+B"
+                                                ? "" : "Alt+B"
+    enum EditAction { Cut, Copy, Paste, SelectAll, PickFolder, ClearFolder }
+    readonly property string positionAction: panelMode && launcher.logoRightClick === "top" ? "center" : launcher.logoRightClick
+    readonly property string positionActionLabel: positionAction === "top" ? qsTr("回到靠上位置")
+        : positionAction === "center" ? qsTr("居中")
+        : positionAction === "restore" ? qsTr("恢复上次拖动位置") : qsTr("位置菜单")
     function closeMenu() { if (headerMenu.item) headerMenu.item.dismiss() }
-    function menuKey(event) { return menuOpen && headerMenu.item.handleKey(event) }
+    function menuKey(event) {
+        return menuOpen && ((favoritesMenuOpen && event.key === Qt.Key_Alt) || headerMenu.item.handleKey(event))
+    }
+    function favoritesKey(event) {
+        if (!favoritesAvailable || favoritesShortcut.length === 0 || composition.length > 0
+                || event.key !== Qt.Key_B || event.modifiers !== Qt.AltModifier)
+            return false
+        if (!event.isAutoRepeat)
+            showFavorites(true)
+        return true
+    }
+    function showFavorites(fromKeyboard) {
+        if (favoritesMenuOpen) { closeMenu(); return }
+        if (!favoritesAvailable)
+            return
+        favoritesRequested()
+        historyPicker.close()
+        headerMenu.active = true
+        const anchor = favoritesButton.visible ? favoritesButton : input
+        headerMenu.item.popup(-1, "favorites", launcher.favoriteMenuItems(),
+                              anchor.mapToGlobal(anchor.width, anchor.height + 4), fromKeyboard, false, anchor)
+    }
+    function activateLogoPosition() {
+        if (positionAction === "menu") { showPositionMenu(); return }
+        closeMenu()
+        if (positionAction === "top") placement.moveHome()
+        else if (positionAction === "center") placement.centerOnScreen()
+        else if (positionAction === "restore") placement.restoreDraggedPosition()
+        focusAtEnd()
+    }
     function showPositionMenu() {
-        if (menuOpen) { closeMenu(); return }
+        if (menuOpen && headerMenu.item.key === "position") { closeMenu(); return }
         headerMenu.active = true
         const items = [
             { text: qsTr("靠上"), action: 0, enabled: !bar.panelMode },
             { text: qsTr("居中"), action: 1 },
             { text: qsTr("恢复上次拖动位置"), action: 2 }
         ]
-        headerMenu.item.popup(-1, "", items, handle.mapToGlobal(0, handle.height + 4), false)
+        headerMenu.item.popup(-1, "position", items, handle.mapToGlobal(0, handle.height + 4), false)
+    }
+    function showEditMenu(position) {
+        historyPicker.close()
+        editingRequested()
+        input.forceActiveFocus(Qt.MouseFocusReason)
+        headerMenu.active = true
+        const editable = !input.readOnly
+        const items = [
+            { text: qsTr("剪切"), shortcut: "Ctrl+X", action: SearchBar.Cut, enabled: editable && hasSelection },
+            { text: qsTr("复制"), shortcut: "Ctrl+C", action: SearchBar.Copy, enabled: hasSelection },
+            { text: qsTr("粘贴"), shortcut: "Ctrl+V", action: SearchBar.Paste, enabled: editable && launcher.clipboardHasText() },
+            { separator: true },
+            { text: qsTr("全选"), shortcut: "Ctrl+A", action: SearchBar.SelectAll, enabled: input.length > 0 && input.selectedText.length !== input.length }
+        ]
+        if (!folderMode && launcher.scope !== Launcher.Apps && launcher.pluginKeyword.length === 0) {
+            items.push({ separator: true },
+                       { text: qsTr("在文件夹中搜索…"), action: SearchBar.PickFolder })
+            if (panelMode && launcher.folderFilter.length > 0)
+                items.push({ text: qsTr("清除文件夹范围"), action: SearchBar.ClearFolder })
+        }
+        headerMenu.item.popup(-1, "edit", items, position, false)
     }
     Loader {
         id: headerMenu
         active: false
         sourceComponent: ContextMenu {
-            objectName: bar.panelMode ? "panelHeaderMenu" : "searchHeaderMenu"
+            objectName: key === "edit" ? (bar.panelMode ? "panelEditMenu" : "searchEditMenu")
+                       : key === "favorites" ? "searchFavoritesMenu" : (bar.panelMode ? "panelHeaderMenu" : "searchHeaderMenu")
             host: bar.launcher
             onTriggered: (row, action) => {
+                if (key === "favorites") {
+                    bar.launcher.openMenuFavorite(entries[action].path)
+                    return
+                }
+                if (key === "edit") {
+                    switch (action) {
+                    case SearchBar.Cut: if (bar.hasSelection) input.cut(); break
+                    case SearchBar.Copy: if (bar.hasSelection) input.copy(); break
+                    case SearchBar.Paste: if (bar.launcher.clipboardHasText()) input.paste(); break
+                    case SearchBar.SelectAll: input.selectAll(); break
+                    case SearchBar.PickFolder: bar.launcher.pickFolderFilter(); break
+                    case SearchBar.ClearFolder: bar.launcher.setFolderFilter(""); break
+                    }
+                    return
+                }
                 if (action === 0) bar.placement.moveHome()
                 else if (action === 1) bar.placement.centerOnScreen()
                 else bar.placement.restoreDraggedPosition()
@@ -52,18 +143,45 @@ Item {
         function onMovingChanged() { if (bar.placement.moving) bar.closeMenu() }
     }
     Connections {
+        target: bar.launcher
+        function onLogoRightClickChanged() { bar.closeMenu() }
+        function onFavoritesChanged() { if (bar.favoritesMenuOpen) bar.closeMenu() }
+        function onQueryChanged() { if (bar.favoritesMenuOpen) bar.closeMenu() }
+        function onClosingChanged() {
+            if (bar.launcher.closing) {
+                historyPicker.close()
+                bar.closeMenu()
+            }
+        }
+    }
+    Connections {
         target: bar.Window.window
         function onVisibleChanged() { if (!bar.Window.window.visible) bar.closeMenu() }
     }
     onVisibleChanged: if (!visible) { historyPicker.close(); closeMenu() }
+    onFavoritesAvailableChanged: if (!favoritesAvailable && favoritesMenuOpen) closeMenu()
     readonly property bool folderMode: !panelMode && launcher.folderSearch
     readonly property string hiddenPrefix: folderMode ? launcher.typingPrefix : ""
     property bool syncingQuery: false
+    // What the rows are for: the text, with the letters an input method is still composing where
+    // they will go ("wei'xin" as weixin), so pinyin finds 微信 before a candidate is chosen (GitHub #157:
+    // with Microsoft Pinyin in its Chinese mode typing showed no rows until then).
+    readonly property string typedText: {
+        const composing = input.preeditText.replace(/['\s]/g, "")
+        if (composing.length === 0)
+            return input.text
+        const at = input.cursorPosition
+        return input.text.slice(0, at) + composing + input.text.slice(at)
+    }
+    onTypedTextChanged: {
+        if (!syncingQuery)
+            launcher.query = hiddenPrefix + typedText
+    }
     function syncQuery() {
         const query = launcher.query
         const shown = hiddenPrefix.length > 0 && query.toLowerCase().startsWith(hiddenPrefix.toLowerCase())
                       ? query.slice(hiddenPrefix.length) : query
-        if (input.text === shown)
+        if (typedText === shown) // a composition is in it: the field's own text stays as the input method has it
             return
         syncingQuery = true
         input.text = shown
@@ -74,9 +192,12 @@ Item {
     // so QML hears of the pointer there only from the frame.
     readonly property bool hovered: hover.hovered || contains(mapFromItem(null, frame.pointer))
 
+    // The keys are for the window alone (字母直达's letters): no input method takes them, nothing is typed.
+    property bool keysOnly: false
     signal keyPressed(var event)
     signal keyReleased(var event)
     signal editingRequested()
+    signal favoritesRequested()
     signal typed() // the text was edited by the user (not set by the launcher)
 
     // On whole device pixels, as the rows' text (ResultRow.qml): centred, at
@@ -91,8 +212,10 @@ Item {
     // from the row by fieldInset (0 in fluent: the whole row, nothing drawn),
     // and the keys in it (pin, expand, .*, the scopes) inset from its top,
     // bottom and right; never taller than they are, nor nearer the right
-    // edge than 10.
-    readonly property real keyInset: Theme.fieldKeyInsetAt(dpr)
+    // edge than 10. In a low row (密集, a folder's window) the insets above
+    // and below give way to the keys (Theme.fieldInsetYIn, GitHub #480).
+    readonly property real fieldInsetY: Theme.fieldInsetYIn(height)
+    readonly property real keyInset: Theme.fieldKeyInsetIn(fieldPart.height, dpr)
     readonly property real keyHeight: Math.min(tabs.implicitHeight, fieldPart.height - 2 * keyInset)
     readonly property real keysRight: Math.max(10, Theme.fieldInset + keyInset)
 
@@ -100,6 +223,8 @@ Item {
         id: fieldPart
         anchors.fill: parent
         anchors.margins: Theme.fieldInset
+        anchors.topMargin: bar.fieldInsetY
+        anchors.bottomMargin: bar.fieldInsetY
         part: Theme.searchField
         flat: true
         focused: input.activeFocus
@@ -159,7 +284,9 @@ Item {
         frame.addControl(compactScope)
         frame.addControl(expand)
         frame.addControl(sidebarToggle)
+        frame.addControl(fillButton)
         frame.addControl(historyButton)
+        frame.addControl(favoritesButton)
         frame.addControl(regexChip)
         frame.addControl(boxPin)
         frame.addHandle(handle)
@@ -196,7 +323,8 @@ Item {
 
         visible: !bar.inBox
         anchors.top: parent.top
-        anchors.topMargin: Theme.fieldInset > 0 ? 0 : 4
+        // Above a style's field, as far from it however near the top it comes.
+        anchors.topMargin: Theme.fieldInset > 0 ? bar.fieldInsetY - Theme.fieldInset : 4
         anchors.horizontalCenter: parent.horizontalCenter
         width: 48
         height: 10
@@ -209,9 +337,9 @@ Item {
             radius: Theme.progressRadius
             color: grip.held ? Theme.accent : grip.pointed ? Theme.subtext : Theme.faint
             opacity: grip.held || grip.pointed ? 1 : 0.5
-            Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: 150 } }
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on width { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            Behavior on color { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); ColorAnimation { duration: 150 } }
+            Behavior on opacity { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
         }
     }
 
@@ -222,11 +350,13 @@ Item {
         objectName: bar.panelMode ? "panelSearchLogo" : "searchLogo"
 
         readonly property bool pointed: visible && contains(mapFromItem(null, bar.frame.pointer))
+        readonly property real inkInset: (width - Theme.searchIconSize) / 2 // from its edge to the Logo's
         readonly property bool checked: bar.launcher.pinned
-        readonly property string help: qsTr("左键：设置 · 中键：%1\n右键：位置菜单 · 拖动：移动窗口\n双击横条：展开／收回搜索面板")
+        readonly property string help: qsTr("左键：设置 · 中键：%1\n右键：%2 · 拖动：移动窗口\n双击横条：展开／收回搜索面板")
             .arg(checked ? qsTr("取消保持显示") : qsTr("保持显示"))
+            .arg(bar.positionActionLabel)
 
-        visible: !bar.inBox
+        visible: !bar.inBox && bar.logoShown
         anchors.left: parent.left
         // Its icon where the style puts the field's icon (iconInset, from the
         // field's left edge); 14 in a style that says nothing (fluent).
@@ -239,7 +369,7 @@ Item {
         color: checked ? Theme.chipActive : pointed && !bar.placement.moving ? Theme.chipHover : "transparent"
         border.width: checked || activeFocus ? Theme.edge(bar.dpr) : 0
         border.color: activeFocus ? Theme.accent : Theme.chipBorder
-        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on color { enabled: SystemTheme.animations && (bar.Window.window?.visible ?? false); ColorAnimation { duration: 100 } }
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Win顺：设置")
@@ -278,7 +408,7 @@ Item {
                 anchors.centerIn: parent
                 glyph: "\uE841" // PinnedFill
                 overlay: "\uE718"
-                size: 12
+                size: 14
                 color: Theme.accent
             }
         }
@@ -286,7 +416,7 @@ Item {
 
     HoverTip {
         objectName: bar.panelMode ? "panelSearchLogoHint" : "searchLogoHint"
-        target: handle.pointed && !bar.placement.moving && !bar.menuOpen ? handle : null
+        target: handle.pointed && !bar.placement.moving && !bar.menuOpen && !bar.launcher.closing ? handle : null
         text: handle.help
         shortcut: "Ctrl+, · Ctrl+T"
         host: bar.launcher
@@ -295,14 +425,21 @@ Item {
     TextInput {
         id: input
         objectName: bar.panelMode ? "panelSearchField" : "searchField" // App answers the input method for it while it is in the box
+        readOnly: bar.keysOnly
         // Where the style's words start in its field (leadingInset, from the
         // field's left edge), never nearer the logo than 6; 8 after the logo
         // in a style that says nothing (fluent).
         readonly property real styleStart: fieldPart.out("leadingInset", 0)
-        anchors.left: handle.right
-        anchors.leftMargin: styleStart > 0 ? Theme.snap(Math.max(6, Theme.fieldInset + styleStart - handle.x - handle.width), bar.dpr) : 8
-        anchors.right: bar.minimal ? bar.right : regexChip.visible ? regexChip.left : bar.folderMode ? compactScope.left : tabs.left
-        anchors.rightMargin: regexChip.visible ? 8 : 12
+        // Its left edge on a whole device pixel, the words crisp: the Logo's
+        // box is not a whole number of them at every scale (34 px is 42.5 at
+        // 125 %), so the edge is snapped, not the gap after the box.
+        readonly property real startX: !bar.logoShown ? handle.x + handle.inkInset // where the Logo's left edge was
+            : handle.x + handle.width + (styleStart > 0 ? Math.max(6, Theme.fieldInset + styleStart - handle.x - handle.width) : 8)
+        anchors.left: bar.left
+        anchors.leftMargin: Theme.snap(startX, bar.dpr)
+        anchors.right: bar.minimal ? bar.right : favoritesButton.visible ? favoritesButton.left
+                           : boxPin.visible && !bar.inBox ? boxPin.left : bar.firstKey.left
+        anchors.rightMargin: favoritesButton.visible ? 4 : boxPin.visible || regexChip.visible || fuzzyChip.visible ? 8 : 12
         height: bar.height - grip.y - 2 * grip.height
         y: grip.y + grip.height
         verticalAlignment: TextInput.AlignVCenter
@@ -347,11 +484,13 @@ Item {
             acceptedButtons: Qt.LeftButton
             onPressedChanged: if (pressed) bar.editingRequested()
         }
-        onTextChanged: {
-            if (!bar.syncingQuery)
-                bar.launcher.query = bar.hiddenPrefix + text
-            bar.reportField()
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            enabled: !bar.inBox
+            onClicked: (mouse) => bar.showEditMenu(mapToGlobal(mouse.x, mouse.y))
         }
+        onTextChanged: bar.reportField()
         onTextEdited: { historyPicker.close(); bar.typed() }
         onPreeditTextChanged: bar.reportField()
         onCursorPositionChanged: bar.reportField()
@@ -406,8 +545,8 @@ Item {
     }
 
     // Regex mode is on (Launcher.regexMode, Ctrl+R): ".*" before the tabs,
-    // as the pin shows it is on; a click turns it off. Not in 内容, where
-    // it changes nothing.
+    // as the pin shows it is on; a click turns it off. In 内容 the words are
+    // expressions on the files' text (GitHub #295).
     // The keys in the field: the style's (Theme.keySurface, role "fieldKey");
     // a mode that is on (.*, the pin) is a checked one.
     component FieldKey: Hook {
@@ -416,11 +555,73 @@ Item {
         role: "fieldKey"
     }
 
+    // An icon key at the box's right end: the search history, the panel's
+    // filters, expand. One box, one icon size and one colour for them all at
+    // any scale (GitHub #279: the history's icon had a size of its own, the
+    // filters' key stood filled between two flat ones). `checked`: what it
+    // opens is open, told by the icon alone (`checkedGlyph`, in the accent
+    // colour); `marked`: at work though closed.
+    component IconKey: Item {
+        id: key
+
+        property real dpr: 1 // (an inline component cannot see bar)
+        property string glyph
+        property string checkedGlyph
+        property string glyphName // the icon's objectName
+        property bool checked: false
+        property bool marked: false
+        property string tip
+        property string shortcut
+        readonly property bool tipWanted: keyArea.containsMouse
+
+        signal clicked()
+        function activate() { clicked() }
+
+        width: height
+        Accessible.role: Accessible.Button
+        Accessible.name: tip
+        Accessible.onPressAction: activate()
+        Keys.onSpacePressed: activate()
+        Keys.onReturnPressed: activate()
+
+        FieldKey {
+            id: keySurface
+            dpr: key.dpr
+            flat: true
+            hovered: keyArea.containsMouse
+            pressed: keyArea.pressed
+            focused: key.activeFocus
+        }
+        Glyph {
+            objectName: key.glyphName
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: keySurface.out("contentOffsetY", 0)
+            inkScale: keySurface.out("contentScale", 1)
+            glyph: key.checked && key.checkedGlyph.length > 0 ? key.checkedGlyph : key.glyph
+            size: Math.round(Theme.searchIconSize * 0.45) * 2 // 16 to 22: a little under the Logo, an even box
+            color: key.checked || key.marked ? Theme.accent
+                 : keySurface.out("foreground", keyArea.containsMouse ? Theme.text : Theme.subtext)
+        }
+        MouseArea {
+            id: keyArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: key.activate()
+        }
+        HoverTip {
+            target: key.tipWanted ? key : null
+            text: key.tip
+            shortcut: key.shortcut
+        }
+    }
+
     Item {
         id: regexChip
 
-        visible: !bar.minimal && bar.launcher.regexMode && bar.launcher.scope !== Launcher.Content && !bar.inBox
-        anchors.right: bar.folderMode ? compactScope.left : tabs.left
+        objectName: "regexChip"
+        visible: !bar.minimal && bar.launcher.regexMode && !bar.inBox
+        anchors.right: bar.scopeKey ? compactScope.left : tabs.left
         anchors.rightMargin: 6
         y: bar.onPixel((bar.height - height) / 2)
         width: Math.max(height, regexText.implicitWidth + 16)
@@ -456,19 +657,72 @@ Item {
         }
         HoverTip {
             target: regexArea.containsMouse ? regexChip : null
-            text: qsTr("正则模式：每个词都按正则表达式匹配名字 · 点击关闭")
+            text: bar.launcher.scope === Launcher.Content ? qsTr("正则模式：每个词都按正则表达式匹配文件里的文字 · 点击关闭")
+                                                          : qsTr("正则模式：每个词都按正则表达式匹配名字 · 点击关闭")
             shortcut: "Ctrl+R"
+        }
+    }
+
+    // Always-on FZF fuzzy mode (Launcher.fuzzyMode === "on"): compact "fz" chip
+    // before the tabs; hidden in fallback/off modes and while regex mode or 内容
+    // scope is active. Clicking turns always-on fuzzy mode back off.
+    Item {
+        id: fuzzyChip
+
+        objectName: "fuzzyChip"
+        visible: !bar.minimal && !bar.inBox && !bar.launcher.regexMode
+                 && bar.launcher.fuzzyMode === "on" && bar.launcher.scope !== Launcher.Content
+        anchors.right: bar.scopeKey ? compactScope.left : tabs.left
+        anchors.rightMargin: 6
+        y: bar.onPixel((bar.height - height) / 2)
+        width: Math.max(height, fuzzyText.implicitWidth + 16)
+        height: bar.keyHeight
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: qsTr("模糊匹配")
+        Accessible.checked: true
+
+        FieldKey {
+            id: fuzzyKey
+            dpr: bar.dpr
+            checked: true
+            flat: false
+            hovered: fuzzyArea.containsMouse
+            pressed: fuzzyArea.pressed
+        }
+
+        Text {
+            id: fuzzyText
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: fuzzyKey.out("contentOffsetY", 0)
+            text: "fz"
+            color: fuzzyKey.out("foreground", Theme.accentText)
+            font.pixelSize: Theme.uiBody
+            font.bold: true
+        }
+        MouseArea {
+            id: fuzzyArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: bar.launcher.toggleFuzzyMode()
+        }
+        HoverTip {
+            target: fuzzyArea.containsMouse ? fuzzyChip : null
+            text: qsTr("模糊匹配（FZF）已始终开启：常规结果优先，模糊结果排后 · 点击退出始终开启")
         }
     }
 
     // The logo, and the pin badge on it, are not there over the taskbar box:
     // a pinned window shows this chip left of the expand button, a click
-    // unpins. Nothing while it is not pinned.
+    // unpins. Nothing while it is not pinned. The same in a box whose Logo
+    // is switched off (GitHub #433): there it is the first of the keys.
+    readonly property Item firstKey: regexChip.visible ? regexChip : fuzzyChip.visible ? fuzzyChip : bar.scopeKey ? compactScope : tabs
     Item {
         id: boxPin
+        objectName: bar.panelMode ? "panelPinKey" : "searchPinKey"
 
-        visible: bar.inBox && bar.launcher.pinned
-        anchors.right: expand.left
+        visible: bar.launcher.pinned && (bar.inBox || (!bar.logoShown && !bar.minimal))
+        anchors.right: bar.inBox ? expand.left : bar.firstKey.left
         anchors.rightMargin: 6
         y: bar.onPixel((bar.height - height) / 2)
         width: height
@@ -489,9 +743,10 @@ Item {
         Glyph {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: pinKey.out("contentOffsetY", 0)
+            inkScale: pinKey.out("contentScale", 1)
             glyph: "" // PinnedFill
             overlay: ""
-            size: 12
+            size: 14
             color: pinKey.out("foreground", Theme.accentText)
         }
         MouseArea {
@@ -510,49 +765,40 @@ Item {
 
     // Expands the box into the search panel (Launcher.panel), or collapses
     // it: at the right corner (Ctrl+E too).
-    Item {
+    IconKey {
+        id: favoritesButton
+        objectName: "searchFavoritesButton"
+        visible: bar.favoritesAvailable && !bar.minimal && !bar.pureKeys
+        anchors.right: boxPin.visible ? boxPin.left : bar.firstKey.left
+        anchors.rightMargin: 4
+        y: bar.onPixel((bar.height - height) / 2)
+        height: bar.keyHeight
+        dpr: bar.dpr
+        glyph: "ph:star"
+        checkedGlyph: "ph-fill:star"
+        checked: bar.favoritesMenuOpen
+        tip: qsTr("收藏夹")
+        shortcut: bar.favoritesShortcut
+        onClicked: bar.showFavorites(false)
+    }
+
+    IconKey {
         id: expand
         objectName: bar.panelMode ? "panelCollapseButton" : "searchExpandButton"
-        visible: !bar.minimal
-
-        readonly property bool tipWanted: expandArea.containsMouse
-        readonly property string tip: bar.panelMode ? qsTr("收回搜索框") : qsTr("展开为搜索面板")
-
+        visible: !bar.minimal && !bar.pureKeys
+        // Gone with pureKeys, it takes no room either: what is anchored to
+        // its left (the scope tabs) moves up to the box's edge.
+        width: bar.pureKeys ? 0 : height
         anchors.right: parent.right
         anchors.rightMargin: bar.keysRight
         y: bar.onPixel((bar.height - height) / 2)
-        width: height
         height: bar.keyHeight
-        Accessible.role: Accessible.Button
-        Accessible.name: tip
-
-        FieldKey {
-            id: expandKey
-            dpr: bar.dpr // (an inline component cannot see bar)
-            flat: true
-            hovered: expandArea.containsMouse
-            pressed: expandArea.pressed
-        }
-
-        Glyph {
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: expandKey.out("contentOffsetY", 0)
-            glyph: bar.panelMode ? "\uE73F" : "\uE740" // BackToWindow, FullScreen
-            size: (bar.folderMode ? 18 : 24) / bar.dpr
-            color: expandKey.out("foreground", expandArea.containsMouse ? Theme.text : Theme.subtext)
-        }
-        MouseArea {
-            id: expandArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: bar.launcher.togglePanel()
-        }
-        HoverTip {
-            target: expand.tipWanted ? expand : null
-            text: expand.tip
-            shortcut: "Ctrl+E"
-        }
+        dpr: bar.dpr
+        glyph: bar.panelMode ? "\uE73F" : "\uE740" // BackToWindow, FullScreen
+        glyphName: "searchExpandGlyph"
+        tip: bar.panelMode ? qsTr("收回搜索框") : qsTr("展开为搜索面板")
+        shortcut: "Ctrl+E"
+        onClicked: bar.launcher.togglePanel()
     }
 
     QueryHistoryPicker {
@@ -562,63 +808,66 @@ Item {
         frame: bar.frame
         onChosen: bar.focusAtEnd()
     }
-    RowAction {
+    IconKey {
         id: historyButton
         objectName: bar.panelMode ? "panelHistoryButton" : "queryHistoryButton"
-        visible: !bar.minimal && bar.launcher.queryHistoryEnabled && !bar.folderMode && !bar.inBox
+        visible: !bar.minimal && !bar.pureKeys && bar.launcher.queryHistoryEnabled && !bar.folderMode && !bar.inBox
         anchors.right: sidebarToggle.visible ? sidebarToggle.left : expand.left
         anchors.rightMargin: 6
-        anchors.verticalCenter: parent.verticalCenter
-        glyph: "\uE81C"
-        iconSize: 24 / bar.dpr
-        tip: qsTr("搜索历史")
+        y: bar.onPixel((bar.height - height) / 2)
+        height: bar.keyHeight
         dpr: bar.dpr
+        glyph: "\uE81C" // History
+        tip: qsTr("搜索历史")
+        shortcut: bar.launcher.historyKeys === "off" ? "" : (bar.launcher.historyKeys === "alt" ? "Alt" : "Ctrl") + "+↑/↓"
         onClicked: historyPicker.toggle(bar)
     }
-    HoverTip {
-        target: historyButton.tipWanted ? historyButton : null
-        text: historyButton.tip
-        shortcut: bar.launcher.historyKeys === "off" ? "" : (bar.launcher.historyKeys === "alt" ? "Alt" : "Ctrl") + "+↑/↓"
-    }
 
-    Item {
-        id: sidebarToggle
-        objectName: "panelSidebarToggle"
-        visible: bar.panelMode
-        readonly property string tip: bar.launcher.panelSidebarVisible ? qsTr("隐藏筛选侧栏")
-            : bar.launcher.filtersActive ? qsTr("显示筛选侧栏（筛选仍生效）") : qsTr("显示筛选侧栏")
-        function activate() {
-            bar.launcher.panelSidebarVisible = !bar.launcher.panelSidebarVisible
-            bar.focusAtEnd()
-        }
+    // The panel over the whole screen, and back (F11); the next panel
+    // opens as this one is left (Placement.togglePanelFill).
+    IconKey {
+        id: fillButton
+        objectName: "panelFillButton"
+        visible: bar.panelMode && !bar.minimal && !bar.pureKeys
         anchors.right: expand.left
         anchors.rightMargin: 6
         y: bar.onPixel((bar.height - height) / 2)
-        width: height
         height: bar.keyHeight
+        dpr: bar.dpr
+        glyph: bar.placement.panelFilled ? "ph:arrows-in-simple" : "ph:arrows-out-simple"
+        tip: bar.placement.panelFilled ? qsTr("还原大小") : qsTr("铺满屏幕")
+        shortcut: "F11"
+        onClicked: {
+            bar.placement.togglePanelFill()
+            bar.focusAtEnd()
+        }
+    }
+
+    // The panel's filters, shown or put away. Away with some of them set,
+    // it says so: the accent colour, and a dot.
+    IconKey {
+        id: sidebarToggle
+        objectName: "panelSidebarToggle"
+        visible: bar.panelMode
+        anchors.right: fillButton.visible ? fillButton.left : expand.left
+        anchors.rightMargin: 6
+        y: bar.onPixel((bar.height - height) / 2)
+        height: bar.keyHeight
+        dpr: bar.dpr
         activeFocusOnTab: visible
-        Accessible.role: Accessible.Button
-        Accessible.name: tip
+        glyph: "\uE71C" // Filter
+        checkedGlyph: "\uE16E" // the same, filled
+        checked: bar.launcher.panelSidebarVisible
+        marked: bar.launcher.filtersActive
+        tip: bar.launcher.panelSidebarVisible ? qsTr("隐藏筛选")
+            : bar.launcher.filtersActive ? qsTr("显示筛选（筛选仍生效）") : qsTr("显示筛选")
         Accessible.checkable: true
         Accessible.checked: bar.launcher.panelSidebarVisible
-        Accessible.onPressAction: activate()
-        Keys.onSpacePressed: activate()
-        Keys.onReturnPressed: activate()
-        FieldKey {
-            id: sidebarKey
-            dpr: bar.dpr
-            checked: bar.launcher.panelSidebarVisible
-            flat: !checked
-            hovered: sidebarArea.containsMouse
-            pressed: sidebarArea.pressed
-            focused: sidebarToggle.activeFocus
+        onClicked: {
+            bar.launcher.panelSidebarVisible = !bar.launcher.panelSidebarVisible
+            bar.focusAtEnd()
         }
-        Glyph {
-            anchors.centerIn: parent
-            glyph: "\uE71C"
-            size: 16
-            color: bar.launcher.filtersActive && !sidebarKey.checked ? Theme.accent : sidebarKey.out("foreground", Theme.text)
-        }
+
         Rectangle {
             objectName: "panelActiveFiltersIndicator"
             visible: bar.launcher.filtersActive && !bar.launcher.panelSidebarVisible
@@ -630,27 +879,29 @@ Item {
             radius: 2.5
             color: Theme.accent
         }
-        MouseArea {
-            id: sidebarArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: sidebarToggle.activate()
-        }
-        HoverTip { target: sidebarArea.containsMouse ? sidebarToggle : null; text: sidebarToggle.tip }
     }
 
     Item {
         id: compactScope
-        visible: bar.folderMode
-        anchors.right: expand.left
+        objectName: bar.panelMode ? "panelScopeKey" : "searchScopeKey"
+        visible: bar.scopeKey && !bar.minimal
+        // A plugin's keyword has the list: its name, and a click leaves it (as the tabs' chip does).
+        readonly property bool keyword: bar.launcher.scope === Launcher.All && bar.launcher.pluginKeyword.length > 0
+                                        && bar.launcher.pluginLabel.length > 0
+        function next() {
+            if (keyword)
+                bar.launcher.leaveKeyword()
+            else
+                bar.launcher.cycleScope(1)
+        }
+        anchors.right: historyButton.visible ? historyButton.left : expand.left
         anchors.rightMargin: 6
         y: bar.onPixel((bar.height - height) / 2)
         width: compactScopeLabel.implicitWidth + 20
         height: bar.keyHeight
         Accessible.role: Accessible.Button
         Accessible.name: compactScopeLabel.text
-        Accessible.onPressAction: bar.launcher.cycleScope(1)
+        Accessible.onPressAction: compactScope.next()
 
         FieldKey {
             id: compactScopeKey
@@ -662,21 +913,21 @@ Item {
         Text {
             id: compactScopeLabel
             anchors.centerIn: parent
-            text: tabs.labels[tabs.current] ?? ""
+            text: compactScope.keyword ? bar.launcher.pluginLabel : tabs.labels[tabs.current] ?? ""
             color: compactScopeKey.out("foreground", Theme.subtext)
-            font.pixelSize: 12
+            font.pixelSize: bar.folderMode ? 12 : Theme.uiBody
         }
         MouseArea {
             id: compactScopeArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: bar.launcher.cycleScope(1)
+            onClicked: compactScope.next()
         }
         HoverTip {
             target: compactScopeArea.containsMouse ? compactScope : null
-            text: compactScopeLabel.text
-            shortcut: "Tab"
+            text: bar.folderMode ? compactScopeLabel.text : qsTr("切换搜索范围")
+            shortcut: bar.folderMode ? "Tab" : "Tab / Shift+Tab"
         }
     }
 
@@ -685,7 +936,7 @@ Item {
         HoverHandler { id: scopeHover }
         HoverTip { target: scopeHover.hovered ? tabs : null; text: qsTr("切换搜索范围"); shortcut: "Tab / Shift+Tab"; host: bar.launcher }
         objectName: bar.panelMode ? "panelScopeTabs" : "searchScopeTabs"
-        visible: !bar.minimal && !bar.folderMode
+        visible: !bar.minimal && !bar.scopeKey
         scaled: true
         role: "scope"
         dpr: bar.dpr
@@ -695,17 +946,29 @@ Item {
         anchors.leftMargin: 16
         y: bar.onPixel((bar.height - height) / 2)
         // 文件夹 is a chip of the strip under the box (TypeStrip): 文件 stays current.
-        current: bar.launcher.mergeFileScope ? (bar.launcher.scope === Launcher.Content ? 1 : 0)
-            : bar.launcher.scope === Launcher.Folders ? Launcher.Files : bar.launcher.scope
+        // The tabs' scopes, in their order: 全部, 文件 (unless the two are one), 内容, and last 应用 where
+        // the settings ask for it (Launcher.appsTab): 全部 stays first, as its plugin chip needs it.
+        readonly property var scopes: {
+            const list = [Launcher.All]
+            if (!bar.launcher.mergeFileScope)
+                list.push(Launcher.Files)
+            if (contentTab)
+                list.push(Launcher.Content)
+            if (bar.launcher.appsTab)
+                list.push(Launcher.Apps)
+            return list
+        }
+        current: Math.max(0, scopes.indexOf(bar.launcher.scope === Launcher.Folders ? Launcher.Files : bar.launcher.scope))
         contentTab: bar.launcher.contentEnabled
-        labels: bar.launcher.mergeFileScope ? (contentTab ? [qsTranslate("ScopeTabs", "全部"), qsTranslate("ScopeTabs", "内容")] : [qsTranslate("ScopeTabs", "全部")])
-            : (contentTab ? [qsTranslate("ScopeTabs", "全部"), qsTranslate("ScopeTabs", "文件"), qsTranslate("ScopeTabs", "内容")] : [qsTranslate("ScopeTabs", "全部"), qsTranslate("ScopeTabs", "文件")])
+        labels: scopes.map(scope => scope === Launcher.Files ? qsTranslate("ScopeTabs", "文件")
+                                  : scope === Launcher.Content ? qsTranslate("ScopeTabs", "内容")
+                                  : scope === Launcher.Apps ? qsTranslate("ScopeTabs", "应用") : qsTranslate("ScopeTabs", "全部"))
         // 全部 › [icon] 结束进程 while a plugin's keyword has the list; the
         // chip (or 全部 itself) empties the box, which leaves the mode.
         pluginLabel: bar.launcher.pluginLabel
         pluginIcon: bar.launcher.pluginIcon
-        onActivated: (scope) => {
-            if (bar.launcher.mergeFileScope) scope = scope === 1 ? Launcher.Content : Launcher.All
+        onActivated: (index) => {
+            const scope = tabs.scopes[index]
             if (scope === Launcher.All && bar.launcher.scope === Launcher.All && bar.launcher.pluginKeyword.length > 0)
                 bar.launcher.leaveKeyword()
             else if (scope !== Launcher.Files || bar.launcher.scope !== Launcher.Folders) // 文件 in 文件夹: stays

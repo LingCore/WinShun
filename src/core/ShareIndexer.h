@@ -6,6 +6,7 @@
 #include "ShareLister.h"
 #include "ShareRetry.h"
 #include "ShareScan.h"
+#include "ShareWidth.h"
 
 #include <atomic>
 #include <chrono>
@@ -89,7 +90,7 @@ public:
         std::vector<std::wstring> excludedFiles; // share::Lister::Options
         std::chrono::minutes verifyEvery {std::chrono::hours(1)}; // followed live; 0: on start and when asked only
         std::chrono::minutes verifyEveryUnwatched {std::chrono::hours(1)}; // the server does not tell
-        int threads = 16; // folders read at a time when building; half that when verifying
+        int threads = 16; // folders read at a time at most when building; fewer when verifying (passWidth)
         bool watch = true; // follow changes live where the server tells of them; else verifyEveryUnwatched
         share::RetryTimes retry; // a server that cannot be reached, tried again (taken when a share starts)
         // WebDAV tells of nothing either (GitHub #114): its server is asked
@@ -158,6 +159,27 @@ public:
     static std::size_t dropUnknownRoots(FileIndex& index, const std::vector<ShareConfig>& shares);
     // The share root entry for `path`, made when missing. Write lock held.
     static EntryId ensureRoot(FileIndex& index, const std::wstring& path);
+    // Whether `missing` of a share's `live` items, found gone in one pass,
+    // are taken out of the index: not when it is much of the share at once
+    // (a mount not ready shows empty), and less still of a pass that failed.
+    enum class Read : std::uint8_t {
+        Whole,
+        Stopped, // outside its hours, or asked to: the share itself is well
+        Failed, // the server went away, or a folder would not be read
+    };
+    static bool believesGone(std::size_t missing, std::size_t live, Read read) noexcept;
+    // Folders of a share read at a time by a pass, of Options::threads: at
+    // most all of them the first time (`building`), half to read it again.
+    // With someone at the computer (win32::userAway says not), whose file
+    // manager on the same server is not to wait: as many of those as make
+    // the pass faster (share::Width), and one where the share is read again
+    // by itself, not asked for (`manual`): nobody waits for that pass.
+    static share::Width::Limit passWidth(int threads, bool building, bool manual, bool userAway) noexcept;
+    // Whether a pass is to start, `late` after its time (negative: before
+    // it). One of those every hour (`forAway`) waits for nobody to be at
+    // the computer, two hours at most: it is read fast then, in nobody's
+    // way. The one after the start, and one read again to make sure, do not.
+    static bool passDue(std::chrono::steady_clock::duration late, bool forAway, bool userAway) noexcept;
 
 private:
     struct Share;

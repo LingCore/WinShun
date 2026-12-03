@@ -102,23 +102,11 @@ Column {
                         height: 58
 
                         Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 1
-                            radius: Theme.smallControlRadius
-                            color: webArea.containsMouse ? Theme.navHover : "transparent"
-                        }
-                        Rectangle {
                             visible: webRow.index > 0
                             x: 12
                             width: parent.width - 24
                             height: Theme.edge(webSection.dpr)
                             color: Theme.divider
-                        }
-                        MouseArea {
-                            id: webArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
                         }
 
                         Item { // its site's icon, as its rows show it in the launcher
@@ -203,6 +191,15 @@ Column {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
+                            FlatButton { // the first that searches is the one used without a keyword (GitHub #320)
+                                dpr: webSection.dpr
+                                objectName: "webFirstButton"
+                                implicitHeight: 32
+                                flat: true
+                                visible: webRow.index > 0
+                                text: qsTranslate("SettingsWindow", "置顶")
+                                onClicked: webSection.editor.moveWebShortcutFirst(webRow.index)
+                            }
                             FlatButton {
                                 dpr: webSection.dpr
                                 implicitHeight: 32
@@ -233,6 +230,42 @@ Column {
         }]
     }
 
+    SettingRow { // feedback 2026-11-15
+        title: qsTranslate("SettingsWindow", "用哪个浏览器打开")
+        keywords: qsTranslate("SettingsWindow", "浏览器;默认浏览器;Chrome;Edge;Firefox;火狐;browser").split(";")
+        description: qsTranslate("SettingsWindow", "这里的网站在这个浏览器里打开，可以和 Windows 的默认浏览器不同")
+
+        ChoiceBox {
+            id: browserPicker
+            objectName: "webBrowserPicker"
+            readonly property var choices: webSection.editor.webBrowsers.concat([{ text: qsTranslate("SettingsWindow", "其他程序…"), value: "*" }])
+            function chosen() { return Math.max(0, choices.findIndex(choice => choice.value.toLowerCase() === webSection.editor.webBrowser.toLowerCase())) }
+            implicitWidth: 240
+            implicitHeight: 36
+            dpr: webSection.dpr
+            model: choices
+            textRole: "text"
+            valueRole: "value"
+            currentIndex: chosen()
+            onActivated: {
+                if (currentValue === "*")
+                    webSection.editor.chooseWebBrowser()
+                else
+                    webSection.editor.webBrowser = currentValue
+                currentIndex = Qt.binding(chosen)
+            }
+            Accessible.name: qsTranslate("SettingsWindow", "用哪个浏览器打开")
+            leftPadding: 12
+            contentItem: Text {
+                text: browserPicker.displayText
+                font: browserPicker.font
+                color: browserPicker.palette.buttonText
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     SettingRow {
         title: qsTranslate("SettingsWindow", "网页搜索建议")
         keywords: qsTranslate("SettingsWindow", "搜索建议;联想;补全;suggest;suggestion").split(";")
@@ -242,6 +275,19 @@ Column {
             dpr: webSection.dpr
             checked: webSection.editor.webSuggestions
             onToggled: (on) => webSection.editor.webSuggestions = on
+        }
+    }
+
+    SettingRow { // GitHub #320
+        title: qsTranslate("SettingsWindow", "没有结果时用网页搜索")
+        keywords: qsTranslate("SettingsWindow", "没有找到;无结果;默认搜索;兜底;fallback;no results;default search").split(";")
+        description: qsTranslate("SettingsWindow", "在“全部”里什么都没找到时，列出一行用上面第一个能搜索的网站搜这些字，按 Enter 打开。想换网站，点它那一行的“置顶”")
+
+        ToggleSwitch {
+            objectName: "webFallbackToggle"
+            dpr: webSection.dpr
+            checked: webSection.editor.webFallback
+            onToggled: (on) => webSection.editor.webFallback = on
         }
     }
 }

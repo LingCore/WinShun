@@ -1,0 +1,366 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import WinShun
+
+// Host-rendered native window for WinShun plugins.
+// Inherits all 4 WinShun visual styles, light/dark modes, rounded/square
+// corners, UI scale, Mica/Acrylic backdrop, DWM frame, Phosphor icons,
+// Alibaba PuHuiTi font, and high-DPI alignment with zero plugin UI SDK.
+Window {
+    id: window
+
+    required property PluginUiController controller
+    required property WindowFrame frame
+
+    // Single Screen attachment for the whole window tree (docs/pitfalls/ui-qml-and-windows.md).
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    // First-frame backdrop activation guard (matches SettingsWindow.qml).
+    property bool arriving: false
+    property string activeNoticeText
+    property string activeNoticeTone: "info"
+
+    function asList(v) {
+        if (!v || typeof v === "string") return []
+        if (Array.isArray(v)) return v
+        if (typeof v.length === "number") {
+            const out = []
+            for (let i = 0; i < v.length; ++i)
+                out.push(v[i])
+            return out
+        }
+        return []
+    }
+
+    readonly property var footerObj: controller.footer || ({})
+    readonly property string footerText: footerObj.text ? String(footerObj.text) : ""
+    readonly property string footerTone: footerObj.tone ? String(footerObj.tone) : "muted"
+    readonly property var footerActions: asList(footerObj.actions)
+    readonly property var toolbarItems: asList(controller.toolbar)
+    readonly property bool hasToolbar: toolbarItems.length > 0
+    readonly property bool toolbarHasFiller: toolbarItems.some(n => Boolean(n && (n.fill || (n.type === "spacer" && n.size === undefined))))
+    readonly property bool hasFooter: activeNoticeText.length > 0 || footerText.length > 0 || footerActions.length > 0
+
+    function toneColor(tone) {
+        if (tone === "ok") return Theme.success
+        if (tone === "warn") return Theme.caution
+        if (tone === "error") return Theme.danger
+        if (tone === "info" || tone === "accent") return Theme.accent
+        return Theme.subtext
+    }
+
+    function toneGlyph(tone) {
+        if (tone === "ok") return "ph:check-circle"
+        if (tone === "warn") return "ph:warning"
+        if (tone === "error") return "ph:warning-circle"
+        return "ph:info"
+    }
+
+    objectName: "pluginUiWindow_" + controller.pluginId + "_" + controller.windowId
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: controller.subtitle.length > 0
+           ? controller.title + " · " + controller.subtitle
+           : controller.title
+    color: Theme.backdrop && SystemTheme.materials && (window.active || window.arriving || SystemTheme.uiStyle === "liquid")
+           ? "transparent" : Theme.page
+
+    Timer {
+        interval: 1000
+        running: window.arriving
+        onTriggered: window.arriving = false
+    }
+    onActiveChanged: if (active) arriving = false
+
+    Timer {
+        id: noticeTimer
+        onTriggered: window.activeNoticeText = ""
+    }
+    Connections {
+        target: window.controller
+        function onNoticeChanged() {
+            window.activeNoticeText = window.controller.noticeText
+            window.activeNoticeTone = window.controller.noticeTone
+            if (window.activeNoticeText.length > 0) {
+                noticeTimer.interval = window.controller.noticeDurationMs
+                noticeTimer.restart()
+            } else {
+                noticeTimer.stop()
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.controller.closeOnEscape
+        onActivated: window.close()
+    }
+
+    Component {
+        id: pluginUiNodeComponent
+        PluginUiNode {}
+    }
+
+    WindowEdge {
+        fill: Theme.page
+    }
+
+    TitleBar {
+        id: titleBar
+        objectName: "pluginUiTitleBar"
+        z: 1
+        width: parent.width
+        frame: window.frame
+        title: window.title
+        iconSource: window.controller.iconSource
+        iconGlyph: window.controller.iconGlyph
+        maximizable: window.controller.resizable
+        leadingTools: [
+            Tag {
+                id: sourceTag
+                objectName: "pluginUiSourceTag"
+                dpr: window.dpr
+                text: window.controller.official
+                      ? window.controller.pluginName
+                      : qsTr("插件 · %1").arg(window.controller.pluginName)
+                HoverHandler { id: sourceHover }
+                HoverTip {
+                    target: sourceHover.hovered ? sourceTag : null
+                    text: window.controller.pluginId
+                    dpr: window.dpr
+                }
+            }
+        ]
+    }
+
+    // Optional pinned toolbar under title bar.
+    Item {
+        id: toolbarArea
+        objectName: "pluginUiToolbar"
+        visible: window.hasToolbar
+        anchors.top: titleBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: visible ? Math.max(44, toolbarRow.implicitHeight + 14) : 0
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("工具栏")
+
+        RowLayout {
+            id: toolbarRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: window.controller.padding
+            anchors.rightMargin: window.controller.padding
+            spacing: 8
+
+            Repeater {
+                model: window.toolbarItems
+                delegate: PluginUiNode {
+                    required property var modelData
+                    node: modelData
+                    controller: window.controller
+                    windowFrame: window.frame
+                    dpr: window.dpr
+                    nodeComponent: pluginUiNodeComponent
+                    inToolbar: true
+                    availableWidth: toolbarRow.width
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.fillWidth: Boolean(modelData && (modelData.fill || (modelData.type === "spacer" && modelData.size === undefined)))
+                }
+            }
+
+            Item {
+                visible: !window.toolbarHasFiller
+                Layout.fillWidth: true
+            }
+        }
+    }
+
+    Hook {
+        id: toolbarSeam
+        visible: window.hasToolbar
+        anchors.top: toolbarArea.bottom
+        width: parent.width
+        height: visible ? toolbarSeam.out("thickness", Theme.edge(window.dpr)) : 0
+        part: Theme.separator
+        dpr: window.dpr
+    }
+
+    // Main content viewport (scrollable by default, or full-height for split/list tools).
+    Item {
+        id: bodyHost
+        objectName: "pluginUiBody"
+        anchors.top: window.hasToolbar ? toolbarSeam.bottom : titleBar.bottom
+        anchors.bottom: window.hasFooter ? footerBar.top : parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        clip: true
+        Accessible.role: Accessible.Pane
+        Accessible.name: window.controller.title
+
+        Flickable {
+            id: bodyFlick
+            visible: window.controller.scrollable
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: scrollContent.implicitHeight + window.controller.padding * 2
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+
+            ListWheelScroll {
+                view: bodyFlick
+                animate: SystemTheme.animations
+            }
+
+            ColumnLayout {
+                id: scrollContent
+                x: window.controller.padding
+                y: window.controller.padding
+                width: Math.max(0, bodyFlick.width - window.controller.padding * 2)
+                spacing: 12
+
+                transform: ScrollPixelAlignment {
+                    view: bodyFlick
+                    viewY: bodyHost.y + bodyFlick.y
+                    itemY: scrollContent.y
+                    pixelBias: 0.02
+                }
+
+                Repeater {
+                    model: window.controller.scrollable ? window.controller.body : []
+                    delegate: PluginUiNode {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        node: modelData
+                        controller: window.controller
+                        windowFrame: window.frame
+                        dpr: window.dpr
+                        nodeComponent: pluginUiNodeComponent
+                        availableWidth: scrollContent.width
+                    }
+                }
+            }
+        }
+
+        ListScrollBar {
+            id: bodyScrollBar
+            visible: window.controller.scrollable && scrollable
+            dpr: window.dpr
+            flickable: bodyFlick
+            anchors.right: parent.right
+            anchors.rightMargin: window.controller.resizable ? window.frame.resizeMargin(window.dpr) : 2
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+        }
+
+        ColumnLayout {
+            id: fixedContent
+            visible: !window.controller.scrollable
+            anchors.fill: parent
+            anchors.margins: window.controller.padding
+            spacing: 10
+
+            Repeater {
+                model: !window.controller.scrollable ? window.controller.body : []
+                delegate: PluginUiNode {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.fillHeight: Boolean(modelData && (modelData.fill || modelData.type === "split" || modelData.type === "list"))
+                    node: modelData
+                    controller: window.controller
+                    windowFrame: window.frame
+                    dpr: window.dpr
+                    nodeComponent: pluginUiNodeComponent
+                    availableWidth: fixedContent.width
+                }
+            }
+        }
+    }
+
+    // Optional pinned footer bar (status/notice left, actions right).
+    Rectangle {
+        id: footerBar
+        objectName: "pluginUiFooter"
+        visible: window.hasFooter
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? Math.max(44, footerRow.implicitHeight + 14) : 0
+        color: Theme.backdrop && SystemTheme.materials && SystemTheme.uiStyle !== "tactile"
+               ? Qt.alpha(Theme.background, 0.72) : Theme.background
+        Accessible.role: Accessible.Pane
+        Accessible.name: qsTr("状态栏")
+
+        Hook {
+            id: footerSeam
+            width: parent.width
+            height: footerSeam.out("thickness", Theme.edge(window.dpr))
+            part: Theme.separator
+            dpr: window.dpr
+        }
+
+        RowLayout {
+            id: footerRow
+            anchors.fill: parent
+            anchors.leftMargin: window.controller.padding
+            anchors.rightMargin: window.controller.padding
+            spacing: 8
+
+            readonly property bool showingNotice: window.activeNoticeText.length > 0
+            readonly property string shownText: showingNotice ? window.activeNoticeText : window.footerText
+            readonly property string shownTone: showingNotice ? window.activeNoticeTone : window.footerTone
+
+            Glyph {
+                visible: footerRow.shownText.length > 0 && (footerRow.showingNotice || footerRow.shownTone !== "muted")
+                glyph: window.toneGlyph(footerRow.shownTone)
+                size: 16
+                color: window.toneColor(footerRow.shownTone)
+            }
+
+            Text {
+                id: statusLabel
+                objectName: "pluginUiFooterText"
+                Layout.fillWidth: true
+                visible: footerRow.shownText.length > 0
+                text: footerRow.shownText
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: Theme.fontCaption
+                color: footerRow.showingNotice
+                       ? (footerRow.shownTone === "error" ? Theme.danger
+                          : footerRow.shownTone === "warn" ? Theme.caution
+                          : Theme.text)
+                       : window.toneColor(footerRow.shownTone)
+
+                HoverHandler { id: statusHover }
+                HoverTip {
+                    target: statusHover.hovered && statusLabel.truncated ? statusLabel : null
+                    text: statusLabel.text
+                    dpr: window.dpr
+                    maxWidth: 520
+                }
+            }
+
+            Item {
+                visible: footerRow.shownText.length === 0
+                Layout.fillWidth: true
+            }
+
+            Row {
+                spacing: 8
+                Repeater {
+                    model: window.footerActions
+                    delegate: PluginUiNode {
+                        required property var modelData
+                        node: modelData
+                        controller: window.controller
+                        windowFrame: window.frame
+                        dpr: window.dpr
+                        nodeComponent: pluginUiNodeComponent
+                        inFooter: true
+                    }
+                }
+            }
+        }
+    }
+}

@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -108,6 +109,63 @@ const Item* Index::find(QStringView id) const
     return nullptr;
 }
 
+namespace {
+
+bool asciiName(QStringView s, QStringView alsoAllowed)
+{
+    return !s.isEmpty() && s.size() <= 100 && std::ranges::all_of(s, [&](QChar c) {
+        return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || alsoAllowed.contains(c);
+    });
+}
+
+// "owner/name" of a GitHub repository: `path` is just that (`whole`), or
+// starts with it (a page in it); empty when it is none.
+QString githubRepository(QStringView path, bool whole)
+{
+    const QList<QStringView> parts = path.split(u'/', Qt::SkipEmptyParts);
+    if (parts.size() < 2 || (whole && (parts.size() != 2 || path.startsWith(u'/'))))
+        return {};
+    QStringView name = parts[1];
+    if (name.endsWith(u".git", Qt::CaseInsensitive))
+        name.chop(4);
+    if (!asciiName(parts[0], u"-") || !asciiName(name, u"-_.") || name == u"." || name == u"..")
+        return {};
+    return parts[0].toString() + u'/' + name.toString();
+}
+
+} // namespace
+
+QString repositoryAddress(const QString& repo)
+{
+    const QString listed = githubRepository(repo, true);
+    return listed.isEmpty() || listed.compare(u"LingCore/WinShun-plugins"_s, Qt::CaseInsensitive) == 0 ? QString() : u"https://github.com/"_s + listed;
+}
+
+bool fitsFilter(const QString& words, const QString& filter)
+{
+    const QStringList typed = filter.toLower().split(u' ', Qt::SkipEmptyParts);
+    return std::ranges::all_of(typed, [&](const QString& word) { return words.contains(word); });
+}
+
+QString issuesAddress(const QString& repo, const QString& homepage)
+{
+    const auto issues = [](const QString& ownerName) { return u"https://github.com/"_s + ownerName + u"/issues"_s; };
+    if (const QString own = repositoryAddress(repo); !own.isEmpty())
+        return own + u"/issues"_s;
+    const QString listed = githubRepository(repo, true);
+    const QString page = homepage.trimmed();
+    const QUrl url(page, QUrl::StrictMode);
+    if (url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() && (url.scheme() == u"https" || url.scheme() == u"http")) {
+        const QString host = url.host().toLower();
+        if (host == u"github.com" || host == u"www.github.com") {
+            if (const QString onGithub = githubRepository(url.path(), false); !onGithub.isEmpty())
+                return issues(onGithub);
+        }
+        return page;
+    }
+    return listed.isEmpty() ? QString() : issues(listed);
+}
+
 std::optional<Index> parse(const QByteArray& json, const QString& source, QString* error)
 {
     const auto fail = [error](const QString& why) {
@@ -145,6 +203,7 @@ std::optional<Index> parse(const QByteArray& json, const QString& source, QStrin
         item.description = textOf(o.value(u"description"_s));
         item.author = o.value(u"author"_s).toString();
         item.homepage = o.value(u"homepage"_s).toString();
+        item.repo = o.value(u"repo"_s).toString();
         item.keywords = stringsOf(o.value(u"keywords"_s));
         // Names; a manifest's {"files:read": [paths]} by its name.
         for (const QJsonValue p : o.value(u"permissions"_s).toArray()) {
@@ -166,9 +225,75 @@ std::optional<Index> parse(const QByteArray& json, const QString& source, QStrin
         }
         item.minWinShun = o.value(u"minWinShun"_s).toString();
         item.bundled = o.value(u"bundled"_s).toBool();
+        // Shown, never run: still only over https and only with a hash to hold it to.
+        const QString readme = o.value(u"readme"_s).toString();
+        const QString readmeSha = o.value(u"readmeSha256"_s).toString().toLower();
+        if (readme.startsWith(u"https://"_s, Qt::CaseInsensitive) && isSha256(readmeSha)) {
+            item.readme = readme;
+            item.readmeSha256 = readmeSha;
+        }
+        constexpr qsizetype kMaxNotes = 4000; // the list cuts them at 2000: more is not a list of ours
+        item.notes = textOf(o.value(u"notes"_s));
+        item.notes.zh.truncate(kMaxNotes);
+        item.notes.en.truncate(kMaxNotes);
+        // What the 插件库 filters and orders by: nothing given, or not of a
+        // kind and number this Win顺 knows, is no reason to leave a plugin out.
+        for (const QString& category : stringsOf(o.value(u"categories"_s))) {
+            if (std::ranges::find(kCategories, category) != kCategories.end() && !item.categories.contains(category))
+                item.categories.push_back(category);
+        }
+        if (const QJsonValue installs = o.value(u"installs"_s); installs.isDouble()) {
+            const double count = installs.toDouble();
+            if (count >= 0 && count < 1e15 && count == std::floor(count))
+                item.installs = static_cast<qint64>(count);
+        }
+        item.added = QDateTime::fromString(o.value(u"dateAdded"_s).toString(), Qt::ISODate);
+        item.released = QDateTime::fromString(o.value(u"releaseDate"_s).toString(), Qt::ISODate);
         index.items.push_back(std::move(item));
     }
     return index;
+}
+
+bool inCategory(const QStringList& categories, QStringView chosen)
+{
+    if (chosen.isEmpty())
+        return true;
+    if (chosen == kOtherCategory)
+        return categories.isEmpty();
+    return categories.contains(chosen);
+}
+
+std::optional<Order> orderNamed(QStringView name)
+{
+    if (name == u"installs")
+        return Order::Installs;
+    if (name == u"newest")
+        return Order::Newest;
+    if (name == u"updated")
+        return Order::Updated;
+    return std::nullopt;
+}
+
+QString nameOf(Order order)
+{
+    switch (order) {
+    case Order::Installs: return u"installs"_s;
+    case Order::Newest: return u"newest"_s;
+    case Order::Updated: return u"updated"_s;
+    }
+    return u"installs"_s;
+}
+
+bool before(const Rank& a, const Rank& b, Order order)
+{
+    // The greater first; one without a value after one with it.
+    const auto later = [](const QDateTime& x, const QDateTime& y) { return x.isValid() && (!y.isValid() || x > y); };
+    switch (order) {
+    case Order::Installs: return a.installs > b.installs; // -1, none, is the least
+    case Order::Newest: return later(a.added, b.added);
+    case Order::Updated: return later(a.released, b.released);
+    }
+    return false;
 }
 
 Local localOf(const Catalog& catalog, const QString& bundledDir, const QString& id)

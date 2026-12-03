@@ -12,6 +12,7 @@
 
 #include "Install.h"
 #include "PluginGallery.h"
+#include "PluginInstalled.h"
 
 #include <QAbstractListModel>
 #include <QObject>
@@ -30,6 +31,7 @@ namespace ws {
 
 class SettingsEditor;
 class PluginUpdates;
+struct PluginConfig;
 
 namespace plugin {
 class Host;
@@ -47,6 +49,9 @@ public:
         QString version;
         QString author;
         QString homepage;
+        // Where its problems go (plugin::gallery::issuesAddress): the issues of
+        // its author's repository, else its homepage; empty: nowhere known.
+        QString feedback;
         QString description;
         bool bundled = false;
         QString icon; // an image URL
@@ -55,10 +60,19 @@ public:
         QString status; // where it stands, said for the user
         QString tone; // ok | busy | idle | warn | error (ShareCard's)
         QString error;
+        bool crashed = false; // stopped after repeated crashes or start refusals: card offers 重试启动
+        // What its running process says of its own work (winshun/status,
+        // GitHub #458): a line under the description, a bar when it says
+        // how far along, and its buttons [{id, title}]. Empty: nothing.
+        QString report;
+        QString reportTone; // ok | busy | idle | warn | error
+        double progress = -1; // 0…1; below 0: no bar
+        QVariantList reportActions;
         bool resident = false;
-        QVariantList keywords; // [{command, title, keyword, defaults, conflict, user}]
+        QVariantList keywords; // [{command, title, keyword, defaults, conflict, user, hotkey, hotkeyError}]
         QVariantList permissions; // [{name, text, enforced, note}]
-        QVariantList settings; // [{key, type, title, hint, value, options, optionIndex}]
+        QVariantList settings; // [{key, type, title, hint, value, options, optionIndex; a number's unit, slider, min, max, step, decimals}]
+        QStringList otherTerms; // the titles of the rows another choice shows (showWhen): the settings search finds the card by them
         bool hasReadme = false;
         bool settingsWindow = false; // the plugin draws its own settings window (manifest settingsWindow): 设置 on the card
         bool webSearch = false;
@@ -66,15 +80,15 @@ public:
         bool aiExpose = false; // the manifest offers its commands to the AI (ai.expose): the card shows the switch
         bool aiEnabled = true; // the switch: [Plugin.<id>] Ai=
         QString aiNote; // under the switch: the tool names, or why they are not on offer yet
-        // The `elevated` permission while Win顺 runs as administrator
-        // (plugin::elevation::verdictName): "elevated" (a shield by the name,
-        // the note its tooltip), "unconfirmed" or "changed" (the note and
-        // 确认), "unavailable" (the note); empty otherwise.
+        // The `elevated` permission: "elevated" while Win顺 runs as
+        // administrator (a shield by the name, the note its tooltip), "host"
+        // while it runs with normal rights on an administrator's account
+        // (the note and 以管理员身份重新启动); empty otherwise.
         QString elevation;
         QString elevationNote;
-        // Why the last 确认 did not work, on the card that was clicked
-        // (GitHub #230: said only over the cards, it went unseen).
-        QString elevationProblem;
+        // A newer version already downloaded, put in place when Win顺 starts
+        // again or at 立即更新 (PluginUpdates: its program was running). Empty: none.
+        QString staged;
         friend bool operator==(const Card&, const Card&) = default;
     };
     enum Role {
@@ -91,6 +105,7 @@ public:
         StatusRole,
         ToneRole,
         ErrorRole,
+        CrashedRole,
         ResidentRole,
         KeywordsRole,
         PermissionsRole,
@@ -104,7 +119,12 @@ public:
         WebSearchRole,
         ElevationRole,
         ElevationNoteRole,
-        ElevationProblemRole,
+        FeedbackRole,
+        StagedRole,
+        ReportRole,
+        ReportToneRole,
+        ProgressRole,
+        ReportActionsRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -171,6 +191,8 @@ class PluginSettings : public QObject {
     Q_PROPERTY(QVariantList logPlugins READ logPlugins NOTIFY logPluginsChanged FINAL) // [{id, name}] for the filter
     Q_PROPERTY(QString logFilter READ logFilter WRITE setLogFilter NOTIFY logFilterChanged FINAL)
     Q_PROPERTY(bool developerMode READ developerMode WRITE setDeveloperMode NOTIFY developerModeChanged FINAL)
+    // How many resident plugins run at once before the longest unused leaves; 0: no limit (Settings::pluginMaxResident, GitHub #252).
+    Q_PROPERTY(int residentLimit READ residentLimit WRITE setResidentLimit NOTIFY residentLimitChanged FINAL)
     // Why plugins may not see the network places the user signed in to in
     // File Explorer (Runner::TokenSource::Restricted); empty when they do.
     Q_PROPERTY(QString restrictedNote READ restrictedNote NOTIFY stateChanged FINAL)
@@ -196,17 +218,30 @@ public:
     // Without a host: five made-up plugins in every state, for the
     // offscreen preview of the page (main.cpp --preview-plugins). `elevated`:
     // as if Win顺 ran as administrator, the first two asking for `elevated`.
-    void loadPreview(bool elevated = false);
+    void loadPreview(bool elevated = false, int logPlugins = 2, bool hostNormal = false); // `logPlugins`: how many plugins the made-up developer log has lines from
 
     PluginListModel* list() { return &m_list; }
     int count() const { return m_list.rowCount(); }
+    Q_INVOKABLE bool hasPlugin(const QString& id) const;
     Q_INVOKABLE QStringList searchTerms(int row) const;
+    // Whether the card at `row` fits the words typed over the installed
+    // ones, as the library's filter takes them (gallery::fitsFilter): looked
+    // for in its id, its description and searchTerms().
+    Q_INVOKABLE bool fitsFilter(int row, const QString& filter) const;
     PluginLogModel* log() { return &m_log; }
     QVariantList logPlugins() const;
     QString logFilter() const { return m_log.filter(); }
     void setLogFilter(const QString& id);
     bool developerMode() const;
     void setDeveloperMode(bool on);
+    // The library's plugins put away as 不感兴趣 (Settings::pluginGalleryHidden, GitHub #442), for PluginGallery.
+    const QStringList& galleryHidden() const;
+    void setGalleryHidden(const QStringList& ids);
+    // How the library is ordered (Settings::pluginGalleryOrder), for PluginGallery.
+    const QString& galleryOrder() const;
+    void setGalleryOrder(const QString& order);
+    int residentLimit() const;
+    void setResidentLimit(int limit);
     QString restrictedNote() const { return m_restrictedNote; }
     QString message() const { return m_message; }
     QString recoveryMessage() const { return m_recoveryMessage; }
@@ -225,7 +260,8 @@ public:
     static QString permissionText(plugin::Permission p);
     // install(), for a package downloaded from the 插件库: it must be
     // `expectedId`, and is called `name` in what is said of it.
-    void installFrom(const QString& path, const QString& expectedId, const QString& name, bool enableAfterInstall = false, bool unreviewed = false);
+    PluginInstalled installFrom(const QString& path, const QString& expectedId, const QString& name, bool enableAfterInstall = false,
+        bool unreviewed = false);
     // 全部更新's: the package at `path` put over the installed `id` without a question, when the list's `version` is not
     // wider than what the user allowed (plugin::updates::review). Empty on success, else why not.
     QString installUpdate(const QString& path, const QString& id, const QString& version);
@@ -236,22 +272,40 @@ public:
     Q_INVOKABLE void confirmEnable(const QString& id); // the dialog's yes
     Q_INVOKABLE void declineEnable(const QString& id); // its no: one waiting for the OK goes off
     Q_INVOKABLE void setAiEnabled(const QString& id, bool on); // the card's "给 AI 用" switch
-    // The card's 确认 (an elevated Win顺, a plugin with `elevated`): the copy
-    // to run as administrator, made off the GUI thread (the card says so
-    // meanwhile): a plugin of the library from its package checked against
-    // the signed list, which must be what is installed; any other from its
-    // folder as it is now.
-    Q_INVOKABLE void confirmElevation(const QString& id);
-    Q_INVOKABLE void setKeyword(const QString& id, const QString& command, const QString& keyword); // the user's; empty: none
+    // The card of an `elevated` plugin while Win顺 runs with normal rights
+    // (GitHub #288): Win顺 started again as administrator, UAC asks.
+    Q_INVOKABLE void restartAsAdministrator() { emit elevatedRestartRequested(); }
+    // What the catalog is told of the keywords kept in the settings
+    // (Catalog::setKeywordOverrides): "plugin/command" -> the user's words.
+    static QHash<QString, QStringList> keywordOverrides(const QList<PluginConfig>& plugins);
+    // The user's keywords for a command: words apart by spaces, each one a
+    // keyword (plugin::typedKeywords); none: the command has no keyword.
+    // The manifest's own typed again is 默认 (resetKeyword). Says why when
+    // it is not taken, for the card to show under the box; empty: taken.
+    Q_INVOKABLE QString setKeyword(const QString& id, const QString& command, const QString& keyword);
     Q_INVOKABLE void resetKeyword(const QString& id, const QString& command); // back to the manifest's
+    // A command's own shortcut (PluginConfig::hotkeys, GitHub #466): pressed
+    // anywhere, the launcher opens with the command's keyword typed. None:
+    // the command has no shortcut. Whether the keys work is App's to find
+    // (applyCommandHotkeys), which says why not through
+    // setCommandHotkeyErrors ("plugin/command" -> the reason), shown under
+    // the row.
+    Q_INVOKABLE void setCommandHotkey(const QString& id, const QString& command, const QString& hotkey);
+    void setCommandHotkeyErrors(QHash<QString, QString> errors);
+    // A shortcut a plugin holds through its own setting (type "hotkey",
+    // register_hotkeys; 窗口置顶's) that Windows would not give it:
+    // "plugin/key" (the key normalized) -> the reason, shown under the row
+    // (GitHub #518: only a note on the screen said so before).
+    void setSettingHotkeyErrors(QHash<QString, QString> errors);
     Q_INVOKABLE void setSettingValue(const QString& id, const QString& key, const QVariant& value);
     Q_INVOKABLE void pickFolderSetting(const QString& id, const QString& key);
     Q_INVOKABLE void pickFileSetting(const QString& id, const QString& key);
     // Installing: a folder or an archive chosen, or dropped on the page.
     Q_INVOKABLE void installFromFolder();
     Q_INVOKABLE void installFromArchive();
-    Q_INVOKABLE void install(const QString& path); // installQuestion() when the id is installed already
+    Q_INVOKABLE void install(const QString& path); // installQuestion() when the id is installed already, or a folder of its name is no plugin
     Q_INVOKABLE void confirmInstall();
+    Q_INVOKABLE void openPendingFolder(); // the question's folder (foreignFolder), for a look before answering
     Q_INVOKABLE void cancelInstall();
     Q_INVOKABLE void declineInstall(); // the answer no to 更新并允许: the installed version stays, and this one stops being counted
     // Removing: uninstallQuestion() first (whether to take its data too).
@@ -261,8 +315,10 @@ public:
     Q_INVOKABLE void openFolder(const QString& id);
     Q_INVOKABLE void openReadme(const QString& id);
     Q_INVOKABLE void openReadmeLink(const QString& link);
+    Q_INVOKABLE void statusAction(const QString& id, const QString& action); // a button of its report (暂停)
     Q_INVOKABLE void showSettings(const QString& id); // the plugin's own settings window (settingsWindow)
     Q_INVOKABLE void openHomepage(const QString& id);
+    Q_INVOKABLE void reportProblem(const QString& id); // its author's issues (the card's feedback)
     Q_INVOKABLE void openInstallSource();
     Q_INVOKABLE void openLog();
     Q_INVOKABLE void openUserDir();
@@ -276,27 +332,35 @@ public:
     Q_INVOKABLE void copyDevelopmentPrompt();
     static QStringList templateKinds()
     {
-        return {QStringLiteral("powershell"), QStringLiteral("python"), QStringLiteral("python-resident"), QStringLiteral("cpp"), QStringLiteral("zero")};
+        return {QStringLiteral("powershell"), QStringLiteral("python"), QStringLiteral("python-resident"),
+            QStringLiteral("python-ui"), QStringLiteral("cpp"), QStringLiteral("zero")};
     }
     // The wording of the permission dialog (the plugin design, §3.3).
     Q_INVOKABLE QString permissionsNote() const;
 
 signals:
-    void readmeRequested(const QString& title, const QString& html);
+    // A plugin's 使用说明, installed or in the library. `about`: name, icon, version.
+    void readmeRequested(const QVariantMap& about, const QString& html);
+    // A library entry's 更新内容 (GitHub #337). `about`: id, name, icon,
+    // version, installedVersion, stage and staged of its row, as it was.
+    void notesRequested(const QVariantMap& about, const QString& html);
     void webSettingsRequested();
     void listChanged();
     void logPluginsChanged();
     void logFilterChanged();
     void developerModeChanged();
+    void residentLimitChanged();
     void stateChanged();
     void messageChanged();
     void recoveryChanged();
     void recoveryRequested();
+    void elevatedRestartRequested();
     void activeChanged();
     void recordingHotkeyChanged();
     // The dialogs: {id, name, version, author, homepage, source, permissions: [{name, text, enforced, note}], more: bool (asked again for new ones)}.
     void confirmationNeeded(const QVariantMap& info);
-    // {id, name, installedVersion, newVersion, downgrade: bool}
+    // {id, name, installedVersion, newVersion, downgrade: bool}; or, for a folder of the id's name that is no installed
+    // plugin (GitHub #253), {id, name, newVersion, newInstall: true, foreignFolder: path, asideName: what it is renamed to}
     void installQuestion(const QVariantMap& info);
     // {id, name, hasData}
     void uninstallQuestion(const QVariantMap& info);
@@ -308,7 +372,9 @@ private:
     PluginListModel::Card cardFor(const QString& id) const;
     void setMessage(const QString& message);
     void readMemory(); // the resident processes' working sets, into the status lines
-    void finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall = false, bool allow = false);
+    PluginInstalled finishInstall(plugin::install::Candidate candidate, bool enableAfterInstall = false, bool allow = false,
+        const QString& asideForeignTo = {});
+    PluginInstalled notInstalled(const QString& id, const QString& message); // said on the page, and to who asked
     void releaseClaim(); // the plugin an install here has been changing
     QString pluginName(const QString& id) const;
     QVariantList permissionRows(const QString& id) const; // [{name, text, enforced, note}]
@@ -318,17 +384,7 @@ private:
     SettingsEditor* m_editor;
     QPointer<plugin::Host> m_host;
     QPointer<PluginUpdates> m_updates;
-    QSet<QString> m_confirming; // confirmElevation's copies being made
-    // By plugin: why its last 确认 failed (Card::elevationProblem), said
-    // while it is still the version that was clicked (an update since: gone).
-    struct ConfirmProblem {
-        QString version;
-        QString text;
-    };
-    QHash<QString, ConfirmProblem> m_confirmProblems;
-    void setConfirmProblem(const QString& id, const QString& text);
-    QString confirmProblem(const QString& id, const QString& version) const;
-    void finishConfirm(const QString& id, bool ok, const QString& error);
+    static QString normalRightsNote();
     QString m_installClaim; // the plugin of m_pendingInstall, or being installed
     QString m_locale = QStringLiteral("zh");
     QString m_userDir;
@@ -343,10 +399,13 @@ private:
     QTimer m_memoryTimer;
     bool m_active = false;
     bool m_recordingHotkey = false;
+    QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    QHash<QString, QString> m_settingHotkeyErrors; // "plugin/key" -> why the plugin could not have it
     std::optional<plugin::install::Candidate> m_pendingInstall; // waiting for the user's answer
     bool m_pendingEnable = false;
     bool m_pendingAllow = false; // ... and the question is 更新并允许 (a yes also confirms the new permissions)
     bool m_pendingFromLibrary = false; // ... for a package the 插件库 downloaded: a no also stops that version being counted
+    QString m_pendingAside; // ... over a folder that is no plugin: the name it is renamed to on a yes (install::asideName)
     std::unique_ptr<Preview> m_preview; // loadPreview(): no host
     PluginGallery m_gallery {this};
 };

@@ -11,6 +11,8 @@
 #include "ContextMenuGuard.h"
 #include "TextField.h"
 #include "ClipboardDisplay.h"
+#include "DisplayProfile.h"
+#include "Settings.h"
 #include "platform/WindowEffects.h"
 
 #include <QElapsedTimer>
@@ -29,7 +31,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStyleHints>
-#include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTranslator>
 
 #include <algorithm>
@@ -41,7 +43,8 @@ namespace ws {
 DisplayRows::DisplayRows(QObject* parent) : QAbstractListModel(parent)
 {
     const QList<QByteArray> names {"clipId", "kind", "title", "detail", "icon", "image", "swatch", "order",
-        "groupName", "pinned", "missing", "movable", "afterPinned", "screenshot", "pasted"};
+        "groupName", "pinned", "missing", "movable", "afterPinned", "screenshot", "pasted", "fileCount", "hotkey",
+        "formulaWidth", "formulaHeight"};
     for (int i = 0; i < names.size(); ++i) m_roles.insert(Qt::UserRole + i + 1, names[i]);
 }
 
@@ -123,14 +126,33 @@ DisplayReplica::DisplayReplica(QQmlEngine* engine) : QQmlPropertyMap(this, nullp
     const QMetaObject& meta = Clipboard::staticMetaObject;
     for (int i = meta.propertyOffset(); i < meta.propertyCount(); ++i) {
         const auto property = meta.property(i);
-        if (QByteArrayView(property.name()) == "items" || QByteArrayView(property.name()) == "field") continue;
+        if (QByteArrayView(property.name()) == "items" || QByteArrayView(property.name()) == "field"
+            || QByteArrayView(property.name()) == "filePreview") continue;
         insert(QString::fromLatin1(property.name()), QVariant(property.metaType()));
     }
     insert(u"listWidth"_s, 480);
     insert(u"numberKeys"_s, u"alt"_s);
     insert(u"numberHints"_s, u"auto"_s);
+    insert(u"letterJump"_s, false);
+    insert(u"letterJumpKey"_s, u"auto"_s);
+    insert(u"letterJumpKeys"_s, u"ASDFGHJKLQWERTYUIOPZXCVBNM"_s);
+    {
+        const ClipboardKeys defaults;
+        QVariantMap keysMap;
+        for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+            const QKeyCombination k = defaults.key(a.action);
+            const bool set = k.key() != Qt::Key_unknown;
+            keysMap.insert(QString::fromLatin1(a.id), QVariantMap {
+                {u"text"_s, set ? defaults.text(a.action) : QString()},
+                {u"key"_s, set ? int(k.key()) : 0},
+                {u"modifiers"_s, set ? int(k.keyboardModifiers().toInt()) : 0},
+            });
+        }
+        insert(u"actionKeys"_s, keysMap);
+    }
     insert(u"items"_s, QVariant::fromValue<QObject*>(&m_rows));
     insert(u"field"_s, QVariant::fromValue<QObject*>(nullptr));
+    insert(u"filePreview"_s, QVariant::fromValue<QObject*>(nullptr)); // none here: a copied file keeps the light look
     // Callable values keep the existing QML interface; only the explicitly
     // allowed controller methods are accepted by the ordinary-process peer.
     const QJSValue bridge = engine->newQObject(this);
@@ -148,7 +170,8 @@ DisplayReplica::DisplayReplica(QQmlEngine* engine) : QQmlPropertyMap(this, nullp
     });
     connect(&m_rows, &DisplayRows::highlightColorChanged, this, [this] {
         send({{u"type"_s, u"highlight"_s}, {u"color"_s, m_rows.property("highlightColor").value<QColor>().name(QColor::HexArgb)},
-            {u"weight"_s, m_rows.property("highlightWeight").toInt()}});
+            {u"weight"_s, m_rows.property("highlightWeight").toInt()},
+            {u"notes"_s, QJsonArray::fromStringList(m_rows.property("notePalette").toStringList())}});
     });
     connect(this, &DisplayReplica::groupNameRequested, this, [this](int row, qint64 group) {
         if (!m_applying) invoke(u"groupNameRequested"_s, {row, group});
@@ -254,7 +277,7 @@ QVariant DisplayReplica::invoke(const QString& name, const QVariantList& argumen
         return screen ? QRectF(screen->availableGeometry()) : QRectF();
     }
     static const QStringList returnsValue {u"heldRow"_s, u"canMove"_s, u"addGroup"_s, u"enterGroup"_s, u"selectAll"_s,
-        u"preview"_s, u"menuItems"_s, u"categoryMenuItems"_s};
+        u"preview"_s, u"menuItems"_s, u"categoryMenuItems"_s, u"setText"_s};
     if (!returnsValue.contains(name)) {
         send({{u"type"_s, u"call"_s}, {u"id"_s, 0}, {u"name"_s, name}, {u"args"_s, QJsonArray::fromVariantList(arguments)}});
         return {}; // drag/drop and native pickers can keep their ordinary-process modal loop
@@ -295,6 +318,9 @@ void DisplayReplica::applyState(const QJsonObject& object)
     SystemTheme::setUiStyle(object.value(u"uiStyle"_s).toString());
     SystemTheme::setGlassAppearance(object.value(u"glassTransparency"_s).toInt(50), object.value(u"glassClarity"_s).toInt(50));
     SystemTheme::setBackdropOn(object.value(u"backdrop"_s).toBool());
+    SystemTheme::setHoverTips(object.value(u"hoverTips"_s).toBool(true));
+    SystemTheme::setHoverTipKinds(object.value(u"hoverTipsInterface"_s).toBool(true),
+        object.value(u"hoverTipsActions"_s).toBool(true), object.value(u"hoverTipsPaths"_s).toBool(true));
     const QString language = object.value(u"language"_s).toString();
     if (m_language != language) {
         m_language = language;
@@ -378,6 +404,7 @@ void DisplayReplica::dispatch(const QJsonObject& object)
         ::ShowWindow(reinterpret_cast<HWND>(m_window->winId()), SW_SHOWNOACTIVATE);
         ::SetWindowPos(reinterpret_cast<HWND>(m_window->winId()), HWND_TOPMOST, 0, 0, 0, 0,
             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        QMetaObject::invokeMethod(m_window, "presentNumberHints");
         m_applying = false;
     } else if (type == u"hide" && m_window) {
         m_applying = true;
@@ -404,6 +431,8 @@ void DisplayReplica::dispatch(const QJsonObject& object)
         m_applying = true;
         const QJsonArray args = object.value(u"args"_s).toArray();
         if (name == u"groupNameRequested" && args.size() == 2) emit groupNameRequested(args[0].toInt(), args[1].toInteger());
+        else if (name == u"noteRequested" && args.size() == 3)
+            emit noteRequested(args[0].toInteger(), args[1].toString(), args[2].toInt());
         else if (name == u"stepped" && args.size() == 1) emit stepped(args[0].toInt());
         else if (QStringList {u"shown"_s, u"placed"_s, u"listChanged"_s, u"browseStepRequested"_s,
                      u"contextMenuKeyPressed"_s, u"groupSearchRequested"_s, u"pinyinHintRequested"_s}.contains(name))
@@ -462,8 +491,9 @@ int runClipboardDisplay(const QStringList& args)
     if (!replica.connectTo(pipe, parent)) return ERROR_ACCESS_DENIED;
     engine.addImageProvider(u"fileicon"_s, new DisplayImages(&replica));
     engine.addImageProvider(u"clipthumb"_s, new ClipThumbnailProvider); // the pictures' own files, as before
-    QTemporaryDir profile;
-    Placement placement(profile.filePath(u"state.ini"_s), u"Clipboard"_s);
+    // Its own folder (DisplayProfile, main.cpp); the ones earlier runs left go now.
+    QThreadPool::globalInstance()->start([] { DisplayProfile::sweep(); });
+    Placement placement(Settings::dataDir() + u"/state.ini"_s, u"Clipboard"_s);
     WindowFrame frame(false);
     QQmlComponent component(&engine, u"WinShun"_s, u"ClipboardWindow"_s);
     QObject* root = component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue<QObject*>(&replica)},

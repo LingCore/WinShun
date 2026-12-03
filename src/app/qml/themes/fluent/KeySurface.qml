@@ -25,6 +25,7 @@ Rectangle {
     // Keep each host's normal ink, but never leave its dark glyph on a filled
     // checked key (e.g. the panel sidebar or a recording option).
     readonly property var foreground: !look ? undefined : filled ? look.accentText : current ? look.accent : undefined
+    readonly property var iconColor: foreground
 
     radius: corner >= 0 || !look ? Math.max(0, corner) : look.controlRadius
     color: !look ? "transparent"
@@ -33,6 +34,14 @@ Rectangle {
            : (pressed ? look.controlPressed : hovered ? look.controlHover : look.control)
     border.width: filled || flat ? 0 : Math.max(1, Math.round(dpr)) / dpr
     border.color: look ? look.controlBorder : "transparent"
+
+    // Pressed, the host's icon shrinks a little and comes back on release
+    // (Hook.out "contentScale", as Glyph.inkScale: redrawn at each size, never
+    // a scaled picture): a flat key has no travel of its own, and a fill
+    // change alone is easy to miss under the pointer.
+    readonly property real pressScale: 0.84
+    property real contentScale: pressed ? pressScale : 1
+    Behavior on contentScale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
     Behavior on color { ColorAnimation { duration: 100 } }
 }

@@ -4,7 +4,8 @@ import WinShun
 // Changing a favorite in the settings (收藏夹): its name and its keyword,
 // and its place in the list for the keyboard (上移, 下移; the mouse drags the
 // grip). FavoritesSettings checks and saves it, or says what is wrong. Enter
-// saves, Esc puts it away.
+// saves, Esc puts it away. A shortcut (a command that presses keys,
+// KeyChord.h) has its keys recorded instead of a command line.
 Item {
     id: form
     property real dpr: Screen.devicePixelRatio // the window's, passed by a host that has it (GitHub #111)
@@ -14,6 +15,8 @@ Item {
     required property int index
     required property var favorite // as FavoritesSettings.items has it
     required property int count // of favorites
+    property int prevTarget: index - 1
+    property int nextTarget: index + 1
     // What was typed and not saved yet, {name, keyword}, when the form is
     // made again (moved with 上移, the list redone): null for none.
     property var draft: null
@@ -22,11 +25,20 @@ Item {
     property string iconData
     property bool silent: false // 静默执行, 以管理员身份运行 (GitHub #112)
     property bool administrator: false
+    property bool searchFiles: false // the words after the keyword find files for {query} (GitHub #319)
+    property bool fileMenu: false // in Explorer's menu on a file or a folder, which {query} gets (GitHub #61)
     property int iconRequest: 0
     readonly property bool iconLoading: iconRequest > 0
     property string previewCommand
     property string previewDirectory
     readonly property bool command: favorite.kind === "command"
+    readonly property bool pressesKeys: command && (favorite.pressesKeys ?? false)
+    readonly property bool runsCommand: command && !pressesKeys // a command line, its folder and options
+    // A shortcut's keys, as KeyChord writes them ("Ctrl+Shift+N").
+    property string keys
+    property string groupId
+    property bool creatingGroup: false
+    property string groupError
     // The drop pie (拖文件时按 ` 键) is on: a folder's form shows how the pie
     // will write its name when it gets shortened.
     property bool dropPie: false
@@ -34,30 +46,65 @@ Item {
                                       ? (nameField.text.trim().length > 0 ? nameField.text : favorite.ownName).trim()
                                       : ""
     readonly property string pieLabel: pieName.length > 0 ? DropPieText.label(pieName) : ""
+    readonly property var groupOptions: {
+        const list = [{ id: "", name: qsTr("未分组") }]
+        const groups = form.favorites ? form.favorites.groups : []
+        for (let i = 0; i < groups.length; ++i)
+            list.push({ id: groups[i].id, name: groups[i].name })
+        return list
+    }
+    readonly property int selectedGroupIndex: {
+        for (let i = 0; i < groupOptions.length; ++i) {
+            if (groupOptions[i].id === form.groupId)
+                return i
+        }
+        return 0
+    }
 
     signal finished()
-    signal edited(string name, string keyword, string commandLine, string directory, string icon, bool silent, bool administrator)
+    signal edited(string name, string keyword, string commandLine, string directory, string icon, bool silent, bool administrator, bool searchFiles, bool fileMenu, string keys, string groupId)
     signal moveRequested(int to) // 上移 or 下移: the form goes with it
 
     function save() {
         if (form.iconLoading)
             return
-        form.error = form.command
-            ? form.favorites.saveCommand(form.index, nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator)
-            : form.favorites.save(form.index, nameField.text, keywordField.text)
+        form.error = form.pressesKeys
+            ? form.favorites.saveKeys(form.index, nameField.text, keywordField.text, form.keys, form.iconData, form.groupId)
+            : form.command
+            ? form.favorites.saveCommand(form.index, nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.groupId)
+            : form.favorites.save(form.index, nameField.text, keywordField.text, form.groupId)
         if (form.error.length === 0)
             form.finished()
+    }
+
+    function commitNewGroup() {
+        const text = newGroupInput.text.trim()
+        const err = form.favorites.createGroup(text, false)
+        if (err.length > 0) {
+            form.groupError = err
+            return
+        }
+        const createdId = form.favorites.groupIdByName(text)
+        form.groupError = ""
+        form.creatingGroup = false
+        newGroupInput.text = ""
+        if (createdId.length > 0)
+            form.groupId = createdId
     }
 
     function changed() {
         error = ""
         if (ready)
-            edited(nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator)
+            edited(nameField.text, keywordField.text, commandField.text, directoryField.text, form.iconData, form.silent, form.administrator, form.searchFiles, form.fileMenu, form.keys, form.groupId)
     }
 
+    onKeysChanged: form.changed()
+    onGroupIdChanged: form.changed()
     onIconDataChanged: form.changed()
     onSilentChanged: form.changed()
     onAdministratorChanged: form.changed()
+    onSearchFilesChanged: form.changed()
+    onFileMenuChanged: form.changed()
 
     Timer {
         id: previewDelay
@@ -88,12 +135,18 @@ Item {
     Component.onCompleted: {
         nameField.text = form.draft ? form.draft.name : !form.command && form.favorite.name === form.favorite.ownName ? "" : form.favorite.name
         keywordField.text = form.draft ? form.draft.keyword : form.favorite.keyword
-        commandField.text = form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
+        commandField.text = form.pressesKeys ? "" : form.draft ? form.draft.commandLine ?? "" : form.favorite.command ?? ""
         directoryField.text = form.draft ? form.draft.directory ?? "" : form.favorite.workingDirectory ?? ""
+        form.keys = form.draft ? form.draft.keys ?? "" : form.favorite.keys ?? ""
+        const defaultGroup = form.index < 0 && form.favorites.selectedGroup.length > 0
+            && form.favorites.selectedGroup !== form.favorites.ungroupedKey ? form.favorites.selectedGroup : ""
+        form.groupId = form.draft ? form.draft.groupId ?? "" : (form.favorite.group ?? defaultGroup)
         form.iconData = form.draft ? form.draft.icon ?? "" : form.favorite.commandIcon ?? ""
         form.silent = form.draft ? form.draft.silent ?? false : form.favorite.silent ?? false
         form.administrator = form.draft ? form.draft.administrator ?? false : form.favorite.administrator ?? false
-        form.previewCommand = commandField.text
+        form.searchFiles = form.draft ? form.draft.searchFiles ?? false : form.favorite.searchFiles ?? false
+        form.fileMenu = form.draft ? form.draft.fileMenu ?? false : form.favorite.fileMenu ?? false
+        form.previewCommand = form.pressesKeys ? "winshun:keys/" : commandField.text // a shortcut's icon: the keyboard
         form.previewDirectory = directoryField.text
         form.ready = true
         nameField.takeFocus()
@@ -211,7 +264,8 @@ Item {
                 width: parent.width - keywordField.width - parent.spacing
                 label: qsTr("名称")
                 placeholder: form.favorite.ownName
-                hint: form.command ? qsTr("例如：用 VS Code 打开") : qsTr("不填就用它自己的名字")
+                hint: form.pressesKeys ? qsTr("例如：新建文件夹")
+                    : form.command ? qsTr("例如：用 VS Code 打开") : qsTr("不填就用它自己的名字")
                 onTextChanged: form.changed()
                 onAccepted: form.save()
             }
@@ -220,8 +274,9 @@ Item {
                 objectName: "favoriteKeyword"
                 width: 200
                 label: qsTr("关键词")
-                placeholder: form.command ? qsTr("例如 code") : qsTr("可选，例如 gz")
-                hint: form.command ? qsTr("输入它，再按 Enter 运行") : qsTr("只输入它，按 Enter 就打开")
+                placeholder: form.pressesKeys ? qsTr("例如 xj") : form.command ? qsTr("例如 code") : qsTr("可选，例如 gz")
+                hint: form.pressesKeys || form.favorite.kind === "plugin" ? qsTr("只输入它，按 Enter 执行")
+                    : form.command ? qsTr("输入它，再按 Enter 运行") : qsTr("只输入它，按 Enter 就打开")
                 onTextChanged: form.changed()
                 onAccepted: form.save()
             }
@@ -238,8 +293,137 @@ Item {
             wrapMode: Text.Wrap
         }
 
+        Column {
+            width: parent.width
+            spacing: 6
+
+            Text {
+                text: qsTr("分组")
+                color: Theme.text
+                font.pixelSize: Theme.fontCaption
+            }
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                ChoiceBox {
+                    id: groupChoice
+                    objectName: "favoriteGroupChoice"
+                    dpr: form.dpr
+                    width: 220
+                    model: form.groupOptions.map(o => o.name)
+                    currentIndex: form.selectedGroupIndex
+                    Accessible.name: qsTr("分组")
+                    onActivated: (idx) => {
+                        if (idx >= 0 && idx < form.groupOptions.length)
+                            form.groupId = form.groupOptions[idx].id
+                    }
+                }
+                FlatButton {
+                    dpr: form.dpr
+                    visible: !form.creatingGroup && form.favorites.groups.length < form.favorites.maxGroups
+                    flat: true
+                    glyph: "ph:plus"
+                    text: qsTr("新建分组")
+                    onClicked: {
+                        form.groupError = ""
+                        form.creatingGroup = true
+                        Qt.callLater(() => newGroupInput.takeFocus())
+                    }
+                }
+                Row {
+                    visible: form.creatingGroup
+                    spacing: 6
+
+                    InputBox {
+                        id: newGroupInput
+                        objectName: "favoriteFormNewGroupInput"
+                        dpr: form.dpr
+                        width: 180
+                        placeholder: qsTr("分组名称，如：工作")
+                        onTextChanged: form.groupError = ""
+                        onAccepted: form.commitNewGroup()
+                        Keys.onEscapePressed: (event) => {
+                            form.creatingGroup = false
+                            form.groupError = ""
+                            event.accepted = true
+                        }
+                    }
+                    FlatButton {
+                        dpr: form.dpr
+                        highlighted: true
+                        text: qsTr("创建")
+                        onClicked: form.commitNewGroup()
+                    }
+                    FlatButton {
+                        dpr: form.dpr
+                        flat: true
+                        text: qsTr("取消")
+                        onClicked: {
+                            form.creatingGroup = false
+                            form.groupError = ""
+                            newGroupInput.text = ""
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: form.groupError.length > 0
+                width: parent.width
+                text: form.groupError
+                textFormat: Text.PlainText
+                color: Theme.danger
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+            }
+        }
+
+        Column {
+            visible: form.pressesKeys
+            width: parent.width
+            spacing: 6
+
+            Text {
+                text: qsTr("快捷键")
+                color: Theme.text
+                font.pixelSize: Theme.fontCaption
+            }
+            HotkeyRecorder {
+                id: keysRecorder
+                objectName: "favoriteKeysRecorder" // FavoritesSection.recordingKeys
+                keyMode: true
+                keyMinimumWidth: 220
+                hotkey: form.keys
+                placeholder: qsTr("点击录制快捷键")
+                Accessible.name: recording ? qsTr("正在录制快捷键") : form.keys.length > 0 ? form.keys : qsTr("快捷键")
+                onKeyPressed: (key, modifiers) => {
+                    const chord = Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier | Qt.MetaModifier
+                    if (key === Qt.Key_Escape && (modifiers & chord) === 0) { // Esc alone cancels
+                        stop()
+                        return
+                    }
+                    const keys = form.favorites.keysOf(key, modifiers)
+                    if (keys.length === 0) {
+                        partial = qsTr("这个键不能用，换一个试试")
+                        partialIsHint = true
+                        return
+                    }
+                    form.keys = keys
+                    stop()
+                }
+            }
+            Text {
+                width: parent.width
+                text: qsTr("点一下框，再按下组合键，Esc 取消。快捷键会按在打开搜索框前正在用的窗口里；以管理员身份运行的窗口收不到")
+                color: Theme.subtext
+                font.pixelSize: Theme.fontCaption
+                wrapMode: Text.Wrap
+                lineHeight: 1.15
+            }
+        }
+
         Row {
-            visible: form.command
+            visible: form.runsCommand
             width: parent.width
             spacing: 8
             Field {
@@ -266,7 +450,7 @@ Item {
         }
         Field {
             id: directoryField
-            visible: form.command
+            visible: form.runsCommand
             width: parent.width
             label: qsTr("工作文件夹")
             // The path outside qsTr: lupdate reads "\\" in QML strings wrongly (docs/pitfalls.md).
@@ -277,8 +461,30 @@ Item {
         }
 
         Option {
+            objectName: "favoriteSearchFiles"
+            visible: form.runsCommand
+            enabled: commandField.text.indexOf("{query}") >= 0
+            width: parent.width
+            label: qsTr("关键词后面的字用来搜索文件")
+            hint: enabled ? qsTr("输入关键词和要找的名字，在搜到的文件或文件夹上按 Enter，就把它的完整路径交给 {query}；列表最后一行仍可原样传入输入的字")
+                          : qsTr("命令里要有 {query}，用来接收选中的文件或文件夹")
+            checked: form.searchFiles && enabled
+            onToggled: (on) => form.searchFiles = on
+        }
+        Option {
+            objectName: "favoriteFileMenu"
+            visible: form.runsCommand
+            enabled: commandField.text.indexOf("{query}") >= 0
+            width: parent.width
+            label: qsTr("显示在文件和文件夹的右键菜单里")
+            hint: enabled ? qsTr("在资源管理器里右键文件或文件夹，“Win顺 命令”里选它，就把完整路径交给 {query}；Windows 11 在“显示更多选项”里")
+                          : qsTr("命令里要有 {query}，用来接收右键的文件或文件夹")
+            checked: form.fileMenu && enabled
+            onToggled: (on) => form.fileMenu = on
+        }
+        Option {
             objectName: "favoriteSilent"
-            visible: form.command
+            visible: form.runsCommand
             width: parent.width
             label: qsTr("静默执行")
             hint: qsTr("控制台程序、.bat、.cmd 和 .ps1 不弹出黑色窗口，输出不显示。自带窗口的程序照常显示")
@@ -287,7 +493,7 @@ Item {
         }
         Option {
             objectName: "favoriteAdministrator"
-            visible: form.command
+            visible: form.runsCommand
             width: parent.width
             label: qsTr("以管理员身份运行")
             hint: form.silent
@@ -339,7 +545,7 @@ Item {
                         anchors.centerIn: parent
                         visible: iconPreview.status !== Image.Ready
                         glyph: "\uE756"
-                        size: 24
+                        size: 28
                         color: Theme.subtext
                     }
                 }
@@ -375,6 +581,8 @@ Item {
                         width: parent.width
                         text: form.iconData.length > 0
                               ? qsTr("自定义图标已随收藏保存，移动或删除原文件也不受影响")
+                              : form.pressesKeys
+                              ? qsTr("自动使用键盘图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取")
                               : qsTr("自动使用程序图标；也可选择 PNG、ICO、SVG，或从其他程序、快捷方式提取")
                         color: Theme.subtext
                         font.pixelSize: Theme.fontCaption
@@ -423,18 +631,18 @@ Item {
                 FlatButton {
                     dpr: form.dpr
                     flat: true
-                    enabled: form.index > 0 && !form.iconLoading
+                    enabled: form.prevTarget >= 0 && !form.iconLoading
                     text: qsTr("上移")
                     glyph: "\uE74A" // Up
-                    onClicked: form.moveRequested(form.index - 1)
+                    onClicked: form.moveRequested(form.prevTarget)
                 }
                 FlatButton {
                     dpr: form.dpr
                     flat: true
-                    enabled: form.index < form.count - 1 && !form.iconLoading
+                    enabled: form.nextTarget >= 0 && form.nextTarget < form.count && !form.iconLoading
                     text: qsTr("下移")
                     glyph: "\uE74B" // Down
-                    onClicked: form.moveRequested(form.index + 1)
+                    onClicked: form.moveRequested(form.nextTarget)
                 }
             }
         }

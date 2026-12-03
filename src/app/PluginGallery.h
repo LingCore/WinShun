@@ -13,6 +13,7 @@
 // nothing kept.
 
 #include "Gallery.h"
+#include "PluginInstalled.h"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -25,6 +26,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -47,6 +49,7 @@ public:
         QString reviewLabel;
         bool unreviewed = false;
         QString author;
+        QString homepage; // its page on the web, to look at before installing; empty: none given, or not an http(s) address
         QString version; // the list's
         QString icon; // an image URL: the installed copy's icon, else the plugins' glyph
         QStringList keywords;
@@ -59,13 +62,24 @@ public:
         bool busy = false; // being downloaded
         double progress = 0; // 0–1
         QString problem; // why the last install from here did not happen
-        bool shown = true; // fits the filter (and, with updatesOnly, has a newer version to go to)
+        bool shown = true; // fits the filter (and, with updatesOnly, has a newer version to go to), and not put away
+        bool hidden = false; // put away as 不感兴趣 and not installed (GitHub #442)
         bool updatable = false; // the user's copy, not Win顺's own and not a copy in development, with a newer version in the list
         bool needsYou = false; // ... and the background service counts it (badge, 插件 page notice): what 只看可更新 shows
         bool allUpdate = false; // ... and 全部更新 may do it: nothing staged, no new permissions, not a copy in development
         QString staged; // a newer version kept aside for the next start (empty: none)
         QString morePermissions; // the permissions the list's version adds to the installed one, named; empty: none
-        QString words; // what the filter looks in: the id, the names, descriptions and keywords, lower-cased
+        bool hasReadme = false; // the list names its README: 说明 shows it before installing (GitHub #304)
+        bool readmeBusy = false; // ... and it is on its way
+        bool hasNotes = false; // the list says what changed in its version: 更新内容 (GitHub #337)
+        bool installed = false; // installed locally (user copy or bundled)
+        bool pluginEnabled = false; // the installed copy is currently enabled
+        bool settingsWindow = false; // the installed copy opens its own standalone settings window
+        QString installs; // "1,021 次安装": about how many times it is installed; empty: no count (one that comes with Win顺)
+        QString installCount; // the number alone, "1,021", as the tile shows it by the name
+        QStringList categories; // the kinds it is listed under (gallery::kCategories)
+        plugin::gallery::Rank rank; // what 排序 orders it by
+        QString words; // what the filter looks in: the id, the names, descriptions, keywords and kinds, lower-cased
         friend bool operator==(const Row&, const Row&) = default;
     };
     enum Role {
@@ -75,6 +89,7 @@ public:
         ReviewLabelRole,
         UnreviewedRole,
         AuthorRole,
+        HomepageRole,
         VersionRole,
         IconRole,
         KeywordsRole,
@@ -90,6 +105,15 @@ public:
         ShownRole,
         StagedRole,
         MorePermissionsRole,
+        HasReadmeRole,
+        ReadmeBusyRole,
+        HasNotesRole,
+        InstalledRole,
+        PluginEnabledRole,
+        SettingsWindowRole,
+        HiddenRole,
+        InstallsRole,
+        InstallCountRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -97,8 +121,10 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    // Rows of the same ids are changed in place (only the roles that
-    // differ announced); others reset the list.
+    // As many rows as before are changed in place, only the roles that
+    // differ announced: the same plugins in another order (排序) rebind the
+    // tiles there are, rather than make them all again. Another number of
+    // rows resets the list.
     void setRows(std::vector<Row> rows);
     void setProgress(const QString& id, double progress); // a download's, often: that row alone
     const std::vector<Row>& rows() const { return m_rows; }
@@ -115,8 +141,18 @@ class PluginGallery : public QObject {
     Q_PROPERTY(int count READ count NOTIFY listChanged FINAL)
     Q_PROPERTY(int shownCount READ shownCount NOTIFY listChanged FINAL) // those that fit the filter
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged FINAL)
+    // The kinds of plugin to list alone: [{key, label}] of those the list's
+    // plugins are of, in gallery::kCategories' order, then 其他 for those of
+    // none; empty when the list names no kinds (an older list).
+    Q_PROPERTY(QVariantList categories READ categories NOTIFY listChanged FINAL)
+    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged FINAL) // the kind listed alone; empty: all
+    // 排序: installs (the most installed first), newest (the last listed) or updated; kept in the settings.
+    Q_PROPERTY(QString order READ order WRITE setOrder NOTIFY orderChanged FINAL)
     // Only the plugins with a newer version (the tray line and the badge lead here).
     Q_PROPERTY(bool updatesOnly READ updatesOnly WRITE setUpdatesOnly NOTIFY updatesOnlyChanged FINAL)
+    // 不感兴趣 (GitHub #442): how many the user put away, and the view of those alone, to bring one back.
+    Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY listChanged FINAL)
+    Q_PROPERTY(bool hiddenOnly READ hiddenOnly WRITE setHiddenOnly NOTIFY hiddenOnlyChanged FINAL)
     // The tab is on show: the list is read from the copy kept, and fetched
     // when this run has not fetched it lately.
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
@@ -143,8 +179,16 @@ public:
     int shownCount() const;
     QString filter() const { return m_filter; }
     void setFilter(const QString& filter);
+    QVariantList categories() const { return m_categories; }
+    QString category() const { return m_category; }
+    void setCategory(const QString& category);
+    QString order() const;
+    void setOrder(const QString& order);
     bool updatesOnly() const { return m_updatesOnly; }
     void setUpdatesOnly(bool on);
+    int hiddenCount() const;
+    bool hiddenOnly() const { return m_hiddenOnly; }
+    void setHiddenOnly(bool on);
     void setUpdates(PluginUpdates* updates); // the background updates hear each list fetched here
     bool active() const { return m_active; }
     void setActive(bool on);
@@ -161,6 +205,7 @@ public:
     bool updateFailed() const { return !m_updateFailures.isEmpty(); }
 
     Q_INVOKABLE void refresh(); // 刷新
+    Q_INVOKABLE void setHidden(const QString& id, bool hidden); // 不感兴趣, 恢复显示: kept in the settings
     Q_INVOKABLE void install(const QString& id); // 安装, 更新到
     Q_INVOKABLE void installAndEnable(const QString& id); // the library's explicit install-and-enable action
     Q_INVOKABLE void cancel(const QString& id); // the download
@@ -168,6 +213,20 @@ public:
     Q_INVOKABLE void updateAll(); // 全部更新: the ones that need no new permission, one after the other
     Q_INVOKABLE void applyNow(const QString& id); // 立即更新: a version kept aside for the next start, now
     Q_INVOKABLE void openRepository(); // 看看怎么投稿
+    Q_INVOKABLE void openReadme(const QString& id); // the entry's 说明: its README, fetched and shown as the installed ones' is (GitHub #304)
+    Q_INVOKABLE void openNotes(const QString& id); // 更新内容: what changed in the list's version (GitHub #337)
+    Q_INVOKABLE void openHomepage(const QString& id); // the entry's 主页: the plugin's own page, in the browser (GitHub #248)
+    Q_INVOKABLE void openSettings(const QString& id); // the installed plugin's own standalone settings window (settingsWindow)
+    // ws plugin install <id> (PluginCommands): as the row's 安装 or 更新到,
+    // on the page, where its progress and its questions show; the list is
+    // fetched first when this run has not fetched it lately. `done` once:
+    // installed, the page asking the user first, or why not.
+    void installFor(const QString& id, std::function<void(PluginInstalled)> done);
+
+    // The repository the library lists `id` from ("owner/name"), for where
+    // its problems go (PluginSettings, 向作者反馈问题): the list shown, else
+    // the copy kept from the last fetch (read once); empty: not listed.
+    QString repoOf(const QString& id) const;
 
     // The rows again: the list, or what is installed (the catalog), or the
     // language changed.
@@ -178,14 +237,20 @@ public:
 signals:
     void listChanged();
     void filterChanged();
+    void categoryChanged();
+    void orderChanged();
     void updatesOnlyChanged();
+    void hiddenOnlyChanged();
     void activeChanged();
     void stateChanged();
     void updateCountChanged();
 
 private:
     struct Download;
+    static QString categoryLabel(QStringView key); // a kind's name (gallery::kCategories, or 其他)
     void beginInstall(const QString& id, bool enableAfterInstall, bool bulk = false);
+    void startFor(const QString& id); // installFor, once the list is here
+    void settle(PluginInstalled outcome); // installFor's answer
     void nextUpdate(); // 全部更新's next plugin, or its summary
     void noteUpdate(const QString& id, const QString& problem); // one of them done; empty: updated
     QString source() const; // the list's address or file
@@ -204,12 +269,16 @@ private:
     QDateTime m_listTime; // when the list shown was fetched (the kept copy's time until this run fetches it)
     QElapsedTimer m_fetchedThisRun; // invalid: not fetched in this run
     bool m_cacheRead = false;
+    mutable std::optional<QHash<QString, QString>> m_keptRepos; // repoOf before the list is read
     bool m_active = false;
     bool m_fetching = false;
     QString m_problem;
     bool m_problemIsConnection = false;
     QString m_filter;
+    QString m_category;
+    QVariantList m_categories;
     bool m_updatesOnly = false;
+    bool m_hiddenOnly = false;
     int m_announcedCount = -1; // updateCount() as last announced
     bool m_updatingAll = false;
     QStringList m_updateQueue;
@@ -225,6 +294,9 @@ private:
     quint64 m_generation = 0;
     double m_progress = 0;
     QHash<QString, QString> m_problems; // by plugin: why its last install from here did not happen
+    QString m_readmeId; // the plugin whose README is being fetched (one at a time); empty: none
+    QString m_installFor; // installFor's plugin, until its answer is given
+    std::function<void(PluginInstalled)> m_installDone;
     bool m_preview = false;
     std::vector<PluginGalleryModel::Row> m_previewRows; // loadPreview()'s
     PluginGalleryModel m_list;

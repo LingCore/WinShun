@@ -10,6 +10,20 @@ namespace ws::hotkeys {
 
 using namespace Qt::StringLiterals;
 
+struct NavigationKey {
+    QStringView name;
+    UINT vk;
+};
+
+inline NavigationKey navigationKey(QStringView name)
+{
+    if (name == u"home") return {u"home", VK_HOME};
+    if (name == u"end") return {u"end", VK_END};
+    if (name == u"pgup" || name == u"pageup") return {u"pgup", VK_PRIOR};
+    if (name == u"pgdown" || name == u"pgdn" || name == u"pagedown") return {u"pgdown", VK_NEXT};
+    return {{}, 0};
+}
+
 // "Alt+Space", "Ctrl+Shift+F" as RegisterHotKey takes it (MOD_NOREPEAT
 // always): Win顺's own hotkeys (MessageWindow) and the screen capture
 // plugin's (src/capture-plugin), which records them the same way.
@@ -39,6 +53,8 @@ inline bool parse(const QString& shortcut, UINT* modifiers, UINT* vk)
             *vk = VK_OEM_3;
         else if (key == u"printscreen" || key == u"print" || key == u"prtsc")
             *vk = VK_SNAPSHOT; // the screen capture's, once taken over from the Snipping Tool (printscreen::)
+        else if (const auto nav = navigationKey(key); nav.vk)
+            *vk = nav.vk;
         else if (key.size() == 1 && key[0].isLetterOrNumber() && key[0].unicode() < 128)
             *vk = part.toUpper()[0].unicode();
         else if (key.startsWith(u'f') && key.size() <= 3) {
@@ -86,7 +102,9 @@ inline QString normalized(const QString& shortcut)
     }
     // The keys parse() knows.
     static const QRegularExpression knownKey(u"^([a-z0-9]|f([1-9]|1\\d|2[0-4])|space|tab|enter|printscreen|`)$"_s);
-    if (!knownKey.match(key).hasMatch())
+    if (const auto nav = navigationKey(key); nav.vk)
+        key = nav.name.toString();
+    else if (!knownKey.match(key).hasMatch())
         return {};
     QStringList parts;
     if (win)
@@ -103,6 +121,10 @@ inline QString normalized(const QString& shortcut)
 
 // What may be a hotkey (Settings::hotkeyAllowed: the settings window's
 // recorder and AI): a function key alone, or a key with Ctrl, Alt or Win.
+// Shift alone types (a capital, a symbol), so it makes none, but for
+// Shift+Space: other clipboard tools and launchers take it and people
+// bring the habit along (GitHub #294); the space typed with Shift held is
+// then the hotkey's, theirs to choose.
 inline bool allowed(const QString& shortcut)
 {
     const QString normal = normalized(shortcut);
@@ -110,7 +132,7 @@ inline bool allowed(const QString& shortcut)
         return false;
     const QStringList parts = normal.split(u'+');
     static const QRegularExpression functionKey(u"^f([1-9]|1\\d|2[0-4])$"_s);
-    if (functionKey.match(parts.last()).hasMatch())
+    if (functionKey.match(parts.last()).hasMatch() || normal == u"shift+space")
         return true;
     return parts.contains(u"ctrl") || parts.contains(u"alt") || parts.contains(u"win");
 }

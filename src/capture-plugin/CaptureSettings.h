@@ -1,15 +1,20 @@
 #pragma once
 
 #include "CaptureKeys.h"
+#include "PinGroups.h"
+#include "SizePresets.h"
 
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <algorithm>
 #include <functional>
+
+class QSettings;
 
 namespace ws::captureplugin {
 
@@ -24,6 +29,9 @@ struct CaptureOptions {
     bool copyOnSelect = false;
     bool magnifier = true;
     bool keyHints = true; // the shortcut hints in a corner of the capture (CaptureKeyHints.qml)
+    bool ocrBubble = true; // 识别屏幕文字 says what it copied in a card (OcrBubble.qml); off: only a failure is said
+    // How long the OCR result card stays before auto-hiding when untouched (0: no timer; 2 or 4 seconds; #531).
+    int ocrBubbleSeconds = 2;
     bool pinOnCopy = false;
     QString mouseDoubleLeft = QStringLiteral("copy");
     QString mouseRight = QStringLiteral("back");
@@ -39,11 +47,18 @@ struct CaptureOptions {
     bool cursor = false;
     bool hdrFile = false;
     bool controlsUia = true;
+    // 只检测窗口 (#360): the hover picks whole windows, not their controls; Tab
+    // in a capture switches it, and it is kept as it was left.
+    bool windowsOnly = false;
     int delay = 5;
     // 截图历史: the last captures' whole screens, selection and annotations,
     // for , and . in the overlay (capture::CaptureHistory); 0: none kept.
     int historyCount = 10;
     QString colorFormat = QStringLiteral("hex");
+    // What 公式识别's 复制 copies (CaptureFormula::format), kept as it was left.
+    QString formulaFormat = QStringLiteral("latex");
+    // The sizes and shapes the size panel offers (#308), as capture::parseSizePresets reads them.
+    QString sizePresets = capture::kDefaultSizePresets.toString();
     QString pinsHotkey;
     QString pinsRestoreHotkey;
     QString lastPinHotkey;
@@ -51,24 +66,42 @@ struct CaptureOptions {
     // 识别屏幕文字 (#198): a region picked and its words copied, no picture taken.
     // No default: the user records one.
     QString ocrHotkey;
+    // 截图翻译 (#356): the same picking, its words translated in place when it ends.
+    QString translateHotkey;
+    // 截图并直接贴图 (#450): drag or click a window to pin immediately with no toolbar.
+    QString pinCaptureHotkey;
+    // 切换贴图分组 (#451): cycle between pin groups.
+    QString pinGroupHotkey;
+    // Custom pin groups serialized as JSON array and active group id ("" = default, "*" = all).
+    QString pinGroups;
+    QString activePinGroup;
     QString saveFolder;
     QString recordingFolder;
     bool recordingSystemAudio = false;
     bool recordingMicrophone = false;
-    int recordingQuality = 1; // 0: smaller file, 1: standard, 2: higher quality
+    int recordingQuality = 1; // 0: smaller file, 1: standard, 2: high, 3: ultra (Recorder::Quality)
+    int recordingFrameRate = 30; // an MP4's: 15, 30 or 60
     bool recordingCursor = true;
     bool recordingCountdown = true;
     bool recordingClicks = false;
     int recordingFormat = 0; // 0: MP4, 1: GIF
     QString recordingKeys = QStringLiteral("off");
     bool recordingMouseButtons = false;
+    bool recordingCursorTrail = false; // a line behind the pointer (Recorder::cursorTrail)
     QString pinDoubleClick = QStringLiteral("reset");
+    // Quietly OCR pinned pictures in the background so text can be drag-selected directly.
+    bool pinAutoOcr = true;
+    // 连按贴图键按顺序贴出历史截图/贴图 (#446): 0 disables history cycling (only current/last).
+    int pinHistoryCount = 20;
+    // "closed": most recently closed or captured first; "created": strictly by capture/creation time.
+    QString pinHistoryOrder = QStringLiteral("closed");
     // The pin and save keys and the pin window's keys (#187): Capture/Keys/<id>,
     // only those not at their default; an empty value is no key.
     capture::CaptureKeys keys;
 
     static CaptureOptions load(const QString& file);
-    void save(const QString& file) const;
+    void save(const QString& file) const; // written off the GUI thread (ini::write); load() reads it back
+    void writeTo(QSettings& s) const;
     static QStringList toolbarButtonIds();
     static QString normalizedToolbarHidden(const QString& text);
     static QStringList normalizedSmartWords(const QString& text);
@@ -88,6 +121,8 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureCopyOnSelect READ captureCopyOnSelect WRITE setCaptureCopyOnSelect NOTIFY changed FINAL)
     Q_PROPERTY(bool captureMagnifier READ captureMagnifier WRITE setCaptureMagnifier NOTIFY changed FINAL)
     Q_PROPERTY(bool captureKeyHints READ captureKeyHints WRITE setCaptureKeyHints NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureOcrBubble READ captureOcrBubble WRITE setCaptureOcrBubble NOTIFY changed FINAL)
+    Q_PROPERTY(int captureOcrBubbleSeconds READ captureOcrBubbleSeconds WRITE setCaptureOcrBubbleSeconds NOTIFY changed FINAL)
     Q_PROPERTY(bool capturePinOnCopy READ capturePinOnCopy WRITE setCapturePinOnCopy NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseDoubleLeft READ captureMouseDoubleLeft WRITE setCaptureMouseDoubleLeft NOTIFY changed FINAL)
     Q_PROPERTY(QString captureMouseRight READ captureMouseRight WRITE setCaptureMouseRight NOTIFY changed FINAL)
@@ -102,6 +137,7 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(bool captureCursor READ captureCursor WRITE setCaptureCursor NOTIFY changed FINAL)
     Q_PROPERTY(bool captureHdrFile READ captureHdrFile WRITE setCaptureHdrFile NOTIFY changed FINAL)
     Q_PROPERTY(bool captureControlsUia READ captureControlsUia WRITE setCaptureControlsUia NOTIFY changed FINAL)
+    Q_PROPERTY(bool captureWindowsOnly READ captureWindowsOnly WRITE setCaptureWindowsOnly NOTIFY changed FINAL)
     Q_PROPERTY(int captureDelay READ captureDelay WRITE setCaptureDelay NOTIFY changed FINAL)
     Q_PROPERTY(int captureHistoryCount READ captureHistoryCount WRITE setCaptureHistoryCount NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePinsHotkey READ capturePinsHotkey WRITE setCapturePinsHotkey NOTIFY changed FINAL)
@@ -109,14 +145,28 @@ class CaptureSettings : public QObject {
     Q_PROPERTY(QString captureLastPinHotkey READ captureLastPinHotkey WRITE setCaptureLastPinHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString capturePresentHotkey READ capturePresentHotkey WRITE setCapturePresentHotkey NOTIFY changed FINAL)
     Q_PROPERTY(QString captureOcrHotkey READ captureOcrHotkey WRITE setCaptureOcrHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureTranslateHotkey READ captureTranslateHotkey WRITE setCaptureTranslateHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString capturePinCaptureHotkey READ capturePinCaptureHotkey WRITE setCapturePinCaptureHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QString capturePinGroupHotkey READ capturePinGroupHotkey WRITE setCapturePinGroupHotkey NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList capturePinGroups READ capturePinGroups NOTIFY changed FINAL)
+    Q_PROPERTY(bool capturePinGroupsShowAll READ capturePinGroupsShowAll NOTIFY changed FINAL)
     Q_PROPERTY(QString captureSaveFolder READ captureSaveFolder WRITE setCaptureSaveFolder NOTIFY changed FINAL)
+    // The recordings' folder (the recording panel's 保存到 as well); empty is the default one.
+    Q_PROPERTY(QString captureRecordingFolder READ captureRecordingFolder WRITE setCaptureRecordingFolder NOTIFY changed FINAL)
+    Q_PROPERTY(QString captureRecordingDefaultFolder READ captureRecordingDefaultFolder CONSTANT FINAL)
     Q_PROPERTY(QString capturePinDoubleClick READ capturePinDoubleClick WRITE setCapturePinDoubleClick NOTIFY changed FINAL)
+    Q_PROPERTY(bool capturePinAutoOcr READ capturePinAutoOcr WRITE setCapturePinAutoOcr NOTIFY changed FINAL)
+    Q_PROPERTY(int capturePinHistoryCount READ capturePinHistoryCount WRITE setCapturePinHistoryCount NOTIFY changed FINAL)
+    Q_PROPERTY(QString capturePinHistoryOrder READ capturePinHistoryOrder WRITE setCapturePinHistoryOrder NOTIFY changed FINAL)
     Q_PROPERTY(QString captureHotkeyError READ captureHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsHotkeyError READ capturePinsHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePinsRestoreHotkeyError READ capturePinsRestoreHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureLastPinHotkeyError READ captureLastPinHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString capturePresentHotkeyError READ capturePresentHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureOcrHotkeyError READ captureOcrHotkeyError NOTIFY problemsChanged FINAL)
+    Q_PROPERTY(QString captureTranslateHotkeyError READ captureTranslateHotkeyError NOTIFY problemsChanged FINAL)
+    Q_PROPERTY(QString capturePinCaptureHotkeyError READ capturePinCaptureHotkeyError NOTIFY problemsChanged FINAL)
+    Q_PROPERTY(QString capturePinGroupHotkeyError READ capturePinGroupHotkeyError NOTIFY problemsChanged FINAL)
     Q_PROPERTY(QString captureNote READ captureNote NOTIFY problemsChanged FINAL)
     // The keys of the capture and the pin window (#187), by CaptureKeys' ids:
     // {text ("Ctrl+S"; empty: none), changed (not the default), defaultText,
@@ -145,6 +195,10 @@ public:
     void setCaptureMagnifier(bool v) { change(m_options.magnifier, v); }
     bool captureKeyHints() const { return m_options.keyHints; }
     void setCaptureKeyHints(bool v) { change(m_options.keyHints, v); }
+    bool captureOcrBubble() const { return m_options.ocrBubble; }
+    void setCaptureOcrBubble(bool v) { change(m_options.ocrBubble, v); }
+    int captureOcrBubbleSeconds() const { return m_options.ocrBubbleSeconds; }
+    void setCaptureOcrBubbleSeconds(int seconds);
     bool capturePinOnCopy() const { return m_options.pinOnCopy; }
     void setCapturePinOnCopy(bool v) { change(m_options.pinOnCopy, v); }
     QString captureMouseDoubleLeft() const { return m_options.mouseDoubleLeft; }
@@ -173,6 +227,9 @@ public:
     void setCaptureHdrFile(bool v) { change(m_options.hdrFile, v); }
     bool captureControlsUia() const { return m_options.controlsUia; }
     void setCaptureControlsUia(bool v) { change(m_options.controlsUia, v); }
+    bool captureWindowsOnly() const { return m_options.windowsOnly; }
+    void setCaptureWindowsOnly(bool v) { change(m_options.windowsOnly, v); }
+    void setFormulaFormat(const QString& v) { change(m_options.formulaFormat, v); }
     int captureDelay() const { return m_options.delay; }
     void setCaptureDelay(int v);
     int captureHistoryCount() const { return m_options.historyCount; }
@@ -187,10 +244,32 @@ public:
     void setCapturePresentHotkey(const QString& v) { change(m_options.presentHotkey, v.trimmed()); }
     QString captureOcrHotkey() const { return m_options.ocrHotkey; }
     void setCaptureOcrHotkey(const QString& v) { change(m_options.ocrHotkey, v.trimmed()); }
+    QString captureTranslateHotkey() const { return m_options.translateHotkey; }
+    void setCaptureTranslateHotkey(const QString& v) { change(m_options.translateHotkey, v.trimmed()); }
+    QString capturePinCaptureHotkey() const { return m_options.pinCaptureHotkey; }
+    void setCapturePinCaptureHotkey(const QString& v) { change(m_options.pinCaptureHotkey, v.trimmed()); }
+    QString capturePinGroupHotkey() const { return m_options.pinGroupHotkey; }
+    void setCapturePinGroupHotkey(const QString& v) { change(m_options.pinGroupHotkey, v.trimmed()); }
+    QVariantList capturePinGroups() const;
+    bool capturePinGroupsShowAll() const { return m_options.activePinGroup == capture::PinGroupStore::kAllGroupsToken; }
+    Q_INVOKABLE QString addPinGroup(const QString& name);
+    Q_INVOKABLE QString renamePinGroup(const QString& id, const QString& name);
+    Q_INVOKABLE void removePinGroup(const QString& id);
+    Q_INVOKABLE void selectPinGroup(const QString& id);
+    Q_INVOKABLE QString suggestedPinGroupName() const;
     QString captureSaveFolder() const { return m_options.saveFolder; }
     void setCaptureSaveFolder(const QString& v) { change(m_options.saveFolder, v.trimmed()); }
+    QString captureRecordingFolder() const { return m_options.recordingFolder; }
+    void setCaptureRecordingFolder(const QString& v) { change(m_options.recordingFolder, v.trimmed()); }
+    QString captureRecordingDefaultFolder() const;
     QString capturePinDoubleClick() const { return m_options.pinDoubleClick; }
     void setCapturePinDoubleClick(const QString& v);
+    bool capturePinAutoOcr() const { return m_options.pinAutoOcr; }
+    void setCapturePinAutoOcr(bool v) { change(m_options.pinAutoOcr, v); }
+    int capturePinHistoryCount() const { return m_options.pinHistoryCount; }
+    void setCapturePinHistoryCount(int count) { change(m_options.pinHistoryCount, std::clamp(count, 0, 100)); }
+    QString capturePinHistoryOrder() const { return m_options.pinHistoryOrder; }
+    void setCapturePinHistoryOrder(const QString& v);
 
     QString captureHotkeyError() const { return m_hotkeyError; }
     QString capturePinsHotkeyError() const { return m_pinsHotkeyError; }
@@ -198,20 +277,31 @@ public:
     QString captureLastPinHotkeyError() const { return m_lastPinHotkeyError; }
     QString capturePresentHotkeyError() const { return m_presentHotkeyError; }
     QString captureOcrHotkeyError() const { return m_ocrHotkeyError; }
+    QString captureTranslateHotkeyError() const { return m_translateHotkeyError; }
+    QString capturePinCaptureHotkeyError() const { return m_pinCaptureHotkeyError; }
+    QString capturePinGroupHotkeyError() const { return m_pinGroupHotkeyError; }
     QString captureNote() const { return m_note; }
     struct Problems {
-        QString hotkey, pinsHotkey, pinsRestoreHotkey, lastPinHotkey, presentHotkey, ocrHotkey, note;
+        QString hotkey, pinsHotkey, pinsRestoreHotkey, lastPinHotkey, presentHotkey, ocrHotkey, translateHotkey,
+            pinCaptureHotkey, pinGroupHotkey, note;
     };
     // The 识别屏幕文字 hotkey is one of the plugin's other hotkeys (or PrtScn,
     // taken): why it cannot be registered too, in words; empty when not.
     // The other one keeps the key (it was there first).
     QString ocrHotkeyClash() const;
+    // The same for 截图翻译 (#356), registered after all the others, 识别屏幕文字 too.
+    QString translateHotkeyClash() const;
+    // The same for 截图并直接贴图 (#450), registered after the others.
+    QString pinCaptureHotkeyClash() const;
+    // The same for 切换贴图分组 (#451), registered after the others.
+    QString pinGroupHotkeyClash() const;
     void setProblems(const Problems& problems);
 
     bool recordingHotkey() const { return m_recordingHotkey; }
     void setRecordingHotkey(bool on);
 
-    Q_INVOKABLE QString pickFolder(const QString& title);
+    // start: the folder the dialog opens in (none, or one that is gone: where it was last).
+    Q_INVOKABLE QString pickFolder(const QString& title, const QString& start = {});
 
     QVariantMap captureKeys() const;
     // A key pressed in a key box (HotkeyRecorder's keyMode): taken, and
@@ -227,7 +317,7 @@ public:
     // Why `key` would never reach the capture or a pin: one of the plugin's
     // own hotkeys is the same key, or (askSystem) another program's or
     // Win顺's global hotkey holds it. Empty: none.
-    QString hotkeyConflict(QKeyCombination key, bool askSystem) const;
+    QString hotkeyConflict(QKeyCombination key, bool askSystem, capture::KeyAction action) const;
 
 signals:
     void changed();
@@ -249,7 +339,7 @@ private:
     const QString m_file;
     CaptureOptions m_options;
     QString m_hotkeyError, m_pinsHotkeyError, m_pinsRestoreHotkeyError, m_lastPinHotkeyError, m_presentHotkeyError,
-        m_ocrHotkeyError, m_note;
+        m_ocrHotkeyError, m_translateHotkeyError, m_pinCaptureHotkeyError, m_pinGroupHotkeyError, m_note;
     bool m_recordingHotkey = false;
     QObject* m_window = nullptr;
     std::function<bool(unsigned, unsigned)> m_probe;

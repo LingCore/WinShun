@@ -12,6 +12,7 @@ Item {
     property UiScale metrics: Theme.metrics
     readonly property real dpr: Screen.devicePixelRatio
     property var info: ({}) // Clipboard.preview(row)
+    property bool plainByDefault: false // Clipboard.pastePlain: Shift+Enter keeps the formatting
     readonly property string entryId: info.id ?? ""
     property bool completed: false
     Component.onCompleted: completed = true
@@ -28,24 +29,62 @@ Item {
     property bool compact: false
     readonly property real naturalHeight: content.implicitHeight + meta.implicitHeight + 34
     signal copyRequested(string text, bool remember) // one of a colour's notations, a picture's words
+    // One file copied, shown over the content as the search's preview shows
+    // it (the page's ClipFilePreview, GitHub #324): above `contentBottom`,
+    // the files' list and the thumbnail are not shown.
+    property bool fileShown: false
+    readonly property real contentBottom: meta.y - 4
+    // A click on the picture opens it large (ClipPictureViewer, GitHub #414):
+    // in the preview beside the list, not in the hover's.
+    property bool pictureZoomable: false
+    property bool pictureViewed: false // it is open: the badge stays, the click closes it
+    signal pictureClicked()
+    // A picture's words under it, or only their heading (folded, GitHub #414).
+    property bool wordsShown: true
+    signal wordsToggled()
+    onWordsShownChanged: if (!wordsShown) words.deselect()
+    // Text selected with the mouse (GitHub #375): a picture's words, the
+    // entry's own text, a copied text file's. Only one of them is shown.
+    readonly property string selectedText: masked ? "" : kind === 4 ? words.selectedText
+                                         : body.visible ? body.selectedText : fileText.selectedText
+    readonly property bool masked: info.masked ?? false // kept from view: dots, nothing to select
+    // Ctrl+C: what is selected, copied as a new entry; false: nothing is.
+    // Deselected before the copy: the entry it adds moves the rows, which
+    // closes a hover's preview, this one with it (GitHub #439).
+    function copySelection(): bool {
+        const text = selectedText
+        if (text.length === 0)
+            return false
+        deselect()
+        copyRequested(text, true)
+        return true
+    }
+    function deselect() {
+        words.deselect()
+        body.deselect()
+        fileText.deselect()
+    }
 
     // A picture's words: those selected with the mouse, or all of them, copied
     // as a copy of anyone's (into the history too).
     readonly property string selectedWords: kind === 4 ? words.selectedText : ""
     function copyWords() {
-        copyRequested(selectedWords.length > 0 ? selectedWords : words.text, true)
-        words.deselect()
+        const text = selectedWords.length > 0 ? selectedWords : words.text
+        words.deselect() // first, as copySelection
+        copyRequested(text, true)
     }
 
     readonly property int kind: info.kind ?? -1
     readonly property bool hasColors: (info.colors ?? []).length > 0
     // Paths show as files; a colour shows as its notations.
     readonly property bool hasText: info.text !== undefined && kind !== 3 && kind !== 2 && !hasColors
+    readonly property bool hasLook: (info.look ?? "").length > 0 // a text's look (Clipboard::preview)
     readonly property int padding: 16
 
     Flickable {
         id: flick
         objectName: "clipboardPreviewContent"
+        visible: !preview.fileShown
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -143,7 +182,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: notationArea.containsMouse
                             glyph: "" // Copy
-                            size: 14
+                            size: 16
                             color: Theme.subtext
                         }
                         MouseArea {
@@ -157,38 +196,22 @@ Item {
                 }
             }
 
-            Text {
-                visible: preview.hasText
-                width: parent.width
-                text: preview.info.text ?? ""
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAnywhere
-                color: preview.kind === 1 ? Theme.accent : Theme.text
-                font.pixelSize: preview.metrics.uiBody
-                lineHeight: 1.15
-            }
-
-            Text { // the rest of a very long text: pasted, not shown
-                visible: preview.kind <= 2 && (preview.info.more ?? 0) > 0
-                text: qsTr("…还有 %Ln 字", "", preview.info.more ?? 0)
-                color: Theme.faint
-                font.pixelSize: preview.metrics.uiCaption
-            }
-
-            Item { // only the selected preview decodes animation frames
+            // A picture, or how a text looked (a formula in it, GitHub #367)
+            // above its words. Only the selected preview decodes animation frames.
+            Item {
                 id: picture
 
                 readonly property real fit: Math.min(1, parent.width / Math.max(1, preview.info.width ?? 1),
                                                      (preview.compact ? 280 : flick.height - 4) / Math.max(1, preview.info.height ?? 1))
                 readonly property bool animated: preview.info.animated ?? false
-                readonly property string imageSource: preview.info.image ?? ""
+                readonly property string imageSource: preview.info.image ?? preview.info.look ?? ""
                 readonly property Image loadedImage: viewer.status === Loader.Ready ? viewer.item as Image : null
                 readonly property bool ready: loadedImage !== null && loadedImage.status === Image.Ready
                 readonly property bool failed: loadedImage !== null && loadedImage.status === Image.Error
                 readonly property bool inViewport: y + height > flick.contentY && y < flick.contentY + flick.height
                 property bool animationPaused: !SystemTheme.animations
 
-                visible: preview.kind === 4
+                visible: preview.kind === 4 || preview.hasLook
                 width: Math.max(1, Math.round((preview.info.width ?? 1) * fit))
                 height: Math.max(1, Math.round((preview.info.height ?? 1) * fit))
 
@@ -250,6 +273,73 @@ Item {
                     border.width: 1
                     border.color: Theme.divider
                 }
+
+                MouseArea {
+                    id: pictureArea
+                    objectName: "clipboardPictureZoom"
+                    anchors.fill: parent
+                    enabled: preview.pictureZoomable && preview.kind === 4 && picture.ready
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    Accessible.role: Accessible.Button
+                    Accessible.name: preview.pictureViewed ? qsTr("关闭大图") : qsTr("看大图")
+                    Accessible.onPressAction: preview.pictureClicked()
+                    onClicked: preview.pictureClicked()
+                }
+                Rectangle { // the badge that says a click shows it large
+                    visible: pictureArea.enabled && (pictureArea.containsMouse || preview.pictureViewed)
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    width: 28
+                    height: 28
+                    radius: Theme.controlRadius
+                    color: Qt.alpha(Theme.background, 0.9)
+                    border.width: 1
+                    border.color: Theme.divider
+                    Glyph {
+                        anchors.centerIn: parent
+                        iconName: preview.pictureViewed ? "magnifying-glass-minus" : "magnifying-glass-plus"
+                        size: 18
+                        color: Theme.text
+                    }
+                }
+                HoverTip {
+                    dpr: preview.dpr
+                    kind: "action"
+                    target: pictureArea.enabled && pictureArea.containsMouse ? pictureArea : null
+                    text: preview.pictureViewed ? qsTr("关闭大图") : qsTr("看大图，滚轮可以放大")
+                }
+            }
+
+            // Selectable with the mouse, without the focus, as a picture's
+            // words are (below): Ctrl+C copies the part, Enter pastes it.
+            TextEdit {
+                id: body
+                objectName: "clipboardPreviewText"
+                visible: preview.hasText
+                width: parent.width
+                text: preview.info.text ?? ""
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                readOnly: true
+                selectByMouse: !preview.masked
+                activeFocusOnPress: false
+                color: preview.kind === 1 ? Theme.accent : Theme.text
+                selectionColor: Theme.textSelection
+                selectedTextColor: Theme.text
+                font.pixelSize: preview.metrics.uiBody
+                TextLineSpacing {
+                    textDocument: body.textDocument
+                    factor: 1.15
+                }
+            }
+
+            Text { // the rest of a very long text: pasted, not shown
+                visible: preview.kind <= 2 && (preview.info.more ?? 0) > 0
+                text: qsTr("…还有 %Ln 字", "", preview.info.more ?? 0)
+                color: Theme.faint
+                font.pixelSize: preview.metrics.uiCaption
             }
 
             FlatButton {
@@ -277,11 +367,49 @@ Item {
                     width: parent.width
                     height: copyWordsButton.height
 
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("图中的文字")
-                        color: Theme.faint
-                        font.pixelSize: preview.metrics.uiCaption
+                    Item { // the heading folds the words away and back (GitHub #414)
+                        id: wordsHeading
+                        objectName: "clipboardPictureWordsToggle"
+                        width: wordsHeadingRow.implicitWidth + 12
+                        height: parent.height
+                        x: -6
+                        Accessible.role: Accessible.Button
+                        Accessible.name: preview.wordsShown ? qsTr("收起图中的文字") : qsTr("展开图中的文字")
+                        Accessible.onPressAction: preview.wordsToggled()
+
+                        Hook {
+                            anchors.fill: parent
+                            part: Theme.keySurface
+                            hovered: wordsHeadingArea.containsMouse
+                            pressed: wordsHeadingArea.pressed
+                            flat: true
+                            role: "toolbar"
+                            dpr: preview.dpr
+                        }
+                        Row {
+                            id: wordsHeadingRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Glyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: preview.wordsShown ? "caret-down" : "caret-right"
+                                size: 14
+                                color: Theme.faint
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("图中的文字")
+                                color: wordsHeadingArea.containsMouse ? Theme.subtext : Theme.faint
+                                font.pixelSize: preview.metrics.uiCaption
+                            }
+                        }
+                        MouseArea {
+                            id: wordsHeadingArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: preview.wordsToggled()
+                        }
                     }
                     Item { // copies the words selected, or all of them
                         id: copyWordsButton
@@ -306,9 +434,10 @@ Item {
                             spacing: 6
 
                             Glyph {
+                                inkScale: copyWordsKey.out("contentScale", 1)
                                 anchors.verticalCenter: parent.verticalCenter
                                 glyph: "" // Copy
-                                size: 13
+                                size: 14
                                 color: Theme.accent
                             }
                             Text {
@@ -332,6 +461,8 @@ Item {
                 // selected here (ClipboardPage), as the button does.
                 TextEdit {
                     id: words
+                    objectName: "clipboardPictureWords"
+                    visible: preview.wordsShown
                     width: parent.width
                     text: preview.info.words ?? ""
                     textFormat: TextEdit.PlainText
@@ -358,7 +489,7 @@ Item {
                 visible: shown
                 width: shown ? Math.round(naturalWidth * fit) : 0
                 height: shown ? Math.round(naturalHeight * fit) : 0
-                source: preview.kind === 3 || preview.kind === 2 ? (preview.info.thumbnail ?? "") : ""
+                source: (preview.kind === 3 || preview.kind === 2) && !preview.fileShown ? (preview.info.thumbnail ?? "") : ""
                 // An image provider's size is in logical pixels (Qt asks for it × the
                 // device pixel ratio); its pixels come back as the implicit size.
                 sourceSize.width: flick.width
@@ -437,6 +568,39 @@ Item {
                     font.pixelSize: preview.metrics.uiCaption
                 }
             }
+
+            Rectangle { // between the file and what it says
+                visible: fileText.visible
+                width: parent.width
+                height: 1
+                color: Theme.divider
+            }
+            TextEdit { // one copied text file: its own words, as the search's preview shows them (GitHub #324)
+                id: fileText
+                objectName: "clipboardPreviewFileText"
+                visible: text.length > 0
+                width: parent.width
+                text: preview.kind === 3 || preview.kind === 2 ? (preview.info.fileText ?? "") : ""
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                readOnly: true
+                selectByMouse: true
+                activeFocusOnPress: false
+                color: Theme.text
+                selectionColor: Theme.textSelection
+                selectedTextColor: Theme.text
+                font.pixelSize: preview.metrics.uiBody
+                TextLineSpacing {
+                    textDocument: fileText.textDocument
+                    factor: 1.15
+                }
+            }
+            Text {
+                visible: fileText.visible && (preview.info.fileCut ?? false)
+                text: qsTr("…只显示开头")
+                color: Theme.faint
+                font.pixelSize: preview.metrics.uiCaption
+            }
         }
     }
 
@@ -452,6 +616,7 @@ Item {
         dpr: preview.dpr
         objectName: "clipboardPreviewScrollBar"
         flickable: flick
+        visible: !preview.fileShown && flick.contentHeight > flick.height
         anchors.right: parent.right
         anchors.rightMargin: preview.resizeMargin
         anchors.top: flick.top
@@ -513,14 +678,18 @@ Item {
         }
 
         Text {
+            readonly property bool picked: preview.selectedText.length > 0
+            objectName: "clipboardPreviewHint"
             width: parent.width
             visible: text.length > 0
-            text: [preview.info.formatted ? qsTr("带格式，Shift+Enter 粘贴为纯文本") : "",
-                   (preview.info.group ?? "").length > 0 ? qsTr("在“%1”里，不会过期").arg(preview.info.group) : ""]
-                  .filter(s => s.length > 0).join(" · ")
+            text: picked ? qsTr("已选 %Ln 字：Ctrl+C 复制，Enter 粘贴", "", preview.selectedText.length)
+                         : [!preview.info.formatted ? "" : preview.plainByDefault ? qsTr("带格式，Shift+Enter 保留格式粘贴")
+                                                                  : qsTr("带格式，Shift+Enter 粘贴为纯文本"),
+                            (preview.info.group ?? "").length > 0 ? qsTr("在“%1”里，不会过期").arg(preview.info.group) : ""]
+                           .filter(s => s.length > 0).join(" · ")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: Theme.faint
+            color: picked ? Theme.accent : Theme.faint
             font.pixelSize: preview.metrics.uiCaption
         }
     }

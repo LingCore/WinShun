@@ -42,6 +42,9 @@ class WindowFrame : public QObject {
     Q_PROPERTY(bool maximizeHovered READ maximizeHovered NOTIFY maximizeButtonChanged FINAL)
     Q_PROPERTY(bool maximizePressed READ maximizePressed NOTIFY maximizeButtonChanged FINAL)
     Q_PROPERTY(QString icon READ icon CONSTANT FINAL) // the program's, for a title bar
+    // Opt-in browser-style Back / Forward via mouse side buttons (client or title bar)
+    // and Windows browser app commands (precision touchpad gestures, media keys).
+    Q_PROPERTY(bool browserNavigation READ browserNavigation WRITE setBrowserNavigation NOTIFY browserNavigationChanged FINAL)
 
 public:
     explicit WindowFrame(bool ownFrame, QObject* parent = nullptr);
@@ -88,6 +91,10 @@ public:
     // client area as with ownFrame, so nothing looks different.
     void setResizable(bool on);
     bool resizable() const { return m_resizable; }
+    // With ownFrame, a window of one size (the first-run setup): its edges
+    // do not size it and nothing maximises it (a double click on the title
+    // bar, Win+Up, the window menu).
+    void setFixedSize(bool on);
     // Its left and right edges widen it (the launcher): there, but over a
     // control, hit testing answers HTLEFT / HTRIGHT, so the pointer is the
     // system's sizing arrow; a press emits sideGrabbed (the caller follows
@@ -101,6 +108,8 @@ public:
     bool maximizeHovered() const { return m_maximizeHovered; }
     bool maximizePressed() const { return m_maximizePressed; }
     QString icon() const { return s_icon; }
+    bool browserNavigation() const { return m_browserNavigation; }
+    void setBrowserNavigation(bool on);
     // The program's icon as an image URL, set once before any title bar is
     // made: WinShun's from its file icon provider, the screen capture plugin's
     // from its own (no file icons there).
@@ -109,6 +118,9 @@ public:
 signals:
     void pointerChanged();
     void maximizeButtonChanged();
+    void browserNavigationChanged();
+    void navigateBack();
+    void navigateForward();
     void doubleClicked(); // on a drag area
     void handleClicked(Qt::MouseButton button); // see addHandle
     void frameShown(); // see afterNextFrame
@@ -119,6 +131,12 @@ private:
     static inline QString s_icon;
     struct Hook; // the window procedure subclass
     friend struct Hook;
+
+    // Qt made the window a new native one (the old handle took the subclass
+    // with it): hooked again, or nothing here would drag the window until
+    // the program is started again.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void attach(); // the subclass and the styles, on the handle the window has now
 
     int hitTest(int screenX, int screenY) const; // HT* code
     bool sidesOnly() const { return m_sideSizing && !m_resizable && !m_ownFrame; } // see setSideSizing
@@ -143,7 +161,10 @@ private:
     bool m_maximizePressed = false;
     bool m_noActivate = false;
     bool m_resizable = false;
+    bool m_fixedSize = false;
     bool m_sideSizing = false;
+    bool m_browserNavigation = false;
+    int m_xButtonDown = 0;
     Qt::MouseButton m_handleButton = Qt::NoButton;
     QPoint m_handlePress;
     // afterNextFrame, set on the render thread: armed, then synchronised.

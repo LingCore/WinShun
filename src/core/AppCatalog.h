@@ -2,6 +2,7 @@
 
 #include "SearchTypes.h"
 #include "History.h"
+#include "UserApps.h"
 
 #include <QHash>
 #include <QObject>
@@ -47,6 +48,11 @@ struct AppInfo {
     // what else people call it, UTF-8, matched as its name is but never shown
     // ("微信" for WeChat.exe, whatever its shortcut is named);
     std::vector<std::string> aliases;
+    // what Windows lists the software it came with under (Settings > 应用:
+    // "Microsoft Office LTSC 2024" for Word), UTF-8; matched below its own
+    // names, never shown, never the exact match (addInstalledNames; prepare()
+    // leaves it alone).
+    std::vector<std::string> installedNames;
     // its abbreviations, folded ASCII, matched only when typed in full ("ps").
     std::vector<std::string> abbreviations;
     bool auxiliary = false; // an uninstaller or a document (manual, readme): ranked lower
@@ -59,9 +65,24 @@ struct AppInfo {
     std::string initials; // folded first letters of the name's words ("vsc" for Visual Studio Code)
     std::vector<std::string> words; // folded ASCII words of the name (PowerShell: power, shell), for the word-prefix span match
 
+    // Not in the Start menu (#505): a program in one of the user's folders of
+    // portable programs, or a program file the user gave a name (UserApps).
+    // Its id is its path, and so is its launch path: no shell:AppsFolder item
+    // stands for it.
+    bool portable = false;
+    // The name it had before the user gave it one (UserApps::names; giveName):
+    // matched still, as an alias is; empty while it has none.
+    QString ownName;
+
     void prepare(); // with AppAliases::builtIn()
     void prepare(const AppAliases& aliases);
+    // Called `given` from now on: shown by it, and found by it and by the name
+    // it had (kept as ownName and among the aliases). Not when empty or the same.
+    void giveName(const QString& given);
     QString launchPath() const;
+
+private:
+    void prepareName(); // nameUtf8, initials and words, from name
 };
 
 using AppList = std::vector<AppInfo>;
@@ -107,12 +128,56 @@ private:
 QString appLaunchPath(const QString& id);
 bool isAppLaunchPath(QStringView path) noexcept;
 QString appIdOf(QStringView launchPath); // empty for any other path
+// The id of the app a launch path is of: shell:AppsFolder's id, or the path
+// itself (a program Win顺 lists of its own, AppInfo::portable).
+QString appKeyOf(QStringView launchPath);
+// The app in `apps` that opens by `launchPath`, or null.
+const AppInfo* findApp(const AppList& apps, QStringView launchPath);
+
+inline constexpr qsizetype kMaxAppNameLength = 40;
+// A name typed for an app: trimmed, on one line, one space between words,
+// without invisible characters, at most kMaxAppNameLength characters (never
+// half a surrogate pair).
+QString cleanAppName(QStringView typed);
+
+// Whether a file is a program Win顺 lists as an app of its own when it is
+// one of the portable programs or the user named it (programApp): .exe,
+// .lnk, .bat, .cmd, .com.
+bool isListedProgram(QStringView path);
+// Whether a program's file name (without extension) says it serves another
+// one rather than being one to start: an uninstaller, an updater, a crash
+// reporter ("unins000", "Update", "crashpad_handler").
+bool portableHelper(QStringView stem);
+// A program file as an app of its own (AppInfo::portable), named after the
+// file (without extension), its FileDescription an alias; empty name for a
+// file that is no such program (isListedProgram).
+AppInfo programApp(const QString& path);
+// The most portablePrograms lists: a whole drive chosen is not a thousand apps.
+inline constexpr std::size_t kMaxPortablePrograms = 1000;
+// The programs in `folders` (.exe and shortcuts): in each folder, and in
+// each folder in it; of such a folder, only the one named after it if there
+// is one ("Everything\Everything.exe" without "Everything\es.exe"). Never a
+// helper (portableHelper), a hidden or a system file. At most
+// kMaxPortablePrograms; in the order found.
+AppList portablePrograms(const QStringList& folders, const std::stop_token& stop = {});
+// portablePrograms, and the program files the user named that are there
+// (UserApps::names; an app's launch path aside).
+AppList userPrograms(const UserApps& user, const std::stop_token& stop = {});
+// Hash of the write times of `folders` and of the folders in them: changes
+// when a program is added, removed or renamed where portablePrograms looks.
+quint64 portableFingerprint(const QStringList& folders);
+// The apps as Win顺 lists them: `shell`'s, then the `programs` (userPrograms)
+// the Start menu does not have (no desktop app of that program); each called
+// what the user named it (giveName: by its launch path, or a desktop app by
+// its program's path), the hidden ones left out; sorted by name.
+AppList withUserApps(const AppList& shell, const AppList& programs, const UserApps& user);
 
 struct AppHit {
     std::size_t index = 0; // into the AppList
     int score = 0; // higher is better; may be negative for weak matches
     int otherName = -1; // found by otherNames[otherName], not by its name: shown by that one
     bool exact = false; // its name, another name of it, or an abbreviation of it is what was typed
+    bool fuzzy = false; // matched via FZF subsequence (ranked after normal app matches)
 };
 
 // The apps matching `query`, best first: by name (as NameMatcher matches
@@ -120,10 +185,12 @@ struct AppHit {
 // in full); an abbreviation typed in full (112); the program's file name
 // ("winword", 6 below a name); the initials of the name's words ("vsc": 45
 // all of them, 30 the first few); the word-prefix span ("vscode": 30-42).
+// When `fuzzyMode != FuzzyMode::Off`, also allows word-boundary FZF matches
+// (>=3 chars, e.g. "vcode" -> Visual Studio Code), strictly below normal hits.
 // Uninstallers and documents rank lower; recently opened apps (their launch
 // paths in `history`, newest first) higher.
 std::vector<AppHit> searchApps(const AppList& apps, const ParsedQuery& query, const NameMatcher& matcher,
-    const QStringList& history, const History::Affinities& affinities = {});
+    const QStringList& history, const History::Affinities& affinities = {}, FuzzyMode fuzzyMode = FuzzyMode::Off);
 
 // Something Windows saw started from the shell (Start menu, taskbar,
 // Explorer): its UserAssist record.
@@ -139,9 +206,10 @@ std::vector<AppUse> windowsAppUses();
 // Up to `limit` apps the user opens most, best first (indexes into `apps`):
 // those opened from Win顺 (`history`, by how often and how lately), then
 // those Windows saw started in the last 60 days (`windows`). Uninstallers
-// and documents, and Win顺 itself, are left out.
+// and documents, and Win顺 itself, are left out; so are the apps the user
+// took out of the list (`hidden`: their launch paths, any case).
 std::vector<std::size_t> frequentApps(const AppList& apps, const History& history, const std::vector<AppUse>& windows,
-    qint64 now, std::size_t limit);
+    qint64 now, std::size_t limit, const QStringList& hidden = {});
 
 // Whether a desktop app's program (or document) is known to be gone: its
 // path is on a local fixed disk, and Windows says there is no such file or
@@ -152,6 +220,36 @@ bool appTargetGone(const QString& target);
 // shell lists a Start-menu shortcut whose program was deleted (by hand, or
 // an uninstaller that left the shortcut) as long as the shortcut is there.
 AppList presentApps(const AppList& apps, const std::function<bool(const QString&)>& gone = appTargetGone);
+
+// A program Windows lists as installed (Settings > 应用), under the name its
+// installer gave it, and the folder it is installed in: "7-Zip 25.01 (x64)" in
+// C:\Program Files\7-Zip. The Start menu names its apps by their shortcuts
+// ("7-Zip File Manager"), which hold none of the words such a name is typed by.
+struct InstalledName {
+    QString name; // DisplayName
+    QString folder; // InstallLocation: %VARS% expanded, native separators, no closing '\'
+};
+
+// The Uninstall keys' installed programs that name their folder (HKLM, its
+// 32-bit view, and HKCU), without components and updates (SystemComponent,
+// ParentKeyName) and without those that name a folder many programs share (a
+// drive, Program Files, the Windows folder, the user's own: sharedInstallFolder).
+// Empty on failure. Sorted, so that a second read keeps each app's names in
+// the same order.
+std::vector<InstalledName> installedNames();
+
+// Whether `folder` is one of `shared` (compared without case): an installer
+// that wrote such a place as its own would name every program in it.
+bool sharedInstallFolder(const QString& folder, const QStringList& shared);
+
+// Gives every desktop app whose program is in a name's folder that name
+// (AppInfo::installedNames): "Microsoft Office" finds Word and Excel, "7-Zip
+// 25.01 (x64)" finds 7-Zip File Manager. Only the names of the deepest such
+// folder: a suite's name is not given to the program installed in a folder of
+// its own inside it; and a name that says one of the folder's apps ("Microsoft
+// Visio LTSC 2024", Visio being in Office's folder) is given to that app alone.
+// Not a name the app has already.
+void addInstalledNames(AppList& apps, const std::vector<InstalledName>& names);
 
 // How often at most AppCatalog asks the disk whether the programs are
 // there, unless the list was just read or an app did not open: a hard disk
@@ -177,6 +275,7 @@ public:
     bool isLoaded() const;
     // Puts this list in as if it had been read (tests). Thread-safe.
     void setApps(std::shared_ptr<const AppList> apps);
+    void setPrograms(std::shared_ptr<const AppList> programs); // likewise programs()
 
     // Re-reads the list in the background if the Start-menu folders or the
     // installed packages changed since the last read (a check of a few
@@ -188,6 +287,15 @@ public:
     // since the last look (an app did not open). Call from the owner thread.
     void checkPrograms();
 
+    // The user's folders of portable programs, names and hidden apps (#505):
+    // the list is made again with them, in the background (changed() if it
+    // differs). Call from the owner thread.
+    void setUserApps(const UserApps& user);
+    // The programs userPrograms found for the list, under their own names,
+    // the hidden ones too (the settings list them); empty until read.
+    // Thread-safe.
+    std::shared_ptr<const AppList> programs() const;
+
 signals:
     void changed(); // the list differs from before
 
@@ -198,6 +306,8 @@ private:
         std::shared_ptr<const AppList> all; // as the shell read it; null: not read, or the read failed
         std::shared_ptr<const AppList> apps; // presentApps of the newest list; null: not looked at
         bool checked = false; // the programs were looked at
+        quint64 programsFingerprint = 0;
+        std::shared_ptr<const AppList> programs; // userPrograms read anew; null: not read
     };
 
     void start(bool force, bool check);
@@ -205,10 +315,14 @@ private:
 
     mutable std::mutex m_mutex;
     std::shared_ptr<const AppList> m_apps; // guarded by m_mutex
+    std::shared_ptr<const AppList> m_programs; // guarded by m_mutex
 
     // Owner thread only.
     std::shared_ptr<const AppList> m_all; // the last list the shell read, gone programs and all
     quint64 m_fingerprint = 0;
+    UserApps m_user;
+    bool m_userChanged = false; // m_user not yet in a list being made
+    quint64 m_programsFingerprint = 0;
     std::chrono::steady_clock::time_point m_loadedAt;
     bool m_busy = false;
     std::optional<std::chrono::steady_clock::time_point> m_checkedAt; // the programs last looked at

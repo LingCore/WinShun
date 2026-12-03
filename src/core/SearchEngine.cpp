@@ -1,4 +1,5 @@
 #include "SearchEngine.h"
+#include "UnderFolder.h"
 #include "ResultColumns.h"
 #include "Wsl.h"
 
@@ -31,6 +32,7 @@
 #include <QTimeZone>
 
 #include <windows.h>
+#include <psapi.h>
 
 #include <algorithm>
 #include <array>
@@ -264,6 +266,22 @@ private:
 
 namespace {
 
+// For the log of a slow search: this process's page faults so far (soft and
+// hard alike), and how much of Windows' memory is in use, in percent (-1:
+// not told).
+DWORD pageFaults() noexcept
+{
+    PROCESS_MEMORY_COUNTERS counters {};
+    counters.cb = sizeof counters;
+    return ::GetProcessMemoryInfo(::GetCurrentProcess(), &counters, sizeof counters) ? counters.PageFaultCount : 0;
+}
+
+int memoryLoad() noexcept
+{
+    MEMORYSTATUSEX memory {sizeof memory};
+    return ::GlobalMemoryStatusEx(&memory) ? static_cast<int>(memory.dwMemoryLoad) : -1;
+}
+
 // ...or, as asked, the files written last: a list to scroll through
 // (Request::limit of them). From one folder and one tree of folders, a few
 // more than in a short list, so that a clone or an unpacked archive still
@@ -281,6 +299,17 @@ constexpr int kTypedKeywordScore = 1000; // a web keyword's row: above every app
 constexpr std::size_t kPathsSearched = 200;
 constexpr std::size_t kPathsLed = 3;
 constexpr std::size_t kFirstContentBatch = 8; // the most rows the launcher shows (maxRows in Main.qml)
+// The automatic content search (Request::contentIndexedOnly) reads what the
+// content index has, and of the plain-text files it does not have yet those
+// written in the last kFreshSeconds: kFreshFiles of them at most, the newest
+// first, each kFreshBytes at most and not in a hidden, system or program
+// folder (apps rewrite their settings and logs there all the time, and a
+// keystroke must not read them again and again). On a volume the indexer
+// follows, each is handed to the index (ContentIndexer::Intake): the next
+// search knows it.
+constexpr std::int64_t kFreshSeconds = 15 * 60;
+constexpr std::size_t kFreshFiles = 16;
+constexpr std::uint64_t kFreshBytes = 1024 * 1024;
 
 // Request::extensions, as ParsedQuery has them: folded, without the dot.
 std::vector<std::string> foldedExtensions(const QStringList& extensions)
@@ -298,32 +327,43 @@ std::vector<std::string> foldedExtensions(const QStringList& extensions)
 struct Hidden {
     std::vector<std::string> types;
     std::vector<std::string> names;
+    std::vector<ParsedQuery> conditions; // Request::conditions, read: not hidden files, but narrowing as they do
+    std::shared_ptr<const HiddenFolders> folders; // ParsedQuery::hiddenFolders: of the index only
     bool empty() const noexcept { return types.empty() && names.empty(); }
 };
 
+// Whether a kind's extensions (folded) take every file (kEveryFileExtension).
+bool everyFile(const std::vector<std::string>& types)
+{
+    return std::ranges::find(types, std::string_view(kEveryFileExtension)) != types.end();
+}
+
 // Whether the file at `path` (or so named) has one of `types` (folded): any
-// file or folder when there are none, never a folder when there are.
-// A file `hidden` names (a skipped type or name) is none.
+// file or folder when there are none, never a folder when there are, any
+// file for every file's. A file `hidden` names (a skipped type or name) is none.
 bool ofType(const QString& path, bool isDir, const std::vector<std::string>& types, const Hidden& hidden = {})
 {
     if (types.empty() && hidden.empty())
         return true;
+    const bool anyFile = everyFile(types);
     const qsizetype slash = std::max(path.lastIndexOf(u'\\'), path.lastIndexOf(u'/'));
     if (!isDir && !hidden.names.empty() && nameMatchesAny(wtf8::fromUtf16(wtf8::view(path.sliced(slash + 1))), hidden.names))
         return false;
     const qsizetype dot = path.lastIndexOf(u'.');
     if (isDir || dot < 0 || dot + 1 >= path.size() || dot < slash)
-        return types.empty();
+        return types.empty() || (anyFile && !isDir);
     const std::string ext = wtf8::fromUtf16(wtf8::view(path.sliced(dot + 1)));
     const auto is = [&](const std::string& t) { return text::equalsFolded(ext, t); };
-    return (types.empty() || std::any_of(types.begin(), types.end(), is)) && std::none_of(hidden.types.begin(), hidden.types.end(), is);
+    return (types.empty() || anyFile || std::any_of(types.begin(), types.end(), is))
+        && std::none_of(hidden.types.begin(), hidden.types.end(), is);
 }
 
 // Request::excludedTypes and excludedFileNames, folded, less those asked
 // for. Shown all the same: a type chosen (`types`) or ext: typed; a name
 // that a word typed is ("~$报告" is "~$*", "~$" quoted; a word with
 // wildcards, when it is one as it is written: "~$*.docx" too).
-Hidden hiddenOf(const SearchEngine::Request& request, const ParsedQuery& query, const std::vector<std::string>& types)
+Hidden hiddenOf(const SearchEngine::Request& request, const ParsedQuery& query, const std::vector<std::string>& types,
+    std::shared_ptr<const HiddenFolders> folders = {})
 {
     const auto anywhere = [&](auto&& in) {
         const auto look = [&](auto&& self, const ParsedQuery& part) -> bool {
@@ -331,10 +371,19 @@ Hidden hiddenOf(const SearchEngine::Request& request, const ParsedQuery& query, 
         };
         return look(look, query);
     };
-    Hidden hidden {foldedExtensions(request.excludedTypes), foldedExtensions(request.excludedFileNames)};
+    Hidden hidden {foldedExtensions(request.excludedTypes), foldedExtensions(request.excludedFileNames),
+        parseConditions(request.conditions), std::move(folders)};
     std::erase_if(hidden.types, [&](const std::string& h) {
         return std::ranges::find(types, h) != types.end()
-            || anywhere([&](const ParsedQuery& part) { return std::ranges::find(part.extensions, h) != part.extensions.end(); });
+            || anywhere([&](const ParsedQuery& part) {
+                return std::ranges::find(part.extensions, h) != part.extensions.end()
+                    || std::ranges::any_of(part.terms, [&](const QueryTerm& t) {
+                        if (t.negated || t.text.size() <= h.size())
+                            return false;
+                        const std::size_t dot = t.text.size() - h.size() - 1;
+                        return t.text[dot] == '.' && std::string_view(t.text).substr(dot + 1) == h;
+                    });
+            });
     });
     std::erase_if(hidden.names, [&](const std::string& pattern) {
         return anywhere([&](const ParsedQuery& part) {
@@ -347,15 +396,24 @@ Hidden hiddenOf(const SearchEngine::Request& request, const ParsedQuery& query, 
 }
 
 // The query with the type chosen: its extensions, or with ext: typed too,
-// those in both (none: an extension no name has, "/"); and the files skipped.
-ParsedQuery withTypes(ParsedQuery query, const std::vector<std::string>& types, const Hidden& hidden)
+// those in both (none: an extension no name has, "/"); every file's: files
+// alone, ext: typed as it is; and the files skipped.
+ParsedQuery withTypes(ParsedQuery query, const std::vector<std::string>& types, const Hidden& hidden, bool whole = true)
 {
     for (ParsedQuery& branch : query.alternatives)
-        branch = withTypes(std::move(branch), types, hidden);
+        branch = withTypes(std::move(branch), types, hidden, false);
+    if (whole) {
+        query.conditions = hidden.conditions; // once, over all its branches
+        query.hiddenFolders = hidden.folders;
+    }
     query.excludedExtensions = hidden.types;
     query.excludedFileNames = hidden.names;
     if (types.empty())
         return query;
+    if (everyFile(types)) {
+        query.filesOnly = true;
+        return query;
+    }
     if (query.extensions.empty()) {
         query.extensions = types;
     } else {
@@ -386,15 +444,6 @@ std::shared_ptr<const PlaceList> placesOf(const SystemCatalog* catalog)
     return catalog ? catalog->places() : kNone;
 }
 
-const AppInfo* findApp(const AppList& apps, const QString& launchPath)
-{
-    const QString id = appIdOf(launchPath);
-    if (id.isEmpty())
-        return nullptr;
-    const auto it = std::find_if(apps.begin(), apps.end(), [&](const AppInfo& a) { return a.id == id; });
-    return it == apps.end() ? nullptr : &*it;
-}
-
 const PlaceInfo* findPlace(const PlaceList& places, const QString& path)
 {
     const QString key = placeKeyOf(path);
@@ -412,9 +461,33 @@ SearchResult fromApp(const AppInfo& app, bool recent, int otherName = -1)
     r.path = app.launchPath();
     r.app = app.kind;
     r.elevatable = app.elevatable;
+    r.hosted = app.hosted;
     r.target = app.target;
     r.recent = recent;
     return r;
+}
+
+// What asks for a plugin's settings (GitHub #390): the text with its word
+// for settings set apart ("截图设置" is "截图 设置"); empty without such a
+// word, or with nothing but such words. While it is being typed, "set" and
+// "conf" count already.
+QString pluginSettingsQuery(const QString& text)
+{
+    using namespace Qt::StringLiterals;
+    static const QStringList kJoined {u"设置"_s, u"配置"_s}; // written right after the name
+    static const QStringList kWords {u"设置"_s, u"配置"_s, u"sz"_s};
+    QString spaced = text;
+    for (const QString& word : kJoined)
+        spaced.replace(word, u' ' + word + u' ');
+    const QStringList words = spaced.split(u' ', Qt::SkipEmptyParts);
+    const auto forSettings = [](const QString& word) {
+        return kWords.contains(word, Qt::CaseInsensitive)
+            || (word.size() >= 3 && u"settings"_s.startsWith(word, Qt::CaseInsensitive))
+            || (word.size() >= 4 && u"config"_s.startsWith(word, Qt::CaseInsensitive));
+    };
+    if (!std::ranges::any_of(words, forSettings) || std::ranges::all_of(words, forSettings))
+        return {};
+    return words.join(u' ');
 }
 
 SearchResult fromPlace(const PlaceInfo& place, bool recent)
@@ -444,6 +517,22 @@ SearchResult fromWeb(const WebShortcut& web, const QString& words)
     return r;
 }
 
+// `typed` as it was typed, at the start of a word of `name`: "gj" in "GJ",
+// "GJ Notes" and "ly" in "ly-notes", not in 效率工具 (its pinyin) nor in
+// "family". What a switch or power command found by pinyin or a guess gives
+// way to (GitHub #477).
+bool spelledIn(QStringView name, QStringView typed)
+{
+    if (typed.isEmpty())
+        return false;
+    for (qsizetype at = name.indexOf(typed, 0, Qt::CaseInsensitive); at >= 0;
+         at = name.indexOf(typed, at + 1, Qt::CaseInsensitive)) {
+        if (at == 0 || !name[at - 1].isLetterOrNumber())
+            return true;
+    }
+    return false;
+}
+
 // A file row that only repeats an app row: the app's program, or its
 // shortcut in the Start menu.
 bool duplicatesApp(const SearchResult& file, const SearchResult& app)
@@ -457,9 +546,21 @@ bool duplicatesApp(const SearchResult& file, const SearchResult& app)
         && file.path.contains(u"\\Start Menu\\Programs\\", Qt::CaseInsensitive);
 }
 
+// GitHub #391: a folder with nothing in it, as far as the index knows. Not
+// a hidden one: Windows' links in a profile (My Documents, Application
+// Data) and System Volume Information are hidden, and what is in them is
+// never read. Nor one on a share (read now and then, and maybe not that
+// deep), a drive, or a cloud placeholder. Caller holds index.readLock().
+bool emptyInIndex(const FileIndex& index, EntryId id)
+{
+    const Entry e = index.entry(id);
+    constexpr auto unsure = EntryFlag::Hidden | EntryFlag::Remote | EntryFlag::Root | EntryFlag::Offline | EntryFlag::Deleted;
+    return e.isDir() && !(e.flags & unsure) && e.firstChild() == kNoEntry;
+}
+
 SearchResult fromIndex(const FileIndex& index, EntryId id)
 {
-    const Entry& e = index.entry(id);
+    const EntryScan& e = index.scan(id);
     SearchResult r;
     r.created = knownTime(index.created(id));
     r.name = wtf8::toQString(index.name(e));
@@ -467,6 +568,7 @@ SearchResult fromIndex(const FileIndex& index, EntryId id)
     r.isDir = e.isDir();
     if (const FileSize size = e.isDir() ? kUnknownSize : index.size(id); size != kUnknownSize)
         r.size = static_cast<std::int64_t>(unpackSize(size));
+    r.emptyFolder = e.isDir() && emptyInIndex(index, id);
     return r;
 }
 
@@ -515,52 +617,6 @@ SearchResult fromDisk(const QString& path, const RecentOnDisk::Item& item)
 // recent items are taken in rounds, the paths of a round looked up together.
 using RecentItem = std::variant<SearchResult, QString>;
 
-// Whether entries lie under given folders, cached by parent folder (files next
-// to each other share it).
-class UnderFolder {
-public:
-    UnderFolder(const FileIndex& index, EntryId folder)
-        : m_index(index)
-    {
-        if (folder != kNoEntry)
-            m_folders.push_back(folder);
-        m_cache.fill({kNoEntry, false});
-    }
-    UnderFolder(const FileIndex& index, const std::vector<std::wstring>& folders)
-        : UnderFolder(index, kNoEntry)
-    {
-        for (const std::wstring& path : folders) {
-            const EntryId id = index.findPath(path);
-            if (id != kNoEntry)
-                m_folders.push_back(id);
-        }
-    }
-    bool contains(EntryId id) const { return std::ranges::find(m_folders, id) != m_folders.end(); }
-    bool operator()(EntryId id)
-    {
-        const EntryId parent = m_index.entry(id).parent;
-        if (m_folders.empty() || parent == kNoEntry)
-            return false;
-        Slot& slot = m_cache[parent & (m_cache.size() - 1)];
-        if (slot.parent != parent) {
-            bool under = false;
-            for (EntryId cur = parent; cur != kNoEntry && !under; cur = m_index.entry(cur).parent)
-                under = contains(cur);
-            slot = {parent, under};
-        }
-        return slot.under;
-    }
-
-private:
-    struct Slot {
-        EntryId parent;
-        bool under;
-    };
-    const FileIndex& m_index;
-    std::vector<EntryId> m_folders;
-    std::array<Slot, 4096> m_cache {};
-};
-
 // The folders a content search looks in (ContentScope), and of those the
 // system, program and tool folders, named all the same (their files are read).
 struct ScopeFolders {
@@ -582,13 +638,13 @@ public:
     }
     Where operator()(EntryId id)
     {
-        const EntryId parent = m_index.entry(id).parent;
+        const EntryId parent = m_index.scan(id).parent;
         if (parent == kNoEntry)
             return Where::Outside;
         Slot& slot = m_cache[parent & (m_cache.size() - 1)];
         if (slot.parent != parent) {
             Where where = Where::Outside;
-            for (EntryId cur = parent; cur != kNoEntry; cur = m_index.entry(cur).parent) {
+            for (EntryId cur = parent; cur != kNoEntry; cur = m_index.scan(cur).parent) {
                 if (std::ranges::binary_search(m_scope.folders, cur)) { // the innermost says
                     where = std::ranges::binary_search(m_scope.aside, cur) ? Where::InsideAside : Where::Inside;
                     break;
@@ -626,7 +682,7 @@ ContentScope::Place resolvePlace(const FileIndex& index, const ContentFolderSpec
     std::vector<EntryId> ids;
     if (!spec.path.isEmpty()) {
         const EntryId id = index.findPath(spec.path.toStdWString());
-        if (id == kNoEntry || index.entry(id).isDeleted() || !index.entry(id).isDir()) {
+        if (id == kNoEntry || index.scan(id).isDeleted() || !index.scan(id).isDir()) {
             place.status = Status::NotFound;
             place.folders = {spec.path};
             return place;
@@ -658,7 +714,7 @@ ContentScope::Place resolvePlace(const FileIndex& index, const ContentFolderSpec
         }
         // Your own folders so named, not those in program folders and
         // node_modules alike, unless only those are (or those are asked for).
-        const auto aside = [&](EntryId id) { return (index.entry(id).flags & EntryFlag::LowPriority) != 0; };
+        const auto aside = [&](EntryId id) { return (index.scan(id).flags & EntryFlag::LowPriority) != 0; };
         if (!request.contentInLowPriority && !std::ranges::all_of(ids, aside))
             std::erase_if(ids, aside);
     }
@@ -670,7 +726,7 @@ ContentScope::Place resolvePlace(const FileIndex& index, const ContentFolderSpec
     // folders; the shallowest first in each.
     UnderFolder inProfile(index, win32::userFolders());
     const auto rank = [&](EntryId id) {
-        const Entry& e = index.entry(id);
+        const EntryScan& e = index.scan(id);
         const int kind = (e.flags & EntryFlag::LowPriority) ? 3
             : (e.flags & EntryFlag::Hidden)                  ? 2
             : (inProfile.contains(id) || inProfile(id))       ? 0
@@ -696,7 +752,7 @@ ContentScope::Place resolvePlace(const FileIndex& index, const ContentFolderSpec
     }
     for (const EntryId id : ids) {
         scope.folders.push_back(id);
-        if (index.entry(id).flags & EntryFlag::LowPriority)
+        if (index.scan(id).flags & EntryFlag::LowPriority)
             scope.aside.push_back(id);
     }
     return place;
@@ -708,8 +764,9 @@ ContentScope resolveScope(const FileIndex& index, const SearchEngine::Request& r
     const std::function<bool()>& isCancelled, ScopeFolders& scope)
 {
     ContentScope out;
-    const ContentQuery typed = splitContentQuery(request.text);
+    const ContentQuery typed = splitContentQuery(request.text, request.regex);
     out.words = typed.words;
+    out.files = typed.files;
     for (const ContentFolderSpec& spec : typed.folders) {
         ContentScope::Place place = resolvePlace(index, spec, request, pool, isCancelled, scope);
         if (place.status == ContentScope::Status::Words) // "abc/" is what to find, then
@@ -839,7 +896,7 @@ SearchResults::iterator exactFirst(SearchResults::iterator begin, SearchResults:
     const PreferredTypes& preferred)
 {
     const auto exactEnd = std::stable_partition(
-        begin, end, [&](const SearchResult& r) { return matcher.isExactName(r.name, r.isDir); });
+        begin, end, [&](const SearchResult& r) { return !r.fuzzy && matcher.isExactName(r.name, r.isDir); });
     if (!preferred.empty()) {
         std::stable_partition(begin, exactEnd, [&](const SearchResult& r) {
             return !r.isDir && !r.isApp() && preferred.hasName(wtf8::fromUtf16(wtf8::view(r.name)));
@@ -870,7 +927,8 @@ void arrangePart(SearchResults& results, const SearchEngine::Request& request, c
     // Recent items first, as rows of their own (they need not be in the
     // index): not into a list narrowed by when, how large or where, which
     // the history knows nothing of (a recent file would show through the filter).
-    const bool filtered = request.filter.any() || !request.folders.isEmpty() || parseQuery(request.text, request.regex).hasFilters();
+    const bool filtered = request.filter.any() || !request.folders.isEmpty() || !request.typeFolders.isEmpty()
+        || parseQuery(request.text, request.regex).hasFilters();
     const qsizetype promoted = rankBy == RankBy::Match && !ordered && !filtered
         ? promoteHistory(results, request, matcher, onDisk, folder, part)
         : 0;
@@ -884,7 +942,15 @@ void arrangePart(SearchResults& results, const SearchEngine::Request& request, c
         markRecent(results, request.history);
     }
     const bool foldersFirst = request.kindOrder == KindOrder::FoldersFirst;
-    std::stable_partition(rest, results.end(), [&](const SearchResult& r) { return r.isDir == foldersFirst; });
+    if (rankBy == RankBy::Match && !ordered) {
+        // Keep all normal hits (both files and folders) ahead of fuzzy-only hits,
+        // applying kindOrder independently inside each tier.
+        const auto fuzzyBegin = std::stable_partition(rest, results.end(), [](const SearchResult& r) { return !r.fuzzy; });
+        std::stable_partition(rest, fuzzyBegin, [&](const SearchResult& r) { return r.isDir == foldersFirst; });
+        std::stable_partition(fuzzyBegin, results.end(), [&](const SearchResult& r) { return r.isDir == foldersFirst; });
+    } else {
+        std::stable_partition(rest, results.end(), [&](const SearchResult& r) { return r.isDir == foldersFirst; });
+    }
     if (results.size() > request.limit)
         results.resize(request.limit);
 }
@@ -952,6 +1018,8 @@ SearchEngine::Request resolveMappedPaths(SearchEngine::Request request)
             request.text = (folder.endsWith(u'\\') ? folder : folder + u'\\') + typed.name;
     }
     for (QString& folder : request.folders)
+        folder = resolve(pathtext::pathFromText(folder));
+    for (QString& folder : request.typeFolders)
         folder = resolve(pathtext::pathFromText(folder));
     QSet<QString> seen;
     QStringList history;
@@ -1050,11 +1118,13 @@ private:
 };
 
 constexpr qsizetype kFavoritesPromoted = 5; // of those that match, the first put first
+constexpr qsizetype kFavoriteGroupPromoted = 24; // when searching by a group's name
 
-void markFavorite(SearchResult& r, const Favorite& f)
+void markFavorite(SearchResult& r, const Favorite& f, const FavoriteGroupList* groups = nullptr)
 {
     r.favorite = true;
     r.favoriteKeyword = f.keyword;
+    r.favoriteGroup = groups && !f.group.isEmpty() ? favoriteGroupName(*groups, f.group) : QString();
 }
 
 // Favorites' rows as things are now, in their order: their app or place, or
@@ -1063,40 +1133,18 @@ void markFavorite(SearchResult& r, const Favorite& f)
 // (the apps or places not read yet) is left out. On a share that cannot be
 // reached now: `offline`, the disk not asked.
 SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppList& apps, const PlaceList& places,
-    RecentOnDisk& onDisk, const IndexService* index, QStringView typed = {})
+    RecentOnDisk& onDisk, const IndexService* index, QStringView typed = {}, const FavoriteGroupList* groups = nullptr)
 {
     std::vector<std::optional<SearchResult>> rows(static_cast<std::size_t>(favorites.size()));
     QStringList paths;
     std::vector<std::size_t> asked;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const Favorite& f = *favorites[static_cast<qsizetype>(i)];
-        SearchResult r;
-        if (f.kind == Favorite::Kind::Command) {
-            r.path = f.path;
-            r.app = AppKind::Tool;
-            r.target = f.command;
-            r.workingDirectory = f.workingDirectory;
-            r.silent = f.silent;
-            r.runAsAdmin = f.runAsAdmin;
-            r.icon = f.icon;
-            r.words = commandWords(f, typed);
-        } else if (f.kind == Favorite::Kind::App) {
-            if (const AppInfo* app = findApp(apps, f.path))
-                r = fromApp(*app, false);
-            else if (apps.empty())
-                continue;
-            else
-                r = {.path = f.path, .missing = true, .app = AppKind::Desktop};
-        } else if (f.kind == Favorite::Kind::Place) {
-            if (const PlaceInfo* place = findPlace(places, f.path))
-                r = fromPlace(*place, false);
-            else if (places.empty())
-                continue;
-            else
-                r = {.path = f.path, .missing = true, .app = AppKind::Tool};
-        } else {
-            r.path = f.path;
-            r.isDir = f.kind == Favorite::Kind::Folder;
+        SearchResult r = favoriteResult(f, &apps, &places, typed, groups);
+        if (r.missing && ((f.kind == Favorite::Kind::App && apps.empty())
+            || (f.kind == Favorite::Kind::Place && !windowsPlacesRead(places))))
+            continue; // its catalog has not been read yet
+        if (f.isFileOrFolder()) {
             if (index && r.path.startsWith(u"\\\\") && index->shares().offline(r.path.toStdWString())) {
                 r.offline = true;
             } else {
@@ -1104,8 +1152,6 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
                 asked.push_back(i);
             }
         }
-        r.name = f.name;
-        markFavorite(r, f);
         rows[i] = std::move(r);
     }
     std::vector<bool> known;
@@ -1127,24 +1173,44 @@ SearchResults favoriteRows(const QList<const Favorite*>& favorites, const AppLis
     return out;
 }
 
+// Whether the words are read as anywhere: nothing typed in a folder's window,
+// or typed in Win顺's own box beside one with its rows first (Request::ownBox).
+bool wordsAsAnywhere(const SearchEngine::Request& request)
+{
+    return request.currentFolder.isEmpty()
+        || (request.ownBox && !request.currentFolderOnly && !request.currentFolderLevel);
+}
+
+// What was chosen before puts a row first; one only guessed (`guesses`: fuzzy
+// always on, the letters found in order and no more) by having been chosen
+// for this text or one like it, not by how much it is used: System Informer,
+// opened daily, is not what "tim" asks for.
+bool learnedFor(const History::Affinity& affinity, const SearchResult& r, bool guesses) noexcept
+{
+    return affinity.learned() && (!guesses || !r.fuzzy || affinity.group < 3);
+}
+
 // Favorites among the matches: marked; one whose keyword is all that was
 // typed on top (below a web shortcut's typed keyword); with `promote`, the
 // first few that match (in their order) put first, those the index does not
 // hold (a folder left out of it) looked for on disk; with `types` (a type
-// chosen), only files of it. Adds to `total` what it adds.
+// chosen), only files of it. With `guesses`, `typed` is the matcher that
+// does not guess: a favorite only guessed is marked and stays where it is.
+// Adds to `total` what it adds.
 void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine::Request& request,
-    const NameMatcher& matcher, bool promote, bool learnedFirst, const AppList& apps, const PlaceList& places, RecentOnDisk& onDisk,
+    const NameMatcher& matcher, const NameMatcher& typed, bool guesses, bool promote, bool learnedFirst, const AppList& apps, const PlaceList& places, RecentOnDisk& onDisk,
     const IndexService* index, const std::vector<std::string>& types)
 {
     const FavoriteList& favorites = request.favorites;
     if (favorites.isEmpty())
         return;
+    const FavoriteGroupList& groups = request.favoriteGroups;
     const auto nameMatches = [&](const QString& name) { return matcher.matchName(wtf8::fromUtf16(wtf8::view(name))) >= 0; };
     for (SearchResult& r : results) {
         const qsizetype i = r.isWeb() || r.isPlugin() ? -1 : indexOfFavorite(favorites, r.path);
         if (i < 0)
             continue;
-        markFavorite(r, favorites[i]);
+        markFavorite(r, favorites[i], &groups);
         if (nameMatches(favorites[i].name))
             r.name = favorites[i].name; // its user's name for it, when that is what was typed
     }
@@ -1152,23 +1218,46 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
     QList<const Favorite*> wanted;
     // Typed in a folder's window (GitHub #110), the words are looked for in
     // it, never a keyword: they need not end in a space there.
-    const bool keywords = request.currentFolder.isEmpty();
-    const qsizetype command = keywords ? typedCommandKeyword(favorites, request.text) : -1;
+    const bool keywords = wordsAsAnywhere(request) && request.typeFolders.isEmpty();
+    const qsizetype command = !request.commandPath.isEmpty() ? indexOfFavorite(favorites, request.commandPath)
+        : keywords ? typedCommandKeyword(favorites, request.text) : -1;
     const qsizetype keyword = command >= 0 ? command : keywords ? typedFavoriteKeyword(favorites, request.text) : -1;
     if (keyword >= 0 && favoriteShown(request.scope, favorites[keyword], types))
         wanted.push_back(&favorites[keyword]);
     const bool keyed = !wanted.isEmpty();
-    for (qsizetype i = 0; promote && i < favorites.size() && wanted.size() < kFavoritesPromoted + (keyed ? 1 : 0); ++i) {
+    // A keyword being typed ("cm" of "cmda", GitHub #313) finds its favorite
+    // as its name does: what was opened so then comes first the next time
+    // (learnedFirst), the keyword not typed out again.
+    const QStringView text = QStringView(request.text).trimmed();
+    const auto keywordStarts = [&](const Favorite& f) {
+        return keywords && !request.regex && !text.isEmpty() && f.keyword.size() > text.size()
+            && f.keyword.startsWith(text, Qt::CaseInsensitive);
+    };
+    const auto typedName = [&](const QString& name) { return typed.matchName(wtf8::fromUtf16(wtf8::view(name))) >= 0; };
+    QList<const Favorite*> groupWanted;
+    const qsizetype directLimit = kFavoritesPromoted + (keyed ? 1 : 0);
+    for (qsizetype i = 0; promote && i < favorites.size(); ++i) {
         const Favorite& f = favorites[i];
         if (i == keyword || !favoriteShown(request.scope, f, types))
             continue;
-        const bool found = std::any_of(results.cbegin(), results.cend(),
-            [&](const SearchResult& r) { return r.favorite && pathtext::samePath(r.path, f.path); });
-        if (found || nameMatches(f.name)
-            || (f.isFileOrFolder() && matcher.matchPath(f.path, f.kind == Favorite::Kind::Folder) >= 0)) {
-            wanted.push_back(&f);
+        const bool found = std::any_of(results.cbegin(), results.cend(), [&](const SearchResult& r) {
+            return r.favorite && !(guesses && r.fuzzy) && pathtext::samePath(r.path, f.path);
+        });
+        const bool direct = found || typedName(f.name) || keywordStarts(f)
+            || (f.isFileOrFolder() && typed.matchPath(f.path, f.kind == Favorite::Kind::Folder) >= 0);
+        if (direct) {
+            if (wanted.size() < directLimit)
+                wanted.push_back(&f);
+            continue;
+        }
+        if (!f.group.isEmpty() && groupWanted.size() < kFavoriteGroupPromoted) {
+            const QString groupName = favoriteGroupName(groups, f.group);
+            if (!groupName.isEmpty() && typedName(groupName))
+                groupWanted.push_back(&f);
         }
     }
+    for (const Favorite* f : std::as_const(groupWanted))
+        wanted.push_back(f);
     if (wanted.isEmpty())
         return;
 
@@ -1189,7 +1278,8 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
             rows.push_back({});
         }
     }
-    const SearchResults looked = favoriteRows(unfound, apps, places, onDisk, index, request.text);
+    const SearchResults looked = favoriteRows(unfound, apps, places, onDisk, index,
+        request.commandPath.isEmpty() ? request.text : request.commandText, &groups);
     SearchResults put;
     for (qsizetype i = 0, k = 0; i < rows.size(); ++i) {
         if (k < std::ssize(unfoundAt) && unfoundAt[static_cast<std::size_t>(k)] == i) {
@@ -1222,8 +1312,8 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
             const auto aa = History::affinity(request.historyAffinity, a.path);
             const auto ba = History::affinity(request.historyAffinity, b.path);
             // Guessed switches must keep their conservative placement.
-            const bool aLearned = aa.learned() && (a.switchId.isEmpty() || a.recent);
-            const bool bLearned = ba.learned() && (b.switchId.isEmpty() || b.recent);
+            const bool aLearned = learnedFor(aa, a, guesses) && (a.switchId.isEmpty() || a.recent);
+            const bool bLearned = learnedFor(ba, b, guesses) && (b.switchId.isEmpty() || b.recent);
             if (aLearned != bLearned)
                 return aLearned;
             if (!aLearned)
@@ -1240,6 +1330,54 @@ void promoteFavorites(SearchResults& results, qint64& total, const SearchEngine:
 }
 
 } // namespace
+
+SearchResult appResult(const AppInfo& app, bool recent, int otherName)
+{
+    return fromApp(app, recent, otherName);
+}
+
+SearchResult favoriteResult(const Favorite& f, const AppList* apps, const PlaceList* places, QStringView typed,
+    const FavoriteGroupList* groups)
+{
+    SearchResult r;
+    switch (f.kind) {
+    case Favorite::Kind::Folder:
+    case Favorite::Kind::File:
+        r.path = f.path;
+        r.isDir = f.kind == Favorite::Kind::Folder;
+        break;
+    case Favorite::Kind::Command:
+        r.path = f.path;
+        r.app = AppKind::Tool;
+        r.target = f.command;
+        r.workingDirectory = f.workingDirectory;
+        r.silent = f.silent;
+        r.runAsAdmin = f.runAsAdmin;
+        r.icon = f.icon;
+        r.words = commandWords(f, typed);
+        break;
+    case Favorite::Kind::Plugin:
+        r = pluginFavoriteRow(f);
+        break;
+    case Favorite::Kind::App:
+        if (const AppInfo* app = apps ? findApp(*apps, f.path) : nullptr)
+            r = fromApp(*app, false);
+        else if (f.isPortableApp())
+            r = {.path = f.path, .app = AppKind::Desktop, .elevatable = true, .target = f.path};
+        else
+            r = {.path = f.path, .missing = true, .app = AppKind::Desktop};
+        break;
+    case Favorite::Kind::Place:
+        if (const PlaceInfo* place = places ? findPlace(*places, f.path) : nullptr)
+            r = fromPlace(*place, false);
+        else
+            r = {.path = f.path, .missing = true, .app = AppKind::Tool};
+        break;
+    }
+    r.name = f.name;
+    markFavorite(r, f, groups);
+    return r;
+}
 
 bool rankedBefore(const SearchResult& a, const SearchResult& b, RankBy by) noexcept
 {
@@ -1269,7 +1407,9 @@ SearchEngine::SearchEngine(IndexService* index, AppCatalog* apps, SystemCatalog*
     qRegisterMetaType<ws::SearchResults>();
     qRegisterMetaType<ws::ContentLeftOut>();
     qRegisterMetaType<ws::ContentScope>();
-    qRegisterMetaType<ws::RemovableDrives>();
+    qRegisterMetaType<ws::NameLeftOut>();
+    qRegisterMetaType<ws::NameTypeCounts>();
+    qRegisterMetaType<ws::LeftOutDrives>();
     m_drivesWorker = std::jthread([this](std::stop_token stop) { drivesLoop(stop); });
     m_scanWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Scans); });
     m_nameWorker = std::jthread([this](std::stop_token stop) { workerLoop(stop, Lane::Names); });
@@ -1295,6 +1435,16 @@ SearchEngine::~SearchEngine()
     }
 }
 
+std::atomic<int> SearchEngine::s_namesRunning {0};
+std::atomic<int> SearchEngine::s_scansRunning {0};
+
+WorkerPool& SearchEngine::scanPool()
+{
+    if (!m_scanPool) // the scans thread only
+        m_scanPool = std::make_unique<WorkerPool>(WorkerPool::defaultThreadCount());
+    return *m_scanPool;
+}
+
 quint64 SearchEngine::submit(Request request)
 {
     std::lock_guard lock(m_mutex);
@@ -1303,8 +1453,11 @@ quint64 SearchEngine::submit(Request request)
     const Lane lane = laneOf(request);
     leaveBehind(now);
     m_latest.store(id);
-    if (lane == Lane::Names)
+    if ((lane == Lane::Names && request.nameSet == NameSet::Shown)
+        || (lane == Lane::Scans && request.scope == Scope::Content && !request.contentIndexedOnly
+            && request.contentSet == ContentSet::Listed)) {
         m_latestNames.store(id);
+    }
     for (std::optional<Job>& pending : m_pending)
         pending.reset(); // one waiting on the other lane is old now too
     m_pending[static_cast<std::size_t>(lane)] = Job {id, std::move(request), now};
@@ -1349,6 +1502,9 @@ void SearchEngine::workerLoop(std::stop_token stop, Lane lane)
         }
         if (isStale(job.id))
             continue;
+        std::atomic<int>& running = scans ? s_scansRunning : s_namesRunning;
+        running.fetch_add(1, std::memory_order_relaxed);
+        const auto done = qScopeGuard([&] { running.fetch_sub(1, std::memory_order_relaxed); });
         if (!scans)
             runNameSearch(job);
         else if (job.request.scope == Scope::Content)
@@ -1373,9 +1529,9 @@ void SearchEngine::drivesLoop(std::stop_token stop)
         }
         if (!current(id))
             continue;
-        const RemovableDrives drives = unindexedRemovableDrives(); // told even when there are none: one unplugged goes
+        const LeftOutDrives drives = unindexedDrives(); // told even when there are none: one unplugged goes
         if (current(id))
-            emit removableDrives(id, drives);
+            emit leftOutDrives(id, drives);
     }
 }
 
@@ -1398,20 +1554,55 @@ void SearchEngine::runNameSearch(const Job& job)
     using Clock = std::chrono::steady_clock;
     const auto began = Clock::now();
     const auto onDiskBefore = m_onDisk->waited();
+    const WorkerPool::Waits poolBefore = WorkerPool::waits();
+    const DWORD faultsBefore = pageFaults();
     Clock::duration lockWait {};
     Clock::duration names {};
     Clock::duration alike {}; // the names that sound the same (homophoneQueries)
+    Clock::duration windowsTime {}; // the open windows (request.openWindows)
+    const char* phase = "starting"; // where it was when it ended (left behind: where it noticed)
+    // From its request on, 300 ms or more (the list is dimmed after 250 ms),
+    // left behind by a newer request too: said in the log, with what it
+    // waited for and where its time went, and how short of memory Windows
+    // was: memory read back from the disk shows as page faults by the
+    // thousand (GitHub #471). No words, no paths.
+    const auto slowLog = qScopeGuard([&] {
+        const auto end = Clock::now();
+        if (end - job.submitted < std::chrono::milliseconds(300))
+            return;
+        const auto ms = [](Clock::duration d) {
+            return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count());
+        };
+        const WorkerPool::Waits pool = WorkerPool::waits();
+        const auto onDisk = m_onDisk->waited() - onDiskBefore;
+        const auto rest = end - began - lockWait - names - onDisk - alike - windowsTime;
+        qWarning("WinShun: a name search took %lld ms%s (%lld queued behind the one before, %lld for the index, "
+                 "%lld finding names, %lld asking the disk about recent items and favorites, %lld names that sound the "
+                 "same, %lld listing the open windows, %lld the rest; its parallel loops waited %lld for their turn and "
+                 "%lld for the pool's threads; ended at: %s; running now in all of WinShun: %d name searches, %d content scans; "
+                 "Windows' memory %d%% in use, %lu page faults in all of WinShun meanwhile)",
+            ms(end - job.submitted), isStale(job.id) ? ", left behind by a newer request" : "", ms(began - job.submitted),
+            ms(lockWait), ms(names), ms(onDisk), ms(alike), ms(windowsTime), std::max(0LL, ms(rest)),
+            ms(pool.forTurn - poolBefore.forTurn), ms(pool.forThreads - poolBefore.forThreads), phase,
+            s_namesRunning.load(std::memory_order_relaxed), s_scansRunning.load(std::memory_order_relaxed), memoryLoad(),
+            static_cast<unsigned long>(pageFaults() - faultsBefore));
+    });
 
     const bool foldersOnly = request.scope == Scope::Folders;
     // 文件 with a type chosen: only its files, whatever is typed or listed.
     const std::vector<std::string> types = foldersOnly ? std::vector<std::string>() : foldedExtensions(request.extensions);
-    const Hidden hidden = hiddenOf(request, query, types); // skipped, and not asked for
+    const Hidden hidden = hiddenOf(request, query, types, m_index ? m_index->hiddenFolders() : nullptr); // skipped, and not asked for
     // Narrowed by when, how large or where (the panel's filters, size: and
     // dm: typed): files and folders alone, in the index's own terms. Nothing
     // typed in the panel lists them all the same (browse).
-    const bool filtered = request.filter.any() || !request.folders.isEmpty() || query.hasFilters();
+    const bool filtered = request.filter.any() || !request.folders.isEmpty() || !request.typeFolders.isEmpty() || query.hasFilters();
     const bool listing = filtered || (request.browse && query.isEmpty());
-    if (query.isEmpty() && request.startList == StartList::Modified && !listing) {
+    NameLeftOut leftOut;
+    // The matches by kind (Request::countTypes), told after the results: what
+    // the search counted on its way, or a pass of its own still to run.
+    std::optional<TypeCounts> kindCounts;
+    std::function<std::optional<TypeCounts>()> countLater;
+    if (request.nameSet == NameSet::Shown && query.isEmpty() && request.startList == StartList::Modified && !listing) {
         // The files written last (in 文件夹, the folders they are in), newest first.
         // A day ahead at most: later is a clock gone wrong, not new work.
         const NewestOptions options {.limit = static_cast<std::size_t>(request.limit),
@@ -1419,12 +1610,15 @@ void SearchEngine::runNameSearch(const Job& job)
             .perFolder = kModifiedPerFolder,
             .perTree = kModifiedPerTree,
             .notAfter = trustedUntil(),
-            .extensions = types,
+            .extensions = everyFile(types) ? std::vector<std::string>() : types, // files alone, whichever
             .excludedExtensions = hidden.types,
-            .excludedFileNames = hidden.names};
+            .excludedFileNames = hidden.names,
+            .hiddenFolders = hidden.folders};
         const auto index = m_index->index();
+        phase = "waiting for the index";
         const auto lock = index->readLock();
         lockWait = Clock::now() - began;
+        phase = "listing the newest files";
         const NewestOutput out = newestFiles(*index, options, m_pool, [&] { return isStale(job.id); });
         if (out.cancelled || isStale(job.id))
             return;
@@ -1435,7 +1629,8 @@ void SearchEngine::runNameSearch(const Job& job)
         }
         markRecent(results, request.history);
         total = results.size();
-    } else if (query.isEmpty() && !listing) {
+    } else if (request.nameSet == NameSet::Shown && query.isEmpty() && !listing) {
+        phase = "listing the recent items";
         const int recentLimit = std::min(std::max(0, request.limit), std::clamp(request.recentItems, 1, 200));
         qsizetype next = 0;
         while (results.size() < recentLimit && next < request.history.size() && !isStale(job.id)) {
@@ -1445,8 +1640,11 @@ void SearchEngine::runNameSearch(const Job& job)
                 const QString& path = request.history[next++];
                 if (request.favoritesOnStart && indexOfFavorite(request.favorites, path) >= 0)
                     continue; // listed above them
-                if (isAppLaunchPath(path)) {
-                    const AppInfo* app = request.scope == Scope::All && request.apps ? findApp(*apps, path) : nullptr;
+                // A portable program (#505) is its path: its app's row while
+                // apps are listed, under the name the user gave it; else the
+                // file's, below.
+                const AppInfo* app = request.scope == Scope::All && request.apps ? findApp(*apps, path) : nullptr;
+                if (app || isAppLaunchPath(path)) {
                     if (app)
                         round.emplace_back(fromApp(*app, true));
                     continue;
@@ -1457,6 +1655,20 @@ void SearchEngine::runNameSearch(const Job& job)
                     // the window opens would flip it back (pinnedPlaces).
                     if (place && place->switchId.isEmpty())
                         round.emplace_back(fromPlace(*place, true));
+                    continue;
+                }
+                if (path.startsWith(u"winshun-command:")) {
+                    // A favorite's command run from here (GitHub #313): no
+                    // file to ask the disk about. One removed since is gone.
+                    const qsizetype at = indexOfFavorite(request.favorites, path);
+                    if (at >= 0 && favoriteShown(request.scope, request.favorites[at], types)) {
+                        SearchResults rows = favoriteRows({&request.favorites[at]}, *apps, *places, *m_onDisk, m_index,
+                            {}, &request.favoriteGroups);
+                        if (!rows.isEmpty()) {
+                            rows.first().recent = true;
+                            round.emplace_back(std::move(rows.first()));
+                        }
+                    }
                     continue;
                 }
                 if (!ofType(path, false, types, hidden))
@@ -1493,18 +1705,43 @@ void SearchEngine::runNameSearch(const Job& job)
         const pathtext::TypedPath typedPath = typedIn
             ? pathtext::TypedPath {pathtext::pathFromText(request.currentFolder), request.text}
             : request.regex ? pathtext::TypedPath() : pathtext::splitTyped(request.text);
+
+        // Explicitly searching inside a hidden folder (everythingCompat): show
+        // its contents instead of hiding what the user specifically asked for.
+        Hidden searchHidden = hidden;
+        if (request.nameSet == NameSet::Shown && searchHidden.folders) {
+            const bool typedHidden
+                = !typedPath.folder.isEmpty() && !insideFirst && searchHidden.folders->hidesPath(typedPath.folder.toStdWString());
+            const bool filteredHidden = !request.folders.isEmpty()
+                && std::ranges::all_of(request.folders, [&](const QString& f) {
+                    return searchHidden.folders->hidesPath(f.toStdWString());
+                });
+            if (typedHidden || filteredHidden)
+                searchHidden.folders.reset();
+        }
+        const FuzzyMode effectiveFuzzy = request.regex ? FuzzyMode::Off : request.fuzzyMode;
+        const bool autoFuzzyNow = effectiveFuzzy == FuzzyMode::On;
         // A share may be indexed at a subfolder: its UNC prefix is a single
         // root entry, not a chain of ancestor names. Search the words alone
         // and constrain by the folder's identity, as for Explorer typing.
-        const NameMatcher matcher(withTypes(
-            !typedIn && !typedPath.folder.isEmpty() ? parseQuery(typedPath.name) : query, types, hidden));
+        const ParsedQuery named = withTypes(
+            !typedIn && !typedPath.folder.isEmpty() ? parseQuery(typedPath.name) : query, types, searchHidden);
+        const NameMatcher matcher(named, autoFuzzyNow);
         // A path typed from some folder along the way ("tools/out/"); none in regex mode.
         const auto relative = [&] { return request.regex ? pathtext::RelativePath() : pathtext::splitRelative(request.text); };
         EntryFilter filter = request.filter;
         filter.merge(query.filter);
+        std::vector<EntryId> typeFolders;
+        const NameSearchOptions::SkipMode skipMode = request.nameSet == NameSet::HiddenFolders
+            ? NameSearchOptions::SkipMode::OnlyHiddenFolders
+            : request.nameSet == NameSet::ExcludedFiles ? NameSearchOptions::SkipMode::OnlyExcludedFiles
+                                                        : NameSearchOptions::SkipMode::Shown;
+        EntryId insideFolder = kNoEntry;
         {
+            phase = "waiting for the index";
             const auto lock = index->readLock();
             lockWait = Clock::now() - began;
+            phase = "finding names";
             // The folders to look under, as the index has them (one not in
             // it finds nothing: a folder of its own that is not there).
             for (const QString& folder : request.folders) {
@@ -1512,6 +1749,7 @@ void SearchEngine::runNameSearch(const Job& job)
                 filter.folders.push_back(id == kNoEntry ? kNoEntry - 1 : id);
             }
             const EntryId folder = typedPath.folder.isEmpty() ? kNoEntry : index->findPath(typedPath.folder.toStdWString());
+            insideFolder = folder;
             // A typed path, or typing set to search only this folder: constrain
             // before choosing the top hits, including a share indexed at this
             // subfolder. A similarly named folder is a different place (#49).
@@ -1522,53 +1760,129 @@ void SearchEngine::runNameSearch(const Job& job)
             else if (!typedPath.folder.isEmpty() && (!typedIn || request.currentFolderOnly))
                 filter.folders.push_back(folder == kNoEntry ? kNoEntry - 1 : folder);
             std::ranges::sort(filter.folders);
-            const NameSearchOptions options {.limit = static_cast<std::size_t>(request.limit),
+            for (const QString& path : request.typeFolders) {
+                const EntryId id = index->findPath(path.toStdWString());
+                typeFolders.push_back(id == kNoEntry ? kNoEntry - 1 : id);
+            }
+            std::ranges::sort(typeFolders);
+            // Counted by kind too: in this very pass when no kind narrows it;
+            // else in a pass of its own without the kind, once the results
+            // are out (they never wait for the numbers).
+            TypeTally tally;
+            const bool counting = !request.countTypes.isEmpty() && skipMode == NameSearchOptions::SkipMode::Shown
+                && !query.isEmpty();
+            if (counting) {
+                for (const Request::CountType& type : request.countTypes) {
+                    TypeTally::Type kind {.extensions = foldedExtensions(type.extensions)};
+                    for (const QString& path : type.folders) {
+                        const EntryId id = index->findPath(path.toStdWString());
+                        kind.folders.push_back(id == kNoEntry ? kNoEntry - 1 : id);
+                    }
+                    std::ranges::sort(kind.folders);
+                    tally.types.push_back(std::move(kind));
+                }
+            }
+            const bool countNow = counting && types.empty() && typeFolders.empty() && !foldersOnly;
+            NameSearchOptions options {.limit = static_cast<std::size_t>(request.limit),
                 .foldersOnly = foldersOnly,
                 .rankBy = rankBy,
                 .kindsApart = !request.browse || request.order.key == SortKey::Rank,
                 .filter = filter,
+                .typeFolders = typeFolders,
                 .insideFirst = insideFirst ? folder : kNoEntry, // one not in the index: everything is elsewhere
                 .order = request.order,
                 .trustedUntil = trustedUntil(),
-                .preferred = preferred};
+                .preferred = preferred,
+                .skipMode = skipMode,
+                .tally = countNow ? &tally : nullptr};
             const NameSearchOutput out
                 = searchNames(*index, matcher, options, m_pool, [&] { return isStale(job.id); });
+            if (countNow && !out.cancelled) {
+                kindCounts = out.typeCounts;
+            } else if (counting) {
+                // The same words, bounds and skipped files, without the kind.
+                ParsedQuery words = !typedIn && !typedPath.folder.isEmpty() ? parseQuery(typedPath.name) : query;
+                countLater = [this, index, id = job.id, autoFuzzyNow, filter, tally = std::move(tally),
+                                 words = withTypes(std::move(words), {}, searchHidden)]() -> std::optional<TypeCounts> {
+                    const auto lock = index->readLock();
+                    const NameMatcher all(words, autoFuzzyNow);
+                    const NameSearchOptions count {.limit = 1, .filter = filter, .tally = &tally, .countOnly = true};
+                    const NameSearchOutput out = searchNames(*index, all, count, m_pool, [&] { return isStale(id); });
+                    return out.cancelled ? std::nullopt : std::optional<TypeCounts>(out.typeCounts);
+                };
+            }
             names = Clock::now() - began - lockWait;
             if (out.cancelled || isStale(job.id))
                 return;
             total = static_cast<qint64>(out.totalMatches);
+            const auto capped = [](std::size_t n) {
+                return static_cast<int>(std::min<std::size_t>(n, static_cast<std::size_t>(std::numeric_limits<int>::max())));
+            };
+            leftOut.hiddenFolders = capped(out.hiddenFolderMatches);
+            leftOut.excludedFiles = capped(out.excludedFileMatches);
             // Keep the exact-folder boundary when other folder filters are
             // present too. A folder absent from the index has only the disk
             // listing below, never a similarly named folder's hits (#49).
             UnderFolder under(*index, folder);
             std::vector<EntryId> ids;
             std::vector<char> elsewhere; // insideFirst: each hit's !inside
+            std::vector<char> fuzzyFlags;
             ids.reserve(out.hits.size());
+            fuzzyFlags.reserve(out.hits.size());
             for (const NameHit& hit : out.hits) {
                 if (!typedIn && !typedPath.folder.isEmpty() && !under(hit.id)) {
                     --total;
                     continue;
                 }
                 ids.push_back(hit.id);
+                fuzzyFlags.push_back(hit.fuzzy ? 1 : 0);
                 if (insideFirst)
                     elsewhere.push_back(!hit.inside);
             }
             results = fromIndex(*index, ids, m_pool);
             for (std::size_t i = 0; i < elsewhere.size(); ++i)
                 results[static_cast<qsizetype>(i)].elsewhere = elsewhere[i] != 0;
+            for (std::size_t i = 0; i < fuzzyFlags.size(); ++i)
+                results[static_cast<qsizetype>(i)].fuzzy = fuzzyFlags[i] != 0;
         }
+        phase = "putting recent items first";
         arrange(results, request, matcher, rankBy, *m_onDisk, typedPath.folder);
+        if (request.nameSet != NameSet::Shown) {
+            for (SearchResult& r : results) {
+                if (r.path.startsWith(u"\\\\"))
+                    r.offline = m_index->shares().offline(r.path.toStdWString());
+            }
+            phase = "done";
+            if (!isStale(job.id)) {
+                if (!results.isEmpty())
+                    emit driveResults(job.id, results);
+                emit driveProgress(job.id, static_cast<int>(results.size()), true);
+            }
+            return;
+        }
+        phase = "apps, places, typed paths, favorites";
 
+        // Typed in a folder's window, words that are a path from it ("合同\20"
+        // in D:\Work, GitHub #454): the disk lists the folder they lead to, as
+        // the box completes them (navigation::typedIn), the index's rows still
+        // the window folder's. Other words ("报告", "*.pdf"): that folder's.
+        const pathtext::TypedPath listedPath = [&] {
+            if (!typedIn || request.regex || !(request.text.contains(u'\\') || request.text.contains(u'/')))
+                return typedPath;
+            const QString& folder = typedPath.folder;
+            pathtext::TypedPath from = pathtext::splitTyped((folder.endsWith(u'\\') ? folder : folder + u'\\') + request.text);
+            return from.folder.isEmpty() ? typedPath : from;
+        }();
         // A network folder is listed only when its server answers: one that
         // is not there would hold the search up for the half minute Windows
         // waits. Known to be away (a share searched), or not answering now
         // (Windows asked, on a server it got to where the probe did not:
         // GitHub #116).
         const auto listable = [&] {
-            const std::wstring folder = typedPath.folder.toStdWString();
+            const std::wstring folder = listedPath.folder.toStdWString();
             return !unc::isUnc(folder) || (!m_index->shares().offline(folder) && share::answersNow(folder, false));
         };
-        if (!typedPath.folder.isEmpty() && !filtered && listable()) {
+        if (!listedPath.folder.isEmpty() && !filtered && listable()) {
             // Typed in a folder's window: with the rows in the folder, before
             // the others (arrange), which wait meanwhile.
             SearchResults outside;
@@ -1584,7 +1898,7 @@ void SearchEngine::runNameSearch(const Job& job)
             // is listed, not the first `limit` of listTyped's own order.
             const bool byChoice = sortedByChoice(request);
             SearchResults rows
-                = pathtext::listTyped(typedPath, foldersOnly, byChoice ? std::numeric_limits<int>::max() : static_cast<int>(request.limit));
+                = pathtext::listTyped(listedPath, foldersOnly, byChoice ? std::numeric_limits<int>::max() : static_cast<int>(request.limit));
             rows.removeIf([&](const SearchResult& r) { return !ofType(r.path, r.isDir, types, hidden); });
             if (!byChoice)
                 exactFirst(rows.begin(), rows.end(), matcher, PreferredTypes(foldedExtensions(request.preferredTypes)));
@@ -1592,15 +1906,17 @@ void SearchEngine::runNameSearch(const Job& job)
             listed.reserve(rows.size());
             {
                 const auto lock = index->readLock();
-                for (const SearchResult& row : rows) {
+                for (SearchResult& row : rows) {
                     listed.insert(pathtext::pathKey(row.path));
                     const EntryId id = index->findPath(row.path.toStdWString());
+                    // Listed from the disk: empty as the index knows it (GitHub #391).
+                    row.emptyFolder = id != kNoEntry && row.isDir && emptyInIndex(*index, id);
                     // The count includes every index match, even those past
                     // this page. Only disk rows not counted there are new.
                     // Subtracting duplicates just from the visible page made
                     // the total change as more rows were requested (#141).
                     if (id != kNoEntry) {
-                        const Entry& entry = index->entry(id);
+                        const EntryScan& entry = index->scan(id);
                         if (!(entry.flags & (EntryFlag::Deleted | EntryFlag::Root))
                             && (!foldersOnly || entry.isDir()) && matcher.match(*index, entry) >= 0)
                             continue;
@@ -1612,8 +1928,8 @@ void SearchEngine::runNameSearch(const Job& job)
             if (byChoice) {
                 // The folder itself (nothing typed after it) stays on top as
                 // the current place; the rest, rows and matches, in the order.
-                const bool self = typedPath.name.trimmed().isEmpty() && !rows.isEmpty()
-                    && rows.front().path.compare(typedPath.folder, Qt::CaseInsensitive) == 0;
+                const bool self = listedPath.name.trimmed().isEmpty() && !rows.isEmpty()
+                    && rows.front().path.compare(listedPath.folder, Qt::CaseInsensitive) == 0;
                 SearchResults merged = std::move(results); // the index's first: a tie keeps them ahead
                 for (auto it = rows.begin() + (self ? 1 : 0); it != rows.end(); ++it)
                     merged.push_back(std::move(*it));
@@ -1649,33 +1965,60 @@ void SearchEngine::runNameSearch(const Job& job)
             struct Ranked {
                 int score;
                 SearchResult result;
-                bool guessedSwitch = false; // a switch found by a guess (PlaceHit::weak)
+                bool guessedAction = false; // a switch or power command found by a guess (PlaceHit::weak)
+                bool askedInPinyin = false; // a power command asked for by its whole name, in pinyin ("gj")
             };
             std::vector<Ranked> ranked;
-            if (!request.settingsName.isEmpty()) {
-                using namespace Qt::StringLiterals;
-                PlaceInfo settings;
-                settings.name = request.settingsName;
-                settings.key = u"winshun/settings"_s;
-                settings.command = u"winshun:settings"_s;
-                settings.kind = AppKind::Tool;
-                settings.icon = QCoreApplication::applicationFilePath();
-                settings.ownKeywords = {u"设置"_s, u"配置"_s, u"WinShun"_s, u"WinShun settings"_s,
-                    u"WinShun config"_s, u"settings"_s, u"preferences"_s, u"config"_s};
-                settings.prepare();
-                const PlaceList builtins {settings};
-                if (const auto hits = searchPlaces(builtins, query, matcher, {}); !hits.empty())
-                    ranked.push_back({hits.front().score + 50, fromPlace(settings, false)});
+            // Win顺's own places (GitHub #389, #390), whether or not places
+            // are searched, remembered as any place: its settings as a place
+            // is found; a plugin's only for its name with a word for settings
+            // ("截图设置", "translate settings"), so that 设置 alone does not
+            // list every plugin.
+            if (request.ownPlaces) {
+                PlaceList settings;
+                PlaceList plugins;
+                for (const PlaceInfo& place : *places) {
+                    if (isOwnPlace(place))
+                        (place.command == kSettingsCommand ? settings : plugins).push_back(place);
+                }
+                for (const PlaceHit& hit : searchPlaces(settings, query, matcher, request.history, request.historyAffinity))
+                    ranked.push_back({hit.score + 50, fromPlace(settings[hit.index], false)});
+                if (const QString asked = pluginSettingsQuery(request.text); !asked.isEmpty() && !plugins.empty()) {
+                    const ParsedQuery pluginQuery = parseQuery(asked);
+                    const NameMatcher pluginMatcher(pluginQuery);
+                    std::size_t shownPlugins = 0;
+                    for (const PlaceHit& hit : searchPlaces(plugins, pluginQuery, pluginMatcher, request.history, request.historyAffinity)) {
+                        if (shownPlugins++ >= kPlacesShown)
+                            break;
+                        ranked.push_back({hit.score + 50, fromPlace(plugins[hit.index], false)});
+                    }
+                }
             }
-            for (const AppHit& hit : request.apps ? searchApps(*apps, query, matcher, request.history, request.historyAffinity) : std::vector<AppHit> {}) {
+            for (const AppHit& hit : request.apps
+                    ? searchApps(*apps, query, matcher, request.history, request.historyAffinity, effectiveFuzzy)
+                    : std::vector<AppHit> {}) {
                 ranked.push_back({hit.score, fromApp((*apps)[hit.index], false, hit.otherName)});
                 ranked.back().result.exact = hit.exact; // by name, another name or an abbreviation ("ps")
+                ranked.back().result.fuzzy = hit.fuzzy;
             }
             const std::size_t appCount = ranked.size();
             std::size_t shown = 0; // places other than switches (those are few, and each one a concept)
-            for (const PlaceHit& hit : request.places ? searchPlaces(*places, query, matcher, request.history, request.historyAffinity) : std::vector<PlaceHit> {}) {
+            const std::vector<PlaceHit> placeHits
+                = request.places ? searchPlaces(*places, query, matcher, request.history, request.historyAffinity) : std::vector<PlaceHit> {};
+            // A power command that asks before it acts, its whole name typed
+            // ("gj": 关机, "cq": 重启): Enter only asks, so it is no guess and
+            // ranks as any place does. A word for all of them ("dy": 电源)
+            // names none; one that acts at once (锁定) stays a guess.
+            const auto askedFor = [&](const PlaceHit& hit) {
+                return hit.entire && powerCommandNeedsConfirm((*places)[hit.index].command);
+            };
+            const bool oneAskedFor = std::ranges::count_if(placeHits, askedFor) == 1;
+            for (const PlaceHit& hit : placeHits) {
                 const PlaceInfo& place = (*places)[hit.index];
+                if (isOwnPlace(place)) // above
+                    continue;
                 const bool isSwitch = !place.switchId.isEmpty();
+                const bool isPower = isPowerCommand(place.command);
                 if (!isSwitch && shown >= kPlacesShown)
                     continue;
                 // An app of that name (控制面板) is the same thing.
@@ -1683,20 +2026,33 @@ void SearchEngine::runNameSearch(const Job& job)
                     [&](const Ranked& r) { return r.result.name.compare(place.name, Qt::CaseInsensitive) == 0; });
                 if (isApp)
                     continue;
-                ranked.push_back({hit.score, fromPlace(place, false), isSwitch && hit.weak});
+                const bool asked = hit.weak && oneAskedFor && askedFor(hit);
+                ranked.push_back({hit.score, fromPlace(place, false), (isSwitch || isPower) && hit.weak && !asked, asked});
                 shown += isSwitch ? 0 : 1;
             }
-            // A wrong Enter on an app opens it; on a switch it changes the
-            // system. So a switch found by a guess ("ly") goes behind every
-            // app and page found as well, and first only where there are none.
+            // A wrong Enter on an app opens it; on a switch or power command it
+            // changes system state. So one found only by a weak guess ("ly", "sp")
+            // goes behind every app and page found as well, and first only where
+            // there are none.
             int behind = std::numeric_limits<int>::max();
             for (const Ranked& r : ranked) {
-                if (r.result.switchId.isEmpty())
+                if (r.result.switchId.isEmpty() && !isPowerCommand(r.result.target))
                     behind = std::min(behind, r.score);
             }
+            // Asked for in pinyin ("gj": 关机), it still gives way to what has
+            // those letters in its name as typed ("GJ Notes"); the files so
+            // named are below (yielding).
+            const QString typedText = request.text.trimmed();
+            int behindSpelled = std::numeric_limits<int>::max();
+            for (const Ranked& r : ranked) {
+                if (!r.askedInPinyin && !r.guessedAction && spelledIn(r.result.name, typedText))
+                    behindSpelled = std::min(behindSpelled, r.score);
+            }
             for (Ranked& r : ranked) {
-                if (r.guessedSwitch)
+                if (r.guessedAction)
                     r.score = std::min(r.score, behind - 1);
+                else if (r.askedInPinyin)
+                    r.score = std::min(r.score, behindSpelled - 1);
             }
             // "关蓝牙", "音量 30", "蓝牙设置": the switch with what was asked of
             // it, above everything but a typed keyword; the plain row of the
@@ -1738,11 +2094,14 @@ void SearchEngine::runNameSearch(const Job& job)
             if (commandRow)
                 top.push_back(std::move(*commandRow));
             const qsizetype explicitRows = top.size();
-            QSet<QString> guessedSwitches;
+            QSet<QString> guessedActions;
+            QSet<QString> yielding; // a switch or power command not asked for as spelled
             total += static_cast<qint64>(ranked.size()) + top.size();
             for (Ranked& r : ranked) {
-                if (r.guessedSwitch)
-                    guessedSwitches.insert(r.result.path);
+                if (r.guessedAction)
+                    guessedActions.insert(r.result.path);
+                if (r.guessedAction || r.askedInPinyin)
+                    yielding.insert(r.result.path);
                 r.result.score = r.score;
                 top.push_back(std::move(r.result));
             }
@@ -1753,7 +2112,8 @@ void SearchEngine::runNameSearch(const Job& job)
                 top.append(std::move(results));
                 if (rankBy == RankBy::Match && request.order.key == SortKey::Rank && !filtered && !insideFirst) {
                     const auto learned = [&](const SearchResult& r) {
-                        return !guessedSwitches.contains(r.path) && History::affinity(request.historyAffinity, r.path).learned();
+                        return !guessedActions.contains(r.path)
+                            && learnedFor(History::affinity(request.historyAffinity, r.path), r, autoFuzzyNow);
                     };
                     std::stable_sort(top.begin() + explicitRows, top.end(), [&](const SearchResult& a, const SearchResult& b) {
                         const bool aLearned = learned(a);
@@ -1778,6 +2138,31 @@ void SearchEngine::runNameSearch(const Job& job)
                         it->recent = true;
                         it->score = std::max(it->score, 300 + History::affinity(request.historyAffinity, it->path).bonus());
                     }
+                }
+                // Files come after the apps and places, so a switch or power
+                // command found by pinyin or a guess ("gj": 关机) would still
+                // stand above a folder named so (GJ, GitHub #477): it moves
+                // behind the last row whose name has the text as typed.
+                if (rankBy == RankBy::Match && request.order.key == SortKey::Rank && !yielding.isEmpty()
+                    && !typedText.isEmpty()) {
+                    const auto spelled = [&](const SearchResult& r) {
+                        return !yielding.contains(r.path) && spelledIn(r.name, typedText);
+                    };
+                    const auto last = std::find_if(top.rbegin(), top.rend() - explicitRows, spelled);
+                    if (last != top.rend() - explicitRows) {
+                        // Before it, in their order; after it, as they were.
+                        std::stable_partition(top.begin() + explicitRows, last.base(),
+                            [&](const SearchResult& r) { return !yielding.contains(r.path); });
+                    }
+                }
+                // Fuzzy always on: apps come before files, so an app only
+                // guessed (System Informer for "tim") would stand above a
+                // file named as typed. Guesses go after every row that is
+                // not one, in their order; one chosen for this text stays.
+                if (autoFuzzyNow && rankBy == RankBy::Match && request.order.key == SortKey::Rank && !insideFirst) {
+                    std::stable_partition(top.begin() + explicitRows, top.end(), [&](const SearchResult& r) {
+                        return !r.fuzzy || learnedFor(History::affinity(request.historyAffinity, r.path), r, true);
+                    });
                 }
                 if (top.size() > request.limit)
                     top.resize(request.limit);
@@ -1813,7 +2198,7 @@ void SearchEngine::runNameSearch(const Job& job)
                         continue;
                     row.modified = index->modified(id);
                     const qsizetype opened = request.history.indexOf(row.path, 0, Qt::CaseInsensitive);
-                    const bool aside = index->entry(id).flags & (EntryFlag::LowPriority | EntryFlag::Hidden);
+                    const bool aside = index->scan(id).flags & (EntryFlag::LowPriority | EntryFlag::Hidden);
                     led.push_back({std::move(row), opened < 0 ? request.history.size() : opened, aside, index->depth(id)});
                 }
             }
@@ -1848,20 +2233,24 @@ void SearchEngine::runNameSearch(const Job& job)
         }
 
         // Favorites first, but not before what a typed path leads to, nor
-        // among rows ranked by time (marked there only).
-        const bool promote = rankBy == RankBy::Match && typedPath.folder.isEmpty() && !listing
-            && relative().names.isEmpty();
+        // among rows ranked by time (marked there only). Typed in our own
+        // box beside a folder (ownBox): before its rows, as before any.
+        const bool anywhere = typedIn ? wordsAsAnywhere(request) : typedPath.folder.isEmpty();
+        const bool promote = rankBy == RankBy::Match && anywhere && !listing && relative().names.isEmpty();
         const bool learnedFirst = promote && request.order.key == SortKey::Rank && !filtered && !insideFirst;
-        promoteFavorites(results, total, request, matcher, promote, learnedFirst, *apps, *places, *m_onDisk, m_index, types);
+        // Fuzzy always on: a favorite found by a guess alone is not put first.
+        const std::optional<NameMatcher> asTyped = autoFuzzyNow ? std::optional<NameMatcher>(std::in_place, named) : std::nullopt;
+        promoteFavorites(results, total, request, matcher, asTyped ? *asTyped : matcher, autoFuzzyNow, promote, learnedFirst, *apps, *places, *m_onDisk, m_index, types);
 
         // Nothing at all is named as typed (no file or folder, no app, place
         // or favorite either): the query read aloud, for the names that sound
         // the same (年度报告 for 年度报高), listed under a heading that says
         // so (approximate). Only then: a query that finds anything costs
         // nothing more. Each reading (行: xing, hang) is a search of its own;
-        // an entry found by several keeps its best score.
-        if (results.isEmpty() && typedPath.folder.isEmpty() && relative().names.isEmpty()
-            && !isStale(job.id)) {
+        // an entry found by several keeps its best score. Typed in our own
+        // box beside a folder: what is in it first here too.
+        if (results.isEmpty() && anywhere && relative().names.isEmpty() && !isStale(job.id)) {
+            phase = "names that sound the same";
             const auto alikeBegan = Clock::now();
             const auto alikeOnDisk = m_onDisk->waited(); // its recent items: counted with the others
             const auto counted = qScopeGuard([&] { alike = Clock::now() - alikeBegan - (m_onDisk->waited() - alikeOnDisk); });
@@ -1877,6 +2266,8 @@ void SearchEngine::runNameSearch(const Job& job)
                     .rankBy = rankBy,
                     .kindsApart = !request.browse || request.order.key == SortKey::Rank,
                     .filter = filter,
+                    .typeFolders = typeFolders,
+                    .insideFirst = insideFirst ? insideFolder : kNoEntry,
                     .order = request.order,
                     .trustedUntil = trustedUntil(),
                     .preferred = preferred};
@@ -1896,7 +2287,9 @@ void SearchEngine::runNameSearch(const Job& job)
                 hits.reserve(best.size());
                 for (const auto& [id, hit] : best)
                     hits.push_back(hit);
-                std::ranges::sort(hits, [rankBy](const NameHit& a, const NameHit& b) {
+                std::ranges::sort(hits, [rankBy, insideFirst](const NameHit& a, const NameHit& b) {
+                    if (insideFirst && a.inside != b.inside)
+                        return a.inside;
                     if (rankBy != RankBy::Match && a.modified != b.modified) {
                         if (a.modified == 0 || b.modified == 0)
                             return b.modified == 0;
@@ -1915,26 +2308,80 @@ void SearchEngine::runNameSearch(const Job& job)
                     for (const NameHit& hit : hits) {
                         SearchResult r = fromIndex(*index, hit.id);
                         r.modified = knownTime(index->modified(hit.id));
+                        r.elsewhere = insideFirst && !hit.inside;
                         results.push_back(std::move(r));
                     }
                 }
                 total = static_cast<qint64>(best.size());
-                arrange(results, request, NameMatcher(withTypes(readings.front(), types, hidden)), rankBy, *m_onDisk, {});
+                arrange(results, request, NameMatcher(withTypes(readings.front(), types, hidden)), rankBy, *m_onDisk,
+                    typedPath.folder);
                 for (SearchResult& r : results)
                     r.approximate = true; // the recent ones arrange() puts first too
             }
         }
+
+        // Nothing matched literally, by pinyin or by homophone: when fuzzyMode
+        // is Fallback and the query has an eligible unquoted plain term (>=3
+        // chars), run an independent FZF V2 pass and mark rows approximate +
+        // fuzzy so the UI displays a clear banner and discrete highlights.
+        if (results.isEmpty() && effectiveFuzzy == FuzzyMode::Fallback && (typedPath.folder.isEmpty() || typedIn)
+            && relative().names.isEmpty() && isFuzzyEligible(query) && !isStale(job.id)) {
+            phase = "fuzzy fallback";
+            const auto fuzzyBegan = Clock::now();
+            const auto fuzzyOnDisk = m_onDisk->waited();
+            const auto counted = qScopeGuard([&] { alike += Clock::now() - fuzzyBegan - (m_onDisk->waited() - fuzzyOnDisk); });
+            const NameMatcher fuzzyMatcher(withTypes(query, types, hidden), true);
+            NameSearchOutput out;
+            {
+                const auto lock = index->readLock();
+                const NameSearchOptions options {.limit = static_cast<std::size_t>(request.limit),
+                    .foldersOnly = foldersOnly,
+                    .rankBy = rankBy,
+                    .kindsApart = !request.browse || request.order.key == SortKey::Rank,
+                    .filter = filter,
+                    .typeFolders = typeFolders,
+                    .insideFirst = insideFirst ? insideFolder : kNoEntry,
+                    .order = request.order,
+                    .trustedUntil = trustedUntil(),
+                    .preferred = preferred};
+                out = searchNames(*index, fuzzyMatcher, options, m_pool, [&] { return isStale(job.id); });
+                if (out.cancelled || isStale(job.id))
+                    return;
+                std::vector<EntryId> ids;
+                std::vector<char> elsewhere;
+                ids.reserve(out.hits.size());
+                for (const NameHit& hit : out.hits) {
+                    ids.push_back(hit.id);
+                    if (insideFirst)
+                        elsewhere.push_back(!hit.inside);
+                }
+                results = fromIndex(*index, ids, m_pool);
+                for (std::size_t i = 0; i < elsewhere.size(); ++i)
+                    results[static_cast<qsizetype>(i)].elsewhere = elsewhere[i] != 0;
+            }
+            total = static_cast<qint64>(out.totalMatches);
+            arrange(results, request, fuzzyMatcher, rankBy, *m_onDisk, typedPath.folder);
+            // Every row here is a guess, and said to be: favorites first among them.
+            promoteFavorites(results, total, request, fuzzyMatcher, fuzzyMatcher, false, promote, learnedFirst, *apps, *places,
+                *m_onDisk, m_index, types);
+            for (SearchResult& r : results) {
+                r.approximate = true;
+                r.fuzzy = true;
+                if (r.path.startsWith(u"\\\\"))
+                    r.offline = m_index->shares().offline(r.path.toStdWString());
+            }
+        }
     }
 
-    // Nothing typed: every favorite first, in its user's order; the recent
-    // items after them (not twice).
+    // Nothing typed: every favorite (or those in the chosen group) first, in
+    // its user's order; the recent items after them (not twice).
     if (query.isEmpty() && !listing && request.favoritesOnStart && !request.favorites.isEmpty() && !isStale(job.id)) {
         QList<const Favorite*> shown;
         for (const Favorite& f : request.favorites) {
-            if (favoriteShown(request.scope, f, types))
+            if (favoriteShown(request.scope, f, types) && favoriteMatchesGroupFilter(f, request.favoriteGroupFilter))
                 shown.push_back(&f);
         }
-        SearchResults rows = favoriteRows(shown, *apps, *places, *m_onDisk, m_index);
+        SearchResults rows = favoriteRows(shown, *apps, *places, *m_onDisk, m_index, {}, &request.favoriteGroups);
         results.removeIf([&](const SearchResult& r) { return indexOfFavorite(request.favorites, r.path) >= 0; });
         total = rows.size() + results.size();
         rows.append(std::move(results));
@@ -1951,7 +2398,15 @@ void SearchEngine::runNameSearch(const Job& job)
                 continue;
             if (std::any_of(rows.cbegin(), rows.cend(), [&](const SearchResult& r) { return r.path == path; }))
                 continue;
-            rows.push_back(fromPlace(*place, false));
+            // Keep the favorite's name and actions when it also serves as a status row.
+            const auto existing = std::ranges::find(results, path, &SearchResult::path);
+            if (existing != results.end()) {
+                rows.push_back(std::move(*existing));
+                results.erase(existing);
+                --total;
+            } else {
+                rows.push_back(fromPlace(*place, false));
+            }
             rows.back().statusRow = true;
         }
         total += rows.size();
@@ -1963,29 +2418,35 @@ void SearchEngine::runNameSearch(const Job& job)
         && !query.hasFilters() && query.extensions.empty() && !listing && request.currentFolder.isEmpty()
         && request.extensions.isEmpty() && request.folders.isEmpty() && !request.filter.any()
         && request.order.key == SortKey::Rank && request.rankBy == RankBy::Match && !isStale(job.id)) {
+        phase = "listing the open windows";
+        const auto windowsBegan = Clock::now();
         SearchResults windows = request.openWindows();
+        windowsTime = Clock::now() - windowsBegan;
         total += windows.size();
         windows.append(std::move(results));
         results = std::move(windows);
     }
 
-    // The rows of the query before stay on screen (dimmed) until these come.
-    const auto ms = [](Clock::duration d) {
-        return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count());
-    };
-    const auto end = Clock::now();
-    if (end - job.submitted > 2s) {
-        const auto onDisk = m_onDisk->waited() - onDiskBefore;
-        qWarning("WinShun: a search took %lld ms (%lld waiting for the name search before, %lld for the index, "
-                 "%lld finding names, %lld asking the disk about recent items and favorites, %lld names that "
-                 "sound the same, %lld the rest)",
-            ms(end - job.submitted), ms(began - job.submitted), ms(lockWait), ms(names), ms(onDisk), ms(alike),
-            ms(end - began - lockWait - names - onDisk - alike));
-    }
-
+    // The rows of the query before stay on screen (dimmed) until these come;
+    // how long that took goes in the log when it was long (slowLog).
+    phase = "done";
     if (isStale(job.id))
         return;
+    if (!query.isEmpty())
+        emit nameLeftOut(job.id, leftOut);
     emit resultsReady(job.id, results, total, timer.nsecsElapsed() / 1000);
+    if (countLater && !isStale(job.id)) {
+        phase = "counting by kind";
+        kindCounts = countLater();
+    }
+    if (kindCounts && !isStale(job.id)) {
+        NameTypeCounts counts {.all = static_cast<qint64>(kindCounts->all), .folders = static_cast<qint64>(kindCounts->folders)};
+        for (const std::size_t count : kindCounts->types)
+            counts.types.append(static_cast<qint64>(count));
+        emit typeCounts(job.id, counts);
+    } else if (!request.countTypes.isEmpty() && !isStale(job.id)) {
+        emit typeCounts(job.id, {}); // nothing typed, or a list that is not counted: no numbers
+    }
     // Something typed, and the list is all there is: whether a drive the
     // index leaves out could hold what was not found (the launcher offers to
     // walk it). Not while the list goes on past what was asked for: there,
@@ -1999,45 +2460,62 @@ void SearchEngine::runNameSearch(const Job& job)
     }
 }
 
-RemovableDrives SearchEngine::unindexedRemovableDrives()
+LeftOutDrives SearchEngine::unindexedDrives()
 {
     const auto now = std::chrono::steady_clock::now();
-    if (now - m_removableAt < 3s)
-        return m_removable; // as a moment ago: the drives are asked about with every keystroke
-    m_removableAt = now;
-    m_removable.clear();
+    if (now - m_leftOutDrivesAt < 3s)
+        return m_leftOutDrives; // as a moment ago: the drives are asked about with every keystroke
+    m_leftOutDrivesAt = now;
+    m_leftOutDrives.clear();
     const std::vector<std::wstring> indexed = m_index->volumeRoots();
+    // The computer's own disks once the index has planned its volumes: before
+    // (loading, the first build) none is listed yet, and every one would be.
+    const bool planned = m_index->state() == IndexService::State::Ready;
     const DWORD mask = ::GetLogicalDrives();
     for (int i = 2; i < 26; ++i) { // not A: and B:, floppy drives that take seconds to say they are empty
         if (!(mask & (1u << i)))
             continue;
         const wchar_t root[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
-        // External hard disks say DRIVE_FIXED and are indexed as such: only
-        // what Windows calls removable (USB sticks, memory cards), and of
-        // those only the ones the index leaves out (Settings).
-        if (::GetDriveTypeW(root) != DRIVE_REMOVABLE)
+        // USB sticks, memory cards and external hard disks (isExternalVolume:
+        // these say DRIVE_FIXED) the index leaves out (Settings); and the
+        // computer's own disks it does not hold: unchecked, or no chosen
+        // folder is on them (GitHub #52). A file that is on one is not found,
+        // and nothing would say why.
+        const UINT type = ::GetDriveTypeW(root);
+        if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED)
             continue;
         const std::wstring_view letter(root, 2);
         if (std::any_of(indexed.begin(), indexed.end(), [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, letter); }))
             continue;
+        if (!isExternalVolume(letter)) {
+            // Not its label: reading it could wake a disk asleep, with every
+            // few keys. Not a subst drive's letter: a folder of another
+            // drive ("\??\C:\work"), not a disk.
+            wchar_t device[MAX_PATH] {};
+            const std::wstring name(letter);
+            if (planned && ::QueryDosDeviceW(name.c_str(), device, MAX_PATH) > 0
+                && !std::wstring_view(device).starts_with(L"\\??\\"))
+                m_leftOutDrives.push_back({QString::fromWCharArray(root, 2), {}, false});
+            continue;
+        }
         wchar_t label[MAX_PATH + 1] = {};
         if (!::GetVolumeInformationW(root, label, MAX_PATH + 1, nullptr, nullptr, nullptr, nullptr, 0))
             continue; // no media (an empty card reader), or not ready
-        m_removable.push_back({QString::fromWCharArray(root, 2), QString::fromWCharArray(label)});
+        m_leftOutDrives.push_back({QString::fromWCharArray(root, 2), QString::fromWCharArray(label), true});
     }
-    return m_removable;
+    return m_leftOutDrives;
 }
 
 // A removable drive the index leaves out, or any folder it does not hold
-// (only the folders chosen are indexed: GitHub #52), walked on the disk for
-// the names (Request::walkFolder): each folder read once, in the order they are met,
-// one at a time (a USB stick serves one request at a time), each file and
-// folder matched as a path from the history is (NameMatcher::matchPath:
-// pinyin, folders, ext: and exclusions as for the index). The rows go out
-// every so often, each batch in the order asked (best match first, or by
-// time); a folder's handle is closed before the next is opened, so the drive
-// can be ejected between folders. Stops at Request::limit rows: more would be
-// a list nobody reads through.
+// (only the folders chosen are indexed: GitHub #52; or excluded folders walked
+// on demand), walked on the disk for the names (Request::walkFolder /
+// walkFolders): each folder read once, in the priority order given, each file
+// and folder matched as a path from the history is (NameMatcher::matchPath:
+// pinyin, folders, ext:, size:, dm: and exclusions as for the index), with a
+// zero-allocation nameMayMatch() pre-filter on every entry. USB sticks and
+// spinning disks are read one folder at a time (handles closed between folders
+// so a removable drive can eject); local SSDs walk in parallel on scanPool().
+// Stops at Request::limit rows: more would be a list nobody reads through.
 void SearchEngine::runDriveWalk(const Job& job)
 {
     const Request& request = job.request;
@@ -2045,22 +2523,57 @@ void SearchEngine::runDriveWalk(const Job& job)
     const bool foldersOnly = request.scope == Scope::Folders;
     const std::vector<std::string> types = foldersOnly ? std::vector<std::string>() : foldedExtensions(request.extensions);
     const Hidden hidden = hiddenOf(request, query, types);
-    const NameMatcher matcher(withTypes(query, types, hidden));
+    const NameMatcher matcher(withTypes(query, types, hidden), !request.regex && request.fuzzyMode == FuzzyMode::On);
+    const bool prefilter = matcher.filtersNames();
+    const bool needFile = !types.empty();
+    const EntryFilter& extraFilter = request.filter;
     const RankBy rankBy = request.rankBy;
     const auto stale = [&] { return isStale(job.id); };
     std::optional<PreferredTypes> preferred;
     if (rankBy == RankBy::Match && !request.preferredTypes.isEmpty())
         preferred.emplace(foldedExtensions(request.preferredTypes));
 
+    // Normalize and deduplicate roots while preserving priority order: a child
+    // of another listed root is dropped so nothing is walked or returned twice.
+    std::vector<std::wstring> rawRoots;
+    if (!request.walkFolders.isEmpty()) {
+        rawRoots.reserve(static_cast<std::size_t>(request.walkFolders.size()));
+        for (const QString& f : request.walkFolders) {
+            std::wstring s = QDir::toNativeSeparators(f.trimmed()).toStdWString();
+            while (!s.empty() && s.back() == L'\\')
+                s.pop_back();
+            if (!s.empty())
+                rawRoots.push_back(std::move(s));
+        }
+    } else if (!request.walkFolder.isEmpty()) {
+        std::wstring s = QDir::toNativeSeparators(request.walkFolder.trimmed()).toStdWString();
+        while (!s.empty() && s.back() == L'\\')
+            s.pop_back();
+        if (!s.empty())
+            rawRoots.push_back(std::move(s));
+    }
+    const auto under = [](std::wstring_view path, std::wstring_view ancestor) {
+        return path.size() > ancestor.size() && path[ancestor.size()] == L'\\'
+            && win32::equalsIgnoreCase(path.substr(0, ancestor.size()), ancestor);
+    };
+    std::vector<std::wstring> roots;
+    roots.reserve(rawRoots.size());
+    for (std::size_t i = 0; i < rawRoots.size(); ++i) {
+        const std::wstring& candidate = rawRoots[i];
+        const bool duplicate = std::any_of(rawRoots.begin(), rawRoots.begin() + static_cast<std::ptrdiff_t>(i),
+            [&](const std::wstring& prev) { return win32::equalsIgnoreCase(prev, candidate); });
+        const bool nested = std::ranges::any_of(rawRoots, [&](const std::wstring& other) { return under(candidate, other); });
+        if (!duplicate && !nested)
+            roots.push_back(candidate);
+    }
+
     struct Hit {
         SearchResult row;
         int score;
     };
-    std::vector<Hit> batch;
-    int seen = 0;
-    int found = 0;
-    auto lastSent = std::chrono::steady_clock::now();
-    const auto send = [&](bool finished) {
+    std::mutex emitMutex;
+    const auto emitBatch = [&](std::vector<Hit>& batch, int totalSeen, bool finished) {
+        std::lock_guard emitLock(emitMutex);
         if (stale())
             return;
         const FileTime until = trustedUntil();
@@ -2075,70 +2588,215 @@ void SearchEngine::runDriveWalk(const Job& job)
             return a.score > b.score;
         });
         SearchResults rows;
+        rows.reserve(static_cast<qsizetype>(batch.size()));
         for (Hit& hit : batch)
             rows.push_back(std::move(hit.row));
         batch.clear();
         if (!rows.isEmpty())
             emit driveResults(job.id, rows);
-        emit driveProgress(job.id, seen, finished);
-        lastSent = std::chrono::steady_clock::now();
+        emit driveProgress(job.id, totalSeen, finished);
     };
 
-    // "E:", "D:\work": no backslash at the end ("E:\" is "E:", the drive).
-    std::wstring start = request.walkFolder.toStdWString();
-    while (!start.empty() && start.back() == L'\\')
-        start.pop_back();
-    const int baseDepth = static_cast<int>(std::count(start.begin(), start.end(), L'\\'));
-    const bool driveRoot = start.size() == 2 && start[1] == L':';
-    std::deque<std::wstring> folders {std::move(start)};
-    while (!folders.empty() && !stale() && found < request.limit) {
-        const std::wstring folder = std::move(folders.front());
-        folders.pop_front();
-        const int depth = static_cast<int>(std::count(folder.begin(), folder.end(), L'\\')) - baseDepth;
-        WIN32_FIND_DATAW fd;
-        const win32::UniqueFind find(::FindFirstFileExW(win32::longPath(folder + L"\\*").c_str(), FindExInfoBasic, &fd,
-            FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
-        if (!find.valid())
-            continue; // not readable (or gone): the index would have left it out too
-        do {
-            const std::wstring_view name(fd.cFileName);
-            if (name == L"." || name == L"..")
+    std::atomic<int> seen {0};
+    std::atomic<int> found {0};
+    std::atomic<bool> stopWalk {false};
+    std::mutex batchMutex;
+    std::vector<Hit> sharedBatch;
+    auto lastSent = std::chrono::steady_clock::now();
+    bool sentAny = false;
+
+    const auto maybeFlush = [&](bool force) {
+        std::vector<Hit> toSend;
+        bool shouldEmit = false;
+        {
+            std::lock_guard lock(batchMutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (force || (!sentAny && !sharedBatch.empty()) || now - lastSent > 200ms) {
+                toSend.swap(sharedBatch);
+                lastSent = now;
+                if (!toSend.empty())
+                    sentAny = true;
+                shouldEmit = true;
+            }
+        }
+        if (shouldEmit)
+            emitBatch(toSend, seen.load(std::memory_order_relaxed), false);
+    };
+
+    // Match one entry; uses reusable UTF-8 buffer for zero-alloc name pre-filtering.
+    const auto tryMatch = [&](const std::wstring& folder, std::wstring_view name, bool isDir, int depth, FileTime modified,
+                              FileTime created, std::uint64_t bytes, std::string& utf8Buf, std::vector<Hit>& out) {
+        if ((foldersOnly && !isDir) || (needFile && isDir))
+            return;
+        const FileSize packedSize = isDir ? kUnknownSize : packSize(bytes);
+        if (extraFilter.any() && !extraFilter.fits(modified, packedSize, isDir))
+            return;
+        if (prefilter) {
+            utf8Buf.clear();
+            wtf8::append(utf8Buf, wtf8::view(name));
+            const std::size_t nameLen = utf8Buf.size();
+            utf8Buf.append(text::kReadPastEnd, '\0');
+            const std::string_view nameView(utf8Buf.data(), nameLen);
+            if (!matcher.nameMayMatch(nameView, extensionLength(nameView, false), pinyin::hasHan(nameView)))
+                return;
+        }
+        const std::wstring path = folder.empty() ? std::wstring(name) : folder + L'\\' + std::wstring(name);
+        const QString qpath = QString::fromStdWString(path);
+        if (!request.typeFolders.isEmpty() && !pathtext::inChosenFolders(request.typeFolders, qpath))
+            return;
+        if (!hidden.empty() && !ofType(qpath, isDir, {}, hidden))
+            return;
+        int score = matcher.matchPath(qpath, isDir, modified, packedSize);
+        if (score < 0)
+            return;
+        const int prev = found.fetch_add(1, std::memory_order_relaxed);
+        if (prev >= request.limit) {
+            stopWalk.store(true, std::memory_order_relaxed);
+            return;
+        }
+        if (prev + 1 >= request.limit)
+            stopWalk.store(true, std::memory_order_relaxed);
+        score -= std::min(depth + 1, 12); // as a name search ranks depth
+        SearchResult r;
+        r.path = qpath;
+        r.name = QString::fromWCharArray(name.data(), static_cast<qsizetype>(name.size()));
+        if (preferred && !isDir && preferred->hasName(wtf8::fromUtf16(wtf8::view(r.name))))
+            score += PreferredTypes::kBonus; // as a name search ranks the types listed first
+        r.isDir = isDir;
+        r.modified = modified;
+        r.created = created;
+        if (!isDir)
+            r.size = static_cast<std::int64_t>(bytes);
+        out.push_back({std::move(r), score});
+    };
+
+    const bool multiWalk = !request.walkFolders.isEmpty();
+    for (const std::wstring& start : roots) {
+        if (stale() || stopWalk.load(std::memory_order_relaxed))
+            break;
+        const bool driveRoot = start.size() == 2 && start[1] == L':';
+        // When walking excluded folders on demand, check whether the excluded
+        // folder itself matches the query too.
+        if (multiWalk && !driveRoot) {
+            const PathProbe probed = probePath(start);
+            if (probed.attributes == INVALID_FILE_ATTRIBUTES || !(probed.attributes & FILE_ATTRIBUTE_DIRECTORY))
                 continue;
-            const bool isDir = fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
-            // Windows' own folders at the root hold nothing of the user's.
-            if (isDir && driveRoot && depth == 0 && (name == L"System Volume Information" || name == L"$RECYCLE.BIN"))
-                continue;
-            ++seen;
-            const std::wstring path = folder + L'\\' + std::wstring(name);
-            if (isDir && Crawler::shouldDescend(fd.dwFileAttributes, fd.dwReserved0))
-                folders.push_back(path);
-            if (foldersOnly && !isDir)
-                continue;
-            const QString qpath = QString::fromStdWString(path);
-            if (!hidden.empty() && !ofType(qpath, isDir, {}, hidden))
-                continue;
-            const auto modified = knownTime(fileTimeOf(win32::ticks(fd.ftLastWriteTime)));
-            const auto bytes = (std::uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
-            int score = matcher.matchPath(qpath, isDir, modified, isDir ? kUnknownSize : packSize(bytes));
-            if (score < 0)
-                continue;
-            score -= std::min(depth + 1, 12); // as a name search ranks depth
-            SearchResult r;
-            r.path = qpath;
-            r.name = QString::fromWCharArray(fd.cFileName);
-            if (preferred && !isDir && preferred->hasName(wtf8::fromUtf16(wtf8::view(r.name))))
-                score += PreferredTypes::kBonus; // as a name search ranks the types listed first
-            r.isDir = isDir;
-            r.modified = knownTime(fileTimeOf(win32::ticks(fd.ftLastWriteTime)));
-            r.created = knownTime(fileTimeOf(win32::ticks(fd.ftCreationTime)));
-            batch.push_back({std::move(r), score});
-            if (++found >= request.limit)
-                break;
-        } while (::FindNextFileW(find.get(), &fd));
-        if (std::chrono::steady_clock::now() - lastSent > 200ms)
-            send(false);
+            const std::size_t slash = start.find_last_of(L'\\');
+            if (slash != std::wstring::npos && slash + 1 < start.size()) {
+                std::string utf8Buf;
+                std::vector<Hit> rootHit;
+                tryMatch(start.substr(0, slash), std::wstring_view(start).substr(slash + 1), true, 0,
+                    knownTime(probed.modified), knownTime(probed.created), 0, utf8Buf, rootHit);
+                if (!rootHit.empty()) {
+                    std::lock_guard lock(batchMutex);
+                    sharedBatch.insert(sharedBatch.end(), std::make_move_iterator(rootHit.begin()),
+                        std::make_move_iterator(rootHit.end()));
+                }
+            }
+        }
+
+        int threads = 1;
+        if (start.size() >= 2 && start[1] == L':') {
+            const std::wstring_view drive(start.data(), 2);
+            if (!isExternalVolume(drive) && !placementOf(drive).seeks)
+                threads = std::clamp(scanPool().size(), 1, 4);
+        }
+
+        struct WalkState {
+            std::mutex mutex;
+            std::condition_variable cv;
+            std::deque<std::pair<std::wstring, int>> queue;
+            int active = 0;
+        } state;
+        state.queue.emplace_back(start, 0);
+
+        const auto runWorker = [&](std::size_t) {
+            std::string utf8Buf;
+            utf8Buf.reserve(256);
+            std::vector<std::pair<std::wstring, int>> subdirs;
+            std::vector<Hit> localHits;
+            for (;;) {
+                std::wstring folder;
+                int depth = 0;
+                {
+                    std::unique_lock lock(state.mutex);
+                    state.cv.wait(lock, [&] {
+                        return stopWalk.load(std::memory_order_relaxed) || !state.queue.empty() || state.active == 0;
+                    });
+                    if (stopWalk.load(std::memory_order_relaxed) || state.queue.empty())
+                        break;
+                    auto& front = state.queue.front();
+                    folder = std::move(front.first);
+                    depth = front.second;
+                    state.queue.pop_front();
+                    ++state.active;
+                }
+
+                subdirs.clear();
+                localHits.clear();
+                int localSeen = 0;
+                WIN32_FIND_DATAW fd;
+                const win32::UniqueFind find(::FindFirstFileExW(win32::longPath(folder + L"\\*").c_str(), FindExInfoBasic,
+                    &fd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH));
+                if (find.valid()) {
+                    do {
+                        if ((localSeen & 255) == 0 && (stale() || stopWalk.load(std::memory_order_relaxed))) {
+                            stopWalk.store(true, std::memory_order_relaxed);
+                            break;
+                        }
+                        const std::wstring_view name(fd.cFileName);
+                        if (name == L"." || name == L"..")
+                            continue;
+                        const bool isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                        // Windows' own folders at the root hold nothing of the user's.
+                        if (isDir && driveRoot && depth == 0
+                            && (name == L"System Volume Information" || name == L"$RECYCLE.BIN"))
+                            continue;
+                        ++localSeen;
+                        if (isDir && Crawler::shouldDescend(fd.dwFileAttributes, fd.dwReserved0))
+                            subdirs.emplace_back(folder + L'\\' + std::wstring(name), depth + 1);
+                        const auto modified = knownTime(fileTimeOf(win32::ticks(fd.ftLastWriteTime)));
+                        const auto created = knownTime(fileTimeOf(win32::ticks(fd.ftCreationTime)));
+                        const auto bytes = (std::uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+                        tryMatch(folder, name, isDir, depth, modified, created, bytes, utf8Buf, localHits);
+                        if (stopWalk.load(std::memory_order_relaxed))
+                            break;
+                    } while (::FindNextFileW(find.get(), &fd));
+                }
+
+                seen.fetch_add(localSeen, std::memory_order_relaxed);
+                if (!localHits.empty()) {
+                    std::lock_guard lock(batchMutex);
+                    sharedBatch.insert(sharedBatch.end(), std::make_move_iterator(localHits.begin()),
+                        std::make_move_iterator(localHits.end()));
+                }
+                {
+                    std::lock_guard lock(state.mutex);
+                    --state.active;
+                    if (!stopWalk.load(std::memory_order_relaxed) && !stale()) {
+                        for (auto& sub : subdirs)
+                            state.queue.push_back(std::move(sub));
+                    } else {
+                        stopWalk.store(true, std::memory_order_relaxed);
+                    }
+                    state.cv.notify_all();
+                }
+                maybeFlush(false);
+            }
+        };
+
+        if (threads > 1)
+            scanPool().parallelFor(static_cast<std::size_t>(threads), runWorker);
+        else
+            runWorker(0);
     }
-    send(true);
+
+    std::vector<Hit> remaining;
+    {
+        std::lock_guard lock(batchMutex);
+        remaining.swap(sharedBatch);
+    }
+    emitBatch(remaining, seen.load(std::memory_order_relaxed), true);
 }
 
 void SearchEngine::runContentSearch(const Job& job)
@@ -2183,8 +2841,10 @@ void SearchEngine::runContentSearch(const Job& job)
     ScopeFolders scope;
     ContentScope where;
     {
-        const auto lock = index->readLock();
-        where = resolveScope(*index, request, m_pool, [&] { return isStale(job.id); }, scope);
+        // Long reads (FileIndex::longReadLock): a writer waiting meanwhile
+        // waits at its gate, not in front of the name searches typed now.
+        const auto lock = index->longReadLock();
+        where = resolveScope(*index, request, scanPool(), [&] { return isStale(job.id); }, scope);
     }
     if (isStale(job.id))
         return;
@@ -2192,8 +2852,12 @@ void SearchEngine::runContentSearch(const Job& job)
     // A name no folder has is among the words (Status::Words): no scope of its own.
     const bool scoped = request.contentSet != ContentSet::Given
         && std::ranges::any_of(where.places, [](const ContentScope::Place& p) { return p.status != ContentScope::Status::Words; });
-    const QStringList terms = contentTerms(where.words);
-    if (terms.isEmpty() || (scoped && scope.folders.empty())) {
+    // What for: words, either of some ("马上|立即"), regular expressions
+    // (GitHub #295). One that cannot be read finds nothing: the launcher
+    // says why (ContentPattern::error).
+    const ContentPattern pattern = contentPattern(where.words, request.regex);
+    const QStringList terms = pattern.words(); // for ranking: those in a file's name
+    if (pattern.isEmpty() || (scoped && scope.folders.empty())) {
         emit contentProgress(job.id, 0, 0, true);
         return;
     }
@@ -2214,6 +2878,7 @@ void SearchEngine::runContentSearch(const Job& job)
         bool indexed; // the content index knows it
         FileTime modified; // knownTime: 0 when not known
         bool remote = false; // on a share or in WSL: its text as indexed, the file never opened (GitHub #114)
+        bool fresh = false; // Request::contentIndexedOnly, and read all the same: written lately (kFresh*)
     };
     using ContentSet = SearchEngine::ContentSet;
     const ContentSet set = request.contentSet;
@@ -2226,7 +2891,18 @@ void SearchEngine::runContentSearch(const Job& job)
     const ContentFilter filter {ExtensionFilter(set == ContentSet::OtherTypes ? otherTypes.extensions() : listed),
         request.contentInLowPriority || set == ContentSet::LowPriority};
     const ExtensionFilter skipped(request.excludedTypes); // packed once, asked of each candidate
+    const ExtensionFilter onlyTypes(request.contentTypes); // the kinds 内容 is narrowed to; empty: any
+    // The files named among the words ("ext:py", "*.md"): by their names, as a name search.
+    const ParsedQuery typedFiles = parseQuery(where.files.join(u' '));
+    const std::optional<NameMatcher> onlyFiles
+        = typedFiles.isEmpty() || !typedFiles.error.isEmpty() ? std::nullopt : std::optional<NameMatcher>(std::in_place, typedFiles, false);
     const std::vector<std::string> skippedNames = foldedExtensions(request.excludedFileNames);
+    // The quick filters: a file to read is one they let through, by its name,
+    // folders, size and time, as a name search would.
+    std::vector<NameMatcher> conditions;
+    for (const ParsedQuery& condition : parseConditions(request.conditions))
+        conditions.emplace_back(condition);
+    const std::shared_ptr<const HiddenFolders> hiddenFolders = m_index->hiddenFolders(); // GitHub #351
     const auto content = m_index->contentIndex();
     const ContentIndex::SearchGuard searching(content.get()); // the content indexer waits meanwhile
     std::vector<Candidate> candidates;
@@ -2248,7 +2924,7 @@ void SearchEngine::runContentSearch(const Job& job)
     QElapsedTimer lookupTimer;
     lookupTimer.start();
     enter("asking the content index");
-    const ContentIndex::Lookup lookup = content && !oneOff ? content->lookup(terms) : ContentIndex::Lookup();
+    const ContentIndex::Lookup lookup = content && !oneOff ? content->lookup(pattern) : ContentIndex::Lookup();
     enter("picking the files to read");
     if (lookupTimer.elapsed() > 50) // a few milliseconds from the cache: it was read off the disk
         m_index->prewarmSoon(std::chrono::seconds(5));
@@ -2256,7 +2932,7 @@ void SearchEngine::runContentSearch(const Job& job)
         return;
     // Where a file is, for ranking (contentRelevance): your own folders
     // first, then elsewhere, hidden ones, system and program folders.
-    const auto priorityOf = [](const Entry& e, EntryId id, UnderFolder& inProfile) -> std::uint8_t {
+    const auto priorityOf = [](const EntryScan& e, EntryId id, UnderFolder& inProfile) -> std::uint8_t {
         if (e.flags & EntryFlag::LowPriority)
             return 3;
         if (e.flags & EntryFlag::Hidden)
@@ -2264,14 +2940,20 @@ void SearchEngine::runContentSearch(const Job& job)
         return inProfile(id) ? 0 : 1;
     };
     const auto personalFolders = win32::userFolders();
+    const auto localFolders = m_index->contentIndexer()->options().localFolders;
     if (set == ContentSet::Given) {
         // The files asked for, as they are now; none as the content index
         // knows it (as too large, or as it was when it fit the limit).
         const auto lock = index->readLock();
         UnderFolder inProfile(*index, personalFolders);
+        std::optional<UnderFolder> localScope;
+        if (!localFolders.empty())
+            localScope.emplace(*index, localFolders);
         for (const QString& file : request.contentOnly) {
             const EntryId id = index->findPath(file.toStdWString());
-            if (id == kNoEntry || index->entry(id).isDeleted())
+            if (id == kNoEntry || index->scan(id).isDeleted())
+                continue;
+            if (localScope && !(index->scan(id).flags & EntryFlag::Remote) && !(*localScope)(id))
                 continue;
             candidates.push_back({id, priorityOf(index->entry(id), id, inProfile), false,
                 byTime ? sortTime(index->modified(id), until) : FileTime {0}});
@@ -2282,7 +2964,7 @@ void SearchEngine::runContentSearch(const Job& job)
         // over is counted (ContentLeftOut): the files of listed types in
         // system and program folders, and the files of text types not listed,
         // each kind of those on its own (the hint names the most numerous).
-        const auto lock = index->readLock();
+        const auto lock = index->longReadLock(); // the whole index: see resolveScope above
         constexpr std::uint32_t kMatch = ContentIndex::Lookup::kMatch;
         std::vector<std::vector<Candidate>> found(index->chunkCount());
         std::vector<int> ruledOutOf(index->chunkCount(), 0);
@@ -2290,21 +2972,34 @@ void SearchEngine::runContentSearch(const Job& job)
         std::vector<int> lowPriorityOf(index->chunkCount(), 0);
         std::vector<int> remoteOf(index->chunkCount(), 0);
         std::vector<int> deferredOf(index->chunkCount(), 0);
+        // contentIndexedOnly: those written lately, by when (kFresh*).
+        std::vector<std::vector<std::pair<FileTime, Candidate>>> freshOf(index->chunkCount());
+        const auto freshSince = static_cast<std::int64_t>(QDateTime::currentSecsSinceEpoch()) - kFreshSeconds;
+        const ExtensionFilter documentTypes(documentExtensions());
         std::vector<std::vector<int>> otherTypesOf(index->chunkCount()); // per kind (otherTypes.count()), made when first met
         const bool bounded = request.filter.byTime() || request.filter.bySize(); // the panel's: when written, how large
-        m_pool.parallelFor(index->chunkCount(), [&](std::size_t c) {
+        scanPool().parallelFor(index->chunkCount(), [&](std::size_t c) {
             if (isStale(job.id))
                 return;
             UnderFolder inProfile(*index, personalFolders);
             UnderFolders inScope(*index, scope);
+            std::optional<UnderFolder> localScope;
+            if (!localFolders.empty())
+                localScope.emplace(*index, localFolders);
+            std::vector<NameMatcher::Folders> conditionFolders(conditions.size());
+            NameMatcher::Folders onlyFilesFolders;
+            HiddenFolders::Memo hiddenMemo;
             const auto first = static_cast<EntryId>(c << FileIndex::kChunkBits);
             auto k = static_cast<std::size_t>(std::lower_bound(lookup.known.begin(), lookup.known.end(), first,
                 [](std::uint32_t known, EntryId id) { return (known & ~kMatch) < id; }) - lookup.known.begin());
-            const auto entries = index->chunk(c);
+            const auto entries = index->scanChunk(c);
             for (std::size_t i = 0; i < entries.size(); ++i) {
-                const Entry& e = entries[i];
+                const EntryScan& e = entries[i];
+                const auto id = static_cast<EntryId>(first + i);
+                if (localScope && !(e.flags & EntryFlag::Remote) && !(*localScope)(id))
+                    continue;
                 // Outside the folders named: neither read nor counted as passed over.
-                const auto within = scoped ? inScope(static_cast<EntryId>(first + i)) : UnderFolders::Where::Inside;
+                const auto within = scoped ? inScope(id) : UnderFolders::Where::Inside;
                 if (within == UnderFolders::Where::Outside)
                     continue;
                 const bool aside = within == UnderFolders::Where::InsideAside; // a system folder named: read
@@ -2313,7 +3008,15 @@ void SearchEngine::runContentSearch(const Job& job)
                 std::string_view name;
                 std::size_t extLength = 0;
                 bool remote = false;
-                switch (filter.classify(*index, e, name, extLength)) {
+                const ContentVerdict verdict = filter.classify(*index, e, name, extLength);
+                // Not of the kinds chosen: neither read nor counted as passed over.
+                if (verdict != ContentVerdict::Never && !onlyTypes.empty() && !onlyTypes.matches(name, extLength))
+                    continue;
+                // Nor of the files typed: the same.
+                if (verdict != ContentVerdict::Never && onlyFiles
+                    && onlyFiles->match(*index, e, onlyFilesFolders, static_cast<EntryId>(first + i)) < 0)
+                    continue;
+                switch (verdict) {
                 case ContentVerdict::Never:
                     continue;
                 case ContentVerdict::Remote:
@@ -2347,9 +3050,13 @@ void SearchEngine::runContentSearch(const Job& job)
                     continue;
                 if (!skippedNames.empty() && nameMatchesAny(name, skippedNames))
                     continue;
-                const auto id = static_cast<EntryId>(first + i);
                 if (bounded && !request.filter.fits(index->modified(id), index->size(id), false))
                     continue; // neither read nor counted as passed over
+                bool let = true;
+                for (std::size_t m = 0; let && m < conditions.size(); ++m)
+                    let = conditions[m].match(*index, e, conditionFolders[m], id) >= 0;
+                if (!let || (hiddenFolders && hiddenFolders->hides(*index, e, hiddenMemo)))
+                    continue; // the same
                 bool indexed = false;
                 bool likely = false;
                 while (k < lookup.known.size() && (lookup.known[k] & ~kMatch) < id)
@@ -2383,6 +3090,25 @@ void SearchEngine::runContentSearch(const Job& job)
                     continue;
                 }
                 if (request.contentIndexedOnly && (!indexed || !lookup.usable)) {
+                    // Written (or made: a copy keeps its time) lately, and not
+                    // read by the indexer yet: it waits while the search box is
+                    // open, and someone may search right after saving. Plain
+                    // text, small, closed (its size known) and in sight only:
+                    // documents never, as an automatic search starts no
+                    // WinShunExtract.exe (#153); kFresh* for the rest.
+                    const FileTime written = std::max(knownTime(index->modified(id)), knownTime(index->created(id)));
+                    const FileSize size = index->size(id);
+                    const std::uint8_t priority = priorityOf(e, id, inProfile);
+                    const std::int64_t most
+                        = request.contentSizeLimits.bytes[ContentSizeLimits::kindOf(name.substr(name.size() - extLength))];
+                    const std::uint64_t limit = most > 0 ? std::min(kFreshBytes, static_cast<std::uint64_t>(most)) : kFreshBytes;
+                    if (lookup.usable && priority <= 1 && written >= freshSince && written <= until
+                        && !documentTypes.matches(name, extLength) && size != kUnknownSize && unpackSize(size) <= limit) {
+                        freshOf[c].push_back({written,
+                            {id, static_cast<std::uint8_t>(4 + priority), false,
+                                byTime ? sortTime(index->modified(id), until) : FileTime {0}, false, true}});
+                        continue;
+                    }
                     ++deferredOf[c];
                     continue;
                 }
@@ -2409,6 +3135,17 @@ void SearchEngine::runContentSearch(const Job& job)
             for (std::size_t t = 0; t < otherTypesOf[c].size(); ++t)
                 otherCounts[t] += otherTypesOf[c][t];
         }
+        // Of the files written lately, the newest: the rest wait for the indexer.
+        std::vector<std::pair<FileTime, Candidate>> fresh;
+        for (const auto& f : freshOf)
+            fresh.insert(fresh.end(), f.begin(), f.end());
+        std::ranges::sort(fresh, [](const auto& a, const auto& b) {
+            return a.first != b.first ? a.first > b.first : a.second.id < b.second.id;
+        });
+        const std::size_t freshRead = std::min(fresh.size(), kFreshFiles);
+        for (std::size_t i = 0; i < freshRead; ++i)
+            candidates.push_back(fresh[i].second);
+        leftOut.deferred += static_cast<int>(fresh.size() - freshRead);
         // The kinds not listed, the most numerous first; the hint names a few.
         std::vector<std::size_t> kinds;
         for (std::size_t t = 0; t < otherCounts.size(); ++t) {
@@ -2440,7 +3177,7 @@ void SearchEngine::runContentSearch(const Job& job)
             [](const Candidate& a, const Candidate& b) { return a.order < b.order; });
     }
 
-    const ContentScanner scanner(terms);
+    const ContentScanner scanner(pattern);
     const std::int64_t now = QDateTime::currentSecsSinceEpoch();
     // Before the reads, gone once they are done. Not for a part read this
     // once: the index is to stay as it is about those files (see ContentSet).
@@ -2516,7 +3253,7 @@ void SearchEngine::runContentSearch(const Job& job)
                     FileSize size = kUnknownSize;
                     {
                         const auto lock = index->readLock();
-                        gone = index->entry(candidate.id).isDeleted();
+                        gone = index->scan(candidate.id).isDeleted();
                         if (!gone) {
                             path = index->wpath(candidate.id); // as it is now: it may have moved
                             modified = index->modified(candidate.id);
@@ -2601,7 +3338,11 @@ void SearchEngine::runContentSearch(const Job& job)
                     } else {
                         match = scanner.scanFile(path, maxBytes, stale, &overLimit, &unreadable);
                     }
-                    if (unreadable) {
+                    if (unreadable && candidate.fresh) {
+                        // Still held by its writer, most likely: the indexer reads it later.
+                        std::lock_guard lock(largeMutex);
+                        ++leftOut.deferred;
+                    } else if (unreadable) {
                         std::lock_guard lock(largeMutex);
                         ++leftOut.unreadable;
                         if (leftOut.unreadableSamples.size() < 50) leftOut.unreadableSamples.append(QString::fromStdWString(path));
@@ -2683,6 +3424,12 @@ void SearchEngine::runContentSearch(const Job& job)
         }
     }
     flush(true);
+    if (!request.contentIndexedOnly && request.contentSet == ContentSet::Listed && !isStale(job.id)
+        && found.load() < request.maxContentResults) {
+        std::lock_guard lock(m_mutex);
+        m_drivesFor = job.id;
+        m_cv.notify_all();
+    }
     enter("giving its memory back");
     candidates = decltype(candidates)(); // free them before compacting (`= {}` keeps the capacity)
     ::HeapCompact(::GetProcessHeap(), 0); // return the scan's scratch memory to the OS

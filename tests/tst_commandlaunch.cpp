@@ -54,6 +54,53 @@ class TestCommandLaunch : public QObject {
     Q_OBJECT
 
 private slots:
+    // Typed in a folder, a terminal found among the apps opens in that folder
+    // (GitHub #430): which terminal an app row is, by its program or its app id.
+    void terminalOfAnAppRow()
+    {
+        QCOMPARE(terminalOfApp(uR"(shell:AppsFolder\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe)"_s, uR"(C:\Windows\System32\cmd.exe)"_s), u"cmd"_s);
+        QCOMPARE(terminalOfApp(uR"(shell:AppsFolder\{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\WindowsPowerShell\v1.0\powershell.exe)"_s, QString()), u"powershell"_s);
+        QCOMPARE(terminalOfApp(u"shell:AppsFolder\\x"_s, uR"(C:\Program Files\PowerShell\7\PWSH.EXE)"_s), u"pwsh"_s);
+        QCOMPARE(terminalOfApp(uR"(shell:AppsFolder\Microsoft.PowerShell_8wekyb3d8bbwe!App)"_s, uR"(C:\Program Files\WindowsApps\Microsoft.PowerShell_7)"_s), u"pwsh"_s);
+        QCOMPARE(terminalOfApp(uR"(shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App)"_s, QString()), u"wt"_s);
+        QCOMPARE(terminalOfApp(u"shell:AppsFolder\\x"_s, uR"(C:\Program Files\Git\git-bash.exe)"_s), u"gitbash"_s);
+        QCOMPARE(terminalOfApp(u"shell:AppsFolder\\x"_s, uR"(C:\Windows\System32\wsl.exe)"_s), u"wsl"_s);
+        // Not terminals: the script editor, a program that only has the word in its name.
+        QCOMPARE(terminalOfApp(u"shell:AppsFolder\\x"_s, uR"(C:\Windows\System32\WindowsPowerShell\v1.0\powershell_ise.exe)"_s), QString());
+        QCOMPARE(terminalOfApp(u"shell:AppsFolder\\x"_s, uR"(D:\tools\mycmd.exe)"_s), QString());
+        QCOMPARE(terminalOfApp(uR"(shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App)"_s, QString()), QString());
+        QCOMPARE(terminalOfApp(QString(), QString()), QString());
+        // The program found as a file: its path, no launch path.
+        QCOMPARE(terminalOfApp(QString(), uR"(C:\Windows\System32\cmd.exe)"_s), u"cmd"_s);
+        QCOMPARE(terminalOfApp(QString(), uR"(D:\PortableGit\git-bash.exe)"_s), u"gitbash"_s);
+        QCOMPARE(terminalOfApp(QString(), uR"(C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.21_x64__8wekyb3d8bbwe\WindowsTerminal.exe)"_s), u"wt"_s);
+        QCOMPARE(terminalOfApp(QString(), uR"(D:\docs\cmd.exe.txt)"_s), QString());
+    }
+
+    // 在终端中打开 (GitHub #386): each terminal is told the folder its own way,
+    // as one argument even with spaces, a drive's root and a semicolon in it.
+    void terminalArgumentsPerTerminal()
+    {
+        QCOMPARE(terminalArguments(u"wt"_s, uR"(D:\dev\my project)"_s), uR"(-d "D:\dev\my project")"_s);
+        QCOMPARE(terminalArguments(u"wt"_s, u"C:/"_s), uR"(-d "C:\.")"_s); // no \" closing it
+        QCOMPARE(terminalArguments(u"wt"_s, uR"(D:\a;b)"_s), uR"(-d "D:\a\;b")"_s); // not two commands
+        QCOMPARE(terminalArguments(u"gitbash"_s, uR"(D:\dev\my project)"_s), uR"(--cd="D:\dev\my project")"_s);
+        QCOMPARE(terminalArguments(u"wsl"_s, uR"(D:\dev)"_s), uR"(--cd "D:\dev")"_s);
+        QCOMPARE(terminalArguments(u"wsl"_s, uR"(\\server\share\docs)"_s), QString()); // at home: no share there
+        QCOMPARE(terminalArguments(u"pwsh"_s, uR"(D:\dev)"_s), u"-NoLogo -NoExit"_s); // the folder is its working one
+        QCOMPARE(terminalArguments(u"pwsh"_s, uR"(D:\dev\my project)"_s, true),
+            uR"(-NoLogo -NoExit -WorkingDirectory "D:\dev\my project")"_s); // elevated pwsh passes -WorkingDirectory
+        QCOMPARE(terminalArguments(u"pwsh"_s, u"C:/"_s, true), uR"(-NoLogo -NoExit -WorkingDirectory "C:\.")"_s);
+        QCOMPARE(terminalArguments(u"powershell"_s, uR"(D:\dev)"_s), u"-NoLogo -NoExit"_s);
+        QCOMPARE(terminalArguments(u"powershell"_s, uR"(D:\dev)"_s, true), u"-NoLogo -NoExit"_s);
+        QCOMPARE(terminalArguments(u"wt"_s, uR"(D:\dev)"_s, true), uR"(-d "D:\dev")"_s);
+        QCOMPARE(terminalArguments(u"gitbash"_s, uR"(D:\dev)"_s, true), uR"(--cd="D:\dev")"_s);
+        QCOMPARE(terminalArguments(u"wsl"_s, uR"(D:\dev)"_s, true), uR"(--cd "D:\dev")"_s);
+        QCOMPARE(terminalArguments(u"cmd"_s, uR"(D:\dev)"_s), QString());
+        QCOMPARE(terminalArguments(u"cmd"_s, uR"(D:\dev)"_s, true), QString());
+        QCOMPARE(terminalArguments(u"custom"_s, uR"(D:\dev)"_s), QString());
+    }
+
     void kindsByExtensionAndSubsystem()
     {
         const Tools tools = systemTools();
@@ -278,6 +325,40 @@ private slots:
         QVERIFY(loaded);
         QVERIFY(!loaded->favorites[0].silent);
         QVERIFY(!loaded->favorites[0].runAsAdmin);
+    }
+
+    // GitHub #319: the words after a command's keyword find files for it.
+    // Kept with it; a file without it reads as before, as does one where it
+    // is not `true`.
+    void searchingFilesTravelsWithFavorites()
+    {
+        Favorite command {Favorite::Kind::Command, u"winshun-command:files"_s, u"编辑器"_s, u"code"_s, u"code.exe {query}"_s};
+        QVERIFY(!writeFavoritesFile({command}).contains("searchFiles"));
+        command.searchFiles = true;
+        const QByteArray written = writeFavoritesFile({command});
+        QVERIFY(written.contains("\"searchFiles\": true"));
+        QVERIFY(written.contains("\"version\": 2")); // an older copy still reads the command
+        auto loaded = readFavoritesFile(written);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->favorites, FavoriteList {command});
+        QVERIFY(loaded->favorites[0].searchFiles);
+        loaded = readFavoritesFile(R"({"format": "winshun-favorites", "version": 2, "favorites": [
+            {"kind": "command", "path": "winshun-command:x", "name": "x", "command": "a.exe {query}", "searchFiles": 1}]})");
+        QVERIFY(loaded);
+        QVERIFY(!loaded->favorites[0].searchFiles);
+        // GitHub #61: in Explorer's menu or not, kept the same way.
+        command.fileMenu = true;
+        const QByteArray listed = writeFavoritesFile({command});
+        QVERIFY(listed.contains("\"fileMenu\": true"));
+        loaded = readFavoritesFile(listed);
+        QVERIFY(loaded);
+        QCOMPARE(loaded->favorites, FavoriteList {command});
+        command.fileMenu = false;
+        QVERIFY(!writeFavoritesFile({command}).contains("fileMenu"));
+        // Its keyword and the words after it, as the launcher splits them.
+        QCOMPARE(typedCommandKeyword({command}, u"code 我的项目"), 0);
+        QCOMPARE(commandWords(command, u"code 我的项目"), u"我的项目"_s);
+        QVERIFY(commandWords(command, u"code ").isEmpty());
     }
 
     void searchRowsCarryTheFlags()

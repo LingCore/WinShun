@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Configure, build, test and (optionally) package WinShun.
 
@@ -47,14 +47,7 @@ $env:QTDIR = $QtDir
 Write-Host "Qt:  $QtDir"
 
 # MSVC developer environment (cl, rc, link on PATH).
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (-not $vs) { throw 'Visual Studio with the C++ workload was not found.' }
-    $env:PATH = "$(Split-Path $vswhere);$env:PATH" # VsDevCmd calls vswhere itself
-    Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
-}
+. (Join-Path $PSScriptRoot 'devshell.ps1')
 
 $preset = $Config.ToLower()
 $binary = if ($BuildDir) { [IO.Path]::GetFullPath($BuildDir) } else { Join-Path $root "build\$preset" }
@@ -108,6 +101,12 @@ try {
         # The plugins that come with Win顺 (plugins\, staged by the build with
         # their SDK files and WinShunTools.exe): installed off by default.
         Copy-Item "$binary\plugins" "$dist\plugins" -Recurse
+        # The screenshot is a plugin of the library, and comes along all the
+        # same: the first-run guide installs it from this copy, with no network
+        # (src/app/Onboarding.cpp); the library updates it from then on. Its
+        # files as they are: the setup compresses them with everything else.
+        New-Item -ItemType Directory -Force "$dist\library-plugins" | Out-Null
+        Copy-Item "$binary\library-plugins\winshun.capture" "$dist\library-plugins\winshun.capture" -Recurse
         # Documents are read by WinShunExtract.exe (src/extract), PDFs with
         # PDFium; their licenses go along.
         Copy-Item "$binary\WinShunExtract.exe", "$binary\pdfium.dll" $dist
@@ -116,6 +115,8 @@ try {
         Copy-Item "$($pdfium.FullName)\LICENSE" "$dist\licenses\pdfium\LICENSE.txt"
         Copy-Item "$($pdfium.FullName)\licenses\*" "$dist\licenses\pdfium"
         Copy-Item "$root\third_party\miniz\LICENSE" "$dist\licenses\miniz.txt"
+        # Delta updates are applied with zstd's decompressor (src/app/UpdateDelta).
+        Copy-Item "$root\third_party\zstd\LICENSE" "$dist\licenses\zstd.txt"
         # The icons: Phosphor (MIT), compiled into WinShun.exe.
         Copy-Item "$root\third_party\phosphor\LICENSE" "$dist\licenses\phosphor.txt"
         # The words in pictures (platform/PaddleOcr): ONNX Runtime and the
@@ -147,12 +148,41 @@ try {
         foreach ($codec in @('qgif', 'qjpeg', 'qsvg')) {
             Copy-Item -LiteralPath "$QtDir\plugins\imageformats\$codec$codecSuffix.dll" -Destination $imageFormats
         }
-        # App-local C++ runtime, so users need no VC++ redistributable installed
-        # (msvcp140_1: onnxruntime.dll).
+        # App-local C++ runtime, so users need no VC++ redistributable installed.
+        # All of msvcp140*/vcruntime140*, not a list kept by hand: Qt 6.12's
+        # Qt6Gui and Qt6Quick import msvcp140_2.dll, which the list lacked, and
+        # 0.27.0 did not start (0xC0000135) on a PC without the redistributable
+        # (found on a clean Windows 10). The library plugins share these too.
         $crt = Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC143.CRT'
-        foreach ($dll in 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-            Copy-Item (Join-Path $crt $dll) $dist
+        if (-not (Test-Path -LiteralPath $crt)) {
+            $crt = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' |
+                Where-Object { Test-Path (Join-Path $_.FullName 'vcruntime140.dll') } |
+                Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $crt) { throw "No x64 VC++ runtime found under $env:VCToolsRedistDir" }
         }
+        Get-ChildItem $crt -Filter '*.dll' | Where-Object { $_.Name -match '^(msvcp140|vcruntime140)' } |
+            ForEach-Object { Copy-Item $_.FullName $dist }
+        # And checked: whatever anything deployed imports from the runtime's
+        # folder or from Qt must be next to it.
+        $shipped = @{}
+        Get-ChildItem $dist -Recurse -Include '*.dll', '*.exe' | ForEach-Object { $shipped[$_.Name.ToLower()] = $true }
+        $runtime = @{}
+        Get-ChildItem $crt -Filter '*.dll' | ForEach-Object { $runtime[$_.Name.ToLower()] = $true }
+        $lacking = @()
+        foreach ($binary in Get-ChildItem $dist -Recurse -Include '*.dll', '*.exe') {
+            $delayed = $false
+            foreach ($line in (& dumpbin /nologo /dependents $binary.FullName)) {
+                if ($line -match 'delay load') { $delayed = $true }
+                elseif ($line -match 'Image has the following dependencies') { $delayed = $false }
+                elseif (-not $delayed -and $line -match '^\s+(\S+\.dll)\s*$') {
+                    $import = $Matches[1].ToLower()
+                    if (($runtime[$import] -or $import -like 'qt6*') -and -not $shipped[$import]) {
+                        $lacking += "$($binary.Name) needs $import"
+                    }
+                }
+            }
+        }
+        if ($lacking) { throw "Deployed files import DLLs that are not shipped:`n$(($lacking | Sort-Object -Unique) -join "`n")" }
         Write-Host "Deployed to $dist"
     }
 } finally {

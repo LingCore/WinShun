@@ -1,0 +1,25 @@
+{
+  "manifest": 1,
+  "id": "winshun.topmost",
+  "name": {"zh": "窗口置顶", "en": "Always on top"},
+  "version": "1.2.1",
+  "description": {"zh": "按一下快捷键，当前窗口就一直显示在其他窗口上面，再按一下取消；也可以在搜索框里输入“置顶”挑一个窗口。Win顺 以管理员身份运行时，管理员窗口也能置顶", "en": "One shortcut keeps the window in front above the others, and takes it off again; or type “top” in the search box and pick a window. With WinShun running as administrator, administrator windows can be kept on top too"},
+  "author": "LingCore",
+  "homepage": "https://github.com/LingCore/WinShun",
+  "license": "MIT",
+  "minWinShun": "0.45.0",
+  "runtime": {"mode": "resident", "program": "WinShunTopmost.exe", "start": "eager", "sandbox": "normal", "timeoutMs": 1500, "idleExitSec": 0, "memoryMB": 64},
+  "permissions": ["elevated", "ui"],
+  "commands": [{
+    "id": "topmost",
+    "keyword": ["置顶", "top"],
+    "title": {"zh": "窗口置顶", "en": "Always on top"},
+    "description": {"zh": "打开的窗口；置顶、取消置顶", "en": "The open windows; on top, or no longer"},
+    "icon": "ph:push-pin",
+    "hint": {"zh": "Enter 置顶或取消置顶", "en": "Enter to keep on top or take off"}
+  }],
+  "settings": [
+    {"key": "hotkey", "type": "hotkey", "title": {"zh": "置顶 / 取消置顶当前窗口", "en": "Keep the window in front on top, or take it off"}, "hint": {"zh": "窗口上会出现“已置顶”或“已取消置顶”；留空就不用快捷键", "en": "The window says “On top” or “No longer on top”; leave empty for no shortcut"}, "default": "Win+Ctrl+T"},
+    {"key": "border", "type": "bool", "title": {"zh": "给置顶的窗口描边", "en": "A line round the windows kept on top"}, "hint": {"zh": "由这个插件置顶的窗口，边缘有一圈强调色的细线，一眼看得出哪个窗口置顶着；全屏时不显示", "en": "Windows this plugin keeps on top have a thin line in the accent colour round them, so it shows which ones are on top; not in full screen"}, "default": true}
+  ]
+}

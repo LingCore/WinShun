@@ -48,8 +48,10 @@ QtObject {
     readonly property color divider: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.07)
     readonly property color windowEdge: dark ? "#555555" : "#BEBEBE"
     readonly property color hover: dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035)
-    readonly property color pressed: dark ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.055)
-    readonly property color selection: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.055)
+    // Firmer than hover, as Fluent's: a press must not look like letting go.
+    readonly property color pressed: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.055)
+    // The selected row, tile and nav item: clearly more than hover, on a poor screen too (GitHub #474).
+    readonly property color selection: dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
     readonly property color navHover: hover
     readonly property color navSelected: selection
     readonly property color track: dark ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(0, 0, 0, 0.04)
@@ -79,12 +81,16 @@ QtObject {
     readonly property color danger: dark ? "#FFABB3" : "#B4232F"
     readonly property color dangerFill: "#B4232F"
     readonly property string iconFont: SystemTheme.iconFont
+    // A Text's font for one of its glyphs, `pixels` high: that font alone,
+    // never merged with another (SystemTheme.glyphFont).
+    function glyphFont(pixels: int): font { return SystemTheme.glyphFont(iconFont, 0, pixels) }
 
     readonly property real cardRadius: r(10)
     readonly property real largeCardRadius: r(12)
     readonly property real insetCardRadius: r(8)
     readonly property real cardFocusRadius: r(15)
     readonly property real controlRadius: r(6)
+    readonly property real chipRadius: controlRadius // chipSurface and the keys beside it: no capsule
     readonly property real largeControlRadius: r(8)
     readonly property real smallControlRadius: r(4)
     readonly property real lineRadius: r(1)

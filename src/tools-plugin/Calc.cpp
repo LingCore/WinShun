@@ -1,10 +1,12 @@
 #include "Calc.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace tools::calc {
@@ -464,28 +466,37 @@ Result evaluate(const std::string& text)
     return parser.run();
 }
 
-bool looksLikeExpression(const std::string& text)
+bool takeTrailingEquals(std::string& text)
 {
-    const std::string s = normalize(text);
-    bool digit = false;
-    bool op = false;
-    int depth = 0;
-    for (const char c : s) {
-        if (isDigit(c))
-            digit = true;
-        else if (c == '+' || c == '*' || c == '/' || c == '^')
-            op = true;
-        else if (c == '(') {
-            op = true;
-            ++depth;
-        } else if (c == ')')
-            --depth;
-        else if (c == '-' || c == '.' || c == ',' || c == ' ' || c == '%' || c == '!')
-            continue;
-        else
-            return false; // letters (dates, versions, pinyin) and the rest are names, not sums
-    }
-    return digit && op && depth == 0;
+    constexpr std::string_view kWide = "\xEF\xBC\x9D"; // ＝
+    std::size_t cut = 0;
+    if (text.ends_with('='))
+        cut = 1;
+    else if (text.ends_with(kWide))
+        cut = kWide.size();
+    else
+        return false;
+    text.erase(text.size() - cut);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+        text.pop_back();
+    return true;
+}
+
+bool looksLikeYearRange(std::string_view text)
+{
+    if (text.size() != 9 || text[4] != '-')
+        return false;
+    const auto year = [](std::string_view digits) -> std::optional<int> {
+        int value = 0;
+        const char* const end = digits.data() + digits.size();
+        const auto [stopped, error] = std::from_chars(digits.data(), end, value);
+        if (error != std::errc {} || stopped != end || value < 1900 || value > 2099)
+            return std::nullopt;
+        return value;
+    };
+    const std::optional<int> from = year(text.substr(0, 4));
+    const std::optional<int> to = year(text.substr(5));
+    return from && to && *from < *to;
 }
 
 std::string format(double value, bool plain)

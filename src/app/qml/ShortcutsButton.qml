@@ -6,7 +6,8 @@ import WinShun
 // anywhere else in the window. `host` is what the tip's window is placed and
 // styled by (the launcher, the clipboard); `frame` the window's, which drags
 // by the footer around it. `where` says whose shortcuts they are
-// (Shortcuts.entries), `context` what they depend on.
+// (Shortcuts.entries), `context` what they depend on. The launcher's has the
+// search syntax too (GitHub #516): an example picked goes into the box.
 Rectangle {
     id: info
 
@@ -48,8 +49,9 @@ Rectangle {
     Glyph {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: surface.out("contentOffsetY", 0)
+        inkScale: surface.out("contentScale", 1)
         glyph: "" // Info
-        size: 16
+        size: 18
         color: surface.out("foreground", infoArea.containsMouse || info.open ? Theme.text : Theme.subtext)
     }
 
@@ -65,6 +67,12 @@ Rectangle {
             tipLoader.active = true
             const tip = tipLoader.item as ShortcutTip
             tip.rows = Shortcuts.entries(info.where, info.context, true)
+            tip.page = "keys"
+            tip.syntaxOffered = info.where === "launcher"
+            if (tip.syntaxOffered) {
+                const typed = (info.host as Launcher).fileTypes.find(type => (type.keyword ?? "").length > 0)
+                tip.syntaxGroups = SearchSyntax.groups({ typeKeyword: typed?.keyword ?? "", typeName: typed?.name ?? "" })
+            }
             tip.popup(info)
         }
     }
@@ -93,6 +101,18 @@ Rectangle {
             onSettingsRequested: {
                 info.close()
                 info.host.openShortcutSettings()
+            }
+            // Added to what is typed, or the whole of it (a path to go into); the caret after it.
+            onSyntaxPicked: (example, replace) => {
+                info.close()
+                const launcher = info.host as Launcher
+                const typed = launcher.query.replace(/\s+$/, "")
+                launcher.query = replace || typed.length === 0 ? example : typed + " " + example
+            }
+            onQuickFiltersRequested: {
+                const launcher = info.host as Launcher
+                info.close()
+                launcher.editQuickFilters()
             }
         }
     }

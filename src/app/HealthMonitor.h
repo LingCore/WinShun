@@ -2,6 +2,7 @@
 
 #include "platform/ProcessUsage.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QTimer>
 #include <QVariantList>
@@ -38,13 +39,29 @@ public:
         // heap, under its lock; false: not now (a writer has it).
         std::function<bool(Blocks& blocks, std::uint64_t& tableBytes)> fileIndex;
         std::function<std::uint64_t()> cachedPictures; // thumbnails kept, bytes; any thread
+        // The pages that stay when the memory is given back (HotPages::kept),
+        // as blocks: addresses only, never read. Asked on the GUI thread.
+        std::function<Blocks()> kept;
         std::function<QVariantList()> tasks; // BackgroundStatus::toVariant
         std::function<std::pair<qint64, qint64>()> lastTrim; // ms since 1970 (0: none), MB
+        // Windows' memory in use, in percent (IdleTrim::memoryLoad): short of
+        // it, more stays when the memory is given back, and the page says
+        // so. Null: not told.
+        std::function<int()> memoryLoad;
     };
 
     explicit HealthMonitor(Sources sources, QObject* parent = nullptr);
-    // A monitor with made-up readings (the previews); never reads.
-    static HealthMonitor* demo(QObject* parent, bool idle);
+    // A monitor with made-up readings (the previews); never reads. With
+    // `memoryLoad` (0 to 100), Windows' memory as that much in use.
+    static HealthMonitor* demo(QObject* parent, bool idle, int memoryLoad = -1);
+
+    // The page's breakdown read once, for the diagnostics package (MB, one
+    // decimal; program names, nothing else): each process of Win顺's, the
+    // main one told apart as on the page and by kind of page. `fileIndex`:
+    // its blocks, taken under its lock; `fileIndexTables`, `pictures`: bytes;
+    // `kept`: Sources::kept's blocks.
+    // Any thread, ~40 ms (memory::look and memory::map).
+    static QJsonObject snapshot(Blocks fileIndex, std::uint64_t fileIndexTables, std::uint64_t pictures, const Blocks& kept = {});
 
     bool watching() const noexcept { return m_watching; }
     void setWatching(bool on);
@@ -83,6 +100,7 @@ private:
         memory::Map map;
         std::uint64_t fileIndexTables = 0;
         std::uint64_t pictures = 0;
+        std::uint64_t kept = 0; // of Sources::kept, what is in memory now
     };
 
     void take(); // a reading off the GUI thread, then apply()

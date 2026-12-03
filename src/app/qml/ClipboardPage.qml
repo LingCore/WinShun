@@ -8,7 +8,8 @@ import WinShun
 // full on the right when asked for (a click on the row, Alt+P, → at the end
 // of the search). A brief hover opens a separate, temporary preview. A row's paste
 // button or a double click pastes it into the program that was in front,
-// as Enter does; Shift+Enter as plain text, Alt+1…9 the first nine rows, Ctrl/Shift pick
+// as Enter does; Shift+Enter the other way (as plain text, or kept formatted
+// when plain is the usual: Clipboard.pastePlain), Alt+1…9 the first nine rows, Ctrl/Shift pick
 // several, Tab switches categories. Opened from a field of Win顺's own (a
 // search box, which it drops down under), it pastes into that field, and Esc
 // goes back to it (Clipboard). Over another program that keeps the focus,
@@ -36,6 +37,10 @@ Item {
     property bool findingGroup: false
     property string groupQuery
     property bool syncingSearch: false
+    // The search box shown (设置 › 剪贴板 › 显示搜索框), or naming a group to
+    // find. Hidden, the field stays the one the keys go to (arrows, Enter,
+    // Ctrl+… and the rest), read-only: typed letters search nothing.
+    readonly property bool fieldShown: clipboard.searchBox || findingGroup
     readonly property var currentCategory: clipboard.categories[clipboard.category] ?? ({})
 
     function syncSearch() {
@@ -78,13 +83,23 @@ Item {
     readonly property real dpr: Screen.devicePixelRatio
     readonly property UiScale metrics: UiScale { size: page.clipboard.uiSize } // its own 界面大小 (Settings 剪贴板大小)
     readonly property int rowHeight: page.metrics.rowHeight // what the window's height is counted in
-    // A picture's row: its thumbnail larger (ClipRow), larger still with largePictures.
-    readonly property int pictureRowHeight: clipboard.largePictures ? 142 : 80
+    // A picture's row: its thumbnail larger (ClipRow), larger still with "large";
+    // with "small" a row like any other.
+    readonly property int pictureRowHeight: clipboard.pictureSize === "large" ? 142
+        : clipboard.pictureSize === "small" ? rowHeight : 80
     // Opened from a field of Win顺's own: Enter pastes there, Esc goes back.
     readonly property bool intoField: clipboard.fieldName.length > 0
     readonly property string pasteLabel: intoField ? qsTr("粘贴到%1").arg(clipboard.fieldName) : qsTr("粘贴")
+    // 简洁样式 (Clipboard.simple): the rows what was copied alone (ClipRow),
+    // the top row without its buttons (Ctrl+T, Alt+P, Ctrl+G stay), and the
+    // footer only while it has something to say: a passing message, rows
+    // picked (what joins them), letting go of the hotkey pastes, nothing
+    // recorded. It then takes its room from the list; the window keeps its
+    // height, which never counts it.
+    readonly property bool simple: clipboard.simple
+    readonly property bool footerShown: !simple || selectedCount > 0 || clipboard.flashing || !clipboard.recording || holdNote.shown
     // Everything but the rows.
-    readonly property int chromeHeight: header.height + tabs.implicitHeight + 1 + 8 + footer.implicitHeight
+    readonly property int chromeHeight: header.height + tabs.implicitHeight + 1 + 8 + (simple ? 0 : footer.implicitHeight)
 
     implicitHeight: chromeHeight + rows * rowHeight
 
@@ -112,6 +127,7 @@ Item {
         input.forceActiveFocus()
     }
     function selectFirst() {
+        pointerKeys.keysMoved() // opened, or other rows under a pointer that did not move
         list.stopScrolling()
         if (list.count > 0)
             list.currentIndex = 0
@@ -125,17 +141,18 @@ Item {
     // The clipboard's hotkey held (GitHub #107): on the entry its steps are
     // on (Clipboard.heldRow), wherever the list moved it.
     function selectHeld(row: int) {
+        pointerKeys.keysMoved()
         selectionAnchor = -1
         list.currentIndex = row
         list.positionViewAtIndex(row, ListView.Contain)
     }
     function windowHidden() {
         findingGroup = false
-        closePreview()
+        pictureViewOpen = false
+        closePreview(clipboard.previewRestore) // kept for next time, if asked to (Settings::clipboardPreviewRestore)
         list.stopScrolling()
-        numberHints.reset()
-        closeContextMenu()
-        menuLoader.active = false
+        numberHints.closed()
+        closeContextMenu() // its window kept: made anew, it would draw its first frame again
         tabs.stopNaming()
     }
 
@@ -144,6 +161,7 @@ Item {
     property int selectionAnchor: -1
     readonly property int selectedCount: clipboard.items.selectedCount
     function moveSelection(delta) {
+        pointerKeys.keysMoved() // the keys are for this row now, not one under a pointer left where it was
         if (list.count > 0)
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
         selectionAnchor = -1
@@ -162,6 +180,7 @@ Item {
         list.currentIndex = index
     }
     function extendSelection(delta) {
+        pointerKeys.keysMoved()
         if (list.count > 0)
             selectTo(Math.max(0, Math.min(list.count - 1, list.currentIndex + delta)), false)
     }
@@ -170,17 +189,79 @@ Item {
     // their hints never changes which keys paste them.
     readonly property int numberKey: clipboard.numberKeys === "alt" ? Qt.Key_Alt
                                    : clipboard.numberKeys === "ctrl" ? Qt.Key_Control : -1
+    function presentNumberHints() { numberHints.presented() }
+    function cancelNumberHints() { numberHints.cancelOpen() }
+
     NumberHints {
         id: numberHints
+        objectName: "clipboardNumberHints"
         mode: page.clipboard.numberHints
         key: page.numberKey
         // Over another app the existing KeyRouter delivers modifier keys too.
         listening: page.visible && (page.Window.active || page.clipboard.keysRouted) && !page.menuOpen
+        // 字母直达 (GitHub #175); not while a group is looked for or an entry's words are changed.
+        jumpEnabled: page.clipboard.letterJump && !page.findingGroup && page.editingId === 0
+        // 打开即直达 (Settings::letterJumpClipboardOnOpen): it opens emptied (onShown);
+        // anything typed before the letters come is a search.
+        startOnOpen: page.clipboard.letterJumpOnOpen && page.clipboard.query.length === 0
+        openDelayMs: page.clipboard.letterJumpOnOpenDelayMs
+        composing: input.inputMethodComposing
+        hasRows: list.count > 0
+        trigger: page.clipboard.letterJumpKey
+        letters: page.clipboard.letterJumpKeys
+    }
+    // A click while an opening waits for its letters (自动直达延迟): done by
+    // hand, as a key typed; the letters do not come after it. Over everything
+    // (the box takes a press, and a handler under it never sees one) and
+    // passive: the press goes on to what is under it.
+    Item {
+        anchors.fill: parent
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active) numberHints.cancelOpen()
+        }
     }
     ShownRows {
         id: shownRows
         view: list
-        tracking: numberHints.hintOpacity > 0 // not per frame of a scroll while no number shows
+        tracking: numberHints.hintOpacity > 0 || numberHints.jumping // not per frame of a scroll while nothing shows
+        span: numberHints.lettersShown ? numberHints.letters.length : 9 // a letter each, past the ninth row too
+    }
+    // A key while the letters show: a letter pastes its row (a picked one:
+    // all the picked ones, as Enter or a click does), and is taken.
+    // Shift+letter picks its row or lets it go, as Ctrl+click, and the
+    // letters stay for the next one: rows put together with the keyboard
+    // alone (GitHub #357), then pasted with Enter. Anything else puts the
+    // numbers back and is that key as ever (Esc only puts them back, unless
+    // they came with the opening: then Esc closes, as it would have).
+    function letterKey(event) {
+        if (!numberHints.jumping || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
+            return false
+        const offset = (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
+            ? numberHints.offsetOf(event) : -1
+        const row = offset >= 0 ? shownRows.rowOf(offset + 1) : -1
+        if (offset >= 0 && (event.modifiers & Qt.ShiftModifier)) {
+            if (row >= 0 && !event.isAutoRepeat)
+                toggleRow(row)
+            return true
+        }
+        const escTaken = !numberHints.jumpedOnOpen
+        numberHints.leave()
+        if (offset >= 0) {
+            if (row >= 0 && !event.isAutoRepeat) {
+                list.currentIndex = row
+                if (selectedCount > 0 && clipboard.items.isSelected(row)) {
+                    clipboard.paste(row, false)
+                } else {
+                    if (selectedCount > 0)
+                        clipboard.clearSelection()
+                    clipboard.quickPaste(row, false)
+                }
+            }
+            return true
+        }
+        return event.key === Qt.Key_Escape && escTaken
     }
     // A chord that is one of Win顺's own shortcuts stays that (Clipboard.numberKeysLeft):
     // the row still shows it, struck through (ClipRow.hintTaken).
@@ -190,13 +271,42 @@ Item {
     readonly property int numberModifier: numberKey === Qt.Key_Alt ? Qt.AltModifier
                                         : numberKey === Qt.Key_Control ? Qt.ControlModifier : -1
 
-    // What the keys act on: the picked rows (-1) if any, else the current one.
-    function targetRow() {
+    // What the keys act on: the picked rows (-1) if any, else the current one,
+    // the pointer's taken first (takePointerRow).
+    function takeTargetRow() {
+        takePointerRow()
         return selectedCount > 0 ? -1 : list.currentIndex
+    }
+    // The keys for an entry (Enter, Ctrl+C, Delete, the preview's, Space, an
+    // action's own, the menu key; not the arrows, which go from the
+    // keyboard's row) are for the entry the hand is on when the mouse moved
+    // after the keyboard last did: the row under the pointer, or the one a
+    // preview shows with the pointer in it. Else for the keyboard's. That
+    // row becomes the current one first, so the highlight says which entry
+    // the key took. Picked rows stay the keys'. As in the search window
+    // (Main.qml takePointerRow); the list itself still never moves under the
+    // pointer (#174).
+    PointerAfterKeys {
+        id: pointerKeys
+    }
+    function takePointerRow() {
+        const pointer = pointerKeys.moved()
+        pointerKeys.keysMoved() // pressed again where it is: the same row
+        if (pointer === undefined || selectedCount > 0 || findingGroup || list.count === 0)
+            return
+        const p = list.mapFromGlobal(pointer.x, pointer.y)
+        const overPreview = (hoverLoader.item?.hovered ?? false)
+            || (preview.visible && preview.contains(preview.mapFromGlobal(pointer.x, pointer.y)))
+        const row = p.x >= 0 && p.y >= 0 && p.x < list.width && p.y < list.height
+            ? list.indexAt(p.x + list.contentX, p.y + list.contentY)
+            : overPreview ? previewIndex : -1
+        if (row >= 0 && row < list.count)
+            list.currentIndex = row
     }
 
     // The preview, of the row asked about; asked about the row it shows (or
-    // with nothing to show), it closes. Explicit previews last this opening.
+    // with nothing to show), it closes. Explicit previews last this opening,
+    // or come back the next time with clipboard.previewRestore.
     function togglePreview(index) {
         previewClickTimer.stop()
         if (previewOpen && (index === list.currentIndex || index < 0 || index >= list.count)) {
@@ -213,11 +323,81 @@ Item {
             previewOpening()
         previewOpen = true
     }
-    function closePreview() {
+    // `keepWanted`: closed with the window, it opens again with it (onPlaced).
+    function closePreview(keepWanted) {
         previewClickTimer.stop()
         clearHover()
+        if (editingId > 0) { // closed over the words being changed: they are there the next time
+            draftId = editingId
+            draftText = textEditor.text
+            editingId = 0
+            editOpenedPreview = false
+        }
         previewOpen = false
-        clipboard.previewOpen = false
+        if (!keepWanted)
+            clipboard.previewOpen = false
+    }
+
+    // A picture large beside the window (ClipPictureViewer, GitHub #414): the
+    // preview's (a copied picture, or one copied picture file's), else the
+    // current row's. It follows them, and goes on a row with none.
+    property bool pictureViewOpen: false
+    // Hidden at once by its binding; let go a turn later (a Loader only
+    // deletes a window later, and leaves it on the screen until then).
+    onPictureViewOpenChanged: {
+        if (pictureViewOpen)
+            pictureViewLoader.active = true
+        else
+            Qt.callLater(() => { if (!pictureViewOpen) pictureViewLoader.active = false })
+    }
+    readonly property var viewedInfo: pictureViewOpen && list.count > 0 && previewRevision >= 0
+        ? (previewOpen ? preview.info : clipboard.preview(list.currentIndex)) : ({})
+    readonly property FilePreview viewedFile: pictureViewOpen && fileView.shown ? clipboard.filePreview : null
+    readonly property bool viewedFilePicture: viewedFile !== null && viewedFile.kind === FilePreview.Picture
+    readonly property bool viewedFileLoading: viewedFile !== null && viewedFile.kind === FilePreview.Loading
+    readonly property string viewedSource: viewedFilePicture ? viewedFile.imageUrl
+        : (viewedInfo.kind ?? -1) === 4 && !(viewedInfo.masked ?? false) ? (viewedInfo.image ?? "") : ""
+    onViewedSourceChanged: Qt.callLater(() => {
+        if (pictureViewOpen && viewedSource.length === 0 && !viewedFileLoading)
+            pictureViewOpen = false
+    })
+    // Open or close it; false: there is no picture to show (the key goes on).
+    function togglePictureView(): bool {
+        if (pictureViewOpen) {
+            pictureViewOpen = false
+            return true
+        }
+        // The preview follows the pointer's row: asked for there, the picture
+        // is that row's, which becomes the current one. Left the pointer's
+        // alone, the preview went back to the current row as soon as the
+        // pointer moved on to the picture, and took the picture with it (#414).
+        if (hoverIndex >= 0 && hoverIndex < list.count)
+            list.currentIndex = hoverIndex
+        pictureViewOpen = true
+        if (viewedSource.length === 0 && !viewedFileLoading)
+            pictureViewOpen = false
+        return pictureViewOpen
+    }
+    Loader {
+        id: pictureViewLoader
+        active: false
+        sourceComponent: Component {
+            ClipPictureViewer {
+                readonly property Window clipWindow: page.Window.window
+                host: clipWindow
+                popupHost: page.clipboard
+                open: page.pictureViewOpen && clipWindow !== null && clipWindow.visible
+                hostRect: clipWindow ? Qt.rect(clipWindow.x, clipWindow.y, clipWindow.width, clipWindow.height) : Qt.rect(0, 0, 0, 0)
+                listWidth: page.previewOpen ? page.listWidth : page.width
+                availableArea: page.frame.availableArea(page)
+                source: page.viewedSource
+                pixels: page.viewedFilePicture ? page.viewedFile.imageSize
+                                               : Qt.size(page.viewedInfo.width ?? 0, page.viewedInfo.height ?? 0)
+                animated: !page.viewedFilePicture && (page.viewedInfo.animated ?? false)
+                caption: page.viewedFilePicture ? page.viewedFile.summary : (page.viewedInfo.size ?? "")
+                onCloseRequested: page.pictureViewOpen = false
+            }
+        }
     }
 
     function requestRowPreview(index) {
@@ -276,7 +456,7 @@ Item {
     }
     Timer {
         id: hoverTimer
-        interval: page.previewOpen ? 60 : 200
+        interval: page.previewOpen ? 120 : 400 // resting on a row, not passing over it (GitHub #324)
         onTriggered: {
             if (!page.findingGroup && !page.menuOpen && !page.previewSizing && !list.rowDragging
                     && !(Qt.application.keyboardModifiers & (Qt.ControlModifier | Qt.ShiftModifier))
@@ -292,6 +472,16 @@ Item {
             }
         }
     }
+    // Text selected in the preview that shows, the one beside the list or
+    // the one the pointer brought up (that window never has the keys, so
+    // Ctrl+C and Enter in the page ask it; GitHub #439).
+    readonly property string previewSelection: previewOpen ? preview.selectedText : (hoverLoader.item?.selectedText ?? "")
+    // Ctrl+C: what is selected there, copied as a new entry; false: nothing is.
+    function copyPreviewSelection(): bool {
+        if (previewOpen)
+            return (fileView.item?.copySelection() ?? false) || preview.copySelection()
+        return hoverLoader.item?.copySelection() ?? false
+    }
     Timer {
         id: hoverLeaveTimer
         interval: 120 // let the pointer cross the gap to scroll/read the preview
@@ -303,18 +493,22 @@ Item {
         sourceComponent: Component {
             ClipHoverPreview {
                 host: page.Window.window
+                popupHost: page.clipboard
                 anchorRect: page.hoverRect
                 availableArea: page.frame.availableArea(page)
                 metrics: page.metrics
                 info: page.previewRevision >= 0 ? page.clipboard.preview(page.previewIndex) : ({})
+                plainByDefault: page.clipboard.pastePlain
                 onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
                 onHoveredChanged: if (!hovered) hoverLeaveTimer.restart()
+                wordsShown: page.clipboard.pictureWords
+                onWordsToggled: page.clipboard.pictureWords = !page.clipboard.pictureWords
             }
         }
     }
 
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
-    readonly property bool menuOpen: contextMenu !== null && contextMenu.visible
+    readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
     property int menuCategory: -1 // >= 0: the menu is a category tab's
 
     // `globalPos` is where the mouse was; without it (Menu key, Shift+F10)
@@ -353,13 +547,28 @@ Item {
         if (contextMenu)
             contextMenu.dismiss()
     }
+    // The row menu drawn once ahead, unseen (App, after the window's own
+    // prewarm), as the launcher's is (Main.prewarmMenus): its first frame
+    // takes a second or more on some PCs, the first right-click waiting.
+    function prewarmMenus() {
+        menuLoader.active = true
+        contextMenu.prewarm(page.mapToGlobal(0, 0))
+    }
 
     // A name for a group: row >= 0 a new group for that row (or the picked
     // ones), -2 a new empty one, -1 a new name for `group`.
     property int namingRow: -2
     property real namingGroup: 0
+    // The same box for an entry's note (GitHub #267): the entry's id, 0 while it names a group.
+    property real notingId: 0
     function commitName(name) {
         tabs.stopNaming()
+        if (notingId > 0) { // an empty one takes the note away
+            clipboard.setNote(notingId, name, tabs.noteColor)
+            notingId = 0
+            focusSearch()
+            return
+        }
         if (name.length > 0) {
             if (namingGroup > 0) {
                 clipboard.renameGroup(namingGroup, name)
@@ -377,6 +586,42 @@ Item {
             }
         }
         focusSearch()
+    }
+
+    // An entry's own words being changed where the preview is (GitHub #267):
+    // its id; what was typed and not saved is kept for the entry until Esc.
+    property real editingId: 0
+    property bool editOpenedPreview: false // the preview closes again with it
+    property real draftId: 0
+    property string draftText
+    function beginEdit(id, text) {
+        closeContextMenu()
+        tabs.stopNaming()
+        if (!previewOpen) {
+            showPreview()
+            editOpenedPreview = true
+        }
+        for (let i = 0; i < list.count; ++i) { // the row it is, wherever the list has it now
+            if (clipboard.items.idAt(i) === id) {
+                list.currentIndex = i
+                break
+            }
+        }
+        editingId = id
+        textEditor.begin(id === draftId ? draftText : text)
+    }
+    function endEdit(keepDraft) {
+        if (editingId <= 0)
+            return
+        draftId = keepDraft ? editingId : 0
+        draftText = keepDraft ? textEditor.text : ""
+        editingId = 0
+        if (editOpenedPreview) {
+            editOpenedPreview = false
+            closePreview()
+        }
+        if (!input.activeFocus && page.Window.active)
+            focusSearch()
     }
 
     function handleKey(event) {
@@ -399,6 +644,10 @@ Item {
             return
         }
         numberHints.press(event)
+        if (letterKey(event)) {
+            event.accepted = true
+            return
+        }
         if (menuOpen && contextMenu.handleKey(event)) {
             event.accepted = true
             return
@@ -406,7 +655,22 @@ Item {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const alt = (event.modifiers & Qt.AltModifier) !== 0
-        if (ctrl && !alt && !shift && event.key === Qt.Key_G) {
+        const zoom = SearchKeys.uiZoomAction(event.key, event.modifiers)
+        if (zoom !== SearchKeys.zoomNone) {
+            if (pictureViewOpen && pictureViewLoader.item) {
+                if (zoom === SearchKeys.zoomIn)
+                    pictureViewLoader.item.zoomIn()
+                else if (zoom === SearchKeys.zoomOut)
+                    pictureViewLoader.item.zoomOut()
+                else
+                    pictureViewLoader.item.resetZoom()
+            } else if (!event.isAutoRepeat) {
+                page.clipboard.adjustUiSize(zoom === SearchKeys.zoomReset ? 0 : zoom)
+            }
+            event.accepted = true
+            return
+        }
+        if (matchesActionKey("FindGroup", event)) {
             findingGroup ? cancelGroupSearch() : beginGroupSearch()
             event.accepted = true
             return
@@ -429,13 +693,25 @@ Item {
             const row = shownRows.rowOf(event.key - Qt.Key_0)
             if (row >= 0 && numberUsable(event.key - Qt.Key_0)) {
                 list.currentIndex = row
-                clipboard.quickPaste(row, shift)
+                if (clipboard.holding) { // its hotkey held: picked, letting go pastes it (GitHub #539)
+                    clipboard.clearSelection()
+                    selectionAnchor = -1
+                    clipboard.pickHeld(row, shift)
+                } else {
+                    clipboard.quickPaste(row, shift)
+                }
             }
             event.accepted = true
             return
         }
-        if (alt && !ctrl && event.key === Qt.Key_P) {
+        if (matchesActionKey("TogglePreview", event)) {
+            takePointerRow()
             togglePreview(list.currentIndex)
+            event.accepted = true
+            return
+        }
+        if (matchesActionKey("ToggleWindowPin", event)) {
+            clipboard.pinned = !clipboard.pinned
             event.accepted = true
             return
         }
@@ -474,38 +750,52 @@ Item {
         case Qt.Key_Enter:
             if (!clipboard.recording)
                 clipboard.turnOn()
+            else if (selectedCount === 0 && previewSelection.length > 0)
+                clipboard.pasteText(previewSelection) // part of the entry, selected in a preview (GitHub #375, #439)
             else if (list.count > 0)
-                clipboard.paste(targetRow(), shift)
+                clipboard.paste(takeTargetRow(), shift)
+            break
+        case Qt.Key_Space:
+            // A picture large and away again, as QuickLook's Space, while
+            // nothing is typed; on a row with none, it is typed (GitHub #414).
+            if (ctrl || alt || shift || input.text.length > 0 || selectedCount > 0)
+                return
+            takePointerRow()
+            if (!togglePictureView())
+                return
             break
         case Qt.Key_Escape:
-            if (selectedCount > 0)
+            if (pictureViewOpen)
+                pictureViewOpen = false
+            else if (selectedCount > 0)
                 clipboard.clearSelection()
             else
-                clipboard.dismiss()
+                clipboard.close()
             break
         case Qt.Key_Tab: clipboard.cycleCategory(1); break
         case Qt.Key_Backtab: clipboard.cycleCategory(-1); break
         case Qt.Key_C:
-            // Ctrl+C copies text selected in the field, or a picture's words
-            // selected in the preview; otherwise the entry.
-            if (!ctrl || (input.selectedText.length > 0 && selectedCount === 0))
-                return
-            if (previewOpen && selectedCount === 0 && preview.selectedWords.length > 0)
-                preview.copyWords()
-            else
-                clipboard.copy(targetRow())
-            break
-        case Qt.Key_P:
-            if (!ctrl)
-                return
-            clipboard.togglePin(targetRow())
+            // Ctrl+C copies text selected in the field, or what is selected
+            // in a preview (a picture's words, a file's lines; the one beside
+            // the list or the one the pointer brought up, GitHub #439);
+            // otherwise the entry.
+            if (!ctrl || shift || alt || (input.selectedText.length > 0 && selectedCount === 0)) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
+            if (selectedCount > 0 || !copyPreviewSelection())
+                clipboard.copy(takeTargetRow())
             break
         case Qt.Key_A:
             // The field's own first: Ctrl+A selects its text. With no text, or
             // all of it selected already, it picks the listed rows (not what
             // is in a group, unless this is a group's tab).
-            if (!ctrl || shift || alt || (input.text.length > 0 && input.selectedText.length < input.text.length))
-                return
+            if (!ctrl || shift || alt || (input.text.length > 0 && input.selectedText.length < input.text.length)) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
             if (clipboard.selectAll() === 0)
                 return
             selectionAnchor = -1
@@ -516,17 +806,93 @@ Item {
             // leaves its text selected).
             if (ctrl || shift || (selectedCount === 0 && (input.selectedText.length > 0 || input.cursorPosition < input.text.length)))
                 return
-            clipboard.remove(targetRow())
+            clipboard.remove(takeTargetRow())
             break
         case Qt.Key_Z:
-            if (!ctrl || shift || !clipboard.canUndo)
-                return
+            if (!ctrl || shift || alt || !clipboard.canUndo) {
+                if (!triggerActionShortcut(event))
+                    return
+                break
+            }
             clipboard.undo()
             break
         default:
-            return
+            if (!triggerActionShortcut(event))
+                return
         }
         event.accepted = true
+    }
+
+    // Folds US shifted symbols back to their unshifted base key, matching ClipboardKeys::normalized.
+    function unshiftedKey(key: int, modifiers: int): int {
+        if (key === Qt.Key_Enter)
+            return Qt.Key_Return
+        if ((modifiers & Qt.ShiftModifier) === 0)
+            return key
+        switch (key) {
+        case Qt.Key_Exclam: return Qt.Key_1
+        case Qt.Key_At: return Qt.Key_2
+        case Qt.Key_NumberSign: return Qt.Key_3
+        case Qt.Key_Dollar: return Qt.Key_4
+        case Qt.Key_Percent: return Qt.Key_5
+        case Qt.Key_AsciiCircum: return Qt.Key_6
+        case Qt.Key_Ampersand: return Qt.Key_7
+        case Qt.Key_Asterisk: return Qt.Key_8
+        case Qt.Key_ParenLeft: return Qt.Key_9
+        case Qt.Key_ParenRight: return Qt.Key_0
+        case Qt.Key_AsciiTilde: return Qt.Key_QuoteLeft
+        case Qt.Key_Less: return Qt.Key_Comma
+        case Qt.Key_Greater: return Qt.Key_Period
+        case Qt.Key_Question: return Qt.Key_Slash
+        case Qt.Key_Colon: return Qt.Key_Semicolon
+        case Qt.Key_QuoteDbl: return Qt.Key_Apostrophe
+        case Qt.Key_BraceLeft: return Qt.Key_BracketLeft
+        case Qt.Key_BraceRight: return Qt.Key_BracketRight
+        case Qt.Key_Bar: return Qt.Key_Backslash
+        default: return key
+        }
+    }
+
+    function actionKeyText(id: string): string {
+        return clipboard.actionKeys?.[id]?.text ?? ""
+    }
+
+    function matchesActionKey(id: string, event): bool {
+        const entry = clipboard.actionKeys?.[id]
+        if (!entry || !entry.key)
+            return false
+        const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
+        return entry.modifiers === mods && entry.key === unshiftedKey(event.key, mods)
+    }
+
+    // Customizable entry shortcuts (#530, #379): PinImage (F3), Pin (Ctrl+P),
+    // Edit (Ctrl+E), SaveFiles (Ctrl+S), EditNote, Mask. The menu decides what
+    // applies to the selected row(s) (e.g. PinImage requires the screenshot plugin).
+    function triggerActionShortcut(event): bool {
+        if (list.count === 0)
+            return false
+        if (matchesActionKey("Pin", event)) {
+            clipboard.togglePin(takeTargetRow())
+            return true
+        }
+        const pairs = [
+            { id: "PinImage", actions: [Clipboard.PinImage] },
+            { id: "Edit", actions: [Clipboard.EditImage, Clipboard.EditText] },
+            { id: "SaveFiles", actions: [Clipboard.SaveFiles] },
+            { id: "EditNote", actions: [Clipboard.EditNote] },
+            { id: "Mask", actions: [Clipboard.Mask] }
+        ]
+        for (const pair of pairs) {
+            if (!matchesActionKey(pair.id, event))
+                continue
+            const row = takeTargetRow() // a key of these only: the letters typed go to the search
+            const item = clipboard.menuItems(row).find(i => pair.actions.includes(i.action))
+            if (!item)
+                return false
+            clipboard.trigger(row, item.action)
+            return true
+        }
+        return false
     }
 
     // The preview follows the current row and any change to it.
@@ -553,17 +919,20 @@ Item {
     // the program in front (Clipboard.pinyinHintRequested): meant to switch
     // to Chinese, which no input method does without the keyboard focus, and
     // the window keeps off it (GitHub #42). Pinyin finds Chinese anyway, and
-    // that is said: by the empty field until the window hides, else in the
-    // key hints' place until a key is typed, 5 s at most.
+    // a click in the field gives it the focus for the input method. Both are
+    // said: pinyin by the empty field until the window hides or has the
+    // focus (no longer than fits beside its buttons), and both in the key
+    // hints' place until a key is typed, 5 s at most.
     property bool pinyinHint: false // the empty field's placeholder says it
-    readonly property string pinyinHintText: qsTr("直接打拼音：tupian → 图片")
+    readonly property string pinyinHintText: qsTr("打拼音：tupian → 图片")
+    readonly property string pinyinNoteText: qsTr("打拼音能找到中文；要用输入法，点一下搜索框")
     Timer { id: pinyinHintTimer; interval: 5000 } // the footer says it while running
 
     Connections {
         target: page.clipboard
         enabled: page.controllerEventsEnabled
         function onShown() {
-            page.closePreview()
+            page.closePreview(page.clipboard.previewRestore)
             page.findingGroup = false
             input.text = ""
             page.pinyinHint = false
@@ -574,11 +943,14 @@ Item {
             page.previewOpen = false // the list alone as it is put in place ...
             page.selectFirst()
             page.focusSearch()
+            numberHints.opened() // each showing, also a pinned window called again: the search emptied above
         }
-        function onPlaced() {
+        function onPlaced() { // ... then the preview, if it was left open and is to come back
             // Placed only now (over the caret, maybe upside down, its rows):
             // at the first row as it ends up.
             page.selectFirst()
+            if (page.clipboard.previewRestore && page.clipboard.previewOpen && list.count > 0)
+                page.showPreview()
         }
         function onListChanged() {
             page.selectionAnchor = -1
@@ -595,6 +967,7 @@ Item {
                 page.selectHeld((list.currentIndex + 1) % list.count)
         }
         function onQueryChanged() {
+            pointerKeys.keysMoved() // typed: the keys are for the entries it finds
             pinyinHintTimer.stop() // also for a paste, which goes past handleKey
             if (!page.findingGroup) page.syncSearch()
         }
@@ -603,16 +976,35 @@ Item {
         function onKeysRoutedChanged() {
             if (page.clipboard.keysRouted)
                 input.selectAll()
+            else
+                page.pinyinHint = false // the input method's here now
         }
-        function onContextMenuKeyPressed() { if (!page.findingGroup) page.openContextMenu(list.currentIndex) }
+        function onContextMenuKeyPressed() {
+            if (page.findingGroup)
+                return
+            page.takePointerRow()
+            page.openContextMenu(list.currentIndex)
+        }
         function onGroupSearchRequested() { page.findingGroup ? page.cancelGroupSearch() : page.beginGroupSearch() }
         function onPinyinHintRequested() {
+            if (!page.fieldShown)
+                return // nothing is typed into a search
             if (input.text.length === 0)
                 page.pinyinHint = true
-            else
-                pinyinHintTimer.restart()
+            pinyinHintTimer.restart() // below: the click that brings the input method
         }
+        function onNoteRequested(id, note, color) {
+            page.notingId = id
+            tabs.namePlaceholder = qsTr("备注，搜它也能找到这一条")
+            tabs.nameLength = 60
+            tabs.noteColor = color // the one it has (GitHub #398)
+            tabs.startNaming(note, true)
+        }
+        function onTextEditRequested(id, text) { page.beginEdit(id, text) }
         function onGroupNameRequested(row, group) {
+            page.notingId = 0
+            tabs.namePlaceholder = qsTr("分组名称")
+            tabs.nameLength = 40
             page.namingRow = row
             page.namingGroup = group
             let name = ""
@@ -651,11 +1043,14 @@ Item {
 
             // The style's search field (Theme.searchField), as the launcher's
             // row: inset by fieldInset (0 in fluent, where the row is the
-            // field and nothing is drawn: flat), a box where the style has one.
+            // field and nothing is drawn: flat), a box where the style has one;
+            // less above and below in a low row (密集, GitHub #480).
             Hook {
                 id: fieldPart
                 anchors.fill: parent
                 anchors.margins: Theme.fieldInset
+                anchors.topMargin: Theme.fieldInsetYIn(header.height)
+                anchors.bottomMargin: Theme.fieldInsetYIn(header.height)
                 part: Theme.searchField
                 flat: Theme.fieldInset <= 0
                 focused: input.activeFocus
@@ -684,13 +1079,16 @@ Item {
                 objectName: "clipboardSearchField"
                 anchors.left: icon.right
                 anchors.leftMargin: 14
-                anchors.right: pausedTag.visible ? pausedTag.left : groupButton.left
-                anchors.rightMargin: pausedTag.visible ? 16 : 8
+                anchors.right: pausedTag.visible ? pausedTag.left : page.simple ? parent.right : groupButton.left
+                anchors.rightMargin: pausedTag.visible ? 16 : page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter
                 focus: true
+                // The letters showing: the keys are letters, not an input method's words.
+                readOnly: numberHints.jumping || !page.fieldShown
+                opacity: page.fieldShown ? 1 : 0
                 // Typed into without the focus (keysRouted): the caret shows
                 // where, steady (it blinks only with the focus).
-                cursorVisible: activeFocus || page.clipboard.keysRouted
+                cursorVisible: page.fieldShown && (activeFocus || page.clipboard.keysRouted)
                 clip: true
                 color: fieldPart.out("textColor", Theme.text)
                 font.pixelSize: page.metrics.uiSearch
@@ -717,11 +1115,17 @@ Item {
                 onActiveFocusChanged: numberHints.reset()
 
                 Text {
+                    objectName: "clipboardSearchPlaceholder"
                     anchors.fill: parent
                     verticalAlignment: Text.AlignVCenter
                     text: page.findingGroup ? qsTr("输入分组名，回车进入")
                         : (page.currentCategory.group ?? 0) > 0 ? qsTr("在“%1”中搜索").arg(page.currentCategory.title)
-                        : page.pinyinHint ? page.pinyinHintText : qsTr("搜索剪贴板，支持拼音")
+                        : page.pinyinHint ? page.pinyinHintText
+                        // Without the focus the keys are letters (pinyin finds
+                        // Chinese), and the click that brings the input method
+                        // is said where it is made (GitHub #470).
+                        : page.clipboard.keysRouted ? qsTr("拼音搜索，点这里用输入法")
+                        : qsTr("搜索剪贴板")
                     textFormat: Text.PlainText
                     color: fieldPart.out("placeholderColor", Theme.faint)
                     font: input.font
@@ -729,12 +1133,16 @@ Item {
                     visible: input.text.length === 0 && input.preeditText.length === 0
                 }
 
-                // A passive tap leaves TextInput's caret and selection alone.
-                // Recover routing on an explicit click without taking the
-                // foreground from a field that closes when it loses focus.
+                // A click in the field asks to type in it: the window takes
+                // the focus after all, and an input method composes here
+                // (Chinese by 双拼 or 五笔; the routed keys are letters, for
+                // pinyin alone). Opening still takes none, so what closes
+                // without the focus (VS Code's quick open) only closes for
+                // this click. A passive tap: TextInput's caret and selection
+                // are its own. The field hidden, a click only recovers routing.
                 TapHandler {
                     enabled: page.clipboard.keysRouted
-                    onTapped: page.clipboard.wantKeys()
+                    onTapped: page.fieldShown ? page.clipboard.wantFocus() : page.clipboard.wantKeys()
                 }
 
                 // Pinned, the keys with the program in front: a click asks
@@ -742,7 +1150,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     enabled: page.clipboard.pinned && !page.clipboard.keysRouted && !page.Window.active
-                    cursorShape: Qt.IBeamCursor
+                    cursorShape: page.fieldShown ? Qt.IBeamCursor : Qt.ArrowCursor
                     onClicked: page.clipboard.wantKeys()
                 }
             }
@@ -753,7 +1161,7 @@ Item {
                 dpr: page.dpr
                 id: pinButton
                 small: page.metrics.dense
-                visible: !page.intoField
+                visible: !page.intoField && !page.simple
                 anchors.right: parent.right
                 anchors.rightMargin: Math.max(14, Theme.fieldInset + 6)
                 anchors.verticalCenter: parent.verticalCenter
@@ -761,6 +1169,7 @@ Item {
                 glyphOverlay: page.clipboard.pinned ? "" : "" // Pin: the needle (lines up with PinnedFill in Fluent and MDL2)
                 checked: page.clipboard.pinned
                 tip: page.clipboard.pinned ? qsTr("取消钉住") : qsTr("钉住：一直显示在最上面，粘贴后也不收起")
+                tipShortcut: page.actionKeyText("ToggleWindowPin")
                 onClicked: page.clipboard.pinned = !page.clipboard.pinned
             }
 
@@ -771,6 +1180,7 @@ Item {
             RowAction {
                 dpr: page.dpr
                 id: eyeButton
+                visible: !page.simple
                 enabled: !page.findingGroup
                 small: page.metrics.dense
                 anchors.right: pinButton.visible ? pinButton.left : parent.right
@@ -778,13 +1188,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: page.previewOpen ? "" : "" // View, Hide
                 checked: page.previewOpen
-                tip: page.previewOpen ? qsTr("关闭预览（Alt+P）") : qsTr("预览（Alt+P）")
+                tip: page.previewOpen ? qsTr("关闭预览") : qsTr("预览")
+                tipShortcut: page.actionKeyText("TogglePreview")
                 onClicked: page.togglePreview(list.currentIndex)
             }
 
             RowAction {
                 id: groupButton
                 objectName: "clipboardGroupButton"
+                visible: !page.simple
                 dpr: page.dpr
                 small: page.metrics.dense
                 anchors.right: eyeButton.left
@@ -793,15 +1205,15 @@ Item {
                 glyph: "\uE8B7"
                 checked: page.findingGroup
                 tip: page.findingGroup ? qsTr("返回内容搜索") : qsTr("查找分组")
-                tipShortcut: "Ctrl+G"
+                tipShortcut: page.actionKeyText("FindGroup")
                 onClicked: page.findingGroup ? page.cancelGroupSearch() : page.beginGroupSearch()
             }
 
             Rectangle { // paused from the tray menu
                 id: pausedTag
                 visible: page.clipboard.paused
-                anchors.right: groupButton.left
-                anchors.rightMargin: 8
+                anchors.right: page.simple ? parent.right : groupButton.left
+                anchors.rightMargin: page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter
                 width: pausedText.implicitWidth + 20
                 height: 26
@@ -820,6 +1232,7 @@ Item {
 
         ClipTabs {
             id: tabs
+            objectName: "clipTabs"
             visible: !page.findingGroup
             metrics: page.metrics
             y: page.placed(page.tabsFrom, height)
@@ -828,6 +1241,7 @@ Item {
             clipboard: page.clipboard
             onNameCommitted: (name) => page.commitName(name)
             onNameCancelled: {
+                page.notingId = 0
                 tabs.stopNaming()
                 page.focusSearch()
             }
@@ -858,7 +1272,7 @@ Item {
             id: body
             y: page.placed(page.bodyFrom, height)
             width: parent.width
-            height: Math.max(0, page.height - page.chromeHeight) + 8
+            height: Math.max(0, page.height - page.chromeHeight - (page.simple && page.footerShown ? footer.implicitHeight : 0)) + 8
 
             // The mouse left the list and the preview: the preview is the
             // current row's again. Into the preview it stays (to scroll it,
@@ -872,7 +1286,7 @@ Item {
                 visible: !page.findingGroup
                 width: page.previewOpen ? page.listWidth : parent.width
                 height: parent.height
-                readonly property real scrollbarInset: page.previewOpen ? 0 : page.frame.resizeMargin(Screen.devicePixelRatio)
+                readonly property real scrollbarInset: page.previewOpen ? 0 : page.frame.resizeMargin(page.dpr)
 
                 // The rows' buttons: a few sets, lent to the rows that show them.
                 RowActionsPool {
@@ -886,6 +1300,13 @@ Item {
                     id: list
                     onContentYChanged: page.clearHover()
                     objectName: "clipboardEntries"
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("剪贴板历史")
+                    RowAnnouncer {
+                        objectName: "clipboardRowAnnouncer"
+                        view: list
+                        listening: page.visible && (page.Window.active || page.clipboard.keysRouted)
+                    }
                     anchors.fill: parent
                     topMargin: 4
                     bottomMargin: 4
@@ -936,11 +1357,11 @@ Item {
                     property bool rowDragging: false
                     onRowDraggingChanged: if (rowDragging) page.clearHover()
                     move: Transition {
-                        enabled: SystemTheme.animations && !list.rowDragging
+                        enabled: SystemTheme.animations && !list.rowDragging && (page.Window.window?.visible ?? false)
                         NumberAnimation { property: "y"; duration: 150; easing.type: Easing.OutCubic }
                     }
                     moveDisplaced: Transition {
-                        enabled: SystemTheme.animations && !list.rowDragging
+                        enabled: SystemTheme.animations && !list.rowDragging && (page.Window.window?.visible ?? false)
                         NumberAnimation { property: "y"; duration: 150; easing.type: Easing.OutCubic }
                     }
                     onCurrentIndexChanged: {
@@ -990,16 +1411,26 @@ Item {
                         id: clipRow
                         objectName: "clipboardRow-" + index
                         width: list.width
-                        height: clipRow.picture ? page.pictureRowHeight : page.rowHeight
-                        hint: page.numberKey >= 0 ? shownRows.numberOf(index) : 0
-                        reserveHintSpace: page.numberKey >= 0 && page.clipboard.numberHints !== "off"
+                        // A formula: as high as it needs, from a row of words' to a picture's.
+                        height: clipRow.formula ? Math.max(page.rowHeight, Math.min(page.pictureRowHeight, clipRow.formulaNeeded))
+                              : clipRow.picture ? page.pictureRowHeight : page.rowHeight
+                        hint: page.numberKey >= 0 && !numberHints.jumping ? shownRows.numberOf(index) : 0
+                        hintLetter: numberHints.letterOf(shownRows.numberOf(index) - 1)
+                        hintArmed: numberHints.jumping
+                        hintJumpKey: numberHints.jumpKeyName
+                        reserveHintSpace: (page.numberKey >= 0 && page.clipboard.numberHints !== "off") || page.clipboard.letterJump
                         hintOpacity: numberHints.hintOpacity
                         hintModifier: page.numberKey === Qt.Key_Control ? "Ctrl" : "Alt"
                         hintTaken: clipRow.hint > 0 && !page.numberUsable(clipRow.hint)
                         pasteTip: page.pasteLabel
+                        previewShortcut: page.actionKeyText("TogglePreview")
+                        pinShortcut: page.actionKeyText("Pin")
                         clickToPaste: page.clipboard.clickToPaste
-                        largePictures: page.clipboard.largePictures
+                        pictureSize: page.clipboard.pictureSize
+                        simple: page.simple
+                        searching: page.clipboard.query.length > 0
                         metrics: page.metrics
+                        dpr: page.dpr
                         actionsPool: clipActions
                         onDragRequested: (index) => page.clipboard.dragOut(index)
                         onMoveHeld: (held) => {
@@ -1031,6 +1462,11 @@ Item {
                                 page.selectTo(index, ctrl)
                             } else if (ctrl) {
                                 page.toggleRow(index)
+                            } else if (page.clipboard.holding) {
+                                // Its hotkey held: the row chosen, as Enter's (below).
+                                if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
+                                    page.clipboard.clearSelection()
+                                list.currentIndex = index
                             } else if (page.clipboard.clickToPaste) {
                                 // As Enter: a picked row pastes all the picked ones; another, just itself.
                                 if (page.selectedCount > 0 && !page.clipboard.items.isSelected(index))
@@ -1040,6 +1476,10 @@ Item {
                             } else {
                                 page.requestRowPreview(index)
                             }
+                            // Picked while its hotkey is held: letting go pastes the
+                            // rows picked, or this one (GitHub #539).
+                            if (page.clipboard.holding)
+                                page.clipboard.pickHeld(index, false)
                         }
                         onPreviewRequested: (index) => page.togglePreview(index)
                         onPasteRequested: (index) => {
@@ -1132,18 +1572,69 @@ Item {
             ClipPreview {
                 id: preview
                 metrics: page.metrics
+                plainByDefault: page.clipboard.pastePlain
                 visible: page.previewOpen && !page.findingGroup
                 onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
+                pictureZoomable: true
+                pictureViewed: page.pictureViewOpen
+                onPictureClicked: page.togglePictureView()
+                wordsShown: page.clipboard.pictureWords
+                onWordsToggled: page.clipboard.pictureWords = !page.clipboard.pictureWords
+                fileShown: fileView.shown
                 x: listArea.width + 1
                 width: parent.width - x
                 height: parent.height
                 parentTop: page.y + body.y
-                resizeMargin: page.frame.resizeMargin(Screen.devicePixelRatio)
+                resizeMargin: page.frame.resizeMargin(page.dpr)
                 // Re-read when the rows change. The revision is part of the
                 // condition: a bare read of it would be dropped by the QML
                 // compiler, and the binding would not depend on it.
                 info: page.previewOpen && page.previewRevision >= 0 && list.count > 0 && page.previewIndex >= 0
                       ? page.clipboard.preview(page.previewIndex) : ({})
+                opacity: textEditor.visible ? 0 : 1 // its place taken by the words being changed
+            }
+            // One local file or folder copied: as the search's preview shows
+            // it, over the preview's content (GitHub #324). Not in the display
+            // process (no FilePreview there): the list of files stays.
+            Loader {
+                id: fileView
+                readonly property bool shown: active && preview.visible && preview.opacity > 0
+                                              && (preview.info.filePath ?? "").length > 0
+                active: page.clipboard.filePreview ? true : false
+                visible: shown
+                x: preview.x
+                width: preview.width
+                height: preview.contentBottom
+                sourceComponent: ClipFilePreview {
+                    host: page.clipboard
+                    metrics: page.metrics
+                    file: (preview.info.files ?? [])[0] ?? ({})
+                    path: fileView.shown ? preview.info.filePath : ""
+                    isDir: preview.info.fileIsDir ?? false
+                    padding: preview.padding
+                    offsetX: fileView.x
+                    offsetY: preview.parentTop
+                    pictureViewed: page.pictureViewOpen
+                    onPictureClicked: page.togglePictureView()
+                }
+            }
+            ClipTextEditor {
+                id: textEditor
+                metrics: page.metrics
+                dpr: page.dpr
+                visible: preview.visible && page.editingId > 0
+                x: preview.x
+                width: preview.width
+                height: preview.height
+                resizeMargin: preview.resizeMargin
+                onSaveRequested: (text) => {
+                    if (page.clipboard.setText(page.editingId, text))
+                        page.endEdit(false)
+                }
+                onCancelled: page.endEdit(false)
+                // The list or the search clicked, another window: put by, not lost.
+                onFocusLost: page.endEdit(true)
+                onUiSizeRequested: (delta) => page.clipboard.adjustUiSize(delta)
             }
 
             // The edge between the list and the preview: drag to size the
@@ -1222,7 +1713,8 @@ Item {
 
         Item { // footer: status or how picked rows are joined, and key hints; drags the window
             id: footer
-            visible: !page.findingGroup
+            objectName: "clipboardFooter"
+            visible: !page.findingGroup && page.footerShown
             y: page.placed(page.footerFrom, height)
             width: parent.width
             implicitHeight: page.metrics.footerHeight
@@ -1334,7 +1826,9 @@ Item {
                 // them ("已删除 1 条，按 Ctrl+Z 撤销"), while it shows.
                 // Pinned without the keys: no key does anything here; the
                 // status says what a click does.
-                readonly property bool shown: !(page.clipboard.pinned && !page.clipboard.keysRouted && !page.Window.active)
+                readonly property bool shown: !page.simple // simple: shown for what it has to say, not for the keys
+                                              && !(page.clipboard.pinned && !page.clipboard.keysRouted && !page.Window.active)
+                                              && page.editingId === 0 // the keys are the editor's, which says its own
                                               && (page.selectedCount > 0
                                                   || statusLabel.implicitWidth <= footer.width - reserved - implicitWidth)
                 opacity: shown && !pinyinNote.visible && !holdNote.visible ? 1 : 0 // still laid out: its width tells when it fits again
@@ -1369,16 +1863,17 @@ Item {
             // from the program in front, which is when no input method has them.
             Text {
                 id: pinyinNote
+                objectName: "clipboardInputMethodNote"
                 readonly property bool shown: pinyinHintTimer.running && page.selectedCount === 0
                                               && page.clipboard.keysRouted && !holdNote.shown
                 anchors.right: infoButton.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, footer.width - hints.reserved)
+                width: Math.min(implicitWidth, footer.width - hints.reserved - statusLabel.implicitWidth) // never over the status
                 opacity: shown ? 1 : 0
                 visible: opacity > 0
-                Behavior on opacity { enabled: SystemTheme.animations; NumberAnimation { duration: 150 } }
-                text: page.pinyinHintText
+                Behavior on opacity { enabled: SystemTheme.animations && (page.Window.window?.visible ?? false); NumberAnimation { duration: 150 } }
+                text: page.pinyinNoteText
                 textFormat: Text.PlainText
                 color: Theme.faint
                 font.pixelSize: page.metrics.uiBody
@@ -1400,7 +1895,7 @@ Item {
                 spacing: 14
                 opacity: shown ? 1 : 0
                 visible: opacity > 0
-                Behavior on opacity { enabled: SystemTheme.animations; NumberAnimation { id: holdFade; duration: 150 } }
+                Behavior on opacity { enabled: SystemTheme.animations && (page.Window.window?.visible ?? false); NumberAnimation { id: holdFade; duration: 150 } }
 
                 KeyHint { dpr: page.dpr; id: holdReleaseHint; metrics: page.metrics; keys: page.clipboard.holdKeys; label: qsTr("松开粘贴") }
                 KeyHint { dpr: page.dpr; id: holdEscHint; metrics: page.metrics; keys: "Esc"; label: qsTr("取消"); visible: holdNote.escFits }
@@ -1410,6 +1905,7 @@ Item {
             ShortcutsButton {
                 id: infoButton
                 objectName: "shortcutsButton"
+                visible: !page.simple
 
                 readonly property string modifier: page.numberKey === Qt.Key_Alt ? "Alt" : "Ctrl"
 
@@ -1422,7 +1918,9 @@ Item {
                 context: ({
                     numberModifier: page.numberKey < 0 ? "" : modifier, // the numbers in the rows' left column
                     intoField: page.intoField,
-                    holdKey: page.clipboard.holdToStep ? page.clipboard.shortcut : ""
+                    plainByDefault: page.clipboard.pastePlain,
+                    holdKey: page.clipboard.holdToStep ? page.clipboard.shortcut : "",
+                    clipKeys: page.clipboard.actionKeys
                 })
             }
         }
@@ -1436,6 +1934,7 @@ Item {
     HoverTip {
         target: pinButton.tipWanted ? pinButton : null
         text: pinButton.tip
+        shortcut: pinButton.tipShortcut
     }
     HoverTip {
         target: groupButton.tipWanted ? groupButton : null
@@ -1446,6 +1945,7 @@ Item {
     HoverTip {
         target: eyeButton.tipWanted ? eyeButton : null
         text: eyeButton.tip
+        shortcut: eyeButton.tipShortcut
     }
 
     // While the menu is open, a click anywhere on the page closes it (a right

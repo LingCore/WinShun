@@ -1,0 +1,698 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="en_US" sourcelanguage="zh_CN">
+<context>
+    <name>ActionPicker</name>
+    <message>
+        <source>按下按键…</source>
+        <translation>Press keys…</translation>
+    </message>
+    <message>
+        <source>打开程序或文件…</source>
+        <translation>Open app or file…</translation>
+    </message>
+    <message>
+        <source>打开网址…</source>
+        <translation>Open a web page…</translation>
+    </message>
+    <message>
+        <source>输入文字…</source>
+        <translation>Type text…</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>Do nothing</translation>
+    </message>
+    <message>
+        <source>点一下下面的框，再按想用的按键，例如 F5、Ctrl+Shift+T。按 Esc 取消</source>
+        <translation>Click the box below, then press the keys you want, for example F5 or Ctrl+Shift+T. Esc cancels</translation>
+    </message>
+    <message>
+        <source>请按下按键…</source>
+        <translation>Press the keys…</translation>
+    </message>
+    <message>
+        <source>点这里，再按键</source>
+        <translation>Click here, then press keys</translation>
+    </message>
+    <message>
+        <source>这个键不能用，换一个试试</source>
+        <translation>This key can’t be used, try another</translation>
+    </message>
+    <message>
+        <source>按不出来的组合（例如 Win+D）直接写在这里：</source>
+        <translation>For combinations that can’t be pressed here (such as Win+D), write them here:</translation>
+    </message>
+    <message>
+        <source>确定</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>写下它的位置，或者点“浏览”选一个</source>
+        <translation>Write its location, or click Browse to choose one</translation>
+    </message>
+    <message>
+        <source>例如 notepad.exe，或完整的位置</source>
+        <translation>For example notepad.exe, or its full location</translation>
+    </message>
+    <message>
+        <source>浏览…</source>
+        <translation>Browse…</translation>
+    </message>
+    <message>
+        <source>选择程序或文件</source>
+        <translation>Choose a program or file</translation>
+    </message>
+    <message>
+        <source>用默认浏览器打开这个网址</source>
+        <translation>Open this address in the default browser</translation>
+    </message>
+    <message>
+        <source>这段文字会打到光标所在的地方</source>
+        <translation>These words are typed where the caret is</translation>
+    </message>
+    <message>
+        <source>要输入的文字</source>
+        <translation>Words to type</translation>
+    </message>
+    <message>
+        <source>提示文字</source>
+        <translation>Hint text</translation>
+    </message>
+    <message>
+        <source>提示里显示的字，不填就显示动作</source>
+        <translation>Shown in the hint; empty: the action</translation>
+    </message>
+</context>
+<context>
+    <name>CornersPage</name>
+    <message>
+        <source>左上角：把鼠标推到这个角，停一下</source>
+        <translation>Top left corner: push the pointer into this corner and stop for a moment</translation>
+    </message>
+    <message>
+        <source>上边：在这条边上来回蹭几下</source>
+        <translation>Top edge: rub the pointer back and forth along this edge</translation>
+    </message>
+    <message>
+        <source>右上角：把鼠标推到这个角，停一下</source>
+        <translation>Top right corner: push the pointer into this corner and stop for a moment</translation>
+    </message>
+    <message>
+        <source>左边：在这条边上来回蹭几下</source>
+        <translation>Left edge: rub the pointer back and forth along this edge</translation>
+    </message>
+    <message>
+        <source>右边：在这条边上来回蹭几下</source>
+        <translation>Right edge: rub the pointer back and forth along this edge</translation>
+    </message>
+    <message>
+        <source>左下角：把鼠标推到这个角，停一下</source>
+        <translation>Bottom left corner: push the pointer into this corner and stop for a moment</translation>
+    </message>
+    <message>
+        <source>下边：在这条边上来回蹭几下</source>
+        <translation>Bottom edge: rub the pointer back and forth along this edge</translation>
+    </message>
+    <message>
+        <source>右下角：把鼠标推到这个角，停一下</source>
+        <translation>Bottom right corner: push the pointer into this corner and stop for a moment</translation>
+    </message>
+    <message>
+        <source>屏幕的角和边</source>
+        <translation>Screen corners and edges</translation>
+    </message>
+    <message>
+        <source>把鼠标推到屏幕角落停一下，或在屏幕边上来回蹭几下，就做设好的事。只在屏幕的外边缘有效（两块屏幕相接的地方不算）</source>
+        <translation>Push the pointer into a corner of the screen and stop for a moment, or rub it back and forth along an edge, and the action set here is done. Only the outer edges of the desktop count (where two screens meet does not).</translation>
+    </message>
+    <message>
+        <source>未设置</source>
+        <translation>Not set</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>Clear</translation>
+    </message>
+</context>
+<context>
+    <name>GeneralPage</name>
+    <message>
+        <source>手势</source>
+        <translation>Gestures</translation>
+    </message>
+    <message>
+        <source>触发手势的鼠标按键</source>
+        <translation>Mouse buttons for gestures</translation>
+    </message>
+    <message>
+        <source>可同时启用多个按键（至少保留一个）；左键仅作为组合手势的第二个按键，不影响正常点击和拖拽</source>
+        <translation>Enable one or more trigger buttons (keep at least one). The left button only works as the second button in multi-button gestures so clicks and drags stay instant</translation>
+    </message>
+    <message>
+        <source>右键</source>
+        <translation>Right button</translation>
+    </message>
+    <message>
+        <source>中键</source>
+        <translation>Middle button</translation>
+    </message>
+    <message>
+        <source>侧键（后退）</source>
+        <translation>Side 1 (Back)</translation>
+    </message>
+    <message>
+        <source>侧键（前进）</source>
+        <translation>Side 2 (Forward)</translation>
+    </message>
+    <message>
+        <source>画出轨迹和将要做的事</source>
+        <translation>Draw the trail and what it will do</translation>
+    </message>
+    <message>
+        <source>画的时候显示轨迹和它要做什么；也管“已复制”这类小提示</source>
+        <translation>Shows the trail and what the gesture will do while you draw; also the small notes such as “Copied”</translation>
+    </message>
+    <message>
+        <source>全屏的程序里也用手势</source>
+        <translation>Gestures in full-screen programs too</translation>
+    </message>
+    <message>
+        <source>关着时，游戏、放幻灯片、全屏看视频时鼠标按键和平常一样，角落和屏幕边也不触发</source>
+        <translation>Off: in games, slide shows and full-screen video mouse buttons act normally, and corners and edges do nothing</translation>
+    </message>
+    <message>
+        <source>暂停后鼠标按键、角落和屏幕边都和平常一样；在 Win顺 里输入“手势”也能暂停和恢复</source>
+        <translation>While paused, mouse buttons, corners and edges act normally; type “gestures” in WinShun to pause or resume too</translation>
+    </message>
+    <message>
+        <source>这些程序里鼠标按键和平常一样，角落和屏幕边也不触发</source>
+        <translation>Mouse buttons act normally there, and corners and edges do nothing</translation>
+    </message>
+    <message>
+        <source>暂停鼠标手势</source>
+        <translation>Pause mouse gestures</translation>
+    </message>
+    <message>
+        <source>不用手势的程序</source>
+        <translation>Programs left alone</translation>
+    </message>
+    <message>
+        <source>这些程序里不用手势</source>
+        <translation>No gestures in these programs</translation>
+    </message>
+    <message>
+        <source>添加程序</source>
+        <translation>Add a program</translation>
+    </message>
+    <message>
+        <source>还没有</source>
+        <translation>None yet</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>恢复默认手势</source>
+        <translation>Restore the default gestures</translation>
+    </message>
+    <message>
+        <source>所有手势、角落、屏幕边和滚轮都会改回刚装好时的样子，你加的会被清掉。确定吗？</source>
+        <translation>All gestures, corners, edges and the wheel go back to how they were when installed; what you added is lost. Sure?</translation>
+    </message>
+    <message>
+        <source>把所有手势、角落、屏幕边和滚轮改回刚装好时的样子</source>
+        <translation>Put all gestures, corners, edges and the wheel back as they were when installed</translation>
+    </message>
+    <message>
+        <source>恢复默认…</source>
+        <translation>Restore defaults…</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>恢复默认</source>
+        <translation>Restore defaults</translation>
+    </message>
+</context>
+<context>
+    <name>GestureList</name>
+    <message>
+        <source>画一个新手势</source>
+        <translation>Draw a new gesture</translation>
+    </message>
+    <message>
+        <source>选中文字时的手势</source>
+        <translation>Gestures with words selected</translation>
+    </message>
+    <message>
+        <source>这个程序里的手势</source>
+        <translation>Gestures in this program</translation>
+    </message>
+    <message>
+        <source>画出的手势</source>
+        <translation>Gestures drawn</translation>
+    </message>
+    <message>
+        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势；设成“什么都不做”可以在这个程序里关掉某个手势</source>
+        <translation>These gestures count only in this program and win over the same gesture on the other pages; set one to “Do nothing” to turn it off in this program</translation>
+    </message>
+    <message>
+        <source>先选中一段文字，再按住手势键画：只在有选中文字时生效，没选中时还是上一页的手势。浏览器、VS Code、微信等用 Chromium 做的程序和 Firefox 里读不到选中的字（读了会让它们变慢），在那里还是上一页的手势</source>
+        <translation>Select some words first, then draw with a gesture button: these count only while words are selected; with none selected the gestures of the Gestures page hold. Browsers, VS Code, WeChat and other programs made with Chromium, and Firefox, are not read (asking them makes them slower): the Gestures page holds there</translation>
+    </message>
+    <message>
+        <source>还没有手势：在上面的框里画一个</source>
+        <translation>No gestures yet: draw one in the box above</translation>
+    </message>
+    <message>
+        <source>选中文字后按快捷键</source>
+        <translation>Shortcuts for selected text</translation>
+    </message>
+    <message>
+        <source>先选中一段文字，再按快捷键。浏览器、VS Code、微信这些程序里也能用：Win顺 替你按一下 Ctrl+C 读出选中的字，读完把剪贴板原样放回去，Win顺 的剪贴板历史里不会多一条</source>
+        <translation>Select some text, then press the shortcut. It works in browsers, VS Code and WeChat too: WinShun presses Ctrl+C for you to read the selection, then puts the clipboard back as it was, without a new entry in WinShun&apos;s clipboard history</translation>
+    </message>
+    <message>
+        <source>点这里，再按快捷键</source>
+        <translation>Click here, then press the keys</translation>
+    </message>
+    <message>
+        <source>再加一个快捷键</source>
+        <translation>Add another shortcut</translation>
+    </message>
+    <message>
+        <source>加一个快捷键，选中文字后按它就翻译；动作可以再改</source>
+        <translation>Add a shortcut that translates the selected text; you can change its action</translation>
+    </message>
+    <message>
+        <source>按住手势键滚滚轮</source>
+        <translation>Trigger button + wheel</translation>
+    </message>
+    <message>
+        <source>向上滚</source>
+        <translation>Wheel up</translation>
+    </message>
+    <message>
+        <source>没设置：沿用通用设置</source>
+        <translation>Not set: same as general</translation>
+    </message>
+    <message>
+        <source>滚轮向上滚一格做一次</source>
+        <translation>Done once for each notch up</translation>
+    </message>
+    <message>
+        <source>向下滚</source>
+        <translation>Wheel down</translation>
+    </message>
+    <message>
+        <source>滚轮向下滚一格做一次</source>
+        <translation>Done once for each notch down</translation>
+    </message>
+</context>
+<context>
+    <name>GesturePad</name>
+    <message>
+        <source>Win 键留给系统用，请换成 Ctrl、Alt 或 Shift</source>
+        <translation>The Win key belongs to Windows: use Ctrl, Alt or Shift instead</translation>
+    </message>
+    <message>
+        <source>左键只能作为组合手势的第二个按键，请先按住右键、中键或侧键</source>
+        <translation>The left button only works as the second button in a combo — hold Right, Middle or a side button first</translation>
+    </message>
+    <message>
+        <source>最多 6 段，画简单一点</source>
+        <translation>At most 6 strokes: draw it simpler</translation>
+    </message>
+    <message>
+        <source>没读出方向：请画长一点，或按住后再点另一个鼠标键</source>
+        <translation>No direction read: draw longer, or press a second mouse button while holding</translation>
+    </message>
+    <message>
+        <source>录制按键范围：</source>
+        <translation>Record for button:</translation>
+    </message>
+    <message>
+        <source>按所按按键</source>
+        <translation>Button held</translation>
+    </message>
+    <message>
+        <source>任意启用按键</source>
+        <translation>Any enabled</translation>
+    </message>
+    <message>
+        <source>按住手势键画方向，或点另一个键组合，松开选动作</source>
+        <translation>Hold a trigger button to draw, or click a second mouse button for a chord; release to choose an action</translation>
+    </message>
+    <message>
+        <source>同时按住 Ctrl、Alt 或 Shift 画，是另一个手势</source>
+        <translation>Draw with Ctrl, Alt or Shift held for a gesture of its own</translation>
+    </message>
+    <message>
+        <source>已记录组合键，松开后选它要做的事</source>
+        <translation>Chord recorded — release to choose an action</translation>
+    </message>
+    <message>
+        <source>松开选动作，或再点另一个鼠标键组合</source>
+        <translation>Release to choose an action, or click a second mouse button</translation>
+    </message>
+    <message>
+        <source>拖动画出方向，或直接点另一个鼠标键组合</source>
+        <translation>Drag to draw, or click a second mouse button for a chord</translation>
+    </message>
+</context>
+<context>
+    <name>GesturesEditor</name>
+    <message>
+        <source>用选中的文字</source>
+        <translation>Uses selection</translation>
+    </message>
+    <message>
+        <source>会先倒数 5 秒，可取消</source>
+        <translation>5 s countdown first</translation>
+    </message>
+    <message>
+        <source>任何位置</source>
+        <translation>Anywhere</translation>
+    </message>
+    <message>
+        <source>从%1开始画</source>
+        <translation>Started in: %1</translation>
+    </message>
+    <message>
+        <source>任意按键</source>
+        <translation>Any button</translation>
+    </message>
+    <message>
+        <source>仅%1</source>
+        <translation>%1 only</translation>
+    </message>
+    <message>
+        <source>所有文件</source>
+        <translation>All files</translation>
+    </message>
+    <message>
+        <source>这个键不能用：同时按住 Ctrl、Alt 或 Win，或者用 F1–F24</source>
+        <translation>This key can&apos;t be used: hold Ctrl, Alt or Win with it, or use F1–F24</translation>
+    </message>
+    <message>
+        <source>%1 已经设过了</source>
+        <translation>%1 is already set</translation>
+    </message>
+    <message>
+        <source>顺时针画圈</source>
+        <translation>Circle, clockwise</translation>
+    </message>
+    <message>
+        <source>逆时针画圈</source>
+        <translation>Circle, counterclockwise</translation>
+    </message>
+    <message>
+        <source>向左</source>
+        <translation>Left</translation>
+    </message>
+    <message>
+        <source>向右</source>
+        <translation>Right</translation>
+    </message>
+    <message>
+        <source>向上</source>
+        <translation>Up</translation>
+    </message>
+    <message>
+        <source>向下</source>
+        <translation>Down</translation>
+    </message>
+    <message>
+        <source>，再</source>
+        <translation>, then </translation>
+    </message>
+    <message>
+        <source>按住 %1 和手势键，再点%2</source>
+        <translation>Hold %1 + trigger, click %2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，再点%3</source>
+        <translation>Hold %1 + %2, click %3</translation>
+    </message>
+    <message>
+        <source>按住%1，再点%2</source>
+        <translation>Hold %1, click %2</translation>
+    </message>
+    <message>
+        <source>按住手势键，再点%1</source>
+        <translation>Hold trigger, click %1</translation>
+    </message>
+    <message>
+        <source>%1，再点%2</source>
+        <translation>%1, then click %2</translation>
+    </message>
+    <message>
+        <source>按住 %1，%2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>按住 %1 和%2，%3</source>
+        <translation>%1 + %2: %3</translation>
+    </message>
+    <message>
+        <source>按住%1，%2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>%1（未启用）</source>
+        <translation>%1 (not enabled)</translation>
+    </message>
+    <message>
+        <source>不用选中文字</source>
+        <translation>No selection needed</translation>
+    </message>
+</context>
+<context>
+    <name>GesturesWindow</name>
+    <message>
+        <source>手势</source>
+        <translation>Gestures</translation>
+    </message>
+    <message>
+        <source>选中文字时</source>
+        <translation>Words selected</translation>
+    </message>
+    <message>
+        <source>角落和屏幕边</source>
+        <translation>Corners and edges</translation>
+    </message>
+    <message>
+        <source>程序</source>
+        <translation>Programs</translation>
+    </message>
+    <message>
+        <source>常规</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>鼠标手势</source>
+        <translation>Mouse gestures</translation>
+    </message>
+    <message>
+        <source>鼠标手势设置分类</source>
+        <translation>Mouse gestures settings categories</translation>
+    </message>
+    <message>
+        <source>修改会自动保存，立刻生效</source>
+        <translation>Changes are saved and take effect at once</translation>
+    </message>
+</context>
+<context>
+    <name>HotkeyRecorder</name>
+    <message>
+        <source>请按下组合键…</source>
+        <translation>Press a key combination…</translation>
+    </message>
+    <message>
+        <source>点击设置快捷键</source>
+        <translation>Click to set hotkey</translation>
+    </message>
+    <message>
+        <source>这个键不能用，换一个试试</source>
+        <translation>This key can’t be used, try another</translation>
+    </message>
+    <message>
+        <source>请同时按住 Ctrl、Alt 或 Win</source>
+        <translation>Hold Ctrl, Alt or Win as well</translation>
+    </message>
+    <message>
+        <source>正在录制快捷键</source>
+        <translation>Recording a shortcut</translation>
+    </message>
+    <message>
+        <source>录制快捷键</source>
+        <translation>Record a shortcut</translation>
+    </message>
+    <message>
+        <source>这个快捷键与其他操作冲突</source>
+        <translation>This hotkey conflicts with another action</translation>
+    </message>
+</context>
+<context>
+    <name>InputBox</name>
+    <message>
+        <source>清空</source>
+        <translation>Clear</translation>
+    </message>
+</context>
+<context>
+    <name>ProgramPicker</name>
+    <message>
+        <source>现在打开着的程序</source>
+        <translation>Programs with windows open now</translation>
+    </message>
+    <message>
+        <source>没有别的程序开着窗口</source>
+        <translation>No other program has a window open</translation>
+    </message>
+    <message>
+        <source>或者写程序名，例如 photoshop.exe</source>
+        <translation>Or write a program name, e.g. photoshop.exe</translation>
+    </message>
+    <message>
+        <source>选择程序</source>
+        <translation>Choose a program</translation>
+    </message>
+</context>
+<context>
+    <name>ProgramsPage</name>
+    <message>
+        <source>程序</source>
+        <translation>Programs</translation>
+    </message>
+    <message>
+        <source>%1 个手势</source>
+        <translation>%1 gesture(s)</translation>
+    </message>
+    <message>
+        <source>还没有手势</source>
+        <translation>No gestures yet</translation>
+    </message>
+    <message>
+        <source>不再给这个程序单独设手势</source>
+        <translation>Stop setting gestures for this program alone</translation>
+    </message>
+    <message>
+        <source>还没有程序</source>
+        <translation>No programs yet</translation>
+    </message>
+    <message>
+        <source>添加程序</source>
+        <translation>Add a program</translation>
+    </message>
+    <message>
+        <source>这个程序里的手势</source>
+        <translation>Gestures in this program</translation>
+    </message>
+    <message>
+        <source>这些手势只在这个程序里生效，并且优先于其它页上的同一个手势。先在左边添加一个程序</source>
+        <translation>These gestures count only in this program and win over the same gesture on the other pages. Add a program on the left first</translation>
+    </message>
+</context>
+<context>
+    <name>RuleRow</name>
+    <message>
+        <source>选中文字时</source>
+        <translation>Words selected</translation>
+    </message>
+    <message>
+        <source>选一个动作…</source>
+        <translation>Choose an action…</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>Do nothing</translation>
+    </message>
+    <message>
+        <source>删除这个手势</source>
+        <translation>Delete this gesture</translation>
+    </message>
+</context>
+<context>
+    <name>ScopeTabs</name>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
+    <message>
+        <source>文件</source>
+        <translation>Files</translation>
+    </message>
+    <message>
+        <source>内容</source>
+        <translation>Content</translation>
+    </message>
+</context>
+<context>
+    <name>SettingRow</name>
+    <message>
+        <source>打开后可以设置：%1</source>
+        <translation>Turn on to set: %1</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+</context>
+<context>
+    <name>SettingsSection</name>
+    <message>
+        <source>在“%1”中查看</source>
+        <translation>See all in %1</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutRow</name>
+    <message>
+        <source>别的程序占用了这个快捷键，换一个试试</source>
+        <translation>Another program uses this shortcut; try another one</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>Do nothing</translation>
+    </message>
+    <message>
+        <source>删除这个快捷键</source>
+        <translation>Delete this shortcut</translation>
+    </message>
+</context>
+<context>
+    <name>SlotRow</name>
+    <message>
+        <source>未设置</source>
+        <translation>Not set</translation>
+    </message>
+    <message>
+        <source>什么都不做</source>
+        <translation>Do nothing</translation>
+    </message>
+    <message>
+        <source>清除</source>
+        <translation>Clear</translation>
+    </message>
+</context>
+<context>
+    <name>ToggleSwitch</name>
+    <message>
+        <source>开</source>
+        <translation>On</translation>
+    </message>
+    <message>
+        <source>关</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>自定义</source>
+        <translation>Custom</translation>
+    </message>
+</context>
+</TS>

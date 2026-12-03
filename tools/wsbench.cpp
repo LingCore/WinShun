@@ -8,15 +8,20 @@
 //                      every entry one by one (exit code: the queries that differ)
 //   wsbench --mft [--no-compare] [--depth N] [--no-skip] [D: ...]
 //                      (as administrator) reads every NTFS volume's MFT (or
-//                      those named), compares the result with a directory
-//                      walk, and tests following the change journal on the
-//                      build folder's volume
+//                      those named), builds the index from it both ways (as
+//                      it is read, and from the whole tree) and compares the
+//                      two, then the result with a directory walk, and tests
+//                      following the change journal on the build folder's volume
 //   wsbench --mft-time D: ...
 //                      (as administrator) times reading those MFTs with 2 or 4
 //                      reads in flight, leaving out free stretches or not
 //   wsbench [snapshot] --resave FILE
 //                      saves the snapshot again as the app does (packed), loads
-//                      it from there, and reports sizes and times
+//                      it from there, and reports sizes, times and the most
+//                      memory the save took on top of the index
+//   wsbench --synthetic COUNT FILE [--shared]
+//                      saves a made-up index of COUNT entries to FILE: names
+//                      of their own, or with --shared the same ones in every folder
 //   wsbench [snapshot] --content [--sample N] [--needle text] [--no-throughput]
 //                      what a content search costs: its candidates, and for a
 //                      random sample of them the time to open, read, close and
@@ -76,6 +81,14 @@
 //                      which it would not read that way and why, and the
 //                      speed; --verify reads them through ReadFile too (T
 //                      threads) and compares byte for byte
+//   wsbench [snapshot] --bulk-fetch [D: ...] [--sample N] [--batch MB]
+//                      (as administrator) the same files through the index
+//                      service's bulk read (WINSHUN_PIPE: another one's, a
+//                      console service's say), a session per volume at once,
+//                      fetched in batches of MB (16) and thrown away: the
+//                      service's and the pipe's speed, without the readers.
+//                      WINSHUN_BULK_RING=0: the bytes in the pipe's frames
+//                      rather than the ring (minor 10), to compare
 //   wsbench --dirty-window [D:] [--seconds S] [--big MB]
 //                      (as administrator) writes files on that volume
 //                      (default: %TEMP%'s) with their handles kept open (new
@@ -85,7 +98,7 @@
 //                      Also through a volume handle opened after the writes,
 //                      with the disk's write counter, and against
 //                      FSCTL_GET_NTFS_FILE_RECORD. Cleans up after itself
-//   wsbench [snapshot] --content-search [--all] [--unknown] phrase ...
+//   wsbench [snapshot] [--regex] --content-search [--all] [--unknown] phrase ...
 //                      with the content index the app keeps (from copies of its
 //                      files), what a content search for each phrase reads: how
 //                      many files and MB may contain it, the largest of them,
@@ -124,7 +137,8 @@
 //                      volumes as hard disks, WINSHUN_USER=present|away fixes
 //                      whether someone is at the computer, WINSHUN_CROWDED=0
 //                      reads crowded folders' files when their turn comes
-//                      instead of last (the 50-100% lines compare).
+//                      instead of last (the 50-100% lines compare). Memory:
+//                      the most private of each second, and the heap's.
 //   wsbench [snapshot] --extract [--threads N] [--memory] [--sandbox [--background]] [--dump] [path ...]
 //                      reads documents (Word, Excel, PowerPoint, PDF) as the
 //                      extractor does, in this process: the files or folders
@@ -159,7 +173,7 @@
 //                      that name no app here, and the shortcuts that run
 //                      something else through a host program (cmd /k ...);
 //                      --all lists every app with its arguments and program
-//   wsbench --mcp-host [--pipe NAME] [--index FOLDER] [--plugins DIR] [--history FILE] [--frozen]
+//   wsbench --mcp-host [--pipe NAME] [--index FOLDER] [--plugins DIR [--app-dir DIR]] [--history FILE] [--frozen]
 //                      serves Win顺's MCP tools (src/mcp) on a named pipe as
 //                      the app does, over a copy of the index files (made in
 //                      the temporary folder unless --index names a folder
@@ -173,7 +187,12 @@
 //                      disk instead takes minutes): for measuring searches.
 //                      With --plugins, the plugins of DIR (every one enabled,
 //                      actions allowed) are tools too, as the AI 助手 page's
-//                      switches would make them (plugin::AiBridge)
+//                      switches would make them (plugin::AiBridge). --app-dir:
+//                      a deployed Win顺's folder (Qt6Core.dll, the platforms
+//                      and qml folders) told to them as WS_APP_DIR, whose Qt
+//                      a plugin with "qt": "host" runs on; default: wsbench's
+//                      folder, which in a build has no Qt (as for --plugin
+//                      and --launcher-sim)
 //   wsbench --mcp-search [--index FOLDER] [--history FILE] [--runs N] [--limit A,B] [--sort S,T]
 //                      [--kind K] [--size] [QUERY ...]
 //                      what ws's name searches cost Win顺: search_files as
@@ -187,7 +206,8 @@
 //                      MB and the process's peak commit so far (one query
 //                      at --limit 100,50000: the large limit should not
 //                      move it)
-//   wsbench --plugin FOLDER --query "TEXT" [--runs N] [--setting KEY=VALUE ...] [--action ID] [--app-dir DIR]
+//   wsbench --plugin FOLDER --query "TEXT" [--runs N] [--setting KEY=VALUE ...] [--action ID] [--status-action ID]
+//           [--linger MS] [--data DIR] [--app-dir DIR]
 //                      a plugin (src/plugin) as the app runs it: checks its
 //                      plugin.json, starts it through WinShunPluginHost.exe
 //                      (next to wsbench), prints the items of the first
@@ -198,11 +218,14 @@
 //                      gives the plugin a declared setting's value (what the
 //                      settings page would); --action runs that action on
 //                      the first item of the first answer and prints the
-//                      effects. A plugin with `elevated`: what its start
-//                      comes to is printed (wsbench run as administrator
-//                      plays an elevated Win顺); --confirm-elevated first
-//                      confirms its files as the card's 确认 does
-//                      (%ProgramData%\WinShun\elevated-plugins)
+//                      effects; --status-action clicks a button of its
+//                      card once its status offers it; the status lines
+//                      are printed as they change; --linger keeps it
+//                      running that long after; --data keeps the plugins'
+//                      data folders there (a download stays). A plugin
+//                      with `elevated`: whether it runs as administrator
+//                      is printed (wsbench run as administrator plays an
+//                      elevated Win顺)
 //   wsbench --plugin-index [URL-OR-FILE]
 //                      the 插件库's list (src/plugin/Gallery.h), from the
 //                      address or file given, else WINSHUN_PLUGIN_INDEX,
@@ -227,7 +250,20 @@
 //                      follows the indexing for up to S seconds (default
 //                      900), then asks each QUERY. --data keeps its vectors
 //                      in FOLDER for the next run
-//   wsbench --launcher-sim [--plugins DIR] [--index FOLDER] [--key-ms N] ["TEXT" ...]
+//   wsbench --archive [--setting KEY=VALUE ...] [--data FOLDER] [--wait S] [--idle S] ["QUERY" ...]
+//                      the 压缩包搜索 plugin (winshun.archive) through the
+//                      real plugin host over a copy of the index: follows
+//                      the line on its card until the archives are read (S
+//                      seconds at most, default 600), asks each QUERY as
+//                      "zip QUERY" and in 内容, and on the first row found
+//                      asks its details and tries its three actions (the
+//                      effects are printed, nothing is opened). --data keeps
+//                      what it read in FOLDER for the next run. --idle leaves
+//                      it alone S seconds after, its memory every 10 s (what
+//                      it gives back while idle, GitHub #478), then asks the
+//                      first QUERY again
+//   wsbench --launcher-sim [--plugins DIR] [--index FOLDER] [--key-ms N] [--scope files|folders|save] [--each-key] [--data ID=DIR ...]
+//                      [--app-dir DIR] ["TEXT" ...]
 //                      the launcher's list without the launcher: each TEXT
 //                      typed key by key (N ms apart, default 80) over a copy
 //                      of the index, with the plugins of DIR (default
@@ -297,6 +333,7 @@
 #include "TextUtil.h"
 #include "Tools.h"
 #include "platform/PaddleOcr.h"
+#include "platform/OcrTable.h"
 #include "platform/SystemSwitches.h"
 #include "Unc.h"
 #include "WebShortcut.h"
@@ -405,7 +442,26 @@ int crawlThreads()
     return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 2, 8);
 }
 
-// Builds one volume's index from its MFT, as the app does.
+// Builds one volume's index as the MFT is read, as the app does for a volume new to the index.
+bool streamFromMft(ws::FileIndex& index, const ws::Crawler& crawler, const std::wstring& root, double* ms,
+    ws::MftIntoStats* stats)
+{
+    const ws::EntryId r = index.addRoot(narrow(ws::wtf8::view(root)));
+    index.setInterning(true);
+    QElapsedTimer t;
+    t.start();
+    std::wstring error;
+    std::vector<std::wstring> links;
+    ws::ntfs::MftReader reader(root);
+    const bool read = ws::readMftInto(reader, index, crawler, r, root, {}, links, &error, {}, stats);
+    index.setInterning(false);
+    *ms = msSince(t);
+    if (!read)
+        std::printf("  MFT read failed: %s\n", narrow(ws::wtf8::view(error)).c_str());
+    return read;
+}
+
+// Builds one volume's index from the whole of its MFT, as the app does to bring one in line.
 bool buildFromMft(ws::FileIndex& index, const ws::Crawler& crawler, const std::wstring& root, double* readMs, double* syncMs)
 {
     const ws::EntryId r = index.addRoot(narrow(ws::wtf8::view(root)));
@@ -777,6 +833,21 @@ int runMftCheck(bool compare, const QStringList& only, ws::ntfs::ReadOptions opt
             mft.liveCount(), readMs, syncMs, privateMB() - before, peakCommitMB());
         const ws::RecordTable* records = mft.folderRecords(mft.roots().front());
         std::printf("  folder records %zu\n", records ? records->size() : 0);
+        {
+            const double streamBefore = privateMB();
+            ws::FileIndex streamed;
+            double streamMs = 0;
+            ws::MftIntoStats stats;
+            if (streamFromMft(streamed, crawler, v.root, &streamMs, &stats)) {
+                ::HeapCompact(::GetProcessHeap(), 0);
+                std::printf("  index built as the MFT is read: %zu items in %.0f ms, %.1f MB; of %zu names %zu in, "
+                            "at most %zu waiting for their folder, %zu never found it\n",
+                    streamed.liveCount(), streamMs, privateMB() - streamBefore, stats.names, stats.added,
+                    stats.mostWaiting, stats.orphans);
+                std::printf("  compared with the one from the tree (\"MFT\": built as read, \"walk\": from the tree)\n");
+                compareIndexes(streamed, mft);
+            }
+        }
         if (!compare)
             continue;
         ws::FileIndex walked;
@@ -888,7 +959,7 @@ int runService(const QStringList& paths)
             percents[r.root].insert(r.percent);
         }
         if (roots != shown) {
-            std::printf("  %7.0f ms  reading:", msSince(t));
+            std::printf("  %7.0f ms  %4.0f MB  reading:", msSince(t), privateMB());
             for (const auto& r : reading)
                 std::printf(r.percent >= 0 ? " %s %d%%" : " %s", narrow(ws::wtf8::view(r.root)).c_str(), r.percent);
             std::printf("\n");
@@ -899,8 +970,30 @@ int runService(const QStringList& paths)
     });
     service.start();
     poll.start();
+    const double privateBefore = privateMB();
+    std::atomic<double> peakMB = 0, peakAt = 0;
+    std::jthread sampler([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            if (const double mb = privateMB(); mb > peakMB) {
+                peakMB = mb;
+                peakAt = msSince(t);
+            }
+            ::Sleep(2);
+        }
+    });
     QCoreApplication::exec();
-    std::printf("index built in %.0f ms: %zu items\n", msSince(t), service.itemCount());
+    sampler.request_stop();
+    sampler.join();
+    std::printf("index built in %.0f ms: %zu items, %.0f MB private (peak commit %.0f MB at %.0f ms, %.0f MB at start)\n",
+        msSince(t), service.itemCount(), privateMB(), peakMB.load(), peakAt.load(), privateBefore);
+    {
+        const auto index = service.index();
+        const auto lock = index->readLock();
+        const ws::FileIndex::MemoryUse use = index->memoryUse();
+        const auto mb = [](std::size_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+        std::printf("index parts  entries %.1f, times %.1f, names %.1f (%.1f used), folder records %.1f, intern %.1f MB\n",
+            mb(use.entries), mb(use.times), mb(use.names), mb(use.nameBytes), mb(use.folderRecords), mb(use.intern));
+    }
     for (const auto& [root, seen] : percents)
         std::printf("  %s: %zu different percentages seen, %d to %d\n", narrow(ws::wtf8::view(root)).c_str(),
             seen.size(), *seen.begin(), *seen.rbegin());
@@ -1215,10 +1308,37 @@ int runServiceContent(const QStringList& args)
         if (idlePolls >= 2)
             QCoreApplication::quit();
     });
+    // The most private memory the build took, and when; the most of each second.
+    std::atomic<double> peakMB = 0, peakAt = 0;
+    std::vector<double> bySecond; // the sampler's alone until it is joined
+    std::vector<double> heapBySecond; // the process heap's, at the start of each second
+    std::jthread sampler([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            const double mb = privateMB();
+            const double at = msSince(t);
+            if (mb > peakMB) {
+                peakMB = mb;
+                peakAt = at;
+            }
+            const auto second = static_cast<std::size_t>(at / 1000);
+            if (bySecond.size() <= second) {
+                bySecond.resize(second + 1, 0);
+                HEAP_SUMMARY hs {};
+                hs.cb = sizeof hs;
+                heapBySecond.resize(second + 1, 0);
+                if (::HeapSummary(::GetProcessHeap(), 0, &hs))
+                    heapBySecond[second] = static_cast<double>(hs.cbAllocated) / 1048576.0;
+            }
+            bySecond[second] = std::max(bySecond[second], mb);
+            ::Sleep(5);
+        }
+    });
     service.start();
     poll.start();
     QCoreApplication::exec();
     poll.stop();
+    sampler.request_stop();
+    sampler.join();
     const double doneMs = msSince(t) - 2 * poll.interval(); // two polls ago
     const CpuTimes cpuAtEnd = cpuTimes();
     const ws::ContentIndex::Stats stats = service.contentIndex()->stats();
@@ -1248,6 +1368,14 @@ int runServiceContent(const QStringList& args)
         bulk.verified > 0 ? qPrintable(u"; WINSHUN_BULK_VERIFY: %1 read both ways, %2 DIFFER"_s.arg(bulk.verified).arg(bulk.verifyMismatches))
                           : "");
     std::printf("checks: %zu files unchanged by their MFT records\n", bulk.confirmed);
+    std::printf("memory: %.0f MB private now, at most %.0f MB (at %.1f s)\n", privateMB(), peakMB.load(), peakAt.load() / 1000);
+    std::printf("memory by second (most, MB):");
+    for (const double mb : bySecond)
+        std::printf(" %.0f", mb);
+    std::printf("\nheap by second (allocated, MB):");
+    for (const double mb : heapBySecond)
+        std::printf(" %.0f", mb);
+    std::printf("\n");
     const auto content = std::const_pointer_cast<ws::ContentIndex>(service.contentIndex());
     const auto markUnsure = [&] {
         const auto index = service.index();
@@ -3583,6 +3711,125 @@ int runRawRead(const ws::FileIndex& index, QStringList args)
     return mismatched == 0 ? 0 : 1;
 }
 
+// --bulk-fetch [D: ...] [--sample N] [--seed N] [--batch MB]: the content
+// index's text files fetched through the index service's bulk read, as the
+// content indexer does (batches of 16 MB), the bytes thrown away: how fast
+// the service and the pipe hand them over, all volumes at once.
+int runBulkFetch(const ws::FileIndex& index, QStringList args)
+{
+    ws::Settings settings;
+    settings.load();
+    const ws::ContentFilter filter {ws::ExtensionFilter(settings.contentExtensions), false};
+    const ws::ContentSizeLimits limits = settings.contentSizeLimits();
+    std::size_t sample = 1'000'000;
+    if (const qsizetype at = args.indexOf(u"--sample"_s); at >= 0 && at + 1 < args.size())
+        sample = args[at + 1].toULongLong();
+    std::uint64_t batchBytes = 16ull << 20;
+    if (const qsizetype at = args.indexOf(u"--batch"_s); at >= 0 && at + 1 < args.size())
+        batchBytes = std::max<std::uint64_t>(1, args[at + 1].toULongLong()) << 20;
+    std::vector<std::wstring> only; // "D:"
+    for (const QString& a : args) {
+        if (a.size() == 2 && a[1] == u':' && a[0].isLetter())
+            only.push_back(a.toUpper().toStdWString());
+    }
+    auto access = std::make_shared<ws::ntfs::ServiceVolumeAccess>();
+    if (!access->probe()) {
+        std::printf("index service: %s\n", narrow(ws::wtf8::view(access->lastError())).c_str());
+        return 1;
+    }
+    std::unordered_map<ws::EntryId, std::wstring> rootNames;
+    for (const ws::EntryId r : index.roots())
+        rootNames.emplace(r, wideName(index, r));
+    const auto rootOf = [&](ws::EntryId id) {
+        while (index.entry(id).parent != ws::kNoEntry)
+            id = index.entry(id).parent;
+        return id;
+    };
+    const std::vector<ws::EntryId> files = contentCandidates(index, filter, sample, 20261007, [&](ws::EntryId id) {
+        if (ws::isDocumentPath(wideName(index, id)))
+            return false;
+        const auto root = rootNames.find(rootOf(id));
+        return root != rootNames.end() && (only.empty() || std::ranges::find(only, root->second) != only.end());
+    });
+    std::map<ws::EntryId, std::vector<ws::EntryId>> byRoot;
+    for (const ws::EntryId id : files)
+        byRoot[rootOf(id)].push_back(id);
+    const std::vector<ws::VolumeInfo> volumes = ws::listLocalVolumes(true);
+    std::printf("bulk fetch   %zu text files on %zu volumes through the index service, batches of %llu MB\n", files.size(),
+        byRoot.size(), static_cast<unsigned long long>(batchBytes >> 20));
+
+    std::mutex printing;
+    QElapsedTimer all;
+    all.start();
+    std::atomic<std::uint64_t> totalBytes {0};
+    std::vector<std::jthread> sessions;
+    for (const auto& [root, members] : byRoot) {
+        const std::wstring rootName = rootNames[root];
+        const auto volume = std::ranges::find(volumes, rootName, &ws::VolumeInfo::root);
+        if (volume == volumes.end())
+            continue;
+        std::vector<ws::ntfs::BulkWant> wants;
+        std::unordered_map<ws::EntryId, std::uint32_t> folderRecord;
+        if (const ws::RecordTable* table = index.folderRecords(root))
+            table->forEach([&](std::uint32_t record, ws::EntryId folder) { folderRecord[folder] = record; });
+        for (const ws::EntryId id : members) {
+            const auto parent = folderRecord.find(index.entry(id).parent);
+            if (parent == folderRecord.end())
+                continue;
+            std::u16string name;
+            ws::wtf8::decodeAppend(name, index.name(id));
+            wants.push_back({parent->second, std::move(name),
+                static_cast<std::uint64_t>(std::max<std::int64_t>(0, limits.of(index.wpath(id))))});
+        }
+        sessions.emplace_back([&, rootName, serial = volume->serial, wants = std::move(wants)] {
+            QElapsedTimer t;
+            t.start();
+            const std::unique_ptr<ws::ntfs::BulkSource> session = access->openBulkRead(rootName, serial, false);
+            std::vector<ws::ntfs::BulkFile> found;
+            if (!session || !session->valid() || !session->want(wants) || !session->scan(found)) {
+                std::lock_guard lock(printing);
+                std::printf("%ls: %ls\n", rootName.c_str(), session ? session->error().c_str() : L"no session");
+                return;
+            }
+            const double scanned = msSince(t);
+            std::vector<const ws::ntfs::BulkFile*> data;
+            for (const ws::ntfs::BulkFile& f : found) {
+                if (f.status == ws::ntfs::BulkStatus::Data)
+                    data.push_back(&f);
+            }
+            std::uint64_t bytes = 0;
+            std::size_t got = 0;
+            for (std::size_t at = 0; at < data.size();) {
+                std::vector<std::uint32_t> tickets;
+                std::uint64_t batch = 0;
+                while (at < data.size() && (tickets.empty() || batch + data[at]->size <= batchBytes)) {
+                    tickets.push_back(data[at]->ticket);
+                    batch += data[at]->size;
+                    ++at;
+                }
+                if (!session->fetch(tickets, [&](std::uint32_t, std::vector<std::byte>&& b) {
+                        bytes += b.size();
+                        ++got;
+                    })) {
+                    std::lock_guard lock(printing);
+                    std::printf("%ls: fetch failed: %ls\n", rootName.c_str(), session->error().c_str());
+                    return;
+                }
+            }
+            totalBytes += bytes;
+            const double fetched = msSince(t) - scanned;
+            std::lock_guard lock(printing);
+            std::printf("%ls  %zu wanted, scanned in %.0f ms; %zu files, %.1f MB fetched in %.0f ms: %.0f MB/s, %.0f files/s\n",
+                rootName.c_str(), wants.size(), scanned, got, static_cast<double>(bytes) / 1048576.0, fetched,
+                static_cast<double>(bytes) / 1048576.0 / std::max(fetched / 1000, 1e-6),
+                static_cast<double>(got) * 1000 / std::max(fetched, 1e-3));
+        });
+    }
+    sessions.clear(); // joins
+    std::printf("all          %.1f MB in %.0f ms\n", static_cast<double>(totalBytes.load()) / 1048576.0, msSince(all));
+    return 0;
+}
+
 // ---- how long until a write is on the disk (--dirty-window) --------------------------
 
 // The physical disk's write counter (IOCTL_DISK_PERFORMANCE), for telling
@@ -4044,6 +4291,7 @@ int runContentSearchBench(const ws::FileIndex& index, std::span<const char> stat
     const bool all = args.contains(u"--all"_s) || settings.contentInLowPriority;
     const bool readUnknown = args.contains(u"--unknown"_s);
     const bool show = args.contains(u"--show"_s); // the first files found, with their lines
+    const bool regexMode = args.contains(u"--regex"_s); // every word an expression, as the search box's regex mode
     const ws::ContentFilter filter {ws::ExtensionFilter(settings.contentExtensions), all};
     const ws::ContentSizeLimits limits = settings.contentSizeLimits();
     QStringList needles;
@@ -4069,8 +4317,18 @@ int runContentSearchBench(const ws::FileIndex& index, std::span<const char> stat
     const ws::EntryId profile = index.findPath(ws::win32::expandEnvironment(L"%USERPROFILE%"));
     for (const QString& needle : needles) {
         timer.restart();
-        const QStringList terms = ws::contentTerms(needle); // as the app splits what was typed
-        const ws::ContentIndex::Lookup lookup = content.lookup(terms);
+        const ws::ContentPattern pattern = ws::contentPattern(needle, regexMode); // as the app reads what was typed
+        if (pattern.isEmpty()) {
+            std::printf("\"%s\": %s\n", needle.toUtf8().constData(),
+                pattern.error.isEmpty() ? "nothing to look for" : pattern.error.toUtf8().constData());
+            continue;
+        }
+        for (const ws::ContentNeedle& n : pattern.needles) {
+            if (n.regex)
+                std::printf("  expression %s needs %s\n", n.text.toUtf8().constData(), n.need.toString().toUtf8().constData());
+        }
+        const QStringList terms = pattern.words();
+        const ws::ContentIndex::Lookup lookup = content.lookup(pattern);
         const double lookupMs = msSince(timer);
         struct File {
             ws::EntryId id;
@@ -4149,7 +4407,7 @@ int runContentSearchBench(const ws::FileIndex& index, std::span<const char> stat
 
         // Read as 内容 does: 16 threads, in order, the likely ones first.
         const std::size_t end = readUnknown ? files.size() : likelyEnd;
-        const ws::ContentScanner scanner(terms);
+        const ws::ContentScanner scanner(pattern);
         std::atomic<std::size_t> next {0};
         std::atomic<std::size_t> found {0};
         std::atomic<std::size_t> foundLikely {0};
@@ -4724,9 +4982,10 @@ int runShare(QStringList args)
         args.remove(at, 2);
     }
     options.shortNames = args.removeAll(u"--short-names"_s) > 0;
+    const bool tried = args.removeAll(u"--tried"_s) > 0; // as with someone at the computer: share::Width finds how many
     const bool lifecycle = args.removeAll(u"--indexer"_s) > 0;
     if (args.isEmpty()) {
-        std::printf("wsbench --share \\\\host\\share [--threads N] [--rounds N] [--buffer KB] [--short-names] [--watch S] [--indexer]\n");
+        std::printf("wsbench --share \\\\host\\share [--threads N] [--tried] [--rounds N] [--buffer KB] [--short-names] [--watch S] [--indexer]\n");
         return 1;
     }
     const std::wstring path = ws::unc::normalize(args.first().toStdWString());
@@ -4838,15 +5097,18 @@ int runShare(QStringList args)
         ws::share::Lister lister(crawler, path, options, stop);
         std::vector<ws::EntryId> gone;
         ws::Crawler::SyncStats stats;
+        ws::share::Width width([&] { return ws::share::Width::Limit {threads, tried}; });
+        const ws::Crawler::Gate gate {[&](std::stop_token stopped) { return width.enter(stopped); },
+            [&](std::optional<std::size_t> items) { width.leave(items); }};
         t.restart();
         crawler.sync(index, {{root, path, ws::EntryFlag::Remote}}, threads, false, stop.get_token(),
-            [&](const ws::Crawler::Root& dir, ws::DirListing& out) { return lister(dir, out); }, &gone, &stats);
+            [&](const ws::Crawler::Root& dir, ws::DirListing& out) { return lister(dir, out); }, &gone, &stats, &gate);
         const double ms = msSince(t);
-        std::printf("round %d: %.0f ms  folders %zu (%.0f/s, %.2f ms each)  items %zu  failed %zu  denied %zu  gone %zu"
-                    "  problem %s (error %lu)%s\n",
+        std::printf("round %d: %.0f ms  folders %zu (%.0f/s, %.2f ms each)  at a time %.1f (%d at most)  items %zu  failed %zu"
+                    "  denied %zu  gone %zu  problem %s (error %lu)%s\n",
             r + 1, ms, stats.listed, stats.listed / (ms / 1000.0), ms / std::max<std::size_t>(1, stats.listed),
-            stats.items, stats.failed, lister.deniedFolders(), gone.size(), problemName(lister.problem()),
-            lister.firstError(), lister.stoppedPass() ? "  [pass stopped]" : "");
+            width.mean(), width.widest(), stats.items, stats.failed, lister.deniedFolders(), gone.size(),
+            problemName(lister.problem()), lister.firstError(), lister.stoppedPass() ? "  [pass stopped]" : "");
     }
     {
         const auto lock = index.readLock();
@@ -4868,6 +5130,25 @@ int runShare(QStringList args)
 }
 
 // ---- a plugin, as the app runs it (--plugin) --------------------------------
+
+namespace {
+
+// --app-dir DIR, taken out of `args`: a deployed Win顺 (Qt6Core.dll,
+// platforms\ and qml\ beside WinShun.exe) for Host::Options::appDir. Plugins
+// get it as WS_APP_DIR, and one declaring "qt": "host" runs on its Qt. Empty
+// when not given: the runner's folder, next to wsbench, which in a build has
+// no Qt deployed (GitHub #462).
+QString takeAppDir(QStringList& args)
+{
+    const qsizetype at = args.indexOf(u"--app-dir"_s);
+    if (at < 0 || at + 1 >= args.size())
+        return {};
+    QString dir = QDir(args[at + 1]).absolutePath();
+    args.remove(at, 2);
+    return dir;
+}
+
+} // namespace
 
 // Checks FOLDER's plugin.json, runs `query` through the plugin Host (the
 // runner starts the plugin as it would in the app), prints the first
@@ -4904,19 +5185,24 @@ int runPlugin(QStringList args)
         actionId = args[at + 1];
         args.remove(at, 2);
     }
-    QString appDir; // --app-dir DIR: WS_APP_DIR, a deployed Win顺 whose Qt the plugin may use (winshun.capture)
-    if (const qsizetype at = args.indexOf(u"--app-dir"_s); at >= 0 && at + 1 < args.size()) {
-        appDir = QDir(args[at + 1]).absolutePath();
-        args.remove(at, 2);
-    }
-    const bool confirmElevated = args.removeAll(u"--confirm-elevated"_s) > 0;
+    const QString appDir = takeAppDir(args);
     int lingerMs = 0; // --linger MS: keep the plugin running that long after the action (what a resident one shows)
     if (const qsizetype at = args.indexOf(u"--linger"_s); at >= 0 && at + 1 < args.size()) {
         lingerMs = std::max(0, args[at + 1].toInt());
         args.remove(at, 2);
     }
+    QString statusActionId; // --status-action ID: click that button of the plugin's card once its status offers it
+    if (const qsizetype at = args.indexOf(u"--status-action"_s); at >= 0 && at + 1 < args.size()) {
+        statusActionId = args[at + 1];
+        args.remove(at, 2);
+    }
+    QString dataRoot; // --data DIR: the plugins' data folders there, kept after (a download, a model)
+    if (const qsizetype at = args.indexOf(u"--data"_s); at >= 0 && at + 1 < args.size()) {
+        dataRoot = QDir::fromNativeSeparators(args[at + 1]);
+        args.remove(at, 2);
+    }
     if (folder.isEmpty() || query.isEmpty()) {
-        std::printf("usage: wsbench --plugin FOLDER --query \"TEXT\" [--runs N] [--setting KEY=VALUE ...] [--action ID [--linger MS]] [--app-dir DIR]\n");
+        std::printf("usage: wsbench --plugin FOLDER --query \"TEXT\" [--runs N] [--setting KEY=VALUE ...] [--action ID] [--status-action ID] [--linger MS] [--data DIR] [--app-dir DIR]\n");
         return 1;
     }
     const QFileInfo info(folder);
@@ -4940,11 +5226,16 @@ int runPlugin(QStringList args)
         !manifest->runtime ? "zero-code" : manifest->runtime->mode == ws::plugin::RunMode::Resident ? "resident" : "once",
         static_cast<long long>(manifest->commands.size()));
 
+    // A number setting given on the command line is a number, as the page saves it.
+    for (const ws::plugin::Setting& setting : manifest->settings) {
+        if (setting.type == u"number" && pluginSettings.value(setting.key).isString())
+            pluginSettings.insert(setting.key, pluginSettings.value(setting.key).toString().toDouble());
+    }
     QTemporaryDir temp;
     ws::plugin::Host::Options options;
     options.userPluginDir = temp.path() + u"/plugins"_s;
     options.bundledPluginDir = info.absolutePath();
-    options.dataRoot = temp.path() + u"/data"_s;
+    options.dataRoot = dataRoot.isEmpty() ? temp.path() + u"/data"_s : dataRoot;
     options.runnerExe = QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s;
     options.appDir = appDir;
     options.version = QStringLiteral(WINSHUN_VERSION "-bench");
@@ -4953,17 +5244,24 @@ int runPlugin(QStringList args)
     if (!pluginSettings.isEmpty())
         host.setPluginSettings(manifest->id, pluginSettings);
     QObject::connect(&host, &ws::plugin::Host::logged, [](const QString& line) { std::printf("  log: %s\n", qUtf8Printable(line)); });
-    if (manifest->permissions.has(ws::plugin::Permission::Elevated)) {
-        std::printf("elevated: Win顺 here %s\n", host.hostElevated() ? "is elevated" : "is not elevated");
-        if (confirmElevated) {
-            QString why;
-            const bool confirmed = host.confirmElevation(manifest->id, &why);
-            std::printf("elevated: confirm %s %s\n", confirmed ? "ok" : "failed:", qUtf8Printable(why));
+    // What its card would show (winshun/status), each time it changes.
+    QObject::connect(&host, &ws::plugin::Host::reportChanged, [&host](const QString& id) {
+        const std::optional<ws::plugin::Host::Report> report = host.state(id).report;
+        if (!report) {
+            std::printf("  status: (none)\n");
+            return;
         }
-        const ws::plugin::Host::ElevationState state = host.elevationState(manifest->id);
-        const QString verdict = ws::plugin::elevation::verdictName(state.verdict);
-        std::printf("elevated: verdict %s%s%s\n", verdict.isEmpty() ? "not-elevated-host" : qUtf8Printable(verdict),
-            state.detail.isEmpty() ? "" : " - ", qUtf8Printable(state.detail));
+        QStringList buttons;
+        for (const ws::plugin::Host::Report::Action& a : report->actions)
+            buttons += a.id + u'=' + a.title;
+        const QString progress = report->progress >= 0 ? u" %1%"_s.arg(report->progress * 100, 0, 'f', 1) : QString();
+        std::printf("  status: [%s]%s %s%s\n", qUtf8Printable(report->tone), qUtf8Printable(progress), qUtf8Printable(report->text),
+            buttons.isEmpty() ? "" : qUtf8Printable(u" {"_s + buttons.join(u", "_s) + u'}'));
+        std::fflush(stdout);
+    });
+    if (manifest->permissions.has(ws::plugin::Permission::Elevated)) {
+        std::printf("elevated: Win顺 here %s, the plugin runs %s\n", host.hostElevated() ? "is elevated" : "is not elevated",
+            host.runsElevated(manifest->id) ? "as administrator" : "with normal rights");
     }
     QObject::connect(&host, &ws::plugin::Host::queryFailed, [](std::uint64_t id, const QString&, const QString& why) {
         std::printf("  query %llu failed: %s\n", static_cast<unsigned long long>(id), qUtf8Printable(why));
@@ -5104,6 +5402,28 @@ int runPlugin(QStringList args)
                 QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
         }
     }
+    if (!statusActionId.isEmpty()) {
+        // The card's button, once the status offers it (as a click on it).
+        const QDeadlineTimer offered(15000);
+        const auto offers = [&] {
+            const std::optional<ws::plugin::Host::Report> report = host.state(manifest->id).report;
+            return report && std::ranges::any_of(report->actions, [&](const auto& a) { return a.id == statusActionId; });
+        };
+        while (!offers() && !offered.hasExpired())
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+        if (offers()) {
+            std::printf("status action %s\n", qUtf8Printable(statusActionId));
+            host.statusAction(manifest->id, statusActionId);
+        } else {
+            std::printf("status action %s: not offered in 15 s\n", qUtf8Printable(statusActionId));
+            actionOk = false;
+        }
+    }
+    if (actionId.isEmpty() && lingerMs > 0) {
+        const QDeadlineTimer linger(lingerMs);
+        while (!linger.hasExpired())
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+    }
     host.shutdown();
     return cold && actionOk ? 0 : 1;
 }
@@ -5174,6 +5494,19 @@ int runLauncherSim(QStringList args)
         keyMs = std::max(0, args[at + 1].toInt());
         args.remove(at, 2);
     }
+    // --scope files|folders|save: the name search the bar under a file dialog
+    // asks for (DialogBar::search: files and folders without apps, folders
+    // alone for a folder picker, folders first where to save) in place of
+    // the launcher's; --each-key: every key's time, not only the last one's.
+    ws::Scope scope = ws::Scope::All;
+    std::optional<ws::KindOrder> order;
+    if (const qsizetype at = args.indexOf(u"--scope"_s); at >= 0 && at + 1 < args.size()) {
+        scope = args[at + 1] == u"folders" ? ws::Scope::Folders : ws::Scope::Files;
+        order = args[at + 1] == u"save" ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst;
+        args.remove(at, 2);
+    }
+    const bool eachKey = args.removeAll(u"--each-key"_s) > 0;
+    const QString appDir = takeAppDir(args);
     // HARNESS (ocr-in-search investigation): --ocr-data DIR = a copy of a plugin data folder
     // (put in as winshun.ocr-search.data), --walk DIR = index only this folder (repeatable),
     // --content on|off = filters.contentEnabled as the launcher sends it (default on).
@@ -5190,6 +5523,12 @@ int runLauncherSim(QStringList args)
     }
     if (const qsizetype at = args.indexOf(u"--content"_s); at >= 0 && at + 1 < args.size()) {
         contentFilter = args[at + 1] == u"on"_s;
+        args.remove(at, 2);
+    }
+    QList<std::pair<QString, QString>> pluginData; // --data ID=DIR
+    for (qsizetype at = args.indexOf(u"--data"_s); at >= 0 && at + 1 < args.size(); at = args.indexOf(u"--data"_s)) {
+        if (const qsizetype eq = args[at + 1].indexOf(u'='); eq > 0)
+            pluginData.append({args[at + 1].left(eq), QDir(args[at + 1].mid(eq + 1)).absolutePath()});
         args.remove(at, 2);
     }
     ws::Settings settings;
@@ -5252,11 +5591,20 @@ int runLauncherSim(QStringList args)
     options.dataRoot = temp.path() + u"/data"_s;
     options.logPath = temp.path() + u"/plugins.log"_s;
     options.runnerExe = QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s;
+    options.appDir = appDir;
     options.version = QStringLiteral(WINSHUN_VERSION "-bench");
     if (!ocrData.isEmpty()) {
         const QString to = options.dataRoot + u"/winshun.ocr-search.data"_s;
         QDir().mkpath(to);
         for (const QFileInfo& file : QDir(ocrData).entryInfoList(QDir::Files))
+            QFile::copy(file.filePath(), to + u'/' + file.fileName());
+    }
+    // --data ID=DIR: a copy of a plugin's data folder (its files), as it
+    // would find it at a start (winshun.archive: what it read of the archives).
+    for (const auto& [id, from] : pluginData) {
+        const QString to = options.dataRoot + u'/' + id + u".data"_s;
+        QDir().mkpath(to);
+        for (const QFileInfo& file : QDir(from).entryInfoList(QDir::Files))
             QFile::copy(file.filePath(), to + u'/' + file.fileName());
     }
     ws::plugin::Host host(options);
@@ -5382,9 +5730,10 @@ int runLauncherSim(QStringList args)
         if (keywordPlugin.isEmpty()) {
             ws::SearchEngine::Request request;
             request.text = text;
-            request.scope = ws::Scope::All;
-            request.kindOrder = settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst;
-            request.web = settings.webShortcuts;
+            request.scope = scope;
+            request.kindOrder = order.value_or(settings.foldersFirst ? ws::KindOrder::FoldersFirst : ws::KindOrder::FilesFirst);
+            if (!order)
+                request.web = settings.webShortcuts;
             requestId = engine.submit(std::move(request));
         } else {
             engine.cancel();
@@ -5427,6 +5776,10 @@ int runLauncherSim(QStringList args)
                 const QDeadlineTimer pause(keyMs);
                 while (!pause.hasExpired())
                     QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 5);
+                if (eachKey)
+                    std::printf("  \"%s\": names %s\n", qUtf8Printable(text.left(n)),
+                        namesIn ? qUtf8Printable(QString::number(namesMs, 'f', 1) + u" ms"_s)
+                                : qUtf8Printable(u"not in after %1 ms"_s.arg(keyMs)));
             }
         }
         const bool done = waitSettled(8000);
@@ -5686,6 +6039,7 @@ int runMcpHost(QStringList args)
         args.remove(at, 2);
     }
     const bool frozen = args.removeAll(u"--frozen"_s) > 0;
+    const QString appDir = takeAppDir(args);
     ws::Settings settings;
     settings.load();
     QTemporaryDir temp;
@@ -5757,6 +6111,7 @@ int runMcpHost(QStringList args)
         pluginOptions.dataRoot = temp.path() + u"/data"_s;
         pluginOptions.logPath = temp.path() + u"/plugins.log"_s;
         pluginOptions.runnerExe = QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s;
+        pluginOptions.appDir = appDir;
         pluginOptions.version = QStringLiteral(WINSHUN_VERSION "-bench");
         plugins = std::make_unique<ws::plugin::Host>(pluginOptions);
         QObject::connect(plugins.get(), &ws::plugin::Host::logged, [](const QString& line) { std::printf("  plugins: %s\n", qUtf8Printable(line)); });
@@ -5774,7 +6129,10 @@ int runMcpHost(QStringList args)
         bridgeOptions.actions = true;
         bridge->setOptions(bridgeOptions);
         std::printf("plugins: %s\n", qUtf8Printable(ids.join(u", "_s)));
-    }
+        std::printf("plugins: Win顺 folder (WS_APP_DIR, a host Qt plugin's Qt) %s\n",
+            qUtf8Printable(QDir::toNativeSeparators(appDir.isEmpty() ? QCoreApplication::applicationDirPath() : appDir)));
+    } else if (!appDir.isEmpty())
+        std::printf("--app-dir is for the plugins of --plugins: none here\n");
     ws::mcp::McpServer server(&host, QStringLiteral(WINSHUN_VERSION));
     DWORD error = 0;
     if (!server.listen(pipeName, &error)) {
@@ -6133,7 +6491,8 @@ int runSemantic(QStringList args)
                 last = first(status);
                 std::printf("%6.1f s  %s\n", msSince(timer) / 1000, qUtf8Printable(last));
             }
-            if (status.isEmpty() || status.first().id != u"status"_s || status.first().title.contains(u"已就绪"_s)
+            // "pause": the row while files go through (Enter pauses, 1.0.6).
+            if (status.isEmpty() || (status.first().id != u"status"_s && status.first().id != u"pause"_s) || status.first().title.contains(u"已就绪"_s)
                 || status.first().title.contains(u"ready"_s))
                 break;
             const QDeadlineTimer pause(3000);
@@ -6163,6 +6522,244 @@ int runSemantic(QStringList args)
     host.shutdown();
     service.shutdown();
     return 0;
+}
+
+// ---- winshun.archive end to end (--archive) ---------------------------------------
+
+// The 压缩包搜索 plugin as the app runs it (the real plugin host: strict
+// sandbox, low integrity), over a copy of the index: its list_files answered
+// by plugin::Tools. Follows what it says of itself (the card's line) until
+// the archives are read, then asks each QUERY as its keyword ("zip QUERY")
+// and as a content provider, and on the first row found tries what a user
+// would: the details (the member taken out), Ctrl+Enter, Shift+Enter.
+int runArchive(QStringList args)
+{
+    QJsonObject pluginSettings;
+    for (qsizetype at = args.indexOf(u"--setting"_s); at >= 0 && at + 1 < args.size(); at = args.indexOf(u"--setting"_s)) {
+        const QString pair = args[at + 1];
+        if (const qsizetype eq = pair.indexOf(u'='); eq > 0)
+            pluginSettings.insert(pair.left(eq), pair.mid(eq + 1) == u"true" ? QJsonValue(true) : QJsonValue(pair.mid(eq + 1)));
+        args.remove(at, 2);
+    }
+    QString pluginsDir = QCoreApplication::applicationDirPath() + u"/library-plugins"_s;
+    if (const qsizetype at = args.indexOf(u"--plugins"_s); at >= 0 && at + 1 < args.size()) {
+        pluginsDir = QDir(args[at + 1]).absolutePath();
+        args.remove(at, 2);
+    }
+    QString dataRoot; // --data: kept between runs (what it read of the archives)
+    if (const qsizetype at = args.indexOf(u"--data"_s); at >= 0 && at + 1 < args.size()) {
+        dataRoot = QDir(args[at + 1]).absolutePath();
+        args.remove(at, 2);
+    }
+    int waitSec = 600;
+    if (const qsizetype at = args.indexOf(u"--wait"_s); at >= 0 && at + 1 < args.size()) {
+        waitSec = std::max(5, args[at + 1].toInt());
+        args.remove(at, 2);
+    }
+    int idleSec = 0;
+    if (const qsizetype at = args.indexOf(u"--idle"_s); at >= 0 && at + 1 < args.size()) {
+        idleSec = std::max(0, args[at + 1].toInt());
+        args.remove(at, 2);
+    }
+    const QStringList queries = args;
+
+    ws::Settings settings;
+    settings.load();
+    QTemporaryDir temp;
+    const QString indexFolder = temp.path() + u"/index"_s;
+    QDir().mkpath(indexFolder);
+    if (const QString from = QDir::fromNativeSeparators(settings.indexDir()); !QFile::copy(from + u"/index.bin"_s, indexFolder + u"/index.bin"_s)) {
+        std::printf("no index at %s\n", qUtf8Printable(QDir::toNativeSeparators(from)));
+        return 1;
+    }
+    ws::IndexService::Options options;
+    options.rules = settings.crawlRules();
+    options.rescanOnStartup = false;
+    options.content.enabled = false;
+    ws::IndexService service(indexFolder, options);
+    service.start();
+    QElapsedTimer timer;
+    timer.start();
+    while (service.state() != ws::IndexService::State::Ready && timer.elapsed() < 120000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 100);
+    std::printf("index %s: %zu items in %.1f s\n", service.state() == ws::IndexService::State::Ready ? "ready" : "NOT ready",
+        service.itemCount(), msSince(timer) / 1000);
+
+    ws::mcp::Services services;
+    services.index = &service;
+    services.version = QStringLiteral(WINSHUN_VERSION "-bench");
+    int pages = 0;
+    services.log = [&pages](const QString& line) {
+        if (line.contains(u" list_files "))
+            ++pages;
+        else
+            std::printf("  tool: %s\n", qUtf8Printable(line));
+    };
+    ws::plugin::Tools tools(std::move(services), nullptr, nullptr);
+    tools.setPolicy({});
+
+    ws::plugin::Host::Options pluginOptions;
+    pluginOptions.userPluginDir = temp.path() + u"/plugins"_s;
+    pluginOptions.bundledPluginDir = pluginsDir;
+    pluginOptions.dataRoot = dataRoot.isEmpty() ? temp.path() + u"/data"_s : dataRoot;
+    pluginOptions.logPath = temp.path() + u"/plugins.log"_s;
+    pluginOptions.runnerExe = QCoreApplication::applicationDirPath() + u"/WinShunPluginHost.exe"_s;
+    pluginOptions.version = QStringLiteral(WINSHUN_VERSION "-bench");
+    ws::plugin::Host host(pluginOptions);
+    host.setToolBridge(ws::plugin::toolBridge(&tools.host()));
+    const QString id = u"winshun.archive"_s;
+    host.setEnabled(id, true);
+    host.setPluginSettings(id, pluginSettings);
+    QObject::connect(&host, &ws::plugin::Host::logged, [](const QString& line) {
+        if (qEnvironmentVariableIsSet("WSBENCH_VERBOSE"))
+            std::printf("  plugins.log: %s\n", qUtf8Printable(line));
+    });
+    QObject::connect(&host, &ws::plugin::Host::notice, [](const QString&, const QString& text) { std::printf("  notice: %s\n", qUtf8Printable(text)); });
+
+    const auto spin = [](int ms) {
+        const QDeadlineTimer pause(ms);
+        while (!pause.hasExpired())
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+    };
+    // The card's line, each time it changes, until it is no longer at work.
+    timer.restart();
+    QString last;
+    const auto report = [&] {
+        const auto r = host.state(id).report;
+        const QString line = !r ? u"(nothing said)"_s
+                                : u"[%1%2] %3%4"_s.arg(r->tone, r->progress >= 0 ? u" %1%"_s.arg(qRound(r->progress * 100)) : QString(), r->text,
+                                      r->actions.isEmpty() ? QString() : u"  {"_s + r->actions.first().title + u'}');
+        if (line != last) {
+            last = line;
+            std::printf("%6.1f s  %s\n", msSince(timer) / 1000, qUtf8Printable(line));
+        }
+        return r;
+    };
+    host.preload();
+    bool settled = false;
+    while (timer.elapsed() < waitSec * 1000LL) {
+        spin(200);
+        const auto r = report();
+        if (r && r->tone != u"busy" && r->progress < 0 && timer.elapsed() > 1500) {
+            settled = true;
+            break;
+        }
+    }
+    std::printf("%s after %.1f s; list_files pages: %d\n", settled ? "archives read" : "STILL READING", msSince(timer) / 1000, pages);
+
+    std::uint64_t nextId = 1;
+    const auto ask = [&](const QString& text, ws::Scope scope, double* took) {
+        const std::uint64_t queryId = nextId++;
+        ws::plugin::Items found;
+        bool done = false;
+        QElapsedTimer t;
+        t.start();
+        const auto results = QObject::connect(&host, &ws::plugin::Host::results,
+            [&](std::uint64_t q, const QString&, const QString&, const ws::plugin::Items& items, bool partial, bool replace) {
+                if (q != queryId)
+                    return;
+                if (replace)
+                    found.clear();
+                found += items;
+                done = done || !partial;
+            });
+        const auto failed = QObject::connect(&host, &ws::plugin::Host::queryFailed, [&](std::uint64_t q, const QString&, const QString& why) {
+            if (q == queryId) {
+                std::printf("  query \"%s\" failed: %s\n", qUtf8Printable(text), qUtf8Printable(why));
+                done = true;
+            }
+        });
+        const QJsonObject filters = scope == ws::Scope::Content ? QJsonObject {{u"contentEnabled"_s, true}, {u"contentWords"_s, text}} : QJsonObject();
+        if (!host.query(text, scope, queryId, filters))
+            done = true; // nobody took it
+        const QDeadlineTimer deadline(20000);
+        while (!done && !deadline.hasExpired())
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+        QObject::disconnect(results);
+        QObject::disconnect(failed);
+        *took = msSince(t);
+        return found;
+    };
+    std::optional<ws::plugin::Item> firstRow;
+    for (const QString& q : queries) {
+        double took = 0;
+        const ws::plugin::Items typed = ask(u"zip "_s + q, ws::Scope::All, &took);
+        std::printf("\nzip %s  (%lld rows, %.0f ms)\n", qUtf8Printable(q), static_cast<long long>(typed.size()), took);
+        for (qsizetype i = 0; i < typed.size() && i < 8; ++i)
+            std::printf("  %2lld. %s\n      %s\n", static_cast<long long>(i + 1), qUtf8Printable(typed[i].title), qUtf8Printable(typed[i].subtitle.left(150)));
+        if (!firstRow && !typed.isEmpty() && typed.first().valid)
+            firstRow = typed.first();
+        const ws::plugin::Items content = ask(q, ws::Scope::Content, &took);
+        std::printf("  in 内容: %lld rows, %.0f ms\n", static_cast<long long>(content.size()), took);
+    }
+
+    if (firstRow) {
+        std::printf("\non \"%s\":\n", qUtf8Printable(firstRow->title));
+        bool done = false;
+        const bool sent = host.request(id, u"details"_s, {{u"item"_s, ws::plugin::itemToJson(*firstRow)}, {u"text"_s, QString()}},
+            [&](bool ok, const QJsonValue& result) {
+                const QJsonObject o = result.toObject();
+                const QString file = o.value(u"file"_s).toString();
+                if (!ok)
+                    std::printf("  details: failed\n");
+                else if (!file.isEmpty())
+                    std::printf("  details: file %s (%lld bytes)\n", qUtf8Printable(file), static_cast<long long>(QFileInfo(file).size()));
+                else
+                    std::printf("  details: text %s\n", qUtf8Printable(o.value(u"text"_s).toString().left(300).replace(u'\n', u" / "_s)));
+                done = true;
+            });
+        for (const QDeadlineTimer deadline(12000); sent && !done && !deadline.hasExpired();)
+            QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+        for (const QString& actionId : {u"extract"_s, u"folder"_s, u"open"_s}) {
+            done = false;
+            const auto finished = QObject::connect(&host, &ws::plugin::Host::actionDone,
+                [&](std::uint64_t, const QString&, const ws::plugin::Effects& effects, bool ok, const QString& error) {
+                    QStringList said;
+                    for (const ws::plugin::Effect& e : effects) {
+                        using Kind = ws::plugin::Effect::Kind;
+                        said.push_back(e.kind == Kind::Open ? u"open "_s + e.open.target : e.kind == Kind::Reveal ? u"reveal "_s + e.open.target
+                                : e.kind == Kind::Notify ? u"notify "_s + e.text : e.kind == Kind::Hide ? u"hide"_s : e.kind == Kind::Keep ? u"keep"_s : u"other"_s);
+                    }
+                    std::printf("  %s: %s\n", qUtf8Printable(actionId), ok ? qUtf8Printable(said.join(u"; "_s)) : qUtf8Printable(error));
+                    done = true;
+                });
+            host.action(nextId++, id, u"find"_s, actionId, *firstRow, QString());
+            for (const QDeadlineTimer deadline(12000); !done && !deadline.hasExpired();)
+                QCoreApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents, 50);
+            QObject::disconnect(finished);
+        }
+    }
+
+    const ws::plugin::Host::State state = host.state(id);
+    std::printf("\nplugin state %d, pid %lu%s\n", static_cast<int>(state.status), static_cast<unsigned long>(state.pid),
+        state.error.isEmpty() ? "" : qUtf8Printable(u" ("_s + state.error + u")"_s));
+    // Task Manager's column (the private working set; 0 before Windows 11 22H2), the whole one, and the commit.
+    const auto memory = [pid = state.pid](int second) {
+        const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        PROCESS_MEMORY_COUNTERS_EX2 counters {};
+        if (process && ::GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters))
+            std::printf("plugin memory at +%3d s: private working set %.1f MB, working set %.1f MB, private %.1f MB\n", second,
+                counters.PrivateWorkingSetSize / 1048576.0, counters.WorkingSetSize / 1048576.0, counters.PrivateUsage / 1048576.0);
+        if (process)
+            ::CloseHandle(process);
+    };
+    if (state.pid != 0) {
+        memory(0);
+        for (int second = 10; second <= idleSec; second += 10) { // left alone, as after a search
+            spin(10000);
+            memory(second);
+        }
+        if (idleSec > 0 && !queries.isEmpty()) { // the first search after: what was given back comes back
+            double took = 0;
+            const ws::plugin::Items again = ask(u"zip "_s + queries.first(), ws::Scope::All, &took);
+            std::printf("zip %s again after %d s idle: %lld rows, %.0f ms\n", qUtf8Printable(queries.first()), idleSec,
+                static_cast<long long>(again.size()), took);
+            memory(idleSec);
+        }
+    }
+    host.shutdown();
+    service.shutdown();
+    return settled ? 0 : 1;
 }
 
 // ---- the plugin library (--plugin-index, --plugin-install-from-index) -----------
@@ -6549,6 +7146,49 @@ int runScrollReplay(QStringList args)
     return differ == 0 ? 0 : 3;
 }
 
+// ---- a made-up index (--synthetic) ------------------------------------------
+
+// `count` entries in folders of 1,000 files, saved to `file` (then --resave
+// it to measure a save). Names of their own each, as a long-running index
+// gets once names are stored again for every change (GitHub #227), or with
+// --shared the same thousand file names in every folder, interned as a walk
+// stores them.
+int runSynthetic(std::uint64_t count, const QString& file, bool shared)
+{
+    constexpr std::uint64_t kPerFolder = 1000;
+    ws::FileIndex index;
+    QElapsedTimer timer;
+    timer.start();
+    {
+        const auto lock = index.writeLock();
+        index.setInterning(shared);
+        const ws::EntryId root = index.addRoot("S:");
+        char name[32];
+        ws::EntryId folder = ws::kNoEntry;
+        for (std::uint64_t i = 0; i < count; ++i) {
+            if (i % (kPerFolder + 1) == 0) {
+                std::snprintf(name, sizeof name, "folder %08llu", static_cast<unsigned long long>(i));
+                folder = index.add(root, name, ws::EntryFlag::Directory);
+                continue;
+            }
+            if (shared)
+                std::snprintf(name, sizeof name, "file %03llu.txt", static_cast<unsigned long long>(i % kPerFolder));
+            else
+                std::snprintf(name, sizeof name, "IMG_%010llu.jpg", static_cast<unsigned long long>(i));
+            const ws::EntryId id = index.add(folder, name, 0);
+            index.setModified(id, 133'000'000'000'000'000ull + i * 10'000'000ull);
+            index.setSize(id, ws::packSize(i % 5'000'000));
+        }
+        index.setInterning(false);
+    }
+    const auto lock = index.readLock();
+    const bool saved = ws::snapshot::save(index, {}, {}, {}, file);
+    std::printf("synthetic    %s: %zu entries (%s names), %.1f MB, %.0f ms\n", saved ? "saved" : "FAILED",
+        index.liveCount(), shared ? "shared" : "own", static_cast<double>(QFileInfo(file).size()) / (1024.0 * 1024.0),
+        static_cast<double>(timer.nsecsElapsed()) / 1e6);
+    return saved ? 0 : 1;
+}
+
 // ---- the words in pictures (--ocr) ---------------------------------------------
 
 // Reads pictures as the clipboard history does (PaddleOcr, models and
@@ -6562,6 +7202,29 @@ int runOcr(QStringList args)
         args.remove(at, 2);
     }
     const bool quiet = args.removeAll(u"--quiet"_s) > 0; // the times only
+    QString tablesFile; // --tables FILE: each picture's table (复制为表格) as JSON, {"name": [["cell", ...], ...]}
+    if (const qsizetype at = args.indexOf(u"--tables"_s); at >= 0 && at + 1 < args.size()) {
+        tablesFile = args[at + 1];
+        args.remove(at, 2);
+    }
+    // --table-model FILE: the tables as the screenshot plugin reads them, with the table model (PaddleOcr::readTable)
+    if (const qsizetype at = args.indexOf(u"--table-model"_s); at >= 0 && at + 1 < args.size()) {
+        ws::PaddleOcr::setTableModel(args[at + 1]);
+        args.remove(at, 2);
+    }
+    // --words-only: the tables from where the words stand alone (ocrTable), as before the lines and the model
+    const bool wordsOnly = args.removeAll(u"--words-only"_s) > 0;
+    QString htmlFolder; // --html FOLDER: each table as the clipboard gets it for Excel, <picture>.html
+    if (const qsizetype at = args.indexOf(u"--html"_s); at >= 0 && at + 1 < args.size()) {
+        htmlFolder = args[at + 1];
+        args.remove(at, 2);
+    }
+    // --as-capture: each picture made larger first as the screenshot plugin
+    // does for one taken at the scale in its name ("table@125.png": 125%).
+    const bool asCapture = args.removeAll(u"--as-capture"_s) > 0;
+    if (args.removeAll(u"--trace"_s) > 0) // each step of every reading (PaddleOcr::setTrace)
+        ws::PaddleOcr::setTrace([](const QString& step) { std::printf("  %ls\n", qUtf16Printable(step)); });
+    QJsonObject tables;
     QStringList files;
     for (const QString& arg : std::as_const(args)) {
         if (QFileInfo(arg).isDir()) {
@@ -6572,7 +7235,7 @@ int runOcr(QStringList args)
         }
     }
     if (files.isEmpty()) {
-        std::printf("wsbench --ocr <picture or folder>... [--threads N] [--quiet]\n");
+        std::printf("wsbench --ocr <picture or folder>... [--threads N] [--quiet] [--as-capture] [--trace] [--tables FILE [--table-model FILE] [--words-only] [--html FOLDER]]\n");
         return 1;
     }
     QElapsedTimer t;
@@ -6587,16 +7250,52 @@ int runOcr(QStringList args)
     std::vector<double> times;
     for (const QString& file : std::as_const(files)) {
         const QImage image(file);
+        double larger = 1.0;
+        if (asCapture) {
+            const QString name = QFileInfo(file).completeBaseName();
+            const double dpr = name.contains(u'@') ? name.section(u'@', -1).toDouble() / 100 : 1.0;
+            const double scale = dpr >= 1.5 ? 1.0 : std::min(2.0, 2000.0 / image.width()); // capture::ocrUpscale
+            larger = scale >= 1.25 ? scale : 1.0;
+        }
         t.start();
         QStringList lines;
-        const bool ok = ocr->read(image, &lines, &error);
+        QList<QStringList> table;
+        bool ok = false;
+        if (!tablesFile.isEmpty() && !wordsOnly) {
+            ws::OcrTable seen;
+            ok = ocr->readTable(image, larger, &lines, &seen, &error);
+            table = seen.rows;
+            if (!htmlFolder.isEmpty() && !seen.isEmpty()) {
+                QFile page(QDir(htmlFolder).filePath(QFileInfo(file).completeBaseName() + u".html"_s));
+                if (QDir().mkpath(htmlFolder) && page.open(QIODevice::WriteOnly))
+                    page.write("<html><head><meta charset=\"utf-8\"></head><body>" + seen.html().toUtf8() + "</body></html>");
+            }
+        } else {
+            const QImage read = larger > 1.0 ? image.scaled(static_cast<int>(std::lround(image.width() * larger)),
+                                                   static_cast<int>(std::lround(image.height() * larger)), Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                             : image;
+            ok = ocr->read(read, &lines, &error, tablesFile.isEmpty() ? nullptr : &table);
+        }
         times.push_back(msSince(t));
+        if (!tablesFile.isEmpty()) {
+            QJsonArray rows;
+            for (const QStringList& row : std::as_const(table))
+                rows.append(QJsonArray::fromStringList(row));
+            tables.insert(QFileInfo(file).completeBaseName(), rows);
+        }
         std::printf("%ls\t%dx%d\t%.0f ms\t%ls\n", qUtf16Printable(QFileInfo(file).fileName()), image.width(), image.height(),
             times.back(), qUtf16Printable(!ok ? u"FAILED: "_s + error : quiet ? QString() : lines.join(u" | "_s)));
     }
     std::ranges::sort(times);
     std::printf("%zu pictures: median %.0f ms, 90%% %.0f ms, slowest %.0f ms, all %.1f s\n", times.size(),
         times[times.size() / 2], times[times.size() * 9 / 10], times.back(), std::accumulate(times.begin(), times.end(), 0.0) / 1000);
+    if (!tablesFile.isEmpty()) {
+        QFile out(tablesFile);
+        if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(tables).toJson()) < 0) {
+            std::printf("Could not write %ls\n", qUtf16Printable(tablesFile));
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -6620,6 +7319,8 @@ int main(int argc, char* argv[])
         std::setvbuf(stdout, nullptr, _IONBF, 0); // keep what was written if it crashes
         args.remove(at, 2);
     }
+    if (const qsizetype at = args.indexOf(u"--synthetic"_s); at >= 0 && at + 2 < args.size())
+        return runSynthetic(args[at + 1].toULongLong(), args[at + 2], args.contains(u"--shared"_s));
     if (args.contains(u"--ocr"_s)) {
         args.removeAll(u"--ocr"_s);
         return runOcr(args);
@@ -6693,6 +7394,10 @@ int main(int argc, char* argv[])
     if (args.contains(u"--semantic"_s)) {
         args.removeAll(u"--semantic"_s);
         return runSemantic(args);
+    }
+    if (args.contains(u"--archive"_s)) {
+        args.removeAll(u"--archive"_s);
+        return runArchive(args);
     }
     if (args.contains(u"--extract"_s)) {
         QStringList paths = args;
@@ -6892,17 +7597,33 @@ int main(int argc, char* argv[])
         return runOpenProbe(*index, args);
     if (args.contains(u"--raw-read"_s))
         return runRawRead(*index, args);
+    if (args.contains(u"--bulk-fetch"_s))
+        return runBulkFetch(*index, args);
     if (args.contains(u"--content-search"_s))
         return runContentSearchBench(*index, contents->attachment, QFileInfo(path).absolutePath() + u"/content"_s, args);
     if (const qsizetype at = args.indexOf(u"--resave"_s); at >= 0 && at + 1 < args.size()) {
         // Saved again as the app saves it (packed), and loaded from there.
         const QString out = args[at + 1];
         const auto lock = index->readLock();
+        // The most the save held on top of the index, sampled every
+        // millisecond (GitHub #227: the background save's tables).
+        const double held = privateMB();
+        std::atomic<bool> saving {true};
+        std::atomic<double> most {held};
+        std::thread sampler([&] {
+            while (saving.load()) {
+                most.store(std::max(most.load(), privateMB()));
+                ::Sleep(1);
+            }
+        });
         timer.restart();
         const bool saved = ws::snapshot::save(*index, contents->volumes, contents->journals,
             contents->rules.value_or(ws::CrawlRules {}), out,
             [&](const std::vector<ws::EntryId>&) { return contents->attachment; });
         const double saveMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
+        saving.store(false);
+        sampler.join();
+        std::printf("save peak    +%.1f MB private commit over the index (%.1f MB before)\n", most.load() - held, held);
         timer.restart();
         const auto again = ws::snapshot::load(out);
         const double againMs = static_cast<double>(timer.nsecsElapsed()) / 1e6;
@@ -7027,12 +7748,17 @@ int main(int argc, char* argv[])
         inside = ws::pathtext::pathFromText(args[at + 1]);
         args.remove(at, 2);
     }
+    bool autoFuzzy = false;
+    if (const qsizetype at = args.indexOf(u"--fuzzy"_s); at >= 0) {
+        autoFuzzy = true;
+        args.removeAt(at);
+    }
     int failures = 0;
     ws::WorkerPool pool(ws::WorkerPool::defaultThreadCount());
     const auto lock = index->readLock();
     for (const QString& q : args) {
         const ws::ParsedQuery parsed = ws::parseQuery(q);
-        const ws::NameMatcher matcher(parsed);
+        const ws::NameMatcher matcher(parsed, autoFuzzy);
         const ws::NameSearchOptions options {
             .limit = limit, .filter = parsed.filter, .order = order, .preferred = ws::PreferredTypes(preferred)};
         double best = 1e9;

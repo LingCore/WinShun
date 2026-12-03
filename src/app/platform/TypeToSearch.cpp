@@ -8,6 +8,7 @@
 #include "PasteOffer.h"
 #include "QtKeys.h"
 #include "SearchTyping.h"
+#include "ThreadQos.h"
 
 #include <commctrl.h>
 #include <dwmapi.h>
@@ -23,6 +24,7 @@
 #include <cwchar>
 #include <format>
 #include <latch>
+#include <string_view>
 #include <utility>
 
 namespace ws {
@@ -55,6 +57,20 @@ bool isStartMenu(HWND window)
 {
     return window && foreground::isSearchHost(foreground::programOf(window));
 }
+
+// OneCommander's main window, as filemanager::kindOf tells it: WPF's class,
+// no owner (its settings and other dialogs have one), its program.
+bool isOneCommander(HWND window)
+{
+    wchar_t name[16] {}; // "HwndWrapper[" and a little: the rest is cut off
+    return window && ::GetClassNameW(window, name, static_cast<int>(std::size(name))) > 0
+        && std::wstring_view(name).starts_with(L"HwndWrapper[") && !::GetWindow(window, GW_OWNER)
+        && foreground::programOf(window).compare(u"OneCommander.exe", Qt::CaseInsensitive) == 0;
+}
+
+// Keys typed in OneCommander outside its file lists go straight to it for
+// this long after the last of them, its focus not having moved meanwhile.
+constexpr DWORD kElsewhereMs = 2000;
 
 INPUT keyInput(WORD vk, WORD scanCode, DWORD flags, ULONG_PTR mark = kOwnInput)
 {
@@ -241,9 +257,7 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
         // it: at once, and not slowed down when the system saves power
         // (Windows drops a hook that keeps it waiting too long).
         ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        THREAD_POWER_THROTTLING_STATE throttling {THREAD_POWER_THROTTLING_CURRENT_VERSION,
-            THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0};
-        ::SetThreadInformation(::GetCurrentThread(), ThreadPowerThrottling, &throttling, sizeof throttling);
+        qos::keepCurrentThreadResponsive();
         const HWINEVENTHOOK foreground = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
             &TypeToSearch::foregroundProc, 0, 0, WINEVENT_OUTOFCONTEXT);
         ready.count_down();
@@ -262,8 +276,16 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
             if (msg.hwnd == nullptr && msg.message == kDeliverMessage)
                 apply(m_hold.deliver(msg.wParam != 0, front(), ::GetTickCount()));
             else if (msg.hwnd == nullptr && msg.message == kGiveBackMessage) {
-                if (!msg.wParam || pending(static_cast<RequestId>(msg.wParam)))
+                if (!msg.wParam || pending(static_cast<RequestId>(msg.wParam))) {
+                    // Typed in OneCommander elsewhere than a file list: so
+                    // are the keys after them, until its focus moves.
+                    if (msg.lParam && m_oneCommander && m_sourceWindow == m_oneCommander
+                        && m_focusMoves == m_focusMovesAtHold) {
+                        m_elsewhereAt = m_focusMoves;
+                        m_elsewhereKey = ::GetTickCount();
+                    }
                     apply(m_hold.giveBack(front(), ::GetTickCount()));
+                }
             } else if (msg.hwnd == nullptr && msg.message == kPassedMessage)
                 apply(m_hold.passed(front(), ::GetTickCount()));
             else if (msg.hwnd == nullptr && msg.message == kHandOverMessage)
@@ -282,6 +304,7 @@ TypeToSearch::TypeToSearch(Surfaces surfaces, Callbacks callbacks)
         // the Raw Input put back after both.
         const searchtyping::Hold::Step last = m_hold.stop();
         setHooked(false);
+        watchOneCommander(nullptr);
         if (!last.send.empty())
             sendStrokes(last.send, false);
         m_rawInputAside.reset();
@@ -303,9 +326,9 @@ void TypeToSearch::deliver(bool ready)
     ::PostThreadMessageW(m_threadId.load(), kDeliverMessage, ready ? 1 : 0, 0);
 }
 
-void TypeToSearch::giveBack(RequestId request)
+void TypeToSearch::giveBack(RequestId request, bool notFileList)
 {
-    ::PostThreadMessageW(m_threadId.load(), kGiveBackMessage, static_cast<WPARAM>(request), 0);
+    ::PostThreadMessageW(m_threadId.load(), kGiveBackMessage, static_cast<WPARAM>(request), notFileList ? 1 : 0);
 }
 
 void TypeToSearch::handOver()
@@ -367,6 +390,31 @@ void CALLBACK TypeToSearch::foregroundProc(HWINEVENTHOOK, DWORD, HWND hwnd, LONG
         t_typing->foregroundChanged(::GetForegroundWindow(), hwnd);
 }
 
+// The keyboard focus moved inside OneCommander (WPF raises this for its
+// elements; the hook is for its process alone): counted, nothing asked.
+void CALLBACK TypeToSearch::focusProc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD)
+{
+    if (t_typing)
+        ++t_typing->m_focusMoves;
+}
+
+void TypeToSearch::watchOneCommander(HWND window)
+{
+    DWORD process = 0;
+    if (window)
+        ::GetWindowThreadProcessId(window, &process);
+    if (process == m_oneCommanderProcess)
+        return;
+    if (m_focusHook)
+        ::UnhookWinEvent(m_focusHook);
+    m_focusHook = nullptr;
+    m_oneCommanderProcess = process;
+    m_elsewhereAt.reset();
+    if (process)
+        m_focusHook = ::SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS, nullptr, &TypeToSearch::focusProc,
+            process, 0, WINEVENT_OUTOFCONTEXT);
+}
+
 // An Explorer folder window typing or pasting can count in: told by its
 // classes alone; whether it is elevated is asked here, once, not at every key.
 bool TypeToSearch::watchedExplorer(HWND window) const
@@ -426,21 +474,35 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
     m_explorer = nullptr;
     m_explorerBehind = nullptr;
     m_opus = nullptr;
+    m_oneCommander = nullptr;
     m_desktop = nullptr;
     m_pasteTaken = false; // V's release goes where the front went
+    m_elsewhereAt.reset(); // OneCommander's keys straight to it: not after the front moved
     if (!m_startInFront) {
         if (m_surfaces.opus && folderview::isOpusLister(window) && !integrity::higherThanOurs(window))
             m_opus = window;
+        if (m_surfaces.oneCommander && isOneCommander(window) && !integrity::higherThanOurs(window))
+            m_oneCommander = window;
         if (watchedExplorer(window))
             m_explorer = window;
         if (named != window && watchedExplorer(named))
             m_explorerBehind = named; // behind another window, Explorer's own too
         else if (behind && behind != window && activeBehind(behind))
             m_explorerBehind = behind;
-        if (m_surfaces.pasteFile && folderview::classifyWindow(window).surface == folderview::Surface::Desktop
+        if ((m_surfaces.pasteFile || m_surfaces.desktop)
+            && folderview::classifyWindow(window).surface == folderview::Surface::Desktop
             && !integrity::higherThanOurs(window))
             m_desktop = window;
     }
+    // OneCommander's focus events while it is in front (counted from its
+    // popups too: the rename and address fields, which come and go).
+    DWORD process = 0;
+    if (window)
+        ::GetWindowThreadProcessId(window, &process);
+    if (m_oneCommander)
+        watchOneCommander(m_oneCommander);
+    else if (!process || process != m_oneCommanderProcess)
+        watchOneCommander(nullptr);
     setHooked(wantsHook());
     // Keys waiting for Win顺 to come to the front: maybe now. Looked at from
     // the loop, as the timer's are, not from here: the event can come while
@@ -453,7 +515,8 @@ void TypeToSearch::foregroundChanged(HWND window, HWND named)
 
 bool TypeToSearch::wantsHook() const
 {
-    return m_startInFront || m_explorer || m_explorerBehind || m_opus || m_desktop || m_hold.holding();
+    return m_startInFront || m_explorer || m_explorerBehind || m_opus || m_oneCommander || m_desktop
+        || m_hold.holding();
 }
 
 void TypeToSearch::setHooked(bool hooked)
@@ -465,6 +528,9 @@ void TypeToSearch::setHooked(bool hooked)
     } else {
         ::UnhookWindowsHookEx(m_hook);
         m_hook = nullptr;
+        // Nothing is seen go by now: a Caps Lock let go of while unhooked
+        // would never be seen coming up, and would keep every key a chord.
+        m_capsLockHeld = false;
     }
 }
 
@@ -486,17 +552,38 @@ bool TypeToSearch::explorerFocused(HWND& tab) const
     return true;
 }
 
-// Only Opus's file display itself, not its child editors or an open menu.
+// Only Opus's file display itself, not its child editors or an open menu
+// (its own menus leave the focus there: folderview::opusTypingView).
 bool TypeToSearch::opusFocused(HWND& tab) const
 {
+    if (!m_opus || ::GetForegroundWindow() != m_opus)
+        return false;
+    const HWND view = folderview::opusTypingView(m_opus);
+    if (!view)
+        return false;
+    tab = view;
+    return true;
+}
+
+// OneCommander's main window has the keyboard (not one of its popups: the
+// rename and address fields, the search) with no menu of its thread open;
+// what inside it has the focus is asked later (App). Not while keys typed
+// there were just found to be for something else (giveBack's notFileList):
+// those after them are let through, each one keeping that going.
+bool TypeToSearch::oneCommanderFocused()
+{
     GUITHREADINFO info {sizeof info};
-    if (!m_opus || ::GetForegroundWindow() != m_opus
-        || !::GetGUIThreadInfo(::GetWindowThreadProcessId(m_opus, nullptr), &info))
+    if (!m_oneCommander || ::GetForegroundWindow() != m_oneCommander
+        || !::GetGUIThreadInfo(::GetWindowThreadProcessId(m_oneCommander, nullptr), &info)
+        || searchtyping::focusOf(static_cast<unsigned>(info.flags), info.hwndFocus == m_oneCommander)
+            != searchtyping::Focus::ItemsView)
         return false;
-    const bool items = folderview::isOpusFileDisplay(m_opus, info.hwndFocus);
-    if (searchtyping::focusOf(static_cast<unsigned>(info.flags), items) != searchtyping::Focus::ItemsView)
+    const DWORD now = ::GetTickCount();
+    if (m_elsewhereAt && *m_elsewhereAt == m_focusMoves && now - m_elsewhereKey < kElsewhereMs) {
+        m_elsewhereKey = now;
         return false;
-    tab = info.hwndFocus;
+    }
+    m_elsewhereAt.reset();
     return true;
 }
 
@@ -567,8 +654,12 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
     const bool press = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
     // Ours too: the clipboard panel's paste, an entry picked with a folder in
     // front, is a paste into it all the same. Not while the launcher's keys
-    // are routed to it over the folder: Ctrl+V pastes into its search box.
-    if (vk == 'V' && m_surfaces.pasteFile && !m_hold.holding() && !m_startInFront && !m_launcherRouted.load()
+    // are routed to it over the folder: Ctrl+V pastes into its search box;
+    // nor the user's Ctrl+V while the clipboard's or the menu's are.
+    const unsigned routed = m_routed.load();
+    const bool routedAway = (routed & static_cast<unsigned>(Router::Launcher)) != 0
+        || (routed != 0 && !isOwnInput(event.dwExtraInfo));
+    if (vk == 'V' && m_surfaces.pasteFile && !m_hold.holding() && !m_startInFront && (!routedAway || m_pasteTaken)
         && (m_pasteTaken
             || (press && held(VK_CONTROL) && !held(VK_SHIFT) && !held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN)))
         && handlePaste(press))
@@ -579,6 +670,8 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
     // keyboard).
     if (isOwnInput(event.dwExtraInfo))
         return false;
+    if (vk == VK_CAPITAL)
+        m_capsLockHeld = press;
     if (!m_hold.holding() && !startsHold(vk, press))
         return false;
     switch (m_hold.key(keyEvent(message, event), &altGrChars)) {
@@ -600,23 +693,41 @@ bool TypeToSearch::handleKey(WPARAM message, const KBDLLHOOKSTRUCT& event)
 }
 
 // No hold on: whether the key starts one (begun then; handleKey takes the key).
-// None while the launcher's keys are routed to it: typed over that folder,
-// they are its (its KeyRouter, called first, asks the hooks after it first).
+// None while the keys of a window of Win顺's are routed to it (the launcher,
+// the clipboard, the folder menu): typed over that folder, they are its (its
+// KeyRouter, called first, asks the hooks after it first).
 bool TypeToSearch::startsHold(UINT vk, bool press)
 {
-    if (m_launcherRouted.load())
+    if (m_routed.load() != 0)
         return false;
     if (searchtyping::isModifier(vk)) {
         if (press && vk == VK_LMENU && m_startInFront)
             m_windowsSearch = true;
         return false;
     }
-    const bool combination = held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN);
+    // Caps Lock held down counts as a chord too: CapsLock+ (AutoHotkey) keeps
+    // it pressed for every key of its own (CapsLock+R is Delete, CapsLock+J the
+    // down arrow), and those letters would otherwise start a search here and
+    // leave the tool's key to Win顺. Held down, not toggled on: Caps Lock on
+    // while letters are typed is ordinary typing.
+    // Read as the hook saw it go by, not with GetAsyncKeyState: this hook is
+    // installed later than AutoHotkey's, so it is called first and does see
+    // Caps Lock, while a key another hook takes never reaches the async key
+    // state (nothing else in this file is read that way either, and
+    // docs/pitfalls.md warns about it).
+    const bool combination = held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN)
+        || m_capsLockHeld;
     if (!press || combination)
         return false; // AltGr too: its left Ctrl is down
+    // A mouse button down: a file pressed or being dragged. A key then is the drag's (the drop
+    // pie's key, GitHub #327: the box came up beside the pie, the key in its field), not a search.
+    if (held(VK_LBUTTON) || held(VK_RBUTTON) || held(VK_MBUTTON))
+        return false;
     HWND tab = nullptr;
     HWND source = nullptr;
     bool opus = false;
+    bool oneCommander = false;
+    bool desktop = false;
     if (m_startInFront) {
         if (m_windowsSearch || !searchtyping::startsTyping(vk))
             return false;
@@ -626,6 +737,23 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
             return false;
         source = m_opus;
         opus = true;
+    } else if (m_oneCommander && ::GetForegroundWindow() == m_oneCommander) {
+        // As in Opus: letters and digits, which its own type-to-filter
+        // takes; symbols, Space and the rest stay its.
+        if (!searchtyping::opusStarts(vk, press, combination, held(VK_SHIFT), searchtyping::Focus::ItemsView, false)
+            || !oneCommanderFocused())
+            return false;
+        source = m_oneCommander;
+        oneCommander = true;
+        m_focusMovesAtHold = m_focusMoves;
+    } else if (m_surfaces.desktop && m_desktop && ::GetForegroundWindow() == m_desktop) {
+        // As in an Explorer folder: the keys that would jump to an icon by
+        // its name, the icons having the keyboard (no name being renamed,
+        // no menu open).
+        if (!searchtyping::explorerStarts(vk, press, combination, searchtyping::Focus::ItemsView, false) || !desktopFocused())
+            return false;
+        source = m_desktop;
+        desktop = true;
     } else if (m_surfaces.explorer && (m_explorer || m_explorerBehind)) {
         // The key alone first; what is in front and what has the focus
         // are asked only for one that would start a search.
@@ -664,9 +792,15 @@ bool TypeToSearch::startsHold(UINT vk, bool press)
     if (source) {
         const RequestId request = ++g_nextFolderRequest;
         m_pendingRequest = request;
-        const auto& callback = opus ? m_callbacks.typedInOpus : m_callbacks.typedInExplorer;
-        if (callback)
+        if (desktop) {
+            if (m_callbacks.typedOnDesktop)
+                m_callbacks.typedOnDesktop(source, vk, request);
+        } else if (oneCommander) {
+            if (m_callbacks.typedInOneCommander)
+                m_callbacks.typedInOneCommander(source, vk, request);
+        } else if (const auto& callback = opus ? m_callbacks.typedInOpus : m_callbacks.typedInExplorer) {
             callback(source, tab, vk, request);
+        }
     } else if (m_callbacks.typed) {
         m_callbacks.typed();
     }

@@ -31,6 +31,32 @@ enum class RankBy : std::uint8_t { Match, Newest, Oldest };
 // (History), or the files written last (the folders, in 文件夹).
 enum class StartList : std::uint8_t { Opened, Modified };
 
+// Independent FZF subsequence matching policy (Settings: Results/FuzzyMode):
+//   Off      - deterministic substring/pinyin only; explicit fz:/fuzzy: still works
+//   Fallback - normal search untouched; falls back to FZF (>=3 chars) on 0 hits,
+//              plus word-boundary FZF on installed apps
+//   On       - always includes FZF (>=3 chars) ranked strictly after normal hits
+enum class FuzzyMode : std::uint8_t { Off, Fallback, On };
+
+inline FuzzyMode fuzzyModeFromName(QStringView name) noexcept
+{
+    if (name.compare(u"off", Qt::CaseInsensitive) == 0)
+        return FuzzyMode::Off;
+    if (name.compare(u"on", Qt::CaseInsensitive) == 0)
+        return FuzzyMode::On;
+    return FuzzyMode::Fallback;
+}
+
+inline QString fuzzyModeName(FuzzyMode mode)
+{
+    switch (mode) {
+    case FuzzyMode::Off: return QStringLiteral("off");
+    case FuzzyMode::Fallback: return QStringLiteral("fallback");
+    case FuzzyMode::On: return QStringLiteral("on");
+    }
+    return QStringLiteral("fallback");
+}
+
 // How files and folders are listed in the search panel: as ranked (RankBy),
 // or by one of its columns, up or down. By name and by size, a tie goes as
 // ranked; by path, a folder's files stay together (its path, then the
@@ -44,16 +70,48 @@ struct SortOrder {
     friend bool operator==(const SortOrder&, const SortOrder&) = default;
 };
 
+// The extension that stands for every file in a kind's list (FileType,
+// SearchEngine::Request::extensions and countTypes, TypeTally): a kind 文件
+// beside 文件夹, of files whatever their extension or none, never a folder.
+inline constexpr char kEveryFileExtension[] = "*";
+inline bool listsEveryFile(const QList<QString>& extensions)
+{
+    return extensions.contains(QLatin1StringView(kEveryFileExtension));
+}
+
 // A kind of file 文件 can be narrowed to (图片: jpg, png…), as the strip
 // under the search box offers them; its user's to name and change.
 struct FileType {
     QString name; // empty for a built-in one not renamed: named in the language shown (by id)
-    QList<QString> extensions; // without the dot, lower case
+    QList<QString> extensions; // without the dot, lower case; or kEveryFileExtension alone
     QString id; // a built-in one's ("pictures"); empty for its user's own
     QString keyword; // :keyword narrows a query to this type; empty disables it
+    QString folder; // 搜索范围（含子文件夹）；留空使用整个索引
     bool operator==(const FileType&) const = default;
 };
 using FileTypes = QList<FileType>;
+
+// A query saved under a name, to narrow any search with at a click (the
+// panel's 快捷筛选, as Everything's filters): "!$RECYCLE.BIN\" as 排除回收站.
+// Several on at once all apply. Its user's to name and change.
+struct QuickFilter {
+    QString name;
+    QString query; // as typed in the search box (parseQuery; never regex mode)
+    // :keyword (or keyword:) among what is typed switches it on for that
+    // search, in the box as in the panel; empty: by its chip only. No two
+    // filters, kinds of file or the folders' share one (FileType::keyword).
+    QString keyword;
+    // The order the list takes while it is on (GitHub #392): a name of
+    // Settings' kSortNames ("largest"); empty: the order as it is.
+    QString sort;
+    bool operator==(const QuickFilter&) const = default;
+};
+using QuickFilters = QList<QuickFilter>;
+// What splitQuickFilterQuery (Query.h) reads from what is typed.
+struct QuickFilterQuery {
+    QString words;
+    QList<int> filters; // indexes, each once, in the order typed
+};
 
 // What kind of installed app a result is (see AppCatalog), or of place in
 // Windows (SystemCatalog), or None for a file or folder.
@@ -104,6 +162,10 @@ struct PluginRow {
     };
     QList<Action> actions; // the item's, else the command's; may be empty (one unnamed default)
     bool valid = true; // false: Enter does nothing (a line of information)
+    // Can be kept in the favorites (Favorite::Kind::Plugin): an item that
+    // said so ("favorite", with its own id), or the row offering a command
+    // whose keyword was typed (Win顺's own).
+    bool favorite = false;
     int score = 50; // 0–100, as the plugin gave it (or 50)
     QJsonObject item; // the item as it came: goes back to the plugin with an action
     friend bool operator==(const PluginRow&, const PluginRow&) = default;
@@ -137,10 +199,18 @@ struct SearchResult {
     // A file's size in bytes (as the index has it: within a hundred-thousandth
     // past 16 MB, FileSize); -1 for a folder, or when not known.
     std::int64_t size = -1;
+    // A folder the index holds nothing in (GitHub #391): marked 空文件夹, so
+    // as not to be gone into for nothing. Never one that is hidden, on a
+    // share, or a link to another folder (emptyInIndex; GitHub #460).
+    bool emptyFolder = false;
     bool offline = false; // on a network share that cannot be reached now (ShareIndexer::offline)
-    // Found by how its name reads, not by what was typed (年度报告 for
-    // 年度报高; homophoneQueries): listed under a heading that says so.
+    // Found by how its name reads (年度报告 for 年度报高; homophoneQueries),
+    // or by automatic FZF fuzzy fallback when fuzzy is also true: listed under
+    // a heading that says so.
     bool approximate = false;
+    // Matched via FZF subsequence matching (explicit fz:, always-on fuzzy, or
+    // fuzzy fallback when approximate is also true): uses discrete highlights.
+    bool fuzzy = false;
     // Typed in a folder's window (SearchEngine::Request::currentFolder,
     // GitHub #110): not in that folder. Listed after the rows that are,
     // under a caption that says so (其他位置).
@@ -149,6 +219,7 @@ struct SearchResult {
     // With `recent`, what a plugin's rows never go above.
     bool favorite = false;
     QString favoriteKeyword; // the favorite's keyword, shown beside it; empty: none
+    QString favoriteGroup; // the favorite's group display name; empty: ungrouped
     bool missing = false; // a favorite no longer there (deleted, moved, uninstalled): shown dimmed
 
     // Installed apps and places only. `path` stands for them in History.
@@ -158,6 +229,9 @@ struct SearchResult {
     // plugin's rows (0–100, the same scale) can take their place among them.
     int score = 0;
     bool elevatable = false; // can run as administrator
+    // An app that runs something else through its program (AppInfo::hosted:
+    // a developer prompt is cmd /k vcvars64.bat, not the Command Prompt).
+    bool hosted = false;
     // The program it starts, or a packaged app's install folder; may be
     // empty. A place's command ("ms-settings:display").
     QString target;
@@ -218,6 +292,8 @@ struct SearchResult {
     bool isWindow() const noexcept { return app == AppKind::Window; }
     bool isCommand() const noexcept { return path.startsWith(u"winshun-command:"); }
     bool isSettings() const noexcept { return app == AppKind::Tool && path == u"winshun-place:winshun/settings"; }
+    // A plugin's settings (GitHub #390; SystemCatalog's own places).
+    bool isPluginSettings() const noexcept { return app == AppKind::Tool && path.startsWith(u"winshun-place:winshun/settings/plugin/"); }
     bool isWeb() const noexcept { return app == AppKind::Web; }
     bool isPlugin() const noexcept { return app == AppKind::Plugin; }
     bool isPackagedApp() const noexcept

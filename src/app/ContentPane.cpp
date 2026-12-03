@@ -6,6 +6,7 @@
 #include "Query.h"
 #include "platform/ComWorker.h"
 #include "platform/ContentReportPrint.h"
+#include "platform/IniStore.h"
 #include "platform/Shell.h"
 
 #include <QCache>
@@ -238,7 +239,7 @@ void ContentPane::loadPreferences(const QString& file)
 {
     m_stateFile = file;
     if (!file.isEmpty()) {
-        QSettings state(file, QSettings::IniFormat);
+        const ini::Store& state = ini::Store::of(file);
         m_opened = state.value(u"ContentPane/Open"_s, true).toBool();
         m_width = std::clamp(state.value(u"ContentPane/Width"_s, 420).toInt(), 320, 1200);
         m_tab = std::clamp(state.value(u"ContentPane/Tab"_s, 1).toInt(), 0, 4);
@@ -248,7 +249,7 @@ void ContentPane::loadPreferences(const QString& file)
 void ContentPane::savePreferences()
 {
     if (m_stateFile.isEmpty()) return;
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(u"ContentPane/Open"_s, m_opened);
     state.setValue(u"ContentPane/Width"_s, m_width);
     state.setValue(u"ContentPane/Tab"_s, m_tab);
@@ -284,7 +285,7 @@ void ContentPane::setActive(bool value)
 {
     if (m_active == value) return;
     m_active = value;
-    if (!value) closePreview();
+    if (!value && !m_resultPreview) closePreview();
     schedule();
     emit activeChanged();
     startPreview();
@@ -293,8 +294,12 @@ void ContentPane::update(SearchEngine::Request request, const QString& words, co
     SearchResults files, SearchResults selected, const Subject& current,
     int scanned, int total, bool complete, bool searching, const ContentLeftOut& leftOut, int pluginRows)
 {
-    const QStringList terms = contentTerms(words);
-    const bool queryChanged = key != m_key || terms != m_terms;
+    // Words, either of some, expressions: as the search read them.
+    std::vector<ContentNeedle> needles = contentPattern(words, request.regex).needles;
+    QStringList terms;
+    for (const ContentNeedle& needle : needles)
+        terms.append(needle.text);
+    const bool queryChanged = key != m_key || needles != m_needles;
     const bool fileChanged = current != m_subject;
     m_request = std::move(request);
     m_files = std::move(files);
@@ -304,6 +309,7 @@ void ContentPane::update(SearchEngine::Request request, const QString& words, co
         m_path = current.file;
         m_subject = current;
         m_terms = terms;
+        m_needles = std::move(needles);
         if (queryChanged) {
             m_countGroups.clear();
             m_enabled.assign(m_terms.size(), true);
@@ -374,7 +380,7 @@ void ContentPane::load()
     const QString path = m_path;
     const auto text = m_subject.text;
     const bool cut = m_subject.cut;
-    const auto terms = m_terms;
+    const auto terms = m_needles;
     const auto enabled = m_enabled;
     const auto filter = m_filter;
     const auto context = m_context;
@@ -486,6 +492,7 @@ void ContentPane::toggleTerm(int index)
     if (index < 0 || index >= std::ssize(m_enabled)) return;
     m_enabled[index] = !m_enabled[index];
     schedule();
+    startPreview(); // its marks follow
 }
 void ContentPane::nextMatch(int delta)
 {
@@ -591,14 +598,14 @@ void ContentPane::prepareReport(bool selectedOnly, bool allFiles, bool includeFi
         disconnect(m_audit.get(), nullptr, this, nullptr);
         m_auditFiles.clear();
         m_auditLeftOut = {};
-        m_auditTerms = m_terms;
+        m_auditNeedles = m_needles;
         connect(m_audit.get(), &SearchEngine::contentResults, this, [this](quint64 id, const SearchResults& rows) {
             if (id == m_auditId) {
                 for (const auto& row : rows) if (m_auditFiles.size() < 20000) m_auditFiles.append(row);
             }
         });
         connect(m_audit.get(), &SearchEngine::contentScope, this, [this](quint64 id, const ContentScope& scope) {
-            if (id == m_auditId) m_auditTerms = contentTerms(scope.words);
+            if (id == m_auditId) m_auditNeedles = contentPattern(scope.words, m_request.regex).needles;
         });
         connect(m_audit.get(), &SearchEngine::contentLeftOut, this, [this](quint64 id, const ContentLeftOut& leftOut) {
             if (id == m_auditId) m_auditLeftOut = leftOut;
@@ -648,7 +655,7 @@ void ContentPane::buildReport(SearchResults files, bool full, bool complete, boo
     const quint64 ticket = ++state->generation;
     const filetext::Sources sources {m_index ? m_index->index() : nullptr, m_index ? m_index->contentIndex() : nullptr};
     const auto limits = m_request.contentSizeLimits;
-    const auto terms = full ? m_auditTerms : m_terms;
+    const auto terms = full ? m_auditNeedles : m_needles;
     const auto leftOut = full ? m_auditLeftOut : ContentLeftOut{};
     const QString query = m_request.text;
     const int radius = m_context;
@@ -707,7 +714,7 @@ void ContentPane::buildReport(SearchResults files, bool full, bool complete, boo
                     payload += (value.size() + around.size() + file.path.size()) * 2;
                     if (hitTable.rows.size() >= 100000 || payload > (32ll << 20)) { limited = true; break; }
                     hitTable.rows.push_back({file.name, file.path, ContentLines::location(doc, match.line),
-                        terms[match.term], value, around});
+                        matches.terms.value(match.term), value, around});
                 }
             }
             ++done;
@@ -834,9 +841,23 @@ void ContentPane::setTextExtensions(const QStringList& extensions)
 {
     m_filePreview->setTextExtensions(extensions);
 }
+void ContentPane::setResultPreview(bool enabled, std::optional<FilePreview::Item> item)
+{
+    if (m_resultPreview != enabled)
+        closePreview();
+    m_resultPreview = enabled;
+    m_previewItem = std::move(item);
+    if (enabled)
+        startPreview();
+}
+bool ContentPane::isPreviewingResult(const QString& path) const
+{
+    return m_resultPreview && m_previewItem && m_previewItem->path.compare(path, Qt::CaseInsensitive) == 0;
+}
 bool ContentPane::previewShown() const
 {
-    return m_active && m_opened && m_tab == PreviewTab && m_previewArea && m_previewArea->isVisible() && m_previewArea->window()
+    return (m_resultPreview || (m_active && m_opened && m_tab == PreviewTab))
+        && m_previewArea && m_previewArea->isVisible() && m_previewArea->window()
         && m_previewArea->window()->isVisible();
 }
 // The 预览 tab shows what the launcher's own preview would (FilePreview):
@@ -844,11 +865,31 @@ bool ContentPane::previewShown() const
 void ContentPane::startPreview()
 {
     if (!previewShown()) return;
+    if (m_resultPreview) {
+        if (m_filePreview->isOpen())
+            m_filePreview->follow(m_previewItem);
+        else if (m_previewItem)
+            m_filePreview->show(*m_previewItem);
+        return;
+    }
     std::optional<FilePreview::Item> item;
     if (!m_path.isEmpty())
         item = FilePreview::Item {m_path, QFileInfo(m_path).fileName()};
     else if (m_subject.text || !m_subject.message.isEmpty())
         item = FilePreview::Item {m_subject.key, m_subject.title, false, m_subject.text, m_subject.message};
+    // The words looked for, marked in a text file's lines and the first one
+    // scrolled to, as in the box's own preview (GitHub #354). Not an
+    // expression's text, nor a word switched off in 匹配.
+    if (item) {
+        for (std::size_t i = 0; i < m_needles.size(); ++i) {
+            if (m_needles[i].regex || (i < m_enabled.size() && !m_enabled[i]))
+                continue;
+            for (const QString& word : m_needles[i].text.split(u' ', Qt::SkipEmptyParts)) {
+                if (!item->words.contains(word, Qt::CaseInsensitive))
+                    item->words.append(word);
+            }
+        }
+    }
     if (!m_filePreview->isOpen()) {
         if (item) m_filePreview->show(*item);
         return;
@@ -869,7 +910,7 @@ std::optional<QRect> ContentPane::previewRect() const { return m_filePreview->ha
 
 bool ContentPane::ownsForeground() const
 {
-    return m_active && m_opened && m_tab == PreviewTab && m_filePreview->ownsForeground();
+    return (m_resultPreview || (m_active && m_opened && m_tab == PreviewTab)) && m_filePreview->ownsForeground();
 }
 
 } // namespace ws

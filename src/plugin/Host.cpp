@@ -1,8 +1,6 @@
 #include "Host.h"
 
-#include "Elevation.h"
 
-#include "OpenPolicy.h"
 #include "Programs.h"
 #include "Session.h"
 #include "ToastPolicy.h"
@@ -18,11 +16,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
+#include <QUrl>
 
 #include <aclapi.h>
 #include <sddl.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -38,6 +40,21 @@ constexpr int kTimeoutsToRestart = 3; // a resident plugin that misses three in 
 constexpr int kShutdownGraceMs = 2000;
 constexpr qint64 kLogRotateBytes = 1 << 20;
 constexpr qsizetype kMaxOutputBytes = 16 << 20; // cumulative stdout of one once process
+
+// "：目录名称无效。": what Windows says of a start error, in the user's
+// language, so a report says more than a number. Empty when it has nothing.
+QString systemErrorText(quint32 error)
+{
+    wchar_t* buffer = nullptr;
+    const DWORD length = ::FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0,
+        reinterpret_cast<wchar_t*>(&buffer), 0, nullptr);
+    QString text = length ? QString::fromWCharArray(buffer, static_cast<qsizetype>(length)).trimmed() : QString();
+    ::LocalFree(buffer);
+    while (text.endsWith(u'。') || text.endsWith(u'.'))
+        text.chop(1);
+    return text.isEmpty() ? QString() : u"：%1"_s.arg(text);
+}
 
 const char* kindName(Match::Kind kind)
 {
@@ -66,7 +83,7 @@ QString capped(QString text, qsizetype most)
 std::optional<Permission> permissionFor(const QString& tool)
 {
     if (tool == u"search_files" || tool == u"search_content" || tool == u"recent_files" || tool == u"list_folder"
-        || tool == u"get_file_info")
+        || tool == u"get_file_info" || tool == u"list_files")
         return Permission::WinshunSearch;
     if (tool == u"open_item" || tool == u"show_in_folder")
         return Permission::WinshunOpen;
@@ -76,6 +93,8 @@ std::optional<Permission> permissionFor(const QString& tool)
         return Permission::WinshunContent;
     if (tool == u"index_status")
         return std::nullopt;
+    if (tool == u"backup_export" || tool == u"backup_restore")
+        return Permission::WinshunBackup;
     return Permission::WinshunHistory; // unknown names: the strictest, and the bridge says "unknown" anyway
 }
 
@@ -262,6 +281,8 @@ struct Host::Plugin {
     std::optional<Inflight> inflight;
     QTimer queryTimer;
     std::optional<Pending> pending;
+    std::vector<SettingsReply> settingsPending;
+    std::map<std::uint64_t, std::vector<SettingsReply>> settingsInFlight;
     int timeouts = 0;
     std::map<std::uint64_t, std::uint64_t> actions; // our request id -> JSON-RPC id (resident)
     std::map<std::uint64_t, std::uint64_t> toolCalls; // the bridge's call id -> nothing (to cancel)
@@ -274,6 +295,7 @@ struct Host::Plugin {
     int backoffStep = 0;
     QTimer backoff;
     bool disabledByCrashes = false;
+    bool startFailed = false; // the last failure was a start Windows refused (State::startFailed)
     QTimer idle;
     qint64 lastUsed = 0;
     // Developer mode's trace: when each request of ours went out, by its
@@ -304,7 +326,21 @@ struct Host::Plugin {
     bool toastRefusedLogged = false;
     bool elevated = false; // the resident process is the elevated runner's
     bool inProcess = false; // it runs inside the runner (pid: the runner's)
+    std::optional<Host::Report> report; // winshun/status: how its work stands, while the process runs
+    QElapsedTimer lastUserTrigger; // monotonic: last explicit user interaction for foreground gating
 };
+
+static bool processElevated()
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return false;
+    TOKEN_ELEVATION elevation {};
+    DWORD size = 0;
+    const bool elevated = ::GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size) && elevation.TokenIsElevated;
+    ::CloseHandle(token);
+    return elevated;
+}
 
 Host::Host(Options options, QObject* parent)
     : QObject(parent)
@@ -315,25 +351,20 @@ Host::Host(Options options, QObject* parent)
     qRegisterMetaType<Effects>();
     if (m_options.dataRoot.isEmpty())
         m_options.dataRoot = m_options.userPluginDir;
-    m_hostElevated = m_options.elevatedHost.value_or(elevation::processElevated());
-    m_store = m_options.elevationRoot.isEmpty() ? elevation::defaultStore()
-                                                : elevation::Store {m_options.elevationRoot, m_options.elevationProtected};
-    if (m_hostElevated)
-        QTimer::singleShot(0, this, &Host::sweepElevation); // copies of plugins uninstalled while Win顺 was not elevated
+    m_hostElevated = m_options.elevatedHost.value_or(processElevated());
     m_preload.setSingleShot(true);
     connect(&m_preload, &QTimer::timeout, this, &Host::preload);
     m_runnerBackoff.setSingleShot(true);
     connect(&m_runnerBackoff, &QTimer::timeout, this, [this] {
         // Start it again only for someone who needs it: the next query does.
         for (auto& [id, p] : m_plugins) {
-            if (p->pending || p->waiting)
+            if (hasQueuedWork(*p) || p->waiting)
                 ensureRunner();
         }
         preload(); // eager listeners also need recovery without another query
     });
     connect(&m_catalog, &Catalog::changed, this, [this] {
         m_cache.clear(); // manifests, commands, permissions or enabled state changed
-        m_elevation.clear();
         // A plugin that changed or went: its process is stale.
         for (auto& [id, p] : m_plugins) {
             const Entry* e = m_catalog.find(id);
@@ -408,6 +439,7 @@ void Host::stop(const QString& id)
         }
     }
     stopResident(p, false);
+    failSettings(p, u"插件已停止"_s);
     QSet<std::uint64_t> failed;
     const auto failQuery = [&](std::uint64_t queryId) {
         if (!failed.contains(queryId)) {
@@ -426,10 +458,13 @@ void Host::stop(const QString& id)
 
 void Host::reload(const QString& id)
 {
+    bool shouldStart = false;
     if (const auto it = m_plugins.find(id); it != m_plugins.end()) {
         Plugin& p = *it->second;
         const bool running = p.phase == Plugin::Phase::Starting || p.phase == Plugin::Phase::Ready;
+        shouldStart = running || p.phase == Plugin::Phase::Backoff || p.disabledByCrashes;
         p.disabledByCrashes = false;
+        p.startFailed = false;
         p.crashTimes.clear();
         p.backoffStep = 0;
         p.error.clear();
@@ -438,6 +473,18 @@ void Host::reload(const QString& id)
     }
     log(u"%1: 重新加载"_s.arg(id));
     m_catalog.scan();
+    if (!m_shuttingDown && m_catalog.enabled(id)) {
+        if (const Entry* e = entry(id); e && e->manifest->resident()) {
+            const bool eager = e->manifest->runtime->start == StartWhen::Eager;
+            if (shouldStart || eager) {
+                Plugin& p = plugin(id);
+                if (p.phase == Plugin::Phase::Stopped)
+                    startResident(p);
+                else if (p.phase == Plugin::Phase::ShuttingDown)
+                    p.restartWhenGone = true;
+            }
+        }
+    }
     emit stateChanged(id);
 }
 
@@ -549,15 +596,17 @@ Host::Plugin& Host::plugin(const QString& id)
             const bool eager = e && e->manifest && e->manifest->runtime && e->manifest->runtime->start == StartWhen::Eager;
             const bool called = std::any_of(m_commandCalls.begin(), m_commandCalls.end(),
                 [raw](const auto& call) { return call.second->pluginId == raw->id && call.second->waitingForStart; });
-            if (raw->pending || eager || called)
+            if (hasQueuedWork(*raw) || eager || called)
                 startResident(*raw);
             emit stateChanged(raw->id);
         });
         connect(&raw->idle, &QTimer::timeout, this, [this, raw] {
-            if (raw->phase == Plugin::Phase::Ready && !raw->inflight && raw->actions.empty()) {
+            if (raw->phase == Plugin::Phase::Ready && !raw->inflight && raw->actions.empty()
+                && (!raw->session || raw->session->pending() == 0) && !hasHostWindow(raw->id)) {
                 log(u"%1: 空闲，退出"_s.arg(raw->id));
                 stopResident(*raw, false);
-            }
+            } else if (raw->phase == Plugin::Phase::Ready)
+                touch(*raw);
         });
         it = m_plugins.emplace(id, std::move(p)).first;
     }
@@ -590,8 +639,10 @@ void Host::setEnabled(const QString& id, bool on)
     if (on) {
         Plugin& p = plugin(id);
         p.disabledByCrashes = false;
+        p.startFailed = false;
         p.crashTimes.clear();
         p.backoffStep = 0;
+        p.error.clear();
         const Entry* e = entry(id);
         if (p.phase == Plugin::Phase::ShuttingDown && e && e->manifest && e->manifest->resident()
             && e->manifest->runtime->start == StartWhen::Eager)
@@ -648,8 +699,11 @@ bool Host::request(const QString& id, const QString& method, const QJsonObject& 
         return false;
     }
     touch(*p);
-    if (foreground && p->pid)
-        ::AllowSetForegroundWindow(p->pid);
+    if (foreground) {
+        p->lastUserTrigger.restart();
+        if (p->pid)
+            ::AllowSetForegroundWindow(p->pid);
+    }
     // Answered or timed out, whichever is first; the other finds it taken.
     auto pending = std::make_shared<Reply>(std::move(reply));
     const std::uint64_t instance = p->instance;
@@ -659,14 +713,47 @@ bool Host::request(const QString& id, const QString& method, const QJsonObject& 
     });
     QTimer::singleShot(e->manifest->runtime->timeoutMs, this, [this, id, method, instance, requestId, pending] {
         Reply done = std::exchange(*pending, {});
-        if (!done)
-            return;
         const auto at = m_plugins.find(id);
         if (at != m_plugins.end() && at->second->instance == instance && at->second->session)
             at->second->session->forget(requestId);
+        if (!done)
+            return;
         log(u"%1: %2 没有及时回答"_s.arg(id, method));
         done(false, {});
     });
+    return true;
+}
+
+bool Host::requestSettings(const QString& id, SettingsReply reply)
+{
+    const Entry* e = m_catalog.find(id);
+    QString error;
+    if (m_shuttingDown)
+        error = u"Win顺 正在退出"_s;
+    else if (!e)
+        error = u"插件不存在"_s;
+    else if (!e->manifest)
+        error = e->error.isEmpty() ? u"插件不可用"_s : e->error;
+    else if (!e->manifest->settingsWindow)
+        error = u"插件没有设置窗口"_s;
+    else if (!m_catalog.enabled(id))
+        error = offText(m_catalog, id);
+    if (!error.isEmpty()) {
+        if (reply)
+            reply(false, error);
+        return false;
+    }
+    Plugin& p = plugin(id);
+    if (p.disabledByCrashes) {
+        if (reply)
+            reply(false, disabledReason(p));
+        return false;
+    }
+    p.settingsPending.push_back(std::move(reply));
+    if (p.phase == Plugin::Phase::Ready && p.session)
+        sendSettings(p);
+    else if (p.phase == Plugin::Phase::Stopped)
+        startResident(p);
     return true;
 }
 
@@ -676,10 +763,83 @@ bool Host::notify(const QString& id, const QString& method, const QJsonObject& p
     if (it == m_plugins.end() || it->second->phase != Plugin::Phase::Ready || !it->second->session)
         return false;
     touch(*it->second);
-    if (foreground && it->second->pid)
-        ::AllowSetForegroundWindow(it->second->pid);
+    if (foreground) {
+        it->second->lastUserTrigger.restart();
+        if (it->second->pid)
+            ::AllowSetForegroundWindow(it->second->pid);
+    }
     it->second->session->notify(method, params);
     return true;
+}
+
+bool Host::hasQueuedWork(const Plugin& p) const
+{
+    return p.pending.has_value() || !p.settingsPending.empty();
+}
+
+int Host::pendingRequestsForTests(const QString& id) const
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end() || !it->second->session)
+        return 0;
+    return it->second->session->pending();
+}
+
+void Host::sendSettings(Plugin& p)
+{
+    if (p.settingsPending.empty() || p.phase != Plugin::Phase::Ready || !p.session)
+        return;
+    const Entry* e = entry(p.id);
+    if (!e || !e->manifest->settingsWindow) {
+        failSettings(p, u"插件没有设置窗口"_s);
+        return;
+    }
+    const int timeoutMs = e->manifest->runtime->timeoutMs;
+    auto replies = std::exchange(p.settingsPending, {});
+    touch(p);
+    p.lastUserTrigger.restart();
+    if (p.pid)
+        ::AllowSetForegroundWindow(p.pid);
+    const std::uint64_t instance = p.instance;
+    const std::uint64_t requestId = p.session->request(u"showSettings"_s, {}, [this, &p](const jsonrpc::Message& response) {
+        const QString error = response.failed ? response.error.value(u"message"_s).toString() : QString();
+        finishSettingsRequest(p, static_cast<std::uint64_t>(response.id.toDouble()), !response.failed, error);
+    });
+    p.settingsInFlight.emplace(requestId, std::move(replies));
+    QTimer::singleShot(timeoutMs, this, [this, &p, instance, requestId] {
+        if (p.instance != instance || !p.settingsInFlight.contains(requestId))
+            return;
+        p.session->forget(requestId);
+        log(u"%1: showSettings 没有及时回答"_s.arg(p.id));
+        finishSettingsRequest(p, requestId, false, u"设置请求超时"_s);
+    });
+}
+
+void Host::finishSettingsRequest(Plugin& p, std::uint64_t requestId, bool ok, const QString& error)
+{
+    auto request = p.settingsInFlight.extract(requestId);
+    if (request.empty())
+        return;
+    touch(p);
+    for (auto& reply : request.mapped()) {
+        if (reply)
+            reply(ok, error);
+    }
+}
+
+void Host::failSettings(Plugin& p, const QString& error)
+{
+    std::vector<SettingsReply> replies = std::exchange(p.settingsPending, {});
+    auto inFlight = std::exchange(p.settingsInFlight, {});
+    for (auto& [requestId, waiting] : inFlight) {
+        if (p.session)
+            p.session->forget(requestId);
+        std::move(waiting.begin(), waiting.end(), std::back_inserter(replies));
+    }
+    for (auto& reply : replies) {
+        if (reply)
+            reply(false, error);
+    }
 }
 
 void Host::setPluginSettings(const QString& id, const QJsonObject& settings)
@@ -688,6 +848,7 @@ void Host::setPluginSettings(const QString& id, const QJsonObject& settings)
         return; // nothing new to tell
     m_cache.clear(); // cached translations and other answers used the old settings
     m_settings[id] = settings;
+    m_catalog.setPluginSettings(id, settings); // the result menu's `if` entries follow the switches
     const auto it = m_plugins.find(id);
     if (it != m_plugins.end() && it->second->phase == Plugin::Phase::Ready && it->second->session)
         it->second->session->notify(u"settingsChanged"_s, {{u"settings"_s, pluginSettings(id)}});
@@ -760,6 +921,18 @@ void Host::touch(Plugin& p)
 
 // ---- the runner ---------------------------------------------------------------
 
+static QString runnerTokenSummary(const QJsonObject& facts)
+{
+    QStringList parts;
+    if (const QJsonValue integrity = facts.value(u"integrity"_s); integrity.isDouble())
+        parts << u"完整性 %1"_s.arg(static_cast<quint32>(integrity.toDouble()));
+    if (const QString admins = facts.value(u"admins"_s).toString(); !admins.isEmpty())
+        parts << u"管理员组 %1"_s.arg(admins);
+    if (facts.contains(u"elevated"_s))
+        parts << (facts.value(u"elevated"_s).toBool() ? u"提权"_s : u"未提权"_s);
+    return parts.isEmpty() ? QString() : u"，"_s + parts.join(u"，"_s);
+}
+
 bool Host::ensureRunner()
 {
     if (m_runner && m_runner->running())
@@ -770,7 +943,9 @@ bool Host::ensureRunner()
         m_runner = std::make_unique<Runner>(m_options.runnerExe, this);
         connect(m_runner.get(), &Runner::ready, this, [this] {
             m_runnerRestarts = 0;
-            log(u"runner 就绪（pid %1，令牌来源 %2）"_s.arg(m_runner->pid()).arg(static_cast<int>(m_runner->tokenSource())));
+            log(u"runner 就绪（pid %1，令牌来源 %2%3）"_s.arg(m_runner->pid())
+                    .arg(static_cast<int>(m_runner->tokenSource()))
+                    .arg(runnerTokenSummary(m_runner->facts())));
             // Back after a crash: whatever waited for it goes on now.
             for (auto& [id, p] : m_plugins) {
                 const Entry* e = entry(id);
@@ -779,7 +954,7 @@ bool Host::ensureRunner()
                 if (p->waiting && !p->debounce.isActive())
                     p->debounce.start(0);
                 const bool eager = e->manifest->resident() && e->manifest->runtime->start == StartWhen::Eager;
-                if (p->phase == Plugin::Phase::Stopped && (p->pending || eager))
+                if (p->phase == Plugin::Phase::Stopped && (hasQueuedWork(*p) || eager))
                     startResident(*p);
             }
         });
@@ -791,6 +966,8 @@ bool Host::ensureRunner()
         log(u"runner 启动失败：%1"_s.arg(error));
         const int delay = backoffDelayMs(m_runnerRestarts++);
         m_runnerBackoff.start(static_cast<int>(delay * m_backoffScale));
+        for (auto& [id, p] : m_plugins)
+            failSettings(*p, u"启动失败：%1"_s.arg(error));
         return false;
     }
     return true;
@@ -811,9 +988,10 @@ void Host::connectRunner(Runner* runner)
         if (ours(instance))
             onStarted(instance, pid);
     });
-    connect(runner, &Runner::failed, this, [this, ours](std::uint64_t instance, const QString& stage, quint32 error) {
-        if (ours(instance))
-            onFailed(instance, stage, error);
+    connect(runner, &Runner::failed, this,
+        [this, ours](std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program) {
+            if (ours(instance))
+                onFailed(instance, stage, error, cause, program);
     });
     connect(runner, &Runner::line, this, [this, ours](std::uint64_t instance, const QByteArray& line) {
         if (ours(instance))
@@ -836,8 +1014,8 @@ void Host::connectRunner(Runner* runner)
     connect(runner, &Runner::logged, this, [this](const QString& text) { log(u"runner: "_s + text); });
 }
 
-// The second runner (Elevation.h): Win顺's own token, for the plugins that
-// follow it as administrator. Made at the first such start; its requests
+// The second runner: Win顺's own token, for the plugins that follow it as
+// administrator (`elevated`). Made at the first such start; its requests
 // wait in it until it has said hello. Not started: the caller runs the
 // plugin on the first runner, with the user's normal rights.
 bool Host::ensureElevatedRunner()
@@ -847,7 +1025,9 @@ bool Host::ensureElevatedRunner()
     if (!m_elevatedRunner) {
         m_elevatedRunner = std::make_unique<Runner>(m_options.runnerExe, true, kElevatedInstances, this);
         connect(m_elevatedRunner.get(), &Runner::ready, this, [this] {
-            log(u"管理员 runner 就绪（pid %1，令牌来源 %2）"_s.arg(m_elevatedRunner->pid()).arg(static_cast<int>(m_elevatedRunner->tokenSource())));
+            log(u"管理员 runner 就绪（pid %1，令牌来源 %2%3）"_s.arg(m_elevatedRunner->pid())
+                    .arg(static_cast<int>(m_elevatedRunner->tokenSource()))
+                    .arg(runnerTokenSummary(m_elevatedRunner->facts())));
         });
         connect(m_elevatedRunner.get(), &Runner::exited, this, &Host::onElevatedRunnerExited);
         connectRunner(m_elevatedRunner.get());
@@ -880,12 +1060,8 @@ void Host::sendInstance(std::uint64_t instance, const QByteArray& line)
 std::uint64_t Host::launchSpec(const Runner::Spec& spec)
 {
     // specFor made sure of the elevated runner (else the spec is not elevated).
-    if (spec.elevated && m_elevatedRunner) {
-        const std::uint64_t instance = m_elevatedRunner->launch(spec);
-        if (spec.hold)
-            m_holds[instance] = std::static_pointer_cast<elevation::Hold>(spec.hold);
-        return instance;
-    }
+    if (spec.elevated && m_elevatedRunner)
+        return m_elevatedRunner->launch(spec);
     return m_runner->launch(spec);
 }
 
@@ -925,100 +1101,12 @@ void Host::runnerGone(bool elevated)
         failCommandCalls({}, u"插件进程退出了"_s);
 }
 
-// ---- elevated plugins (Elevation.h) -------------------------------------------
-
-Host::ElevationSeen Host::lookElevation(const Entry& e, bool hold)
-{
-    ElevationSeen seen;
-    const bool declares = e.manifest && e.manifest->permissions.has(Permission::Elevated);
-    elevation::Result result;
-    if (declares && m_hostElevated)
-        result = elevation::check(m_store, e.id, e.dir, hold);
-    // What runs elevated is read from the copy alone, its manifest too (the
-    // runtime's program, args, env): and it must be the very manifest the
-    // catalog has (the permissions the user allowed, the commands shown).
-    if (result.check == elevation::Check::Match) {
-        QString why;
-        seen.manifest = Manifest::load(result.dir + u"\\plugin.json"_s, &why);
-        if (!seen.manifest || *seen.manifest != *e.manifest) {
-            result.check = elevation::Check::Changed;
-            result.detail = seen.manifest ? u"插件的清单和确认时的不一样"_s : why;
-            result.hold.reset();
-            seen.manifest.reset();
-        }
-    }
-    seen.state.verdict = elevation::decide(declares, m_hostElevated, result.check);
-    seen.state.version = result.version;
-    seen.state.detail = result.detail;
-    if (seen.state.verdict == elevation::Verdict::Elevated)
-        seen.dir = result.dir;
-    seen.fresh.setRemainingTime(3000);
-    m_elevation.insert(e.id, seen); // without the hold: that is the start's
-    seen.hold = std::move(result.hold);
-    return seen;
-}
-
-Host::ElevationState Host::elevationState(const QString& id)
-{
-    const auto it = m_elevation.constFind(id);
-    if (it != m_elevation.cend() && !it->fresh.hasExpired())
-        return it->state;
-    const Entry* e = entry(id);
-    return e ? lookElevation(*e).state : ElevationState {};
-}
+// ---- elevated plugins ---------------------------------------------------------
 
 bool Host::runsElevated(const QString& id) const
 {
     const Entry* e = m_catalog.find(id);
     return m_hostElevated && e && e->manifest && e->manifest->permissions.has(Permission::Elevated);
-}
-
-bool Host::confirmElevation(const QString& id, QString* error)
-{
-    const Entry* e = entry(id);
-    if (!e || !e->manifest || !e->manifest->permissions.has(Permission::Elevated)) {
-        if (error)
-            *error = u"这个插件不要管理员权限"_s;
-        return false;
-    }
-    if (!m_hostElevated) {
-        if (error)
-            *error = u"Win顺 不是以管理员身份运行"_s;
-        return false;
-    }
-    QString why;
-    if (!elevation::confirmFolder(m_store, id, e->dir, &why)) {
-        log(u"%1: 确认管理员副本失败：%2"_s.arg(id, why));
-        if (error)
-            *error = why;
-        return false;
-    }
-    elevationConfirmed(id);
-    return true;
-}
-
-void Host::elevationConfirmed(const QString& id)
-{
-    log(u"%1: 已确认，以后从受保护的副本以管理员身份运行"_s.arg(id));
-    m_elevation.remove(id);
-    // A process running with normal rights starts again, elevated now.
-    const auto it = m_plugins.find(id);
-    if (it != m_plugins.end() && (it->second->phase == Plugin::Phase::Starting || it->second->phase == Plugin::Phase::Ready))
-        reload(id);
-    emit stateChanged(id);
-}
-
-void Host::sweepElevation()
-{
-    if (!m_hostElevated)
-        return;
-    // Installed: the folder still holds a manifest of that id.
-    const int removed = elevation::sweep(m_store, [](const QString& id, const QString& dir) {
-        const std::optional<Manifest> manifest = Manifest::load(dir + u"/plugin.json"_s, nullptr);
-        return manifest && manifest->id == id;
-    });
-    if (removed > 0)
-        log(u"删掉了 %1 个已卸载插件的管理员副本"_s.arg(removed));
 }
 
 // ---- queries ------------------------------------------------------------------
@@ -1029,8 +1117,10 @@ bool Host::query(const QString& text, Scope scope, std::uint64_t queryId, const 
     if (scope != Scope::All && scope != Scope::Content)
         return false;
     std::vector<Match> matches = scope == Scope::All ? m_catalog.match(text) : std::vector<Match> {};
-    const bool keyword = std::any_of(
-        matches.begin(), matches.end(), [](const Match& match) { return match.kind == Match::Kind::Keyword; });
+    // A keyword takes the list, unless it is an instant command's typed
+    // alone: the word is searched for too (Match::alone).
+    const bool keyword = std::ranges::any_of(
+        matches, [](const Match& match) { return match.kind == Match::Kind::Keyword && !match.alone; });
     if (!keyword && (scope == Scope::Content || filters.value(u"contentEnabled"_s).toBool())) {
         auto providers = m_catalog.contentMatches(filters.value(u"contentWords"_s).toString(text));
         matches.insert(matches.end(), providers.begin(), providers.end());
@@ -1135,6 +1225,99 @@ void Host::onRefresh(const QString& id)
         p.rerun.start(wait);
 }
 
+std::optional<Host::Report> Host::reportFrom(const QJsonObject& params)
+{
+    Report report;
+    report.text = params.value(u"text"_s).toString().simplified().left(kReportText);
+    if (report.text.isEmpty())
+        return std::nullopt;
+    const QJsonValue progress = params.value(u"progress"_s);
+    if (progress.isDouble() && std::isfinite(progress.toDouble()))
+        report.progress = std::clamp(progress.toDouble(), 0.0, 1.0);
+    static constexpr std::array<QStringView, 5> kTones {u"ok", u"busy", u"idle", u"warn", u"error"};
+    report.tone = params.value(u"tone"_s).toString();
+    if (std::ranges::find(kTones, QStringView(report.tone)) == kTones.end())
+        report.tone = report.progress >= 0 ? u"busy"_s : u"ok"_s;
+    for (const QJsonValue& value : params.value(u"actions"_s).toArray()) {
+        const QJsonObject action = value.toObject();
+        const QString id = action.value(u"id"_s).toString();
+        const QString title = action.value(u"title"_s).toString().simplified().left(16);
+        if (id.isEmpty() || id.size() > 32 || title.isEmpty()
+            || std::ranges::find(report.actions, id, &Report::Action::id) != report.actions.end())
+            continue;
+        report.actions.append({id, title});
+        if (report.actions.size() >= kReportActions)
+            break;
+    }
+    const QJsonObject choice = params.value(u"choiceAction"_s).toObject();
+    if (!choice.isEmpty()) {
+        Report::ChoiceAction a {choice.value(u"key"_s).toString(), choice.value(u"value"_s).toString(),
+            {choice.value(u"id"_s).toString(), choice.value(u"title"_s).toString().simplified().left(40)}};
+        if (!a.key.isEmpty() && !a.value.isEmpty() && !a.button.id.isEmpty() && a.button.id.size() <= 32
+            && !a.button.title.isEmpty() && std::ranges::find(report.actions, a.button.id, &Report::Action::id) == report.actions.end())
+            report.choiceAction = std::move(a);
+    }
+    return report;
+}
+
+void Host::onStatus(const QString& id, const QJsonObject& params)
+{
+    Plugin& p = plugin(id);
+    std::optional<Report> report = reportFrom(params);
+    if (report == p.report)
+        return;
+    p.report = std::move(report);
+    emit reportChanged(id);
+}
+
+void Host::statusAction(const QString& pluginId, const QString& actionId)
+{
+    Plugin& p = plugin(pluginId);
+    if (p.phase != Plugin::Phase::Ready || !p.session || !p.report || !m_catalog.enabled(pluginId))
+        return;
+    if (std::ranges::find(p.report->actions, actionId, &Report::Action::id) == p.report->actions.end()) {
+        const auto& choice = p.report->choiceAction;
+        const Entry* e = entry(pluginId);
+        if (!choice || choice->button.id != actionId || !e)
+            return;
+        const QJsonObject values = pluginSettings(pluginId);
+        const auto& fields = e->manifest->settings;
+        const auto field = std::ranges::find(fields, choice->key, &Setting::key);
+        if (field == fields.end() || field->hidden || field->type != u"choice" || !field->shownWith(values)
+            || values.value(choice->key).toVariant().toString() != choice->value)
+            return;
+    }
+    touch(p);
+    p.lastUserTrigger.restart();
+    const QJsonObject params {{u"command"_s, QString()}, {u"action"_s, actionId}, {u"trigger"_s, u"status"_s},
+        {u"item"_s, QJsonObject()}, {u"text"_s, QString()}};
+    p.session->request(u"action"_s, params, [this, pluginId](const jsonrpc::Message& response) {
+        if (response.failed)
+            return;
+        for (const Effect& effect : parseEffects(response.result)) {
+            if (effect.kind == Effect::Kind::Notify && !effect.text.isEmpty())
+                emit notice(pluginId, effect.text);
+            if (effect.kind == Effect::Kind::Open && effect.open.kind == Open::Kind::Url) {
+                // Another plugin's card (statusCards): its own is the one on show.
+                static constexpr QStringView kCard = u"winshun:settings/plugin/";
+                if (effect.open.target.startsWith(kCard, Qt::CaseInsensitive)) {
+                    const QString card = effect.open.target.mid(kCard.size());
+                    if (validPluginId(card) && card != pluginId)
+                        emit statusCard(pluginId, card);
+                    continue;
+                }
+                const QUrl url(effect.open.target, QUrl::StrictMode);
+                if (url.isValid() && (url.scheme() == u"https" || url.scheme() == u"http") && !url.host().isEmpty())
+                    emit statusLink(pluginId, url.toString());
+            }
+            if (effect.kind == Effect::Kind::SetQuery && !effect.text.trimmed().isEmpty())
+                emit statusQuery(pluginId, effect.text);
+            if (effect.kind == Effect::Kind::Copy && !effect.text.isEmpty())
+                emit statusCopy(pluginId, effect.text);
+        }
+    });
+}
+
 void Host::cancel(std::uint64_t queryId)
 {
     for (auto& [id, p] : m_plugins) {
@@ -1200,31 +1383,23 @@ static QString inProcessKind(const Entry& e, bool elevated)
 Runner::Spec Host::specFor(Plugin& p, const Entry& e, RunKind kind, const Pending* q, QString* error)
 {
     Runner::Spec spec;
-    // `elevated` (Elevation.h), with Win顺 elevated: from the copy the user
-    // confirmed, looked at afresh now and held until it has started, with
-    // the copy's own manifest, on the elevated runner; else from its own
-    // folder with the user's normal rights.
-    QString dir = e.dir;
-    const Manifest* manifest = &*e.manifest;
-    ElevationSeen elevation = lookElevation(e, true);
-    if (elevation.state.verdict == elevation::Verdict::Elevated && !ensureElevatedRunner()) {
-        log(u"%1: 管理员 runner 起不来，以普通权限运行"_s.arg(e.id));
-        elevation.state.verdict = elevation::Verdict::Unavailable;
+    // `elevated`, with Win顺 elevated: on the elevated runner; else with the
+    // user's normal rights. From its own folder either way.
+    const QString dir = e.dir;
+    if (runsElevated(e.id)) {
+        spec.elevated = ensureElevatedRunner();
+        if (!spec.elevated)
+            log(u"%1: 管理员 runner 起不来，以普通权限运行"_s.arg(e.id));
     }
-    if (elevation.state.verdict == elevation::Verdict::Elevated) {
-        dir = elevation.dir;
-        manifest = &*elevation.manifest;
-        spec.elevated = true;
-        spec.hold = elevation.hold;
-    } else if (elevation.state.verdict != elevation::Verdict::NotAsked && elevation.state.verdict != elevation::Verdict::HostNotElevated)
-        log(u"%1: 以普通权限运行（%2）%3"_s.arg(e.id, elevation::verdictName(elevation.state.verdict), elevation.state.detail));
-    const Runtime& runtime = *manifest->runtime;
+    const Runtime& runtime = *e.manifest->runtime;
     const QString appDir = QDir::toNativeSeparators(m_options.appDir.isEmpty() ? QFileInfo(m_options.runnerExe).absolutePath() : m_options.appDir);
     if (!runtime.hostQtVersion.isEmpty()) {
+        // Elevated too (GitHub #255): Win顺's own folder, which the elevated
+        // runner itself runs from.
         const QString problem = programs::hostQtProblem(runtime, appDir);
-        if (!problem.isEmpty() || spec.elevated) {
+        if (!problem.isEmpty()) {
             if (error)
-                *error = problem.isEmpty() ? u"共享宿主 Qt 只支持普通权限插件"_s : problem;
+                *error = problem;
             return {};
         }
         spec.qtDir = appDir;
@@ -1232,18 +1407,6 @@ Runner::Spec Host::specFor(Plugin& p, const Entry& e, RunKind kind, const Pendin
     const std::optional<programs::Launch> launch = programs::launchFor(runtime, dir, error);
     if (!launch)
         return spec;
-    if (spec.elevated) {
-        // Nothing of it outside the copy (launchFor resolves within `dir`; checked anyway).
-        const auto inside = [&](const QString& path) {
-            const QString full = QDir::toNativeSeparators(QDir::cleanPath(QFileInfo(path).absoluteFilePath()));
-            return full.compare(dir, Qt::CaseInsensitive) == 0 || full.startsWith(dir + u'\\', Qt::CaseInsensitive);
-        };
-        if (!inside(launch->exe) || (!launch->cwd.isEmpty() && !inside(launch->cwd))) {
-            if (error)
-                *error = u"管理员副本的程序不在副本里"_s;
-            return Runner::Spec {};
-        }
-    }
     spec.exe = launch->exe;
     spec.args = launch->args;
     spec.cwd = launch->cwd;
@@ -1252,24 +1415,15 @@ Runner::Spec Host::specFor(Plugin& p, const Entry& e, RunKind kind, const Pendin
     spec.env.push_back({u"WS_PLUGIN_DIR"_s, dir});
     const QString dataDir = dataDirFor(e);
     spec.env.push_back({u"WS_DATA_DIR"_s, dataDir});
-    if (spec.elevated) {
-        // Its own TEMP in the store (the runner leaves out the user's).
-        if (const QString temp = elevation::tempDir(m_store, e.id, e.dir); !temp.isEmpty()) {
+    // Low integrity cannot write the user's TEMP (nor C:\Windows\TEMP when
+    // Win顺 is elevated): a folder inside the low labelled data folder.
+    if (runtime.sandbox == SandboxLevel::Strict) {
+        if (const QString temp = QDir::toNativeSeparators(QDir(dataDir).filePath(u"tmp"_s)); QDir().mkpath(temp)) {
             spec.env.push_back({u"TEMP"_s, temp});
             spec.env.push_back({u"TMP"_s, temp});
         }
-    } else {
-        // Low integrity cannot write the user's TEMP (nor C:\Windows\TEMP
-        // when Win顺 is elevated): a folder inside the low labelled data folder.
-        if (runtime.sandbox == SandboxLevel::Strict) {
-            if (const QString temp = QDir::toNativeSeparators(QDir(dataDir).filePath(u"tmp"_s)); QDir().mkpath(temp)) {
-                spec.env.push_back({u"TEMP"_s, temp});
-                spec.env.push_back({u"TMP"_s, temp});
-            }
-        }
-        // shared components the user may change: not for a process running as administrator
-        spec.env.push_back({u"WS_COMPONENTS_DIR"_s, QDir::toNativeSeparators(QDir(m_options.dataRoot).absoluteFilePath(u"../components"_s))});
     }
+    spec.env.push_back({u"WS_COMPONENTS_DIR"_s, QDir::toNativeSeparators(QDir(m_options.dataRoot).absoluteFilePath(u"../components"_s))});
     spec.env.push_back({u"WS_APP_DIR"_s, appDir});
     spec.env.push_back({u"WS_LOCALE"_s, m_options.locale});
     spec.env.push_back({u"WS_THEME"_s, m_options.theme});
@@ -1291,7 +1445,7 @@ Runner::Spec Host::specFor(Plugin& p, const Entry& e, RunKind kind, const Pendin
                 spec.env.push_back({u"WS_FILES"_s, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(q->files)).toJson(QJsonDocument::Compact))});
         }
     }
-    const Permissions& permissions = manifest->permissions;
+    const Permissions& permissions = e.manifest->permissions;
     spec.memoryMB = runtime.memoryMB;
     spec.processes = permissions.has(Permission::Processes);
     spec.clipboardRead = permissions.has(Permission::ClipboardRead);
@@ -1316,7 +1470,8 @@ void Host::evictIfCrowded(const QString& starting)
             if (p->phase != Plugin::Phase::Starting && p->phase != Plugin::Phase::Ready)
                 continue;
             ++running;
-            if (id == starting || p->inflight || !p->actions.empty())
+            if (id == starting || p->inflight || !p->actions.empty() || !p->settingsPending.empty()
+                || (p->session && p->session->pending() > 0) || hasHostWindow(id))
                 continue;
             const Entry* e = entry(id);
             if (e && e->manifest->runtime && e->manifest->runtime->start == StartWhen::Eager)
@@ -1324,18 +1479,27 @@ void Host::evictIfCrowded(const QString& starting)
             if (!oldest || p->lastUsed < oldest->lastUsed)
                 oldest = p.get();
         }
-        if (running < m_options.maxResident || !oldest)
-            return;
+        if (m_options.maxResident <= 0 || running < m_options.maxResident || !oldest)
+            return; // no cap, or room under it
         log(u"%1: 常驻的太多，退出"_s.arg(oldest->id));
         stopResident(*oldest, false);
     }
 }
 
+void Host::setMaxResident(int limit)
+{
+    m_options.maxResident = std::max(0, limit);
+}
+
 void Host::startResident(Plugin& p)
 {
     const Entry* e = entry(p.id);
-    if (!e || !m_catalog.enabled(p.id) || p.disabledByCrashes || p.phase != Plugin::Phase::Stopped)
+    if (p.phase != Plugin::Phase::Stopped)
         return;
+    if (m_shuttingDown || !e || !m_catalog.enabled(p.id) || p.disabledByCrashes) {
+        failSettings(p, m_shuttingDown ? u"Win顺 正在退出"_s : u"插件已停用"_s);
+        return;
+    }
     if (!ensureRunner())
         return; // the pending query waits for the runner's return
     QString error;
@@ -1343,6 +1507,7 @@ void Host::startResident(Plugin& p)
     if (spec.exe.isEmpty()) {
         p.error = error;
         log(u"%1: 启动不了：%2"_s.arg(p.id, error));
+        failSettings(p, error);
         if (p.pending) {
             emit queryFailed(p.pending->queryId, p.id, error);
             p.pending.reset();
@@ -1364,13 +1529,16 @@ void Host::startResident(Plugin& p)
 
 void Host::onStarted(std::uint64_t instance, quint32 pid)
 {
-    m_holds.erase(instance); // its process holds its files now
     const auto owner = m_owners.find(instance);
     if (owner == m_owners.end())
         return;
     Plugin& p = plugin(owner->second);
     if (const auto run = p.runs.find(instance); run != p.runs.end()) {
         run->second->pid = pid;
+        // Started for the user's choice: it may put its window in front, as
+        // a resident plugin's action may (GitHub #249).
+        if (run->second->kind == RunKind::Action)
+            ::AllowSetForegroundWindow(pid);
         emit processStarted(p.id, pid);
         traceEvent(p.id, u"进程 %1 启动（一次性）"_s.arg(pid));
         return;
@@ -1378,6 +1546,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     if (p.instance != instance || p.phase != Plugin::Phase::Starting)
         return;
     p.pid = pid;
+    p.startFailed = false;
     emit processStarted(p.id, pid);
     traceEvent(p.id, u"进程 %1 启动"_s.arg(pid));
     const Entry* e = entry(p.id);
@@ -1410,6 +1579,10 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
             emit progress(queryId, id, text);
     };
     handlers.refresh = [this, id] { onRefresh(id); };
+    handlers.settingsUpdate = [this, id](const QJsonObject& values) {
+        emit settingsUpdateRequested(id, values);
+    };
+    handlers.status = [this, id](const QJsonObject& params) { onStatus(id, params); };
     handlers.hotkeys = [this, id](const QStringList& keys) { emit hotkeysChanged(id, keys); };
     handlers.systemSwitchesChanged = [this, id](const QStringList& ids) {
         const Entry* e = entry(id);
@@ -1428,8 +1601,13 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
     const bool hostHotkeys = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
         return tool.name == u"register_hotkeys" && bool(tool.run);
     });
+    const bool hostUi = std::ranges::any_of(m_appTools, [](const AppTool& tool) {
+        return tool.name == u"ui_open" && bool(tool.run);
+    });
     const QJsonObject params {{u"protocolVersion"_s, QString::fromLatin1(kProtocolVersion)}, {u"winshun"_s, m_options.version},
-        {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"details"_s, true}}},
+        {u"capabilities"_s, QJsonObject {{u"hostHotkeys"_s, hostHotkeys}, {u"hostUi"_s, hostUi}, {u"details"_s, true},
+                                          {u"settingsLinks"_s, true}, {u"statusLinks"_s, true}, {u"statusCards"_s, true},
+                                          {u"statusCopy"_s, true}, {u"statusChoiceAction"_s, true}}},
         {u"pluginDir"_s, e->dir}, {u"dataDir"_s, dataDirFor(*e)}, {u"locale"_s, m_options.locale}, {u"theme"_s, m_options.theme},
         {u"appearance"_s, m_options.appearance}, {u"settings"_s, pluginSettings(p.id)}};
     p.initAppearance = m_options.appearance;
@@ -1441,6 +1619,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
         if (response.failed) {
             q.error = u"initialize 失败：%1"_s.arg(response.error.value(u"message"_s).toString());
             log(u"%1: %2"_s.arg(id, q.error));
+            failSettings(q, q.error);
             stopResident(q, false);
             return;
         }
@@ -1463,6 +1642,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
         q.initAppearance = {};
         q.initTheme.clear();
         emit stateChanged(id);
+        sendSettings(q);
         if (q.pending) {
             const Pending pending = *q.pending;
             q.pending.reset();
@@ -1476,7 +1656,7 @@ void Host::onStarted(std::uint64_t instance, quint32 pid)
 void Host::sendOrHold(Plugin& p, const Pending& q)
 {
     if (p.disabledByCrashes) { // since its debounce started
-        emit queryFailed(q.queryId, p.id, u"插件连续崩溃，已停用"_s);
+        emit queryFailed(q.queryId, p.id, disabledReason(p));
         return;
     }
     if (p.phase == Plugin::Phase::Ready) {
@@ -1558,6 +1738,7 @@ void Host::onQueryTimeout(const QString& id)
     if (p.phase == Plugin::Phase::Starting) {
         p.error = u"initialize 没有回应"_s;
         log(u"%1: %2"_s.arg(id, p.error));
+        failSettings(p, p.error);
         if (p.pending) {
             emit queryFailed(p.pending->queryId, id, p.error);
             p.pending.reset();
@@ -1611,6 +1792,13 @@ void Host::stopResident(Plugin& p, bool restartAfter)
         stopInstance(instance);
 }
 
+QString Host::disabledReason(const Plugin& p)
+{
+    if (!p.startFailed)
+        return u"插件连续崩溃，已停用"_s;
+    return p.error.isEmpty() ? u"插件启动不了，已停用"_s : u"插件启动不了，已停用：%1"_s.arg(p.error);
+}
+
 void Host::crashed(Plugin& p, const QString& why)
 {
     p.error = why;
@@ -1620,12 +1808,15 @@ void Host::crashed(Plugin& p, const QString& why)
     if (p.crashTimes.size() >= kCrashesToDisable) {
         p.disabledByCrashes = true;
         p.phase = Plugin::Phase::Stopped;
-        log(u"%1: %2 分钟内崩溃 %3 次，已停用"_s.arg(p.id).arg(kCrashWindowMs / 60000).arg(p.crashTimes.size()));
+        const QString reason = disabledReason(p);
+        log(u"%1: %2 分钟内%3 %4 次，已停用"_s.arg(p.id).arg(kCrashWindowMs / 60000)
+                .arg(p.startFailed ? u"启动失败"_s : u"崩溃"_s).arg(p.crashTimes.size()));
         if (p.pending) {
-            emit queryFailed(p.pending->queryId, p.id, u"插件连续崩溃，已停用"_s);
+            emit queryFailed(p.pending->queryId, p.id, reason);
             p.pending.reset();
         }
-        failCommandCalls(p.id, u"插件连续崩溃，已停用"_s);
+        failSettings(p, reason);
+        failCommandCalls(p.id, reason);
         emit disabledAfterCrashes(p.id);
         emit stateChanged(p.id);
         return;
@@ -1639,15 +1830,31 @@ void Host::crashed(Plugin& p, const QString& why)
     emit stateChanged(p.id);
 }
 
-void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error)
+QString Host::refusedStartText(const QString& cause, const QString& program)
 {
-    m_holds.erase(instance);
+    // Who refused, in words (the runner looked: explainDenial). "Crashed"
+    // said of these before, and the raw "CreateProcessW（错误 5）" left the
+    // user nothing to do (2026-11-30).
+    if (cause == u"permissions")
+        return u"这个账户没有运行 %1 的权限（错误 5），插件文件夹的权限可能被改过"_s.arg(program);
+    if (cause == u"imageRule")
+        return u"%1 在网络位置上或带低完整性标记，严格沙箱的插件不能从这样的文件启动（错误 5）"_s.arg(program);
+    if (cause == u"deleting")
+        return u"%1 正在被删除或占用（错误 5），可能正在更新或被安全软件移除，稍后点重试启动"_s.arg(program);
+    if (cause == u"blocked")
+        return u"Windows 拒绝运行 %1（错误 5），多半是安全软件拦下了：在安全软件里放行它，再点重试启动"_s.arg(program);
+    return {};
+}
+
+void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program)
+{
     const auto owner = m_owners.find(instance);
     if (owner == m_owners.end())
         return;
     Plugin& p = plugin(owner->second);
     m_owners.erase(owner);
-    const QString why = u"启动失败：%1（错误 %2）"_s.arg(stage).arg(error);
+    const QString refused = refusedStartText(cause, program);
+    const QString why = refused.isEmpty() ? u"启动失败：%1（错误 %2%3）"_s.arg(stage).arg(error).arg(systemErrorText(error)) : refused;
     log(u"%1: %2"_s.arg(p.id, why));
     if (const auto run = p.runs.find(instance); run != p.runs.end()) {
         if (!run->second->discarded) {
@@ -1666,6 +1873,8 @@ void Host::onFailed(std::uint64_t instance, const QString& stage, quint32 error)
     p.instance = 0;
     p.session.reset();
     p.phase = Plugin::Phase::Stopped;
+    p.startFailed = true;
+    failSettings(p, why);
     crashed(p, why);
 }
 
@@ -1709,7 +1918,6 @@ void Host::onLine(std::uint64_t instance, const QByteArray& line)
 
 void Host::onInstanceExited(std::uint64_t instance, quint32 code, const QStringList& stderrTail, bool overlong)
 {
-    m_holds.erase(instance);
     const auto owner = m_owners.find(instance);
     if (owner == m_owners.end())
         return;
@@ -1723,6 +1931,8 @@ void Host::onInstanceExited(std::uint64_t instance, quint32 code, const QStringL
         return;
     emit processExited(p.id, code);
     emit hotkeysChanged(p.id, {}); // the process held them
+    if (std::exchange(p.report, std::nullopt))
+        emit reportChanged(p.id); // and what it said of itself
     traceEvent(p.id, u"进程退出（代码 %1）"_s.arg(code));
     const Plugin::Phase was = p.phase;
     p.instance = 0;
@@ -1751,7 +1961,8 @@ void Host::onInstanceExited(std::uint64_t instance, quint32 code, const QStringL
     if (was == Plugin::Phase::ShuttingDown && !p.restartAfterStop) {
         log(u"%1: 退出（代码 %2）"_s.arg(p.id).arg(code));
         emit stateChanged(p.id);
-        if (p.pending || std::exchange(p.restartWhenGone, false))
+        const bool restart = std::exchange(p.restartWhenGone, false);
+        if (!m_shuttingDown && (hasQueuedWork(p) || restart))
             startResident(p); // asked for again while it was leaving, or reloaded
         return;
     }
@@ -1813,21 +2024,6 @@ void Host::onToolCall(const QString& id, const QJsonValue& requestId, const QStr
         p.session->respondError(requestId, kPermissionDenied,
             u"The plugin's manifest does not ask for the '%1' permission, which '%2' needs"_s.arg(permissionName(*needed), tool));
         return;
-    }
-    // open_item opens any path the plugin names, with the user's rights, outside
-    // the sandbox -- the same reach as a declarative `open`. Without `processes`
-    // a plugin may use it for folders and ordinary files, never to start a
-    // program (the same rule as OpenPolicy; show_in_folder only selects, so it
-    // is left alone).
-    if (tool == u"open_item" && e && !e->manifest->permissions.has(Permission::Processes)) {
-        Open open;
-        open.kind = Open::Kind::Path;
-        open.target = arguments.value(u"path"_s).toString();
-        if (!ruleOpen(open, false, systemProbe()).allowed()) {
-            p.session->respondError(requestId, kPermissionDenied,
-                u"The plugin lacks the 'processes' permission, so Win顺 will not open a program for it: "_s + open.target);
-            return;
-        }
     }
     const std::uint64_t callId = m_nextToolCall++;
     p.toolCalls[callId] = 0;
@@ -2084,7 +2280,7 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
     }
     Plugin& p = plugin(pluginId);
     if (p.disabledByCrashes) {
-        emit actionDone(requestId, pluginId, {}, false, u"插件已停用"_s);
+        emit actionDone(requestId, pluginId, {}, false, disabledReason(p));
         return;
     }
     Pending q;
@@ -2126,6 +2322,13 @@ void Host::action(std::uint64_t requestId, const QString& pluginId, const QStrin
         return;
     }
     touch(p);
+    p.lastUserTrigger.restart();
+    // The user just chose it (Enter, a click on a row): the plugin may bring
+    // a window of its own to the front, as for a menu's or showSettings.
+    // Without this it depended on luck, Windows refusing a background
+    // process the foreground (GitHub #249).
+    if (p.pid)
+        ::AllowSetForegroundWindow(p.pid);
     QJsonObject params {{u"command"_s, commandId}, {u"action"_s, q.actionId}, {u"item"_s, q.item}, {u"text"_s, text}};
     if (!files.isEmpty()) {
         params.insert(u"trigger"_s, u"files"_s);
@@ -2167,13 +2370,6 @@ std::uint64_t Host::callCommand(const QString& pluginId, const QString& commandI
         reply(false, {}, !command ? u"没有这个命令"_s : offText(m_catalog, pluginId));
         return id;
     }
-    // The AI's and the command line's calls come from programs with the
-    // user's normal rights: never through a plugin running as administrator
-    // (AiBridge does not offer it either).
-    if (runsElevated(pluginId)) {
-        reply(false, {}, u"这个插件以管理员身份运行，不给 AI 和命令行用"_s);
-        return id;
-    }
     if (command->zeroCode()) {
         Items items = runZeroCode(*command, text, m_options.locale);
         if (items.size() > limit)
@@ -2183,7 +2379,7 @@ std::uint64_t Host::callCommand(const QString& pluginId, const QString& commandI
     }
     Plugin& p = plugin(pluginId);
     if (p.disabledByCrashes) {
-        reply(false, {}, u"插件连续崩溃，已停用"_s);
+        reply(false, {}, disabledReason(p));
         return id;
     }
     auto call = std::make_unique<CommandCall>();
@@ -2252,7 +2448,9 @@ void Host::sendCommand(Plugin& p, CommandCall& call)
     const Command* command = e ? e->manifest->command(call.commandId) : nullptr;
     const QString keyword = command && !command->keywords.isEmpty() ? command->keywords.first() : QString();
     QJsonObject params {{u"queryId"_s, static_cast<double>(call.id)}, {u"command"_s, call.commandId}, {u"trigger"_s, u"keyword"_s},
-        {u"text"_s, call.text}, {u"raw"_s, keyword.isEmpty() ? call.text : keyword + u' ' + call.text}, {u"limit"_s, call.limit}};
+        {u"text"_s, call.text}, {u"raw"_s, keyword.isEmpty() ? call.text : keyword + u' ' + call.text}, {u"limit"_s, call.limit},
+        // Not typed by the user: a plugin leaves what is theirs alone to see out of it.
+        {u"source"_s, u"command"_s}};
     if (!keyword.isEmpty())
         params.insert(u"keyword"_s, keyword);
     const std::uint64_t id = call.id;
@@ -2351,13 +2549,17 @@ void Host::shutdown(bool grace)
     m_shuttingDown = true;
     m_preload.stop();
     m_runnerBackoff.stop();
+    for (auto& [id, p] : m_plugins) {
+        failSettings(*p, u"Win顺 正在退出"_s);
+        p->backoff.stop();
+        p->debounce.stop();
+        p->queryTimer.stop();
+    }
     if ((m_runner && m_runner->running()) || (m_elevatedRunner && m_elevatedRunner->running())) {
         // Resident plugins get their shutdown request and a moment to go.
         int waiting = 0;
         for (auto& [id, p] : m_plugins) {
             p->idle.stop();
-            p->backoff.stop();
-            p->debounce.stop();
             dropInflight(*p, false);
             if (grace && p->phase == Plugin::Phase::Ready && p->session) {
                 ++waiting;
@@ -2387,6 +2589,40 @@ void Host::shutdown(bool grace)
     failCommandCalls({}, u"Win顺 正在退出"_s);
 }
 
+bool Host::hasHostWindow(const QString& id) const
+{
+    return m_hasHostWindow && m_hasHostWindow(id);
+}
+
+void Host::noteUserTrigger(const QString& id)
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return;
+    it->second->lastUserTrigger.restart();
+    touch(*it->second);
+}
+
+bool Host::userRecentlyTriggered(const QString& id, qint64 withinMs) const
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return false;
+    return it->second->lastUserTrigger.isValid() && it->second->lastUserTrigger.elapsed() <= withinMs;
+}
+
+bool Host::quiet(const QString& id) const
+{
+    const auto it = m_plugins.find(id);
+    if (it == m_plugins.end())
+        return false;
+    const Plugin& p = *it->second;
+    const bool calls = std::ranges::any_of(m_commandCalls, [&id](const auto& call) { return call.second->pluginId == id; });
+    return p.phase == Plugin::Phase::Ready && !p.inflight && !p.pending && !p.waiting && p.actions.empty() && p.toolCalls.empty()
+        && p.settingsPending.empty() && p.settingsInFlight.empty() && p.runs.empty() && !(p.session && p.session->pending() > 0)
+        && !calls && !(p.report && p.report->tone == u"busy") && !hasHostWindow(id);
+}
+
 Host::State Host::state(const QString& id) const
 {
     State s;
@@ -2407,7 +2643,9 @@ Host::State Host::state(const QString& id) const
     const Plugin& p = *it->second;
     s.pid = p.inProcess ? 0 : p.pid; // the runner's own memory is not this plugin's
     s.error = p.error;
+    s.startFailed = p.startFailed;
     s.timeouts = p.timeouts;
+    s.report = p.report;
     s.elevated = p.elevated && (p.phase == Plugin::Phase::Starting || p.phase == Plugin::Phase::Ready);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     s.crashes = static_cast<int>(std::count_if(p.crashTimes.begin(), p.crashTimes.end(), [now](qint64 t) { return now - t <= kCrashWindowMs; }));

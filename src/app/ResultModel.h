@@ -43,6 +43,8 @@ class ResultModel : public QAbstractListModel {
     Q_PROPERTY(int elsewhereRow READ elsewhereRow NOTIFY elsewhereRowChanged FINAL)
 
 public:
+    static QString iconFor(const SearchResult& result);
+
     enum Role {
         NameRole = Qt::UserRole + 1,
         NameHtmlRole,
@@ -63,6 +65,7 @@ public:
         WebRole, // a web shortcut's site, or a search on it
         PackagedAppRole,
         ElevatableRole, // run as administrator
+        AdminRunRole, // Enter runs it as administrator: remembered so (Launcher::adminRemembered)
         RevealableRole, // has a file or folder to open the location of
         CopyableRole, // has a file to copy for pasting in Explorer
         SelectedRole,
@@ -78,7 +81,10 @@ public:
         SourceRole, // ... the plugin's name, for its badge; empty otherwise
         FavoriteRole, // one of its user's favorites
         FavoriteKeywordRole, // ... its keyword; empty: none
+        FavoriteGroupRole, // ... its group display name; empty: ungrouped
         MissingRole, // a favorite no longer there
+        EmptyRole, // a folder with nothing in it, or a file of 0 bytes (GitHub #391)
+        OpenedRole, // opened from this list already (markOpened): tagged 已打开
         // Where the terms the name lacks are in its folder (found there, "弯管机" in
         // F:\模型\3轴弯管机模型): start, length, start, length...; none for a content match.
         FolderMatchesRole,
@@ -98,6 +104,9 @@ public:
         // A plugin's row that has its own text to copy (`copy`), or whose Enter
         // copies its title: it shows the copy button (Ctrl+C copies any row's).
         PluginCopiesRole,
+        // A plugin's row that stands for a file (plugin::fileOf): copied, its
+        // path copied and dragged out as that file's own row (GitHub #448).
+        PluginFileRole,
         // A plugin's row: its second line while the keyboard is on another
         // row (PluginRow::subtitleAway); empty: the folder line as ever.
         FolderAwayRole,
@@ -121,8 +130,14 @@ public:
     Q_INVOKABLE QString pathAt(int row) const; // empty if out of range
     // The row the highlight starts on when rows are new: the first, but not
     // a status row (keep awake, listed above the recent items), which Enter
-    // must not act on at once. 0 when there is no other.
+    // must not act on at once. 0 when there is no other. Back out of a
+    // folder (GitHub #361), the folder's row (startRow).
     Q_INVOKABLE int defaultRow() const;
+    // The row of the folder a step out of it came from (setStartPath), which
+    // the list starts on wherever it is; -1 for none.
+    Q_INVOKABLE int startRow() const;
+    void setStartPath(const QString& path) { m_startPath = path; }
+    const QString& startPath() const noexcept { return m_startPath; }
     // Per row (the first 64), what Enter copies when the row's title is the
     // payload: a plugin's row that opens, searches and sets nothing and says
     // what to copy (a translation, a sum). Empty for every other row.
@@ -135,7 +150,7 @@ public:
     Q_INVOKABLE static QString elidedHtml(const QString& text, const QVariantList& matches, qreal width, const QFont& font,
         const QColor& color, int weight = QFont::Bold);
 
-    void assign(SearchResults items, QStringList highlights); // changes only the rows that differ
+    void assign(SearchResults items, QStringList highlights, QStringList fuzzyHighlights = {}); // changes only the rows that differ
     void update(int row, const SearchResult& item);
     void append(const SearchResults& items);
     void insert(int row, const SearchResult& item);
@@ -169,6 +184,15 @@ public:
     const QSet<QString>& selectedPaths() const { return m_selected; }
     Q_INVOKABLE bool isSelected(int row) const;
     void setSelection(QSet<QString> paths); // of rows in the list; others are left out
+    // The files and folders opened from the list while the same words were
+    // searched for: tagged 已打开 in it, and in the lists the same words find
+    // after (another scope, a filter, the box up again). Going through dozens
+    // of results with the same name, the ones looked at already are told
+    // from the rest (feedback 2026-11-26). The Launcher forgets them as the
+    // words change.
+    void markOpened(const QString& path);
+    void clearOpened();
+    bool opened(const QString& path) const { return m_opened.contains(path.toLower()); }
     SearchResults selection() const; // in list order, each file once
 
 signals:
@@ -183,13 +207,16 @@ private:
     void keepSelectionInList(); // after rows went away
     void findElsewhere(); // after rows changed: elsewhereRow
     int m_elsewhereRow = -1;
+    QString m_startPath; // the Launcher's, for the rows of the query it was set with
     SearchResults m_items;
     QStringList m_highlights;
+    QStringList m_fuzzyHighlights;
     QColor m_highlightColor {0x00, 0x5F, 0xB8};
     int m_highlightWeight = QFont::Bold;
     bool m_thumbnails = true;
     bool m_showModifiedTime = false;
     QSet<QString> m_selected; // paths
+    QSet<QString> m_opened; // paths in lower case (markOpened)
     QPointer<Switches> m_switches;
     bool m_folderSizesEnabled = false;
     std::unique_ptr<FolderSizes> m_folderSizes;

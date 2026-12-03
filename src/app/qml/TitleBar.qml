@@ -11,12 +11,24 @@ Item {
 
     required property WindowFrame frame
     property string title
+    property string iconSource
+    property string iconGlyph
     property real iconX: 16
     property color foreground: Theme.text
     // The close button asks (closeRequested) instead of closing the window, for a window that
     // empties itself first (EditWindow). Not by refusing the window's closing: that also stops
     // the application from quitting (Qt asks every window to close first).
     property bool closeIntercepted: false
+    // false: a window of one size (WindowFrame.setFixedSize) has no maximise button.
+    property bool maximizable: true
+    // false: only the caption buttons, over a window that shows its own name (the first-run setup).
+    property bool labelled: true
+    // The window's own buttons, left of the caption buttons (the settings' 捐赠): clicks, not the drag area.
+    property alias tools: toolRow.data
+    // Optional controls beside the title (e.g. Back / Forward in Settings): clicks, not the drag area.
+    // Placed at `leadingToolsX` when > 0, otherwise immediately after the title.
+    property alias leadingTools: leadingToolRow.data
+    property real leadingToolsX: 0
 
     signal closeRequested()
 
@@ -29,11 +41,15 @@ Item {
     Component.onCompleted: {
         frame.addDragArea(bar)
         frame.addControl(buttons)
-        frame.setMaximizeButton(maximize)
+        frame.addControl(toolRow)
+        frame.addControl(leadingToolRow)
+        if (maximizable)
+            frame.setMaximizeButton(maximize)
     }
 
     Image {
         id: icon
+        visible: bar.labelled && bar.iconGlyph.length === 0
 
         // On whole device pixels and sampled unsmoothed, so it stays sharp
         // (see ResultRow).
@@ -44,23 +60,44 @@ Item {
         y: Math.round((bar.height - 16) / 2)
         width: pixels / dpr
         height: pixels / dpr
-        source: bar.frame.icon
+        source: bar.iconGlyph.length > 0 ? "" : (bar.iconSource.length > 0 ? bar.iconSource : bar.frame.icon)
         sourceSize.width: pixels / dpr
         sourceSize.height: pixels / dpr
         smooth: false
         asynchronous: true
     }
 
+    Glyph {
+        id: glyphIcon
+        visible: bar.labelled && bar.iconGlyph.length > 0
+        x: bar.iconX
+        y: Math.round((bar.height - 16) / 2)
+        glyph: bar.iconGlyph
+        size: 16
+        color: bar.Window.active ? Theme.accent : bar.ink
+    }
+
     Text {
+        id: titleText
         anchors.left: icon.right
         anchors.leftMargin: 16
-        anchors.right: buttons.left
+        anchors.right: leadingToolRow.width > 0 && bar.leadingToolsX > 0 ? leadingToolRow.left : toolRow.left
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
+        visible: bar.labelled
         text: bar.title
         color: bar.ink
         font.pixelSize: Theme.fontCaption
         elide: Text.ElideRight
+    }
+
+    Row {
+        id: leadingToolRow
+        x: bar.leadingToolsX > 0 ? bar.leadingToolsX : titleText.x + Math.min(titleText.implicitWidth, titleText.width) + 12
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 2
+        Accessible.role: Accessible.Grouping
+        Accessible.ignored: width <= 0
     }
 
     component CaptionButton: Rectangle {
@@ -100,6 +137,14 @@ Item {
     }
 
     Row {
+        id: toolRow
+        anchors.right: buttons.left
+        anchors.rightMargin: width > 0 ? 8 : 0
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 4
+    }
+
+    Row {
         id: buttons
         anchors.right: parent.right
 
@@ -109,6 +154,7 @@ Item {
         }
         CaptionButton {
             id: maximize
+            visible: bar.maximizable
             // Its mouse goes to Windows (Snap Layouts): the frame says how to draw it.
             glyph: bar.maximized ? "" : "" // ChromeRestore, ChromeMaximize
             hovered: bar.frame.maximizeHovered

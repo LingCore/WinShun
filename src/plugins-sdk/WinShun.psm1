@@ -37,7 +37,7 @@ function Write-WinShunDebug {
 }
 
 function ConvertTo-WinShunJson($Value) {
-    ConvertTo-Json -InputObject $Value -Compress -Depth 12
+    ConvertTo-Json -InputObject $Value -Compress -Depth 24
 }
 
 function Send-WinShunLine($Message) {
@@ -73,7 +73,8 @@ function New-WinShunItem {
         $Created,
         [long] $Size = -1,
         [string] $AwaySubtitle, # subtitleAway: the second line while the keyboard is on another row (named so that -Sub… is still -Subtitle)
-        [switch] $Details # no file to show: the content pane and the preview ask OnDetails (resident plugins)
+        [switch] $Details, # no file to show: the content pane and the preview ask OnDetails (resident plugins)
+        [switch] $Favorite # can be kept in Win顺's favorites: the same action comes back with this item (an -Id that stays)
     )
     $row = [ordered]@{ id = $Id; title = $Title }
     if ($Subtitle) { $row.subtitle = $Subtitle }
@@ -92,6 +93,7 @@ function New-WinShunItem {
     if ($null -ne $Created) { $row.created = $Created }
     if ($Size -ge 0) { $row.size = $Size }
     if ($Details) { $row.details = $true }
+    if ($Favorite) { $row.favorite = $true }
     $row
 }
 
@@ -250,6 +252,25 @@ function Invoke-WinShunTool {
     [pscustomobject]@{ error = @{ code = -32000; message = 'Win顺 went away' } }
 }
 
+function Open-WinShunUi {
+    <# Opens (or replaces) a host-rendered Win顺 native UI window (needs "ui" permission). #>
+    param([Parameter(Mandatory = $true, Position = 0)] [hashtable] $Spec)
+    Invoke-WinShunTool -Name 'ui_open' -Arguments $Spec
+}
+
+function Update-WinShunUi {
+    <# Updates an open host-rendered UI window (patch, values, notice, footer, toolbar, body). #>
+    param([Parameter(Mandatory = $true, Position = 0)] [hashtable] $Spec)
+    Invoke-WinShunTool -Name 'ui_update' -Arguments $Spec
+}
+
+function Close-WinShunUi {
+    <# Closes one host-rendered UI window, or all windows with -All. #>
+    param([string] $Id = 'main', [switch] $All)
+    if ($All) { return Invoke-WinShunTool -Name 'ui_close' -Arguments @{ all = $true } }
+    Invoke-WinShunTool -Name 'ui_close' -Arguments @{ id = $Id }
+}
+
 function Get-WinShunPluginSettings { $script:Settings }
 function Get-WinShunLocale { $script:Locale }
 
@@ -272,9 +293,11 @@ function Start-WinShunPlugin {
         [scriptblock] $OnSettings,
         [scriptblock] $OnCancel,
         [scriptblock] $OnDetails,
+        [scriptblock] $OnShowSettings,
+        [scriptblock] $OnUiEvent,
         [string] $Name = 'plugin'
     )
-    $plugin = [pscustomobject]@{ settings = @{}; locale = 'zh'; theme = 'light'; pluginDir = $PSScriptRoot; dataDir = '' }
+    $plugin = [pscustomobject]@{ settings = @{}; locale = 'zh'; theme = 'light'; capabilities = @{}; pluginDir = $PSScriptRoot; dataDir = '' }
     while ($true) {
         if ($script:Queued.Count -gt 0) {
             $line = $script:Queued[0]
@@ -291,6 +314,7 @@ function Start-WinShunPlugin {
                 $plugin.settings = $params.settings
                 $plugin.locale = if ($params.locale) { $params.locale } else { 'zh' }
                 $plugin.theme = if ($params.theme) { $params.theme } else { 'light' }
+                if ($null -ne $params.capabilities) { $plugin.capabilities = $params.capabilities }
                 if ($params.pluginDir) { $plugin.pluginDir = $params.pluginDir }
                 $plugin.dataDir = [string]$params.dataDir
                 $script:Settings = $plugin.settings
@@ -357,6 +381,13 @@ function Start-WinShunPlugin {
                 $script:Settings = $plugin.settings
                 if ($OnSettings) { & $OnSettings $plugin.settings $plugin }
             }
+            'showSettings' {
+                Send-WinShunLine @{ jsonrpc = '2.0'; id = $m.id; result = @{} }
+                if ($OnShowSettings) { & $OnShowSettings $plugin }
+            }
+            'ui/event' {
+                if ($OnUiEvent) { & $OnUiEvent $params $plugin }
+            }
             'shutdown' {
                 Send-WinShunLine @{ jsonrpc = '2.0'; id = $m.id; result = @{} }
                 return
@@ -370,5 +401,5 @@ function Start-WinShunPlugin {
 
 Export-ModuleMember -Function Write-WinShunDebug, New-WinShunItem, New-WinShunAction, New-WinShunEffect, Get-WinShunQuery,
     Get-WinShunSettings, Get-WinShunDataDir, Test-WinShunAction, Get-WinShunActionRequest, Send-WinShunReply, Send-WinShunEffects,
-    Send-WinShunPartial, Write-WinShunLog, Send-WinShunNotify, Send-WinShunToast, Send-WinShunProgress, Invoke-WinShunTool, Get-WinShunPluginSettings,
-    Get-WinShunLocale, Start-WinShunPlugin
+    Send-WinShunPartial, Write-WinShunLog, Send-WinShunNotify, Send-WinShunToast, Send-WinShunProgress, Invoke-WinShunTool,
+    Open-WinShunUi, Update-WinShunUi, Close-WinShunUi, Get-WinShunPluginSettings, Get-WinShunLocale, Start-WinShunPlugin

@@ -1,5 +1,6 @@
 #include "IndexFolder.h"
 
+#include "Crawler.h"
 #include "Win32Util.h"
 
 #include <QDir>
@@ -239,6 +240,17 @@ bool onlyIndexFiles(const QString& folder)
 
 bool onExternalDisk(const QString& folder)
 {
+    const QString path = QDir::cleanPath(QDir::fromNativeSeparators(folder));
+    if (path.size() < 2 || path[1] != u':')
+        return false;
+    const std::wstring root = path.left(2).toStdWString();
+    // Never reject the disk Windows itself runs from (e.g. Windows To Go):
+    // unplugging it stops the OS anyway, so its partitions are as local as C:.
+    if (isSystemDiskVolume(root))
+        return false;
+    const std::wstring dir = root + L'\\';
+    if (::GetDriveTypeW(dir.c_str()) == DRIVE_REMOVABLE)
+        return true;
     const win32::UniqueHandle volume = openVolume(folder);
     if (!volume.valid())
         return false;

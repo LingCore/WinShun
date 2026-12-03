@@ -26,6 +26,8 @@ IconSpec parseIcon(const QString& text)
         {u"ext:", IconSpec::Kind::Ext},
         {u"app:", IconSpec::Kind::App},
         {u"glyph:", IconSpec::Kind::Glyph},
+        {u"ph:", IconSpec::Kind::Phosphor},
+        {u"ph-fill:", IconSpec::Kind::Phosphor},
         {u"color:", IconSpec::Kind::Color},
         {u"data:", IconSpec::Kind::Data},
         {u"site:", IconSpec::Kind::Site},
@@ -52,6 +54,20 @@ IconSpec parseIcon(const QString& text)
                 home.setPort(url.port());
                 home.setPath(u"/"_s);
                 spec.value = home.toString();
+            } else if (p.kind == IconSpec::Kind::Phosphor) {
+                // Keep the whole spec: "ph:" and "ph-fill:" pick different
+                // fonts. Only a well-formed name is accepted; an unknown one
+                // is the provider's puzzle icon, as an unknown glyph is.
+                const bool named = std::ranges::all_of(value, [](QChar c) {
+                    const char16_t ch = c.unicode();
+                    return (ch >= u'a' && ch <= u'z') || (ch >= u'0' && ch <= u'9') || ch == u'-';
+                });
+                // No name of Phosphor's is longer than 40 characters. The
+                // prefix in lower case, as phosphor::resolve reads it
+                // ("PH:heart" is taken here, whatever its case).
+                if (!named || value.size() > 64)
+                    return spec;
+                spec.value = text.toLower();
             } else
                 spec.value = value;
             spec.kind = p.kind;
@@ -170,6 +186,7 @@ Item parseItem(const QJsonObject& o)
     item.actions = parseActions(o.value(u"actions"_s));
     item.valid = o.value(u"valid"_s).toBool(true);
     item.details = o.value(u"details"_s).toBool();
+    item.favorite = o.value(u"favorite"_s).toBool();
     item.data = o.value(u"data"_s);
     const QJsonValue search = o.value(u"search"_s);
     if (search.isString())

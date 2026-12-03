@@ -23,7 +23,10 @@
 
 #include <windows.h>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -34,6 +37,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -601,6 +605,9 @@ struct Item {
     std::vector<Action> actions;
     bool valid = true;
     bool details = false; // no file to show: the content pane and the preview ask details() (GitHub #202)
+    // Can be kept in Win顺's favorites: Enter on the favorite sends this
+    // action with this item again, no query first. Needs an id that stays.
+    bool favorite = false;
     Json data;
     Json modified; // ISO 8601 with time zone or Unix seconds; optional
     Json created;
@@ -626,6 +633,7 @@ struct Item {
     Item& withActions(std::vector<Action> a) { actions = std::move(a); return *this; }
     Item& invalid() { valid = false; return *this; }
     Item& withDetails() { details = true; return *this; }
+    Item& favoritable() { favorite = true; return *this; }
 
     Json toJson() const
     {
@@ -661,6 +669,8 @@ struct Item {
             o["valid"] = false;
         if (details)
             o["details"] = true;
+        if (favorite)
+            o["favorite"] = true;
         if (!data.isNull())
             o["data"] = data;
         return Json(std::move(o));
@@ -702,6 +712,10 @@ struct Query {
     std::string keyword; // the one typed, in keyword mode
     std::string text; // after the keyword; the whole input otherwise
     std::string raw; // the whole input
+    // "command": asked for by an AI assistant or the ws command line, not typed
+    // by the user in Win顺's box (empty). What is the user's own to see (a
+    // history, say) is left out of such an answer.
+    std::string source;
     std::vector<std::string> match; // a regex trigger's groups
     int limit = 200;
     Json filters = Json::Object {}; // search-panel bounds; absent fields mean no restriction
@@ -840,16 +854,21 @@ public:
     // comes. The process's exit code.
     int serve()
     {
+        m_serveThread = std::this_thread::get_id();
         std::string line;
         for (;;) {
             if (!m_queued.empty()) {
                 line = std::move(m_queued.front());
                 m_queued.pop_front();
             } else if (!m_reader.next(line))
-                return 0;
+                break;
+            if (toolAnswer(line))
+                continue;
             if (handle(line))
-                return 0;
+                break;
         }
+        endToolCalls(); // no answer comes any more: threads waiting for one go on
+        return 0;
     }
     // The same over the given ends instead of stdin and stdout (a plugin
     // that Win顺 runs inside its plugin host).
@@ -871,6 +890,40 @@ public:
     const std::string& pluginDir() const { return m_pluginDir; }
     const std::string& dataDir() const { return m_dataDir; }
     bool chinese() const { return m_locale != "en"; }
+    // What this Win顺 can do for a plugin (initialize's capabilities).
+    const Json& capabilities() const { return m_capabilities; }
+
+    // Global shortcuts held by Win顺 for this plugin (the "ui" permission, a
+    // resident plugin; docs/plugins.md, register_hotkeys): `keys` as the
+    // settings' recorder writes them ("Win+Ctrl+T", "F8"), all of the
+    // plugin's at once, {} to let them go. A press comes back as hotkey().
+    // Win顺 lets them go while the user records a shortcut and when the
+    // plugin stops. The keys that could not be had, each with Windows' error
+    // code (taken by another program: 1409); every key when this Win顺 is too
+    // old to hold them (capabilities().hostHotkeys). From the thread in
+    // serve(): initialized(), settingsChanged().
+    std::map<std::string, long long> registerHotkeys(const std::vector<std::string>& keys)
+    {
+        Json::Array list;
+        for (const std::string& key : keys)
+            list.push_back(key);
+        std::map<std::string, long long> refused;
+        if (!m_capabilities["hostHotkeys"].toBool()) {
+            for (const std::string& key : keys)
+                refused[key] = ERROR_NOT_SUPPORTED;
+            return refused;
+        }
+        notify("winshun/hotkeys", Json::Object {{"keys", Json(list)}});
+        const Json answer = tool("register_hotkeys", Json::Object {{"keys", Json(std::move(list))}});
+        if (answer.has("error")) {
+            for (const std::string& key : keys)
+                refused[key] = ERROR_NOT_SUPPORTED;
+            return refused;
+        }
+        for (const auto& [key, code] : answer["errors"].toObject())
+            refused[key] = code.toInt();
+        return refused;
+    }
 
     // Notifications to Win顺, at any time and from any thread (the lines go
     // out one at a time).
@@ -906,24 +959,97 @@ public:
     // shows it, Win顺 asks again now instead of when `rerun` is up. Call it
     // after the state the next query reads is written. Otherwise nothing.
     void refresh() { notify("winshun/refresh", Json::Object {}); }
+    // How a long piece of work stands (an index being built), for the
+    // plugin's card in the settings: one line, a bar when `progress` is
+    // 0…1, the dot's `tone` (ok, busy, idle, warn, error; empty: busy with a
+    // bar, else ok) and up to two buttons {id, title}: a click comes as
+    // action() with params.action the id and params.trigger "status". Send
+    // it when it changes, a second apart at most; an empty text takes it
+    // away, and so does the process ending. Older Win顺 ignores it.
+    void status(const std::string& text, double progress = -1, const std::string& tone = {},
+        const std::vector<std::pair<std::string, std::string>>& actions = {}, Json choiceAction = {})
+    {
+        Json::Object params {{"text", text}};
+        if (progress >= 0)
+            params.emplace("progress", progress);
+        if (!tone.empty())
+            params.emplace("tone", tone);
+        Json::Array buttons;
+        for (const auto& [id, title] : actions)
+            buttons.push_back(Json::Object {{"id", id}, {"title", title}});
+        if (!buttons.empty())
+            params.emplace("actions", Json(std::move(buttons)));
+        if (choiceAction.isObject()) // statusChoiceAction: {key, value, id, title} beside a choice
+            params.emplace("choiceAction", std::move(choiceAction));
+        notify("winshun/status", std::move(params));
+    }
+    // Updates values declared in the plugin manifest. Win顺 validates,
+    // persists and sends the merged result back through settingsChanged.
+    void updateSettings(Json values)
+    {
+        notify("winshun/settings/update", Json::Object {{"settings", std::move(values)}});
+    }
     // One of Win顺's tools (the same names and arguments as its MCP tools:
     // search_files, search_content, recent_files, list_folder, get_file_info,
     // open_item, show_in_folder, clipboard_history, clipboard_get,
     // index_status), as the manifest's permissions allow. The result, or an
     // object with "error" {code, message}. Lines meanwhile are kept for after.
-    // Only from the thread in serve() (it reads the answer itself).
-    Json tool(const std::string& name, Json arguments)
+    // From the thread in serve() (it reads the answer itself), or from another
+    // thread while serve() runs (a worker: serve() hands it the answer). A
+    // worker gives `canceled` when the plugin may have to stop it (shutdown
+    // waits for the worker, and no answer is read meanwhile): set, the call
+    // returns an error at once.
+    Json tool(const std::string& name, Json arguments, const std::atomic_bool* canceled = nullptr)
     {
         const long long id = m_nextId++;
-        send(Json::Object {{"id", id}, {"method", "winshun/tool"}, {"params", Json::Object {{"name", name}, {"arguments", std::move(arguments)}}}});
+        const Json request = Json::Object {{"id", id}, {"method", "winshun/tool"}, {"params", Json::Object {{"name", name}, {"arguments", std::move(arguments)}}}};
+        const auto gone = [] { return Json(Json::Object {{"error", Json::Object {{"code", -32000}, {"message", "Win顺 went away"}}}}); };
+        if (std::this_thread::get_id() != m_serveThread) {
+            std::unique_lock lock(m_toolMutex);
+            if (m_toolsEnded)
+                return gone();
+            m_toolAnswers[id]; // waited for
+            lock.unlock();
+            send(request);
+            lock.lock();
+            for (;;) {
+                if (auto found = m_toolAnswers.find(id); found != m_toolAnswers.end() && found->second) {
+                    Json answer = std::move(*found->second);
+                    m_toolAnswers.erase(found);
+                    return answer;
+                }
+                if (m_toolsEnded || (canceled && canceled->load())) {
+                    m_toolAnswers.erase(id);
+                    return gone();
+                }
+                m_toolCv.wait_for(lock, std::chrono::milliseconds(50));
+            }
+        }
+        send(request);
         std::string line;
         while (m_reader.next(line)) {
             const auto message = Json::parse(line);
             if (message && message->isObject() && !message->has("method") && (*message)["id"].isNumber() && (*message)["id"].toInt() == id)
                 return message->has("error") ? Json(Json::Object {{"error", (*message)["error"]}}) : (*message)["result"];
-            m_queued.push_back(line);
+            if (!toolAnswer(line))
+                m_queued.push_back(line);
         }
-        return Json(Json::Object {{"error", Json::Object {{"code", -32000}, {"message", "Win顺 went away"}}}});
+        return gone();
+    }
+    // Host-rendered native UI windows (needs "ui" permission and
+    // capabilities()["hostUi"]): open/update/close a window rendered by Win顺
+    // with its own QML controls and active theme, zero GUI SDK needed.
+    bool hasHostUi() const { return m_capabilities["hostUi"].toBool(); }
+    Json openUi(Json spec, const std::atomic_bool* canceled = nullptr) { return tool("ui_open", std::move(spec), canceled); }
+    Json updateUi(Json spec, const std::atomic_bool* canceled = nullptr) { return tool("ui_update", std::move(spec), canceled); }
+    Json closeUi(const std::string& id = "main", bool all = false, const std::atomic_bool* canceled = nullptr)
+    {
+        Json::Object args;
+        if (all)
+            args["all"] = true;
+        else
+            args["id"] = id;
+        return tool("ui_close", Json(std::move(args)), canceled);
     }
 
 protected:
@@ -937,6 +1063,16 @@ protected:
         return {effect::copy(text), effect::notify(chinese() ? "已复制" : "Copied"), effect::hide()};
     }
     virtual void settingsChanged(const Json& settings) { (void)settings; }
+    // The host asks the plugin to open its own settings window. The request is
+    // answered immediately; a plugin may hand window creation to its GUI thread.
+    virtual void showSettings() {}
+    // A shortcut of registerHotkeys() was pressed: `key` as it was given.
+    // Win顺 allows the plugin a window of its own in front for it.
+    virtual void hotkey(const std::string& key) { (void)key; }
+    // User interacted with a host-rendered UI window opened via openUi():
+    // `event` carries windowId, type (click|change|submit|select|activate|
+    // itemAction|tab|close), id, value, item, action, and values.
+    virtual void uiEvent(const Json& event) { (void)event; }
     // An item made withDetails() shown in the content pane or the preview
     // (GitHub #202): Json::Object {{"text", …}} or {{"file", a file in
     // dataDir()}}. Without it (nullopt): "method not found", and the pane
@@ -968,6 +1104,9 @@ protected:
     // Snapshot settings/locale on this thread. Reply once, from any thread, and
     // join outstanding work in shuttingDown() and the derived destructor.
     virtual void queryAsync(const Query& q, std::function<void(Json)> reply) { reply(queryResult(q)); }
+    // A status button may finish later, while cancel and settings changes still arrive.
+    // Reply once and join outstanding work as for queryAsync().
+    virtual void actionAsync(const ActionRequest& a, std::function<void(Effects)> reply) { reply(action(a)); }
 
 private:
     void send(const Json& message)
@@ -983,6 +1122,32 @@ private:
     void fail(const Json& id, int code, const std::string& text)
     {
         send(Json::Object {{"id", id}, {"error", Json::Object {{"code", code}, {"message", text}}}});
+    }
+
+    // An answer to a tool call another thread waits for: handed to it.
+    bool toolAnswer(const std::string& line)
+    {
+        {
+            const std::lock_guard lock(m_toolMutex);
+            if (m_toolAnswers.empty())
+                return false;
+        }
+        const auto message = Json::parse(line);
+        if (!message || !message->isObject() || message->has("method") || !(*message)["id"].isNumber())
+            return false;
+        const std::lock_guard lock(m_toolMutex);
+        const auto found = m_toolAnswers.find((*message)["id"].toInt());
+        if (found == m_toolAnswers.end())
+            return false;
+        found->second = message->has("error") ? Json(Json::Object {{"error", (*message)["error"]}}) : (*message)["result"];
+        m_toolCv.notify_all();
+        return true;
+    }
+    void endToolCalls()
+    {
+        const std::lock_guard lock(m_toolMutex);
+        m_toolsEnded = true;
+        m_toolCv.notify_all();
     }
 
     // One line; true when the loop is to end. What the plugin throws (no
@@ -1036,6 +1201,7 @@ private:
             m_appearance = params["appearance"];
             m_pluginDir = params["pluginDir"].toString();
             m_dataDir = params["dataDir"].toString();
+            m_capabilities = params["capabilities"];
             answer(Json::Object {{"protocolVersion", "1"}, {"name", name()}});
             initialized();
         } else if (method == "query") {
@@ -1046,6 +1212,7 @@ private:
             q.keyword = params["keyword"].toString();
             q.text = params["text"].toString();
             q.raw = params["raw"].toString();
+            q.source = params["source"].toString();
             if (params["filters"].isObject()) q.filters = params["filters"];
             q.limit = static_cast<int>(params["limit"].toInt(200));
             for (const Json& group : params["match"].toArray())
@@ -1061,10 +1228,10 @@ private:
             a.trigger = params["trigger"].toString();
             for (const Json& f : params["files"].toArray())
                 a.files.push_back(f.toString());
-            Json::Array effects;
-            for (const Json& e : action(a))
-                effects.push_back(e);
-            answer(Json::Object {{"effects", Json(std::move(effects))}});
+            actionAsync(a, [this, id](Effects effects) {
+                respond(id, Json::Object {{"effects", Json(std::move(effects))}});
+            });
+            answered = true;
         } else if (method == "details") {
             if (std::optional<Json> result = details(params["item"], params["text"].toString())) {
                 answer(std::move(*result));
@@ -1084,6 +1251,13 @@ private:
                 m_theme = params["theme"].toString();
             m_appearance = params;
             appearanceChanged();
+        } else if (method == "hotkey") {
+            hotkey(params["key"].toString());
+        } else if (method == "ui/event") {
+            uiEvent(params);
+        } else if (method == "showSettings") {
+            answer(Json::Object {});
+            showSettings();
         } else if (method == "shutdown") {
             shuttingDown();
             answer(Json::Object {});
@@ -1099,11 +1273,17 @@ private:
     HANDLE m_out = ::GetStdHandle(STD_OUTPUT_HANDLE);
     std::mutex m_sendMutex;
     std::deque<std::string> m_queued; // lines that came while a tool call waited
-    long long m_nextId = 1;
+    std::atomic<long long> m_nextId = 1;
+    std::thread::id m_serveThread = std::this_thread::get_id(); // until serve(): whoever made the plugin
+    std::mutex m_toolMutex; // tool calls of other threads: id -> the answer once it came
+    std::condition_variable m_toolCv;
+    std::map<long long, std::optional<Json>> m_toolAnswers;
+    bool m_toolsEnded = false;
     Json m_settings;
     std::string m_locale = "zh";
     std::string m_theme = "light";
     Json m_appearance;
+    Json m_capabilities;
     std::string m_pluginDir;
     std::string m_dataDir;
 };

@@ -32,6 +32,12 @@
 // verb's title does, not Win顺's own. An --en before the folder, which older
 // verbs have, is read and ignored.
 //
+// --uri "<link>" is a winshun:// link (GitHub #358; ShellMenu.cpp registers
+// the protocol for the user): a web page, a note, a shortcut or a script opens
+// Win顺 with a search typed, or its settings. The link goes to Win顺 as it is,
+// read there (core/WinShunUri.h), and is never run here. Not running: Win顺
+// is started first, as for --search-here.
+//
 // --pin <shortcut> asks Windows to pin this program to the taskbar; the user
 // says yes in Windows' own dialog (TaskbarManager, open to desktop programs
 // since Windows 11 KB5074105). Win顺 starts it so from its settings, on the
@@ -167,7 +173,7 @@ void startWinShun()
 // The folder after `option` on our command line, as Explorer's verb passes
 // it ("%V" in quotes, ShellMenu.cpp). Read from the raw line: a drive's root
 // comes as "D:\", whose \" CommandLineToArgvW takes for a quote. Directory
-// Opus is told to leave the backslash off ({sourcepath$|noterm}): "D:".
+// Opus is told to leave the backslash off ({sourcepath|noterm}): "D:".
 // An --en before the folder (older verbs have it) is skipped.
 std::wstring folderAfter(std::wstring_view option, bool skipEnglish = false)
 {
@@ -199,19 +205,60 @@ std::wstring folderAfter(std::wstring_view option, bool skipEnglish = false)
     return folder;
 }
 
+// What follows `option` on our command line, as it is: the quote around it
+// taken off, nothing else touched. Not CommandLineToArgvW: a link that ends in
+// a backslash ("winshun://search/D:\Work\") would take the closing quote with
+// it. The program's own name is skipped first, so that a folder named like the
+// option does not stand in for it.
+std::wstring rawAfter(std::wstring_view option)
+{
+    std::wstring_view line = ::GetCommandLineW();
+    while (!line.empty() && (line.front() == L' ' || line.front() == L'\t'))
+        line.remove_prefix(1);
+    std::size_t program = 0;
+    if (!line.empty() && line.front() == L'"') {
+        const std::size_t close = line.find(L'"', 1);
+        program = close == std::wstring_view::npos ? line.size() : close + 1;
+    } else {
+        program = line.find_first_of(L" \t");
+        if (program == std::wstring_view::npos)
+            program = line.size();
+    }
+    line.remove_prefix(program);
+    const std::size_t at = line.find(option);
+    if (at == std::wstring_view::npos)
+        return {};
+    line.remove_prefix(at + option.size());
+    while (!line.empty() && (line.front() == L' ' || line.front() == L'\t'))
+        line.remove_prefix(1);
+    while (!line.empty() && (line.back() == L' ' || line.back() == L'\t'))
+        line.remove_suffix(1);
+    if (!line.empty() && line.front() == L'"')
+        line.remove_prefix(1);
+    if (!line.empty() && line.back() == L'"')
+        line.remove_suffix(1);
+    return std::wstring(line);
+}
+
 constexpr ULONG_PTR kSearchHere = 0x57535348; // "WSSH"
+constexpr ULONG_PTR kUri = 0x57535552; // "WSUR": a winshun:// link, as it came (GitHub #358)
 constexpr ULONG_PTR kFolderMenu = 0x5753464D; // "WSFM"
+constexpr ULONG_PTR kFolderMenuMiddle = 0x57534D43; // "WSMC": ... on a middle click (GitHub #416)
+constexpr ULONG_PTR kRunCommand = 0x57535243; // "WSRC": a command's id, a new line, the path it is run with (GitHub #61)
+constexpr ULONG_PTR kPinPicture = 0x57535050; // "WSPP": a picture file to pin to the screen (GitHub #128)
+constexpr ULONG_PTR kLanSend = 0x57534C53; // "WSLS": files for the LAN transfer, a line each (GitHub #180)
 
 // Explorer's "search here" (GitHub #20, kSearchHere) or Directory Opus's
 // double click (kFolderMenu): the folder to Win顺's window for these
 // (MessageWindow, open to this program), which shows the search box with
 // "<folder>\ " typed, or the folder menu. Not running: started first for a
-// search, as above; a menu would come seconds after the click, so none.
+// search, as above; a menu would come seconds after the click, so none. A
+// winshun:// link (kUri) goes the same way, the link in place of a folder.
 void sendFolder(const std::wstring& folder, ULONG_PTR tag)
 {
     constexpr wchar_t kWindow[] = L"WinShun.SearchHere";
     HWND window = ::FindWindowExW(HWND_MESSAGE, nullptr, kWindow, nullptr);
-    if (!window && tag == kFolderMenu)
+    if (!window && (tag == kFolderMenu || tag == kFolderMenuMiddle))
         return;
     if (!window) {
         if (!runAutostartTask()) {
@@ -251,8 +298,8 @@ std::string utf8(std::wstring_view text)
     return bytes;
 }
 
-// The <event> Win顺's settings put into Opus's prefs.oxc for this copy
-// (pathtext::opusBlankClickEvent) gets enable="no"; every other byte stays.
+// The <event>s Win顺's settings put into Opus's prefs.oxc for this copy
+// (pathtext::opusBlankClickEvent) get enable="no"; every other byte stays.
 void opusMenuOff()
 {
     PWSTR roaming = nullptr;
@@ -263,9 +310,6 @@ void opusMenuOff()
     std::wstring stub = ownFolder() + L"\\WinShunSearch.exe";
     for (std::size_t at = stub.find(L'&'); at != std::wstring::npos; at = stub.find(L'&', at + 1))
         stub.insert(at + 1, L"amp;"); // as XML writes it; a path has no < > "
-    const std::string ours = utf8(L"<event command=\"&quot;" + stub
-        + L"&quot; --folder-menu &quot;{sourcepath$|noterm}&quot;\" enable=\"yes\" id=\"0\" />");
-
     std::string prefs;
     {
         const HANDLE in = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -280,11 +324,26 @@ void opusMenuOff()
         }
         ::CloseHandle(in);
     }
-    const std::size_t at = prefs.find(ours);
-    if (at == std::string::npos)
+    // The double click's and the middle click's as settings put them now;
+    // the double click's as before GitHub #416 ({sourcepath$}: nothing run in This PC).
+    struct Ours {
+        const wchar_t* option;
+        const wchar_t* code;
+        const wchar_t* id;
+    };
+    bool changed = false;
+    for (const Ours& ours : {Ours {L"--folder-menu", L"{sourcepath|noterm}", L"0"},
+             Ours {L"--folder-menu", L"{sourcepath$|noterm}", L"0"},
+             Ours {L"--folder-menu-middle", L"{sourcepath|noterm}", L"4"}}) {
+        const std::size_t at = prefs.find(utf8(L"<event command=\"&quot;" + stub + L"&quot; " + ours.option + L" &quot;"
+            + ours.code + L"&quot;\" enable=\"yes\" id=\"" + ours.id + L"\" />"));
+        if (at == std::string::npos)
+            continue;
+        prefs.replace(prefs.find("enable=\"yes\"", at), 12, "enable=\"no\"");
+        changed = true;
+    }
+    if (!changed)
         return;
-    const std::size_t enable = prefs.find("enable=\"yes\"", at);
-    prefs.replace(enable, 12, "enable=\"no\"");
 
     const std::wstring temp = file + L".winshun";
     const HANDLE out = ::CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
@@ -454,9 +513,31 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     else if (option == L"--search-here") {
         if (const std::wstring folder = folderAfter(L"--search-here"); !folder.empty())
             sendFolder(folder, kSearchHere);
+    } else if (option == L"--uri") {
+        // A winshun:// link (ShellMenu.cpp's protocol): Win顺 reads it, started first when it is not running.
+        if (const std::wstring link = rawAfter(L"--uri"); !link.empty())
+            sendFolder(link, kUri);
+    } else if (option == L"--run-command" && count == 4) {
+        // Explorer's Win顺 命令 › on a file or a folder (ShellMenu.cpp): the command's id, then the path.
+        sendFolder(std::wstring(args[2]) + L'\n' + args[3], kRunCommand);
+    } else if (option == L"--pin-picture") {
+        // Explorer's 贴到屏幕（Win顺）on a picture (ShellMenu.cpp).
+        if (const std::wstring file = folderAfter(L"--pin-picture"); !file.empty())
+            sendFolder(file, kPinPicture);
+    } else if (option == L"--lan-send") {
+        // Explorer's 发送到 › 局域网传输 (ShellMenu.cpp): every file chosen follows, in one call.
+        std::wstring files;
+        for (int i = 2; i < count; ++i) {
+            if (!files.empty())
+                files += L'\n';
+            files += args[i];
+        }
+        if (!files.empty())
+            sendFolder(files, kLanSend);
     } else if (option == L"--folder-menu") {
-        if (const std::wstring folder = folderAfter(L"--folder-menu"); !folder.empty())
-            sendFolder(folder, kFolderMenu);
+        sendFolder(folderAfter(L"--folder-menu"), kFolderMenu); // none in This PC (GitHub #416): the menu all the same
+    } else if (option == L"--folder-menu-middle") {
+        sendFolder(folderAfter(L"--folder-menu-middle"), kFolderMenuMiddle);
     } else if (option == L"--paste-file") {
         if (std::wstring folder = folderAfter(L"--paste-file", true); !folder.empty())
             ws::pasteasfile::paste({.folder = std::move(folder)}, ws::explorerlang::windowsIsEnglish());

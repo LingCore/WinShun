@@ -5,21 +5,30 @@
 #include "Diagnostics.h"
 #include "FileIconProvider.h"
 #include "DisplayDiagnostics.h"
+#include "DisplayProfile.h"
 #include "DropPieHelper.h"
 #include "Backup.h"
+#include "ClipBackupFiles.h"
 #include "Migration.h"
 #include "Phosphor.h"
 #include "Preview.h"
+#include "QmlRuntime.h"
 #include "RepeatFilter.h"
 #include "Settings.h"
 #include "StartupAccess.h"
+#include "platform/ClipboardTextMime.h"
+#include "platform/CrashRecord.h"
+#include "platform/IniStore.h"
 #include "platform/Integrity.h"
 #include "UninstallCleanup.h"
+#include "UpdatePackage.h"
 #include "WindowFrame.h"
 #include "SettingsCommand.h"
 #include "SystemCatalog.h"
 #include "platform/MessageWindow.h"
 #include "platform/Shell.h"
+#include "platform/ThreadQos.h"
+#include "platform/WinV.h"
 
 #include <QClipboard>
 #include <QCommandLineParser>
@@ -33,7 +42,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
-#include <QTemporaryDir>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -173,6 +181,19 @@ std::wstring commandLine(const QStringList& arguments)
     return ws::startupaccess::commandLine(arguments).toStdWString();
 }
 
+// "--restart-explorer" alone on the command line: the uninstaller, once it
+// has given Win+V or Win+S back to Windows (GitHub #270).
+bool explorerRestartAsked()
+{
+    int count = 0;
+    LPWSTR* args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+    if (!args)
+        return false;
+    const bool asked = count == 2 && std::wstring_view(args[1]) == L"--restart-explorer";
+    ::LocalFree(args);
+    return asked;
+}
+
 // Starts the new copy once this one has let go (see main): as this one ran,
 // as administrator (UAC asks; declined, as this one ran, so that Win顺 is
 // back at all), or with the user's normal rights (through the desktop
@@ -202,10 +223,16 @@ bool startAgain(const QStringList& arguments, ws::App::Elevation elevation)
 
 int main(int argc, char* argv[])
 {
+    ws::shell::dropInvokerLayer(); // before anything is started from here
     // "--run-hidden <command line>": the elevated half of a silent custom
     // command (GitHub #112), before anything else is set up.
     if (const int hidden = ws::shell::hiddenHelper(); hidden >= 0)
         return hidden;
+    // Explorer reads DisabledHotkeys only when it starts: restarted the way
+    // the switch in the settings does it (back with the user's own rights,
+    // also from an elevated uninstaller). Nothing else is set up or read.
+    if (explorerRestartAsked())
+        return ws::winv::canRestartExplorer() && ws::winv::restartExplorer() ? 0 : 1;
     const bool manyStreams = raiseStreamLimit(); // before any font is read (see there)
     // Never show "insert a disk" dialogs while probing drives.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
@@ -224,9 +251,9 @@ int main(int argc, char* argv[])
         ::LocalFree(wide);
     }
     const bool clipboardDisplay = ws::clipboardDisplayRequested(wideArgs);
-    std::unique_ptr<QTemporaryDir> displayProfile;
+    std::unique_ptr<ws::DisplayProfile> displayProfile;
     if (clipboardDisplay) {
-        displayProfile = std::make_unique<QTemporaryDir>(QDir::tempPath() + u"/WinShun-display-XXXXXX"_s);
+        displayProfile = std::make_unique<ws::DisplayProfile>();
         if (!displayProfile->isValid()) return 4;
         ws::Settings::useProfile(displayProfile->path());
     }
@@ -256,6 +283,17 @@ int main(int argc, char* argv[])
     if (setPlatform)
         qputenv("QT_QPA_PLATFORM", ws::Settings::resolveRenderer(ws::Settings::storedRenderer()) == u"software"
                                        ? "windows:fontengine=gdi" : "windows:fontengine=freetype");
+    // Qt's D3D11 swap chain waits, at the start of every frame, for DWM to
+    // take one of the last two, for up to a second. DWM takes them as it
+    // composes the screen, and the frames of a cloaked window (the launcher
+    // shows cloaked until its rows are drawn, prewarmed windows stay
+    // cloaked) or of one off every screen give it nothing to compose: with
+    // nothing else changing on the screen a frame waited the full second,
+    // the GUI thread with the render thread, and new rows came that late.
+    // Without the waitable object the same runs had no wait at all.
+    if (!qEnvironmentVariableIsSet("QT_D3D_MAX_FRAME_LATENCY"))
+        qputenv("QT_D3D_MAX_FRAME_LATENCY", "0");
+    ws::qmlruntime::prepare();
     if (preview || pieHelper || clipboardDisplay) {
         // A picture of a settings page, and nothing else: before the single
         // instance below, which would hand the arguments to the running copy.
@@ -264,6 +302,7 @@ int main(int argc, char* argv[])
         QCoreApplication::setApplicationName(u"WinShun"_s);
         QCoreApplication::setApplicationVersion(QStringLiteral(WINSHUN_VERSION)); // the version the window shows
         QGuiApplication previewApp(argc, argv);
+        ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
         QGuiApplication::setApplicationDisplayName(u"Win顺"_s);
         ws::preview::note(u"loading the font"_s);
         ws::uifont::initialize();
@@ -286,6 +325,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(WINSHUN_VERSION));
     LogShutdown logShutdown; // before app: runs after it
     QGuiApplication app(argc, argv);
+    ws::clipboardtext::install(); // pasted text in the wrong medium crashed Qt (GitHub #513)
     const QString platform = qEnvironmentVariable("QT_QPA_PLATFORM"); // the font engine, for the record
     if (setPlatform)
         qunsetenv("QT_QPA_PLATFORM"); // programs we launch must not inherit it
@@ -336,7 +376,12 @@ int main(int argc, char* argv[])
     // For tests: the running copy writes what its launcher shows into this file (App::dumpLauncher).
     QCommandLineOption dump(u"dump"_s, u"Write the launcher's rows and state to this file."_s, u"file"_s);
     dump.setFlags(QCommandLineOption::HiddenFromHelp);
-    parser.addOptions({background, toggle, query, quit, settings, settingsAt, takeAutostart, hadAutostart, uninstallCleanup, profile, dump, unelevatedOnce});
+    // With --background, from Setup while its last page is up (installer [Run]):
+    // a welcome guide still to come waits for Finish (App::showOnboarding).
+    QCommandLineOption setupPage(u"setup-page"_s, u"With --background: started by Setup before its last page closes."_s);
+    setupPage.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOptions({background, toggle, query, quit, settings, settingsAt, takeAutostart, hadAutostart, uninstallCleanup, profile,
+        dump, unelevatedOnce, setupPage});
     parser.process(app);
 
     // Before the instance check: it ends this copy itself and must not hand
@@ -351,12 +396,18 @@ int main(int argc, char* argv[])
     // normal rights (GitHub #21): the task is theirs and runs Win顺 so (a
     // process without administrator rights may not register a task that has
     // them: writeTask). The 管理员直读 mode's elevated task is written again
-    // by the copy that runs as administrator, when it next starts.
+    // by the copy that runs as administrator, when it next starts. One that
+    // starts this copy elevated already, as the mode wants, is left as it
+    // is (GitHub #400): written here it would come down to normal rights,
+    // and a login before the elevated copy's next start would ask UAC.
     if (parser.isSet(takeAutostart)) {
         if (ws::autostart::isSetUp() || parser.isSet(hadAutostart)) {
             ws::Settings stored;
             stored.load();
-            ws::autostart::setElevated(stored.indexAccess == u"direct" && ws::userIsAdministrator());
+            const bool elevated = stored.indexAccess == u"direct" && ws::userIsAdministrator();
+            if (elevated && ws::autostart::taskElevated() == true)
+                return 0;
+            ws::autostart::setElevated(elevated);
             ws::autostart::setEnabled(true);
         }
         return 0;
@@ -393,8 +444,20 @@ int main(int argc, char* argv[])
     if (portable)
         ws::copyIntoPortable(); // its first start: what the usual places hold
     ws::Backup::applyRestored(); // a backup chosen to restore, before the settings are read
-    if (ws::startupaccess::needsElevation(ws::startupaccess::storedMode(ws::Settings::filePath()), ws::userIsAdministrator(),
-            ws::integrity::processElevated(), parser.isSet(unelevatedOnce))) {
+    ws::clipbackup::applyStaged(ws::Settings::dataDir()); // and one of the clipboard history, before it is opened
+    const bool wantsElevation = ws::startupaccess::needsElevation(ws::startupaccess::storedMode(ws::Settings::filePath()),
+        ws::userIsAdministrator(), ws::integrity::processElevated(), parser.isSet(unelevatedOnce));
+    // Started by an in-app update's helper (WinShunUpdate.exe, each version's
+    // own): it waits for this very process to come up and puts the old
+    // version back when it ends at once, as one handing over to an elevated
+    // copy does (GitHub #274). So this one comes up as it was started, and
+    // App restarts it as administrator once the helper is done.
+    // So too when the copy that started the update was raised by hand, with
+    // 索引方式 left as it was (GitHub #363).
+    const bool raisedBeforeUpdate = ws::update::elevatedBeforeUpdate(ws::Settings::dataDir()) && ws::userIsAdministrator()
+        && !ws::integrity::processElevated() && !parser.isSet(unelevatedOnce);
+    const bool elevateAfterUpdate = (wantsElevation || raisedBeforeUpdate) && ws::update::helperRunning();
+    if (wantsElevation && !elevateAfterUpdate) {
         // Honor the saved mode for manual starts too, before creating an
         // index or a window. The new copy must acquire the instance mutex.
         QStringList arguments = QCoreApplication::arguments().mid(1);
@@ -406,7 +469,34 @@ int main(int argc, char* argv[])
     }
     ws::diagnostics::initialize(ws::Settings::dataDir());
     ws::diagnostics::record(u"app-start"_s, ws::diagnostics::environment());
+    // An INI file's lock in the way of the settings writer (platform/IniStore):
+    // who has it, as the user's diagnostics package will tell.
+    ws::ini::setLockReporter([](const ws::ini::LockWait& wait) {
+        QJsonArray holders;
+        QStringList names;
+        for (const auto& [pid, name] : wait.holders) {
+            holders.append(QJsonObject {{u"pid"_s, qint64(pid)}, {u"program"_s, name}});
+            names << u"%1 (%2)"_s.arg(name).arg(pid);
+        }
+        ws::diagnostics::record(u"settings-lock-wait"_s,
+            {{u"file"_s, wait.file}, {u"waited_ms"_s, wait.waitedMs}, {u"leftover"_s, wait.leftover},
+                {u"lock_pid"_s, wait.lockPid}, {u"lock_program"_s, wait.lockProgram}, {u"holders"_s, holders}});
+        qWarning().noquote() << (wait.leftover ? "Settings: a lock left behind, removed:" : "Settings: lock held:") << wait.file
+                             << wait.waitedMs << "ms; the lock says" << wait.lockProgram << wait.lockPid << "; open in"
+                             << (names.isEmpty() ? u"-"_s : names.join(u", "));
+    });
     g_defaultHandler = qInstallMessageHandler(logToFile); // the running copy only
+    // Where the last run was, should it have ended at once; then this run's record.
+    if (const auto journal = ws::diagnostics::current()) {
+        const QString crashFile = journal->folder() + u"/crash.txt"_s;
+        if (const QJsonObject left = ws::crashrecord::takeLeft(crashFile); !left.isEmpty()) {
+            ws::diagnostics::record(u"app-crash"_s, left);
+            // What and where too: "exception" alone said nothing (GitHub #490).
+            qWarning().noquote() << "The last run ended at once:" << left.value(u"reason"_s).toString()
+                                 << left.value(u"exception"_s).toString() << left.value(u"activity"_s).toString();
+        }
+        ws::crashrecord::install(crashFile);
+    }
     logShutdown.armed = true;
     if (!manyStreams)
         qWarning("Fonts: only %d C runtime streams; with many fonts installed, text may turn into boxes", _getmaxstdio());
@@ -421,13 +511,16 @@ int main(int argc, char* argv[])
     int code = 1;
     std::optional<QStringList> restart;
     ws::App::Elevation elevation = ws::App::Elevation::Same;
+    ws::qos::keepCurrentThreadResponsive(); // resident tray GUI thread: stay off EcoQoS after long idle
     {
         ws::App application;
         ws::App::StartOptions options;
         options.background = parser.isSet(background);
+        options.setupPage = parser.isSet(setupPage);
         options.query = parser.value(query);
         options.settings = parser.isSet(settings);
         options.settingsAt = parser.value(settingsAt);
+        options.elevateAfterUpdate = elevateAfterUpdate;
         if (application.start(options))
             code = QGuiApplication::exec();
         restart = application.restartArguments();
@@ -435,6 +528,11 @@ int main(int argc, char* argv[])
         if (restart && !ws::Settings::profile().isEmpty())
             *restart << u"--profile"_s << ws::Settings::profile();
     } // the index is saved here, while we still own the instance mutex
+    // The settings and state files are written on their own thread
+    // (ini::write): on disk before a new copy may start. Not for ever: a lock
+    // someone else keeps would hold Setup up, which waits for this to end.
+    if (!ws::ini::flush(std::chrono::seconds(10)))
+        qWarning("Settings: not all written at the end (an INI file's lock still held)");
     if (instanceMutex)
         ::CloseHandle(instanceMutex);
     // Only now, or the new copy would find the mutex taken and just hand us a

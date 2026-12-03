@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Effects
 
 // rowHighlight: the floor under a result, clipboard, panel or menu row.
-// The selected row is a neutral raised face — near-white with a very faint
-// 1 px edge and a hairline shadow (light), white 7 % (dark) — and a neutral
+// The selected row is a neutral raised face — white with a 1 px edge and a
+// hairline shadow (light), white 10 % with a lighter rim (dark) — and a neutral
 // ink bar on its left (3 × 16) that grows in. No red or pink here. current
 // without selected (keyboard-current, not chosen): the edge alone. Under the
 // pointer: a whisper of grey. Fills its host (the row's box, inset 10 from
@@ -50,7 +50,7 @@ Item {
              : Qt.rgba(row.hoverFill.r, row.hoverFill.g, row.hoverFill.b, 0)
         border.width: row.raisedFace || (row.current && !row.inMenu) ? row.edgeWidth : 0
         border.color: row.look ? (row.selected ? row.look.rowSelectedEdge : row.look.capEdge) : "transparent"
-        Behavior on color { ColorAnimation { duration: row.look ? row.look.animFast : 0 } }
+        Behavior on color { enabled: row.look !== null && row.look.animations && (row.Window.window?.visible ?? false); ColorAnimation { duration: row.look ? row.look.animFast : 0 } }
     }
     Rectangle { // the ink bar, 4 px inside the face's edge
         visible: row.bar && !row.inMenu
@@ -61,6 +61,6 @@ Item {
         radius: row.look ? (row.look.rounded ? width / 2 : 0) : 0
         color: row.look ? row.look.indicator : "transparent"
         scale: row.selected ? 1 : 0
-        Behavior on scale { NumberAnimation { duration: row.look ? row.look.animMove : 0; easing.type: Easing.Bezier; easing.bezierCurve: row.look ? row.look.easeOut : [0, 0, 0, 1, 1, 1] } }
+        Behavior on scale { enabled: row.look !== null && row.look.animations && (row.Window.window?.visible ?? false); NumberAnimation { duration: row.look ? row.look.animMove : 0; easing.type: Easing.Bezier; easing.bezierCurve: row.look ? row.look.easeOut : [0, 0, 0, 1, 1, 1] } }
     }
 }

@@ -10,7 +10,6 @@
 // cap on resident processes.
 
 #include "Catalog.h"
-#include "Elevation.h"
 #include "Items.h"
 #include "JsonRpc.h"
 #include "McpTools.h"
@@ -75,12 +74,9 @@ public:
         QJsonObject appearance; // setAppearance's `look`
         QString version; // of Win顺
         int maxResident = 8;
-        // The `elevated` permission (Elevation.h): whether Win顺 counts as
-        // elevated (empty: its token says; tests play one), and where the
-        // confirmed copies are (empty root: %ProgramData%'s, protected).
+        // The `elevated` permission: whether Win顺 counts as elevated
+        // (empty: its token says; tests play one).
         std::optional<bool> elevatedHost;
-        QString elevationRoot;
-        bool elevationProtected = true;
     };
 
     explicit Host(Options options, QObject* parent = nullptr);
@@ -109,6 +105,16 @@ public:
             run;
     };
     void setAppTools(std::vector<AppTool> tools) { m_appTools = std::move(tools); }
+    // Whether the host currently holds a visible host-rendered UI window for
+    // `id` (PluginUiManager): keeps the resident process from idle exit,
+    // eviction and background quiet updates while the user is using it.
+    void setHasHostWindow(std::function<bool(const QString&)> query) { m_hasHostWindow = std::move(query); }
+    bool hasHostWindow(const QString& id) const;
+    // Records an explicit user interaction with `id` (action, settings button,
+    // tray menu, hotkey, status button, host UI interaction), used to gate
+    // foreground activation of host-rendered plugin windows.
+    void noteUserTrigger(const QString& id);
+    bool userRecentlyTriggered(const QString& id, qint64 withinMs = 15000) const;
 
     // What Win顺 asks of a resident plugin besides queries, for what its
     // manifest declares (trayMenu, pictures, settingsWindow): only
@@ -117,7 +123,9 @@ public:
     // no answer within its timeoutMs. `foreground`: for what the user just
     // chose, the plugin may bring a window of its own to the front.
     using Reply = std::function<void(bool ok, const QJsonValue& result)>;
+    using SettingsReply = std::function<void(bool ok, const QString& error)>;
     bool request(const QString& id, const QString& method, const QJsonObject& params, Reply reply, bool foreground = false);
+    bool requestSettings(const QString& id, SettingsReply reply);
     bool notify(const QString& id, const QString& method, const QJsonObject& params, bool foreground = false);
     // A plugin's data folder (<id>.data, WS_DATA_DIR), as it is told to it;
     // not made here.
@@ -127,7 +135,7 @@ public:
     // keywords the user changed, the [WebSearch] keywords, each plugin's
     // settings (resident ones hear settingsChanged).
     void setEnabled(const QString& id, bool on);
-    void setKeywordOverrides(const QHash<QString, QString>& overrides) { m_catalog.setKeywordOverrides(overrides); }
+    void setKeywordOverrides(const QHash<QString, QStringList>& overrides) { m_catalog.setKeywordOverrides(overrides); }
     void setWebKeywords(const QList<std::pair<QString, QString>>& keywords) { m_catalog.setWebKeywords(keywords); }
     void setFavoriteKeywords(const QList<std::pair<QString, QString>>& keywords) { m_catalog.setFavoriteKeywords(keywords); }
     void setBuiltinKeywords(const QList<std::pair<QString, QString>>& keywords) { m_catalog.setBuiltinKeywords(keywords); }
@@ -173,7 +181,37 @@ public:
     // plugin's folder restarts its resident process (reloaded() tells), and
     // every line to and from the plugins is traced().
     void setDeveloperMode(bool on);
+    // Options::maxResident changed by the user (GitHub #252): counts from the
+    // next resident start on; nothing running is stopped for it.
+    void setMaxResident(int limit);
     bool developerMode() const noexcept { return m_developerMode; }
+
+    // winshun/status (GitHub #458): how a resident plugin's long work stands
+    // (an index being built), for its card in the settings: a line, how far
+    // along, and a button or two. Gone when its process is.
+    struct Report {
+        struct Action {
+            QString id;
+            QString title;
+            friend bool operator==(const Action&, const Action&) = default;
+        };
+        QString text; // one line, kReportText characters at most
+        QString tone; // ok | busy | idle | warn | error (the card's tones)
+        double progress = -1; // 0…1; below 0: no bar
+        QList<Action> actions; // kReportActions at most
+        struct ChoiceAction {
+            QString key;
+            QString value;
+            Action button;
+            friend bool operator==(const ChoiceAction&, const ChoiceAction&) = default;
+        };
+        std::optional<ChoiceAction> choiceAction; // beside this choice while it has this value
+        friend bool operator==(const Report&, const Report&) = default;
+    };
+    static constexpr qsizetype kReportText = 200;
+    static constexpr qsizetype kReportActions = 2;
+    // What a winshun/status says; nullopt: nothing to show (no text).
+    static std::optional<Report> reportFrom(const QJsonObject& params);
 
     struct State {
         enum class Status { Off, Ready, Starting, Running, Backoff, Crashed, Unusable };
@@ -182,42 +220,46 @@ public:
         int crashes = 0; // within the last five minutes
         int timeouts = 0; // in a row, of the resident process
         QString error; // Unusable (manifest, missing program) or the last crash
+        bool startFailed = false; // that last failure: its process would not start (Windows refused), not a crash
         bool elevated = false; // its resident process runs as administrator (the elevated runner)
+        std::optional<Report> report; // what its resident process says of itself (winshun/status), while it runs
     };
     State state(const QString& id) const;
+    // Its resident process is up and doing nothing for anyone: no query,
+    // action, settings, request or AI call waiting on it, and not saying it
+    // is busy (winshun/status "busy"). Whether it shows a window is not
+    // looked at here. False when it is not running.
+    bool quiet(const QString& id) const;
+    // A click on one of its report's buttons (the card's 暂停): the action
+    // `actionId` with "trigger": "status", no command and no item. Only what
+    // the report on show offers, and only while the process runs; a `notify`
+    // among the effects is the footer's (notice()), an `open` of an http or
+    // https address is statusLink()'s (a key's page: capability statusLinks,
+    // 0.54.0), a `setQuery` statusQuery()'s (查看备份, GitHub #502: the
+    // same capability), an `open` of "winshun:settings/plugin/<id>"
+    // statusCard()'s and a `copy` statusCopy()'s (0.57.0: statusCards,
+    // statusCopy); the rest are dropped.
+    void statusAction(const QString& pluginId, const QString& actionId);
     Runner::TokenSource tokenSource() const { return m_runner ? m_runner->tokenSource() : Runner::TokenSource::None; }
     QJsonObject runnerFacts() const { return m_runner ? m_runner->facts() : QJsonObject(); }
     bool runnerReady() const { return m_runner && m_runner->isReady(); }
 
-    // The `elevated` permission (Elevation.h): what a plugin's next start
-    // comes to, its confirmed version and why not, for its card; looked at
-    // again when older than a few seconds (a start always looks afresh).
-    struct ElevationState {
-        elevation::Verdict verdict = elevation::Verdict::NotAsked;
-        QString version; // the version confirmed
-        QString detail;
-    };
-    ElevationState elevationState(const QString& id);
+    // The `elevated` permission: while Win顺 runs as administrator, a
+    // plugin that asks for it runs so too, from its own folder, on the
+    // second runner (with Win顺's token); the others with the user's normal
+    // rights, as when Win顺 is not elevated.
     bool hostElevated() const noexcept { return m_hostElevated; }
-    const elevation::Store& elevationStore() const noexcept { return m_store; }
-    // The user's 确认 in an elevated Win顺: its files as they are now are the
-    // ones to run as administrator; a resident process running starts again
-    // (on the elevated runner). False with `error`. Blocking (the files are
-    // hashed and copied): the settings page does the copy off the GUI thread
-    // itself (elevation::confirmFolder / confirmPackage) and then calls
-    // elevationConfirmed.
-    bool confirmElevation(const QString& id, QString* error = nullptr);
-    void elevationConfirmed(const QString& id); // what changes once a copy is confirmed
-    // The copies of plugins no longer installed, gone (elevated only).
-    void sweepElevation();
-    // The plugin's AI tools are not offered while it would run elevated: the
-    // AI's requests come from programs with the user's normal rights.
     bool runsElevated(const QString& id) const;
     static constexpr std::uint64_t kElevatedInstances = std::uint64_t {1} << 48; // the elevated runner's first instance
 
     // Tests: the backoff delays multiplied by this (1 = the real ones).
     void setBackoffScale(double scale) { m_backoffScale = scale; }
+    // Tests: requests still waiting for a reply in the resident session.
+    int pendingRequestsForTests(const QString& id) const;
     static int backoffDelayMs(int step); // 1000, 5000, 30000, 30000 …
+    // What a refused start (error 5) says, by the runner's cause
+    // ("permissions", "imageRule", "deleting", "blocked"); empty for any other cause.
+    static QString refusedStartText(const QString& cause, const QString& program);
     static constexpr int kToastGapMs = 2000;
     // A final answer's `rerun` (seconds): the same query is sent again then,
     // while it is still the launcher's (no new key, not hidden), its rows
@@ -242,9 +284,27 @@ signals:
     void queryFailed(std::uint64_t queryId, const QString& pluginId, const QString& why); // timed out, crashed, errored
     void progress(std::uint64_t queryId, const QString& pluginId, const QString& text);
     void notice(const QString& pluginId, const QString& text); // winshun/notify: for the footer
+    // A status button's `open` of an http or https address (statusAction):
+    // the user clicked it, so it is opened as a row's link would be.
+    void statusLink(const QString& pluginId, const QString& url);
+    // A status button's `setQuery`: the launcher shown with those words (its
+    // own list, the plugin's keyword first), as a notification's click shows it.
+    void statusQuery(const QString& pluginId, const QString& text);
+    // A status button's `open` of another plugin's card,
+    // "winshun:settings/plugin/<id>" (capability statusCards): that card in
+    // the settings, or the plugin's entry in the library when it is not
+    // installed (翻译's 打开本地模型).
+    void statusCard(const QString& pluginId, const QString& cardId);
+    // A status button's `copy` (capability statusCopy): the text on the
+    // clipboard (本地模型's 复制接口地址).
+    void statusCopy(const QString& pluginId, const QString& text);
     // winshun/hotkeys: the shortcuts a plugin registers itself; empty when it
     // says so, or its process ended.
     void hotkeysChanged(const QString& pluginId, const QStringList& keys);
+    void settingsUpdateRequested(const QString& pluginId, const QJsonObject& settings);
+    // winshun/status: state(pluginId).report is another (or gone). Not a
+    // stateChanged(): it comes every second while an index is built.
+    void reportChanged(const QString& pluginId);
     // winshun/notify with "toast" from a plugin with the "notifications"
     // permission: a system notification. At most one per plugin every
     // kToastGapMs (a newer one waiting replaces the one before it); the
@@ -254,11 +314,10 @@ signals:
     // that do not show or turn words around; no text, the title is the text. `click`: the effects of a click, only those
     // that cannot surprise, one of each (toastClick: its own list, a local
     // file or folder, a copy with clipboard:write; empty: nothing to do),
-    // still to be held to the plugin's permissions like an action's
-    // (OpenPolicy).
+    // carried out while the plugin is on, as an action's are.
     void toastRequested(const QString& pluginId, const QString& title, const QString& text, const ws::plugin::Effects& click);
-    // `pluginId`: whose action it was, so the launcher can hold a plugin-supplied
-    // `open` effect to that plugin's permissions (OpenPolicy), whatever asked.
+    // `pluginId`: whose action it was, so the launcher carries out a
+    // plugin-supplied `open` effect only while that plugin is on, whatever asked.
     void actionDone(std::uint64_t requestId, const QString& pluginId, const ws::plugin::Effects& effects, bool ok, const QString& error);
     void processStarted(const QString& pluginId, quint32 pid);
     void systemSwitchesChanged(const QString& pluginId, const QStringList& ids);
@@ -295,22 +354,28 @@ private:
     void sendInstance(std::uint64_t instance, const QByteArray& line);
     std::uint64_t launchSpec(const Runner::Spec& spec); // on the runner the spec asks for
     void onStarted(std::uint64_t instance, quint32 pid);
-    void onFailed(std::uint64_t instance, const QString& stage, quint32 error);
+    void onFailed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program);
     void onLine(std::uint64_t instance, const QByteArray& line);
     void onInstanceExited(std::uint64_t instance, quint32 code, const QStringList& stderrTail, bool overlong);
 
     // Resident plugins.
     void startResident(Plugin& p);
+    bool hasQueuedWork(const Plugin& p) const;
+    void sendSettings(Plugin& p);
+    void finishSettingsRequest(Plugin& p, std::uint64_t requestId, bool ok, const QString& error);
+    void failSettings(Plugin& p, const QString& error);
     void sendOrHold(Plugin& p, const Pending& q); // now, or once the process is ready
     void sendQuery(Plugin& p, const Pending& q);
     void onQueryReply(const QString& id, std::uint64_t queryId, const jsonrpc::Message& response);
     void onQueryTimeout(const QString& id);
     void stopResident(Plugin& p, bool restartAfter);
+    static QString disabledReason(const Plugin& p);
     void crashed(Plugin& p, const QString& why);
     void evictIfCrowded(const QString& starting);
     void dropInflight(Plugin& p, bool tellPlugin);
     void stopRerun(Plugin& p);
     void onRefresh(const QString& id);
+    void onStatus(const QString& id, const QJsonObject& params);
     void onToolCall(const QString& id, const QJsonValue& requestId, const QString& tool, const QJsonObject& arguments);
     void onToast(const QString& id, const QString& title, const QString& text, const QJsonArray& click);
     void showToast(Plugin& p);
@@ -343,22 +408,10 @@ private:
     Catalog m_catalog;
     ToolBridge m_bridge;
     std::vector<AppTool> m_appTools;
+    std::function<bool(const QString&)> m_hasHostWindow;
     std::unique_ptr<Runner> m_runner;
     std::unique_ptr<Runner> m_elevatedRunner; // made when a plugin first starts elevated
     bool m_hostElevated = false;
-    elevation::Store m_store;
-    struct ElevationSeen {
-        ElevationState state;
-        QString dir; // Elevated: the confirmed copy
-        std::optional<Manifest> manifest; // Elevated: the copy's own (the same as the catalog's)
-        std::shared_ptr<elevation::Hold> hold; // Elevated, for a start: the store's folders held open
-        QDeadlineTimer fresh;
-    };
-    // And remembered (without the hold) for elevationState. `hold`: for a
-    // start, the folders kept from being swapped until the process runs.
-    ElevationSeen lookElevation(const Entry& e, bool hold = false);
-    QHash<QString, ElevationSeen> m_elevation;
-    std::unordered_map<std::uint64_t, std::shared_ptr<elevation::Hold>> m_holds; // by instance, until it has started (or failed)
     int m_runnerRestarts = 0;
     QTimer m_runnerBackoff;
     QTimer m_preload; // coalesces catalog/configuration changes before starting eager plugins

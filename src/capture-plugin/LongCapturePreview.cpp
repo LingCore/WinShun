@@ -7,6 +7,7 @@
 #include "Capture.h"
 #include "CaptureSession.h"
 #include "LongCapture.h"
+#include "ScrollStitcher.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <memory>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -61,8 +63,83 @@ int runLongCapture(const QStringList& args)
     QTranslator translator;
     if (args.contains(u"--english"_s) && translator.load(u":/i18n/capture_en.qm"_s))
         QCoreApplication::installTranslator(&translator);
+    // --black-in-frames: our windows left out of pictures come out black
+    // instead, as on a reporter's Windows (GitHub #519); the page must come
+    // out whole all the same. --bitblt: frames by BitBlt, the way out where
+    // WGC cannot.
+    if (args.contains(u"--black-in-frames"_s)) qputenv("WINSHUN_TEST_LEFT_OUT_BLACK", "1");
+    if (args.contains(u"--bitblt"_s)) qputenv("WINSHUN_TEST_BITBLT_FRAMES", "1");
+    // --region x,y,w,h (physical px): the real capture over whatever lies
+    // there, another program's window (GitHub #519: EmEditor), scrolled by
+    // hand or with --auto; result.png and diagnostics.txt, nothing compared.
+    if (const int at = args.indexOf(u"--region"_s); at >= 0) {
+        const QStringList parts = args.value(at + 1).split(u',');
+        const QRect region = parts.size() == 4
+            ? QRect(parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), parts[3].toInt()) : QRect();
+        if (region.isEmpty()) { qWarning("long capture: --region x,y,w,h"); return 3; }
+        QQmlApplicationEngine engine;
+        engine.addImportPath(QDir(qEnvironmentVariable("WS_APP_DIR")).filePath(u"qml"_s));
+        QImage result;
+        Capture::Callbacks callbacks;
+        callbacks.longCapture = [&](const QImage& picture) { result = picture; };
+        callbacks.copyText = [&](const QString& text) {
+            QFile diagnostics(out.filePath(u"diagnostics.txt"_s));
+            if (diagnostics.open(QIODevice::WriteOnly)) diagnostics.write(text.toUtf8());
+        };
+        PinManager pins({});
+        callbacks.pins = [&] { return &pins; };
+        Capture capture(&engine, std::move(callbacks));
+        capture.trigger();
+        pump(300);
+        CaptureSession* session = nullptr;
+        CaptureScreen* screen = nullptr;
+        for (QWindow* window : QGuiApplication::topLevelWindows()) {
+            auto* candidate = window->property("screenModel").value<CaptureScreen*>();
+            if (candidate && candidate->rect().contains(region)) {
+                screen = candidate;
+                session = window->property("session").value<CaptureSession*>();
+                break;
+            }
+        }
+        if (!session || !screen) { qWarning("long capture: no capture overlay over the region"); return 3; }
+        session->pointerPress(screen->index(), region.topLeft() - screen->origin(), Qt::LeftButton);
+        session->pointerMove(screen->index(), region.bottomRight() - screen->origin());
+        session->pointerRelease(screen->index(), region.bottomRight() - screen->origin(), Qt::LeftButton);
+        session->act(static_cast<int>(CaptureSession::Action::Long));
+        LongCapture* controller = nullptr;
+        QQuickWindow* panel = nullptr;
+        for (int i = 0; i < 300 && !controller; ++i) {
+            pump(10);
+            for (QWindow* window : QGuiApplication::topLevelWindows())
+                if ((controller = window->property("capture").value<LongCapture*>())) { panel = qobject_cast<QQuickWindow*>(window); break; }
+        }
+        if (!controller || !panel) { qWarning("long capture: no long capture panel"); return 3; }
+        if (args.contains(u"--auto"_s)) controller->setAutoScroll(true);
+        QElapsedTimer clock;
+        clock.start();
+        const qint64 limit = args.contains(u"--auto"_s) ? 30'000 : 60'000; // by hand: Enter or Esc
+        while (controller->running() && clock.elapsed() < limit) {
+            pump(10);
+            if (clock.elapsed() % 1000 < 12) controller->copyDiagnostics();
+        }
+        controller->copyDiagnostics();
+        if (controller->running()) controller->finish();
+        for (int i = 0; i < 500 && controller->running(); ++i) pump(10);
+        for (int i = 0; i < 100 && result.isNull(); ++i) pump(10);
+        check(!result.isNull(), "capture must export a picture");
+        result.save(out.filePath(u"result.png"_s));
+        qInfo("long capture: region %d,%d %dx%d, result %d x %d, %d failures", region.x(), region.y(), region.width(),
+            region.height(), result.width(), result.height(), failed);
+        return failed;
+    }
     const double dpr = QGuiApplication::primaryScreen()->devicePixelRatio();
-    constexpr int width = 600, header = 40, viewport = 360, footer = 40, bodyHeight = 2880;
+    constexpr int width = 600, header = 40, footer = 40, bodyHeight = 2880;
+    // --fill (GitHub #519): the fixture as tall as its screen's work area, so
+    // the selection leaves the panel no room above or below it and the panel
+    // stands inside, over the page, as over a maximized editor.
+    const bool fill = args.contains(u"--fill"_s) && !args.contains(u"--sideways"_s);
+    const QRect work = QGuiApplication::primaryScreen()->availableGeometry();
+    const int viewport = fill ? std::min(work.height() - 48 - 8 - header - footer, bodyHeight - 1560) : 360;
     const int pixels = qRound(width * dpr);
     const auto image = [&](int logicalHeight, QColor background) {
         QImage result(pixels, qRound(logicalHeight * dpr), QImage::Format_RGB32);
@@ -99,9 +176,13 @@ int runLongCapture(const QStringList& args)
         QPainter painter(&foot);
         painter.fillRect(qRound(16 * dpr), qRound(14 * dpr), qRound(200 * dpr), qRound(4 * dpr), QColor("#8392a5"));
     }
-    check(head.save(out.filePath(u"header.png"_s)), "save header");
-    check(body.save(out.filePath(u"body.png"_s)), "save body");
-    check(foot.save(out.filePath(u"footer.png"_s)), "save footer");
+    // --sideways: the same page turned a quarter (transposed), scrolled
+    // left and right; the bars stand at the left and the right.
+    const bool sideways = args.contains(u"--sideways"_s);
+    const auto shown = [&](const QImage& picture) { return sideways ? capture::transposed(picture) : picture; };
+    check(shown(head).save(out.filePath(u"header.png"_s)), "save header");
+    check(shown(body).save(out.filePath(u"body.png"_s)), "save body");
+    check(shown(foot).save(out.filePath(u"footer.png"_s)), "save footer");
     QQmlApplicationEngine engine;
     engine.addImportPath(QDir(qEnvironmentVariable("WS_APP_DIR")).filePath(u"qml"_s));
     QQmlComponent component(&engine);
@@ -110,40 +191,75 @@ int runLongCapture(const QStringList& args)
         Window {
             id: fixture
             width: 1060; height: 720; x: 80; y: 60
+            required property int viewport // the page's rows shown (up and down)
+            readonly property int farthest: 2880 - (fixture.sideways ? 360 : fixture.viewport)
+            // On whole device pixels, as editors and browsers scroll; a page left
+            // between them is drawn blurred, and each step's fraction is lost.
+            function scrollTo(y) {
+                fixture.scrollY = Math.round(Math.max(0, Math.min(fixture.farthest, y)) * Screen.devicePixelRatio) / Screen.devicePixelRatio
+            }
             title: "WinShun long capture test"
             flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
             color: "#f8f9fb"
             required property url headerSource
             required property url bodySource
             required property url footerSource
-            property alias scrollY: view.contentY
+            required property bool sideways
+            required property bool wheelTurns // sideways, the up-and-down wheel scrolls it too
+            property real scrollY: 0 // along the page: down, or (sideways) right
             Text { x: 20; y: 16; text: "长截图验证 · 在下方区域滚动，Enter 完成"; color: "#1c293a" }
             Item {
                 objectName: "longCaptureRegion"
                 // Multiples of four keep the fixture's texture origin on
                 // device pixels at 100/125/150/175/200 percent scaling.
-                x: 20; y: 48; width: 600; height: 440
-                Image { width: 600; height: 40; source: fixture.headerSource; sourceSize.width: 600 * Screen.devicePixelRatio }
+                x: 20; y: 48; width: fixture.sideways ? 440 : 600; height: fixture.sideways ? 600 : fixture.viewport + 80
+                Image {
+                    width: fixture.sideways ? 40 : 600; height: fixture.sideways ? 600 : 40
+                    source: fixture.headerSource; sourceSize.width: width * Screen.devicePixelRatio
+                }
                 Flickable {
                     id: view
-                    x: 0; y: 40; width: 600; height: 360
-                    contentHeight: 2880; clip: true; boundsBehavior: Flickable.StopAtBounds
-                    Image { width: 600; height: 2880; source: fixture.bodySource; sourceSize.width: 600 * Screen.devicePixelRatio }
+                    x: fixture.sideways ? 40 : 0; y: fixture.sideways ? 0 : 40
+                    width: fixture.sideways ? 360 : 600; height: fixture.sideways ? 600 : fixture.viewport
+                    contentWidth: fixture.sideways ? 2880 : 600; contentHeight: fixture.sideways ? 600 : 2880
+                    contentX: fixture.sideways ? fixture.scrollY : 0; contentY: fixture.sideways ? 0 : fixture.scrollY
+                    interactive: false; clip: true
+                    Image {
+                        width: fixture.sideways ? 2880 : 600; height: fixture.sideways ? 600 : 2880
+                        source: fixture.bodySource; sourceSize.width: width * Screen.devicePixelRatio
+                    }
+                    // Sideways: the horizontal wheel, and with wheelTurns the other one too.
                     WheelHandler {
+                        enabled: !fixture.sideways || fixture.wheelTurns
                         onWheel: (event) => {
-                            view.contentY = Math.max(0, Math.min(2520, view.contentY - event.angleDelta.y / 120 * 72))
+                            fixture.scrollTo(fixture.scrollY - event.angleDelta.y / 120 * 72)
+                            event.accepted = true
+                        }
+                    }
+                    WheelHandler {
+                        orientation: Qt.Horizontal
+                        enabled: fixture.sideways
+                        onWheel: (event) => {
+                            fixture.scrollTo(fixture.scrollY - event.angleDelta.x / 120 * 72)
                             event.accepted = true
                         }
                     }
                 }
-                Image { y: 400; width: 600; height: 40; source: fixture.footerSource; sourceSize.width: 600 * Screen.devicePixelRatio }
+                Image {
+                    x: fixture.sideways ? 400 : 0; y: fixture.sideways ? 0 : fixture.viewport + 40
+                    width: fixture.sideways ? 40 : 600; height: fixture.sideways ? 600 : 40
+                    source: fixture.footerSource; sourceSize.width: width * Screen.devicePixelRatio
+                }
             }
         }
     )", QUrl(u"qrc:/long-capture-fixture.qml"_s));
     std::unique_ptr<QQuickWindow> fixture(qobject_cast<QQuickWindow*>(component.createWithInitialProperties({
         {u"headerSource"_s, QUrl::fromLocalFile(out.filePath(u"header.png"_s))},
         {u"bodySource"_s, QUrl::fromLocalFile(out.filePath(u"body.png"_s))},
-        {u"footerSource"_s, QUrl::fromLocalFile(out.filePath(u"footer.png"_s))}})));
+        {u"footerSource"_s, QUrl::fromLocalFile(out.filePath(u"footer.png"_s))},
+        {u"sideways"_s, sideways},
+        {u"viewport"_s, viewport},
+        {u"wheelTurns"_s, args.contains(u"--wheel-turns"_s)}})));
     if (!fixture) { qWarning().noquote() << component.errorString(); return 3; }
     const bool up = args.contains(u"--up"_s);
     const bool both = args.contains(u"--both"_s);
@@ -151,6 +267,7 @@ int runLongCapture(const QStringList& args)
     const int start = up ? bodyHeight - viewport : both ? 720 : 0;
     fixture->setProperty("scrollY", start);
     if (args.contains(u"--edge"_s)) fixture->setPosition(-20, -48);
+    if (fill) fixture->setGeometry(work.x() + 80, work.y(), 1060, work.height());
     fixture->show();
     fixture->requestActivate();
     pump(400);
@@ -168,7 +285,6 @@ int runLongCapture(const QStringList& args)
         childArgs << u"--fixture-only"_s;
         externalFixture.start(QCoreApplication::applicationFilePath(), childArgs);
         if (!externalFixture.waitForStarted(3000)) return 3;
-        pump(800);
     }
     auto* item = fixture->findChild<QQuickItem*>(u"longCaptureRegion"_s);
     POINT origin {0, 0};
@@ -181,10 +297,20 @@ int runLongCapture(const QStringList& args)
         ::GetWindowThreadProcessId(::WindowFromPoint(point), &pid);
         return externalFixture.state() == QProcess::Running && pid == externalFixture.processId();
     };
+    const auto stopFixture = [&] { // closed, or ended when it does not close
+        externalFixture.terminate();
+        if (!externalFixture.waitForFinished(3000)) {
+            externalFixture.kill();
+            externalFixture.waitForFinished(3000);
+        }
+    };
+    // Up when its window is under the region's middle (it loads in about a second).
+    for (int i = 0; automatic && i < 1000 && !isExternalFixture() && externalFixture.state() == QProcess::Running; ++i)
+        pump(10);
+    if (automatic) pump(200); // its first frame drawn
     if (automatic && !isExternalFixture()) {
         qWarning("long capture: generated target window is not under the selection; no scrolling sent");
-        externalFixture.terminate();
-        externalFixture.waitForFinished(3000);
+        stopFixture();
         return 3;
     }
     QImage result;
@@ -195,7 +321,7 @@ int runLongCapture(const QStringList& args)
     QString precedingOrigin;
     Capture::Callbacks callbacks;
     callbacks.longCapture = [&](const QImage& picture) { result = picture; ended = true; edited = true; };
-    callbacks.copy = [&](const QImage& picture, const QByteArray&, const QString& origin) {
+    callbacks.copy = [&](const QImage& picture, const QByteArray&, const QString& origin, const Capture::Callbacks::Read&) {
         if (precedingCapture) {
             check(!origin.isEmpty(), "regular capture must supply its own clipboard identity");
             precedingOrigin = origin;
@@ -206,7 +332,7 @@ int runLongCapture(const QStringList& args)
         ended = true;
         copied = true;
     };
-    callbacks.record = [&](const QImage& picture, const QByteArray&) { result = picture; ended = true; };
+    callbacks.record = [&](const QImage& picture, const QByteArray&, const Capture::Callbacks::Read&) { result = picture; ended = true; };
     callbacks.saveFolder = [&] { return out.absolutePath(); };
     bool fileSaved = false;
     callbacks.saved = [&](const QString&, const QString& error) { check(error.isEmpty(), "save exported image"); fileSaved = true; };
@@ -259,13 +385,135 @@ int runLongCapture(const QStringList& args)
     }
     if (!controller || !panel) { qWarning("long capture: no long capture panel"); return 3; }
     check(!controller->autoScroll(), "manual scrolling must be the default");
+    // Shown once the first frame is in (GitHub #519).
+    for (int i = 0; i < 100 && !panel->isVisible(); ++i) pump(10);
+    check(panel->isVisible(), "the panel must show once the first frame is in");
+    if (fill) {
+        // No room above or below: inside, at the region's top.
+        RECT r {};
+        ::GetWindowRect(reinterpret_cast<HWND>(panel->winId()), &r);
+        const QRect at(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        qInfo("long capture: panel at %d,%d %dx%d; region %d,%d %dx%d", at.x(), at.y(), at.width(), at.height(), region.x(),
+            region.y(), region.width(), region.height());
+        check(region.contains(at.topLeft()) && at.bottom() < region.top() + region.height() / 4,
+            "a panel inside the region must stand at its top");
+    }
+    check(!controller->horizontal(), "up and down must be the default");
+    // --turn: 横向 chosen on the panel; without it, sideways is for the engine to see.
     const QSize controlSize = panel->size();
-    for (const auto* name : {"longCapturePin", "longCaptureSave", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
+    for (const auto* name : {"longCaptureDirection", "longCaptureSpeed", "longCapturePin", "longCaptureSave", "longCaptureDone", "longCaptureCancel", "longCaptureCopy"}) {
         auto* button = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
-        check(button && button->isVisible() && button->isEnabled(), "output buttons must remain visible during capture");
+        check(button && button->isVisible() && button->isEnabled(), "output and mode buttons must remain visible during capture");
+    }
+    // Cycling auto-scroll speed must keep the action strip's geometry fixed.
+    if (!args.contains(u"--interactive"_s)) {
+        const auto initialSpeed = controller->autoScrollSpeed();
+        controller->cycleAutoScrollSpeed();
+        pump(30);
+        check(controller->autoScrollSpeed() != initialSpeed, "speed button must cycle speed modes");
+        check(panel->size() == controlSize, "speed changes must not resize the action strip");
+        controller->setAutoScrollSpeed(initialSpeed);
+        pump(30);
     }
     auto* preview = panel->findChild<QQuickWindow*>(u"longCapturePreview"_s);
     check(preview, "preview must have its own window");
+    // --preview-over (GitHub #378): the preview opened by hand over the region,
+    // as when the selection fills the screen. Left out of the frames all the
+    // same (the picture is held against the page at the end); dragged off it
+    // later (dragPreviewOff).
+    const bool previewOver = preview && args.contains(u"--preview-over"_s);
+    const auto previewRect = [&] {
+        RECT r {};
+        ::GetWindowRect(reinterpret_cast<HWND>(preview->winId()), &r);
+        return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
+    };
+    const auto previewLeftOut = [&] {
+        DWORD affinity = WDA_NONE;
+        return ::GetWindowDisplayAffinity(reinterpret_cast<HWND>(preview->winId()), &affinity) && affinity == WDA_EXCLUDEFROMCAPTURE;
+    };
+    if (previewOver) {
+        panel->setProperty("previewVisible", false);
+        pump(100);
+        // Its top left a little inside the region (logical px on its screen, as LongCapture::placePanel).
+        QScreen* on = fixture->screen();
+        MONITORINFO monitor {sizeof monitor};
+        ::GetMonitorInfoW(::MonitorFromPoint({region.center().x(), region.center().y()}, MONITOR_DEFAULTTONEAREST), &monitor);
+        const QPoint inside = region.topLeft() + QPoint(qRound(40 * dpr), qRound(60 * dpr));
+        preview->setPosition(on->geometry().topLeft() + (inside - QPoint(monitor.rcMonitor.left, monitor.rcMonitor.top)) / dpr);
+        // Left out as it is told to show (LongCapture's handler ran just before
+        // this one), before Windows has it up: nothing else may come to set it
+        // right later, as a move after showing did here and not on the
+        // reporter's screen.
+        bool leftOutAsShown = false;
+        const auto watching = QObject::connect(preview, &QWindow::visibleChanged, preview, [&](bool visible) {
+            if (visible)
+                leftOutAsShown = previewLeftOut();
+        });
+        panel->setProperty("previewVisible", true); // as the 预览 button does
+        QObject::disconnect(watching);
+        pump(300);
+        check(preview->isVisible() && previewRect().intersects(region), "the preview must be shown over the region for this check");
+        check(leftOutAsShown, "a preview opened over the region must be left out of the frames as it shows");
+        check(previewLeftOut(), "a preview shown over the region must stay left out of the frames");
+    }
+    // A real drag (SendInput, from another thread: the window's move loop
+    // holds this one until the button is let go) by the preview's heading,
+    // off the region; the pointer put back after.
+    const auto dragPreviewOff = [&] {
+        const HWND hwnd = reinterpret_cast<HWND>(preview->winId());
+        const QRect before = previewRect();
+        const POINT from {before.left() + qRound(24 * dpr), before.top() + qRound(14 * dpr)};
+        if (::GetAncestor(::WindowFromPoint(from), GA_ROOT) != hwnd) {
+            check(false, "the preview's heading must be on top where it is dragged by");
+            return;
+        }
+        MONITORINFO monitor {sizeof monitor};
+        ::GetMonitorInfoW(::MonitorFromPoint(from, MONITOR_DEFAULTTONEAREST), &monitor);
+        // Past the drag threshold slowly; the window moves from where the pointer is then.
+        const int start = qRound(32 * dpr);
+        // Right of the region and its shadow's reach (CaptureExclusion's, by the window's DPI), as far as the monitor allows.
+        const int reach = ::MulDiv(64, int(::GetDpiForWindow(hwnd)), 96);
+        const int wanted = region.right() + reach + start + 16 - before.left();
+        const int dx = std::min(wanted, int(monitor.rcWork.right) - before.right() - 1);
+        POINT was {};
+        ::GetCursorPos(&was);
+        std::thread hand([from, dx, start] {
+            const auto at = [](int x, int y) { ::SetCursorPos(x, y); ::Sleep(15); };
+            at(from.x, from.y);
+            INPUT press {};
+            press.type = INPUT_MOUSE;
+            press.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            ::SendInput(1, &press, sizeof press);
+            ::Sleep(60);
+            for (int step = 1; step <= 16; ++step)
+                at(from.x + start * step / 16, from.y);
+            ::Sleep(150);
+            for (int step = 1; step <= 20; ++step)
+                at(from.x + start + (dx - start) * step / 20, from.y);
+            ::Sleep(120);
+            INPUT release {};
+            release.type = INPUT_MOUSE;
+            release.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            ::SendInput(1, &release, sizeof release);
+        });
+        QElapsedTimer clock;
+        clock.start();
+        while (clock.elapsed() < 1500)
+            pump(10);
+        hand.join();
+        pump(200);
+        ::SetCursorPos(was.x, was.y);
+        const QRect after = previewRect();
+        qInfo("long capture: preview dragged by %d px (wanted %d), from %d,%d to %d,%d; region %d,%d %dx%d; left out %d",
+            after.left() - before.left(), dx, before.left(), before.top(), after.left(), after.top(), region.x(), region.y(),
+            region.width(), region.height(), int(previewLeftOut()));
+        // It trails the pointer by at most the slow start.
+        const int moved = after.left() - before.left();
+        check(moved >= dx - start - 2 && moved <= dx + 2 && std::abs(after.top() - before.top()) <= 2,
+            "the preview must follow a drag by its heading");
+        check(previewLeftOut() == after.adjusted(-reach, -reach, reach, reach).intersects(region),
+            "the preview must be left out of the frames only while over the region");
+    };
     const auto clickAction = [&](const char* name) {
         auto* button = panel->findChild<QQuickItem*>(QString::fromLatin1(name));
         if (!button) { check(false, "missing action button"); return; }
@@ -301,14 +549,38 @@ int runLongCapture(const QStringList& args)
         const std::vector<Chrome>& chrome = search.found;
         check(chrome.size() >= 5, "selection border and controls must be visible native windows");
         for (const auto& entry : chrome)
-            if (entry.affinity == WDA_EXCLUDEFROMCAPTURE) ::SetWindowDisplayAffinity(entry.window, WDA_NONE);
+            if (entry.affinity != WDA_NONE) ::SetWindowDisplayAffinity(entry.window, WDA_NONE);
         ::DwmFlush();
         const QImage desktop = fixture->screen()->grabWindow(0).toImage();
         for (const auto& entry : chrome)
-            if (entry.affinity == WDA_EXCLUDEFROMCAPTURE) ::SetWindowDisplayAffinity(entry.window, entry.affinity);
+            if (entry.affinity != WDA_NONE) ::SetWindowDisplayAffinity(entry.window, entry.affinity);
         const QRect picture(origin.x, origin.y, qRound(fixture->width() * dpr), qRound(fixture->height() * dpr));
         check(desktop.copy(picture).save(out.filePath(u"interface.png"_s)), "save actual selection and controls");
     };
+    if (sideways && args.contains(u"--turn"_s)) {
+        // A real click (SendInput): in the heading's row, where the panel is
+        // dragged by, a made-up mouse event reaches no button.
+        pump(400);
+        auto* button = panel->findChild<QQuickItem*>(u"longCaptureDirection"_s);
+        check(button && button->isVisible(), "the direction button must be shown");
+        if (button) {
+            const QPointF at = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)) * panel->devicePixelRatio();
+            POINT screenAt {LONG(at.x()), LONG(at.y())};
+            ::ClientToScreen(reinterpret_cast<HWND>(panel->winId()), &screenAt);
+            POINT was {};
+            ::GetCursorPos(&was);
+            ::SetCursorPos(screenAt.x, screenAt.y);
+            pump(100);
+            INPUT clicks[2] {};
+            clicks[0].type = clicks[1].type = INPUT_MOUSE;
+            clicks[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+            clicks[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+            ::SendInput(2, clicks, sizeof(INPUT));
+            pump(300);
+            ::SetCursorPos(was.x, was.y);
+        }
+        check(controller->horizontal(), "the direction button must turn it sideways");
+    }
     int nearest = start, farthest = start;
     const auto move = [&](int position, int wait = 150) {
         fixture->setProperty("scrollY", position);
@@ -319,21 +591,34 @@ int runLongCapture(const QStringList& args)
     if (automatic) {
         if (!isExternalFixture()) {
             controller->cancel();
-            externalFixture.terminate();
-            externalFixture.waitForFinished(3000);
+            stopFixture();
             return 3;
+        }
+        // --mouse-in: the pointer over the region, so SendInput's wheel is
+        // tried too (it is put back afterwards).
+        POINT was {};
+        const bool mouseIn = args.contains(u"--mouse-in"_s);
+        if (mouseIn) {
+            ::GetCursorPos(&was);
+            ::SetCursorPos(region.center().x(), region.center().y());
         }
         controller->setAutoScroll(true);
         QElapsedTimer clock;
         clock.start();
+        qint64 told = 0;
         while (controller->running() && clock.elapsed() < 20'000) {
             pump(10);
+            if (clock.elapsed() - told >= 500) { // what it did, for when it does not end
+                controller->copyDiagnostics();
+                told = clock.elapsed();
+            }
         }
+        if (mouseIn)
+            ::SetCursorPos(was.x, was.y);
         check(!controller->running(), "auto-scroll must stop at the end");
         if (controller->running()) controller->finish();
         farthest = bodyHeight - viewport;
-        externalFixture.terminate();
-        externalFixture.waitForFinished(3000);
+        stopFixture();
     } else if (interactive) {
         QElapsedTimer clock;
         clock.start();
@@ -358,6 +643,8 @@ int runLongCapture(const QStringList& args)
         panel->grabWindow().save(out.filePath(u"panel.png"_s));
         if (preview && preview->isVisible()) preview->grabWindow().save(out.filePath(u"preview.png"_s));
         interfacePicture();
+        if (previewOver)
+            dragPreviewOff();
         check(panel->size() == controlSize, "status changes must not move or resize the action strip");
         controller->copyDiagnostics();
         if (args.contains(u"--cancel"_s)) clickAction("longCaptureCancel");
@@ -373,6 +660,33 @@ int runLongCapture(const QStringList& args)
     check(!controller->running(), "capture must finish and release its stream");
     check(!panel->isVisible() && !controller->hasPreview(), "panel and preview must be released");
     check(!preview || !preview->isVisible(), "preview window must close with the controls");
+    // Hidden, the preview leaves nothing on the screen. With the capture
+    // setting cleared on both hidden windows (the panel owns the preview),
+    // DWM kept the preview's edge and shadow there (2026-11-19). Read where
+    // it was, over the fixture's plain background (--auto's is closed by now).
+    if (preview && !automatic) {
+        pump(300);
+        const int margin = qRound(4 * dpr);
+        const QRect where = previewRect().adjusted(-margin, -margin, margin, margin);
+        const QRect plain(origin.x, origin.y, qRound(fixture->width() * dpr), qRound(fixture->height() * dpr));
+        if (plain.contains(where) && !where.intersects(region.adjusted(-margin, -margin, margin, margin))) {
+            const QImage desktop = fixture->screen()->grabWindow(0).toImage().convertToFormat(QImage::Format_RGB32);
+            const QRgb background = QColor(u"#f8f9fb"_s).rgb();
+            int marks = 0;
+            for (int y = where.top(); y <= where.bottom(); ++y)
+                for (int x = where.left(); x <= where.right(); ++x) {
+                    const QRgb seen = desktop.pixel(x, y);
+                    if (std::abs(qRed(seen) - qRed(background)) + std::abs(qGreen(seen) - qGreen(background))
+                            + std::abs(qBlue(seen) - qBlue(background)) > 6)
+                        ++marks;
+                }
+            qInfo("long capture: %d px marked where the hidden preview was (%d,%d %dx%d)", marks, where.x(), where.y(),
+                where.width(), where.height());
+            check(marks == 0, "the hidden preview must leave no edge or shadow on the screen");
+        } else {
+            qInfo("long capture: the preview ended off the fixture's plain background; its place not read");
+        }
+    }
     check(copied == args.contains(u"--copy"_s), "copy button must use the copy callback");
     check(edited == (!args.contains(u"--copy"_s) && !args.contains(u"--save"_s)
         && !args.contains(u"--pin"_s) && !args.contains(u"--cancel"_s)), "only Done opens the editor");
@@ -398,6 +712,10 @@ int runLongCapture(const QStringList& args)
         painter.drawImage(0, head.height(), body.copy(0, from, pixels, rows));
         painter.drawImage(0, head.height() + rows, foot);
         painter.end();
+        if (sideways) {
+            expected = capture::transposed(expected);
+            check(controller->horizontal(), "the capture must have gone sideways (the button, or seen)");
+        }
         expected.save(out.filePath(u"expected.png"_s));
         result.save(out.filePath(u"result.png"_s));
         // Image texture sampling can round a channel by one even at 1:1

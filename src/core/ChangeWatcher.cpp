@@ -5,9 +5,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
+#include <iterator>
 #include <memory>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 namespace ws {
 
@@ -17,6 +20,9 @@ constexpr std::size_t kBufferBytes = 64 * 1024;
 constexpr std::size_t kVolumeBufferBytes = 1024 * 1024; // GitHub #52: lost events cost a walk
 constexpr DWORD kNotifyFilter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
 constexpr DWORD kWriteFilter = FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE; // GitHub #114
+// How long changes wait to be handed over, and how many at most (run).
+constexpr std::chrono::milliseconds kSettle {50};
+constexpr std::size_t kMostSettling = 16 * 1024;
 
 struct Watch {
     std::wstring root;
@@ -103,7 +109,7 @@ std::unique_ptr<Watch> openWatch(const std::wstring& root, bool writes)
     auto w = std::make_unique<Watch>();
     w->root = root;
     w->filter = writes ? kNotifyFilter | kWriteFilter : kNotifyFilter;
-    const std::wstring dirPath = root + L'\\';
+    const std::wstring dirPath = root.starts_with(L"\\\\") ? root + L'\\' : win32::longPath(root + L'\\');
     w->dir.reset(::CreateFileW(dirPath.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr));
     if (!w->dir.valid())
@@ -143,7 +149,9 @@ ChangeWatcher::~ChangeWatcher()
 std::size_t ChangeWatcher::bufferBytes(const std::wstring& root)
 {
     // GetDriveTypeW reads the drive letters this process sees: no disk is touched.
-    const bool volume = root.size() == 2 && root[1] == L':' && ::GetDriveTypeW((root + L'\\').c_str()) != DRIVE_REMOTE;
+    const bool drive = root.size() == 2 && root[1] == L':';
+    const bool guidVolume = root.starts_with(LR"(\\?\Volume{)") && root.ends_with(L'}');
+    const bool volume = (drive || guidVolume) && ::GetDriveTypeW((root + L'\\').c_str()) != DRIVE_REMOTE;
     return volume ? kVolumeBufferBytes : kBufferBytes;
 }
 
@@ -157,6 +165,17 @@ void ChangeWatcher::setRoots(std::vector<std::wstring> roots, std::vector<Fallba
     std::unique_lock lock(m_mutex);
     m_wanted = std::move(roots);
     m_instead = std::move(instead);
+    const std::uint64_t ticket = ++m_requested;
+    ::SetEvent(m_wake);
+    m_applied.wait(lock, [&] { return m_done >= ticket; });
+}
+
+void ChangeWatcher::setTell(Tell tell)
+{
+    std::unique_lock lock(m_mutex);
+    if (m_tell == tell)
+        return;
+    m_tell = tell;
     const std::uint64_t ticket = ++m_requested;
     ::SetEvent(m_wake);
     m_applied.wait(lock, [&] { return m_done >= ticket; });
@@ -188,13 +207,17 @@ void ChangeWatcher::run(std::stop_token stop)
     const auto apply = [&] {
         std::vector<std::wstring> wanted;
         std::vector<Fallback> instead;
+        Tell tell = Tell::Names;
         std::uint64_t ticket = 0;
         {
             std::lock_guard lock(m_mutex);
             wanted = m_wanted;
             instead = m_instead;
+            tell = m_tell;
             ticket = m_requested;
         }
+        const bool writes = tell == Tell::Writes;
+        const DWORD wantedFilter = writes ? kNotifyFilter | kWriteFilter : kNotifyFilter;
         // What is not asked for any more goes first, before anything is
         // opened (which may take a while on a share): a volume being ejected
         // is let go of at once.
@@ -210,7 +233,8 @@ void ChangeWatcher::run(std::stop_token stop)
             w->cancel(); // then the handle closes: the volume can go
             return true;
         });
-        // In the order wanted, those watched already kept as they are.
+        // In the order wanted, those watched already kept as they are (re-armed
+        // in place if the filter changed between Names and Writes).
         std::vector<std::unique_ptr<Watch>> next;
         const auto take = [&](const std::wstring& path) {
             if (std::any_of(next.begin(), next.end(), [&](const auto& w) { return w->root == path; }))
@@ -219,11 +243,19 @@ void ChangeWatcher::run(std::stop_token stop)
                 return false;
             for (auto& w : watches) {
                 if (w && w->root == path) {
+                    if (w->filter != wantedFilter) {
+                        // ReadDirectoryChangesW binds CompletionFilter to the
+                        // directory handle on the first call; switching
+                        // between Names and Writes requires a fresh handle.
+                        w->cancel();
+                        w.reset();
+                        break;
+                    }
                     next.push_back(std::move(w));
                     return true;
                 }
             }
-            if (auto w = openWatch(path, m_tell == Tell::Writes)) {
+            if (auto w = openWatch(path, writes)) {
                 next.push_back(std::move(w));
                 return true;
             }
@@ -250,6 +282,18 @@ void ChangeWatcher::run(std::stop_token stop)
         publish(ticket);
     };
 
+    // Changes handed over once they are kSettle old, with those that came
+    // meanwhile: what they name is looked at as it ended up. `mklink /J`
+    // makes an empty folder, then makes it a link (GitHub #460): looked at
+    // in between, the link would be taken for that empty folder for good.
+    std::vector<FsChange> settling;
+    auto handOverAt = std::chrono::steady_clock::time_point::max();
+    const auto handOver = [&] {
+        handOverAt = std::chrono::steady_clock::time_point::max();
+        if (std::vector<FsChange> ready = std::exchange(settling, {}); !ready.empty() && m_handler)
+            m_handler(std::move(ready));
+    };
+
     while (!stop.stop_requested()) {
         std::vector<HANDLE> handles;
         handles.reserve(watches.size() + 2);
@@ -258,10 +302,25 @@ void ChangeWatcher::run(std::stop_token stop)
         for (const auto& w : watches)
             handles.push_back(w->event.get());
 
-        const DWORD r = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE);
+        DWORD timeout = INFINITE;
+        if (!settling.empty()) {
+            // Due: handed over before any more are read, which may never stop coming.
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(handOverAt - std::chrono::steady_clock::now());
+            if (left.count() <= 0) {
+                handOver();
+                continue;
+            }
+            timeout = static_cast<DWORD>(left.count());
+        }
+        const DWORD r = ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, timeout);
         if (r == WAIT_OBJECT_0 || r == WAIT_FAILED)
             break;
+        if (r == WAIT_TIMEOUT) {
+            handOver();
+            continue;
+        }
         if (r == WAIT_OBJECT_0 + 1) {
+            handOver(); // the roots' events before they change (setRoots waits for the handler)
             apply();
             continue;
         }
@@ -296,8 +355,13 @@ void ChangeWatcher::run(std::stop_token stop)
             publish(0);
         }
 
-        if (!changes.empty() && m_handler)
-            m_handler(std::move(changes));
+        if (changes.empty())
+            continue;
+        if (settling.empty())
+            handOverAt = std::chrono::steady_clock::now() + kSettle;
+        settling.insert(settling.end(), std::make_move_iterator(changes.begin()), std::make_move_iterator(changes.end()));
+        if (settling.size() >= kMostSettling)
+            handOver(); // a burst (unpacking, a build): no more held than this
     }
 
     for (auto& w : watches)

@@ -98,4 +98,121 @@ inline IgnoreReason doubleCtrlIgnoreReason(const ForegroundFacts& facts, const G
     return IgnoreReason::None;
 }
 
+// The clipboard opens over the program in front without taking its focus,
+// and goes as a menu when another program comes to the front. A game in
+// exclusive full screen cannot have a window over it. What Windows does with
+// one shown there without the focus differs: Windows 11 takes the game out of
+// full screen, Windows 10 22H2 leaves it, the panel up unseen with the game's
+// keys. So over one the panel opens with the focus, which takes the game out
+// of full screen everywhere (GitHub #452). The shell and Win顺's own windows
+// have no program in ForegroundFacts.
+inline bool panelTakesFocus(const ForegroundFacts& over) noexcept
+{
+    return over.exclusiveFullScreen && !over.program.isEmpty();
+}
+
+// Where the panel did open without the focus over a full-screen window (one
+// covering its monitor that Direct3D's state did not tell), that window may
+// still leave full screen as the panel shows and minimize itself, and whatever
+// was behind it comes to the front. That is the panel's own doing, not its
+// user going elsewhere: it stays, with the focus.
+//
+// Told from a switch of programs (Alt+Tab, Win+D out of a full-screen game
+// minimize it too) by the keys: none pressed since it opened. And soon: the
+// change of display mode on the way out takes a second or two at most.
+struct PanelFrontMove {
+    bool overFullScreen = false; // it opened over a window covering its monitor, or in Direct3D's full screen
+    bool targetMinimized = false; // that window, as the front moved
+    bool keyPressed = false; // a key other than a modifier since it opened
+    std::uint64_t shownMs = 0; // since it opened
+};
+
+inline constexpr std::uint64_t kFullScreenExitMs = 3000;
+
+constexpr bool leftFullScreenForPanel(const PanelFrontMove& move) noexcept
+{
+    return move.overFullScreen && move.targetMinimized && !move.keyPressed && move.shownMs <= kFullScreenExitMs;
+}
+
+// Where the panel took the focus over a game in exclusive full screen
+// (panelTakesFocus), the game is to leave full screen and minimize. Not
+// every game does by itself: one stayed on the screen for seconds with the
+// panel in front, unseen behind it (GitHub #452, an Unreal game on Windows
+// 10), so the panel asks the game's window to minimize as it opens
+// (App::showClipboard), which every game answers alike. On
+// Windows 10 the front then moves once more, a moment later (GitHub #452:
+// gone 220-650 ms after it opened, as the display mode came back), to the
+// game itself, minimized, or to what was behind it. Nobody chose that: the
+// panel takes the front back, twice at most in one opening. Windows may
+// also activate an unrelated window behind the game during the transition.
+// Only an early loss with no input after the opening chord can be treated
+// that way. The Start menu and explicit user input take precedence.
+enum class FrontTaker : std::uint8_t {
+    None, // no window in front
+    Ours, // another window of Win顺's
+    Target, // the window it opened over (the game), or another of that program's
+    Shell, // the desktop or the taskbar
+    Other,
+};
+
+struct PanelFocusLoss {
+    bool focusTaken = false; // it opened with the focus over a game in exclusive full screen
+    bool targetMinimized = false; // the game, now
+    FrontTaker taker = FrontTaker::Other;
+    bool inputHeld = false; // what is held says its user went elsewhere (heldSaysElsewhere)
+    bool openingInputOnly = false; // no input beyond the brief release of the opening chord
+    std::uint64_t shownMs = 0; // since it opened
+    int takenBack = 0; // times it took the front back in this opening
+};
+
+// What is held as the front moves, and whether it says the user went
+// elsewhere (PanelFocusLoss::inputHeld): a mouse button does (a click on
+// another window), Alt or the Windows key does (Alt+Tab, Win+D) unless the
+// shortcut that opened the panel has that key itself: its user still holds
+// it, or presses it again because nothing came (GitHub #452: 15 losses of
+// 15 had "input held" with nothing pressed but the shortcut).
+using HeldInput = std::uint8_t;
+inline constexpr HeldInput kHeldMouse = 1;
+inline constexpr HeldInput kHeldAlt = 2;
+inline constexpr HeldInput kHeldWin = 4;
+
+constexpr bool heldSaysElsewhere(HeldInput held, HeldInput openingShortcut) noexcept
+{
+    return (held & kHeldMouse) != 0 || (held & ~openingShortcut & (kHeldAlt | kHeldWin)) != 0;
+}
+
+// "alt+win", for the diagnostics; "" for none.
+constexpr const char* heldInputName(HeldInput held) noexcept
+{
+    constexpr const char* names[] {"", "mouse", "alt", "mouse+alt", "win", "mouse+win", "alt+win", "mouse+alt+win"};
+    return names[held & 7];
+}
+
+inline constexpr int kMostFrontTakenBack = 2;
+inline constexpr std::uint64_t kClipboardHotkeyReleaseMs = 150;
+inline constexpr std::uint64_t kEarlyGameFocusLossMs = 1000;
+
+constexpr bool panelTakesFrontBack(const PanelFocusLoss& loss) noexcept
+{
+    if (!loss.focusTaken || !loss.targetMinimized || loss.inputHeld || loss.shownMs > kFullScreenExitMs
+        || loss.takenBack >= kMostFrontTakenBack)
+        return false;
+    if (loss.taker == FrontTaker::Other)
+        return loss.openingInputOnly && loss.shownMs > kClipboardHotkeyReleaseMs && loss.shownMs <= kEarlyGameFocusLossMs;
+    return loss.taker != FrontTaker::Ours;
+}
+
+// For the diagnostics ("clipboard-hidden", "clipboard-kept"): no program's name.
+constexpr const char* frontTakerName(FrontTaker taker) noexcept
+{
+    switch (taker) {
+    case FrontTaker::None: return "none";
+    case FrontTaker::Ours: return "ours";
+    case FrontTaker::Target: return "target";
+    case FrontTaker::Shell: return "shell";
+    case FrontTaker::Other: break;
+    }
+    return "other";
+}
+
 } // namespace ws

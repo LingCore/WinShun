@@ -10,12 +10,16 @@ Rectangle {
     id: button
 
     property string glyph
+    property string iconName // Phosphor icon name (preferred over legacy Segoe code point)
     property string glyphOverlay // drawn over `glyph` (see Glyph.overlay)
     property string text
     property bool danger: false
     property bool checked: false
     property string tip
     property string tipShortcut
+    // 字母直达 (GitHub #357): the key that clicks it now, on a small key in its
+    // corner; "" none. Over the icon's corner, not beside it: the row keeps its layout.
+    property string keyLetter
     readonly property bool tipWanted: area.containsMouse && !area.used && tip.length > 0
     readonly property color foreground: surface.out("foreground", danger ? Theme.accentText : checked ? Theme.accent
                                                     : area.containsMouse ? Theme.text : Theme.subtext)
@@ -29,12 +33,13 @@ Rectangle {
     // move of the mouse is told, in this button's coordinates.
     property bool draggable: false
     property bool small: false // a smaller box and icon (the clipboard's 密集 rows)
-    property real iconSize: small ? 16 : 64 / 3 // 32 device pixels at 150%
+    property real iconSize: small ? 18 : 24
     // One of the few sets a list lends to its rows (RowActionsPool): its
     // surface made with it rather than when it first shows, and a drawn icon
     // kept while it shows another, for the next row it is lent to.
     property bool shared: false
     readonly property bool held: area.pressed
+    property int lastModifiers: Qt.NoModifier // keyboard modifiers held during the click that fired clicked()
 
     signal clicked()
     signal dragMoved(point position)
@@ -67,10 +72,11 @@ Rectangle {
         spacing: 6
 
         Glyph {
+            inkScale: surface.out("contentScale", 1)
             anchors.verticalCenter: parent.verticalCenter
             glyph: button.glyph
+            iconName: button.iconName
             overlay: button.glyphOverlay
-            keep: button.shared
             size: button.iconSize
             color: button.foreground
         }
@@ -80,6 +86,24 @@ Rectangle {
             text: button.text
             color: button.foreground
             font.pixelSize: Theme.fontCaption
+        }
+    }
+
+    Rectangle {
+        visible: button.keyLetter.length > 0
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: Math.max(height, letter.implicitWidth + 4)
+        height: button.small ? 12 : 14
+        radius: 3
+        color: Theme.accentFill
+        Text {
+            id: letter
+            anchors.centerIn: parent
+            text: button.keyLetter
+            color: Theme.accentText
+            font.pixelSize: button.small ? 9 : 10
+            font.weight: Font.DemiBold
         }
     }
 
@@ -93,7 +117,11 @@ Rectangle {
         preventStealing: button.draggable // the list does not scroll under a drag
         onPressed: used = true
         onContainsMouseChanged: if (!containsMouse) used = false
-        onClicked: button.clicked()
+        onClicked: (mouse) => {
+            button.lastModifiers = mouse.modifiers
+            button.clicked()
+            button.lastModifiers = Qt.NoModifier
+        }
         onPositionChanged: (mouse) => {
             if (button.draggable && pressed)
                 button.dragMoved(Qt.point(mouse.x, mouse.y))

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "ContentPattern.h"
 #include "FileIndex.h"
+#include "HiddenFolders.h"
 #include "Pinyin.h"
 #include "SearchTypes.h"
 
@@ -9,8 +11,12 @@
 #include <QStringList>
 #include <QRegularExpression>
 
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ws {
@@ -25,6 +31,19 @@ struct FileTypeQuery {
 std::optional<QString> normalizedTypeKeyword(QStringView text);
 FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QStringView folderKeyword);
 
+// The quick filters named among what is typed, each by its keyword as a
+// kind of file is (":nobin 报告", "报告 nobin:"; any case, never quoted, a
+// drive's "C:" is none): any number of them, and what is left to search for.
+QuickFilterQuery splitQuickFilterQuery(const QString& text, const QuickFilters& filters);
+
+// 名称 in the panel's filters (GitHub #457: what a name begins with, ends
+// with and must not have, without the syntax): the same as a condition
+// typed, for the query to carry as a quick filter's is. `starts` and `ends`
+// are taken whole, spaces and all; `ends` is the end of the name before its
+// extension or with it ("终稿" finds 报告终稿.docx, ".docx" too); `lacks` is
+// words, each one kept out. Quotes are dropped. Empty: nothing asked.
+QString nameCondition(const QString& starts, const QString& ends, const QString& lacks);
+
 // One whitespace-separated piece of the query.
 //
 //   report          name contains "report"
@@ -35,6 +54,8 @@ FileTypeQuery splitFileTypeQuery(const QString& text, const FileTypes& types, QS
 //   *.pdf  a?c      wildcard match against the whole name
 //   proj\readme     "readme" in the name, under a folder containing "proj"
 //   regex:^IMG_\d+  a regular expression on the name (any case; (?-i) for exact)
+//   fz:rpt          FZF fuzzy subsequence match on the name (fuzzy: works too);
+//                   independent of normal syntax and usable even when fuzzy mode is off
 //   C:\My Files\a   a path from a drive (or share) is one term, spaces and all
 //   ext:pdf,docx    only files with these extensions
 //   size:>10mb      only files of such a size: >, >=, <, <=, 1mb..5mb (or 1mb-5mb),
@@ -49,7 +70,11 @@ struct QueryTerm {
     std::vector<std::string> ancestors; // folded folder segments, outermost first
     bool negated = false;
     bool wildcard = false;
-    std::string literal; // wildcard terms: longest part without * or ?, a cheap pre-filter
+    bool quoted = false; // surrounded by quotes: always literal, never fuzzy
+    bool fuzzy = false; // explicit fz:/fuzzy: subsequence term (independent of normal syntax)
+    // A cheap pre-filter, folded: wildcard terms' longest part without * or ?;
+    // a regular expression's longest run every match has (may be empty).
+    std::string literal;
     bool regex = false;
     QRegularExpression expression; // compiled once; names only, no pinyin expansion
 };
@@ -59,6 +84,10 @@ struct ParsedQuery {
     QString error;
     std::vector<QueryTerm> terms;
     std::vector<std::string> extensions; // folded, without the dot
+    // Set by the search, not typed: a kind of file chosen that is every file
+    // (kEveryFileExtension): files alone, of any extension or none, and as
+    // they would be found without it; never a folder.
+    bool filesOnly = false;
     // Set by the search, not typed: files with these extensions never match
     // (Settings' skipped file types), but in NameMatcher::match(index, ...)
     // only; a favorite or a path asked for by name stays.
@@ -66,8 +95,18 @@ struct ParsedQuery {
     // The same for Settings' skipped file names (GitHub #132): folded
     // wildcards ("~$*"), each against a file's whole name.
     std::vector<std::string> excludedFileNames;
+    // Set by the search too: queries of their own that a file or folder must
+    // fit as well, every one (the panel's quick filters, each saved as the
+    // text of a query: "!$RECYCLE.BIN\", "ext:pdf size:>1mb"). They narrow
+    // what the query finds and are nothing to find by: isEmpty() does not
+    // count them, and they neither rank nor highlight.
+    std::vector<ParsedQuery> conditions;
+    // Set by the search as well (GitHub #351): folders the index holds and
+    // the search leaves out, with all that is in them; none when null.
+    std::shared_ptr<const HiddenFolders> hiddenFolders;
     EntryFilter filter; // size: and dm: (never folders)
     QStringList highlights; // plain terms to highlight in result names
+    QStringList fuzzyHighlights; // explicit fz:/fuzzy: terms (discrete highlight)
 
     // Nothing to find by: a filter alone (size:>1gb) lists what fits it.
     bool isEmpty() const noexcept { return error.isEmpty() && alternatives.empty() && terms.empty() && extensions.empty() && !filter.any(); }
@@ -79,24 +118,18 @@ struct ParsedQuery {
 // as a word). `now`: local time, for today, 7d and the like.
 bool parseSizeToken(QStringView token, EntryFilter& filter);
 bool parseDateToken(QStringView token, const QDateTime& now, EntryFilter& filter);
+// "10mb", "1.5 g", "40 KB", "200" (a bare number counted in bareUnit bytes):
+// bytes, or nothing. Also the search panel's own size boxes (bare: MB).
+std::optional<std::uint64_t> parseSizeValue(QStringView s, std::uint64_t bareUnit = 1);
+// "2026", "2026-1", "2026-01-15" (or with / or .): the first moment of that
+// year, month or day, and the first moment after it.
+std::optional<std::pair<QDateTime, QDateTime>> parseDateValue(QStringView s);
 // A size in bytes written briefly: "1.2 MB", "356 KB", "0 B".
 QString sizeText(std::uint64_t bytes);
 
 // Whether a name (UTF-8, its extension and all, any case) is one of the
 // patterns: folded, with * and ? (Settings' skipped file names).
 bool nameMatchesAny(std::string_view name, const std::vector<std::string>& foldedPatterns) noexcept;
-
-// What was typed, split at whitespace; "within quotes" is one word, spaces
-// and all (the quotes go).
-QStringList queryWords(const QString& text);
-
-// Characters that name searches have no use for, but lines of code are full of.
-bool looksLikeCode(QStringView text);
-
-// What a content search looks for, every one somewhere in the file: the
-// words ("报告 2025"), or a line of code as it is, quotes, spaces and all
-// (printf("%d", *p)).
-QStringList contentTerms(const QString& text);
 
 // A folder a content search is to look in, named among its words.
 //
@@ -112,20 +145,46 @@ struct ContentFolderSpec {
     friend bool operator==(const ContentFolderSpec&, const ContentFolderSpec&) = default;
 };
 
+// Which files a content search reads, named among its words as a name search
+// names them (QueryTerm), never quoted:
+//
+//   年度报告 ext:docx    only in files of that type ("ext:py;js": of these)
+//   年度报告 *.docx      the same; "报告*.docx": so named, "!*.min.js": none so named
+//
+// A word with a * needs a dot as well ("*.py"): "**重点**" and "a*b" are
+// what to find. In quotes ("*.py") any of them is.
 struct ContentQuery {
     QString words; // the rest: what to find in the files (contentTerms)
     std::vector<ContentFolderSpec> folders;
+    QStringList files; // as typed: "ext:py", "*.md"; a file is read when it fits every one
+    QString withoutFiles; // the text as typed with those taken out; the text itself when there are none
+
+    // `files` as one query for parseQuery: a condition on the files read.
+    QString fileCondition() const { return files.join(u' '); }
 };
 
-// What a content search was typed as: its words, and the folders named
-// among them (ContentFolderSpec). A line of code is all words: "a/" or
-// "/usr/bin" in it are what it says.
-ContentQuery splitContentQuery(const QString& text);
+// What a content search was typed as: its words, the folders named among
+// them (ContentFolderSpec) and the files it is narrowed to (`files`). A line
+// of code is all words but for those: "a/" or "/usr/bin" in it are what it
+// says. So are regular expressions (`regexMode`, as contentPattern takes it:
+// "\d+/" and "ext:py" are each one), after a folder given by its path at the
+// start.
+ContentQuery splitContentQuery(const QString& text, bool regexMode = false);
 
 // `regexTerms`: every term is a regular expression, as if each had regex:
 // before it (the search box's regex mode, Ctrl+R, as Everything's); ext:,
 // size:, dm:, ! and " | " still work, and a path typed is no path.
-ParsedQuery parseQuery(const QString& text, bool regexTerms = false);
+// `allowFuzzyPrefix`: recognizes independent fz:/fuzzy: tokens (false for
+// Everything IPC compatibility).
+ParsedQuery parseQuery(const QString& text, bool regexTerms = false, bool allowFuzzyPrefix = true);
+
+// Whether `query` has at least one unquoted plain term eligible for automatic
+// FZF fuzzy matching (>=3 code points, no wildcard/regex/explicit fz:).
+bool isFuzzyEligible(const ParsedQuery& query) noexcept;
+
+// Saved queries to narrow a search with (ParsedQuery::conditions), read: one
+// that says nothing or cannot be read (a broken regex:) is left out.
+std::vector<ParsedQuery> parseConditions(const QStringList& texts);
 
 // The query read aloud: each term with Chinese characters as pinyin
 // ("年度报高" → "niandubaogao"), for finding a name that sounds the same
@@ -145,7 +204,20 @@ std::vector<ParsedQuery> homophoneQueries(const ParsedQuery& query);
 // lower, in the name of a folder the item is in; at least one is in the name.
 class NameMatcher {
 public:
-    explicit NameMatcher(const ParsedQuery& query);
+    struct MatchResult {
+        int score = -1;
+        bool fuzzy = false; // matched only via FZF subsequence (explicit fz: or auto fuzzy)
+        bool matched() const noexcept { return score >= 0; }
+    };
+
+    // Classification of a distinct index name for NameBits pre-filtering:
+    // FuzzyOnly entries can skip V2 DP scoring once Top-K is full of Normal hits.
+    enum class NameCandidate : std::uint8_t { None = 0, Normal = 1, FuzzyOnly = 2 };
+
+    // `autoFuzzy`: enables FZF subsequence fallback on eligible unquoted plain
+    // terms (>=3 chars, passing fuzzy::passesAutoThreshold). Off by default so
+    // Everything IPC, QuickFilters and existing callers stay strictly deterministic.
+    explicit NameMatcher(const ParsedQuery& query, bool autoFuzzy = false);
 
     // Which terms the folders of an index hold, kept while one search looks
     // at many entries (siblings share them): one per thread and query.
@@ -159,6 +231,8 @@ public:
         static constexpr std::size_t kSlots = 1024;
         std::vector<Slot> m_slots; // made when first needed
         std::vector<Folders> m_alternatives;
+        std::vector<Folders> m_conditions;
+        HiddenFolders::Memo m_hidden;
     };
 
     // Whether an entry with this name (stored in the index, so padded) may
@@ -167,17 +241,34 @@ public:
     // at the entries whose name may match. `fileExtLength` as for a file;
     // `han`: whether it has Chinese characters.
     bool nameMayMatch(std::string_view name, std::size_t fileExtLength, bool han) const;
+    NameCandidate classifyName(std::string_view name, std::size_t fileExtLength, bool han) const;
     // Whether nameMayMatch() ever says no (a query of folders alone does not).
     bool filtersNames() const noexcept;
+    // Whether this matcher has any explicit fz: or automatic fuzzy terms.
+    bool hasFuzzyTerms() const noexcept { return m_hasFuzzy; }
+
+    // Why an entry that matched the query was left out.
+    enum class SkipReason : std::uint8_t { None, ExcludedFile, HiddenFolder };
 
     // Caller holds index.readLock().
-    int match(const FileIndex& index, const Entry& entry, Folders& folders, EntryId id = kNoEntry) const;
-    int match(const FileIndex& index, const Entry& entry) const;
+    int match(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id = kNoEntry) const;
+    int match(const FileIndex& index, const EntryScan& entry) const;
+    // Like match(), but says whether FZF subsequence matching was needed, and
+    // when the entry would match and is left out only by
+    // excludedExtensions/excludedFileNames (when `checkExcluded`) or
+    // hiddenFolders, returns its match and reports why in `reason`.
+    // `skipFuzzyScore`: when true and the name was already classified FuzzyOnly
+    // by classifyName(), skips redundant V2 DP scoring on single-term queries
+    // while keeping every filter/exclusion check exact for totalMatches.
+    MatchResult matchDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
+        SkipReason& reason, bool checkExcluded = true, bool skipFuzzyScore = false) const;
+    bool hasExcludedFiles() const noexcept;
     // Matches a full path that is not (necessarily) in the index, e.g. history.
     int matchPath(const QString& fullPath, bool isDir, FileTime modified = 0, FileSize size = kUnknownSize) const;
     // Matches a bare UTF-8 name with no folders or extension, such as an
     // app's display name: folder terms and ext: never match it.
     int matchName(std::string_view name) const;
+    MatchResult matchNameDetailed(std::string_view name) const;
     // Whether the query is one plain term that is the whole name (UTF-8),
     // with or without its extension: "readme" for "README.md".
     bool isExactName(std::string_view name, bool isDir) const;
@@ -186,22 +277,33 @@ public:
     bool isExactName(QStringView name, bool isDir) const;
 
 private:
+    // matchDetailed() but for ParsedQuery::hiddenFolders.
+    MatchResult matchShownDetailed(const FileIndex& index, const EntryScan& entry, Folders& folders, EntryId id,
+        SkipReason& reason, bool checkExcluded, bool skipFuzzyScore) const;
+
     bool m_invalid = false;
+    bool m_hasFuzzy = false;
+    bool m_filesOnly = false; // ParsedQuery::filesOnly
+    std::shared_ptr<const HiddenFolders> m_hidden;
     EntryFilter m_filter;
     std::vector<NameMatcher> m_alternatives;
+    std::vector<NameMatcher> m_conditions; // ParsedQuery::conditions: all of them, as well as this
     struct Positive {
         QueryTerm term;
         pinyin::Matcher pinyin; // valid() when the term can be read as pinyin
         pinyin::Matcher commonPinyin; // the same with each character's most common reading only
         std::vector<pinyin::Matcher> folders; // the same for each ancestor segment
         bool initials = false; // a short ASCII term may name a program by word initials
+        bool explicitFuzzy = false; // fz:/fuzzy: prefix
+        bool autoFuzzy = false; // eligible for automatic FZF fallback/mode
+        std::size_t patternChars = 0; // code-point count when explicitFuzzy || autoFuzzy
     };
 
     // `han()`: whether the name has Chinese characters (asked only when it
     // matters, as working it out reads the name).
     template <bool Padded, typename Han, typename AncestorsMatch, typename FolderTerms>
-    int score(std::string_view name, bool isDir, Han&& han, std::size_t extLength, AncestorsMatch&& ancestorsMatch,
-        FolderTerms&& folderTerms) const;
+    MatchResult score(std::string_view name, bool isDir, Han&& han, std::size_t extLength, AncestorsMatch&& ancestorsMatch,
+        FolderTerms&& folderTerms, bool skipFuzzyScore = false) const;
     // Which of m_folderTerms a folder's own name has.
     std::uint64_t termsInFolder(std::string_view name, bool han, bool padded) const;
     // ... it or any folder it is in.

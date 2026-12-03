@@ -9,6 +9,6 @@ add_executable(WinShunTranslate
     Translate.cpp Translate.h
     ${PROJECT_SOURCE_DIR}/resources/WinShunTranslate.rc
 )
-target_include_directories(WinShunTranslate PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)
-target_link_libraries(WinShunTranslate PRIVATE winshun_options winhttp)
+target_include_directories(WinShunTranslate PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk ${PROJECT_SOURCE_DIR}/src/plugins-common)
+target_link_libraries(WinShunTranslate PRIVATE winshun_options winhttp iphlpapi)
 set_target_properties(WinShunTranslate PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

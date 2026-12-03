@@ -1,12 +1,17 @@
 #include "Settings.h"
+#include "platform/IniStore.h"
 #include "DoubleTapAction.h"
+#include "TrayAction.h"
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
 #include "Query.h"
 #include "SettingsCommand.h"
 #include "StartupAccess.h"
+#include "UiSize.h"
+#include "Win32Util.h"
 
 #include "ServiceVolumeAccess.h"
+#include "PictureFile.h"
 #include "platform/InputMode.h"
 
 #include <QCoreApplication>
@@ -29,10 +34,37 @@ const QString kSizeKeys[] {u"Content/MaxFileSizeMB"_s, u"Content/MaxCodeFileSize
 
 } // namespace
 
+// The file as written: Settings::save() writes it on ini::write()'s thread.
+QString settled(const QString& file)
+{
+    ws::ini::flush(std::chrono::seconds(10));
+    return file;
+}
+
 class SettingsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void localContentFoldersPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.contentFolders.isEmpty());
+        const QStringList folders {u"D:\\项目甲,2026"_s, u"E:\\工作笔记"_s};
+        settings.contentFolders = folders;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.contentFolders, folders);
+        restored.contentFolders.clear();
+        QVERIFY(restored.saveChecked());
+        settings.load();
+        QVERIFY(settings.contentFolders.isEmpty());
+    }
+
     void pureSearchPreference()
     {
         QTemporaryDir profile;
@@ -41,15 +73,38 @@ private slots:
         ws::Settings settings;
         settings.load();
         QVERIFY(!settings.pureSearch);
+        QVERIFY(settings.panelListsAll); // as Everything, until its user says otherwise (GitHub #321)
         settings.pureSearch = true;
+        settings.panelListsAll = false;
         QVERIFY(settings.saveChecked());
         ws::Settings restored;
         restored.load();
         QVERIFY(restored.pureSearch);
+        QVERIFY(!restored.panelListsAll);
         restored.pureSearch = false;
         QVERIFY(restored.saveChecked());
         settings.load();
         QVERIFY(!settings.pureSearch);
+    }
+    void fuzzyModePreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.fuzzyMode, u"fallback"_s);
+        for (const QString& mode : {u"off"_s, u"on"_s, u"fallback"_s}) {
+            settings.fuzzyMode = mode;
+            QVERIFY(settings.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.fuzzyMode, mode);
+        }
+        settings.fuzzyMode = u"invalid"_s;
+        QVERIFY(settings.saveChecked());
+        settings.load();
+        QCOMPARE(settings.fuzzyMode, u"fallback"_s);
     }
     void doubleTapActionPreference()
     {
@@ -85,6 +140,12 @@ private slots:
         ws::Settings settings;
         settings.load();
         QVERIFY(!settings.mergeFileScope);
+        QVERIFY(!settings.appsTab);
+        settings.appsTab = true;
+        QCOMPARE(settings.rowActions, ws::rowactions::defaults()); // GitHub #316: delete among them unless taken out
+        QVERIFY(!settings.scopeButton); // GitHub #185: the tabs side by side unless chosen
+        settings.scopeButton = true;
+        settings.rowActions = {u"preview"_s, u"reveal"_s, u"copyName"_s};
         QCOMPARE(settings.queryHistoryKeys, u"ctrl"_s);
         settings.mergeFileScope = true;
         settings.queryHistoryKeys = u"alt"_s;
@@ -92,6 +153,9 @@ private slots:
         ws::Settings restored;
         restored.load();
         QVERIFY(restored.mergeFileScope);
+        QVERIFY(restored.appsTab);
+        QCOMPARE(restored.rowActions, (QStringList {u"preview"_s, u"reveal"_s, u"copyName"_s}));
+        QVERIFY(restored.scopeButton);
         QCOMPARE(restored.queryHistoryKeys, u"alt"_s);
         restored.queryHistoryKeys = u"off"_s;
         QVERIFY(restored.saveChecked());
@@ -101,6 +165,130 @@ private slots:
         QVERIFY(restored.saveChecked());
         settings.load();
         QCOMPARE(settings.queryHistoryKeys, u"ctrl"_s);
+    }
+
+    // The row's buttons (Results/RowActions): the old delete switch read once,
+    // names written by hand put right, none at all kept as a choice.
+    void rowActionsPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        const auto put = [](const QString& key, const QVariant& value) {
+            QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(key, value);
+        };
+        const auto has = [](const QString& key) { return QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).contains(key); };
+        put(u"Results/DeleteButton"_s, false); // as a build before the choice left it
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.rowActions, (QStringList {u"admin"_s, u"reveal"_s, u"terminal"_s, u"copy"_s, u"copyPath"_s}));
+        QVERIFY(settings.saveChecked());
+        QVERIFY(!has(u"Results/DeleteButton"_s));
+        settings.load();
+        QCOMPARE(settings.rowActions, (QStringList {u"admin"_s, u"reveal"_s, u"terminal"_s, u"copy"_s, u"copyPath"_s}));
+
+        settings.rowActions = ws::rowactions::defaults();
+        QVERIFY(settings.saveChecked());
+        QVERIFY(!has(u"Results/RowActions"_s)); // as it comes: not written, so it follows a later default
+
+        settings.rowActions.clear();
+        QVERIFY(settings.saveChecked());
+        settings.rowActions = ws::rowactions::defaults();
+        settings.load();
+        QVERIFY(settings.rowActions.isEmpty());
+
+        put(u"Results/RowActions"_s, QStringList {u"Delete"_s, u"nonsense"_s, u" preview "_s, u"delete"_s});
+        settings.load();
+        QCOMPARE(settings.rowActions, (QStringList {u"delete"_s, u"preview"_s}));
+    }
+
+    void logoRightClickPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.logoRightClick, u"menu"_s);
+        for (const QString& action : {u"top"_s, u"center"_s, u"restore"_s, u"menu"_s}) {
+            settings.logoRightClick = action;
+            QVERIFY(settings.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.logoRightClick, action);
+        }
+        settings.logoRightClick = u"unknown"_s;
+        QVERIFY(settings.saveChecked());
+        settings.load();
+        QCOMPARE(settings.logoRightClick, u"menu"_s);
+    }
+
+    // GitHub #433: the search box's Logo can be switched off; on by default.
+    void searchLogoPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.searchLogo);
+        settings.searchLogo = false;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(!restored.searchLogo);
+    }
+
+    // GitHub #442: the library's plugins put away as 不感兴趣 are kept, each once.
+    void pluginGalleryHiddenRoundTrip()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.pluginGalleryHidden.isEmpty());
+        settings.pluginGalleryHidden = {u"a.one"_s, u"b.two"_s, u"a.one"_s};
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.pluginGalleryHidden, QStringList({u"a.one"_s, u"b.two"_s}));
+        restored.pluginGalleryHidden.clear();
+        QVERIFY(restored.saveChecked());
+        ws::Settings emptied;
+        emptied.load();
+        QVERIFY(emptied.pluginGalleryHidden.isEmpty());
+    }
+
+    // The library's 排序: the most installed first unless the user chose
+    // another; a value from elsewhere that is no order goes back to that.
+    void pluginGalleryOrderRoundTrip()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.pluginGalleryOrder, u"installs"_s);
+        settings.pluginGalleryOrder = u"newest"_s;
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.pluginGalleryOrder, u"newest"_s);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Plugins/GalleryOrder"_s, u" Updated "_s);
+        }
+        ws::Settings typed;
+        typed.load();
+        QCOMPARE(typed.pluginGalleryOrder, u"updated"_s);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Plugins/GalleryOrder"_s, u"name"_s);
+        }
+        ws::Settings unknown;
+        unknown.load();
+        QCOMPARE(unknown.pluginGalleryOrder, u"installs"_s);
     }
 
     void startupArgumentsRoundTrip()
@@ -153,7 +341,7 @@ private slots:
         using ws::startupaccess::needsElevation;
         QVERIFY(needsElevation(restarted.indexAccess, true, false, false));
         {
-            QSettings raw(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
             raw.setValue(u"Index/Access"_s, u"  DiReCt  "_s);
         }
         QCOMPARE(ws::startupaccess::storedMode(ws::Settings::filePath()), u"direct"_s);
@@ -195,6 +383,109 @@ private slots:
         QCOMPARE(settings.hotkey, u"Alt+Space"_s);
     }
 
+    void settingsHotkeyPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.settingsHotkey.isEmpty());
+        settings.hotkey = u"Alt+Space"_s;
+        settings.panelHotkey = u"Ctrl+Alt+F"_s;
+        settings.settingsHotkey = u"Alt+X"_s;
+        QVERIFY(settings.globalHotkeys().contains(u"Alt+X"_s));
+        QVERIFY(settings.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.settingsHotkey, u"Alt+X"_s);
+        QCOMPARE(restored.panelHotkey, u"Ctrl+Alt+F"_s);
+        QCOMPARE(restored.hotkey, u"Alt+Space"_s);
+        restored.settingsHotkey.clear();
+        QVERIFY(restored.saveChecked());
+        settings.load();
+        QVERIFY(settings.settingsHotkey.isEmpty());
+        QCOMPARE(settings.panelHotkey, u"Ctrl+Alt+F"_s);
+        QCOMPARE(settings.hotkey, u"Alt+Space"_s);
+    }
+
+    // A plugin command's own shortcut (GitHub #466): kept with the plugin's
+    // section as Hotkey.<command>, only while set; those of the plugins
+    // that are on are the ones to register.
+    void commandHotkeyPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.commandHotkeys().isEmpty());
+        ws::PluginConfig& on = settings.pluginConfig(u"winshun.bookmarks"_s);
+        on.enabled = true;
+        on.hotkeys = {{u"bookmarks"_s, u"Ctrl+Alt+B"_s}, {u"history"_s, u"Alt+H"_s}};
+        ws::PluginConfig& off = settings.pluginConfig(u"winshun.translate"_s);
+        off.hotkeys = {{u"tr"_s, u"Ctrl+Alt+T"_s}};
+        QVERIFY(settings.saveChecked());
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(ini.value(u"Plugin.winshun.bookmarks/Hotkey.bookmarks"_s).toString(), u"Ctrl+Alt+B"_s);
+        }
+
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.plugin(u"winshun.bookmarks")->hotkeys, on.hotkeys);
+        QCOMPARE(restored.plugin(u"winshun.translate")->hotkeys, off.hotkeys); // kept while the plugin is off
+        const QList<ws::Settings::CommandHotkey> wanted {
+            {u"winshun.bookmarks"_s, u"bookmarks"_s, u"Ctrl+Alt+B"_s}, {u"winshun.bookmarks"_s, u"history"_s, u"Alt+H"_s}};
+        QCOMPARE(restored.commandHotkeys(), wanted);
+
+        // Cleared: gone from the file, not kept as an empty value; one typed
+        // into the file with spaces around it is read without them.
+        restored.pluginConfig(u"winshun.bookmarks"_s).hotkeys.removeFirst();
+        QVERIFY(restored.saveChecked());
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QVERIFY(!ini.contains(u"Plugin.winshun.bookmarks/Hotkey.bookmarks"_s));
+            ini.setValue(u"Plugin.winshun.bookmarks/Hotkey.history"_s, u" Alt+J "_s);
+            ini.setValue(u"Plugin.winshun.bookmarks/Hotkey.bookmarks"_s, QString());
+        }
+        settings.load();
+        const QList<std::pair<QString, QString>> kept {{u"history"_s, u"Alt+J"_s}};
+        QCOMPARE(settings.plugin(u"winshun.bookmarks")->hotkeys, kept);
+    }
+
+    void trayClickActionPreferences()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.trayLeftAction, u"launcher"_s);
+        QCOMPARE(settings.trayMiddleAction, u"settings"_s);
+        for (const QString& action : {u"launcher"_s, u"panel"_s, u"clipboard"_s, u"settings"_s,
+                 u"screenshots"_s, u"pause_clipboard"_s, u"none"_s,
+                 ws::doubletap::encode(u"winshun.capture"_s, u"F1"_s)}) {
+            QVERIFY(ws::trayaction::valid(action));
+            settings.trayLeftAction = action;
+            settings.trayMiddleAction = action;
+            QVERIFY(settings.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.trayLeftAction, action);
+            QCOMPARE(restored.trayMiddleAction, action);
+        }
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Taskbar/TrayLeftAction"_s, u"bogus"_s);
+            ini.setValue(u"Taskbar/TrayMiddleAction"_s, u"plugin:../bad/F1"_s);
+            ini.sync();
+        }
+        settings.load();
+        QCOMPARE(settings.trayLeftAction, u"launcher"_s);
+        QCOMPARE(settings.trayMiddleAction, u"settings"_s);
+    }
+
     void folderMenuInlineCounts()
     {
         QTemporaryDir profile;
@@ -202,23 +493,76 @@ private slots:
         ws::Settings::useProfile(profile.path());
         ws::Settings settings;
         settings.load();
+        QCOMPARE(settings.folderMenuFavoritesInline, 0);
         QCOMPARE(settings.folderMenuRecentInline, 0);
         QCOMPARE(settings.folderMenuWindowsInline, 0);
+        settings.folderMenuFavoritesInline = ws::Settings::kFolderMenuInlineAll;
         settings.folderMenuRecentInline = 3;
-        settings.folderMenuWindowsInline = 10;
+        settings.folderMenuWindowsInline = 20;
         QVERIFY(settings.saveChecked());
         ws::Settings restored;
         restored.load();
+        QCOMPARE(restored.folderMenuFavoritesInline, ws::Settings::kFolderMenuInlineAll);
         QCOMPARE(restored.folderMenuRecentInline, 3);
-        QCOMPARE(restored.folderMenuWindowsInline, 10);
+        QCOMPARE(restored.folderMenuWindowsInline, 20);
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
-            ini.setValue(u"Launcher/FolderMenuRecentInline"_s, -1);
-            ini.setValue(u"Launcher/FolderMenuWindowsInline"_s, 50);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Launcher/FolderMenuFavoritesInline"_s, 99);
+            ini.setValue(u"Launcher/FolderMenuRecentInline"_s, -2);
+            ini.setValue(u"Launcher/FolderMenuWindowsInline"_s, u"all"_s);
         }
         restored.load();
+        QCOMPARE(restored.folderMenuFavoritesInline, 20);
         QCOMPARE(restored.folderMenuRecentInline, 0);
-        QCOMPARE(restored.folderMenuWindowsInline, 10);
+        QCOMPARE(restored.folderMenuWindowsInline, ws::Settings::kFolderMenuInlineAll);
+    }
+
+    void garbledBackupFolder() // GitHub #346
+    {
+        if (::GetACP() != 936)
+            QSKIP("the garbling is that of the GBK code page");
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        const QString real = QDir::toNativeSeparators(profile.filePath(u"tourbox预设/Winshun设置备份"_s));
+        QVERIFY(QDir().mkpath(real));
+        const QByteArray utf8 = real.toUtf8(); // as a program that read it in GBK had it
+        QString garbled(::MultiByteToWideChar(936, 0, utf8.constData(), int(utf8.size()), nullptr, 0), Qt::Uninitialized);
+        ::MultiByteToWideChar(936, 0, utf8.constData(), int(utf8.size()), reinterpret_cast<LPWSTR>(garbled.data()),
+            int(garbled.size()));
+        QVERIFY(garbled != real);
+        QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Backup/Folder"_s, garbled);
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.backupFolder, real);
+    }
+
+    // 自动更新插件 apart from 自动检查更新 (0.56.0): unset, it is what the one
+    // switch for both was, so that someone who turned that off stays off.
+    void pluginAutoUpdateFollowsTheOldSwitchOnce()
+    {
+        for (const bool before : {true, false}) {
+            QTemporaryDir profile;
+            QVERIFY(profile.isValid());
+            ws::Settings::useProfile(profile.path());
+            QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Update/Automatic"_s, before);
+            ws::Settings settings;
+            settings.load();
+            QCOMPARE(settings.autoUpdate, before);
+            QCOMPARE(settings.pluginAutoUpdate, before);
+            settings.autoUpdate = !before; // apart from now on
+            QVERIFY(settings.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.autoUpdate, !before);
+            QCOMPARE(restored.pluginAutoUpdate, before);
+        }
+        QTemporaryDir fresh;
+        QVERIFY(fresh.isValid());
+        ws::Settings::useProfile(fresh.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.autoUpdate && settings.pluginAutoUpdate);
     }
 
     void uiFontPreference()
@@ -274,7 +618,7 @@ private slots:
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         {
-            QSettings old(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings old(settled(ws::Settings::filePath()), QSettings::IniFormat);
             old.setValue(u"Appearance/SearchLogo"_s, oldValue);
             old.setValue(u"Appearance/TaskbarIcon"_s, u"mono"_s);
         }
@@ -282,7 +626,7 @@ private slots:
         settings.load();
         QCOMPARE(settings.taskbarIcon, u"mono"_s);
         QVERIFY(settings.saveChecked());
-        QSettings saved(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings saved(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QVERIFY(!saved.contains(u"Appearance/SearchLogo"_s));
         QCOMPARE(saved.value(u"Appearance/TaskbarIcon"_s).toString(), u"mono"_s);
     }
@@ -293,7 +637,7 @@ private slots:
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         {
-            QSettings old(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings old(settled(ws::Settings::filePath()), QSettings::IniFormat);
             old.setValue(u"WebSearch/Defaults"_s, ws::kWebDefaultsVersion);
             old.setValue(u"WebSearch/Suggestions"_s, false);
             old.beginWriteArray(u"WebSearch"_s, 1);
@@ -330,6 +674,13 @@ private slots:
         again.load();
         QCOMPARE(again.webShortcuts, migrated.webShortcuts);
         QVERIFY(!again.webSuggestions);
+        QVERIFY(again.webBrowser.isEmpty()); // Windows' default browser
+        again.webBrowser = u"C:/Program Files/Mozilla Firefox/firefox.exe"_s;
+        QVERIFY(again.saveChecked());
+        ws::Settings browser;
+        browser.load();
+        QCOMPARE(browser.webBrowser, QDir::toNativeSeparators(again.webBrowser)); // as Windows writes it
+        QCOMPARE(browser.webShortcuts, migrated.webShortcuts);
         // Disabling and deleting every website are both intentional, persistent choices.
         again.pluginConfig(ws::webplugin::kId.toString()).enabled = false;
         again.webShortcuts.clear();
@@ -338,7 +689,7 @@ private slots:
         disabled.load();
         QVERIFY(!disabled.plugin(ws::webplugin::kId)->enabled);
         QVERIFY(disabled.webShortcuts.isEmpty());
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QVERIFY(ini.contains(u"WebSearch/size"_s)); // Rollback source was not destroyed or re-imported.
         QVERIFY(ini.value(u"Plugins/WebSearchMigrated"_s).toBool());
     }
@@ -353,7 +704,7 @@ private slots:
         QVERIFY(!fresh.plugin(ws::webplugin::kId)->enabled);
         QVERIFY(fresh.webShortcutsInUse().isEmpty());
         QVERIFY(!fresh.webShortcuts.isEmpty()); // Ready when installed/enabled.
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QVERIFY(!ini.contains(u"WebSearch/size"_s));
         ws::Settings reopened;
         reopened.load();
@@ -378,7 +729,7 @@ private slots:
         const QByteArray original = QJsonDocument(QJsonObject {{u"id"_s, u"winshun.web"_s}, {u"commands"_s, QJsonArray {command}}}).toJson();
         manifest.write(original);
         manifest.close();
-        QSettings old(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings old(settled(ws::Settings::filePath()), QSettings::IniFormat);
         old.setValue(u"Plugin.winshun.web/Enabled"_s, true);
         old.setValue(u"Plugin.winshun.web/Keyword.gh"_s, u"custom"_s);
         old.sync();
@@ -427,7 +778,7 @@ private slots:
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         {
-            QSettings legacy(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings legacy(settled(ws::Settings::filePath()), QSettings::IniFormat);
             legacy.setValue(u"Clipboard/Enabled"_s, true);
             legacy.setValue(u"Launcher/Hotkey"_s, u"Ctrl+Alt+F9"_s);
             legacy.setValue(u"Content/Index"_s, true);
@@ -471,7 +822,7 @@ private slots:
             QTemporaryDir profile;
             QVERIFY(profile.isValid());
             ws::Settings::useProfile(profile.path());
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Results/SearchSystem"_s, oldSearchSystem);
             ini.sync();
             ws::Settings settings;
@@ -490,7 +841,7 @@ private slots:
             QTemporaryDir profile;
             QVERIFY(profile.isValid());
             ws::Settings::useProfile(profile.path());
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Plugin.winshun.switches/Enabled"_s, false);
             ini.sync();
             ws::Settings settings;
@@ -511,7 +862,7 @@ private slots:
         QVERIFY(!settings.englishOnOpen);
         settings.englishOnOpen = true;
         settings.save();
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QCOMPARE(ini.value(u"Launcher/EnglishOnOpen"_s).toBool(), true);
         ws::Settings restored;
         restored.load();
@@ -549,6 +900,163 @@ private slots:
         QVERIFY(secondChanged);
         QCOMPARE(second, (InputMode {.open = false, .conversion = 0}));
         QVERIFY(!opening({.open = false, .conversion = 0}).second); // English already: nothing to put back
+
+        // Cold first-boot TSF desync and post-open settle guard merge semantics.
+        QVERIFY(!ws::win::needsLettersSwitch({.open = false, .conversion = IME_CMODE_SYMBOL}));
+        QVERIFY(ws::win::needsLettersSwitch({.open = true, .conversion = 0}));
+        QVERIFY(ws::win::needsLettersSwitch({.open = false, .conversion = IME_CMODE_NATIVE}));
+        QVERIFY(ws::win::needsLettersSwitch({.open = false, .conversion = IME_CMODE_FULLSHAPE}));
+
+        // IMM32 reads English at t=0 while TSF compartment already reports Chinese: combined view catches it.
+        const InputMode desynced = ws::win::combineInputMode(
+            {.open = false, .conversion = IME_CMODE_SYMBOL, .sentence = 4},
+            true,
+            DWORD {IME_CMODE_NATIVE | IME_CMODE_SYMBOL});
+        QVERIFY(desynced.open);
+        QCOMPARE(desynced.conversion, DWORD {IME_CMODE_NATIVE | IME_CMODE_SYMBOL});
+        QCOMPARE(desynced.sentence, DWORD {4});
+        QVERIFY(ws::win::needsLettersSwitch(desynced));
+
+        // Initial t=0 switch saw cold uninitialized context (changed=false);
+        // 40 ms later cold TSF pushed Chinese and settle guard re-switched (changed=true).
+        // Merging records the true Chinese before-state so hiding restores it.
+        const HIMC fakeContext = reinterpret_cast<HIMC>(static_cast<std::uintptr_t>(0x1234));
+        const ws::win::LettersSwitch coldInitial {
+            .context = fakeContext,
+            .changed = false,
+            .before = {.open = false, .conversion = 0},
+            .after = {.open = false, .conversion = 0},
+        };
+        const ws::win::LettersSwitch asyncChinese {
+            .context = fakeContext,
+            .changed = true,
+            .before = {.open = true, .conversion = IME_CMODE_NATIVE},
+            .after = {.open = false, .conversion = 0},
+            .tsfBeforeConversion = DWORD {IME_CMODE_NATIVE},
+        };
+        const ws::win::LettersSwitch mergedCold = ws::win::mergeLettersSwitch(coldInitial, asyncChinese);
+        QVERIFY(mergedCold.changed);
+        QCOMPARE(mergedCold.before, asyncChinese.before);
+        QCOMPARE(mergedCold.tsfBeforeConversion, std::optional<DWORD> {IME_CMODE_NATIVE});
+
+        // If t=0 already recorded a real before-state, a later settle retry keeps that original before-state.
+        const ws::win::LettersSwitch warmInitial {
+            .context = fakeContext,
+            .changed = true,
+            .before = {.open = true, .conversion = IME_CMODE_NATIVE | IME_CMODE_SYMBOL, .sentence = 8},
+            .after = {.open = false, .conversion = IME_CMODE_SYMBOL, .sentence = 8},
+            .tsfBeforeConversion = DWORD {IME_CMODE_NATIVE | IME_CMODE_SYMBOL},
+        };
+        const ws::win::LettersSwitch mergedWarm = ws::win::mergeLettersSwitch(warmInitial, asyncChinese);
+        QVERIFY(mergedWarm.changed);
+        QCOMPARE(mergedWarm.before, warmInitial.before);
+        QCOMPARE(mergedWarm.tsfBeforeConversion, warmInitial.tsfBeforeConversion);
+
+        // First activation after boot uses a wider bounded settle schedule than warm openings.
+        const auto firstSched = ws::win::lettersSettleSchedule(true);
+        const auto warmSched = ws::win::lettersSettleSchedule(false);
+        QVERIFY(!firstSched.empty() && !warmSched.empty());
+        int firstTotal = 0;
+        for (int ms : firstSched)
+            firstTotal += ms;
+        int warmTotal = 0;
+        for (int ms : warmSched)
+            warmTotal += ms;
+        QVERIFY(firstTotal > warmTotal);
+        QVERIFY(firstTotal <= 650);
+        QVERIFY(warmTotal <= 200);
+    }
+
+    void explorerPinPicture()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.explorerPinPicture);
+        settings.explorerPinPicture = false;
+        settings.save();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        QCOMPARE(ini.value(u"Launcher/ExplorerPinPicture"_s).toBool(), false);
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(!restored.explorerPinPicture);
+        settings.explorerPinPicture = true;
+        settings.save();
+        restored.load();
+        QVERIFY(restored.explorerPinPicture);
+
+        // The pictures 贴到屏幕 is on: in the launcher, the clipboard history and Explorer alike.
+        for (const QString& ok : {
+                 u"C:\\img\\a.png"_s,
+                 u"C:\\img\\photo.JPG"_s,
+                 u"C:\\Users\\ZHAO\\临时文件\\123\\图 (三方).webp"_s,
+                 u"D:/shots/sample.WEBP"_s,
+                 u"D:\\phone\\IMG_001.heic"_s,
+                 u"D:\\phone\\IMG_002.heif"_s,
+                 u"D:\\web\\banner.avif"_s,
+                 u"D:\\scan\\page.tiff"_s,
+                 u"D:\\app\\app.ico"_s,
+                 u"D:\\photo\\old.jfif"_s,
+             }) {
+            QVERIFY2(ws::isPinnablePicture(ok), qPrintable(ok));
+        }
+        for (const QString& bad : {
+                 u"C:\\img\\vector.svg"_s,
+                 u"C:\\img\\design.psd"_s,
+                 u"C:\\img\\note.txt"_s,
+                 u"C:\\img\\fake.png.txt"_s,
+                 u"C:\\dir.png\\readme"_s,
+                 u"C:\\img\\noext"_s,
+                 u"C:\\img\\trailingdot."_s,
+             }) {
+            QVERIFY2(!ws::isPinnablePicture(bad), qPrintable(bad));
+        }
+        // Explorer's entry is one verb per extension (ShellMenu.cpp), which the
+        // uninstaller takes away by a list of its own: the same extensions.
+        QFile script(QStringLiteral(WINSHUN_INSTALLER_SCRIPT));
+        QVERIFY2(script.open(QIODevice::ReadOnly), qPrintable(script.fileName()));
+        const QString text = QString::fromUtf8(script.readAll());
+        const qsizetype from = text.indexOf(u"Pictures := StringSplit('");
+        QVERIFY2(from >= 0, "the uninstaller's picture extensions are not where they were");
+        const qsizetype start = from + QStringView(u"Pictures := StringSplit('").size();
+        const QStringList uninstalled = text.sliced(start, text.indexOf(u'\'', start) - start).split(u',');
+        QStringList pinned;
+        for (const QStringView extension : ws::kPinnablePictureExtensions)
+            pinned.append(extension.toString());
+        QCOMPARE(uninstalled, pinned);
+    }
+
+    void letterJumpOnOpenDelay()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        QCOMPARE(settings.letterJumpOnOpenDelayMs, 0);
+        settings.load();
+        QCOMPARE(settings.letterJumpOnOpenDelayMs, 0);
+        for (const int delayMs : {1000, 5000, 0}) {
+            settings.letterJumpOnOpenDelayMs = delayMs;
+            QVERIFY(settings.saveChecked());
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(ini.value(u"Results/LetterJumpOnOpenDelayMs"_s).toInt(), delayMs);
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.letterJumpOnOpenDelayMs, delayMs);
+        }
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        const struct {
+            int stored;
+            int expected;
+        } cases[] = {{-1, 0}, {5001, 5000}};
+        for (const auto& value : cases) {
+            ini.setValue(u"Results/LetterJumpOnOpenDelayMs"_s, value.stored);
+            ini.sync();
+            settings.load();
+            QCOMPARE(settings.letterJumpOnOpenDelayMs, value.expected);
+        }
     }
 
     void startListOptions()
@@ -567,12 +1075,77 @@ private slots:
         restored.load();
         QCOMPARE(restored.recentItems, 20);
         QVERIFY(!restored.favoritesOnStart);
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         for (const int invalid : {-1, 0, 10000}) {
             ini.setValue(u"Results/RecentItems"_s, invalid);
             ini.sync();
             restored.load();
             QCOMPARE(restored.recentItems, std::clamp(invalid, 1, 200));
+        }
+    }
+
+    // The row of apps in the box opened from the taskbar: which apps, and the ones taken out of it.
+    void homeAppsOptions()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.homeApps, u"frequent"_s);
+        QVERIFY(settings.homeAppsHidden.isEmpty());
+        settings.save();
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QVERIFY(!ini.contains(u"Results/HomeAppsHidden"_s)); // nothing in the file for those who never used it
+        }
+        const QStringList hidden {uR"(shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App)"_s, uR"(D:\工具\便携 程序.exe)"_s};
+        for (const QString& choice : {u"favorites"_s, u"none"_s, u"frequent"_s}) {
+            settings.homeApps = choice;
+            settings.homeAppsHidden = hidden;
+            settings.save();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.homeApps, choice);
+            QCOMPARE(restored.homeAppsHidden, hidden);
+        }
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        for (const auto& [written, read] : {std::pair {u" Favorites "_s, u"favorites"_s}, std::pair {u"NONE"_s, u"none"_s},
+                 std::pair {u"all"_s, u"frequent"_s}, std::pair {QString(), u"frequent"_s}}) {
+            ini.setValue(u"Results/HomeApps"_s, written);
+            ini.sync();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.homeApps, read);
+        }
+    }
+
+    void searchBoxRows()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.maxRows, 8);
+        settings.maxRows = 14;
+        settings.save();
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.maxRows, 14);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        for (const int invalid : {-1, 0, 3, 21, 10000}) {
+            ini.setValue(u"Appearance/MaxRows"_s, invalid);
+            ini.sync();
+            restored.load();
+            QCOMPARE(restored.maxRows, std::clamp(invalid, 4, 20));
+        }
+        // The favorites' lines as icons (feedback 2026-11-28): 1..10.
+        for (const int invalid : {-1, 0, 11, 10000}) {
+            ini.setValue(u"Results/FavoriteTileLines"_s, invalid);
+            ini.sync();
+            restored.load();
+            QCOMPARE(restored.favoriteTileLines, std::clamp(invalid, 1, 10));
         }
     }
 
@@ -583,17 +1156,175 @@ private slots:
         ws::Settings::useProfile(profile.path());
         ws::Settings settings;
         settings.load();
-        QVERIFY(!settings.clipboardAtPointer);
+        QCOMPARE(settings.clipboardOpenAt, u"caret"_s);
         QVERIFY(!settings.clipboardPauseInFullScreen);
-        for (const bool atPointer : {true, false}) {
-            settings.clipboardAtPointer = atPointer;
-            settings.clipboardPauseInFullScreen = atPointer;
+        for (const QString& at : {u"pointer"_s, u"last"_s, u"caret"_s}) {
+            settings.clipboardOpenAt = at;
+            settings.clipboardPauseInFullScreen = at != u"caret";
             settings.save();
             ws::Settings restored;
             restored.load();
-            QCOMPARE(restored.clipboardAtPointer, atPointer);
-            QCOMPARE(restored.clipboardPauseInFullScreen, atPointer);
+            QCOMPARE(restored.clipboardOpenAt, at);
+            QCOMPARE(restored.clipboardPauseInFullScreen, at != u"caret");
         }
+        // Clipboard/AtPointer, the switch until 0.37: on opens by the pointer;
+        // an unknown place is by the caret (GitHub #376).
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.remove(u"Clipboard/OpenAt"_s);
+            ini.setValue(u"Clipboard/AtPointer"_s, true);
+        }
+        ws::Settings migrated;
+        migrated.load();
+        QCOMPARE(migrated.clipboardOpenAt, u"pointer"_s);
+        migrated.save();
+        QVERIFY(!QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).contains(u"Clipboard/AtPointer"_s));
+        QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Clipboard/OpenAt"_s, u"somewhere"_s);
+        ws::Settings unknown;
+        unknown.load();
+        QCOMPARE(unknown.clipboardOpenAt, u"caret"_s);
+    }
+
+    // The tab the clipboard opens on (GitHub #404): 全部 unless chosen; a
+    // tab's key kept, written in any case; anything else is 全部.
+    void clipboardOpenTab()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.clipboardOpenTab, u"all"_s);
+        for (const QString& tab : {u"last"_s, u"text"_s, u"pinned"_s, u"group:42"_s, u"all"_s}) {
+            settings.clipboardOpenTab = tab;
+            settings.save();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.clipboardOpenTab, tab);
+        }
+        const auto read = [](const QString& written) {
+            QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Clipboard/OpenTab"_s, written);
+            ws::Settings s;
+            s.load();
+            return s.clipboardOpenTab;
+        };
+        QCOMPARE(read(u" Group:7 "_s), u"group:7"_s);
+        QCOMPARE(read(u"Links"_s), u"links"_s);
+        for (const QString& wrong : {u"group:"_s, u"group:0"_s, u"group:-3"_s, u"groups"_s, u"上次"_s, QString()})
+            QCOMPARE(read(wrong), u"all"_s);
+    }
+
+    // 在终端中打开 (GitHub #386): the command prompt unless chosen; a choice
+    // and its own command line kept; an unknown one is the command prompt.
+    void terminalChoice()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.terminal, u"cmd"_s);
+        QVERIFY(settings.terminalCommand.isEmpty());
+        settings.terminal = u"custom"_s;
+        settings.terminalCommand = uR"(C:\msys64\msys2_shell.cmd -ucrt64 -here)"_s;
+        settings.save();
+        ws::Settings restored;
+        restored.load();
+        QCOMPARE(restored.terminal, u"custom"_s);
+        QCOMPARE(restored.terminalCommand, uR"(C:\msys64\msys2_shell.cmd -ucrt64 -here)"_s);
+        QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Results/Terminal"_s, u"PWSH"_s);
+        ws::Settings cased;
+        cased.load();
+        QCOMPARE(cased.terminal, u"pwsh"_s);
+        QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).setValue(u"Results/Terminal"_s, u"fish"_s);
+        ws::Settings unknown;
+        unknown.load();
+        QCOMPARE(unknown.terminal, u"cmd"_s);
+    }
+
+    // 界面大小: four steps, kept as written (密集 is the one line per result, GitHub #352);
+    // an unknown name is 标准.
+    void uiSize()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QCOMPARE(settings.uiSize, u"standard"_s);
+        for (const QString size : {u"dense"_s, u"compact"_s, u"roomy"_s, u"standard"_s}) {
+            settings.uiSize = size;
+            settings.save();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.uiSize, size);
+        }
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Appearance/UiSize"_s, u"huge"_s);
+        }
+        ws::Settings invalid;
+        invalid.load();
+        QCOMPARE(invalid.uiSize, u"standard"_s);
+
+        using ws::uisize::Size;
+        QVERIFY(ws::uisize::parse(u"dense") == Size::Dense);
+        QVERIFY(ws::uisize::parse(u"compact") == Size::Compact);
+        QVERIFY(ws::uisize::parse(u"roomy") == Size::Roomy);
+        QVERIFY(ws::uisize::parse(u"huge") == Size::Standard);
+        // The search field is as high as UiScale.qml's 密集; the dialog bar keeps 紧凑's rows.
+        QCOMPARE(ws::uisize::metrics(u"dense").header, 44);
+        QCOMPARE(ws::uisize::metrics(u"dense").barHeight, ws::uisize::metrics(u"compact").barHeight);
+        QCOMPARE(ws::uisize::metrics(u"dense").barRow, ws::uisize::metrics(u"compact").barRow);
+        QCOMPARE(ws::uisize::metrics(u"dense").askHeight, ws::uisize::metrics(u"compact").askHeight);
+
+        // Validation, stepping (Ctrl++ / Ctrl+- / Ctrl+0) and feedback messages.
+        QVERIFY(ws::uisize::isValid(u"dense"));
+        QVERIFY(ws::uisize::isValid(u"compact"));
+        QVERIFY(ws::uisize::isValid(u"standard"));
+        QVERIFY(ws::uisize::isValid(u"roomy"));
+        QVERIFY(!ws::uisize::isValid(u"huge"));
+        QVERIFY(!ws::uisize::isValid(u"follow"));
+        QCOMPARE(ws::uisize::fontStep(Size::Dense), 0);
+        QCOMPARE(ws::uisize::fontStep(Size::Compact), 0);
+        QCOMPARE(ws::uisize::fontStep(Size::Standard), 1);
+        QCOMPARE(ws::uisize::fontStep(Size::Roomy), 2);
+
+        const auto upFromStandard = ws::uisize::step(Size::Standard, +1);
+        QCOMPARE(upFromStandard.size, Size::Roomy);
+        QVERIFY(upFromStandard.changed && !upFromStandard.atLimit);
+        QVERIFY(ws::uisize::feedback(upFromStandard, +1).contains(u"宽松"_s));
+
+        const auto upAtMax = ws::uisize::step(Size::Roomy, +1);
+        QCOMPARE(upAtMax.size, Size::Roomy);
+        QVERIFY(!upAtMax.changed && upAtMax.atLimit);
+        QVERIFY(ws::uisize::feedback(upAtMax, +1).contains(u"已是最大"_s));
+
+        const auto downFromStandard = ws::uisize::step(Size::Standard, -1);
+        QCOMPARE(downFromStandard.size, Size::Compact);
+        QVERIFY(downFromStandard.changed && !downFromStandard.atLimit);
+        const auto downToDense = ws::uisize::step(Size::Compact, -1);
+        QCOMPARE(downToDense.size, Size::Dense);
+        QVERIFY(downToDense.changed && !downToDense.atLimit);
+        const auto downAtMin = ws::uisize::step(Size::Dense, -1);
+        QCOMPARE(downAtMin.size, Size::Dense);
+        QVERIFY(!downAtMin.changed && downAtMin.atLimit);
+        QVERIFY(ws::uisize::feedback(downAtMin, -1).contains(u"已是最小"_s));
+
+        const auto resetFromRoomy = ws::uisize::step(Size::Roomy, 0);
+        QCOMPARE(resetFromRoomy.size, Size::Standard);
+        QVERIFY(resetFromRoomy.changed && !resetFromRoomy.atLimit);
+        QVERIFY(ws::uisize::feedback(resetFromRoomy, 0).contains(u"已恢复默认"_s));
+
+        const auto resetAtStandard = ws::uisize::step(Size::Standard, 0);
+        QCOMPARE(resetAtStandard.size, Size::Standard);
+        QVERIFY(!resetAtStandard.changed && !resetAtStandard.atLimit);
+        QVERIFY(ws::uisize::feedback(resetAtStandard, 0).contains(u"已是默认"_s));
+
+        // Clipboard feedback copy.
+        QVERIFY(ws::uisize::feedback({Size::Compact, true, false}, -1, true, false).contains(u"剪贴板大小"_s));
+        QVERIFY(ws::uisize::feedback({Size::Roomy, true, false}, 0, true, true).contains(u"跟随界面大小"_s));
+        QVERIFY(ws::uisize::feedback({Size::Standard, false, false}, 0, true, true).contains(u"已跟随界面大小"_s));
     }
 
     // 剪贴板大小: its own step, kept as written; unknown names fall back to following 界面大小.
@@ -613,7 +1344,7 @@ private slots:
             QCOMPARE(restored.clipboardUiSize, size);
         }
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Clipboard/UiSize"_s, u"huge"_s);
         }
         ws::Settings invalid;
@@ -636,7 +1367,7 @@ private slots:
             restored.load();
             QCOMPARE(restored.previewHotkey, key);
         }
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         for (const QString& key : {u"P"_s, u"Enter"_s, u"Ctrl+C"_s, u"Ctrl+P"_s, u"Ctrl+J"_s, u"Alt+F4"_s, u"Shift+F10"_s}) {
             ini.setValue(u"Results/PreviewHotkey"_s, key);
             ini.sync();
@@ -653,6 +1384,38 @@ private slots:
         QCOMPARE(settings.previewHotkey, u"Alt+P"_s);
     }
 
+    // GitHub #293: a second key for Enter; none by default, never Space,
+    // nor the preview's.
+    void openHotkey()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.openHotkey.isEmpty());
+        for (const QString& key : {u"Alt+Q"_s, u"F1"_s, u"Ctrl+Shift+O"_s, QString()}) {
+            settings.openHotkey = key;
+            settings.save();
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.openHotkey, key);
+        }
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        for (const QString& key : {u"Space"_s, u"Shift+Space"_s, u"Q"_s, u"Enter"_s, u"Tab"_s, u"Ctrl+C"_s, u"Ctrl+1"_s, u"Alt+P"_s}) {
+            ini.setValue(u"Results/OpenHotkey"_s, key); // Alt+P: the preview's
+            ini.sync();
+            settings.load();
+            QVERIFY2(settings.openHotkey.isEmpty(), qPrintable(key));
+        }
+        ini.setValue(u"Results/OpenHotkey"_s, u" alt + q "_s);
+        ini.sync();
+        settings.load();
+        QCOMPARE(settings.openHotkey, u"Alt+Q"_s);
+        QCOMPARE(ws::previewkeys::normalizedOpen(u"Space"_s), QString());
+        QCOMPARE(ws::previewkeys::normalizedOpen(u"alt+q"_s), u"Alt+Q"_s);
+    }
+
     void previewShortcutRules()
     {
         using namespace ws::previewkeys;
@@ -663,7 +1426,8 @@ private slots:
         for (const QString& key : {u"Shift+Space"_s, u"Alt+Space"_s, u"P"_s, u"Shift+P"_s,
                  u"Ctrl+1"_s, u"Alt+1"_s, u"Ctrl+C"_s, u"Ctrl+Shift+C"_s, u"Ctrl+R"_s,
                  u"Ctrl+J"_s, u"Ctrl+K"_s, u"Ctrl+N"_s, u"Ctrl+P"_s, u"Ctrl+U"_s, u"Ctrl+D"_s, u"Ctrl+,"_s,
-                 u"Alt+F4"_s, u"Shift+F10"_s, u"Meta+P"_s, u"Ctrl+P, Ctrl+O"_s})
+                 u"Alt+F4"_s, u"Shift+F10"_s, u"Meta+P"_s, u"Ctrl+P, Ctrl+O"_s,
+                 u"Ctrl+Home"_s, u"Ctrl+Shift+End"_s, u"Ctrl+PageUp"_s, u"Ctrl+PageDown"_s})
             QVERIFY2(!allowed(key), qPrintable(key));
         const QKeySequence space(u"Space"_s);
         QVERIFY(matches(space, Qt::Key_Space, Qt::NoModifier));
@@ -687,11 +1451,185 @@ private slots:
         restored.load();
         QCOMPARE(restored.fileManager, settings.fileManager);
 
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Launcher/FileManager"_s, u" OneCommander "_s);
         ini.sync();
         restored.load();
         QCOMPARE(restored.fileManager, u"onecommander"_s);
+    }
+
+    void everythingCompat() // GitHub #40: off unless asked for, kept once on
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(!settings.everythingCompat);
+        settings.everythingCompat = true;
+        settings.save();
+        ws::Settings read;
+        read.load();
+        QVERIFY(read.everythingCompat);
+    }
+
+    void uriProtocol() // GitHub #358: winshun:// links are on unless turned off, and stay off
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.uriProtocol);
+        settings.uriProtocol = false;
+        settings.save();
+        ws::Settings read;
+        read.load();
+        QVERIFY(!read.uriProtocol);
+    }
+
+    // GitHub #351: with the Everything compatibility on, the folders excluded
+    // are indexed for the programs asking over it and left out of Win顺's
+    // own searches; a whole drive stays out of the index all the same.
+    void everythingCompatKeepsExcludedFoldersIndexed()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.excludedPaths = {u"D:\\Work\\Skipped"_s, u"Q:\\"_s};
+        settings.excludedNames = {u"node_modules"_s};
+        const auto has = [](const std::vector<std::wstring>& list, const wchar_t* item) {
+            return std::ranges::any_of(list, [&](const std::wstring& s) { return ws::win32::equalsIgnoreCase(s, item); });
+        };
+        QVERIFY(has(settings.crawlRules().excludedPaths, L"D:\\Work\\Skipped"));
+        QVERIFY(has(settings.crawlRules().excludedNames, L"node_modules"));
+        QVERIFY(settings.hiddenRules().excludedPaths.empty() && settings.hiddenRules().excludedNames.empty());
+
+        settings.everythingCompat = true;
+        const ws::CrawlRules indexed = settings.crawlRules();
+        QVERIFY(!has(indexed.excludedPaths, L"D:\\Work\\Skipped"));
+        QVERIFY(has(indexed.excludedPaths, L"Q:"));
+        QVERIFY(indexed.excludedNames.empty());
+        const ws::CrawlRules hidden = settings.hiddenRules();
+        QCOMPARE(hidden.excludedPaths, std::vector<std::wstring> {L"D:\\Work\\Skipped"});
+        QCOMPARE(hidden.excludedNames, std::vector<std::wstring> {L"node_modules"});
+    }
+
+    // A folder excluded by a mapped drive's letter ("Z:\rushes", "Z:\") is the
+    // share's: network places are indexed by their UNC paths, and the letter
+    // matched nothing there, so what was excluded was still found. A share
+    // excluded whole, or inside an excluded folder, is not read at all.
+    // Only a newly created key for an unused drive letter is touched: no
+    // connection is made, no existing mapping changed.
+    void excludedOnMappedDrive()
+    {
+        QString drive;
+        std::wstring key;
+        HKEY mapping = nullptr;
+        const DWORD drives = ::GetLogicalDrives();
+        for (wchar_t letter = L'Z'; letter >= L'D'; --letter) {
+            if (drives & (DWORD {1} << (letter - L'A')))
+                continue;
+            key = L"Network\\" + std::wstring(1, letter);
+            DWORD disposition = 0;
+            if (::RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &mapping, &disposition)
+                != ERROR_SUCCESS)
+                continue;
+            if (disposition == REG_CREATED_NEW_KEY) {
+                drive = QString(QChar(letter)) + u':';
+                break;
+            }
+            ::RegCloseKey(mapping);
+            mapping = nullptr;
+        }
+        QVERIFY2(mapping, "No unused drive letter for an isolated mapping");
+        const auto cleanup = qScopeGuard([&] {
+            ::RegCloseKey(mapping);
+            ::RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str());
+        });
+        const std::wstring remote = L"\\\\wsnas-test\\Video";
+        QCOMPARE(::RegSetValueExW(mapping, L"RemotePath", 0, REG_SZ, reinterpret_cast<const BYTE*>(remote.c_str()),
+                     static_cast<DWORD>((remote.size() + 1) * sizeof(wchar_t))), ERROR_SUCCESS);
+
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.shares = {{u"\\\\wsnas-test\\Video"_s, {}}, {u"\\\\wsnas-test\\Docs"_s, {}}};
+        const auto has = [](const std::vector<std::wstring>& list, const wchar_t* item) {
+            return std::ranges::any_of(list, [&](const std::wstring& s) { return ws::win32::equalsIgnoreCase(s, item); });
+        };
+        const auto sharePaths = [&] {
+            QStringList paths;
+            for (const ws::ShareConfig& share : settings.shareOptions().shares)
+                paths.append(QString::fromStdWString(share.path));
+            return paths;
+        };
+
+        // A folder on the drive: its share's folder, in the rules and as the key.
+        settings.excludedPaths = {drive + u"\\rushes\\"_s};
+        QVERIFY(has(settings.crawlRules().excludedPaths, L"\\\\wsnas-test\\Video\\rushes"));
+        QCOMPARE(QString::fromStdWString(ws::Settings::excludedCompareKey(drive + u"\\rushes"_s)), u"\\\\wsnas-test\\Video\\rushes"_s);
+        QVERIFY(ws::Crawler(settings.crawlRules()).isExcludedPath(L"\\\\wsnas-test\\Video\\rushes\\a.mov"));
+        QVERIFY(!settings.excludesShare(u"\\\\wsnas-test\\Video"_s));
+        QCOMPARE(sharePaths(), (QStringList {u"\\\\wsnas-test\\Video"_s, u"\\\\wsnas-test\\Docs"_s}));
+
+        // The whole drive: its share is left out, the other one stays.
+        settings.excludedPaths = {drive + u'\\'};
+        QVERIFY(has(settings.crawlRules().excludedPaths, L"\\\\wsnas-test\\Video"));
+        QVERIFY(settings.excludesShare(u"\\\\wsnas-test\\Video"_s));
+        QVERIFY(!settings.excludesShare(u"\\\\wsnas-test\\Docs"_s));
+        QCOMPARE(sharePaths(), QStringList {u"\\\\wsnas-test\\Docs"_s});
+        // ... and stays a whole drive for Everything's way of excluding.
+        settings.everythingCompat = true;
+        QVERIFY(has(settings.crawlRules().excludedPaths, L"\\\\wsnas-test\\Video"));
+        QVERIFY(settings.hiddenRules().excludedPaths.empty());
+        QCOMPARE(sharePaths(), QStringList {u"\\\\wsnas-test\\Docs"_s});
+        settings.everythingCompat = false;
+
+        // Written as the share itself, or as a folder a share was added in.
+        settings.excludedPaths = {u"\\\\wsnas-test\\docs"_s};
+        QCOMPARE(sharePaths(), QStringList {u"\\\\wsnas-test\\Video"_s});
+        settings.shares = {{u"\\\\wsnas-test\\Docs\\Team\\2026"_s, {}}};
+        settings.excludedPaths = {u"\\\\wsnas-test\\Docs\\Team"_s};
+        QVERIFY(settings.excludesShare(u"\\\\wsnas-test\\Docs\\Team\\2026"_s));
+        QVERIFY(sharePaths().isEmpty());
+
+        // A name rule is for the folders in a share, not for the share added by its path.
+        settings.excludedPaths.clear();
+        settings.excludedNames = {u"2026"_s};
+        QCOMPARE(sharePaths(), QStringList {u"\\\\wsnas-test\\Docs\\Team\\2026"_s});
+    }
+
+    // GitHub #406: Win顺's own data folder stays out of the index, the
+    // plugins installed in it do not (ranked with the program folders).
+    void ownFolderKeepsItsPlugins()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        settings.excludedPaths = {u"D:\\Work\\Skipped"_s}; // not %TEMP%, which the profile is in: that would win
+        const std::wstring data = QDir::toNativeSeparators(QDir(profile.path()).absolutePath()).toStdWString();
+        const ws::CrawlRules rules = settings.crawlRules();
+        const ws::Crawler crawler(rules);
+        QVERIFY(crawler.keptFolders() == std::vector<std::wstring> {data + L"\\plugins"});
+        QVERIFY(crawler.isExcludedPath(data + L"\\state.ini"));
+        QVERIFY(crawler.isExcludedPath(data + L"\\clipboard\\1.png"));
+        QVERIFY(!crawler.isExcludedPath(data + L"\\plugins\\crazy-zxx.yigengming\\main.ps1"));
+        QVERIFY(crawler.dirPriorityFlags(data + L"\\plugins", L"plugins") & ws::EntryFlag::LowPriority);
+
+        // A custom index folder elsewhere changes nothing of that; the user's
+        // own exclusion of the plugins wins.
+        QTemporaryDir indexes;
+        settings.indexFolder = indexes.path();
+        QCOMPARE(ws::Crawler(settings.crawlRules()).keptFolders().size(), std::size_t {1});
+        settings.excludedPaths.append(profile.path() + u"/plugins"_s);
+        QVERIFY(ws::Crawler(settings.crawlRules()).keptFolders().empty());
     }
 
     void opusTyping()
@@ -702,18 +1640,29 @@ private slots:
         ws::Settings settings;
         settings.load();
         QVERIFY(!settings.opusTyping);
+        QVERIFY(!settings.oneCommanderTyping); // asked for, as Opus's
+        QVERIFY(!settings.desktopTyping); // GitHub #314: asked for, as the others
+        settings.desktopTyping = true;
+        settings.save();
+        {
+            ws::Settings read;
+            read.load();
+            QVERIFY(read.desktopTyping);
+        }
         for (const bool explorer : {false, true}) {
             for (const bool opus : {true, false}) {
                 settings.explorerTyping = explorer;
                 settings.opusTyping = opus;
+                settings.oneCommanderTyping = !opus; // each on its own
                 settings.save();
                 ws::Settings read;
                 read.load();
                 QCOMPARE(read.explorerTyping, explorer);
                 QCOMPARE(read.opusTyping, opus);
+                QCOMPARE(read.oneCommanderTyping, !opus);
             }
         }
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.remove(u"Launcher/OpusTyping"_s); // an older profile keeps Opus's own typing
         ini.sync();
         settings.load();
@@ -737,7 +1686,7 @@ private slots:
         read.load();
         QCOMPARE(read.opusTypingScope, u"all"_s);
 
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Launcher/OpusTypingScope"_s, u"elsewhere"_s);
         ini.sync();
         read.load();
@@ -760,7 +1709,7 @@ private slots:
         read.load();
         QCOMPARE(read.folderTyping, u"only"_s);
 
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         ini.setValue(u"Launcher/FolderTyping"_s, u" Only "_s); // by hand
         ini.sync();
         read.load();
@@ -807,6 +1756,71 @@ private slots:
         QVERIFY(!settings.selectedDrives);
     }
 
+    // #505: the folders of portable programs, the programs hidden and the
+    // names given to apps; nothing in the file for those who never used them.
+    void userAppsRoundTrip()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        ws::Settings::useProfile(temporary.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.portableFolders.isEmpty() && settings.hiddenApps.isEmpty() && settings.appNames.isEmpty());
+
+        const QString folder = uR"(D:\Apps, Tools)"_s; // one folder, though a comma is in it
+        const QString patcher = uR"(D:\Apps\RevokeMsgPatcher.exe)"_s;
+        const QString word = u"shell:AppsFolder\\Microsoft.Office.WINWORD.EXE.15"_s;
+        settings.portableFolders = {folder};
+        settings.hiddenApps = {folder + uR"(\Helper.exe)"_s};
+        QVERIFY(settings.setAppName(patcher, u"  微信\n防撤回 "_s));
+        QVERIFY(settings.setAppName(word, u"文档"_s));
+        QVERIFY(!settings.setAppName(patcher.toLower(), u"微信 防撤回"_s)); // the same name again
+        QVERIFY(!settings.setAppName(uR"(D:\Apps\Other.exe)"_s, u" "_s)); // no name, none to drop
+        settings.save();
+        settings.load();
+        QCOMPARE(settings.portableFolders, QStringList {folder});
+        QCOMPARE(settings.hiddenApps, QStringList {folder + uR"(\Helper.exe)"_s});
+        QCOMPARE(settings.appNames.size(), 2);
+        QCOMPARE(settings.appNames[0].path, patcher);
+        QCOMPARE(settings.appNames[0].name, u"微信 防撤回"_s);
+        QCOMPARE(settings.appNames[1].name, u"文档"_s);
+        QVERIFY(settings.userApps() == (ws::UserApps {settings.portableFolders, settings.appNames, settings.hiddenApps}));
+
+        // A name emptied goes, and the app has its own again.
+        QVERIFY(settings.setAppName(patcher, u"\u200B"_s));
+        QCOMPARE(settings.appNames.size(), 1);
+        QCOMPARE(settings.appNames[0].path, word);
+
+        // Written by hand: tidied, each path once, none without a name.
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.remove(u"AppNames"_s);
+            ini.beginWriteArray(u"AppNames"_s, 3);
+            const std::pair<QString, QString> rows[] {{uR"( E:\x.exe )"_s, u"甲"_s}, {uR"(e:\X.EXE)"_s, u"乙"_s}, {uR"(E:\y.exe)"_s, u"\u200B"_s}};
+            for (int i = 0; i < 3; ++i) {
+                ini.setArrayIndex(i);
+                ini.setValue(u"Path"_s, rows[i].first);
+                ini.setValue(u"Name"_s, rows[i].second);
+            }
+            ini.endArray();
+            ini.setValue(u"Apps/PortableFolders"_s, QStringList {uR"(D:\Apps)"_s, uR"(d:\apps)"_s, u" "_s});
+        }
+        settings.load();
+        QCOMPARE(settings.appNames.size(), 1);
+        QCOMPARE(settings.appNames[0].path, uR"(E:\x.exe)"_s);
+        QCOMPARE(settings.appNames[0].name, u"甲"_s);
+        QCOMPARE(settings.portableFolders, QStringList {uR"(D:\Apps)"_s});
+
+        // All taken away: the keys go too.
+        settings.portableFolders.clear();
+        settings.hiddenApps.clear();
+        settings.appNames.clear();
+        settings.save();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        QVERIFY(!ini.contains(u"Apps/PortableFolders"_s) && !ini.contains(u"Apps/Hidden"_s));
+        QVERIFY(!ini.childGroups().contains(u"AppNames"_s));
+    }
+
     // GitHub #132: skipped file names, Office's and WPS's lock files by
     // default; an emptied list stays empty, and one written by hand is read
     // as the settings window keeps it.
@@ -828,7 +1842,7 @@ private slots:
         settings.load();
         QVERIFY(settings.excludedFileNames.isEmpty());
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Index/ExcludedFileNames"_s, u"~$*; *.tmp~"_s);
         }
         settings.load();
@@ -868,7 +1882,7 @@ private slots:
         QCOMPARE(again.shareOptions().shares[0].scan, settings.shares[0].scan);
         QCOMPARE(again.shareOptions().shares[1].scan, settings.shares[1].scan);
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Shares/1/ScanFrom"_s, -1);
             ini.setValue(u"Shares/1/ScanUntil"_s, 9999);
             ini.setValue(u"Shares/1/ScanDepth"_s, -5);
@@ -947,6 +1961,188 @@ private slots:
         QVERIFY(loaded.showModifiedTime);
     }
 
+    // The strip's order after 不限: 文件夹 among the kinds (folderChipAt), any of
+    // them moved anywhere, the kinds' own order with it; saved, and kept
+    // inside the list when the file says otherwise.
+    void stripOrder()
+    {
+        const auto kind = [](const QString& name) { return ws::FileType {name, {name}}; };
+        const auto names = [](const ws::Settings& s) {
+            QStringList list;
+            for (const ws::FileType& type : s.fileTypes)
+                list.append(type.name);
+            list.insert(s.folderChipAt, u"文件夹"_s);
+            return list;
+        };
+        ws::Settings settings;
+        settings.fileTypes = {kind(u"文档"_s), kind(u"图片"_s), kind(u"视频"_s)};
+        QCOMPARE(settings.folderChipAt, 0);
+        QVERIFY(settings.moveStripChip(0, 2)); // 文件夹 after 图片
+        QCOMPARE(names(settings), (QStringList {u"文档"_s, u"图片"_s, u"文件夹"_s, u"视频"_s}));
+        QCOMPARE(settings.folderChipAt, 2);
+        QVERIFY(settings.moveStripChip(3, 0)); // 视频 first: 文件夹 stays after 图片
+        QCOMPARE(names(settings), (QStringList {u"视频"_s, u"文档"_s, u"图片"_s, u"文件夹"_s}));
+        QCOMPARE(settings.folderChipAt, 3);
+        QVERIFY(settings.moveStripChip(1, 2)); // a kind past a kind
+        QCOMPARE(names(settings), (QStringList {u"视频"_s, u"图片"_s, u"文档"_s, u"文件夹"_s}));
+        QVERIFY(!settings.moveStripChip(1, 1));
+        QVERIFY(!settings.moveStripChip(-1, 0));
+        QVERIFY(!settings.moveStripChip(0, 4)); // four places
+        QCOMPARE(names(settings), (QStringList {u"视频"_s, u"图片"_s, u"文档"_s, u"文件夹"_s}));
+
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        settings.save();
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(names(loaded), names(settings));
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Results/FolderChipAt"_s, 9); // past the kinds: after the last
+        }
+        loaded.load();
+        QCOMPARE(loaded.folderChipAt, 3);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Results/FolderChipAt"_s, -2);
+        }
+        loaded.load();
+        QCOMPARE(loaded.folderChipAt, 0);
+    }
+
+    // [QuickFilters]: saved as written; a file edited by hand is tidied.
+    void quickFilterSettings()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        QVERIFY(settings.quickFilters.isEmpty());
+        settings.quickFilters = {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s}, {u"大 PDF"_s, u"ext:pdf size:>10mb"_s, {}, u"largest"_s}};
+        settings.save();
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.quickFilters, settings.quickFilters);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"QuickFilters/size"_s, 6);
+            ini.setValue(u"QuickFilters/3/Name"_s, u"  大   pdf "_s); // the second's name again, any case
+            ini.setValue(u"QuickFilters/3/Query"_s, u"ext:pdf"_s);
+            ini.setValue(u"QuickFilters/4/Name"_s, u"没有条件"_s);
+            ini.setValue(u"QuickFilters/5/Query"_s, u"!tmp\\"_s); // no name
+            ini.setValue(u"QuickFilters/6/Name"_s, u"坏的"_s);
+            ini.setValue(u"QuickFilters/6/Query"_s, u" regex:( "_s);
+        }
+        loaded.load();
+        QCOMPARE(loaded.quickFilters.size(), 3);
+        QCOMPARE(loaded.quickFilters[2], (ws::QuickFilter {u"坏的"_s, u"regex:("_s})); // kept, to be put right
+        // Keywords by hand: tidied as a kind of file's; one taken (the folders', a kind's, another filter's) or unusable is none.
+        loaded.fileTypes = {{u"文档"_s, {u"docx"_s}, {}, u"doc"_s, {}}};
+        loaded.save();
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"QuickFilters/size"_s, 5);
+            ini.setValue(u"QuickFilters/1/Keyword"_s, u" :NoBin "_s);
+            ini.setValue(u"QuickFilters/2/Keyword"_s, u"nobin"_s);
+            ini.setValue(u"QuickFilters/3/Keyword"_s, u"doc"_s);
+            ini.setValue(u"QuickFilters/4/Name"_s, u"第四个"_s);
+            ini.setValue(u"QuickFilters/4/Query"_s, u"ext:md"_s);
+            ini.setValue(u"QuickFilters/4/Keyword"_s, u"two words"_s);
+            ini.setValue(u"QuickFilters/5/Name"_s, u"第五个"_s);
+            ini.setValue(u"QuickFilters/5/Query"_s, u"ext:txt"_s);
+            ini.setValue(u"QuickFilters/5/Keyword"_s, loaded.folderKeyword);
+            ini.setValue(u"QuickFilters/2/Sort"_s, u" Newest "_s); // GitHub #392: tidied as the settings' sort
+            ini.setValue(u"QuickFilters/4/Sort"_s, u"biggest"_s); // no such order: none
+        }
+        loaded.load();
+        QCOMPARE(loaded.quickFilters.size(), 5);
+        QCOMPARE(loaded.quickFilters[1].sort, u"newest"_s);
+        QVERIFY(loaded.quickFilters[3].sort.isEmpty());
+        QVERIFY(loaded.quickFilters[0].sort.isEmpty());
+        QCOMPARE(loaded.fileTypes.value(0).keyword, u"doc"_s);
+        QCOMPARE(loaded.quickFilters[0].keyword, u"nobin"_s);
+        for (int i = 1; i < 5; ++i)
+            QVERIFY2(loaded.quickFilters[i].keyword.isEmpty(), qPrintable(loaded.quickFilters[i].name));
+        loaded.save(); // one with a keyword is written with it, and read back so
+        ws::Settings again;
+        again.load();
+        QCOMPARE(again.quickFilters, loaded.quickFilters);
+        QVERIFY(!ws::Settings::quickFilterProblem(u"regex:("_s).isEmpty());
+        QVERIFY(!ws::Settings::quickFilterProblem(u"  "_s).isEmpty());
+        QVERIFY(ws::Settings::quickFilterProblem(u"!$RECYCLE.BIN\\"_s).isEmpty());
+        QVERIFY(ws::Settings::quickFilterProblem(u"ext:pdf size:>10mb"_s).isEmpty());
+        // None left: the group goes from the file.
+        loaded.quickFilters.clear();
+        loaded.save();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        QVERIFY(!ini.childGroups().contains(u"QuickFilters"_s));
+    }
+
+    void fileTypeFolderSettings()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.fileTypes = {{u"工作 CSV"_s, {u"csv"_s}, {}, u"cw"_s, u"H:\\__work__"_s}};
+        settings.save();
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.fileTypes, settings.fileTypes);
+        const auto parsed = ws::splitFileTypeQuery(u"cw:"_s, loaded.fileTypes, u"folder");
+        QCOMPARE(parsed.type, std::optional<int>(0));
+        QVERIFY(parsed.words.isEmpty());
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"FileTypes/1/Folder"_s, u"\"H:/工作 目录/\""_s);
+        }
+        loaded.load();
+        QCOMPARE(loaded.fileTypes[0].folder, u"H:\\工作 目录"_s);
+        // 旧配置没有范围字段，维持原来的全索引搜索。
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.remove(u"FileTypes/1/Folder"_s);
+        }
+        loaded.load();
+        QVERIFY(loaded.fileTypes[0].folder.isEmpty());
+        loaded.save();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        QVERIFY(!ini.contains(u"FileTypes/1/Folder"_s));
+    }
+
+    // A kind of every file, for those who want 文件夹 and 文件 alone: "*" or
+    // "*.*" (as a Chinese input method types them too) is kEveryFileExtension
+    // alone. The other lists of extensions (skipped, preferred) take none.
+    void everyFileKind()
+    {
+        const QStringList every {QString::fromLatin1(ws::kEveryFileExtension)};
+        QCOMPARE(ws::Settings::fileTypeExtensions(u"*"_s), every);
+        QCOMPARE(ws::Settings::fileTypeExtensions(u" *.* "_s), every);
+        QCOMPARE(ws::Settings::fileTypeExtensions(u"＊。＊"_s), every);
+        QCOMPARE(ws::Settings::fileTypeExtensions(u"jpg，* png"_s), every); // every file has those already
+        QCOMPARE(ws::Settings::fileTypeExtensions(u"jpg *.PNG"_s), (QStringList {u"jpg"_s, u"png"_s})); // a pattern of one kind
+        QVERIFY(ws::Settings::fileTypeExtensions(u"..."_s).isEmpty());
+        QVERIFY(ws::Settings::fileExtensions(u"* *.*"_s).isEmpty());
+
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.fileTypes = {{u"文件"_s, every}};
+        settings.save();
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.fileTypes, settings.fileTypes);
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            QCOMPARE(ini.value(u"FileTypes/1/Extensions"_s).toString(), u"*"_s);
+            ini.setValue(u"FileTypes/1/Extensions"_s, u"*.*"_s); // edited by hand
+        }
+        loaded.load();
+        QCOMPARE(loaded.fileTypes.value(0).extensions, every);
+    }
+
     // Limits still at the default of an older version take the new default;
     // ones the user set, and a list of extensions set by hand, stay.
     void contentDefaults_data()
@@ -984,7 +2180,7 @@ private slots:
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             if (version)
                 ini.setValue(u"Content/DefaultsVersion"_s, version);
             for (int k = 0; k < 4; ++k)
@@ -1009,7 +2205,7 @@ private slots:
         again.load();
         QCOMPARE(again.contentMaxSizeMB, settings.contentMaxSizeMB);
         QCOMPARE(again.contentExtensions, settings.contentExtensions);
-        QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
         QCOMPARE(ini.value(u"Content/DefaultsVersion"_s).toInt(), 4);
     }
 
@@ -1025,7 +2221,7 @@ private slots:
         QVERIFY(fresh.folderMenuFavorites && fresh.folderMenuRecent && fresh.folderMenuWindows);
 
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Launcher/FolderMenuFavorites"_s, false);
             ini.setValue(u"Launcher/FolderMenuRecent"_s, true);
             ini.setValue(u"Launcher/FolderMenuWindows"_s, false);
@@ -1035,12 +2231,49 @@ private slots:
         QVERIFY(!some.folderMenuFavorites && some.folderMenuRecent && !some.folderMenuWindows);
 
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Launcher/FolderMenuRecent"_s, false);
         }
         ws::Settings none;
         none.load();
         QVERIFY(none.folderMenuFavorites && none.folderMenuRecent && none.folderMenuWindows);
+    }
+
+    void folderMenuFavoriteKindsAndAppsExpanded()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings fresh;
+        fresh.load();
+        QVERIFY(fresh.folderMenuFavoriteFolders && fresh.folderMenuFavoriteFiles && fresh.folderMenuFavoriteApps
+            && fresh.folderMenuFavoritePlaces && fresh.folderMenuFavoriteCommands);
+        QVERIFY(fresh.folderMenuAppsExpanded);
+
+        fresh.folderMenuFavoriteApps = false;
+        fresh.folderMenuFavoritePlaces = false;
+        fresh.folderMenuAppsExpanded = false;
+        QVERIFY(fresh.saveChecked());
+
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(restored.folderMenuFavoriteFolders && restored.folderMenuFavoriteFiles && !restored.folderMenuFavoriteApps
+            && !restored.folderMenuFavoritePlaces && restored.folderMenuFavoriteCommands);
+        QVERIFY(!restored.folderMenuAppsExpanded);
+
+        // A hand-edited file with all five kinds off restores all five.
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Launcher/FolderMenuFavoriteFolders"_s, false);
+            ini.setValue(u"Launcher/FolderMenuFavoriteFiles"_s, false);
+            ini.setValue(u"Launcher/FolderMenuFavoriteApps"_s, false);
+            ini.setValue(u"Launcher/FolderMenuFavoritePlaces"_s, false);
+            ini.setValue(u"Launcher/FolderMenuFavoriteCommands"_s, false);
+        }
+        ws::Settings recovered;
+        recovered.load();
+        QVERIFY(recovered.folderMenuFavoriteFolders && recovered.folderMenuFavoriteFiles && recovered.folderMenuFavoriteApps
+            && recovered.folderMenuFavoritePlaces && recovered.folderMenuFavoriteCommands);
     }
 
     // The double click is a choice of its own (GitHub #196): on as it always
@@ -1063,7 +2296,7 @@ private slots:
 
         // A hand-edited file with no trigger or no place gets them back.
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Launcher/FolderMenuDouble"_s, false);
             ini.setValue(u"Launcher/FolderMenuMiddle"_s, false);
             ini.setValue(u"Launcher/FolderMenuExplorer"_s, false);
@@ -1085,52 +2318,71 @@ private slots:
         fresh.load();
         QVERIFY(fresh.folderMenuItemSearch && fresh.folderMenuItemCopyPath && fresh.folderMenuItemCmd && fresh.folderMenuItemPowerShell
             && fresh.folderMenuItemFavorite && fresh.folderMenuItemSettings);
+        QVERIFY(!fresh.folderMenuFiles); // a folder's column: its folders only, until asked (#384)
 
         fresh.folderMenuItemCopyPath = false;
         fresh.folderMenuItemCmd = false;
         fresh.folderMenuItemSettings = false;
+        fresh.folderMenuFiles = true;
         fresh.save();
         ws::Settings again;
         again.load();
         QVERIFY(again.folderMenuItemSearch && !again.folderMenuItemCopyPath && !again.folderMenuItemCmd && again.folderMenuItemPowerShell
             && again.folderMenuItemFavorite && !again.folderMenuItemSettings);
+        QVERIFY(again.folderMenuFiles);
     }
 
-    // What a new install leaves off until wanted: the folder menu, the dialog
-    // bar, 粘贴为文件. A file from before without their keys keeps the first
-    // two on, as they were; a choice written stays.
-    void offUntilWanted()
+    // What a new install has on, as Listary has it (GitHub #372): the folder
+    // menu, the dialog bar, typing in a folder window; and what it leaves off
+    // until wanted: 粘贴为文件. A file from before without their keys keeps
+    // the first two on and typing off, as they were; a choice written stays.
+    void newInstallDefaults()
     {
         QTemporaryDir profile;
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
         ws::Settings fresh;
         fresh.load();
-        QVERIFY(!fresh.dialogBar);
-        QCOMPARE(fresh.folderMenu, u"off"_s);
+        QVERIFY(fresh.dialogBar);
+        QVERIFY(fresh.dialogBarSuggestions); // listed as it is clicked into (GitHub #417: can be turned off)
+        QVERIFY(!fresh.dialogBarFolderOnly && !fresh.dialogBarFolderFirst); // the whole PC (GitHub #507)
+        QCOMPARE(fresh.folderMenu, u"auto"_s);
+        QVERIFY(fresh.explorerTyping);
+        QVERIFY(fresh.dialogJump);
         QVERIFY(!fresh.pasteFileEnabled);
         QVERIFY(fresh.pasteFileCtrlV && fresh.pasteFileMenu); // its ways, once it is on
+        fresh.dialogBar = false;
+        fresh.dialogBarSuggestions = false;
+        fresh.dialogBarFolderFirst = true;
+        fresh.folderMenu = u"off"_s;
+        fresh.explorerTyping = false;
         fresh.save();
         ws::Settings again;
         again.load();
         QVERIFY(!again.dialogBar);
+        QVERIFY(!again.dialogBarSuggestions);
+        QVERIFY(again.dialogBarFolderFirst && !again.dialogBarFolderOnly);
         QCOMPARE(again.folderMenu, u"off"_s);
+        QVERIFY(!again.explorerTyping);
 
         QTemporaryDir older;
         QVERIFY(older.isValid());
         ws::Settings::useProfile(older.path());
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Launcher/Hotkey"_s, u"Alt+Space"_s); // a file from before the keys
         }
         ws::Settings upgraded;
         upgraded.load();
         QVERIFY(upgraded.dialogBar);
+        QVERIFY(upgraded.dialogBarSuggestions); // as before the key
+        QVERIFY(!upgraded.dialogBarFolderFirst); // 0.52.0 had it first with no key: the whole PC again
         QCOMPARE(upgraded.folderMenu, u"auto"_s);
+        QVERIFY(!upgraded.explorerTyping); // an upgrade changes nothing
         QVERIFY(!upgraded.pasteFileEnabled); // new: off, as 截图 is
 
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Launcher/FolderMenu"_s, u"sideways"_s);
             ini.setValue(u"PasteFile/Enabled"_s, true);
             ini.setValue(u"PasteFile/CtrlV"_s, false);
@@ -1154,7 +2406,7 @@ private slots:
         const ws::Settings d;
         const auto read = [](const QString& key, const QVariant& value) {
             {
-                QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+                QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
                 ini.setValue(key, value);
             }
             ws::Settings s;
@@ -1180,27 +2432,71 @@ private slots:
         fresh.load();
         QCOMPARE(fresh.sort, u"match"_s);
         QVERIFY(!fresh.doubleClickToOpen);
+        QVERIFY(!fresh.clickPreviews);
+        QVERIFY(!fresh.defaultSystemMenu);
+        QVERIFY(!fresh.favoriteTiles);
+        QCOMPARE(fresh.favoriteTileLines, 3);
+        QVERIFY(fresh.pinnedOnTop);
+        QVERIFY(!fresh.keepPinned);
+        QVERIFY(!fresh.clipboardKeepPinned);
         QVERIFY(fresh.previewFollowsPointer);
+        QVERIFY(fresh.previewRestore); // GitHub #258: a preview left open comes back, unless turned off
+        QVERIFY(!fresh.clipboardPreviewRestore); // the clipboard's closes with it (GitHub #174), unless turned on
+        QCOMPARE(fresh.pluginMaxResident, 8); // GitHub #252
 
         for (const QStringView name : ws::kSortNames) {
             ws::Settings s;
             s.load();
             s.sort = name.toString();
             s.doubleClickToOpen = true;
+            s.clickPreviews = true;
+            s.defaultSystemMenu = true;
+            s.favoriteTiles = true;
+            s.favoriteTileLines = 6;
+            s.pinnedOnTop = false;
+            s.keepPinned = true;
+            s.clipboardKeepPinned = true;
             s.previewFollowsPointer = false;
+            s.previewRestore = false;
+            s.clipboardPreviewRestore = true;
+            s.pluginMaxResident = 0; // no limit
             s.save();
             ws::Settings back;
             back.load();
             QCOMPARE(back.sort, name.toString());
             QVERIFY(back.doubleClickToOpen);
+            QVERIFY(back.clickPreviews);
+            QVERIFY(back.defaultSystemMenu);
+            QVERIFY(back.favoriteTiles);
+            QCOMPARE(back.favoriteTileLines, 6);
+            QVERIFY(!back.pinnedOnTop);
+            QVERIFY(back.keepPinned);
+            QVERIFY(back.clipboardKeepPinned);
             QVERIFY(!back.previewFollowsPointer);
+            QVERIFY(!back.previewRestore);
+            QVERIFY(back.clipboardPreviewRestore);
+            QCOMPARE(back.pluginMaxResident, 0);
+        }
+        { // the cap is kept within reason, whatever the file says
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Plugins/MaxResident"_s, 500);
+            raw.sync();
+            ws::Settings clamped;
+            clamped.load();
+            QCOMPARE(clamped.pluginMaxResident, 64);
+            raw.setValue(u"Plugins/MaxResident"_s, -3);
+            raw.sync();
+            clamped.load();
+            QCOMPARE(clamped.pluginMaxResident, 0);
+            raw.setValue(u"Plugins/MaxResident"_s, 8);
+            raw.sync();
         }
         QCOMPARE(ws::sortIndex(u"newest"), 1);
         QCOMPARE(ws::sortIndex(u"smallest"), 7);
         QCOMPARE(ws::sortIndex(u"nonsense"), 0);
 
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Results/Sort"_s, u"alphabetical"_s);
         }
         ws::Settings odd;
@@ -1221,19 +2517,20 @@ private slots:
         QCOMPARE(installed.indexScope, u"auto"_s);
         QCOMPARE(installed.indexFolders, ws::Settings::defaultIndexFolders());
         QCOMPARE(installed.folderVerifyHours, 24);
-        QCOMPARE(QSettings(ws::Settings::filePath(), QSettings::IniFormat).value(u"Index/Scope"_s).toString(), u"auto"_s);
+        QCOMPARE(installed.followIndexedLinks, false);
+        QCOMPARE(QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).value(u"Index/Scope"_s).toString(), u"auto"_s);
 
         QTemporaryDir old;
         QVERIFY(old.isValid());
         ws::Settings::useProfile(old.path());
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Index/RescanOnStartup"_s, true);
         }
         ws::Settings upgraded;
         upgraded.load();
         QCOMPARE(upgraded.indexScope, u"drives"_s);
-        QCOMPARE(QSettings(ws::Settings::filePath(), QSettings::IniFormat).value(u"Index/Scope"_s).toString(), u"drives"_s);
+        QCOMPARE(QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).value(u"Index/Scope"_s).toString(), u"drives"_s);
         ws::Settings again;
         again.load();
         QCOMPARE(again.indexScope, u"drives"_s);
@@ -1243,12 +2540,14 @@ private slots:
         again.indexScope = u"folders"_s;
         again.indexFolders = written;
         again.folderVerifyHours = 4;
+        again.followIndexedLinks = true;
         again.save();
         ws::Settings back;
         back.load();
         QCOMPARE(back.indexScope, u"folders"_s);
         QCOMPARE(back.indexFolders, written);
         QCOMPARE(back.folderVerifyHours, 4);
+        QCOMPARE(back.followIndexedLinks, true);
         back.indexFolders.clear();
         back.save();
         ws::Settings emptied;
@@ -1256,7 +2555,7 @@ private slots:
         QVERIFY(emptied.indexFolders.isEmpty());
 
         {
-            QSettings ini(ws::Settings::filePath(), QSettings::IniFormat);
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
             ini.setValue(u"Index/Scope"_s, u"Everything"_s);
             ini.setValue(u"Index/FolderVerifyHours"_s, 1000);
         }
@@ -1278,7 +2577,7 @@ private slots:
         QTemporaryDir profile;
         QVERIFY(profile.isValid());
         ws::Settings::useProfile(profile.path());
-        const auto written = [] { return QSettings(ws::Settings::filePath(), QSettings::IniFormat).contains(u"Index/Folders"_s); };
+        const auto written = [] { return QSettings(settled(ws::Settings::filePath()), QSettings::IniFormat).contains(u"Index/Folders"_s); };
         ws::Settings fresh;
         fresh.load();
         QVERIFY(!fresh.indexFoldersChosen);
@@ -1386,6 +2685,45 @@ private slots:
             for (const QString& o : defaults)
                 QVERIFY2(f == o || !f.startsWith(o + u'\\', Qt::CaseInsensitive), qPrintable(f + u" in "_s + o));
         }
+
+        // Manual input & environment variables (#421): cleaned without auto-expanding,
+        // while indexFolderPath and resolvedEnvPath expand %VAR% at runtime.
+        QCOMPARE(ws::Settings::cleanFolderPath(u"  \"%USERPROFILE%/Documents/\"  "_s), u"%USERPROFILE%\\Documents"_s);
+        QCOMPARE(ws::Settings::cleanFolderPath(u"\"D:\\Work\\\""_s), u"D:\\Work"_s);
+        QCOMPARE(ws::Settings::cleanFolderPath(u"d:"_s), u"d:\\"_s);
+        QCOMPARE(ws::Settings::cleanFolderPath(u"%TEMP%"_s), u"%TEMP%"_s);
+        QVERIFY(ws::Settings::hasEnvVar(u"%TEMP%"_s));
+        QVERIFY(ws::Settings::hasEnvVar(u"%USERPROFILE%\\Projects"_s));
+        QVERIFY(!ws::Settings::hasEnvVar(u"D:\\100%_done"_s));
+        QVERIFY(!ws::Settings::hasEnvVar(u"D:\\a%%b"_s));
+        const QString resolvedTemp = ws::Settings::resolvedEnvPath(u"%TEMP%"_s);
+        QVERIFY(!resolvedTemp.isEmpty());
+        QVERIFY(QFileInfo(resolvedTemp).isDir());
+        QVERIFY(ws::Settings::resolvedEnvPath(u"C:\\Windows"_s).isEmpty()); // no %VAR%
+        QVERIFY(ws::Settings::resolvedEnvPath(u"%WINSHUN_NO_SUCH_VAR_421%\\Sub"_s).isEmpty()); // unresolved
+
+        // %VAR% paths survive save/load verbatim and still expand in indexFolderPaths() and crawlRules().
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings envSettings;
+        envSettings.load();
+        envSettings.indexFolders = {u"%TEMP%"_s, u"%WINSHUN_NO_SUCH_VAR_421%\\Work"_s};
+        envSettings.indexFoldersChosen = true;
+        envSettings.excludedPaths = {u"%TEMP%"_s, u"%WINSHUN_NO_SUCH_VAR_421%\\Cache"_s};
+        envSettings.save();
+
+        ws::Settings loaded;
+        loaded.load();
+        QCOMPARE(loaded.indexFolders, envSettings.indexFolders);
+        QCOMPARE(loaded.excludedPaths, envSettings.excludedPaths);
+        const std::vector<std::wstring> indexed = loaded.indexFolderPaths();
+        QCOMPARE(indexed.size(), std::size_t(1)); // unresolved env var skipped, %TEMP% expanded
+        QCOMPARE(indexed.front(), ws::Settings::indexFolderPath(resolvedTemp));
+        const ws::CrawlRules rules = loaded.crawlRules();
+        QVERIFY(std::ranges::any_of(rules.excludedPaths, [&](const std::wstring& p) {
+            return _wcsicmp(p.c_str(), ws::Settings::excludedCompareKey(resolvedTemp).c_str()) == 0;
+        }));
     }
 
     // `WinShun.exe --settings --settings-at 9,0` to a copy that is running: the place travels
@@ -1414,6 +2752,249 @@ private slots:
             QVERIFY(sc::parse(sc::make(at), &place));
             QCOMPARE(place, at);
         }
+    }
+
+    void clipboardScreenshotsPreferenceAndPolicy()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        // Fresh install: both copied images and Win顺 screenshots default on ("all").
+        ws::Settings fresh;
+        fresh.load();
+        QVERIFY(fresh.clipboardImages);
+        QCOMPARE(fresh.clipboardScreenshots, u"all"_s);
+
+        // Independent round-trip of all valid modes, even when Clipboard/Images is off.
+        fresh.clipboardImages = false;
+        for (const QString& mode : {u"all"_s, u"copied"_s, u"off"_s}) {
+            fresh.clipboardScreenshots = mode;
+            QVERIFY(fresh.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QVERIFY(!restored.clipboardImages);
+            QCOMPARE(restored.clipboardScreenshots, mode);
+        }
+
+        // Legacy INI without Clipboard/Screenshots: follows Clipboard/Images so users who had
+        // images off do not suddenly start recording screenshots on upgrade.
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Clipboard/Images"_s, false);
+            raw.remove(u"Clipboard/Screenshots"_s);
+            raw.sync();
+        }
+        ws::Settings migratedOff;
+        migratedOff.load();
+        QVERIFY(!migratedOff.clipboardImages);
+        QCOMPARE(migratedOff.clipboardScreenshots, u"off"_s);
+
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Clipboard/Images"_s, true);
+            raw.remove(u"Clipboard/Screenshots"_s);
+            raw.sync();
+        }
+        ws::Settings migratedOn;
+        migratedOn.load();
+        QVERIFY(migratedOn.clipboardImages);
+        QCOMPARE(migratedOn.clipboardScreenshots, u"all"_s);
+
+        // Corrupt values fall back to the same default (respecting Clipboard/Images).
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Clipboard/Images"_s, false);
+            raw.setValue(u"Clipboard/Screenshots"_s, u"bogus"_s);
+            raw.sync();
+        }
+        ws::Settings invalidOff;
+        invalidOff.load();
+        QCOMPARE(invalidOff.clipboardScreenshots, u"off"_s);
+
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Clipboard/Images"_s, true);
+            raw.setValue(u"Clipboard/Screenshots"_s, u"  COPIED  "_s);
+            raw.sync();
+        }
+        ws::Settings normalized;
+        normalized.load();
+        QCOMPARE(normalized.clipboardScreenshots, u"copied"_s);
+
+        // Recording decision matrix: clipboardImages governs non-screenshot images,
+        // clipboardScreenshots governs Win顺 screenshots independently.
+        ws::Settings s = ws::Settings::defaults();
+        s.clipboard = true;
+
+        // Master switch off or paused blocks everything.
+        s.clipboard = false;
+        s.clipboardImages = true;
+        s.clipboardScreenshots = u"all"_s;
+        for (bool copy : {false, true}) {
+            for (bool shot : {false, true})
+                QVERIFY(!s.shouldRecordClipboardImage(copy, shot, false));
+        }
+        s.clipboard = true;
+        for (bool copy : {false, true}) {
+            for (bool shot : {false, true})
+                QVERIFY(!s.shouldRecordClipboardImage(copy, shot, true));
+        }
+
+        // Images on, screenshots = copied: copied pictures & copied screenshots recorded;
+        // pin/save screenshots (copy=false) are NOT recorded.
+        s.clipboardImages = true;
+        s.clipboardScreenshots = u"copied"_s;
+        QVERIFY(s.shouldRecordClipboardImage(true, false));
+        QVERIFY(s.shouldRecordClipboardImage(false, false));
+        QVERIFY(s.shouldRecordClipboardImage(true, true));
+        QVERIFY(!s.shouldRecordClipboardImage(false, true));
+
+        // Images on, screenshots = off: copied pictures recorded, screenshots never recorded.
+        s.clipboardScreenshots = u"off"_s;
+        QVERIFY(s.shouldRecordClipboardImage(true, false));
+        QVERIFY(!s.shouldRecordClipboardImage(true, true));
+        QVERIFY(!s.shouldRecordClipboardImage(false, true));
+
+        // Images off, screenshots = all / copied: screenshots still recorded independently!
+        s.clipboardImages = false;
+        s.clipboardScreenshots = u"all"_s;
+        QVERIFY(!s.shouldRecordClipboardImage(true, false));
+        QVERIFY(!s.shouldRecordClipboardImage(false, false));
+        QVERIFY(s.shouldRecordClipboardImage(true, true));
+        QVERIFY(s.shouldRecordClipboardImage(false, true));
+
+        s.clipboardScreenshots = u"copied"_s;
+        QVERIFY(!s.shouldRecordClipboardImage(true, false));
+        QVERIFY(s.shouldRecordClipboardImage(true, true));
+        QVERIFY(!s.shouldRecordClipboardImage(false, true));
+    }
+
+    void settingsEdgeScrollPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        // Default is standard.
+        ws::Settings fresh;
+        fresh.load();
+        QCOMPARE(fresh.settingsEdgeScroll, u"standard"_s);
+
+        // All valid modes round-trip cleanly.
+        for (const QString& mode : {u"off"_s, u"light"_s, u"standard"_s, u"steady"_s}) {
+            fresh.settingsEdgeScroll = mode;
+            QVERIFY(fresh.saveChecked());
+            ws::Settings restored;
+            restored.load();
+            QCOMPARE(restored.settingsEdgeScroll, mode);
+        }
+
+        // Case/whitespace is normalized and invalid values fall back to standard.
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Appearance/SettingsEdgeScroll"_s, u"  STEADY "_s);
+            raw.sync();
+        }
+        ws::Settings normalized;
+        normalized.load();
+        QCOMPARE(normalized.settingsEdgeScroll, u"steady"_s);
+
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Appearance/SettingsEdgeScroll"_s, u"bogus"_s);
+            raw.sync();
+        }
+        ws::Settings fallback;
+        fallback.load();
+        QCOMPARE(fallback.settingsEdgeScroll, u"standard"_s);
+    }
+
+    // GitHub #438: dialog bar empty-query sources default all on, persist
+    // selectively (including all off), and default on when upgrading old INIs.
+    void dialogBarSuggestionSourcesPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        ws::Settings fresh;
+        fresh.load();
+        QVERIFY(fresh.dialogBarSuggestOpen);
+        QVERIFY(fresh.dialogBarSuggestClipboard);
+        QVERIFY(fresh.dialogBarSuggestFavorites);
+        QVERIFY(fresh.dialogBarSuggestRecent);
+
+        fresh.dialogBarSuggestClipboard = false;
+        fresh.dialogBarSuggestRecent = false;
+        QVERIFY(fresh.saveChecked());
+        ws::Settings partial;
+        partial.load();
+        QVERIFY(partial.dialogBarSuggestOpen);
+        QVERIFY(!partial.dialogBarSuggestClipboard);
+        QVERIFY(partial.dialogBarSuggestFavorites);
+        QVERIFY(!partial.dialogBarSuggestRecent);
+
+        // All four off is valid (search-only dialog bar).
+        partial.dialogBarSuggestOpen = false;
+        partial.dialogBarSuggestFavorites = false;
+        QVERIFY(partial.saveChecked());
+        ws::Settings none;
+        none.load();
+        QVERIFY(!none.dialogBarSuggestOpen);
+        QVERIFY(!none.dialogBarSuggestClipboard);
+        QVERIFY(!none.dialogBarSuggestFavorites);
+        QVERIFY(!none.dialogBarSuggestRecent);
+
+        QTemporaryDir older;
+        QVERIFY(older.isValid());
+        ws::Settings::useProfile(older.path());
+        {
+            QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            ini.setValue(u"Launcher/DialogBarSuggestions"_s, true);
+            ini.sync();
+        }
+        ws::Settings upgraded;
+        upgraded.load();
+        QVERIFY(upgraded.dialogBarSuggestOpen && upgraded.dialogBarSuggestClipboard
+            && upgraded.dialogBarSuggestFavorites && upgraded.dialogBarSuggestRecent);
+    }
+
+    // GitHub #440: hover tip categories default all on, persist selectively,
+    // upgrade cleanly, and recover if a hand-edited INI turns all three off.
+    void hoverTipKindsPreference()
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+
+        ws::Settings fresh;
+        fresh.load();
+        QVERIFY(fresh.hoverTips);
+        QVERIFY(fresh.hoverTipsInterface);
+        QVERIFY(fresh.hoverTipsActions);
+        QVERIFY(fresh.hoverTipsPaths);
+
+        fresh.hoverTipsInterface = false;
+        QVERIFY(fresh.saveChecked());
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(restored.hoverTips);
+        QVERIFY(!restored.hoverTipsInterface);
+        QVERIFY(restored.hoverTipsActions);
+        QVERIFY(restored.hoverTipsPaths);
+
+        // Hand-edited all-false recovers to all-true (use Appearance/HoverTips=false for off).
+        {
+            QSettings raw(settled(ws::Settings::filePath()), QSettings::IniFormat);
+            raw.setValue(u"Appearance/HoverTipsInterface"_s, false);
+            raw.setValue(u"Appearance/HoverTipsActions"_s, false);
+            raw.setValue(u"Appearance/HoverTipsPaths"_s, false);
+            raw.sync();
+        }
+        ws::Settings recovered;
+        recovered.load();
+        QVERIFY(recovered.hoverTipsInterface && recovered.hoverTipsActions && recovered.hoverTipsPaths);
     }
 };
 

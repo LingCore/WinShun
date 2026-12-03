@@ -3,6 +3,7 @@
 // the named pipe, and the relay WinShunMcp.exe driven over stdio, with
 // Win顺 there and away; and the plugins' commands as tools (plugin::AiBridge).
 
+#include "TestJunction.h"
 #include "AiBridge.h"
 #include "Aside.h"
 #include "ContentScanner.h"
@@ -234,6 +235,7 @@ struct Fixture {
     QList<SettingsApply> settingsApplied;
     SettingsQuery lastSettingsQuery;
     QString openedAt; // "key|section"
+    QStringList pluginCalls; // ws plugin's tools, as the app would hear them: "tool {arguments}"
     // Shared with the host's services, which may outlive the test's frame
     // on the jobs' threads.
     std::shared_ptr<Hold> hold = std::make_shared<Hold>();
@@ -306,6 +308,10 @@ struct Fixture {
                     asker(request, std::move(done));
             };
         }
+        services.plugins = [this](const QString& tool, const QJsonObject& arguments, std::function<void(ToolResult)> done) {
+            pluginCalls.push_back(tool + u' ' + QString::fromUtf8(QJsonDocument(arguments).toJson(QJsonDocument::Compact)));
+            done({{{u"state"_s, u"done"_s}, {u"message"_s, u"好了"_s}}});
+        };
         services.getSettings = [this](const SettingsQuery& query) {
             lastSettingsQuery = query;
             QJsonArray list;
@@ -718,6 +724,37 @@ private slots:
         QCOMPARE(error.value(u"code"_s).toInt(), -32601);
     }
 
+    // ws plugin's tools (GitHub #251): never among the tools on offer, no
+    // tools at all to a client that is not ws, and the app's to answer.
+    void pluginToolsAreKeptForWs()
+    {
+        Fixture f;
+        for (const char* name : kPluginTools) {
+            const QString tool = QString::fromLatin1(name);
+            QVERIFY2(!f.host->toolNames().contains(tool), name);
+            QCOMPARE(f.host->known(tool), ToolHost::Known::No);
+            QCOMPARE(f.host->known(tool, true), ToolHost::Known::Yes);
+        }
+        for (const QJsonValue& tool : f.host->tools())
+            QVERIFY(!tool.toObject().value(u"name"_s).toString().startsWith(u"plugins_"_s));
+        std::optional<ToolResult> got;
+        const auto run = [&](std::uint64_t id, bool cli) {
+            got.reset();
+            f.host->call(id, u"tst"_s, u"plugins_switch"_s, {{u"id"_s, u"me.hello"_s}, {u"on"_s, true}}, [&](ToolResult r) { got = std::move(r); },
+                {nullptr, cli, false});
+            return QTest::qWaitFor([&] { return got.has_value(); }, 5000);
+        };
+        QVERIFY(run(1, false));
+        QVERIFY(got->isError);
+        QCOMPARE(got->errorText, u"Unknown tool: plugins_switch"_s);
+        QVERIFY(f.pluginCalls.isEmpty());
+        QVERIFY(run(2, true));
+        QVERIFY(!got->isError);
+        QCOMPARE(got->structured.value(u"state"_s).toString(), u"done"_s);
+        QCOMPARE(f.pluginCalls, QStringList {u"plugins_switch {\"id\":\"me.hello\",\"on\":true}"_s});
+        QCOMPARE(f.host->pendingCalls(), 0);
+    }
+
     void toolsOnOffer()
     {
         Fixture f;
@@ -927,6 +964,30 @@ private slots:
         reply = s.exchange(callLine(4, u"search_content"_s, {{u"query"_s, u"zzqqxx"_s}}), 20000);
         QVERIFY(reply);
         QCOMPARE(outcomeOf(*reply).structured.value(u"returned"_s).toInt(), 0);
+
+        // GitHub #295: either of some words; a regular expression by its
+        // prefix, or every word one; one that cannot be read is said to be so.
+        reply = s.exchange(callLine(10, u"search_content"_s, {{u"query"_s, u"zzqqxx|readLock|季度"_s}}), 20000);
+        QVERIFY(reply);
+        QStringList either = names(outcomeOf(*reply).structured);
+        either.sort();
+        QCOMPARE(either, (QStringList {u"code.md"_s, u"销售.txt"_s}));
+        reply = s.exchange(callLine(11, u"search_content"_s, {{u"query"_s, uR"(regex:销售额\s\d+\s万$)"_s}}), 20000);
+        QVERIFY(reply);
+        out = outcomeOf(*reply);
+        QCOMPARE(names(out.structured), QStringList {u"销售.txt"_s});
+        QCOMPARE(out.structured.value(u"items"_s).toArray().first().toObject().value(u"location"_s).toObject().value(u"line"_s).toInt(), 2);
+        reply = s.exchange(callLine(12, u"search_content"_s, {{u"query"_s, uR"(第.季度 \d{3})"_s}, {u"regex"_s, true}}), 20000);
+        QVERIFY(reply);
+        QCOMPARE(names(outcomeOf(*reply).structured), QStringList {u"销售.txt"_s});
+        reply = s.exchange(callLine(13, u"search_content"_s, {{u"query"_s, uR"(第.季度 \d{3})"_s}}), 20000); // words, without it
+        QVERIFY(reply);
+        QCOMPARE(outcomeOf(*reply).structured.value(u"returned"_s).toInt(), 0);
+        reply = s.exchange(callLine(14, u"search_content"_s, {{u"query"_s, u"regex:销售("_s}}), 20000);
+        QVERIFY(reply);
+        out = outcomeOf(*reply);
+        QVERIFY(out.isError);
+        QVERIFY2(out.text.contains(u"regular expression") && out.text.contains(u"parenthesis"), qPrintable(out.text));
 
         // Content search turned off in the settings: no file is read for AI either.
         Policy policy = f.host->policy();
@@ -1186,6 +1247,20 @@ private slots:
         QVERIFY(out.structured.value(u"running"_s).toBool() && out.structured.value(u"connected"_s).toBool());
         QCOMPARE(out.structured.value(u"version"_s).toString(), u"0.0-test"_s);
         QVERIFY(out.structured.value(u"index"_s).toObject().value(u"items"_s).toInt() >= 5);
+        // What the content index takes in, for a plugin that lists nothing
+        // to say why: documents as 搜索文档 has it (off in this fixture); the
+        // disks not before the volumes are known (this index is never started).
+        QJsonObject content = out.structured.value(u"content_index"_s).toObject();
+        QCOMPARE(content.value(u"documents"_s), QJsonValue(false));
+        QVERIFY(content.value(u"local"_s).isBool());
+        QVERIFY(!content.contains(u"disks"_s));
+        Policy policy = f.host->policy();
+        policy.contentDocuments = true;
+        f.host->setPolicy(policy);
+        reply = s.exchange(callLine(13, u"index_status"_s));
+        QVERIFY(reply);
+        content = outcomeOf(*reply).structured.value(u"content_index"_s).toObject();
+        QCOMPARE(content.value(u"documents"_s), QJsonValue(true));
     }
 
     void openAndClipboard()
@@ -2484,6 +2559,93 @@ private slots:
     // search_files in some folders (ws find --in): only what lies in them,
     // the limit counting only that; folders AI must not see, and those the
     // caller cannot list, are not there for it; full paths only.
+    // list_files: every file of some types, a page at a time, for plugins
+    // (winshun.archive lists the archives with it); not a tool of AI clients.
+    void listFiles()
+    {
+        Fixture f;
+        const QString sized = f.write(u"备份\\2025.zip"_s, "zip", 1'700'000'000);
+        {
+            const auto index = f.service->index();
+            const auto lock = index->writeLock();
+            index->setSize(index->findPath(sized.toStdWString()), packSize(3)); // as a drive's index has it
+        }
+        f.write(u"备份\\照片.7Z"_s, "seven", 1'700'000'100);
+        f.write(u"备份\\深\\源码.tar.gz"_s, "gz", 1'700'000'200);
+        f.write(u"下载\\setup.ZIP"_s, "zip2", 1'700'000'300);
+        f.write(u"下载\\说明.txt"_s, "text", 1'700'000'400);
+        f.write(u"下载\\zip"_s, "a name, not a type", 1'700'000'500);
+        f.subfolder(u"假.zip"_s, 1'700'000'600); // a folder is no file
+        Session s(f.server.get());
+        QVERIFY(s.initialize());
+        const QJsonArray types {u"zip"_s, u".7z"_s, u"GZ"_s};
+        const auto list = [&](int id, QJsonObject args) {
+            const auto reply = s.exchange(callLine(id, u"list_files"_s, args));
+            return reply ? outcomeOf(*reply) : Outcome {true, u"(no answer)"_s};
+        };
+        // Its items are paths (no name apart, as list_documents').
+        const auto names = [](const QJsonObject& structured) {
+            QStringList out;
+            for (const QJsonValue& item : structured.value(u"items"_s).toArray())
+                out.push_back(item.toObject().value(u"path"_s).toString().section(u'\\', -1));
+            return out;
+        };
+
+        // Not a tool of AI clients: off, as list_documents is, and nothing listed.
+        Outcome out = list(2, {{u"extensions"_s, types}});
+        QVERIFY(out.isError);
+        QVERIFY(!out.structured.contains(u"items"_s));
+        QVERIFY(f.host->known(u"list_files"_s) == ToolHost::Known::Off);
+
+        Policy policy = f.host->policy();
+        policy.allowDocuments = true; // as the plugins' host has it
+        f.host->setPolicy(policy);
+        out = list(3, {{u"extensions"_s, types}});
+        QVERIFY2(!out.isError, qPrintable(out.text));
+        QStringList found = names(out.structured);
+        found.sort();
+        QCOMPARE(found, (QStringList {u"2025.zip"_s, u"setup.ZIP"_s, u"源码.tar.gz"_s, u"照片.7Z"_s}));
+        QVERIFY(!out.structured.contains(u"next_cursor"_s));
+        // Each with what tells a reader it changed: its size and time, from the index.
+        for (const QJsonValue& v : out.structured.value(u"items"_s).toArray()) {
+            const QJsonObject item = v.toObject();
+            if (!item.value(u"path"_s).toString().endsWith(u"2025.zip"))
+                continue;
+            QCOMPARE(item.value(u"size"_s).toInt(), 3);
+            QCOMPARE(item.value(u"modified"_s).toInteger(), 1'700'000'000);
+        }
+
+        // A page at a time: together the same, none twice.
+        QStringList paged;
+        QJsonObject args {{u"extensions"_s, types}, {u"limit"_s, 2}};
+        for (int id = 10; id < 20; ++id) {
+            out = list(id, args);
+            QVERIFY2(!out.isError, qPrintable(out.text));
+            QVERIFY(out.structured.value(u"returned"_s).toInt() <= 2);
+            paged += names(out.structured);
+            if (!out.structured.contains(u"next_cursor"_s))
+                break;
+            args.insert(u"cursor"_s, out.structured.value(u"next_cursor"_s));
+        }
+        paged.sort();
+        QCOMPARE(paged, found);
+
+        // Only under some folders; and no types at all is an error that says so.
+        out = list(20, {{u"extensions"_s, types}, {u"folders"_s, QJsonArray {f.root + u"\\备份\\"_s}}});
+        found = names(out.structured);
+        found.sort();
+        QCOMPARE(found, (QStringList {u"2025.zip"_s, u"源码.tar.gz"_s, u"照片.7Z"_s}));
+        out = list(21, {{u"extensions"_s, QJsonArray {u"."_s}}});
+        QVERIFY(out.isError);
+        QVERIFY2(out.text.contains(u"extensions is empty"), qPrintable(out.text));
+        // One the caller cannot read is, to it, not there.
+        QVERIFY(f.restrict(u"下载"_s));
+        out = list(22, {{u"extensions"_s, types}});
+        QVERIFY(!names(out.structured).contains(u"setup.ZIP"_s));
+        QCOMPARE(out.structured.value(u"returned"_s).toInt(), 3);
+        f.unrestrict();
+    }
+
     void searchFilesInFolders()
     {
         Fixture f;
@@ -2963,7 +3125,7 @@ private slots:
         policy.excludedPaths = {f.root + u"\\private-folder"_s};
         f.host->setPolicy(policy);
         const QString link = f.root + u"\\link"_s;
-        QCOMPARE(QProcess::execute(u"cmd.exe"_s, {u"/c"_s, u"mklink"_s, u"/J"_s, link, f.root + u"\\private-folder"_s}), 0);
+        QVERIFY(makeJunction(link, f.root + u"\\private-folder"_s));
         const auto unlink = qScopeGuard([&] { ::RemoveDirectoryW(link.toStdWString().c_str()); });
         QVERIFY(QFileInfo::exists(link + u"\\p.txt"_s));
         Session s(f.server.get());

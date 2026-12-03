@@ -18,6 +18,7 @@
 #include <vector>
 
 class QObject;
+class QSqlDatabase;
 
 namespace ws {
 
@@ -27,18 +28,37 @@ namespace ws {
 enum class ClipKind : std::uint8_t { Text = 0, Link = 1, Path = 2, Files = 3, Image = 4 };
 
 enum class ClipImageFormat : std::uint8_t { Png = 0, Gif, Jpeg };
+
+// The form a formula copied by Win顺's 公式识别 is in (GitHub #514): what its
+// text is, the picture (Clip::look) what it shows. None: not such a formula.
+enum class ClipFormula : std::uint8_t { None = 0, Latex, Markdown, MathMl, Typst };
 QString clipImageExtension(ClipImageFormat format);
 
 // The kind of copied text, from what it looks like.
 ClipKind kindOfText(const QString& text);
 
+// What of a text copied a moment ago the search box takes as its words when
+// it opens (GitHub #171): the text without the space around it, if it is
+// one line of at most kSearchFillLength characters; else nothing (a
+// paragraph is not something to search for).
+constexpr qsizetype kSearchFillLength = 200;
+QString searchFillOf(const QString& copied);
+
 // What tells copied text (or files) from any other: the same again is the
 // same entry. Any thread.
 QByteArray clipHash(ClipKind kind, const QString& text);
 
+// Whether text copied with this RTF and HTML ("HTML Format", with its
+// header) shows more than its words: a formula (Word's math, which WPS
+// gives only as a picture) or a picture among them. Its plain text then
+// reads "a+bc" for a fraction, so the history keeps a picture of how it
+// looked as well (Clip::look, GitHub #367). Any thread.
+bool formattedHasPictures(QByteArrayView rtf, QByteArrayView html);
+
 // A clipboard format as the program that copied it gave it, kept for what
 // text and a picture cannot paste back as it was: an equation, an embedded
-// object (GitHub #58). Registered formats by their name ("Embed Source");
+// object (GitHub #58), a formula in text copied in WPS (its own document
+// package, GitHub #367). Registered formats by their name ("Embed Source");
 // of the standard ones, "CF_UNICODETEXT" and "CF_ENHMETAFILE" (the
 // metafile's bits).
 struct ClipFormat {
@@ -75,7 +95,7 @@ struct Clip {
     // Its place among its group's entries, smallest first (the user's order:
     // pasting or copying it again does not move it there). Unused out of groups.
     qint64 rank = 0;
-    int width = 0; // Image, in pixels
+    int width = 0; // Image (and a text's look), in pixels
     int height = 0;
     qint64 bytes = 0; // Image: of its original encoded file
     ClipImageFormat imageFormat = ClipImageFormat::Png;
@@ -85,6 +105,20 @@ struct Clip {
     // Image: the words in it (Windows' text recognition), for searching;
     // `read` once it was looked at, words or none (GitHub #9).
     QString ocr;
+    // The user's own words for the entry (GitHub #267): shown before it, and
+    // found by the search as its text is. Empty: none.
+    QString note;
+    // The colour the note is shown in (GitHub #398): 0 none, else one of the
+    // ClipStore::kNoteColors presets, in Theme.noteColors' order (red,
+    // orange, yellow, green, blue, purple, grey). None without a note.
+    std::uint8_t noteColor = 0;
+    // Kept from view (GitHub #260): the list and the preview show dots in its place, the search
+    // finds it by its note and source only. Pasting it is as ever.
+    bool masked = false;
+    // A global shortcut of its own (as Ditto's): pressed in any program, it
+    // pastes this entry there. "Ctrl+Alt+1"; empty: none. No two entries
+    // share one (ClipStore::setHotkey).
+    QString hotkey;
     bool read = false;
     // Image: taken with Win顺's own screen capture (src/capture), not copied
     // from a program: the screenshot history (jt, the 截图 tag, MCP's
@@ -93,11 +127,24 @@ struct Clip {
     // Image: it has a project (ClipStore::project), the annotated picture's
     // editable form, in a file of its own beside the PNG.
     bool project = false;
-    // Image: it is an equation or an embedded object, its picture what the
-    // list shows; the program's own formats paste it (ClipCapture::formats).
+    // The program's own formats paste it (ClipCapture::formats). Image: it is
+    // an equation or an embedded object, its picture what the list shows;
+    // text: WPS's copy of it goes before the text, RTF and HTML.
     bool formats = false;
+    // Text: a picture of how it looked where it was copied (a formula in
+    // it, GitHub #367), in the picture's place (ClipStore::imagePath, a PNG
+    // of width x height): what the list and the preview show beside its
+    // words. Never pasted: the text and its formats are.
+    bool look = false;
+    // With a look: a formula 公式识别 copied, the look is it drawn (GitHub
+    // #514), its text in this form. Kept in the look column (1 + it).
+    ClipFormula formula = ClipFormula::None;
 
     QStringList files() const; // Files, Path: the paths
+    // Files, every one a picture by its extension (a .png copied in
+    // Explorer): listed under 图片 as well as 文件, pasted as the files
+    // they are (GitHub #369).
+    bool picturesOnly() const;
     bool truncated() const { return textLength > text.size(); }
     // What the search finds it by: its text; a picture's words read from it,
     // or the text an equation or an object came with (which the reading
@@ -131,9 +178,14 @@ struct ClipCapture {
     // the old one stays.
     QByteArray project;
     // Image: an equation or an embedded object's own formats, put on the
-    // clipboard before the picture when it is pasted (packClipFormats();
-    // empty: none). Replaced and kept like `project`.
+    // clipboard before the picture when it is pasted; text: WPS's own copy,
+    // before the text (packClipFormats(); empty: none). Not for files.
+    // Replaced and kept like `project`.
     QByteArray formats;
+    // Text: how it looked (Clip::look), a PNG of `width` x `height`; empty:
+    // none. Copied again, an entry keeps the one it has.
+    QByteArray look;
+    ClipFormula formula = ClipFormula::None; // the look is this formula drawn (Clip::formula)
     // On the clipboard already when the history started: copied at some
     // earlier time, so an entry it matches stays where it is.
     bool initial = false;
@@ -174,7 +226,7 @@ struct ClipPayload {
     QByteArray html;
     QByteArray rtf;
     QString imagePath; // Image: its original encoded file
-    QByteArray formats; // Image: packClipFormats(), if it has them
+    QByteArray formats; // packClipFormats(), if it has them (Clip::formats)
 };
 
 // A removed entry with everything needed to put it back (undo).
@@ -293,8 +345,8 @@ public:
     int groupSize(qint64 id) const;
 
     // A new entry, or the same content copied again: that entry moves to the
-    // top (and keeps its group), unless the capture is `initial`. Returns its
-    // id, 0 if it could not be saved.
+    // top (and keeps its group), unless the capture is `initial` (see also
+    // setKeepsDuplicates). Returns its id, 0 if it could not be saved.
     qint64 add(const ClipCapture& capture, qint64 now);
     // Pasted from the history: `pasted` is set, and the entry goes to the top
     // (unless keepsPlaceOnPaste).
@@ -306,12 +358,47 @@ public:
     // up (add()). GitHub #122.
     void setKeepsPlaceOnPaste(bool on) { m_keepsPlace = on; }
     bool keepsPlaceOnPaste() const { return m_keepsPlace; }
+    // On (Settings::clipboardDuplicates, Ditto's "allow duplicates"), what
+    // was copied before is a new entry on top when copied again, and the old
+    // one stays where it is: the newest one too, so the same thing copied
+    // twice running is two entries, whether or not a paste moved it up in
+    // between. Only what the newest entry is, written again within
+    // kSameCopyMs of it, is still that entry: one copy, of a program that
+    // writes the clipboard twice for it or of Ctrl+C pressed twice in a
+    // hurry. Off, the entry it matches moves up.
+    static constexpr qint64 kSameCopyMs = 500;
+    void setKeepsDuplicates(bool on) { m_keepsDuplicates = on; }
+    bool keepsDuplicates() const { return m_keepsDuplicates; }
     // The pictures (and projects) of removed entries stay until
     // discardImages(), so that restore() can put them back.
     std::vector<ClipRecord> remove(std::span<const qint64> ids);
     void restore(std::vector<ClipRecord> records);
     void discardImages(std::span<const qint64> ids); // of entries no longer in the history
     void setGroup(std::span<const qint64> ids, qint64 group); // 0: out of any group; into one: at its top
+    // The entry's note (Clip::note), one line of at most kNoteLength
+    // characters; empty takes it away. In `color` (Clip::noteColor; one
+    // out of range is none).
+    static constexpr qsizetype kNoteLength = 60;
+    static constexpr int kNoteColors = 7;
+    void setNote(qint64 id, const QString& note, int color = 0);
+    // The entry's own text replaced by what the user made of it (GitHub
+    // #267): text, a link or paths, whole in memory. It is then what its
+    // words say (kindOfText), its formatted versions are gone (they would
+    // paste the old words), its place and times stay. Its line ends are
+    // those it had ("\r\n" as programs copy it). Refused: not such an entry,
+    // or nothing but spaces; Duplicate: another entry is those very words
+    // (never while keepsDuplicates).
+    enum class TextChange { Changed, Unchanged, Refused, Duplicate };
+    TextChange setText(qint64 id, const QString& edited);
+    // Kept from view or shown again (Clip::masked).
+    void setMasked(std::span<const qint64> ids, bool masked);
+    // The entry's own shortcut (Clip::hotkey); empty takes it away. Another
+    // entry that had the same keys loses them. One given a shortcut while in
+    // no group goes into "固定": kept at hand, it never expires from under
+    // its keys. False if there is no such entry.
+    bool setHotkey(qint64 id, const QString& hotkey);
+    // The entry whose shortcut `hotkey` is, ignoring case; 0 if none.
+    qint64 hotkeyEntry(const QString& hotkey) const;
     // Moves an entry of a group to where `target`, of the same group, is
     // (before it moving up, after it moving down); the rest keep their order.
     void moveInGroup(qint64 id, qint64 target);
@@ -351,6 +438,8 @@ public:
     // Pictures whose words were not read yet, newest first (their files
     // written); with `all`, then those read already too.
     std::vector<qint64> unreadPictures(bool all = false) const;
+    // Pictures read with no words found in them, newest first.
+    std::vector<qint64> wordlessPictures() const;
     void setPictureText(qint64 id, const QString& text); // read: the words in it, maybe none
 
     // Small values kept with the history (the separator for joined pastes).
@@ -387,12 +476,15 @@ private:
     QString imagePath(qint64 id, ClipImageFormat format) const;
     void removeImageFiles(qint64 id) const; // also after an entry left memory
     bool writeProject(qint64 id, const QByteArray& bytes) const; // on the writer's thread
+    // A text's look (Clip::look) to its file, then the column; saved() after. On the writer's thread.
+    void writeLook(QSqlDatabase& db, QObject* context, qint64 id, const ClipCapture& capture);
 
     QString m_folder;
     QString m_connection; // name of this store's database connection
     bool m_open = false;
     Limits m_limits;
     bool m_keepsPlace = false;
+    bool m_keepsDuplicates = false;
     std::vector<Clip> m_clips;
     std::vector<ClipGroup> m_groups;
     qint64 m_nextId = 1; // ids are never used twice (a removed entry's picture stays for undo)

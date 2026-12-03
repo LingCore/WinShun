@@ -11,6 +11,7 @@ import WinShun
 Button {
     id: button
     property string glyph
+    property string iconName
     property string tip
     property bool tipsEnabled: false
     property bool selectionFill: true
@@ -46,10 +47,11 @@ Button {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: button.markOffsetY
             Glyph {
-                visible: button.glyph.length > 0
+                visible: button.glyph.length > 0 || button.iconName.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: button.glyph
-                size: 16
+                iconName: button.iconName
+                size: 18
                 color: button.foreground
             }
             Text {
@@ -90,7 +92,8 @@ Button {
         id: tooltip
         parent: button
         popupType: Popup.Window
-        visible: button.tipsEnabled && button.Window.window && button.Window.window.visible
+        // 外观 › 悬停提示 off (what the app passes is the switch and its 界面与按钮 kind): none
+        visible: SystemTheme.hoverTips && button.tipsEnabled && button.Window.window && button.Window.window.visible
                  && button.tip.length > 0 && (button.hovered || button.visualFocus)
         delay: 450
         timeout: 5000

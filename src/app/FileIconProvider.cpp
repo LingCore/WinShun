@@ -3,6 +3,7 @@
 #include "AppLogo.h"
 #include "Favorites.h"
 #include "Items.h"
+#include "KeyChord.h"
 #include "Manifest.h"
 #include "Phosphor.h"
 #include "SiteIconImage.h"
@@ -287,7 +288,7 @@ QHash<QString, QByteArray> g_pluginData; // sha1 -> the bytes of a data: icon
 constexpr qsizetype kPluginDataKept = 64;
 
 // "U+E8E5" (or "E8E5"), a Segoe Fluent / MDL2 code point, drawn with Phosphor
-// where mapped (phosphor::forSegoe), else with the system icon font; in the
+// where mapped (phosphor::resolve), else with the system icon font; in the
 // subtext colour of the theme, about three quarters of the box, as Glyph.qml
 // shows them.
 QImage glyphIcon(const QString& code, int px, bool dark)
@@ -298,7 +299,7 @@ QImage glyphIcon(const QString& code, int px, bool dark)
     if (!ok || point == 0 || point > 0x10FFFF)
         return {};
     const QString text = QString::fromUcs4(reinterpret_cast<const char32_t*>(&point), 1);
-    const std::optional<phosphor::Icon> icon = phosphor::forSegoe(text);
+    const std::optional<phosphor::Icon> icon = phosphor::resolve(text);
     QFont font(icon ? icon->family : SystemTheme::iconFontName());
     font.setPixelSize(std::max(8, int(px * 3 / 4 * (icon ? phosphor::kScale : 1.0))));
     // Never a character from another font: where an older icon font lacks
@@ -314,6 +315,29 @@ QImage glyphIcon(const QString& code, int px, bool dark)
     painter.setFont(font);
     painter.setPen(dark ? QColor(0xA7, 0xA7, 0xA7) : QColor(0x66, 0x66, 0x66));
     painter.drawText(QRect(0, 0, px, px), Qt::AlignCenter, icon ? icon->text : text);
+    painter.end();
+    return image;
+}
+
+// "ph:name" / "ph-fill:name": any icon in the bundled Phosphor fonts, the
+// same on every Windows. An unknown name draws the puzzle, never the spec as
+// text: Phosphor and Segoe share the private use area.
+QImage phosphorImage(const QString& spec, int px, bool dark)
+{
+    const std::optional<phosphor::Icon> icon = phosphor::resolve(spec);
+    if (!icon)
+        return glyphIcon(u"U+EA86"_s, px, dark); // Puzzle
+    QFont font(icon->family);
+    font.setPixelSize(std::max(8, int(px * 3 / 4 * phosphor::kScale)));
+    font.setStyleStrategy(QFont::NoFontMerging);
+    QImage image(px, px, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.setFont(font);
+    painter.setPen(dark ? QColor(0xA7, 0xA7, 0xA7) : QColor(0x66, 0x66, 0x66));
+    painter.drawText(QRect(0, 0, px, px), Qt::AlignCenter, icon->text);
     painter.end();
     return image;
 }
@@ -398,7 +422,10 @@ QImage commandImage(const QStringList& parts, int px)
         if (const QImage custom = siteicon::decode(png); !custom.isNull())
             return siteicon::drawn(custom, px, dark);
     }
-    const QString line = QString::fromStdWString(win32::expandEnvironment(decode(parts.value(0)).toStdWString())).trimmed();
+    const QString command = decode(parts.value(0));
+    if (keychord::isCommand(command)) // a shortcut to press (Favorite::pressesKeys): the keyboard
+        return glyphIcon(u"U+E765"_s, px, dark);
+    const QString line = QString::fromStdWString(win32::expandEnvironment(command.toStdWString())).trimmed();
     if (!localIconPath(line.startsWith(u'"') ? line.mid(1) : line))
         return glyphIcon(u"U+E756"_s, px, dark);
     const auto [program, arguments] = splitCommand(line);
@@ -434,6 +461,8 @@ QString FileIconProvider::pluginIconUrl(const QString& pluginId, const QString& 
         return appIconUrl(spec.value, true, dark); // a packaged logo if it has one, else the program's icon
     case plugin::IconSpec::Kind::Glyph:
         return u"image://fileicon/glyph/"_s + encode(spec.value) + theme;
+    case plugin::IconSpec::Kind::Phosphor:
+        return u"image://fileicon/ph/"_s + encode(spec.value) + theme;
     case plugin::IconSpec::Kind::Color:
         return u"image://fileicon/color/"_s + encode(spec.value) + theme;
     case plugin::IconSpec::Kind::Data: {
@@ -450,7 +479,7 @@ QString FileIconProvider::pluginIconUrl(const QString& pluginId, const QString& 
         if (g_pluginData.size() >= kPluginDataKept)
             g_pluginData.clear();
         g_pluginData.insert(hash, bytes);
-        return u"image://fileicon/pdata/"_s + hash;
+        return u"image://fileicon/pdata/"_s + hash + theme;
     }
     case plugin::IconSpec::Kind::Site:
         return webIconUrl(spec.value, dark); // the browser's until the site's is here
@@ -468,22 +497,30 @@ void FileIconProvider::setPluginFolders(QHash<QString, QString> folders)
     g_pluginFolders = std::move(folders);
 }
 
-// "plugin/<id>/<file>/<dark|light>", "glyph/<code>/<theme>", "color/<text>/<theme>", "pdata/<hash>".
+// "plugin/<id>/<file>/<dark|light>", "glyph/<code>/<theme>", "ph/<spec>/<theme>",
+// "color/<text>/<theme>", "pdata/<hash>".
 QImage FileIconProvider::pluginImage(const QString& id, int px)
 {
     const QStringList parts = id.split(u'/');
     const bool dark = parts.last() == u"dark";
     if (parts.value(0) == u"glyph" && parts.size() == 3)
         return glyphIcon(decode(parts[1]), px, dark);
+    if (parts.value(0) == u"ph" && parts.size() == 3)
+        return phosphorImage(decode(parts[1]), px, dark);
     if (parts.value(0) == u"color" && parts.size() == 3)
         return colorIcon(decode(parts[1]), px, dark);
-    if (parts.value(0) == u"pdata" && parts.size() == 2) {
+    if (parts.value(0) == u"pdata" && (parts.size() == 2 || parts.size() == 3)) {
         QByteArray bytes;
         {
             QMutexLocker lock(&g_pluginMutex);
             bytes = g_pluginData.value(parts[1]);
         }
-        return fitTo(QImage::fromData(bytes).convertToFormat(QImage::Format_ARGB32_Premultiplied), px);
+        const QImage image = QImage::fromData(bytes).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (image.isNull())
+            return {};
+        if (siteicon::fadesInto(image, dark))
+            return siteicon::drawn(image, px, dark);
+        return fitTo(image, px);
     }
     if (parts.value(0) != u"plugin" || parts.size() != 4)
         return {};
@@ -497,16 +534,22 @@ QImage FileIconProvider::pluginImage(const QString& id, int px)
         return {};
     const QString path = QDir(folder).filePath(QDir::fromNativeSeparators(file));
     QString chosen = path;
+    bool hasVariant = false;
     if (dark) { // "icon.dark.png" beside "icon.png", when there is one
         const QFileInfo info(path);
         const QString variant = info.path() + u'/' + info.completeBaseName() + u".dark."_s + info.suffix();
-        if (QFileInfo::exists(variant))
+        if (QFileInfo::exists(variant)) {
             chosen = variant;
+            hasVariant = true;
+        }
     }
     QImage image(chosen);
     if (image.isNull())
         return {};
-    return fitTo(image.convertToFormat(QImage::Format_ARGB32_Premultiplied), px);
+    const QImage premul = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (!hasVariant && siteicon::fadesInto(premul, dark))
+        return siteicon::drawn(premul, px, dark);
+    return fitTo(premul, px);
 }
 
 FileIconProvider::FileIconProvider()
@@ -576,8 +619,10 @@ QString FileIconProvider::appIconUrl(const QString& appId, bool packaged, bool d
     return url + (dark ? u"/dark"_s : u"/light"_s); // its logo has a variant per theme
 }
 
-QString FileIconProvider::placeIconUrl(const QString& icon)
+QString FileIconProvider::placeIconUrl(const QString& icon, bool dark)
 {
+    if (icon.startsWith(u"ph:") || icon.startsWith(u"ph-fill:"))
+        return u"image://fileicon/ph/"_s + encode(icon) + (dark ? u"/dark"_s : u"/light"_s);
     return u"image://fileicon/place/"_s + encode(icon);
 }
 
@@ -642,6 +687,8 @@ QImage FileIconProvider::requestImage(const QString& id, QSize* size, const QSiz
             image = packagedAppLogo(appId, px, parts.value(1) == u"dark");
         if (image.isNull()) // a desktop program, or a package whose files cannot be read
             image = shellItemIcon((u"shell:AppsFolder\\"_s + appId).toStdWString(), px);
+        if (image.isNull() && QDir::isAbsolutePath(appId)) // a portable program (#505): no AppsFolder item, its file
+            image = shellItemIcon(QDir::toNativeSeparators(appId).toStdWString(), px);
         if (image.isNull()) // uninstalled meanwhile
             image = shellIcon(L"file.exe", FILE_ATTRIBUTE_NORMAL, true, px);
     } else if (id.startsWith(u"place/")) {
@@ -660,7 +707,8 @@ QImage FileIconProvider::requestImage(const QString& id, QSize* size, const QSiz
         const QStringList parts = id.mid(7).split(u'/');
         const QImage kept = siteicons::loadCustom(decode(parts.value(0)));
         image = kept.isNull() ? schemeIcon(u"https"_s, px) : siteicon::drawn(kept, px, parts.value(1) == u"dark");
-    } else if (id.startsWith(u"plugin/") || id.startsWith(u"glyph/") || id.startsWith(u"color/") || id.startsWith(u"pdata/")) {
+    } else if (id.startsWith(u"plugin/") || id.startsWith(u"glyph/") || id.startsWith(u"ph/") || id.startsWith(u"color/")
+        || id.startsWith(u"pdata/")) {
         image = pluginImage(id, px);
         if (image.isNull()) // a picture that is not there, a colour that is none
             image = glyphIcon(u"U+EA86"_s, px, id.endsWith(u"/dark"));

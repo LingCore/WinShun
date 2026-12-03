@@ -39,17 +39,23 @@ class Recorder : public QObject {
     Q_PROPERTY(bool systemAudio READ systemAudio WRITE setSystemAudio NOTIFY changed FINAL)
     Q_PROPERTY(bool microphone READ microphone WRITE setMicrophone NOTIFY changed FINAL)
     Q_PROPERTY(Quality quality READ quality WRITE setQuality NOTIFY changed FINAL)
+    Q_PROPERTY(int frameRate READ frameRate WRITE setFrameRate NOTIFY changed FINAL)
+    Q_PROPERTY(int savedFrameRate READ savedFrameRate NOTIFY changed FINAL)
+    Q_PROPERTY(QString advice READ advice NOTIFY changed FINAL)
     Q_PROPERTY(Format format READ format WRITE setFormat NOTIFY changed FINAL)
     Q_PROPERTY(bool cursor READ cursor WRITE setCursor NOTIFY changed FINAL)
     Q_PROPERTY(bool countdown READ countdown WRITE setCountdown NOTIFY changed FINAL)
     Q_PROPERTY(bool clickHighlights READ clickHighlights WRITE setClickHighlights NOTIFY changed FINAL)
+    Q_PROPERTY(bool cursorTrail READ cursorTrail WRITE setCursorTrail NOTIFY changed FINAL)
     Q_PROPERTY(KeyDisplay keys READ keys WRITE setKeys NOTIFY changed FINAL)
     Q_PROPERTY(bool mouseButtons READ mouseButtons WRITE setMouseButtons NOTIFY changed FINAL)
 
 public:
     enum Stage { Ready, Counting, Starting, Recording, Paused, Saving, Done, Failed };
     Q_ENUM(Stage)
-    enum Quality { SmallFile, Standard, HighQuality }; // persisted as 0, 1, 2
+    // Persisted as 0 to 3. UltraQuality also doubles the video's size where
+    // the region allows (recording::sharpScale).
+    enum Quality { SmallFile, Standard, HighQuality, UltraQuality };
     Q_ENUM(Quality)
     enum Format { Mp4, Gif }; // persisted as 0, 1
     Q_ENUM(Format)
@@ -68,6 +74,8 @@ public:
         Format format = Mp4;
         KeyDisplay keys = KeysOff;
         bool mouseButtons = false;
+        int frameRate = 30; // an MP4's: 15, 30 or 60; a GIF's goes with its quality
+        bool cursorTrail = false; // recorded only with the pointer
     };
     struct Hooks {
         std::function<Preferences()> preferences;
@@ -77,6 +85,7 @@ public:
         std::function<bool(std::shared_ptr<recording::ClickStream>)> clicks;
         // Win顺's hotkeys that end a recording: never shown in it.
         std::function<std::vector<keycaps::Hotkey>()> ownKeys;
+        std::function<void()> graphicsReleased;
     };
 
     Recorder(QQmlEngine* engine, Hooks hooks, QObject* parent = nullptr);
@@ -89,6 +98,8 @@ public:
     QString timeText() const;
     QString sizeText() const;
     QString error() const { return m_error; }
+    // Where recordings go while no folder is chosen: WinShun in the user's Videos.
+    static QString defaultFolder();
     QString folder() const;
     QString fileName() const;
     QString dimensions() const;
@@ -97,19 +108,28 @@ public:
     bool systemAudio() const { return m_preferences.systemAudio; }
     bool microphone() const { return m_preferences.microphone; }
     Quality quality() const { return m_preferences.quality; }
+    int frameRate() const { return m_preferences.frameRate; }
+    int savedFrameRate() const { return encoding().fps; } // a GIF's goes with its quality
+    // After a recording that did not come out as chosen (at the region's own
+    // size where twice was asked for, or with fewer frames a second): what
+    // happened, and what to change. Empty otherwise.
+    QString advice() const { return m_advice; }
     Format format() const { return m_preferences.format; }
     bool cursor() const { return m_preferences.cursor; }
     bool countdown() const { return m_preferences.countdown; }
     bool clickHighlights() const { return m_preferences.clickHighlights; }
+    bool cursorTrail() const { return m_preferences.cursorTrail; }
     KeyDisplay keys() const { return m_preferences.keys; }
     bool mouseButtons() const { return m_preferences.mouseButtons; }
     void setSystemAudio(bool on);
     void setMicrophone(bool on);
     void setQuality(Quality value);
+    void setFrameRate(int value);
     void setFormat(Format value);
     void setCursor(bool on);
     void setCountdown(bool on);
     void setClickHighlights(bool on);
+    void setCursorTrail(bool on);
     void setKeys(KeyDisplay value);
     void setMouseButtons(bool on);
     void setFullScreen(bool on);
@@ -118,6 +138,7 @@ public:
     Q_INVOKABLE void skipCountdown();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void finish(); // also the screenshot hotkey while recording
+    Q_INVOKABLE void discard(); // cancel in-progress recording without saving
     Q_INVOKABLE void close();
     Q_INVOKABLE void chooseFolder();
     Q_INVOKABLE void play();
@@ -130,8 +151,23 @@ signals:
 
 private:
     class Border;
+    // What the choices come to for the region as it is.
+    struct Encoding {
+        int fps;
+        int quality; // the encoder's, 0–100
+        int scale; // the video's size against the region's
+        int gifEdge; // a GIF's longest side at most
+        QSize size; // of what is saved
+    };
+    Encoding encoding() const;
     void begin();
-    void completed(const recording::Result& result);
+    // What was asked of an MP4's recording, for advice(): the scale, and its
+    // frames a second where they fell short of the rate (0 where they did not).
+    struct Outcome {
+        int askedScale = 1;
+        int achievedFps = 0;
+    };
+    void completed(const recording::Result& result, Outcome outcome = {});
     void remember();
     void createPanel();
     void keepPanelVisible();
@@ -154,12 +190,14 @@ private:
     QTimer m_timer;
     recording::Progress m_progress;
     QString m_error;
+    QString m_advice;
     QString m_path;
     std::unique_ptr<recording::Control> m_control;
     std::jthread m_worker;
     bool m_clicksActive = false;
     std::unique_ptr<recording::KeyHook> m_keyHook; // while recording with keycaps
     bool m_exporting = false;
+    bool m_discarded = false;
     bool m_compatibilityFallback = false;
 };
 

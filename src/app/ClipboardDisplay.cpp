@@ -34,9 +34,10 @@ QVariant call(Clipboard* object, const QString& name, const QVariantList& values
         u"heldRow"_s, u"paste"_s, u"quickPaste"_s, u"copy"_s, u"dragOut"_s, u"copyText"_s,
         u"togglePin"_s, u"remove"_s, u"undo"_s, u"moveToGroup"_s, u"canMove"_s, u"moveRow"_s,
         u"addGroup"_s, u"enterGroup"_s, u"renameGroup"_s, u"toggleSelected"_s, u"selectRange"_s, u"clearSelection"_s,
-        u"selectAll"_s, u"cycleCategory"_s, u"cycleSeparator"_s, u"dismiss"_s, u"wantKeys"_s,
+        u"selectAll"_s, u"cycleCategory"_s, u"cycleSeparator"_s, u"close"_s, u"wantKeys"_s, u"wantFocus"_s,
         u"turnOn"_s, u"preview"_s, u"menuItems"_s, u"categoryMenuItems"_s, u"trigger"_s,
-        u"triggerCategory"_s, u"groupNameRequested"_s};
+        u"triggerCategory"_s, u"groupNameRequested"_s, u"pasteText"_s, u"setNote"_s, u"setText"_s,
+        u"adjustUiSize"_s};
     ok = false;
     if (!allowed.contains(name) || values.size() > 3)
         return {};
@@ -86,6 +87,7 @@ ClipboardDisplay::ClipboardDisplay(Clipboard* clipboard, QQuickWindow* window, P
     m_update.setSingleShot(true);
     connect(&m_update, &QTimer::timeout, this, &ClipboardDisplay::synchronize);
     SystemTheme::onAppearanceChanged(this, [this] { schedule(); });
+    SystemTheme::onUiSizeChanged(this, [this] { schedule(); });
     connect(&m_server, &QLocalServer::newConnection, this, &ClipboardDisplay::accept);
     const QMetaMethod schedule = metaObject()->method(metaObject()->indexOfSlot("schedule()"));
     const QMetaObject* meta = clipboard->metaObject();
@@ -107,6 +109,9 @@ ClipboardDisplay::ClipboardDisplay(Clipboard* clipboard, QQuickWindow* window, P
     connect(window, &QWindow::heightChanged, this, &ClipboardDisplay::schedule);
     connect(clipboard, &Clipboard::groupNameRequested, this, [this](int row, qint64 group) {
         event(u"groupNameRequested"_s, {row, group});
+    });
+    connect(clipboard, &Clipboard::noteRequested, this, [this](qint64 id, const QString& note, int color) {
+        event(u"noteRequested"_s, {id, note, color});
     });
     connect(clipboard, &Clipboard::stepped, this, [this](int row) { event(u"stepped"_s, {row}); });
     connect(clipboard, &Clipboard::browseStepRequested, this, [this] { event(u"browseStepRequested"_s); });
@@ -288,8 +293,7 @@ void ClipboardDisplay::dispatch(const QJsonObject& message)
         return;
     }
     if (type == u"closed") {
-        m_clipboard->setPinned(false);
-        m_clipboard->dismiss();
+        m_clipboard->close();
         return;
     }
     if (type == u"set") {
@@ -304,6 +308,8 @@ void ClipboardDisplay::dispatch(const QJsonObject& message)
     if (type == u"highlight") {
         m_clipboard->items()->setHighlightColor(QColor(message.value(u"color"_s).toString()));
         m_clipboard->items()->setHighlightWeight(message.value(u"weight"_s).toInt(700));
+        if (const QJsonValue notes = message.value(u"notes"_s); notes.isArray())
+            m_clipboard->items()->setNotePalette(notes.toVariant().toStringList());
         return;
     }
     if (type == u"image") {
@@ -359,7 +365,7 @@ void ClipboardDisplay::synchronize()
     for (int i = Clipboard::staticMetaObject.propertyOffset(); i < meta->propertyCount(); ++i) {
         const auto property = meta->property(i);
         const QByteArray name = property.name();
-        if (name != "items" && name != "field")
+        if (name != "items" && name != "field" && name != "filePreview") // objects of this process
             properties.insert(QString::fromLatin1(name), jsonValue(property.read(m_clipboard)));
     }
     const QRect geometry = m_window->geometry();
@@ -369,7 +375,9 @@ void ClipboardDisplay::synchronize()
         {u"dark"_s, QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark},
         {u"uiSize"_s, SystemTheme::uiSize()}, {u"language"_s, QLocale().name()},
         {u"rounded"_s, win::roundedCorners()}, {u"uiStyle"_s, SystemTheme::uiStyle()}, {u"backdrop"_s, SystemTheme::backdrop()},
-        {u"glassTransparency"_s, SystemTheme::glassTransparency()}, {u"glassClarity"_s, SystemTheme::glassClarity()}});
+        {u"glassTransparency"_s, SystemTheme::glassTransparency()}, {u"glassClarity"_s, SystemTheme::glassClarity()},
+        {u"hoverTips"_s, SystemTheme::hoverTips()}, {u"hoverTipsInterface"_s, SystemTheme::hoverTipsInterface()},
+        {u"hoverTipsActions"_s, SystemTheme::hoverTipsActions()}, {u"hoverTipsPaths"_s, SystemTheme::hoverTipsPaths()}});
     ClipModel* model = m_clipboard->items();
     const auto roles = model->roleNames();
     std::vector<QJsonObject> rows;

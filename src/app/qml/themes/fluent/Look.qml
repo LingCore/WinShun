@@ -33,6 +33,7 @@ QtObject {
     property real largeCardRadius: r(8)
     property real insetCardRadius: r(5)
     property real controlRadius: r(4)
+    property real chipRadius: controlRadius // a chip to pick (chipSurface) and the keys beside it: a control's corner, no capsule
     property real largeControlRadius: r(6)
     property real smallControlRadius: r(3)
     property real smallRadius: r(1.5)
@@ -71,14 +72,18 @@ QtObject {
     property color divider: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.084) : Qt.rgba(0, 0, 0, 0.058))
                                      : dark ? "#2E2E2E" : "#EAEAEA"
     property color text: dark ? "#F3F3F3" : "#1B1B1B"
-    property color subtext: dark ? "#B8B8B8" : "#666666"
-    property color faint: "#8A8A8A"
+    // Light: a touch darker than WinUI's secondary text (black 60.6 % on Mica,
+    // #5F5F5F) and a hint a step under it, so both stay readable on a selected
+    // row or tile, a wallpaper-tinted Mica's too (docs/colors.md).
+    property color subtext: dark ? "#B8B8B8" : "#5C5C5C"
+    property color faint: dark ? "#8A8A8A" : "#7A7A7A"
     property color hover: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035))
                                    : dark ? "#292929" : "#F1F1F1"
     property color pressed: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0, 0, 0, 0.07))
                                      : dark ? "#323232" : "#E8E8E8"
-    property color selection: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06))
-                                       : dark ? "#2F2F2F" : "#EAEAEA"
+    // The keyboard's tile, a chosen chip or card: clearly more than hover (GitHub #474).
+    property color selection: backdrop ? (dark ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(0, 0, 0, 0.09))
+                                       : dark ? "#383838" : "#E3E3E3"
     property color textSelection: Qt.rgba(accent.r, accent.g, accent.b, 0.35)
     property color badge: Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.16 : 0.10)
     property color tagFill: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05)
@@ -138,6 +143,9 @@ QtObject {
 
     // For parts that draw icons.
     readonly property string iconFont: SystemTheme.iconFont
+    // A Text's font for one of its glyphs, `pixels` high: that font alone,
+    // never merged with another (SystemTheme.glyphFont).
+    function glyphFont(pixels: int): font { return SystemTheme.glyphFont(iconFont, 0, pixels) }
 
     // ---- lines and pixels
     // edge(): a 1 px border or line on whole device pixels (2 at 150 %): window
@@ -183,8 +191,9 @@ QtObject {
     // shows (C++ tray menu); none in fluent.
     property color menuHoverEdge: "transparent"
     // Motion: colours and presses; things that move.
-    property int animFast: 100
-    property int animMove: 200
+    readonly property bool animations: SystemTheme.animations
+    property int animFast: animations ? 100 : 0
+    property int animMove: animations ? 200 : 0
 
     // ---- hooks: the parts this style draws (see themes/README.md)
     property Component windowFrame: Component { WindowBody { look: root } }

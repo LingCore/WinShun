@@ -49,8 +49,18 @@ enum class Permission : std::uint32_t {
     SystemSettings = 1u << 13, // change Windows settings; switch-provider integration
     // Runs as administrator when Win顺 itself does (never a UAC prompt of its
     // own): only runtime.program exe, not with sandbox strict, and only from
-    // the copy the user confirmed (Elevation.h).
+    // its own folder (Host::runsElevated).
     Elevated = 1u << 14,
+    // Win顺's own settings backup, made for it and restored from a file of its
+    // (backup_export, backup_restore: the cloud backup plugin, GitHub #276).
+    WinshunBackup = 1u << 15,
+    // Shut down, restart, sleep or hibernate the computer (the `power` tool, 0.41.0).
+    // Win顺 does it: a plugin's restricted token has no shutdown privilege.
+    SystemPower = 1u << 16,
+    // The words selected in the window in front (the `selected_text` tool,
+    // 0.41.0). Win顺 reads them: a plugin's job keeps it from other programs'
+    // windows (app/platform/SelectedText.h).
+    SelectionRead = 1u << 17,
 };
 
 struct Permissions {
@@ -100,6 +110,7 @@ struct Trigger {
     QStringList extensions;
     int maxFiles = 20;
     Text title; // Files: the result menu's entry ("用局域网发送…"); empty: the command's title
+    QString setting; // Files: the entry shows only while this bool setting is on ("if")
     friend bool operator==(const Trigger&, const Trigger&) = default;
 };
 
@@ -119,6 +130,10 @@ struct Run {
     QString program; // Program: what to start (%VARS% allowed)
     QString args; // Program: with %s for the words
     QString cwd;
+    // Program (GitHub #344): the words are looked for as these, listed
+    // under the command's row, and the one chosen is what %s gets:
+    // "files", "folders" or "paths" (both); empty: the words themselves.
+    QString suggest;
     QString folder; // Folder
     QString query; // Search: with %s
     QString scope; // Search: all | files | folders | content
@@ -140,6 +155,7 @@ struct Command {
     Run run; // Kind::None: the plugin's process answers
     int cacheSeconds = 0;
     bool contentSearch = false; // optional provider of indexed content results
+    bool history = true; // what is typed after its keyword goes into the search history (GitHub #395)
     QJsonObject ai;
     bool zeroCode() const noexcept { return run.kind != Run::Kind::None; }
     friend bool operator==(const Command&, const Command&) = default;
@@ -152,6 +168,38 @@ struct Setting {
     Text hint;
     QJsonValue defaultValue;
     QJsonArray options; // choice
+    // A number's range, the step its values go by (from min, else from 0)
+    // and the unit after it (0.33.0, GitHub #359). Both ends: a slider, its
+    // step 1 unless given, its default min unless given. Whoever sets the
+    // value, it is kept to them (fit); older Win顺 ignore them.
+    std::optional<double> min;
+    std::optional<double> max;
+    std::optional<double> step;
+    Text unit;
+    // A text of several lines (0.41.0): a box the card's width under its
+    // title, Enter starts a new line. Older Win顺 show one line.
+    bool multiline = false;
+    // Kept and told to the plugin as any setting is, but with no row on its
+    // card and not found by the settings search (0.41.0): for a value the
+    // plugin's own settings window edits. Older Win顺 show it as a row.
+    bool hidden = false;
+    // Its row only while a choice setting holds one of these values (0.53.0,
+    // "showWhen": {"provider": ["deepl"]}): a service's key with that service
+    // chosen. Kept and told to the plugin as ever; the settings search still
+    // finds the card by its title. Older Win顺 show the row always.
+    QString showWhenKey;
+    QStringList showWhenValues;
+    bool shownWith(const QJsonObject& values) const;
+    // A file's kinds (0.49.0), lower case without the dot: what the picker
+    // lists first ("所有文件" too). Older Win顺 list every file.
+    QStringList extensions;
+    bool slider() const noexcept { return min && max; }
+    bool bounded() const noexcept { return min || max || step; } // its values are fitted
+    int decimals() const; // the digits after the point its steps need (step's, min's, max's)
+    // Within min and max; with a step, the nearest of min + n × step and
+    // max (the last step may be shorter), rounded to decimals().
+    double fit(double value) const;
+    QString numberText(double value) const; // fitted, as the settings file keeps it: "0.3", "2000"
     friend bool operator==(const Setting&, const Setting&) = default;
 };
 
@@ -182,6 +230,10 @@ struct Manifest {
     bool settingsWindow = false;
     bool systemSwitches = false; // provider of the search UI's existing switch rows
     bool webSearch = false; // declarative URL provider; no process or static keyword commands
+    // The command that translates (GitHub #340): Win顺 hands it a text as
+    // its words for the screenshot's 翻译; its first row's `copy` is the
+    // translation, a row with id "setup" says no service is set up yet.
+    QString translate;
 
     const Command* command(QStringView commandId) const;
     bool resident() const noexcept { return runtime && runtime->mode == RunMode::Resident; }
@@ -197,6 +249,13 @@ struct Manifest {
 // pre-release suffix (-beta) ranks below the plain version. <0, 0, >0.
 int compareVersions(QStringView a, QStringView b);
 bool validPluginId(QStringView id) noexcept; // [a-z0-9._-], 1–64, no leading/trailing dot
+// Win顺's own plugins ("winshun.", a prefix not given out): trusted as they
+// come, as the bundled ones are. Nothing to say yes to when one is turned on,
+// nor when a newer version asks for more.
+inline bool officialPluginId(QStringView id) noexcept
+{
+    return id.startsWith(u"winshun.", Qt::CaseInsensitive);
+}
 // A relative path that stays inside a folder: not absolute, no "..".
 bool insideFolder(QStringView relative) noexcept;
 

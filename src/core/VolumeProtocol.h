@@ -28,7 +28,9 @@
 //   OpenBulkRead  -> BulkReady | Error; then BulkWant... BulkScan -> BulkFiles... BulkScanned,
 //                    then BulkFetch -> BulkData... BulkFetched, any number of times
 //                    (the content index's bulk path, Ntfs.h BulkSource; the
-//                    service's HelloOk says whether it has it: kCapabilityBulkRead)
+//                    service's HelloOk says whether it has it: kCapabilityBulkRead).
+//                    Minor 10, with a ring (BulkRingReady): BulkRing frames
+//                    among the BulkData ones, each answered with BulkRingFree
 // VolumeLost comes from the service on an MFT, journal or bulk connection
 // whose volume it had to let go of (an eject, a lock, or the client's own
 // CloseVolume on another connection).
@@ -47,14 +49,41 @@ constexpr std::uint16_t kMajor = 1; // different on the two ends: they cannot ta
 // for that copy's hint.
 // Minor 5 adds a leased UIAccess clipboard renderer for the protected GUI
 // beside the service. Older/portable copies keep the ordinary-window path.
-constexpr std::uint16_t kMinor = 5;
+// Minor 6 (GitHub #243): for Win顺's own UI (as the navigator), the key
+// listener also holds back the UI's hotkeys with no modifier over windows run
+// as administrator and tells of them (kCapabilityHotkeyRelay; OpenKeyListener's
+// payload then ends with the keys, keyproto::relayable ones only).
+// Minor 7 (GitHub #277): for Win顺's own UI again, the paste keys pressed in
+// a window run as administrator, where Windows drops the UI's own
+// (kCapabilityPasteRelay, OpenPaste).
+// Minor 8 (GitHub #353): OpenDialogNav may end with a file's name, which the
+// navigator puts in the file name box once the dialog is in the folder; it
+// still never presses Open or Save (kCapabilityDialogNavName). An older
+// service is sent the folder alone.
+// Minor 9: a leased UIAccess Band-2 mirror surface (--capture-surface, hosted
+// in protected WinShunService.exe) so the ordinary-rights capture plugin can
+// present its overlay over a full-screen Band-8 Store app without exiting
+// full screen or giving UIAccess to the user-writable plugin folder
+// (kCapabilityCaptureSurface, OpenCaptureSurface).
+// Minor 10: a bulk read's bytes through a ring of memory the client maps,
+// read only (OpenBulkRead::ring, BulkRingReady, BulkRing, BulkRingFree):
+// through the pipe each byte is copied several times in the kernel, which
+// took the service's thread about 1.2 ns a byte (half the speed of the disk).
+// Minor 11: the paste relay can verify the clipboard sequence in the input session.
+constexpr std::uint16_t kMinor = 11;
 constexpr std::uint16_t kMinorSizes = 2;
 constexpr std::uint16_t kMinorCreated = 3;
+constexpr std::uint16_t kMinorBulkRing = 10;
 constexpr std::uint32_t kCapabilityBulkRead = 1; // HelloOk::capabilities
 constexpr std::uint32_t kCapabilityKeyListener = 2; // UIAccess listener, on the caller's desktop
 constexpr std::uint32_t kCapabilityDialogNav = 4; // minor 4: navigate an elevated file dialog (GitHub #104)
 constexpr std::uint32_t kCapabilityDialogNavBesideOnly = 8; // minor 4: has it, for Win顺's own UI only
 constexpr std::uint32_t kCapabilityClipboardDisplay = 16; // minor 5: authenticated UIAccess display peer
+constexpr std::uint32_t kCapabilityHotkeyRelay = 32; // minor 6: the key listener relays the UI's plain hotkeys (#243)
+constexpr std::uint32_t kCapabilityPasteRelay = 64; // minor 7: presses the paste keys in an administrator's window (#277)
+constexpr std::uint32_t kCapabilityDialogNavName = 128; // minor 8: OpenDialogNav takes a file's name too (#353)
+constexpr std::uint32_t kCapabilityCaptureSurface = 256; // minor 9: Band-2 DWM mirror surface for capture over full-screen Store apps
+constexpr std::uint32_t kCapabilityPasteSequence = 512; // minor 11: optional sequence on OpenPaste
 constexpr std::size_t kMaxBulkWants = 4u << 20; // files one bulk session may ask about
 constexpr wchar_t kPipeName[] = L"WinShun.Volumes"; // one service for the whole machine
 constexpr wchar_t kPipeEnvironment[] = L"WINSHUN_PIPE"; // another pipe's name, for tests (--console --pipe)
@@ -93,14 +122,21 @@ enum class Type : std::uint16_t {
     BulkFetch = 76,
     BulkData = 77,
     BulkFetched = 78,
-    OpenKeyListener = 80, // u64: caller's KeyListener HWND; no path or session supplied by the client
+    BulkRing = 79, // minor 10: files put in the ring (BulkRingItem list)
+    OpenKeyListener = 80, // u64: caller's KeyListener HWND; minor 6: then optionally u32 n, n x u32 key to relay
     KeyListenerReady = 81, // u32: child PID; connection owns the child's lifetime
     KeyListenerPing = 82, // empty request and reply, once a second
-    OpenDialogNav = 83, // { u64 dialog HWND, string folder }: navigate a higher-integrity file dialog (#104)
+    OpenDialogNav = 83, // { u64 dialog HWND, string folder[, string name] }: navigate a higher-integrity file dialog (#104, #353)
     DialogNavDone = 84, // empty reply: the helper took the dialog to the folder (else Error)
     OpenClipboardDisplay = 85, // { u64 caller HWND, string private pipe name }; own protected WinShun.exe only
     ClipboardDisplayReady = 86, // u32 child PID; the connection leases the display process
     ClipboardDisplayPing = 87, // empty request/reply
+    OpenPaste = 88, // u64 window HWND, optional u32 clipboard sequence: press paste keys in a higher-integrity window
+    PasteDone = 89, // empty reply: the helper pressed them (else Error)
+    OpenCaptureSurface = 90, // { u32 pluginPid, u64 fullScreenHwnd, string private pipe name }; protected service + own UI only
+    CaptureSurfaceReady = 91, // u32 child PID; connection owns the Band-2 mirror's lifetime
+    CaptureSurfacePing = 92, // empty request/reply
+    BulkRingFree = 93, // minor 10, client to service: u64, the ring position everything before which it is done with
 };
 
 std::wstring fullPipePath(std::wstring_view name); // "\\.\pipe\" + name
@@ -183,6 +219,24 @@ struct OpenBulkRead {
     std::wstring root; // "C:"
     std::uint32_t serial = 0; // 0: not checked
     bool quiet = false; // a hard disk someone is using: one read at a time, very low I/O priority
+    bool ring = false; // minor 10: the bytes through a ring, if the service can make one
+};
+
+// Minor 10: BulkReady's payload when the session has a ring: a section the
+// service made and handed to the client's process with read access alone.
+// File bytes go in it one after another from position 0 on; a position p is
+// at p % bytes. A file is never split at the end: it starts at 0 then.
+struct BulkRingReady {
+    std::uint64_t section = 0; // the handle's value in the client's process; the client closes it
+    std::uint64_t bytes = 0;
+};
+
+// One file of a BulkRing frame: its bytes are at `position` (min(size,
+// maxBytes) of them) until the client frees them (BulkRingFree past it).
+struct BulkRingItem {
+    std::uint32_t ticket = 0;
+    std::uint64_t position = 0;
+    std::uint32_t bytes = 0;
 };
 
 struct BulkScanned {
@@ -305,6 +359,11 @@ void encode(Writer& w, std::span<const std::uint32_t> tickets);
 bool decode(std::span<const std::byte> payload, std::vector<std::uint32_t>& out);
 void encode(Writer& w, const BulkDataHeader& m, std::span<const std::byte> bytes);
 bool decode(std::span<const std::byte> payload, BulkDataHeader& m, std::span<const std::byte>& bytes);
+void encode(Writer& w, const BulkRingReady& m);
+bool decode(std::span<const std::byte> payload, BulkRingReady& m);
+// A BulkRing frame: { u32 count } then each { u32 ticket, u64 position, u32 bytes }.
+void encode(Writer& w, std::span<const BulkRingItem> items);
+bool decode(std::span<const std::byte> payload, std::vector<BulkRingItem>& out);
 
 // An MftBlock: { u32 firstRecord, u32 count, u64 bytesDone }, then `count`
 // records in order, each { u8 kind } and, for a record in use, { u32
@@ -314,6 +373,7 @@ enum class RecordKind : std::uint8_t { Invalid = 0, Free = 1, InUse = 2 }; // In
 constexpr std::uint8_t kRecordDirectory = 1;
 constexpr std::uint8_t kRecordAttributeList = 2;
 constexpr std::uint8_t kRecordSizeKnown = 4; // minor 2: the size that follows is the file's (FileRecord::sizeKnown)
+constexpr std::uint8_t kRecordNameSurrogate = 8; // FileRecord::nameSurrogate; an older service leaves it out
 
 // Writes an MftBlock record by record, as the service parses them.
 class BlockWriter {

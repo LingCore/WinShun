@@ -9,12 +9,54 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace ws::ntfs {
+
+struct ServiceErrorSink {
+    mutable std::mutex mutex;
+    std::wstring lastError;
+
+    void set(std::wstring error)
+    {
+        const std::lock_guard lock(mutex);
+        lastError = std::move(error);
+    }
+    void clear()
+    {
+        const std::lock_guard lock(mutex);
+        lastError.clear();
+    }
+    std::wstring get() const
+    {
+        const std::lock_guard lock(mutex);
+        return lastError;
+    }
+};
+
+std::chrono::milliseconds serviceRetryDelay(
+    bool inUse, ServiceState state, std::chrono::milliseconds elapsed) noexcept
+{
+    using namespace std::chrono_literals;
+    constexpr auto kFast = 2s;
+    constexpr auto kMedium = 10s;
+    constexpr auto kSlow = 5min;
+    constexpr auto kFastWindow = 30s;
+    constexpr auto kMediumWindow = 3min;
+    if (inUse || state == ServiceState::NotInstalled || state == ServiceState::Disabled)
+        return kSlow;
+    if (state == ServiceState::Starting)
+        return kFast;
+    if (elapsed < kFastWindow)
+        return kFast;
+    if (elapsed < kMediumWindow)
+        return kMedium;
+    return kSlow;
+}
 
 namespace {
 
@@ -105,12 +147,17 @@ std::optional<Channel> connectSession(const std::wstring& pipeName, std::wstring
 }
 
 // The service's reply to a request that has one: the frame, or an error
-// message for anything else.
+// message for anything else. When `transportFailed` is given, it is set true
+// only if writing the request or reading the reply broke/timed out on the pipe.
 bool ask(Channel& channel, std::span<const std::byte> request, Type wanted, std::vector<std::byte>& payload,
-    DWORD timeoutMs, std::wstring& error)
+    DWORD timeoutMs, std::wstring& error, bool* transportFailed = nullptr)
 {
+    if (transportFailed)
+        *transportFailed = false;
     Type type {};
     if (!channel.write(request, kReplyMs) || !channel.read(type, payload, timeoutMs)) {
+        if (transportFailed)
+            *transportFailed = true;
         error = describe(L"the index service's connection broke", channel.lastError());
         return false;
     }
@@ -137,11 +184,13 @@ bool ask(Channel& channel, std::span<const std::byte> request, Type wanted, std:
 
 class PipeRecordSource final : public RecordSource {
 public:
-    PipeRecordSource(Channel&& channel, const MftInfo& info, bool withSizes, bool withCreated)
+    PipeRecordSource(Channel&& channel, const MftInfo& info, bool withSizes, bool withCreated,
+        std::shared_ptr<ServiceErrorSink> errorSink = {})
         : m_channel(std::move(channel))
         , m_info(info)
         , m_withSizes(withSizes)
         , m_withCreated(withCreated)
+        , m_errorSink(std::move(errorSink))
     {
     }
     explicit PipeRecordSource(std::wstring error)
@@ -163,6 +212,8 @@ public:
         std::vector<std::byte> payload;
         if (!m_channel.read(type, payload, kBlockMs)) {
             m_error = describe(L"the index service's connection broke", m_channel.lastError());
+            if (m_errorSink)
+                m_errorSink->set(m_error);
             return false;
         }
         switch (type) {
@@ -205,20 +256,26 @@ private:
     bool m_done = false;
     bool m_withSizes = false; // the service speaks minor 2: its records carry sizes
     bool m_withCreated = false;
+    std::shared_ptr<ServiceErrorSink> m_errorSink;
 };
 
 // ---- a journal followed -------------------------------------------------------------
 
 class PipeJournalSource final : public JournalSource {
 public:
-    PipeJournalSource(std::wstring pipeName, std::wstring_view root, std::uint32_t serial, std::uint64_t journalId)
+    PipeJournalSource(std::wstring pipeName, std::wstring_view root, std::uint32_t serial, std::uint64_t journalId,
+        std::shared_ptr<ServiceErrorSink> errorSink = {})
         : m_pipeName(std::move(pipeName))
         , m_root(root)
         , m_serial(serial)
         , m_journalId(journalId)
+        , m_errorSink(std::move(errorSink))
         , m_fallbackEvent(::CreateEventW(nullptr, TRUE, FALSE, nullptr))
     {
-        m_valid = m_fallbackEvent && connect();
+        std::wstring error;
+        m_valid = m_fallbackEvent && connect(&error);
+        if (!m_valid && !m_lost && !error.empty() && m_errorSink)
+            m_errorSink->set(std::move(error));
     }
 
     ~PipeJournalSource() override
@@ -338,20 +395,26 @@ public:
 private:
     // Connects and asks to follow the journal. False with m_lost set when
     // the service says it cannot be followed; false without when the
-    // service is not there.
-    bool connect()
+    // service is not there (or the pipe broke, filling `transportError` when asked).
+    bool connect(std::wstring* transportError = nullptr)
     {
         std::wstring error;
         std::optional<Channel> channel = connectSession(m_pipeName, error);
-        if (!channel)
+        if (!channel) {
+            if (transportError)
+                *transportError = std::move(error);
             return false;
+        }
         FollowJournal follow {m_root, m_serial, m_journalId};
         Writer w;
         encode(w, follow);
         std::vector<std::byte> payload;
         Type type {};
-        if (!channel->write(w.finish(Type::FollowJournal), kReplyMs) || !channel->read(type, payload, kReplyMs))
+        if (!channel->write(w.finish(Type::FollowJournal), kReplyMs) || !channel->read(type, payload, kReplyMs)) {
+            if (transportError)
+                *transportError = describe(L"the index service's connection broke", channel->lastError());
             return false;
+        }
         if (type == Type::Following) {
             m_channel = std::move(*channel);
             return true;
@@ -375,6 +438,8 @@ private:
             qWarning("WinShun: the index service's connection for %ls broke; reconnecting", m_root.c_str());
         } else if (now - *m_lostSince > std::chrono::milliseconds(g_reconnectMs.load())) {
             qWarning("WinShun: the index service did not come back for %ls: reading the volume again", m_root.c_str());
+            if (m_errorSink)
+                m_errorSink->set(L"the index service did not come back while following " + m_root);
             m_lost = true;
             return false;
         }
@@ -386,6 +451,7 @@ private:
     std::wstring m_root;
     std::uint32_t m_serial;
     std::uint64_t m_journalId;
+    std::shared_ptr<ServiceErrorSink> m_errorSink;
     HANDLE m_fallbackEvent; // event() while there is no connection: set, so finish() is asked
     Channel m_channel;
     std::vector<std::byte> m_buffer; // the last batch: records point into it
@@ -398,11 +464,72 @@ private:
 
 // ---- a bulk read (the content index's first build) ----------------------------------
 
+// Minor 10: the ring the service puts the files' bytes in (BulkRingReady),
+// mapped read only.
+class RingView {
+public:
+    RingView() = default;
+    RingView(const std::byte* view, std::uint64_t bytes) noexcept
+        : m_view(view)
+        , m_bytes(bytes)
+    {
+    }
+    ~RingView()
+    {
+        if (m_view)
+            ::UnmapViewOfFile(m_view);
+    }
+    RingView(RingView&& other) noexcept
+        : m_view(std::exchange(other.m_view, nullptr))
+        , m_bytes(std::exchange(other.m_bytes, 0))
+    {
+    }
+    RingView& operator=(RingView&& other) noexcept
+    {
+        std::swap(m_view, other.m_view);
+        std::swap(m_bytes, other.m_bytes);
+        return *this;
+    }
+
+    // Maps the section the service handed this process, and closes the handle.
+    static std::optional<RingView> map(const BulkRingReady& ready, std::wstring& error)
+    {
+        const auto section = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(ready.section));
+        const void* view = ready.bytes <= kMostBytes
+            ? ::MapViewOfFile(section, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(ready.bytes))
+            : nullptr;
+        const DWORD code = ::GetLastError();
+        ::CloseHandle(section);
+        if (!view) {
+            error = describe(L"cannot map the index service's ring", code);
+            return std::nullopt;
+        }
+        return RingView(static_cast<const std::byte*>(view), ready.bytes);
+    }
+
+    explicit operator bool() const noexcept { return m_view != nullptr; }
+    std::uint64_t bytes() const noexcept { return m_bytes; }
+    // A file's bytes, when they are inside the ring as BulkRingReady says.
+    std::optional<std::span<const std::byte>> at(std::uint64_t position, std::uint32_t n) const noexcept
+    {
+        const std::uint64_t offset = position % m_bytes;
+        if (!m_view || n > m_bytes - offset)
+            return std::nullopt;
+        return std::span<const std::byte>(m_view + offset, n);
+    }
+
+private:
+    static constexpr std::uint64_t kMostBytes = 1ull << 30;
+    const std::byte* m_view = nullptr;
+    std::uint64_t m_bytes = 0;
+};
+
 class PipeBulkSource final : public BulkSource {
 public:
-    explicit PipeBulkSource(Channel&& channel, std::wstring_view root)
+    explicit PipeBulkSource(Channel&& channel, std::wstring_view root, RingView ring = {})
         : m_channel(std::move(channel))
         , m_root(root)
+        , m_ring(std::move(ring))
     {
     }
     explicit PipeBulkSource(std::wstring error)
@@ -480,6 +607,11 @@ public:
                 return fail(L"the index service's connection broke while it read " + m_root);
             if (type == Type::BulkFetched)
                 return true;
+            if (type == Type::BulkRing) {
+                if (!takeRing(payload, sink))
+                    return false;
+                continue;
+            }
             if (type != Type::BulkData)
                 return other(type, payload);
             BulkDataHeader header;
@@ -503,6 +635,31 @@ public:
     }
 
 private:
+    // A BulkRing frame: the files it names copied out of the ring, then
+    // their place given back (BulkRingFree).
+    bool takeRing(std::span<const std::byte> payload,
+        const std::function<void(std::uint32_t ticket, std::vector<std::byte>&& bytes)>& sink)
+    {
+        if (!m_ring || !decode(payload, m_items))
+            return fail(L"the index service sent a malformed ring frame");
+        std::uint64_t upTo = m_freed;
+        for (const BulkRingItem& item : m_items) {
+            const std::optional<std::span<const std::byte>> bytes = item.position >= upTo
+                ? m_ring.at(item.position, item.bytes)
+                : std::nullopt;
+            if (!bytes)
+                return fail(L"the index service sent a file outside its ring");
+            upTo = item.position + item.bytes;
+            sink(item.ticket, std::vector<std::byte>(bytes->begin(), bytes->end()));
+        }
+        Writer w;
+        w.u64(upTo);
+        if (!m_channel.write(w.finish(Type::BulkRingFree), kReplyMs))
+            return fail(L"the index service's connection broke");
+        m_freed = upTo;
+        return true;
+    }
+
     bool fail(std::wstring error)
     {
         m_error = std::move(error);
@@ -524,6 +681,9 @@ private:
     Channel m_channel;
     std::wstring m_root;
     std::wstring m_error;
+    RingView m_ring; // minor 10, when the service made one
+    std::uint64_t m_freed = 0; // the ring position everything before which was given back
+    std::vector<BulkRingItem> m_items;
 };
 
 } // namespace
@@ -532,6 +692,7 @@ private:
 
 ServiceVolumeAccess::ServiceVolumeAccess(std::wstring pipeName)
     : m_pipeName(std::move(pipeName))
+    , m_error(std::make_shared<ServiceErrorSink>())
 {
 }
 
@@ -704,9 +865,11 @@ bool ServiceVolumeAccess::probe()
         noteError(std::move(error));
         return false;
     }
-    const std::lock_guard lock(m_mutex);
-    m_serviceVersion = std::move(version);
-    m_lastError.clear();
+    {
+        const std::lock_guard lock(m_mutex);
+        m_serviceVersion = std::move(version);
+    }
+    m_error->clear();
     return true;
 }
 
@@ -718,14 +881,12 @@ std::wstring ServiceVolumeAccess::serviceVersion() const
 
 std::wstring ServiceVolumeAccess::lastError() const
 {
-    const std::lock_guard lock(m_mutex);
-    return m_lastError;
+    return m_error->get();
 }
 
 void ServiceVolumeAccess::noteError(std::wstring error)
 {
-    const std::lock_guard lock(m_mutex);
-    m_lastError = std::move(error);
+    m_error->set(std::move(error));
 }
 
 std::unique_ptr<RecordSource> ServiceVolumeAccess::openMft(std::wstring_view root, std::uint32_t serial, bool lowPriority)
@@ -742,12 +903,17 @@ std::unique_ptr<RecordSource> ServiceVolumeAccess::openMft(std::wstring_view roo
     encode(w, open);
     std::vector<std::byte> payload;
     MftInfo info;
-    if (!ask(*channel, w.finish(Type::OpenMft), Type::MftInfo, payload, kOpenMs, error) || !decode(payload, info)) {
+    bool transportFailed = false;
+    if (!ask(*channel, w.finish(Type::OpenMft), Type::MftInfo, payload, kOpenMs, error, &transportFailed)
+        || !decode(payload, info)) {
         if (error.empty())
             error = L"the index service sent a malformed MftInfo";
+        if (transportFailed)
+            noteError(error);
         return std::make_unique<PipeRecordSource>(std::move(error));
     }
-    return std::make_unique<PipeRecordSource>(std::move(*channel), info, minor >= kMinorSizes, minor >= kMinorCreated);
+    return std::make_unique<PipeRecordSource>(
+        std::move(*channel), info, minor >= kMinorSizes, minor >= kMinorCreated, m_error);
 }
 
 std::optional<JournalInfo> ServiceVolumeAccess::queryJournal(std::wstring_view root, std::uint32_t serial)
@@ -763,8 +929,11 @@ std::optional<JournalInfo> ServiceVolumeAccess::queryJournal(std::wstring_view r
     encode(w, query);
     std::vector<std::byte> payload;
     JournalInfo info;
-    if (!ask(*channel, w.finish(Type::QueryJournal), Type::JournalInfo, payload, kReplyMs, error)
+    bool transportFailed = false;
+    if (!ask(*channel, w.finish(Type::QueryJournal), Type::JournalInfo, payload, kReplyMs, error, &transportFailed)
         || !decode(payload, info)) {
+        if (transportFailed)
+            noteError(error);
         qWarning("WinShun: the index service has no change journal for %ls: %ls", std::wstring(root).c_str(),
             error.c_str());
         return std::nullopt;
@@ -775,7 +944,7 @@ std::optional<JournalInfo> ServiceVolumeAccess::queryJournal(std::wstring_view r
 std::unique_ptr<JournalSource> ServiceVolumeAccess::openJournal(
     std::wstring_view root, std::uint32_t serial, std::uint64_t journalId)
 {
-    return std::make_unique<PipeJournalSource>(m_pipeName, root, serial, journalId);
+    return std::make_unique<PipeJournalSource>(m_pipeName, root, serial, journalId, m_error);
 }
 
 void ServiceVolumeAccess::closeVolume(std::wstring_view root)
@@ -798,7 +967,8 @@ std::unique_ptr<BulkSource> ServiceVolumeAccess::openBulkRead(std::wstring_view 
 {
     std::wstring error;
     std::uint32_t capabilities = 0;
-    std::optional<Channel> channel = connectSession(m_pipeName, error, nullptr, kReplyMs, &capabilities);
+    std::uint16_t minor = 0;
+    std::optional<Channel> channel = connectSession(m_pipeName, error, nullptr, kReplyMs, &capabilities, &minor);
     if (!channel) {
         noteError(error);
         return std::make_unique<PipeBulkSource>(std::move(error));
@@ -810,13 +980,32 @@ std::unique_ptr<BulkSource> ServiceVolumeAccess::openBulkRead(std::wstring_view 
             qWarning("WinShun: the index service has no bulk reads (an older version): the content index opens each file");
         return nullptr;
     }
-    OpenBulkRead open {std::wstring(root), serial, quiet};
+    // Minor 10: the bytes through a ring, unless WINSHUN_BULK_RING=0 (to
+    // compare with the frames).
+    wchar_t ringSetting[8] {};
+    const bool noRing = ::GetEnvironmentVariableW(L"WINSHUN_BULK_RING", ringSetting, 8) > 0
+        && std::wstring_view(ringSetting) == L"0";
+    OpenBulkRead open {std::wstring(root), serial, quiet, minor >= kMinorBulkRing && !noRing};
     Writer w;
     encode(w, open);
     std::vector<std::byte> payload;
-    if (!ask(*channel, w.finish(Type::OpenBulkRead), Type::BulkReady, payload, kReplyMs, error))
+    bool transportFailed = false;
+    if (!ask(*channel, w.finish(Type::OpenBulkRead), Type::BulkReady, payload, kReplyMs, error, &transportFailed)) {
+        if (transportFailed)
+            noteError(error);
         return std::make_unique<PipeBulkSource>(std::move(error));
-    return std::make_unique<PipeBulkSource>(std::move(*channel), root);
+    }
+    RingView ring;
+    if (!payload.empty()) {
+        BulkRingReady ready;
+        if (!open.ring || !decode(payload, ready))
+            return std::make_unique<PipeBulkSource>(L"the index service sent a malformed BulkReady");
+        std::optional<RingView> mapped = RingView::map(ready, error);
+        if (!mapped)
+            return std::make_unique<PipeBulkSource>(std::move(error));
+        ring = std::move(*mapped);
+    }
+    return std::make_unique<PipeBulkSource>(std::move(*channel), root, std::move(ring));
 }
 
 std::chrono::milliseconds ServiceVolumeAccess::reconnectWindow() noexcept

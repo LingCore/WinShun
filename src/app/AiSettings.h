@@ -42,12 +42,13 @@ enum class Widens {
     Shrink, // a list of what is kept out: taking items out widens
     TurnOn, // a switch: turning it on widens
     Grow, // a list of what is let in: putting items in widens
+    More, // a choice ordered broadest-first: picking an earlier choice widens
 };
 // What the user still has to do before the change shows.
 enum class Effect { Now, ExplorerRestart, AppRestart };
 // What the items of a list are, and so how one is written and kept.
 // LocalFolders: folders on this PC's disks, no network paths (网络共享 has those).
-enum class ListKind { Programs, Extensions, ContentExtensions, Names, FileNames, Folders, LocalFolders };
+enum class ListKind { Programs, Extensions, ContentExtensions, Names, FileNames, Folders, LocalFolders, RowActions };
 
 // The settings as a change works on them: those of Settings, and the one
 // that lives elsewhere (autostart, a task in the Task Scheduler).
@@ -90,6 +91,8 @@ struct Entry {
     double max = 0;
     const char* zeroLabel = nullptr; // Int: 0 is allowed too, shown as this (translated)
     QString zeroMeaning; // ... and as this to the model ("no limit")
+    const char* allLabel = nullptr; // Int: -1 is allowed too, shown as this (translated)
+    QString allMeaning; // ... and as this to the model ("all directly")
     ListKind list = ListKind::Names; // List
     Widens widens = Widens::No;
 
@@ -129,7 +132,7 @@ struct Entry {
 struct Section {
     QString id;
     const char* title; // Chinese, translated
-    int page; // of the settings window (SettingsWindow.qml's pages)
+    QString page; // the settings window's page, by its id (SettingsWindow.qml's pages)
 
     QString titleText() const; // translated
 };

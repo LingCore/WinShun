@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Controls
+import QtQuick.Layouts
 import WinShun
 
 // The settings window: categories on the left, the chosen one's options on the
@@ -22,67 +23,79 @@ Window {
     readonly property var languages: ["system", "zh", "en"]
     readonly property var transparencies: ["off", "on"]
     readonly property var dialogBarPlaces: ["auto", "below", "left", "right"]
+    // The categories, in the order listed. Each one's place is its index
+    // (generalPage …); its id names it where a number would go stale as the
+    // order changes (Shortcuts' 去设置, AiSettings, --settings-at: pageIndex).
+    // `group`: the first of a group, set a little apart from the one above.
     readonly property var pages: [
-        { title: qsTr("打开 Win顺"), glyph: "" }, // Keyboard
-        { title: qsTr("外观"), glyph: "\uE771" }, // Personalize
-        { title: qsTr("搜索范围"), glyph: "" }, // Folder
-        { title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
-        { title: qsTr("文件内容搜索"), glyph: "" }, // Document
-        { title: qsTr("收藏夹"), glyph: "\uE734" }, // FavoriteStar
-        { title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
-        { title: qsTr("高级"), glyph: "" }, // Settings
-        { title: qsTr("AI 助手"), glyph: "" }, // Robot
-        { title: qsTr("插件"), glyph: "" }, // Puzzle
-        { title: qsTr("运行状况"), glyph: "\uE9D9" }, // Diagnostic: pulse
-        { title: Gleaning.title, gleaning: true } // the author's works, set apart at the bottom of the list
+        { id: "general", title: qsTr("常规"), glyph: "" }, // Settings
+        { id: "keys", title: qsTr("快捷键", "settings page"), glyph: "" }, // Keyboard
+        { id: "appearance", title: qsTr("外观"), glyph: "\uE771" }, // Personalize
+        { id: "scope", title: qsTr("搜索范围"), glyph: "", group: true }, // Folder
+        { id: "results", title: qsTr("结果列表"), glyph: "\uE8FD" }, // BulletedList
+        { id: "integration", title: qsTr("系统整合"), glyph: "ph:app-window", group: true }, // the taskbar, file managers, file dialogs
+        { id: "favorites", title: qsTr("收藏夹"), glyph: "\uE734" }, // FavoriteStar
+        { id: "clipboard", title: qsTr("剪贴板"), glyph: "\uE77F" }, // Paste
+        { id: "plugins", title: qsTr("插件"), glyph: "" }, // Puzzle
+        { id: "ai", title: qsTr("AI 助手"), glyph: "" }, // Robot
+        { id: "health", title: qsTr("运行状况"), glyph: "\uE9D9", group: true }, // Diagnostic: pulse
+        { id: "gleaning", title: Gleaning.title, gleaning: true } // the author's works, set apart at the bottom of the list
     ]
     // Other names of each page, for the search; ";" between them. A word
     // here brings up the whole page, so never one of its options' words.
     readonly property var pageKeywords: [
-        qsTr("唤出;呼出;打开方式"),
+        qsTr("通用;基本;关于;其他;更多;高级;general;advanced;about"),
+        qsTr("热键;唤出;呼出;打开方式;hotkey;keyboard"),
         qsTr("皮肤;颜色;界面;appearance"),
         qsTr("搜索位置;磁盘;scope"),
         qsTr("搜索结果;结果;列表;results"),
-        qsTr("全文搜索;全文;文字;content"),
+        qsTr("集成;系统;integration"),
         qsTr("快捷访问;常去;quick access"),
         qsTr("剪切板;粘贴板;复制;粘贴;clipboard"),
-        qsTr("其他;更多;advanced"),
-        qsTr("MCP;人工智能;大模型;Claude;Cursor;ai"),
         qsTr("扩展;脚本;PowerShell;Python;内置功能;模块;网页搜索;搜索引擎;网址;web;plugin;extension;module"),
+        qsTr("MCP;人工智能;大模型;Claude;Cursor;ai"),
         qsTr("资源;性能;走势;图表;进程;health;performance"),
         ""
     ]
     // The tabs of the pages too long for one screen, each a few sections
     // (SettingsSection.tab); [] for a page without tabs.
     readonly property var pageTabs: [
-        [qsTr("快捷键", "settings tab"), qsTr("任务栏"), qsTr("对话框"), qsTr("启动与历史"), qsTr("按键一览")],
         [],
-        [qsTr("文件夹"), qsTr("名称和类型"), qsTr("磁盘"), qsTr("网络与 WSL")],
-        [qsTr("排序"), qsTr("显示与预览"), qsTr("操作习惯"), qsTr("文件类型")],
-        window.editor.contentSearch ? [qsTr("常规"), qsTr("大小上限")] : [], // 大小上限: nothing while off
+        [qsTr("打开 Win顺", "settings tab"), qsTr("按键一览"), qsTr("搜索语法")],
+        [],
+        [qsTr("文件夹"), qsTr("名称和类型"), qsTr("磁盘"), qsTr("网络与 WSL"), qsTr("文件内容"), qsTr("应用", "settings tab")],
+        [qsTr("排序"), qsTr("显示与预览"), qsTr("操作习惯"), qsTr("类型与筛选")],
+        [qsTr("任务栏"), qsTr("文件管理器"), qsTr("文件夹菜单"), qsTr("对话框")],
         [],
         [qsTr("记录"), qsTr("快捷键", "settings tab"), qsTr("保留")],
-        [],
-        window.editor.mcp ? [qsTr("权限"), qsTr("连接客户端"), qsTr("隐私与记录")] : [], // the others: nothing while off
         window.editor.plugins.developerMode ? [qsTr("已安装"), qsTr("插件库"), qsTr("开发者")] : [qsTr("已安装"), qsTr("插件库")], // 开发者: in developer mode only
+        window.editor.mcp ? [qsTr("权限"), qsTr("连接客户端"), qsTr("隐私与记录")] : [], // the others: nothing while off
         [],
         []
     ]
+    readonly property int keysListTab: 1 // 快捷键 › 按键一览
+    readonly property int keysSyntaxTab: 2 // 快捷键 › 搜索语法 (GitHub #516): made as 按键一览's sections, after them
     // 按键一览: every shortcut of the search box and the clipboard (Shortcuts),
     // in sections [{title, note, rows: [{keys, text, setting}]}].
     readonly property var shortcutSections: {
         const context = {
             all: true,
-            openKeys: [window.editor.doubleCtrl && window.editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.hotkey].filter(keys => keys.length > 0).join(" / "),
-            clipboardHotkey: [window.editor.doubleCtrl && window.editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / "),
+            openKeys: [window.editor.doubleCtrl && window.editor.doubleTapAction === "launcher" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.hotkey, window.editor.taskbarWinS ? "Win+S" : ""].filter(keys => keys.length > 0).join(" / "),
+            clipboardHotkey: [window.editor.doubleCtrl && window.editor.doubleTapAction === "clipboard" ? qsTr("双击 %1").arg(window.tapKey) : "", window.editor.clipboardWinV ? "Win+V" : "", window.editor.clipboardHotkey].filter(keys => keys.length > 0).join(" / "),
+            folderMenuHotkey: window.editor.folderMenuHotkey,
             panelHotkey: window.editor.panelHotkey,
+            settingsHotkey: window.editor.settingsHotkey,
+            pastePlainHotkey: window.editor.pastePlainHotkey,
             previewKey: window.editor.previewHotkey,
+            openKey: window.editor.openHotkey,
             historyModifier: !window.editor.recordHistory || window.editor.queryHistoryKeys === "off" ? "" : window.editor.queryHistoryKeys === "alt" ? "Alt" : "Ctrl",
             numberModifier: window.editor.numberKeys === "alt" ? "Alt" : window.editor.numberKeys === "ctrl" ? "Ctrl" : "",
             holdKey: window.editor.clipboardHotkey,
             captureKeys: window.editor.screenshotHotkeys.join(" / "),
             folderTyping: true,
-            intoField: false
+            intoField: false,
+            plainByDefault: window.editor.clipboardPlainByDefault,
+            clipKeys: window.editor.clipboardKeys
         }
         const sections = []
         for (const where of ["global", "launcher", "clipboard"]) {
@@ -99,17 +112,47 @@ Window {
                 }
                 section.rows.push(entry)
             }
+            if (where === "global") {
+                const rows = window.editor.clipboardEntryHotkeys
+                    .filter(row => row.hotkey.length > 0)
+                    .map(row => ({ keys: row.hotkey, text: qsTr("粘贴“%1”").arg(row.title),
+                                   setting: { page: "clipboard", tab: 1, part: "clipEntryHotkeysSection" } }))
+                if (rows.length > 0)
+                    sections.push({ title: qsTr("剪贴板 · 单条内容"), rows: rows })
+            }
         }
+        sections[0].note = qsTr("所有快捷键都在这里；带“去设置”的可以自己改。")
+        // 搜索语法: what can be typed, each example as the keys are shown (SearchSyntax).
+        const typed = window.editor.fileTypes.find(type => (type.keyword ?? "").length > 0)
+        const syntax = SearchSyntax.groups({ typeKeyword: typed?.keyword ?? "", typeName: typed?.name ?? "" })
+        for (const group of syntax)
+            sections.push({ title: qsTr("搜索语法 · %1").arg(group.title), tab: keysSyntaxTab,
+                            rows: group.rows.map(row => ({ keys: row.example, text: row.text })) })
+        sections[sections.length - syntax.length].note =
+            qsTr("搜索框、搜索面板和快捷筛选里都能这样写，几种条件可以写在一起，比如 %1。搜索框底栏的 ⓘ 里也有这张表，点一下例子就加到搜索框里。")
+                .arg(qsTr("报告 ext:docx dm:7d", "search syntax example"))
         return sections
     }
-    readonly property int gleaningPage: 11
+    // A page by its id ("scope") or its place; -1: no such page.
+    function pageIndex(which): int {
+        if (typeof which === "number")
+            return Number.isInteger(which) && which >= 0 && which < pages.length ? which : -1
+        return pages.findIndex(page => page.id === which)
+    }
+    readonly property int generalPage: pageIndex("general") // 常规: updates, starting with Windows, backups, diagnostics; where the updates are
+    readonly property int keysPage: pageIndex("keys") // 快捷键: opening Win顺, 按键一览
+    readonly property int appearancePage: pageIndex("appearance")
+    readonly property int scopePage: pageIndex("scope") // 搜索范围, file contents too
+    readonly property int resultsPage: pageIndex("results") // 结果列表, the usage history too
+    readonly property int integrationPage: pageIndex("integration") // 系统整合: the taskbar, file managers, folder menu, file dialogs
+    readonly property int favoritesPage: pageIndex("favorites") // 收藏夹 (FavoritesSection)
+    readonly property int clipboardPage: pageIndex("clipboard")
+    readonly property int pluginsPage: pageIndex("plugins") // 插件: 已安装 (PluginsSection), 插件库 (PluginGallerySection), 开发者 (PluginDevSection)
+    readonly property int aiPage: pageIndex("ai") // AI 助手: the MCP server and the command line (AiAccessSection, AiCommandLineSection, AiClientsSection, AiPrivacySection)
+    readonly property int healthPage: pageIndex("health") // 运行状况 (HealthPage)
+    readonly property int gleaningPage: pageIndex("gleaning")
+    readonly property int advancedPage: generalPage // compatibility for preview clients: where the updates are
     readonly property int webPage: pluginsPage // compatibility for preview clients
-    readonly property int favoritesPage: 5 // 收藏夹 (FavoritesSection)
-    readonly property int clipboardPage: 6
-    readonly property int advancedPage: 7 // where the updates are
-    readonly property int aiPage: 8 // AI 助手: the MCP server and the command line (AiAccessSection, AiCommandLineSection, AiClientsSection, AiPrivacySection)
-    readonly property int pluginsPage: 9 // 插件: 已安装 (PluginsSection), 插件库 (PluginGallerySection), 开发者 (PluginDevSection)
-    readonly property int healthPage: 10 // 运行状况 (HealthPage)
     readonly property string tapKey: editor.doubleTapKey === "alt" ? "Alt" : editor.doubleTapKey === "shift" ? "Shift" : "Ctrl" // the key tapped twice to open Win顺
     property int webEditing: -2
     property Item webReturnFocus: null
@@ -119,7 +162,10 @@ Window {
     }
     function closeWebForm() {
         webEditing = -2
-        const card = pageItem(pluginsPage)?.parts.pluginsSection.cardOf("winshun.web") // the form opens from that page
+        const parts = pageItem(pluginsPage)?.parts
+        const card = currentTab === 1
+            ? parts?.pluginGallerySection?.cardOf("winshun.web")
+            : parts?.pluginsSection?.cardOf("winshun.web") // the form opens from either 插件 tab
         const button = webReturnFocus || card?.webOptions?.addButton
         if (button && button.visible)
             button.forceActiveFocus()
@@ -130,16 +176,40 @@ Window {
         function onWebSettingsRequested() { window.showWebPage() }
     }
     property int currentPage: 0
+    // A category chosen in the list whose page is not made yet: the list
+    // shows the choice at once, the page follows a frame later (navigate). -1: none.
+    property int navPending: -1
+    readonly property int navPage: navPending >= 0 ? navPending : currentPage
+    property int navHovered: -1 // the category under the pointer (hoverNav)
     property int currentTab: 0
     property var lastTabs: [] // by page: the tab it was left on, to come back to
     // A tab gone from the page on show (its switch turned off): the last one left.
-    onPageTabsChanged: currentTab = Math.min(currentTab, Math.max(0, (pageTabs[currentPage]?.length ?? 0) - 1))
+    onPageTabsChanged: {
+        const clamped = Math.min(currentTab, Math.max(0, (pageTabs[currentPage]?.length ?? 0) - 1))
+        if (clamped !== currentTab) {
+            currentTab = clamped
+            if (!navHistory.restoring && navHistory.count > 0 && !searching)
+                navHistory.replaceCurrent(pages[currentPage].id, currentTab, activePluginDetailId(), "", currentScrollY())
+        }
+    }
     // On the 拾穗计划 page the whole window, sidebar included, is a warm scene.
     // Not while searching: the results are on the usual page.
     readonly property bool warm: currentPage === gleaningPage && !searching
     readonly property bool searching: settingsSearch.active
-    property var beforeSearch: null // {page, y}: where the search started, to go back to when the box is cleared
+    readonly property bool modalOpen: updateDialog.open || readmeDialog.open || notesDialog.open
+                                      || pluginDialog.open || donateDialog.open || webDialog.active
+    readonly property bool pluginDetailActive: !searching && currentPage === pluginsPage
+                                               && ((currentTab === 0 && (pluginsSlot.item?.parts.pluginsSection.detailOpen ?? false))
+                                                   || (currentTab === 1 && (pluginsSlot.item?.parts.pluginGallerySection.detailOpen ?? false)))
+    readonly property bool canNavigateBack: navHistory.canBack || searching
+    readonly property bool canNavigateForward: navHistory.canForward
+    readonly property string backTargetLabel: searching ? placeLabel(navHistory.currentEntry)
+                                                        : placeLabel(navHistory.backEntry)
+    readonly property string forwardTargetLabel: placeLabel(navHistory.forwardEntry)
+    property var beforeSearch: null // {page, tab, y}: where the search started, to go back to when the box is cleared
     property bool leavingSearch: false // for another page: no going back
+    property bool programmaticSearch: false // showSetting's internal lookup: not a user search history step
+    property bool scrollToBottomAfterFrame: false // upward edge-overscroll into a freshly loaded page
 
     width: 920
     height: 720
@@ -148,7 +218,12 @@ Window {
     // Mica follows activation; liquid Acrylic keeps its background when inactive.
     // Use transparent rather than a translucent clear colour (Qt clears it
     // unpremultiplied, which makes a light colour appear white).
-    color: Theme.backdrop && SystemTheme.materials && (window.active || SystemTheme.uiStyle === "liquid") ? "transparent" : Theme.page
+    // Opened to be put in front (App::showSettings): drawn as an active window
+    // from its first frame, not one frame as an inactive one and then changed.
+    // Until it is active, or for a second should it never be (another window kept the front).
+    property bool arriving: false
+    Timer { interval: 1000; running: window.arriving; onTriggered: window.arriving = false }
+    color: Theme.backdrop && SystemTheme.materials && (window.active || window.arriving || SystemTheme.uiStyle === "liquid") ? "transparent" : Theme.page
     title: qsTr("设置") // shown as "设置 - Win顺"
     flags: Qt.Window | Qt.FramelessWindowHint // the title bar is ours (see WindowFrame)
 
@@ -162,7 +237,12 @@ Window {
     // The taskbar button is pinned, Windows' search hidden, a file manager
     // installed, outside Win顺: looked at again when the user comes back
     // (SettingsEditor::windowActivated; on opening, after the first frame).
-    onActiveChanged: if (active) editor.windowActivated()
+    onActiveChanged: {
+        if (!active)
+            return
+        arriving = false
+        editor.windowActivated()
+    }
 
     // Closed (the title bar, Alt+F4, the taskbar): hidden and kept, not
     // destroyed; App::showSettings shows the same window again, at once.
@@ -171,22 +251,7 @@ Window {
         window.hide()
     }
 
-    // Hidden: back as a window made anew would be, nothing left running or
-    // half done (the hotkey recorders above all: one recording keeps the
-    // global hotkeys suspended).
-    function resetForReopen() {
-        clearFocus()
-        fillTimer.stop()
-        // Each page made so far its own (its recorders stopped, its fields cleared, …).
-        for (let i = 0; i < pageSlots.length; ++i)
-            pageSlots[i].item?.resetForReopen()
-        editor.plugins.recordingHotkey = false
-        updateDialog.close()
-        readmeDialog.close()
-        if (pluginDialog.open)
-            pluginDialog.reject()
-        webEditing = -2
-        webReturnFocus = null
+    function closePopups() {
         // Dropped menus and hover tips live on the content item (DropMenu, HoverTip).
         for (const child of contentItem.children) {
             if (child.open === true && child.entries !== undefined && child.anchor !== undefined)
@@ -194,6 +259,33 @@ Window {
             else if (child.shown === true && child.shownText !== undefined)
                 child.shown = false
         }
+    }
+
+    // Hidden: back as a window made anew would be, nothing left running or
+    // half done (the hotkey recorders above all: one recording keeps the
+    // global hotkeys suspended).
+    function resetForReopen() {
+        clearFocus()
+        fillTimer.stop()
+        navPrefetch.stop()
+        navPending = -1
+        navHovered = -1
+        edgeGate.cancel()
+        navHistory.clear()
+        // Each page made so far its own (its recorders stopped, its fields cleared, …).
+        for (let i = 0; i < pageSlots.length; ++i)
+            pageSlots[i].item?.resetForReopen()
+        editor.plugins.recordingHotkey = false
+        updateDialog.close()
+        readmeDialog.close()
+        notesDialog.close()
+        if (pluginDialog.open)
+            pluginDialog.reject()
+        donateDialog.close()
+        webEditing = -2
+        webReturnFocus = null
+        closePopups()
+        uiSizeToast.dismiss()
         editor.plugins.gallery.filter = ""
         editor.plugins.gallery.updatesOnly = false
         editor.forgetMessages()
@@ -201,6 +293,7 @@ Window {
         leavingSearch = true
         searchBox.clear()
         leavingSearch = false
+        programmaticSearch = false
         beforeSearch = null
         settingsSearch.current = null
         activatePending = false
@@ -216,6 +309,7 @@ Window {
         heldItem = null
         revealAfterFrame = ""
         scrollAfterFrame = null
+        scrollToBottomAfterFrame = false
         fadeOut.stop()
         snapshot.source = ""
         navFlick.contentY = 0
@@ -240,7 +334,8 @@ Window {
     // 按键一览's sections one by one; something typed makes the rest one per
     // turn (fillNow).
     property bool allPagesLoaded: false
-    readonly property list<PageSlot> pageSlots: [slot0, slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, slot9, slot10]
+    readonly property list<PageSlot> pageSlots: [generalSlot, keysSlot, appearanceSlot, scopeSlot, resultsSlot, integrationSlot,
+        favoritesSlot, clipboardSlot, pluginsSlot, aiSlot, healthSlot] // in the order of `pages`
     // 按键一览's sections made so far (its Repeater's model, one element each).
     ListModel { id: shortcutModel }
     function makeShortcuts(count: int): void {
@@ -257,8 +352,71 @@ Window {
     // 按键一览 shown: its sections all made at once (else one at a time, filling).
     property bool shortcutsWanted: false
     onShortcutsWantedChanged: if (shortcutsWanted) makeShortcuts(shortcutSections.length)
-    onCurrentPageChanged: if (currentPage === 0 && currentTab === 4) shortcutsWanted = true
-    onCurrentTabChanged: if (currentPage === 0 && currentTab === 4) shortcutsWanted = true
+    onCurrentPageChanged: {
+        if (currentPage === keysPage && currentTab >= keysListTab)
+            shortcutsWanted = true
+        if (leftPagesIdle)
+            leftPages.restart() // half a minute from the last move
+    }
+    onCurrentTabChanged: if (currentPage === keysPage && currentTab >= keysListTab) shortcutsWanted = true
+
+    // Closed a while ago (App, half a minute after the window was hidden): the
+    // pages made for that opening go, one per turn of the event loop, all but
+    // the first, which the next opening shows. Every page looked at, and all
+    // of them once the search was used, stayed for as long as Win顺 ran:
+    // ~250 MB at 150% (GitHub #459, 587 MB of 窗口和数据 on a larger screen).
+    function unloadPages(): void {
+        if (!visible)
+            putPagesAway(false)
+    }
+    // Open, too: the pages left behind go half a minute after the last move
+    // to another one, all but the one on show. They stayed for as long as the
+    // window was open, which is hours when it is left open to look at 运行状况
+    // (GitHub #467: 250 to 430 MB of 窗口和数据 with the window open). A page
+    // gone back to is made again (20–120 ms) where it was left (navHistory).
+    // Not while the search has them (it looks in every page), nor during a
+    // dialog or a hotkey being recorded.
+    property int leftPagesMs: 30000
+    property bool leftPagesGone: false // putPagesAway(true) put some away, and has not said so yet
+    readonly property bool leftPagesIdle: visible && !searching && !fillFast && navPending < 0 && !modalOpen
+                                          && !editor.recordingHotkey
+    onLeftPagesIdleChanged: leftPagesIdle ? leftPages.restart() : leftPages.stop()
+    Timer {
+        id: leftPages
+        interval: window.leftPagesMs
+        onTriggered: window.putPagesAway(true)
+    }
+    // One page per turn of the event loop: `shown`, all but the one on show
+    // (stopped by anything that ends leftPagesIdle); hidden, all but the first.
+    function putPagesAway(shown: bool): void {
+        if (shown ? !leftPagesIdle : visible)
+            return
+        const kept = shown ? currentPage : 0
+        if (shown)
+            fillTimer.stop() // the search's filling, left unfinished: not made again behind this
+        for (let i = pageSlots.length - 1; i >= 0; --i) {
+            if (i === kept || (shown && i === navHovered)) // pointed at: about to be gone to (hoverNav)
+                continue
+            if (pageSlots[i].unload()) {
+                allPagesLoaded = false
+                leftPagesGone = shown
+                Qt.callLater(window.putPagesAway, shown)
+                return
+            }
+        }
+        // Their memory back now, not when the window is next left; closed, what
+        // the window draws with too, whether a page went or not (App::settingsPagesWentAway).
+        if (leftPagesGone || !shown) {
+            leftPagesGone = false
+            editor.pagesPutAway(shown)
+        }
+        if (keysSlot.item === null) { // 按键一览's sections went with their page: made again as on a first opening
+            shortcutsWanted = false
+            shortcutModel.clear()
+        }
+        // Their JavaScript side: collected by the App once the objects are
+        // gone (destroy() is a deleteLater; nothing of them could go from here).
+    }
 
     // The page if it has been made; null if not (or no such page).
     function pageItem(index: int): SettingsPage {
@@ -340,8 +498,9 @@ Window {
     }
     // Enter pressed before searchReady: done once the results are there.
     property bool activatePending: false
-    // A row or section of a page by name (SettingsPage.parts), its page made if need be.
-    function part(index, name) {
+    // A row or section of a page (its index or id) by name (SettingsPage.parts), its page made if need be.
+    function part(which, name) {
+        const index = pageIndex(which)
         const made = loadPage(index)
         const found = made ? made.parts[name] : undefined
         if (!found)
@@ -395,13 +554,355 @@ Window {
         case "xyplorer": return "XYplorer"
         case "pulse": return "Pulse"
         case "onecommander": return "OneCommander"
+        case "arke": return "Arke"
         case "custom": return qsTr("其他（自定义）")
         default: return qsTr("资源管理器")
         }
     }
 
-    // To a page, on `tab` if given; else on the tab it was left on.
-    function showPage(index, tab) {
+    // ---- Navigation history & edge overscroll -------------------------------
+    SettingsHistory {
+        id: navHistory
+        objectName: "settingsHistory"
+    }
+
+    EdgeScrollGate {
+        id: edgeGate
+        objectName: "settingsEdgeScrollGate"
+        sensitivity: window.editor.settingsEdgeScroll
+        enabled: window.visible && window.editor.settingsEdgeScroll !== "off" && !window.searching && !window.modalOpen
+                 && !window.editor.recordingHotkey && !window.pluginDetailActive
+        canPrevious: window.adjacentView(-1) !== null
+        canNext: window.adjacentView(1) !== null
+        onArmedDirectionChanged: (dir) => {
+            if (dir === 0)
+                return
+            const target = window.adjacentView(dir)
+            if (target && target.page !== window.currentPage && target.page < window.pageSlots.length) {
+                const slot = window.pageSlots[target.page]
+                if (slot && !slot.item && !slot.incubator)
+                    slot.prefetch(null)
+            }
+        }
+        onTriggered: (dir) => window.stepAdjacentView(dir)
+    }
+    // Subtle elastic pull on the scrolled content while pushing past a boundary;
+    // strictly 0 at rest so ScrollPixelAlignment keeps resting text razor-sharp.
+    readonly property real edgePullY: edgeGate.direction !== 0
+                                      ? -edgeGate.direction * Theme.snap(7 * (1 - Math.pow(1 - edgeGate.progress, 2)), window.dpr)
+                                      : 0
+
+    Connections {
+        target: window.frame
+        function onNavigateBack() { window.navigateBack() }
+        function onNavigateForward() { window.navigateForward() }
+    }
+    Component.onCompleted: window.frame.browserNavigation = true
+
+    function currentScrollY() {
+        return currentPage === gleaningPage && !searching ? gleaningView.contentY : flick.contentY
+    }
+
+    function activePluginDetailId() {
+        if (searching || currentPage !== pluginsPage)
+            return ""
+        if (currentTab === 0) {
+            const section = pageItem(pluginsPage)?.parts.pluginsSection
+            return section && section.detailOpen && section.expandedIds.length > 0 ? section.expandedIds[0] : ""
+        }
+        if (currentTab === 1) {
+            const section = pageItem(pluginsPage)?.parts.pluginGallerySection
+            return section && section.detailOpen ? section.detailPluginId : ""
+        }
+        return ""
+    }
+
+    function recordPlace(scrollY) {
+        if (navHistory.restoring)
+            return
+        const pid = pages[currentPage]?.id ?? "general"
+        const y = scrollY !== undefined ? scrollY : currentScrollY()
+        if (!visible)
+            navHistory.reset(pid, currentTab, activePluginDetailId(), "", y)
+        else
+            navHistory.push(pid, currentTab, activePluginDetailId(), "", y)
+    }
+
+    function placeLabel(entry) {
+        if (!entry)
+            return ""
+        const q = entry.query ?? ""
+        if (q.length > 0)
+            return qsTr("搜索“%1”").arg(q.replace(/\s+/g, " ").trim())
+        const index = pageIndex(entry.pageId ?? "")
+        if (index < 0)
+            return ""
+        const title = pages[index].title
+        const pid = entry.pluginId ?? ""
+        if (index === pluginsPage && ((entry.tab ?? 0) === 0 || (entry.tab ?? 0) === 1) && pid.length > 0) {
+            const card = pageItem(pluginsPage)?.parts.pluginsSection.cardOf(pid)
+            return title + " › " + (card?.name ?? pid)
+        }
+        const tabs = pageTabs[index] ?? []
+        const tabIdx = entry.tab ?? 0
+        if (tabs.length > 0 && tabIdx >= 0 && tabIdx < tabs.length)
+            return title + " › " + tabs[tabIdx]
+        return title
+    }
+
+    function placeIcon(entry) {
+        if (!entry)
+            return { iconName: "", glyph: "" }
+        if ((entry.query ?? "").length > 0)
+            return { iconName: "magnifying-glass", glyph: "" }
+        const index = pageIndex(entry.pageId ?? "")
+        if (index < 0)
+            return { iconName: "", glyph: "" }
+        if (pages[index].gleaning === true)
+            return { iconName: "sparkle", glyph: "" }
+        return { iconName: "", glyph: pages[index].glyph ?? "" }
+    }
+
+    function backMenuEntries() {
+        const list = navHistory.backEntries
+        if (searching && navHistory.count > 0)
+            return [navHistory.currentEntry].concat(list)
+        return list
+    }
+
+    function openHistoryMenu(anchorButton, rawEntries) {
+        if (!rawEntries || rawEntries.length === 0)
+            return
+        if (historyMenu.open && historyMenu.anchor === anchorButton) {
+            historyMenu.open = false
+            return
+        }
+        const items = []
+        const indices = []
+        for (const entry of rawEntries) {
+            const icon = placeIcon(entry)
+            items.push({ text: placeLabel(entry), iconName: icon.iconName, glyph: icon.glyph })
+            indices.push(entry.historyIndex)
+        }
+        historyMenu.anchor = anchorButton
+        historyMenu.entries = items
+        historyMenu.historyIndices = indices
+        historyMenu.open = true
+    }
+
+    function restorePlace(entry) {
+        if (!entry || (!entry.pageId && !entry.query))
+            return
+        clearFocus()
+        closePopups()
+        navPrefetch.stop()
+        navPending = -1
+        edgeGate.cancel()
+        scrollAfterFrame = null
+        scrollToBottomAfterFrame = false
+        navHistory.setRestoring(true)
+        try {
+            const targetQuery = entry.query ?? ""
+            if (targetQuery.length > 0) {
+                loadAllPages()
+                const originIndex = pageIndex(entry.pageId ?? "")
+                beforeSearch = originIndex >= 0
+                    ? { page: originIndex, tab: entry.tab ?? 0, y: 0 }
+                    : null
+                searchBox.setText(targetQuery)
+                layoutNow()
+                flick.stopScrolling()
+                const maxY = Math.max(0, flick.contentHeight - flick.height)
+                flick.contentY = Math.max(0, Math.min(maxY, entry.scrollY ?? 0))
+                edgeGate.noteSwitched(0)
+                return
+            }
+            if (searching) {
+                leavingSearch = true
+                searchBox.clear()
+                leavingSearch = false
+            }
+            beforeSearch = null
+            const index = pageIndex(entry.pageId)
+            if (index < 0)
+                return
+            if (index !== gleaningPage)
+                loadPage(index)
+            lastTabs[currentPage] = currentTab
+            currentPage = index
+            const maxTab = Math.max(0, (pageTabs[index]?.length ?? 0) - 1)
+            currentTab = Math.max(0, Math.min(entry.tab ?? 0, maxTab))
+            if (index === pluginsPage && currentTab === 0) {
+                const section = pageItem(pluginsPage)?.parts.pluginsSection
+                if (section) {
+                    const targetPlugin = entry.pluginId ?? ""
+                    if (targetPlugin.length > 0 && section.cardOf(targetPlugin))
+                        section.open(targetPlugin)
+                    else
+                        section.expandedIds = []
+                }
+            } else if (index === pluginsPage && currentTab === 1) {
+                const section = pageItem(pluginsPage)?.parts.pluginGallerySection
+                if (section) {
+                    const targetPlugin = entry.pluginId ?? ""
+                    if (targetPlugin.length > 0 && window.editor.plugins.hasPlugin(targetPlugin))
+                        section.open(targetPlugin)
+                    else
+                        section.closeDetail()
+                }
+            }
+            if (index === gleaningPage) {
+                gleaningView.cancelFlick()
+                const maxGY = Math.max(0, gleaningView.contentHeight - gleaningView.height)
+                gleaningView.contentY = Math.max(0, Math.min(maxGY, entry.scrollY ?? 0))
+            } else {
+                flick.stopScrolling()
+                layoutNow()
+                const maxY = Math.max(0, flick.contentHeight - flick.height)
+                flick.contentY = Math.max(0, Math.min(maxY, entry.scrollY ?? 0))
+            }
+            const item = navItemAt(currentPage)
+            if (item)
+                revealNavItem(item)
+            edgeGate.noteSwitched(0)
+        } finally {
+            navHistory.setRestoring(false)
+        }
+    }
+
+    function navigateBack() {
+        if (modalOpen || editor.recordingHotkey)
+            return
+        if (searching) {
+            const activeQuery = searchBox.query
+            const searchY = flick.contentY
+            const originPage = beforeSearch ? beforeSearch.page : currentPage
+            const originTab = beforeSearch ? beforeSearch.tab : currentTab
+            if (beforeSearch)
+                navHistory.updateScroll(beforeSearch.y)
+            if (activeQuery.trim().length > 0) {
+                navHistory.push(pages[originPage]?.id ?? "general", originTab, "", activeQuery, searchY)
+                restorePlace(navHistory.back())
+            } else {
+                restorePlace(navHistory.currentEntry)
+            }
+            return
+        }
+        if (!navHistory.canBack)
+            return
+        navHistory.updateScroll(currentScrollY())
+        restorePlace(navHistory.back())
+    }
+
+    function navigateForward() {
+        if (modalOpen || editor.recordingHotkey || !navHistory.canForward)
+            return
+        if (!searching)
+            navHistory.updateScroll(currentScrollY())
+        else if (beforeSearch)
+            navHistory.updateScroll(beforeSearch.y)
+        restorePlace(navHistory.forward())
+    }
+
+    function navigateToHistory(historyIndex) {
+        if (modalOpen || editor.recordingHotkey)
+            return
+        if (searching && historyIndex === navHistory.currentIndex) {
+            navigateBack()
+            return
+        }
+        if (!searching)
+            navHistory.updateScroll(currentScrollY())
+        else if (beforeSearch)
+            navHistory.updateScroll(beforeSearch.y)
+        const target = navHistory.jumpTo(historyIndex)
+        if (target && (target.pageId || target.query))
+            restorePlace(target)
+    }
+
+    // Linear adjacent view for boundary-overscroll navigation: steps through
+    // each page's sub-tabs in order, then moves to the neighbouring category.
+    function adjacentView(direction) {
+        if (searching || modalOpen || editor.recordingHotkey || pluginDetailActive)
+            return null
+        const tabs = pageTabs[currentPage]?.length ?? 0
+        if (direction > 0) {
+            if (tabs > 1 && currentTab + 1 < tabs)
+                return { page: currentPage, tab: currentTab + 1 }
+            if (currentPage + 1 < pages.length)
+                return { page: currentPage + 1, tab: 0 }
+            return null
+        }
+        if (tabs > 1 && currentTab > 0)
+            return { page: currentPage, tab: currentTab - 1 }
+        if (currentPage > 0) {
+            const prev = currentPage - 1
+            const prevTabs = pageTabs[prev]?.length ?? 0
+            return { page: prev, tab: Math.max(0, prevTabs - 1) }
+        }
+        return null
+    }
+
+    function adjacentLabel(target) {
+        if (!target)
+            return ""
+        const tabs = pageTabs[target.page] ?? []
+        if (target.page === currentPage && target.tab >= 0 && target.tab < tabs.length)
+            return tabs[target.tab]
+        const base = pages[target.page]?.title ?? ""
+        if (tabs.length > 0 && target.tab >= 0 && target.tab < tabs.length)
+            return base + " › " + tabs[target.tab]
+        return base
+    }
+
+    function stepAdjacentView(direction) {
+        const target = adjacentView(direction)
+        if (!target)
+            return
+        clearFocus()
+        closePopups()
+        const wasLoaded = target.page === gleaningPage || pageItem(target.page) !== null
+        if (target.page === currentPage)
+            showTab(target.tab)
+        else
+            showPage(target.page, target.tab)
+        if (direction < 0) {
+            // Crossing upward past the top lands at the bottom of the previous view.
+            if (currentPage === gleaningPage) {
+                gleaningView.cancelFlick()
+                gleaningView.contentY = Math.max(0, gleaningView.contentHeight - gleaningView.height)
+            } else {
+                flick.stopScrolling()
+                layoutNow()
+                flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+                if (!wasLoaded)
+                    scrollToBottomAfterFrame = true
+            }
+            navHistory.updateScroll(currentScrollY())
+        }
+        const item = navItemAt(currentPage)
+        if (item)
+            revealNavItem(item)
+        edgeGate.noteSwitched(direction)
+    }
+
+    // To a page (its index or id), on `tab` if given; else on the tab it was left on.
+    function showPage(which, tab) {
+        const index = pageIndex(which)
+        if (index < 0) {
+            console.warn("settings: no page", which)
+            return
+        }
+        navPending = -1
+        edgeGate.cancel()
+        scrollToBottomAfterFrame = false
+        const wasSearching = searching
+        if (!navHistory.restoring && visible) {
+            if (wasSearching && beforeSearch)
+                navHistory.updateScroll(beforeSearch.y)
+            else if (!wasSearching)
+                navHistory.updateScroll(currentScrollY())
+        }
         if (index !== gleaningPage)
             loadPage(index) // made now if it is not yet: in this frame, not after it
         if (searching) {
@@ -413,16 +914,90 @@ Window {
         currentPage = index
         // A tab that has gone since (大小上限 with content search off): the first.
         currentTab = Math.min(tab ?? lastTabs[index] ?? 0, Math.max(0, (pageTabs[index]?.length ?? 0) - 1))
-        flick.stopScrolling()
-        flick.contentY = 0
+        if (index === gleaningPage) {
+            gleaningView.cancelFlick()
+            gleaningView.contentY = 0
+        } else {
+            flick.stopScrolling()
+            flick.contentY = 0
+        }
+        recordPlace(0)
+        if (visible && !navHistory.restoring)
+            edgeGate.noteSwitched(0)
     }
+
+    // A category chosen in the list (a press, ↑ ↓, Enter). Its page at once
+    // if it is made. If not (20–120 ms to make one never shown, measured
+    // 2026-11-19), the list shows the choice in the next frame and the page
+    // is made right after, instead of nothing moving until it is there.
+    function navigate(index: int): void {
+        navPrefetch.stop()
+        if (index === gleaningPage || searching || pageItem(index) !== null) {
+            showPage(index)
+            return
+        }
+        navPending = index
+        navFrames.frames = 0
+    }
+    FrameAnimation { // navPending's page made on the second tick: a frame with the choice has been synced in between
+        id: navFrames
+        property int frames: 0
+        running: window.navPending >= 0
+        onTriggered: {
+            if (++frames < 2)
+                return
+            const index = window.navPending
+            window.navPending = -1
+            if (!window.searching) // typed into the box meanwhile: the search's
+                window.showPage(index)
+        }
+    }
+    // The pointer resting on a category whose page is not made: the page made
+    // meanwhile in the background (PageSlot.prefetch, a few ms a frame), so
+    // that the press finds it made, or nearly. Not while the pointer only
+    // passes over the list; only the pages pointed at (each ~20 MB).
+    function hoverNav(index: int, on: bool): void {
+        if (!on) {
+            if (navHovered === index) {
+                navHovered = -1
+                navPrefetch.stop()
+            }
+            return
+        }
+        navHovered = index
+        const slot = index < pageSlots.length ? pageSlots[index] : null
+        if (slot && !slot.item && !slot.incubator && index !== navPending)
+            navPrefetch.restart()
+        else
+            navPrefetch.stop()
+    }
+    Timer {
+        id: navPrefetch
+        interval: 60
+        onTriggered: {
+            const index = window.navHovered
+            if (window.visible && index >= 0 && index < window.pageSlots.length && index !== window.navPending)
+                window.pageSlots[index].prefetch(null)
+        }
+    }
+    // That page made faster than the window's own pace meanwhile.
+    readonly property bool navHurry: visible && navHovered >= 0 && navHovered < pageSlots.length
+                                     && pageSlots[navHovered].incubator !== null
+    onNavHurryChanged: editor.hurryIncubation(window, navHurry)
 
     function showTab(tab) {
         if (tab === currentTab)
             return
+        edgeGate.cancel()
+        scrollToBottomAfterFrame = false
+        if (!navHistory.restoring && visible && !searching)
+            navHistory.updateScroll(currentScrollY())
         currentTab = tab
         flick.stopScrolling()
         flick.contentY = 0
+        recordPlace(0)
+        if (visible && !navHistory.restoring)
+            edgeGate.noteSwitched(0)
     }
 
     // Ctrl+Tab and Ctrl+Shift+Tab: the next or previous tab, round.
@@ -442,7 +1017,7 @@ Window {
         highlightColor: Theme.matchColor
         onQueryChanged: {
             if (active && !window.beforeSearch)
-                window.beforeSearch = { page: window.currentPage, tab: window.currentTab, y: flick.contentY }
+                window.beforeSearch = { page: window.currentPage, tab: window.currentTab, y: window.currentScrollY() }
         }
         onQueryApplied: (wasActive) => window.searchChanged(wasActive)
     }
@@ -456,12 +1031,14 @@ Window {
         currentTab: window.currentTab
         pages: window.pages
         pageKeywords: window.pageKeywords
-        onOpenRequested: (index, tab) => window.showPage(index, tab)
+        onOpenRequested: (which, tab) => window.showPage(which, tab)
+        onPartRequested: (which, name) => window.showPart(which, name)
         onHoldRequested: (item, change) => window.holdInView(item, change)
     }
 
     function searchChanged(wasActive) {
         if (searching) {
+            edgeGate.cancel()
             flick.stopScrolling()
             flick.contentY = 0
             pickBest()
@@ -480,8 +1057,14 @@ Window {
         flick.stopScrolling()
         currentPage = before.page
         currentTab = before.tab
-        layoutNow()
-        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, before.y))
+        if (currentPage === gleaningPage) {
+            gleaningView.cancelFlick()
+            gleaningView.contentY = Math.max(0, Math.min(gleaningView.contentHeight - gleaningView.height, before.y))
+        } else {
+            layoutNow()
+            flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, before.y))
+        }
+        edgeGate.noteSwitched(0)
     }
 
     // The rows on show, in the order they stand, with their scores.
@@ -528,12 +1111,71 @@ Window {
     // Leaves the search for the row's page, the row in view and its switch,
     // if it has one, given the keyboard.
     function goTo(row) {
+        const wasSearching = searching
+        const activeQuery = wasSearching ? searchBox.query : ""
+        const searchY = flick.contentY
+        const originPage = beforeSearch ? beforeSearch.page : currentPage
+        const originTab = beforeSearch ? beforeSearch.tab : currentTab
+        const originY = beforeSearch ? beforeSearch.y : currentScrollY()
+        if (!navHistory.restoring && visible) {
+            if (wasSearching && !programmaticSearch && activeQuery.trim().length > 0) {
+                navHistory.updateScroll(originY)
+                navHistory.push(pages[originPage]?.id ?? "general", originTab, "", activeQuery, searchY)
+            } else if (!wasSearching) {
+                navHistory.updateScroll(currentScrollY())
+            }
+        }
         row.revealRequested()
-        showPage(row.section.page, row.section.tab)
-        layoutNow()
-        scrollToRow(row)
+        navHistory.setRestoring(true)
+        try {
+            showPage(row.section.page, row.section.tab)
+            layoutNow()
+            scrollToRow(row)
+        } finally {
+            navHistory.setRestoring(false)
+        }
+        recordPlace(flick.contentY)
+        if (visible)
+            edgeGate.noteSwitched(0)
         row.focusControl() // a switch; else the box keeps the keyboard, for the next search
         row.flash()
+    }
+
+    // Jumps to a named row or section on a page (SettingsPage.parts): switches
+    // page and tab, scrolls it into view (again after a frame if the page was
+    // just made so wrapped heights have settled), and flashes it.
+    function showPart(which, name) {
+        const index = pageIndex(which)
+        const wasLoaded = pageItem(index) !== null
+        const target = part(which, name)
+        if (!target) {
+            if (index >= 0)
+                showPage(index)
+            return
+        }
+        if (target.section) {
+            goTo(target)
+        } else {
+            if (!navHistory.restoring && visible) {
+                if (searching && beforeSearch)
+                    navHistory.updateScroll(beforeSearch.y)
+                else if (!searching)
+                    navHistory.updateScroll(currentScrollY())
+            }
+            navHistory.setRestoring(true)
+            try {
+                showPage(target.page ?? index, target.tab)
+                layoutNow()
+                scrollToRow(target)
+            } finally {
+                navHistory.setRestoring(false)
+            }
+            recordPlace(flick.contentY)
+            if (visible)
+                edgeGate.noteSwitched(0)
+        }
+        if (!wasLoaded)
+            scrollAfterFrame = target
     }
 
     // From the top of the page while the row shows there whole; else with
@@ -632,62 +1274,123 @@ Window {
 
     Shortcut { // Ctrl+F: to the search box
         sequences: [StandardKey.Find]
-        enabled: !window.editor.recordingHotkey && !updateDialog.open && !pluginDialog.open && !webDialog.active
+        enabled: !window.editor.recordingHotkey && !window.modalOpen
         onActivated: searchBox.focusAll()
+    }
+    Shortcut { // Alt+Left / browser Back key: step back in navigation history
+        sequences: ["Alt+Left", "Back"]
+        enabled: !window.editor.recordingHotkey && !window.modalOpen && window.canNavigateBack
+        onActivated: window.navigateBack()
+    }
+    Shortcut { // Alt+Right / browser Forward key: step forward in navigation history
+        sequences: ["Alt+Right", "Forward"]
+        enabled: !window.editor.recordingHotkey && !window.modalOpen && window.canNavigateForward
+        onActivated: window.navigateForward()
     }
     Shortcut { // Ctrl+Tab, Ctrl+Shift+Tab: through the page's tabs
         sequences: [StandardKey.NextChild]
-        enabled: !window.searching && !window.warm && !window.editor.recordingHotkey && !updateDialog.open && !webDialog.active
+        enabled: !window.searching && !window.warm && !window.editor.recordingHotkey && !window.modalOpen
         onActivated: window.cycleTab(1)
     }
     Shortcut {
         // Not StandardKey.PreviousChild: its Ctrl+Shift+Backtab never matches
         // on Windows (Qt 6.12), the written-out keys do.
         sequences: ["Ctrl+Shift+Tab"]
-        enabled: !window.searching && !window.warm && !window.editor.recordingHotkey && !updateDialog.open && !webDialog.active
+        enabled: !window.searching && !window.warm && !window.editor.recordingHotkey && !window.modalOpen
         onActivated: window.cycleTab(-1)
+    }
+
+    function stepUiSize(delta) {
+        const result = window.editor.stepUiSize(delta)
+        uiSizeToast.present(result.message, result.level, result.count)
+    }
+    Shortcut { // Ctrl++ / Ctrl+=: larger interface size
+        sequences: SearchKeys.zoomInSequences
+        enabled: !window.editor.recordingHotkey && !window.modalOpen
+        autoRepeat: false
+        onActivated: window.stepUiSize(1)
+    }
+    Shortcut { // Ctrl+-: smaller interface size
+        sequences: SearchKeys.zoomOutSequences
+        enabled: !window.editor.recordingHotkey && !window.modalOpen
+        autoRepeat: false
+        onActivated: window.stepUiSize(-1)
+    }
+    Shortcut { // Ctrl+0: restore default interface size
+        sequences: SearchKeys.zoomResetSequences
+        enabled: !window.editor.recordingHotkey && !window.modalOpen
+        autoRepeat: false
+        onActivated: window.stepUiSize(0)
     }
 
     function showUpdateDialog() { updateDialog.show() } // App::showUpdate
     function showClipboardPage() { showPage(clipboardPage) } // App::showClipboardSettings
+    // App::showEntryHotkeySettings: that entry's row in 单条内容的快捷键, recording its keys.
+    function showClipboardEntryHotkey(id) {
+        const wasLoaded = pageItem(clipboardPage) !== null
+        const section = part(clipboardPage, "clipEntryHotkeysSection")
+        const row = section ? section.rowOf(id) : null
+        if (!row) {
+            showPart(clipboardPage, "clipEntryHotkeysSection")
+            return
+        }
+        goTo(row)
+        if (!wasLoaded)
+            scrollAfterFrame = row
+        row.recorder.forceActiveFocus()
+    }
     function showWebPage() { showPluginPage("winshun.web") } // App::showWebSettings
-    function showShortcutsPage() { showPage(0, 4) } // App::showShortcutSettings: the shortcut panels' last row
-    function showFileTypesPage() { goTo(part(3, "fileTypesSection").typesRow) } // App::showFileTypeSettings: the launcher strip's +
+    function showShortcutsPage() { showPage(keysPage, keysListTab) } // App::showShortcutSettings: the shortcut panels' last row
+    // App::showQuickFilterSettings: the + of the search panel's quick filters, what was typed there as a new one's query
+    function showQuickFiltersPage(draft) {
+        const section = part(resultsPage, "quickFiltersSection")
+        section.draft(draft)
+        goTo(section.filtersRow)
+    }
+    function showFileTypesPage() { goTo(part(resultsPage, "fileTypesSection").typesRow) } // App::showFileTypeSettings: the launcher strip's +
     // Win顺 restarted from here (App::restart, --settings-at): back where it
-    // was, "page,tab"; after 索引方式 changed the rights it runs with, that row.
-    function place() { return currentPage + "," + currentTab }
+    // was, "page,tab" (the page by its id; a number too, as older versions
+    // wrote it); after 索引方式 changed the rights it runs with, that row.
+    function place() { return pages[currentPage].id + "," + currentTab }
     function showPlace(where) {
         if (where === "indexAccess") {
-            goTo(part(2, "indexAccessRow"))
+            goTo(part(scopePage, "indexAccessRow"))
             return
         }
         if (where === "indexService") { // the portable copy's install button (App::adminTapCheck)
-            const service = part(2, "indexServiceRow")
-            const row = service && service.shown ? service : part(2, "indexAccessRow")
+            const service = part(scopePage, "indexServiceRow")
+            const row = service && service.shown ? service : part(scopePage, "indexAccessRow")
             goTo(row)
             // Opened just now, the page is not laid out to its full height
             // yet: scrolled there once more after a frame.
             scrollAfterFrame = row
             return
         }
-        const at = String(where).split(",").map(Number)
-        if (at.length === 2 && at.every(Number.isInteger) && at[0] >= 0 && at[0] < pageTabs.length)
-            showPage(at[0], at[1])
+        const at = String(where).split(",")
+        const index = pageIndex(/^\d+$/.test(at[0]) ? Number(at[0]) : at[0])
+        if (at.length === 2 && index >= 0 && /^\d+$/.test(at[1]))
+            showPage(index, Number(at[1]))
     }
     // open_settings (App::openAiSettings): that page and tab, then the row
     // whose title is given, found with the search box and gone to (its page,
     // the row in view and flashed). No row by that title: the page it is.
-    function showSetting(page, tab, title) {
-        showPage(page, tab >= 0 ? tab : undefined)
+    function showSetting(page, tab, title) { // page: its index or id; none (""): the page on show
+        if (pageIndex(page) >= 0)
+            showPage(page, tab >= 0 ? tab : undefined)
         if (!title)
             return
         loadAllPages() // searchReady now: the row is looked up right after
+        programmaticSearch = true
         searchBox.setText(title)
         Qt.callLater(() => {
-            if (settingsSearch.current)
-                goTo(settingsSearch.current)
-            else
-                searchBox.clear()
+            try {
+                if (settingsSearch.current)
+                    goTo(settingsSearch.current)
+                else
+                    searchBox.clear()
+            } finally {
+                programmaticSearch = false
+            }
         })
     }
     function showFavoritesPage(path) { // App::showFavoriteSettings: that favorite's form open
@@ -697,27 +1400,82 @@ Window {
     // The 插件 page, scrolled to the plugin's card, which is marked for a
     // moment (a plugin's row opening "winshun:settings": Launcher.pluginSettingsRequested).
     function showPluginPage(pluginId) {
-        showPage(pluginsPage, 0) // the cards' tab, whichever was left on
-        const plugins = part(pluginsPage, "pluginsSection")
-        const card = plugins.cardOf(pluginId)
-        if (!card) {
-            showPluginLibrary(pluginId)
+        const wasSearching = searching
+        if (!navHistory.restoring && visible) {
+            if (wasSearching && beforeSearch)
+                navHistory.updateScroll(beforeSearch.y)
+            else if (!wasSearching)
+                navHistory.updateScroll(currentScrollY())
+        }
+        navHistory.setRestoring(true)
+        let openedCard = false
+        try {
+            showPage(pluginsPage, 0) // the cards' tab, whichever was left on
+            const plugins = part(pluginsPage, "pluginsSection")
+            const card = plugins.cardOf(pluginId)
+            if (!card) {
+                navHistory.setRestoring(false)
+                showPluginLibrary(pluginId)
+                return
+            }
+            plugins.expand(pluginId) // its settings are what was asked for
+            layoutNow()
+            revealRow(card)
+            plugins.reveal(pluginId)
+            // A window opened just now has not laid out the cards' column yet (layoutNow
+            // places only the sections): every card is still at y 0. Once more after a frame.
+            revealAfterFrame = pluginId
+            openedCard = true
+        } finally {
+            navHistory.setRestoring(false)
+        }
+        if (openedCard) {
+            recordPlace(flick.contentY)
+            if (visible)
+                edgeGate.noteSwitched(0)
+        }
+    }
+    // 已安装的插件 / 插件库: a plugin opened in place of the grid shows from the top;
+    // back, the grid is where it was left.
+    property real pluginGridY: 0
+    property real galleryGridY: 0
+    function pluginDetailToggled(open, tab) {
+        if (navHistory.restoring)
+            return
+        const targetTab = tab ?? 0
+        const previousY = flick.contentY
+        flick.stopScrolling()
+        edgeGate.cancel()
+        if (open) {
+            if (targetTab === 1)
+                galleryGridY = previousY
+            else
+                pluginGridY = previousY
+            flick.contentY = 0
+            if (visible && !searching && currentPage === pluginsPage && currentTab === targetTab) {
+                navHistory.updateScroll(previousY)
+                recordPlace(0)
+                edgeGate.noteSwitched(0)
+            }
             return
         }
-        plugins.expand(pluginId) // its settings are what was asked for
+        const savedY = targetTab === 1 ? galleryGridY : pluginGridY
+        if (visible && !searching && currentPage === pluginsPage && currentTab === targetTab) {
+            navHistory.updateScroll(previousY)
+            recordPlace(savedY)
+            edgeGate.noteSwitched(0)
+        }
         layoutNow()
-        revealRow(card)
-        plugins.reveal(pluginId)
-        // A window opened just now has not laid out the cards' column yet (layoutNow
-        // places only the sections): every card is still at y 0. Once more after a frame.
-        revealAfterFrame = pluginId
+        Qt.callLater(() => flick.contentY = Math.max(0, Math.min(savedY, flick.contentHeight - flick.height)))
     }
     function showPluginLibrary(pluginId) {
+        pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
         window.editor.plugins.gallery.updatesOnly = false
         window.editor.plugins.gallery.filter = pluginId
         showPage(pluginsPage, 1)
     }
     function showPluginUpdates() {
+        pageItem(pluginsPage)?.parts.pluginGallerySection?.closeDetail()
         window.editor.plugins.gallery.filter = ""
         window.editor.plugins.gallery.updatesOnly = true
         showPage(pluginsPage, 1)
@@ -731,9 +1489,22 @@ Window {
             const row = window.scrollAfterFrame
             window.scrollAfterFrame = null
             window.scrollToRow(row)
+            navHistory.updateScroll(flick.contentY)
         }
     }
-    // The capture's card, unfolded at its hotkeys (常规's 截图的快捷键 row); its library entry when it is not installed.
+    Connections {
+        target: window
+        enabled: window.scrollToBottomAfterFrame
+        function onFrameSwapped() {
+            window.scrollToBottomAfterFrame = false
+            if (!window.searching && window.currentPage !== window.gleaningPage) {
+                flick.stopScrolling()
+                flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+                navHistory.updateScroll(flick.contentY)
+            }
+        }
+    }
+    // The capture's card, unfolded at its hotkeys (快捷键 › 打开 Win顺's 截图的快捷键 row); its library entry when it is not installed.
     function showCaptureCard() {
         showPluginPage("winshun.capture")
     }
@@ -767,8 +1538,8 @@ Window {
                 const pluginsSection = window.part(window.pluginsPage, "pluginsSection")
                 for (const url of urls)
                     pluginsSection.plugins.install(String(url))
-            } else if (window.currentPage === 2 && window.currentTab === 0) {
-                const foldersRow = window.part(2, "foldersRow")
+            } else if (window.currentPage === window.scopePage && window.currentTab === 0) {
+                const foldersRow = window.part(window.scopePage, "foldersRow")
                 let problem = ""
                 let networkPath = ""
                 for (const url of urls) {
@@ -803,7 +1574,7 @@ Window {
     }
 
     function navItemAt(index) {
-        return index === gleaningPage ? gleaningNav : navItems.itemAt(index)
+        return index === gleaningPage ? gleaningNav : navItems.itemAt(index)?.item ?? null
     }
 
     // Theme and language change everything at once; the old look fades out
@@ -826,6 +1597,9 @@ Window {
             // page on show is there for the first frame, laid out at the final size.
             if (currentPage !== gleaningPage)
                 loadPage(currentPage)
+            if (navHistory.count === 0)
+                navHistory.reset(pages[currentPage].id, currentTab, activePluginDetailId(), "", currentScrollY())
+            edgeGate.noteSwitched(0)
             now = new Date()
             if (warm)
                 AuthorClock.play()
@@ -845,8 +1619,9 @@ Window {
     Binding { // suspends the global hotkey and hands the recorder the keyboard (see ShortcutCapture)
         target: window.editor
         property: "recordingHotkey"
-        value: (slot0.item?.recordingHotkey ?? false) || (slot3.item?.recordingHotkey ?? false) || (slot6.item?.recordingHotkey ?? false)
-               || window.editor.plugins.recordingHotkey
+        value: (keysSlot.item?.recordingHotkey ?? false) || (resultsSlot.item?.recordingHotkey ?? false)
+               || (integrationSlot.item?.recordingHotkey ?? false) || (clipboardSlot.item?.recordingHotkey ?? false)
+               || (favoritesSlot.item?.recordingHotkey ?? false) || window.editor.plugins.recordingHotkey
     }
     Binding { // the plugin cards read their processes' memory only while on show
         target: window.editor.plugins
@@ -858,6 +1633,13 @@ Window {
         property: "active"
         value: window.visible && !window.searching && window.currentPage === window.pluginsPage && window.currentTab === 1
     }
+    Timer { // the 插件库's entries made from the kept list while 已安装 is looked at, a few at a time between
+        // frames (PluginGallerySection): the first click on its tab held the window some 150 ms making them all,
+        // its line not moving meanwhile. After the page's own motion; once a run; nothing fetched (that waits for the tab).
+        interval: 300
+        running: window.visible && !window.searching && window.currentPage === window.pluginsPage && window.currentTab === 0
+        onTriggered: window.editor.plugins.gallery.readList()
+    }
 
     TitleBar {
         id: titleBar
@@ -867,13 +1649,94 @@ Window {
         title: window.title + " - " + Qt.application.displayName
         iconX: navList.x + 16 // over the categories' icons, the title over their names
         foreground: window.warm ? WarmPalette.ink : Theme.text
+        leadingToolsX: nav.width // icon ink sits at nav.width + 8, lined up with the page title and cards below
+        leadingTools: [
+            TitleNavButton {
+                id: backButton
+                objectName: "settingsBackButton"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "arrow-left"
+                active: window.canNavigateBack
+                warm: window.warm
+                ink: titleBar.ink
+                strongInk: window.warm ? WarmPalette.ink : Theme.text
+                dpr: window.dpr
+                accessibleName: window.backTargetLabel.length > 0
+                                ? qsTr("返回「%1」").arg(window.backTargetLabel)
+                                : qsTr("后退")
+                onClicked: window.navigateBack()
+                onMenuRequested: window.openHistoryMenu(backButton, window.backMenuEntries())
+            },
+            TitleNavButton {
+                id: forwardButton
+                objectName: "settingsForwardButton"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "arrow-right"
+                active: window.canNavigateForward
+                warm: window.warm
+                ink: titleBar.ink
+                strongInk: window.warm ? WarmPalette.ink : Theme.text
+                dpr: window.dpr
+                accessibleName: window.forwardTargetLabel.length > 0
+                                ? qsTr("前进到「%1」").arg(window.forwardTargetLabel)
+                                : qsTr("前进")
+                onClicked: window.navigateForward()
+                onMenuRequested: window.openHistoryMenu(forwardButton, navHistory.forwardEntries)
+            }
+        ]
+        tools: Row { // 捐赠, and the × that asks to move it to the 拾穗计划 page (GitHub #402)
+            objectName: "titleDonateButton"
+            visible: Gleaning.donateUrl.length > 0 && !window.editor.donateOnGleaningPage
+            spacing: 2
+
+            DonateButton {
+                anchors.verticalCenter: parent.verticalCenter
+                dpr: window.dpr
+                onClicked: window.editor.openUrl(Gleaning.donateUrl)
+            }
+            DonateSideKey {
+                objectName: "titleDonateTuck"
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "x"
+                tip: qsTr("挪到%1页").arg(Gleaning.title)
+                dpr: window.dpr
+                onClicked: donateDialog.ask()
+            }
+        }
+    }
+
+    HoverTip { // shared gliding tooltip for the title bar's Back / Forward keys
+        target: historyMenu.open ? null
+                : backButton.hovered ? backButton
+                : forwardButton.hovered ? forwardButton
+                : null
+        text: backButton.hovered ? backButton.accessibleName : forwardButton.accessibleName
+        shortcut: backButton.hovered ? "Alt+←" : "Alt+→"
+        dpr: window.dpr
+    }
+
+    DropMenu { // right-click or press-and-hold on Back / Forward: jump multiple steps
+        id: historyMenu
+        objectName: "settingsHistoryMenu"
+        property var historyIndices: []
+        anchor: backButton
+        alignLeft: true
+        menuWidth: 230
+        onActivated: (index) => {
+            if (index >= 0 && index < historyIndices.length)
+                window.navigateToHistory(historyIndices[index])
+        }
     }
 
     Item { // category list
         id: nav
         y: titleBar.height
-        width: 248
+        width: [236, 248, 268][Theme.step]
         height: parent.height - y
+        // The window's parts each one element for UI Automation, so that a
+        // client (screen reader, input method, assistant) finds a handful
+        // under the window, not every text of every page (see SettingsSection).
+        Accessible.role: Accessible.Pane
 
         MouseArea { // clicking empty space finishes editing a field
             anchors.fill: parent
@@ -885,7 +1748,7 @@ Window {
 
             required property int index
             required property var modelData
-            readonly property bool selected: index === window.currentPage && !window.searching
+            readonly property bool selected: index === window.navPage && !window.searching
             // While searching: its options on show.
             readonly property int found: window.searching ? settingsSearch.counts[index] ?? 0 : -1
             readonly property bool gleaning: modelData.gleaning === true
@@ -895,7 +1758,7 @@ Window {
                                               : navArea.pressed ? Theme.subtext : Theme.text
 
             function select(to) {
-                window.showPage(to)
+                window.navigate(to)
                 window.navItemAt(to).forceActiveFocus()
             }
 
@@ -907,9 +1770,9 @@ Window {
             color: window.warm && navArea.containsMouse && !selected ? WarmPalette.chip : "transparent"
             activeFocusOnTab: true
 
-            Keys.onSpacePressed: window.showPage(navItem.index)
-            Keys.onReturnPressed: window.showPage(navItem.index)
-            Keys.onEnterPressed: window.showPage(navItem.index)
+            Keys.onSpacePressed: window.navigate(navItem.index)
+            Keys.onReturnPressed: window.navigate(navItem.index)
+            Keys.onEnterPressed: window.navigate(navItem.index)
             Keys.onUpPressed: {
                 if (navItem.index === 0)
                     searchBox.focusAll()
@@ -941,10 +1804,10 @@ Window {
 
             Glyph {
                 visible: !navItem.gleaning
-                x: 16
+                x: 15 // its centre on the author's mark's below (24)
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: navItem.modelData.glyph ?? ""
-                size: 16
+                size: 18
                 color: navItem.foreground
             }
             Loader { // 拾穗计划: the author's mark, which plays when the page opens
@@ -979,7 +1842,7 @@ Window {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 text: navItem.found
-                color: Theme.subtext
+                color: window.warm ? WarmPalette.inkSoft : Theme.subtext
                 font.pixelSize: Theme.fontCaption
             }
 
@@ -996,10 +1859,13 @@ Window {
                 id: navArea
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: {
+                // Chosen on the press, as Windows' lists and Explorer's
+                // navigation pane choose: a click's ~100 ms sooner than on release.
+                onPressed: {
                     window.clearFocus()
-                    window.showPage(navItem.index)
+                    window.navigate(navItem.index)
                 }
+                onContainsMouseChanged: window.hoverNav(navItem.index, containsMouse)
             }
 
             HoverTip { // 插件: what the number is
@@ -1014,7 +1880,7 @@ Window {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(height, badgeText.implicitWidth + 10)
-                height: 18
+                height: [18, 18, 22][Theme.step]
                 radius: Theme.pillRadius(height)
                 color: Theme.accentFill
                 Accessible.role: Accessible.Button
@@ -1078,7 +1944,7 @@ Window {
                 Column {
                     id: navList
 
-                    readonly property int itemHeight: 40
+                    readonly property int itemHeight: [36, 40, 44][Theme.step]
 
                     x: 12
                     y: 8
@@ -1088,12 +1954,30 @@ Window {
                     Repeater {
                         id: navItems
                         model: window.pages.slice(0, window.gleaningPage)
-                        delegate: NavItem {}
+                        // The first of a group (pages' `group`) a little apart from the one above.
+                        delegate: Item {
+                            id: navSlot
+
+                            required property int index
+                            required property var modelData
+                            readonly property alias item: slotItem
+
+                            width: navList.width
+                            // All twelve fit the window's first height (720) unscrolled, gaps included.
+                            height: slotItem.height + (modelData.group === true ? 6 : 0)
+
+                            NavItem {
+                                id: slotItem
+                                anchors.bottom: parent.bottom
+                                index: navSlot.index
+                                modelData: navSlot.modelData
+                            }
+                        }
                     }
 
-                    Item { // sets 拾穗计划 apart from the settings
+                    Item { // sets 拾穗计划 apart from the settings, a little more than a group
                         width: 1
-                        height: 12
+                        height: 8
                     }
 
                     NavItem {
@@ -1147,7 +2031,7 @@ Window {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     window.clearFocus()
-                    window.showPage(window.advancedPage)
+                    window.showPage(window.generalPage)
                 }
             }
         }
@@ -1170,16 +2054,39 @@ Window {
     GleaningPage {
         id: gleaningView
         visible: window.warm
+        Accessible.role: Accessible.Pane // hidden: one element skipped whole (see nav)
+        Accessible.name: Gleaning.title
         anchors.left: nav.right
         anchors.right: parent.right
         anchors.top: titleBar.bottom
         anchors.bottom: parent.bottom
         editor: window.editor
+        updater: window.updater
+        edgePullY: window.warm ? window.edgePullY : 0
+        onContentYChanged: {
+            if (gleaningWheelScroll.writing || !visible)
+                return
+            const maxY = Math.max(0, contentHeight - height)
+            if (maxY > 0.5 && (contentY <= 0.5 || contentY >= maxY - 0.5))
+                edgeGate.noteBoundaryReached()
+            else
+                edgeGate.cancel()
+        }
+        ListWheelScroll {
+            id: gleaningWheelScroll
+            view: gleaningView
+            animate: SystemTheme.animations
+            consumeWheel: (dir) => edgeGate.shouldConsumeWheel(dir)
+            onRunningChanged: if (running) edgeGate.cancel()
+            onBoundaryReached: edgeGate.noteBoundaryReached()
+            onOverscrolled: (dir, delta) => edgeGate.overscroll(dir, delta)
+        }
     }
 
     Item {
         id: pageHeader
         visible: !window.warm
+        Accessible.role: Accessible.Pane // see nav
         anchors.left: nav.right
         anchors.right: parent.right
         anchors.top: titleBar.bottom
@@ -1236,6 +2143,8 @@ Window {
     Flickable {
         id: flick
         visible: !window.warm
+        Accessible.role: Accessible.Pane // see nav; the pages under it (PageSlot)
+        Accessible.name: pageTitle.text
         anchors.left: nav.right
         anchors.right: parent.right
         anchors.top: pageHeader.bottom
@@ -1248,10 +2157,23 @@ Window {
             wheelScroll.cancel()
             cancelFlick()
         }
+        onContentYChanged: {
+            if (wheelScroll.writing || !visible)
+                return
+            const maxY = Math.max(0, contentHeight - height)
+            if (maxY > 0.5 && (contentY <= 0.5 || contentY >= maxY - 0.5))
+                edgeGate.noteBoundaryReached()
+            else
+                edgeGate.cancel()
+        }
         ListWheelScroll {
             id: wheelScroll
             view: flick
             animate: SystemTheme.animations
+            consumeWheel: (dir) => edgeGate.shouldConsumeWheel(dir)
+            onRunningChanged: if (running) edgeGate.cancel()
+            onBoundaryReached: edgeGate.noteBoundaryReached()
+            onOverscrolled: (dir, delta) => edgeGate.overscroll(dir, delta)
         }
 
         MouseArea { // clicking empty space finishes editing a field
@@ -1275,19 +2197,31 @@ Window {
             // shader's rounding would go either way with float error from one
             // scroll position to the next. A hair past the half, it always
             // goes the same way.
-            transform: ScrollPixelAlignment {
-                view: flick
-                viewY: flick.y
-                itemY: page.y
-                pixelBias: 0.02
-            }
+            transform: [
+                ScrollPixelAlignment {
+                    view: flick
+                    viewY: flick.y
+                    itemY: page.y
+                    pixelBias: 0.02
+                },
+                Translate {
+                    y: !window.warm ? window.edgePullY : 0
+                    Behavior on y {
+                        enabled: SystemTheme.animations
+                        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    }
+                }
+            ]
 
             Column { // nothing fits the words typed
                 id: noResults
 
                 // What it may be instead: a setting of Windows (as the
-                // launcher finds them), such as 蓝牙 or 显示器.
-                readonly property var windowsSettings: visible ? window.editor.findWindowsSettings(searchBox.query, 3) : []
+                // launcher finds them), such as 蓝牙 or 显示器. Depends on
+                // Theme.dark so place/app icons switch /light <-> /dark live.
+                readonly property var windowsSettings: !visible ? []
+                    : Theme.dark ? window.editor.findWindowsSettings(searchBox.query, 3)
+                                 : window.editor.findWindowsSettings(searchBox.query, 3)
 
                 visible: window.searching && settingsSearch.total === 0
                 width: parent.width
@@ -1394,7 +2328,7 @@ Window {
                                     anchors.rightMargin: 18
                                     anchors.verticalCenter: parent.verticalCenter
                                     glyph: "\uE76C" // ChevronRight
-                                    size: 12
+                                    size: 14
                                 }
                                 MouseArea {
                                     id: windowsArea
@@ -1410,25 +2344,682 @@ Window {
             }
 
             PageSlot {
-                id: slot0
-                index: 0
+                id: generalSlot
+                index: window.generalPage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ explorerTypingRow: explorerTypingRow, folderMenuRow: folderMenuRow, dialogBarRow: dialogBarRow })
-                    recordingHotkey: hotkeyRecorder.recording || panelHotkeyRecorder.recording || folderMenuHotkeyRecorder.recording
+                    parts: ({ proxyRow: proxyRow, rendererRow: rendererRow, indexFolderRow: indexFolderRow })
+                    onResetForReopen: resetButton.confirming = false
+            // <page general>
+            SettingsSection {
+                page: window.generalPage
+                width: parent.width
+                title: qsTr("更新")
+                glyph: "\uE895"
+                note: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。匿名统计每天最多一次，只发送电脑标识的单向哈希（不能还原）、版本号和 Windows 版本，用来统计用户数。不发送文件、剪贴板或任何个人信息。")
+
+                SettingRow {
+                    title: qsTr("版本 %1").arg(window.updater.currentVersion)
+                    keywords: qsTr("升级;新版本;version;update").split(";")
+                    description: window.updater.checking ? qsTr("正在检查更新…")
+                               : window.updater.available ? qsTr("有新版本 %1").arg(window.updater.availableVersion)
+                               : window.updater.problem.length > 0 ? window.updater.problem
+                               : !isNaN(window.updater.lastChecked.getTime())
+                                 ? qsTr("已是最新版本 · %1检查").arg(window.sinceText(window.updater.lastChecked))
+                               : ""
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: !window.updater.available
+                        enabled: !window.updater.checking
+                        text: qsTr("检查更新")
+                        glyph: "\uE895" // Sync
+                        onClicked: window.updater.check(true)
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.updater.available
+                        highlighted: true
+                        text: qsTr("查看 %1").arg(window.updater.availableVersion)
+                        onClicked: window.showUpdateDialog()
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("自动检查更新")
+                    keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
+                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.autoUpdate
+                        onToggled: (on) => window.editor.autoUpdate = on
+                    }
+                }
+
+                SettingRow {
+                    objectName: "pluginAutoUpdateRow"
+                    title: qsTr("自动更新插件")
+                    keywords: qsTr("自动更新;升级;新版本;插件;update;plugin").split(";")
+                    description: qsTr("不要新权限的插件更新自动装上，Win顺 更新时一起更新；正在用的插件，等你离开电脑时再换")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.pluginAutoUpdate
+                        onToggled: (on) => window.editor.pluginAutoUpdate = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("发送匿名统计")
+                    keywords: qsTr("统计;用户数;隐私;联网;usage;statistics;privacy;telemetry").split(";")
+                    description: qsTr("每天最多一次告诉 lcstp.com 这台电脑在用 Win顺，用来统计用户数")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.usageReport
+                        onToggled: (on) => window.editor.usageReport = on
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.generalPage
+                width: parent.width
+                title: qsTr("开机启动")
+                glyph: "\uE7E8"
+
+                SettingRow {
+                    title: qsTr("开机时自动启动")
+                    keywords: qsTr("自启;开机启动;启动;autostart;startup").split(";")
+                    description: qsTr("登录 Windows 后在后台运行")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.autostart
+                        onToggled: (on) => window.editor.autostart = on
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.generalPage
+                width: parent.width
+                title: qsTr("备份")
+                glyph: "\uE8F1"
+                note: qsTr("备份设置、收藏夹和添加的插件，不含索引和历史记录。选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。")
+
+                SettingRow {
+                    objectName: "backupExportRow"
+                    title: qsTr("导出设置")
+                    keywords: qsTr("备份;导出;迁移;换电脑;ZIP;backup;export;transfer").split(";")
+                    description: qsTr("导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。插件的密码和密钥要设了备份密码才会一起带上。")
+                    bodyShown: window.backup.busy || window.backup.problem.length > 0 || window.backup.message.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        objectName: "backupExportButton"
+                        enabled: !window.backup.busy
+                        text: qsTr("导出备份…")
+                        onClicked: window.backup.exportBackup(window)
+                    }
+                    body: Text {
+                        objectName: "backupOperationStatus"
+                        width: parent.width
+                        text: window.backup.busy ? qsTr("正在处理备份…")
+                            : window.backup.problem.length > 0 ? qsTr("备份操作失败：%1").arg(window.backup.problem)
+                            : window.backup.message
+                        textFormat: Text.PlainText
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: backupRow
+
+                    readonly property bool on: window.editor.backupFolder.length > 0
+
+                    title: qsTr("自动备份设置")
+                    keywords: qsTr("备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync").split(";")
+                    description: !on ? qsTr("设置有变化时自动备份到你选的文件夹，保留最近 10 份")
+                               : (window.backup.busy ? qsTr("正在备份…")
+                                  : window.backup.problem.length > 0 ? qsTr("没有备份成功：%1").arg(window.backup.problem)
+                                  : !isNaN(window.backup.last.getTime()) ? qsTr("上次备份：%1").arg(window.sinceText(window.backup.last))
+                                  : qsTr("还没有备份"))
+                                 + "\n" + window.editor.backupFolder
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: backupRow.on
+                        text: qsTr("打开")
+                        glyph: "" // FolderOpen
+                        onClicked: window.backup.openFolder()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: backupRow.on
+                        text: qsTr("更改")
+                        onClicked: window.editor.chooseBackupFolder()
+                    }
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: backupRow.on
+                        onToggled: (on) => {
+                            if (on)
+                                window.editor.chooseBackupFolder()
+                            else
+                                window.editor.stopBackups()
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: restoreRow
+                    objectName: "backupRestoreRow"
+
+                    // The backup chosen to restore, waiting for the word
+                    // (Backup.pending: a file picked here, or one the cloud
+                    // backup plugin fetched), and the parts of it ticked.
+                    readonly property var pending: window.backup.pending
+                    readonly property bool asking: pending.parts !== undefined
+                    readonly property string pendingKey: asking ? pending.from + "|" + pending.when : ""
+                    property var chosen: []
+                    readonly property bool needsPassword: chosen.indexOf("secrets") >= 0 && !pending.unlocked
+
+                    function has(part: string): bool { return asking && pending.parts.indexOf(part) >= 0 }
+                    function choose(part: string, on: bool) {
+                        chosen = on ? chosen.concat(part) : chosen.filter(p => p !== part)
+                    }
+                    // Everything it has, but where another computer searched:
+                    // its drives and folders are seldom this one's.
+                    function reset() {
+                        chosen = asking ? pending.parts.filter(p => p !== "places" || pending.thisComputer) : []
+                        restorePassword.clear()
+                    }
+                    onPendingKeyChanged: reset()
+                    Component.onCompleted: reset()
+
+                    title: qsTr("恢复设置")
+                    keywords: qsTr("恢复;还原;导入;换电脑;restore;import").split(";")
+                    description: qsTr("选一份 ZIP 备份，再选恢复哪些内容；现在的设置先存到本机数据文件夹的 backups 里，然后 Win顺 重启。")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.backupFolder.length > 0
+                        enabled: !window.backup.busy
+                        text: qsTr("立即备份")
+                        onClicked: window.backup.backUpNow()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        enabled: !window.backup.busy
+                        text: qsTr("从备份恢复…")
+                        onClicked: window.backup.restore(window)
+                    }
+                }
+
+                SettingRow {
+                    objectName: "backupRestoreAsk"
+                    sub: true
+                    shown: restoreRow.asking
+                    title: qsTr("恢复这份备份？")
+                    description: {
+                        const p = restoreRow.pending
+                        if (!restoreRow.asking)
+                            return ""
+                        return [qsTr("%1 的备份").arg(Qt.formatDateTime(p.when, "yyyy-MM-dd HH:mm")),
+                                p.computer.length === 0 ? "" : p.thisComputer ? qsTr("来自这台电脑") : qsTr("来自 %1").arg(p.computer),
+                                p.version.length > 0 ? qsTr("Win顺 %1").arg(p.version) : "",
+                                p.from].filter(s => s.length > 0).join(" · ")
+                    }
+                    bodyShown: (restoreRow.pending.problem ?? "").length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        enabled: !window.backup.busy
+                        text: qsTr("取消")
+                        onClicked: window.backup.cancelRestore()
+                    }
+                    FlatButton {
+                        objectName: "backupRestoreConfirm"
+                        dpr: window.dpr
+                        highlighted: true
+                        enabled: !window.backup.busy && restoreRow.chosen.length > 0
+                                 && (!restoreRow.needsPassword || restorePassword.text.length > 0)
+                        text: window.backup.busy ? qsTr("正在恢复…") : qsTr("恢复并重启")
+                        onClicked: window.backup.confirmRestore(restoreRow.chosen, restoreRow.needsPassword ? restorePassword.text : "")
+                    }
+                    body: Text {
+                        width: parent.width
+                        text: restoreRow.pending.problem ?? ""
+                        textFormat: Text.PlainText
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                // One part of the backup waiting: taken or left.
+                component RestorePart: SettingRow {
+                    id: partRow
+
+                    required property string part
+
+                    objectName: "backupRestorePart-" + part
+                    sub: true
+                    shown: restoreRow.has(part)
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: restoreRow.chosen.indexOf(partRow.part) >= 0
+                        onToggled: (on) => restoreRow.choose(partRow.part, on)
+                    }
+                }
+
+                RestorePart {
+                    part: "settings"
+                    title: qsTr("设置")
+                    description: qsTr("外观、快捷键、搜索和剪贴板等选项，还有网页快捷方式")
+                }
+                RestorePart {
+                    part: "places"
+                    title: qsTr("搜索的位置")
+                    description: restoreRow.pending.thisComputer !== false
+                                 ? qsTr("要搜的盘、文件夹和网络共享，排除的文件夹")
+                                 : qsTr("要搜的盘、文件夹和网络共享，排除的文件夹。这份备份来自另一台电脑，路径可能对不上，默认不恢复")
+                }
+                RestorePart {
+                    part: "favorites"
+                    title: qsTr("收藏")
+                    description: qsTr("收藏夹，和“打开/另存为”对话框里固定的文件夹")
+                }
+                RestorePart {
+                    part: "plugins"
+                    title: qsTr("插件")
+                    description: qsTr("添加的插件，和各插件、内置功能的关键字与设置")
+                }
+                RestorePart {
+                    part: "secrets"
+                    title: qsTr("密码和密钥")
+                    description: restoreRow.pending.unlocked
+                                 ? qsTr("插件里填的密码和 API 密钥，已用这台电脑的备份密码解开")
+                                 : qsTr("插件里填的密码和 API 密钥，用备份密码加密着：输入那个密码才能恢复")
+                    bodyShown: restoreRow.needsPassword
+
+                    body: InputBox {
+                        id: restorePassword
+                        objectName: "backupRestorePassword"
+                        dpr: window.dpr
+                        implicitWidth: 260
+                        echoMode: TextInput.Password
+                        placeholder: qsTr("这份备份的备份密码")
+                        onAccepted: if (text.length > 0) window.backup.confirmRestore(restoreRow.chosen, text)
+                    }
+                }
+
+                SettingRow {
+                    id: sealRow
+                    objectName: "backupSealRow"
+
+                    // A new backup password being typed (the row below), and why one was not taken.
+                    property bool editing: false
+                    property string problem
+
+                    function stop() {
+                        editing = false
+                        newPassword.clear()
+                        againPassword.clear()
+                    }
+
+                    title: qsTr("备份插件的密码和密钥")
+                    keywords: qsTr("备份密码;加密;API 密钥;令牌;password;key;token;secret;encrypt").split(";")
+                    description: window.backup.sealing
+                                 ? qsTr("插件里填的密码和 API 密钥用备份密码加密后放进每份备份，恢复时输入这个密码就能带回。忘了密码，其余内容照样能恢复")
+                                 : qsTr("插件里填的密码和 API 密钥默认不进备份。设一个备份密码，它们就加密后一起备份，换电脑时不用重填")
+                    bodyShown: problem.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.backup.sealing && !sealRow.editing
+                        text: qsTr("更改密码")
+                        onClicked: {
+                            sealRow.problem = ""
+                            sealRow.editing = true
+                            newPassword.takeFocus()
+                        }
+                    }
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.backup.sealing || sealRow.editing
+                        onToggled: (on) => {
+                            sealRow.problem = ""
+                            if (on) {
+                                sealRow.editing = true
+                                newPassword.takeFocus()
+                            } else if (sealRow.editing) {
+                                sealRow.stop()
+                            } else {
+                                sealRow.problem = window.backup.setPassword("")
+                            }
+                        }
+                    }
+                    body: Text {
+                        width: parent.width
+                        text: sealRow.problem
+                        textFormat: Text.PlainText
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: newPasswordRow
+                    objectName: "backupNewPasswordRow"
+
+                    readonly property bool longEnough: newPassword.text.length >= 8 // backupsecrets::kShortest
+                    readonly property bool same: newPassword.text === againPassword.text
+
+                    function save() {
+                        if (!longEnough || !same)
+                            return
+                        sealRow.problem = window.backup.setPassword(newPassword.text)
+                        if (sealRow.problem.length === 0)
+                            sealRow.stop()
+                    }
+
+                    sub: true
+                    shown: sealRow.editing
+                    title: window.backup.sealing ? qsTr("新的备份密码") : qsTr("设置备份密码")
+                    description: againPassword.text.length > 0 && !same
+                                 ? qsTr("两次输入的不一样")
+                                 : qsTr("至少 8 个字符。只存在这台电脑的 Windows 凭据管理器里；在别的电脑上恢复时要输入它，请记好")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        text: qsTr("取消")
+                        onClicked: sealRow.stop()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        highlighted: true
+                        enabled: newPasswordRow.longEnough && newPasswordRow.same
+                        text: qsTr("保存")
+                        onClicked: newPasswordRow.save()
+                    }
+                    body: Row {
+                        spacing: 8
+
+                        InputBox {
+                            id: newPassword
+                            objectName: "backupNewPassword"
+                            dpr: window.dpr
+                            implicitWidth: 260
+                            echoMode: TextInput.Password
+                            placeholder: qsTr("备份密码")
+                            onAccepted: againPassword.takeFocus()
+                        }
+                        InputBox {
+                            id: againPassword
+                            objectName: "backupAgainPassword"
+                            dpr: window.dpr
+                            implicitWidth: 260
+                            error: text.length > 0 && !newPasswordRow.same
+                            echoMode: TextInput.Password
+                            placeholder: qsTr("再输入一次")
+                            onAccepted: newPasswordRow.save()
+                        }
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.generalPage
+                width: parent.width
+                title: qsTr("网络、存储与诊断")
+                glyph: "\uE713"
+
+                SettingRow {
+                    id: proxyRow
+
+                    // The address as typed and kept: its problem shows under it
+                    // while manual is chosen. The system's proxy is followed
+                    // while it is not a good one (App::applySettings).
+                    readonly property bool manual: window.editor.proxyMode === "manual"
+                    readonly property string problem: manual ? window.editor.proxyProblem(proxyBox.text) : ""
+                    readonly property var modes: ["system", "none", "manual"]
+
+                    title: qsTr("网络代理")
+                    keywords: qsTr("代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout").split(";")
+                    description: qsTr("插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址")
+                    bodyShown: manual
+
+                    ScopeTabs {
+                        labels: [qsTr("跟随系统"), qsTr("不使用代理"), qsTr("手动")]
+                        current: Math.max(0, proxyRow.modes.indexOf(window.editor.proxyMode))
+                        onActivated: (index) => window.editor.proxyMode = proxyRow.modes[index]
+                    }
+
+                    body: [
+                        InputBox {
+                            dpr: window.dpr
+                            id: proxyBox
+                            width: Math.min(parent.width, 320)
+                            text: window.editor.proxyAddress
+                            placeholder: qsTr("代理地址，例如 %1").arg("127.0.0.1:7890")
+                            onEditingFinished: window.editor.proxyAddress = text
+                        },
+                        Text {
+                            visible: proxyRow.problem.length > 0
+                            width: parent.width
+                            text: proxyRow.problem
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        },
+                        Text {
+                            visible: proxyRow.problem.length === 0
+                            width: parent.width
+                            text: qsTr("HTTP 代理，地址写 127.0.0.1:7890 或 http://127.0.0.1:7890。改完马上生效，不用重启")
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    id: rendererRow
+                    title: qsTr("界面绘制方式")
+                    keywords: qsTr("渲染;GPU;显卡;内存;模糊;清晰;renderer").split(";")
+                    description: window.editor.restartRequired
+                                 ? qsTr("重启 Win顺后生效")
+                                 : qsTr("“省内存”少占约 50 MB，但文字偏模糊")
+
+                    FlatButton { // sized like one of the tabs next to it
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: 32
+                        radius: Theme.largeControlRadius
+                        visible: window.editor.restartRequired
+                        text: qsTr("立即重启")
+                        highlighted: true
+                        onClicked: window.editor.restart()
+                    }
+                    ScopeTabs {
+                        labels: [qsTr("省内存"), qsTr("显卡加速")]
+                        current: Math.max(0, window.renderers.indexOf(window.editor.renderer))
+                        onActivated: (index) => window.editor.renderer = window.renderers[index]
+                    }
+                }
+
+                SettingRow {
+                    id: indexFolderRow
+
+                    readonly property bool moving: window.editor.indexMoveProgress >= 0
+
+                    title: qsTr("索引位置")
+                    keywords: qsTr("移动索引;磁盘空间;C盘;D盘;index").split(";")
+                    description: (window.editor.indexSize.length > 0
+                                  ? qsTr("文件索引和内容索引，共 %1；可以移到其他内置硬盘").arg(window.editor.indexSize)
+                                  : qsTr("文件索引和内容索引；可以移到其他内置硬盘"))
+                                 + "\n" + window.editor.indexFolder
+                    bodyShown: moving || window.editor.indexFolderProblem.length > 0 || window.editor.indexFolderNote.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("打开")
+                        glyph: "" // FolderOpen
+                        enabled: !indexFolderRow.moving
+                        onClicked: window.editor.openIndexFolder()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("更改")
+                        glyph: "" // MoveToFolder
+                        enabled: !indexFolderRow.moving
+                        onClicked: window.editor.chooseIndexFolder()
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: !window.editor.indexFolderIsDefault
+                        text: qsTr("恢复默认")
+                        enabled: !indexFolderRow.moving
+                        onClicked: window.editor.resetIndexFolder()
+                    }
+
+                    body: [
+                        Column {
+                            visible: indexFolderRow.moving
+                            width: parent.width
+                            spacing: 6
+
+                            Text {
+                                text: qsTr("正在移动… %1%，期间可以照常搜索").arg(Math.max(0, window.editor.indexMoveProgress))
+                                color: Theme.subtext
+                                font.pixelSize: Theme.fontCaption
+                            }
+                            Rectangle { // how far
+                                width: parent.width
+                                height: 4
+                                radius: Theme.progressRadius
+                                color: Theme.track
+
+                                Rectangle {
+                                    width: parent.width * Math.max(0, window.editor.indexMoveProgress) / 100
+                                    height: parent.height
+                                    radius: Theme.progressRadius
+                                    color: Theme.accent
+
+                                    Behavior on width { NumberAnimation { duration: 150 } }
+                                }
+                            }
+                        },
+                        Text {
+                            visible: !indexFolderRow.moving && window.editor.indexFolderProblem.length > 0
+                            width: parent.width
+                            text: window.editor.indexFolderProblem
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        },
+                        Text { // a hint, not a warning
+                            visible: !indexFolderRow.moving && window.editor.indexFolderNote.length > 0
+                            width: parent.width
+                            text: window.editor.indexFolderNote
+                            textFormat: Text.PlainText
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    title: qsTr("数据文件夹")
+                    keywords: qsTr("日志;记录;log;AppData").split(";")
+                    description: qsTr("搜索记录、剪贴板历史和日志") + "\n" + window.editor.dataFolder
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("打开")
+                        glyph: "" // FolderOpen
+                        onClicked: window.editor.openDataFolder()
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("诊断日志")
+                    keywords: qsTr("诊断;日志;索引慢;排查;反馈;显示;字体;错字;乱码;截图;光标;指针;卡顿;diagnostics;log;capture;cursor").split(";")
+                    description: qsTr("导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份")
+                                 + (window.editor.diagnosticsStatus.length > 0 ? "\n" + window.editor.diagnosticsStatus : "")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: window.editor.diagnosticsBusy ? qsTr("正在导出…") : qsTr("导出诊断日志")
+                        enabled: !window.editor.diagnosticsBusy
+                        glyph: ""
+                        onClicked: window.editor.exportDiagnostics()
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("恢复默认设置")
+                    keywords: qsTr("重置;默认;reset").split(";")
+                    description: qsTr("所有设置回到刚安装时的样子")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        id: resetButton
+
+                        property bool confirming: false
+
+                        text: confirming ? qsTr("确定要恢复吗？再点一次") : qsTr("恢复默认")
+                        enabled: !window.editor.isDefault
+                        onClicked: {
+                            if (confirming) {
+                                window.editor.restoreDefaults()
+                                confirming = false
+                            } else {
+                                confirming = true
+                                resetTimer.restart()
+                            }
+                        }
+
+                        Timer {
+                            id: resetTimer
+                            interval: 4000
+                            onTriggered: resetButton.confirming = false
+                        }
+                    }
+                }
+            }
+            // </page general>
+                } }
+            }
+
+            PageSlot {
+                id: keysSlot
+                index: window.keysPage
+                content: Component { SettingsPage {
+                    host: settingsContext
+                    parts: ({ hotkeyRow: hotkeyRow, panelHotkeyRow: panelHotkeyRow, settingsHotkeyRow: settingsHotkeyRow })
+                    recordingHotkey: hotkeyRecorder.recording || panelHotkeyRecorder.recording || settingsHotkeyRecorder.recording
                     onResetForReopen: {
                         hotkeyRecorder.stop()
                         panelHotkeyRecorder.stop()
-                        folderMenuHotkeyRecorder.stop()
+                        settingsHotkeyRecorder.stop()
                         doubleCtrlAppInput.clear()
-                        taskbarButtonRow.chosen = -1
-                        opusMenuRow.confirming = false
-                        opusMenuRow.copied = false
-                        clearHistoryButton.confirming = false
                     }
-            // <page 0>
+            // <page keys>
             SettingsSection {
-                page: 0
+                page: window.keysPage
                 tab: 0
                 width: parent.width
                 title: qsTr("双击修饰键呼出")
@@ -1611,13 +3202,14 @@ Window {
             }
 
             SettingsSection {
-                page: 0
+                page: window.keysPage
                 tab: 0
                 width: parent.width
                 title: qsTr("全局组合键与连按行为")
                 glyph: "\uE92E"
 
                 SettingRow {
+                    id: hotkeyRow
                     title: qsTr("快捷键")
                     keywords: qsTr("热键;组合键;hotkey;shortcut").split(";")
                     values: [window.editor.hotkey]
@@ -1647,6 +3239,7 @@ Window {
                 }
 
                 SettingRow {
+                    id: panelHotkeyRow
                     title: qsTr("直接打开搜索面板")
                     description: qsTr("一个组合键打开完整搜索面板并聚焦搜索框，例如 Ctrl+Alt+F")
                     keywords: qsTr("完整窗口;面板;全局;热键;快捷键;full search;panel;hotkey").split(";")
@@ -1668,6 +3261,35 @@ Window {
                         visible: window.editor.panelHotkeyError.length > 0
                         width: parent.width
                         text: window.editor.panelHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: settingsHotkeyRow
+                    title: qsTr("打开设置")
+                    description: qsTr("一个组合键打开 Win顺 设置，再次按下可关闭，例如 Alt+X")
+                    keywords: qsTr("设置;偏好;全局;热键;快捷键;settings;preferences;hotkey").split(";")
+                    values: [window.editor.settingsHotkey]
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.settingsHotkey.length > 0 && !settingsHotkeyRecorder.recording
+                        flat: true
+                        text: qsTr("清除")
+                        onClicked: window.editor.settingsHotkey = ""
+                    }
+                    HotkeyRecorder {
+                        id: settingsHotkeyRecorder
+                        objectName: "settingsHotkeyRecorder"
+                        hotkey: window.editor.settingsHotkey
+                        onRecorded: hotkey => window.editor.settingsHotkey = hotkey
+                    }
+                    body: Text {
+                        visible: window.editor.settingsHotkeyError.length > 0
+                        width: parent.width
+                        text: window.editor.settingsHotkeyError
                         color: Theme.danger
                         font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
@@ -1709,848 +3331,55 @@ Window {
             }
 
             SettingsSection {
-                page: 0
-                tab: 1
+                page: window.keysPage
+                tab: 0
                 width: parent.width
-                title: qsTr("任务栏入口")
-                glyph: "\uE75B"
-                note: qsTr("任务栏搜索框可单独使用，也可与 Windows 搜索并存。")
+                title: qsTr("其他功能的快捷键")
+                glyph: "ph:arrow-square-out"
 
-                SettingRow {
-                    id: taskbarButtonRow
-                    unlocks: [taskbarStyleRow]
-
-                    property bool missing: false // no WinShunSearch.exe next to Win顺
-                    // The tab last clicked here, while Windows does not show it
-                    // yet: the button's pinning asked for (1), or off with the
-                    // button still pinned (2). Win顺 can ask Windows to pin its
-                    // button; unpinning is left to the user.
-                    property int chosen: -1
-                    readonly property bool boxes: window.editor.searchBoxSupported // Windows 11; else the button alone
-                    readonly property bool boxOn: window.editor.taskbarSearchBox
-                    readonly property bool pinned: window.editor.taskbarButtonPinned
-                    // Windows 11: 0 the box, 1 the pinned button, 2 neither.
-                    readonly property int way: boxOn ? 0 : chosen === 2 ? 2 : pinned || chosen === 1 ? 1 : 2
-                    // The box can't be put on this taskbar: the pinned button instead.
-                    readonly property bool unreadable: boxes && boxOn && window.editor.searchBoxHidden === "unreadable"
-                    // Pinned, but the box or nothing chosen: only the user can take it off.
-                    readonly property bool unpinNeeded: boxes && pinned && !unreadable && way !== 1
-
-                    // Clicked again, 固定图标 asks again (its prompt turned down or missed).
-                    function choose(index) {
-                        chosen = index
-                        window.editor.taskbarSearchBox = index === 0
-                        if (index === 1 && !pinned)
-                            missing = !window.editor.pinTaskbarButton()
-                    }
-
-                    title: boxes ? qsTr("任务栏上的 Win顺") : qsTr("把 Win顺 按钮固定到任务栏")
-                    keywords: qsTr("固定;任务栏;按钮;图标;搜索框;取消固定;pin;taskbar").split(";")
+                SettingsLinkRow {
+                    objectName: "keysClipboardLink"
+                    iconName: "clipboard-text"
+                    title: qsTr("剪贴板快捷键")
                     description: {
-                        if (!boxes || way === 1)
-                            return pinned ? qsTr("已固定，点它就能打开 Win顺")
-                                 : boxes ? qsTr("在 Windows 的提示里选“是”；没看到提示，再点一次“固定图标”")
-                                 : qsTr("点“固定”后选“是”；打开的若是文件夹，右键其中的图标选“固定到任务栏”")
-                        if (way === 2)
-                            return qsTr("任务栏上不放 Win顺，用快捷键打开")
-                        switch (window.editor.searchBoxHidden) {
-                        case "":
-                            return qsTr("图标居中时在任务栏最左边，靠左时在托盘图标左边；点它直接打字")
-                        case "noroom":
-                            return qsTr("任务栏太挤，放不下：取消固定几个图标，或改用“固定图标”")
-                        case "unreadable":
-                            return pinned ? qsTr("这个任务栏放不了搜索框；Win顺 的图标已固定，可改选“固定图标”")
-                                          : qsTr("这个任务栏读不到图标，放不了搜索框；可以改用“固定图标”（原因在 WinShun.log）")
-                        case "notaskbar":
-                            return qsTr("没找到任务栏；重启资源管理器后会再放")
-                        case "offscreen":
-                            return qsTr("任务栏收起来了，显示出来时就会放上")
-                        case "vertical":
-                            return qsTr("任务栏在屏幕侧边，放不下搜索框")
-                        default:
-                            return qsTr("正在放到任务栏上…")
-                        }
+                        const openKeys = [window.editor.clipboardWinV ? "Win+V" : "", window.editor.clipboardHotkey]
+                            .filter(keys => keys.length > 0).join(" / ")
+                        const plain = window.editor.pastePlainHotkey
+                        if (openKeys.length > 0 && plain.length > 0)
+                            return qsTr("打开剪贴板：%1 · 粘贴为纯文本：%2").arg(openKeys).arg(plain)
+                        if (openKeys.length > 0)
+                            return qsTr("打开剪贴板：%1 · 可另设粘贴为纯文本和数字键粘贴").arg(openKeys)
+                        if (plain.length > 0)
+                            return qsTr("粘贴为纯文本：%1 · 尚未设置剪贴板呼出键").arg(plain)
+                        return qsTr("可开启 Win+V、另设组合键，或配置粘贴为纯文本与数字键")
                     }
-                    bodyShown: unpinNeeded || (missing && !pinned && (!boxes || way === 1))
-                    ScopeTabs {
-                        visible: taskbarButtonRow.boxes
-                        labels: [qsTr("搜索框"), qsTr("固定图标"), qsTr("关闭")]
-                        current: taskbarButtonRow.way
-                        onActivated: (index) => taskbarButtonRow.choose(index)
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: !taskbarButtonRow.boxes && !taskbarButtonRow.pinned
-                        text: qsTr("固定")
-                        glyph: "" // Pin
-                        onClicked: taskbarButtonRow.missing = !window.editor.pinTaskbarButton()
-                    }
-
-                    body: Text {
-                        width: parent.width
-                        text: taskbarButtonRow.unpinNeeded
-                              ? qsTr("Win顺 的图标还固定在任务栏上，Win顺 取消不了：右键那个图标，选“从任务栏取消固定”")
-                              : qsTr("没找到 WinShunSearch.exe，重新安装 Win顺 就有了")
-                        color: taskbarButtonRow.unpinNeeded ? Theme.subtext : Theme.danger
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
+                    destination: qsTr("剪贴板 › 快捷键")
+                    targetPage: "clipboard"
+                    targetPart: "clipboardWinVRow"
                 }
 
-                SettingRow {
-                    id: taskbarStyleRow
-                    sub: true
-                    // Under 搜索框 chosen above: how wide it may be, as
-                    // Windows' own search has it (Settings › Taskbar ›
-                    // Search). Narrower ones still where that does not fit.
-                    shown: taskbarButtonRow.boxes && taskbarButtonRow.boxOn
-                    title: qsTr("搜索框样式")
-                    keywords: qsTr("样式;仅图标;只显示图标;图标和标签;标签;放大镜;按钮;搜索框;icon;label").split(";")
-                    description: window.editor.taskbarSearchBoxStyle === "icon"
-                                 ? qsTr("一个搜索图标，像任务栏上的按钮")
-                                 : window.editor.taskbarSearchBoxStyle === "label"
-                                   ? qsTr("图标加“搜索”两个字，点它打开搜索")
-                                   : qsTr("点它直接打字；任务栏挤时自动变窄")
-
-                    ScopeTabs {
-                        readonly property var styles: ["box", "label", "icon"]
-                        labels: [qsTr("搜索框"), qsTr("图标和标签"), qsTr("仅图标")]
-                        current: Math.max(0, styles.indexOf(window.editor.taskbarSearchBoxStyle))
-                        onActivated: (index) => window.editor.taskbarSearchBoxStyle = styles[index]
-                    }
+                SettingsLinkRow {
+                    objectName: "keysFolderMenuLink"
+                    iconName: "folder-open"
+                    title: qsTr("文件夹菜单快捷键")
+                    description: window.editor.folderMenuHotkey.length > 0
+                                 ? qsTr("当前为 %1 · 在文件管理器或对话框中弹出常用文件夹菜单").arg(window.editor.folderMenuHotkey)
+                                 : qsTr("未设置；也可在资源管理器或桌面空白处双击或按中键弹出")
+                    destination: qsTr("系统整合 › 文件夹菜单")
+                    targetPage: "integration"
+                    targetPart: "folderMenuHotkeyRow"
                 }
 
-                SettingRow {
-                    title: qsTr("隐藏任务栏上的 Windows 搜索")
-                    keywords: qsTr("隐藏;任务栏;搜索框;taskbar").split(";")
-                    description: window.editor.windowsSearchShown
-                                 ? qsTr("可在任务栏设置里把“搜索”选成“隐藏”")
-                                 : qsTr("已隐藏；可在任务栏设置中恢复")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        text: qsTr("打开任务栏设置")
-                        onClicked: window.editor.openUrl("ms-settings:taskbar")
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 0
-                tab: 1
-                width: parent.width
-                title: qsTr("系统搜索接管")
-                glyph: "\uE721"
-
-                SettingRow {
+                SettingsLinkRow {
+                    objectName: "keysWinSLink"
+                    iconName: "magnifying-glass"
                     title: qsTr("用 Win+S 打开 Win顺")
-                    keywords: qsTr("Win+S;Windows 搜索;截图;Win+Shift+S").split(";")
-                    description: qsTr("切换时资源管理器会重启，打开的文件夹窗口会关闭")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.taskbarWinS
-                        onToggled: (on) => {
-                            // Explorer takes the change when it starts again: at once.
-                            window.editor.taskbarWinS = on
-                            if (window.editor.canRestartExplorer)
-                                window.editor.restartExplorer()
-                        }
-                    }
-
-                    body: Column {
-                        readonly property string winS: window.editor.winSState
-                        readonly property bool restartable: (winS === "waiting" || winS === "releasing")
-                                                            && window.editor.canRestartExplorer
-
-                        visible: winSStatus.text.length > 0
-                        width: parent.width
-                        spacing: 10
-
-                        Text {
-                            id: winSStatus
-                            width: parent.width
-                            text: {
-                                switch (window.editor.winSState) {
-                                case "waiting": return qsTr("资源管理器重启后生效，下次登录 Windows 时也会自动生效")
-                                case "releasing": return qsTr("资源管理器重启后，Win+S 和 Win+Shift+S 回到 Windows 自带的")
-                                case "failed": return window.editor.taskbarWinS
-                                                      ? qsTr("没能修改 Windows 的设置，Win+S 仍是 Windows 搜索")
-                                                      : qsTr("没能修改 Windows 的设置，Win+S 和 Win+Shift+S 仍被禁用")
-                                case "blocked": return qsTr("Windows 的 Win+S 和 Win+Shift+S 仍被禁用（可能是旧版 Win顺 或其他软件设置的）")
-                                default: return ""
-                                }
-                            }
-                            color: window.editor.winSState === "failed" ? Theme.danger : Theme.text
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        }
-                        FlatButton {
-                            dpr: window.dpr
-                            visible: window.editor.winSState === "blocked"
-                                     || (window.editor.winSState === "failed" && !window.editor.taskbarWinS)
-                            text: qsTr("还给 Windows")
-                            onClicked: window.editor.giveBackToWindows("S")
-                        }
-                        FlatButton {
-                            dpr: window.dpr
-                            visible: parent.restartable
-                            text: qsTr("现在重启资源管理器")
-                            glyph: "" // Sync
-                            onClicked: window.editor.restartExplorer()
-                        }
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("在开始菜单里打字，也用 Win顺 搜索")
-                    keywords: qsTr("开始菜单;打字;Win;start menu").split(";")
-                    description: qsTr("想用 Windows 自带的搜索时，先按一下左 Alt 再打字")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.taskbarStartTyping
-                        onToggled: (on) => window.editor.taskbarStartTyping = on
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 0
-                tab: 2
-                width: parent.width
-                title: qsTr("文件管理器整合")
-                glyph: "\uEC50"
-
-                SettingRow {
-                    shown: window.editor.fileManagers.length > 1
-                    title: qsTr("用哪个文件管理器打开文件夹")
-                    keywords: qsTr("文件管理器;资源管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;自定义;其他;Tessoa;custom").split(";")
-                    description: qsTr("打开文件夹、打开文件所在位置时用它；没装的不列")
-                    unlocks: [customManagerRow]
-
-                    body: Flow { // keep full names inside the card, even with every manager installed
-                        width: parent.width
-                        spacing: 6
-
-                        Repeater {
-                            model: window.editor.fileManagers
-
-                            delegate: ScopeTabs {
-                                required property string modelData
-                                labels: [window.fileManagerName(modelData)]
-                                current: window.editor.fileManager === modelData ? 0 : -1
-                                onActivated: window.editor.fileManager = modelData
-                            }
-                        }
-                    }
-                }
-
-                SettingRow {
-                    id: customManagerRow
-                    sub: true
-                    shown: window.editor.fileManager === "custom"
-                    title: qsTr("其他文件管理器的命令")
-                    keywords: qsTr("文件管理器;自定义;命令;命令行;其他;Tessoa;custom;command").split(";")
-                    description: qsTr("命令里的 {path} 会替换为完整路径（自动加引号）")
-                    tip: qsTr("自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse 和 OneCommander")
-                    values: [window.editor.fileManagerOpenCommand, window.editor.fileManagerRevealCommand]
-
-                    body: [
-                        Text {
-                            text: qsTr("打开文件夹")
-                            color: Theme.text
-                            font.pixelSize: Theme.fontCaption
-                        },
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: openCommandBox
-                                width: parent.width - browseOpen.width - parent.spacing
-                                text: window.editor.fileManagerOpenCommand
-                                // The path outside qsTr(): lupdate reads backslashes in QML strings wrongly.
-                                placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Tessoa\\tessoa.exe\" {path}")
-                                onEditingFinished: window.editor.fileManagerOpenCommand = text
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: browseOpen
-                                text: qsTr("浏览…")
-                                onClicked: {
-                                    const command = window.editor.pickFileManagerProgram()
-                                    if (command.length > 0) {
-                                        window.editor.fileManagerOpenCommand = command
-                                        openCommandBox.text = Qt.binding(() => window.editor.fileManagerOpenCommand) // the setting's again, not a copy
-                                    }
-                                }
-                            }
-                        },
-                        Text {
-                            text: qsTr("打开所在位置（选中文件）")
-                            color: Theme.text
-                            font.pixelSize: Theme.fontCaption
-                        },
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: revealCommandBox
-                                width: parent.width - browseReveal.width - parent.spacing
-                                text: window.editor.fileManagerRevealCommand
-                                placeholder: qsTr("可不填：就打开文件所在的文件夹")
-                                onEditingFinished: window.editor.fileManagerRevealCommand = text
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: browseReveal
-                                text: qsTr("浏览…")
-                                onClicked: {
-                                    const command = window.editor.pickFileManagerProgram()
-                                    if (command.length > 0) {
-                                        window.editor.fileManagerRevealCommand = command
-                                        revealCommandBox.text = Qt.binding(() => window.editor.fileManagerRevealCommand)
-                                    }
-                                }
-                            }
-                        },
-                        Text {
-                            visible: window.editor.fileManagerProblem.length > 0
-                            width: parent.width
-                            text: window.editor.fileManagerProblem
-                            textFormat: Text.PlainText
-                            color: Theme.danger
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        }
-                    ]
-                }
-
-                SettingRow {
-                    title: qsTr("资源管理器右键“用 Win顺 搜索此处”")
-                    keywords: qsTr("右键;右键菜单;上下文菜单;搜索此文件夹;在此搜索;资源管理器;context menu").split(";")
-                    description: qsTr("右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.explorerMenu
-                        onToggled: (on) => window.editor.explorerMenu = on
-                    }
-                }
-
-                SettingRow {
-                    id: explorerTypingRow
-                    title: qsTr("在资源管理器里直接打字搜索")
-                    keywords: qsTr("打字;输入;直接搜索;当前文件夹;资源管理器;Listary;type to search;explorer").split(";")
-                    description: qsTr("文件列表有焦点时直接打字即可用 Win顺 搜索")
-                    tip: qsTr("和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”")
-                    unlocks: [folderTypingRow]
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.explorerTyping
-                        onToggled: (on) => window.editor.explorerTyping = on
-                    }
-                }
-
-                SettingRow {
-                    id: opusTypingRow
-                    title: qsTr("在 Directory Opus 里直接打字搜索")
-                    keywords: qsTr("Opus;DOpus;直接打字;输入;当前文件夹;双栏;type to search").split(";")
-                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
-                    tip: qsTr("符号键保留给 Opus，重命名和地址栏输入不受影响")
-                    unlocks: [opusScopeRow, folderTypingRow]
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        objectName: "opusTypingToggle"
-                        checked: window.editor.opusTyping
-                        Accessible.name: qsTr("在 Directory Opus 里直接打字搜索")
-                        onToggled: (on) => window.editor.opusTyping = on
-                    }
-                }
-
-                SettingRow { // GitHub #82
-                    id: opusScopeRow
-                    sub: true
-                    shown: window.editor.opusTyping
-                    title: qsTr("在 Directory Opus 里搜索的范围")
-                    keywords: qsTr("Opus;DOpus;打字;范围;整个电脑;全盘;当前文件夹;type to search;scope").split(";")
-                    description: qsTr("搜索框出现在文件列表的右下角")
-                    tip: qsTr("整个电脑：搜索框里不带当前路径，直接全盘搜索")
-
-                    ScopeTabs {
-                        labels: [qsTr("当前文件夹"), qsTr("整个电脑")]
-                        current: window.editor.opusTypingScope === "all" ? 1 : 0
-                        onActivated: (index) => window.editor.opusTypingScope = index === 1 ? "all" : "folder"
-                    }
-                }
-
-                SettingRow { // GitHub #110
-                    id: folderTypingRow
-                    sub: true
-                    shown: window.editor.explorerTyping || window.editor.opusTyping
-                    title: qsTr("在文件夹里打字时")
-                    keywords: qsTr("打字;当前文件夹;优先;只搜;其他位置;子文件夹;Listary;Ctrl+Shift+D;current folder;type to search").split(";")
-                    description: qsTr("搜索时可按 Ctrl+Shift+D 临时切换范围")
-                    tip: qsTr("当前文件夹优先：先列出当前文件夹及子文件夹的结果，再列出其他位置的结果，与 Listary 一致。只搜这一层：只列当前文件夹里直接放着的，不含子文件夹")
-
-                    ScopeTabs {
-                        labels: [qsTr("当前文件夹优先"), qsTr("只搜当前文件夹"), qsTr("只搜这一层")]
-                        current: window.editor.folderTyping === "level" ? 2 : window.editor.folderTyping === "only" ? 1 : 0
-                        onActivated: (index) => window.editor.folderTyping = index === 2 ? "level" : index === 1 ? "only" : "first"
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 0
-                tab: 2
-                width: parent.width
-                title: qsTr("文件夹快捷菜单")
-                glyph: "\uE8B7"
-
-                SettingRow {
-                    id: folderMenuRow
-                    title: qsTr("在资源管理器或桌面弹出文件夹快捷菜单")
-                    keywords: qsTr("双击;空白;空白处;收藏;收藏夹;最近;文件夹菜单;文件夹快捷菜单;资源管理器;桌面;Listary;double-click;folder menu").split(";")
-                    unlocks: [opusMenuRow]
-                    description: qsTr("在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开")
-                    tip: qsTr("Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.folderMenu
-                        onToggled: (on) => window.editor.folderMenu = on
-                    }
-                }
-
-                SettingRow {
-                    id: folderMenuHowRow
-                    sub: true
-                    title: qsTr("触发方式")
-                    description: qsTr("至少保留一项")
-                    keywords: qsTr("双击;左键;中键;鼠标;滚轮;空白;文件夹菜单;Listary;double-click;middle").split(";")
-
-                    ScopeTabs {
-                        multiSelect: true
-                        disabled: window.editor.folderMenu ? [] : [0, 1]
-                        labels: [qsTr("双击鼠标左键"), qsTr("鼠标中键")]
-                        checkedIndices: {
-                            const list = []
-                            if (window.editor.folderMenuDouble) list.push(0)
-                            if (window.editor.folderMenuMiddle) list.push(1)
-                            return list
-                        }
-                        onToggled: (index, on) => {
-                            if (index === 0) window.editor.folderMenuDouble = on
-                            else if (index === 1) window.editor.folderMenuMiddle = on
-                        }
-                    }
-                }
-
-                SettingRow {
-                    id: folderMenuWhereRow
-                    sub: true
-                    title: qsTr("触发位置")
-                    description: qsTr("至少保留一项")
-                    keywords: qsTr("空白;文件夹菜单;资源管理器;桌面;位置;Listary").split(";")
-
-                    ScopeTabs {
-                        multiSelect: true
-                        disabled: window.editor.folderMenu ? [] : [0, 1]
-                        labels: [qsTr("资源管理器"), qsTr("桌面")]
-                        checkedIndices: {
-                            const list = []
-                            if (window.editor.folderMenuExplorer) list.push(0)
-                            if (window.editor.folderMenuDesktop) list.push(1)
-                            return list
-                        }
-                        onToggled: (index, on) => {
-                            if (index === 0) window.editor.folderMenuExplorer = on
-                            else if (index === 1) window.editor.folderMenuDesktop = on
-                        }
-                    }
-                }
-
-                SettingRow {
-                    id: folderMenuGroupsRow
-                    sub: true
-                    title: qsTr("菜单里列出的内容")
-                    description: qsTr("至少保留一项")
-                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令")
-                    keywords: qsTr("双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开").split(";")
-
-                    ScopeTabs {
-                        multiSelect: true
-                        disabled: window.editor.folderMenu ? [] : [0, 1, 2]
-                        labels: [qsTr("收藏夹"), qsTr("最近文件夹"), qsTr("其他窗口")]
-                        checkedIndices: {
-                            const list = []
-                            if (window.editor.folderMenuFavorites) list.push(0)
-                            if (window.editor.folderMenuRecent) list.push(1)
-                            if (window.editor.folderMenuWindows) list.push(2)
-                            return list
-                        }
-                        onToggled: (index, on) => {
-                            if (index === 0) window.editor.folderMenuFavorites = on
-                            else if (index === 1) window.editor.folderMenuRecent = on
-                            else if (index === 2) window.editor.folderMenuWindows = on
-                        }
-                    }
-                }
-
-                Repeater {
-                    model: 2
-                    delegate: SettingRow {
-                        id: inlineFoldersRow
-                        required property int index
-                        readonly property bool recent: index === 0
-                        readonly property int count: recent ? window.editor.folderMenuRecentInline : window.editor.folderMenuWindowsInline
-                        sub: true
-                        title: recent ? qsTr("直接显示最近的文件夹") : qsTr("直接显示已打开的文件夹")
-                        description: qsTr("0：收进二级菜单；1–10：直接显示前几个，其余放进“更多…”")
-                        keywords: qsTr("文件夹菜单;最近;已打开;数量;更多;展开;inline;recent;folders").split(";")
-                        InputBox {
-                            objectName: inlineFoldersRow.recent ? "folderMenuRecentInline" : "folderMenuWindowsInline"
-                            enabled: window.editor.folderMenu && (inlineFoldersRow.recent ? window.editor.folderMenuRecent : window.editor.folderMenuWindows)
-                            width: 72
-                            dpr: window.dpr
-                            horizontalAlignment: TextInput.AlignHCenter
-                            text: String(inlineFoldersRow.count)
-                            validator: IntValidator { bottom: 0; top: 10 }
-                            onEditingFinished: {
-                                const count = parseInt(text, 10)
-                                if (!isNaN(count) && count >= 0 && count <= 10) {
-                                    if (inlineFoldersRow.recent) window.editor.folderMenuRecentInline = count
-                                    else window.editor.folderMenuWindowsInline = count
-                                }
-                                text = Qt.binding(() => String(inlineFoldersRow.count))
-                            }
-                        }
-                    }
-                }
-
-                SettingRow { // GitHub #200
-                    id: folderMenuActionsRow
-                    sub: true
-                    title: qsTr("菜单里的操作")
-                    description: qsTr("菜单末尾的“在此搜索”“复制路径”“收藏这个文件夹”等；没勾选的不再出现")
-                    keywords: qsTr("文件夹菜单;搜索;复制路径;复制地址;copy path;命令提示符;cmd;PowerShell;收藏;设置;隐藏;search;command prompt;favorites;settings").split(";")
-
-                    body: Flow {
-                        objectName: "folderMenuActionChoices"
-                        width: parent.width
-                        spacing: 4
-                        Repeater {
-                            model: [
-                                { title: qsTr("搜索"), setting: "folderMenuItemSearch" },
-                                { title: qsTr("复制路径"), setting: "folderMenuItemCopyPath" },
-                                { title: qsTr("命令提示符"), setting: "folderMenuItemCmd" },
-                                { title: qsTr("PowerShell"), setting: "folderMenuItemPowerShell" },
-                                { title: qsTr("收藏"), setting: "folderMenuItemFavorite" },
-                                { title: qsTr("设置"), setting: "folderMenuItemSettings" }
-                            ]
-                            delegate: ScopeTabs {
-                                required property var modelData
-                                required property int index
-                                objectName: "folderMenuAction" + index
-                                dpr: window.dpr
-                                multiSelect: true
-                                disabled: window.editor.folderMenu ? [] : [0]
-                                labels: [modelData.title]
-                                checkedIndices: window.editor[modelData.setting] ? [0] : []
-                                onToggled: (index, on) => window.editor[modelData.setting] = on
-                            }
-                        }
-                    }
-                }
-                SettingRow {
-                    id: opusMenuRow
-                    sub: true
-                    // on | stale | off | taken | manual | busy (SettingsEditor::opusFolderMenu)
-                    readonly property string setup: window.editor.opusFolderMenu
-                    property bool copied: false
-                    property bool confirming: false // Opus runs: it restarts after a second click
-                    shown: window.editor.folderMenu && window.editor.fileManagers.indexOf("dopus") >= 0
-                    title: qsTr("在 Directory Opus 的空白处双击")
-                    keywords: qsTr("双击;空白;文件夹菜单;Directory Opus;Opus;dopus").split(";")
-                    description: {
-                        let text
-                        switch (setup) {
-                        case "on":
-                            text = qsTr("已在 Opus 的设置里加好")
-                            break
-                        case "stale":
-                            text = qsTr("Opus 里设的是别处的 Win顺，更新一下就好")
-                            break
-                        case "off":
-                            text = qsTr("要在 Opus 的设置里加一条命令，Win顺 可以替你加")
-                            break
-                        case "taken":
-                            text = qsTr("Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来")
-                                .arg(window.editor.opusFolderMenuTaken)
-                            break
-                        case "busy":
-                            text = qsTr("正在设置 Opus…")
-                            break
-                        default:
-                            text = qsTr("Opus 还没有设置文件（运行一次 Opus 就有了），或 Win顺 认不出它：照下面的步骤在 Opus 里设一次")
-                        }
-                        const problem = window.editor.opusFolderMenuProblem
-                        return problem ? text + "\n" + problem : text
-                    }
-                    // By hand: when Win顺 cannot do it, or could not this time.
-                    readonly property bool byHand: setup === "manual"
-                        || (setup !== "busy" && window.editor.opusFolderMenuProblem !== "")
-                    bodyShown: byHand
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: opusMenuRow.setup !== "manual"
-                        enabled: opusMenuRow.setup !== "busy"
-                        flat: opusMenuRow.setup === "on" && !opusMenuRow.confirming
-                        text: opusMenuRow.confirming ? qsTr("会重启 Opus，再点一次")
-                            : opusMenuRow.setup === "on" ? qsTr("取消设置")
-                            : opusMenuRow.setup === "stale" ? qsTr("更新", "动词：把 Opus 里的命令换成这一份 Win顺 的")
-                            : opusMenuRow.setup === "taken" ? qsTr("换成 Win顺 的菜单")
-                            : opusMenuRow.setup === "busy" ? qsTr("正在设置…")
-                            : qsTr("自动设置")
-                        onClicked: {
-                            window.editor.refreshOpusFolderMenu()
-                            if (window.editor.opusRunning && !opusMenuRow.confirming) {
-                                opusMenuRow.confirming = true
-                                opusConfirmReset.restart()
-                                return
-                            }
-                            opusMenuRow.confirming = false
-                            window.editor.setOpusFolderMenu(opusMenuRow.setup !== "on")
-                        }
-                    }
-                    FlatButton { // one button on the right: after a failed try it goes under the steps
-                        dpr: window.dpr
-                        visible: opusMenuRow.setup === "manual"
-                        flat: true
-                        text: qsTr("打开 Opus 设置")
-                        onClicked: window.editor.openOpusPreferences()
-                    }
-
-                    Timer {
-                        id: opusConfirmReset
-                        interval: 4000
-                        onTriggered: opusMenuRow.confirming = false
-                    }
-
-                    body: Column {
-                        width: parent.width
-                        spacing: 8
-
-                        Text {
-                            width: parent.width
-                            text: qsTr("1. 打开 Opus 的“首选项 › 文件显示栏 › 鼠标 › 背景事件”（英文版：Preferences › File Displays › Mouse › Background Events），勾上“左键双击”下的“默认”\n2. 把它右边的命令（预填的 Go UP BACK 是回上一级）换成下面这条，点“确定”")
-                            color: Theme.subtext
-                            font.pixelSize: Theme.fontCaption
-                            lineHeight: 1.3
-                            wrapMode: Text.Wrap
-                        }
-                        Row {
-                            width: parent.width
-                            spacing: 8
-
-                            InputBox {
-                                dpr: window.dpr
-                                id: opusCommand
-                                width: parent.width - copyOpusCommand.width - parent.spacing
-                                    - (openOpusPrefs.visible ? openOpusPrefs.width + parent.spacing : 0)
-                                text: window.editor.opusFolderMenuCommand()
-                                readOnly: true
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: copyOpusCommand
-                                text: opusMenuRow.copied ? qsTr("已复制") : qsTr("复制")
-                                onClicked: {
-                                    window.editor.copyText(opusCommand.text)
-                                    opusMenuRow.copied = true
-                                    copiedReset.restart()
-                                }
-                            }
-                            FlatButton {
-                                dpr: window.dpr
-                                id: openOpusPrefs
-                                visible: opusMenuRow.setup !== "manual" // there it is on the right
-                                text: qsTr("打开 Opus 设置")
-                                onClicked: window.editor.openOpusPreferences()
-                            }
-                        }
-                    }
-
-                    Timer {
-                        id: copiedReset
-                        interval: 2000
-                        onTriggered: opusMenuRow.copied = false
-                    }
-                }
-
-                SettingRow {
-                    // Shown with the double click off too: the hotkey alone
-                    // brings the menu (GitHub #25).
-                    title: qsTr("用快捷键弹出文件夹菜单")
-                    keywords: qsTr("快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;hotkey;folder menu").split(";")
-                    values: [window.editor.folderMenuHotkey]
-                    description: qsTr("双击被占用时使用，在文件管理器或对话框中按下即可弹出菜单")
-                    tip: qsTr("支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: window.editor.folderMenuHotkey.length > 0 && !folderMenuHotkeyRecorder.recording
-                        flat: true
-                        text: qsTr("清除")
-                        onClicked: window.editor.folderMenuHotkey = ""
-                    }
-                    HotkeyRecorder {
-                        id: folderMenuHotkeyRecorder
-                        hotkey: window.editor.folderMenuHotkey
-                        onRecorded: (hotkey) => window.editor.folderMenuHotkey = hotkey
-                    }
-
-                    body: Text {
-                        visible: window.editor.folderMenuHotkeyError.length > 0
-                        width: parent.width
-                        text: window.editor.folderMenuHotkeyError
-                        color: Theme.danger
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 0
-                tab: 2
-                width: parent.width
-                title: qsTr("对话框联动")
-                glyph: "\uE8E5"
-
-                SettingRow {
-                    title: qsTr("Ctrl+G 转到文件管理器的文件夹")
-                    keywords: qsTr("跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;jump").split(";")
-                    description: qsTr("在“打开”“另存为”里按 Ctrl+G，转到文件管理器当前的文件夹")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.dialogJump
-                        onToggled: (on) => window.editor.dialogJump = on
-                    }
-                }
-
-                SettingRow {
-                    id: dialogBarRow
-                    title: qsTr("对话框旁的搜索框")
-                    keywords: qsTr("对话框;另存为;打开文件;保存").split(";")
-                    unlocks: [dialogBarPlaceRow]
-                    description: qsTr("在“打开”“另存为”旁搜文件夹和文件，选中后直接转过去")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.dialogBar
-                        onToggled: (on) => window.editor.dialogBar = on
-                    }
-                }
-
-                SettingRow {
-                    id: dialogBarPlaceRow
-                    sub: true
-                    shown: window.editor.dialogBar
-                    title: qsTr("搜索框的位置")
-                    keywords: qsTr("位置;下方;左边;右边;对话框").split(";")
-                    description: qsTr("“自动”时放在下方，放不下就换到旁边")
-
-                    ScopeTabs {
-                        labels: [qsTr("自动"), qsTr("下方"), qsTr("左边"), qsTr("右边")]
-                        current: Math.max(0, window.dialogBarPlaces.indexOf(window.editor.dialogBarPlace))
-                        onActivated: (index) => window.editor.dialogBarPlace = window.dialogBarPlaces[index]
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("对话框自动转到文件管理器的文件夹")
-                    keywords: qsTr("自动跳转;跟随;对话框;另存为;资源管理器").split(";")
-                    unlocks: [dialogAutoJumpWhenRow]
-                    description: qsTr("不用按 Ctrl+G，对话框自己转到文件管理器当前的文件夹")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.dialogAutoJump
-                        onToggled: (on) => window.editor.dialogAutoJump = on
-                    }
-                }
-
-                SettingRow {
-                    id: dialogAutoJumpWhenRow
-                    sub: true
-                    shown: window.editor.dialogAutoJump
-                    title: qsTr("什么时候转")
-                    keywords: qsTr("自动跳转;切回来;上次保存的位置;对话框").split(";")
-                    description: window.editor.dialogAutoJumpWhen === "back"
-                                 ? qsTr("对话框先停在 Windows 记住的上次位置，从文件管理器切回来时再转过去")
-                                 : qsTr("对话框一出现就转过去")
-
-                    ScopeTabs {
-                        labels: [qsTr("打开时"), qsTr("切回来时")]
-                        current: window.editor.dialogAutoJumpWhen === "back" ? 1 : 0
-                        onActivated: (index) => window.editor.dialogAutoJumpWhen = index === 1 ? "back" : "open"
-                    }
-                }
-
-                SettingRow {
-                    id: dialogBarAppsRow
-                    shown: window.editor.dialogBarExcludedApps.length > 0
-                    title: qsTr("不在这些程序的对话框下显示搜索框")
-                    keywords: qsTr("排除;程序;对话框;exe").split(";")
-                    values: window.editor.dialogBarExcludedApps
-                    description: qsTr("在搜索框的“更多”菜单里添加")
-
-                    body: Flow {
-                        width: parent.width
-                        spacing: 6
-
-                        Repeater {
-                            model: window.editor.dialogBarExcludedApps
-
-                            delegate: Chip {
-                                required property int index
-                                required property string modelData
-                                text: modelData
-                                marked: dialogBarAppsRow.valueFound(modelData)
-                                onRemoveClicked: window.editor.removeDialogBarExcludedApp(index)
-                            }
-                        }
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 0
-                tab: 3
-                width: parent.width
-                title: qsTr("开机启动")
-                glyph: "\uE7E8"
-
-                SettingRow {
-                    title: qsTr("开机时自动启动")
-                    keywords: qsTr("自启;开机启动;启动;autostart;startup").split(";")
-                    description: qsTr("登录 Windows 后在后台运行")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.autostart
-                        onToggled: (on) => window.editor.autostart = on
-                    }
+                    description: window.editor.taskbarWinS
+                                 ? qsTr("已开启 · 用 Win+S 代替 Windows 自带搜索")
+                                 : qsTr("未开启 · 也可在开始菜单里直接打字搜索")
+                    destination: qsTr("系统整合 › 任务栏")
+                    targetPage: "integration"
+                    targetPart: "taskbarWinSRow"
                 }
             }
 
@@ -2565,11 +3394,11 @@ Window {
                     required property int index
                     readonly property var group: window.shortcutSections[index] ?? null
 
-                    page: 0
-                    tab: 4
+                    page: window.keysPage
+                    tab: group?.tab ?? window.keysListTab
                     width: parent.width
                     title: group?.title ?? ""
-                    note: index === 0 ? qsTr("所有快捷键都在这里；带“去设置”的可以自己改。") : ""
+                    note: group?.note ?? ""
 
                     Repeater {
                         model: shortcutSection.group?.rows ?? []
@@ -2616,92 +3445,33 @@ Window {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: (shortcutRow.modelData?.setting ?? null) !== null
                                 text: qsTr("去设置")
-                                onClicked: window.showSetting(shortcutRow.modelData.setting.page, shortcutRow.modelData.setting.tab)
+                                onClicked: {
+                                    const target = shortcutRow.modelData.setting
+                                    if (target.capture)
+                                        window.showCaptureCard()
+                                    else if (target.part)
+                                        window.showPart(target.page, target.part)
+                                    else
+                                        window.showSetting(target.page, target.tab)
+                                }
                             }
                         }
                     }
                 }
             }
-
-            SettingsSection {
-                page: 0
-                tab: 3
-                width: parent.width
-                title: qsTr("使用记录")
-                glyph: "\uE81C"
-
-                SettingRow {
-                    title: qsTr("记住搜索和打开过的项目")
-                    keywords: qsTr("历史;最近;记录;history;recent").split(";")
-                    description: qsTr("记住打开过的项目和最近 100 条搜索词；同样的字常打开的项目排在前面。插件命令不记入搜索历史")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.recordHistory
-                        onToggled: (on) => window.editor.recordHistory = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("搜索历史快捷键")
-                    description: qsTr("在搜索框中翻阅；回到最新位置时恢复未完成的输入，也可点时钟图标浏览和删除")
-                    keywords: qsTr("历史;上一个;下一个;history;Ctrl;Alt").split(";")
-                    ScopeTabs {
-                        objectName: "queryHistoryKeys"
-                        enabled: window.editor.recordHistory
-                        readonly property var choices: ["ctrl", "alt", "off"]
-                        labels: ["Ctrl+↑/↓", "Alt+↑/↓", qsTr("关闭")]
-                        current: choices.indexOf(window.editor.queryHistoryKeys)
-                        onActivated: (index) => window.editor.queryHistoryKeys = choices[index]
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("清除搜索和最近使用记录")
-                    keywords: qsTr("历史;最近;删除;清空;history").split(";")
-                    description: window.editor.historyCount > 0
-                                 ? qsTr("共 %1 项；搜索词可在搜索历史中单独删除，打开记录可右键移除").arg(window.editor.historyCount)
-                                 : qsTr("没有记录")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        id: clearHistoryButton
-
-                        property bool confirming: false
-
-                        text: confirming ? qsTr("确定清除？再点一次") : qsTr("清除")
-                        glyph: confirming ? "" : "\uE74D" // Delete
-                        enabled: window.editor.historyCount > 0
-                        onClicked: {
-                            if (confirming) {
-                                window.editor.clearHistory()
-                                confirming = false
-                            } else {
-                                confirming = true
-                                clearHistoryTimer.restart()
-                            }
-                        }
-
-                        Timer {
-                            id: clearHistoryTimer
-                            interval: 4000
-                            onTriggered: clearHistoryButton.confirming = false
-                        }
-                    }
-                }
-            }
-            // </page 0>
+            // </page keys>
                 } }
             }
 
             PageSlot {
-                id: slot1
-                index: 1
+                id: appearanceSlot
+                index: window.appearancePage
                 content: Component { SettingsPage {
                     host: settingsContext
-            // <page 1>
+                    parts: ({ uiSizeRow: uiSizeRow })
+            // <page appearance>
             SettingsSection {
-                page: 1
+                page: window.appearancePage
                 width: parent.width
                 title: qsTr("主题与窗口质感")
                 glyph: "\uE790"
@@ -2787,13 +3557,22 @@ Window {
                     description: !Theme.backdropCapable
                                  ? qsTr("当前界面风格的窗口不透明；可切换到精修原生、品牌色彩或液态玻璃")
                                  : !SystemTheme.backdropAvailable
-                                 ? qsTr("需要把“高级”里的界面绘制方式设为“显卡加速”")
+                                 ? qsTr("需要把“常规”里的界面绘制方式设为“显卡加速”")
                                  : !SystemTheme.materials
                                  ? qsTr("要先打开 Windows 设置里的“透明效果”")
                                  : Theme.style === "liquid"
                                  ? qsTr("使用系统亚克力模糊窗口背后的内容；关闭后保留实色玻璃质感")
                                  : qsTr("窗口背景透出桌面壁纸的颜色（云母效果）")
 
+                    FlatButton {
+                        objectName: "appearanceRendererButton"
+                        dpr: window.dpr
+                        visible: Theme.backdropCapable && !SystemTheme.backdropAvailable
+                        flat: true
+                        text: qsTr("去设置")
+                        trailingGlyph: "\uE76C"
+                        onClicked: window.showPart(window.generalPage, "rendererRow")
+                    }
                     ScopeTabs {
                         enabled: SystemTheme.backdropAvailable && Theme.backdropCapable
                         opacity: enabled ? 1 : 0.4
@@ -2857,10 +3636,31 @@ Window {
                         onActivated: (index) => window.editor.corners = corners[index]
                     }
                 }
+
+                SettingRow { // GitHub #412
+                    id: searchShadowRow
+                    // 浅 is a rounded window's lighter shadow: a square one has none at all.
+                    readonly property bool light: SystemTheme.nativeWindowBorder && window.editor.corners === "round"
+                    title: qsTr("搜索框阴影")
+                    description: light ? qsTr("“浅”阴影更小更淡；“无”不显示阴影，搜索框随之变成直角")
+                                       : qsTr("“无”时搜索框周围不显示阴影")
+                    tip: light ? qsTr("Windows 只给带阴影的窗口画圆角。搜索面板和其他窗口照常有阴影") : qsTr("搜索面板和其他窗口照常有阴影")
+                    keywords: qsTr("阴影;投影;影子;黑边;发黑;搜索框;搜索窗口;shadow;drop shadow").split(";")
+
+                    ScopeTabs {
+                        objectName: "searchShadowTabs"
+                        readonly property var shadows: searchShadowRow.light ? ["standard", "light", "none"] : ["standard", "none"]
+                        readonly property string shown: window.editor.searchShadow === "light" && !searchShadowRow.light
+                            ? "none" : window.editor.searchShadow // the same as none here
+                        labels: searchShadowRow.light ? [qsTr("标准"), qsTr("浅"), qsTr("无")] : [qsTr("标准"), qsTr("无")]
+                        current: Math.max(0, shadows.indexOf(shown))
+                        onActivated: (index) => window.editor.searchShadow = shadows[index]
+                    }
+                }
             }
 
             SettingsSection {
-                page: 1
+                page: window.appearancePage
                 width: parent.width
                 title: qsTr("尺寸与布局")
                 glyph: "\uE740"
@@ -2871,7 +3671,7 @@ Window {
                     keywords: qsTr("字体;雅黑;普惠体;清晰;font;typeface;YaHei").split(";")
                     values: [window.editor.uiFont]
                     description: window.editor.uiFontAvailable
-                        ? qsTr("输入名称查找，示例即时预览；重启后应用")
+                        ? qsTr("可在列表里查找名称，示例即时预览；重启后应用")
                         : qsTr("此电脑未安装“%1”，暂用默认字体").arg(window.editor.uiFont)
                     FontPicker {
                         frame: window.frame
@@ -2905,18 +3705,39 @@ Window {
                 }
 
                 SettingRow {
+                    id: uiSizeRow
                     title: qsTr("界面大小")
-                    keywords: qsTr("缩放;大小;字号;字体大小;行高;紧凑;宽松;scale;size;zoom;font").split(";")
-                    description: qsTr("搜索框、剪贴板和对话框旁搜索框的文字和行高；设置窗口不变。剪贴板可在“剪贴板”页单独设置")
+                    keywords: qsTr("缩放;大小;字号;字体大小;行高;密集;紧凑;宽松;一行;小字;Ctrl++;Ctrl+-;Ctrl+0;scale;size;zoom;font;dense;compact").split(";")
+                    description: qsTr("搜索框、搜索面板、设置窗口、剪贴板和对话框旁搜索框的文字与行高；也可按 Ctrl++ / Ctrl+- / Ctrl+0 快速切换。密集是每条结果一行的小字")
 
                     ScopeTabs {
-                        readonly property var sizes: ["compact", "standard", "roomy"]
-                        labels: [qsTr("紧凑"), qsTr("标准"), qsTr("宽松")]
+                        readonly property var sizes: ["dense", "compact", "standard", "roomy"]
+                        labels: [qsTr("密集"), qsTr("紧凑"), qsTr("标准"), qsTr("宽松")]
                         current: Math.max(0, sizes.indexOf(window.editor.uiSize))
                         onActivated: (index) => window.editor.uiSize = sizes[index]
                     }
 
                     body: AppearancePreview { width: parent.width }
+                }
+
+                SettingsLinkRow {
+                    objectName: "appearanceClipboardSizeLink"
+                    sub: true
+                    iconName: "clipboard-text"
+                    title: qsTr("剪贴板可单独设置大小")
+                    description: {
+                        const labels = {
+                            follow: qsTr("跟随界面大小"),
+                            dense: qsTr("密集"),
+                            compact: qsTr("紧凑"),
+                            standard: qsTr("标准"),
+                            roomy: qsTr("宽松")
+                        }
+                        return qsTr("当前：%1").arg(labels[window.editor.clipboardUiSize] ?? qsTr("跟随界面大小"))
+                    }
+                    destination: qsTr("剪贴板 › 剪贴板大小")
+                    targetPage: "clipboard"
+                    targetPart: "clipboardUiSizeRow"
                 }
 
                 SettingRow {
@@ -2932,10 +3753,173 @@ Window {
                         onClicked: window.editor.resetLauncherWidth()
                     }
                 }
+
+                SettingRow {
+                    title: qsTr("搜索框显示行数")
+                    keywords: qsTr("行数;高度;加高;变高;结果数;条数;显示更多;rows;height;results").split(";")
+                    description: qsTr("结果超过这个行数时滚动查看，可填 4–20 行，默认 8 行；屏幕下方放不下时自动减少")
+
+                    InputBox {
+                        objectName: "maxRowsInput"
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.maxRows)
+                        Accessible.name: qsTr("搜索框显示行数")
+                        validator: IntValidator { bottom: 1; top: 20 }
+                        onEditingFinished: {
+                            const rows = parseInt(text, 10)
+                            if (rows > 0)
+                                window.editor.maxRows = rows
+                            text = Qt.binding(() => String(window.editor.maxRows))
+                        }
+                    }
+                }
+
+                SettingRow { // GitHub #401
+                    title: qsTr("记住窗口大小")
+                    description: qsTr("设置、截图设置和图片文字搜索窗口按你上次拖出的大小打开，上次最大化的仍然最大化。关掉后每次启动都用默认大小，已记住的大小会清除")
+                    tip: qsTr("双击这些窗口的边框，随时恢复默认大小")
+                    keywords: qsTr("记住;窗口大小;尺寸;大小;最大化;默认大小;设置窗口;remember;window size;size;maximize").split(";")
+                    ToggleSwitch {
+                        objectName: "rememberWindowSizeToggle"
+                        dpr: window.dpr
+                        checked: window.editor.rememberWindowSize
+                        Accessible.name: qsTr("记住窗口大小")
+                        onToggled: (on) => window.editor.rememberWindowSize = on
+                    }
+                }
+
+                SettingRow { // GitHub #445
+                    id: settingsEdgeScrollRow
+                    objectName: "settingsEdgeScrollRow"
+                    readonly property var modes: ["off", "light", "standard", "steady"]
+                    title: qsTr("设置页滚轮触边翻页")
+                    keywords: qsTr("翻页;自动翻页;滚轮;触底;触顶;切页;灵敏度;误触;后退;前进;edge;scroll;page;sensitivity").split(";")
+                    description: {
+                        switch (window.editor.settingsEdgeScroll) {
+                        case "off":
+                            return qsTr("滚到顶部或底部时停在本页，不自动切到上一页或下一页")
+                        case "light":
+                            return qsTr("滚到头略停后继续滚约 2 格即可切页，反应更轻快")
+                        case "steady":
+                            return qsTr("滚到头停顿更久并继续滚约 5 格才切页，最大限度防误触")
+                        default:
+                            return qsTr("滚到头停顿后继续滚约 3 格切页，快速连滚不会误触发")
+                        }
+                    }
+
+                    ScopeTabs {
+                        objectName: "settingsEdgeScrollTabs"
+                        labels: [qsTr("关闭"), qsTr("轻快"), qsTr("标准"), qsTr("稳重")]
+                        current: Math.max(0, settingsEdgeScrollRow.modes.indexOf(window.editor.settingsEdgeScroll))
+                        onActivated: (index) => window.editor.settingsEdgeScroll = settingsEdgeScrollRow.modes[index]
+                    }
+                }
+
+                SettingRow { // GitHub #365, #377
+                    title: qsTr("弹出动画")
+                    description: qsTr("搜索框和剪贴板打开时轻轻滑入并淡入，关闭时淡出。关掉后立即出现、立即消失")
+                    tip: qsTr("Windows 设置里关掉了“动画效果”时，始终没有动画")
+                    keywords: qsTr("动画;动效;淡入;淡出;弹出;升起;过渡;拖沓;立即显示;animation;motion;fade").split(";")
+                    ToggleSwitch {
+                        objectName: "openAnimationToggle"
+                        dpr: window.dpr
+                        checked: window.editor.openAnimation
+                        Accessible.name: qsTr("弹出动画")
+                        onToggled: (on) => window.editor.openAnimation = on
+                    }
+                }
+
+                SettingRow { // GitHub #368, #440
+                    id: hoverTipsRow
+                    title: qsTr("悬停提示")
+                    description: qsTr("鼠标停在按钮、图标或文件夹菜单上时弹出说明；开启后可在下方按类别细分")
+                    tip: qsTr("关掉后，设置里带“i”的说明照常显示；名字太长被截断时，停在上面仍会显示完整名字")
+                    keywords: qsTr("悬停;提示;气泡;工具提示;说明;遮挡;tooltip;hover;tip").split(";")
+                    unlocks: [hoverTipKindsRow]
+                    ToggleSwitch {
+                        objectName: "hoverTipsToggle"
+                        dpr: window.dpr
+                        checked: window.editor.hoverTips
+                        Accessible.name: qsTr("悬停提示")
+                        onToggled: (on) => window.editor.hoverTips = on
+                    }
+                }
+
+                SettingRow { // GitHub #440
+                    id: hoverTipKindsRow
+                    sub: true
+                    shown: window.editor.hoverTips
+                    stackControl: true
+                    title: qsTr("显示哪些悬停提示")
+                    description: qsTr("至少保留一项；未勾选的不再弹出。截断的完整名称和设置里的“i”说明不受影响")
+                    keywords: qsTr("悬停;提示;分类;界面;按钮;类型条;结果行;操作;剪贴板;文件夹菜单;路径;tooltip;hover;actions;paths").split(";")
+
+                    ScopeTabs {
+                        objectName: "hoverTipKindsTabs"
+                        multiSelect: true
+                        dpr: window.dpr
+                        labels: [qsTr("界面与按钮"), qsTr("结果行操作"), qsTr("路径与详情")]
+                        checkedIndices: {
+                            const list = []
+                            if (window.editor.hoverTipsInterface) list.push(0)
+                            if (window.editor.hoverTipsActions) list.push(1)
+                            if (window.editor.hoverTipsPaths) list.push(2)
+                            return list
+                        }
+                        onToggled: (index, on) => {
+                            if (index === 0) window.editor.hoverTipsInterface = on
+                            else if (index === 1) window.editor.hoverTipsActions = on
+                            else if (index === 2) window.editor.hoverTipsPaths = on
+                        }
+                    }
+                }
+
+                SettingRow { // with what the box looks like, where it is looked for (GitHub #185)
+                    title: qsTr("纯净搜索模式")
+                    description: qsTr("搜索框空着时只保留输入栏，输入后恢复结果和范围标签；右上角的搜索历史和展开按钮一直隐藏，快捷键照常可用。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响")
+                    keywords: qsTr("纯净;极简;空白;底栏;最近;收藏;pure;minimal").split(";")
+                    ToggleSwitch {
+                        objectName: "pureSearchToggle"
+                        dpr: window.dpr
+                        checked: window.editor.pureSearch
+                        Accessible.name: qsTr("纯净搜索模式")
+                        onToggled: (on) => window.editor.pureSearch = on
+                    }
+                }
+
+                SettingRow { // GitHub #321
+                    title: qsTr("搜索面板空着时列出全部文件")
+                    description: qsTr("关掉后，搜索面板里没输入文字、也没选筛选条件时不列任何文件，输入后才显示结果")
+                    keywords: qsTr("面板;完整搜索窗口;空白;默认;全部文件;不显示结果;panel;empty;everything").split(";")
+                    ToggleSwitch {
+                        objectName: "panelListsAllToggle"
+                        dpr: window.dpr
+                        checked: window.editor.panelListsAll
+                        Accessible.name: qsTr("搜索面板空着时列出全部文件")
+                        onToggled: (on) => window.editor.panelListsAll = on
+                    }
+                }
+
+                SettingRow { // GitHub #185, #244
+                    title: qsTr("范围标签")
+                    keywords: qsTr("范围;全部;文件;内容;标签;合并;三合一;按钮;极简;scope;tabs").split(";")
+                    description: qsTr("搜索框右边的“全部 / 文件 / 内容”：拆分成几个标签，或合并成一个按钮，点一下切到下一个")
+                    tip: qsTr("两种样式下 Tab / Shift+Tab 都能切换；展开的搜索面板始终拆分显示")
+
+                    ScopeTabs {
+                        objectName: "scopeButtonChoice"
+                        labels: [qsTr("拆分"), qsTr("合并")]
+                        current: window.editor.scopeButton ? 1 : 0
+                        onActivated: (index) => window.editor.scopeButton = index === 1
+                    }
+                }
             }
 
             SettingsSection {
-                page: 1
+                page: window.appearancePage
                 width: parent.width
                 title: qsTr("图标与语言")
                 glyph: "\uE774"
@@ -2967,18 +3951,19 @@ Window {
                     }
                 }
             }
-            // </page 1>
+            // </page appearance>
                 } }
             }
 
             PageSlot {
-                id: slot2
-                index: 2
+                id: scopeSlot
+                index: window.scopePage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ foldersRow: foldersRow, sharesRow: sharesRow, indexAccessRow: indexAccessRow, indexServiceRow: indexServiceRow, nameInput: nameInput })
+                    parts: ({ foldersRow: foldersRow, sharesRow: sharesRow, indexAccessRow: indexAccessRow, indexServiceRow: indexServiceRow, nameInput: nameInput, userAppsSection: userAppsSection })
                     onResetForReopen: {
-                        for (const field of [nameInput, typeInput, fileNameInput, shareInput])
+                        userAppsSection.resetForReopen()
+                        for (const field of [nameInput, typeInput, fileNameInput, shareInput, extensionInput])
                             field.clear()
                         foldersRow.problem = ""
                         foldersRow.networkPath = ""
@@ -2989,9 +3974,9 @@ Window {
                         sharesRow.listing = false
                         shareProblem.text = ""
                     }
-            // <page 2>
+            // <page scope>
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 0
                 width: parent.width
                 title: qsTr("索引范围与包含目录")
@@ -3053,19 +4038,19 @@ Window {
                         foldersRow.problem = problem
                         foldersRow.networkPath = ""
                         if (problem.length === 0)
-                            window.showPage(2, 3) // 网络共享, where it is now
+                            window.showPage(window.scopePage, 3) // 网络共享, where it is now
                     }
 
                     title: qsTr("索引的文件夹")
-                    keywords: qsTr("文件夹;添加文件夹;工作文件夹;桌面;文档;下载;立即核对;folders").split(";")
+                    keywords: qsTr("文件夹;添加文件夹;手动输入;环境变量;工作文件夹;桌面;文档;下载;立即核对;folders").split(";")
                     values: window.editor.folders.map(folder => folder.path)
                     description: window.editor.foldersInEffect
-                                 ? qsTr("只有这些文件夹里的文件能搜到；也可以从资源管理器把文件夹拖到这里")
+                                 ? qsTr("只有这些文件夹里的文件能搜到；可手动输入（支持 %USERPROFILE% 等环境变量）或拖入文件夹")
                                  : qsTr("普通文件夹已包含在整盘索引中；mklink 创建的链接文件夹可在这里额外添加，管理员和索引服务模式也能用。")
 
                     FlatButton {
                         dpr: window.dpr
-                        text: qsTr("添加文件夹…")
+                        text: qsTr("选择文件夹…")
                         glyph: "" // Add
                         onClicked: {
                             const path = window.editor.pickFolder(qsTr("选择要索引的文件夹"))
@@ -3075,6 +4060,28 @@ Window {
                     }
 
                     body: [
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                id: indexFolderInput
+                                objectName: "indexFolderInput"
+                                dpr: window.dpr
+                                width: parent.width - addIndexFolderButton.width - 8
+                                // The paths go in as %1 and %2: lupdate drops a backslash from a QML string, and the entry would never match.
+                                placeholder: qsTr("输入或粘贴文件夹路径，例如 %1 或 %2").arg("D:\\Work").arg("%USERPROFILE%\\Documents")
+                                onTextChanged: if (foldersRow.problem.length > 0) { foldersRow.problem = ""; foldersRow.networkPath = "" }
+                                onAccepted: if (foldersRow.add(text)) clear()
+                            }
+                            FlatButton {
+                                id: addIndexFolderButton
+                                dpr: window.dpr
+                                text: qsTr("添加")
+                                enabled: indexFolderInput.text.trim().length > 0
+                                onClicked: if (foldersRow.add(indexFolderInput.text)) indexFolderInput.clear()
+                            }
+                        },
                         Text {
                             visible: window.editor.foldersInEffect && window.editor.folders.length === 0
                             width: parent.width
@@ -3158,6 +4165,23 @@ Window {
                     ]
                 }
 
+                SettingRow { // GitHub #532
+                    id: followIndexedLinksRow
+                    shown: !window.editor.foldersInEffect
+                    title: qsTr("自动收录指向已索引磁盘的目录链接")
+                    description: qsTr("默认只按真实位置收录，不重复显示别名路径；指向未索引磁盘或共享的链接仍会自动收录。需要个别别名路径时，在上方“索引的文件夹”单独添加即可")
+                    tip: qsTr("打开后，mklink 等创建的目录联接和符号链接会同时按链接路径收录（不含系统隐藏链接、循环链接和 node_modules 等工具目录）；不额外占用目标目录句柄")
+                    keywords: qsTr("链接;联接;目录链接;符号链接;别名;重复;mklink;junction;symlink;reparse").split(";")
+
+                    ToggleSwitch {
+                        objectName: "followIndexedLinksToggle"
+                        dpr: window.dpr
+                        checked: window.editor.followIndexedLinks
+                        Accessible.name: qsTr("自动收录指向已索引磁盘的目录链接")
+                        onToggled: (on) => window.editor.followIndexedLinks = on
+                    }
+                }
+
                 SettingRow {
                     id: folderVerifyRow
                     sub: true
@@ -3186,7 +4210,7 @@ Window {
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 0
                 width: parent.width
                 title: qsTr("排除目录")
@@ -3194,19 +4218,64 @@ Window {
 
                 SettingRow {
                     id: excludedFoldersRow
+                    property string problem
+                    function add(text) {
+                        const problem = window.editor.addExcludedPath(text)
+                        excludedFoldersRow.problem = problem
+                        return problem.length === 0
+                    }
+
                     title: qsTr("不搜索的文件夹")
-                    keywords: qsTr("排除;忽略;隐藏;黑名单;exclude").split(";")
+                    keywords: qsTr("排除;忽略;隐藏;黑名单;手动输入;环境变量;exclude").split(";")
                     values: window.editor.excludedPaths
-                    description: qsTr("这些文件夹里的内容都不出现在结果里")
+                    // GitHub #351: indexed all the same for the programs asking over the Everything interface.
+                    description: window.editor.everythingCompat
+                        ? qsTr("这些文件夹里的内容都不出现在结果里，支持 %TEMP% 等环境变量。“让其他软件把 Win顺 当作 Everything 搜索”开着时仍建索引，其他软件照样查得到（如 Total Commander 的文件夹大小）")
+                        : qsTr("这些文件夹里的内容都不出现在结果里，支持手动输入和 %TEMP% 等环境变量")
 
                     FlatButton {
                         dpr: window.dpr
-                        text: qsTr("添加文件夹")
+                        text: qsTr("选择文件夹…")
                         glyph: "" // Add
-                        onClicked: window.editor.addExcludedFolder()
+                        onClicked: {
+                            const path = window.editor.pickFolder(qsTr("选择不需要搜索的文件夹"))
+                            if (path.length > 0)
+                                excludedFoldersRow.add(path)
+                        }
                     }
 
-                    body: Rectangle {
+                    body: [
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                id: excludedFolderInput
+                                objectName: "excludedFolderInput"
+                                dpr: window.dpr
+                                width: parent.width - addExcludedFolderButton.width - 8
+                                placeholder: qsTr("输入或粘贴文件夹路径，例如 %1 或 %2").arg("D:\\Cache").arg("%TEMP%")
+                                onTextChanged: if (excludedFoldersRow.problem.length > 0) excludedFoldersRow.problem = ""
+                                onAccepted: if (excludedFoldersRow.add(text)) clear()
+                            }
+                            FlatButton {
+                                id: addExcludedFolderButton
+                                dpr: window.dpr
+                                text: qsTr("添加")
+                                enabled: excludedFolderInput.text.trim().length > 0
+                                onClicked: if (excludedFoldersRow.add(excludedFolderInput.text)) excludedFolderInput.clear()
+                            }
+                        },
+                        Text {
+                            visible: excludedFoldersRow.problem.length > 0
+                            width: parent.width
+                            text: excludedFoldersRow.problem
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        },
+                        Rectangle {
                         width: parent.width
                         height: Math.max(pathList.implicitHeight, 40)
                         radius: Theme.controlRadius
@@ -3234,16 +4303,11 @@ Window {
 
                                     required property int index
                                     required property string modelData
+                                    readonly property string resolvedPath: window.editor.resolveEnvPath(modelData)
 
                                     width: pathList.width
                                     height: 42
 
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.margins: 1
-                                        radius: Theme.smallControlRadius
-                                        color: rowArea.containsMouse ? Theme.navHover : "transparent"
-                                    }
                                     Rectangle {
                                         visible: pathRow.index > 0
                                         x: 12
@@ -3251,20 +4315,15 @@ Window {
                                         height: Theme.edge(window.dpr)
                                         color: Theme.divider
                                     }
-                                    MouseArea {
-                                        id: rowArea
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        acceptedButtons: Qt.NoButton
-                                    }
                                     Glyph {
                                         id: folderIcon
                                         x: 12
                                         anchors.verticalCenter: parent.verticalCenter
                                         glyph: "" // Folder
-                                        size: 16
+                                        size: 18
                                     }
                                     Text {
+                                        id: excludedPathLabel
                                         anchors.left: folderIcon.right
                                         anchors.leftMargin: 10
                                         anchors.right: removePath.left
@@ -3275,6 +4334,12 @@ Window {
                                         color: Theme.text
                                         font.pixelSize: Theme.fontBody
                                         elide: Text.ElideMiddle
+
+                                        HoverHandler { id: excludedPathHover }
+                                        HoverTip {
+                                            target: excludedPathHover.hovered && pathRow.resolvedPath.length > 0 ? excludedPathLabel : null
+                                            text: qsTr("当前展开为：%1").arg(pathRow.resolvedPath)
+                                        }
                                     }
                                     FlatButton {
                                         dpr: window.dpr
@@ -3285,17 +4350,36 @@ Window {
                                         implicitHeight: 32
                                         flat: true
                                         text: qsTr("移除")
-                                        onClicked: window.editor.removeExcludedPath(pathRow.index)
+                                        onClicked: {
+                                            excludedFoldersRow.problem = ""
+                                            window.editor.removeExcludedPath(pathRow.index)
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
+                    }, Text { // some files only: by name, on the next tab (GitHub #374)
+                        text: qsTr("只想跳过某些文件？到“名称和类型”里按文件名（可用 *）或扩展名跳过") + "  ›"
+                        color: filesLink.pressed ? Theme.subtext : Theme.accent
+                        font.pixelSize: Theme.fontCaption
+                        font.underline: filesLink.containsMouse
+                        Accessible.role: Accessible.Link
+                        Accessible.name: text
+
+                        MouseArea {
+                            id: filesLink
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: window.showTab(1)
+                        }
+                    }]
                 }
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 1
                 width: parent.width
                 title: qsTr("按名称与扩展名跳过")
@@ -3348,7 +4432,7 @@ Window {
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 1
                 width: parent.width
                 note: qsTr("立即生效，不用重新整理。")
@@ -3443,7 +4527,7 @@ Window {
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 2
                 width: parent.width
                 title: qsTr("磁盘范围")
@@ -3538,7 +4622,7 @@ Window {
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 2
                 width: parent.width
                 title: qsTr("索引引擎与服务")
@@ -3613,61 +4697,223 @@ Window {
                     objectName: "indexServiceRow"
                     sub: true
 
-                    // A portable copy has no installer to register the service:
-                    // done from here, as administrator (UAC asks once).
-                    // An account that cannot install it (not an administrator's,
-                    // GitHub #52) gets the reason instead of the buttons.
-                    shown: window.editor.isPortable
+                    // Always shown under 索引方式 so every install mode sees
+                    // whether the Windows index service is installed, running,
+                    // stopped, disabled, unreachable, outdated or absent, with
+                    // one-click recovery whenever WinShunService.exe ships here
+                    // and the account is an administrator (GitHub #21, #52, #504).
+                    readonly property bool installed: window.editor.indexServiceInstalled
+                    readonly property bool shipped: window.editor.indexServiceShipped
+                    readonly property bool canManage: window.editor.indexServiceInstallable && shipped
+                    readonly property bool unsafe: installed && window.editor.indexServiceUnsafeLocation
+                    readonly property bool disabled: installed && !unsafe && window.editor.indexServiceState === "disabled"
+                    readonly property bool stopped: installed && !unsafe && window.editor.indexServiceState === "stopped"
+                    readonly property bool starting: installed && !unsafe && window.editor.indexServiceState === "starting"
+                    readonly property bool unreachable: installed && !unsafe && !disabled && !stopped && !starting
+                                                        && window.editor.indexServiceUnreachable
+                    readonly property bool updatable: installed && !unsafe && !disabled && !stopped && !starting
+                                                      && !unreachable && window.editor.indexServiceUpdatable
+                    readonly property bool healthy: installed && !unsafe && !disabled && !stopped && !starting
+                                                    && !unreachable && !updatable
+                    readonly property bool active: healthy && window.editor.indexAccessEffective === "service"
+                    readonly property string ver: window.editor.indexServiceVersion
+
+                    readonly property string statusTone: window.editor.indexServiceBusy || starting || updatable ? "busy"
+                                                       : unsafe || disabled || stopped || unreachable ? "warn"
+                                                       : installed ? "ok"
+                                                       : "idle"
+                    readonly property string statusLabel: window.editor.indexServiceBusy ? qsTr("处理中…")
+                                                        : unsafe ? qsTr("位置不安全")
+                                                        : disabled ? qsTr("已停用")
+                                                        : stopped ? qsTr("未运行")
+                                                        : starting ? qsTr("正在启动…")
+                                                        : unreachable ? qsTr("连接异常")
+                                                        : updatable ? qsTr("有新版本")
+                                                        : installed ? qsTr("已安装 · 运行中")
+                                                        : qsTr("未安装")
+                    readonly property color statusDotColor: statusTone === "ok" ? Theme.success
+                                                          : statusTone === "warn" ? Theme.caution
+                                                          : statusTone === "busy" ? Theme.accent
+                                                          : Theme.faint
+                    readonly property color statusTextColor: statusTone === "ok" ? Theme.success
+                                                           : statusTone === "warn" ? Theme.caution
+                                                           : statusTone === "busy" ? Theme.accent
+                                                           : Theme.subtext
+
+                    readonly property string primaryActionText: !canManage ? ""
+                                                              : unsafe ? qsTr("修复")
+                                                              : disabled ? qsTr("启用并启动")
+                                                              : stopped ? qsTr("启动服务")
+                                                              : unreachable ? qsTr("修复并重启")
+                                                              : updatable ? qsTr("更新索引服务")
+                                                              : !installed ? qsTr("安装索引服务…")
+                                                              : ""
+                    readonly property bool showPrimaryAction: primaryActionText.length > 0
+                    // An installed copy's service goes with Win顺 when uninstalled.
+                    readonly property bool showUninstallAction: window.editor.isPortable && canManage
+                                                                && installed && !unsafe
+                    readonly property bool hasActionButton: showPrimaryAction || showUninstallAction
+
                     title: qsTr("索引服务")
-                    keywords: qsTr("便携;安装服务;卸载服务;索引服务;没有管理员权限;装不了;portable;service").split(";")
-                    description: window.editor.indexServiceInstalled && window.editor.indexServiceUnsafeLocation
-                                 ? (window.editor.indexServiceInstallable
-                                    ? qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。点“修复”把它移到受保护的位置（需要管理员权限一次）")
-                                    : qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请让管理员打开 Win顺 的设置，点“修复”。"))
-                                 : !window.editor.indexServiceInstallable
-                                 ? (window.editor.indexServiceInstalled
-                                    ? qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表。这个账户不是管理员，不能卸载它")
-                                    : window.editor.foldersInEffect
-                                    ? qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对")
-                                    : qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 按文件夹遍历整个磁盘"))
-                                 : window.editor.indexServiceInstalled
-                                 ? qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表")
-                                 : qsTr("安装一个 Windows 服务，替普通权限的 Win顺 读取主文件表，建索引快得多；需要管理员权限一次")
-                    bodyShown: window.editor.indexServiceMessage.length > 0
+                    keywords: qsTr("便携;安装服务;更新服务;卸载服务;索引服务;启动服务;停用;修复;服务状态;运行中;只为我安装;没有管理员权限;装不了;portable;service").split(";")
+                    values: {
+                        const list = [statusLabel]
+                        if (showPrimaryAction)
+                            list.push(primaryActionText)
+                        if (showUninstallAction)
+                            list.push(qsTr("卸载索引服务"))
+                        return list
+                    }
+                    description: {
+                        if (unsafe) {
+                            if (canManage)
+                                return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。点“修复”把它移到受保护的位置（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请从安装该服务的 Win顺 点“修复”，或改用为所有用户安装")
+                            return qsTr("索引服务装在一个别的程序能改动的位置，有安全风险。请让管理员打开 Win顺 的设置，点“修复”。")
+                        }
+                        if (disabled) {
+                            if (canManage)
+                                return qsTr("“Win顺 索引服务”已被停用（可能被优化或安全软件关闭）。点“启用并启动”恢复它（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("“Win顺 索引服务”已被停用。可在 Windows“服务”里改回自动启动并启动它")
+                            return qsTr("“Win顺 索引服务”已被停用。需要管理员重新启用它")
+                        }
+                        if (stopped) {
+                            if (canManage)
+                                return qsTr("已安装“Win顺 索引服务”，但当前未运行。点“启动服务”重新启动（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("已安装“Win顺 索引服务”，但当前未运行。可在 Windows“服务”里启动它")
+                            return qsTr("已安装“Win顺 索引服务”，但当前未运行。需要管理员启动它")
+                        }
+                        if (starting)
+                            return qsTr("“Win顺 索引服务”正在启动，就绪后自动接管磁盘索引")
+                        if (unreachable) {
+                            if (canManage)
+                                return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。点“修复并重启”重新注册并启动（需要管理员权限一次）")
+                            if (window.editor.indexServiceInstallable)
+                                return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请重新运行安装程序修复")
+                            return qsTr("“Win顺 索引服务”正在运行，但无法连接或版本不匹配。请让管理员修复或重装 Win顺")
+                        }
+                        if (updatable)
+                            return qsTr("索引服务还是 %1 版，比这份 Win顺 旧，有些功能用不上。点“更新索引服务”，Windows 会请你确认一次").arg(ver)
+                        if (installed) {
+                            if (!window.editor.isPortable && shipped) {
+                                if (!active)
+                                    return qsTr("已随安装版装好并运行，无需手动安装；上方选“自动”或“索引服务”时生效")
+                                return ver.length > 0
+                                    ? qsTr("已随安装版装好并运行（%1），无需手动安装；随 Win顺 卸载时一并移除").arg(ver)
+                                    : qsTr("已随安装版装好并运行，无需手动安装；随 Win顺 卸载时一并移除")
+                            }
+                            if (window.editor.isPortable && !window.editor.indexServiceInstallable)
+                                return qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表。这个账户不是管理员，不能卸载它")
+                            return qsTr("已安装 Windows 服务“Win顺 索引服务”，它替普通权限的 Win顺 读取主文件表")
+                        }
+                        if (!window.editor.indexServiceInstallable) {
+                            return window.editor.foldersInEffect
+                                ? qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 会索引你选的文件夹，并定时核对")
+                                : qsTr("你在这台电脑上没有管理员权限，装不了索引服务。Win顺 按文件夹遍历整个磁盘")
+                        }
+                        if (!shipped) {
+                            return window.editor.isPortable
+                                ? qsTr("当前目录缺少 WinShunService.exe，无法安装索引服务，请重新解压完整便携版")
+                                : qsTr("当前为“只为我安装”，不含索引服务。如需全盘高速索引，请先卸载此份 Win顺，再重装并选“为所有用户安装”")
+                        }
+                        return qsTr("安装一个 Windows 服务，替普通权限的 Win顺 读取主文件表，建索引快得多；需要管理员权限一次")
+                    }
+                    bodyShown: indexServiceRow.hasActionButton || window.editor.indexServiceMessage.length > 0
 
-                    FlatButton {
-                        dpr: window.dpr
-                        // Install, or, when the service is in a place a non-administrator
-                        // could change, repair it (reinstall into a protected folder).
-                        visible: window.editor.indexServiceInstallable
-                                 && (!window.editor.indexServiceInstalled || window.editor.indexServiceUnsafeLocation)
-                        text: window.editor.indexServiceInstalled && window.editor.indexServiceUnsafeLocation
-                              ? qsTr("修复") : qsTr("安装索引服务…")
-                        enabled: !window.editor.indexServiceBusy
-                        onClicked: window.editor.installIndexService()
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: window.editor.indexServiceInstallable && window.editor.indexServiceInstalled
-                                 && !window.editor.indexServiceUnsafeLocation
-                        text: qsTr("卸载索引服务")
-                        enabled: !window.editor.indexServiceBusy
-                        onClicked: window.editor.uninstallIndexService()
+                    Item {
+                        id: indexServiceStatus
+                        objectName: "indexServiceStatus"
+                        readonly property string label: indexServiceRow.statusLabel
+                        readonly property string tone: indexServiceRow.statusTone
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: indexServiceRow.statusLabel.length > 0
+                        width: Theme.snapUp(serviceStatusRow.implicitWidth, window.dpr)
+                        height: Theme.snapUp(serviceStatusRow.implicitHeight, window.dpr)
+
+                        Row {
+                            id: serviceStatusRow
+                            spacing: 6
+
+                            Rectangle {
+                                y: Theme.snap((serviceStatusText.implicitHeight - height) / 2, window.dpr)
+                                width: 8
+                                height: 8
+                                radius: Theme.pillRadius(width)
+                                color: indexServiceRow.statusDotColor
+
+                                SequentialAnimation on opacity {
+                                    running: (window.editor.indexServiceBusy || indexServiceRow.starting)
+                                             && SystemTheme.animations && window.visible
+                                    loops: Animation.Infinite
+                                    alwaysRunToEnd: true
+                                    NumberAnimation { to: 0.3; duration: 600; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                                }
+                            }
+                            Text {
+                                id: serviceStatusText
+                                text: indexServiceRow.statusLabel
+                                textFormat: Text.PlainText
+                                color: indexServiceRow.statusTextColor
+                                font.pixelSize: Theme.fontCaption
+                            }
+                        }
                     }
 
-                    body: Text {
-                        width: parent.width
-                        text: window.editor.indexServiceMessage
-                        textFormat: Text.PlainText
-                        color: Theme.subtext
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
+                    body: [
+                        Flow {
+                            visible: indexServiceRow.hasActionButton
+                            width: parent.width
+                            spacing: 8
+
+                            FlatButton {
+                                dpr: window.dpr
+                                objectName: "indexServicePrimaryButton"
+                                visible: indexServiceRow.showPrimaryAction
+                                text: indexServiceRow.primaryActionText
+                                enabled: !window.editor.indexServiceBusy
+                                onClicked: window.editor.installIndexService()
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                objectName: "indexServiceUninstallButton"
+                                visible: indexServiceRow.showUninstallAction
+                                text: qsTr("卸载索引服务")
+                                enabled: !window.editor.indexServiceBusy
+                                onClicked: window.editor.uninstallIndexService()
+                            }
+                        },
+                        Text {
+                            visible: window.editor.indexServiceMessage.length > 0
+                            width: parent.width
+                            text: window.editor.indexServiceMessage
+                            textFormat: Text.PlainText
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            lineHeight: 1.3
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingsLinkRow {
+                    objectName: "scopeIndexFolderLink"
+                    iconName: "folder-open"
+                    title: qsTr("索引位置")
+                    description: window.editor.indexSize.length > 0
+                                 ? qsTr("当前 %1 · %2").arg(window.editor.indexSize).arg(window.editor.indexFolder)
+                                 : window.editor.indexFolder
+                    destination: qsTr("常规 › 存储")
+                    targetPage: "general"
+                    targetPart: "indexFolderRow"
                 }
             }
 
             SettingsSection {
-                page: 2
+                page: window.scopePage
                 tab: 3
                 width: parent.width
                 note: qsTr("默认只收录文件名和文件夹名；打开“搜索文件内容”的，会在电脑空闲时读取文件内容。服务器离线或 WSL 停止时，收录过的照样能搜到；恢复后自动更新。")
@@ -3900,510 +5146,10 @@ Window {
                     ]
                 }
             }
-            // </page 2>
-                } }
-            }
-
-            PageSlot {
-                id: slot3
-                index: 3
-                content: Component { SettingsPage {
-                    host: settingsContext
-                    parts: ({ fileTypesSection: fileTypesSection })
-                    recordingHotkey: previewHotkeyRecorder.recording
-                    onResetForReopen: {
-                        previewHotkeyRecorder.stop()
-                        fileTypesSection.resetForReopen()
-                    }
-            // <page 3>
-            SettingsSection {
-                page: 3
-                tab: 0
-                width: parent.width
-                title: qsTr("排序与类型优先级")
-                glyph: "\uE8CB"
-
-                SettingRow {
-                    title: qsTr("文件和文件夹的顺序")
-                    keywords: qsTr("排序;顺序;文件夹在前;目录;sort;folder").split(";")
-                    description: qsTr("文件和文件夹分两组排，选哪组在前")
-
-                    ScopeTabs {
-                        labels: [qsTr("文件在前"), qsTr("文件夹在前")]
-                        current: window.editor.foldersFirst ? 1 : 0
-                        onActivated: (index) => window.editor.foldersFirst = index === 1
-                    }
-                }
-
-                SettingRow {
-                    id: sortRow
-                    title: qsTr("排序")
-                    keywords: qsTr("排序;修改时间;修改日期;最新;最早;名称;文件名;所在文件夹;目录;类型;扩展名;大小;升序;降序;sort;date;size;type").split(";")
-                    description: qsTr("文件和文件夹怎么排（“全部”里应用和设置仍在前面）；底栏左边也能切换（Ctrl+S 在前三种里轮换）")
-
-                    readonly property var sorts: ["match", "newest", "oldest", "name", "folder", "type", "largest", "smallest"]
-                    readonly property int chosen: sorts.indexOf(window.editor.sort)
-
-                    ScopeTabs {
-                        labels: [qsTr("最匹配"), qsTr("最新在前"), qsTr("最早在前")]
-                        current: sortRow.chosen < 3 ? Math.max(0, sortRow.chosen) : -1
-                        onActivated: (index) => window.editor.sort = sortRow.sorts[index]
-                    }
-
-                    // Too many for one line (#44): the other orders under the first.
-                    body: [
-                        ScopeTabs {
-                            labels: [qsTr("名称"), qsTr("所在文件夹"), qsTr("类型"), qsTr("大的在前"), qsTr("小的在前")]
-                            current: sortRow.chosen - 3 // below 0 while one of the three above is in force
-                            onActivated: (index) => window.editor.sort = sortRow.sorts[index + 3]
-                        }
-                    ]
-                }
-
-                SettingRow {
-                    title: qsTr("优先显示的文件类型")
-                    keywords: qsTr("可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary").split(";")
-                    values: [window.editor.preferredTypes]
-                    description: qsTr("按“最匹配”排序时，名字差不多的结果里这些类型排在前面，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: !window.editor.preferredTypesDefault
-                        text: qsTr("恢复默认")
-                        onClicked: window.editor.resetPreferredTypes()
-                    }
-
-                    body: [
-                        InputBox {
-                            dpr: window.dpr
-                            width: Math.min(parent.width, 360)
-                            text: window.editor.preferredTypes
-                            placeholder: qsTr("例如 exe; bat; cmd")
-                            onEditingFinished: {
-                                window.editor.preferredTypes = text
-                                text = Qt.binding(() => window.editor.preferredTypes) // as kept: "EXE,.bat" shows "exe; bat"
-                            }
-                        }
-                    ]
-                }
-            }
 
             SettingsSection {
-                page: 3
-                tab: 1
-                width: parent.width
-                title: qsTr("附加搜索源与匹配模式")
-                glyph: "\uE721"
-
-                SettingRow {
-                    title: qsTr("搜索应用")
-                    keywords: qsTr("应用;程序;软件;开始菜单;启动;全部;关闭;app").split(";")
-                    description: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.searchApps
-                        Accessible.name: qsTr("搜索应用")
-                        onToggled: (on) => window.editor.searchApps = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("搜索系统设置")
-                    keywords: qsTr("设置;系统设置;控制面板;系统开关;蓝牙;音量;全部;关闭;settings").split(";")
-                    description: qsTr("在“全部”里列出 Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）；关掉后只找文件和内容")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.searchSystem
-                        Accessible.name: qsTr("搜索系统设置")
-                        onToggled: (on) => window.editor.searchSystem = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("正则模式（Ctrl+R）")
-                    keywords: qsTr("正则;正则表达式;regex;Everything;Ctrl+R;匹配").split(";")
-                    description: qsTr("在“全部”和“文件”里，每个词都按正则表达式匹配名字")
-                    tip: qsTr("如 ^IMG_\\d{4}；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.regexMode
-                        Accessible.name: qsTr("正则模式")
-                        onToggled: (on) => window.editor.regexMode = on
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 3
-                tab: 1
-                width: parent.width
-                title: qsTr("未输入时的初始列表")
-                glyph: "\uE81C"
-
-                SettingRow {
-                    title: qsTr("合并“全部”和“文件”")
-                    description: qsTr("在“全部”下常驻文件类型筛选，应用仍优先显示；按住 Ctrl 查看类型关键词")
-                    keywords: qsTr("合并;全部;文件;类型;筛选;merge;scope").split(";")
-                    ToggleSwitch {
-                        objectName: "mergeFileScopeToggle"
-                        dpr: window.dpr
-                        checked: window.editor.mergeFileScope
-                        onToggled: (on) => window.editor.mergeFileScope = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("不输入时显示")
-                    unlocks: [recentItemsRow]
-                    keywords: qsTr("最近;最近打开;最近修改;最近使用;历史;recent").split(";")
-                    description: qsTr("打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制")
-
-                    ScopeTabs {
-                        readonly property var lists: ["opened", "modified", "none"]
-                        labels: [qsTr("最近打开"), qsTr("最近修改"), qsTr("不显示")]
-                        current: Math.max(0, lists.indexOf(window.editor.startList))
-                        onActivated: (index) => window.editor.startList = lists[index]
-                    }
-                }
-
-                SettingRow {
-                    id: recentItemsRow
-                    sub: true
-                    shown: window.editor.startList === "opened"
-                    title: qsTr("最近打开的数量")
-                    keywords: qsTr("最近;历史;数量;条数;上限;自定义;recent").split(";")
-                    description: qsTr("可填 1–200 项，按最近打开的顺序显示；仅在上面选择“最近打开”时生效")
-
-                    InputBox {
-                        dpr: window.dpr
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 80
-                        enabled: window.editor.startList === "opened"
-                        horizontalAlignment: TextInput.AlignHCenter
-                        text: String(window.editor.recentItems)
-                        Accessible.name: qsTr("最近打开的数量")
-                        validator: IntValidator { bottom: 1; top: 200 }
-                        onEditingFinished: {
-                            const count = parseInt(text, 10)
-                            if (count > 0)
-                                window.editor.recentItems = Math.min(200, count)
-                            text = Qt.binding(() => String(window.editor.recentItems))
-                        }
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("不输入时显示收藏")
-                    keywords: qsTr("收藏;命令;显示;隐藏;关键词;空白;启动;favorite").split(";")
-                    description: qsTr("关闭后，收藏和自定义命令仍可通过名称或关键词找到")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.favoritesOnStart
-                        onToggled: (on) => window.editor.favoritesOnStart = on
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 3
-                tab: 1
-                width: parent.width
-                title: qsTr("键盘提示")
-
-                SettingRow {
-                    title: qsTr("纯净搜索模式")
-                    description: qsTr("搜索框空着时只保留输入栏；输入后恢复结果和操作按钮。完整搜索窗口、文件夹内搜索和任务栏搜索不受影响")
-                    keywords: qsTr("纯净;极简;空白;底栏;最近;收藏;pure;minimal").split(";")
-                    ToggleSwitch {
-                        objectName: "pureSearchToggle"
-                        dpr: window.dpr
-                        checked: window.editor.pureSearch
-                        Accessible.name: qsTr("纯净搜索模式")
-                        onToggled: (on) => window.editor.pureSearch = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("显示快捷键帮助按钮")
-                    description: qsTr("在搜索框右下角显示入口，点击查看常用快捷键")
-                    keywords: qsTr("快捷键;帮助;提示;隐藏;极简").split(";")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        objectName: "shortcutHelpToggle"
-                        checked: window.editor.shortcutHelp
-                        Accessible.name: qsTr("显示快捷键帮助按钮")
-                        onToggled: (on) => window.editor.shortcutHelp = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("显示底栏按键提示")
-                    description: qsTr("显示 Enter、Ctrl+Enter、Tab 等操作提示；未输入时隐藏 Tab 切换范围提示")
-                    keywords: qsTr("快捷键;底栏;提示;隐藏;Tab;极简").split(";")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        objectName: "footerHintsToggle"
-                        checked: window.editor.footerHints
-                        Accessible.name: qsTr("显示底栏按键提示")
-                        onToggled: (on) => window.editor.footerHints = on
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 3
-                tab: 1
-                width: parent.width
-                title: qsTr("列表信息与交互")
-                glyph: "\uE8FD"
-
-                SettingRow {
-                    title: qsTr("显示修改日期")
-                    keywords: qsTr("修改时间;修改日期;日期;时间;date").split(";")
-                    description: qsTr("在搜索结果右侧显示修改日期；可与文件大小同时显示")
-                    unlocks: [showModifiedTimeRow]
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.showModified
-                        onToggled: (on) => window.editor.showModified = on
-                    }
-                }
-
-                SettingRow {
-                    id: showModifiedTimeRow
-                    sub: true
-                    shown: window.editor.showModified
-                    title: qsTr("较早的日期也显示具体时间")
-                    keywords: qsTr("修改时间;修改日期;具体时间;时分;time").split(";")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.showModifiedTime
-                        Accessible.name: qsTr("较早的日期也显示时间")
-                        onToggled: (on) => window.editor.showModifiedTime = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("显示文件大小")
-                    keywords: qsTr("文件大小;体积;精简;双击Ctrl;KB;MB;GB;size").split(";")
-                    description: qsTr("无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        objectName: "showFileSizeToggle"
-                        checked: window.editor.showFileSize
-                        Accessible.name: qsTr("显示文件大小")
-                        onToggled: (on) => window.editor.showFileSize = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("显示图片缩略图")
-                    keywords: qsTr("缩略图;预览;图片;照片;视频;PDF;thumbnail;preview").split(";")
-                    description: qsTr("图片、视频、PDF 等显示缩略图，代替类型图标")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.thumbnails
-                        onToggled: (on) => window.editor.thumbnails = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("点击结果")
-                    keywords: qsTr("单击;双击;点击;鼠标;误触;打开;选中;click;double").split(";")
-                    description: qsTr("单击就打开；或者单击只选中（高亮），双击或按 Enter 才打开，结果多时不怕点错")
-
-                    ScopeTabs {
-                        labels: [qsTr("单击打开"), qsTr("双击打开")]
-                        current: window.editor.doubleClickToOpen ? 1 : 0
-                        onActivated: (index) => window.editor.doubleClickToOpen = index === 1
-                    }
-                }
-
-                SettingRow {
-                    objectName: "favoriteFolderTab"
-                    title: qsTr("选中收藏文件夹时按 Tab")
-                    keywords: qsTr("Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard").split(";")
-                    description: qsTr("在“全部”范围中，默认切换搜索范围；也可进入选中的收藏文件夹继续搜索。Shift+Tab 仍反向切换范围。")
-
-                    ScopeTabs {
-                        objectName: "favoriteFolderTabChoice"
-                        labels: [qsTr("切换范围"), qsTr("进入文件夹")]
-                        current: window.editor.tabEntersFavoriteFolder ? 1 : 0
-                        onActivated: (index) => window.editor.tabEntersFavoriteFolder = index === 1
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 3
-                tab: 1
-                width: parent.width
-                title: qsTr("文件快速预览")
-                glyph: "\uE890"
-
-                SettingRow {
-                    title: qsTr("预览文件")
-                    keywords: qsTr("预览;快速查看;看一眼;QuickLook;Seer;空格;Alt+P;preview").split(";")
-                    description: window.editor.previewWith === "builtin"
-                                 ? qsTr("用 Win顺 自己的预览窗口看一眼")
-                                 : qsTr("QuickLook 或 Seer 在后台运行时交给它，否则用 Win顺 自己的预览")
-
-                    ScopeTabs {
-                        labels: [qsTr("自动"), qsTr("内置")]
-                        current: window.editor.previewWith === "builtin" ? 1 : 0
-                        onActivated: (index) => window.editor.previewWith = ["auto", "builtin"][index]
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("预览跟随")
-                    keywords: qsTr("预览;跟随;鼠标;悬停;指向;划过;选中;大文件;卡;hover;preview").split(";")
-                    description: window.editor.previewFollowsPointer
-                                 ? qsTr("预览开着时，鼠标停在哪一行就预览哪一行；Word、PPT、PDF 这类文件要停稳一下才打开")
-                                 : window.editor.doubleClickToOpen
-                                   ? qsTr("只预览选中的行：单击或用方向键选中。鼠标划过时不切换，大文件不会被一个个打开")
-                                   : qsTr("只预览选中的行：用方向键选中，或用鼠标中键点一行。鼠标划过时不切换，大文件不会被一个个打开")
-
-                    ScopeTabs {
-                        objectName: "previewFollowChoice"
-                        labels: [qsTr("鼠标所指"), qsTr("选中的行")]
-                        current: window.editor.previewFollowsPointer ? 0 : 1
-                        onActivated: (index) => window.editor.previewFollowsPointer = index === 0
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("预览快捷键")
-                    keywords: qsTr("预览;快捷键;空格;Space;Alt+P;QuickLook;preview;shortcut").split(";")
-                    values: [window.editor.previewHotkey]
-                    description: qsTr("仅在搜索结果中生效，再按一次关闭，鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        text: qsTr("恢复默认")
-                        enabled: window.editor.previewHotkey !== "Alt+P"
-                        onClicked: window.editor.previewHotkey = "Alt+P"
-                    }
-                    HotkeyRecorder {
-                        id: previewHotkeyRecorder
-                        objectName: "previewHotkeyRecorder"
-                        hotkey: window.editor.previewHotkey
-                        previewShortcut: true
-                        onRecorded: (hotkey) => window.editor.previewHotkey = hotkey
-                    }
-
-                    bodyShown: window.editor.previewHotkeyError.length > 0
-                    body: Text {
-                        width: parent.width
-                        text: window.editor.previewHotkeyError
-                        color: Theme.danger
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
-                }
-            }
-
-            SettingsSection {
-                page: 3
-                tab: 2
-                width: parent.width
-                title: qsTr("搜索框与数字快捷键")
-                glyph: "\uE765"
-                note: qsTr("在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。")
-
-                SettingRow {
-                    title: qsTr("每次打开时清空搜索")
-                    keywords: qsTr("清空;清除;上次;保留;隐私;搜索框;clear;privacy").split(";")
-                    description: qsTr("打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.clearOnOpen
-                        onToggled: (on) => window.editor.clearOnOpen = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("打开时切换为英文输入")
-                    keywords: qsTr("输入法;英文;字母;中文;拼音首字母;IME;English").split(";")
-                    description: qsTr("中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样")
-
-                    ToggleSwitch {
-                        checked: window.editor.englishOnOpen
-                        onToggled: (on) => window.editor.englishOnOpen = on
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("用数字键直接打开")
-                    unlocks: [resultNumberHintsRow]
-                    keywords: qsTr("快捷键;数字键;序号;Ctrl+1;Alt+1;冲突;hotkey").split(";")
-                    description: qsTr("按 %1+1 打开第一行，依此类推到第九行")
-                                 .arg(window.editor.numberKeys === "alt" ? "Alt" : "Ctrl")
-
-                    ScopeTabs {
-                        labels: ["Ctrl+1–9", "Alt+1–9", qsTr("关闭")]
-                        current: Math.max(0, ["ctrl", "alt", "off"].indexOf(window.editor.numberKeys))
-                        onActivated: (index) => window.editor.numberKeys = ["ctrl", "alt", "off"][index]
-                    }
-
-                    body: Text {
-                        visible: window.editor.numberKeysNote.length > 0
-                        width: parent.width
-                        text: window.editor.numberKeysNote
-                        color: Theme.subtext
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
-                }
-
-                SettingRow {
-                    id: resultNumberHintsRow
-                    sub: true
-                    shown: window.editor.numberKeys !== "off"
-                    title: qsTr("序号提示")
-                    description: qsTr("启动器和剪贴板共用；隐藏提示不影响数字快捷键")
-                    keywords: qsTr("快捷键;数字键;图标;按住;显示;隐藏").split(";")
-
-                    ScopeTabs {
-                        labels: [qsTr("按住时显示"), qsTr("一直显示"), qsTr("不显示", "number hints")]
-                        current: Math.max(0, ["held", "always", "off"].indexOf(window.editor.numberHints))
-                        onActivated: (index) => window.editor.numberHints = ["held", "always", "off"][index]
-                    }
-                }
-            }
-
-            FileTypesSection {
-                id: fileTypesSection
-                page: 3
-                tab: 3
-                width: parent.width
-                editor: window.editor
-            }
-            // </page 3>
-                } }
-            }
-
-            PageSlot {
-                id: slot4
-                index: 4
-                content: Component { SettingsPage {
-                    host: settingsContext
-                    onResetForReopen: extensionInput.clear()
-            // <page 4>
-            SettingsSection {
-                page: 4
-                tab: 0
+                page: window.scopePage
+                tab: 4
                 width: parent.width
                 title: qsTr("全文搜索与内容索引")
                 glyph: "\uE8A5"
@@ -4412,7 +5158,9 @@ Window {
                 SettingRow {
                     title: qsTr("文件内容搜索")
                     keywords: qsTr("内容;全文;文字;开关;关闭;content").split(";")
-                    unlocks: [documentsRow, extensionsRow, lowPriorityRow, contentIndexRow]
+                    // The rows below while it is off (while it is on, 建立内容索引 brings up its own).
+                    unlocks: window.editor.contentSearch ? []
+                             : [contentFoldersRow, documentsRow, extensionsRow, lowPriorityRow, contentIndexRow, idleIndexRow]
                     description: qsTr("关掉后搜索框里不再有“内容”，“全部”只按名字找；Win顺 不读取文件里的文字，内容索引也会清空")
 
                     ToggleSwitch {
@@ -4420,6 +5168,86 @@ Window {
                         checked: window.editor.contentSearch
                         onToggled: (on) => window.editor.contentSearch = on
                     }
+                }
+
+                SettingRow {
+                    id: contentFoldersRow
+                    objectName: "contentFoldersRow"
+                    property string problem: ""
+
+                    sub: true
+                    shown: window.editor.contentSearch
+                    title: qsTr("本地内容搜索范围")
+                    keywords: qsTr("目录;文件夹;全文;索引范围;folders").split(";")
+                    values: window.editor.contentFolders
+                    description: qsTr("添加文件夹后，只在列出的本地文件夹及其子文件夹中搜索正文和建立内容索引。留空时，沿用文件名搜索的本地范围")
+                    bodyShown: window.editor.contentFolders.length > 0 || problem.length > 0
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("选择文件夹…")
+                        onClicked: contentFoldersRow.problem = window.editor.addContentFolder()
+                    }
+
+                    body: [
+                        Text {
+                            visible: contentFoldersRow.problem.length > 0
+                            width: parent.width
+                            text: contentFoldersRow.problem
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                        },
+                        Column {
+                            width: parent.width
+                            spacing: 2
+
+                            Repeater {
+                                model: window.editor.contentFolders
+
+                                delegate: RowLayout {
+                                    id: contentPathRow
+                                    required property int index
+                                    required property string modelData
+
+                                    width: parent.width
+                                    spacing: 8
+
+                                    Glyph {
+                                        glyph: "\uE8B7"
+                                        size: 18
+                                    }
+                                    Text {
+                                        id: contentPathLabel
+                                        Layout.fillWidth: true
+                                        text: contentPathRow.modelData
+                                        textFormat: Text.PlainText
+                                        color: contentFoldersRow.valueFound(text) ? Theme.accent : Theme.text
+                                        font.pixelSize: Theme.fontBody
+                                        elide: Text.ElideMiddle
+
+                                        HoverHandler { id: contentPathHover }
+                                        HoverTip {
+                                            target: contentPathHover.hovered && contentPathLabel.truncated ? contentPathLabel : null
+                                            text: contentPathLabel.text
+                                        }
+                                    }
+                                    FlatButton {
+                                        dpr: window.dpr
+                                        objectName: "removeContentFolder-" + contentPathRow.index
+                                        flat: true
+                                        text: qsTr("移除")
+                                        Accessible.name: qsTr("移除 %1").arg(contentPathRow.modelData)
+                                        onClicked: {
+                                            contentFoldersRow.problem = ""
+                                            window.editor.removeContentFolder(contentPathRow.index)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ]
                 }
 
                 SettingRow {
@@ -4510,21 +5338,55 @@ Window {
                     sub: true
                     shown: window.editor.contentSearch
                     title: qsTr("建立内容索引")
-                    keywords: qsTr("索引;加速;index").split(";")
-                    description: qsTr("在后台记下文件里的文字，搜索快得多。只用于 NTFS 磁盘，约占一两百 MB")
-                                 + (window.editor.contentIndexStatus.length > 0 ? "\n" + window.editor.contentIndexStatus : "")
+                    keywords: qsTr("索引;加速;暂停;继续;发热;index;pause").split(";")
+                    unlocks: [idleIndexRow]
+                    description: qsTr("在后台记下文件里的文字，搜索快得多，约占一两百 MB。关掉会清空索引；建立时可以暂停，之后接着读")
+                    bodyShown: window.editor.contentIndex && window.editor.contentIndexStatus.length > 0
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.contentIndex
                         onToggled: (on) => window.editor.contentIndex = on
                     }
+
+                    body: [
+                        // How far it is, and 暂停 / 继续 while it is read: what
+                        // was read stays, and 继续 goes on from there.
+                        PluginReport {
+                            objectName: "contentIndexReport"
+                            width: parent.width
+                            dpr: window.dpr
+                            text: window.editor.contentIndexStatus
+                            tone: window.editor.contentIndexTone
+                            progress: window.editor.contentIndexProgress
+                            actions: window.editor.contentIndexPaused ? [{ id: "resume", title: qsTr("继续") }]
+                                   : window.editor.contentIndexTone === "busy" ? [{ id: "pause", title: qsTr("暂停") }]
+                                   : []
+                            onActionRequested: (action) => window.editor.contentIndexPaused = action === "pause"
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    id: idleIndexRow
+                    sub: true
+                    shown: window.editor.contentSearch && window.editor.contentIndex
+                    title: qsTr("只在电脑空闲时建立索引")
+                    keywords: qsTr("空闲;闲时;发热;风扇;笔记本;卡顿;idle").split(";")
+                    description: qsTr("大批文件留到几分钟没用电脑、接着电源时再读，一用电脑就停下；改过的少量文件照常更新。适合容易发热的笔记本")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.contentIndexWhenIdle
+                        onToggled: (on) => window.editor.contentIndexWhenIdle = on
+                    }
                 }
             }
 
             SettingsSection {
-                page: 4
-                tab: 1
+                page: window.scopePage
+                tab: 4
+                shown: window.editor.contentSearch
                 width: parent.width
                 title: qsTr("单文件读取上限")
                 glyph: "\uE74C"
@@ -4612,37 +5474,2389 @@ Window {
                     }
                 }
             }
-            // </page 4>
+
+            UserAppsSection { // 应用: portable programs and the names given to apps (#505)
+                id: userAppsSection
+                page: window.scopePage
+                tab: 5
+                width: parent.width
+                editor: window.editor
+            }
+            // </page scope>
                 } }
             }
 
             PageSlot {
-                id: slot5
-                index: 5
+                id: resultsSlot
+                index: window.resultsPage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ favoritesSection: favoritesSection })
-            // <page 5>
+                    parts: ({
+                        fileTypesSection: fileTypesSection,
+                        quickFiltersSection: quickFiltersSection,
+                        favoritesOnStartRow: favoritesOnStartRow,
+                        favoriteFolderTabRow: favoriteFolderTabRow,
+                        previewHotkeyRow: previewHotkeyRow,
+                        openHotkeyRow: openHotkeyRow,
+                        resultNumberKeysRow: resultNumberKeysRow,
+                        letterJumpRow: letterJumpRow,
+                        queryHistoryKeysRow: queryHistoryKeysRow
+                    })
+                    recordingHotkey: previewHotkeyRecorder.recording || openHotkeyRecorder.recording
+                    onResetForReopen: {
+                        previewHotkeyRecorder.stop()
+                        openHotkeyRecorder.stop()
+                        fileTypesSection.resetForReopen()
+                        quickFiltersSection.resetForReopen()
+                        clearHistoryButton.confirming = false
+                    }
+            // <page results>
+            SettingsSection {
+                page: window.resultsPage
+                tab: 0
+                width: parent.width
+                title: qsTr("排序与类型优先级")
+                glyph: "\uE8CB"
+
+                SettingRow {
+                    title: qsTr("文件和文件夹的顺序")
+                    keywords: qsTr("排序;顺序;文件夹在前;目录;sort;folder").split(";")
+                    description: qsTr("文件和文件夹分两组排，选哪组在前")
+
+                    ScopeTabs {
+                        labels: [qsTr("文件在前"), qsTr("文件夹在前")]
+                        current: window.editor.foldersFirst ? 1 : 0
+                        onActivated: (index) => window.editor.foldersFirst = index === 1
+                    }
+                }
+
+                SettingRow {
+                    id: sortRow
+                    title: qsTr("排序")
+                    keywords: qsTr("排序;修改时间;修改日期;最新;最早;名称;文件名;所在文件夹;目录;类型;扩展名;大小;升序;降序;次数;打开次数;运行次数;最常用;sort;date;size;type;count").split(";")
+                    description: qsTr("文件和文件夹怎么排（“全部”里应用和设置仍在前面）；底栏左边也能切换（Ctrl+S 在前三种里轮换）")
+
+                    readonly property var sorts: ["match", "newest", "oldest", "name", "folder", "type", "largest", "smallest", "opened"]
+                    readonly property int chosen: sorts.indexOf(window.editor.sort)
+
+                    ScopeTabs {
+                        labels: [qsTr("最匹配"), qsTr("最新在前"), qsTr("最早在前")]
+                        current: sortRow.chosen < 3 ? Math.max(0, sortRow.chosen) : -1
+                        onActivated: (index) => window.editor.sort = sortRow.sorts[index]
+                    }
+
+                    // Too many for one line (#44): the other orders under the first.
+                    body: [
+                        ScopeTabs {
+                            labels: [qsTr("名称"), qsTr("所在文件夹"), qsTr("类型"), qsTr("大的在前"), qsTr("小的在前"), qsTr("打开最多")]
+                            current: sortRow.chosen - 3 // below 0 while one of the three above is in force
+                            onActivated: (index) => window.editor.sort = sortRow.sorts[index + 3]
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    title: qsTr("优先显示的文件类型")
+                    keywords: qsTr("可执行;程序;脚本;优先;排在前面;扩展名;exe;bat;cmd;ps1;msi;Listary").split(";")
+                    values: [window.editor.preferredTypes]
+                    description: qsTr("按“最匹配”排序时，名字差不多的结果里这些类型排在前面，例如搜 curl 时 curl.exe 排在文件夹 curl 和 curl.h 前面。用分号或逗号隔开，留空就不优先")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: !window.editor.preferredTypesDefault
+                        text: qsTr("恢复默认")
+                        onClicked: window.editor.resetPreferredTypes()
+                    }
+
+                    body: [
+                        InputBox {
+                            dpr: window.dpr
+                            width: Math.min(parent.width, 360)
+                            text: window.editor.preferredTypes
+                            placeholder: qsTr("例如 exe; bat; cmd")
+                            onEditingFinished: {
+                                window.editor.preferredTypes = text
+                                text = Qt.binding(() => window.editor.preferredTypes) // as kept: "EXE,.bat" shows "exe; bat"
+                            }
+                        }
+                    ]
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 1
+                width: parent.width
+                title: qsTr("附加搜索源与匹配模式")
+                glyph: "\uE721"
+
+                SettingRow {
+                    title: qsTr("搜索应用")
+                    keywords: qsTr("应用;程序;软件;开始菜单;启动;全部;关闭;app").split(";")
+                    description: qsTr("在“全部”里列出开始菜单里的程序和应用；关掉后只找文件和内容（收藏的应用仍会列出，在开始菜单里打字也一样）")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.searchApps
+                        Accessible.name: qsTr("搜索应用")
+                        onToggled: (on) => window.editor.searchApps = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("搜索系统设置")
+                    keywords: qsTr("设置;系统设置;控制面板;系统开关;蓝牙;音量;全部;关闭;settings").split(";")
+                    description: qsTr("在“全部”里列出 Windows 设置页、控制面板和系统开关（如“关蓝牙”“音量 30”）；关掉后只找文件和内容")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.searchSystem
+                        Accessible.name: qsTr("搜索系统设置")
+                        onToggled: (on) => window.editor.searchSystem = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("正则模式（Ctrl+R）")
+                    keywords: qsTr("正则;正则表达式;regex;Everything;Ctrl+R;匹配").split(";")
+                    description: qsTr("每个词都按正则表达式匹配：“全部”和“文件”里匹配名字，“内容”里匹配文件里的文字")
+                    tip: qsTr("如 ^IMG_\\d{4}；ext:、!排除、“ | ”照常可用。在搜索框里按 Ctrl+R 开关，开着时搜索框旁显示 .*。不开时也可在单个词前加 regex:")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.regexMode
+                        Accessible.name: qsTr("正则模式")
+                        onToggled: (on) => window.editor.regexMode = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("模糊匹配（FZF）")
+                    keywords: qsTr("模糊;跳字;fzf;fuzzy;subsequence;缩写;匹配;关闭").split(";")
+                    description: qsTr("按字符顺序跳字查找（如 nsrch 找 NameSearch.cpp、vcode 找 Visual Studio Code）；与现有搜索语法独立，可随时关闭")
+                    tip: qsTr("无结果时：常规搜索完全不变，仅在无匹配时自动兜底（≥3 字符），零额外开销；始终开启：常规结果优先，模糊结果排后，搜索框旁显示 fz。关闭后仍可用 fz: 前缀按需触发（如 fz:rpt）")
+
+                    ScopeTabs {
+                        objectName: "fuzzyModeTabs"
+                        readonly property var modes: ["off", "fallback", "on"]
+                        labels: [qsTr("关闭"), qsTr("无结果时"), qsTr("始终开启")]
+                        current: Math.max(0, modes.indexOf(window.editor.fuzzyMode))
+                        onActivated: (index) => window.editor.fuzzyMode = modes[index]
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 1
+                width: parent.width
+                title: qsTr("未输入时的初始列表")
+                glyph: "\uE81C"
+
+                SettingRow {
+                    title: qsTr("合并“全部”和“文件”")
+                    description: qsTr("在“全部”下常驻文件类型筛选，应用仍优先显示；按住 Ctrl 查看类型关键词")
+                    keywords: qsTr("合并;全部;文件;类型;筛选;merge;scope").split(";")
+                    ToggleSwitch {
+                        objectName: "mergeFileScopeToggle"
+                        dpr: window.dpr
+                        checked: window.editor.mergeFileScope
+                        onToggled: (on) => window.editor.mergeFileScope = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("显示“应用”标签")
+                    description: qsTr("在范围标签的最后加一个“应用”：应用排成图标网格，可看常用的、收藏的或全部，点星标收藏")
+                    keywords: qsTr("程序;应用;图标;网格;启动台;apps;grid;launchpad").split(";")
+                    ToggleSwitch {
+                        objectName: "appsTabToggle"
+                        dpr: window.dpr
+                        checked: window.editor.appsTab
+                        onToggled: (on) => window.editor.appsTab = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("不输入时显示")
+                    unlocks: [recentItemsRow]
+                    keywords: qsTr("最近;最近打开;最近修改;最近使用;历史;recent").split(";")
+                    description: qsTr("打开搜索框还没输入时列出最近打开或最近修改的项目；底栏也能切换（Ctrl+S）。收藏由下面的开关单独控制")
+
+                    ScopeTabs {
+                        readonly property var lists: ["opened", "modified", "none"]
+                        labels: [qsTr("最近打开"), qsTr("最近修改"), qsTr("不显示")]
+                        current: Math.max(0, lists.indexOf(window.editor.startList))
+                        onActivated: (index) => window.editor.startList = lists[index]
+                    }
+                }
+
+                SettingRow {
+                    id: recentItemsRow
+                    sub: true
+                    shown: window.editor.startList === "opened"
+                    title: qsTr("最近打开的数量")
+                    keywords: qsTr("最近;历史;数量;条数;上限;自定义;recent").split(";")
+                    description: qsTr("可填 1–200 项，按最近打开的顺序显示；仅在上面选择“最近打开”时生效")
+
+                    InputBox {
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        enabled: window.editor.startList === "opened"
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.recentItems)
+                        Accessible.name: qsTr("最近打开的数量")
+                        validator: IntValidator { bottom: 1; top: 200 }
+                        onEditingFinished: {
+                            const count = parseInt(text, 10)
+                            if (count > 0)
+                                window.editor.recentItems = Math.min(200, count)
+                            text = Qt.binding(() => String(window.editor.recentItems))
+                        }
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("任务栏搜索框里的常用应用")
+                    keywords: qsTr("常用;常用应用;应用;图标;任务栏;搜索框;收藏;隐藏;关闭;自定义;frequent;apps;taskbar").split(";")
+                    description: window.editor.homeApps === "favorites"
+                                 ? qsTr("从任务栏打开搜索框还没输入时，最上面一行是你收藏的应用（前 6 个，按收藏夹里的顺序）")
+                                 : window.editor.homeApps === "none"
+                                 ? qsTr("从任务栏打开搜索框还没输入时，不显示应用图标这一行")
+                                 : qsTr("从任务栏打开搜索框还没输入时，最上面一行是打开最多的应用；在图标上点右键可以让某个应用不再出现")
+
+                    ScopeTabs {
+                        objectName: "homeAppsChoice"
+                        readonly property var choices: ["frequent", "favorites", "none"]
+                        labels: [qsTr("打开最多的"), qsTr("收藏的应用"), qsTr("不显示")]
+                        current: Math.max(0, choices.indexOf(window.editor.homeApps))
+                        onActivated: (index) => window.editor.homeApps = choices[index]
+                    }
+                }
+
+                SettingRow {
+                    sub: true
+                    visible: window.editor.homeAppsHidden > 0
+                    title: qsTr("已不在常用应用里显示的应用：%1 个").arg(window.editor.homeAppsHidden)
+                    keywords: qsTr("常用;常用应用;恢复;隐藏;移除;frequent;apps;restore").split(";")
+                    description: qsTr("恢复后，它们打开得多时又会排进常用应用")
+
+                    FlatButton {
+                        objectName: "homeAppsRestore"
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("全部恢复")
+                        onClicked: window.editor.restoreHomeApps()
+                    }
+                }
+
+                SettingRow {
+                    id: favoritesOnStartRow
+                    title: qsTr("不输入时显示收藏")
+                    keywords: qsTr("收藏;命令;显示;隐藏;关键词;空白;启动;favorite").split(";")
+                    description: qsTr("关闭后，收藏和自定义命令仍可通过名称或关键词找到")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.favoritesOnStart
+                        onToggled: (on) => window.editor.favoritesOnStart = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("收藏的样式")
+                    keywords: qsTr("收藏;图标;平铺;网格;多行;排序;拖动;favorite;icon;grid").split(";")
+                    description: window.editor.favoriteTiles
+                                 ? qsTr("不输入时，收藏排成一格格图标，名称在下面，一屏放得更多；按住一个图标稍等再拖动，可以换位置")
+                                 : qsTr("不输入时，收藏和最近打开的一样一行一个")
+
+                    ScopeTabs {
+                        objectName: "favoriteTilesChoice"
+                        enabled: window.editor.favoritesOnStart
+                        labels: [qsTr("列表"), qsTr("图标")]
+                        current: window.editor.favoriteTiles ? 1 : 0
+                        onActivated: (index) => window.editor.favoriteTiles = index === 1
+                    }
+                }
+
+                SettingRow { // feedback 2026-11-28: more than three lines of icons
+                    visible: window.editor.favoriteTiles // only the icons have lines
+                    title: qsTr("收藏图标最多显示行数")
+                    keywords: qsTr("收藏;图标;行数;多行;显示更多;滚轮;favorite;icon;rows").split(";")
+                    description: qsTr("超出的收藏用滚轮翻看，可填 1–10 行，默认 3 行；屏幕放不下时自动减少")
+
+                    InputBox {
+                        objectName: "favoriteTileLinesInput"
+                        dpr: window.dpr
+                        enabled: window.editor.favoritesOnStart
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.favoriteTileLines)
+                        Accessible.name: qsTr("收藏图标最多显示行数")
+                        validator: IntValidator { bottom: 1; top: 10 }
+                        onEditingFinished: {
+                            const lines = parseInt(text, 10)
+                            if (lines > 0)
+                                window.editor.favoriteTileLines = lines
+                            text = Qt.binding(() => String(window.editor.favoriteTileLines))
+                        }
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 1
+                width: parent.width
+                title: qsTr("键盘提示")
+
+                SettingRow {
+                    title: qsTr("显示快捷键帮助按钮")
+                    description: qsTr("在搜索框右下角显示入口，点击查看常用快捷键")
+                    keywords: qsTr("快捷键;帮助;提示;隐藏;极简").split(";")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "shortcutHelpToggle"
+                        checked: window.editor.shortcutHelp
+                        Accessible.name: qsTr("显示快捷键帮助按钮")
+                        onToggled: (on) => window.editor.shortcutHelp = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("显示底栏按键提示")
+                    description: qsTr("显示 Enter、Ctrl+Enter 和 Tab 补全、进入文件夹等操作提示")
+                    keywords: qsTr("快捷键;底栏;提示;隐藏;Tab;极简").split(";")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "footerHintsToggle"
+                        checked: window.editor.footerHints
+                        Accessible.name: qsTr("显示底栏按键提示")
+                        onToggled: (on) => window.editor.footerHints = on
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 1
+                width: parent.width
+                title: qsTr("列表信息与交互")
+                glyph: "\uE8FD"
+
+                SettingRow {
+                    title: qsTr("显示修改日期")
+                    keywords: qsTr("修改时间;修改日期;日期;时间;date").split(";")
+                    description: qsTr("在搜索结果右侧显示修改日期；可与文件大小同时显示")
+                    unlocks: [showModifiedTimeRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.showModified
+                        onToggled: (on) => window.editor.showModified = on
+                    }
+                }
+
+                SettingRow {
+                    id: showModifiedTimeRow
+                    sub: true
+                    shown: window.editor.showModified
+                    title: qsTr("较早的日期也显示具体时间")
+                    keywords: qsTr("修改时间;修改日期;具体时间;时分;time").split(";")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.showModifiedTime
+                        Accessible.name: qsTr("较早的日期也显示时间")
+                        onToggled: (on) => window.editor.showModifiedTime = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("显示文件大小")
+                    keywords: qsTr("文件大小;体积;精简;双击Ctrl;KB;MB;GB;size").split(";")
+                    description: qsTr("无需展开窗口，在搜索结果右侧显示文件大小；按大小排序时始终显示。文件夹不统计大小。")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "showFileSizeToggle"
+                        checked: window.editor.showFileSize
+                        Accessible.name: qsTr("显示文件大小")
+                        onToggled: (on) => window.editor.showFileSize = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("显示图片缩略图")
+                    keywords: qsTr("缩略图;预览;图片;照片;视频;PDF;thumbnail;preview").split(";")
+                    description: qsTr("图片、视频、PDF 等显示缩略图，代替类型图标")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.thumbnails
+                        onToggled: (on) => window.editor.thumbnails = on
+                    }
+                }
+
+                SettingRow {
+                    objectName: "rowActionsRow"
+                    title: qsTr("结果行按钮")
+                    keywords: qsTr("按钮;快捷命令;快捷按钮;自定义;顺序;删除;垃圾桶;回收站;误删;复制;路径;终端;预览;收藏;管理员;delete;trash;copy;terminal;button;action").split(";")
+                    description: qsTr("鼠标停在结果上或选中它时，行末尾出现的按钮：选要哪些，排成什么顺序。按钮只在用得上的结果上出现；不显示的，右键菜单里都还有")
+
+                    FlatButton {
+                        objectName: "rowActionsReset"
+                        dpr: window.dpr
+                        visible: !window.editor.rowActionsDefault
+                        text: qsTr("恢复默认")
+                        onClicked: window.editor.resetRowActions()
+                    }
+
+                    body: RowActionsEditor {
+                        width: parent.width
+                        settings: window.editor
+                        dpr: window.dpr
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("点击结果")
+                    keywords: qsTr("单击;双击;点击;鼠标;误触;打开;选中;预览;看内容;click;double;preview").split(";")
+                    description: !window.editor.doubleClickToOpen
+                                 ? qsTr("单击就打开；也可以单击只选中，双击或按 Enter 才打开，结果多时不怕点错")
+                                 : window.editor.clickPreviews
+                                   ? qsTr("单击选中并预览，不用打开就能看内容；双击或按 Enter 打开")
+                                   : qsTr("单击只选中（高亮），双击或按 Enter 才打开，结果多时不怕点错")
+
+                    ScopeTabs {
+                        objectName: "clickActionChoice"
+                        labels: [qsTr("单击打开"), qsTr("双击打开"), qsTr("单击预览")]
+                        current: !window.editor.doubleClickToOpen ? 0 : window.editor.clickPreviews ? 2 : 1
+                        onActivated: (index) => {
+                            window.editor.clickPreviews = index === 2
+                            window.editor.doubleClickToOpen = index !== 0
+                        }
+                    }
+                }
+
+                SettingRow {
+                    objectName: "defaultSystemMenuRow"
+                    title: qsTr("默认使用系统右键菜单")
+                    keywords: qsTr("右键;系统菜单;右键菜单;比较文件;更多选项;Shift;context menu;shell").split(";")
+                    description: window.editor.defaultSystemMenu
+                                 ? qsTr("在文件或文件夹上右键直接打开系统菜单，Shift+右键 打开 Win顺 菜单；应用、插件等仍打开 Win顺 菜单")
+                                 : qsTr("在文件或文件夹上右键打开 Win顺 菜单，Shift+右键 打开系统菜单；开启后互换")
+
+                    ToggleSwitch {
+                        objectName: "defaultSystemMenuToggle"
+                        dpr: window.dpr
+                        checked: window.editor.defaultSystemMenu
+                        onToggled: (on) => window.editor.defaultSystemMenu = on
+                    }
+                }
+
+                SettingRow {
+                    id: favoriteFolderTabRow
+                    objectName: "favoriteFolderTab"
+                    title: qsTr("选中收藏文件夹时按 Tab")
+                    keywords: qsTr("Tab;Shift+Tab;收藏;文件夹;范围;键盘;favorite;keyboard").split(";")
+                    description: qsTr("在“全部”范围中，列表自动选中的收藏文件夹（如第一行）默认切换搜索范围，也可改为进入它继续搜索。用 ↑ ↓ 或单击选中的文件夹，按 Tab 都会进入。Shift+Tab 仍反向切换范围。")
+
+                    ScopeTabs {
+                        objectName: "favoriteFolderTabChoice"
+                        labels: [qsTr("切换范围"), qsTr("进入文件夹")]
+                        current: window.editor.tabEntersFavoriteFolder ? 1 : 0
+                        onActivated: (index) => window.editor.tabEntersFavoriteFolder = index === 1
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 1
+                width: parent.width
+                title: qsTr("文件快速预览")
+                glyph: "\uE890"
+
+                SettingRow {
+                    title: qsTr("预览文件")
+                    keywords: qsTr("预览;快速查看;看一眼;QuickLook;Seer;空格;Alt+P;preview").split(";")
+                    description: window.editor.previewWith === "builtin"
+                                 ? qsTr("用 Win顺 自己的预览窗口看一眼")
+                                 : qsTr("QuickLook 或 Seer 在后台运行时交给它，否则用 Win顺 自己的预览")
+
+                    ScopeTabs {
+                        labels: [qsTr("自动"), qsTr("内置")]
+                        current: window.editor.previewWith === "builtin" ? 1 : 0
+                        onActivated: (index) => window.editor.previewWith = ["auto", "builtin"][index]
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("预览跟随")
+                    keywords: qsTr("预览;跟随;鼠标;悬停;指向;划过;选中;大文件;卡;hover;preview").split(";")
+                    description: window.editor.previewFollowsPointer
+                                 ? qsTr("预览开着时，鼠标停在哪一行就预览哪一行；Word、PPT、PDF 这类文件要停稳一下才打开")
+                                 : window.editor.doubleClickToOpen
+                                   ? qsTr("只预览选中的行：单击或用方向键选中。鼠标划过时不切换，大文件不会被一个个打开")
+                                   : qsTr("只预览选中的行：用方向键选中，或用鼠标中键点一行。鼠标划过时不切换，大文件不会被一个个打开")
+
+                    ScopeTabs {
+                        objectName: "previewFollowChoice"
+                        labels: [qsTr("鼠标所指"), qsTr("选中的行")]
+                        current: window.editor.previewFollowsPointer ? 0 : 1
+                        onActivated: (index) => window.editor.previewFollowsPointer = index === 0
+                    }
+                }
+
+                SettingRow { // whether a preview left open comes back with the launcher (GitHub #258: some want it gone)
+                    title: qsTr("再次打开时恢复预览")
+                    keywords: qsTr("预览;恢复;记住;保留;关闭;下次;再次;restore;preview").split(";")
+                    description: window.editor.previewRestore
+                                 ? qsTr("预览开着时收起搜索框，下次打开搜索框预览也跟着回来")
+                                 : qsTr("搜索框收起，预览就一起关掉；下次要看再按预览快捷键")
+
+                    ToggleSwitch {
+                        objectName: "previewRestoreSwitch"
+                        checked: window.editor.previewRestore
+                        onToggled: (on) => window.editor.previewRestore = on
+                    }
+                }
+
+                SettingRow {
+                    id: previewHotkeyRow
+                    title: qsTr("预览快捷键")
+                    keywords: qsTr("预览;快捷键;空格;Space;Alt+P;QuickLook;preview;shortcut").split(";")
+                    values: [window.editor.previewHotkey]
+                    description: qsTr("仅在搜索结果中生效，再按一次关闭，鼠标中键点一行也行。可直接录制空格：刚输入完时空格照常输入，选过结果或打开预览后才开关预览；Shift+空格始终输入空格。Backspace 清除，Esc 取消。")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("恢复默认")
+                        enabled: window.editor.previewHotkey !== "Alt+P"
+                        onClicked: window.editor.previewHotkey = "Alt+P"
+                    }
+                    HotkeyRecorder {
+                        id: previewHotkeyRecorder
+                        objectName: "previewHotkeyRecorder"
+                        hotkey: window.editor.previewHotkey
+                        previewShortcut: true
+                        onRecorded: (hotkey) => window.editor.previewHotkey = hotkey
+                    }
+
+                    bodyShown: window.editor.previewHotkeyError.length > 0
+                    body: Text {
+                        width: parent.width
+                        text: window.editor.previewHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 2
+                width: parent.width
+                title: qsTr("搜索框与数字快捷键")
+                glyph: "\uE765"
+                note: qsTr("在搜索框按 Tab、Shift+Tab 切换“全部”“文件”“内容”；Ctrl+Tab 在“文件”里切换文件类型，在“内容”里切换文件夹。")
+
+                SettingRow {
+                    objectName: "searchLogoRow"
+                    title: qsTr("搜索框显示 Logo")
+                    description: qsTr("关掉后搜索框更简洁：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉")
+                    keywords: qsTr("Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal").split(";")
+
+                    ToggleSwitch {
+                        objectName: "searchLogoSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.searchLogo
+                        onToggled: (on) => window.editor.searchLogo = on
+                    }
+                }
+
+                SettingRow {
+                    objectName: "logoRightClickRow"
+                    visible: window.editor.searchLogo // nothing to click without it
+                    title: qsTr("右键 Logo 的行为")
+                    description: qsTr("“靠上”模式下，展开的搜索面板会居中")
+                    keywords: qsTr("右键;Logo;位置;归位;靠上;居中;拖动;logo;position").split(";")
+
+                    ScopeTabs {
+                        objectName: "logoRightClickChoice"
+                        readonly property var choices: ["menu", "top", "center", "restore"]
+                        labels: [qsTr("位置菜单"), qsTr("靠上"), qsTr("居中"), qsTr("上次拖动位置")]
+                        current: Math.max(0, choices.indexOf(window.editor.logoRightClick))
+                        onActivated: (index) => window.editor.logoRightClick = choices[index]
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("每次打开时清空搜索")
+                    keywords: qsTr("清空;清除;上次;保留;隐私;搜索框;clear;privacy").split(";")
+                    description: qsTr("打开时搜索框是空的，回到“全部”；关掉时保留上次的文字并选中，直接输入就会替换")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clearOnOpen
+                        onToggled: (on) => window.editor.clearOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("回到上次的位置")
+                    keywords: qsTr("上次;位置;滚动;记住;选中;恢复;scroll;position;remember").split(";")
+                    description: qsTr("再打开时停在上次选中的那一行，列表也滚到那里；关掉时从第一行开始。开着“每次打开时清空搜索”时不起作用")
+
+                    ToggleSwitch {
+                        objectName: "reopenWhereLeftSwitch"
+                        dpr: window.dpr
+                        enabled: !window.editor.clearOnOpen
+                        checked: window.editor.reopenWhereLeft
+                        onToggled: (on) => window.editor.reopenWhereLeft = on
+                    }
+                }
+
+                SettingRow { // feedback 2026-11-26: results gone through one after another
+                    title: qsTr("一直钉住搜索框")
+                    keywords: qsTr("钉住;一直;保持;不消失;不收起;不关闭;连续打开;Ctrl+T;pin;keep open;stay open").split(";")
+                    description: qsTr("不用每次按 Ctrl+T：打开结果、点别的窗口，搜索框都不收起，按 Esc 才关。适合连着查看好几个结果；Ctrl+T 可以临时取消，Win顺 重新启动后又是钉住的")
+
+                    ToggleSwitch {
+                        objectName: "keepPinnedSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.keepPinned
+                        onToggled: (on) => window.editor.keepPinned = on
+                    }
+                }
+
+                SettingRow { // feedback 2026-11-16
+                    title: qsTr("钉住时在最前")
+                    keywords: qsTr("钉住;置顶;最前;盖住;遮挡;Ctrl+T;pin;topmost;always on top").split(";")
+                    description: qsTr("按 Ctrl+T 钉住后，搜索框盖在别的窗口上面，从它打开的文件和程序除外；关掉时点别的窗口会把它盖住，按打开 Win顺 的快捷键再回到前面")
+
+                    ToggleSwitch {
+                        objectName: "pinnedOnTopSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.pinnedOnTop
+                        onToggled: (on) => window.editor.pinnedOnTop = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("打开时切换为英文输入")
+                    keywords: qsTr("输入法;英文;字母;中文;拼音首字母;IME;English").split(";")
+                    description: qsTr("中文输入法在搜索框里先用英文，直接打字母和拼音首字母；在框里切回中文照常可用，关掉后恢复原样")
+
+                    ToggleSwitch {
+                        checked: window.editor.englishOnOpen
+                        onToggled: (on) => window.editor.englishOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("打开时填入刚复制的文字")
+                    keywords: qsTr("剪贴板;复制;自动;填入;粘贴;网址;clipboard;paste").split(";")
+                    description: qsTr("刚在别的程序里复制了一行文字，在这么多秒内打开搜索框，就直接搜它（全选着，打字即替换）；超过时间、复制的是多行或文件时不填。装了“网页搜索”插件，复制的是网址时第一行就是打开它")
+
+                    ScopeTabs {
+                        labels: [qsTr("关闭"), qsTr("3 秒"), qsTr("5 秒"), qsTr("10 秒")]
+                        current: [0, 3, 5, 10].indexOf(window.editor.clipboardFillSeconds) // another number of seconds (set in the file): none of them
+                        onActivated: (index) => window.editor.clipboardFillSeconds = [0, 3, 5, 10][index]
+                    }
+                }
+
+                SettingRow {
+                    id: openHotkeyRow
+                    title: qsTr("打开结果的备用键")
+                    keywords: qsTr("打开;回车;Enter;备用;左手;快捷键;空格;open;shortcut").split(";")
+                    values: [window.editor.openHotkey]
+                    description: qsTr("和 Enter 一样打开选中的结果，Enter 照常可用。录一个左手顺手的键，比如 Alt+Q 或 F1；空格不行，它要用来分开几个词。Backspace 清除，Esc 取消。")
+
+                    HotkeyRecorder {
+                        id: openHotkeyRecorder
+                        objectName: "openHotkeyRecorder"
+                        hotkey: window.editor.openHotkey
+                        previewShortcut: true
+                        placeholder: qsTr("未设置")
+                        onRecorded: (hotkey) => window.editor.openHotkey = hotkey
+                    }
+
+                    bodyShown: window.editor.openHotkeyError.length > 0
+                    body: Text {
+                        width: parent.width
+                        text: window.editor.openHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    // What a folder's or file's 在终端中打开 starts (GitHub #386):
+                    // only what is found here, then a command of the user's own.
+                    id: terminalRow
+                    readonly property bool custom: window.editor.terminal === "custom"
+                    title: qsTr("在终端中打开")
+                    keywords: qsTr("终端;命令行;命令提示符;PowerShell;pwsh;Windows Terminal;Git Bash;WSL;MSYS2;bash;shell;terminal").split(";")
+                    description: qsTr("结果上的“在终端中打开”用哪个。选“Windows 终端”就用它里面设的默认配置")
+                    bodyShown: custom
+
+                    ChoiceBox {
+                        id: terminalPicker
+                        objectName: "terminalPicker"
+                        implicitWidth: 240
+                        implicitHeight: 36
+                        model: window.editor.terminals
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: window.editor.terminals.findIndex(t => t.value === window.editor.terminal)
+                        onActivated: window.editor.terminal = currentValue
+                        Accessible.name: qsTr("在终端中打开")
+                        dpr: window.dpr
+                        leftPadding: 12
+                        contentItem: Text {
+                            text: terminalPicker.displayText
+                            font: terminalPicker.font
+                            color: terminalPicker.palette.buttonText
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Connections {
+                            target: terminalPicker.popup
+                            function onOpened() { window.frame.addPopup(terminalPicker.popup.background) }
+                        }
+                    }
+
+                    body: [
+                        InputBox {
+                            dpr: window.dpr
+                            objectName: "terminalCommandBox"
+                            width: Math.min(parent.width, 420)
+                            text: window.editor.terminalCommand
+                            placeholder: qsTr("例如 %1").arg("C:\\msys64\\msys2_shell.cmd -ucrt64 -here")
+                            onEditingFinished: window.editor.terminalCommand = text
+                        },
+                        Text {
+                            width: parent.width
+                            text: qsTr("在那个文件夹里运行；要把文件夹路径当参数时写 {query}。没填命令时开命令提示符")
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    id: resultNumberKeysRow
+                    title: qsTr("用数字键直接打开")
+                    unlocks: [resultNumberHintsRow]
+                    keywords: qsTr("快捷键;数字键;序号;Ctrl+1;Alt+1;冲突;hotkey").split(";")
+                    description: qsTr("按 %1+1 打开当前可见的第 1 行，依此类推到第 9 行（随列表滚动更新）")
+                                 .arg(window.editor.numberKeys === "alt" ? "Alt" : "Ctrl")
+
+                    ScopeTabs {
+                        labels: ["Ctrl+1–9", "Alt+1–9", qsTr("关闭")]
+                        current: Math.max(0, ["ctrl", "alt", "off"].indexOf(window.editor.numberKeys))
+                        onActivated: (index) => window.editor.numberKeys = ["ctrl", "alt", "off"][index]
+                    }
+
+                    body: Text {
+                        visible: window.editor.numberKeysNote.length > 0
+                        width: parent.width
+                        text: window.editor.numberKeysNote
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpRow
+                    title: qsTr("字母直达")
+                    unlocks: [letterJumpKeyRow, letterJumpKeysRow, letterJumpLauncherOnOpenRow, letterJumpClipboardOnOpenRow,
+                        letterJumpDialogBarOnOpenRow, letterJumpOnOpenDelayRow, resultNumberHintsRow]
+                    description: qsTr("轻按一下下面选的键再松开，每一行前面出现一个字母，按字母直接打开这一行（剪贴板里是粘贴），第九行以后也有。搜索框里按 Shift+字母是选中这一行，它的按钮（打开所在位置、在终端中打开、复制、复制路径、删除）上再出现字母，按字母就是点那个按钮，删除要按两次；剪贴板和对话框旁的搜索栏里 Shift+字母是选中那一条，剪贴板里可以选几条一起粘贴。再按一下那个键或按 Esc 退出。启动器和剪贴板共用")
+                    keywords: qsTr("快捷键;字母;单手;vim;vi;提示;跳转;直达;hint").split(";")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.letterJump
+                        onToggled: (on) => window.editor.letterJump = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpKeyRow
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("字母直达用的键")
+                    description: window.editor.letterJumpKey === "shift"
+                                 ? qsTr("搜索框里用中文输入法时，轻按 Shift 也会切换中英文")
+                                 : qsTr("跟数字键一样：搜索框和剪贴板各用数字键设置里的那个键；关闭数字键时默认用 Ctrl")
+                    keywords: qsTr("字母直达;修饰键;Ctrl;Alt;Shift").split(";")
+
+                    ScopeTabs {
+                        labels: [qsTr("跟数字键一样"), "Ctrl", "Alt", "Shift"]
+                        current: Math.max(0, ["auto", "ctrl", "alt", "shift"].indexOf(window.editor.letterJumpKey))
+                        onActivated: (index) => window.editor.letterJumpKey = ["auto", "ctrl", "alt", "shift"][index]
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpKeysRow
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("用哪些字母")
+                    description: qsTr("按顺序给第一行、第二行……，可以有数字，例如左手用的 QWERTASDFGZXCVB12345")
+                    keywords: qsTr("字母直达;字母;数字;顺序;左手;单手").split(";")
+
+                    Row {
+                        spacing: 8
+
+                        InputBox {
+                            id: letterJumpKeysBox
+                            dpr: window.dpr
+                            width: 230
+                            text: window.editor.letterJumpKeys
+                            placeholder: window.editor.defaultLetterJumpKeys
+                            // Taken as cleaned up (upper case, A-Z and 0-9 once each): the box shows that.
+                            // Anything else in it (an input method's 汉字 for the letters typed) is not
+                            // taken: cleaned up, "阿斯顿a" would be the one letter A.
+                            function take() {
+                                error = !/^[A-Za-z0-9\s,;，；]*$/.test(text)
+                                if (error)
+                                    return
+                                window.editor.letterJumpKeys = text
+                                text = Qt.binding(() => window.editor.letterJumpKeys)
+                                showStart()
+                            }
+                            onEditingFinished: take()
+                            onAccepted: take()
+                            onTextChanged: if (error && /^[A-Za-z0-9\s,;，；]*$/.test(text)) error = false
+                        }
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: window.editor.letterJumpKeys !== window.editor.defaultLetterJumpKeys
+                            text: qsTr("恢复默认")
+                            onClicked: {
+                                window.editor.letterJumpKeys = window.editor.defaultLetterJumpKeys
+                                letterJumpKeysBox.error = false
+                                letterJumpKeysBox.text = Qt.binding(() => window.editor.letterJumpKeys)
+                                letterJumpKeysBox.showStart()
+                            }
+                        }
+                    }
+                }
+
+                // 打开即直达 (GitHub #494, #508): per window, all off by default.
+                SettingRow {
+                    id: letterJumpLauncherOnOpenRow
+                    objectName: "letterJumpLauncherOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("启动器打开即直达")
+                    description: qsTr("搜索框空着打开时就有字母，按字母打开那一行，Esc 关掉；要打字先轻按一下直达键")
+                    keywords: qsTr("字母直达;打开;默认;直接;启动器;搜索框").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpLauncherOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpLauncherOnOpen
+                        onToggled: (on) => window.editor.letterJumpLauncherOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpClipboardOnOpenRow
+                    objectName: "letterJumpClipboardOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("剪贴板打开即直达")
+                    description: qsTr("打开就有字母，按字母粘贴那一条，Esc 关掉；要搜索先轻按一下直达键")
+                    keywords: qsTr("字母直达;打开;默认;直接;剪贴板;粘贴").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpClipboardOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpClipboardOnOpen
+                        onToggled: (on) => window.editor.letterJumpClipboardOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpDialogBarOnOpenRow
+                    objectName: "letterJumpDialogBarOnOpenRow"
+                    unlocks: [letterJumpOnOpenDelayRow]
+                    sub: true
+                    shown: window.editor.letterJump
+                    title: qsTr("对话框搜索栏进入即直达")
+                    // Only the keyboard's way in (DialogBar::enteredByKey): the bar comes with each dialog.
+                    description: window.editor.doubleCtrl
+                                 ? qsTr("双击 %1 进到“打开”“另存为”窗口下的搜索栏时就有字母，按字母转到那一行；用鼠标点进去照常打字").arg(window.tapKey)
+                                 : qsTr("用双击修饰键进到“打开”“另存为”窗口下的搜索栏时才有；双击修饰键现在关着")
+                    keywords: qsTr("字母直达;打开;默认;直接;对话框;另存为;双击").split(";")
+
+                    ToggleSwitch {
+                        objectName: "letterJumpDialogBarOnOpenSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.letterJumpDialogBarOnOpen
+                        onToggled: (on) => window.editor.letterJumpDialogBarOnOpen = on
+                    }
+                }
+
+                SettingRow {
+                    id: letterJumpOnOpenDelayRow
+                    objectName: "letterJumpOnOpenDelayRow"
+                    sub: true
+                    shown: window.editor.letterJump && (window.editor.letterJumpLauncherOnOpen
+                        || window.editor.letterJumpClipboardOnOpen || window.editor.letterJumpDialogBarOnOpen)
+                    title: qsTr("自动直达延迟（毫秒）")
+                    description: qsTr("窗口出来后等这么久才出字母；这期间先打了字或点了鼠标，这次就照常搜索。0 是立即，最多 5000（1000 是 1 秒），上面三项共用")
+                    keywords: qsTr("字母直达;打开;自动;延迟;等待;毫秒;delay").split(";")
+
+                    InputBox {
+                        objectName: "letterJumpOnOpenDelayInput"
+                        dpr: window.dpr
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 80
+                        horizontalAlignment: TextInput.AlignHCenter
+                        text: String(window.editor.letterJumpOnOpenDelayMs)
+                        Accessible.name: qsTr("自动直达延迟（毫秒）")
+                        validator: IntValidator { bottom: 0; top: 5000 }
+                        onEditingFinished: {
+                            const delay = Number(text)
+                            if (text.length > 0 && Number.isInteger(delay) && delay >= 0 && delay <= 5000)
+                                window.editor.letterJumpOnOpenDelayMs = delay
+                            text = Qt.binding(() => String(window.editor.letterJumpOnOpenDelayMs))
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: resultNumberHintsRow
+                    objectName: "resultNumberHintsRow"
+                    shown: window.editor.numberKeys !== "off" || window.editor.letterJump
+                    title: qsTr("序号提示")
+                    description: window.editor.numberKeys === "off"
+                                 ? qsTr("启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发")
+                                 : qsTr("启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达")
+                    keywords: qsTr("快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏").split(";")
+
+                    ScopeTabs {
+                        labels: [qsTr("按住时显示"), qsTr("一直显示"), qsTr("不显示", "number hints")]
+                        current: Math.max(0, ["held", "always", "off"].indexOf(window.editor.numberHints))
+                        onActivated: (index) => window.editor.numberHints = ["held", "always", "off"][index]
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.resultsPage
+                tab: 2
+                width: parent.width
+                title: qsTr("使用记录")
+                glyph: "\uE81C"
+
+                SettingRow {
+                    title: qsTr("记住搜索和打开过的项目")
+                    keywords: qsTr("历史;最近;记录;history;recent").split(";")
+                    description: qsTr("记住打开过的项目和最近 100 条搜索词；同样的字常打开的项目排在前面")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.recordHistory
+                        onToggled: (on) => window.editor.recordHistory = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("记住以管理员身份运行")
+                    keywords: qsTr("管理员;提权;权限;admin;administrator;elevate").split(";")
+                    description: qsTr("用 Ctrl+Shift+Enter 以管理员身份运行过的程序，之后按 Enter 也以管理员身份运行；右键选“以普通权限运行”可改回")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        enabled: window.editor.recordHistory
+                        checked: window.editor.rememberAdmin
+                        onToggled: (on) => window.editor.rememberAdmin = on
+                    }
+                }
+
+                SettingRow {
+                    id: queryHistoryKeysRow
+                    title: qsTr("搜索历史快捷键")
+                    description: qsTr("在搜索框中翻阅；回到最新位置时恢复未完成的输入，也可点时钟图标浏览和删除")
+                    keywords: qsTr("历史;上一个;下一个;history;Ctrl;Alt").split(";")
+                    ScopeTabs {
+                        objectName: "queryHistoryKeys"
+                        enabled: window.editor.recordHistory
+                        readonly property var choices: ["ctrl", "alt", "off"]
+                        labels: ["Ctrl+↑/↓", "Alt+↑/↓", qsTr("关闭")]
+                        current: choices.indexOf(window.editor.queryHistoryKeys)
+                        onActivated: (index) => window.editor.queryHistoryKeys = choices[index]
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("清除搜索和最近使用记录")
+                    keywords: qsTr("历史;最近;删除;清空;history").split(";")
+                    description: window.editor.historyCount > 0
+                                 ? qsTr("共 %1 项；搜索词可在搜索历史中单独删除，打开记录可右键移除").arg(window.editor.historyCount)
+                                 : qsTr("没有记录")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        id: clearHistoryButton
+
+                        property bool confirming: false
+
+                        text: confirming ? qsTr("确定清除？再点一次") : qsTr("清除")
+                        glyph: confirming ? "" : "\uE74D" // Delete
+                        enabled: window.editor.historyCount > 0
+                        onClicked: {
+                            if (confirming) {
+                                window.editor.clearHistory()
+                                confirming = false
+                            } else {
+                                confirming = true
+                                clearHistoryTimer.restart()
+                            }
+                        }
+
+                        Timer {
+                            id: clearHistoryTimer
+                            interval: 4000
+                            onTriggered: clearHistoryButton.confirming = false
+                        }
+                    }
+                }
+            }
+
+            FileTypesSection {
+                id: fileTypesSection
+                page: window.resultsPage
+                tab: 3
+                width: parent.width
+                editor: window.editor
+            }
+
+            QuickFiltersSection {
+                id: quickFiltersSection
+                page: window.resultsPage
+                tab: 3
+                width: parent.width
+                editor: window.editor
+            }
+            // </page results>
+                } }
+            }
+
+            PageSlot {
+                id: integrationSlot
+                index: window.integrationPage
+                content: Component { SettingsPage {
+                    host: settingsContext
+                    parts: ({
+                        taskbarWinSRow: taskbarWinSRow,
+                        explorerTypingRow: explorerTypingRow,
+                        opusTypingRow: opusTypingRow,
+                        oneCommanderTypingRow: oneCommanderTypingRow,
+                        folderMenuRow: folderMenuRow,
+                        folderMenuGroupsRow: folderMenuGroupsRow,
+                        folderMenuFavoriteKindsRow: folderMenuFavoriteKindsRow,
+                        folderMenuHotkeyRow: folderMenuHotkeyRow,
+                        dialogBarRow: dialogBarRow,
+                        trayLeftActionRow: trayLeftActionRow,
+                        trayMiddleActionRow: trayMiddleActionRow
+                    })
+                    recordingHotkey: folderMenuHotkeyRecorder.recording
+                    onResetForReopen: {
+                        folderMenuHotkeyRecorder.stop()
+                        taskbarButtonRow.chosen = -1
+                        opusMenuRow.confirming = false
+                        opusMenuRow.copied = false
+                    }
+            // <page integration>
+            SettingsSection {
+                page: window.integrationPage
+                tab: 0
+                width: parent.width
+                title: qsTr("任务栏入口")
+                glyph: "\uE75B"
+                note: qsTr("任务栏搜索框可单独使用，也可与 Windows 搜索并存。")
+
+                SettingRow {
+                    id: taskbarButtonRow
+                    unlocks: window.editor.searchBoxCanChooseSide ? [taskbarStyleRow, taskbarSideRow] : [taskbarStyleRow]
+
+                    property bool missing: false // no WinShunSearch.exe next to Win顺
+                    // The tab last clicked here, while Windows does not show it
+                    // yet: the button's pinning asked for (1), or off with the
+                    // button still pinned (2). Win顺 can ask Windows to pin its
+                    // button; unpinning is left to the user.
+                    property int chosen: -1
+                    readonly property bool boxes: window.editor.searchBoxSupported // Windows 10 (1809+) and 11; else the button alone
+                    readonly property bool boxOn: window.editor.taskbarSearchBox
+                    readonly property bool pinned: window.editor.taskbarButtonPinned
+                    // 0 the box, 1 the pinned button, 2 neither.
+                    readonly property int way: boxOn ? 0 : chosen === 2 ? 2 : pinned || chosen === 1 ? 1 : 2
+                    // The box can't be put on this taskbar: the pinned button instead.
+                    readonly property bool unreadable: boxes && boxOn && window.editor.searchBoxHidden === "unreadable"
+                    // Pinned, but the box or nothing chosen: only the user can take it off.
+                    readonly property bool unpinNeeded: boxes && pinned && !unreadable && way !== 1
+
+                    // Clicked again, 固定图标 asks again (its prompt turned down or missed).
+                    function choose(index) {
+                        chosen = index
+                        window.editor.taskbarSearchBox = index === 0
+                        if (index === 1 && !pinned)
+                            missing = !window.editor.pinTaskbarButton()
+                    }
+
+                    title: boxes ? qsTr("任务栏上的 Win顺") : qsTr("把 Win顺 按钮固定到任务栏")
+                    keywords: qsTr("固定;任务栏;按钮;图标;搜索框;取消固定;pin;taskbar").split(";")
+                    description: {
+                        if (!boxes || way === 1)
+                            return pinned ? qsTr("已固定，点它就能打开 Win顺")
+                                 : boxes ? qsTr("在 Windows 的提示里选“是”；没看到提示，再点一次“固定图标”")
+                                 : qsTr("点“固定”后选“是”；打开的若是文件夹，右键其中的图标选“固定到任务栏”")
+                        if (way === 2)
+                            return qsTr("任务栏上不放 Win顺，用快捷键打开")
+                        switch (window.editor.searchBoxHidden) {
+                        case "":
+                            if (window.editor.searchBoxForm === "box")
+                                return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
+                                    ? qsTr("已放到托盘图标左边，点它直接打字")
+                                    : qsTr("已放到任务栏上，点它直接打字")
+                            return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
+                                ? qsTr("已放到托盘图标左边，点它打开搜索")
+                                : qsTr("已放到任务栏上，点它打开搜索")
+                        case "noroom":
+                            return qsTr("任务栏太挤，放不下：取消固定几个图标，或改用“固定图标”")
+                        case "unreadable":
+                            return pinned ? qsTr("这个任务栏放不了搜索框；Win顺 的图标已固定，可改选“固定图标”")
+                                          : qsTr("这个任务栏读不到图标，放不了搜索框；可以改用“固定图标”（原因在 WinShun.log）")
+                        case "notaskbar":
+                            return qsTr("没找到任务栏；重启资源管理器后会再放")
+                        case "offscreen":
+                            return qsTr("任务栏收起来了，显示出来时就会放上")
+                        case "vertical":
+                            return qsTr("任务栏在屏幕侧边，放不下搜索框")
+                        default:
+                            return qsTr("正在放到任务栏上…")
+                        }
+                    }
+                    bodyShown: unpinNeeded || (missing && !pinned && (!boxes || way === 1))
+                    ScopeTabs {
+                        visible: taskbarButtonRow.boxes
+                        labels: [qsTr("搜索框"), qsTr("固定图标"), qsTr("关闭")]
+                        current: taskbarButtonRow.way
+                        onActivated: (index) => taskbarButtonRow.choose(index)
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: !taskbarButtonRow.boxes && !taskbarButtonRow.pinned
+                        text: qsTr("固定")
+                        glyph: "" // Pin
+                        onClicked: taskbarButtonRow.missing = !window.editor.pinTaskbarButton()
+                    }
+
+                    body: Text {
+                        width: parent.width
+                        text: taskbarButtonRow.unpinNeeded
+                              ? qsTr("Win顺 的图标还固定在任务栏上，Win顺 取消不了：右键那个图标，选“从任务栏取消固定”")
+                              : qsTr("没找到 WinShunSearch.exe，重新安装 Win顺 就有了")
+                        color: taskbarButtonRow.unpinNeeded ? Theme.subtext : Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingRow {
+                    id: taskbarStyleRow
+                    sub: true
+                    // Under 搜索框 chosen above: how wide it may be, as
+                    // Windows' own search has it (Settings › Taskbar ›
+                    // Search). Narrower ones still where that does not fit.
+                    readonly property var styles: ["box", "label", "icon"]
+                    readonly property int chosenRank: Math.max(0, styles.indexOf(window.editor.taskbarSearchBoxStyle))
+                    readonly property int actualRank: styles.indexOf(window.editor.searchBoxForm)
+                    readonly property bool narrowed: window.editor.searchBoxShown && actualRank > chosenRank
+                    shown: taskbarButtonRow.boxes && taskbarButtonRow.boxOn
+                    title: qsTr("搜索框样式")
+                    keywords: qsTr("样式;仅图标;只显示图标;图标和标签;标签;放大镜;按钮;搜索框;icon;label").split(";")
+                    description: {
+                        if (narrowed) {
+                            const shownName = window.editor.searchBoxForm === "icon" ? qsTr("仅图标") : qsTr("图标和标签")
+                            return taskbarSideRow.shown && window.editor.taskbarSearchBoxSide === "tray"
+                                ? qsTr("当前托盘旁空隙不够，已自动收窄为“%1”；可改选“自动”位置或减少任务栏图标").arg(shownName)
+                                : qsTr("当前任务栏空隙不够，已自动收窄为“%1”；减少几个任务栏图标后会自动展开").arg(shownName)
+                        }
+                        return window.editor.taskbarSearchBoxStyle === "icon"
+                               ? qsTr("一个搜索图标，像任务栏上的按钮")
+                               : window.editor.taskbarSearchBoxStyle === "label"
+                                 ? qsTr("图标加“搜索”两个字，点它打开搜索")
+                                 : qsTr("点它直接打字；任务栏挤时自动变窄")
+                    }
+
+                    ScopeTabs {
+                        dpr: window.dpr
+                        labels: [qsTr("搜索框"), qsTr("图标和标签"), qsTr("仅图标")]
+                        current: taskbarStyleRow.chosenRank
+                        onActivated: (index) => window.editor.taskbarSearchBoxStyle = taskbarStyleRow.styles[index]
+                    }
+                }
+
+                SettingRow {
+                    id: taskbarSideRow
+                    sub: true
+                    // Which end of the taskbar (GitHub #271): Windows lays
+                    // its icons out centred or at the left, and 自动 keeps
+                    // out of their way; 托盘旁 for a pointer that lives at
+                    // that end, with centred icons too. Hidden on native
+                    // Windows 10 where icons are always at the left.
+                    shown: taskbarStyleRow.shown && window.editor.searchBoxCanChooseSide
+                    title: qsTr("搜索框位置")
+                    keywords: qsTr("位置;停靠;左侧;最左;托盘;右侧;居中;任务栏对齐;position;tray").split(";")
+                    description: window.editor.taskbarSearchBoxSide === "tray"
+                                 ? qsTr("始终在托盘图标左边，任务栏图标居中时也是")
+                                 : qsTr("任务栏图标居中时在任务栏最左边，靠左时在托盘图标左边")
+
+                    ScopeTabs {
+                        dpr: window.dpr
+                        readonly property var sides: ["auto", "tray"]
+                        labels: [qsTr("自动"), qsTr("托盘旁")]
+                        current: Math.max(0, sides.indexOf(window.editor.taskbarSearchBoxSide))
+                        onActivated: (index) => window.editor.taskbarSearchBoxSide = sides[index]
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("隐藏任务栏上的 Windows 搜索")
+                    keywords: qsTr("隐藏;任务栏;搜索框;taskbar").split(";")
+                    description: window.editor.windowsTaskbarSearchInSettings
+                                 ? (window.editor.windowsSearchShown
+                                    ? qsTr("可在任务栏设置里把“搜索”选成“隐藏”")
+                                    : qsTr("已隐藏；可在任务栏设置中恢复"))
+                                 : (window.editor.windowsSearchShown
+                                    ? qsTr("右键任务栏空白处，在“搜索”里选“隐藏”")
+                                    : qsTr("已隐藏；右键任务栏空白处，在“搜索”里可恢复"))
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.windowsTaskbarSearchInSettings
+                        text: qsTr("打开任务栏设置")
+                        onClicked: window.editor.openUrl("ms-settings:taskbar")
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.integrationPage
+                tab: 0
+                width: parent.width
+                title: qsTr("系统搜索接管")
+                glyph: "\uE721"
+
+                SettingRow {
+                    id: taskbarWinSRow
+                    title: qsTr("用 Win+S 打开 Win顺")
+                    keywords: qsTr("Win+S;Windows 搜索;截图;Win+Shift+S").split(";")
+                    description: qsTr("切换时资源管理器会重启，打开的文件夹窗口会关闭")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.taskbarWinS
+                        onToggled: (on) => {
+                            // Explorer takes the change when it starts again: at once.
+                            window.editor.taskbarWinS = on
+                            if (window.editor.canRestartExplorer)
+                                window.editor.restartExplorer()
+                        }
+                    }
+
+                    body: Column {
+                        readonly property string winS: window.editor.winSState
+                        readonly property bool restartable: (winS === "waiting" || winS === "releasing")
+                                                            && window.editor.canRestartExplorer
+
+                        visible: winSStatus.text.length > 0
+                        width: parent.width
+                        spacing: 10
+
+                        Text {
+                            id: winSStatus
+                            width: parent.width
+                            text: {
+                                switch (window.editor.winSState) {
+                                case "waiting": return qsTr("资源管理器重启后生效，下次登录 Windows 时也会自动生效")
+                                case "releasing": return qsTr("资源管理器重启后，Win+S 和 Win+Shift+S 回到 Windows 自带的")
+                                case "failed": return window.editor.taskbarWinS
+                                                      ? qsTr("没能修改 Windows 的设置，Win+S 仍是 Windows 搜索")
+                                                      : qsTr("没能修改 Windows 的设置，Win+S 和 Win+Shift+S 仍被禁用")
+                                case "blocked": return qsTr("Windows 的 Win+S 和 Win+Shift+S 仍被禁用（可能是旧版 Win顺 或其他软件设置的）")
+                                default: return ""
+                                }
+                            }
+                            color: window.editor.winSState === "failed" ? Theme.danger : Theme.text
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: window.editor.winSState === "blocked"
+                                     || (window.editor.winSState === "failed" && !window.editor.taskbarWinS)
+                            text: qsTr("还给 Windows")
+                            onClicked: window.editor.giveBackToWindows("S")
+                        }
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: parent.restartable
+                            text: qsTr("现在重启资源管理器")
+                            glyph: "" // Sync
+                            onClicked: window.editor.restartExplorer()
+                        }
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("在开始菜单里打字，也用 Win顺 搜索")
+                    keywords: qsTr("开始菜单;打字;Win;start menu").split(";")
+                    description: qsTr("想用 Windows 自带的搜索时，先按一下左 Alt 再打字")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.taskbarStartTyping
+                        onToggled: (on) => window.editor.taskbarStartTyping = on
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.integrationPage
+                tab: 0
+                width: parent.width
+                title: qsTr("托盘图标")
+                glyph: "ph:cursor-click"
+                note: qsTr("右键托盘图标始终打开托盘菜单；可为左键和中键分别指定快捷动作。")
+
+                SettingRow {
+                    id: trayLeftActionRow
+                    title: qsTr("左键单击托盘图标")
+                    keywords: qsTr("托盘;通知区域;左键;单击;点击;图标;tray;left click").split(";")
+                    description: qsTr("默认打开搜索框；也可设为完整搜索面板、剪贴板、设置或已启用插件的动作")
+
+                    ChoiceBox {
+                        id: trayLeftActionPicker
+                        objectName: "trayLeftActionPicker"
+                        implicitWidth: 260
+                        implicitHeight: 36
+                        model: window.editor.trayLeftActions
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: window.editor.trayLeftActions.findIndex(action => action.value === window.editor.trayLeftAction)
+                        onActivated: window.editor.trayLeftAction = currentValue
+                        Accessible.name: qsTr("左键单击托盘图标")
+                        dpr: window.dpr
+                        leftPadding: 12
+                        contentItem: Text {
+                            text: trayLeftActionPicker.displayText
+                            font: trayLeftActionPicker.font
+                            color: trayLeftActionPicker.palette.buttonText
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Connections {
+                            target: trayLeftActionPicker.popup
+                            function onOpened() { window.frame.addPopup(trayLeftActionPicker.popup.background) }
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: trayMiddleActionRow
+                    title: qsTr("中键单击托盘图标")
+                    keywords: qsTr("托盘;通知区域;中键;滚轮;单击;点击;设置;截图历史;tray;middle click").split(";")
+                    description: qsTr("默认直接打开设置；安装截图插件后也可选打开截图历史或触发插件动作")
+
+                    ChoiceBox {
+                        id: trayMiddleActionPicker
+                        objectName: "trayMiddleActionPicker"
+                        implicitWidth: 260
+                        implicitHeight: 36
+                        model: window.editor.trayMiddleActions
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: window.editor.trayMiddleActions.findIndex(action => action.value === window.editor.trayMiddleAction)
+                        onActivated: window.editor.trayMiddleAction = currentValue
+                        Accessible.name: qsTr("中键单击托盘图标")
+                        dpr: window.dpr
+                        leftPadding: 12
+                        contentItem: Text {
+                            text: trayMiddleActionPicker.displayText
+                            font: trayMiddleActionPicker.font
+                            color: trayMiddleActionPicker.palette.buttonText
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Connections {
+                            target: trayMiddleActionPicker.popup
+                            function onOpened() { window.frame.addPopup(trayMiddleActionPicker.popup.background) }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.integrationPage
+                tab: 1
+                width: parent.width
+                title: qsTr("文件管理器整合")
+                glyph: "\uEC50"
+
+                SettingRow {
+                    shown: window.editor.fileManagers.length > 1
+                    title: qsTr("用哪个文件管理器打开文件夹")
+                    keywords: qsTr("文件管理器;资源管理器;文件浏览器;默认文件管理器;打开文件夹;打开所在位置;Total Commander;Directory Opus;TC;Opus;XYplorer;Pulse;OneCommander;Arke;Q-Dir;QDir;自定义;其他;Tessoa;custom").split(";")
+                    description: qsTr("打开文件夹、打开文件所在位置时用它；没装的不列")
+                    unlocks: [customManagerRow]
+
+                    body: Flow { // keep full names inside the card, even with every manager installed
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: window.editor.fileManagers
+
+                            delegate: ScopeTabs {
+                                required property string modelData
+                                labels: [window.fileManagerName(modelData)]
+                                current: window.editor.fileManager === modelData ? 0 : -1
+                                onActivated: window.editor.fileManager = modelData
+                            }
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: customManagerRow
+                    sub: true
+                    shown: window.editor.fileManager === "custom"
+                    title: qsTr("其他文件管理器的命令")
+                    keywords: qsTr("文件管理器;自定义;命令;命令行;其他;Tessoa;custom;command").split(";")
+                    description: qsTr("命令里的 {path} 会替换为完整路径（自动加引号）")
+                    tip: qsTr("自定义文件管理器不支持读取当前正在显示的文件夹：对话框 Ctrl+G 与搜索框建议仅支持资源管理器、Total Commander、Directory Opus、XYplorer、Pulse、OneCommander 和 Arke")
+                    values: [window.editor.fileManagerOpenCommand, window.editor.fileManagerRevealCommand]
+
+                    body: [
+                        Text {
+                            text: qsTr("打开文件夹")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontCaption
+                        },
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: openCommandBox
+                                width: parent.width - browseOpen.width - parent.spacing
+                                text: window.editor.fileManagerOpenCommand
+                                // The path outside qsTr(): lupdate reads backslashes in QML strings wrongly.
+                                placeholder: qsTr("例如 %1").arg("\"C:\\Program Files\\Tessoa\\tessoa.exe\" {path}")
+                                onEditingFinished: window.editor.fileManagerOpenCommand = text
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: browseOpen
+                                text: qsTr("浏览…")
+                                onClicked: {
+                                    const command = window.editor.pickFileManagerProgram()
+                                    if (command.length > 0) {
+                                        window.editor.fileManagerOpenCommand = command
+                                        openCommandBox.text = Qt.binding(() => window.editor.fileManagerOpenCommand) // the setting's again, not a copy
+                                    }
+                                }
+                            }
+                        },
+                        Text {
+                            text: qsTr("打开所在位置（选中文件）")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontCaption
+                        },
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: revealCommandBox
+                                width: parent.width - browseReveal.width - parent.spacing
+                                text: window.editor.fileManagerRevealCommand
+                                placeholder: qsTr("可不填：就打开文件所在的文件夹")
+                                onEditingFinished: window.editor.fileManagerRevealCommand = text
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: browseReveal
+                                text: qsTr("浏览…")
+                                onClicked: {
+                                    const command = window.editor.pickFileManagerProgram()
+                                    if (command.length > 0) {
+                                        window.editor.fileManagerRevealCommand = command
+                                        revealCommandBox.text = Qt.binding(() => window.editor.fileManagerRevealCommand)
+                                    }
+                                }
+                            }
+                        },
+                        Text {
+                            visible: window.editor.fileManagerProblem.length > 0
+                            width: parent.width
+                            text: window.editor.fileManagerProblem
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+                    ]
+                }
+
+                SettingRow {
+                    title: qsTr("资源管理器右键“用 Win顺 搜索此处”")
+                    keywords: qsTr("右键;右键菜单;上下文菜单;搜索此文件夹;在此搜索;资源管理器;context menu").split(";")
+                    description: qsTr("右键文件夹、文件夹空白处或磁盘，只在那里面搜；Windows 11 在“显示更多选项”里")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.explorerMenu
+                        onToggled: (on) => window.editor.explorerMenu = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("资源管理器右键“贴到屏幕（Win顺）”")
+                    keywords: qsTr("贴到屏幕;贴图;图片;右键;右键菜单;上下文菜单;资源管理器;截图;pin;picture;context menu").split(";")
+                    description: window.editor.screenshotHistory
+                        ? qsTr("右键图片文件（PNG、JPG、WebP 等）直接贴到屏幕上置顶；Windows 11 在“显示更多选项”里")
+                        : qsTr("右键图片文件直接贴到屏幕上置顶；需先在“插件”里启用“截图”插件才会显示")
+
+                    ToggleSwitch {
+                        objectName: "explorerPinPictureSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.explorerPinPicture
+                        onToggled: (on) => window.editor.explorerPinPicture = on
+                    }
+                }
+
+                SettingRow { // GitHub #358
+                    title: qsTr("winshun:// 链接")
+                    keywords: qsTr("链接;协议;网址;URL;网页;笔记;Obsidian;scheme;protocol;winshun").split(";")
+                    description: qsTr("网页、笔记软件里的 winshun://search/关键词 链接点一下就用 Win顺 搜索")
+                    tip: qsTr("winshun://search/合同 打开搜索框并填好“合同”；winshun://settings 打开设置。链接只会打字或打开设置，不会打开或运行文件")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.uriProtocol
+                        onToggled: (on) => window.editor.uriProtocol = on
+                    }
+                }
+
+                SettingRow {
+                    id: explorerTypingRow
+                    title: qsTr("在资源管理器里直接打字搜索")
+                    keywords: qsTr("打字;输入;直接搜索;当前文件夹;资源管理器;Listary;type to search;explorer").split(";")
+                    description: qsTr("文件列表有焦点时直接打字即可用 Win顺 搜索")
+                    tip: qsTr("和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”")
+                    unlocks: [folderTypingRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.explorerTyping
+                        onToggled: (on) => window.editor.explorerTyping = on
+                    }
+                }
+
+                SettingRow { // GitHub #314
+                    id: desktopTypingRow
+                    title: qsTr("在桌面上直接打字搜索")
+                    keywords: qsTr("桌面;打字;输入;直接搜索;图标;desktop;type to search").split(";")
+                    description: qsTr("点一下桌面后直接打字，即可用 Win顺 搜索整台电脑")
+                    tip: qsTr("代替桌面自带的“按首字母跳到图标”；重命名图标时不受影响")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "desktopTypingToggle"
+                        checked: window.editor.desktopTyping
+                        onToggled: (on) => window.editor.desktopTyping = on
+                    }
+                }
+
+                SettingRow {
+                    id: opusTypingRow
+                    title: qsTr("在 Directory Opus 里直接打字搜索")
+                    keywords: qsTr("Opus;DOpus;直接打字;输入;当前文件夹;双栏;type to search").split(";")
+                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
+                    tip: qsTr("符号键保留给 Opus，重命名和地址栏输入不受影响")
+                    unlocks: [opusScopeRow, folderTypingRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "opusTypingToggle"
+                        checked: window.editor.opusTyping
+                        Accessible.name: qsTr("在 Directory Opus 里直接打字搜索")
+                        onToggled: (on) => window.editor.opusTyping = on
+                    }
+                }
+
+                SettingRow {
+                    id: oneCommanderTypingRow
+                    title: qsTr("在 OneCommander 里直接打字搜索")
+                    keywords: qsTr("OneCommander;One Commander;直接打字;输入;当前文件夹;双栏;type to search").split(";")
+                    description: qsTr("文件列表有焦点时，输入字母或数字即可搜索当前文件夹")
+                    tip: qsTr("代替 OneCommander 自带的“按首字母筛选”；符号键、侧栏、重命名和地址栏输入不受影响")
+                    unlocks: [folderTypingRow]
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "oneCommanderTypingToggle"
+                        checked: window.editor.oneCommanderTyping
+                        Accessible.name: qsTr("在 OneCommander 里直接打字搜索")
+                        onToggled: (on) => window.editor.oneCommanderTyping = on
+                    }
+                }
+
+                SettingRow { // GitHub #82
+                    id: opusScopeRow
+                    sub: true
+                    shown: window.editor.opusTyping
+                    title: qsTr("在 Directory Opus 里搜索的范围")
+                    keywords: qsTr("Opus;DOpus;打字;范围;整个电脑;全盘;当前文件夹;type to search;scope").split(";")
+                    description: qsTr("搜索框出现在文件列表的右下角")
+                    tip: qsTr("整个电脑：搜索框里不带当前路径，直接全盘搜索")
+
+                    ScopeTabs {
+                        labels: [qsTr("当前文件夹"), qsTr("整个电脑")]
+                        current: window.editor.opusTypingScope === "all" ? 1 : 0
+                        onActivated: (index) => window.editor.opusTypingScope = index === 1 ? "all" : "folder"
+                    }
+                }
+
+                SettingRow { // GitHub #110
+                    id: folderTypingRow
+                    sub: true
+                    shown: window.editor.explorerTyping || window.editor.opusTyping || window.editor.oneCommanderTyping
+                    title: qsTr("在文件夹里打字时")
+                    keywords: qsTr("打字;当前文件夹;优先;只搜;其他位置;子文件夹;Listary;Ctrl+Shift+D;current folder;type to search").split(";")
+                    description: qsTr("搜索时可按 Ctrl+Shift+D 临时切换范围")
+                    tip: qsTr("当前文件夹优先：先列出当前文件夹及子文件夹的结果，再列出其他位置的结果，与 Listary 一致。只搜这一层：只列当前文件夹里直接放着的，不含子文件夹")
+
+                    ScopeTabs {
+                        labels: [qsTr("当前文件夹优先"), qsTr("只搜当前文件夹"), qsTr("只搜这一层")]
+                        current: window.editor.folderTyping === "level" ? 2 : window.editor.folderTyping === "only" ? 1 : 0
+                        onActivated: (index) => window.editor.folderTyping = index === 2 ? "level" : index === 1 ? "only" : "first"
+                    }
+                }
+
+                SettingRow { // GitHub #40
+                    title: qsTr("让其他软件把 Win顺 当作 Everything 搜索")
+                    keywords: qsTr("Everything;兼容;Directory Opus;DOpus;Total Commander;TC;es.exe;SDK;IPC").split(";")
+                    description: qsTr("Directory Opus、Total Commander 等软件里的 Everything 搜索由 Win顺 回答，不用再装 Everything")
+                    tip: qsTr("Everything 自己在运行时仍由它回答。打开后，本机的程序都可以通过这个接口查到索引里的文件名；“不搜索的文件夹”也会建索引给它们查，只是不出现在 Win顺 自己的结果里")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "everythingCompatToggle"
+                        checked: window.editor.everythingCompat
+                        Accessible.name: qsTr("让其他软件把 Win顺 当作 Everything 搜索")
+                        onToggled: (on) => window.editor.everythingCompat = on
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.integrationPage
+                tab: 2
+                width: parent.width
+                title: qsTr("文件夹快捷菜单")
+                glyph: "\uE8B7"
+
+                SettingRow {
+                    id: folderMenuRow
+                    title: qsTr("在资源管理器或桌面弹出文件夹快捷菜单")
+                    keywords: qsTr("双击;空白;空白处;收藏;收藏夹;最近;文件夹菜单;文件夹快捷菜单;资源管理器;桌面;Listary;double-click;folder menu").split(";")
+                    // Off: its rows go, as under every other switch (GitHub #493).
+                    unlocks: {
+                        const rows = [folderMenuHowRow, folderMenuWhereRow, folderMenuGroupsRow, folderMenuFilesRow,
+                                      folderMenuActionsRow, opusMenuRow]
+                        for (let i = 0; i < folderMenuGroupsRow.unlocks.length; ++i) // a list property: no concat
+                            rows.push(folderMenuGroupsRow.unlocks[i])
+                        return rows
+                    }
+                    description: qsTr("在空白处双击或按中键弹出常用文件夹菜单，选中后直接在当前窗口打开")
+                    tip: qsTr("Listary 正在运行时会自动交给 Listary 处理，避免弹出两个菜单")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.folderMenu
+                        onToggled: (on) => window.editor.folderMenu = on
+                    }
+                }
+
+                SettingRow {
+                    id: folderMenuHowRow
+                    sub: true
+                    shown: window.editor.folderMenu
+                    title: qsTr("触发方式")
+                    description: qsTr("至少保留一项")
+                    keywords: qsTr("双击;左键;中键;鼠标;滚轮;空白;文件夹菜单;Listary;double-click;middle").split(";")
+
+                    ScopeTabs {
+                        multiSelect: true
+                        labels: [qsTr("双击鼠标左键"), qsTr("鼠标中键")]
+                        checkedIndices: {
+                            const list = []
+                            if (window.editor.folderMenuDouble) list.push(0)
+                            if (window.editor.folderMenuMiddle) list.push(1)
+                            return list
+                        }
+                        onToggled: (index, on) => {
+                            if (index === 0) window.editor.folderMenuDouble = on
+                            else if (index === 1) window.editor.folderMenuMiddle = on
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: folderMenuWhereRow
+                    sub: true
+                    shown: window.editor.folderMenu
+                    title: qsTr("触发位置")
+                    description: qsTr("至少保留一项")
+                    keywords: qsTr("空白;文件夹菜单;资源管理器;桌面;位置;Listary").split(";")
+
+                    ScopeTabs {
+                        multiSelect: true
+                        labels: [qsTr("资源管理器"), qsTr("桌面")]
+                        checkedIndices: {
+                            const list = []
+                            if (window.editor.folderMenuExplorer) list.push(0)
+                            if (window.editor.folderMenuDesktop) list.push(1)
+                            return list
+                        }
+                        onToggled: (index, on) => {
+                            if (index === 0) window.editor.folderMenuExplorer = on
+                            else if (index === 1) window.editor.folderMenuDesktop = on
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: folderMenuGroupsRow
+                    sub: true
+                    shown: window.editor.folderMenu
+                    // Each group's own rows show while the group is listed.
+                    unlocks: {
+                        const rows = [folderMenuFavoriteKindsRow]
+                        for (let i = 0; i < folderMenuInlineRows.count; ++i)
+                            rows.push(folderMenuInlineRows.itemAt(i))
+                        return rows
+                    }
+                    title: qsTr("菜单里列出的内容")
+                    description: qsTr("至少保留一项")
+                    tip: qsTr("收藏夹中包含收藏的文件夹、文件、应用和自定义命令")
+                    keywords: qsTr("双击;文件夹菜单;收藏;收藏夹;自定义命令;最近;最近打开;其他窗口;别的窗口;已打开").split(";")
+
+                    ScopeTabs {
+                        multiSelect: true
+                        labels: [qsTr("收藏夹"), qsTr("最近文件夹"), qsTr("其他窗口")]
+                        checkedIndices: {
+                            const list = []
+                            if (window.editor.folderMenuFavorites) list.push(0)
+                            if (window.editor.folderMenuRecent) list.push(1)
+                            if (window.editor.folderMenuWindows) list.push(2)
+                            return list
+                        }
+                        onToggled: (index, on) => {
+                            if (index === 0) window.editor.folderMenuFavorites = on
+                            else if (index === 1) window.editor.folderMenuRecent = on
+                            else if (index === 2) window.editor.folderMenuWindows = on
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: folderMenuFavoriteKindsRow
+                    sub: true
+                    shown: window.editor.folderMenu && window.editor.folderMenuFavorites
+                    title: qsTr("收藏夹里显示的类型")
+                    description: qsTr("至少保留一项；未勾选的类型不再出现，应用也可在菜单里直接展开或折叠")
+                    keywords: qsTr("文件夹菜单;收藏夹;收藏;类型;隐藏;过滤;文件夹;文件;应用;系统设置;自定义命令;插件功能;折叠;展开;favorites;apps;plugins;hide;fold;collapse").split(";")
+
+                    FlatButton {
+                        objectName: "folderMenuManageFavoritesButton"
+                        dpr: window.dpr
+                        flat: true
+                        text: qsTr("管理收藏夹")
+                        trailingGlyph: "\uE76C"
+                        onClicked: window.showPage(window.favoritesPage)
+                    }
+
+                    body: Flow {
+                        objectName: "folderMenuFavoriteKindChoices"
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { title: qsTr("文件夹"), setting: "folderMenuFavoriteFolders" },
+                                { title: qsTr("文件"), setting: "folderMenuFavoriteFiles" },
+                                { title: qsTr("应用"), setting: "folderMenuFavoriteApps" },
+                                { title: qsTr("系统位置"), setting: "folderMenuFavoritePlaces" },
+                                { title: qsTr("命令和插件功能"), setting: "folderMenuFavoriteCommands" }
+                            ]
+                            delegate: ScopeTabs {
+                                required property var modelData
+                                required property int index
+                                objectName: "folderMenuFavoriteKind" + index
+                                dpr: window.dpr
+                                multiSelect: true
+                                labels: [modelData.title]
+                                checkedIndices: window.editor[modelData.setting] ? [0] : []
+                                onToggled: (index, on) => window.editor[modelData.setting] = on
+                            }
+                        }
+                    }
+                }
+
+                Repeater { // the menu's order: favorites, recent, open
+                    id: folderMenuInlineRows
+                    model: [
+                        { title: qsTr("收藏夹显示方式"), words: qsTr("文件夹菜单;直接显示收藏夹;直接显示;收藏;收藏夹;一级;二级;平铺;全部;数量;更多;展开;折叠;Listary;inline;favorites"),
+                          group: "folderMenuFavorites", setting: "folderMenuFavoritesInline" },
+                        { title: qsTr("最近的文件夹显示方式"), words: qsTr("文件夹菜单;直接显示最近的文件夹;直接显示;最近;一级;二级;平铺;全部;数量;更多;展开;折叠;Listary;inline;recent;folders"),
+                          group: "folderMenuRecent", setting: "folderMenuRecentInline" },
+                        { title: qsTr("已打开的文件夹显示方式"), words: qsTr("文件夹菜单;直接显示已打开的文件夹;直接显示;已打开;其他窗口;一级;二级;平铺;全部;数量;更多;展开;折叠;Listary;inline;open;windows;folders"),
+                          group: "folderMenuWindows", setting: "folderMenuWindowsInline" }
+                    ]
+                    delegate: SettingRow {
+                        id: inlineFoldersRow
+                        required property var modelData
+                        readonly property int count: window.editor[modelData.setting]
+                        property int lastLimit: count > 0 ? count : 5
+                        onCountChanged: if (count > 0) lastLimit = count
+                        sub: true
+                        shown: window.editor.folderMenu && window.editor[modelData.group]
+                        title: modelData.title
+                        description: count === 0
+                                     ? qsTr("收进二级菜单，保持顶层菜单紧凑")
+                                     : count < 0
+                                       ? qsTr("全部直接列在顶层菜单，过多时可滚动")
+                                       : qsTr("顶层直接显示前 %1 个，其余收进“更多…”").arg(count)
+                        keywords: modelData.words.split(";")
+                        ScopeTabs {
+                            objectName: inlineFoldersRow.modelData.setting + "Mode"
+                            anchors.verticalCenter: parent.verticalCenter
+                            dpr: window.dpr
+                            labels: [qsTr("二级菜单"), qsTr("前几个"), qsTr("全部")]
+                            current: inlineFoldersRow.count === 0 ? 0 : inlineFoldersRow.count < 0 ? 2 : 1
+                            onActivated: (index) => {
+                                if (index === 0) window.editor[inlineFoldersRow.modelData.setting] = 0
+                                else if (index === 2) window.editor[inlineFoldersRow.modelData.setting] = -1
+                                else window.editor[inlineFoldersRow.modelData.setting] = inlineFoldersRow.lastLimit
+                            }
+                        }
+                        InputBox {
+                            objectName: inlineFoldersRow.modelData.setting
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: inlineFoldersRow.count > 0
+                            width: 56
+                            dpr: window.dpr
+                            horizontalAlignment: TextInput.AlignHCenter
+                            text: String(Math.max(1, inlineFoldersRow.count))
+                            validator: IntValidator { bottom: 1; top: 20 }
+                            onEditingFinished: {
+                                const count = parseInt(text, 10)
+                                if (!isNaN(count) && count >= 1 && count <= 20)
+                                    window.editor[inlineFoldersRow.modelData.setting] = count
+                                text = Qt.binding(() => String(Math.max(1, inlineFoldersRow.count)))
+                            }
+                        }
+                    }
+                }
+
+                SettingRow { // GitHub #384
+                    id: folderMenuFilesRow
+                    sub: true
+                    shown: window.editor.folderMenu
+                    title: qsTr("文件夹的子列也列出文件")
+                    description: qsTr("文件夹在前、文件在后，点一下文件就打开；打开、保存对话框里仍只列文件夹")
+                    keywords: qsTr("文件夹菜单;文件;子列;子菜单;列出文件;打开文件;Listary;files").split(";")
+
+                    ToggleSwitch {
+                        objectName: "folderMenuFilesSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.folderMenuFiles
+                        onToggled: (on) => window.editor.folderMenuFiles = on
+                    }
+                }
+
+                SettingRow { // GitHub #200
+                    id: folderMenuActionsRow
+                    sub: true
+                    shown: window.editor.folderMenu
+                    title: qsTr("菜单里的操作")
+                    description: qsTr("菜单末尾的“在此搜索”“复制路径”“收藏这个文件夹”等；没勾选的不再出现")
+                    keywords: qsTr("文件夹菜单;搜索;复制路径;复制地址;copy path;命令提示符;cmd;PowerShell;收藏;设置;隐藏;search;command prompt;favorites;settings").split(";")
+
+                    body: Flow {
+                        objectName: "folderMenuActionChoices"
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: [
+                                { title: qsTr("搜索"), setting: "folderMenuItemSearch" },
+                                { title: qsTr("复制路径"), setting: "folderMenuItemCopyPath" },
+                                { title: qsTr("命令提示符"), setting: "folderMenuItemCmd" },
+                                { title: qsTr("PowerShell"), setting: "folderMenuItemPowerShell" },
+                                { title: qsTr("收藏"), setting: "folderMenuItemFavorite" },
+                                { title: qsTr("设置"), setting: "folderMenuItemSettings" }
+                            ]
+                            delegate: ScopeTabs {
+                                required property var modelData
+                                required property int index
+                                objectName: "folderMenuAction" + index
+                                dpr: window.dpr
+                                multiSelect: true
+                                labels: [modelData.title]
+                                checkedIndices: window.editor[modelData.setting] ? [0] : []
+                                onToggled: (index, on) => window.editor[modelData.setting] = on
+                            }
+                        }
+                    }
+                }
+                SettingRow {
+                    id: opusMenuRow
+                    sub: true
+                    // on | stale | off | taken | manual | busy (SettingsEditor::opusFolderMenu)
+                    readonly property string setup: window.editor.opusFolderMenu
+                    property bool copied: false
+                    property bool confirming: false // Opus runs: it restarts after a second click
+                    shown: window.editor.folderMenu && window.editor.fileManagers.indexOf("dopus") >= 0
+                    title: qsTr("在 Directory Opus 的空白处也弹出")
+                    keywords: qsTr("双击;中键;空白;此电脑;文件夹菜单;Directory Opus;Opus;dopus").split(";")
+                    description: {
+                        let text
+                        switch (setup) {
+                        case "on":
+                            text = qsTr("已在 Opus 的设置里加好，按“触发方式”弹出")
+                            break
+                        case "stale":
+                            text = qsTr("Opus 里设的是别处或旧版 Win顺 的命令（旧版的不支持中键，在“此电脑”里也不弹），更新一下就好")
+                            break
+                        case "off":
+                            text = qsTr("要在 Opus 的设置里加一条命令，Win顺 可以替你加")
+                            break
+                        case "taken":
+                            text = qsTr("Opus 里双击空白处已设成“%1”；换成 Win顺 的菜单后，点“取消设置”能换回来")
+                                .arg(window.editor.opusFolderMenuTaken)
+                            break
+                        case "busy":
+                            text = qsTr("正在设置 Opus…")
+                            break
+                        default:
+                            text = qsTr("Opus 还没有设置文件（运行一次 Opus 就有了），或 Win顺 认不出它：照下面的步骤在 Opus 里设一次")
+                        }
+                        const problem = window.editor.opusFolderMenuProblem
+                        return problem ? text + "\n" + problem : text
+                    }
+                    // By hand: when Win顺 cannot do it, or could not this time.
+                    readonly property bool byHand: setup === "manual"
+                        || (setup !== "busy" && window.editor.opusFolderMenuProblem !== "")
+                    bodyShown: byHand
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: opusMenuRow.setup !== "manual"
+                        enabled: opusMenuRow.setup !== "busy"
+                        flat: opusMenuRow.setup === "on" && !opusMenuRow.confirming
+                        text: opusMenuRow.confirming ? qsTr("会重启 Opus，再点一次")
+                            : opusMenuRow.setup === "on" ? qsTr("取消设置")
+                            : opusMenuRow.setup === "stale" ? qsTr("更新", "动词：把 Opus 里的命令换成这一份 Win顺 的")
+                            : opusMenuRow.setup === "taken" ? qsTr("换成 Win顺 的菜单")
+                            : opusMenuRow.setup === "busy" ? qsTr("正在设置…")
+                            : qsTr("自动设置")
+                        onClicked: {
+                            window.editor.refreshOpusFolderMenu()
+                            if (window.editor.opusRunning && !opusMenuRow.confirming) {
+                                opusMenuRow.confirming = true
+                                opusConfirmReset.restart()
+                                return
+                            }
+                            opusMenuRow.confirming = false
+                            window.editor.setOpusFolderMenu(opusMenuRow.setup !== "on")
+                        }
+                    }
+                    FlatButton { // one button on the right: after a failed try it goes under the steps
+                        dpr: window.dpr
+                        visible: opusMenuRow.setup === "manual"
+                        flat: true
+                        text: qsTr("打开 Opus 设置")
+                        onClicked: window.editor.openOpusPreferences()
+                    }
+
+                    Timer {
+                        id: opusConfirmReset
+                        interval: 4000
+                        onTriggered: opusMenuRow.confirming = false
+                    }
+
+                    body: Column {
+                        width: parent.width
+                        spacing: 8
+
+                        Text {
+                            width: parent.width
+                            text: qsTr("1. 打开 Opus 的“首选项 › 文件显示栏 › 鼠标 › 背景事件”（英文版：Preferences › File Displays › Mouse › Background Events），勾上“左键双击”下的“默认”\n2. 把它右边的命令（预填的 Go UP BACK 是回上一级）换成下面这条，点“确定”")
+                            color: Theme.subtext
+                            font.pixelSize: Theme.fontCaption
+                            lineHeight: 1.3
+                            wrapMode: Text.Wrap
+                        }
+                        Row {
+                            width: parent.width
+                            spacing: 8
+
+                            InputBox {
+                                dpr: window.dpr
+                                id: opusCommand
+                                width: parent.width - copyOpusCommand.width - parent.spacing
+                                    - (openOpusPrefs.visible ? openOpusPrefs.width + parent.spacing : 0)
+                                text: window.editor.opusFolderMenuCommand()
+                                readOnly: true
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: copyOpusCommand
+                                text: opusMenuRow.copied ? qsTr("已复制") : qsTr("复制")
+                                onClicked: {
+                                    window.editor.copyText(opusCommand.text)
+                                    opusMenuRow.copied = true
+                                    copiedReset.restart()
+                                }
+                            }
+                            FlatButton {
+                                dpr: window.dpr
+                                id: openOpusPrefs
+                                visible: opusMenuRow.setup !== "manual" // there it is on the right
+                                text: qsTr("打开 Opus 设置")
+                                onClicked: window.editor.openOpusPreferences()
+                            }
+                        }
+                    }
+
+                    Timer {
+                        id: copiedReset
+                        interval: 2000
+                        onTriggered: opusMenuRow.copied = false
+                    }
+                }
+
+                SettingRow {
+                    id: folderMenuHotkeyRow
+                    // Shown with the double click off too: the hotkey alone
+                    // brings the menu (GitHub #25).
+                    title: qsTr("用快捷键弹出文件夹菜单")
+                    keywords: qsTr("快捷键;热键;组合键;文件夹菜单;收藏;最近;对话框;Directory Opus;Total Commander;XYplorer;Pulse;OneCommander;Arke;hotkey;folder menu").split(";")
+                    values: [window.editor.folderMenuHotkey]
+                    description: qsTr("双击被占用时使用，在文件管理器或对话框中按下即可弹出菜单")
+                    tip: qsTr("支持资源管理器、桌面、Directory Opus、Total Commander、XYplorer、OneCommander、Arke 及“打开/另存为”对话框（在当前窗口跳转）；在 Pulse 中交给 Pulse 处理；在其他窗口中用默认文件管理器打开。再按一次关闭")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.folderMenuHotkey.length > 0 && !folderMenuHotkeyRecorder.recording
+                        flat: true
+                        text: qsTr("清除")
+                        onClicked: window.editor.folderMenuHotkey = ""
+                    }
+                    HotkeyRecorder {
+                        id: folderMenuHotkeyRecorder
+                        hotkey: window.editor.folderMenuHotkey
+                        onRecorded: (hotkey) => window.editor.folderMenuHotkey = hotkey
+                    }
+
+                    body: Text {
+                        visible: window.editor.folderMenuHotkeyError.length > 0
+                        width: parent.width
+                        text: window.editor.folderMenuHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+
+            SettingsSection {
+                page: window.integrationPage
+                tab: 3
+                width: parent.width
+                title: qsTr("对话框联动")
+                glyph: "\uE8E5"
+
+                SettingRow {
+                    title: qsTr("Ctrl+G 转到文件管理器的文件夹")
+                    keywords: qsTr("跳转;转到;对话框;另存为;打开文件;资源管理器;Total Commander;Directory Opus;jump").split(";")
+                    description: qsTr("在“打开”“另存为”里按 Ctrl+G，转到文件管理器当前的文件夹")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.dialogJump
+                        onToggled: (on) => window.editor.dialogJump = on
+                    }
+                }
+
+                SettingRow {
+                    id: dialogBarRow
+                    title: qsTr("对话框旁的搜索框")
+                    keywords: qsTr("对话框;另存为;打开文件;保存").split(";")
+                    unlocks: [dialogBarPlaceRow, dialogBarScopeRow, dialogBarSuggestionsRow, dialogBarSuggestionSourcesRow]
+                    description: qsTr("在“打开”“另存为”旁搜文件夹和文件，选中后直接转过去")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.dialogBar
+                        onToggled: (on) => window.editor.dialogBar = on
+                    }
+                }
+
+                SettingRow {
+                    id: dialogBarPlaceRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    title: qsTr("搜索框的位置")
+                    keywords: qsTr("位置;下方;左边;右边;对话框").split(";")
+                    description: qsTr("“自动”时放在下方，放不下就换到旁边")
+
+                    ScopeTabs {
+                        dpr: window.dpr
+                        labels: [qsTr("自动"), qsTr("下方"), qsTr("左边"), qsTr("右边")]
+                        current: Math.max(0, window.dialogBarPlaces.indexOf(window.editor.dialogBarPlace))
+                        onActivated: (index) => window.editor.dialogBarPlace = window.dialogBarPlaces[index]
+                    }
+                }
+
+                SettingRow { // GitHub #286, #507: the whole PC unless chosen otherwise
+                    id: dialogBarScopeRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    title: qsTr("搜索的范围")
+                    keywords: qsTr("范围;整个电脑;当前文件夹;优先;只搜;其他位置;子文件夹;Ctrl+Shift+D;current folder;scope").split(";")
+                    description: qsTr("搜索时可按 Ctrl+Shift+D 切换")
+                    tip: qsTr("整个电脑：和搜索框一样，按匹配程度排。当前文件夹优先：先列出对话框所在文件夹及子文件夹里的结果，再列出其他位置的；收藏的仍在最前。只搜当前文件夹：只列那个文件夹及子文件夹里的")
+
+                    ScopeTabs {
+                        objectName: "dialogBarScopeTabs"
+                        dpr: window.dpr
+                        labels: [qsTr("整个电脑"), qsTr("当前文件夹优先"), qsTr("只搜当前文件夹")]
+                        current: ["all", "first", "only"].indexOf(window.editor.dialogBarScope)
+                        onActivated: (index) => window.editor.dialogBarScope = ["all", "first", "only"][index]
+                    }
+                }
+
+                SettingRow {
+                    id: dialogBarSuggestionsRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    readonly property bool anySource: window.editor.dialogBarSuggestOpen
+                                                   || window.editor.dialogBarSuggestClipboard
+                                                   || window.editor.dialogBarSuggestFavorites
+                                                   || window.editor.dialogBarSuggestRecent
+                    title: qsTr("点进来就列出常用位置")
+                    keywords: qsTr("最近;常用;隐私;建议;列表;对话框").split(";")
+                    description: anySource
+                                 ? qsTr("点进空白搜索框立即列出下方勾选的位置；关掉后打字才出结果，按 ↓ 仍可展开")
+                                 : qsTr("下方未勾选任何常用位置来源；勾选后生效")
+
+                    ToggleSwitch {
+                        objectName: "dialogBarSuggestionsToggle"
+                        dpr: window.dpr
+                        checked: window.editor.dialogBarSuggestions
+                        Accessible.name: qsTr("点进来就列出常用位置")
+                        onToggled: (on) => window.editor.dialogBarSuggestions = on
+                    }
+                }
+
+                SettingRow {
+                    id: dialogBarSuggestionSourcesRow
+                    sub: true
+                    shown: window.editor.dialogBar
+                    stackControl: true
+                    title: qsTr("常用位置里列出的内容")
+                    keywords: qsTr("常用位置;弹出;已打开;目录;文件夹;剪贴板;收藏夹;最近;隐私;对话框;open;clipboard;favorites;recent;privacy").split(";")
+                    description: qsTr("未勾选的不会列出，按 ↓ 也不会显示，不影响搜索；全部取消则只保留搜索")
+
+                    ScopeTabs {
+                        objectName: "dialogBarSuggestionSourcesTabs"
+                        multiSelect: true
+                        dpr: window.dpr
+                        labels: [qsTr("已打开文件夹"), qsTr("剪贴板"), qsTr("收藏夹"), qsTr("最近使用")]
+                        checkedIndices: {
+                            const list = []
+                            if (window.editor.dialogBarSuggestOpen) list.push(0)
+                            if (window.editor.dialogBarSuggestClipboard) list.push(1)
+                            if (window.editor.dialogBarSuggestFavorites) list.push(2)
+                            if (window.editor.dialogBarSuggestRecent) list.push(3)
+                            return list
+                        }
+                        onToggled: (index, on) => {
+                            if (index === 0) window.editor.dialogBarSuggestOpen = on
+                            else if (index === 1) window.editor.dialogBarSuggestClipboard = on
+                            else if (index === 2) window.editor.dialogBarSuggestFavorites = on
+                            else if (index === 3) window.editor.dialogBarSuggestRecent = on
+                        }
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("对话框自动转到文件管理器的文件夹")
+                    keywords: qsTr("自动跳转;跟随;对话框;另存为;资源管理器").split(";")
+                    unlocks: [dialogAutoJumpWhenRow]
+                    description: qsTr("不用按 Ctrl+G，对话框自己转到文件管理器当前的文件夹")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.dialogAutoJump
+                        onToggled: (on) => window.editor.dialogAutoJump = on
+                    }
+                }
+
+                SettingRow {
+                    id: dialogAutoJumpWhenRow
+                    sub: true
+                    shown: window.editor.dialogAutoJump
+                    title: qsTr("什么时候转")
+                    keywords: qsTr("自动跳转;切回来;上次保存的位置;对话框").split(";")
+                    description: window.editor.dialogAutoJumpWhen === "back"
+                                 ? qsTr("对话框先停在 Windows 记住的上次位置，从文件管理器切回来时再转过去")
+                                 : qsTr("对话框一出现就转过去")
+
+                    ScopeTabs {
+                        labels: [qsTr("打开时"), qsTr("切回来时")]
+                        current: window.editor.dialogAutoJumpWhen === "back" ? 1 : 0
+                        onActivated: (index) => window.editor.dialogAutoJumpWhen = index === 1 ? "back" : "open"
+                    }
+                }
+
+                SettingRow {
+                    id: dialogBarAppsRow
+                    shown: window.editor.dialogBarExcludedApps.length > 0
+                    title: qsTr("不在这些程序的对话框下显示搜索框")
+                    keywords: qsTr("排除;程序;对话框;exe").split(";")
+                    values: window.editor.dialogBarExcludedApps
+                    description: qsTr("在搜索框的“更多”菜单里添加")
+
+                    body: Flow {
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: window.editor.dialogBarExcludedApps
+
+                            delegate: Chip {
+                                required property int index
+                                required property string modelData
+                                text: modelData
+                                marked: dialogBarAppsRow.valueFound(modelData)
+                                onRemoveClicked: window.editor.removeDialogBarExcludedApp(index)
+                            }
+                        }
+                    }
+                }
+
+                SettingRow {
+                    id: dialogRulesRow
+                    objectName: "dialogRulesRow"
+                    title: qsTr("程序自己的选文件窗口")
+                    keywords: qsTr("规则;自定义;对话框;识别;添加数据;ArcGIS;CAD;dialogs.json").split(";")
+                    description: qsTr("有的程序用自己画的窗口选文件，上面几项认不出它。打开那个窗口，回来点“识别窗口”，它就也能搜、能转")
+                                 + (window.editor.dialogRuleStatus.length > 0 ? "\n" + window.editor.dialogRuleStatus : "")
+
+                    FlatButton {
+                        objectName: "dialogRuleLearnButton"
+                        dpr: window.dpr
+                        text: window.editor.dialogRuleLearning ? qsTr("等待中…") : qsTr("识别窗口")
+                        enabled: !window.editor.dialogRuleLearning
+                        onClicked: window.editor.learnDialogRule()
+                    }
+
+                    FlatButton {
+                        objectName: "dialogRuleFileButton"
+                        dpr: window.dpr
+                        text: qsTr("规则文件")
+                        onClicked: window.editor.openDialogRules()
+                    }
+                }
+            }
+            // </page integration>
+                } }
+            }
+
+            PageSlot {
+                id: favoritesSlot
+                index: window.favoritesPage
+                content: Component { SettingsPage {
+                    host: settingsContext
+                    parts: ({ favoritesSection: favoritesSection, dropPieRow: favoritesSection.dropPieRow })
+                    recordingHotkey: favoritesSection.recordingKeys // a favorite shortcut's keys
+            // <page favorites>
             FavoritesSection {
                 id: favoritesSection
                 page: window.favoritesPage
                 width: parent.width
                 favorites: window.editor.favorites
                 editor: window.editor
+                onRevealChoices: (choices) => {
+                    window.layoutNow()
+                    window.revealRow(choices)
+                }
             }
-            // </page 5>
+            // </page favorites>
                 } }
             }
 
             PageSlot {
-                id: slot6
-                index: 6
+                id: clipboardSlot
+                index: window.clipboardPage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ captureKeywordError: captureKeywordError }) // the probe's (--settings-reopen-check)
-                    recordingHotkey: clipHotkeyRecorder.recording
+                    parts: ({
+                        captureKeywordError: captureKeywordError, // the probe's (--settings-reopen-check)
+                        clipboardUiSizeRow: clipboardUiSizeRow,
+                        clipboardWinVRow: clipboardWinVRow,
+                        clipboardHotkeyRow: clipboardHotkeyRow,
+                        pastePlainHotkeyRow: pastePlainHotkeyRow,
+                        clipboardHoldRow: clipboardHoldRow,
+                        clipboardNumberKeysRow: clipboardNumberKeysRow,
+                        clipboardDuplicatesRow: clipboardDuplicatesRow,
+                        clipboardKeysSection: clipboardKeysSection,
+                        clipEntryHotkeysSection: clipEntryHotkeysSection
+                    })
+                    recordingHotkey: clipHotkeyRecorder.recording || pastePlainHotkeyRecorder.recording
+                                     || clipboardKeysSection.recording
+                                     || clipEntryHotkeysSection.recordingId !== 0
                     onResetForReopen: {
                         clipHotkeyRecorder.stop()
+                        pastePlainHotkeyRecorder.stop()
+                        clipboardKeysSection.stopRecording()
+                        clipEntryHotkeysSection.stopRecording()
                         appInput.clear()
                         captureKeywordBox.text = Qt.binding(() => window.editor.captureKeyword)
                         captureKeywordError.text = ""
@@ -4651,7 +7865,7 @@ Window {
                         clearClipboardButton.confirming = false
                     }
                     onOpened: clipImport.ditto = window.editor.dittoDatabase()
-            // <page 6>
+            // <page clipboard>
             SettingsSection {
                 page: window.clipboardPage
                 tab: 0
@@ -4674,9 +7888,12 @@ Window {
 
                 SettingRow {
                     sub: true
+                    shown: window.editor.clipboard
                     title: qsTr("记录图片")
                     keywords: qsTr("截图;图片;照片;image").split(";")
-                    description: qsTr("截图和复制的图片也记下来")
+                    description: window.editor.screenshotHistory
+                                 ? qsTr("复制的图片也记下来；Win顺 截图在下方单独控制")
+                                 : qsTr("截图和复制的图片也记下来")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -4685,8 +7902,39 @@ Window {
                     }
                 }
 
+                SettingRow {
+                    sub: true
+                    objectName: "clipboardScreenshotsRow"
+                    title: qsTr("记录截图")
+                    keywords: qsTr("截图;截屏;贴图;保存;复制;历史;screenshot;pin").split(";")
+                    description: window.editor.clipboardScreenshots === "all"
+                                 ? qsTr("复制、贴图、保存的 Win顺 截图都记进剪贴板历史")
+                                 : window.editor.clipboardScreenshots === "copied"
+                                 ? qsTr("只有点“复制”的 Win顺 截图记进剪贴板历史，只贴图或保存的不记")
+                                 : qsTr("Win顺 截图不记进剪贴板历史；复制仍写入系统剪贴板，可直接粘贴")
+                    shown: window.editor.screenshotHistory
+
+                    ScopeTabs {
+                        objectName: "clipboardScreenshotsTabs"
+                        readonly property var modes: ["all", "copied", "off"]
+                        labels: [qsTr("全部"), qsTr("仅复制时"), qsTr("不记录")]
+                        current: Math.max(0, modes.indexOf(window.editor.clipboardScreenshots))
+                        onActivated: (index) => window.editor.clipboardScreenshots = modes[index]
+                    }
+                }
+
                 OcrPackageRow {
                     ocrPackage: window.editor.ocrPackage
+                }
+
+                OcrModelRow {
+                    shown: window.editor.ocrPackage.available
+                    ocrModel: window.editor.ocrPackage.preciseModel
+                }
+
+                FormulaModelRow {
+                    shown: window.editor.screenshotInstalled || formulaModel.installed
+                    formulaModel: window.editor.ocrPackage.formulaModel
                 }
 
                 SettingRow {
@@ -4697,7 +7945,9 @@ Window {
                     title: qsTr("截图历史关键词")
                     keywords: qsTr("截图;截图历史;截屏;关键词;screenshot").split(";")
                     values: [window.editor.captureKeyword]
-                    description: qsTr("在搜索框输入“%1”加空格，列出截过的图，再输入文字按图里识别出的文字筛选；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除").arg(window.editor.captureKeyword)
+                    description: window.editor.clipboardScreenshots === "off"
+                                 ? qsTr("在搜索框输入“%1”加空格，列出已有截图（“记录截图”已关闭，新截图不再加入）；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除").arg(window.editor.captureKeyword)
+                                 : qsTr("在搜索框输入“%1”加空格，列出截过的图，再输入文字按图里识别出的文字筛选；Enter 复制并粘贴，Ctrl+Enter 贴到屏幕，Delete 删除").arg(window.editor.captureKeyword)
                     shown: window.editor.screenshotHistory
                     bodyShown: captureKeywordError.text.length > 0
 
@@ -4726,11 +7976,26 @@ Window {
                 }
 
                 SettingRow {
+                    id: clipboardDuplicatesRow
+                    objectName: "clipboardDuplicatesRow"
+                    title: qsTr("保留重复项")
+                    keywords: qsTr("重复;去重;合并;多次复制;再次复制;允许重复;Ditto;duplicate").split(";")
+                    description: qsTr("同样的内容再复制一次，也记成新的一条；关闭时只留一条，移到最前")
+                    tip: qsTr("连着复制同样的内容也各记一条。只有半秒内的重复才算同一次复制（有的程序复制一次会写两遍剪贴板）。从剪贴板里粘贴出去不算复制，不会多出一条")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clipboardDuplicates
+                        onToggled: (on) => window.editor.clipboardDuplicates = on
+                    }
+                }
+
+                SettingRow {
                     id: clipboardAppsRow
                     title: qsTr("不记录这些程序复制的内容")
-                    keywords: qsTr("密码;隐私;排除;程序;exe;KeePass").split(";")
+                    keywords: qsTr("密码;隐私;排除;程序;截图;exe;KeePass").split(";")
                     values: window.editor.clipboardExcludedApps
-                    description: qsTr("给密码管理器等再加一层保险")
+                    description: qsTr("给密码管理器、外部截图工具等再加一层保险")
 
                     body: [
                         Flow {
@@ -4790,10 +8055,36 @@ Window {
                 }
 
                 SettingRow {
+                    title: qsTr("默认粘贴为纯文本")
+                    keywords: qsTr("纯文本;格式;去格式;无格式;去掉格式;富文本;样式;字体;保留格式;Word;WPS").split(";")
+                    description: qsTr("粘贴文字时去掉字体、颜色、链接等格式，贴进 Word、WPS 也和打字一样。要保留格式时按 Shift+Enter，或在右键菜单里选“保留格式粘贴”")
+                    tip: qsTr("单击、双击、Enter、Alt+数字和快速粘贴快捷键都按纯文本粘贴；文件和图片照常粘贴")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clipboardPlainByDefault
+                        onToggled: (on) => window.editor.clipboardPlainByDefault = on
+                    }
+                }
+
+                SettingRow { // a chat request, 2026-11-27: several entries pasted one after another
+                    title: qsTr("打开时钉住")
+                    keywords: qsTr("钉住;一直;保持;不收起;不关闭;连续粘贴;粘贴多条;Ctrl+T;pin;keep open;stay open").split(";")
+                    description: qsTr("不用每次按 Ctrl+T：剪贴板打开就是钉住的，粘贴后不收起，适合连着粘贴好几条；按 Esc 关闭，Ctrl+T 可以临时取消")
+
+                    ToggleSwitch {
+                        objectName: "clipboardKeepPinnedSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardKeepPinned
+                        onToggled: (on) => window.editor.clipboardKeepPinned = on
+                    }
+                }
+
+                SettingRow {
                     title: qsTr("粘贴后保持位置")
                     keywords: qsTr("位置;顺序;排序;跳到最前;置顶;不动;固定顺序;粘贴后").split(";")
                     description: qsTr("从列表里粘贴一条后留在原来的位置，不跳到最前面")
-                    tip: qsTr("重新复制同样的内容仍会排到最前。粘贴过的条目右下角带蓝色对勾，也不会因“保留天数”到期而被删")
+                    tip: qsTr("重新复制同样的内容仍会排到最前（开着“保留重复项”时是在最前新记一条）。粘贴过的条目右下角带蓝色对勾，也不会因“保留天数”到期而被删")
 
                     ToggleSwitch {
                         dpr: window.dpr
@@ -4802,10 +8093,73 @@ Window {
                     }
                 }
 
+                SettingRow { // a side preview left open comes back with the window (GitHub #9; off since #174)
+                    title: qsTr("再次打开时恢复预览")
+                    keywords: qsTr("预览;恢复;记住;保留;保持;下次;再次;侧边;restore;preview").split(";")
+                    description: window.editor.clipboardPreviewRestore
+                                 ? qsTr("预览开着时关闭剪贴板，下次打开预览也跟着回来")
+                                 : qsTr("关闭剪贴板时预览一起收起，下次打开从列表开始")
+
+                    ToggleSwitch {
+                        objectName: "clipboardPreviewRestoreSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardPreviewRestore
+                        onToggled: (on) => window.editor.clipboardPreviewRestore = on
+                    }
+                }
+
+                SettingRow { // the tab it opens on (GitHub #404); also a tab's own menu, 打开时显示这里
+                    title: qsTr("打开时显示")
+                    keywords: qsTr("分组;默认;打开;标签;记住;上次;固定;文本;链接;图片;文件;tab;group").split(";")
+                    description: qsTr("每次打开剪贴板先显示哪一栏；在分组上点右键也能设")
+
+                    ChoiceBox {
+                        id: clipboardOpenTabPicker
+                        objectName: "clipboardOpenTabPicker"
+                        implicitWidth: 180
+                        implicitHeight: 36
+                        model: window.editor.clipboardOpenTabs
+                        textRole: "text"
+                        valueRole: "value"
+                        // A group since removed opens on 全部, the first.
+                        currentIndex: Math.max(0, window.editor.clipboardOpenTabs.findIndex(t => t.value === window.editor.clipboardOpenTab))
+                        onActivated: window.editor.clipboardOpenTab = currentValue
+                        Accessible.name: qsTr("打开时显示")
+                        dpr: window.dpr
+                        leftPadding: 12
+                        contentItem: Text {
+                            text: clipboardOpenTabPicker.displayText
+                            font: clipboardOpenTabPicker.font
+                            color: clipboardOpenTabPicker.palette.buttonText
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        Connections {
+                            target: clipboardOpenTabPicker.popup
+                            function onOpened() { window.frame.addPopup(clipboardOpenTabPicker.popup.background) }
+                        }
+                    }
+                }
+
+                SettingRow { // as Windows' own history (feedback 2026-11-30): Clipboard.simple
+                    title: qsTr("简洁样式")
+                    keywords: qsTr("简洁;简单;干净;精简;极简;隐藏;按钮;图标;来源;时间;底部;提示栏;文件名;Windows 11;Win11;minimal;clean").split(";")
+                    description: qsTr("像 Windows 自带的剪贴板，每条只显示复制的内容：不显示类型图标、来源和时间、截图标记和图片的名字，收起窗口顶上的按钮和底部提示栏")
+                    tip: qsTr("钉住 Ctrl+T、预览 Alt+P、查找分组 Ctrl+G 照常能用；有提示或选了多条时底部栏才出现。想让图片和文字一样高，把“图片缩略图”设为“小”")
+
+                    ToggleSwitch {
+                        objectName: "clipboardSimpleSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardSimple
+                        onToggled: (on) => window.editor.clipboardSimple = on
+                    }
+                }
+
                 SettingRow {
+                    id: clipboardUiSizeRow
                     title: qsTr("剪贴板大小")
-                    keywords: qsTr("字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;font size;dense").split(";")
-                    description: qsTr("剪贴板文字和行高，可以和搜索框不同；密集是每条一行的小字")
+                    keywords: qsTr("字体;字号;文字大小;行高;密集;紧凑;宽松;ditto;Ctrl++;Ctrl+-;Ctrl+0;zoom;font size;dense").split(";")
+                    description: qsTr("剪贴板文字和行高，可以和搜索框不同；在剪贴板里按 Ctrl++ / Ctrl+- 可快速调整，Ctrl+0 恢复跟随。密集是每条一行的小字")
 
                     ScopeTabs {
                         readonly property var sizes: ["follow", "dense", "compact", "standard", "roomy"]
@@ -4816,14 +8170,15 @@ Window {
                 }
 
                 SettingRow {
-                    title: qsTr("大图片缩略图")
-                    keywords: qsTr("缩略图;图片;截图;放大;看清;细节").split(";")
-                    description: qsTr("图片的那一行更高，缩略图大到能看清细节，不用打开预览")
+                    title: qsTr("图片缩略图")
+                    keywords: qsTr("缩略图;图片;截图;放大;看清;细节;等高;一样高;行高;整齐").split(";")
+                    description: qsTr("小：图片那一行和别的一样高；大：缩略图能看清细节，不用打开预览")
 
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.clipboardLargePictures
-                        onToggled: (on) => window.editor.clipboardLargePictures = on
+                    ScopeTabs {
+                        readonly property var sizes: ["small", "standard", "large"]
+                        labels: [qsTr("小"), qsTr("标准"), qsTr("大")]
+                        current: Math.max(0, sizes.indexOf(window.editor.clipboardPictureSize))
+                        onActivated: (index) => window.editor.clipboardPictureSize = sizes[index]
                     }
                 }
             }
@@ -4837,20 +8192,26 @@ Window {
 
                 SettingRow {
                     title: qsTr("剪贴板打开位置")
-                    keywords: qsTr("位置;鼠标;指针;光标;跟随;弹出;输入框").split(";")
-                    description: qsTr("每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内")
+                    id: clipboardOpenAtRow
+                    readonly property var places: ["caret", "pointer", "last"]
+                    keywords: qsTr("位置;鼠标;指针;光标;跟随;弹出;输入框;固定;上次;记住;居中;中间").split(";")
+                    description: window.editor.clipboardOpenAt === "last"
+                                 ? qsTr("每次都开在同一处，大小不变：没拖过时在屏幕中间偏上，拖到别处就记住那里；有鼠标的那块屏幕上")
+                                 : qsTr("每次打开时放在所选位置旁边，空间不足时自动调整到屏幕内")
 
                     ScopeTabs {
-                        labels: [qsTr("输入光标旁"), qsTr("鼠标指针旁")]
-                        current: window.editor.clipboardAtPointer ? 1 : 0
-                        onActivated: (index) => window.editor.clipboardAtPointer = index === 1
+                        labels: [qsTr("输入光标旁"), qsTr("鼠标指针旁"), qsTr("上次的位置")]
+                        current: Math.max(0, clipboardOpenAtRow.places.indexOf(window.editor.clipboardOpenAt))
+                        onActivated: (index) => window.editor.clipboardOpenAt = clipboardOpenAtRow.places[index]
                     }
                 }
 
                 SettingRow {
                     // By the caret it opens under it, or over it where more
-                    // rows fit there (GitHub #38, Placement.above).
+                    // rows fit there (GitHub #38, Placement.above). Never
+                    // where it was last put.
                     sub: true
+                    shown: window.editor.clipboardOpenAt !== "last"
                     title: qsTr("开在光标上方时翻转")
                     keywords: qsTr("布局;上方;下方;翻转;颠倒;倒序;顺序").split(";")
                     description: window.editor.clipboardSearchBoxSide === "far"
@@ -4861,6 +8222,23 @@ Window {
                         dpr: window.dpr
                         checked: window.editor.clipboardFlipAbove
                         onToggled: (on) => window.editor.clipboardFlipAbove = on
+                    }
+                }
+
+                SettingRow {
+                    // Off: the row keeps its buttons (搜索框位置 still places
+                    // them); typed letters search nothing (ClipboardPage.fieldShown).
+                    sub: true
+                    title: qsTr("显示搜索框")
+                    keywords: qsTr("搜索框;搜索;隐藏;关闭;输入框;打字").split(";")
+                    description: window.editor.clipboardSimple // 简洁样式 has no buttons up there either
+                                 ? qsTr("关掉后打字不再搜索；方向键、Enter 和快捷键照常")
+                                 : qsTr("关掉后窗口顶上只留按钮，打字不再搜索；方向键、Enter 和快捷键照常")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clipboardSearchBox
+                        onToggled: (on) => window.editor.clipboardSearchBox = on
                     }
                 }
 
@@ -4902,6 +8280,7 @@ Window {
                 glyph: "\uE765"
 
                 SettingRow {
+                    id: clipboardWinVRow
                     title: qsTr("用 Win+V 打开，代替 Windows 自带的剪贴板")
                     keywords: qsTr("Win+V;剪切板;代替;替换").split(";")
                     description: qsTr("Windows 的表情面板改用 Win+. 打开")
@@ -4979,6 +8358,7 @@ Window {
                 }
 
                 SettingRow {
+                    id: clipboardHotkeyRow
                     title: qsTr("另设快捷键")
                     keywords: qsTr("快捷键;热键;组合键;hotkey").split(";")
                     values: [window.editor.clipboardHotkey]
@@ -5007,7 +8387,40 @@ Window {
                     }
                 }
 
+                SettingRow { // GitHub #408
+                    id: pastePlainHotkeyRow
+                    title: qsTr("粘贴为纯文本的快捷键")
+                    keywords: qsTr("纯文本;去格式;无格式;清除格式;去掉格式;PureText;快捷键;热键;plain text;paste;hotkey").split(";")
+                    values: [window.editor.pastePlainHotkey]
+                    description: qsTr("在任何程序里按下，把剪贴板里的文字去掉字体、颜色和链接后粘贴，例如 Ctrl+Alt+V")
+                    tip: qsTr("剪贴板里也换成纯文本。不记录剪贴板历史时也能用")
+
+                    FlatButton {
+                        dpr: window.dpr
+                        visible: window.editor.pastePlainHotkey.length > 0 && !pastePlainHotkeyRecorder.recording
+                        flat: true
+                        text: qsTr("清除")
+                        onClicked: window.editor.pastePlainHotkey = ""
+                    }
+                    HotkeyRecorder {
+                        id: pastePlainHotkeyRecorder
+                        objectName: "pastePlainHotkeyRecorder"
+                        hotkey: window.editor.pastePlainHotkey
+                        onRecorded: (hotkey) => window.editor.pastePlainHotkey = hotkey
+                    }
+
+                    body: Text {
+                        visible: window.editor.pastePlainHotkeyError.length > 0
+                        width: parent.width
+                        text: window.editor.pastePlainHotkeyError
+                        color: Theme.danger
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 SettingRow {
+                    id: clipboardHoldRow
                     title: qsTr("按住连按快捷键，松开粘贴")
                     keywords: qsTr("快捷键;按住;连按;松开;选择;Ditto;hotkey").split(";")
                     description: qsTr("按住修饰键每按一次往下选一条，松开粘贴")
@@ -5017,6 +8430,19 @@ Window {
                         dpr: window.dpr
                         checked: window.editor.clipboardHoldToStep
                         onToggled: (on) => window.editor.clipboardHoldToStep = on
+                    }
+                }
+
+                SettingRow {
+                    title: qsTr("粘贴到以管理员身份运行的程序")
+                    keywords: qsTr("管理员;权限;提权;粘贴不上;索引服务;admin;elevated").split(";")
+                    description: qsTr("由索引服务代按粘贴键；关闭后只复制，要自己按 Ctrl+V")
+                    tip: qsTr("Win顺 以普通权限运行，Windows 不让它向管理员程序发按键。开启后，选中的内容先放上剪贴板，再由索引服务在那个窗口里按一次 Ctrl+V（终端里是 Shift+Insert）；它只按这一组键，只对正在最前面的管理员窗口。没有安装索引服务时，仍然要自己按 Ctrl+V")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        checked: window.editor.clipboardPasteElevated
+                        onToggled: (on) => window.editor.clipboardPasteElevated = on
                     }
                 }
             }
@@ -5029,10 +8455,13 @@ Window {
                 glyph: "\uE92E"
 
                 SettingRow {
+                    id: clipboardNumberKeysRow
                     title: qsTr("面板内数字键粘贴")
                     unlocks: [clipNumberHintsRow]
                     keywords: qsTr("快捷键;数字键;序号;Alt+1;Ctrl+1;冲突;hotkey").split(";")
-                    description: qsTr("打开剪贴板面板后，按 %1+1 粘贴第一条，依此类推到第九条；加按 Shift 粘贴为纯文本")
+                    description: (window.editor.clipboardPlainByDefault
+                                  ? qsTr("打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 保留格式粘贴")
+                                  : qsTr("打开剪贴板面板后，按 %1+1 粘贴当前可见的第 1 条，依此类推到第 9 条（随列表滚动更新）；加按 Shift 粘贴为纯文本"))
                                  .arg(window.editor.clipboardNumberKeys === "ctrl" ? "Ctrl" : "Alt")
 
                     ScopeTabs {
@@ -5053,11 +8482,14 @@ Window {
 
                 SettingRow {
                     id: clipNumberHintsRow
-                    sub: true
-                    shown: window.editor.clipboardNumberKeys !== "off"
+                    objectName: "clipNumberHintsRow"
+                    sub: window.editor.clipboardNumberKeys !== "off"
+                    shown: window.editor.clipboardNumberKeys !== "off" || window.editor.letterJump
                     title: qsTr("序号提示")
-                    description: qsTr("启动器和剪贴板共用；隐藏提示不影响数字快捷键")
-                    keywords: qsTr("快捷键;数字键;图标;按住;显示;隐藏").split(";")
+                    description: window.editor.clipboardNumberKeys === "off"
+                                 ? qsTr("启动器、剪贴板和对话框搜索栏共用；关闭数字键时提前预览各行字母，轻按直达键后高亮触发")
+                                 : qsTr("启动器、剪贴板和对话框搜索栏共用；隐藏提示不影响数字快捷键，关闭数字键时也用于预览字母直达")
+                    keywords: qsTr("快捷键;数字键;字母;字母直达;图标;按住;显示;隐藏").split(";")
 
                     ScopeTabs {
                         labels: [qsTr("按住时显示"), qsTr("一直显示"), qsTr("不显示", "number hints")]
@@ -5084,6 +8516,263 @@ Window {
                         color: Theme.danger
                         font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
+                    }
+                }
+
+                SettingsLinkRow {
+                    objectName: "clipboardLetterJumpLink"
+                    iconName: "keyboard"
+                    title: qsTr("字母直达")
+                    description: {
+                        if (!window.editor.letterJump)
+                            return qsTr("未开启 · 轻按修饰键后按字母直接粘贴（含第九条以后），启动器和剪贴板共用")
+                        const key = window.editor.letterJumpKey === "ctrl" ? "Ctrl"
+                                  : window.editor.letterJumpKey === "alt" ? "Alt"
+                                  : window.editor.letterJumpKey === "shift" ? "Shift"
+                                  : window.editor.clipboardNumberKeys === "off" ? "Ctrl"
+                                  : qsTr("跟随数字键")
+                        return qsTr("已开启（%1）· 启动器和剪贴板共用").arg(key)
+                    }
+                    destination: qsTr("结果列表 › 操作习惯")
+                    targetPage: "results"
+                    targetPart: "letterJumpRow"
+                }
+            }
+
+            SettingsSection {
+                id: clipboardKeysSection
+                objectName: "clipboardKeysSection"
+                page: window.clipboardPage
+                tab: 1
+                width: parent.width
+                title: qsTr("面板内快捷键")
+                glyph: "\uE765" // Keyboard
+                note: qsTr("打开剪贴板面板后使用。支持带 Ctrl 或 Alt 的组合键，或 F1–F24 功能键；清除后仍可从窗口按钮或右键菜单操作。")
+
+                property Item recordingRow: null
+                readonly property bool recording: recordingRow !== null
+                readonly property list<string> words: qsTr("快捷键;按键;自定义;贴图;贴到屏幕;F3;钉住;Ctrl+T;预览;Alt+P;分组;Ctrl+G;固定;Ctrl+P;编辑;Ctrl+E;保存;Ctrl+S;备注;遮住;clipboard;shortcut;hotkey").split(";")
+
+                function stopRecording() {
+                    if (recordingRow)
+                        recordingRow.stop()
+                    recordingRow = null
+                    for (let i = 0; i < clipActionKeyRows.count; ++i) {
+                        const r = clipActionKeyRows.itemAt(i)
+                        if (r)
+                            r.error = ""
+                    }
+                }
+
+                Repeater {
+                    id: clipActionKeyRows
+                    model: [
+                        { id: "ToggleWindowPin", title: qsTranslate("ws::ClipboardKeys", "钉住窗口"),
+                          desc: qsTr("一直显示在最上面，粘贴后也不收起") },
+                        { id: "TogglePreview", title: qsTranslate("ws::ClipboardKeys", "打开 / 关闭预览"),
+                          desc: qsTr("光标在搜索框末尾时，按 → 也能打开预览") },
+                        { id: "FindGroup", title: qsTranslate("ws::ClipboardKeys", "查找分组"),
+                          desc: qsTr("输入分组名称，回车进入") },
+                        { id: "PinImage", title: qsTranslate("ws::ClipboardKeys", "贴到屏幕"),
+                          desc: qsTr("把选中的图片或文字贴到屏幕（需安装截图插件）") },
+                        { id: "Pin", title: qsTranslate("ws::ClipboardKeys", "固定 / 取消固定"),
+                          desc: qsTr("固定后的条目不会过期") },
+                        { id: "Edit", title: qsTranslate("ws::ClipboardKeys", "编辑图片 / 修改文字"),
+                          desc: qsTr("图片打开编辑器，文字在预览区直接修改") },
+                        { id: "SaveFiles", title: qsTranslate("ws::ClipboardKeys", "保存为文件"),
+                          desc: qsTr("把选中的条目导出为文件") },
+                        { id: "EditNote", title: qsTranslate("ws::ClipboardKeys", "加备注 / 改备注"),
+                          desc: qsTr("给当前条目添加或修改备注，搜索备注也能找到") },
+                        { id: "Mask", title: qsTranslate("ws::ClipboardKeys", "遮住 / 显示内容"),
+                          desc: qsTr("在列表和预览里用圆点隐藏敏感内容") }
+                    ]
+
+                    delegate: SettingRow {
+                        id: clipKeyRow
+
+                        required property var modelData
+                        readonly property var info: window.editor.clipboardKeys[modelData.id]
+                                                    ?? ({ text: "", changed: false, defaultText: "", conflict: "" })
+                        property string error
+
+                        function stop() { clipKeyRecorder.stop() }
+
+                        title: modelData.title
+                        description: modelData.desc
+                        keywords: clipboardKeysSection.words
+                        values: [info.text]
+
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: clipKeyRow.info.text.length > 0 && (clipKeyRow.hovered || clipKeyRecorder.recording || activeFocus)
+                            flat: true
+                            text: qsTr("清除")
+                            onClicked: {
+                                clipKeyRecorder.stop()
+                                clipKeyRow.error = ""
+                                window.editor.clearClipboardKey(clipKeyRow.modelData.id)
+                            }
+                        }
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: clipKeyRow.info.changed
+                            flat: true
+                            text: qsTr("恢复默认")
+                            onClicked: {
+                                clipKeyRecorder.stop()
+                                clipKeyRow.error = ""
+                                window.editor.resetClipboardKey(clipKeyRow.modelData.id)
+                            }
+                        }
+                        HotkeyRecorder {
+                            id: clipKeyRecorder
+                            objectName: "clipboardKey" + clipKeyRow.modelData.id
+                            dpr: window.dpr
+                            keyMode: true
+                            keyMinimumWidth: 180
+                            hotkey: clipKeyRow.info.text
+                            prompt: qsTr("请按下按键…")
+                            placeholder: qsTr("未设置")
+                            onKeyPressed: (key, modifiers, scanCode) => {
+                                if (key === Qt.Key_Escape && modifiers === Qt.NoModifier) {
+                                    clipKeyRow.error = ""
+                                    stop()
+                                    return
+                                }
+                                clipKeyRow.error = window.editor.setClipboardKey(clipKeyRow.modelData.id, key, modifiers, scanCode)
+                                if (clipKeyRow.error.length === 0)
+                                    stop()
+                            }
+                            onRecordingChanged: {
+                                if (recording) {
+                                    clipKeyRow.error = ""
+                                    clipboardKeysSection.recordingRow = clipKeyRow
+                                } else if (clipboardKeysSection.recordingRow === clipKeyRow) {
+                                    clipboardKeysSection.recordingRow = null
+                                }
+                            }
+                        }
+
+                        bodyShown: clipKeyRow.error.length > 0 || clipKeyRow.info.conflict.length > 0
+                        body: Text {
+                            width: parent.width
+                            text: clipKeyRow.error.length > 0 ? clipKeyRow.error : clipKeyRow.info.conflict
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+
+                        Component.onDestruction: {
+                            if (clipboardKeysSection.recordingRow === clipKeyRow)
+                                clipboardKeysSection.recordingRow = null
+                        }
+                    }
+                }
+
+                SettingRow {
+                    shown: window.editor.clipboardKeysCustomized
+                    title: qsTr("恢复所有面板内快捷键")
+                    description: qsTr("将上方按键全部恢复为默认设置")
+                    keywords: clipboardKeysSection.words
+
+                    FlatButton {
+                        dpr: window.dpr
+                        flat: true
+                        text: qsTr("全部恢复默认")
+                        onClicked: {
+                            clipboardKeysSection.stopRecording()
+                            window.editor.resetAllClipboardKeys()
+                        }
+                    }
+                }
+            }
+
+            SettingsSection {
+                id: clipEntryHotkeysSection
+                objectName: "clipEntryHotkeysSection"
+                page: window.clipboardPage
+                tab: 1
+                width: parent.width
+                title: qsTr("单条内容的快捷键")
+                glyph: "\uE765" // Keyboard
+                note: qsTr("给常用的一条设一个快捷键，在任何程序里按下就直接粘贴它。设了快捷键的会放进“固定”，不会过期。")
+
+                // The entry whose keys are being recorded, 0 for none (the page's recordingHotkey).
+                property real recordingId: 0
+                readonly property list<string> words: qsTr("快捷键;热键;单条;条目;一键粘贴;常用语;片段;Ditto;hotkey;snippet").split(";")
+                // Its row, to show it and record its keys (showClipboardEntryHotkey); null if not listed.
+                function rowOf(id) {
+                    for (let i = 0; i < entryHotkeyRows.count; ++i) {
+                        const row = entryHotkeyRows.itemAt(i)
+                        if (row && row.clipId === id)
+                            return row
+                    }
+                    return null
+                }
+                function stopRecording() {
+                    for (let i = 0; i < entryHotkeyRows.count; ++i)
+                        entryHotkeyRows.itemAt(i)?.recorder.stop()
+                    recordingId = 0
+                }
+
+                SettingRow {
+                    shown: window.editor.clipboardEntryHotkeys.length === 0
+                    title: qsTr("还没有设置")
+                    description: qsTr("打开剪贴板，在常用的一条上点右键，选“设置快捷键…”")
+                    keywords: clipEntryHotkeysSection.words
+                }
+
+                Repeater {
+                    id: entryHotkeyRows
+                    model: window.editor.clipboardEntryHotkeys
+
+                    delegate: SettingRow {
+                        id: entryRow
+
+                        required property var modelData
+                        readonly property real clipId: modelData.id
+                        readonly property HotkeyRecorder recorder: entryRecorder
+
+                        title: modelData.title
+                        description: modelData.detail
+                        keywords: clipEntryHotkeysSection.words
+                        values: [modelData.hotkey, modelData.title]
+
+                        FlatButton {
+                            dpr: window.dpr
+                            visible: entryRow.modelData.hotkey.length > 0 && !entryRecorder.recording
+                            flat: true
+                            text: qsTr("清除")
+                            onClicked: window.editor.setClipboardEntryHotkey(entryRow.clipId, "")
+                        }
+                        HotkeyRecorder {
+                            id: entryRecorder
+                            objectName: "entryHotkeyRecorder"
+                            hotkey: entryRow.modelData.hotkey
+                            onRecorded: (hotkey) => window.editor.setClipboardEntryHotkey(entryRow.clipId, hotkey)
+                            onRecordingChanged: {
+                                if (recording)
+                                    clipEntryHotkeysSection.recordingId = entryRow.clipId
+                                else if (clipEntryHotkeysSection.recordingId === entryRow.clipId)
+                                    clipEntryHotkeysSection.recordingId = 0
+                            }
+                        }
+
+                        body: Text {
+                            visible: entryRow.modelData.error.length > 0
+                            width: parent.width
+                            text: entryRow.modelData.error
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
+
+                        // Made again with the list (keys set, another entry's
+                        // changed): not left recording on the way out.
+                        Component.onDestruction: {
+                            if (clipEntryHotkeysSection.recordingId === clipId)
+                                clipEntryHotkeysSection.recordingId = 0
+                        }
                     }
                 }
             }
@@ -5168,7 +8857,7 @@ Window {
                 page: window.clipboardPage
                 tab: 2
                 width: parent.width
-                title: qsTr("数据导入与清空")
+                title: qsTr("数据导入、备份与清空")
                 glyph: "\uE8B5"
 
                 QtObject {
@@ -5209,7 +8898,7 @@ Window {
                     FlatButton {
                         dpr: window.dpr
                         visible: clipImport.ditto.length > 0
-                        enabled: !window.editor.clipboardImporting
+                        enabled: !window.editor.clipboardImporting && !window.editor.clipboardBackupBusy
                         text: qsTr("从 Ditto 导入")
                         glyph: "\uE8B5" // Import
                         onClicked: {
@@ -5219,6 +8908,7 @@ Window {
                     }
                     FlatButton {
                         dpr: window.dpr
+                        enabled: !window.editor.clipboardBackupBusy
                         text: window.editor.clipboardImporting ? qsTr("取消") : qsTr("导入…")
                         glyph: window.editor.clipboardImporting ? "\uE711" : "\uE8B5" // Cancel, Import
                         onClicked: window.editor.clipboardImporting ? window.editor.cancelClipboardImport() : clipImport.pick()
@@ -5251,6 +8941,66 @@ Window {
                 }
 
                 SettingRow {
+                    id: clipBackupRow
+
+                    // A backup picked, waiting for the word to replace the history with it.
+                    property string picked
+
+                    readonly property bool busy: window.editor.clipboardBackupBusy || window.editor.clipboardImporting
+
+                    title: qsTr("备份与还原")
+                    keywords: qsTr("备份;还原;恢复;导出;迁移;换电脑;重装;ZIP;backup;restore;export").split(";")
+                    description: window.editor.clipboardBackupMessage.length > 0
+                                 ? window.editor.clipboardBackupMessage
+                                 : qsTr("把全部历史、分组、备注和图片存成一个 ZIP 文件；换电脑或重装系统后从它还原")
+
+                    FlatButton {
+                        objectName: "clipboardBackupButton"
+                        dpr: window.dpr
+                        enabled: !clipBackupRow.busy
+                        text: qsTr("备份…")
+                        glyph: "\uEDE1" // Export
+                        onClicked: {
+                            clipBackupRow.picked = ""
+                            window.editor.backUpClipboard()
+                        }
+                    }
+                    FlatButton {
+                        objectName: "clipboardRestoreButton"
+                        dpr: window.dpr
+                        enabled: !clipBackupRow.busy
+                        text: qsTr("还原…")
+                        glyph: "\uE81C" // History
+                        onClicked: clipBackupRow.picked = window.editor.pickClipboardBackup()
+                    }
+                }
+
+                SettingRow {
+                    objectName: "clipboardRestoreConfirmRow"
+                    sub: true
+                    shown: clipBackupRow.picked.length > 0 && !clipBackupRow.busy
+                    title: qsTr("用这份备份替换现在的剪贴板历史？")
+                    description: qsTr("%1。现在的历史和分组会被它替换，Win顺 会重启一次").arg(clipBackupRow.picked.split(/[\\/]/).pop())
+
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("取消")
+                        flat: true
+                        onClicked: clipBackupRow.picked = ""
+                    }
+                    FlatButton {
+                        dpr: window.dpr
+                        text: qsTr("还原并重启")
+                        highlighted: true
+                        onClicked: {
+                            const picked = clipBackupRow.picked
+                            clipBackupRow.picked = ""
+                            window.editor.restoreClipboard(picked)
+                        }
+                    }
+                }
+
+                SettingRow {
                     title: qsTr("清除剪贴板历史")
                     keywords: qsTr("删除;清空").split(";")
                     description: window.editor.clipboardCount > 0
@@ -5267,7 +9017,7 @@ Window {
 
                         text: confirming ? qsTr("确定清除？再点一次") : qsTr("清除")
                         glyph: confirming ? "" : "" // Delete
-                        enabled: window.editor.clipboardCount !== 0 && !window.editor.clipboardImporting
+                        enabled: window.editor.clipboardCount !== 0 && !window.editor.clipboardImporting && !window.editor.clipboardBackupBusy
                         onClicked: {
                             if (confirming) {
                                 window.editor.clearClipboard()
@@ -5286,391 +9036,77 @@ Window {
                     }
                 }
             }
-            // </page 6>
+            // </page clipboard>
                 } }
             }
 
             PageSlot {
-                id: slot7
-                index: 7
+                id: pluginsSlot
+                index: window.pluginsPage
                 content: Component { SettingsPage {
                     host: settingsContext
-                    parts: ({ proxyRow: proxyRow })
-                    onResetForReopen: resetButton.confirming = false
-            // <page 7>
-            SettingsSection {
-                page: window.advancedPage
+                    parts: ({ pluginsSection: pluginsSection, pluginGallerySection: pluginGallerySection, pluginDevSection: pluginDevSection })
+                    onResetForReopen: {
+                        pluginsSection.resetForReopen()
+                        pluginGallerySection.resetForReopen()
+                        pluginDevSection.resetForReopen()
+                    }
+            // <page plugins>
+            PluginsSection {
+                id: pluginsSection
+                onEditWebShortcut: (index, button) => window.editWebShortcut(index, button)
+                page: window.pluginsPage
                 width: parent.width
-                title: qsTr("更新")
-                glyph: "\uE895"
-                note: qsTr("检查 Win顺 更新访问 lcstp.com，只发送 Windows 版本和安装方式；检查插件更新从 GitHub 或镜像下载插件库列表。不发送个人信息。")
-
-                SettingRow {
-                    title: qsTr("版本 %1").arg(window.updater.currentVersion)
-                    keywords: qsTr("升级;新版本;version;update").split(";")
-                    description: window.updater.checking ? qsTr("正在检查更新…")
-                               : window.updater.available ? qsTr("有新版本 %1").arg(window.updater.availableVersion)
-                               : window.updater.problem.length > 0 ? window.updater.problem
-                               : !isNaN(window.updater.lastChecked.getTime())
-                                 ? qsTr("已是最新版本 · %1检查").arg(window.sinceText(window.updater.lastChecked))
-                               : ""
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: !window.updater.available
-                        enabled: !window.updater.checking
-                        text: qsTr("检查更新")
-                        glyph: "\uE895" // Sync
-                        onClicked: window.updater.check(true)
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: window.updater.available
-                        highlighted: true
-                        text: qsTr("查看 %1").arg(window.updater.availableVersion)
-                        onClicked: window.showUpdateDialog()
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("自动更新")
-                    keywords: qsTr("升级;新版本;插件;update;plugin").split(";")
-                    description: qsTr("启动后和每隔 12 小时检查 Win顺 新版本，在托盘提示；插件每天检查一次，不要新权限的更新自动安装")
-
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: window.editor.autoUpdate
-                        onToggled: (on) => window.editor.autoUpdate = on
-                    }
+                plugins: window.editor.plugins
+                editor: window.editor
+                lockedElsewhere: pluginDevSection.lockedRows
+                onDetailToggled: (open) => window.pluginDetailToggled(open, 0)
+                onSettingRequested: (which) => {
+                    if (which === "dropPie")
+                        window.showPart(window.favoritesPage, "dropPieRow")
+                    else
+                        window.showPart(window.integrationPage, which === "folderMenu" ? "folderMenuRow"
+                                        : which === "dialogBar" ? "dialogBarRow"
+                                        : which === "opusTyping" ? "opusTypingRow"
+                                        : which === "oneCommanderTyping" ? "oneCommanderTypingRow"
+                                        : "explorerTypingRow")
                 }
             }
 
-            SettingsSection {
-                page: window.advancedPage
+            PluginGallerySection {
+                id: pluginGallerySection
+                page: window.pluginsPage
+                tab: 1
                 width: parent.width
-                title: qsTr("备份")
-                glyph: "\uE8F1"
-                note: qsTr("备份设置、收藏夹和添加的插件，不含索引和历史记录。选同步盘里的文件夹（OneDrive、坚果云，或用 alist、RaiDrive 挂载的 WebDAV 盘），备份就跟着同步到云上。")
-
-                SettingRow {
-                    objectName: "backupExportRow"
-                    title: qsTr("导出设置")
-                    keywords: qsTr("备份;导出;迁移;换电脑;ZIP;backup;export;transfer").split(";")
-                    description: qsTr("导出一份 ZIP，带到新电脑后从备份恢复；不用开启自动备份。文件夹路径按原样保留，插件密码需重新填写。")
-                    bodyShown: window.backup.busy || window.backup.problem.length > 0 || window.backup.message.length > 0
-
-                    FlatButton {
-                        dpr: window.dpr
-                        objectName: "backupExportButton"
-                        enabled: !window.backup.busy
-                        text: qsTr("导出备份…")
-                        onClicked: window.backup.exportBackup(window)
-                    }
-                    body: Text {
-                        objectName: "backupOperationStatus"
-                        width: parent.width
-                        text: window.backup.busy ? qsTr("正在处理备份…")
-                            : window.backup.problem.length > 0 ? qsTr("备份操作失败：%1").arg(window.backup.problem)
-                            : window.backup.message
-                        textFormat: Text.PlainText
-                        color: Theme.subtext
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                    }
-                }
-
-                SettingRow {
-                    id: backupRow
-
-                    readonly property bool on: window.editor.backupFolder.length > 0
-
-                    title: qsTr("自动备份设置")
-                    keywords: qsTr("备份;同步;云;WebDAV;坚果云;OneDrive;网盘;导出;backup;sync").split(";")
-                    description: !on ? qsTr("设置有变化时自动备份到你选的文件夹，保留最近 10 份")
-                               : (window.backup.busy ? qsTr("正在备份…")
-                                  : window.backup.problem.length > 0 ? qsTr("没有备份成功：%1").arg(window.backup.problem)
-                                  : !isNaN(window.backup.last.getTime()) ? qsTr("上次备份：%1").arg(window.sinceText(window.backup.last))
-                                  : qsTr("还没有备份"))
-                                 + "\n" + window.editor.backupFolder
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: backupRow.on
-                        text: qsTr("打开")
-                        glyph: "" // FolderOpen
-                        onClicked: window.backup.openFolder()
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: backupRow.on
-                        text: qsTr("更改")
-                        onClicked: window.editor.chooseBackupFolder()
-                    }
-                    ToggleSwitch {
-                        dpr: window.dpr
-                        checked: backupRow.on
-                        onToggled: (on) => {
-                            if (on)
-                                window.editor.chooseBackupFolder()
-                            else
-                                window.editor.stopBackups()
-                        }
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("恢复设置")
-                    keywords: qsTr("恢复;还原;导入;换电脑;restore;import").split(";")
-                    description: qsTr("选择 ZIP 备份，校验通过后恢复并重启；当前设置先存到本机数据文件夹的 backups 中。换机导出的备份保留本机的备份和索引位置。")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: window.editor.backupFolder.length > 0
-                        enabled: !window.backup.busy
-                        text: qsTr("立即备份")
-                        onClicked: window.backup.backUpNow()
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        enabled: !window.backup.busy
-                        text: qsTr("从备份恢复…")
-                        onClicked: window.backup.restore(window)
-                    }
+                plugins: window.editor.plugins
+                editor: window.editor
+                onEditWebShortcut: (index, button) => window.editWebShortcut(index, button)
+                onDetailToggled: (open) => window.pluginDetailToggled(open, 1)
+                onShowProxySettings: window.goTo(window.part(window.generalPage, "proxyRow"))
+                onShowDeveloper: {
+                    window.editor.plugins.developerMode = true
+                    window.showTab(2)
                 }
             }
 
-            SettingsSection {
-                page: window.advancedPage
+            PluginDevSection {
+                id: pluginDevSection
+                page: window.pluginsPage
+                tab: 2
                 width: parent.width
-                title: qsTr("网络、存储与诊断")
-                glyph: "\uE713"
-
-                SettingRow {
-                    id: proxyRow
-
-                    // The address as typed and kept: its problem shows under it
-                    // while manual is chosen. The system's proxy is followed
-                    // while it is not a good one (App::applySettings).
-                    readonly property bool manual: window.editor.proxyMode === "manual"
-                    readonly property string problem: manual ? window.editor.proxyProblem(proxyBox.text) : ""
-                    readonly property var modes: ["system", "none", "manual"]
-
-                    title: qsTr("网络代理")
-                    keywords: qsTr("代理;翻墙;梯子;科学上网;Clash;v2ray;GitHub;连不上;超时;插件库;更新;网络;proxy;vpn;timeout").split(";")
-                    description: qsTr("插件库、检查更新等联网都走这里。“跟随系统”用 Windows 设置里的代理（包括自动检测和 PAC 脚本）；用代理软件时，打开它的“系统代理”就行，或者手动填地址")
-                    bodyShown: manual
-
-                    ScopeTabs {
-                        labels: [qsTr("跟随系统"), qsTr("不使用代理"), qsTr("手动")]
-                        current: Math.max(0, proxyRow.modes.indexOf(window.editor.proxyMode))
-                        onActivated: (index) => window.editor.proxyMode = proxyRow.modes[index]
-                    }
-
-                    body: [
-                        InputBox {
-                            dpr: window.dpr
-                            id: proxyBox
-                            width: Math.min(parent.width, 320)
-                            text: window.editor.proxyAddress
-                            placeholder: qsTr("代理地址，例如 %1").arg("127.0.0.1:7890")
-                            onEditingFinished: window.editor.proxyAddress = text
-                        },
-                        Text {
-                            visible: proxyRow.problem.length > 0
-                            width: parent.width
-                            text: proxyRow.problem
-                            textFormat: Text.PlainText
-                            color: Theme.danger
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        },
-                        Text {
-                            visible: proxyRow.problem.length === 0
-                            width: parent.width
-                            text: qsTr("HTTP 代理，地址写 127.0.0.1:7890 或 http://127.0.0.1:7890。改完马上生效，不用重启")
-                            color: Theme.subtext
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        }
-                    ]
-                }
-
-                SettingRow {
-                    title: qsTr("界面绘制方式")
-                    keywords: qsTr("渲染;GPU;显卡;内存;模糊;清晰;renderer").split(";")
-                    description: window.editor.restartRequired
-                                 ? qsTr("重启 Win顺后生效")
-                                 : qsTr("“省内存”少占约 50 MB，但文字偏模糊")
-
-                    FlatButton { // sized like one of the tabs next to it
-                        dpr: window.dpr
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitHeight: 32
-                        radius: Theme.largeControlRadius
-                        visible: window.editor.restartRequired
-                        text: qsTr("立即重启")
-                        highlighted: true
-                        onClicked: window.editor.restart()
-                    }
-                    ScopeTabs {
-                        labels: [qsTr("省内存"), qsTr("显卡加速")]
-                        current: Math.max(0, window.renderers.indexOf(window.editor.renderer))
-                        onActivated: (index) => window.editor.renderer = window.renderers[index]
-                    }
-                }
-
-                SettingRow {
-                    id: indexFolderRow
-
-                    readonly property bool moving: window.editor.indexMoveProgress >= 0
-
-                    title: qsTr("索引位置")
-                    keywords: qsTr("移动索引;磁盘空间;C盘;D盘;index").split(";")
-                    description: (window.editor.indexSize.length > 0
-                                  ? qsTr("文件索引和内容索引，共 %1；可以移到其他内置硬盘").arg(window.editor.indexSize)
-                                  : qsTr("文件索引和内容索引；可以移到其他内置硬盘"))
-                                 + "\n" + window.editor.indexFolder
-                    bodyShown: moving || window.editor.indexFolderProblem.length > 0 || window.editor.indexFolderNote.length > 0
-
-                    FlatButton {
-                        dpr: window.dpr
-                        text: qsTr("打开")
-                        glyph: "" // FolderOpen
-                        enabled: !indexFolderRow.moving
-                        onClicked: window.editor.openIndexFolder()
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        text: qsTr("更改")
-                        glyph: "" // MoveToFolder
-                        enabled: !indexFolderRow.moving
-                        onClicked: window.editor.chooseIndexFolder()
-                    }
-                    FlatButton {
-                        dpr: window.dpr
-                        visible: !window.editor.indexFolderIsDefault
-                        text: qsTr("恢复默认")
-                        enabled: !indexFolderRow.moving
-                        onClicked: window.editor.resetIndexFolder()
-                    }
-
-                    body: [
-                        Column {
-                            visible: indexFolderRow.moving
-                            width: parent.width
-                            spacing: 6
-
-                            Text {
-                                text: qsTr("正在移动… %1%，期间可以照常搜索").arg(Math.max(0, window.editor.indexMoveProgress))
-                                color: Theme.subtext
-                                font.pixelSize: Theme.fontCaption
-                            }
-                            Rectangle { // how far
-                                width: parent.width
-                                height: 4
-                                radius: Theme.progressRadius
-                                color: Theme.track
-
-                                Rectangle {
-                                    width: parent.width * Math.max(0, window.editor.indexMoveProgress) / 100
-                                    height: parent.height
-                                    radius: Theme.progressRadius
-                                    color: Theme.accent
-
-                                    Behavior on width { NumberAnimation { duration: 150 } }
-                                }
-                            }
-                        },
-                        Text {
-                            visible: !indexFolderRow.moving && window.editor.indexFolderProblem.length > 0
-                            width: parent.width
-                            text: window.editor.indexFolderProblem
-                            textFormat: Text.PlainText
-                            color: Theme.danger
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        },
-                        Text { // a hint, not a warning
-                            visible: !indexFolderRow.moving && window.editor.indexFolderNote.length > 0
-                            width: parent.width
-                            text: window.editor.indexFolderNote
-                            textFormat: Text.PlainText
-                            color: Theme.subtext
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        }
-                    ]
-                }
-
-                SettingRow {
-                    title: qsTr("数据文件夹")
-                    keywords: qsTr("日志;记录;log;AppData").split(";")
-                    description: qsTr("搜索记录、剪贴板历史和日志") + "\n" + window.editor.dataFolder
-
-                    FlatButton {
-                        dpr: window.dpr
-                        text: qsTr("打开")
-                        glyph: "" // FolderOpen
-                        onClicked: window.editor.openDataFolder()
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("诊断日志")
-                    keywords: qsTr("诊断;日志;索引慢;排查;反馈;显示;字体;错字;乱码;截图;光标;指针;卡顿;diagnostics;log;capture;cursor").split(";")
-                    description: qsTr("导出后会打开文件夹，把 WinShun-diagnostics.zip 发给开发者即可。包含索引耗时和错误、截图的耗时和卡顿、鼠标指针设置、界面显示和字体的状态，可能含文件路径；不含设置、剪贴板或文档正文。界面显示不对时先导出再重启，重启后就查不到了。诊断记录最多 3 MB，过期自动清理；诊断包只保留一份")
-                                 + (window.editor.diagnosticsStatus.length > 0 ? "\n" + window.editor.diagnosticsStatus : "")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        text: window.editor.diagnosticsBusy ? qsTr("正在导出…") : qsTr("导出诊断日志")
-                        enabled: !window.editor.diagnosticsBusy
-                        glyph: ""
-                        onClicked: window.editor.exportDiagnostics()
-                    }
-                }
-
-                SettingRow {
-                    title: qsTr("恢复默认设置")
-                    keywords: qsTr("重置;默认;reset").split(";")
-                    description: qsTr("所有设置回到刚安装时的样子")
-
-                    FlatButton {
-                        dpr: window.dpr
-                        id: resetButton
-
-                        property bool confirming: false
-
-                        text: confirming ? qsTr("确定要恢复吗？再点一次") : qsTr("恢复默认")
-                        enabled: !window.editor.isDefault
-                        onClicked: {
-                            if (confirming) {
-                                window.editor.restoreDefaults()
-                                confirming = false
-                            } else {
-                                confirming = true
-                                resetTimer.restart()
-                            }
-                        }
-
-                        Timer {
-                            id: resetTimer
-                            interval: 4000
-                            onTriggered: resetButton.confirming = false
-                        }
-                    }
-                }
+                plugins: window.editor.plugins
             }
-            // </page 7>
+            // </page plugins>
                 } }
             }
 
             PageSlot {
-                id: slot8
-                index: 8
+                id: aiSlot
+                index: window.aiPage
                 content: Component { SettingsPage {
                     host: settingsContext
-            // <page 8>
+                    parts: ({ cliRow: aiCommandLineSection.cliRow })
+            // <page ai>
             AiAccessSection {
                 page: window.aiPage
                 width: parent.width
@@ -5679,6 +9115,7 @@ Window {
             }
 
             AiCommandLineSection {
+                id: aiCommandLineSection
                 page: window.aiPage
                 width: parent.width
                 editor: window.editor
@@ -5698,60 +9135,13 @@ Window {
                 width: parent.width
                 editor: window.editor
             }
-            // </page 8>
+            // </page ai>
                 } }
             }
 
             PageSlot {
-                id: slot9
-                index: 9
-                content: Component { SettingsPage {
-                    host: settingsContext
-                    parts: ({ pluginsSection: pluginsSection, pluginDevSection: pluginDevSection })
-                    onResetForReopen: {
-                        pluginsSection.resetForReopen()
-                        pluginDevSection.resetForReopen()
-                    }
-            // <page 9>
-            PluginsSection {
-                id: pluginsSection
-                onEditWebShortcut: (index, button) => window.editWebShortcut(index, button)
-                page: window.pluginsPage
-                width: parent.width
-                plugins: window.editor.plugins
-                editor: window.editor
-                lockedElsewhere: pluginDevSection.lockedRows
-                onSettingRequested: (which) => window.goTo(window.part(0, which === "folderMenu" ? "folderMenuRow"
-                                                                          : which === "dialogBar" ? "dialogBarRow" : "explorerTypingRow"))
-            }
-
-            PluginGallerySection {
-                page: window.pluginsPage
-                tab: 1
-                width: parent.width
-                plugins: window.editor.plugins
-                onShowInstalled: (pluginId) => window.showPluginPage(pluginId)
-                onShowProxySettings: window.goTo(window.part(window.advancedPage, "proxyRow"))
-                onShowDeveloper: {
-                    window.editor.plugins.developerMode = true
-                    window.showTab(2)
-                }
-            }
-
-            PluginDevSection {
-                id: pluginDevSection
-                page: window.pluginsPage
-                tab: 2
-                width: parent.width
-                plugins: window.editor.plugins
-            }
-            // </page 9>
-                } }
-            }
-
-            PageSlot {
-                id: slot10
-                index: 10
+                id: healthSlot
+                index: window.healthPage
                 content: Component { HealthPage {
                     host: settingsContext
                     editor: window.editor
@@ -5761,6 +9151,7 @@ Window {
                         && window.currentPage === window.healthPage && !window.searching
                 } }
             }
+
         }
     }
 
@@ -5773,6 +9164,33 @@ Window {
         anchors.rightMargin: window.frame.resizeMargin(window.dpr) // clear of the resize edge, where a press sizes the window
         anchors.top: flick.top
         anchors.bottom: flick.bottom
+    }
+
+    Item { // bounds the edge-overscroll cue to the right-hand content pane
+        anchors.left: nav.right
+        anchors.right: parent.right
+        anchors.top: window.warm ? titleBar.bottom : pageHeader.bottom
+        anchors.bottom: parent.bottom
+        z: 0.5
+        Accessible.role: Accessible.Pane
+        Accessible.ignored: !edgeScrollHint.visible
+
+        EdgeScrollHint {
+            id: edgeScrollHint
+            objectName: "settingsEdgeScrollHint"
+            anchors.fill: parent
+            direction: edgeGate.direction
+            progress: edgeGate.progress
+            ready: edgeGate.readyToSwitch
+            targetLabel: window.adjacentLabel(window.adjacentView(edgeGate.direction))
+            warm: window.warm
+            dpr: window.dpr
+            onClicked: {
+                const dir = edgeGate.direction
+                if (dir !== 0)
+                    window.stepAdjacentView(dir)
+            }
+        }
     }
 
     Loader { // outside the page's Flickable: always in the visible window
@@ -5797,6 +9215,7 @@ Window {
     UpdateDialog {
         id: updateDialog
         z: 1
+        Accessible.role: Accessible.Dialog // closed: one element skipped whole (see nav)
         anchors.fill: parent
         updater: window.updater
         icon: window.frame.icon
@@ -5806,6 +9225,16 @@ Window {
     PluginReadmeDialog {
         id: readmeDialog
         z: 1
+        Accessible.role: Accessible.Dialog
+        anchors.fill: parent
+        plugins: window.editor.plugins
+        frame: window.frame
+    }
+
+    PluginNotesDialog {
+        id: notesDialog
+        z: 1
+        Accessible.role: Accessible.Dialog
         anchors.fill: parent
         plugins: window.editor.plugins
         frame: window.frame
@@ -5814,9 +9243,21 @@ Window {
     PluginDialog { // the 插件 page's questions: permissions, versions, removal
         id: pluginDialog
         z: 1
+        Accessible.role: Accessible.Dialog
         anchors.fill: parent
         plugins: window.editor.plugins
         Component.onCompleted: window.frame.addPopup(pluginDialog)
+    }
+
+    DonateMoveDialog { // before the 捐赠 button goes to the 拾穗计划 page (GitHub #402)
+        id: donateDialog
+        z: 1
+        Accessible.role: Accessible.Dialog
+        anchors.fill: parent
+        onDonate: window.editor.openUrl(Gleaning.donateUrl)
+        onVisitSite: window.editor.openUrl(Gleaning.siteUrl)
+        onConfirmed: window.editor.donateOnGleaningPage = true
+        Component.onCompleted: window.frame.addPopup(donateDialog)
     }
 
     Image { // the window as it looked before a theme or language change, fading out (see changeAppearance)
@@ -5837,6 +9278,15 @@ Window {
             easing.type: Easing.InOutQuad
             onFinished: snapshot.source = "" // the picture's memory
         }
+    }
+
+    UiSizeToast {
+        id: uiSizeToast
+        objectName: "settingsUiSizeToast"
+        x: Theme.snap(nav.width + (window.width - nav.width - width) / 2, window.dpr)
+        y: Theme.snap(window.height - height - 20, window.dpr)
+        z: 500
+        dpr: window.dpr
     }
 
     WindowEdge {

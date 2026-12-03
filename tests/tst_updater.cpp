@@ -6,24 +6,34 @@
 #include "Release.h"
 #include "UpdatePackage.h"
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 #include "Swap.h"
+#include "UsageReport.h"
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimeZone>
+#include <QUuid>
 #include <QtEndian>
 
 #include <miniz.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
+#include "TestJunction.h" // after winsock2.h: it brings windows.h
+
 #include <atomic>
 #include <map>
+#include <mutex>
 #include <thread>
 
 using namespace Qt::StringLiterals;
@@ -71,6 +81,12 @@ public:
 
     QString url(const char* path) const { return u"http://127.0.0.1:%1%2"_s.arg(m_port).arg(QLatin1StringView(path)); }
     unsigned requests() const { return m_requests.load(); }
+    // The last request as it came: request line, headers and body.
+    QByteArray lastRequest() const
+    {
+        const std::lock_guard lock(m_lastLock);
+        return m_last;
+    }
 
 private:
     void serve()
@@ -87,6 +103,23 @@ private:
                     break;
                 request.append(buffer, got);
             }
+            // A POST's body, as long as its Content-Length says.
+            const qsizetype headEnd = request.indexOf("\r\n\r\n") + 4;
+            const qsizetype lengthAt = request.toLower().indexOf("\r\ncontent-length:");
+            if (headEnd >= 4 && lengthAt >= 0 && lengthAt < headEnd) {
+                const qsizetype lineEnd = request.indexOf("\r\n", lengthAt + 2);
+                const qsizetype length = request.mid(lengthAt + 17, lineEnd - lengthAt - 17).trimmed().toLongLong();
+                while (request.size() < headEnd + length) {
+                    const int got = ::recv(client, buffer, sizeof(buffer), 0);
+                    if (got <= 0)
+                        break;
+                    request.append(buffer, got);
+                }
+            }
+            {
+                const std::lock_guard lock(m_lastLock);
+                m_last = request;
+            }
             const QByteArray path = request.split(' ').value(1);
             ++m_requests;
             const auto it = m_routes.find(path);
@@ -101,6 +134,8 @@ private:
 
     std::map<QByteArray, Route> m_routes;
     std::atomic_uint m_requests {0};
+    mutable std::mutex m_lastLock;
+    QByteArray m_last;
     SOCKET m_listener = INVALID_SOCKET;
     int m_port = 0;
     std::atomic<bool> m_stop {false};
@@ -158,6 +193,27 @@ QByteArray readFile(const QString& path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("<missing>");
 }
 
+// An administrator working with normal rights (the split token UAC gives),
+// whom UAC raises without a prompt: a test may then start a program as
+// administrator without anyone having to answer.
+bool elevatesWithoutPrompt()
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return false;
+    TOKEN_ELEVATION_TYPE type {};
+    DWORD size = 0;
+    const bool limited = ::GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size)
+        && type == TokenElevationTypeLimited;
+    ::CloseHandle(token);
+    DWORD consent = 1;
+    DWORD bytes = sizeof(consent);
+    const bool read = ::RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                          L"ConsentPromptBehaviorAdmin", RRF_RT_REG_DWORD, nullptr, &consent, &bytes)
+        == ERROR_SUCCESS;
+    return limited && read && consent == 0;
+}
+
 // The service's answer for the Setup, as lcstp.com sends it (a mirror of
 // plain http and one of ftp added, which are never used).
 const QByteArray kFeed = QJsonDocument(QJsonObject {
@@ -181,6 +237,77 @@ class TestUpdater : public QObject {
     Q_OBJECT
 
 private slots:
+    // GitHub #300: what a silent Setup waited for, from its log.
+    void setupLogNamesWhatHeldTheFiles()
+    {
+        QCOMPARE(update::setupBlockedBy("2026-11-12 12:11:30.100   Starting the installation process.\r\n"), QString());
+        const QByteArray log = QByteArrayLiteral("\xEF\xBB\xBF"
+                                                 "2026-11-12 12:11:31.000   Update blocked by: old one\r\n"
+                                                 "2026-11-12 12:11:41.000   Update blocked by: tio \xE4\xB8\xB2\xE5\x8F\xA3\xE7\xBB\x88\xE7\xAB\xAF\xE3\x80\x81Notepad\r\n"
+                                                 "2026-11-12 12:11:41.100   Deinitializing Setup.\r\n");
+        QCOMPARE(update::setupBlockedBy(log), u"tio 串口终端、Notepad"_s);
+        QCOMPARE(update::setupBlockedBy("x Update blocked by: last line"), u"last line"_s);
+        QCOMPARE(update::setupBlockedBy("Update blocked by: " + QByteArray(200, 'a')).size(), 80);
+    }
+
+    // GitHub #363: a copy run as administrator when it starts an update is
+    // raised again after it; the mark is kept beside the other update state.
+    void elevationBeforeUpdateIsRemembered()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString data = QDir::toNativeSeparators(dir.path());
+        QVERIFY(!update::elevatedBeforeUpdate(data));
+        update::rememberElevation(data, true);
+        QVERIFY(update::elevatedBeforeUpdate(data));
+        QVERIFY(ini::flush(std::chrono::seconds(5))); // written off the caller's thread
+        QVERIFY(QFile::exists(data + u"\\update.ini"_s));
+        update::rememberElevation(data, false);
+        QVERIFY(!update::elevatedBeforeUpdate(data));
+        QVERIFY(ini::flush(std::chrono::seconds(5))); // before the folder goes
+    }
+
+    // GitHub #400: restarted as administrator once the helper is done and
+    // nothing is open; a window still in use a minute later gets a question,
+    // not an endless wait.
+    void elevationAfterUpdateWaitsThenAsks()
+    {
+        using update::ElevationStep;
+        using update::ElevationWait;
+        using namespace std::chrono_literals;
+        const ElevationWait::Clock::time_point t0 {};
+
+        { // nothing open: as soon as the helper is gone
+            ElevationWait wait {t0};
+            QCOMPARE(wait.next(t0 + 1s, true, true, false), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + 9s, true, true, true), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + 10s, false, true, false), ElevationStep::Restart);
+        }
+        { // not wanted (the mode changed meanwhile, raised by hand already): done, nothing asked
+            ElevationWait wait {t0};
+            QCOMPARE(wait.next(t0 + 10s, false, false, true), ElevationStep::Done);
+        }
+        { // a helper that never ends is left alone
+            ElevationWait wait {t0};
+            QCOMPARE(wait.next(t0 + ElevationWait::kHelperGiven - 1s, true, true, false), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + ElevationWait::kHelperGiven, true, true, false), ElevationStep::Done);
+        }
+        { // the launcher put away: restarted once it has been away a moment
+            ElevationWait wait {t0};
+            QCOMPARE(wait.next(t0 + 10s, false, true, true), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + 20s, false, true, true), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + 21s, false, true, false), ElevationStep::Wait); // an Enter's paste may still be going on
+            QCOMPARE(wait.next(t0 + 20s + ElevationWait::kSettled, false, true, false), ElevationStep::Restart);
+        }
+        { // the reporter's case: the settings open on and on: asked a minute after the helper ended
+            ElevationWait wait {t0};
+            QCOMPARE(wait.next(t0 + 10s, false, true, true), ElevationStep::Wait);
+            QVERIFY(wait.windowSeen);
+            QCOMPARE(wait.next(t0 + 10s + ElevationWait::kWindowsGiven - 1s, false, true, true), ElevationStep::Wait);
+            QCOMPARE(wait.next(t0 + 10s + ElevationWait::kWindowsGiven, false, true, true), ElevationStep::Ask);
+        }
+    }
+
     void parsesMirrorsAndDigest()
     {
         const auto info = release::parse(kFeed);
@@ -255,6 +382,72 @@ private slots:
         QCOMPARE(release::judge(200, "not json", u"0.14.0"_s, &newer), release::Answer::Invalid);
         QCOMPARE(release::judge(400, "{}", u"0.14.0"_s, &newer), release::Answer::Invalid);
         QCOMPARE(release::judge(0, {}, u"0.14.0"_s, &newer), release::Answer::Invalid);
+        // A 304 (the ETag of an answer already had) is nothing understood by
+        // itself; the Updater keeps what it has.
+        QCOMPARE(release::judge(304, {}, u"0.14.0"_s, &newer), release::Answer::Invalid);
+    }
+
+    // docs/releasing.md "推送方式": the hidden line, and each copy's slot.
+    void pushNowOrInTurn()
+    {
+        QCOMPARE(release::push(u"notes"_s), release::Push::Normal);
+        QCOMPARE(release::push(u"notes\n\n<!-- winshun-push now -->"_s), release::Push::Now);
+        QCOMPARE(release::push(u"notes\r\n\r\n<!-- winshun-push now -->\r\n\r\n<!-- winshun-delta 1 x -->"_s),
+            release::Push::Now);
+        QCOMPARE(release::push(u"say `<!-- winshun-push now -->` in a sentence"_s), release::Push::Normal);
+        QCOMPARE(release::push(u"<!-- winshun-push later -->"_s), release::Push::Normal);
+
+        QJsonObject feed = QJsonDocument::fromJson(kFeed).object();
+        QVERIFY(!release::parse(kFeed)->published.isValid());
+        feed.insert(u"published_at"_s, u"2026-11-17T08:45:01.000Z"_s);
+        release::Info info = *release::parse(QJsonDocument(feed).toJson());
+        const QDateTime published(QDate(2026, 11, 17), QTime(8, 45, 1), QTimeZone::UTC);
+        QCOMPARE(info.published, published);
+
+        // Normal: at the slot after publishing, not before.
+        QVERIFY(!release::announceDue(info, 3600, published.addSecs(3599)));
+        QVERIFY(release::announceDue(info, 3600, published.addSecs(3600)));
+        QVERIFY(release::announceDue(info, 0, published));
+        QVERIFY(!release::announceDue(info, release::kRolloutSeconds * 5, published.addSecs(release::kRolloutSeconds - 1)));
+        QVERIFY(release::announceDue(info, release::kRolloutSeconds * 5, published.addSecs(release::kRolloutSeconds)));
+        // Now: at once.
+        info.notes += u"\n\n<!-- winshun-push now -->"_s;
+        QVERIFY(release::announceDue(info, 3600, published));
+        // No time of publishing: at once too.
+        info.notes = u"notes"_s;
+        info.published = {};
+        QVERIFY(release::announceDue(info, 3600, published));
+    }
+
+    void trayBadgeFollowsRolloutAndSkip()
+    {
+        QJsonObject feed = QJsonDocument::fromJson(kFeed).object();
+        feed.insert(u"published_at"_s, u"2026-11-17T08:45:01.000Z"_s);
+        release::Info info = *release::parse(QJsonDocument(feed).toJson());
+        const QDateTime published(QDate(2026, 11, 17), QTime(8, 45, 1), QTimeZone::UTC);
+
+        // Normal rollout: off before this copy's slot, on once the slot arrives.
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(3599), {}, {}));
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(3600), {}, {}));
+
+        // Manual check (PromptedVersion matches): on even before the rollout slot;
+        // an older prompted version does not unlock the newer one early.
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(60), u"0.15.0"_s, {}));
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(60), u"0.14.9"_s, {}));
+
+        // Skipping this version always clears the badge, even after rollout or manual check.
+        QVERIFY(!release::badgeVisible(info, 3600, published.addSecs(3600), u"0.15.0"_s, u"0.15.0"_s));
+        // Skipping an older version does not hide the newer version.
+        QVERIFY(release::badgeVisible(info, 3600, published.addSecs(3600), {}, u"0.14.9"_s));
+
+        // Push::Now: on right away, still cleared by skip.
+        info.notes += u"\n\n<!-- winshun-push now -->"_s;
+        QVERIFY(release::badgeVisible(info, 3600, published, {}, {}));
+        QVERIFY(!release::badgeVisible(info, 3600, published, {}, u"0.15.0"_s));
+
+        // Missing version never shows a badge.
+        release::Info empty;
+        QVERIFY(!release::badgeVisible(empty, 0, published, {}, {}));
     }
 
     void releasePageOnlyOnLcstp()
@@ -265,6 +458,82 @@ private slots:
                  u"https://lcstp.com.evil.example/"_s, u"https://lcstp.com@evil.example/"_s, u"javascript:alert(1)"_s,
                  u"https://evil.example/https://lcstp.com/"_s})
             QCOMPARE(release::releasePage(bad), fixed);
+    }
+
+    // The daily usage report and the users count, in the 拾穗 service's
+    // protocol (gleaning-web "installs", as MacShun sends it).
+    void usageInstallIdIsTheServicesHash()
+    {
+        // SHA-256("gleaning.install.v1:winshun:<MachineGuid>"), as gleaning-web's
+        // Send-GleaningInstallReport computes it.
+        QCOMPARE(usage::installId(u"winshun", u"8f1c2a3b-0d4e-4f5a-9b6c-7d8e9f0a1b2c"),
+            u"70350a6c0c47966078d9ea6530f3f9d535b8c940b7c1a1531504420dfdbdac48"_s);
+        QVERIFY(usage::installId(u"winshun", u"x") != usage::installId(u"macshun", u"x"));
+        QVERIFY(usage::installId(u"winshun", u"  ").isEmpty());
+        QVERIFY(!usage::machineGuid().isEmpty()); // every Windows has one
+    }
+
+    void usageBodyFitsTheService()
+    {
+        const QString id = usage::installId(u"winshun", u"m");
+        const QByteArray body = usage::reportBody(id, u"0.34.0"_s, u"10.0.26200"_s);
+        QVERIFY(body.size() < 1024);
+        const QJsonObject o = QJsonDocument::fromJson(body).object();
+        QCOMPARE(o.keys(), (QStringList {u"arch"_s, u"installId"_s, u"osVersion"_s, u"platform"_s, u"version"_s}));
+        QCOMPARE(o.value(u"installId"_s).toString(), id);
+        QCOMPARE(o.value(u"platform"_s).toString(), u"windows"_s);
+        QCOMPARE(o.value(u"arch"_s).toString(), u"x64"_s);
+        QVERIFY(!QJsonDocument::fromJson(usage::reportBody(id, u"0.34.0"_s, {})).object().contains(u"osVersion"_s));
+    }
+
+    void usageUrlsAtTheFeedsOrigin()
+    {
+        const QString feed = u"https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64"_s;
+        QCOMPARE(usage::reportUrl(feed), u"https://lcstp.com/api/v1/projects/winshun/installs"_s);
+        QCOMPARE(usage::projectsUrl(feed), u"https://lcstp.com/api/v1/projects"_s);
+        QCOMPARE(usage::reportUrl(u"http://127.0.0.1:8123/feed.json"_s), u"http://127.0.0.1:8123/api/v1/projects/winshun/installs"_s);
+        for (const QString& bad : {u""_s, u"http://lcstp.com/feed"_s, u"https://user@lcstp.com/feed"_s, u"ftp://lcstp.com/"_s})
+            QVERIFY2(usage::reportUrl(bad).isEmpty() && usage::projectsUrl(bad).isEmpty(), qPrintable(bad));
+    }
+
+    void usageOncePerDay()
+    {
+        const QDate today(2026, 11, 17);
+        QVERIFY(usage::due({}, today));
+        QVERIFY(!usage::due(today, today));
+        QVERIFY(usage::due(today.addDays(-1), today));
+        QVERIFY(usage::due(today.addDays(1), today)); // the clock was set back
+    }
+
+    void usageCountsFromTheProjectsList()
+    {
+        const QByteArray json = R"({"projects":[
+            {"slug":"macshun","stats":{"downloads":79,"users":30}},
+            {"slug":"winshun","stats":{"downloads":869,"users":0}},
+            {"slug":"moye","stats":{"users":2.5}},
+            {"slug":"odd","stats":{"users":"12"}},
+            {"slug":"","stats":{"users":4}},
+            {"slug":"mojian3d"}]})";
+        const QHash<QString, int> counts = usage::userCounts(json);
+        QCOMPARE(counts.size(), 1);
+        QCOMPARE(counts.value(u"macshun"_s), 30);
+        QVERIFY(usage::userCounts("not json").isEmpty());
+    }
+
+    // The report goes out as a POST of the body, follows no redirect, and the
+    // service's 204 comes back.
+    void usageReportIsPosted()
+    {
+        FakeServer server({{"/api/v1/projects/winshun/installs", {204, {}}}, {"/moved", {302, {}}}});
+        const QString url = usage::reportUrl(server.url("/updates/winshun/stable.json"));
+        const QByteArray body = usage::reportBody(usage::installId(u"winshun", u"m"), u"0.34.0"_s, u"10.0.26200"_s);
+        const http::Response answer = http::post(url, {{u"Content-Type"_s, u"application/json"_s}}, body, 5000);
+        QCOMPARE(answer.status, 204);
+        const QByteArray request = server.lastRequest();
+        QVERIFY2(request.startsWith("POST /api/v1/projects/winshun/installs HTTP/1.1\r\n"), request.constData());
+        QVERIFY(request.contains("\r\nContent-Type: application/json\r\n"));
+        QVERIFY(request.endsWith("\r\n\r\n" + body));
+        QCOMPARE(http::post(server.url("/moved"), {}, "{}", 5000).status, 302);
     }
 
     void versionResource()
@@ -379,6 +648,100 @@ private slots:
         QVERIFY(QFile::remove(path));
     }
 
+    // Security software reads a new program file for a moment, holding it
+    // with writing allowed: the hold is waited out, not taken for a bad
+    // package (what turned a good 0.48.0 download into "没有通过检查").
+    void heldFileWaitsOutAScan()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"setup.exe"_s);
+        writeFile(path, "package bytes");
+        const HANDLE scanner = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+            GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(scanner != INVALID_HANDLE_VALUE);
+        std::thread done([scanner] {
+            ::Sleep(700);
+            ::CloseHandle(scanner);
+        });
+        QElapsedTimer clock;
+        clock.start();
+        update::HeldFile held;
+        const bool opened = held.open(path, std::chrono::seconds(10));
+        const qint64 waited = clock.elapsed();
+        done.join();
+        QVERIFY(opened);
+        QVERIFY2(waited >= 500, qPrintable(QString::number(waited)));
+        QCOMPARE(held.error(), 0ul);
+        QCOMPARE(held.sha256(), sha256("package bytes"));
+    }
+
+    void heldFileSaysWhyItCouldNotHold()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"setup.exe"_s);
+        writeFile(path, "package bytes");
+        const HANDLE scanner = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+            GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(scanner != INVALID_HANDLE_VALUE);
+        const auto release = qScopeGuard([scanner] { ::CloseHandle(scanner); });
+        update::HeldFile held;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(!held.open(path, std::chrono::milliseconds(600)));
+        QVERIFY(clock.elapsed() >= 500); // tried for the time given
+        QCOMPARE(held.error(), static_cast<unsigned long>(ERROR_SHARING_VIOLATION));
+        QVERIFY(update::blockedOnThisComputer(held.error()));
+        // Cancelled (Win顺 quitting): no more waiting.
+        std::atomic<bool> cancel {true};
+        clock.restart();
+        QVERIFY(!held.open(path, std::chrono::seconds(10), &cancel));
+        QVERIFY(clock.elapsed() < 2000);
+        // Taken away (deleted or quarantined): said at once.
+        clock.restart();
+        QVERIFY(!held.open(dir.filePath(u"gone.exe"_s), std::chrono::seconds(10)));
+        QVERIFY(clock.elapsed() < 2000);
+        QCOMPARE(held.error(), static_cast<unsigned long>(ERROR_FILE_NOT_FOUND));
+        QVERIFY(update::blockedOnThisComputer(held.error()));
+        QVERIFY(update::blockedOnThisComputer(ERROR_VIRUS_INFECTED));
+        QVERIFY(update::blockedOnThisComputer(ERROR_VIRUS_DELETED));
+        QVERIFY(!update::blockedOnThisComputer(ERROR_RESOURCE_TYPE_NOT_FOUND)); // no version resource: the package
+        // A file without a version: no Windows error to blame, the package's own fault.
+        const QString plain = dir.filePath(u"plain.exe"_s);
+        writeFile(plain, "not a program");
+        unsigned long error = 0;
+        QVERIFY(update::fileVersion(plain, &error).isEmpty());
+        QVERIFY(error != 0);
+        QVERIFY2(!update::blockedOnThisComputer(error), qPrintable(QString::number(error)));
+        QVERIFY(update::fileVersion(dir.filePath(u"gone.exe"_s), &error).isEmpty());
+        QCOMPARE(error, static_cast<unsigned long>(ERROR_FILE_NOT_FOUND));
+    }
+
+    // The download's rename waits out a scan of the file it replaces.
+    void downloadWaitsOutAHeldTarget()
+    {
+        const QByteArray good("the new package");
+        FakeServer server({{"/good", {200, good}}});
+        release::Asset asset;
+        asset.size = good.size();
+        asset.sha256 = QString::fromLatin1(sha256(good));
+        QTemporaryDir dir;
+        const QString target = dir.filePath(u"setup.exe"_s);
+        writeFile(target, "an old download");
+        const HANDLE scanner = ::CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(target).utf16()),
+            GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr); // no FILE_SHARE_DELETE
+        QVERIFY(scanner != INVALID_HANDLE_VALUE);
+        std::thread done([scanner] {
+            ::Sleep(700);
+            ::CloseHandle(scanner);
+        });
+        const update::DownloadResult result = update::download(asset, {server.url("/good")}, target, {});
+        done.join();
+        QVERIFY2(result.ok, qPrintable(result.failures.join(u'\n')));
+        QVERIFY(!result.blocked);
+        QCOMPARE(readFile(target), good);
+        QVERIFY(!QFile::exists(target + u".partial"_s));
+    }
+
     // A Scoop copy has a data folder too (persist), but is updated by Scoop, not by a swap.
     void scoopCopyIsNotPortable()
     {
@@ -396,6 +759,62 @@ private slots:
         QCOMPARE(update::installKind(plain, true), update::Kind::Portable);
     }
 
+    // A portable copy keeps its downloads, the helper's copy and the logs
+    // with itself (GitHub #484); the others in the user's own folder.
+    void updatesFolderByKind()
+    {
+        using update::Kind;
+        const QString local = u"C:/Users/me/AppData/Local"_s;
+        const QString data = uR"(D:\Tools\WinShun\data)"_s;
+        QCOMPARE(update::updatesFolder(Kind::Portable, data, data, local), uR"(D:\Tools\WinShun\data\Updates)"_s);
+        QCOMPARE(update::updatesFolder(Kind::Scoop, data, data, local), uR"(C:\Users\me\AppData\Local\WinShun\Updates)"_s);
+        QCOMPARE(update::updatesFolder(Kind::AllUsers, {}, {}, local), uR"(C:\Users\me\AppData\Local\WinShun\Updates)"_s);
+        QCOMPARE(update::updatesFolder(Kind::CurrentUser, {}, {}, local), uR"(C:\Users\me\AppData\Local\WinShun\Updates)"_s);
+        // --profile, for tests: its own, whatever the copy is.
+        QCOMPARE(update::updatesFolder(Kind::Portable, uR"(E:\probe)"_s, data, local), uR"(E:\probe\Updates)"_s);
+        QCOMPARE(update::updatesFolder(Kind::None, uR"(E:\probe)"_s, {}, local), uR"(E:\probe\Updates)"_s);
+    }
+
+    // What an earlier version's portable copy left in %LOCALAPPDATA%\WinShun
+    // goes, with the folder, only when that is all there is.
+    void strayUpdatesOfAPortableCopy()
+    {
+        QTemporaryDir dir;
+        MadeLinks made; // after the folder: the link goes first, as a link
+        const auto leave = [&](const QString& name) {
+            const QString folder = dir.filePath(name);
+            writeFile(folder + u"/Updates/update.log"_s, "log");
+            writeFile(folder + u"/Updates/WinShunUpdate.exe"_s, "helper");
+            return folder;
+        };
+        const QString alone = leave(u"alone"_s);
+        QVERIFY(update::removeStrayUpdates(alone));
+        QVERIFY(!QFileInfo::exists(alone));
+
+        // An installed copy's files beside it: its folder, left as it is.
+        const QString shared = leave(u"shared"_s);
+        writeFile(shared + u"/state.ini"_s, "installed");
+        QVERIFY(!update::removeStrayUpdates(shared));
+        QCOMPARE(readFile(shared + u"/Updates/update.log"_s), QByteArray("log"));
+
+        // A folder in it (an installed copy's delta): not a portable copy's leavings.
+        const QString delta = leave(u"delta"_s);
+        writeFile(delta + u"/Updates/WinShun-0.50.0-x64-delta/payload"_s, "x");
+        QVERIFY(!update::removeStrayUpdates(delta));
+        QCOMPARE(readFile(delta + u"/Updates/WinShunUpdate.exe"_s), QByteArray("helper"));
+
+        // "Updates" a link to somewhere else: nothing behind it is touched.
+        writeFile(dir.filePath(u"elsewhere/kept.txt"_s), "kept");
+        const QString linked = dir.filePath(u"linked"_s);
+        QVERIFY(QDir().mkpath(linked));
+        QVERIFY(makeJunction(made << linked + u"/Updates"_s, dir.filePath(u"elsewhere"_s)));
+        QVERIFY(!update::removeStrayUpdates(linked));
+        QCOMPARE(readFile(dir.filePath(u"elsewhere/kept.txt"_s)), QByteArray("kept"));
+        QVERIFY(QFileInfo::exists(linked + u"/Updates"_s));
+
+        QVERIFY(!update::removeStrayUpdates(dir.filePath(u"none"_s)));
+    }
+
     void unpacksPortableZip()
     {
         QTemporaryDir dir;
@@ -411,9 +830,16 @@ private slots:
         const QString flat = dir.filePath(u"flat"_s);
         QCOMPARE(update::unpackPortable(makeZip({{"WinShun.exe", "x"}, {"a.dll", "y"}}), flat), QString());
         QVERIFY(QFileInfo::exists(flat + u"/a.dll"_s));
-        // No program in it: refused.
-        QVERIFY(!update::unpackPortable(makeZip({{"WinShun/other.exe", "x"}}), dir.filePath(u"none"_s)).isEmpty());
+        // No program in it: refused, the package's fault.
+        bool writeFailed = true;
+        QVERIFY(!update::unpackPortable(makeZip({{"WinShun/other.exe", "x"}}), dir.filePath(u"none"_s), &writeFailed).isEmpty());
         QVERIFY(!QFileInfo::exists(dir.filePath(u"none"_s)));
+        QVERIFY(!writeFailed);
+        // A good package that cannot be written here (a file where a folder goes;
+        // security software refusing a new program file is alike): this computer's.
+        writeFile(dir.filePath(u"blocker"_s), "a file");
+        QVERIFY(!update::unpackPortable(makeZip({{"WinShun.exe", "x"}}), dir.filePath(u"blocker/stage"_s), &writeFailed).isEmpty());
+        QVERIFY(writeFailed);
     }
 
     void refusesPathTraversal_data()
@@ -552,10 +978,101 @@ private slots:
         QCOMPARE(names, (std::vector<std::wstring> {L"WinShun.exe", L"qml"}));
     }
 
+    // A whole run of WinShunUpdate.exe --portable, as Updater starts it once
+    // the old copy has ended (none to wait for here, and a mutex of the
+    // test's own in place of Win顺's): the new files go in, the new version
+    // comes up, nothing of the old is left. With "以管理员身份运行此程序"
+    // ticked in WinShun.exe's properties (RUNASADMIN, GitHub #274) a plain
+    // start of it fails (740): the new version must still come up, then as
+    // administrator, and not be swapped back for the old.
+    void helperStartsNewVersion_data()
+    {
+        QTest::addColumn<bool>("runAsAdministrator");
+        QTest::addColumn<bool>("fromData");
+        QTest::newRow("plain") << false << false;
+        QTest::newRow("run-as-administrator") << true << false;
+        // As Updater runs it for a portable copy (GitHub #484): the helper's
+        // copy and its log in the copy's own data\Updates, inside the folder
+        // whose other entries it replaces.
+        QTest::newRow("from-the-data-folder") << false << true;
+    }
+    void helperStartsNewVersion()
+    {
+        QFETCH(bool, runAsAdministrator);
+        QFETCH(bool, fromData);
+        if (runAsAdministrator && !elevatesWithoutPrompt())
+            QSKIP("needs an administrator account with normal rights here and UAC that elevates without asking "
+                  "(ConsentPromptBehaviorAdmin=0); elsewhere the prompt would wait for an answer");
+        QTemporaryDir dir;
+        const QString app = dir.filePath(u"app"_s);
+        QVERIFY(QDir().mkpath(app + u"/.stage"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/WinShun.exe"_s));
+        QVERIFY(QFile::copy(QStringLiteral(WINSHUN_FAKE_APP_EXE), app + u"/.stage/WinShun.exe"_s));
+        writeFile(app + u"/version.txt"_s, "old");
+        writeFile(app + u"/data/keep.txt"_s, "the user's");
+        writeFile(app + u"/.stage/version.txt"_s, "new");
+
+        const std::wstring exe = QDir::toNativeSeparators(app + u"/WinShun.exe"_s).toStdWString();
+        constexpr auto kLayers = L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers";
+        const auto unflag = qScopeGuard([&] { ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kLayers, exe.c_str()); });
+        if (runAsAdministrator) {
+            const std::wstring flag = L"~ RUNASADMIN";
+            QCOMPARE(::RegSetKeyValueW(HKEY_CURRENT_USER, kLayers, exe.c_str(), REG_SZ, flag.c_str(),
+                         static_cast<DWORD>((flag.size() + 1) * sizeof(wchar_t))),
+                LSTATUS(ERROR_SUCCESS));
+        }
+
+        const QString updates = fromData ? app + u"/data/Updates"_s : dir.path();
+        const QString log = updates + u"/update.log"_s;
+        QString helperExe = QStringLiteral(WINSHUN_UPDATE_EXE);
+        if (fromData) {
+            QVERIFY(QDir().mkpath(updates));
+            helperExe = updates + u"/WinShunUpdate.exe"_s;
+            QVERIFY(QFile::copy(QStringLiteral(WINSHUN_UPDATE_EXE), helperExe));
+        }
+        QProcess helper;
+        helper.start(helperExe,
+            {u"--portable"_s, u"--pid"_s, u"0"_s, u"--ready"_s, u"Local\\WinShun.Test.Ready.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128)),
+                u"--instance"_s, u"Local\\WinShun.Test.Instance.%1"_s.arg(QUuid::createUuid().toString(QUuid::Id128)),
+                u"--app"_s, QDir::toNativeSeparators(app), u"--stage"_s, QDir::toNativeSeparators(app + u"/.stage"_s),
+                u"--backup"_s, QDir::toNativeSeparators(app + u"/.backup"_s), u"--log"_s, QDir::toNativeSeparators(log)});
+        QVERIFY(helper.waitForFinished(90000));
+        qInfo().noquote() << u"helper log:\n"_s + QString::fromUtf8(readFile(log)).trimmed();
+        QCOMPARE(helper.exitCode(), 0);
+        QCOMPARE(readFile(app + u"/version.txt"_s), QByteArray("new"));
+        QCOMPARE(readFile(app + u"/data/ran.txt"_s), runAsAdministrator ? QByteArray("new elevated") : QByteArray("new normal"));
+        QCOMPARE(readFile(app + u"/data/keep.txt"_s), QByteArray("the user's"));
+        QVERIFY(!QFileInfo::exists(app + u"/.backup"_s));
+        QVERIFY(!QFileInfo::exists(app + u"/.stage"_s));
+        if (fromData) // its own copy and its log stayed where they were, with the user's files
+            QVERIFY(QFileInfo::exists(helperExe) && !readFile(log).isEmpty());
+        // The stand-in ends by itself (one running as administrator is not
+        // ours to end): the folder goes once it has. QTRY_ evaluates its
+        // expression again after the wait, so it must hold once the file is gone.
+        const QString exePath = QString::fromStdWString(exe);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(exePath) || !QFileInfo::exists(exePath), 15000);
+    }
+
     // The real service and packages (WINSHUN_UPDATE_LIVE=1; ~150 MB): its
     // answer for both packages, the Setup straight from GitHub (whose
     // redirect goes to another host), the zip after a source that is not
     // there, then each checked as Updater checks it.
+    // The checks every 10 minutes (Updater::check): lcstp.com's answer has an
+    // ETag, a time of publishing, and an unchanged answer is a 304 without a body.
+    void liveServiceUnchanged()
+    {
+        if (qEnvironmentVariableIsEmpty("WINSHUN_UPDATE_LIVE"))
+            QSKIP("set WINSHUN_UPDATE_LIVE=1 to ask lcstp.com");
+        const QString feed = u"https://lcstp.com/updates/winshun/stable.json?platform=windows&arch=x64&osVersion=10.0.22631"_s;
+        const http::Response first = http::get(feed, {}, 20000, 1 << 20);
+        QCOMPARE(first.status, 200);
+        QVERIFY(first.etag.startsWith(u'"') && first.etag.endsWith(u'"'));
+        QVERIFY(release::parse(first.body)->published.isValid());
+        const http::Response again = http::get(feed, {{u"If-None-Match"_s, first.etag}}, 20000, 1 << 20);
+        QCOMPARE(again.status, 304);
+        QVERIFY(again.body.isEmpty());
+    }
+
     void liveService_data()
     {
         QTest::addColumn<bool>("portable");

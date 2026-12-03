@@ -1,0 +1,59 @@
+{
+    "escape": {
+        "dialog_in_front": true,
+        "dialog_still_open": true,
+        "folder_kept": true,
+        "in_bar_with_letters": true,
+        "input_method": {
+            "ime_open": false,
+            "layout": "804"
+        },
+        "jumped_on_open": true,
+        "rows": 2
+    },
+    "letter": {
+        "dialog_folder": "F:\\wswt\\b9-live\\dialog\\elsewhere",
+        "dialog_in_front": true,
+        "dialog_went_there": true,
+        "file_name_box": "",
+        "first_row": "F:\\wswt\\b9-live\\dialog\\elsewhere",
+        "in_bar_with_letters": true,
+        "input_method": {
+            "ime_open": false,
+            "layout": "804"
+        },
+        "jumped_on_open": true,
+        "key_left_down": false,
+        "rows": 2
+    },
+    "passed": true,
+    "scopes": {
+        "all": {
+            "folder_first": false,
+            "order": [
+                "elsewhere",
+                "here"
+            ],
+            "rows": 2,
+            "scope_name": ""
+        },
+        "dialog_in_front_after": true,
+        "first": {
+            "folder_first": true,
+            "order": [
+                "here",
+                "elsewhere"
+            ],
+            "rows": 2,
+            "scope_name": ""
+        },
+        "only": {
+            "folder_first": true,
+            "order": [
+                "here"
+            ],
+            "rows": 1,
+            "scope_name": "here"
+        }
+    }
+}

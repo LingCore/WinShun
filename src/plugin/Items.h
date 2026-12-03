@@ -22,7 +22,8 @@ inline constexpr int kMaxItems = 200; // per response; the rest is dropped
 // "icon.png" (in the plugin folder), "data:image/png;base64,…",
 // "site:https://example.com/page" (the site's own icon, as a browser shows it).
 struct IconSpec {
-    enum class Kind { None, File, Ext, App, Glyph, Color, PluginFile, Data, Site };
+    // Phosphor is appended so the existing kinds keep their values.
+    enum class Kind { None, File, Ext, App, Glyph, Color, PluginFile, Data, Site, Phosphor };
     Kind kind = Kind::None;
     QString value; // the part after the prefix; PluginFile: the relative path; Site: "https://host/"
     friend bool operator==(const IconSpec&, const IconSpec&) = default;
@@ -61,6 +62,10 @@ struct Item {
     // GitHub #202: no file of its own to show, but the plugin tells what it
     // is when asked (`details`): the content pane and the preview ask.
     bool details = false;
+    // Can be kept in the favorites: Enter on the favorite sends the same
+    // action with this item again, no query first. Only with an `id` that
+    // stays the item's (PluginRow::favorite).
+    bool favorite = false;
     QJsonValue data; // opaque; goes back with the action
     // Zero-code: what the row does instead of opening something.
     QString searchQuery; // run a search in the launcher

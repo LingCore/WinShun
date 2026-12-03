@@ -6,9 +6,10 @@ import WinShun
 // A row of the dialog bar's list (DialogBarWindow.qml): icon, highlighted name, the
 // folder it is in, and on the right where it comes from ("资源管理器", "固定",
 // "最近"…), or a key to press. Where there is room, when it was last written
-// at the end of its name's line. While the number keys' modifier is held,
-// its number on the right (Ctrl+1 goes to the first row shown). A long name
-// keeps its end; cut, the whole of it shows as the mouse rests on it (NameTip).
+// at the end of its name's line. On its left, as in the launcher and the
+// clipboard: its number (Ctrl+1 goes to the first row shown), or its letter
+// (字母直达). A long name keeps its end; cut, the whole of it shows as the
+// mouse rests on it (NameTip).
 Item {
     id: row
 
@@ -27,10 +28,19 @@ Item {
     required property bool offline
     property string tag
     property bool showModified: true
-    property int hint: 0 // the number keys' modifier held: this row's number, 0 for none
-    property string hintModifier: "Ctrl" // ... that modifier
+    property int hint: 0 // the number that goes to this row (Ctrl+1...); 0 for none
+    property string hintLetter // 字母直达: the letter that does, while the letters show
+    property bool hintArmed: false // true after tapping the jump key (renders keycap); false while previewing passively
+    property string hintJumpKey: "Ctrl" // modifier tapped to arm letter jump, for the HoverTip
+    property real hintOpacity: 1 // the number's: shown as the settings say (NumberHints)
+    property real hintOffsetY: 0 // counter-scrolls numberSlot during smooth wheel gliding so 1–9 stay visually steady
+    property bool reserveHintSpace: false // every row keeps the room, numbered or not: one left edge
+    property string hintModifier: "Ctrl" // ... with this held
     property bool hintTaken: false // one of Win顺's own shortcuts has that chord: shown struck through
+    property bool canOpen: false // dialog opens files: Enter / Ctrl+n opens a file row
+    property bool copyOnly: false // elevated dialog without service: Enter / Ctrl+n copies its path
     property NameTip nameTip: null // the window's tip for a name or folder cut short
+    property QtObject tipHost: null // permits a detached HoverTip when the bar is short
 
     readonly property var results: ListView.view ? ListView.view.model : null // the bar's ResultModel
 
@@ -58,6 +68,7 @@ Item {
     function dropTip() {
         if (nameTip && nameTip.source === row)
             nameTip.dismiss()
+        rowTip.dismiss()
     }
     onPathChanged: dropTip() // delegate reused for another entry
     Component.onDestruction: dropTip()
@@ -72,14 +83,15 @@ Item {
     Accessible.selected: current
     Accessible.onPressAction: clicked(index)
 
-    // Text on whole device pixels (see ResultRow).
-    function onPixel(y) { return Math.round(y * Screen.devicePixelRatio) / Screen.devicePixelRatio }
-    function upToPixel(y) { return Math.ceil(y * Screen.devicePixelRatio - 1e-6) / Screen.devicePixelRatio }
+    // The window's, passed by the list: no Screen attached object in every
+    // row (GitHub #111, see ClipRow). Text on whole device pixels (see ResultRow).
+    property real dpr: 1
+    function onPixel(y) { return Math.round(y * dpr) / dpr }
+    function upToPixel(y) { return Math.ceil(y * dpr - 1e-6) / dpr }
 
     // The style's highlight (Theme.rowHighlight). The current row's is the
     // list's own, one for all its rows (DialogBarWindow); here only the hover.
     // Made the first time it shows, then only hidden (docs/pitfalls.md, ClipRow).
-    readonly property real dpr: Screen.devicePixelRatio
     Hook {
         anchors.fill: parent
         anchors.leftMargin: Theme.rowInset
@@ -94,16 +106,33 @@ Item {
         dpr: row.dpr
     }
 
+    RowHintSlot {
+        id: numberSlot
+        objectName: "dialogResultNumber"
+        glyphObjectName: "dialogResultNumberGlyph"
+        visible: row.reserveHintSpace && (row.hint > 0 || row.hintLetter.length > 0)
+        opacity: row.hintArmed && row.hintLetter.length > 0 ? 1 : row.hintOpacity
+        x: row.onPixel(Theme.tok("clipHintX", 14)) // the icon sits where the clipboard's does
+        y: row.hintOffsetY !== 0 ? -Math.round(-row.hintOffsetY * row.dpr) / row.dpr : 0
+        height: row.height
+        hint: row.hint
+        hintLetter: row.hintLetter
+        armed: row.hintArmed
+        taken: row.hintTaken
+        current: row.current
+        dpr: row.dpr
+    }
+
     Item {
         id: iconSlot
-        x: 16
+        x: 16 + (row.reserveHintSpace ? 28 : 0)
         anchors.verticalCenter: parent.verticalCenter
         width: 32 // 48 device pixels at 150 %: a size icons are drawn for
         height: 32
 
         Image { // exactly as many device pixels as the icon has (see ResultRow)
             visible: !thumbnailImage.ready
-            readonly property real dpr: Screen.devicePixelRatio
+            readonly property real dpr: row.dpr
             readonly property int pixels: Math.round(iconSlot.width * dpr)
 
             x: 1 / 64
@@ -130,7 +159,7 @@ Item {
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
         anchors.leftMargin: 12
-        anchors.right: keycap.visible ? keycap.left : tagText.left
+        anchors.right: tagText.left
         anchors.rightMargin: 10
         spacing: 2
 
@@ -180,24 +209,15 @@ Item {
         }
     }
 
-    KeyCap {
-        dpr: row.dpr
-        id: keycap
-        visible: row.hint > 0
-        anchors.right: parent.right
-        anchors.rightMargin: 14
-        anchors.verticalCenter: parent.verticalCenter
-        keys: row.hint > 0 ? row.hintModifier + "+" + row.hint : ""
-        taken: row.hintTaken
-    }
-
     Text {
         id: tagText
-        visible: !keycap.visible
         anchors.right: parent.right
         anchors.rightMargin: 18
         y: row.onPixel((row.height - height) / 2)
+        width: Math.min(implicitWidth, 200)
         text: row.tag
+        textFormat: Text.PlainText
+        elide: Text.ElideMiddle
         color: Theme.faint
         font.pixelSize: Theme.uiCaption
     }
@@ -207,12 +227,17 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: if (row.nameTip) row.nameTip.dismiss()
+        onPressed: {
+            if (row.nameTip)
+                row.nameTip.dismiss()
+            rowTip.dismiss()
+        }
         // The wheel hides the tip even where the list does not scroll (Windows' own tips do);
         // passed on, so the list still scrolls.
         onWheel: (wheel) => {
             if (row.nameTip)
                 row.nameTip.dismiss()
+            rowTip.dismiss()
             wheel.accepted = false
         }
         onPositionChanged: if (!pressed) row.offerTip() // moved: a tip dismissed (a key, a scroll) may come again
@@ -222,5 +247,27 @@ Item {
             else
                 row.clicked(row.index)
         }
+    }
+
+    HoverTip {
+        id: rowTip
+        objectName: "dialogRowTip"
+        dpr: row.dpr
+        host: row.tipHost
+        readonly property bool onKeys: numberSlot.visible && numberSlot.opacity > 0
+                                       && (row.hint > 0 || row.hintLetter.length > 0)
+                                       && area.containsMouse && !area.pressed
+                                       && numberSlot.contains(numberSlot.mapFromItem(area, area.mouseX, area.mouseY))
+        target: onKeys ? numberSlot : null
+        text: !onKeys ? ""
+            : row.hintLetter.length === 0 && row.hintTaken
+                ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2")
+                  .arg(row.hintModifier + "+" + row.hint).arg(row.hintModifier === "Alt" ? "Ctrl" : "Alt")
+            : row.copyOnly ? qsTr("复制这一行路径")
+            : !row.isDir && row.canOpen ? qsTr("打开这一行") : qsTr("转到这一行")
+        shortcut: !onKeys ? ""
+                : row.hintLetter.length > 0
+                    ? (row.hintArmed ? row.hintLetter : qsTr("轻按 %1 后按 %2").arg(row.hintJumpKey).arg(row.hintLetter))
+                : !row.hintTaken ? row.hintModifier + "+" + row.hint : ""
     }
 }

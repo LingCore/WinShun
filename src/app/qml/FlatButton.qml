@@ -8,8 +8,11 @@ Rectangle {
     property string text
     property string glyph
     property string trailingGlyph // after the text (a drop-down's chevron)
+    property int fontSize: Theme.fontBody
+    property int glyphSize: 16
     property real contentSpacing: 6 // icon to text; a round icon (arrow-clockwise) fills its box and wants a bit more
     property bool highlighted: false
+    property bool danger: false
     property bool flat: false // no background until hovered
     // false: Tab skips it and Space and Enter do nothing; only a click works
     // (for a button that a key meant for another window must not press).
@@ -20,12 +23,12 @@ Rectangle {
     // Screen.* only when no host passed it: a default binding to it would make a
     // Screen object even where the host's value replaces it.
     readonly property real pixelRatio: dpr > 0 ? dpr : Screen.devicePixelRatio
-    readonly property color foreground: surface.out("foreground", highlighted ? Theme.accentText : Theme.text)
+    readonly property color foreground: surface.out("foreground", (highlighted || danger) ? Theme.accentText : Theme.text)
 
     signal clicked()
 
     implicitWidth: Math.max(32, content.implicitWidth + (text.length > 0 ? 24 : 16))
-    implicitHeight: 36
+    implicitHeight: [32, 36, 40][Theme.step]
     radius: corner >= 0 ? corner : Theme.controlRadius
     opacity: enabled ? 1 : surface.out("disabledOpacity", 0.45)
     activeFocusOnTab: keyboardActivation
@@ -38,6 +41,7 @@ Rectangle {
         hovered: area.containsMouse
         pressed: area.pressed
         highlighted: button.highlighted
+        danger: button.danger
         flat: button.flat
         corner: button.corner
         role: button.role
@@ -55,10 +59,11 @@ Rectangle {
         spacing: button.contentSpacing
 
         Glyph {
+            inkScale: surface.out("contentScale", 1)
             anchors.verticalCenter: parent.verticalCenter
             visible: button.glyph.length > 0
             glyph: button.glyph
-            size: 14
+            size: button.glyphSize
             color: button.foreground
         }
         Text {
@@ -66,26 +71,34 @@ Rectangle {
             visible: button.text.length > 0
             text: button.text
             color: button.foreground
-            font.pixelSize: Theme.fontBody
+            font.pixelSize: button.fontSize
             font.weight: surface.out("fontWeight", Font.Normal)
         }
-        Glyph {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: button.trailingGlyph.length > 0
-            glyph: button.trailingGlyph
-            size: 10
-            color: button.foreground
-        }
+        // (trailingGlyph: its icon comes here, trailingIcon)
     }
 
-    Rectangle { // keyboard focus
-        visible: button.activeFocus
-        anchors.fill: parent
-        anchors.margins: -3
-        radius: Theme.largeControlRadius
-        color: "transparent"
-        border.width: 2
-        border.color: Theme.text
+    // The icon after the words: made for the few buttons that have one (a
+    // drop-down's chevron), after the words in the Row.
+    property Item trailingIcon: null
+    onTrailingGlyphChanged: {
+        if (trailingGlyph.length === 0 || trailingIcon)
+            return
+        trailingIcon = Qt.createComponent("Glyph.qml").createObject(content, {
+            glyph: Qt.binding(() => button.trailingGlyph),
+            visible: Qt.binding(() => button.trailingGlyph.length > 0),
+            size: 12,
+            color: Qt.binding(() => button.foreground),
+            inkScale: Qt.binding(() => surface.out("contentScale", 1))
+        }) as Item
+        if (trailingIcon)
+            trailingIcon.anchors.verticalCenter = content.verticalCenter
+    }
+
+    // Keyboard focus: its ring, made the first time the button has it (FocusRing).
+    property Item focusRing: null
+    onActiveFocusChanged: {
+        if (activeFocus && !focusRing)
+            focusRing = Qt.createComponent("FocusRing.qml").createObject(button, { host: button }) as Item
     }
 
     MouseArea {

@@ -5,8 +5,8 @@ import WinShun
 
 // One result: icon, highlighted name, folder (or the matching line for
 // content search) and a small trailing label. The current and the hovered row
-// show buttons instead of the label: reveal, copy, copy path, delete (click
-// twice). An installed app shows where it comes from instead of a folder, an
+// show buttons at the right end, the label (第 3 行, 最近) and the date moved
+// left of them: reveal, copy, copy path, delete (click twice). An installed app shows where it comes from instead of a folder, an
 // "应用" tag, and its own buttons: run as administrator, reveal, copy (its
 // program file, if it has one), copy path. A place in Windows (a page of
 // Settings, a Control Panel task, a system tool) is tagged "系统", says where
@@ -33,6 +33,10 @@ import WinShun
 // shown); one another program holds is struck through, its tip says why.
 // A file's or folder's row can be dragged out with the mouse, into a chat or
 // a folder (with the selection, when it is in it).
+// 界面大小 密集: one line, 32 high. The folder (or, for a content match, the
+// matching text) follows the name on its baseline in small grey type, the size
+// and the date stand side by side, and the buttons are the small ones (as the
+// clipboard's 密集 rows).
 Item {
     id: row
     objectName: "resultRow-" + index
@@ -57,6 +61,7 @@ Item {
     required property bool suggestion // a web search on one of the site's suggestions: tagged 建议
     required property bool packagedApp
     required property bool elevatable
+    required property bool adminRun // Enter runs it as administrator (GitHub #313): said in place of 最近
     required property bool revealable
     required property bool copyable
     required property bool settingsAction
@@ -70,10 +75,23 @@ Item {
     required property bool windowResult
     required property string source // ... the plugin's name
     required property bool pluginCopies // ... with its own text to copy, or Enter copies: its copy button
+    required property bool pluginFile // ... that stands for a file: copied and dragged out as that file (GitHub #448)
+    readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property string folderAway // ... its second line while the keyboard is on another row; "": the folder line
-    required property bool favorite // one of its user's favorites: tagged 收藏 (with its keyword)
+    required property bool favorite // one of its user's favorites: tagged 收藏 (with its group/keyword)
     required property string favoriteKeyword
+    required property string favoriteGroup
+    readonly property string favoriteBadgeText: !favorite ? ""
+        : favoriteGroup.length > 0 && favoriteKeyword.length > 0 ? qsTr("%1 · %2").arg(favoriteGroup).arg(favoriteKeyword)
+        : favoriteGroup.length > 0 ? qsTr("收藏 · %1").arg(favoriteGroup)
+        : favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(favoriteKeyword)
+        : qsTr("收藏")
     required property bool missing // a favorite no longer there: dimmed, tagged
+    required property bool empty // a folder with nothing in it, a file of 0 bytes: tagged, not to be gone into for nothing (GitHub #391)
+    readonly property string emptyTag: !empty ? "" : isDir ? qsTr("空文件夹") : qsTr("空文件")
+    required property bool opened // opened from this list already, the same words searched for: tagged
+    // What is said right after the name: both, if both are so.
+    readonly property string nameTag: !opened ? emptyTag : emptyTag.length > 0 ? qsTr("已打开 · %1").arg(emptyTag) : qsTr("已打开")
     required property string switchId // a system switch's row (SearchResult::switchId)
     required property int switchOn // -1 not known, 0 off, 1 on, 2 mixed
     required property int switchLevel // the volume, 0–100; -1 not known, or another switch
@@ -82,14 +100,23 @@ Item {
     required property bool switchReady // draws its switch (else an ordinary place, with its tag)
     property bool showModified: true
     property bool compact: false
+    // 密集 (the folder box, which is `compact`, keeps its two short lines).
+    readonly property bool dense: Theme.metrics.dense && !compact
     property bool showSize: false
     readonly property bool sizeShown: showSize && size.length > 0
     readonly property bool modifiedShown: showModified && modified.length > 0
     property int hint: 0 // its number for the number keys (Ctrl+1…); 0 for none
-    property bool reserveHintSpace: false // a numbered row keeps the number's room, also while the hint is faded out; a row without a number sits flush left
+    property bool reserveHintSpace: false // keep one shared left gutter across every row, as ClipRow and DialogBarRow do
     property string hintModifier: "Ctrl" // ... with this held
     property bool hintTaken: false // one of Win顺's own shortcuts has that chord: shown struck through
     property real hintOpacity: 1
+    property real hintOffsetY: 0 // counter-scrolls numberSlot during smooth wheel gliding so 1–9 stay visually steady
+    // 字母直达: the letter that opens (pastes) this row while the letters show, in the number's place; "" for none.
+    property string hintLetter
+    property bool hintArmed: false // true after tapping the jump key (renders keycap); false while previewing passively
+    property string hintJumpKey: "Ctrl" // modifier tapped to arm letter jump, for the HoverTip
+    // 字母直达 (GitHub #357): the letters for its buttons, the first visible one's first; "" none.
+    property string actionLetters
     // The window's tip for a name or folder cut short (one for all its rows).
     property NameTip nameTip: null
     // The window's devicePixelRatio, read once by the list's host (GitHub #111);
@@ -102,6 +129,12 @@ Item {
 
     readonly property bool contentMode: line > 0 // a content match (also mixed into 全部)
     readonly property bool current: ListView.isCurrentItem
+    // The name's line: a rename's box goes beside it, never over it, its text
+    // starting where the name does (GitHub #335).
+    readonly property real nameLeft: textColumn.x
+    readonly property real nameRight: textColumn.x + textColumn.width // short of the size, the date and the buttons
+    readonly property real nameTop: textColumn.y
+    readonly property real nameBottom: textColumn.y + nameLine.height
     // With rows selected, the background marks them; the current row keeps only its accent pill.
     readonly property int selectedCount: ListView.view ? ListView.view.model.selectedCount : 0
     readonly property var results: ListView.view ? ListView.view.model : null // the ResultModel
@@ -126,12 +159,13 @@ Item {
     property bool levelMade: false
     onSwitchReadyChanged: if (switchReady) switchMade = true
     onLevelShownChanged: if (levelShown) levelMade = true
-    // Room kept on the right for the buttons, the badge or the label.
+    // Room kept on the right for the buttons, the badge or the label (a
+    // file's label, left of its buttons while they show).
     readonly property real trailingSpace: (switchReady ? switchControl.width + switchControl.anchors.rightMargin + levelSpace
                                                          + (showActions && actions !== null ? actions.actionsWidth + 2 : 0)
+                                           : !isApp ? trailing.width + trailing.anchors.rightMargin
                                            : actionsShown ? actions.actionsWidth + actionsRightMargin
-                                           : isApp ? badge.width + badge.anchors.rightMargin
-                                           : trailing.width + trailing.anchors.rightMargin) + 10
+                                           : badge.width + badge.anchors.rightMargin) + 10
     property bool deleteArmed: false // first click on delete; the second one deletes
 
     signal clicked(int index, int modifiers)
@@ -142,6 +176,17 @@ Item {
     signal dragRequested(int index) // its file or folder dragged out of the window
     signal previewRequested(int index) // middle click: the preview of this row, the file stays shut
     signal hoverMoved(int index, point globalPos) // the mouse moved over it (not pressed)
+
+    // For screen readers: its name and folder; pressed, it opens, as a
+    // double click (a click only selects with Launcher.doubleClickToOpen).
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.name
+    Accessible.description: row.folder
+    Accessible.selected: row.current || row.selected
+    Accessible.onPressAction: {
+        row.clicked(row.index, Qt.NoModifier)
+        row.doubleClicked(row.index, Qt.NoModifier)
+    }
 
     // Text on whole device pixels. Qt rounds each corner of a glyph's quad to
     // the pixel grid on the GPU, in single precision: on a half pixel (where
@@ -213,8 +258,14 @@ Item {
         return shown.split("…").length > whole.split("…").length
     }
     readonly property bool nameCut: title.truncated || cut(title.text, name)
-    readonly property bool folderCut: contentMode ? contentFolder.truncated
+    // 密集: a content match's folder is not on its line at all, so its tip is
+    // always there to say where the file is.
+    readonly property bool folderCut: dense ? (contentMode ? folder.length > 0
+                                              : sideText.truncated || (folderLine.marked && cut(sideText.text, folder)))
+                                    : contentMode ? contentFolder.truncated
                                     : folderLine.truncated || (folderLine.marked && cut(folderLine.text, folder))
+    // What the second line says (密集: after the name on the first).
+    readonly property string sideSource: contentMode ? snippetHtml : folderLine.away ? folderAway : folder
     // Over its icon or text (not the date, the buttons) with something cut:
     // the tip with all of it (NameTip), once the mouse rests there.
     readonly property bool wantsTip: nameTip !== null && (nameCut || folderCut) && area.containsMouse && !area.pressed
@@ -275,9 +326,9 @@ Item {
         id: iconSlot
         objectName: "resultIcon"
         opacity: row.offline || row.missing ? 0.6 : 1
-        x: Theme.iconInset + (row.reserveHintSpace && row.hint > 0 ? 28 : 0)
+        x: Theme.iconInset + (row.reserveHintSpace ? 28 : 0)
         anchors.verticalCenter: parent.verticalCenter
-        width: row.compact ? 24 : 32 // 48 device pixels at 150 %, 64 at 200 %: sizes icons are drawn for
+        width: row.compact || row.dense ? 24 : 32 // 48 device pixels at 150 %, 64 at 200 %: sizes icons are drawn for
         height: width
 
         Image {
@@ -330,36 +381,86 @@ Item {
         opacity: row.offline || row.missing ? 0.6 : 1
         y: row.onPixel((row.height - height) / 2)
         anchors.left: iconSlot.right
-        anchors.leftMargin: row.compact ? 8 : Theme.textStart - Theme.iconInset - iconSlot.width
+        anchors.leftMargin: row.compact || row.dense ? 8 : Theme.textStart - Theme.iconInset - iconSlot.width
         anchors.right: parent.right
         anchors.rightMargin: row.trailingSpace + (metadata.visible ? metadata.width + 16 : 0)
-        spacing: 4
+        // The folder box's short rows: closer, so that with any 界面字体 a
+        // name is nearer its own folder than the next name's (GitHub #245).
+        spacing: row.compact ? 2 : 4
 
         Item {
+            id: nameLine
             width: parent.width
             height: row.upToPixel(title.implicitHeight) // the line below on a whole pixel too
+            // 密集: with something after it the name keeps at least 60 % of the
+            // line (cut around its matches); more where a short folder leaves
+            // it room. A content match's text always takes what is left. The
+            // empty tag goes after the name whatever its length.
+            readonly property real tagRoom: emptyChip.visible ? emptyChip.width + emptyChip.anchors.leftMargin : 0
+            readonly property real nameRoom: (!row.dense || row.sideSource.length === 0 ? width
+                : row.contentMode ? Math.floor(width * 0.6)
+                : Math.max(Math.floor(width * 0.6), Math.floor(width - sideText.anchors.leftMargin - Math.ceil(sideMetrics.advanceWidth)))) - tagRoom
+
+            TextMetrics {
+                id: sideMetrics
+                font: sideText.font
+                text: row.dense && !row.contentMode ? row.sideSource : ""
+            }
 
             Text {
                 id: title
-                width: Math.min(implicitWidth, parent.width)
+                width: Math.min(implicitWidth, nameLine.nameRoom)
                 // A long name is shortened around its matches, not past them,
                 // and keeps its end (the extension, "(2)", "v3") with or
                 // without any. An app's (and a web search's) is short, its
                 // highlights its own.
                 text: row.results && !row.isApp
-                      ? row.results.elidedHtml(row.name, row.nameMatches, parent.width, font, row.results.highlightColor, row.results.highlightWeight)
+                      ? row.results.elidedHtml(row.name, row.nameMatches, nameLine.nameRoom, font, row.results.highlightColor, row.results.highlightWeight)
                       : row.nameHtml
                 textFormat: Text.StyledText
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: row.compact ? 14 : Theme.uiTitle
+                // The font's Windows line height (tall in the default font)
+                // pushed a name and its folder apart, as far as a folder is
+                // from the next name: in the folder box's short rows, and in
+                // the launcher's at 紧凑 (GitHub #245). Its typographic one
+                // keeps the two together.
+                font.preferTypoLineMetrics: true
+            }
+
+            // 空文件夹 / 空文件 right after the name, where the eye reads, and
+            // on the selected row too, whose buttons take the right (GitHub #391).
+            // 已打开 likewise (nameTag).
+            Rectangle {
+                id: emptyChip
+                objectName: "emptyTag"
+                visible: row.nameTag.length > 0
+                anchors.left: title.right
+                anchors.leftMargin: 8
+                y: row.onPixel((nameLine.height - height) / 2)
+                width: Math.ceil(emptyText.implicitWidth) + 12
+                height: row.upToPixel(emptyText.implicitHeight) + 2
+                radius: Theme.pillRadius(height)
+                color: Theme.tagFill
+
+                Text {
+                    id: emptyText
+                    x: 6
+                    y: row.onPixel((emptyChip.height - height) / 2)
+                    text: row.nameTag
+                    textFormat: Text.PlainText
+                    color: Theme.subtext
+                    font.pixelSize: row.compact ? 12 : Theme.uiCaption
+                    font.preferTypoLineMetrics: true
+                }
             }
 
             Text { // content search: where the file lives, next to its name
                 id: contentFolder
-                visible: row.contentMode
+                visible: row.contentMode && !row.dense
                 y: row.onPixel(title.baselineOffset - baselineOffset) // on the name's baseline
-                anchors.left: title.right
+                anchors.left: emptyChip.visible ? emptyChip.right : title.right
                 anchors.leftMargin: 8
                 anchors.right: parent.right
                 text: row.folder
@@ -367,6 +468,26 @@ Item {
                 elide: Text.ElideMiddle
                 color: Theme.faint
                 font.pixelSize: row.compact ? 12 : Theme.uiCaption
+            }
+
+            Text { // 密集: what the second line says, after the name on its baseline
+                id: sideText
+                visible: row.dense && row.sideSource.length > 0
+                y: row.onPixel(title.baselineOffset - baselineOffset)
+                anchors.left: emptyChip.visible ? emptyChip.right : title.right
+                anchors.leftMargin: 8
+                anchors.right: parent.right
+                text: !row.dense ? ""
+                    : row.contentMode ? row.snippetHtml
+                    : folderLine.away ? row.folderAway
+                    : folderLine.marked ? row.results.elidedHtml(row.folder, row.folderMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
+                    : row.folder
+                textFormat: row.contentMode || folderLine.marked ? Text.StyledText : Text.PlainText
+                elide: row.contentMode || folderLine.marked || folderLine.away ? Text.ElideRight : Text.ElideMiddle
+                maximumLineCount: 1
+                color: row.switchError.length > 0 ? Theme.danger : Theme.faint
+                font.pixelSize: Theme.uiCaption
+                font.preferTypoLineMetrics: true
             }
         }
 
@@ -379,8 +500,10 @@ Item {
             // A term found in a folder rather than the name stands out there,
             // and stays in sight when the path is shortened.
             readonly property bool marked: !away && !row.contentMode && row.folderMatches.length > 0 && row.results !== null
+            visible: !row.dense
             width: parent.width
-            text: row.contentMode ? row.snippetHtml
+            text: row.dense ? ""
+                : row.contentMode ? row.snippetHtml
                 : away ? row.folderAway
                 : marked ? row.results.elidedHtml(row.folder, row.folderMatches, width, font, row.results.highlightColor, row.results.highlightWeight)
                 : row.folder
@@ -389,6 +512,7 @@ Item {
             maximumLineCount: 1
             color: row.switchError.length > 0 ? Theme.danger : Theme.subtext
             font.pixelSize: row.compact ? 12 : Theme.uiCaption
+            font.preferTypoLineMetrics: true
         }
     }
 
@@ -401,16 +525,20 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: row.trailingSpace
         height: row.height
-        width: Math.ceil(Math.max(row.sizeShown ? fileSize.implicitWidth : 0,
-                                  row.modifiedShown ? date.implicitWidth : 0))
+        // 密集: the two side by side (size first, 12 apart), else one column.
+        width: Math.ceil(row.dense ? (row.sizeShown ? fileSize.implicitWidth : 0) + (row.sizeShown && row.modifiedShown ? 12 : 0)
+                                     + (row.modifiedShown ? date.implicitWidth : 0)
+                                   : Math.max(row.sizeShown ? fileSize.implicitWidth : 0,
+                                              row.modifiedShown ? date.implicitWidth : 0))
 
         Text {
             id: fileSize
             objectName: "fileSizeLabel"
             visible: row.sizeShown
             anchors.right: parent.right
-            y: row.modifiedShown ? row.onPixel(textColumn.y + title.baselineOffset - baselineOffset)
-                                : row.onPixel((row.height - height) / 2)
+            anchors.rightMargin: row.dense && row.modifiedShown ? date.implicitWidth + 12 : 0
+            y: row.modifiedShown && !row.dense ? row.onPixel(textColumn.y + title.baselineOffset - baselineOffset)
+                                               : row.onPixel((row.height - height) / 2)
             text: row.size
             textFormat: Text.PlainText
             color: Theme.faint
@@ -422,8 +550,8 @@ Item {
             objectName: "modifiedLabel"
             visible: row.modifiedShown
             anchors.right: parent.right
-            y: row.sizeShown ? row.onPixel(textColumn.y + folderLine.y + folderLine.baselineOffset - baselineOffset)
-                            : row.onPixel((row.height - height) / 2)
+            y: row.sizeShown && !row.dense ? row.onPixel(textColumn.y + folderLine.y + folderLine.baselineOffset - baselineOffset)
+                                           : row.onPixel((row.height - height) / 2)
             text: row.modified
             textFormat: Text.PlainText
             color: Theme.faint
@@ -431,19 +559,26 @@ Item {
         }
     }
 
+    // Where a content match is (第 3 行), or what the row is (最近, 收藏, 离线,
+    // 已不存在): on the current and the hovered row too, left of the buttons,
+    // the date before it as on the other rows.
     Text {
         id: trailing
-        visible: !row.showActions && !row.isApp
+        objectName: "resultTrailing"
+        visible: !row.isApp
         anchors.right: parent.right
-        anchors.rightMargin: 18
+        anchors.rightMargin: row.actionsShown ? row.actions.actionsWidth + row.actionsRightMargin + (width > 0 ? 8 : 0) : 18
         y: row.onPixel((row.height - height) / 2)
         width: Math.min(implicitWidth, 200)
         elide: Text.ElideMiddle
+        readonly property string tag: row.adminRun ? qsTr("管理员")
+            : row.favorite ? row.favoriteBadgeText
+            : row.recent ? qsTr("最近") : ""
         text: row.contentMode ? row.location
             : row.offline ? qsTr("离线")
             : row.missing ? qsTr("已不存在")
-            : row.favorite ? (row.favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(row.favoriteKeyword) : qsTr("收藏"))
-            : row.recent ? qsTr("最近") : ""
+            : tag // 空文件夹 / 空文件: after the name (emptyTag)
+        textFormat: Text.PlainText
         color: Theme.faint
         font.pixelSize: row.compact ? 12 : Theme.uiCaption
     }
@@ -464,7 +599,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             y: row.onPixel((badge.height - height) / 2)
             text: row.plugin ? row.source : row.missing ? qsTr("已不存在")
-                : row.favorite ? (row.favoriteKeyword.length > 0 ? qsTr("收藏 · %1").arg(row.favoriteKeyword) : qsTr("收藏"))
+                : row.adminRun ? qsTr("管理员")
+                : row.favorite ? row.favoriteBadgeText
                 : row.recent ? qsTr("最近") : row.suggestion ? qsTr("建议") : row.web ? qsTr("网页")
                 : row.place ? qsTr("系统") : row.source
             color: Theme.accent
@@ -472,24 +608,22 @@ Item {
         }
     }
 
-    Item {
+    RowHintSlot {
         id: numberSlot
         objectName: "resultNumberSlot"
-        visible: row.reserveHintSpace && row.hint > 0
-        opacity: row.hintOpacity
+        glyphObjectName: "resultNumber"
+        visible: row.reserveHintSpace && (row.hint > 0 || row.hintLetter.length > 0)
+        opacity: row.hintArmed && row.hintLetter.length > 0 ? 1 : row.hintOpacity
         x: row.onPixel(Theme.tok("hintX", 14)) // centred between the style's mark (or card edge) and the icon
-        width: 24
+        y: row.hintOffsetY !== 0 ? -Math.round(-row.hintOffsetY * row.dpr) / row.dpr : 0
         height: row.height
-
-        CenteredNumber {
-            objectName: "resultNumber"
-            text: row.hint > 0 ? String(row.hint) : ""
-            font.pixelSize: row.compact ? 14 : Theme.uiTitle
-            font.weight: Font.Medium
-            font.strikeout: row.hintTaken
-            color: row.hintTaken ? Theme.faint : row.current ? Theme.accent : Theme.subtext
-            Accessible.ignored: true
-        }
+        hint: row.hint
+        hintLetter: row.hintLetter
+        armed: row.hintArmed
+        taken: row.hintTaken
+        current: row.current
+        compact: row.compact
+        dpr: row.dpr
     }
 
     MouseArea {
@@ -501,6 +635,7 @@ Item {
         // scroll bar and touch still scroll it); the other rows scroll as before.
         property point pressedAt: Qt.point(0, 0)
         property bool draggedOut: false
+        property int dragButton: Qt.NoButton // the button that pressed, which drags
 
         anchors.fill: parent
         hoverEnabled: true
@@ -510,7 +645,9 @@ Item {
                 row.nameTip.dismiss()
             draggedOut = false
             pressedAt = Qt.point(mouse.x, mouse.y)
-            preventStealing = mouse.button === Qt.LeftButton && !row.isApp && !row.offline && !row.missing
+            dragButton = mouse.button
+            // The right button too: Explorer then asks what to do with the drop (#338).
+            preventStealing = (mouse.button & (Qt.LeftButton | Qt.RightButton)) !== 0 && row.draggable
                               && mouse.source === Qt.MouseEventNotSynthesized
         }
         // The wheel hides the tip even where the list does not scroll (Windows' own tips do);
@@ -526,7 +663,7 @@ Item {
                 row.hoverMoved(row.index, area.mapToGlobal(mouse.x, mouse.y))
                 return
             }
-            if (!preventStealing || draggedOut || !(mouse.buttons & Qt.LeftButton))
+            if (!preventStealing || draggedOut || !(mouse.buttons & dragButton))
                 return
             if (Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < Application.styleHints.startDragDistance)
                 return
@@ -595,19 +732,29 @@ Item {
     // One tip for all the buttons: it glides from one to the next. The date
     // has one too: the time in full.
     HoverTip {
+        id: rowTip
+        objectName: "resultRowTip"
+        dpr: row.dpr
+        kind: onKeys ? "interface" : "action"
         readonly property RowAction hovered: row.actions !== null ? row.actions.hovered : null
         // Hover handlers on items under the row's mouse area get no hover: asked of the area instead.
         function under(item: Item): bool {
-            return area.containsMouse && item.contains(item.mapFromItem(area, area.mouseX, area.mouseY))
+            return area.containsMouse && !area.pressed && item.contains(item.mapFromItem(area, area.mouseX, area.mouseY))
         }
         readonly property bool onDate: !hovered && date.visible && under(date)
         readonly property bool onKeys: !hovered && !onDate && numberSlot.visible && numberSlot.opacity > 0
-                                      && row.hintTaken && under(numberSlot)
+                                      && (row.hint > 0 || row.hintLetter.length > 0) && under(numberSlot)
         target: hovered ? hovered : onDate ? date : onKeys ? numberSlot : null
         text: hovered ? hovered.tip : onDate ? row.modifiedFull
-            : onKeys ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2")
-                       .arg(row.hintModifier + "+" + row.hint).arg(row.hintModifier === "Alt" ? "Ctrl" : "Alt")
-            : ""
-        shortcut: hovered ? hovered.tipShortcut : ""
+            : !onKeys ? ""
+            : row.hintLetter.length === 0 && row.hintTaken
+                ? qsTr("%1 是你给 Win顺 设的快捷键，在这里按也是那个快捷键。可在设置的“结果列表”里改用 %2")
+                  .arg(row.hintModifier + "+" + row.hint).arg(row.hintModifier === "Alt" ? "Ctrl" : "Alt")
+            : qsTr("打开这一行")
+        shortcut: hovered ? hovered.tipShortcut
+                : !onKeys ? ""
+                : row.hintLetter.length > 0
+                    ? (row.hintArmed ? row.hintLetter : qsTr("轻按 %1 后按 %2").arg(row.hintJumpKey).arg(row.hintLetter))
+                : !row.hintTaken ? row.hintModifier + "+" + row.hint : ""
     }
 }

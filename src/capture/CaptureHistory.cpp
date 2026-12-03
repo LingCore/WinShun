@@ -1,5 +1,8 @@
 #include "CaptureHistory.h"
 
+#include "AnnotationFormat.h"
+#include "AnnotationRender.h"
+
 #include <QDir>
 #include <QFile>
 #include <QImageReader>
@@ -7,7 +10,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QSaveFile>
+
+#include <windows.h>
 
 #include <algorithm>
 #include <future>
@@ -71,7 +77,10 @@ void CaptureHistory::setLimit(int count)
         m_writer = std::jthread([before = std::move(m_writer), folder = m_folder, count]() mutable {
             if (before.joinable())
                 before.join();
-            prune(folder, count, {});
+            try {
+                prune(folder, count, {});
+            } catch (...) {
+            }
         });
     }
 }
@@ -91,11 +100,18 @@ void CaptureHistory::add(HistoryShot shot, const QString& replaces)
     if (!enabled() || shot.screens.empty())
         return;
     m_writer = std::jthread([before = std::move(m_writer), folder = m_folder, limit = m_limit, shot = std::move(shot),
-                                replaces]() mutable {
+                                replaces, onWritten = m_onWritten]() mutable {
         if (before.joinable())
             before.join();
-        write(folder, shot);
-        prune(folder, limit, replaces);
+        ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        try {
+            write(folder, shot);
+            prune(folder, limit, replaces);
+        } catch (...) {
+        }
+        shot = {}; // release full-screen QImages before notifying IdleTrim
+        if (onWritten)
+            onWritten();
     });
 }
 
@@ -129,8 +145,10 @@ void CaptureHistory::write(const QString& folder, const HistoryShot& shot)
         if (!doc.open(QIODevice::WriteOnly) || doc.write(shot.document) != shot.document.size() || !doc.commit())
             qWarning().noquote() << "Capture history: cannot write the annotations of" << shot.id;
     }
-    const QJsonObject meta {{u"version"_s, kVersion}, {u"screens"_s, screens}, {u"screen"_s, shot.screen},
+    QJsonObject meta {{u"version"_s, kVersion}, {u"screens"_s, screens}, {u"screen"_s, shot.screen},
         {u"selection"_s, rectJson(shot.selection)}};
+    if (shot.spans)
+        meta.insert(u"spans"_s, true);
     QSaveFile file(into.filePath(u"meta.json"_s));
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(meta).toJson(QJsonDocument::Compact)) < 0
         || !file.commit() || !dir.rename(part, shot.id)) {
@@ -166,6 +184,7 @@ std::optional<HistoryShot> CaptureHistory::read(const QString& folder, const QSt
     shot.id = id;
     shot.screen = meta.value(u"screen"_s).toInt(-1);
     shot.selection = rectFrom(meta.value(u"selection"_s));
+    shot.spans = meta.value(u"spans"_s).toBool();
     const QJsonArray screens = meta.value(u"screens"_s).toArray();
     std::vector<std::future<QImage>> decoded;
     for (const QJsonValue& value : screens) {
@@ -185,11 +204,62 @@ std::optional<HistoryShot> CaptureHistory::read(const QString& folder, const QSt
         if (shot.screens[i].image.size() != shot.screens[i].rect.size())
             return std::nullopt;
     }
-    if (shot.screens.empty() || shot.screen < 0 || shot.screen >= std::ssize(shot.screens))
+    if (shot.spans ? shot.screens.size() < 2 : shot.screens.empty() || shot.screen < 0 || shot.screen >= std::ssize(shot.screens))
         return std::nullopt;
     if (QFile doc(dir.filePath(u"doc.json"_s)); doc.open(QIODevice::ReadOnly))
         shot.document = doc.readAll();
     return shot;
+}
+
+std::optional<RenderedHistoryShot> renderHistoryShot(const HistoryShot& shot)
+{
+    if (shot.screens.empty() || shot.selection.isEmpty())
+        return std::nullopt;
+    QImage surface;
+    QPoint surfaceOrigin;
+    if (shot.spans) {
+        QRect bounds;
+        for (const HistoryShot::Screen& s : shot.screens)
+            bounds = bounds.united(s.rect);
+        if (bounds.isEmpty())
+            return std::nullopt;
+        const QImage::Format format = shot.screens.front().image.isNull() ? QImage::Format_RGB32 : shot.screens.front().image.format();
+        surface = QImage(bounds.size(), format);
+        surface.fill(Qt::black);
+        QPainter painter(&surface);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        for (const HistoryShot::Screen& s : shot.screens)
+            painter.drawImage(s.rect.topLeft() - bounds.topLeft(), s.image);
+        painter.end();
+        surfaceOrigin = bounds.topLeft();
+    } else {
+        if (shot.screen < 0 || shot.screen >= std::ssize(shot.screens))
+            return std::nullopt;
+        const HistoryShot::Screen& s = shot.screens[static_cast<std::size_t>(shot.screen)];
+        surface = s.image;
+        surfaceOrigin = s.rect.topLeft();
+    }
+    const QRect area = shot.selection.intersected(QRect(QPoint(0, 0), surface.size()));
+    if (area.isEmpty())
+        return std::nullopt;
+    RenderedHistoryShot out;
+    out.origin = surfaceOrigin + area.topLeft();
+    if (!shot.document.isEmpty()) {
+        if (const auto doc = annot::fromJson(QJsonDocument::fromJson(shot.document).object(), nullptr);
+            doc && !doc->items.isEmpty()) {
+            const annot::Project packed = annot::projectFromOverlay(*doc, surface, area);
+            if (!packed.base.isNull()) {
+                annot::Compositor compositor;
+                out.image = compositor.exportImage(packed.doc, packed.base, QRect(QPoint(0, 0), packed.base.size()));
+                out.project = annot::writeProject(packed.doc, packed.base);
+            }
+        }
+    }
+    if (out.image.isNull())
+        out.image = surface.copy(area);
+    if (out.image.isNull())
+        return std::nullopt;
+    return out;
 }
 
 } // namespace ws::capture

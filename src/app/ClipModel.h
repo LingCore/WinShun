@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QHash>
 #include <QList>
+#include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
 #include <vector>
@@ -24,6 +25,8 @@ class ClipModel : public QAbstractListModel {
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged FINAL)
     // The style's match weight (Theme.matchWeight): bold from DemiBold up.
     Q_PROPERTY(int highlightWeight READ highlightWeight WRITE setHighlightWeight NOTIFY highlightColorChanged FINAL)
+    // The notes' colours in this theme (Theme.noteColors, "#rrggbb"), for Clip::noteColor 1, 2, ...
+    Q_PROPERTY(QStringList notePalette READ notePalette WRITE setNotePalette NOTIFY highlightColorChanged FINAL)
 
 public:
     enum Role {
@@ -32,7 +35,7 @@ public:
         TitleRole, // the first line (or where the query matched), highlighted: StyledText
         DetailRole, // "微信 · 3 分钟前 · 128 字"
         IconRole, // files and paths: the file's icon
-        ImageRole, // pictures and single local image files: their thumbnail source
+        ImageRole, // pictures, and local picture files copied (the first one's): their thumbnail source
         ColorRole, // text that is a colour ("#3B82F6"): that colour; else empty
         OrderRole, // picked: 1, 2, ... in the order picked; 0 if not
         GroupRole, // the group's name, "" if none
@@ -42,6 +45,17 @@ public:
         AfterPinnedRole, // the first row after those in "固定" listed first: a line above it
         ScreenshotRole, // a picture Win顺's capture took (Clip::screenshot): tagged 截图
         PastedRole, // pasted from the list before, and marksPasted: a mark on the row
+        FileCountRole, // files and paths: how many; 0 for anything else
+        HotkeyRole, // its own shortcut (Clip::hotkey), "Ctrl+Alt+1"; empty for none
+        // A formula 公式识别 copied (Clip::formula, GitHub #514): its look's
+        // size at the document's size, in logical pixels (the look is drawn
+        // kClipLookScale times that); 0 for anything else. The row shows it
+        // drawn where words show their first line (ImageRole: its look).
+        FormulaWidthRole,
+        FormulaHeightRole,
+        // What a screen reader says for the row (ClipRow's Accessible.name):
+        // its note, then the words the title shows, plain; a formula's code.
+        SpokenRole,
     };
 
     // Which rows can be moved in their group's order: none (a search, the
@@ -79,6 +93,7 @@ public:
     void retranslate() { refreshTimes(); }
     void pictureSaved(qint64 id); // its file is there now (ClipStore::imagePending)
     void pictureRead(qint64 id); // the words in it are known now (the preview shows them)
+    void fileRead(qint64 id); // a copied file's own text is known now (the preview shows it)
 
     int selectedCount() const { return static_cast<int>(m_selected.size()); }
     Q_INVOKABLE bool isSelected(int row) const;
@@ -97,11 +112,15 @@ public:
     void setHighlightColor(const QColor& color);
     int highlightWeight() const { return m_highlightWeight; }
     void setHighlightWeight(int weight);
+    QStringList notePalette() const { return m_notePalette; }
+    void setNotePalette(const QStringList& colors);
 
     // "刚刚", "3 分钟前", "昨天 14:32", "9月30日"
     static QString when(qint64 ms, qint64 now);
     // "#3b82f6" for a colour value (colortext::parse), "#803b82f6" with alpha, else empty.
     static QString colorOf(const Clip& clip);
+    // A formula's form, as 公式识别 names it: "LaTeX 公式"…; empty for None.
+    static QString formulaName(ClipFormula formula);
 
 signals:
     void countChanged();
@@ -109,7 +128,10 @@ signals:
     void highlightColorChanged();
 
 private:
-    QString title(const Clip& clip) const;
+    // The first line (or where the query matched): `marked`, StyledText with
+    // the words found highlighted; else plain, as a screen reader says it.
+    QString title(const Clip& clip, bool marked) const;
+    QString noteHtml(const Clip& clip) const; // the note leading the title: bold, in its colour
     QString detail(const Clip& clip) const;
     QString groupName(qint64 group) const;
     bool fileMissing(const Clip& clip) const;
@@ -124,6 +146,7 @@ private:
     QList<qint64> m_selected; // ids, in the order picked
     QColor m_highlightColor {0x00, 0x5F, 0xB8};
     int m_highlightWeight = 700; // QFont::Bold
+    QStringList m_notePalette;
     bool m_pinnedFirst = false;
     bool m_marksPasted = false;
     Movable m_movable = Movable::None;

@@ -632,7 +632,7 @@ std::vector<FolderArg> lookUp(const FileIndex& index, const QStringList& folders
     for (const QString& given : folders) {
         FolderArg folder {given, nativePath(given)};
         if (const EntryId id = index.findPath(indexPath(given)); id != kNoEntry) {
-            const Entry& e = index.entry(id);
+            const EntryScan& e = index.scan(id);
             folder.path = QString::fromStdWString(index.wpath(id));
             folder.isDir = e.isDir();
         }
@@ -939,6 +939,11 @@ struct ToolHost::Tool {
     Gate gate = Gate::None;
     Engine engine = Engine::None;
     bool offered = true; // the services it needs are there; external: what its owner says
+    // ws's alone (kPluginTools): not in the list, and no tool at all to a
+    // caller that is not ws. What it shows, not what it guards: any program
+    // may call itself ws, so such a tool does nothing the user's own
+    // programs could not, or asks the user on the screen.
+    bool cliOnly = false;
     std::function<void(const std::shared_ptr<Call>&)> run;
     // External tools (ExternalTool): their own handlers and words.
     bool external = false;
@@ -1109,7 +1114,7 @@ QJsonArray ToolHost::tools() const
 {
     QJsonArray out;
     for (const Tool& tool : m_tools) {
-        if (tool.allowed(m_policy))
+        if (tool.allowed(m_policy) && !tool.cliOnly)
             out.push_back(tool.json());
     }
     for (const auto& tool : m_external) {
@@ -1123,7 +1128,7 @@ QStringList ToolHost::toolNames() const
 {
     QStringList out;
     for (const Tool& tool : m_tools) {
-        if (tool.allowed(m_policy))
+        if (tool.allowed(m_policy) && !tool.cliOnly)
             out.push_back(tool.name);
     }
     for (const auto& tool : m_external) {
@@ -1146,10 +1151,10 @@ const ToolHost::Tool* ToolHost::find(const QString& name) const
     return nullptr;
 }
 
-ToolHost::Known ToolHost::known(const QString& name) const
+ToolHost::Known ToolHost::known(const QString& name, bool cli) const
 {
     const Tool* tool = find(name);
-    if (!tool)
+    if (!tool || (tool->cliOnly && (!cli || !tool->offered)))
         return Known::No;
     return tool->allowed(m_policy) ? Known::Yes : Known::Off;
 }
@@ -1244,7 +1249,7 @@ void ToolHost::call(std::uint64_t id, const QString& client, const QString& tool
             call->keep = t;
         }
     }
-    if (!call->tool || !call->tool->allowed(m_policy)) {
+    if (!call->tool || !call->tool->allowed(m_policy) || (call->tool->cliOnly && !call->cli)) {
         finish(call, {{}, true, u"Unknown tool: "_s + tool});
         return;
     }
@@ -1684,12 +1689,18 @@ void ToolHost::addTools()
     content.title = u"Search text inside files"_s;
     content.description = u"Find files whose text contains the given words: text files (txt, md, log, csv, json, code…) "
                           "and documents (Word, Excel, PowerPoint, PDF, WPS). Several words must all occur in the file; "
-                          "a \"quoted phrase\" is found as written; a line of code is found as it is. Each match comes "
+                          "a \"quoted phrase\" is found as written; a line of code is found as it is; a|b finds files "
+                          "with either word; regex:EXPR is a regular expression (PCRE, any case, matched within a "
+                          "line; regex=true makes every word one). An unquoted ext:py;js or *.md among the words is no "
+                          "text to find: only files of those types or names are read (\"*.md\" in quotes is text; not "
+                          "with regex=true). An expression with some fixed text in it (three "
+                          "letters or more, or Chinese) is fast; one without (\\d+) has to read every file. Each match comes "
                           "with the matching line (or page, slide, sheet row) and a snippet. Slower than search_files: "
                           "returns what it found when timeout_ms runs out (complete=false). Files on network shares and "
                           "in WSL are found only where the user turned on their content search in Win顺's settings."_s;
     content.inputSchema = object(
-        {{u"query"_s, typed("string", u"Words that must all occur, a \"quoted phrase\", or a line of code"_s)},
+        {{u"query"_s, typed("string", u"Words that must all occur, a \"quoted phrase\", a|b for either, regex:EXPR, or a line of code; ext:py;js or *.md to read only such files"_s)},
+            {u"regex"_s, boolean(u"Every word of the query is a regular expression (a space still parts them; quote one that has spaces)"_s, false)},
             {u"limit"_s, integer(u"How many matching files at most"_s, 1, kMaxContent, kDefaultContent)},
             {u"timeout_ms"_s, integer(u"How long to search before returning what was found"_s, kMinTimeoutMs, kMaxTimeoutMs, kDefaultTimeoutMs)},
             {u"include_system"_s, boolean(u"Also look in system, program and tool folders (node_modules, .git…)"_s, false)},
@@ -1882,8 +1893,8 @@ void ToolHost::addTools()
     settings.name = u"get_settings"_s;
     settings.title = u"Win顺's settings"_s;
     settings.description = u"The settings of Win顺 that AI may know, each with its key, current value, default, what it does and "
-                           "what values it takes, grouped in sections (shortcuts, taskbar, files_and_dialogs, startup, appearance, "
-                           "scope, results, content, web, clipboard, capture, advanced). Narrow it with sections, keys or query "
+                           "what values it takes, grouped in sections (general, shortcuts, appearance, scope, content, results, "
+                           "taskbar, files_and_dialogs, favorites, clipboard, web, paste_file). Narrow it with sections, keys or query "
                            "(words in Chinese or English), or changed_only for what differs from the defaults. facts=true adds "
                            "what Win顺 knows of this PC that bears on the settings. Settings that are not listed are not AI's to "
                            "know or change."_s;
@@ -1963,7 +1974,7 @@ void ToolHost::addTools()
         {u"connected"_s, typed("boolean", u"The AI connection to Win顺 is up; false when it is off or Win顺 is not running, and the relay answers alone"_s)},
         {u"version"_s, typed("string", u"Its version"_s)},
         {u"index"_s, typed("object", u"state (loading, building, ready), items, volumes"_s)},
-        {u"content_index"_s, typed("object", u"enabled, files, pending, reading"_s)},
+        {u"content_index"_s, typed("object", u"enabled, files, pending, reading, paused, waiting_for_idle, local (this PC's files are indexed), disks (of this PC, read; 0: none), documents (Word/PDF read)"_s)},
         {u"ai"_s, typed("object", u"open_allowed, clipboard_allowed (and readable), clipboard_history (Win顺 keeps one), screenshot_allowed, capture_enabled, settings_mode (off, ask, auto), excluded_folders"_s)}, {u"hint"_s, typed("string", u"What to tell the user when Win顺 is not running"_s)}});
     status.annotations = annotations(true, true);
     status.run = [this](const std::shared_ptr<Call>& call) { indexStatus(call); };
@@ -2013,6 +2024,43 @@ void ToolHost::addTools()
     docs.gate = Tool::Gate::Documents;
     docs.run = [this](const std::shared_ptr<Call>& call) { listDocuments(call); };
     m_tools.push_back(std::move(docs));
+
+    Tool files;
+    files.name = u"list_files"_s;
+    files.title = u"Files of given types in the index"_s;
+    files.description = u"Every file on the local drives whose name ends in one of the given extensions, from the name "
+                        "index, in a stable order, a page at a time: pass next_cursor as cursor for the next page. Each "
+                        "comes with its size and modification time as the index has them (a size above 16 MB is "
+                        "approximate): together they tell a reader which files to read again. search_files finds by "
+                        "name and ranks; this lists them all."_s;
+    files.inputSchema = object({{u"extensions"_s, array(typed("string", u"Extension without the dot, e.g. zip"_s), u"The extensions to list"_s)},
+            {u"folders"_s, array(typed("string", u"Full path"_s), u"Only under these folders; default: all"_s)},
+            {u"include_system"_s, boolean(u"Also system, program and tool folders"_s, false)},
+            {u"cursor"_s, integer(u"Where to go on from: next_cursor of the page before"_s, 0, std::numeric_limits<int>::max(), 0)},
+            {u"limit"_s, integer(u"How many at most"_s, 1, kMaxDocuments, kDefaultDocuments)}},
+        {u"extensions"_s});
+    files.outputSchema = object({{u"items"_s, array(object({{u"path"_s, typed("string", u"Full Windows path"_s)},
+                                                         {u"size"_s, typed("integer", u"Bytes; absent when unknown"_s)},
+                                                         {u"modified"_s, typed("integer", u"Seconds since 1970, UTC; absent when unknown"_s)}}),
+                                     u"The files"_s)},
+        {u"returned"_s, typed("integer", u"How many items"_s)},
+        {u"next_cursor"_s, typed("integer", u"For the next page; absent after the last"_s)},
+        {u"index_state"_s, typed("string", u"Present while the index is still being built: more files may come"_s)}});
+    files.annotations = annotations(true, true);
+    files.gate = Tool::Gate::Documents;
+    files.run = [this](const std::shared_ptr<Call>& call) { listFiles(call); };
+    m_tools.push_back(std::move(files));
+
+    // ws plugin: one handler in the app for them all (Services::plugins),
+    // which reads the arguments itself. No schema: they are never listed.
+    for (const char* name : kPluginTools) {
+        Tool plugins;
+        plugins.name = QString::fromLatin1(name);
+        plugins.cliOnly = true;
+        plugins.offered = static_cast<bool>(m_services.plugins);
+        plugins.run = [this](const std::shared_ptr<Call>& call) { pluginCommand(call); };
+        m_tools.push_back(std::move(plugins));
+    }
 }
 
 void ToolHost::searchFiles(const std::shared_ptr<Call>& call)
@@ -2108,11 +2156,16 @@ void ToolHost::searchContent(const std::shared_ptr<Call>& call)
     const int limit = args.integer(u"limit"_s, kDefaultContent, 1, call->limits().content);
     const int timeout = args.integer(u"timeout_ms"_s, kDefaultTimeoutMs, kMinTimeoutMs, kMaxTimeoutMs);
     const bool system = args.boolean(u"include_system"_s, false);
+    const bool regex = args.boolean(u"regex"_s, false);
     QStringList folders = args.strings(u"folders"_s);
     if (!args.error().isEmpty())
         return finish(call, {{}, true, args.error()});
     if (query.isEmpty())
         return finish(call, {{}, true, u"query is empty"_s});
+    // An expression that cannot be read finds nothing: said, so that the
+    // caller writes it again rather than taking it that no file has it.
+    if (const ContentPattern pattern = contentPattern(splitContentQuery(query, regex).words, regex); !pattern.error.isEmpty())
+        return finish(call, {{}, true, u"The regular expression in the query cannot be read: "_s + pattern.errorReason});
     if (!m_policy.content)
         return finish(call, {{}, true, u"File content search is turned off in WinShun's settings"_s});
     // The timeout counts from the call's arrival: what it waited for the
@@ -2143,6 +2196,7 @@ void ToolHost::searchContent(const std::shared_ptr<Call>& call)
     SearchEngine::Request request;
     request.text = query;
     request.scope = Scope::Content;
+    request.regex = regex;
     request.contentExtensions = m_policy.contentExtensions;
     request.contentSizeLimits = m_policy.contentSizeLimits;
     request.contentDocuments = m_policy.contentDocuments;
@@ -2271,10 +2325,10 @@ void ToolHost::recentFiles(const std::shared_ptr<Call>& call)
                 };
                 std::vector<Hit>& mine = found[c];
                 const auto byTime = [](const Hit& a, const Hit& b) { return a.modified > b.modified; }; // a min-heap on time
-                const auto entries = index->chunk(c);
+                const auto entries = index->scanChunk(c);
                 const auto first = static_cast<EntryId>(c << FileIndex::kChunkBits);
                 for (std::size_t i = 0; i < entries.size(); ++i) {
-                    const Entry& e = entries[i];
+                    const EntryScan& e = entries[i];
                     if (e.isDeleted() || (e.flags & EntryFlag::Root))
                         continue;
                     if ((kind == u"files" && e.isDir()) || (kind == u"folders" && !e.isDir()))
@@ -2348,7 +2402,7 @@ void ToolHost::recentFiles(const std::shared_ptr<Call>& call)
             std::ranges::sort(hits, newer);
             rows.reserve(hits.size());
             for (const Hit& hit : hits) {
-                const Entry& e = index->entry(hit.id);
+                const EntryScan& e = index->scan(hit.id);
                 rows.push_back({index->path(hit.id), wtf8::toQString(index->name(e)), e.isDir(), hit.modified, indexedSize(*index, hit.id)});
             }
         }
@@ -2423,7 +2477,7 @@ void ToolHost::listFolder(const std::shared_ptr<Call>& call)
                 return notFound(notInIndex(path)); // gone since it was checked
             folderPath = index->path(folder);
             for (EntryId child = index->entry(folder).firstChild(); child != kNoEntry; child = index->entry(child).nextSibling) {
-                const Entry& e = index->entry(child);
+                const EntryScan& e = index->scan(child);
                 if (e.isDeleted())
                     continue;
                 if ((kind == u"files" && e.isDir()) || (kind == u"folders" && !e.isDir()))
@@ -2793,7 +2847,7 @@ void ToolHost::listDocuments(const std::shared_ptr<Call>& call)
                 // One being read again has no current text yet: it comes in a later listing.
                 if (it->need != ContentIndex::Need::None || it->entry >= index->slotCount())
                     continue;
-                const Entry& e = index->entry(it->entry);
+                const EntryScan& e = index->scan(it->entry);
                 if (e.isDeleted() || e.isDir() || (!system && (e.flags & EntryFlag::LowPriority)))
                     continue;
                 if (!wanted.empty()) {
@@ -2840,6 +2894,114 @@ void ToolHost::listDocuments(const std::shared_ptr<Call>& call)
     runAside(call, std::move(work));
 }
 
+// The files of some types, all of them, for a plugin that keeps something of
+// its own about each (winshun.archive: what is inside the archives). From the
+// name index alone; files on servers (shares, WebDAV, WSL) are left out, a
+// reader would go to the network for each.
+void ToolHost::listFiles(const std::shared_ptr<Call>& call)
+{
+    Args args(call->arguments);
+    const QStringList extensions = args.strings(u"extensions"_s);
+    const QStringList folderArgs = args.strings(u"folders"_s);
+    const bool system = args.boolean(u"include_system"_s, false);
+    const int cursor = args.integer(u"cursor"_s, 0, 0, std::numeric_limits<int>::max());
+    const int limit = args.integer(u"limit"_s, kDefaultDocuments, 1, kMaxDocuments);
+    if (!args.error().isEmpty())
+        return finish(call, {{}, true, args.error()});
+    std::vector<std::string> wanted; // extensions, lower case, without the dot
+    for (QString ext : extensions) {
+        while (ext.startsWith(u'.'))
+            ext.remove(0, 1);
+        if (!ext.isEmpty())
+            wanted.push_back(ext.toLower().toStdString());
+    }
+    if (wanted.empty())
+        return finish(call, {{}, true, u"extensions is empty: name the file types to list, like [\"zip\", \"7z\"]."_s});
+    std::vector<QString> folders; // case-folded, with a trailing separator
+    for (const QString& folder : folderArgs) {
+        QString f = nativePath(folder).toCaseFolded();
+        if (f.isEmpty())
+            continue;
+        if (!f.endsWith(u'\\'))
+            f.append(u'\\');
+        folders.push_back(f);
+    }
+
+    // The index's lock and the access checks: aside.
+    AsideWork work = [service = m_services.index, folders = std::move(folders), wanted = std::move(wanted), system, cursor, limit,
+                         cli = call->cli, excluded = m_excluded](AsideContext& aside) -> ToolResult {
+        struct Row {
+            QString path;
+            EntryId entry;
+            FileSize size;
+            FileTime modified;
+        };
+        std::vector<Row> rows;
+        std::optional<EntryId> next;
+        {
+            // Every name, it may be, to find a page: read for long without
+            // holding up the index's searches.
+            const auto index = service->index();
+            const auto lock = index->longReadLock();
+            const auto count = static_cast<EntryId>(index->slotCount());
+            for (auto id = static_cast<EntryId>(cursor); id < count; ++id) {
+                const EntryScan& e = index->scan(id);
+                if (e.isDeleted() || e.isDir() || (e.flags & EntryFlag::Remote) || (!system && (e.flags & EntryFlag::LowPriority)))
+                    continue;
+                std::size_t extLength = 0;
+                const std::string_view name = index->fileName(e, extLength);
+                if (extLength == 0)
+                    continue;
+                const std::string_view ext = name.substr(name.size() - extLength);
+                const auto same = [ext](const std::string& w) {
+                    return w.size() == ext.size() && std::ranges::equal(w, ext, [](char a, char b) {
+                        return a == static_cast<char>(std::tolower(static_cast<unsigned char>(b)));
+                    });
+                };
+                if (std::ranges::none_of(wanted, same))
+                    continue;
+                if (std::ssize(rows) >= limit) {
+                    next = id;
+                    break;
+                }
+                QString path = index->path(id);
+                if (!folders.empty()) {
+                    const QString folded = path.toCaseFolded();
+                    if (std::ranges::none_of(folders, [&](const QString& f) { return folded.startsWith(f); }))
+                        continue;
+                }
+                rows.push_back({std::move(path), id, index->size(id), index->modified(id)});
+            }
+        }
+        // What the caller could not read is, to it, not there.
+        Budget budget(cli);
+        QJsonArray items;
+        for (const Row& row : rows) {
+            if (aside.stopped())
+                return {};
+            if (excludedIndexPath(excluded, row.path) || !aside.sees(row.path) || !aside.canRead(row.path))
+                continue;
+            QJsonObject item {{u"path"_s, row.path}};
+            if (row.size != kUnknownSize)
+                item.insert(u"size"_s, static_cast<qint64>(unpackSize(row.size)));
+            if (const FileTime modified = knownTime(row.modified))
+                item.insert(u"modified"_s, static_cast<qint64>(modified));
+            if (!budget.take(item)) {
+                next = row.entry; // the next page goes on from here
+                break;
+            }
+            items.push_back(item);
+        }
+        QJsonObject out {{u"items"_s, items}, {u"returned"_s, items.size()}};
+        if (next)
+            out.insert(u"next_cursor"_s, static_cast<qint64>(*next));
+        if (service->state() != IndexService::State::Ready)
+            out.insert(u"index_state"_s, stateName(service->state()));
+        return {out};
+    };
+    runAside(call, std::move(work));
+}
+
 void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
 {
     IndexService* service = m_services.index;
@@ -2863,6 +3025,18 @@ void ToolHost::indexStatus(const std::shared_ptr<Call>& call)
         content.insert(u"files"_s, static_cast<qint64>(stats.documents));
         content.insert(u"pending"_s, static_cast<qint64>(stats.pending));
         content.insert(u"reading"_s, service->readingContent());
+        content.insert(u"paused"_s, service->contentIndexer()->userPaused()); // the user's 暂停: nothing read until 继续
+        // What it takes in, for a plugin that lists nothing to say why
+        // (winshun.semantic): this PC's files at all (建立内容索引, not only
+        // the network places'), on how many disks (none: no local disk or
+        // folder in scope), and whether documents are read (搜索文档).
+        const bool local = service->contentIndexer()->options().local;
+        content.insert(u"local"_s, local);
+        if (const std::optional<std::size_t> disks = service->contentDisks())
+            content.insert(u"disks"_s, static_cast<qint64>(local ? *disks : 0));
+        content.insert(u"documents"_s, m_policy.contentDocuments);
+        // Large rounds only while the computer is idle, and one waits for that now.
+        content.insert(u"waiting_for_idle"_s, service->contentIndexer()->status().waitingForIdle);
     } else {
         content.insert(u"enabled"_s, false);
     }
@@ -3039,6 +3213,24 @@ void ToolHost::applySettings(const std::shared_ptr<Call>& call, SettingsApply ap
     QPointer<ToolHost> self(this);
     std::weak_ptr<Call> weak = call;
     m_services.applySettings(apply, [self, weak](ToolResult result) {
+        QMetaObject::invokeMethod(qApp, [self, weak, result = std::move(result)]() mutable {
+            const std::shared_ptr<Call> c = weak.lock();
+            if (!self || !c || std::ranges::find(self->m_others, c) == self->m_others.end())
+                return; // cancelled
+            std::erase(self->m_others, c);
+            self->finish(c, std::move(result));
+        }, Qt::QueuedConnection);
+    });
+}
+
+// The app answers when it will (a package of the library is fetched first);
+// the call waits among the others so that cancel() finds it.
+void ToolHost::pluginCommand(const std::shared_ptr<Call>& call)
+{
+    m_others.push_back(call);
+    QPointer<ToolHost> self(this);
+    std::weak_ptr<Call> weak = call;
+    m_services.plugins(call->tool->name, call->arguments, [self, weak](ToolResult result) {
         QMetaObject::invokeMethod(qApp, [self, weak, result = std::move(result)]() mutable {
             const std::shared_ptr<Call> c = weak.lock();
             if (!self || !c || std::ranges::find(self->m_others, c) == self->m_others.end())

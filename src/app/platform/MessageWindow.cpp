@@ -2,6 +2,8 @@
 #include "HotkeyText.h"
 
 #include "MonoLogo.h"
+#include "PlainHotkeys.h"
+#include "TrayBadge.h"
 
 #include <QDebug>
 #include <QDeadlineTimer>
@@ -27,6 +29,11 @@ constexpr ULONG_PTR kCopyDataTag = 0x5753484E; // "WSHN"
 constexpr wchar_t kSearchHereClass[] = L"WinShun.SearchHere";
 constexpr ULONG_PTR kSearchHereTag = 0x57535348; // "WSSH"
 constexpr ULONG_PTR kFolderMenuTag = 0x5753464D; // "WSFM"
+constexpr ULONG_PTR kFolderMenuMiddleTag = 0x57534D43; // "WSMC": the same on a middle click
+constexpr ULONG_PTR kLanSendTag = 0x57534C53; // "WSLS"
+constexpr ULONG_PTR kPinPictureTag = 0x57535050; // "WSPP"
+constexpr ULONG_PTR kRunCommandTag = 0x57535243; // "WSRC"
+constexpr ULONG_PTR kUriTag = 0x57535552; // "WSUR": a winshun:// link as it came (core/WinShunUri.h)
 
 // A folder's full path as Explorer gives it: on a drive or a share, nothing
 // that could be read as anything else.
@@ -81,7 +88,9 @@ MessageWindow::MessageWindow(Callbacks callbacks)
     ::ChangeWindowMessageFilterEx(m_hwnd, m_taskbarCreated, MSGFLT_ALLOW, nullptr);
     ::ChangeWindowMessageFilterEx(m_hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
     // Open to WinShunSearch.exe, which runs with the user's normal rights:
-    // it takes a folder to search in, and nothing else.
+    // it takes a folder to search in, files to pin or send, a command to run
+    // that the user made, and a winshun:// link (which only types words
+    // into the search box or shows the settings).
     WNDCLASSEXW searchHere {sizeof(WNDCLASSEXW)};
     searchHere.lpfnWndProc = &MessageWindow::searchHereProc;
     searchHere.hInstance = instance;
@@ -102,16 +111,30 @@ void MessageWindow::loadIcon()
     // The tray's icons are at the system's scaling (it changes only when the user signs in again).
     const UINT dpi = ::GetDpiForSystem();
     const int size = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
-    m_icon = m_mono ? monologo::icon(size, monologo::taskbarInk())
-                    : static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), kAppIconResource, IMAGE_ICON, size,
-                          ::GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
+    if (m_mono) {
+        QImage image = monologo::image(size, monologo::taskbarInk());
+        if (m_badge)
+            image = traybadge::apply(image);
+        m_icon = image.toHICON();
+        return;
+    }
+    const auto base = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), kAppIconResource, IMAGE_ICON, size,
+        ::GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
+    if (!m_badge || !base) {
+        m_icon = base;
+        return;
+    }
+    const QImage image = traybadge::apply(QImage::fromHICON(base));
+    if (const HICON badged = image.isNull() ? nullptr : image.toHICON()) {
+        ::DestroyIcon(base);
+        m_icon = badged;
+        return;
+    }
+    m_icon = base;
 }
 
-void MessageWindow::setTrayIconMono(bool mono)
+void MessageWindow::updateTrayIcon()
 {
-    if (m_mono == mono)
-        return;
-    m_mono = mono;
     loadIcon();
     if (!m_trayVisible)
         return;
@@ -121,6 +144,22 @@ void MessageWindow::setTrayIconMono(bool mono)
     nid.uFlags = NIF_ICON;
     nid.hIcon = m_icon;
     ::Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void MessageWindow::setTrayIconMono(bool mono)
+{
+    if (m_mono == mono)
+        return;
+    m_mono = mono;
+    updateTrayIcon();
+}
+
+void MessageWindow::setTrayIconBadge(bool badge)
+{
+    if (m_badge == badge)
+        return;
+    m_badge = badge;
+    updateTrayIcon();
 }
 
 MessageWindow::~MessageWindow()
@@ -144,6 +183,8 @@ void MessageWindow::showTrayIcon(const QString& tooltip)
 
 void MessageWindow::setTrayTooltip(const QString& tooltip)
 {
+    if (m_tooltip == tooltip)
+        return;
     m_tooltip = tooltip;
     if (!m_trayVisible)
         return; // used when the icon is added
@@ -269,18 +310,25 @@ bool MessageWindow::parseHotkey(const QString& shortcut, UINT* modifiers, UINT* 
     return hotkeys::parse(shortcut, modifiers, vk);
 }
 
+void MessageWindow::watchClipboard(bool on)
+{
+    if (on == m_clipboardWatched || !m_hwnd)
+        return;
+    m_clipboardWatched = on ? ::AddClipboardFormatListener(m_hwnd) != FALSE : (::RemoveClipboardFormatListener(m_hwnd), false);
+}
+
 bool MessageWindow::registerHotkey(int id, const QString& shortcut)
 {
     UINT modifiers = 0;
     UINT vk = 0;
     if (!parseHotkey(shortcut, &modifiers, &vk))
         return false;
-    return ::RegisterHotKey(m_hwnd, id, modifiers, vk);
+    return plainkeys::registerHotkey(m_hwnd, id, modifiers, vk); // F1 alone also over administrators' windows (#243)
 }
 
 void MessageWindow::unregisterHotkey(int id)
 {
-    ::UnregisterHotKey(m_hwnd, id);
+    plainkeys::unregisterHotkey(m_hwnd, id);
 }
 
 bool MessageWindow::sendToRunningInstance(const QString& command)
@@ -334,15 +382,55 @@ LRESULT CALLBACK MessageWindow::searchHereProc(HWND hwnd, UINT msg, WPARAM wPara
         return ::DefWindowProcW(hwnd, msg, wParam, lParam);
     auto* self = reinterpret_cast<MessageWindow*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
-    if (!self || !data || (data->dwData != kSearchHereTag && data->dwData != kFolderMenuTag) || !data->lpData
+    if (!self || !data
+        || (data->dwData != kSearchHereTag && data->dwData != kFolderMenuTag && data->dwData != kFolderMenuMiddleTag
+            && data->dwData != kLanSendTag
+            && data->dwData != kPinPictureTag && data->dwData != kRunCommandTag && data->dwData != kUriTag)
+        || !data->lpData
         || data->cbData < sizeof(wchar_t) || data->cbData > 32768 * sizeof(wchar_t))
         return FALSE;
     QString folder = QString::fromWCharArray(
         static_cast<const wchar_t*>(data->lpData), static_cast<qsizetype>(data->cbData / sizeof(wchar_t)));
     while (folder.endsWith(QChar(0)))
         folder.chop(1);
-    const auto& callback
-        = data->dwData == kFolderMenuTag ? self->m_callbacks.folderMenu : self->m_callbacks.searchHere;
+    if (data->dwData == kUriTag) { // the link as it came: read by the callback (core/WinShunUri.h)
+        if (!self->m_callbacks.uri)
+            return FALSE;
+        self->m_callbacks.uri(folder);
+        return TRUE;
+    }
+    if (data->dwData == kRunCommandTag) { // a command's id, a new line, a file's or a folder's full path
+        const qsizetype split = folder.indexOf(u'\n');
+        const QString id = folder.left(split);
+        const QString path = split < 0 ? QString() : folder.mid(split + 1);
+        const bool plain = !id.isEmpty() && id.size() <= 64
+            && std::all_of(id.begin(), id.end(), [](QChar c) { return c.isLetterOrNumber() || c == u'-' || c == u'_'; });
+        if (!plain || !isFolderPath(path) || !self->m_callbacks.runCommand)
+            return FALSE;
+        self->m_callbacks.runCommand(id, path);
+        return TRUE;
+    }
+    if (data->dwData == kLanSendTag) { // full paths, a line each: files and folders alike
+        QStringList files;
+        for (const QString& file : folder.split(u'\n', Qt::SkipEmptyParts)) {
+            if (!isFolderPath(file))
+                return FALSE;
+            files.append(file);
+        }
+        if (files.isEmpty() || !self->m_callbacks.lanSend)
+            return FALSE;
+        self->m_callbacks.lanSend(files);
+        return TRUE;
+    }
+    if (data->dwData == kFolderMenuTag || data->dwData == kFolderMenuMiddleTag) {
+        if (!self->m_callbacks.folderMenu)
+            return FALSE;
+        // The folder Opus shows; none in This PC, a collection, an FTP site (GitHub #416).
+        self->m_callbacks.folderMenu(isFolderPath(folder) ? folder : QString(), data->dwData == kFolderMenuMiddleTag);
+        return TRUE;
+    }
+    const auto& callback = data->dwData == kPinPictureTag ? self->m_callbacks.pinPicture // a file's full path
+                                                          : self->m_callbacks.searchHere;
     if (!isFolderPath(folder) || !callback)
         return FALSE;
     callback(folder);
@@ -360,6 +448,11 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
             // posted message's), and is handled as it comes.
             if (m_callbacks.trayActivated)
                 m_callbacks.trayActivated(
+                    ::InSendMessage() ? ::GetTickCount() : static_cast<std::uint32_t>(::GetMessageTime()));
+            break;
+        case WM_MBUTTONUP:
+            if (m_callbacks.trayMiddleClicked)
+                m_callbacks.trayMiddleClicked(
                     ::InSendMessage() ? ::GetTickCount() : static_cast<std::uint32_t>(::GetMessageTime()));
             break;
         case WM_RBUTTONDOWN: // the menu comes with the button's release
@@ -429,10 +522,8 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
         }
         return ::DefWindowProcW(m_hwnd, msg, wParam, lParam);
     case WM_SETTINGCHANGE: // the taskbar light or dark, high contrast: the one-colour icon in its new ink
-        if (m_mono) {
-            m_mono = false;
-            setTrayIconMono(true);
-        }
+        if (m_mono)
+            updateTrayIcon();
         return ::DefWindowProcW(m_hwnd, msg, wParam, lParam);
     case WM_QUERYENDSESSION:
         return TRUE;
@@ -458,6 +549,10 @@ LRESULT MessageWindow::handle(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_FONTCHANGE:
         if (m_callbacks.drawingMessage)
             m_callbacks.drawingMessage(msg, wParam);
+        return 0;
+    case WM_CLIPBOARDUPDATE:
+        if (m_clipboardWatched && m_callbacks.clipboardChanged)
+            m_callbacks.clipboardChanged();
         return 0;
     case WM_HOTKEY: // posted when the keys were pressed
         if (m_callbacks.hotkeyPressed)

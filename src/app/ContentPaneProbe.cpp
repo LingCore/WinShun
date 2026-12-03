@@ -22,6 +22,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -155,6 +156,88 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         list->setProperty("currentIndex", launcher.results()->indexOf(path));
         return until([&] { return !pane->busy() && pane->path() == path && pane->hits()->rowCount() > 0; });
     };
+    const bool panelPreviewOnly = QCoreApplication::arguments().contains(u"--panel-file-preview"_s);
+    {
+        const QString first = write(u"preview-alpha.txt"_s, "First file\nA second line\n");
+        const QString second = write(u"preview-beta.txt"_s, "Second file\n");
+        launcher.setScope(Launcher::Files);
+        launcher.setQuery(u"preview"_s);
+        if (!until([&] { return !launcher.searching() && launcher.results()->indexOf(first) >= 0
+                && launcher.results()->indexOf(second) >= 0; }, 4000))
+            return false;
+        auto* list = named(window->contentItem(), u"panelResultList"_s);
+        auto* input = named(window->contentItem(), u"panelSearchField"_s);
+        if (!list || !input)
+            return false;
+        const int firstRow = launcher.results()->indexOf(first);
+        const int secondRow = launcher.results()->indexOf(second);
+        const bool doubleClick = launcher.doubleClickToOpen();
+        const bool clickPreviews = launcher.clickPreviews();
+        launcher.setDoubleClickToOpen(true);
+        launcher.setClickPreviews(true);
+        const auto click = [window](QQuickItem* item, const QPointF& point) {
+            const QPointF at = item->mapToScene(point);
+            QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+            QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+        };
+        list->setProperty("currentIndex", firstRow);
+        if (!until([&] { return list->property("currentItem").value<QQuickItem*>(); }, 2000))
+            return false;
+        auto* row = list->property("currentItem").value<QQuickItem*>();
+        click(row, {32, row->height() / 2});
+        auto* preview = pane->filePreview();
+        check(u"uses_the_inline_preview_without_a_popup"_s, until([&] {
+            return launcher.panelPreviewOpen() && preview->path() == first && preview->kind() == FilePreview::Text && !side.isOpen();
+        }, 4000));
+        auto* view = named(window->contentItem(), u"contentPaneView"_s);
+        auto* tabs = named(window->contentItem(), u"contentPaneTabs"_s);
+        check(u"right_column_next_to_results"_s, view && view->isVisible() && tabs && !tabs->isVisible()
+            && list->mapRectToScene(list->boundingRect()).right() <= view->mapRectToScene(view->boundingRect()).left());
+        check(u"panel_preview_screenshot"_s, snap(u"panel-file-preview"_s));
+        list->setProperty("currentIndex", secondRow);
+        check(u"follows_the_selected_file"_s, until([&] { return preview->path() == second && preview->kind() == FilePreview::Text; }, 4000));
+        input->forceActiveFocus();
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, {});
+        QCoreApplication::sendEvent(window, &escape);
+        check(u"escape_returns_to_the_results"_s, !launcher.panelPreviewOpen() && window->isVisible()
+            && launcher.query() == u"preview" && list->property("currentIndex").toInt() == secondRow);
+
+        launcher.previewRow(secondRow);
+        window->resize(660, 760);
+        check(u"compact_preview_keeps_the_selected_file"_s, until([&] {
+            auto* compact = named(window->contentItem(), u"contentPaneView"_s);
+            return compact && compact->isVisible() && compact->property("compact").toBool() && preview->path() == second;
+        }, 4000));
+        auto* close = named(window->contentItem(), u"contentPaneClose"_s);
+        if (close && close->isVisible())
+            click(close, close->boundingRect().center());
+        check(u"close_button_restores_the_list"_s, !launcher.panelPreviewOpen() && window->isVisible()
+            && list->property("currentIndex").toInt() == secondRow);
+        launcher.previewRow(secondRow);
+        launcher.setPanel(false);
+        check(u"collapsing_hands_preview_back_to_the_search_box"_s, !launcher.panelPreviewOpen()
+            && until([&] { return side.isShowing(second); }, 4000));
+        launcher.setPanel(true);
+        window->resize(1300, 820);
+        check(u"expanding_hands_preview_to_the_panel"_s, until([&] {
+            return launcher.panelPreviewOpen() && preview->isShowing(second) && !side.isOpen();
+        }, 4000));
+        launcher.setScope(Launcher::All);
+        check(u"switching_scope_closes_the_preview"_s, !launcher.panelPreviewOpen() && !side.isOpen());
+        launcher.closePanelPreview();
+        launcher.setDoubleClickToOpen(doubleClick);
+        launcher.setClickPreviews(clickPreviews);
+
+        if (panelPreviewOnly) {
+            QFile report(output.filePath(u"panel-file-preview.json"_s));
+            if (!report.open(QIODevice::WriteOnly))
+                return false;
+            report.write(QJsonDocument(results).toJson());
+            return passed;
+        }
+    }
     launcher.setScope(Launcher::Content);
     launcher.setQuery(u"needle"_s);
     check(u"real_search"_s, until([&] { return !launcher.searching() && launcher.results()->count() == 3; }));
@@ -392,6 +475,63 @@ bool checkContentPane(QQmlEngine* qml, const QDir& output)
         show();
         check(u"plugin_details_failed"_s, !details.busy() && details.message() == subject.message && details.hits()->rowCount() == 0);
         details.setActive(false);
+    }
+    {
+        // GitHub #295: either of some words, and regular expressions, typed
+        // into the real box: the rows, their snippets, the pane's counts,
+        // the ".*" key and what a broken expression says.
+        const QString minutes = write(u"会议纪要.txt"_s, u"第一行\n请立即处理这个问题\n电话 13812345678\n"_s.toUtf8());
+        const QString notice = write(u"通知.txt"_s, u"马上开会\nv12.3 发布\n"_s.toUtf8());
+        const QString neither = write(u"无关.txt"_s, u"这里什么都没有\n"_s.toUtf8());
+        const auto found = [&](const QString& path) { return launcher.results()->indexOf(path) >= 0; };
+        const auto rowOf = [&](const QString& path) { return launcher.results()->at(launcher.results()->indexOf(path)); };
+        const auto settled = [&] { return until([&] { return !launcher.searching(); }); };
+        const auto counts = [&] {
+            QList<qint64> out;
+            for (const QVariant& term : pane->terms())
+                out.append(term.toMap().value(u"count"_s).toLongLong());
+            return out;
+        };
+        pane->setTab(1);
+        launcher.setQuery(u"马上|立即"_s);
+        check(u"either_word_finds_both"_s, until([&] { return !launcher.searching() && found(minutes) && found(notice); })
+            && !found(neither) && launcher.results()->count() == 2);
+        check(u"either_word_row"_s, found(minutes) && rowOf(minutes)->line == 2 && rowOf(minutes)->snippet == u"请立即处理这个问题");
+        check(u"either_word_pane_counts"_s, choose(minutes) && pane->terms().size() == 2 && counts() == QList<qint64> {0, 1});
+        check(u"either_word_screenshot"_s, snap(u"either-word"_s));
+        launcher.setQuery(u"马上 | 立即"_s);
+        check(u"either_word_apart"_s, settled() && found(minutes) && found(notice) && launcher.results()->count() == 2);
+
+        launcher.setQuery(uR"(regex:1[3-9]\d{9})"_s);
+        check(u"regex_prefix_finds"_s, until([&] { return !launcher.searching() && found(minutes); }) && launcher.results()->count() == 1);
+        check(u"regex_prefix_row"_s, found(minutes) && rowOf(minutes)->line == 3 && rowOf(minutes)->snippet.contains(u"13812345678"));
+        check(u"regex_prefix_pane_count"_s, choose(minutes) && counts() == QList<qint64> {1});
+        check(u"regex_prefix_no_error"_s, launcher.queryError().isEmpty());
+
+        auto* chip = named(window->contentItem(), u"regexChip"_s);
+        check(u"regex_chip_hidden_when_off"_s, chip && !chip->isVisible());
+        launcher.setRegexMode(true);
+        launcher.setQuery(uR"(v\d+\.\d+ 发布|开会)"_s);
+        check(u"regex_mode_finds"_s, until([&] { return !launcher.searching() && found(notice); }) && launcher.results()->count() == 1);
+        check(u"regex_mode_pane_counts"_s, choose(notice) && counts() == QList<qint64> {1, 2});
+        check(u"regex_chip_shown_in_content"_s, chip && chip->isVisible() && launcher.scope() == Launcher::Content);
+        check(u"regex_mode_screenshot"_s, snap(u"regex-mode"_s));
+        launcher.setQuery(u"马上|立即"_s); // an expression of its own: either
+        check(u"regex_mode_alternation"_s, until([&] { return !launcher.searching() && found(minutes) && found(notice); })
+            && launcher.results()->count() == 2);
+        // The panel says how many files have the words (GitHub #476), 内容 too.
+        check(u"content_count_in_status"_s, until([&] { return launcher.statusText().contains(u'2'); }) && launcher.panel());
+        if (!launcher.statusText().contains(u'2'))
+            qInfo().noquote() << u"content status: \"%1\", panel %2"_s.arg(launcher.statusText()).arg(launcher.panel());
+        launcher.setQuery(u"发布("_s);
+        check(u"regex_broken_says_why"_s, until([&] { return !launcher.queryError().isEmpty() && !launcher.searching(); })
+            && launcher.statusText() == launcher.queryError() && launcher.results()->count() == 0);
+        check(u"regex_broken_screenshot"_s, snap(u"regex-broken"_s));
+        launcher.setRegexMode(false);
+        check(u"regex_off_same_words_literal"_s, until([&] { return launcher.queryError().isEmpty() && !launcher.searching(); })
+            && launcher.results()->count() == 0);
+        launcher.setQuery(u"发布"_s);
+        check(u"plain_word_still_found"_s, until([&] { return !launcher.searching() && found(notice); }));
     }
     pane->setActive(false);
     window->hide();

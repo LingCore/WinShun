@@ -1,12 +1,16 @@
 #pragma once
 
+#include "ClipboardKeys.h"
 #include "ClipModel.h"
 #include "ClipStore.h"
+#include "FilePreview.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Paster.h"
 #include "platform/TextRecognizer.h"
 
+#include <QDateTime>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QImage>
 #include <QObject>
 #include <QPointer>
@@ -29,6 +33,7 @@
 namespace ws {
 
 class ComWorker;
+namespace preview { struct PasteWriteProbe; }
 
 // The view-model of the clipboard window (Win+V, ClipboardWindow.qml): the
 // history listed by category or group and searched, a preview of an entry,
@@ -53,6 +58,7 @@ class Clipboard : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
+    friend struct preview::PasteWriteProbe; // what a paste would write, the native clipboard untouched
     // The clipboard window is shown (App).
     Q_PROPERTY(bool active READ active NOTIFY activeChanged FINAL)
     // Shown over another program that keeps the focus: the keys come from
@@ -63,12 +69,18 @@ class Clipboard : public QObject {
     // the front, and takes no focus: a click on an entry pastes into the
     // program in front, again and again. The keys stay that program's until
     // the hotkey is pressed again or the search field clicked (keysWanted),
-    // up to the next paste or Esc. Not while it pastes into a field of Win顺's own.
+    // up to the next paste or the hotkey once more. Esc closes it, as it does
+    // unpinned (close()). Not while it pastes into a field of Win顺's own.
     Q_PROPERTY(bool pinned READ pinned WRITE setPinned NOTIFY pinnedChanged FINAL)
-    // The preview beside the list (Alt+P, →): as it was left, next time too.
+    // The preview beside the list (Alt+P, →): as it was left, next time too
+    // when previewRestore is on (Settings::clipboardPreviewRestore).
     Q_PROPERTY(bool previewOpen READ previewOpen WRITE setPreviewOpen NOTIFY previewOpenChanged FINAL)
+    Q_PROPERTY(bool previewRestore READ previewRestore NOTIFY previewOpenChanged FINAL)
     // Its width as the user dragged it (logical pixels); 0: the default.
     Q_PROPERTY(int previewWidth READ previewWidth WRITE setPreviewWidth NOTIFY previewWidthChanged FINAL)
+    // A picture's words (what Windows read in it) shown under it in the
+    // preview; folded by default, as the user last left it (GitHub #414).
+    Q_PROPERTY(bool pictureWords READ pictureWords WRITE setPictureWords NOTIFY pictureWordsChanged FINAL)
     Q_PROPERTY(int listWidth READ listWidth WRITE setListWidth NOTIFY listWidthChanged FINAL)
     // 0 keeps the automatic height; a user resize remembers logical pixels.
     Q_PROPERTY(int windowHeight READ windowHeight WRITE setWindowHeight NOTIFY windowHeightChanged FINAL)
@@ -83,19 +95,31 @@ class Clipboard : public QObject {
     // for none (Settings::clipboardNumberKeys).
     Q_PROPERTY(QString numberKeys READ numberKeys NOTIFY numberKeysChanged FINAL)
     Q_PROPERTY(QString numberHints READ numberHints NOTIFY numberKeysChanged FINAL)
+    Q_PROPERTY(bool letterJump READ letterJump NOTIFY numberKeysChanged FINAL) // Settings::letterJump
+    Q_PROPERTY(bool letterJumpOnOpen READ letterJumpOnOpen NOTIFY numberKeysChanged FINAL)
+    Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs NOTIFY numberKeysChanged FINAL)
+    Q_PROPERTY(QString letterJumpKey READ letterJumpKey NOTIFY numberKeysChanged FINAL) // auto | ctrl | alt | shift
+    Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys NOTIFY numberKeysChanged FINAL)
     // Bits 1 << n of the digits n left to one of Win顺's own shortcuts
     // (App::ownNumberDigits): their rows show the chord struck through.
     Q_PROPERTY(int numberKeysLeft READ numberKeysLeft NOTIFY numberKeysChanged FINAL)
+    // Customizable window and entry shortcuts inside the clipboard panel (#530):
+    // keyed by clipkeys::ActionInfo::id -> {text, key, modifiers}.
+    Q_PROPERTY(QVariantMap actionKeys READ actionKeys NOTIFY actionKeysChanged FINAL)
     // A click pastes the row, as Windows' own history does (forum #137: the
     // PC driven from a phone, where a double click is hard to hit); off, it
     // picks the row and a double click pastes (Settings::clipboardClickToPaste).
     Q_PROPERTY(bool clickToPaste READ clickToPaste NOTIFY rowOptionsChanged FINAL)
+    // The usual paste (Enter, a click, the number keys) drops the words'
+    // formatting and Shift+Enter keeps it; off, the other way round
+    // (Settings::clipboardPlainByDefault). Files and pictures go as they are.
+    Q_PROPERTY(bool pastePlain READ pastePlain NOTIFY rowOptionsChanged FINAL)
     // The type and row heights the window is drawn in: dense | compact |
     // standard | roomy (Settings::clipboardUiSize, else the interface size).
     Q_PROPERTY(QString uiSize READ uiSize NOTIFY rowOptionsChanged FINAL)
     // Pictures on taller rows, their thumbnails large enough to make out
-    // (Settings::clipboardLargePictures).
-    Q_PROPERTY(bool largePictures READ largePictures NOTIFY rowOptionsChanged FINAL)
+    // (Settings::clipboardPictureSize: "small", "standard", "large").
+    Q_PROPERTY(QString pictureSize READ pictureSize NOTIFY rowOptionsChanged FINAL)
     // Opened over the caret or a search box (Placement.above), the window
     // upside down: the newest entry by it, older ones upwards
     // (Settings::clipboardFlipAbove).
@@ -103,12 +127,23 @@ class Clipboard : public QObject {
     // The search box at the end away from the caret, the entries by it
     // (Settings::clipboardSearchBoxSide "far"); else the search box by it.
     Q_PROPERTY(bool searchFar READ searchFar NOTIFY layoutOptionsChanged FINAL)
+    // The search box shown (Settings::clipboardSearchBox); off, typed letters
+    // search nothing and the row keeps only its buttons.
+    Q_PROPERTY(bool searchBox READ searchBox NOTIFY layoutOptionsChanged FINAL)
+    // 简洁样式 (Settings::clipboardSimple), as Windows' own history: a row shows
+    // what was copied alone (no sign for words, no source and time, no 截图
+    // tag, a picture without its name), the top row no buttons (their keys
+    // stay), the footer only while it has something to say.
+    Q_PROPERTY(bool simple READ simple NOTIFY layoutOptionsChanged FINAL)
     // Its hotkey held after it opened the window (GitHub #107, App,
     // Settings::clipboardHoldToStep): the key pressed again moves to the next
     // older row (stepped), letting go of the hotkey pastes that row as Enter
-    // would. holdHint: letting go pastes now (a step made, or its modifiers held a second),
-    // and the footer says so; holdKeys: what to let go of ("Ctrl").
+    // would. holdHint: letting go pastes now (a step made, a row picked, or
+    // its modifiers held a second), and the footer says so; holdKeys: what
+    // to let go of ("Ctrl"). holding: the hold is on, and a row chosen with
+    // its number key or the mouse is picked for it (pickHeld), not pasted.
     Q_PROPERTY(bool holdToStep READ holdToStep NOTIFY holdChanged FINAL)
+    Q_PROPERTY(bool holding READ holding NOTIFY holdChanged FINAL)
     Q_PROPERTY(bool holdHint READ holdHint NOTIFY holdChanged FINAL)
     Q_PROPERTY(QString holdKeys READ holdKeys NOTIFY holdChanged FINAL)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged FINAL)
@@ -118,6 +153,8 @@ class Clipboard : public QObject {
     Q_PROPERTY(ws::ClipModel* items READ items CONSTANT FINAL)
     Q_PROPERTY(int total READ total NOTIFY listChanged FINAL) // entries in the history
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
+    // statusText is a passing message for now (a paste that could not be made, Ctrl+Z to undo).
+    Q_PROPERTY(bool flashing READ flashing NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString separatorName READ separatorName NOTIFY separatorChanged FINAL)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged FINAL)
     // Where Enter pastes, when it is a field of Win顺's own ("搜索框"); empty
@@ -126,11 +163,16 @@ class Clipboard : public QObject {
     // The field itself (Main.qml: the launcher folds its rows away while the
     // window is under its search box).
     Q_PROPERTY(QQuickItem* field READ field NOTIFY fieldChanged FINAL)
+    // One local file or folder copied, in the preview beside the list: shown
+    // as the search's preview shows it (GitHub #324), its pictures under
+    // "image://clippreview/". Not in the hover's light preview, nor in the
+    // display process (none there: ClipPreview keeps the light look).
+    Q_PROPERTY(ws::FilePreview* filePreview READ filePreview CONSTANT FINAL)
 
 public:
     enum Action {
         Paste,
-        PastePlain,
+        PasteOther, // Shift+Enter: as plain text, or with its formatting when that is not the usual (pastePlain)
         Copy,
         Pin, // in or out of "固定"
         NewGroup, // asks for the name (groupNameRequested), then moves the row there
@@ -138,8 +180,8 @@ public:
         OpenLink,
         Reveal,
         OpenImage,
-        PinImage, // a picture on the screen (贴到屏幕): pinRequested
-        EditImage, // the editing window (编辑): editRequested
+        PinImage, // pictures (or picture files) on the screen (贴到屏幕): pinRequested; words: pinTextRequested
+        EditImage, // the editing window (编辑), one picture or picture file: editRequested
         Remove,
         MoveUp, // in its group's own order (ClipModel::movable)
         MoveDown,
@@ -149,6 +191,12 @@ public:
         SaveFiles, // 保存为文件: a file each, in a folder asked for (saveAsFiles)
         SaveMerged, // the words of all in one file
         SendLan, // this history selection, without replacing the system clipboard
+        EditNote, // 备注: a line of the user's own for the entry (noteRequested), found by the search
+        Mask, // 遮住内容 / 显示内容: dots in the list and the preview (Clip::masked)
+        EditText, // 修改文字: the entry's own words changed in the preview's place (textEditRequested)
+        OpenHere, // on a tab: 打开时显示这里, the tab the window opens on (openTabChosen); again: 全部
+        SetHotkey, // 设置快捷键: the entry's own shortcut, recorded in the settings (hotkeyRequested)
+        RemoveHotkey, // 去掉快捷键
         MoveToGroup = 1000, // + the group's id
     };
     Q_ENUM(Action)
@@ -167,18 +215,44 @@ public:
     QString numberKeys() const { return m_numberKeys; }
     QString numberHints() const { return m_numberHints; }
     void setNumberHints(const QString& hints);
+    bool letterJump() const { return m_letterJump; }
+    bool letterJumpOnOpen() const { return m_letterJumpOnOpen; }
+    void setLetterJumpOnOpen(bool on);
+    int letterJumpOnOpenDelayMs() const { return m_letterJumpOnOpenDelayMs; }
+    void setLetterJumpOnOpenDelayMs(int delayMs);
+    // Settings::letterJump, letterJumpKey, letterJumpKeys (GitHub #357).
+    void setLetterJump(bool on, const QString& key, const QString& keys);
+    QString letterJumpKey() const { return m_letterJumpKey; }
+    QString letterJumpKeys() const { return m_letterJumpKeys; }
     void setNumberKeys(const QString& keys); // "alt", "ctrl" or "off"
     int numberKeysLeft() const { return static_cast<int>(m_numberKeysLeft); }
     void setNumberKeysLeft(unsigned digits);
+    QVariantMap actionKeys() const;
+    const ClipboardKeys& keys() const { return m_keys; }
+    void setActionKeys(const ClipboardKeys& keys);
     bool clickToPaste() const { return m_clickToPaste; }
-    bool largePictures() const { return m_largePictures; }
+    QString pictureSize() const { return m_pictureSize; }
     QString uiSize() const { return m_uiSize; }
-    void setRowOptions(bool clickToPaste, bool largePictures, const QString& uiSize);
+    void setRowOptions(bool clickToPaste, const QString& pictureSize, const QString& uiSize);
+    bool pastePlain() const { return m_pastePlain; }
+    void setPastePlain(bool plain);
+    // Whether a paste of `clips` is of their words alone: the usual one as
+    // `usuallyPlain` says, `other` (Shift) the other one. Only words have a
+    // formatting to drop: files and pictures go as they are the usual way,
+    // their paths or an equation's words only by Shift.
+    static bool pastesPlain(const std::vector<const Clip*>& clips, bool usuallyPlain, bool other);
     bool flipAbove() const { return m_flipAbove; }
     bool searchFar() const { return m_searchFar; }
-    void setLayoutOptions(bool flipAbove, bool searchFar);
+    bool searchBox() const { return m_searchBox; }
+    void setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox = true);
+    bool simple() const { return m_simple; }
+    void setSimple(bool on);
     bool holdToStep() const { return m_holdToStep; }
     void setHoldToStep(bool on);
+    // Into a program run as administrator, the index service presses the
+    // paste keys (GitHub #277); off: the user is told to press them.
+    void setPasteElevated(bool on);
+    bool holding() const { return m_holding; }
     bool holdHint() const { return m_holdHint; }
     QString holdKeys() const { return m_holdKeys; }
     // The hold (App), on an entry rather than a row: a copy coming in moves
@@ -186,12 +260,20 @@ public:
     // entry once it shows (handleShown); a step; held a second without one
     // (that entry, the hint); let go (pasted as Enter, its keys past `guard`,
     // the hold's hook; false: the entry is gone, nothing pasted); over
-    // without a paste (Esc, a click, another key).
+    // without a paste (Esc, a click elsewhere, another key; a paste or a
+    // drag of its own: holdInterrupted).
     void beginSteps(const QString& keys);
     void step();
     void holdFirst();
     bool finishSteps(std::unique_ptr<paste::Guard> guard = nullptr);
     void endSteps();
+    // `row` chosen while held (GitHub #539): its number key (`other`: with
+    // Shift, the other way of pasting), a click, Ctrl+click or Shift+click
+    // (the rows picked stay picked). Letting go pastes as Enter would: the
+    // picked rows if any, else this one (heldClips).
+    Q_INVOKABLE void pickHeld(int row, bool other = false);
+    // What letting go of the hold pastes now; nothing while it is not on.
+    std::vector<const Clip*> heldClips() const;
     // The row of the entry the hold is on; -1 without one (the list empty as it opened).
     Q_INVOKABLE int heldRow() const;
     QString query() const { return m_query; }
@@ -199,9 +281,18 @@ public:
     int category() const { return m_category; }
     void setCategory(int category);
     QVariantList categories() const;
+    // The tab the window opens on (Settings::clipboardOpenTab, GitHub #404):
+    // "all", "last" (the one it was left on, kept in the history's database)
+    // or a tab's key (tabKey). One picked in a tab's menu is set here and
+    // told by openTabChosen, for the settings.
+    QString openTab() const { return m_openTab; }
+    void setOpenTab(const QString& key) { m_openTab = key; }
+    // For the settings' list: [{value, text}], 全部 and 上次看的 first, then the other tabs.
+    QVariantList openTabChoices() const;
     ClipModel* items() { return &m_model; }
     int total() const { return static_cast<int>(m_store->clips().size()) - m_store->hiddenCount(); }
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
+    bool flashing() const { return !m_flash.isEmpty(); }
     QString separatorName() const;
     bool canUndo() const { return !m_removed.empty() || m_removedGroup.has_value(); }
 
@@ -209,8 +300,12 @@ public:
     void setPinned(bool pinned);
     bool previewOpen() const { return m_previewOpen; }
     void setPreviewOpen(bool open);
+    bool previewRestore() const { return m_previewRestore; }
+    void setPreviewRestore(bool on);
     int previewWidth() const { return m_previewWidth; }
     void setPreviewWidth(int width);
+    bool pictureWords() const { return m_pictureWords; }
+    void setPictureWords(bool shown);
     int listWidth() const { return m_listWidth; }
     void setListWidth(int width);
     int windowHeight() const { return m_windowHeight; }
@@ -221,7 +316,16 @@ public:
     void setWindow(QWindow* window) { m_window = window; }
     // The window to paste into: the one in front before the clipboard opened
     // (pinned: before it took the keys; else the one in front as it pastes).
-    void setTarget(HWND window) { m_target = window; }
+    void setTarget(HWND window)
+    {
+        m_target = window;
+        m_targetLeft = false;
+    }
+    // That window left full screen for the clipboard (a game in exclusive
+    // full screen: the clipboard took the focus over it, or it minimized
+    // itself as the clipboard showed, GitHub #452): Esc brings it back, as
+    // closing a menu over it would have left it in front.
+    void setTargetLeft(bool left) { m_targetLeft = left; }
     HWND target() const { return m_target; }
     // The field of Win顺's own that had the keyboard as the window opened, if
     // any (see the class comment). Taken before the window takes the focus:
@@ -229,6 +333,14 @@ public:
     void setField(QQuickItem* field, const QString& name);
     QString fieldName() const { return m_field.item ? m_field.name : QString(); }
     QQuickItem* field() const { return m_field.item; }
+    FilePreview* filePreview() const { return m_filePreview.get(); }
+    // ClipPreview.qml: the area the file goes in (null: gone), the file
+    // (Clipboard.preview's filePath; empty: none on this row), the colours.
+    Q_INVOKABLE void showFile(QQuickItem* area, const QString& path, bool isDir, bool dark);
+    // App: the window is on the screen from this process (not cloaked, not
+    // left behind the display process's): only then is a file shown, a
+    // document's handler being a window of its own over it.
+    void setSeen(bool seen);
     void handleShown();
     void handlePlaced() { emit placed(); } // after handleShown, put where it opens: the preview may widen it now
     void handleHidden();
@@ -239,8 +351,12 @@ public:
     void retranslate();
 
     // On a row; on all of them, when it is one of several picked.
-    Q_INVOKABLE void paste(int row, bool plainText);
-    Q_INVOKABLE void quickPaste(int row, bool plainText); // Alt+1 ... Alt+9: that row alone, as shown numbered (ShownRows.qml)
+    // `other` (Shift) pastes the other way than the usual (pastesPlain).
+    Q_INVOKABLE void paste(int row, bool other);
+    Q_INVOKABLE void quickPaste(int row, bool other); // Alt+1 ... Alt+9: that row alone, as shown numbered (ShownRows.qml)
+    // Part of an entry, selected in the preview (GitHub #375): pasted where
+    // the entry would be, as plain text; the history keeps the entry whole.
+    Q_INVOKABLE void pasteText(const QString& text);
     Q_INVOKABLE void copy(int row);
     // Dragged out as files (clipfiles::plan): pictures as they were copied,
     // words made files, files and folders as they are. The entries stay.
@@ -249,9 +365,17 @@ public:
     // A colour's other notation, as a new entry unless it would not read back
     // as that colour (#AARRGGBB).
     Q_INVOKABLE void copyText(const QString& text, bool remember);
+    // ... a formula 公式识别 read (GitHub #514), its text in the form `formula`
+    // (Word's, MathML: also in the formats Word takes as an equation); in the
+    // history with `look`, a PNG of `lookSize` pixels drawn kClipLookScale
+    // times (none: as plain text).
+    void copyFormula(const QString& text, ClipFormula formula, const QByteArray& look, QSize lookSize, bool remember);
     // Whether a plugin pins and edits pictures (App::picturePlugin): 贴到屏幕
     // and 编辑 on a picture's menu only then.
     void setPictureVerbs(bool pin, bool edit) { m_pictureVerbs = {pin, edit}; }
+    // The most pictures one 贴到屏幕 puts on the screen: the first ones of
+    // several copied files or picked entries.
+    static constexpr int kPinAtOnce = 10;
     void setLanSendAvailable(bool available, bool update = false) { m_lanSendAvailable = available; m_lanSendUpdate = update; }
     // A picture (a screen capture, a pin) onto the clipboard, the way copyText
     // puts text there: with `remember`, as a new history entry on top, whose
@@ -259,12 +383,15 @@ public:
     // capture took (Clip::screenshot, the screenshot history). The PNG is made
     // off the GUI thread. `project`: the annotated picture's editable form
     // (opaque bytes, empty: none), kept with the history entry.
-    void copyImage(const QImage& image, bool remember, bool screenshot = false, QByteArray project = {}, QString imageOrigin = {});
-    // A picture (saved, pinned) as a screenshot entry in the history only:
+    // `words`: the text in the picture, read already by whoever hands it over
+    // (the screenshot's pre-scan), kept as its words instead of reading it
+    // again; none: read here, as any picture.
+    void copyImage(const QImage& image, bool remember, bool screenshot = false, QByteArray project = {}, QString imageOrigin = {},
+        std::optional<QString> words = {});
+    // A picture (saved, pinned) as an entry in the history only:
     // the system clipboard is left alone and nothing is announced. Subject to
-    // the same switch and pause as copyImage's `remember`; the same pixels
-    // again move that entry to the top.
-    void recordImage(const QImage& image, QByteArray project);
+    // the same recording switch and pause; the same pixels again move that entry to the top.
+    void recordImage(const QImage& image, QByteArray project, bool screenshot = true, std::optional<QString> words = {});
     // An entry by its id, from outside the window (the launcher's screenshot
     // history, jt): onto the clipboard and pasted into `target`, the window
     // in front before the launcher, as the window pastes; only copied when
@@ -273,6 +400,17 @@ public:
     // A global digit: keep the current program in front throughout. Never
     // activates it again if the user changes windows while letting go.
     void pasteDirect(qint64 id, HWND target);
+    // An entry's own shortcut pressed (Clip::hotkey, App): with the window
+    // up, as its row would paste; else straight into `target`, the program
+    // in front, as pasteDirect.
+    void pasteByHotkey(qint64 id, HWND target);
+    // The entries that have a shortcut of their own, [{id, hotkey}] in the
+    // history's order; entryHotkeysChanged when that changes.
+    const std::vector<std::pair<qint64, QString>>& entryHotkeys() const { return m_entryHotkeys; }
+    // 粘贴为纯文本's global hotkey (GitHub #408), as PureText: the text the
+    // clipboard holds, its formatting left behind, pasted as pasteDirect
+    // pastes; the clipboard keeps the plain text. The history need not be on.
+    void pastePlainNow(HWND target);
     // Entries by their ids out of the history, as remove() takes rows: undo()
     // (Ctrl+Z, here or in the launcher) puts them back.
     void removeEntries(const std::vector<qint64>& ids);
@@ -287,6 +425,14 @@ public:
     Q_INVOKABLE qint64 addGroup(const QString& name); // 0 if empty or not saved
     Q_INVOKABLE bool enterGroup(qint64 group); // resolve by stable ID, then search only this group
     Q_INVOKABLE void renameGroup(qint64 group, const QString& name);
+    // The entry's note (GitHub #267): what the user typed after 备注 in its
+    // menu; empty takes the note away. `color`: the one picked beside it
+    // (GitHub #398, Clip::noteColor), 0 none.
+    Q_INVOKABLE void setNote(qint64 id, const QString& note, int color);
+    // The entry's words as the user changed them (GitHub #267). True: saved,
+    // or the same as before; false with the reason shown (flash): another
+    // entry is those words already, or nothing is left of them.
+    Q_INVOKABLE bool setText(qint64 id, const QString& text);
 
     Q_INVOKABLE void toggleSelected(int row);
     Q_INVOKABLE void selectRange(int from, int to, bool add);
@@ -298,10 +444,24 @@ public:
     void removeListed();
     Q_INVOKABLE void cycleCategory(int delta);
     Q_INVOKABLE void cycleSeparator();
-    Q_INVOKABLE void dismiss(); // Esc, Win+V again: back to the field it came from, or closed (pinned: the keys given back)
+    Q_INVOKABLE void close(); // Esc, Alt+F4: back to the field it came from, or closed, pinned or not
+    void dismiss(); // Win+V again: as close(), but pinned it stays up and only gives the keys back
     Q_INVOKABLE void wantKeys() { emit keysWanted(); } // the search field clicked: acquire or refresh routing
+    // The search field clicked while the keys come from the program in front:
+    // typed in from here on, so the window takes the focus after all. Routed
+    // keys are letters; an input method composes only where the focus is
+    // (Chinese by 双拼 or 五笔, which no pinyin search stands in for). The
+    // routing is refreshed first: it goes on if Windows refuses the focus.
+    Q_INVOKABLE void wantFocus()
+    {
+        emit keysWanted();
+        emit focusNeeded();
+    }
     Q_INVOKABLE void turnOn(); // the history, from the window's button
     Q_INVOKABLE void openShortcutSettings() { emit shortcutSettingsRequested(); } // the shortcut panel's last row
+    // Ctrl++ / Ctrl+- / Ctrl+0: step 剪贴板大小 (+1 larger, -1 smaller, 0 reset to follow).
+    Q_INVOKABLE void adjustUiSize(int delta) { emit uiSizeStepRequested(delta); }
+    void flash(const QString& message);
 
     // The preview of a row: {kind, text, more, files, thumbnail, image,
     // width, height, swatch, colors, source, sourceIcon, time, size,
@@ -320,24 +480,29 @@ signals:
     void lanSendRequested(const QString& text, const QStringList& files);
     void lanSendSetupRequested(bool update);
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts
+    void uiSizeStepRequested(int delta); // Ctrl++ / Ctrl+- / Ctrl+0 (App::stepClipboardUiSize)
     void quickPasteFailed(const QString& message); // no panel to show a failure in: App's notification
     void saveProblem(const QString& message); // saveAsFiles, the panel gone: App's notification
     void numberKeysChanged();
+    void actionKeysChanged();
     void rowOptionsChanged();
     void layoutOptionsChanged();
     void holdChanged();
     void stepped(int row); // the hold moved on to this row: the current one now
+    void holdPicked(); // pickHeld: letting go pastes (App)
+    void holdInterrupted(); // a paste or a drag of its own while held: the hold is over (App)
     void browseStepRequested(); // own-window hotkey: next row, no paste on release
     void activeChanged();
     void keysRoutedChanged();
     void pinnedChanged();
     void previewOpenChanged();
     void previewWidthChanged();
+    void pictureWordsChanged();
     void listWidthChanged();
     void windowHeightChanged();
     void pinnedFirstChanged();
     void keysWanted(); // a search-field click: acquire or refresh routing (App)
-    void keysReleased(); // pinned, Esc (or the hotkey again): the keys and the focus back to the program (App)
+    void keysReleased(); // pinned, the hotkey again: the keys and the focus back to the program (App)
     // The window takes the focus after all (App), from the program that kept
     // it: before handing over to another program (a link opened), which may
     // come to the front only from the one in front.
@@ -345,6 +510,7 @@ signals:
     void stateChanged();
     void queryChanged();
     void categoryChanged();
+    void openTabChosen(const QString& key); // 打开时显示这里 in a tab's menu: into the settings (App)
     void groupSearchRequested();
     void categoriesChanged();
     void listChanged(); // rows replaced: select the first
@@ -360,13 +526,20 @@ signals:
     // to switch to Chinese, which takes the focus; pinyin finds Chinese anyway.
     void pinyinHintRequested();
     void groupNameRequested(int row, qint64 group); // a name for a new group (group 0) for the row, or a new one for `group`
+    void noteRequested(qint64 id, const QString& note, int color); // a note for the entry, starting from the one it has
+    void textEditRequested(qint64 id, const QString& text); // the entry's words to change, starting from what they are
+    void hotkeyRequested(qint64 id); // 设置快捷键: its own shortcut to record (App, in the settings)
+    void entryHotkeysChanged(); // an entry got or lost a shortcut, or went with one (entryHotkeys)
     void fieldChanged();
     // The field the window goes back to: its own window in front again (App).
     void fieldRequested(QQuickItem* field);
-    // 贴到屏幕 and 编辑 on a picture: the entry's id, for the plugin that
-    // does them (App::pictureAction; the screenshot plugin).
-    void pinRequested(qint64 id);
-    void editRequested(qint64 id);
+    // 贴到屏幕 and 编辑 on a picture, for the plugin that does them
+    // (App::pictureAction; the screenshot plugin): an entry's own (`id`), or
+    // a picture file a 文件 entry names (`file`, id 0). `slot`: its place
+    // among several pinned at once, each set a little off the one before.
+    void pinRequested(qint64 id, const QString& file, int slot);
+    void pinTextRequested(const QString& text); // 贴到屏幕 on words (GitHub #388)
+    void editRequested(qint64 id, const QString& file);
 
 private:
     struct { bool pin = false; bool edit = false; } m_pictureVerbs;
@@ -386,37 +559,90 @@ private:
         bool oneLine = true; // a TextInput: line breaks go in as spaces
     };
     std::vector<Category> categoryList() const;
+    QString categoryTitle(const Category& category) const;
+    // A tab as Settings::clipboardOpenTab names it: "all", "text", "links",
+    // "images", "files", "pinned", "group:<id>".
+    static QString tabKey(const Category& category);
+    int tabIndex(const QString& key) const; // -1: no such tab (a group since removed)
     void refresh();
     void refreshStatus();
-    void flash(const QString& message);
     void failPaste(const QString& message);
+    static QString elevatedHint(); // the paste left to the user, into a program run as administrator
+    void pasteThroughService(HWND target); // the index service presses the keys there (GitHub #277)
+    void cancelOverwrittenPaste(DWORD current);
+    void aimAtFrontProgram(); // pinned, clicked: the paste goes to the program in front now
     std::vector<const Clip*> targets(int row) const; // the row, or the picked ones it is one of
+    void pasteClips(const std::vector<const Clip*>& clips, bool other); // paste(), once the rows are entries
+    // A picture 贴到屏幕 and 编辑 take: an entry's own, or a file it names.
+    struct Picture {
+        qint64 id = 0; // the entry's, for its own picture
+        QString file; // else the picture file
+        bool animated = false; // its own picture is: its first frame goes
+    };
+    // The pictures of the entries, in their order (a 文件 entry's in its
+    // own); none unless each is a picture, or files that are all pictures
+    // the plugin reads (isPinnablePicture).
+    static std::vector<Picture> pictures(const std::vector<const Clip*>& clips);
+    // On the screen (pinRequested), at most kPinAtOnce: those whose file is
+    // still being written or is gone left out, and said so.
+    void pinPictures(std::vector<Picture> pictures);
+    void editPicture(const Picture& picture);
     ClipWrite writeFor(
         const std::vector<const Clip*>& clips, bool plainText, QString* problem, HWND target = nullptr) const;
     void startPaste(ClipWrite write, Into into, std::vector<qint64> touched, QString done);
-    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, QString imageOrigin = {});
+    void encodeImage(const QImage& image, bool remember, bool screenshot, QByteArray project, bool toClipboard, QString imageOrigin = {},
+        std::optional<QString> words = {});
     // copyImage's (and recordImage's), encoded
-    void storeImage(const QByteArray& png, const QByteArray& hash, QSize size, bool remember, bool screenshot,
-        const QByteArray& project, bool toClipboard, const QString& imageOrigin);
-    void onWritten(bool ok);
+    // `image`: the pixels `png` was made of, for the clipboard (none for the history alone).
+    void storeImage(const QByteArray& png, const QImage& image, const QByteArray& hash, QSize size, bool remember, bool screenshot,
+        const QByteArray& project, bool toClipboard, const QString& imageOrigin, const std::optional<QString>& words);
+    void onWritten(std::optional<DWORD> sequence);
+    void reactivateTarget(); // m_pasteWindow, in front all along, if it reads the clipboard only as it comes
     void returnToField(QString text); // `text` typed into it; none: Esc
     void fillField(); // it has the keyboard again (or waited long enough)
     void dropUndo();
     QString separator() const;
     void loadHistoryState();
+    // The picture the program did not live through reading last time (the
+    // recognizer's guard file): read again after the others, once; the
+    // second time given up, as a picture without words.
+    void takeCrashedReading();
     // The row (or the picked ones) as files in a folder asked for, starting
     // in the one shown by the file manager it was opened over (else the last
     // one); selected there afterwards.
     void saveAsFiles(int row, bool merged);
     void sendLan(int row);
+    void placeFile(); // showFile's, as things are now
 
     ClipStore* m_store;
     ClipboardWatcher* m_watcher;
     ClipModel m_model;
+    // A copied file's own text for the preview (GitHub #324): its start, read off the GUI thread once
+    // for the file as it is now (its size and time); the last few are kept.
+    struct FileHead {
+        QString path;
+        qint64 size = 0;
+        QDateTime modified;
+        bool ready = false;
+        QString text; // none: not a text file, or nothing in it
+        bool cut = false; // the file goes on
+    };
+    const FileHead* fileHead(qint64 clip, const QFileInfo& file) const; // null: being read, asked again then
+    mutable std::vector<FileHead> m_fileHeads;
+    std::unique_ptr<FilePreview> m_filePreview;
+    QPointer<QQuickItem> m_fileArea;
+    QString m_filePath;
+    bool m_fileIsDir = false;
+    bool m_fileDark = false;
+    bool m_seen = false;
     TextRecognizer m_recognizer; // the words in pictures, for the search
     QTimer m_backlogTimer;
     bool m_refreshRecognition = false;
+    // Pictures that came with their words (copyImage's `words`), until their
+    // file is saved: kept then, the picture not read again.
+    QHash<qint64, QString> m_wordsInHand;
     QSet<qint64> m_rereading; // read by another recognizer before: once all are back, it is noted
+    qint64 m_crashedReading = 0; // see takeCrashedReading; 0: none
     QPointer<QWindow> m_window;
     // Pictures dragged out, copied here first (a folder each, by id): kept
     // until the app ends, as the program dropped on may copy them later.
@@ -432,7 +658,9 @@ private:
     bool m_keysRouted = false;
     bool m_pinned = false;
     bool m_previewOpen = false;
+    bool m_previewRestore = false;
     int m_previewWidth = 0;
+    bool m_pictureWords = false;
     int m_listWidth = 480;
     int m_windowHeight = 0;
     bool m_pinnedFirst = false;
@@ -441,20 +669,35 @@ private:
     QString m_shortcut;
     QString m_numberKeys = QStringLiteral("alt");
     QString m_numberHints = QStringLiteral("always");
+    bool m_letterJump = false;
+    bool m_letterJumpOnOpen = false;
+    int m_letterJumpOnOpenDelayMs = 0;
+    QString m_letterJumpKey = QStringLiteral("auto");
+    QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
     unsigned m_numberKeysLeft = 0;
+    ClipboardKeys m_keys;
     bool m_clickToPaste = false;
-    bool m_largePictures = false;
+    bool m_pastePlain = false;
+    QString m_pictureSize = QStringLiteral("standard");
     QString m_uiSize = QStringLiteral("standard");
     bool m_flipAbove = true;
     bool m_searchFar = false;
+    bool m_searchBox = true;
+    bool m_simple = false;
     bool m_holdToStep = false;
+    bool m_pasteElevated = true;
     bool m_holding = false; // beginSteps .. endSteps
     bool m_holdHint = false;
+    bool m_holdPicked = false; // pickHeld: the rows picked (if any) are what letting go pastes
+    bool m_heldOther = false; // picked with Shift: the other way of pasting
     QString m_holdKeys;
     qint64 m_heldId = 0; // the entry the hold is on; 0: none (the list empty as it opened)
     QString m_query;
     int m_category = 0;
     qint64 m_categoryGroup = 0; // the group the category tab is, kept when groups come and go
+    QString m_openTab = QStringLiteral("all");
+    std::vector<std::pair<qint64, QString>> m_entryHotkeys; // entryHotkeys(), as of the last refresh()
+    QString m_lastTab; // the tab key it was left on (the database's lastTab), for 上次看的
     QString m_status;
     QString m_flash;
     QTimer m_flashTimer;
@@ -465,6 +708,7 @@ private:
 
     // A paste in progress (see the class comment).
     HWND m_target = nullptr;
+    bool m_targetLeft = false; // minimized itself as the clipboard showed (setTargetLeft)
     Field m_field; // the window's, while it shows
     bool m_pasting = false;
     ClipWrite m_write;
@@ -476,7 +720,13 @@ private:
     std::unique_ptr<paste::Guard> m_nextGuard; // finishSteps', for startPaste
     std::unique_ptr<paste::Guard> m_pasteGuard; // the hook its keys go past (a hold's paste)
     QElapsedTimer m_pasteClock;
+    DWORD m_pasteSequence = 0; // identifies the watcher's successful write
     QElapsedTimer m_frontClock; // since the target came to the front
+    // The target reads the clipboard only as it comes to the front, and came
+    // there for this paste: made to leave it and come back (paste::reactivate),
+    // or back from the clipboard window that had it. Its keys wait longer (#432).
+    bool m_reactivated = false;
+    const char* m_route = ""; // which way the paste went, for the journal (onWritten)
     QTimer m_keysTimer; // waits for the modifier keys to be let go
     QTimer m_focusTimer; // waits for the target to be in front
     // Going back to a field: it, and the text that goes in.
@@ -485,6 +735,7 @@ private:
     QElapsedTimer m_returnClock;
     QTimer m_returnTimer; // waits for the field to have the keyboard
     std::unique_ptr<ComWorker> m_filePasteWorker;
+    std::unique_ptr<ComWorker> m_elevatedPasteWorker; // pasteThroughService: the pipe to the index service
     std::unique_ptr<ComWorker> m_saveWorker; // saveAsFiles: asks the file manager, copies the files
     std::unique_ptr<ComWorker> m_sendWorker; // exports a stable history selection, without copying source folders
     std::jthread m_imageEncoder; // copyImage's PNG; last, so joined first

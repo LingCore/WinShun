@@ -16,6 +16,7 @@ Column {
     property string note
     property int page: -1 // the index into the window's pages
     property int tab: 0 // the index into its page's tabs, on a page that has them
+    property bool shown: true // false: away on its tab too (nothing in it applies now)
     default property alias rows: card.data
 
     // The column of pages in the settings window (see above).
@@ -54,8 +55,14 @@ Column {
         section.forceLayout()
     }
 
-    visible: searching ? found > 0 : !!column && column.currentPage === page && column.currentTab === tab
+    visible: searching ? found > 0 : shown && !!column && column.currentPage === page && column.currentTab === tab
     spacing: 8
+    // One element for UI Automation (screen readers, input methods, assistants
+    // that read the window in front): a section away on another page or tab is
+    // then a single invisible one that Qt skips whole, not every text in it
+    // loose under the window, each walked past (docs/pitfalls.md, “设置窗口在前台时卡”).
+    Accessible.role: Accessible.Grouping
+    Accessible.name: title.length > 0 ? title : (pageInfo?.title ?? "")
 
     Item { // the page's name over its results
         visible: section.leads
@@ -64,10 +71,10 @@ Column {
 
         Glyph {
             id: pageGlyph
-            x: Theme.snap(-inkLeft, section.dpr) // the icon's ink, not its box, on the edge the card below starts at
+            x: 0 // its container on the edge the card below starts at
             anchors.verticalCenter: parent.verticalCenter
             glyph: section.pageInfo?.glyph ?? ""
-            size: 16
+            size: 18
             color: Theme.text
         }
         Text {
@@ -109,7 +116,7 @@ Column {
         height: 26
 
         Row {
-            x: sectionGlyph.visible ? Theme.snap(-sectionGlyph.inkLeft, section.dpr) : 0 // the icon's ink on the card's edge
+            x: 0 // the icon's container on the card's edge
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
 
@@ -118,7 +125,7 @@ Column {
                 visible: section.glyph.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: section.glyph
-                size: 15
+                size: 16
                 color: Theme.accent
             }
 

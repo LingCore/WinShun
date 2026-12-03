@@ -4,7 +4,8 @@ import QtQuick
 import WinShun
 
 // What a FilePreview shows, without a frame: a picture fitted in (the wheel
-// zooms, a double click goes to its own size and back), the start of a text
+// zooms, a double click goes to its own size and back), a video playing
+// (VideoPreview), the start of a text
 // file, a document through the handler Explorer's preview pane uses (a
 // window of its own over the content area, see PreviewHost), or a large
 // thumbnail and what is known about the file. In the preview's own window
@@ -62,6 +63,7 @@ Item {
 
         Image {
             id: image
+            objectName: "previewPicture"
             // On whole device pixels: at its own size, each of its pixels on one of the screen's.
             x: body.onPixel(Math.max(body.padding, (picture.contentWidth - width) / 2))
             y: body.onPixel(Math.max(body.padding, (picture.contentHeight - height) / 2))
@@ -148,24 +150,66 @@ Item {
             font: lineFont.font
             text: "0"
         }
-        Text { id: lineFont; visible: false; font.family: "Consolas"; font.pixelSize: Theme.uiCaption + 1 }
+        // Chinese and other words Consolas has no letters for: from one
+        // font for the whole line, not a different one now and then (a
+        // character's own fallback mixed two weights in a line).
+        Text {
+            id: lineFont
+            visible: false
+            font.family: "Consolas"
+            font.pixelSize: Theme.uiCaption + 1
+            font.contextFontMerging: true
+        }
+
+        // The colours of code, data files and Markdown (GitHub #291), by
+        // syntax::Kind: comment, string, number, keyword, type, key, tag;
+        // Markdown's headings (three), strong, emphasis, code, link, quote
+        // and its marks. Each reads on the card in its theme (>= 4.5:1).
+        readonly property list<color> syntaxColors: Theme.dark
+            ? ["#8B949E", "#7EE787", "#FFA657", "#D2A8FF", "#79C0FF", "#79C0FF", "#D2A8FF",
+               Theme.text, Theme.text, Theme.text, Theme.text, Theme.text, "#FFA657", "#58A6FF", Theme.subtext, Theme.faint]
+            : ["#636C76", "#116329", "#953800", "#8250DF", "#0550AE", "#0550AE", "#8250DF",
+               Theme.text, Theme.text, Theme.text, Theme.text, Theme.text, "#953800", "#0969DA", Theme.subtext, Theme.faint]
+
+        // The words searched for (GitHub #482): a marker's fill with the
+        // text's own colour on it, bold. A colour alone was one more among
+        // the colours of code (a blue word in a blue string). Both read
+        // on the fill at 4.5:1 or more; the line of the first of them,
+        // which is brought into sight, has a band across the card.
+        readonly property color markFill: Theme.dark ? "#7A5A00" : "#FFE08A"
+        readonly property color markText: Theme.dark ? "#FFFFFF" : "#1B1B1B"
 
         Connections {
             target: body.preview
-            function onContentChanged() { lines.pick(0, 0, 0, 0) }
+            function onContentChanged() {
+                lines.pick(0, 0, 0, 0)
+                // The first line with a word searched for in it, in sight.
+                const row = body.preview.firstMarkRow
+                if (lines.shown && row > 0)
+                    Qt.callLater(() => lines.positionViewAtIndex(Math.min(row, lines.count - 1), ListView.Center))
+            }
         }
 
         delegate: Item {
             id: line
-            required property string display
             required property int index
-            readonly property int number: body.preview.lineNumberAt(index)
+            // Asked of the preview by row, anew with every text (revision):
+            // a row kept for reuse and given the same number again in the
+            // next file's list keeps what the model told it before.
+            readonly property string content: (body.preview.revision, body.preview.lineAt(index))
+            readonly property int number: (body.preview.revision, body.preview.lineNumberAt(index))
             readonly property int length: lineText.length
             readonly property bool inPick: index >= lines.fromRow && index <= lines.toRow
             readonly property int pickFrom: inPick && index === lines.fromRow ? lines.fromPos : 0
             readonly property int pickTo: !inPick ? 0 : index === lines.toRow ? lines.toPos : lineText.length
             width: lines.width
             height: lineText.height
+
+            Rectangle { // the line the list's match is on
+                anchors.fill: parent
+                visible: (body.preview.revision, line.index === body.preview.firstMarkRow)
+                color: Theme.hover
+            }
 
             function positionAt(x: real, y: real): int {
                 const p = lines.mapToItem(lineText, x, y)
@@ -193,7 +237,7 @@ Item {
                 id: lineText
                 x: lines.numberWidth + 12
                 width: lines.width - x - body.padding
-                text: line.display
+                text: line.content
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                 readOnly: true
@@ -203,6 +247,15 @@ Item {
                 selectedTextColor: Theme.text
                 color: Theme.text
                 font: lineFont.font
+            }
+            LineHighlighter {
+                textDocument: lineText.textDocument
+                spans: (body.preview.revision, body.preview.spansAt(line.index))
+                marks: (body.preview.revision, body.preview.marksAt(line.index))
+                colors: lines.syntaxColors
+                markColor: lines.markText
+                markFill: lines.markFill
+                basePixelSize: lineFont.font.pixelSize
             }
         }
     }
@@ -259,7 +312,7 @@ Item {
     }
     ListScrollBar {
         dpr: body.dpr
-        visible: lines.shown
+        visible: lines.shown && lines.contentHeight > lines.height // none when it all fits
         flickable: lines
         anchors.right: parent.right
         anchors.top: lines.top
@@ -280,6 +333,13 @@ Item {
         onShownChanged: if (shown) body.preview.setHandlerArea(handlerArea)
         onWidthChanged: if (shown) body.preview.setHandlerArea(handlerArea)
         onHeightChanged: if (shown) body.preview.setHandlerArea(handlerArea)
+    }
+
+    // A video, played by Windows, its controls under it.
+    VideoPreview {
+        anchors.fill: parent
+        preview: body.preview
+        dpr: body.dpr
     }
 
     // A thumbnail (or the icon) and what is known about it: a folder, or
@@ -332,13 +392,16 @@ Item {
         }
     }
 
-    // Reading it, a moment after it began; or why there is nothing to show.
+    // Reading it, a moment after it began (seconds after: the file's place
+    // may not be answering, GitHub #307); or why there is nothing to show.
     Text {
         anchors.centerIn: parent
         width: parent.width - 2 * body.padding
         horizontalAlignment: Text.AlignHCenter
         visible: text.length > 0
-        text: body.preview.kind === FilePreview.Loading ? (body.preview.slow ? qsTr("正在读取…") : "")
+        text: body.preview.kind === FilePreview.Loading
+              ? (body.preview.stalled ? qsTr("读取时间比平时长，文件所在的磁盘或网络位置可能没有响应")
+                 : body.preview.slow ? qsTr("正在读取…") : "")
             : body.preview.kind === FilePreview.Message ? body.preview.message : ""
         wrapMode: Text.Wrap
         color: Theme.faint

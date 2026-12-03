@@ -32,6 +32,7 @@ QString iconText(const IconSpec& spec)
     case IconSpec::Kind::Data: return spec.value; // the whole data: URL
     case IconSpec::Kind::PluginFile: return spec.value;
     case IconSpec::Kind::Site: return u"site:"_s + spec.value;
+    case IconSpec::Kind::Phosphor: return spec.value; // the whole ph:/ph-fill: spec
     }
     return {};
 }
@@ -68,13 +69,18 @@ SearchResult hintRow(const Match& hint, const QString& subtitle, const QString& 
         p->icon = iconText(parseIcon(entry.manifest->icon));
     if (p->icon.isEmpty())
         p->icon = u"glyph:U+EA86"_s; // Puzzle
-    // The space after a list command's keyword opens it; an instant
-    // command's keyword works alone (Catalog::match).
-    p->autocomplete = command.mode == Command::Mode::Instant ? hint.keyword : hint.keyword + u' ';
+    // The space after a keyword opens its command's own list. A keyword an
+    // instant command's begins with: that keyword alone, which brings its
+    // rows to the top of the search (Catalog::match).
+    p->autocomplete = command.mode == Command::Mode::Instant && hint.partial ? hint.keyword : hint.keyword + u' ';
     p->setQuery = p->autocomplete;
     p->score = hint.partial ? kPrefixHintScore : 100;
 
     const QString title = command.title.pick(locale).isEmpty() && entry.manifest ? entry.manifest->name.pick(locale) : command.title.pick(locale);
+    // Kept in the favorites as the command itself (fillFavoriteRow), by its
+    // title: the keyword it is typed by now goes in the box.
+    p->favorite = true;
+    p->item = QJsonObject {{u"id"_s, kHintItem.toString()}, {u"title"_s, title.isEmpty() ? hint.keyword : title}};
     SearchResult r;
     r.name = title.isEmpty() ? hint.keyword : hint.keyword + u" — "_s + title;
     r.path = pluginPath(entry.id, command.id, p->itemId);
@@ -117,6 +123,7 @@ SearchResult toRow(const Entry& entry, const Command& command, const Item& item,
     for (const Action& a : item.actions.isEmpty() ? command.actions : item.actions)
         p->actions.push_back({a.id, a.title.pick(locale), a.key});
     p->valid = item.valid;
+    p->favorite = item.favorite && item.valid && !item.id.isEmpty();
     p->score = item.score;
     p->item = itemToJson(item);
     // "details" (GitHub #202, asksDetails): only a resident plugin is there
@@ -136,6 +143,58 @@ SearchResult toRow(const Entry& entry, const Command& command, const Item& item,
     return r;
 }
 
+void fillFavoriteRow(SearchResult& row, const Catalog& catalog, const QString& locale, const FavoriteTexts& texts)
+{
+    if (!row.isPlugin() || !row.plugin || !row.favorite)
+        return;
+    const PluginRow& kept = *row.plugin;
+    const Entry* entry = catalog.find(kept.pluginId);
+    const Command* command = entry && entry->manifest ? entry->manifest->command(kept.commandId) : nullptr;
+    const QString source = entry && entry->manifest ? entry->manifest->name.pick(locale) : kept.pluginId;
+    const QStringList keywords = command ? catalog.keywordsOf(entry->id, command->id) : QStringList();
+    const bool commandKept = kept.itemId == kHintItem;
+    if (!command || (commandKept && keywords.isEmpty())) {
+        auto p = std::make_shared<PluginRow>(kept);
+        p->source = source;
+        p->subtitle = source;
+        row.plugin.row = std::move(p);
+        row.missing = true;
+        return;
+    }
+    SearchResult made;
+    if (commandKept) {
+        Match hint;
+        hint.entry = entry;
+        hint.command = command;
+        hint.keyword = keywords.first();
+        made = hintRow(hint, texts.command.arg(source, hint.keyword), locale);
+    } else {
+        Item item = parseItem(kept.item);
+        item.favorite = true;
+        made = toRow(*entry, *command, item, 0, locale);
+    }
+    auto p = std::make_shared<PluginRow>(*made.plugin);
+    p->item = kept.item; // sent back as it was kept
+    p->score = 100;
+    if (!commandKept) {
+        p->subtitle = source;
+        p->subtitleAway.clear();
+        // Enter does what it did when kept: that action first.
+        if (!kept.actions.isEmpty()) {
+            const QString enter = kept.actions.first().id;
+            const auto at = std::ranges::find(p->actions, enter, &PluginRow::Action::id);
+            if (at == p->actions.end())
+                p->actions.prepend({enter, texts.open, u"Enter"_s});
+            else
+                std::rotate(p->actions.begin(), at, at + 1);
+        } else {
+            p->actions.clear(); // "default"
+        }
+    }
+    row.plugin.row = std::move(p);
+    row.missing = !catalog.enabled(entry->id);
+}
+
 Merge::Merge(RowSink& sink, const Catalog& catalog)
     : m_sink(sink)
     , m_catalog(catalog)
@@ -151,6 +210,16 @@ void Merge::begin(std::uint64_t queryId, const QString& text, const QString& key
     m_keywordPlugin = keywordPlugin;
     m_keywordCommand = keywordCommand;
     m_namesReady = keywordMode(); // no name search to wait for
+    m_alonePlugin.clear();
+    m_aloneCommand.clear();
+    if (!keywordMode() && !contentOnly && hints) {
+        for (const Match& m : m_catalog.match(text)) {
+            if (m.kind == Match::Kind::Keyword && m.alone) {
+                m_alonePlugin = m.entry->id;
+                m_aloneCommand = m.command->id;
+            }
+        }
+    }
     m_assigned = false;
     m_keywordItemIndex = 0;
     m_held.clear();
@@ -160,8 +229,10 @@ void Merge::begin(std::uint64_t queryId, const QString& text, const QString& key
 void Merge::namesShown()
 {
     m_namesReady = true;
-    if (!keywordMode() && !m_contentOnly && m_hints)
+    if (!keywordMode() && !m_contentOnly && m_hints) {
         placeHint();
+        placeAloneHint();
+    }
     for (auto it = m_held.begin(); it != m_held.end();) {
         if (it->second.complete) {
             apply(it->second);
@@ -231,6 +302,44 @@ void Merge::placeHint()
         m_betterFirstRow = m_betterFirstRow || (!hint.partial && at == 0 && m_sink.currentRow() == 0);
         m_sink.insert(at, row);
     }
+}
+
+// An instant command's keyword typed alone, its answer still to come (a
+// plugin starting): a row offering the command, first and current, so that
+// Enter takes the user into its list instead of opening the first file
+// found. The answer takes its place (applyAlone).
+void Merge::placeAloneHint()
+{
+    if (m_alonePlugin.isEmpty())
+        return;
+    if (const auto held = m_held.find(m_alonePlugin + u'/' + m_aloneCommand); held != m_held.end() && held->second.complete)
+        return; // namesShown puts the answer itself in
+    for (int i = 0; i < m_sink.count(); ++i) {
+        if (keywordAlone(m_sink.row(i)))
+            return; // the row, or the answer, is there
+    }
+    for (const Match& m : m_catalog.match(m_text)) {
+        if (m.kind != Match::Kind::Keyword || !m.alone)
+            continue;
+        m_betterFirstRow = m_betterFirstRow || m_sink.currentRow() == 0;
+        m_sink.insert(0, hintRow(m, m_hintText, m_locale));
+        return;
+    }
+}
+
+bool Merge::keywordAlone(const SearchResult& row) const
+{
+    return !m_alonePlugin.isEmpty() && row.isPlugin() && !row.favorite && row.plugin->pluginId == m_alonePlugin
+        && row.plugin->commandId == m_aloneCommand;
+}
+
+bool Merge::favoriteListed(const QString& path) const
+{
+    for (int i = 0; i < m_sink.count(); ++i) {
+        if (m_sink.row(i).favorite && m_sink.row(i).path == path)
+            return true;
+    }
+    return false;
 }
 
 int Merge::pluginRows() const
@@ -370,17 +479,67 @@ int Merge::placeFor(int score) const
     return at;
 }
 
+void Merge::setContentKinds(QStringList extensions, QStringList folders)
+{
+    for (QString& extension : extensions) {
+        while (extension.startsWith(u'.') || extension.startsWith(u'*'))
+            extension.remove(0, 1);
+        extension = extension.toCaseFolded();
+    }
+    extensions.removeAll(QString());
+    for (QString& folder : folders) {
+        folder.replace(u'/', u'\\');
+        if (!folder.endsWith(u'\\'))
+            folder += u'\\';
+    }
+    m_contentExtensions = std::move(extensions);
+    m_contentFolders = std::move(folders);
+}
+
+void Merge::setContentFiles(const QStringList& files)
+{
+    const ParsedQuery query = parseQuery(files.join(u' '));
+    if (query.isEmpty() || !query.error.isEmpty())
+        m_contentFiles.reset();
+    else
+        m_contentFiles.emplace(query, false);
+}
+
+bool Merge::contentKindFits(const PluginRow& row) const
+{
+    if (m_contentExtensions.isEmpty() && m_contentFolders.isEmpty() && !m_contentFiles)
+        return true;
+    const QString file = rowFile(row);
+    if (file.isEmpty())
+        return false; // a mail is no picture nor document
+    if (m_contentFiles && m_contentFiles->matchPath(file, false) < 0)
+        return false;
+    if (!m_contentExtensions.isEmpty()) {
+        const qsizetype dot = file.lastIndexOf(u'.');
+        if (dot <= file.lastIndexOf(u'\\') || !m_contentExtensions.contains(file.sliced(dot + 1).toCaseFolded()))
+            return false;
+    }
+    return m_contentFolders.isEmpty()
+        || std::ranges::any_of(m_contentFolders, [&](const QString& folder) { return file.startsWith(folder, Qt::CaseInsensitive); });
+}
+
 void Merge::apply(const Batch& batch)
 {
     const Entry* entry = m_catalog.find(batch.pluginId);
     const Command* command = entry && entry->manifest ? entry->manifest->command(batch.commandId) : nullptr;
     if (!command)
         return;
+    if (batch.pluginId == m_alonePlugin && batch.commandId == m_aloneCommand) {
+        applyAlone(batch);
+        return;
+    }
     SearchResults rows = rowsOf(*entry, *command, batch.items, true);
+    // Kept in the favorites and listed as such: that row stands for it.
+    rows.removeIf([this](const SearchResult& row) { return favoriteListed(row.path); });
     const bool content = command->contentSearch;
     if (content) {
         rows.removeIf([&](const SearchResult& row) {
-            if (!row.plugin)
+            if (!row.plugin || !contentKindFits(*row.plugin))
                 return true;
             // A row that is no file stays when the plugin tells what it is
             // (a mail: "details", GitHub #202); other such rows (setup hints) go.
@@ -401,8 +560,8 @@ void Merge::apply(const Batch& batch)
     std::map<QString, int> existing; // item path -> row, of this command
     for (int i = 0; i < m_sink.count(); ++i) {
         const SearchResult& r = m_sink.row(i);
-        if (!r.isPlugin() || isHintRow(r))
-            continue; // the hint row is nobody's answer: outside the quota
+        if (!r.isPlugin() || isHintRow(r) || r.favorite)
+            continue; // the hint row is nobody's answer, a favorite's is its user's: outside the quota
         if (!content && contentRow(r))
             continue;
         if (r.plugin->pluginId != batch.pluginId)
@@ -461,6 +620,54 @@ void Merge::apply(const Batch& batch)
         ++onList;
         m_betterFirstRow = m_betterFirstRow || (at == 0 && m_sink.currentRow() == 0);
         m_sink.insert(at, r);
+    }
+}
+
+// The answer of the instant command whose keyword was typed alone: its rows
+// as its own list would have them (every one, the plugin's order), at the
+// top of the search's rows; below the keyboard's row once the user has moved
+// it. Answering again, the rows still there are rewritten where they are.
+void Merge::applyAlone(const Batch& batch)
+{
+    const Entry* entry = m_catalog.find(batch.pluginId);
+    const Command* command = entry && entry->manifest ? entry->manifest->command(batch.commandId) : nullptr;
+    if (!command)
+        return;
+    const SearchResults rows = rowsOf(*entry, *command, batch.items, false);
+    QSet<QString> wanted;
+    for (const SearchResult& r : rows)
+        wanted.insert(r.path);
+    // The keyboard's row by what it is: the rows taken out below move it.
+    const int current = m_sink.currentRow();
+    const QString below = current > 0 && current < m_sink.count() ? m_sink.row(current).path : QString();
+    // What is not in the answer goes (the row that stood in for it too),
+    // from the end: the rows before keep their numbers.
+    for (int i = m_sink.count() - 1; i >= 0; --i) {
+        if (keywordAlone(m_sink.row(i)) && !wanted.contains(m_sink.row(i).path))
+            m_sink.remove(i);
+    }
+    int at = 0;
+    for (int i = 0; i < m_sink.count() && !below.isEmpty(); ++i) {
+        if (m_sink.row(i).path == below) {
+            at = i + 1;
+            break;
+        }
+    }
+    for (const SearchResult& r : rows) {
+        if (favoriteListed(r.path))
+            continue; // its favorite's row stands for it
+        int was = -1;
+        for (int i = 0; i < m_sink.count() && was < 0; ++i) {
+            if (m_sink.row(i).path == r.path)
+                was = i;
+        }
+        if (was >= 0) {
+            m_sink.update(was, r);
+            at = was + 1;
+            continue;
+        }
+        m_betterFirstRow = m_betterFirstRow || (at == 0 && current == 0);
+        m_sink.insert(at++, r);
     }
 }
 

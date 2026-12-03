@@ -1,5 +1,7 @@
 #include "PanelColumns.h"
 
+#include "platform/IniStore.h"
+
 #include <QSet>
 #include <QSettings>
 
@@ -19,8 +21,8 @@ struct Definition {
 };
 constexpr std::array kColumns {
     Definition {"name", QT_TRANSLATE_NOOP("ws::PanelColumns", "名称"), 280, 120, 1},
-    Definition {"path", QT_TRANSLATE_NOOP("ws::PanelColumns", "路径"), 320, 120, 2},
-    Definition {"size", QT_TRANSLATE_NOOP("ws::PanelColumns", "大小"), 100, 72, 3},
+    Definition {"path", QT_TRANSLATE_NOOP("ws::PanelColumns", "路径"), 288, 120, 2},
+    Definition {"size", QT_TRANSLATE_NOOP("ws::PanelColumns", "大小"), 96, 72, 3},
     Definition {"modified", QT_TRANSLATE_NOOP("ws::PanelColumns", "修改时间"), 168, 128, 4},
     Definition {"type", QT_TRANSLATE_NOOP("ws::PanelColumns", "类型"), 100, 72, 5},
     Definition {"created", QT_TRANSLATE_NOOP("ws::PanelColumns", "创建时间"), 168, 128, 6},
@@ -45,6 +47,7 @@ PanelColumns::PanelColumns(QObject* parent)
 void PanelColumns::load(const QString& settingsFile)
 {
     m_settingsFile = settingsFile;
+    ini::flush(settingsFile, std::chrono::seconds(3)); // what save() asked for, read back
     const QString saved = QSettings(settingsFile, QSettings::IniFormat).value(u"Panel/Columns"_s).toString();
     if (saved.isEmpty())
         return;
@@ -139,7 +142,8 @@ void PanelColumns::save()
         QStringList parts;
         for (const auto& column : m_columns)
             parts.append(column.id + u':' + QString::number(column.width));
-        QSettings(m_settingsFile, QSettings::IniFormat).setValue(u"Panel/Columns"_s, parts.join(u','));
+        // Off the GUI thread: QSettings' sync may wait 30 s for its lock file.
+        ini::write(m_settingsFile, [columns = parts.join(u',')](QSettings& s) { s.setValue(u"Panel/Columns"_s, columns); });
     }
     emit changed();
 }

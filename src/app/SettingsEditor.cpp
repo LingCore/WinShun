@@ -1,18 +1,24 @@
 #include "SettingsEditor.h"
 #include "DoubleTapAction.h"
+#include "TrayAction.h"
 #include "UiFont.h"
+#include "UiSize.h"
 #include "SystemTheme.h"
 
 #include "HealthMonitor.h"
 #include "PreviewShortcut.h"
 #include "platform/OcrFiles.h"
+#include "platform/FormulaModel.h"
 #include "platform/OcrPackage.h"
 
+#include "ClipBackupFiles.h"
 #include "ClipImport.h"
 #include "CliSetup.h"
 #include "ScoopInstall.h"
 #include "CommandLine.h"
+#include "Crawler.h"
 #include "FavoritesSettings.h"
+#include "UserAppsSettings.h"
 #include "FileIconProvider.h"
 #include "IndexFolder.h"
 #include "McpClients.h"
@@ -48,6 +54,8 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLocale>
+#include <QQmlEngine>
+#include <QQmlIncubator>
 #include <QRegularExpression>
 #include <QProcess>
 #include <QTimer>
@@ -59,6 +67,7 @@
 #include <QWinEventNotifier>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <thread>
@@ -73,6 +82,11 @@ QString displayPath(const QString& path)
 {
     return QString::fromStdWString(win32::expandEnvironment(QDir::toNativeSeparators(path.trimmed()).toStdWString()));
 }
+
+bool hasEnvVar(QStringView text) { return Settings::hasEnvVar(text); }
+QString rawDisplayPath(const QString& path) { return Settings::cleanFolderPath(path); }
+QString resolvedEnvPath(const QString& path) { return Settings::resolvedEnvPath(path); }
+std::wstring excludedCompareKey(const QString& path) { return Settings::excludedCompareKey(path); }
 
 bool containsIgnoreCase(const QStringList& list, const QString& value)
 {
@@ -129,8 +143,11 @@ void SettingsEditor::useOcrPackage(OcrPackage* package)
 {
     if (m_ocrPackage == package)
         return;
-    if (m_ocrPackage)
+    if (m_ocrPackage) {
         disconnect(m_ocrPackage, nullptr, this, nullptr);
+        disconnect(m_ocrPackage->preciseModel(), nullptr, this, nullptr);
+        disconnect(m_ocrPackage->formulaModel(), nullptr, this, nullptr);
+    }
     if (m_ocrPackage && m_ocrPackage->parent() == this)
         delete m_ocrPackage;
     m_ocrPackage = package;
@@ -138,6 +155,25 @@ void SettingsEditor::useOcrPackage(OcrPackage* package)
         const QString file = shell::pickFile(nullptr, OcrPackage::tr("选择增强识别包"), {{OcrPackage::tr("增强识别包"), u"*.zip"_s}});
         if (!file.isEmpty())
             m_ocrPackage->installFile(file);
+    });
+    connect(package->preciseModel(), &OcrModel::localRequested, this, [this] {
+        const QString file = shell::pickFile(nullptr, OcrModel::tr("选择高精度模型文件 %1").arg(QString(ocr::kPreciseModel)),
+            {{OcrModel::tr("识别模型"), u"*.onnx"_s}});
+        if (!file.isEmpty())
+            m_ocrPackage->preciseModel()->installFile(file);
+    });
+    connect(package->preciseModel(), &OcrModel::ownRequested, this, [this] {
+        const QString file = shell::pickFile(nullptr, OcrModel::tr("选择自己的识别模型（PP-OCR 的 rec 模型，ONNX）"),
+            {{OcrModel::tr("识别模型"), u"*.onnx"_s}});
+        if (!file.isEmpty())
+            m_ocrPackage->preciseModel()->useOwnFile(file);
+    });
+    // The model's files fetched by hand, in one folder: one of them picked.
+    connect(package->formulaModel(), &FormulaModel::localRequested, this, [this] {
+        const QString file = shell::pickFile(nullptr, FormulaModel::tr("选择公式识别模型的文件（三个文件放在同一个文件夹里）"),
+            {{FormulaModel::tr("公式识别模型"), u"encoder_model.onnx;decoder_model.onnx;tokenizer.json"_s}});
+        if (!file.isEmpty())
+            m_ocrPackage->formulaModel()->installFolder(QFileInfo(file).absolutePath());
     });
 }
 
@@ -153,12 +189,16 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
     , m_taskbarWatch(std::make_unique<TaskbarWatch>())
     , m_plugins(new PluginSettings(this, this))
     , m_favorites(new FavoritesSettings(this, this))
+    , m_userApps(new UserAppsSettings(this, this))
     , m_cli(new CliSetup(this, this))
 {
     m_autostart = autostart::lastRead().value_or(false); // App::readAutostart reads the task as the window opens
     ocr::setComponentsRoot(Settings::dataDir() + u"/components"_s);
     useOcrPackage(new OcrPackage(this));
     connect(this, &SettingsEditor::changed, this, &SettingsEditor::drivesChanged);
+    connect(this, &SettingsEditor::changed, this, &SettingsEditor::clipboardKeysChanged);
+    connect(this, &SettingsEditor::clipboardEntryHotkeysChanged, this, &SettingsEditor::clipboardKeysChanged);
+    connect(this, &SettingsEditor::screenshotPluginChanged, this, &SettingsEditor::clipboardKeysChanged);
     connect(siteicons::notifier(), &siteicons::Notifier::fetched, this, [this] {
         ++m_siteIconsArrived;
         emit siteIconArrived();
@@ -184,6 +224,8 @@ SettingsEditor::SettingsEditor(const Settings& settings, const QString& runningR
                 refreshTaskbarState();
         });
     }
+    m_windowsTaskbarSearchInSettings = taskbar::windowsSearchInSettings();
+    m_searchBoxCanChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
 }
 
 SettingsEditor::~SettingsEditor() = default; // here, where ShortcutCapture and TaskbarWatch are complete
@@ -212,16 +254,20 @@ void SettingsEditor::setSettings(const Settings& settings)
         return;
     const bool keys = settings.numberKeys != m_settings.numberKeys || settings.hotkey != m_settings.hotkey
         || settings.panelHotkey != m_settings.panelHotkey
+        || settings.settingsHotkey != m_settings.settingsHotkey
         || settings.clipboardNumberKeys != m_settings.clipboardNumberKeys
         || settings.clipboardHotkey != m_settings.clipboardHotkey
-        || settings.folderMenuHotkey != m_settings.folderMenuHotkey;
+        || settings.folderMenuHotkey != m_settings.folderMenuHotkey
+        || settings.pastePlainHotkey != m_settings.pastePlainHotkey;
     // The shares' cards say whether their contents are read, too (GitHub #114).
     const bool shares = settings.shares != m_settings.shares || settings.contentSearch != m_settings.contentSearch;
     const bool drives = settings.selectedDrives != m_settings.selectedDrives;
     m_settings = settings;
     m_previewHotkeyError.clear();
+    m_openHotkeyError.clear();
     emit changed();
     emit doubleTapActionsChanged();
+    emit trayActionsChanged();
     if (shares)
         emit sharesChanged();
     if (drives)
@@ -277,11 +323,35 @@ void SettingsEditor::setShowFileSize(bool on)
     commit();
 }
 
+void SettingsEditor::setTypeCounts(bool on)
+{
+    if (m_settings.typeCounts == on)
+        return;
+    m_settings.typeCounts = on;
+    commit();
+}
+
 void SettingsEditor::setDoubleClickToOpen(bool on)
 {
     if (m_settings.doubleClickToOpen == on)
         return;
     m_settings.doubleClickToOpen = on;
+    commit();
+}
+
+void SettingsEditor::setDefaultSystemMenu(bool on)
+{
+    if (m_settings.defaultSystemMenu == on)
+        return;
+    m_settings.defaultSystemMenu = on;
+    commit();
+}
+
+void SettingsEditor::setClickPreviews(bool on)
+{
+    if (m_settings.clickPreviews == on)
+        return;
+    m_settings.clickPreviews = on;
     commit();
 }
 
@@ -317,6 +387,15 @@ void SettingsEditor::setRegexMode(bool on)
     commit();
 }
 
+void SettingsEditor::setFuzzyMode(const QString& mode)
+{
+    const QString clean = fuzzyModeName(fuzzyModeFromName(mode));
+    if (m_settings.fuzzyMode == clean)
+        return;
+    m_settings.fuzzyMode = clean;
+    commit();
+}
+
 void SettingsEditor::setThumbnails(bool on)
 {
     if (m_settings.thumbnails == on)
@@ -325,12 +404,94 @@ void SettingsEditor::setThumbnails(bool on)
     commit();
 }
 
+void SettingsEditor::setRowActions(const QStringList& order)
+{
+    const QStringList normal = rowactions::normalized(order);
+    if (m_settings.rowActions == normal)
+        return;
+    m_settings.rowActions = normal;
+    commit();
+}
+
+void SettingsEditor::toggleRowAction(const QString& id)
+{
+    const QString known = rowactions::known(id);
+    if (known.isEmpty())
+        return;
+    QStringList order = m_settings.rowActions;
+    if (!order.removeOne(known))
+        order.append(known); // shown again: at the end, where there is room for it
+    setRowActions(order);
+}
+
+void SettingsEditor::moveRowAction(const QString& id, int by)
+{
+    QStringList order = m_settings.rowActions;
+    const qsizetype from = order.indexOf(rowactions::known(id));
+    const qsizetype to = from + by;
+    if (from < 0 || to < 0 || to >= order.size())
+        return;
+    order.move(from, to);
+    setRowActions(order);
+}
+
+QStringList SettingsEditor::rowActionChoices() const
+{
+    QStringList all = m_settings.rowActions; // those shown, in their order; then the rest
+    for (const QStringView id : rowactions::kKnown) {
+        if (!all.contains(id))
+            all.append(id.toString());
+    }
+    return all;
+}
+
 void SettingsEditor::setWebSuggestions(bool on)
 {
     if (m_settings.webSuggestions == on)
         return;
     m_settings.webSuggestions = on;
     commit();
+}
+
+void SettingsEditor::setWebFallback(bool on)
+{
+    if (m_settings.webFallback == on)
+        return;
+    m_settings.webFallback = on;
+    commit();
+}
+
+void SettingsEditor::setWebBrowser(const QString& program)
+{
+    const QString native = QDir::toNativeSeparators(program.trimmed());
+    if (m_settings.webBrowser == native)
+        return;
+    m_settings.webBrowser = native;
+    commit();
+}
+
+QVariantList SettingsEditor::webBrowsers() const
+{
+    static const std::vector<shell::InstalledBrowser> installed = shell::installedBrowsers();
+    QVariantList choices{QVariantMap{{u"text"_s, tr("默认浏览器")}, {u"value"_s, QString()}}};
+    bool listed = m_settings.webBrowser.isEmpty();
+    for (const auto& browser : installed) {
+        choices.append(QVariantMap{{u"text"_s, browser.name}, {u"value"_s, browser.program}});
+        listed = listed || browser.program.compare(m_settings.webBrowser, Qt::CaseInsensitive) == 0;
+    }
+    if (!listed)
+        choices.append(QVariantMap{{u"text"_s, QFileInfo(m_settings.webBrowser).completeBaseName()}, {u"value"_s, m_settings.webBrowser}});
+    return choices;
+}
+
+bool SettingsEditor::chooseWebBrowser()
+{
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    const QString path = shell::pickFile(owner, tr("选择浏览器"), {{tr("程序"), u"*.exe"_s}});
+    if (path.isEmpty())
+        return false;
+    setWebBrowser(path);
+    return true;
 }
 
 void SettingsEditor::setSort(const QString& sort)
@@ -358,6 +519,31 @@ void SettingsEditor::setRecentItems(int count)
     commit();
 }
 
+void SettingsEditor::setHomeApps(const QString& apps)
+{
+    if (m_settings.homeApps == apps || (apps != u"frequent" && apps != u"favorites" && apps != u"none"))
+        return;
+    m_settings.homeApps = apps;
+    commit();
+}
+
+void SettingsEditor::restoreHomeApps()
+{
+    if (m_settings.homeAppsHidden.isEmpty())
+        return;
+    m_settings.homeAppsHidden.clear();
+    commit();
+}
+
+void SettingsEditor::setMaxRows(int rows)
+{
+    rows = std::clamp(rows, 4, 20);
+    if (m_settings.maxRows == rows)
+        return;
+    m_settings.maxRows = rows;
+    commit();
+}
+
 void SettingsEditor::setFavoritesOnStart(bool on)
 {
     if (m_settings.favoritesOnStart == on)
@@ -366,11 +552,60 @@ void SettingsEditor::setFavoritesOnStart(bool on)
     commit();
 }
 
+void SettingsEditor::setFavoriteTiles(bool on)
+{
+    if (m_settings.favoriteTiles == on)
+        return;
+    m_settings.favoriteTiles = on;
+    commit();
+}
+
+void SettingsEditor::setFavoriteTileLines(int lines)
+{
+    lines = std::clamp(lines, 1, 10);
+    if (m_settings.favoriteTileLines == lines)
+        return;
+    m_settings.favoriteTileLines = lines;
+    commit();
+}
+
 void SettingsEditor::setClearOnOpen(bool on)
 {
     if (m_settings.clearOnOpen == on)
         return;
     m_settings.clearOnOpen = on;
+    commit();
+}
+
+void SettingsEditor::setPinnedOnTop(bool on)
+{
+    if (m_settings.pinnedOnTop == on)
+        return;
+    m_settings.pinnedOnTop = on;
+    commit();
+}
+
+void SettingsEditor::setKeepPinned(bool on)
+{
+    if (m_settings.keepPinned == on)
+        return;
+    m_settings.keepPinned = on;
+    commit();
+}
+
+void SettingsEditor::setReopenWhereLeft(bool on)
+{
+    if (m_settings.reopenWhereLeft == on)
+        return;
+    m_settings.reopenWhereLeft = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardFillSeconds(int seconds)
+{
+    if (m_settings.clipboardFillSeconds == seconds || seconds < 0 || seconds > 60)
+        return;
+    m_settings.clipboardFillSeconds = seconds;
     commit();
 }
 
@@ -389,6 +624,65 @@ void SettingsEditor::setNumberKeys(const QString& keys)
     m_settings.numberKeys = keys;
     commit();
     refreshNumberKeys();
+}
+
+void SettingsEditor::setLetterJump(bool on)
+{
+    if (m_settings.letterJump == on)
+        return;
+    m_settings.letterJump = on;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpLauncherOnOpen(bool on)
+{
+    if (m_settings.letterJumpLauncherOnOpen == on)
+        return;
+    m_settings.letterJumpLauncherOnOpen = on;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpDialogBarOnOpen(bool on)
+{
+    if (m_settings.letterJumpDialogBarOnOpen == on)
+        return;
+    m_settings.letterJumpDialogBarOnOpen = on;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpClipboardOnOpen(bool on)
+{
+    if (m_settings.letterJumpClipboardOnOpen == on)
+        return;
+    m_settings.letterJumpClipboardOnOpen = on;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_settings.letterJumpOnOpenDelayMs == delayMs || delayMs < 0 || delayMs > 5000)
+        return;
+    m_settings.letterJumpOnOpenDelayMs = delayMs;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpKey(const QString& key)
+{
+    if (m_settings.letterJumpKey == key || (key != u"auto" && key != u"ctrl" && key != u"alt" && key != u"shift"))
+        return;
+    m_settings.letterJumpKey = key;
+    commit();
+}
+
+void SettingsEditor::setLetterJumpKeys(const QString& keys)
+{
+    const QString normalized = Settings::normalizedJumpKeys(keys);
+    if (m_settings.letterJumpKeys == normalized) {
+        emit changed(); // the box shows what was taken, not what was typed
+        return;
+    }
+    m_settings.letterJumpKeys = normalized;
+    commit();
 }
 
 void SettingsEditor::setNumberHints(const QString& hints)
@@ -415,11 +709,107 @@ void SettingsEditor::setFooterHints(bool on)
     commit();
 }
 
+void SettingsEditor::setScopeButton(bool on)
+{
+    if (m_settings.scopeButton == on)
+        return;
+    m_settings.scopeButton = on;
+    commit();
+}
+
+void SettingsEditor::setOpenAnimation(bool on)
+{
+    if (m_settings.openAnimation == on)
+        return;
+    m_settings.openAnimation = on;
+    commit();
+}
+
+void SettingsEditor::setSearchShadow(const QString& shadow)
+{
+    if (m_settings.searchShadow == shadow || (shadow != u"standard" && shadow != u"light" && shadow != u"none"))
+        return;
+    m_settings.searchShadow = shadow;
+    commit();
+}
+
+void SettingsEditor::setRememberWindowSize(bool on)
+{
+    if (m_settings.rememberWindowSize == on)
+        return;
+    m_settings.rememberWindowSize = on;
+    commit();
+}
+
+void SettingsEditor::setSettingsEdgeScroll(const QString& mode)
+{
+    const QString normalized = mode.trimmed().toLower();
+    if (!Settings::isSettingsEdgeScrollMode(normalized) || m_settings.settingsEdgeScroll == normalized)
+        return;
+    m_settings.settingsEdgeScroll = normalized;
+    commit();
+}
+
+void SettingsEditor::setDonateOnGleaningPage(bool on)
+{
+    if (m_settings.donateOnGleaningPage == on)
+        return;
+    m_settings.donateOnGleaningPage = on;
+    commit();
+}
+
+void SettingsEditor::setHoverTips(bool on)
+{
+    if (m_settings.hoverTips == on)
+        return;
+    m_settings.hoverTips = on;
+    commit();
+}
+
+namespace {
+bool updateHoverTipKind(Settings& settings, bool Settings::* field, bool on)
+{
+    if (settings.*field == on)
+        return false;
+    const int enabledCount = int(settings.hoverTipsInterface) + int(settings.hoverTipsActions) + int(settings.hoverTipsPaths);
+    if (!on && enabledCount <= 1)
+        return false; // at least one category stays on while hoverTips is enabled
+    settings.*field = on;
+    return true;
+}
+} // namespace
+
+void SettingsEditor::setHoverTipsInterface(bool on)
+{
+    if (updateHoverTipKind(m_settings, &Settings::hoverTipsInterface, on))
+        commit();
+}
+
+void SettingsEditor::setHoverTipsActions(bool on)
+{
+    if (updateHoverTipKind(m_settings, &Settings::hoverTipsActions, on))
+        commit();
+}
+
+void SettingsEditor::setHoverTipsPaths(bool on)
+{
+    if (updateHoverTipKind(m_settings, &Settings::hoverTipsPaths, on))
+        commit();
+}
+
 void SettingsEditor::setPureSearch(bool on)
 {
     if (m_settings.pureSearch == on)
         return;
     m_settings.pureSearch = on;
+    commit();
+}
+
+void SettingsEditor::setPanelListsAll(bool on)
+{
+    if (m_settings.panelListsAll == on)
+        return;
+    m_settings.panelListsAll = on;
     commit();
 }
 
@@ -437,14 +827,38 @@ void SettingsEditor::setPreviewHotkey(const QString& shortcut)
     QString error;
     if (!shortcut.trimmed().isEmpty() && value.isEmpty())
         error = tr("这个快捷键用于输入或其他操作，请换一个");
-    if (previewkeys::usedGlobally(value, {m_settings.hotkey, m_settings.panelHotkey, m_settings.clipboardHotkey, m_settings.folderMenuHotkey}))
+    if (previewkeys::usedGlobally(value, m_settings.globalHotkeys()))
         error = tr("这个快捷键已用于全局操作，请换一个");
+    if (error.isEmpty() && !value.isEmpty() && value == m_settings.openHotkey)
+        error = tr("这个快捷键已用来打开结果，请换一个");
     m_previewHotkeyError = error;
     if (!error.isEmpty() || value == m_settings.previewHotkey) {
         emit changed();
         return;
     }
     m_settings.previewHotkey = value;
+    commit();
+}
+
+void SettingsEditor::setOpenHotkey(const QString& shortcut)
+{
+    const QString typed = shortcut.trimmed();
+    const QString value = previewkeys::normalizedOpen(typed);
+    QString error;
+    if (!typed.isEmpty() && value.isEmpty()) {
+        error = previewkeys::normalized(typed) == u"Space" ? tr("空格要用来分开几个词，请换一个")
+                                                           : tr("这个快捷键用于输入或其他操作，请换一个");
+    } else if (previewkeys::usedGlobally(value, m_settings.globalHotkeys())) {
+        error = tr("这个快捷键已用于全局操作，请换一个");
+    } else if (!value.isEmpty() && value == m_settings.previewHotkey) {
+        error = tr("这个快捷键已用于预览，请换一个");
+    }
+    m_openHotkeyError = error;
+    if (!error.isEmpty() || value == m_settings.openHotkey) {
+        emit changed();
+        return;
+    }
+    m_settings.openHotkey = value;
     commit();
 }
 
@@ -456,9 +870,17 @@ void SettingsEditor::setPreviewFollowsPointer(bool on)
     commit();
 }
 
+void SettingsEditor::setPreviewRestore(bool on)
+{
+    if (m_settings.previewRestore == on)
+        return;
+    m_settings.previewRestore = on;
+    commit();
+}
+
 QString SettingsEditor::previewHotkeyError() const
 {
-    if (previewkeys::usedGlobally(m_settings.previewHotkey, {m_settings.hotkey, m_settings.panelHotkey, m_settings.clipboardHotkey, m_settings.folderMenuHotkey}))
+    if (previewkeys::usedGlobally(m_settings.previewHotkey, m_settings.globalHotkeys()))
         return tr("这个快捷键已用于全局操作，请换一个");
     return m_previewHotkeyError;
 }
@@ -507,10 +929,7 @@ QString describeNumberKeys(const QString& keys, const Settings& settings)
         = numberkeys::heldAsHotkeys(keys == u"alt" ? numberkeys::Modifier::Alt : numberkeys::Modifier::Ctrl);
     for (int n = 1; n <= 9; ++n) {
         const QString c = chord(n);
-        const bool mine = settings.hotkey.compare(c, Qt::CaseInsensitive) == 0
-            || settings.panelHotkey.compare(c, Qt::CaseInsensitive) == 0
-            || settings.clipboardHotkey.compare(c, Qt::CaseInsensitive) == 0
-            || settings.folderMenuHotkey.compare(c, Qt::CaseInsensitive) == 0;
+        const bool mine = settings.globalHotkeys().contains(c, Qt::CaseInsensitive);
         if (mine)
             own.append(c);
         else if (std::find(held.begin(), held.end(), n) != held.end())
@@ -579,6 +998,7 @@ void SettingsEditor::setDoubleTapPluginActions(const QVariantList& actions)
         return;
     m_doubleTapPluginActions = actions;
     emit doubleTapActionsChanged();
+    emit trayActionsChanged();
 }
 
 void SettingsEditor::setDoubleTapAction(const QString& action)
@@ -707,6 +1127,23 @@ void SettingsEditor::setPanelHotkeyError(const QString& error)
     emit hotkeyErrorChanged();
 }
 
+void SettingsEditor::setSettingsHotkey(const QString& hotkey)
+{
+    const QString value = hotkey.trimmed();
+    if (m_settings.settingsHotkey == value)
+        return;
+    m_settings.settingsHotkey = value;
+    commit();
+}
+
+void SettingsEditor::setSettingsHotkeyError(const QString& error)
+{
+    if (m_settingsHotkeyError == error)
+        return;
+    m_settingsHotkeyError = error;
+    emit hotkeyErrorChanged();
+}
+
 void SettingsEditor::setPluginBuiltinsExpanded(bool expanded)
 {
     if (m_settings.pluginBuiltinsExpanded == expanded)
@@ -722,10 +1159,33 @@ void SettingsEditor::setMergeFileScope(bool merged)
     commit();
 }
 
+void SettingsEditor::setAppsTab(bool on)
+{
+    if (m_settings.appsTab == on) return;
+    m_settings.appsTab = on;
+    commit();
+}
+
 void SettingsEditor::setQueryHistoryKeys(const QString& keys)
 {
     if (m_settings.queryHistoryKeys == keys || (keys != u"ctrl" && keys != u"alt" && keys != u"off")) return;
     m_settings.queryHistoryKeys = keys;
+    commit();
+}
+
+void SettingsEditor::setLogoRightClick(const QString& action)
+{
+    if (m_settings.logoRightClick == action
+        || (action != u"menu" && action != u"top" && action != u"center" && action != u"restore")) return;
+    m_settings.logoRightClick = action;
+    commit();
+}
+
+void SettingsEditor::setSearchLogo(bool on)
+{
+    if (m_settings.searchLogo == on)
+        return;
+    m_settings.searchLogo = on;
     commit();
 }
 
@@ -826,7 +1286,7 @@ QStringList SettingsEditor::excludedPaths() const
 {
     QStringList paths;
     for (const QString& p : m_settings.excludedPaths)
-        paths.append(displayPath(p));
+        paths.append(rawDisplayPath(p));
     return paths;
 }
 
@@ -859,6 +1319,7 @@ void SettingsEditor::setContentSearch(bool on)
     if (m_settings.contentSearch == on)
         return;
     m_settings.contentSearch = on;
+    m_settings.settle(); // the content index cleared with it: its 暂停 too
     commit();
     emit sharesChanged(); // their cards say whether their contents are read (GitHub #114)
 }
@@ -868,6 +1329,23 @@ void SettingsEditor::setContentIndex(bool on)
     if (m_settings.contentIndex == on)
         return;
     m_settings.contentIndex = on;
+    m_settings.settle(); // off: cleared, and read at once when on again
+    commit();
+}
+
+void SettingsEditor::setContentIndexPaused(bool paused)
+{
+    if (m_settings.contentIndexPaused == paused)
+        return;
+    m_settings.contentIndexPaused = paused;
+    commit();
+}
+
+void SettingsEditor::setContentIndexWhenIdle(bool on)
+{
+    if (m_settings.contentIndexWhenIdle == on)
+        return;
+    m_settings.contentIndexWhenIdle = on;
     commit();
 }
 
@@ -876,6 +1354,31 @@ void SettingsEditor::setContentInLowPriority(bool on)
     if (m_settings.contentInLowPriority == on)
         return;
     m_settings.contentInLowPriority = on;
+    commit();
+}
+
+QString SettingsEditor::addContentFolder()
+{
+    const QString folder = pickFolder(tr("选择内容搜索文件夹"));
+    if (folder.isEmpty())
+        return {};
+    const std::wstring path = Settings::indexFolderPath(folder);
+    if (path.empty())
+        return tr("请选择本地文件夹。网络共享可在「网络与 WSL」中设置。");
+    for (const QString& existing : m_settings.contentFolders) {
+        if (win32::equalsIgnoreCase(Settings::indexFolderPath(existing), path))
+            return tr("已经添加过了");
+    }
+    m_settings.contentFolders.append(Settings::cleanFolderPath(folder));
+    commit();
+    return {};
+}
+
+void SettingsEditor::removeContentFolder(int index)
+{
+    if (index < 0 || index >= m_settings.contentFolders.size())
+        return;
+    m_settings.contentFolders.removeAt(index);
     commit();
 }
 
@@ -895,11 +1398,13 @@ void SettingsEditor::setMonitor(HealthMonitor* monitor)
     emit monitorChanged();
 }
 
-void SettingsEditor::setContentIndexStatus(const QString& status)
+void SettingsEditor::setContentIndexStatus(const QString& status, const QString& tone, double progress)
 {
-    if (m_contentIndexStatus == status)
+    if (m_contentIndexStatus == status && m_contentIndexTone == tone && m_contentIndexProgress == progress)
         return;
     m_contentIndexStatus = status;
+    m_contentIndexTone = tone;
+    m_contentIndexProgress = progress;
     emit contentIndexStatusChanged();
 }
 
@@ -1015,10 +1520,28 @@ void SettingsEditor::setTaskbarIcon(const QString& style)
 
 void SettingsEditor::setUiSize(const QString& size)
 {
-    if (m_settings.uiSize == size || (size != u"compact" && size != u"standard" && size != u"roomy"))
+    if (m_settings.uiSize == size || !uisize::isValid(size))
         return;
     m_settings.uiSize = size;
     commit();
+}
+
+QVariantMap SettingsEditor::stepUiSize(int delta)
+{
+    const uisize::StepResult next = uisize::step(uisize::parse(m_settings.uiSize), delta);
+    const QString sizeName = uisize::name(next.size).toString();
+    if (next.changed) {
+        m_settings.uiSize = sizeName;
+        commit();
+    }
+    return {
+        {u"size"_s, sizeName},
+        {u"level"_s, uisize::index(next.size)},
+        {u"count"_s, uisize::kCount},
+        {u"changed"_s, next.changed},
+        {u"atLimit"_s, next.atLimit},
+        {u"message"_s, uisize::feedback(next, delta)}
+    };
 }
 
 QStringList SettingsEditor::uiFonts() const { return uifont::families(); }
@@ -1034,7 +1557,7 @@ void SettingsEditor::setUiFont(const QString& family)
     const QString trimmed = family.trimmed();
     if (m_settings.uiFont == trimmed || !uifont::available(trimmed))
         return;
-    m_settings.uiFont = trimmed;
+    m_settings.uiFont = uifont::listedFamily(trimmed); // as the list has it: the picker shows it chosen
     commit();
 }
 
@@ -1062,6 +1585,14 @@ void SettingsEditor::setRecordHistory(bool on)
     commit();
 }
 
+void SettingsEditor::setRememberAdmin(bool on)
+{
+    if (m_settings.rememberAdmin == on)
+        return;
+    m_settings.rememberAdmin = on;
+    commit();
+}
+
 void SettingsEditor::setDialogBar(bool on)
 {
     if (m_settings.dialogBar == on)
@@ -1075,6 +1606,65 @@ void SettingsEditor::setDialogBarPlace(const QString& place)
     if (m_settings.dialogBarPlace == place)
         return;
     m_settings.dialogBarPlace = place;
+    commit();
+}
+
+QString SettingsEditor::dialogBarScope() const
+{
+    if (m_settings.dialogBarFolderOnly)
+        return u"only"_s;
+    return m_settings.dialogBarFolderFirst ? u"first"_s : u"all"_s;
+}
+
+void SettingsEditor::setDialogBarScope(const QString& scope)
+{
+    if (scope != u"all" && scope != u"first" && scope != u"only")
+        return;
+    if (scope == dialogBarScope())
+        return;
+    m_settings.dialogBarFolderOnly = scope == u"only";
+    if (!m_settings.dialogBarFolderOnly)
+        m_settings.dialogBarFolderFirst = scope == u"first";
+    commit();
+}
+
+void SettingsEditor::setDialogBarSuggestions(bool on)
+{
+    if (m_settings.dialogBarSuggestions == on)
+        return;
+    m_settings.dialogBarSuggestions = on;
+    commit();
+}
+
+void SettingsEditor::setDialogBarSuggestOpen(bool on)
+{
+    if (m_settings.dialogBarSuggestOpen == on)
+        return;
+    m_settings.dialogBarSuggestOpen = on;
+    commit();
+}
+
+void SettingsEditor::setDialogBarSuggestClipboard(bool on)
+{
+    if (m_settings.dialogBarSuggestClipboard == on)
+        return;
+    m_settings.dialogBarSuggestClipboard = on;
+    commit();
+}
+
+void SettingsEditor::setDialogBarSuggestFavorites(bool on)
+{
+    if (m_settings.dialogBarSuggestFavorites == on)
+        return;
+    m_settings.dialogBarSuggestFavorites = on;
+    commit();
+}
+
+void SettingsEditor::setDialogBarSuggestRecent(bool on)
+{
+    if (m_settings.dialogBarSuggestRecent == on)
+        return;
+    m_settings.dialogBarSuggestRecent = on;
     commit();
 }
 
@@ -1150,13 +1740,39 @@ void SettingsEditor::refreshFileManagers()
     emit fileManagersChanged();
 }
 
-QString SettingsEditor::opusFolderMenuCommand() const
+void SettingsEditor::hurryIncubation(QObject* window, bool on)
 {
-    // {sourcepath$}: the folder shown, and nothing run for a non-folder
-    // (a collection, an FTP site); |noterm: "D:" for a drive, not "D:\",
-    // whose \" would read as a quote.
+    if (!on) {
+        if (m_incubationHurry)
+            m_incubationHurry->stop();
+        return;
+    }
+    m_incubationWindow = window;
+    if (!m_incubationHurry) {
+        m_incubationHurry = new QTimer(this);
+        m_incubationHurry->setInterval(0); // when the event loop has nothing else to do
+        connect(m_incubationHurry, &QTimer::timeout, this, [this] {
+            QQmlEngine* engine = m_incubationWindow ? qmlEngine(m_incubationWindow) : nullptr;
+            QQmlIncubationController* controller = engine ? engine->incubationController() : nullptr;
+            if (!controller || controller->incubatingObjectCount() == 0) {
+                m_incubationHurry->stop();
+                return;
+            }
+            controller->incubateFor(8);
+        });
+    }
+    m_incubationHurry->start();
+}
+
+QString SettingsEditor::opusFolderMenuCommand(bool middle) const
+{
+    // {sourcepath}: the folder shown; for This PC, a collection or an FTP
+    // site no folder of the disk, and the menu has nothing for "here" (as the
+    // hotkey's there). Not {sourcepath$}, as before (GitHub #416): with that
+    // Opus ran nothing there. |noterm: "D:" for a drive, not "D:\", whose \"
+    // would read as a quote.
     const QString stub = scoop::stablePath(QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s); // Scoop: via "current"
-    return u"\"%1\" --folder-menu \"{sourcepath$|noterm}\""_s.arg(stub);
+    return u"\"%1\" %2 \"{sourcepath|noterm}\""_s.arg(stub, middle ? u"--folder-menu-middle"_s : u"--folder-menu"_s);
 }
 
 void SettingsEditor::openOpusPreferences() const
@@ -1166,11 +1782,13 @@ void SettingsEditor::openOpusPreferences() const
 
 namespace {
 
-// Win顺's command for Directory Opus: of this copy, or of another one.
+// Win顺's command for Directory Opus (either click's): of this copy, or of another one.
 bool isFolderMenuCommand(const QString& command)
 {
     return command.contains(u"WinShunSearch.exe\" --folder-menu"_s, Qt::CaseInsensitive);
 }
+
+using pathtext::OpusClick;
 
 } // namespace
 
@@ -1182,12 +1800,16 @@ void SettingsEditor::refreshOpusFolderMenu()
     QString taken;
     if (const std::wstring file = filemanager::opusPrefsFile(); !file.empty()) {
         QFile prefs(QString::fromStdWString(file));
-        const pathtext::OpusBlankClick click = prefs.open(QIODevice::ReadOnly)
-            ? pathtext::opusBlankClick(prefs.readAll()) : pathtext::OpusBlankClick {};
+        const QByteArray text = prefs.open(QIODevice::ReadOnly) ? prefs.readAll() : QByteArray();
+        const pathtext::OpusBlankClick click = pathtext::opusBlankClick(text);
         if (!click.hasPlace) {
             state = u"manual"_s;
         } else if (click.enabled && isFolderMenuCommand(click.command)) {
-            state = click.command.compare(opusFolderMenuCommand(), Qt::CaseInsensitive) == 0 ? u"on"_s : u"stale"_s;
+            const pathtext::OpusBlankClick middle = pathtext::opusBlankClick(text, OpusClick::Middle);
+            const bool current = click.command.compare(opusFolderMenuCommand(), Qt::CaseInsensitive) == 0
+                && middle.enabled && middle.command.compare(opusFolderMenuCommand(true), Qt::CaseInsensitive) == 0
+                && pathtext::opusSingleMiddleClick(text);
+            state = current ? u"on"_s : u"stale"_s;
         } else if (click.enabled && !click.command.trimmed().isEmpty()) {
             state = u"taken"_s;
             taken = click.command;
@@ -1213,25 +1835,53 @@ void SettingsEditor::setOpusFolderMenu(bool on)
     m_opusFolderMenu = u"busy"_s;
     m_opusFolderMenuProblem.clear();
     emit opusFolderMenuChanged();
-    const QByteArray event = on ? pathtext::opusBlankClickEvent(opusFolderMenuCommand())
-                                : m_settings.folderMenuOpusBefore.toUtf8(); // none: taken away
+    // What Opus had for each click before Win顺 put its own there: kept
+    // while Win顺's are there, back as they go.
+    struct Before {
+        QString leftDouble;
+        QString middle;
+        bool singleMiddle = false;
+    };
+    const std::array<QString, 2> commands {opusFolderMenuCommand(), opusFolderMenuCommand(true)};
     const QString backup = QDir(Settings::dataDir()).filePath(u"opus-prefs.oxc.bak"_s);
-    std::thread([guard = QPointer(this), on, event, backup, before = m_settings.folderMenuOpusBefore]() mutable {
+    std::thread([guard = QPointer(this), on, commands, backup,
+                    before = Before {m_settings.folderMenuOpusBefore, m_settings.folderMenuOpusMiddleBefore,
+                        m_settings.folderMenuOpusSingleMiddleBefore}]() mutable {
         bool understood = true;
         const bool restarts = filemanager::opusRunning();
         const filemanager::PrefsEdit result = filemanager::editOpusPrefs(
             [&](const QByteArray& prefs) -> std::optional<QByteArray> {
-                const pathtext::OpusBlankClick click = pathtext::opusBlankClick(prefs);
-                const bool ours = isFolderMenuCommand(click.command);
-                if (!on && !ours)
-                    return std::nullopt; // the user's own by now: it stays
-                QByteArray changed = pathtext::withOpusBlankClick(prefs, event);
+                QByteArray changed = prefs;
+                bool middleWasOurs = false;
+                for (const OpusClick click : {OpusClick::LeftDouble, OpusClick::Middle}) {
+                    const bool middle = click == OpusClick::Middle;
+                    QString& was = middle ? before.middle : before.leftDouble;
+                    const pathtext::OpusBlankClick now = pathtext::opusBlankClick(changed, click);
+                    const bool ours = isFolderMenuCommand(now.command);
+                    if (middle)
+                        middleWasOurs = ours;
+                    if (!on && !ours)
+                        continue; // the user's own by now: it stays
+                    if (on && !ours)
+                        was = QString::fromUtf8(now.element);
+                    changed = pathtext::withOpusBlankClick(changed,
+                        on ? pathtext::opusBlankClickEvent(commands[middle], click) : was.toUtf8(), click); // "": taken away
+                    if (changed.isEmpty())
+                        break;
+                }
+                if (!changed.isEmpty() && on) {
+                    if (!middleWasOurs)
+                        before.singleMiddle = pathtext::opusSingleMiddleClick(prefs);
+                    changed = pathtext::withOpusSingleMiddleClick(changed, true);
+                } else if (!changed.isEmpty() && middleWasOurs) {
+                    changed = pathtext::withOpusSingleMiddleClick(changed, before.singleMiddle);
+                }
                 if (changed.isEmpty()) {
                     understood = false;
                     return std::nullopt;
                 }
-                if (on && !ours)
-                    before = QString::fromUtf8(click.element);
+                if (changed == prefs)
+                    return std::nullopt; // as it is to be already
                 if (!QFile::exists(backup)) { // the file as it was before Win顺 first changed it
                     QSaveFile copy(backup);
                     if (copy.open(QIODevice::WriteOnly) && copy.write(prefs) == prefs.size())
@@ -1249,10 +1899,16 @@ void SettingsEditor::setOpusFolderMenu(bool on)
                 guard->m_opusFolderMenuProblem = tr("改不了 Opus 的设置文件，请照下面的步骤在 Opus 里设一次");
             else if (!understood)
                 guard->m_opusFolderMenuProblem = tr("认不出 Opus 的设置文件，请照下面的步骤在 Opus 里设一次");
-            if (result == filemanager::PrefsEdit::Done && understood
-                && guard->m_settings.folderMenuOpusBefore != (on ? before : QString())) {
-                guard->m_settings.folderMenuOpusBefore = on ? before : QString();
-                guard->commit();
+            if (result == filemanager::PrefsEdit::Done && understood) {
+                Settings& s = guard->m_settings;
+                const Before kept = on ? before : Before {};
+                if (s.folderMenuOpusBefore != kept.leftDouble || s.folderMenuOpusMiddleBefore != kept.middle
+                    || s.folderMenuOpusSingleMiddleBefore != kept.singleMiddle) {
+                    s.folderMenuOpusBefore = kept.leftDouble;
+                    s.folderMenuOpusMiddleBefore = kept.middle;
+                    s.folderMenuOpusSingleMiddleBefore = kept.singleMiddle;
+                    guard->commit();
+                }
             }
             guard->refreshOpusFolderMenu();
             emit guard->opusFolderMenuChanged(); // the problem, though the state may be as it was
@@ -1311,6 +1967,22 @@ void SettingsEditor::setExplorerMenu(bool on)
     commit();
 }
 
+void SettingsEditor::setExplorerPinPicture(bool on)
+{
+    if (m_settings.explorerPinPicture == on)
+        return;
+    m_settings.explorerPinPicture = on;
+    commit();
+}
+
+void SettingsEditor::setUriProtocol(bool on)
+{
+    if (m_settings.uriProtocol == on)
+        return;
+    m_settings.uriProtocol = on;
+    commit();
+}
+
 void SettingsEditor::setExplorerTyping(bool on)
 {
     if (m_settings.explorerTyping == on)
@@ -1319,11 +1991,35 @@ void SettingsEditor::setExplorerTyping(bool on)
     commit();
 }
 
+void SettingsEditor::setDesktopTyping(bool on)
+{
+    if (m_settings.desktopTyping == on)
+        return;
+    m_settings.desktopTyping = on;
+    commit();
+}
+
 void SettingsEditor::setOpusTyping(bool on)
 {
     if (m_settings.opusTyping == on)
         return;
     m_settings.opusTyping = on;
+    commit();
+}
+
+void SettingsEditor::setOneCommanderTyping(bool on)
+{
+    if (m_settings.oneCommanderTyping == on)
+        return;
+    m_settings.oneCommanderTyping = on;
+    commit();
+}
+
+void SettingsEditor::setEverythingCompat(bool on)
+{
+    if (m_settings.everythingCompat == on)
+        return;
+    m_settings.everythingCompat = on;
     commit();
 }
 
@@ -1417,9 +2113,63 @@ void SettingsEditor::setFolderMenuWindows(bool on)
     commit();
 }
 
+namespace {
+bool updateFavoriteKind(Settings& settings, bool Settings::* field, bool on)
+{
+    if (settings.*field == on)
+        return false;
+    const int enabledCount = int(settings.folderMenuFavoriteFolders) + int(settings.folderMenuFavoriteFiles)
+        + int(settings.folderMenuFavoriteApps) + int(settings.folderMenuFavoritePlaces)
+        + int(settings.folderMenuFavoriteCommands);
+    if (!on && enabledCount <= 1)
+        return false; // at least one kind stays on
+    settings.*field = on;
+    return true;
+}
+} // namespace
+
+void SettingsEditor::setFolderMenuFavoriteFolders(bool on)
+{
+    if (updateFavoriteKind(m_settings, &Settings::folderMenuFavoriteFolders, on))
+        commit();
+}
+
+void SettingsEditor::setFolderMenuFavoriteFiles(bool on)
+{
+    if (updateFavoriteKind(m_settings, &Settings::folderMenuFavoriteFiles, on))
+        commit();
+}
+
+void SettingsEditor::setFolderMenuFavoriteApps(bool on)
+{
+    if (updateFavoriteKind(m_settings, &Settings::folderMenuFavoriteApps, on))
+        commit();
+}
+
+void SettingsEditor::setFolderMenuFavoritePlaces(bool on)
+{
+    if (updateFavoriteKind(m_settings, &Settings::folderMenuFavoritePlaces, on))
+        commit();
+}
+
+void SettingsEditor::setFolderMenuFavoriteCommands(bool on)
+{
+    if (updateFavoriteKind(m_settings, &Settings::folderMenuFavoriteCommands, on))
+        commit();
+}
+
+void SettingsEditor::setFolderMenuFavoritesInline(int count)
+{
+    count = Settings::clampFolderMenuInline(count);
+    if (m_settings.folderMenuFavoritesInline == count)
+        return;
+    m_settings.folderMenuFavoritesInline = count;
+    commit();
+}
+
 void SettingsEditor::setFolderMenuRecentInline(int count)
 {
-    count = std::clamp(count, 0, 10);
+    count = Settings::clampFolderMenuInline(count);
     if (m_settings.folderMenuRecentInline == count)
         return;
     m_settings.folderMenuRecentInline = count;
@@ -1428,7 +2178,7 @@ void SettingsEditor::setFolderMenuRecentInline(int count)
 
 void SettingsEditor::setFolderMenuWindowsInline(int count)
 {
-    count = std::clamp(count, 0, 10);
+    count = Settings::clampFolderMenuInline(count);
     if (m_settings.folderMenuWindowsInline == count)
         return;
     m_settings.folderMenuWindowsInline = count;
@@ -1483,6 +2233,14 @@ void SettingsEditor::setFolderMenuItemSettings(bool on)
     commit();
 }
 
+void SettingsEditor::setFolderMenuFiles(bool on)
+{
+    if (m_settings.folderMenuFiles == on)
+        return;
+    m_settings.folderMenuFiles = on;
+    commit();
+}
+
 void SettingsEditor::setFolderMenuHotkey(const QString& hotkey)
 {
     const QString value = hotkey.trimmed();
@@ -1497,6 +2255,23 @@ void SettingsEditor::setFolderMenuHotkeyError(const QString& error)
     if (m_folderMenuHotkeyError == error)
         return;
     m_folderMenuHotkeyError = error;
+    emit hotkeyErrorChanged();
+}
+
+void SettingsEditor::setPastePlainHotkey(const QString& hotkey)
+{
+    const QString value = hotkey.trimmed();
+    if (m_settings.pastePlainHotkey == value)
+        return;
+    m_settings.pastePlainHotkey = value;
+    commit(); // the app registers it and says whether that worked (setPastePlainHotkeyError)
+}
+
+void SettingsEditor::setPastePlainHotkeyError(const QString& error)
+{
+    if (m_pastePlainHotkeyError == error)
+        return;
+    m_pastePlainHotkeyError = error;
     emit hotkeyErrorChanged();
 }
 
@@ -1549,10 +2324,13 @@ void SettingsEditor::setScreenshotPlugin(bool installed, bool on, const QStringL
 {
     if (m_screenshotInstalled == installed && m_screenshotHistory == on && m_screenshotHotkeys == hotkeys)
         return;
+    const bool historyChanged = m_screenshotHistory != on;
     m_screenshotInstalled = installed;
     m_screenshotHistory = on;
     m_screenshotHotkeys = hotkeys;
     emit screenshotPluginChanged();
+    if (historyChanged)
+        emit trayActionsChanged();
 }
 
 QString SettingsEditor::captureKeywordTaken(const QString& keyword) const
@@ -1567,6 +2345,22 @@ void SettingsEditor::setAutoUpdate(bool on)
     if (m_settings.autoUpdate == on)
         return;
     m_settings.autoUpdate = on;
+    commit();
+}
+
+void SettingsEditor::setPluginAutoUpdate(bool on)
+{
+    if (m_settings.pluginAutoUpdate == on)
+        return;
+    m_settings.pluginAutoUpdate = on;
+    commit();
+}
+
+void SettingsEditor::setUsageReport(bool on)
+{
+    if (m_settings.usageReport == on)
+        return;
+    m_settings.usageReport = on;
     commit();
 }
 
@@ -1627,6 +2421,79 @@ void SettingsEditor::setTaskbarSearchBoxStyle(const QString& style)
     commit();
 }
 
+void SettingsEditor::setTaskbarSearchBoxSide(const QString& side)
+{
+    if (m_settings.taskbarSearchBoxSide == side || (side != u"auto" && side != u"tray"))
+        return;
+    m_settings.taskbarSearchBoxSide = side;
+    commit();
+}
+
+QVariantList SettingsEditor::trayActionsFor(const QString& current) const
+{
+    QVariantList actions {
+        QVariantMap {{u"value"_s, trayaction::kLauncher.toString()}, {u"text"_s, tr("打开搜索框")}},
+        QVariantMap {{u"value"_s, trayaction::kPanel.toString()}, {u"text"_s, tr("打开完整搜索面板")}},
+        QVariantMap {{u"value"_s, trayaction::kClipboard.toString()}, {u"text"_s, tr("打开剪贴板")}},
+        QVariantMap {{u"value"_s, trayaction::kSettings.toString()}, {u"text"_s, tr("打开设置")}},
+    };
+    if (m_screenshotHistory)
+        actions.append(QVariantMap {{u"value"_s, trayaction::kScreenshots.toString()}, {u"text"_s, tr("打开截图历史")}});
+    actions.append(QVariantMap {{u"value"_s, trayaction::kPauseClipboard.toString()}, {u"text"_s, tr("暂停 / 恢复记录剪贴板")}});
+    actions.append(m_doubleTapPluginActions);
+    actions.append(QVariantMap {{u"value"_s, trayaction::kNone.toString()}, {u"text"_s, tr("无操作")}});
+    if (std::ranges::none_of(actions, [&](const QVariant& item) {
+            return item.toMap().value(u"value"_s).toString() == current;
+        })) {
+        if (current == trayaction::kScreenshots) {
+            actions.append(QVariantMap {{u"value"_s, current}, {u"text"_s, tr("暂不可用：打开截图历史")}});
+        } else {
+            const auto plugin = doubletap::decode(current);
+            actions.append(QVariantMap {{u"value"_s, current},
+                {u"text"_s, tr("暂不可用：%1 · %2").arg(plugin.plugin, plugin.key)}});
+        }
+    }
+    return actions;
+}
+
+QVariantList SettingsEditor::trayLeftActions() const
+{
+    return trayActionsFor(m_settings.trayLeftAction);
+}
+
+QVariantList SettingsEditor::trayMiddleActions() const
+{
+    return trayActionsFor(m_settings.trayMiddleAction);
+}
+
+void SettingsEditor::setTrayLeftAction(const QString& action)
+{
+    if (action == m_settings.trayLeftAction || !trayaction::valid(action))
+        return;
+    const QVariantList available = trayLeftActions();
+    if (std::ranges::none_of(available, [&](const QVariant& item) {
+            return item.toMap().value(u"value"_s).toString() == action;
+        }))
+        return;
+    m_settings.trayLeftAction = action;
+    commit();
+    emit trayActionsChanged();
+}
+
+void SettingsEditor::setTrayMiddleAction(const QString& action)
+{
+    if (action == m_settings.trayMiddleAction || !trayaction::valid(action))
+        return;
+    const QVariantList available = trayMiddleActions();
+    if (std::ranges::none_of(available, [&](const QVariant& item) {
+            return item.toMap().value(u"value"_s).toString() == action;
+        }))
+        return;
+    m_settings.trayMiddleAction = action;
+    commit();
+    emit trayActionsChanged();
+}
+
 bool SettingsEditor::searchBoxSupported() const
 {
     return taskbar::SearchBox::supported();
@@ -1638,6 +2505,14 @@ void SettingsEditor::setSearchBoxShown(const QString& hidden)
         return;
     m_searchBoxHidden = hidden;
     emit searchBoxShownChanged();
+}
+
+void SettingsEditor::setSearchBoxForm(const QString& form)
+{
+    if (m_searchBoxForm == form)
+        return;
+    m_searchBoxForm = form;
+    emit searchBoxFormChanged();
 }
 
 void SettingsEditor::setClassicTaskbar(bool classic)
@@ -1673,10 +2548,15 @@ void SettingsEditor::refreshTaskbarState()
 {
     const bool pinned = taskbar::buttonPinned(taskbarButton());
     const bool shown = taskbar::windowsSearchShown();
-    if (pinned == m_taskbarButtonPinned && shown == m_windowsSearchShown)
+    const bool inSettings = taskbar::windowsSearchInSettings();
+    const bool canChooseSide = taskbar::isWindows11() || taskbar::classicIconsCentred();
+    if (pinned == m_taskbarButtonPinned && shown == m_windowsSearchShown
+        && inSettings == m_windowsTaskbarSearchInSettings && canChooseSide == m_searchBoxCanChooseSide)
         return;
     m_taskbarButtonPinned = pinned;
     m_windowsSearchShown = shown;
+    m_windowsTaskbarSearchInSettings = inSettings;
+    m_searchBoxCanChooseSide = canChooseSide;
     emit taskbarStateChanged();
 }
 
@@ -1756,6 +2636,22 @@ void SettingsEditor::setClipboardClickToPaste(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardPlainByDefault(bool on)
+{
+    if (m_settings.clipboardPlainByDefault == on)
+        return;
+    m_settings.clipboardPlainByDefault = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardKeepPinned(bool on)
+{
+    if (m_settings.clipboardKeepPinned == on)
+        return;
+    m_settings.clipboardKeepPinned = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardKeepPlace(bool on)
 {
     if (m_settings.clipboardKeepPlace == on)
@@ -1764,28 +2660,228 @@ void SettingsEditor::setClipboardKeepPlace(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardDuplicates(bool on)
+{
+    if (m_settings.clipboardDuplicates == on)
+        return;
+    m_settings.clipboardDuplicates = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardPreviewRestore(bool on)
+{
+    if (m_settings.clipboardPreviewRestore == on)
+        return;
+    m_settings.clipboardPreviewRestore = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardOpenTab(const QString& key)
+{
+    const bool offered = std::ranges::any_of(m_clipboardOpenTabs, [&key](const QVariant& tab) {
+        return tab.toMap().value(u"value"_s).toString() == key;
+    });
+    if (m_settings.clipboardOpenTab == key || !offered)
+        return;
+    m_settings.clipboardOpenTab = key;
+    commit();
+}
+
+void SettingsEditor::setClipboardEntryHotkeys(const QVariantList& rows)
+{
+    if (m_clipboardEntryHotkeys == rows)
+        return;
+    m_clipboardEntryHotkeys = rows;
+    emit clipboardEntryHotkeysChanged();
+}
+
+QVariantMap SettingsEditor::clipboardKeys() const
+{
+    const ClipboardKeys& keys = m_settings.clipboardKeys;
+    const ClipboardKeys defaults;
+    QVariantMap map;
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        map.insert(QString::fromLatin1(a.id), QVariantMap {
+            {u"text"_s, keys.text(a.action)},
+            {u"changed"_s, keys.key(a.action) != a.key},
+            {u"defaultText"_s, defaults.text(a.action)},
+            {u"conflict"_s, keys.has(a.action) ? clipboardKeyConflict(keys.key(a.action), false) : QString()},
+        });
+    }
+    return map;
+}
+
+QString SettingsEditor::setClipboardKey(const QString& id, int key, int modifiers, int)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a || key == 0 || key == Qt::Key_unknown || clipkeys::isModifierKey(key))
+        return {};
+    if (modifiers & Qt::KeypadModifier)
+        return tr("请使用主键盘区的按键");
+    const auto mods = Qt::KeyboardModifiers(modifiers)
+        & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+    const QKeyCombination candidate = ClipboardKeys::normalized(QKeyCombination(mods, Qt::Key(key)));
+    if (const auto why = m_settings.clipboardKeys.problem(a->action, candidate, m_settings.clipboardNumberKeys))
+        return *why;
+    if (const QString why = clipboardKeyConflict(candidate, true); !why.isEmpty())
+        return why;
+    if (m_settings.clipboardKeys.key(a->action) == candidate)
+        return {};
+    m_settings.clipboardKeys.set(a->action, candidate);
+    commit();
+    return {};
+}
+
+void SettingsEditor::clearClipboardKey(const QString& id)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a || !m_settings.clipboardKeys.has(a->action))
+        return;
+    m_settings.clipboardKeys.set(a->action, {});
+    commit();
+}
+
+void SettingsEditor::resetClipboardKey(const QString& id)
+{
+    const clipkeys::ActionInfo* a = clipkeys::byId(id);
+    if (!a)
+        return;
+    const QKeyCombination fallback = m_settings.clipboardKeys.problem(a->action, a->key, m_settings.clipboardNumberKeys)
+        ? QKeyCombination() : a->key;
+    if (m_settings.clipboardKeys.key(a->action) == fallback)
+        return;
+    m_settings.clipboardKeys.set(a->action, fallback);
+    commit();
+}
+
+void SettingsEditor::resetAllClipboardKeys()
+{
+    const ClipboardKeys defaults;
+    if (m_settings.clipboardKeys == defaults)
+        return;
+    m_settings.clipboardKeys = defaults;
+    commit();
+}
+
+QString SettingsEditor::clipboardKeyConflict(QKeyCombination key, bool askSystem) const
+{
+    key = ClipboardKeys::normalized(key);
+    if (key.key() == Qt::Key_unknown)
+        return {};
+    if (const auto numberClash = ClipboardKeys::numberKeyConflict(key, m_settings.clipboardNumberKeys))
+        return *numberClash;
+    const Qt::KeyboardModifiers mods = key.keyboardModifiers();
+    const bool ctrl = mods.testFlag(Qt::ControlModifier);
+    const bool alt = mods.testFlag(Qt::AltModifier);
+    const bool shift = mods.testFlag(Qt::ShiftModifier);
+    if (key.key() >= Qt::Key_1 && key.key() <= Qt::Key_9 && !shift) {
+        if ((m_settings.clipboardQuickPaste == u"ctrl" && ctrl && !alt)
+            || (m_settings.clipboardQuickPaste == u"alt" && alt && !ctrl))
+            return tr("和“不打开面板直接粘贴”的全局快捷键相同，按下时会先被它用掉");
+    }
+    const QString normal = hotkeys::normalized(ClipboardKeys::format(key));
+    if (!normal.isEmpty()) {
+        const std::pair<QString, QString> own[] {
+            {m_settings.hotkey, tr("打开搜索框")},
+            {m_settings.panelHotkey, tr("直接打开完整搜索面板")},
+            {m_settings.settingsHotkey, tr("打开 Win顺 设置")},
+            {m_settings.clipboardHotkey, tr("打开剪贴板")},
+            {m_settings.folderMenuHotkey, tr("弹出文件夹快捷菜单")},
+            {m_settings.pastePlainHotkey, tr("粘贴为纯文本")},
+        };
+        for (const auto& [hotkey, name] : own) {
+            if (!hotkey.isEmpty() && hotkeys::normalized(hotkey) == normal)
+                return tr("和“%1”的快捷键相同，按下时会先被它用掉").arg(name);
+        }
+        for (const QVariant& entry : m_clipboardEntryHotkeys) {
+            const QVariantMap row = entry.toMap();
+            const QString hk = row.value(u"hotkey"_s).toString();
+            if (!hk.isEmpty() && hotkeys::normalized(hk) == normal)
+                return tr("和剪贴板单条内容的快捷键相同，按下时会先被它用掉");
+        }
+        for (const Settings::CommandHotkey& cmd : m_settings.commandHotkeys()) {
+            if (!cmd.keys.isEmpty() && hotkeys::normalized(cmd.keys) == normal)
+                return tr("和插件的全局快捷键相同，按下时会先被它用掉");
+        }
+        for (const QString& hk : m_screenshotHotkeys) {
+            if (!hk.isEmpty() && hotkeys::normalized(hk) == normal)
+                return tr("和截图插件的全局快捷键相同，按下时会先被它用掉");
+        }
+    }
+    if (askSystem && m_hotkeyProbe) {
+        if (const auto vk = ClipboardKeys::toVirtualKey(key); vk && !m_hotkeyProbe(vk->modifiers, vk->vk))
+            return tr("其他程序或 Win顺 已把它设为全局快捷键，按下时这里收不到");
+    }
+    return {};
+}
+
+void SettingsEditor::setClipboardOpenTabs(const QVariantList& tabs)
+{
+    if (m_clipboardOpenTabs == tabs)
+        return;
+    m_clipboardOpenTabs = tabs;
+    emit clipboardOpenTabsChanged();
+}
+
 void SettingsEditor::setClipboardUiSize(const QString& size)
 {
-    if (m_settings.clipboardUiSize == size
-        || (size != u"follow" && size != u"dense" && size != u"compact" && size != u"standard" && size != u"roomy"))
+    if (m_settings.clipboardUiSize == size || (size != u"follow" && !uisize::isValid(size)))
         return;
     m_settings.clipboardUiSize = size;
     commit();
 }
 
-void SettingsEditor::setClipboardLargePictures(bool on)
+void SettingsEditor::setClipboardPictureSize(const QString& size)
 {
-    if (m_settings.clipboardLargePictures == on)
+    if (m_settings.clipboardPictureSize == size || (size != u"small" && size != u"standard" && size != u"large"))
         return;
-    m_settings.clipboardLargePictures = on;
+    m_settings.clipboardPictureSize = size;
     commit();
 }
 
-void SettingsEditor::setClipboardAtPointer(bool on)
+void SettingsEditor::setClipboardPasteElevated(bool on)
 {
-    if (m_settings.clipboardAtPointer == on)
+    if (m_settings.clipboardPasteElevated == on)
         return;
-    m_settings.clipboardAtPointer = on;
+    m_settings.clipboardPasteElevated = on;
+    commit();
+}
+
+void SettingsEditor::setTerminal(const QString& id)
+{
+    if (m_settings.terminal == id || id.isEmpty())
+        return;
+    m_settings.terminal = id;
+    commit();
+}
+
+void SettingsEditor::setTerminalCommand(const QString& command)
+{
+    if (m_settings.terminalCommand == command.trimmed())
+        return;
+    m_settings.terminalCommand = command.trimmed();
+    commit();
+}
+
+QVariantList SettingsEditor::terminals() const
+{
+    QVariantList list;
+    bool chosenListed = false;
+    for (const shell::TerminalChoice& t : shell::installedTerminals()) {
+        list.append(QVariantMap {{u"value"_s, t.id}, {u"text"_s, t.name}});
+        chosenListed = chosenListed || t.id == m_settings.terminal;
+    }
+    if (!chosenListed) // uninstalled since: said so, the command prompt opening meanwhile
+        list.insert(list.size() - 1, QVariantMap {{u"value"_s, m_settings.terminal},
+            {u"text"_s, tr("%1（没找到，现在开命令提示符）").arg(m_settings.terminal)}});
+    return list;
+}
+
+void SettingsEditor::setClipboardOpenAt(const QString& at)
+{
+    if (m_settings.clipboardOpenAt == at || (at != u"caret" && at != u"pointer" && at != u"last"))
+        return;
+    m_settings.clipboardOpenAt = at;
     commit();
 }
 
@@ -1821,11 +2917,35 @@ void SettingsEditor::setClipboardSearchBoxSide(const QString& side)
     commit();
 }
 
+void SettingsEditor::setClipboardSearchBox(bool on)
+{
+    if (m_settings.clipboardSearchBox == on)
+        return;
+    m_settings.clipboardSearchBox = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardSimple(bool on)
+{
+    if (m_settings.clipboardSimple == on)
+        return;
+    m_settings.clipboardSimple = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardImages(bool on)
 {
     if (m_settings.clipboardImages == on)
         return;
     m_settings.clipboardImages = on;
+    commit();
+}
+
+void SettingsEditor::setClipboardScreenshots(const QString& mode)
+{
+    if (m_settings.clipboardScreenshots == mode || (mode != u"all" && mode != u"copied" && mode != u"off"))
+        return;
+    m_settings.clipboardScreenshots = mode;
     commit();
 }
 
@@ -1928,6 +3048,48 @@ void SettingsEditor::setClipboardImportDone(const clipimport::Report& report, co
     emit clipboardImportChanged();
 }
 
+void SettingsEditor::backUpClipboard()
+{
+    if (m_clipboardBackupBusy || m_clipboardImporting)
+        return;
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    const QString path = shell::pickSaveFile(owner, tr("备份剪贴板历史"),
+        clipbackup::fileName(QDateTime::currentDateTime()), tr("Win顺 剪贴板备份"), u"zip"_s);
+    if (path.isEmpty())
+        return;
+    m_clipboardBackupBusy = true;
+    m_clipboardBackupMessage = tr("正在备份…");
+    emit clipboardBackupChanged();
+    emit clipboardBackupRequested(path);
+}
+
+QString SettingsEditor::pickClipboardBackup()
+{
+    if (m_clipboardBackupBusy || m_clipboardImporting)
+        return {};
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    return QDir::toNativeSeparators(shell::pickFile(owner, tr("选择要还原的剪贴板备份"),
+        {{tr("Win顺 剪贴板备份"), u"*.zip"_s}, {tr("所有文件"), u"*.*"_s}}));
+}
+
+void SettingsEditor::restoreClipboard(const QString& path)
+{
+    if (m_clipboardBackupBusy || m_clipboardImporting || path.isEmpty())
+        return;
+    m_clipboardBackupBusy = true;
+    m_clipboardBackupMessage = tr("正在检查备份…");
+    emit clipboardBackupChanged();
+    emit clipboardRestoreRequested(path);
+}
+
+void SettingsEditor::setClipboardBackupDone(const QString& message, bool stays)
+{
+    m_clipboardBackupBusy = false;
+    m_clipboardBackupStays = stays;
+    m_clipboardBackupMessage = message;
+    emit clipboardBackupChanged();
+}
+
 bool SettingsEditor::addClipboardExcludedApp(const QString& name)
 {
     if (!addProgram(m_settings.clipboardExcludedApps, name))
@@ -1969,7 +3131,8 @@ QVariantList SettingsEditor::fileTypes() const
 {
     QVariantList list;
     for (const FileType& type : m_settings.namedFileTypes())
-        list.append(QVariantMap {{u"name"_s, type.name}, {u"extensions"_s, type.extensions}, {u"keyword"_s, type.keyword}});
+        list.append(QVariantMap {{u"name"_s, type.name}, {u"extensions"_s, type.extensions}, {u"keyword"_s, type.keyword},
+            {u"folder"_s, type.folder}});
     return list;
 }
 
@@ -1987,6 +3150,8 @@ QString SettingsEditor::setFileTypeKeyword(int index, const QString& text)
             if (i != index && *keyword == m_settings.fileTypes[i].keyword)
                 return tr("已有类型使用这个前缀");
         }
+        if (std::ranges::any_of(m_settings.quickFilters, [&](const QuickFilter& f) { return f.keyword == *keyword; }))
+            return tr("已有快捷筛选使用这个前缀");
     }
     QString& value = index == -1 ? m_settings.folderKeyword : m_settings.fileTypes[index].keyword;
     if (value != *keyword) {
@@ -1994,6 +3159,29 @@ QString SettingsEditor::setFileTypeKeyword(int index, const QString& text)
         commit();
     }
     return {};
+}
+
+QString SettingsEditor::setFileTypeFolder(int index, const QString& text)
+{
+    if (index < 0 || index >= m_settings.fileTypes.size())
+        return tr("类型已不存在");
+    const QString folder = pathtext::pathFromText(text);
+    if (!text.trimmed().isEmpty() && folder.isEmpty())
+        return tr("填写完整的文件夹路径，例如 H:\\__work__，留空则不限范围");
+    if (m_settings.fileTypes[index].folder != folder) {
+        m_settings.fileTypes[index].folder = folder;
+        commit();
+    }
+    return {};
+}
+
+QString SettingsEditor::chooseFileTypeFolder(int index)
+{
+    if (index < 0 || index >= m_settings.fileTypes.size())
+        return tr("类型已不存在");
+    const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    const QString folder = shell::pickFolder(owner, tr("选择这个文件类型的搜索范围（包含子文件夹）"));
+    return folder.isEmpty() ? QString() : setFileTypeFolder(index, folder);
 }
 
 QString SettingsEditor::addFileType(const QString& name, const QString& extensions)
@@ -2004,7 +3192,7 @@ QString SettingsEditor::addFileType(const QString& name, const QString& extensio
     const FileTypes named = m_settings.namedFileTypes();
     if (std::ranges::any_of(named, [&](const FileType& t) { return t.name.compare(trimmed, Qt::CaseInsensitive) == 0; }))
         return tr("已有这个类型");
-    const QStringList exts = Settings::fileExtensions(extensions);
+    const QStringList exts = Settings::fileTypeExtensions(extensions);
     if (exts.isEmpty())
         return tr("填上扩展名，例如 md, log");
     m_settings.fileTypes.append({trimmed, exts, {}});
@@ -2035,7 +3223,7 @@ QString SettingsEditor::setFileTypeExtensions(int index, const QString& text)
 {
     if (index < 0 || index >= m_settings.fileTypes.size())
         return {};
-    const QStringList exts = Settings::fileExtensions(text);
+    const QStringList exts = Settings::fileTypeExtensions(text);
     if (exts.isEmpty())
         return tr("填上扩展名，例如 md, log");
     if (exts != m_settings.fileTypes[index].extensions) {
@@ -2050,15 +3238,127 @@ void SettingsEditor::removeFileType(int index)
     if (index < 0 || index >= m_settings.fileTypes.size())
         return;
     m_settings.fileTypes.removeAt(index);
+    if (index < m_settings.folderChipAt) // 文件夹 stays after the same kind
+        --m_settings.folderChipAt;
     commit();
 }
 
-void SettingsEditor::moveFileType(int index, int delta)
+void SettingsEditor::moveStripChip(int from, int to)
+{
+    if (m_settings.moveStripChip(from, to))
+        commit();
+}
+
+QVariantList SettingsEditor::quickFilters() const
+{
+    QVariantList filters;
+    for (const QuickFilter& f : m_settings.quickFilters)
+        filters.append(QVariantMap {{u"name"_s, f.name}, {u"query"_s, f.query}, {u"keyword"_s, f.keyword}, {u"sort"_s, f.sort},
+            {u"problem"_s, Settings::quickFilterProblem(f.query)}});
+    return filters;
+}
+
+QString SettingsEditor::addQuickFilter(const QString& name, const QString& query)
+{
+    const QString named = name.simplified();
+    if (named.isEmpty())
+        return tr("给筛选起个名字");
+    if (std::ranges::any_of(m_settings.quickFilters, [&](const QuickFilter& f) { return f.name.compare(named, Qt::CaseInsensitive) == 0; }))
+        return tr("已有这个名字");
+    const QString text = query.trimmed();
+    if (const QString problem = Settings::quickFilterProblem(text); !problem.isEmpty())
+        return problem;
+    m_settings.quickFilters.append({named, text, {}, {}});
+    commit();
+    return {};
+}
+
+QString SettingsEditor::renameQuickFilter(int index, const QString& name)
+{
+    if (index < 0 || index >= m_settings.quickFilters.size())
+        return {};
+    const QString named = name.simplified();
+    if (named.isEmpty())
+        return tr("给筛选起个名字");
+    if (m_settings.quickFilters[index].name == named)
+        return {};
+    for (qsizetype i = 0; i < m_settings.quickFilters.size(); ++i) {
+        if (i != index && m_settings.quickFilters[i].name.compare(named, Qt::CaseInsensitive) == 0)
+            return tr("已有这个名字");
+    }
+    m_settings.quickFilters[index].name = named;
+    commit();
+    return {};
+}
+
+QString SettingsEditor::setQuickFilterQuery(int index, const QString& query)
+{
+    if (index < 0 || index >= m_settings.quickFilters.size())
+        return {};
+    const QString text = query.trimmed();
+    if (const QString problem = Settings::quickFilterProblem(text); !problem.isEmpty())
+        return problem;
+    if (m_settings.quickFilters[index].query != text) {
+        m_settings.quickFilters[index].query = text;
+        commit();
+    }
+    return {};
+}
+
+QString SettingsEditor::setQuickFilterKeyword(int index, const QString& text)
+{
+    if (index < 0 || index >= m_settings.quickFilters.size())
+        return {};
+    const auto keyword = normalizedTypeKeyword(text);
+    if (!keyword)
+        return tr("前缀最多 32 个字符，只能包含文字、数字、下划线和连字符");
+    if (!keyword->isEmpty()) {
+        if (*keyword == m_settings.folderKeyword)
+            return tr("这个前缀已用于文件夹");
+        if (std::ranges::any_of(m_settings.fileTypes, [&](const FileType& t) { return t.keyword == *keyword; }))
+            return tr("已有类型使用这个前缀");
+        for (qsizetype i = 0; i < m_settings.quickFilters.size(); ++i) {
+            if (i != index && m_settings.quickFilters[i].keyword == *keyword)
+                return tr("已有快捷筛选使用这个前缀");
+        }
+    }
+    if (m_settings.quickFilters[index].keyword != *keyword) {
+        m_settings.quickFilters[index].keyword = *keyword;
+        commit();
+    }
+    return {};
+}
+
+void SettingsEditor::showPluginPage(const QString& pluginId)
+{
+    if (m_window)
+        QMetaObject::invokeMethod(m_window, "showPluginPage", Q_ARG(QVariant, QVariant(pluginId)));
+}
+
+void SettingsEditor::setQuickFilterSort(int index, const QString& sort)
+{
+    if (index < 0 || index >= m_settings.quickFilters.size() || (!sort.isEmpty() && !isSortName(sort)))
+        return;
+    if (m_settings.quickFilters[index].sort != sort) {
+        m_settings.quickFilters[index].sort = sort;
+        commit();
+    }
+}
+
+void SettingsEditor::removeQuickFilter(int index)
+{
+    if (index < 0 || index >= m_settings.quickFilters.size())
+        return;
+    m_settings.quickFilters.removeAt(index);
+    commit();
+}
+
+void SettingsEditor::moveQuickFilter(int index, int delta)
 {
     const qsizetype to = index + delta;
-    if (index < 0 || index >= m_settings.fileTypes.size() || to < 0 || to >= m_settings.fileTypes.size())
+    if (index < 0 || index >= m_settings.quickFilters.size() || to < 0 || to >= m_settings.quickFilters.size())
         return;
-    m_settings.fileTypes.move(index, to);
+    m_settings.quickFilters.move(index, to);
     commit();
 }
 
@@ -2066,6 +3366,7 @@ void SettingsEditor::resetFileTypes()
 {
     m_settings.fileTypes = Settings::defaultFileTypes();
     m_settings.folderKeyword = Settings{}.folderKeyword;
+    m_settings.folderChipAt = Settings{}.folderChipAt;
     commit();
 }
 
@@ -2152,6 +3453,14 @@ void SettingsEditor::removeWebShortcut(int index)
     m_settings.webShortcuts.removeAt(index);
     commit();
     pruneWebIcons(m_settings.webShortcuts, m_pickedWebIcon);
+}
+
+void SettingsEditor::moveWebShortcutFirst(int index)
+{
+    if (index <= 0 || index >= m_settings.webShortcuts.size())
+        return;
+    m_settings.webShortcuts.move(index, 0);
+    commit();
 }
 
 void SettingsEditor::openWebShortcut(int index)
@@ -2578,6 +3887,16 @@ QVariantList SettingsEditor::shares() const
             tone = u"error"_s;
             status = error.value();
         }
+        // Left out by 排除目录 (the drive mapped to it excluded, say): it is
+        // not read, and the card says why nothing of it is found.
+        const bool excluded = m_settings.excludesShare(share.path);
+        if (excluded) {
+            tone = u"idle"_s;
+            busy = false;
+            signIn = false;
+            // Two lines: at the usual width one line ended with its last word alone on the next.
+            status = tr("在“排除目录”里，不搜索") + u'\n' + tr("要搜索它，先到“文件夹”页把它移出排除目录");
+        }
         QString contentStatus = tr("打开后，电脑空闲时读取文件内容；离线时也能搜到");
         if (share.content && !m_settings.contentSearch) {
             contentStatus = tr("内容搜索已关闭，不读取文件内容");
@@ -2591,12 +3910,13 @@ QVariantList SettingsEditor::shares() const
             {u"path"_s, share.path},
             {u"name"_s, shareTitle(share)},
             {u"wsl"_s, isWsl},
-            {u"startable"_s, isWsl && !starting && it != m_shareStatuses.end()
+            {u"startable"_s, isWsl && !starting && !excluded && it != m_shareStatuses.end()
                 && (it->problem == share::Problem::WslStopped || m_wslStartProblems.contains(share.path))},
             {u"tone"_s, tone},
             {u"status"_s, status},
             {u"signIn"_s, signIn},
-            {u"suspect"_s, it != m_shareStatuses.end() && it->state == State::Suspect},
+            {u"excluded"_s, excluded},
+            {u"suspect"_s, !excluded && it != m_shareStatuses.end() && it->state == State::Suspect},
             {u"busy"_s, busy},
             {u"content"_s, share.content},
             {u"contentStatus"_s, contentStatus},
@@ -2867,19 +4187,11 @@ bool folderHolds(std::wstring_view folder, std::wstring_view path)
         && (path.size() == folder.size() || path[folder.size()] == L'\\');
 }
 
-// A path typed or chosen, or a file:/// URL dropped: native separators, no
-// backslash at the end but a drive's ("D:\").
+// A path typed or chosen, or a file:/// URL dropped: native separators, quotes
+// stripped, no backslash at the end but a drive's ("D:\"), preserving %VAR%.
 QString folderText(const QString& text)
 {
-    QString t = text.trimmed();
-    if (t.startsWith(u"file:"_s, Qt::CaseInsensitive))
-        t = QUrl(t).toLocalFile();
-    t = QDir::toNativeSeparators(t);
-    while (t.size() > 3 && t.endsWith(u'\\'))
-        t.chop(1);
-    if (t.size() == 2 && t[1] == u':')
-        t += u'\\';
-    return t;
+    return rawDisplayPath(text);
 }
 
 // A known folder's path as IndexService writes it, without reading the disk
@@ -2926,7 +4238,8 @@ QVariantList SettingsEditor::drives() const
         if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
             continue;
         present.insert(root);
-        const bool eligible = type == DRIVE_FIXED || m_settings.includeRemovableDrives;
+        // External hard disks say DRIVE_FIXED: the switch is about them too (GitHub #266).
+        const bool eligible = m_settings.includeRemovableDrives || !isExternalVolume(root.toStdWString());
         list.append(QVariantMap{{u"root"_s, root}, {u"selected"_s, allDrives() ? eligible : m_settings.selectedDrives->contains(root)},
             {u"enabled"_s, eligible}, {u"status"_s, eligible ? QString() : tr("先打开“包括 U 盘和移动硬盘”")}});
     }
@@ -2983,6 +4296,14 @@ void SettingsEditor::setFolderVerifyHours(int hours)
     commit();
 }
 
+void SettingsEditor::setFollowIndexedLinks(bool on)
+{
+    if (on == m_settings.followIndexedLinks)
+        return;
+    m_settings.followIndexedLinks = on;
+    commit();
+}
+
 QVariantList SettingsEditor::folders() const
 {
     using State = IndexService::FolderStatus::State;
@@ -2993,12 +4314,17 @@ QVariantList SettingsEditor::folders() const
     };
     QVariantList list;
     for (qsizetype i = 0; i < m_settings.indexFolders.size(); ++i) {
-        const QString path = displayPath(m_settings.indexFolders[i]);
+        const QString path = rawDisplayPath(m_settings.indexFolders[i]);
+        const QString expanded = displayPath(m_settings.indexFolders[i]);
+        const QString resolved = resolvedEnvPath(m_settings.indexFolders[i]);
+        const QString namedFrom = !resolved.isEmpty() ? resolved : path;
         const std::wstring& key = keys[static_cast<std::size_t>(i)];
         // 桌面, 文档 …: as Windows calls its own folders; else the folder's name.
-        QString name = path.size() > 3 ? QDir(QDir::fromNativeSeparators(path)).dirName() : path;
+        QString name = namedFrom.size() > 3 ? QDir(QDir::fromNativeSeparators(namedFrom)).dirName() : namedFrom;
+        if (name.isEmpty())
+            name = path;
         if (const auto known = std::ranges::find_if(
-                m_knownFolders, [&](const Settings::KnownFolder& k) { return k.path.compare(path, Qt::CaseInsensitive) == 0; });
+                m_knownFolders, [&](const Settings::KnownFolder& k) { return k.path.compare(expanded, Qt::CaseInsensitive) == 0; });
             known != m_knownFolders.end())
             name = known->name;
         QString tone = u"idle"_s;
@@ -3006,10 +4332,12 @@ QVariantList SettingsEditor::folders() const
         bool busy = false;
         bool verifiable = false;
         const bool linked = hasDirectoryLink(key);
-        const bool network = key.empty() && Settings::isNetworkPath(path);
+        const bool network = key.empty() && (Settings::isNetworkPath(path) || Settings::isNetworkPath(expanded));
         if (key.empty()) {
             tone = u"warn"_s;
-            status = network ? tr("这是网络或 WSL 位置，请在“网络与 WSL”里添加") : tr("不是完整的文件夹路径，不会索引");
+            status = network          ? tr("这是网络或 WSL 位置，请在“网络与 WSL”里添加")
+                : hasEnvVar(path)     ? tr("环境变量未展开为完整路径，暂时不会索引")
+                                      : tr("不是完整的文件夹路径，不会索引");
         } else if (m_settings.selectedDrives && !m_settings.selectedDrives->contains(QString::fromStdWString(key.substr(0, 2)))) {
             tone = u"warn"_s;
             status = tr("所在的磁盘未勾选，不会索引");
@@ -3075,6 +4403,7 @@ QVariantList SettingsEditor::folders() const
         }
         list.append(QVariantMap {
             {u"path"_s, path},
+            {u"resolved"_s, resolved},
             {u"name"_s, name},
             {u"tone"_s, tone},
             {u"status"_s, status},
@@ -3125,6 +4454,7 @@ void SettingsEditor::retranslateFolders()
     m_knownFolders = Settings::knownFolders(); // 桌面 or Desktop: translated as they are read
     emit foldersChanged();
     emit doubleTapActionsChanged();
+    emit trayActionsChanged();
 }
 
 QString SettingsEditor::addFolder(const QString& text)
@@ -3142,12 +4472,15 @@ QString SettingsEditor::addFolderTo(Settings& settings, const QString& text, boo
     const QString folder = folderText(text);
     if (folder.isEmpty())
         return {};
-    if (Settings::isNetworkPath(folder))
+    const QString expanded = displayPath(folder);
+    if (Settings::isNetworkPath(folder) || Settings::isNetworkPath(expanded))
         return tr("这是网络或 WSL 位置，请在“网络与 WSL”里添加");
     const std::wstring key = Settings::indexFolderPath(folder);
-    if (key.empty())
-        return tr("请选一个完整的文件夹路径");
-    if (const QFileInfo info(folder); !info.isDir())
+    if (key.empty()) {
+        return hasEnvVar(folder) ? tr("环境变量未展开为完整的文件夹路径，请检查变量名")
+                                 : tr("请输入完整的文件夹路径，例如 D:\\Work 或 %USERPROFILE%\\Documents");
+    }
+    if (const QFileInfo info(expanded); !info.isDir())
         return info.exists() ? tr("只能添加文件夹") : tr("找不到这个文件夹");
     std::vector<std::wstring> keys;
     for (const QString& chosen : settings.indexFolders)
@@ -3158,7 +4491,7 @@ QString SettingsEditor::addFolderTo(Settings& settings, const QString& text, boo
         if (win32::equalsIgnoreCase(keys[i], key))
             return tr("已经添加过了");
         if (folderHolds(keys[i], key) && !hasDirectoryLink(key, keys[i]))
-            return tr("已经包含在 %1 里").arg(displayPath(settings.indexFolders[static_cast<qsizetype>(i)]));
+            return tr("已经包含在 %1 里").arg(rawDisplayPath(settings.indexFolders[static_cast<qsizetype>(i)]));
     }
     // One that holds folders added takes their place: none twice.
     QStringList kept;
@@ -3195,7 +4528,8 @@ void SettingsEditor::verifyFolder(int index)
 
 bool SettingsEditor::isNetworkFolder(const QString& text) const
 {
-    return Settings::isNetworkPath(folderText(text));
+    const QString folder = folderText(text);
+    return Settings::isNetworkPath(folder) || Settings::isNetworkPath(displayPath(folder));
 }
 
 QString SettingsEditor::localPath(const QString& text) const
@@ -3207,6 +4541,11 @@ QString SettingsEditor::pickFolder(const QString& title)
 {
     const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     return shell::pickFolder(owner, title);
+}
+
+QString SettingsEditor::resolveEnvPath(const QString& text) const
+{
+    return resolvedEnvPath(text);
 }
 
 void SettingsEditor::listServerShares(const QString& server)
@@ -3278,10 +4617,53 @@ void SettingsEditor::addExcludedFolder()
 {
     const HWND owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     const QString folder = shell::pickFolder(owner, tr("选择不需要搜索的文件夹"));
-    if (folder.isEmpty() || containsIgnoreCase(excludedPaths(), displayPath(folder)))
-        return;
-    m_settings.excludedPaths.append(folder);
-    commit();
+    if (!folder.isEmpty())
+        addExcludedPath(folder);
+}
+
+QString SettingsEditor::addExcludedPath(const QString& text)
+{
+    bool added = false;
+    const QString problem = addExcludedPathTo(m_settings, text, added);
+    if (added)
+        commit();
+    return problem;
+}
+
+QString SettingsEditor::addExcludedPathTo(Settings& settings, const QString& text, bool& added)
+{
+    added = false;
+    const QString folder = folderText(text);
+    if (folder.isEmpty())
+        return {};
+    const bool env = hasEnvVar(folder);
+    const QString expanded = rawDisplayPath(displayPath(folder));
+    const auto isAbsolutePath = [](const QString& p) {
+        if (p.size() >= 2 && p[1] == u':' && p[0].isLetter() && (p.size() == 2 || p[2] == u'\\'))
+            return true;
+        if (p.startsWith(u"\\\\"_s) && p.size() > 2 && p[2] != u'\\')
+            return true;
+        return false;
+    };
+    if (!env && !isAbsolutePath(expanded)) {
+        if (!folder.contains(u'\\') && !folder.contains(u':'))
+            return tr("请输入完整路径或环境变量路径；按文件夹名跳过请到“名称和类型”里添加");
+        return tr("请输入完整的文件夹路径，例如 D:\\Cache 或 %TEMP%");
+    }
+    const bool candidateResolved = !hasEnvVar(expanded);
+    const std::wstring candidateKey = candidateResolved ? excludedCompareKey(folder) : std::wstring();
+    for (const QString& existing : settings.excludedPaths) {
+        if (rawDisplayPath(existing).compare(folder, Qt::CaseInsensitive) == 0)
+            return tr("已经添加过了");
+        if (candidateResolved) {
+            const QString existingExpanded = rawDisplayPath(displayPath(existing));
+            if (!hasEnvVar(existingExpanded) && win32::equalsIgnoreCase(excludedCompareKey(existing), candidateKey))
+                return tr("已经添加过了");
+        }
+    }
+    settings.excludedPaths.append(folder);
+    added = true;
+    return {};
 }
 
 void SettingsEditor::removeExcludedPath(int index)
@@ -3407,6 +4789,26 @@ void SettingsEditor::finishDiagnosticsExport(const QString& error)
     m_diagnosticsBusy = false;
     m_diagnosticsStatus = error.isEmpty() ? tr("诊断包已生成，把 WinShun-diagnostics.zip 发给开发者即可") : error;
     emit diagnosticsChanged();
+}
+
+void SettingsEditor::learnDialogRule()
+{
+    if (!m_dialogRuleLearning)
+        emit dialogRuleLearnRequested();
+}
+
+void SettingsEditor::openDialogRules()
+{
+    emit dialogRulesFileRequested();
+}
+
+void SettingsEditor::setDialogRuleStatus(const QString& text, bool learning)
+{
+    if (m_dialogRuleStatus == text && m_dialogRuleLearning == learning)
+        return;
+    m_dialogRuleStatus = text;
+    m_dialogRuleLearning = learning;
+    emit dialogRuleStatusChanged();
 }
 
 bool SettingsEditor::chooseBackupFolder()
@@ -3643,6 +5045,12 @@ void SettingsEditor::forgetMessages()
         m_clipboardImportMessage.clear();
         emit clipboardImportChanged();
     }
+    if (m_clipboardBackupStays) {
+        m_clipboardBackupStays = false; // seen this once
+    } else if (!m_clipboardBackupBusy && !m_clipboardBackupMessage.isEmpty()) {
+        m_clipboardBackupMessage.clear();
+        emit clipboardBackupChanged();
+    }
     if (!m_mcpSkillBusy)
         setMcpMessage({});
     m_plugins->clearMessage();
@@ -3731,9 +5139,11 @@ QVariantList SettingsEditor::findWindowsSettings(const QString& query, int max) 
         if (found.size() >= max)
             break;
         const PlaceInfo& place = (*places)[hit.index];
+        if (isOwnPlace(place)) // these very settings
+            continue;
         // As the launcher shows them (ResultModel): the logo of Settings, or the place's own icon.
         const QString icon = place.icon.startsWith(u"app:") ? FileIconProvider::appIconUrl(place.icon.mid(4), true, dark)
-                                                            : FileIconProvider::placeIconUrl(place.icon);
+                                                            : FileIconProvider::placeIconUrl(place.icon, dark);
         found.append(QVariantMap {{u"name"_s, place.name}, {u"icon"_s, icon}, {u"command"_s, place.command}});
     }
     return found;

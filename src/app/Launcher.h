@@ -5,6 +5,7 @@
 #include "Favorites.h"
 #include "LauncherNavigation.h"
 #include "ResultModel.h"
+#include "RowActions.h"
 #include "QueryHistory.h"
 #include "PanelColumns.h"
 #include "ContentPane.h"
@@ -27,15 +28,18 @@
 #include <QWindow>
 #include <QtQml/qqmlregistration.h>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace ws {
 
+class Crawler;
 class FilePreview;
 class History;
 class IndexService;
@@ -60,12 +64,32 @@ class Launcher : public QObject {
     QML_ELEMENT
     QML_UNCREATABLE("Provided by the application")
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged FINAL)
-    Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged FINAL)
+    Q_PROPERTY(Scope scope READ scope WRITE chooseScope NOTIFY scopeChanged FINAL)
     Q_PROPERTY(bool mergeFileScope READ mergeFileScope NOTIFY scopeChanged FINAL)
+    // 程序 is among the tabs: asked for in the settings (GitHub #296), and the
+    // window is the box (the panel and a file dialog's bar have no grid).
+    Q_PROPERTY(bool appsTab READ appsTab NOTIFY scopeChanged FINAL)
     Q_PROPERTY(QStringList queryHistory READ queryHistory NOTIFY queryHistoryChanged FINAL)
     Q_PROPERTY(bool queryHistoryEnabled READ queryHistoryEnabled NOTIFY historyChanged FINAL)
     Q_PROPERTY(QString historyKeys READ historyKeys NOTIFY historyChanged FINAL)
+    Q_PROPERTY(QString logoRightClick READ logoRightClick NOTIFY logoRightClickChanged FINAL)
+    // The Logo at the search box's left end (Settings::searchLogo, GitHub #433).
+    Q_PROPERTY(bool searchLogo READ searchLogo NOTIFY searchLogoChanged FINAL)
     Q_PROPERTY(ws::ResultModel* results READ results CONSTANT FINAL)
+    // Settings::favoriteTiles: with nothing typed in 全部, the favorites'
+    // rows are the first tileRows rows, drawn as tiles over the list
+    // (Main.qml), which leaves them out; favoriteTiles holds their copies.
+    Q_PROPERTY(ws::ResultModel* favoriteTiles READ favoriteTiles CONSTANT FINAL)
+    Q_PROPERTY(bool favoriteTilesOn READ favoriteTilesOn NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(bool favoritesOnStart READ favoritesOnStart NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(int tileRows READ tileRows NOTIFY tileRowsChanged FINAL)
+    // How many lines of those tiles show at once (Settings::favoriteTileLines).
+    Q_PROPERTY(int favoriteTileLines READ favoriteTileLines NOTIFY resultOptionsChanged FINAL)
+    // Single-level favorite groups for the empty-query view: empty when the
+    // user has not created any groups (zero visual footprint).
+    Q_PROPERTY(QVariantList favoriteGroups READ favoriteGroups NOTIFY favoriteGroupsChanged FINAL)
+    Q_PROPERTY(QString favoriteGroup READ favoriteGroup WRITE setFavoriteGroup NOTIFY favoriteGroupChanged FINAL)
+    Q_PROPERTY(QString ungroupedFavoriteKey READ ungroupedFavoriteKey CONSTANT FINAL)
     Q_PROPERTY(ws::PanelColumns* panelColumns READ panelColumns CONSTANT FINAL)
     Q_PROPERTY(ws::ContentPane* contentPane READ contentPane CONSTANT FINAL)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged FINAL)
@@ -79,9 +103,10 @@ class Launcher : public QObject {
     // saved): [{kind, text, action, running}], for the rows after the last
     // result (or the lines under 没有找到). Files over the size limit (kind
     // "large"), in 内容 the files in system and program folders ("system")
-    // and the text of kinds not listed ("types"), and a removable drive the
-    // index leaves out ("drive:E:"). While one runs, it alone, with how far
-    // it is and 停止 (searchLeftOut, stopLeftOut).
+    // and the text of kinds not listed ("types"), and a drive the index
+    // leaves out ("drive:E:": a removable one; with nothing found, one of the
+    // computer's own disks too). While one runs, it alone, with how far it is
+    // and 停止 (searchLeftOut, stopLeftOut).
     Q_PROPERTY(QVariantList leftOutHints READ leftOutHints NOTIFY statusChanged FINAL)
     // The rows were found by how their names read, not as typed
     // (SearchResult::approximate): the heading over them, "没有叫“年度报高”的，
@@ -91,6 +116,9 @@ class Launcher : public QObject {
     // that is not known (busy: the divider shows work going on).
     Q_PROPERTY(qreal progress READ progress NOTIFY statusChanged FINAL)
     Q_PROPERTY(bool searching READ searching NOTIFY statusChanged FINAL)
+    // Opened by a key typed in a file manager, which has yet to arrive
+    // (awaitTyping): nothing is listed, and nothing is "not found" either.
+    Q_PROPERTY(bool typingAwaited READ typingAwaited NOTIFY typingAwaitedChanged FINAL)
     Q_PROPERTY(bool stale READ stale NOTIFY statusChanged FINAL)
     Q_PROPERTY(QString placeholder READ placeholder NOTIFY scopeChanged FINAL)
     Q_PROPERTY(QString contentFilesLabel READ contentFilesLabel NOTIFY scopeChanged FINAL)
@@ -101,10 +129,20 @@ class Launcher : public QObject {
     Q_PROPERTY(bool searchesContent READ searchesContent NOTIFY statusChanged FINAL)
     // History is kept and has something in it (the footer's clear button).
     Q_PROPERTY(bool canClearHistory READ canClearHistory NOTIFY historyChanged FINAL)
-    // The apps opened most, for the launcher over the taskbar with nothing
-    // typed: for each {name, icon}. Read again each time it is shown; none
-    // while history is not kept.
+    // The row of apps for the launcher over the taskbar with nothing typed:
+    // for each {name, icon}. Which apps, homeApps says (Settings::homeApps;
+    // the row's own menu changes it, homeMenuItems): those opened most (read
+    // again each time it is shown; none while history is not kept), the
+    // user's favorite apps in the favorites' order, or none at all.
     Q_PROPERTY(QVariantList frequentApps READ frequentApps NOTIFY frequentAppsChanged FINAL)
+    Q_PROPERTY(HomeApps homeApps READ homeApps WRITE setHomeApps NOTIFY homeAppsChanged FINAL)
+    // 程序 (GitHub #296): the apps as a grid of icons, the strip under the box
+    // choosing which: those opened most, the favorites among them (in the
+    // favorites' order), or all the Start menu lists, by name. Each with how
+    // many it has (appCounts: in the order of AppsView). Words typed narrow
+    // the ones chosen, matched as 全部 matches apps.
+    Q_PROPERTY(AppsView appsView READ appsView WRITE setAppsView NOTIFY appsViewChanged FINAL)
+    Q_PROPERTY(QList<int> appCounts READ appCounts NOTIFY appCountsChanged FINAL)
     // Files and folders, and content matches: best match first, or by when
     // last written (the footer's switch, Ctrl+S). 全部 keeps its apps,
     // places and web shortcuts first.
@@ -116,17 +154,35 @@ class Launcher : public QObject {
     Q_PROPERTY(bool showModified READ showModified NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool showFileSize READ showFileSize NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString folderKeyword READ folderKeyword NOTIFY fileTypesChanged FINAL)
+    // Where 文件夹 stands among the kinds in the strip (Settings::folderChipAt).
+    Q_PROPERTY(int folderChipAt READ folderChipAt NOTIFY fileTypesChanged FINAL)
     // A click on a row only selects it; a double click (or Enter) opens it
     // (Settings::doubleClickToOpen, GitHub #44).
     Q_PROPERTY(bool doubleClickToOpen READ doubleClickToOpen NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(bool defaultSystemMenu READ defaultSystemMenu NOTIFY resultOptionsChanged FINAL)
+    // With it, the click shows the row's preview too (Settings::clickPreviews).
+    Q_PROPERTY(bool clickPreviews READ clickPreviews NOTIFY resultOptionsChanged FINAL)
     // The modifier that opens the nth row shown with a digit: "ctrl", "alt",
     // or "" for none (Settings::numberKeys).
     Q_PROPERTY(QString numberKeys READ numberKeys NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString numberHints READ numberHints NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(bool letterJump READ letterJump NOTIFY resultOptionsChanged FINAL) // Settings::letterJump
+    Q_PROPERTY(bool letterJumpOnOpen READ letterJumpOnOpen NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(int letterJumpOnOpenDelayMs READ letterJumpOnOpenDelayMs NOTIFY resultOptionsChanged FINAL)
+    Q_PROPERTY(QString letterJumpKey READ letterJumpKey NOTIFY resultOptionsChanged FINAL) // auto | ctrl | alt | shift
+    Q_PROPERTY(QString letterJumpKeys READ letterJumpKeys NOTIFY resultOptionsChanged FINAL)
+    // A row's buttons: which show, in which order (the settings, rowactions::kKnown).
+    Q_PROPERTY(QStringList rowActions READ rowActions NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool shortcutHelp READ shortcutHelp NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool footerHints READ footerHints NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(bool pureSearch READ pureSearch NOTIFY resultOptionsChanged FINAL)
+    // The scopes as one key in place of the tabs (the settings, GitHub #185).
+    Q_PROPERTY(bool scopeButton READ scopeButton NOTIFY resultOptionsChanged FINAL)
+    // The most rows the search box shows before its list scrolls (Settings::maxRows).
+    Q_PROPERTY(int maxRows READ maxRows NOTIFY resultOptionsChanged FINAL)
     Q_PROPERTY(QString previewHotkey READ previewHotkey NOTIFY resultOptionsChanged FINAL)
+    // A second key for Enter on a result (Settings::openHotkey); "" for none.
+    Q_PROPERTY(QString openHotkey READ openHotkey NOTIFY resultOptionsChanged FINAL)
     // Bits 1 << n of the digits n left to one of Win顺's own shortcuts
     // (App::ownNumberDigits): their rows show the chord struck through.
     Q_PROPERTY(int numberKeysLeft READ numberKeysLeft NOTIFY resultOptionsChanged FINAL)
@@ -155,11 +211,21 @@ class Launcher : public QObject {
     // was left, 文件夹 too (fileChoice, remembered between runs).
     Q_PROPERTY(int fileType READ fileType NOTIFY fileTypeChanged FINAL)
     Q_PROPERTY(QList<int> selectedFileTypes READ selectedFileTypes NOTIFY fileTypeChanged FINAL)
+    // 内容 narrowed to kinds of file (GitHub #447: the words in pictures
+    // only): their indexes in fileTypes, empty for any. Chosen with the same
+    // toggleFileType / chooseFileType while in 内容, which then stays 内容;
+    // kept apart from 文件's kind and, like the folder chosen, while the app
+    // runs. Shown as chips of 内容's strip (folderChips) and in the placeholder.
+    Q_PROPERTY(QList<int> contentFileTypes READ contentFileTypes NOTIFY fileTypeChanged FINAL)
     Q_PROPERTY(QString queryError READ queryError NOTIFY queryErrorChanged FINAL)
     Q_PROPERTY(bool gallery READ gallery WRITE setGallery NOTIFY galleryChanged FINAL)
     Q_PROPERTY(int thumbnailSize READ thumbnailSize WRITE setThumbnailSize NOTIFY galleryChanged FINAL)
     // The kinds as the settings have them: [{name, extensions: "jpg png …"}].
     Q_PROPERTY(QVariantList fileTypes READ fileTypes NOTIFY fileTypesChanged FINAL)
+    // How many of what is typed each of the strip's chips would list, whatever
+    // kind is chosen now: [all, folders, then one for each of fileTypes]. Empty:
+    // no numbers (nothing typed, not counted yet, or switched off: setTypeCounts).
+    Q_PROPERTY(QVariantList fileTypeCounts READ fileTypeCounts NOTIFY fileTypeCountsChanged FINAL)
     // Plugins (plugin::Host, the plugin design §4.1): a keyword typed first
     // ("kill note") gives the list to that command. The keyword as typed,
     // empty otherwise; the command's title and icon for the chip in the
@@ -198,16 +264,24 @@ class Launcher : public QObject {
     // same way. The app sizes the window (App::setPanel) and then says so
     // here; togglePanel() asks it to.
     Q_PROPERTY(bool panel READ panel NOTIFY panelChanged FINAL)
+    Q_PROPERTY(bool panelPreviewOpen READ panelPreviewOpen NOTIFY panelPreviewChanged FINAL)
     Q_PROPERTY(bool panelSidebarVisible READ panelSidebarVisible WRITE setPanelSidebarVisible NOTIFY panelSidebarVisibleChanged FINAL)
+    // The panel's filters as a strip over the rows, not the list down the left (Panel/FiltersOnTop).
+    Q_PROPERTY(bool panelFiltersOnTop READ panelFiltersOnTop WRITE setPanelFiltersOnTop NOTIFY panelFiltersOnTopChanged FINAL)
     // Pinned (Ctrl+T, the pin at the box's corner; linux.do #157): it stays
     // up when it loses the focus or a result is opened, until Esc (or double
     // Ctrl while it is in front) hides it. Kept while hidden, until turned
     // off or the program restarts. The app does the rest (App.cpp).
     Q_PROPERTY(bool pinned READ pinned WRITE setPinned NOTIFY pinnedChanged FINAL)
+    // Fading out (App::hideLauncher): tooltips and menus dismiss at once.
+    Q_PROPERTY(bool closing READ closing NOTIFY closingChanged FINAL)
     // Regex mode (Ctrl+R, as Everything's): every word typed is a regular
     // expression on names (parseQuery's regexTerms), in 全部 and 文件; 内容
     // is as ever. Kept in the settings (regexModeChanged).
     Q_PROPERTY(bool regexMode READ regexMode WRITE setRegexMode NOTIFY regexModeChanged FINAL)
+    // Independent FZF subsequence matching policy: "off" | "fallback" | "on".
+    // Kept in the settings (fuzzyModeChanged).
+    Q_PROPERTY(QString fuzzyMode READ fuzzyMode WRITE setFuzzyMode NOTIFY fuzzyModeChanged FINAL)
     // Its filters, applied in the panel alone (the box is the plain quick
     // search): when written (dateChoice: 0 不限, 1 今天, 2 最近 7 天, 3 最近
     // 30 天, 4 今年, 5 自定义 with dateFrom and dateTo as "yyyy-MM-dd", either
@@ -223,13 +297,33 @@ class Launcher : public QObject {
     Q_PROPERTY(QString sizeMin READ sizeMin NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString sizeMax READ sizeMax NOTIFY filtersChanged FINAL)
     Q_PROPERTY(QString folderFilter READ folderFilter NOTIFY filtersChanged FINAL)
+    // 名称 (GitHub #457): what the name begins with, ends with and must not
+    // have, each typed in a box of its own for those who do not know the
+    // syntax (nameCondition, Query.h: a condition as a quick filter's).
+    Q_PROPERTY(QString nameStarts READ nameStarts NOTIFY filtersChanged FINAL)
+    Q_PROPERTY(QString nameEnds READ nameEnds NOTIFY filtersChanged FINAL)
+    Q_PROPERTY(QString nameLacks READ nameLacks NOTIFY filtersChanged FINAL)
+    Q_PROPERTY(bool nameFilterSet READ nameFilterSet NOTIFY filtersChanged FINAL)
     Q_PROPERTY(bool filtersActive READ filtersActive NOTIFY filtersChanged FINAL)
+    // The quick filters (Settings' [QuickFilters]: a query saved under a
+    // name, as Everything's filters), a chip each in the side bar:
+    // [{name, query, keyword}], and the names of those on (activeQuickFilters: apart,
+    // so that a click leaves the chips as they are). Those on narrow whatever is typed, names and the
+    // files a content search reads, every one of them (never one or
+    // another); with the other filters they count as active and are
+    // cleared (clearFilters, and as the launcher is put away).
+    Q_PROPERTY(QVariantList quickFilters READ quickFilters NOTIFY quickFiltersChanged FINAL)
+    Q_PROPERTY(QStringList activeQuickFilters READ activeQuickFilters NOTIFY filtersChanged FINAL)
     // The favorite folders (Favorites), for 位置: [{name, path}].
     Q_PROPERTY(QVariantList favoriteFolders READ favoriteFolders NOTIFY favoritesChanged FINAL)
     // The panel's order: a column (ws::SortKey: 0 as ranked, 1 name, 2 path,
     // 3 size, 4 modified) and its direction (sortBy).
     Q_PROPERTY(int panelSortKey READ panelSortKey NOTIFY panelSortChanged FINAL)
     Q_PROPERTY(bool panelSortDescending READ panelSortDescending NOTIFY panelSortChanged FINAL)
+    // The same as one of the footer's sorts (Sort), which order the big
+    // pictures: they have no column headers (GitHub #483). -1: an order only
+    // a header gives (names from z to a, by when made).
+    Q_PROPERTY(int panelSortChoice READ panelSortChoice NOTIFY panelSortChanged FINAL)
     // How many files and folders the last name search found in all (the
     // panel's footer says so); 0 while not known.
     Q_PROPERTY(int totalMatches READ totalMatches NOTIFY statusChanged FINAL)
@@ -249,12 +343,17 @@ public:
     // As ws::Scope. 文件夹 is shown within 文件, as a chip of its strip
     // (chooseFileType): Tab goes 全部, 文件, 内容 (cycleScope; Shift+Tab back), Ctrl+Tab
     // through the strip under the box (cycleFileType, cycleFolderChip).
-    enum Scope { All, Files, Content, Folders };
+    // Apps (应用) is the launcher's own: the last tab when the settings
+    // ask for it (appsTab), its rows the installed apps and nothing else.
+    enum Scope { All, Files, Content, Folders, Apps };
     Q_ENUM(Scope)
+    enum AppsView { FrequentApps, FavoriteApps, AllApps, RunningApps };
+    Q_ENUM(AppsView)
     // Alternate: Shift+Enter, a plugin row's third action (Open elsewhere).
     // FavoriteFolder: the folder a file is in into the favorites.
     // EditFavorite: the settings' 收藏夹 page, at the row's favorite.
-    // OpenTerminal: a command prompt in a folder, or in the folder a file is in.
+    // OpenTerminal / OpenTerminalAdmin: the terminal chosen (setTerminal) in a
+    // folder, or in the folder a file is in (as administrator for OpenTerminalAdmin, GitHub #425).
     // PluginAction + n: the nth of a plugin row's actions (its context menu).
     // PluginFileAction + n: the nth of the plugins' `files` commands for a
     // file's or folder's row, or the selection (Catalog::fileCommands; #113).
@@ -274,6 +373,7 @@ public:
         FavoriteFolder,
         EditFavorite,
         OpenTerminal,
+        OpenTerminalAdmin,
         SearchInFolder, // 内容 in a folder's row (the strip shows it chosen)
         SystemMenu, // the shell's own menu for the row (更多选项 in Win顺's; see showSystemMenu)
         Preview, // the file or folder in a preview (Alt+P, togglePreview)
@@ -281,18 +381,29 @@ public:
         RemoveScreenshot, // 从历史删除: a screenshot's row (Delete)
         SwitchOn, // a system switch's row, set on / off (the menu's two entries; Enter is the row's own)
         SwitchOff,
-        EditPicture, // 编辑: a screenshot's row, in the editing window (Shift+Enter)
+        EditPicture, // 编辑: a screenshot's row (Shift+Enter) or a picture file's, in the editing window
         BrowseFolder, // list a folder in Win顺, then keep typing to search there
+        Rename, // 重命名: a file's or folder's row, in place (F2; Main.qml opens the box, see beginRename)
+        RunAsUser, // 以普通权限运行: a row whose Enter runs as administrator (adminRemembered); Open from then on
+        CopyText, // 复制文字: a plugin's text (`copy`) for its row that stands for a file, whose Ctrl+C copies that (#448)
+        SetAlias, // 设置别名: an app's row (F2 too), or a program file's, named anew in Win顺 only (#505; Main.qml's box)
         PluginAction = 100,
         PluginFileAction = 200
     };
     Q_ENUM(Action)
     // The first three as ws::RankBy and ws::StartList; the rest are a
     // ws::SortOrder over the names (#44), the content matches staying as ranked.
-    enum Sort { BestMatch, NewestFirst, OldestFirst, ByName, ByFolder, ByType, LargestFirst, SmallestFirst };
+    // MostOpened: by how many times each was opened from Win顺 (History's
+    // count, no fading with time), the rest as best matched (showRows).
+    enum Sort { BestMatch, NewestFirst, OldestFirst, ByName, ByFolder, ByType, LargestFirst, SmallestFirst, MostOpened };
     Q_ENUM(Sort)
     enum StartList { RecentlyOpened, RecentlyModified, NoStartList }; // none: only the favorites
     Q_ENUM(StartList)
+    enum HomeApps { FrequentHome, FavoriteHome, NoHome }; // Settings::homeApps: frequent | favorites | none
+    Q_ENUM(HomeApps)
+    // What the menu of the row of apps offers (homeMenuItems, triggerHomeMenu).
+    enum HomeAction { HomeOpen, HomeHide,HomeUnfavorite, HomeShowFrequent, HomeShowFavorites, HomeShowNone, HomeSettings };
+    Q_ENUM(HomeAction)
 
     Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places, SearchEngine* engine, History* history,
         QObject* parent = nullptr);
@@ -311,9 +422,26 @@ public:
     // Tab: the row's autocomplete into the box, if it has one; outside
     // keyword mode else the hint row offering a keyword, wherever it is
     // ("uu" → "uuid "; completionRow()). Optionally browses a selected
-    // favorite folder in 全部. False leaves Tab for scope switching.
+    // favorite folder in 全部; steps into a folder the user chose, or one
+    // completing the path typed (GitHub #361, stepsInto). False leaves Tab
+    // for scope switching.
     Q_INVOKABLE bool autocomplete(int row);
+    // GitHub #361. The keys (or a click) put the keyboard on `row`: the user
+    // chose it, and Tab steps into it if it is a folder. The row a list
+    // starts on is the list's choice, not the user's: Tab stays the scopes'.
+    Q_INVOKABLE void chooseRow(int row);
+    // Ctrl+Backspace on a path: a level up, as in Explorer's address bar. A
+    // name being typed goes first; then, from a folder Tab stepped into, back
+    // to the words, the scope and the row Tab was pressed on; else to the
+    // folder above, on the row of the one left. False: no path (or a root),
+    // and the key edits the text as ever.
+    Q_INVOKABLE bool stepOut();
     Q_INVOKABLE void leaveKeyword(); // the chip clicked: the box is emptied
+    // Shift+Tab in keyword mode (GitHub #411): the keyword and the words after
+    // it looked for as names instead, the keyword in quotes ("disk" ???), so
+    // it opens no plugin. The same for a keyword typed alone whose row leads
+    // the list (keywordAlone, GitHub #479). False when neither is there.
+    Q_INVOKABLE bool searchKeywordAsWords();
 
     // The screenshot history: the clipboard history's pictures Win顺's
     // capture took (ClipFilter::screenshots), listed after its keyword ("jt ")
@@ -346,12 +474,46 @@ public:
 
     QString query() const { return m_query; }
     void setQuery(const QString& query);
+    // A plugin favorite chosen outside the list (the folder menu), its row as
+    // plugin::fillFavoriteRow made it: done as Enter on that row, what goes
+    // wrong told by a notification (unseenNotice: the window is away). One
+    // that puts words in the box (a command kept): not done, the words
+    // returned for the window to be shown with.
+    QString performPluginFavorite(const SearchResult& row);
+    // The plugin favorites' rows made as their plugins make them now
+    // (plugin::fillFavoriteRow); `missing` with no plugins at all.
+    void fillPluginFavorites(SearchResults& rows) const;
     Scope scope() const { return m_scope; }
     void setScope(Scope scope);
+    // The user's own choice of it (a tab of the strip or of the panel, Tab,
+    // a chip that goes with one): setScope, and kept between runs (state.ini
+    // Search/Scope, GitHub #263). What only passes sets it without that: a
+    // prefix typed, a plugin's row, a folder browsed or searched in.
+    void chooseScope(Scope scope);
+    // The one kept, once the kinds of file and the settings are known
+    // (after setFileChoice): 文件 as it was left there, 全部 where the
+    // tabs have no 文件 (mergeFileScope) or 内容 is not searched.
+    void restoreScope();
     int currentRow() const { return m_currentRow; }
     void setCurrentRow(int row);
     QVariantMap keyHints() const { return m_keyHints; }
     ResultModel* results() { return &m_results; }
+    ResultModel* favoriteTiles() { return &m_tiles; }
+    bool favoriteTilesOn() const { return m_favoriteTilesOn; }
+    bool favoritesOnStart() const { return m_favoritesOnStart; }
+    void setFavoriteTiles(bool on);
+    int favoriteTileLines() const { return m_favoriteTileLines; }
+    void setFavoriteTileLines(int lines);
+    int tileRows() const { return m_tileRows; }
+    QVariantList favoriteGroups() const;
+    QString favoriteGroup() const { return m_favoriteGroup; }
+    void setFavoriteGroup(const QString& groupId);
+    QString ungroupedFavoriteKey() const { return kUngroupedFavoriteFilter.toString(); }
+    Q_INVOKABLE bool assignFavoriteGroup(const QString& path, const QString& groupId);
+    Q_INVOKABLE void cycleFavoriteGroup(int delta);
+    // A tile held and dropped on another's place: the favorites' order
+    // changed so (Favorites::move).
+    Q_INVOKABLE void moveFavoriteTile(int from, int to);
     QString statusText() const { return m_flash.isEmpty() ? m_status : m_flash; }
     bool busy() const;
     qreal progress() const;
@@ -377,6 +539,10 @@ public:
     // has them; `only`: set), for the notes about what lies outside them
     // (leftOutHints), and whether the user closed the general one for good.
     void setChosenFolders(bool only, const QStringList& folders, bool noteDismissed);
+    // Excluded folders/names and selected local drives from Settings: used to
+    // detect excluded typed paths and offer on-demand excluded-folder search.
+    void setExcludedFolders(const QStringList& paths, const QStringList& names, bool everythingCompat,
+        const std::optional<QStringList>& selectedDrives = std::nullopt);
     // Explorer's "search here": the folder is typed; one not indexed is
     // walked at once for what is typed after it, as the user named it.
     void noteSearchHere(const QString& folder);
@@ -388,6 +554,15 @@ public:
     // Edited, it is a path typed: only that folder, as ever. Empty: none
     // (the window opened for anything else).
     void setTypingFolder(const QString& prefix);
+    // Opened by a key typed in a file manager, that key and the ones after
+    // it on their way (App): with `text` alone in the box (the folder, or
+    // nothing) no rows are listed, the box waits for them. Listed, what is
+    // in the folder (seen in the file manager already) or the start list
+    // showed for a moment and gave way to what was typed, the box changing
+    // size twice (GitHub #234). Until the box says something else, or hides.
+    void awaitTyping(const QString& text);
+    void setTypingAwaited(bool awaited);
+    bool typingAwaited() const { return m_typingAwaited; }
     // FolderTyping: "only" (only the folder and below), "level" (only what
     // lies directly in it), else its rows first and then the rest.
     void setFolderTyping(const QString& how);
@@ -443,10 +618,18 @@ public:
     // 网页搜索建议 (Settings::webSuggestions): a site keyword and words typed
     // ("baidu 显卡") list the site's suggestions under its search's row.
     void setWebSuggestions(bool on);
+    // 没有结果时用网页搜索 (Settings::webFallback): nothing found in 全部,
+    // a row searching the first site of the list for the words (GitHub #320).
+    void setWebFallback(bool on);
+    // 用哪个浏览器打开 (Settings::webBrowser): the program the sites open
+    // in; empty: Windows' default browser.
+    void setWebBrowser(const QString& program) { m_webBrowser = program; }
     // Its user's favorites (may be none): with every request, and the
     // rows refreshed when they change.
     void setFavorites(Favorites* favorites);
     bool hasFavorites() const;
+    Q_INVOKABLE QVariantList favoriteMenuItems() const;
+    Q_INVOKABLE void openMenuFavorite(const QString& path);
     // The system switches (may be none): the rows of one show its state and
     // Enter on them switches it. `stateFile` (state.ini) remembers what was
     // told once.
@@ -457,7 +640,10 @@ public:
     // Files with these extensions, or so named (wildcards), are left out of
     // every list and search.
     void setExcludedFiles(const QStringList& types, const QStringList& names);
-    Sort sort() const { return m_sort; }
+    // The order in force: a quick filter's own while one is on (GitHub #392),
+    // else the one chosen. Choosing one sets the filter's aside.
+    Sort sort() const { return m_filterSort.value_or(m_sort); }
+    Sort chosenSort() const { return m_sort; } // remembered as the settings' (App)
     void setSort(Sort sort);
     StartList startList() const { return m_startList; }
     void setStartList(StartList list);
@@ -469,19 +655,52 @@ public:
     bool showFileSize() const { return m_showFileSize; }
     bool doubleClickToOpen() const { return m_doubleClickToOpen; }
     void setDoubleClickToOpen(bool on);
+    bool defaultSystemMenu() const { return m_defaultSystemMenu; }
+    void setDefaultSystemMenu(bool on);
+    bool clickPreviews() const { return m_clickPreviews; }
+    void setClickPreviews(bool on);
     void setTabEntersFavoriteFolder(bool on);
     QString numberKeys() const { return m_numberKeys; }
     QString numberHints() const { return m_numberHints; }
     QString previewHotkey() const { return m_previewHotkey; }
     void setPreviewHotkey(const QString& shortcut);
     void setPreviewFollowsPointer(bool on) { m_previewFollowsPointer = on; } // Settings::previewFollowsPointer
+    void setPreviewRestore(bool on) { m_previewRestore = on; } // Settings::previewRestore
+    void setReopenWhereLeft(bool on) { m_reopenWhereLeft = on; } // Settings::reopenWhereLeft
     Q_INVOKABLE bool isPreviewKey(int key, int modifiers) const;
+    QString openHotkey() const { return m_openHotkey; }
+    void setOpenHotkey(const QString& shortcut);
+    // What OpenTerminal starts (Settings::terminal, terminalCommand; GitHub #386).
+    void setTerminal(const QString& id, const QString& command)
+    {
+        m_terminal = id;
+        m_terminalCommand = command;
+    }
+    Q_INVOKABLE bool isOpenKey(int key, int modifiers) const;
     void setNumberHints(const QString& hints);
+    bool letterJump() const { return m_letterJump; }
+    bool letterJumpOnOpen() const { return m_letterJumpOnOpen; }
+    void setLetterJumpOnOpen(bool on);
+    int letterJumpOnOpenDelayMs() const { return m_letterJumpOnOpenDelayMs; }
+    void setLetterJumpOnOpenDelayMs(int delayMs);
+    // Settings::letterJump, letterJumpKey, letterJumpKeys (GitHub #357).
+    void setLetterJump(bool on, const QString& key, const QString& keys);
+    QString letterJumpKey() const { return m_letterJumpKey; }
+    QString letterJumpKeys() const { return m_letterJumpKeys; }
+    QStringList rowActions() const { return m_rowActions; }
+    void setRowActions(const QStringList& order);
     bool shortcutHelp() const { return m_shortcutHelp; }
     bool footerHints() const { return m_footerHints; }
     void setKeyboardHints(bool help, bool footer);
     bool pureSearch() const { return m_pureSearch; }
+    bool scopeButton() const { return m_scopeButton; }
+    void setScopeButton(bool on);
     void setPureSearch(bool on);
+    // The panel with nothing typed and no filter chosen: every file (as
+    // Everything), or nothing until something is (GitHub #321).
+    void setPanelListsAll(bool on);
+    int maxRows() const { return m_maxRows; }
+    void setMaxRows(int rows);
     int numberKeysLeft() const { return static_cast<int>(m_numberKeysLeft); }
     void setNumberKeysLeft(unsigned digits);
     bool inTaskbarBox() const { return m_inTaskbarBox; }
@@ -501,6 +720,11 @@ public:
     // Off: nothing opened is remembered, and what was is not shown (it stays
     // until cleared in the settings).
     void setRecordHistory(bool on);
+    // 记住以管理员身份运行 (GitHub #313, off unless chosen): an app or a
+    // program file run as administrator from here (Ctrl+Shift+Enter) runs so
+    // again on Enter, its row saying 管理员, until run with normal rights
+    // from its menu (RunAsUser).
+    void setRememberAdmin(bool on);
     bool mergeFileScope() const { return m_mergeFileScope; }
     void setMergeFileScope(bool merged);
     QStringList queryHistory() const { return m_recordHistory ? m_queryHistory.items() : QStringList(); }
@@ -508,18 +732,50 @@ public:
     int queryHistoryCount() const { return int(m_queryHistory.items().size()); }
     QString historyKeys() const { return m_historyKeys; }
     void setHistoryKeys(const QString& keys);
+    QString logoRightClick() const { return m_logoRightClick; }
+    void setLogoRightClick(const QString& action);
+    bool searchLogo() const { return m_searchLogo; }
+    void setSearchLogo(bool on);
     Q_INVOKABLE bool navigateQueryHistory(int direction);
     Q_INVOKABLE void recallQuery(int index);
     Q_INVOKABLE void removeQuery(int index);
     void rememberQuery();
+    bool appsTab() const { return m_appsTabWanted && !m_panel && !m_folderSearch; }
+    void setAppsTab(bool wanted);
+    AppsView appsView() const { return m_appsView; }
+    void setAppsView(AppsView view);
+    Q_INVOKABLE void cycleAppsView(int delta); // Ctrl+Tab in 程序
+    QList<int> appCounts() const { return m_appCounts; }
     bool canClearHistory() const;
     Q_INVOKABLE void clearHistory();
+    void markHistoryDirty(); // History was updated outside Launcher (e.g., DialogBar)
     QVariantList frequentApps() const;
     Q_INVOKABLE void openFrequentApp(int index);
+    HomeApps homeApps() const { return m_homeApps; }
+    void setHomeApps(HomeApps apps);
+    // The apps taken out of the ones opened most (Settings::homeAppsHidden).
+    QStringList homeAppsHidden() const { return m_homeHidden; }
+    void setHomeAppsHidden(const QStringList& paths);
+    // The row's menu, as ContextMenu takes it, for the app at `index` (-1:
+    // for the row, from its heading), and one of its entries chosen (a HomeAction).
+    Q_INVOKABLE QVariantList homeMenuItems(int index) const;
+    Q_INVOKABLE void triggerHomeMenu(int index, int action);
     // Nothing typed, 全部, no folder chosen in 内容: as at the first opening
     // (Settings::clearOnOpen); the search follows in handleShown.
     void startOver();
-    void handleShown();
+    // `deferBackgroundWork`: when the window is cloaked waiting for its first
+    // frame, keep catalog/registry refreshes and same-query re-searches off
+    // the critical reveal path until finishShownRefresh() runs after reveal.
+    void handleShown(bool deferBackgroundWork = false);
+    // Pinned and up all the while, back in front (its shortcut, from behind
+    // what was opened from it): the list as it was left, its rows, their
+    // order, the row and how far down. Searching again put the file just
+    // opened first and the selection on the first row: the place in a list
+    // gone through one result after another was lost each time (feedback
+    // 2026-11-26). With nothing typed it is the start list, shown anew
+    // (handleShown): what was opened meanwhile belongs in it.
+    void handleBroughtForward();
+    void finishShownRefresh();
     void handleHidden();
     void retranslate(); // the language changed: status, placeholder, rows
     // A few words in the footer for a moment ("已复制"); longer for one that
@@ -533,10 +789,16 @@ public:
     // m_serverWaitId its answer must still match.
     quint64 showServerWait(const QString& path, bool clientStarting);
     // For the preview's checks: the server checks started so far (one per
-    // files asked about while it is under way), and what copies files in
-    // place of shell::copyFiles (the clipboard left be).
+    // files asked about while it is under way), and what copies files or
+    // text in place of shell::copyFiles and shell::copyText (the clipboard,
+    // and the user's history in it, left be).
     quint64 serverChecksStarted() const { return m_serverChecksStarted; }
     void setFileCopier(std::function<void(const QStringList& files)> copier) { m_fileCopier = std::move(copier); }
+    void setTextCopier(std::function<void(const QString& text)> copier) { m_textCopier = std::move(copier); }
+    void setFileRecycler(std::function<void(const QStringList& files, std::function<void(bool)> done)> recycler)
+    {
+        m_fileRecycler = std::move(recycler);
+    }
     // A plugin's effects from outside a row: a click on its system
     // notification (Host::toastRequested), held to its permissions as an
     // action's are.
@@ -567,7 +829,8 @@ public:
     Q_INVOKABLE bool stepSwitch(int row, int steps);
     // The row's file or folder dragged out of the window (into a chat, a
     // folder); the selection when the row is in it. Returns when it was let
-    // go (see dragout::drag). Apps, places, web pages and plugins' rows stay.
+    // go (see dragout::drag). Apps, places, web pages and plugins' rows stay,
+    // but for the file a plugin's row stands for (plugin::fileOf, GitHub #448).
     Q_INVOKABLE void dragOut(int row);
     // Selecting several rows: Ctrl toggles one, Shift takes the rows from an
     // anchor to here (instead of the selection, or with Ctrl added to it).
@@ -577,6 +840,7 @@ public:
     // Context menu (ContextMenu.qml): its entries for a row, the usable
     // screen area around a point, and the native styling of its window.
     Q_INVOKABLE QVariantList menuItems(int row) const;
+    Q_INVOKABLE bool clipboardHasText() const;
     Q_INVOKABLE QRectF screenArea(QPointF globalPos) const;
     Q_INVOKABLE void prepareMenuWindow(QWindow* menu) const;
     // The shell's own context menu (platform/ShellContextMenu) for a file's
@@ -590,6 +854,23 @@ public:
     // stays open under it, and goes, as for 打开, once a command that opens
     // something was picked (shellcontext::keepsLauncher).
     Q_INVOKABLE bool hasSystemMenu(int row) const;
+    // Renaming a row's file or folder in place (GitHub #285): beginRename
+    // says whether the row is one to rename (a file or folder that is there;
+    // one row, not a selection) and what its box starts with (renameName,
+    // the first renameStem characters picked: not the extension);
+    // finishRename takes the name typed: false, with the reason flashed, when
+    // it is none Windows takes or is taken already (the box stays), else the
+    // shell is asked and the row follows.
+    // `alias`, or an app's row (#505): the name Win顺 shows it by, and finds
+    // it by besides its own (appNameRequested; renameAlias says so); none
+    // typed, or its own name, and it has its own name again.
+    Q_INVOKABLE bool beginRename(int row, bool alias = false);
+    Q_INVOKABLE bool finishRename(const QString& name);
+    Q_INVOKABLE void cancelRename() { m_renaming.reset(); }
+    Q_INVOKABLE QString renameName() const { return m_renaming ? m_renaming->name : QString(); }
+    Q_INVOKABLE int renameStem() const;
+    Q_INVOKABLE bool renameAlias() const { return m_renaming && m_aliasing; }
+    Q_INVOKABLE int renameMaxLength() const; // characters the box takes
     Q_INVOKABLE void showSystemMenu(int row, const QVariant& globalPos = {});
     bool systemMenuOpen() const { return m_systemMenuOpen; }
     // Open, or asked for a moment ago: the context-menu event the Menu
@@ -601,11 +882,12 @@ public:
     // for a moment and gives it back; the launcher is not to go for that.
     // Over once the launcher is active again, or another program's window
     // took the focus (App's activeChanged), or the launcher was hidden.
-    bool systemCommandRunning() const { return m_systemCommand; }
+    bool systemCommandRunning() const { return m_systemCommand || m_shellOpsInFlight > 0; }
     void systemCommandDone() { m_systemCommand = false; }
     Q_INVOKABLE void cycleScope(int delta);
     int fileType() const { return m_fileType; }
     QList<int> selectedFileTypes() const;
+    QList<int> contentFileTypes() const { return m_contentTypes; }
     QString queryError() const;
     bool gallery() const { return m_gallery; }
     void setGallery(bool gallery);
@@ -613,7 +895,15 @@ public:
     void setThumbnailSize(int size);
     Q_INVOKABLE void toggleFileType(int type);
     QVariantList fileTypes() const;
-    void setFileTypes(const FileTypes& types); // named (Settings::namedFileTypes)
+    QVariantList fileTypeCounts() const { return m_fileTypeCounts; }
+    void setTypeCounts(bool on); // Settings::typeCounts
+    // The numbers as a search's answer sets them (onTypeCounts); also a preview's own.
+    void setFileTypeCounts(QVariantList counts);
+    // A count as a chip's tag has room for: 9999, then "1万", "1.2万", "35万" ("12k", "1.2M" in English).
+    Q_INVOKABLE QString countLabel(qint64 count) const;
+    // Named (Settings::namedFileTypes), with 文件夹's place among them (Settings::folderChipAt).
+    void setFileTypes(const FileTypes& types, int folderChipAt = 0);
+    int folderChipAt() const { return m_folderChipAt; }
     void setFolderKeyword(const QString& keyword);
     QString folderKeyword() const { return m_folderKeyword; }
     // 全部 also finds apps, and Windows' settings and switches (Request::apps, places).
@@ -622,9 +912,13 @@ public:
     // (fileTypes); in 文件 (or 文件夹) from any scope.
     static constexpr int kFoldersChip = -2;
     Q_INVOKABLE void chooseFileType(int type);
-    // Ctrl+Tab in 文件: the next chip (Ctrl+Shift+Tab the one before), round (不限, 文件夹, then the kinds).
+    // Ctrl+Tab in 文件: the next chip (Ctrl+Shift+Tab the one before), round (不限, then
+    // 文件夹 and the kinds in the strip's order).
     Q_INVOKABLE void cycleFileType(int delta);
     Q_INVOKABLE void editFileTypes(); // the strip's +: fileTypeSettingsRequested
+    // A chip dragged to another place in the strip, the places counted after 不限:
+    // fileChipMoveRequested, the app changes the setting (Settings::moveStripChip).
+    Q_INVOKABLE void moveFileChip(int from, int to) { emit fileChipMoveRequested(from, to); }
     // The strip's choice, to keep between runs: "folders", a kind's id
     // ("pictures") or "name:<its name>" for one of the user's own, or empty
     // (不限). Set after setFileTypes; in 文件 it applies at once.
@@ -636,11 +930,13 @@ public:
     QString contentWords() const;
     QString contentWhere() const;
     QString whereMissing() const;
-    // A chip of the strip in 内容 (folderChips): searched there.
+    // A chip of the strip in 内容 (folderChips): searched there. 不限 ("")
+    // also takes off the kinds of file it is narrowed to (GitHub #447).
     Q_INVOKABLE void chooseFolderChip(const QString& key);
     // Ctrl+Tab in 内容: the next folder chip (or the one before), round; nothing with none to go to.
     Q_INVOKABLE void cycleFolderChip(int delta);
     Q_INVOKABLE void editFolderChips(); // the strip's +: the favorites, where the folders come from
+    Q_INVOKABLE void openFavoritesSettings(); // FavoriteTiles' +: opens Settings › 收藏夹
     // Esc in 内容 with a folder chosen: the words go, the folder stays
     // (true); nothing to clear: false, and Esc closes the window.
     Q_INVOKABLE bool clearContentWords();
@@ -655,6 +951,10 @@ public:
     // launcher. closePreview: true when there was one to close.
     void setPreview(FilePreview* preview);
     Q_INVOKABLE void togglePreview(int row);
+    // The row clicked (Settings::clickPreviews): its preview, opened or
+    // brought to it; left as it is when it shows it already. Quiet on a row
+    // with nothing to preview.
+    Q_INVOKABLE void previewRow(int row);
     // The mouse rests on a row: an open preview shows its file, the current
     // row keeps the selection (the next move of it shows its file again).
     Q_INVOKABLE void previewHover(int row);
@@ -664,38 +964,62 @@ public:
     // Ctrl+C with text picked in the preview: true when it was copied.
     Q_INVOKABLE bool copyPreviewSelection();
     Q_INVOKABLE bool closePreview();
+    bool panelPreviewOpen() const { return m_panelPreviewOpen; }
+    Q_INVOKABLE void closePanelPreview();
     // A folder opened by Enter or a click (one row, not as administrator) is
     // offered here first: true when it was taken there instead of a new
     // window of the file manager (App: the Explorer tab the launcher was
     // opened from by typing, GitHub #39). Remembered as opened either way.
     void setFolderOpener(std::function<bool(const QString& folder)> opener) { m_folderOpener = std::move(opener); }
+    // A terminal about to be opened in a folder: by 在终端中打开 (the one
+    // chosen in the settings), or because it was found and opened while
+    // typing in a folder's window (GitHub #430; `program`: the file found,
+    // "" for the one installed). A test takes it here instead of the shell.
+    struct TerminalRequest {
+        QString terminal; // Settings::terminal's id
+        QString program;
+        QString folder;
+        bool asAdministrator = false;
+    };
+    void setTerminalOpener(std::function<bool(const TerminalRequest& request)> opener)
+    {
+        m_terminalOpener = std::move(opener);
+    }
     // The same for Ctrl+Enter on one file or folder (not a drive): true when
     // its folder was shown in that tab with the item selected (GitHub #60).
     void setRevealer(std::function<bool(const QString& path)> revealer) { m_revealer = std::move(revealer); }
-    // Which row Alt+P is for: the one under the pointer when the mouse moved
-    // there after the keyboard last moved (keyboardMoved, the arrows), else
-    // the keyboard's. pointerIfMoved: the pointer (global, logical) in the
-    // first case, undefined in the second.
-    Q_INVOKABLE void keyboardMoved();
-    Q_INVOKABLE QVariant pointerIfMoved() const;
 
     // The search panel (see the properties above).
     bool panel() const { return m_panel; }
     bool panelSidebarVisible() const { return m_panelSidebarVisible; }
     void setPanelSidebarVisible(bool visible);
+    bool panelFiltersOnTop() const { return m_panelFiltersOnTop; }
+    void setPanelFiltersOnTop(bool top);
     PanelColumns* panelColumns() { return &m_columns; }
     void setPanel(bool on); // by the app, the window sized for it (App::setPanel)
     Q_INVOKABLE void togglePanel(); // panelToggleRequested: the app does it
     bool pinned() const { return m_pinned; }
     void setPinned(bool on);
     Q_INVOKABLE void togglePin() { setPinned(!m_pinned); } // Ctrl+T
+    bool closing() const { return m_closing; }
+    void setClosing(bool on);
     bool regexMode() const { return m_regexMode; }
     void setRegexMode(bool on);
     Q_INVOKABLE void toggleRegexMode(); // Ctrl+R: says so in the footer
+    QString fuzzyMode() const { return m_fuzzyMode; }
+    void setFuzzyMode(const QString& mode);
+    Q_INVOKABLE void toggleFuzzyMode(); // turns off always-on mode (chip click) or toggles on
     // The search logo left-clicked (not dragged, WindowFrame::handleClicked):
     // the settings window (settingsRequested).
     Q_INVOKABLE void openSettings() { emit settingsRequested(); }
     Q_INVOKABLE void openShortcutSettings() { emit shortcutSettingsRequested(); } // the shortcut panel's last row
+    // Ctrl++ / Ctrl+- / Ctrl+0: request a step of 界面大小 (+1 larger, -1 smaller, 0 reset).
+    Q_INVOKABLE void adjustUiSize(int delta) { emit uiSizeStepRequested(delta); }
+    void notifyUiSize(const QString& message, int level)
+    {
+        flash(message);
+        emit uiSizeNotified(message, level);
+    }
     int dateChoice() const { return m_dateChoice; }
     QString dateFrom() const { return m_dateFrom; }
     QString dateTo() const { return m_dateTo; }
@@ -709,14 +1033,33 @@ public:
     Q_INVOKABLE void setDateRange(const QString& from, const QString& to); // 自定义
     Q_INVOKABLE void setSizeChoice(int choice);
     Q_INVOKABLE void setSizeRange(const QString& minMb, const QString& maxMb); // 自定义
+    // What a 自定义 box holds is taken as a bound (empty: none); else the box is marked.
+    Q_INVOKABLE bool readsAsSize(const QString& text) const; // "40 KB", "1.5 GB", MB when bare
+    Q_INVOKABLE bool readsAsDate(const QString& text) const; // "2026", "2026-3", "2026/3/15"
     Q_INVOKABLE void setFolderFilter(const QString& path);
+    QString nameStarts() const { return m_nameStarts; }
+    QString nameEnds() const { return m_nameEnds; }
+    QString nameLacks() const { return m_nameLacks; }
+    bool nameFilterSet() const { return !m_nameCondition.isEmpty(); }
+    Q_INVOKABLE void setNameFilter(const QString& starts, const QString& ends, const QString& lacks);
+    void clearNameFilter(); // the boxes emptied; the caller tells (filtersChanged) and searches
     Q_INVOKABLE void pickFolderFilter(); // the folder dialog
     Q_INVOKABLE void clearFilters();
+    QVariantList quickFilters() const;
+    QStringList activeQuickFilters() const { return m_quickFiltersOn; }
+    void setQuickFilters(const QuickFilters& filters); // one that is on stays on by its name
+    Q_INVOKABLE void toggleQuickFilter(int index);
+    // The chips' +: the settings at the quick filters, what is typed there
+    // already as a new one's query when it can be one (quickFilterSettingsRequested).
+    Q_INVOKABLE void editQuickFilters();
     int panelSortKey() const { return static_cast<int>(m_panelSort.key); }
     bool panelSortDescending() const { return m_panelSort.descending; }
     // A column's header clicked: by it (name and path up, size and time
     // down); clicked again, the other way round. 0: as ranked.
     Q_INVOKABLE void sortBy(int key);
+    int panelSortChoice() const;
+    // One of the footer's sorts for the panel (most opened: as ranked).
+    Q_INVOKABLE void choosePanelSort(int sort);
     int totalMatches() const { return static_cast<int>(std::min<qint64>(m_totalMatches, 1'000'000'000)); }
 
 signals:
@@ -724,38 +1067,66 @@ signals:
     void scopeChanged();
     void statusChanged();
     void shown();
+    void broughtForward(); // handleBroughtForward: the keyboard in the field, nothing else touched
     void resultsReplaced(); // results for a new query: select the first row
     void namesShown(); // a name search finished and its rows are in the model
+    void typingAwaitedChanged();
     void dismissRequested();
     void escaped(); // Esc closed it (dismiss), before dismissRequested: nothing opened
     // Not started: it would have needed administrator rights to start at all
     // (see shell::open). The launcher is closed by then.
     void openFailed(const QString& name);
+    // What the footer would say, the window being away (a plugin favorite
+    // chosen in the folder menu): for a notification, the plugin's name its title.
+    void unseenNotice(const QString& title, const QString& text);
+    // A favorite shortcut chosen (Favorite::pressesKeys): `command` is its
+    // "winshun:keys/…", to press where its user was before this window came.
+    void keysRequested(const QString& command, const QString& name);
     // Menu key / Shift+F10 (arrive as a context-menu event, not a key);
     // `system`: Shift+Menu or Ctrl+Shift+F10, the shell's menu (showSystemMenu).
     void contextMenuKeyPressed(bool system);
     void historyChanged();
     void queryHistoryChanged();
+    void logoRightClickChanged();
+    void searchLogoChanged();
     void contentIndexChanged();
     void contentIndexRequested(bool on);
     void frequentAppsChanged();
+    void appsViewChanged();
+    void appCountsChanged();
     void webSettingsRequested(); // the settings window, on its 网页搜索 page
     void fileTypeSettingsRequested(); // ... on its 结果列表 page, at the file types
+    void fileChipMoveRequested(int from, int to);
+    // The app of that launch path (or the program file) called `name` from
+    // now on (#505); its own name again when empty.
+    void appNameRequested(const QString& path, const QString& name);
     void fileTypeChanged();
     void galleryChanged();
     void queryErrorChanged();
     void fileTypesChanged();
+    void fileTypeCountsChanged();
+    void quickFiltersChanged();
+    void quickFilterSettingsRequested(const QString& draft); // ... at the quick filters, `draft` as a new one's query
     void fileChoiceChanged();
     void favoriteSettingsRequested(const QString& path); // ... on its 收藏夹 page, at this favorite
     void favoritesChanged();
+    void favoriteGroupsChanged();
+    void favoriteGroupChanged();
+    void tileRowsChanged();
     // The settings window, on the 插件 page at this plugin's card: a plugin
     // row opening "winshun:settings" (its own card only; performPlugin).
     void pluginSettingsRequested(const QString& pluginId);
+    // The place "以管理员身份重新启动 Win顺" (GitHub #288).
+    void elevatedRestartRequested();
     void currentRowChanged();
     void keyHintsChanged();
     void sortChanged();
     void startListChanged();
+    void homeAppsChanged();
+    void homeAppsHiddenChanged();
+    void homeAppsSettingsRequested(); // the settings' row for the row of apps
     void regexModeChanged();
+    void fuzzyModeChanged();
     void resultOptionsChanged();
     void inTaskbarBoxChanged();
     void keysRoutedChanged();
@@ -774,16 +1145,24 @@ signals:
     // 贴到屏幕 (PinPicture, Ctrl+Enter on a screenshot): the picture in
     // `path`; `screenshot`: it is one of the history's.
     void pinRequested(const QString& path, bool screenshot);
+    void editPictureRequested(const QString& path); // 编辑 on a picture file's row: the editing window
     void folderChipsChanged();
     void typingFolderChanged();
     void folderSearchChanged();
     void panelChanged();
+    void panelPreviewChanged();
     void panelSidebarVisibleChanged();
+    void panelFiltersOnTopChanged();
     void panelToggleRequested();
     void pinnedChanged();
+    void closingChanged();
     void settingsRequested();
     void shortcutSettingsRequested(); // the settings' overview of all shortcuts
+    void uiSizeStepRequested(int delta); // Ctrl++ / Ctrl+- / Ctrl+0 (App::stepUiSize)
+    void uiSizeNotified(const QString& message, int level); // for pureEmpty where Footer is hidden
     void folderSettingsRequested(); // the settings' page of the chosen folders
+    void excludedSettingsRequested(); // the settings' section of excluded folders
+    void excludedFilesSettingsRequested(); // the settings' section of skipped file types & names
     void shareSettingsRequested(); // the settings' section of network and WSL folders (GitHub #114)
     void folderAddRequested(const QString& path); // a folder not indexed, to be (the app adds it as the settings do)
     void folderNoteDismissed(); // 不再提示
@@ -807,6 +1186,8 @@ private:
         QString label; // the command's title
         QString hint;
         QString icon; // an image URL
+        QString suggest; // a program's: what its words are looked for as (Run::suggest, GitHub #344); empty: nothing
+        bool history = true; // goes into the search history (Command::history, GitHub #395)
     };
 
     void search(bool more = false); // more: a page more (loadMore)
@@ -814,7 +1195,22 @@ private:
     // keyword mode shows for it. No side effects (search() asks before it
     // decides whether the rows are new ones).
     std::optional<KeywordMode> matchKeyword(const QString& text) const;
+    // The same, whatever the scope: what 全部 would make of the text
+    // (`shots`: the screenshot history's keyword counts too).
+    std::optional<KeywordMode> keywordOf(const QString& text, bool shots) const;
     std::optional<KeywordMode> matchScreenshotKeyword(const QString& text) const;
+    // The text starts with a command 全部 runs: a keyword's (keywordOf), or
+    // a searching site's keyword and a space ("baidu 天气").
+    bool typedCommand(const QString& text) const;
+    // Part of setQuery: a command typed in 文件, 文件夹, 内容 or 应用 is run
+    // in 全部 (the box goes there while it is typed, m_keywordFrom), and the
+    // scope left comes back once the command is gone from the box.
+    void followKeywordScope();
+    // The box holds a keyword alone, nothing after it, and its row leads the
+    // list though the list is still the name search's: a plugin command's
+    // (Catalog::loneKeyword, where Merge places its hint row or its answer)
+    // or the screenshot history's (placeScreenshotHint).
+    bool keywordAlone() const;
     SearchResults screenshotRows(const QString& words) const;
     void placeScreenshotHint(); // the screenshot keyword typed alone: its hint row first
     void performScreenshot(const SearchResult& result, Action action);
@@ -822,6 +1218,7 @@ private:
     void startPluginQuery(const QString& text, std::optional<KeywordMode> keyword);
     void refreshKeyHints(); // keyHints for the current row; keyHintsChanged when they differ
     const SearchResult* completionRow(int row) const; // what Tab completes from `row`, or null (see autocomplete)
+    bool completesWebKeyword(const SearchResult& row) const; // a site's own row: Tab gives "<keyword> "
     void onPluginTaken(std::uint64_t queryId, const QString& pluginId);
     void onPluginResults(std::uint64_t queryId, const QString& pluginId, const QString& commandId,
         const QList<ws::plugin::Item>& items, bool partial, bool replace);
@@ -832,6 +1229,7 @@ private:
     void pluginSettled(const QString& pluginId); // answered, or failed
     QString pluginName(const QString& pluginId) const;
     void performPlugin(const SearchResult& result, Action action);
+    QString pluginFavoriteMissing(const SearchResult& result) const;
     void applyEffects(const QString& pluginId, const QList<ws::plugin::Effect>& effects);
     // The files a plugin's `files` command gets from the menu of `row`: the
     // selection's when the row is in one, else the row's; false when any of
@@ -855,13 +1253,19 @@ private:
     void followCurrentRow(const QStringList& before, const QString& currentPath);
     bool rowJustChanged(int row) const;
     void forgetRowChanges();
-    // A plugin may only have Win顺 carry out a declarative `open` (an item's
-    // default action, or an `open` effect) within its permissions: without
-    // `processes` it cannot start a program or open a non-web link (OpenPolicy).
-    // True when it may go ahead; otherwise shows a plain notice, logs it once,
-    // and returns false so the caller does nothing.
-    bool pluginOpenAllowed(const QString& pluginId, const ws::plugin::Open& open);
+    // A plugin has Win顺 carry out a declarative `open` (an item's default
+    // action, or an `open` effect) while it is on. True when it may go ahead;
+    // otherwise shows a plain notice and returns false so the caller does nothing.
+    bool pluginOpenAllowed(const QString& pluginId);
     void showPluginRows(SearchResults rows); // keyword mode: the whole list (showRows)
+    // Keyword mode for a program whose words are looked for as paths
+    // (GitHub #344): the names searched for them, and the list of what was
+    // found with the command's own row.
+    bool suggestsPaths() const;
+    void searchSuggestedPaths();
+    void showSuggestedPaths();
+    // A path found for it, chosen: the program run with it as %s.
+    bool runWithPath(const SearchResult& row);
     RankBy rankBy() const; // as the current scope has it
     // The names' order when it is a column's (the panel's, or the sorts by
     // name, folder, type and size, #44); Rank: rankBy().
@@ -870,16 +1274,19 @@ private:
     // and what of the panel the rows are for (as m_shownText is): the
     // filters, the order, and whether nothing typed lists everything.
     EntryFilter panelFilter() const;
+    QStringList quickConditions() const; // the queries of the quick filters on: by their chips (the panel), or named in the box
     QJsonObject pluginFilters() const;
     void sortShownPanel(const QString& currentPath = {});
+    void setPanelSort(SortOrder order);
     QString panelKey() const;
     bool showsStartList() const; // nothing typed, and a list for it
+    bool byOpenCount() const; // 打开最多 in force: typed, not the panel nor a command
     QString contentNeedle() const;
     QString shownExtensions() const;
     void startContentSearch();
     SearchEngine::Request contentRequest() const;
     void syncContentPane();
-    void showRows(SearchResults rows, QStringList highlights);
+    void showRows(SearchResults rows, QStringList highlights, QStringList fuzzyHighlights = {});
     // Web suggestions (WebSuggester). Part of search(): the site's asked for
     // the words typed after its keyword, or the rows go (another site, no
     // words, a plugin's keyword, another scope, the panel). The answer's rows
@@ -889,9 +1296,10 @@ private:
     void onSuggestions(const QString& endpoint, const QString& words, const QStringList& suggestions);
     void placeSuggestions();
     void dropSuggestions();
-    void perform(const SearchResult& result, Action action, bool fileChecked = false);
-    void performApp(const SearchResult& app, Action action);
-    void performPlace(const SearchResult& place, Action action);
+    enum class OpenSource { Search, FavoritesMenu };
+    void perform(const SearchResult& result, Action action, bool fileChecked = false, OpenSource source = OpenSource::Search);
+    void performApp(const SearchResult& app, Action action, bool fromSearch);
+    void performPlace(const SearchResult& place, Action action, bool fromSearch);
     // A system switch's row with a backend: false for any other, which is an
     // ordinary place. Enter switches (the window stays, the words selected),
     // Ctrl+Enter opens its page.
@@ -919,11 +1327,42 @@ private:
     // down), the same files join it, the answer going to the newest.
     void checkServersThen(const QStringList& paths, std::function<void(const ServerFound&)> then);
     void copyFiles(const QStringList& files); // m_fileCopier, else shell::copyFiles
+    void copyText(const QString& text); // m_textCopier, else shell::copyText
+    void recycleFiles(const QStringList& files, std::function<void(bool)> done); // m_fileRecycler, else shell::recycle
     navigation::TabAction tabAction(int row) const;
     void browseFolder(const SearchResult& folder);
+    // GitHub #361: Tab steps into `r` (navigation::tabAction's `stepsIn`).
+    bool stepsInto(const SearchResult& r) const;
+    // The box read as a path being typed: its text, or typed in a folder's
+    // window the words after that folder (navigation::typedIn, GitHub #454).
+    pathtext::TypedPath typedPath() const;
+    // A part of a name typed after a path ("D:\Wo"), which a folder listed
+    // completes (stepsInto); not where Tab never steps in.
+    bool completingPath() const;
+    // The rows on screen are still the last query's, this one's on their way.
+    bool rowsComing() const { return m_replacePending && searching(); }
+    // Where Ctrl+Backspace would go (stepOut): the folder Tab stepped into
+    // from (`back`), or a level up; none when it would only edit the text.
+    struct StepBack {
+        QString query;
+        QString row; // chosen again there; empty: the first row as ever
+        std::optional<Scope> scope; // the scope to go back to, if another
+        bool back = false; // out of a step Tab took (m_folderSteps' last)
+    };
+    std::optional<StepBack> stepBack() const;
+    // Words put in the box anew, the list for them starting on `row` (its
+    // folder's row, chosen), the caret after them.
+    void returnTo(const QString& query, const QString& row);
     // Opened: into the history, if it is kept. `query`: the text the list it
     // was opened from is for (m_shownText); none when it was not found by typing.
     void remember(const QString& path, const QString& query = {});
+    // A file or folder of the list opened: tagged 已打开 there while the same
+    // words are searched for (ResultModel::markOpened). Not from the start
+    // list (nothing typed: what it lists was all opened before).
+    void markOpened(const SearchResult& r);
+    bool canRememberAdmin(const SearchResult& r) const; // the setting on, and a row that can run as administrator
+    bool adminRemembered(const SearchResult& r) const; // its Enter runs as administrator
+    void rememberWindow(const SearchResult& window); // switched to: the folder it shows, if it is a file manager's (GitHub #231)
     void forgetRecent(const QStringList& paths);
     // showSystemMenu's work, from the event loop; afterwards forgetGone drops
     // the rows whose files the command took away (删除, 剪切 and paste
@@ -931,12 +1370,16 @@ private:
     void runSystemMenu(const QStringList& paths, std::optional<QPointF> globalPos);
     void forgetGone(const QStringList& paths, int attempt);
     bool forgetRecycled(const SearchResult& result); // forgetRow, unless it is still there (then false)
+    void onRenamed(const SearchResult& was, const QString& newName, bool ok);
+    void finishAlias(const SearchResult& was, const QString& name); // #505: see beginRename
     void forgetRow(const SearchResult& result); // out of the list (its count) and the history
     void forgetMissing(const SearchResult& r, Action action); // an action's file not there: said so, out of the history
     std::function<void(bool)> reportFailure(const QString& name);
     void onRecycled(const SearchResult& result, bool ok);
     void onRecycledMany(const SearchResults& items, bool ok);
     void onResults(quint64 id, const SearchResults& results, qint64 total, qint64 elapsedUs);
+    void onNameLeftOut(quint64 id, const NameLeftOut& leftOut);
+    void onTypeCounts(quint64 id, const NameTypeCounts& counts);
     void onContentResults(quint64 id, const SearchResults& results);
     void onContentProgress(quint64 id, int scanned, int total, bool finished);
     void onContentLeftOut(quint64 id, const ContentLeftOut& leftOut);
@@ -947,25 +1390,44 @@ private:
     const ContentScope::Place* typedPlace() const;
     static QString folderLabel(const QString& path); // its last names, "项目\abc"
     static QString pickKey(const SearchEngine::Request::ContentPick& pick); // for m_shownPick; empty: none
-    void onRemovableDrives(quint64 id, const RemovableDrives& drives);
+    void onLeftOutDrives(quint64 id, const LeftOutDrives& drives);
     void onDriveResults(quint64 id, const SearchResults& results);
     void onDriveProgress(quint64 id, int seen, bool finished);
     // Whether the search behind the rows is done (a quiet refresh keeps them
     // as they are, so it counts as done): only then is what it passed over
     // known, and the hints shown.
     bool hintsSettled() const;
-    // The folder typed (a path, then words) when only the chosen folders are
-    // indexed and it is not among them, on a disk of this PC that is there;
-    // else empty. Asked of the disk once per query.
-    QString outsideFolder() const;
+    // A typed path's folder when it is not covered by the index, on a local
+    // fixed disk that exists: excluded by rules, outside the chosen folders
+    // (#52), or on an unselected drive. Asked of the disk once per query.
+    struct OutsideTarget {
+        enum class Kind : std::uint8_t { None, NotChosen, Excluded, UnselectedDrive };
+        Kind kind = Kind::None;
+        QString folder;
+    };
+    OutsideTarget outsideTarget() const;
+    // Only one folder was asked for: typed before the words ("D:\work\ 报告"),
+    // or the panel's folder filter.
+    bool searchesOneFolder() const;
+    struct ExcludedFolder {
+        QString raw;
+        QString path;
+        QString label;
+        int priority = 1; // 0: user-added / %TEMP%; 1: system folders; 2: WinSxS
+    };
+    std::vector<const ExcludedFolder*> applicableExcludedFolders() const;
     void walkHereSoon(); // noteSearchHere: its folder walked as soon as the search ends
     void finishLeftOut(bool stopped); // the one running is over: the hint goes, the footer says what came of it
     void refreshStatus();
-    void refreshFrequentApps();
+    void refreshFrequentApps(bool refreshWindows = true);
+    std::vector<std::size_t> favoriteApps(const AppList& apps) const; // indexes into `apps`
+    bool matchesShownRows() const;
     void followPreview(); // the current row's file into the open preview
     // The search panel's details on show (内容, the panel, the pane open):
     // their 预览 tab is the preview there, never a window beside them (GitHub #224).
     bool detailsShown() const;
+    void showPanelPreview(const FilePreview::Item& item);
+    void hidePanelPreview();
     void handOverPreview(); // the preview window into the details' 预览 tab, and back out of them
     // What a row shows in the preview (none: nothing to); `ask`: a plugin's
     // details are asked for if not known (GitHub #202).
@@ -984,6 +1446,7 @@ private:
         bool waiting = false;
     };
     std::optional<RowDetails> pluginDetails(const SearchResult& row, bool ask); // none: not such a row
+    QString pluginWords(const SearchResult& row) const;
     QString detailsKey(const SearchResult& row) const;
     void askDetails();
     void detailsAnswered(const QString& key, bool ok, const plugin::DetailsAnswer& answer);
@@ -1016,17 +1479,28 @@ private:
     bool m_queryRecorded = false;
     bool m_mergeFileScope = false;
     QString m_historyKeys = QStringLiteral("ctrl");
+    QString m_logoRightClick = QStringLiteral("menu");
+    bool m_searchLogo = true;
     ResultModel m_results;
+    ResultModel m_tiles; // the favorites as tiles (setFavoriteTiles); empty otherwise
+    bool m_favoriteTilesOn = false;
+    int m_favoriteTileLines = 3;
+    int m_tileRows = 0;
+    QString m_favoriteGroup;
+    QString m_shownFavoriteGroup;
+    void normalizeFavoriteGroup();
+    QString activeEmptyAddGroup() const;
     std::unique_ptr<ContentPane> m_contentPane;
     QPointer<QWindow> m_window;
     std::function<bool(const QString& folder)> m_folderOpener; // setFolderOpener
+    std::function<bool(const TerminalRequest& request)> m_terminalOpener; // setTerminalOpener (tests)
     std::function<bool(const QString& path)> m_revealer; // setRevealer
 
     QString m_query;
     Scope m_scope = All;
     quint64 m_requestId = 0;
-    // The last name search's: its report of the removable drives
-    // (onRemovableDrives) may arrive after 全部 has gone on to its content
+    // The last name search's: its report of the drives left out
+    // (onLeftOutDrives) may arrive after 全部 has gone on to its content
     // scan, under a new m_requestId.
     quint64 m_nameRequestId = 0;
     bool m_pending = false;
@@ -1037,10 +1511,12 @@ private:
     Scope m_shownScope = All;
     RankBy m_shownRankBy = RankBy::Match;
     SortOrder m_shownOrder;
+    Sort m_shownSort = BestMatch;
     StartList m_shownStartList = RecentlyOpened;
     KindOrder m_shownKindOrder = KindOrder::FilesFirst;
     QStringList m_shownPreferredTypes;
     QStringList m_shownExtensions; // of the kind of file chosen (fileExtensions())
+    QStringList m_shownTypeFolders;
     // The command whose list the rows are ("<plugin>/<command>"; empty: the
     // name search's): "=" and "= " trim to the same text, but one lists
     // files, the other the calculator's answer, and that is a new list.
@@ -1065,6 +1541,8 @@ private:
     QHash<QString, ServerCheck> m_serverChecks;
     quint64 m_serverChecksStarted = 0;
     std::function<void(const QStringList& files)> m_fileCopier; // setFileCopier
+    std::function<void(const QString& text)> m_textCopier; // setTextCopier
+    std::function<void(const QStringList& files, std::function<void(bool)> done)> m_fileRecycler; // setFileRecycler
     qint64 m_totalMatches = 0;
     qint64 m_elapsedUs = 0;
     bool m_contentRunning = false;
@@ -1078,23 +1556,35 @@ private:
     bool m_moreNames = false; // the last name search (or files written last) filled its page
     bool m_moreContent = false; // the last content scan stopped at its limit
     // What the search behind the rows passed over (leftOutHints): the content
-    // scan's report (SearchEngine::contentLeftOut), and the removable drives
-    // the index leaves out (SearchEngine::removableDrives). A hint taken up
+    // scan's report (SearchEngine::contentLeftOut), and the drives the index
+    // leaves out (SearchEngine::leftOutDrives). A hint taken up
     // (searchLeftOut) is the one running (m_hintRunning, its kind) and then
     // not offered again for this query (m_hintsTaken); the rows a one-off
     // brought (m_leftOutFound) stay through refreshes, which cannot find them
     // again (the limits, the settings, or the index leave them out). Back to
     // nothing with a new query.
     ContentLeftOut m_leftOut;
-    RemovableDrives m_drives;
+    NameLeftOut m_nameLeftOut;
+    bool m_typeCounts = true; // setTypeCounts
+    quint64 m_countRequestId = 0; // the name search asked to count by kind; 0: none
+    QVariantList m_fileTypeCounts;
+    LeftOutDrives m_drives;
     QString m_hintRunning;
     QSet<QString> m_hintsTaken;
     QSet<QString> m_leftOutFound;
     int m_hintHits = 0; // rows the one running has brought
+    bool m_webFallbackOnly = false; // the list holds only the fallback web search row
     // Only the chosen folders are indexed (setChosenFolders).
     bool m_foldersOnly = false;
     QStringList m_chosenFolders;
     bool m_folderNoteDismissed = false;
+    // Excluded folders/names and selected drives (setExcludedFolders).
+    QStringList m_excludedPathsRaw;
+    QStringList m_excludedNamesRaw;
+    bool m_everythingCompat = false;
+    std::optional<QStringList> m_selectedDrives;
+    std::unique_ptr<Crawler> m_excludedCrawler;
+    std::vector<ExcludedFolder> m_excludedFolders;
     QString m_hereFolder; // "search here" named it (noteSearchHere)
     bool m_hereSeen = false; // ... and the query has been that folder since
     // Typed in a folder's window (setTypingFolder, GitHub #110): the box's
@@ -1113,39 +1603,87 @@ private:
     // list is the names' (not 内容, which takes the folder as a path typed;
     // not the panel, which has a folder filter of its own).
     bool typedInFolder() const;
+    // Which terminal `r` is (commandlaunch::terminalOfApp's id) when the box
+    // is for a folder typed in, "" otherwise: Enter then opens it in that
+    // folder, as its name typed in Explorer's address bar does, and says so
+    // beforehand (GitHub #430). The app, and its program found as a file
+    // (pwsh.exe, cmd.exe): with millions of files indexed that row is as
+    // likely the first. Not an app that runs something else in it (a
+    // developer prompt is cmd /k vcvars64.bat), which starts as its shortcut
+    // says.
+    QString terminalTypedIn(const SearchResult& r) const;
+    // Opens it there; false when `r` is no such terminal, or it is not here.
+    bool openTerminalTypedIn(const SearchResult& r, bool asAdministrator);
+    // The box's text less a kind of file named in it ("doc: 报告" -> "报告").
+    const QString& typedWithoutKind() const;
     // What the name search looks for: typed in a folder, the words after it
     // (none: the folder's own listing, as the path typed); else searchText().
     QString nameText() const;
+    // A favorite command whose words find files (Favorite::searchFiles,
+    // GitHub #319) is what is typed, with words after its keyword: the
+    // command and those words. The rows are then the files and folders
+    // the words find (Enter hands the row's path to the command) and the
+    // command's own row, which takes the words as they are: last, or
+    // first when they are a path that exists.
+    struct CommandFiles {
+        Favorite command;
+        QString words;
+    };
+    std::optional<CommandFiles> commandFiles() const;
+    static bool fileRow(const SearchResult& r); // a file's or folder's own row, one a command can be handed
     // The words after the folder typed in when there are some and the box is
     // for it (typedInFolder): "" otherwise.
     QString typingWords() const;
     // How the folder typed in shapes the list ("first:D:\work",
     // "only:D:\work"; empty: not at all), for telling a new list from a refresh.
     QString typingKey() const;
-    mutable QString m_outsideQuery; // outsideFolder() was last asked for this query ...
-    mutable QString m_outside; // ... and said this
+    mutable QString m_outsideQuery; // outsideTarget() was last asked for this query ...
+    mutable OutsideTarget m_outside; // ... and said this
     mutable bool m_outsideKnown = false;
     bool m_walkRunning = false; // ... it is a walk of a drive (SearchEngine::driveProgress ends it)
     int m_walkSeen = 0; // files and folders it has looked at
-    bool m_approximate = false; // the rows were found by reading (approximateHeading)
+    bool m_approximate = false; // the rows were found by reading or fuzzy fallback (approximateHeading)
+    bool m_approximateFuzzy = false; // specifically FZF fuzzy fallback (not homophone reading)
     int m_currentRow = -1;
     QVariantMap m_keyHints; // see keyHints
     FileTypes m_fileTypes;
+    int m_folderChipAt = 0; // see folderChipAt
+    FileTypes m_countedTypes; // the kinds the last count asked for was made with (onTypeCounts)
     QString m_folderKeyword = QStringLiteral("folder");
     bool m_searchApps = true;
     bool m_searchPlaces = true;
     bool m_regexMode = false;
     bool m_shownRegex = false; // of the rows on screen, as m_shownText
-    // What is typed is parsed as regexes (regexMode, and not 内容).
+    QString m_fuzzyMode = QStringLiteral("fallback"); // off | fallback | on
+    QString m_fuzzyBeforeOn = QStringLiteral("fallback"); // restored when turning off always-on chip
+    QString m_shownFuzzyMode = QStringLiteral("fallback");
+    // What is typed is parsed as regexes on names (regexMode, and not 内容:
+    // there the words are expressions on the files' text, m_regexMode as it is).
     bool regexTerms() const { return m_regexMode && m_scope != Content; }
     struct PrefixScope { Scope scope; QStringList typeKeys; bool folders; };
     std::optional<PrefixScope> m_filePrefix;
+    // The scope the box was in when a command was typed there: it is in 全部
+    // for the command meanwhile (followKeywordScope). Forgotten when a scope
+    // or a chip is chosen, which is the user's then.
+    std::optional<Scope> m_keywordFrom;
     QString m_prefixWords;
-    QString searchText() const { return m_filePrefix ? m_prefixWords : m_query.trimmed(); }
+    QString searchText() const { return m_filePrefix ? m_prefixWords : typedQuick().filters.isEmpty() ? m_query.trimmed() : typedQuick().words; }
+    // The quick filters named in the box by keyword (":nobin 报告"), and the
+    // words without them; read anew when the text or the filters changed.
+    const QuickFilterQuery& typedQuick() const;
+    mutable QuickFilterQuery m_typedQuick;
+    mutable QString m_typedQuickFor;
+    mutable bool m_typedQuickRead = false;
     void updateQueryPrefix();
     bool clearQueryPrefix(); // an explicit scope/type choice replaces the typed prefix
     int m_fileType = -1; // see fileType
     QList<int> m_extraFileTypes;
+    QList<int> m_contentTypes; // see contentFileTypes
+    void setContentTypes(QList<int> types); // and search again
+    void chooseFolder(const QString& key); // chooseFolderChip's folders; Ctrl+Tab's, the kinds kept
+    QStringList contentTypeExtensions() const; // the kinds chosen in 内容: their extensions, any case, no dot
+    QStringList contentTypeFolders() const; // ... the folders they are bound to; empty when one is not
+    QString contentTypesKey() const { return contentTypeExtensions().join(u' ') + u'\n' + contentTypeFolders().join(u'\n'); }
     bool m_gallery = false;
     int m_thumbnailSize = 160;
     QString m_queryError;
@@ -1153,6 +1691,7 @@ private:
     static QString fileTypeKey(const FileType& type); // as fileChoice names it
     int fileTypeIndex(const QString& key) const; // -1: none
     QStringList fileExtensions() const; // the kind chosen's, in 文件; none otherwise
+    QStringList fileTypeFolders() const;
     // 内容 in a folder chosen (a chip, a folder's row: SearchInFolder), as a
     // full path; empty: everywhere. Kept while the app runs, as the kind of
     // file is. A folder named among the words goes first (ContentFolderSpec).
@@ -1162,14 +1701,17 @@ private:
     SearchEngine::Request::ContentPick m_contentPick;
     ContentScope m_contentScope; // as the last content scan made it out (onContentScope)
     QString m_shownContentFolder; // what the rows are for, as m_shownText
+    QString m_shownContentTypes; // the same (contentTypesKey)
     QString m_shownPick;
     QString m_shownPanelKey; // panelKey() of the rows
 
     // The search panel (see the properties).
     bool m_panel = false;
     bool m_panelSidebarVisible = true;
+    bool m_panelFiltersOnTop = false;
     PanelColumns m_columns;
     bool m_pinned = false;
+    bool m_closing = false;
     int m_dateChoice = 0;
     QString m_dateFrom;
     QString m_dateTo;
@@ -1177,9 +1719,23 @@ private:
     QString m_sizeMin;
     QString m_sizeMax;
     QString m_folderFilter;
+    QString m_nameStarts; // 名称, as typed in its boxes …
+    QString m_nameEnds;
+    QString m_nameLacks;
+    QString m_nameCondition; // … and as the query carries them (nameCondition)
+    QuickFilters m_quickFilters;
+    QStringList m_quickFiltersOn; // their names
     SortOrder m_panelSort;
+    // A quick filter's own order (followFilterSort): in force, or set aside by
+    // a choice; which filter and order it is; the panel's before it.
+    void followFilterSort();
+    std::optional<Sort> m_filterSort;
+    QString m_filterSortFrom;
+    SortOrder m_panelSortBeforeFilter;
 
     bool m_recordHistory = true;
+    bool m_rememberAdmin = false;
+    std::optional<bool> m_adminNote; // perform() to remember(): how the row is being run, to keep with it
     KindOrder m_kindOrder = KindOrder::FilesFirst;
     QStringList m_preferredTypes; // files of these types first among those that match about as well
     QStringList m_excludedTypes; // files of these types never listed (Settings::excludedTypes)
@@ -1191,41 +1747,123 @@ private:
     bool m_showModified = true;
     bool m_showFileSize = false;
     bool m_doubleClickToOpen = false;
+    bool m_defaultSystemMenu = false;
+    bool m_clickPreviews = false;
     bool m_tabEntersFavoriteFolder = false;
+    // GitHub #361. The path of the row the user chose (chooseRow), for Tab;
+    // empty while the keyboard is where the list put it.
+    QString m_chosenPath;
+    // The folders Tab (or 进入此文件夹搜索) stepped into, outermost first,
+    // each with what the box held before: Ctrl+Backspace goes back there.
+    // Forgotten once the box no longer holds a path in that folder.
+    struct FolderStep {
+        QString from; // the words
+        Scope scope = All;
+        QString folder; // its path: its row is chosen again on the way back
+        // Stepped in from a folder's window typed in (GitHub #454): its
+        // prefix, and how its folder was searched, to come back to.
+        QString typingPrefix;
+        bool typingOnly = false;
+        bool typingLevel = false;
+    };
+    QList<FolderStep> m_folderSteps;
+    QString m_returnRow; // returnTo: the row the next list starts on
+    bool m_tabHeld = false; // Tab on a path being typed, waiting for its rows (autocomplete)
     QString m_numberKeys = QStringLiteral("ctrl");
     QString m_numberHints = QStringLiteral("always");
+    bool m_letterJump = false;
+    bool m_letterJumpOnOpen = false;
+    int m_letterJumpOnOpenDelayMs = 0;
+    QString m_letterJumpKey = QStringLiteral("auto");
+    QString m_letterJumpKeys = QStringLiteral("ASDFGHJKLQWERTYUIOPZXCVBNM");
+    QStringList m_rowActions = rowactions::defaults();
     bool m_shortcutHelp = true;
     bool m_footerHints = true;
     bool m_pureSearch = false;
+    bool m_panelListsAll = true;
+    bool m_scopeButton = false;
+    bool m_typingAwaited = false; // awaitTyping, and ...
+    QString m_awaitedText; // ... the box's text then, trimmed
+    int m_maxRows = 8;
     QString m_previewHotkey = QStringLiteral("Alt+P");
     QKeySequence m_previewSequence {QStringLiteral("Alt+P")};
+    QString m_openHotkey;
+    QKeySequence m_openSequence;
     unsigned m_numberKeysLeft = 0;
     bool m_inTaskbarBox = false;
     bool m_keysRouted = false;
     bool m_systemMenuOpen = false; // the shell's menu is up (its loop runs inside runSystemMenu)
+    std::optional<SearchResult> m_renaming; // the row whose name is being typed (beginRename)
+    bool m_aliasing = false; // ... for Win顺 to call its app, not for the file (#505)
     bool m_systemCommand = false; // see systemCommandRunning
+    int m_shellOpsInFlight = 0; // active IFileOperation (recycle / rename) calls keeping the launcher up for shell dialogs
     QElapsedTimer m_systemMenuAsked; // since showSystemMenu was last called
     std::optional<std::pair<int, int>> m_held; // holdUntilShown(): action, number
     std::vector<FrequentApp> m_frequent;
-    std::vector<AppUse> m_windowsUses; // Windows' record of what was started, read at most every minute
+    HomeApps m_homeApps = FrequentHome;
+    QStringList m_homeHidden;
+    bool m_appsTabWanted = false; // the settings' 程序 tab
+    AppsView m_appsView = FrequentApps; // kept in the state file (Search/AppsView)
+    AppsView m_shownAppsView = FrequentApps; // of the rows on screen, as m_shownText
+    QList<int> m_appCounts {0, 0, 0, 0};
+    QTimer m_runningTick; // while 运行 is on screen: have the windows changed?
+    QStringList m_runningShown; // the windows 运行 was last made from (windowKeys)
+    void runningTicked();
+    bool m_appsLeft = false; // 程序 was left because its tab went for a while (the panel, a dialog's bar)
+    void showApps(); // search() in 程序
+    void appsTabMoved();
+    void refreshWindowsUsesAsync();
+    std::vector<AppUse> m_windowsUses; // Windows' record of what was started, read off the GUI thread at most every minute
     QElapsedTimer m_windowsUsesAge;
+    std::atomic<bool> m_windowsUsesLoading {false};
+    std::jthread m_windowsUsesWorker;
+    bool m_shownStale = false; // rows need a fresh search before reveal (settings/favorites changed while hidden)
+    bool m_historyDirty = false; // history changed since rows were last shown (matters for empty RecentlyOpened)
+    bool m_deferredCatalogRefresh = false; // finishShownRefresh() runs catalog/switch/UserAssist refreshes
+    bool m_deferredSearchRefresh = false; // finishShownRefresh() refreshes the same-query rows in place
     QStringList m_contentExtensions {QStringLiteral("txt")};
     ContentSizeLimits m_contentSizeLimits;
     bool m_contentInLowPriority = false; // 内容 also looks in system, program and tool folders
     WebShortcuts m_web;
     bool m_webSuggestions = true;
+    bool m_webFallback = true;
+    QString m_webBrowser;
+    QString m_terminal = QStringLiteral("cmd");
+    QString m_terminalCommand;
+    void openWebAddress(const QString& url) const; // in m_webBrowser, or the default one
+    std::optional<SearchResult> webFallbackRow() const;
+    std::optional<SearchResult> webAddressRow() const;
     WebSuggester m_suggester;
     SearchResults m_suggestRows; // the latest answer's, for the site typed; kept until the next answer
     QPointer<Favorites> m_favorites;
     QPointer<Switches> m_switches;
     QString m_stateFile; // state.ini
+    void rememberScope() const; // the tab the scope is under, into it (chooseScope)
     bool m_previewWanted = false; // the preview was left open by the user: it comes back with the launcher
     bool m_previewFollowsPointer = true; // previewHover: the row the mouse rests on; off: the current row only
+    bool m_previewRestore = true; // off: a preview left open closes for good with the launcher (GitHub #258)
+    // Settings::reopenWhereLeft: opened again on the same words, on the row
+    // it was left on, with as many pages listed (feedback 2026-11-17).
+    bool m_reopenWhereLeft = false;
+    QString m_leftQuery;
+    QString m_leftPath;
+    int m_leftPages = 1;
     bool m_previewResume = false; // shown now, and the preview not yet back
     bool m_previewHandedOver = false; // the window gave way to the details' 预览 tab: back when they go
+    bool m_panelPreviewOpen = false;
     int m_tabBeforePreview = 1; // the details' tab Alt+P left for 预览 (匹配 at first): Alt+P again goes back
     void setPreviewWanted(bool on);
     bool m_switchPageTold = false; // "要打开设置页：Ctrl+Enter", said once for good (state.ini)
+    // A file opened, unpinned, and with which words: back soon with the same,
+    // the footer says what pinning is for (tellPinHint), kPinHints times at
+    // most (state.ini).
+    static constexpr int kPinHints = 2;
+    QElapsedTimer m_lookedAt;
+    QString m_lookedQuery;
+    QString m_openedWords; // the words searched for as the rows tagged 已打开 were opened (markOpened)
+    int m_pinHintsTold = kPinHints;
+    void setPinHintsTold(int told);
+    void tellPinHint();
     // Toggles waiting for their state (Switches::Outcome::Waiting), by switch id.
     QHash<QString, SearchResult> m_switchWaiting;
     QString m_clickedSwitch; // the last click that switched, by path ...
@@ -1247,6 +1885,26 @@ private:
     // query's figures under its dimmed rows.
     QTimer m_slowSearch;
     bool m_searchSlow = false;
+    // For the log: since the query (or scope, order…) changed and the rows
+    // on screen became the last query's (dimmed after 250 ms), how long
+    // until new rows came, how often a search was asked again meanwhile and
+    // by what, and when the last name search was asked for.
+    QElapsedTimer m_replaceClock;
+    QElapsedTimer m_lastAsk;
+    int m_replaceAsks = 0;
+    QStringList m_replaceWhy;
+    const char* m_searchWhy = nullptr; // set by a background trigger just before search()
+    // Something in the background changed what the rows may show (the index,
+    // the apps, the favorites…): searched again, but never in place of a
+    // search under way, and at most once a second. A user's computer told of
+    // index changes hundreds of times a second (2026-11-10): each one started
+    // the typed query anew, and its rows stayed dimmed for seconds.
+    void searchFor(const char* why);
+    void searchAgainNow();
+    QTimer m_searchAgain;
+    QElapsedTimer m_lastSearchAgain;
+    const char* m_searchAgainWhy = nullptr;
+    bool m_indexSettled = false; // ready and not refreshing, as last told
 
     // Plugins. The query ids are the launcher's own (keyword mode has no
     // engine request); the merge places their rows (plugin::Merge).
@@ -1255,6 +1913,9 @@ private:
     std::unique_ptr<plugin::Merge> m_merge;
     std::uint64_t m_pluginQueryId = 0;
     std::optional<KeywordMode> m_keyword;
+    SearchResults m_keywordOwn; // suggestsPaths(): the command's own rows, as it answered
+    SearchResults m_keywordFound; // ... and the paths found for its words
+    QString m_keywordFoundFor; // ... for which command ("plugin/command")
     QString m_shotKeyword; // setScreenshots
     ScreenshotHooks m_shotHooks;
     struct { bool pin = false; bool edit = false; } m_pictureVerbs;
@@ -1276,10 +1937,15 @@ private:
     QString m_pluginError; // "X 没有响应": shown for a few seconds
     QTimer m_pluginErrorTimer;
     std::uint64_t m_pluginRequest = 0; // actions sent
-    QSet<QString> m_openBlockedLogged; // plugins whose blocked `open` was already logged (once each)
 
     QPointer<FilePreview> m_preview;
-    QPoint m_pointerAtKeys {-1, -1}; // where the pointer was when the keyboard last moved (keyboardMoved)
+    // Power/session confirmation state (GitHub #428): disruptive commands require
+    // a second Enter or click within 5 s to execute.
+    QString m_armedPowerCommand;
+    QString m_armedPowerFlash;
+    QTimer m_armedPowerTimer;
+    void disarmPower();
+    bool isPowerArmed(QStringView command) const noexcept;
 };
 
 } // namespace ws

@@ -4,12 +4,13 @@
 #include "DragBounds.h"
 #include "SystemTheme.h"
 #include "WindowAvoidance.h"
+#include "platform/IniStore.h"
 
 #include <QEasingCurve>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QPlatformSurfaceEvent>
 #include <QScreen>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QWindow>
@@ -126,6 +127,19 @@ QRect logicalOf(const NativeArea& native, const QRect& r)
         QPoint(up(r.x() + r.width(), native.origin.x()) - 1, up(r.y() + r.height(), native.origin.y()) - 1));
 }
 
+// ... inwards: all of it lies within the native bounds. For a file list
+// the box sits inside of, right in its corner: rounded outwards at 150 %,
+// the box came out a physical pixel over the scroll bars (GitHub #234).
+QRect logicalWithin(const NativeArea& native, const QRect& r)
+{
+    if (r.isEmpty())
+        return {};
+    const auto down = [&](int value, int origin) { return origin + int(std::floor((value - origin) / native.scale)); };
+    const auto up = [&](int value, int origin) { return origin + int(std::ceil((value - origin) / native.scale)); };
+    return QRect(QPoint(up(r.x(), native.origin.x()), up(r.y(), native.origin.y())),
+        QPoint(down(r.x() + r.width(), native.origin.x()) - 1, down(r.y() + r.height(), native.origin.y()) - 1));
+}
+
 } // namespace
 
 Placement::Placement(QString stateFile, QString group, QObject* parent)
@@ -137,7 +151,7 @@ Placement::Placement(QString stateFile, QString group, QObject* parent)
     m_displaySettle.setSingleShot(true);
     m_displaySettle.setInterval(0);
     connect(&m_displaySettle, &QTimer::timeout, this, &Placement::restoreDisplayGeometry);
-    const QSettings state(m_stateFile, QSettings::IniFormat);
+    const ini::Store& state = ini::Store::of(m_stateFile);
     for (const QString& section : {m_group, u"Launcher"_s}) {
         bool okX = false;
         bool okY = false;
@@ -160,6 +174,7 @@ Placement::Placement(QString stateFile, QString group, QObject* parent)
         const int h = state.value(u"Panel/Height"_s).toInt();
         if (w >= 400 && h >= 300 && w <= 20000 && h <= 20000)
             m_panelSize = {w, h};
+        m_panelFillWanted = state.value(u"Panel/Filled"_s).toBool();
     }
     const auto dragged = [&state](const QString& group, QPointF fallback) {
         bool xOk = false, yOk = false;
@@ -366,6 +381,16 @@ bool Placement::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_window && (event->type() == QEvent::DevicePixelRatioChange || event->type() == QEvent::Show))
         scheduleDisplayRestore();
+    // Qt made the window a new native one: the old handle took the subclass
+    // with it, and the window would be moved and sized without any of this.
+    if (watched == m_window && event->type() == QEvent::PlatformSurface
+        && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated
+        && m_window->winId() != m_hwnd) {
+        qWarning("Placement: the window has a new native handle, hooked again");
+        setMoving(false); // no WM_EXITSIZEMOVE comes from a handle that is gone
+        m_hwnd = m_window->winId();
+        ::SetWindowSubclass(reinterpret_cast<HWND>(m_hwnd), &Hook::proc, 0, reinterpret_cast<DWORD_PTR>(this));
+    }
     return QObject::eventFilter(watched, event);
 }
 
@@ -422,11 +447,12 @@ void Placement::placeOn(QScreen* screen)
 }
 
 void Placement::avoidNative(const QRect& window, QScreen* screen, bool inside, const QRect& lists, const QRect& frame,
-    const QRect& orInto)
+    const QRect& orInto, bool explorerList)
 {
     m_glide.stop();
     m_avoid = window.isEmpty() ? std::nullopt : std::optional {window};
     m_avoidInside = inside;
+    m_avoidGap = explorerList ? windowavoidance::kExplorerListGap : windowavoidance::kListGap;
     m_avoidLists = lists;
     m_avoidFrame = frame;
     m_box.reset();
@@ -443,6 +469,7 @@ void Placement::avoidNative(const QRect& window, QScreen* screen, bool inside, c
                     settleOn(screen, false))) {
                 m_avoid = orInto;
                 m_avoidInside = true;
+                m_avoidGap = windowavoidance::kExplorerListGap;
                 m_avoidLists = {};
             }
         }
@@ -585,9 +612,15 @@ void Placement::enterPanel(QScreen* screen)
     m_dropped = false;
     setTaskbar({}); // the spot stays in m_taskbarSpot for leavePanel's caller
     m_panel = true;
-    const QRect rect = panelRect(screen ? screen : m_window->screen());
+    m_panelUnfilled.reset();
+    QScreen* on = screen ? screen : m_window->screen();
+    const QRect rect = panelRect(on);
     m_place = rect.topLeft();
     m_window->setGeometry(rect);
+    if (m_panelFillWanted && on) { // left filling the screen the last time
+        m_panelUnfilled = rect;
+        fillPanel(on);
+    }
 }
 
 void Placement::leavePanel()
@@ -595,12 +628,70 @@ void Placement::leavePanel()
     if (!m_panel)
         return;
     m_panel = false;
+    m_panelUnfilled.reset();
+    setPanelFilled(false, false); // still wanted for the next panel
+}
+
+void Placement::togglePanelFill()
+{
+    if (!m_window || !m_panel || m_moving || m_sizing || m_windowSizing)
+        return;
+    QScreen* screen = m_window->screen();
+    if (!screen)
+        return;
+    if (m_panelFilled) { // back to where it was, or to its own spot
+        m_window->setGeometry(m_panelUnfilled.value_or(panelRect(screen)));
+        m_panelUnfilled.reset();
+        setPanelFilled(false, true);
+        return;
+    }
+    m_panelUnfilled = m_window->geometry();
+    fillPanel(screen);
+    if (m_panelFilled)
+        setPanelFilled(true, true);
+}
+
+void Placement::fillPanel(QScreen* screen)
+{
+    // The work area to the physical pixel: in logical pixels at 150 % it
+    // rounds one over or (inwards) one short, a seam at the edges.
+    const QRect work = nativeArea(screen).work;
+    if (work.isEmpty())
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(m_window->winId());
+    ::SetWindowPos(hwnd, nullptr, work.x(), work.y(), work.width(), work.height(), SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    setPanelFilled(true, false);
+}
+
+void Placement::setPanelFilled(bool filled, bool remember)
+{
+    if (remember && m_panelFillWanted != filled) {
+        m_panelFillWanted = filled;
+        ini::Store& state = ini::Store::of(m_stateFile);
+        state.setValue(u"Panel/Filled"_s, filled);
+    }
+    if (filled == m_panelFilled)
+        return;
+    m_panelFilled = filled;
+    emit panelFilledChanged();
 }
 
 void Placement::savePanel()
 {
     if (!m_window || !m_panel)
         return;
+    if (m_panelFilled) {
+        // Moved or sized while it filled the screen: it no longer does. Its
+        // own size stays what it was (not the screen's).
+        RECT now {};
+        ::GetWindowRect(reinterpret_cast<HWND>(m_window->winId()), &now);
+        QScreen* screen = m_window->screen();
+        if (screen && QRect(QPoint(now.left, now.top), QPoint(now.right - 1, now.bottom - 1)) != nativeArea(screen).work) {
+            m_panelUnfilled.reset();
+            setPanelFilled(false, true);
+        }
+        return;
+    }
     const QRect frame = m_window->geometry();
     QScreen* screen = QGuiApplication::screenAt(frame.center());
     if (!screen)
@@ -611,7 +702,7 @@ void Placement::savePanel()
     m_panelSize = frame.size();
     m_panelAnchor = {std::clamp((frame.x() + frame.width() / 2.0 - area.x()) / area.width(), 0.0, 1.0),
         std::clamp(qreal(frame.y() - area.y()) / area.height(), 0.0, 1.0)};
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(u"Panel/CenterX"_s, m_panelAnchor.x());
     state.setValue(u"Panel/Top"_s, m_panelAnchor.y());
     state.setValue(u"Panel/Width"_s, m_panelSize.width());
@@ -715,9 +806,12 @@ QPoint Placement::settleAvoiding(QScreen* screen, bool fitList)
     const QPoint home = settleOn(screen, false);
     const NativeArea native = nativeArea(screen);
     const auto logical = [&](const QRect& r) { return logicalOf(native, r); };
-    const QRect obstacle = logical(*m_avoid);
+    const QRect obstacle = m_avoidInside ? logicalWithin(native, *m_avoid) : logical(*m_avoid);
     const QRect area = screen->availableGeometry();
-    int height = std::max(m_roomNeeded, m_roomWanted > 0 ? m_roomWanted : m_window->height());
+    const int windowHeight = m_fitHeight > 0 ? m_fitHeight : m_window->height();
+    int height = std::max(m_roomNeeded, m_roomWanted > 0 ? m_roomWanted : windowHeight);
+    std::optional<int> kept; // the height kept on the work area, where it is not `height`
+    std::optional<int> rowsFrom; // where the room for its rows starts, where that is not its top
     QPoint at;
     if (m_avoidInside) {
         // Over the list (GitHub #82). As it opens, as narrow as the list is
@@ -726,7 +820,7 @@ QPoint Placement::settleAvoiding(QScreen* screen, bool fitList)
         const bool narrow = fitList && m_defaultWidth > 0 && !m_panel;
         const int width = narrow ? std::min(460, widthOn(screen)) : widthNow();
         const QRect spot = windowavoidance::inList(area, obstacle, logical(m_avoidLists), logical(m_avoidFrame),
-            {width, height}, {narrow ? std::min(320, width) : width, m_roomNeeded});
+            {width, height}, {narrow ? std::min(320, width) : width, m_roomNeeded}, m_avoidGap);
         if (narrow && spot.width() != m_boxWidth) {
             m_boxWidth = spot.width();
             emit boxWidthChanged();
@@ -735,15 +829,23 @@ QPoint Placement::settleAvoiding(QScreen* screen, bool fitList)
         height = spot.height();
         // Keep the panel's bottom at the file list's bottom as the result
         // count changes; room still describes the full result budget.
-        if (!fitList)
-            at.ry() += std::max(0, spot.height() - m_window->height());
+        if (!fitList) {
+            rowsFrom = at.y(); // it grows upwards, as far as it opened: not from where its top is now
+            at.ry() += std::max(0, spot.height() - windowHeight);
+            // What is kept on the work area below is the window as tall as
+            // it is, not the room its rows may take: with that reaching past
+            // the screen's bottom (a window low on it, or maximized), the box
+            // was nudged 4 px up out of its corner (GitHub #234).
+            kept = std::min(spot.height(), windowHeight);
+        }
     } else {
         at = windowavoidance::place(area, obstacle, {widthNow(), height}, home);
     }
     at.setX(native.keepInside(at.x(), widthNow(), native.work.x(), native.work.x() + native.work.width(), native.origin.x()));
-    at.setY(native.keepInside(at.y(), std::min(height, area.height()), native.work.y(), native.work.y() + native.work.height(),
-        native.origin.y()));
-    const int room = int(std::floor((native.work.y() + native.work.height() - native.toNative(at.y(), native.origin.y())) / native.scale));
+    at.setY(native.keepInside(at.y(), std::min(kept.value_or(height), area.height()), native.work.y(),
+        native.work.y() + native.work.height(), native.origin.y()));
+    const int room = int(std::floor(
+        (native.work.y() + native.work.height() - native.toNative(rowsFrom.value_or(at.y()), native.origin.y())) / native.scale));
     // Over a list, its rows end above the list's bottom edge, not the work area's.
     setRoom(m_avoidInside ? std::min(room, height) : room);
     return at;
@@ -828,6 +930,22 @@ int Placement::roomRight() const
     return int(std::floor((native.work.x() + native.work.width() - right) / native.scale));
 }
 
+int Placement::fitHeight(int height)
+{
+    if (!m_window || !m_window->isVisible() || !m_avoid || !m_avoidInside || m_panel || m_moving || m_sizing || m_windowSizing
+        || m_glide.state() == QAbstractAnimation::Running || height <= 0 || height == m_window->height())
+        return height;
+    QScreen* screen = m_window->screen();
+    if (!screen)
+        return height;
+    m_fitHeight = height;
+    const QPoint at = settleAvoiding(screen);
+    m_fitHeight = 0;
+    m_place = at;
+    m_window->setGeometry(QRect(at, QSize(m_window->width(), height))); // one SetWindowPos: moved and sized together
+    return height;
+}
+
 void Placement::refit()
 {
     if (!m_window || m_moving || m_sizing || m_panel || m_glide.state() == QAbstractAnimation::Running)
@@ -855,13 +973,22 @@ void Placement::refit()
 
 void Placement::moveHome()
 {
-    if (!m_window || m_moving || m_box || m_avoid || m_taskbar || m_dropped || m_panel) // temporary spot: no home to change
+    if (!m_window || m_moving || m_sizing || m_windowSizing || m_panel)
         return;
-    m_anchor = kHome;
-    save();
     QScreen* screen = m_window->screen();
     if (!screen)
         return;
+    m_glide.stop();
+    settleSlide();
+    m_box.reset();
+    m_avoid.reset();
+    setTaskbar({});
+    m_taskbarSpot.reset();
+    m_taskbarScreen.clear();
+    m_dropped = false;
+    setAbove(false);
+    m_anchor = kHome;
+    save();
     glideTo(settleOn(screen));
 }
 
@@ -912,7 +1039,7 @@ void Placement::saveDraggedPosition()
 {
     QPointF& anchor = m_panel ? m_draggedPanelAnchor : m_draggedAnchor;
     anchor = m_panel ? m_panelAnchor : m_anchor;
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     const QString group = m_panel ? u"Panel"_s : m_group;
     state.setValue(group + u"/DraggedCenterX"_s, anchor.x());
     state.setValue(group + u"/DraggedTop"_s, anchor.y());
@@ -1021,18 +1148,20 @@ void Placement::applyOffset()
 {
     if (m_hwnd)
         ::SetWindowPos(reinterpret_cast<HWND>(m_hwnd), nullptr, m_rest.x() + m_offset.x(), m_rest.y() + m_offset.y(), 0,
-            0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
 }
 
-// `logical` pixels off its place toward the taskbar it opens over (else down),
+// `logical` pixels off its place toward where it comes from (comingFrom),
 // never onto the taskbar: by it, no further than the gap between them. A
 // see-through taskbar (TranslucentTB's blur) showed the window behind it, and
 // kept the last of it in its blur once the window was hidden.
 QPoint Placement::nearOffset(int logical) const
 {
     const int full = qRound(logical * m_window->devicePixelRatio());
-    if (!m_taskbar || !m_hwnd)
-        return {0, full};
+    if (!m_taskbar || !m_hwnd) {
+        const QPointF from = comingFrom();
+        return {qRound(from.x() * full), qRound(from.y() * full)};
+    }
     RECT window {};
     ::GetWindowRect(reinterpret_cast<HWND>(m_hwnd), &window);
     ::OffsetRect(&window, m_rest.x() - window.left, m_rest.y() - window.top);
@@ -1051,11 +1180,13 @@ QPoint Placement::nearOffset(int logical) const
     return {};
 }
 
-// Which way the taskbar it opens over is (else down), one logical pixel.
-QPointF Placement::towardTaskbar() const
+// Which way it comes in from, one logical pixel: the taskbar it opens over;
+// the box or caret it is attached to, as a menu drops from what opened it
+// (the clipboard, GitHub #377); else from below.
+QPointF Placement::comingFrom() const
 {
     if (!m_taskbar)
-        return {0, 1};
+        return m_box && !m_above ? QPointF(0, -1) : QPointF(0, 1);
     switch (m_taskbar->edge) {
     case taskbar::Edge::Bottom:
         return {0, 1};
@@ -1068,26 +1199,6 @@ QPointF Placement::towardTaskbar() const
     }
     return {0, 1};
 }
-
-namespace {
-
-// As CSS's cubic-bezier().
-QEasingCurve bezier(qreal x1, qreal y1, qreal x2, qreal y2)
-{
-    QEasingCurve curve(QEasingCurve::BezierSpline);
-    curve.addCubicBezierSegment(QPointF(x1, y1), QPointF(x2, y2), QPointF(1, 1));
-    return curve;
-}
-
-// Entrances: Windows 11's own
-// (learn.microsoft.com/windows/apps/design/signature-experiences/motion).
-const QEasingCurve& fastIn()
-{
-    static const QEasingCurve curve = bezier(0, 0, 0, 1);
-    return curve;
-}
-
-} // namespace
 
 void Placement::beginSlide()
 {
@@ -1113,8 +1224,7 @@ void Placement::slideIn(std::function<void()> done)
     Slide slide;
     slide.from = m_offset;
     slide.opacityFrom = m_opacity;
-    slide.shiftFrom = m_contentShift;
-    if (!animationsOn() || !layered()) { // straight there
+    if (!m_animated || !animationsOn() || !layered()) { // straight there
         m_slideSpec = slide;
         stepSlide(0);
         if (done)
@@ -1122,17 +1232,18 @@ void Placement::slideIn(std::function<void()> done)
         return;
     }
     // Faded in, coming a little from the taskbar's side (rising, by one at the
-    // bottom), all of it over the taskbar.
+    // bottom), all of it over the taskbar; by a box or a caret, less far, from it.
+    // Whole window in DWM only (no separate QML contentShift): SetWindowPos and
+    // D3D11 Present are not atomic across DWM frames, and OutQuad avoids slow
+    // 1-pixel stair-stepping after opacity reaches 1.
     if (!wasSliding) {
-        slide.from = nearOffset(16);
+        const int distance = m_box ? 8 : 12;
+        slide.from = nearOffset(distance);
         slide.opacityFrom = 0;
-        slide.shiftFrom = towardTaskbar() * 8;
     }
-    slide.moveMs = 200;
+    slide.moveMs = 140;
     slide.fadeMs = 120;
-    slide.shiftMs = 240;
-    slide.moveCurve = fastIn();
-    slide.shiftCurve = fastIn();
+    slide.moveCurve = QEasingCurve::OutQuad;
     startSlide(std::move(slide), std::move(done));
 }
 
@@ -1152,7 +1263,7 @@ void Placement::slideOut(std::function<void()> done)
     beginSlide();
     m_slide.stop();
     m_slideDone = {};
-    if (!animationsOn() || !layered()) {
+    if (!m_animated || !animationsOn() || !layered()) {
         finish();
         return;
     }
@@ -1233,7 +1344,7 @@ void Placement::rememberWidth(int defaultWidth, int minimumWidth)
 {
     m_defaultWidth = defaultWidth;
     m_minWidth = minimumWidth;
-    const QSettings state(m_stateFile, QSettings::IniFormat);
+    const ini::Store& state = ini::Store::of(m_stateFile);
     const int saved = state.value(m_group + u"/Width"_s).toInt();
     m_wantedWidth = saved >= minimumWidth && saved <= 20000 ? saved : defaultWidth;
     m_boxWidth = widthOn(m_window ? m_window->screen() : QGuiApplication::primaryScreen());
@@ -1347,7 +1458,7 @@ void Placement::keepWidth()
     // Narrowed by the work area, it was not its user's doing: the wish stays.
     if (width != widthOn(screen) || m_wantedWidth <= width) {
         m_wantedWidth = width;
-        QSettings state(m_stateFile, QSettings::IniFormat);
+        ini::Store& state = ini::Store::of(m_stateFile);
         if (m_wantedWidth == m_defaultWidth)
             state.remove(m_group + u"/Width"_s);
         else
@@ -1363,7 +1474,7 @@ void Placement::resetWidth()
         return;
     const bool changed = m_wantedWidth != m_defaultWidth;
     m_wantedWidth = m_defaultWidth;
-    QSettings(m_stateFile, QSettings::IniFormat).remove(m_group + u"/Width"_s);
+    ini::Store::of(m_stateFile).remove(m_group + u"/Width"_s);
     QScreen* screen = m_window ? m_window->screen() : nullptr;
     if (m_window && m_window->isVisible() && !m_panel && screen) {
         // One move and resize, about its centre, as dragging the edge does.
@@ -1379,7 +1490,7 @@ void Placement::resetWidth()
 
 void Placement::save() const
 {
-    QSettings state(m_stateFile, QSettings::IniFormat);
+    ini::Store& state = ini::Store::of(m_stateFile);
     state.setValue(m_group + u"/CenterX"_s, m_anchor.x());
     state.setValue(m_group + u"/Top"_s, m_anchor.y());
 }

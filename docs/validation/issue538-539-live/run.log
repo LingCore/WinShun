@@ -1,0 +1,50 @@
+﻿10:18:10.185 Win+V history 25 items; clipboard formats saved 9; sequence 1044
+10:18:10.196 autostart task: C:\Program Files\WinShun\WinShun.exe --background
+10:18:10.198 search-here verbs: "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V" | "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V" | "C:\Program Files\WinShun\WinShunSearch.exe" --search-here "%V"
+10:18:10.582 user's Win顺 pid 29880, arguments []: quitting
+10:18:10.938 waiting for: WinShun.exe 29880 ["C:\Program Files\WinShun\WinShun.exe" ]
+10:18:13.904 user's Win顺 quit
+10:18:22.470 old copy up: pid 16080, 0.60.0, C:\Program Files\WinShun\WinShun.exe
+10:18:26.202 old paste 1, 121 ms after the copy: busy at=1796177903613 tries=5 error=5 took=69ms
+10:18:29.792 old paste 2, 111 ms after the copy: pasted at=1796177907204 tries=5 took=99ms dib=23040040 3200x2400
+10:18:33.372 old paste 3, 112 ms after the copy: pasted at=1796177910781 tries=5 took=94ms dib=23040040 3200x2400
+10:18:36.679 old copy quit
+10:18:37.311 old kept picture 1 3200x2400 1.jpg: 7680000 of 7680000 pixels differ, by up to 253
+10:18:37.313 old: 2 of 3 pastes went through
+10:18:45.377 new copy up: pid 6804, 0.60.0, F:\电脑便捷工具\build\release\WinShun.exe
+10:18:48.138 new paste 1, 108 ms after the copy: pasted at=1796177925547 tries=1 took=31ms dib=23040040 3200x2400
+10:18:51.714 new paste 2, 112 ms after the copy: pasted at=1796177929120 tries=1 took=35ms dib=23040040 3200x2400
+10:18:55.298 new paste 3, 118 ms after the copy: pasted at=1796177932694 tries=1 took=32ms dib=23040040 3200x2400
+10:18:56.126 PASS #538 paste 100 ms after a 3200x2400 Qt copy, clipboard free at the first try: 3 of 3 (old build: 0 of 3)
+10:18:56.760 picture copied, words 314 ms later (copied: True)
+10:19:03.678 held, front hwnd=8391730 pid=34012 [Win顺 实测：粘贴到这里], clipboard window 5770740
+10:19:06.640 PASS #539 held, Ctrl+4, let go: text box [实测二：下午三点开周会], expected [实测二：下午三点开周会]
+10:19:07.777 row [实测四：报销单周五前交给财务]: row 2 of 8: 258,687,720,90 at 474,732; clicked
+10:19:10.701 PASS #539 held, row clicked, let go: text box [实测四：报销单周五前交给财务], expected [实测四：报销单周五前交给财务]
+10:19:13.856 settings search box: found ControlType.Edit [查找设置] 661,307,190,54 at 721,334; clicked
+10:19:14.448 settings: front hwnd=4130232 pid=6804 [设置 - Win顺]; focused ControlType.Edit [查找设置] pid 6804 value []
+10:19:15.394 held, front hwnd=5770740 pid=6804 [剪贴板 - Win顺]
+10:19:18.348 PASS #539 held from the settings search box, one step, let go: [实测二：下午三点开周会] (ControlType.Edit [查找设置]), expected [实测二：下午三点开周会]
+10:19:20.823 new copy quit
+10:19:20.886 new kept 1 kind 4 3200x2400 created 1796177927967 [] 1.png
+10:19:20.888 new kept 2 kind 4 1600x1200 created 1796177936835 [] 2.png
+10:19:20.889 new kept 3 kind 0 0x0 created 1796177936836 [实测：截图之后马上复制的一句话] 
+10:19:20.890 new kept 4 kind 0 0x0 created 1796177939199 [实测一：会议室改到三楼东侧] 
+10:19:20.891 new kept 5 kind 0 0x0 created 1796177939910 [实测二：下午三点开周会] 
+10:19:20.892 new kept 6 kind 0 0x0 created 1796177940631 [实测三：记得带上笔记本电脑] 
+10:19:20.893 new kept 7 kind 0 0x0 created 1796177941337 [实测四：报销单周五前交给财务] 
+10:19:20.893 new kept 8 kind 0 0x0 created 1796177942039 [实测五：新版本发布说明已更新] 
+10:19:21.319 PASS #538 the 3200x2400 picture kept, its pixels exactly the copy's: same 3200x2400
+10:19:21.439 PASS #538 a picture, then words 300 ms later: picture kept 1 (exact: True), words kept 1
+10:19:21.771 clipboard put back (9 formats)
+10:19:27.046 user's Win顺 started again: WinShun.exe 15592, WinShunPluginHost.exe 40040
+10:19:27.056 search-here verbs as before: True
+10:19:27.072 autostart task: C:\Program Files\WinShun\WinShun.exe --background (as before: True)
+10:19:27.080 Win+V history 25 items (before 25); sequence 1304
+10:19:27.086 ---- results
+10:19:27.088 PASS #538 paste 100 ms after a 3200x2400 Qt copy, clipboard free at the first try: 3 of 3 (old build: 0 of 3)
+10:19:27.089 PASS #539 held, Ctrl+4, let go: text box [实测二：下午三点开周会], expected [实测二：下午三点开周会]
+10:19:27.090 PASS #539 held, row clicked, let go: text box [实测四：报销单周五前交给财务], expected [实测四：报销单周五前交给财务]
+10:19:27.091 PASS #539 held from the settings search box, one step, let go: [实测二：下午三点开周会] (ControlType.Edit [查找设置]), expected [实测二：下午三点开周会]
+10:19:27.092 PASS #538 the 3200x2400 picture kept, its pixels exactly the copy's: same 3200x2400
+10:19:27.093 PASS #538 a picture, then words 300 ms later: picture kept 1 (exact: True), words kept 1

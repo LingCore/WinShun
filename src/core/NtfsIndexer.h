@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ws {
@@ -34,6 +35,11 @@ public:
 
     std::size_t nameCount() const noexcept { return m_folders.size() + m_files.size(); }
 
+    // The record numbers of the folders that are directory links (symbolic
+    // links, junctions, mount points: name surrogates), which the index
+    // keeps without their contents (GitHub #350).
+    const std::vector<std::uint32_t>& links() const noexcept { return m_links; }
+
 private:
     struct Name {
         std::uint32_t parent; // record number of the folder
@@ -49,25 +55,60 @@ private:
     };
     std::vector<Folder> m_folders; // sorted by parent
     std::vector<Name> m_files; // sorted by parent
+    std::vector<std::uint32_t> m_links;
 };
+
+// How a read of an MFT straight into the index went.
+struct MftIntoStats {
+    std::size_t names = 0; // read, but NTFS's own
+    std::size_t added = 0; // to the index
+    std::size_t mostWaiting = 0; // read before their folder, at the most at a time
+    std::size_t orphans = 0; // never found their folder (one not in use, or a loop)
+};
+
+// Reads a volume's MFT straight into the index, under `root` ("C:" at
+// `rootPath`), which has nothing under it yet: a first build, or a drive new
+// to the index. The crawl rules apply as a sync of MftTree's listings applies
+// them. Each name goes in once its folder has (record numbers are given out
+// again, so a folder can come after what it holds: those wait), and what an
+// excluded folder holds is never stored. Far less memory than MftTree, which
+// holds every name of the volume until its index is built, and nothing to
+// compact after. Keep interning on (names are stored as with add()). The
+// caller holds no lock and keeps compaction away. False when stopped or the
+// MFT could not be read whole; what was read stays (a walk brings it in
+// line). `links`: the paths of the directory links on the volume (GitHub #350).
+bool readMftInto(ntfs::RecordSource& source, FileIndex& index, const Crawler& crawler, EntryId root,
+    std::wstring_view rootPath, std::stop_token stop, std::vector<std::wstring>& links, std::wstring* error = nullptr,
+    const MftTree::Progress& progress = {}, MftIntoStats* stats = nullptr);
 
 // Applies one volume's change journal records to the index, in order. Every
 // step is idempotent, so replaying records the index already reflects (after
 // a restart, or a read of the MFT) does no harm.
 class UsnApplier {
 public:
-    // Files written to (their content changed) are reported to `written`,
-    // with the write lock held.
-    using Written = std::function<void(std::span<const EntryId>)>;
+    // Told of the files of each batch once its write lock is let go:
+    // `written`, those whose content changed (at the first record that says
+    // so); `closed`, those their writer closed after writing them or giving
+    // them their name (made, renamed or moved here): done with, to be read.
+    using Written = std::function<void(std::span<const EntryId> written, std::span<const EntryId> closed)>;
     UsnApplier(FileIndex& index, const Crawler& crawler, std::string rootName, Written written = {}); // "C:"
 
     // Takes the index's write lock in small batches. Folders moved in from
     // outside the index are walked. The caller keeps compaction away meanwhile.
-    void apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop);
+    // `recordChanges`: also records name/write changes for takeChanges() so
+    // directory link aliases pointing onto this volume follow them without
+    // opening a handle on the target folder (GitHub #532).
+    void apply(std::span<const ntfs::UsnRecord> records, std::stop_token stop, bool recordChanges = false);
 
     // Where a replay has to start so nothing is lost: before the oldest
     // rename whose new name has not been seen yet, or else `next`.
     std::int64_t safePosition(std::int64_t next) const noexcept;
+
+    // GitHub #350: the full paths of the directory links (or what may be
+    // one: a folder with a reparse point) made or moved in since last asked.
+    std::vector<std::wstring> takeLinks() { return std::exchange(m_links, {}); }
+    // GitHub #532: changes recorded while apply(..., true) ran.
+    std::vector<FsChange> takeChanges() { return std::exchange(m_changes, {}); }
 
 private:
     struct OldName {
@@ -83,12 +124,15 @@ private:
     void readTimes(); // ... and sizes, of m_toRead, without the lock
     void remove(const Item& item);
     void move(const Item& item, const OldName* old, std::vector<Crawler::Root>& walks);
-    void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks);
-    void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks);
+    void ensure(const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
+    void add(EntryId parent, const Item& item, bool walk, std::vector<Crawler::Root>& walks, bool record = true);
     void updateFlags(const Item& item);
     EntryId find(EntryId parent, std::string_view name);
     EntryId findItem(const Item& item);
     std::wstring childPath(EntryId parent, std::wstring_view name) const;
+    // A file there is left out: the folder holds only the way to a kept one
+    // (Crawler::holdsOnlyTheWay), as Win顺's data folder holds its plugins.
+    bool holdsNoFiles(EntryId folder) const;
     std::uint8_t flagsFor(EntryId parent, const Item& item, const std::wstring& path) const;
 
     FileIndex& m_index;
@@ -98,7 +142,11 @@ private:
     std::unordered_map<std::uint64_t, OldName> m_oldNames; // renames waiting for their new name, by file
     std::unordered_map<std::uint64_t, std::uint32_t> m_seen; // reasons applied in each file's open session
     Written m_onWritten;
+    bool m_recordChanges = false;
+    std::vector<std::wstring> m_links; // takeLinks()
+    std::vector<FsChange> m_changes; // takeChanges()
     std::vector<EntryId> m_written; // of the current batch
+    std::vector<EntryId> m_closed; // the same
     // Of the current batch: items whose times were set (copied or unpacked
     // files keep the original's), and files closed after being written (the
     // journal says nothing about sizes), to be read from the disk.

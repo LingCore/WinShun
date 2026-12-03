@@ -5,7 +5,9 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <optional>
 #include <span>
+#include <string_view>
 
 // Pasting into another program the way the user would: bring its window back
 // to the front and press its paste keys there (SendInput). Elevated programs
@@ -23,6 +25,26 @@ HWND usableTarget(HWND window);
 // Makes `target` the foreground window. Works while Win顺 is in front.
 void activate(HWND target);
 bool isForeground(HWND target);
+
+// Programs that read the clipboard only as they come to the front, and
+// paste what they read then: a copy put on the clipboard while one stays
+// in front (the clipboard opened over it, its keys routed) is not what its
+// Ctrl+V pastes (Photoshop, measured: GitHub #432; Windows' own Win+V
+// history has the same trouble there). Illustrator imports the same way.
+// By the name of the program's file, in any case.
+bool readsClipboardOnActivation(std::wstring_view program) noexcept;
+bool readsClipboardOnActivation(HWND target);
+
+// For those: `target`, in front, loses the front to a window of Win顺's own
+// that is never seen (1×1, off every screen, no taskbar button) and is given
+// it straight back, as a click elsewhere and back would, so that it reads
+// the clipboard again. It is in front again a moment later (asynchronously):
+// wait for that before its paste keys. False when the front could not be
+// taken (nothing changed then): `target` not in front, or Windows refused.
+bool reactivate(HWND target);
+// The window `target` loses the front to in reactivate(): no window to keep
+// out of the way of, nor to close a menu over.
+bool isStandIn(HWND window);
 
 // A low-level hook of Win顺's own that the paste keys pass, in order with the
 // user's keys (HoldWatch, the paste a hold ends with): the modifiers stay as
@@ -48,6 +70,7 @@ struct Result {
     explicit operator bool() const noexcept { return method != Method::None; }
 };
 using InputSender = decltype(&::SendInput);
-Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput);
+Result sendPasteKeys(HWND target, Guard* guard = nullptr, InputSender send = &::SendInput,
+    std::optional<DWORD> expectedClipboard = std::nullopt);
 
 } // namespace ws::paste

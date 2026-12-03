@@ -28,6 +28,7 @@ Rectangle {
     required property string version
     required property string author
     required property string homepage
+    required property string feedback // its author's issues (or homepage): 向作者反馈问题
     required property string description
     required property bool bundled
     required property string icon
@@ -36,6 +37,7 @@ Rectangle {
     required property string status
     required property string tone
     required property string error
+    required property bool crashed
     required property bool resident
     required property var keywords
     required property var permissions
@@ -46,12 +48,17 @@ Rectangle {
     required property bool aiExpose // the manifest offers its commands to the AI: the switch below shows
     required property bool aiEnabled
     required property string aiNote
-    // `elevated` while Win顺 runs as administrator (PluginSettings' Card):
-    // "elevated" a shield by the name; "unconfirmed" / "changed" a line with
-    // 确认; "unavailable" and "confirming" (the copy being made) the line alone.
+    // `elevated` (PluginSettings' Card): "elevated" a shield by the name,
+    // while Win顺 runs as administrator; "host": Win顺 itself runs with
+    // normal rights on an administrator's account, so the plugin does too: a
+    // line with 以管理员身份重新启动.
     required property string elevation
     required property string elevationNote
-    required property string elevationProblem // why the last 确认 did not work: under the note, here where it was clicked
+    required property string staged // a newer version downloaded, put in place when the user is away (PluginUpdates)
+    required property string report // what its running process says of its work (winshun/status)
+    required property string reportTone
+    required property real progress
+    required property var reportActions
     property bool marked: false // what the settings search found
     property bool expanded: false
     property bool animated: true // not in the offscreen preview: it draws no frames to run them
@@ -60,7 +67,25 @@ Rectangle {
     property string pendingFocus // the command whose keyword box takes the focus once made
 
     // Anything to unfold: a plugin that cannot be used has none.
-    readonly property bool hasDetails: webSearch || keywords.length > 0 || aiExpose || permissions.length > 0 || settings.length > 0
+    readonly property bool hasDetails: webSearch || keywords.length > 0 || aiExpose || settings.length > 0
+    // Starting, waiting for a yes, or broken: said on the card. Running or ready is only in the tip.
+    readonly property bool noteworthy: tone === "busy" || tone === "warn" || tone === "error"
+    // The keywords shown folded, as keys to press: the first few (all of them are in the details).
+    readonly property var shownKeywords: keywords.filter(k => k.keyword.length > 0).slice(0, 3)
+    // The tip of the "i" by the name: who made it, how it stands, what it may do.
+    readonly property string infoText: {
+        const lines = []
+        if (author.length > 0)
+            lines.push(qsTr("作者：%1").arg(author))
+        if (status.length > 0 && !noteworthy)
+            lines.push(qsTr("状态：%1").arg(status))
+        if (permissions.length > 0) {
+            lines.push(qsTr("权限："))
+            for (const p of permissions)
+                lines.push("• " + p.text + (p.note.length > 0 ? "（" + p.note + "）" : "") + (p.enforced ? "" : qsTr("（仅声明）")))
+        }
+        return lines.join("\n")
+    }
     readonly property color toneColor: tone === "ok" ? Theme.success
                                      : tone === "busy" ? Theme.accent
                                      : tone === "warn" ? Theme.caution
@@ -85,6 +110,9 @@ Rectangle {
     implicitHeight: body.implicitHeight + 24
     radius: Theme.controlRadius
     color: "transparent"
+    // One element for UI Automation; one filtered away is skipped whole (see SettingsSection).
+    Accessible.role: Accessible.Grouping
+    Accessible.name: name
 
     Hook { // the style's card (Theme.cardPart), a plate inside the section's
         anchors.fill: parent
@@ -163,7 +191,7 @@ Rectangle {
                 anchors.rightMargin: 12
                 spacing: 4
 
-                Row {
+                Row { // the name, the version, and the rest behind an "i"
                     width: parent.width
                     spacing: 8
 
@@ -175,18 +203,28 @@ Rectangle {
                         font.pixelSize: Theme.fontBody
                         font.weight: Theme.fontStrong
                         elide: Text.ElideRight
-                        width: Math.min(implicitWidth, parent.width - (bundledTag.visible ? bundledTag.width + 8 : 0)
+                        width: Math.min(implicitWidth, parent.width - (versionText.visible ? versionText.width + 8 : 0)
+                                                        - (bundledTag.visible ? bundledTag.width + 8 : 0)
                                                         - (aiTag.visible ? aiTag.width + 8 : 0)
-                                                        - (shield.visible ? shield.width + 8 : 0))
+                                                        - (shield.visible ? shield.width + 8 : 0)
+                                                        - (infoDot.visible ? infoDot.width + 8 : 0))
+                    }
+                    Text {
+                        id: versionText
+                        objectName: "pluginVersion"
+                        visible: text.length > 0
+                        anchors.baseline: nameText.baseline
+                        text: card.version
+                        textFormat: Text.PlainText
+                        color: Theme.faint
+                        font.pixelSize: Theme.fontCaption
                     }
                     Glyph { // it runs as administrator, as Win顺 does
                         id: shield
                         visible: card.elevation === "elevated"
                         anchors.verticalCenter: nameText.verticalCenter
-                        width: 16
-                        height: 16
                         glyph: String.fromCharCode(0xE7EF) // Admin: Phosphor's shield-check
-                        size: 14
+                        size: 16
                         color: Theme.subtext
                         Accessible.role: Accessible.Graphic
                         Accessible.name: card.elevationNote
@@ -211,18 +249,78 @@ Rectangle {
                         visible: card.aiExpose && card.aiEnabled
                         text: "AI"
                     }
+                    InfoDot { // who made it, how it stands, what it may do
+                        id: infoDot
+                        objectName: "pluginInfo"
+                        anchors.verticalCenter: nameText.verticalCenter
+                        dpr: card.dpr
+                        text: card.infoText
+                    }
                 }
-                Text { // what it does
+                Item { // its keywords as keys to press, then what it does: one line
                     width: parent.width
-                    visible: card.description.length > 0
-                    text: card.description
-                    textFormat: Text.PlainText
-                    color: Theme.subtext
-                    font.pixelSize: Theme.fontCaption
-                    elide: Text.ElideRight
+                    height: capsRow.visible ? 24 : descriptionText.implicitHeight
+                    visible: capsRow.visible || card.description.length > 0
+
+                    Row {
+                        id: capsRow
+                        visible: card.shownKeywords.length > 0
+                        spacing: 6
+
+                        Repeater {
+                            model: card.shownKeywords
+
+                            delegate: Item { // the keyword, as keys to press; a click goes to its box
+                                id: keycap
+
+                                required property var modelData
+
+                                width: Math.max(28, keycapText.implicitWidth + 14)
+                                height: 24
+
+                                Hook { // the style's key (Theme.keySurface): it can be pressed
+                                    id: keycapPart
+                                    anchors.fill: parent
+                                    part: Theme.keySurface
+                                    hovered: keycapArea.containsMouse
+                                    pressed: keycapArea.pressed
+                                    role: "toolbar"
+                                    dpr: card.dpr
+                                }
+                                Text {
+                                    id: keycapText
+                                    anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: keycapPart.out("contentOffsetY", 0)
+                                    text: keycap.modelData.keyword
+                                    textFormat: Text.PlainText
+                                    color: keycap.modelData.conflict.length > 0 ? Theme.danger : keycapPart.out("foreground", Theme.text)
+                                    font.pixelSize: Theme.fontCaption
+                                }
+                                MouseArea {
+                                    id: keycapArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: card.focusKeyword(keycap.modelData.command)
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        id: descriptionText
+                        anchors.left: capsRow.visible ? capsRow.right : parent.left
+                        anchors.leftMargin: capsRow.visible ? 8 : 0
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: card.description
+                        textFormat: Text.PlainText
+                        color: Theme.subtext
+                        font.pixelSize: Theme.fontCaption
+                        elide: Text.ElideRight
+                    }
                 }
-                Flow { // where it stands, at a glance (the words say it), then its keywords
-                    id: stateLine
+                Column { // where it stands, only when that needs a look (the tip by the name says it otherwise)
+                    visible: card.noteworthy
                     width: parent.width
                     spacing: 6
 
@@ -232,7 +330,7 @@ Rectangle {
                         // A line as tall as a keycap; a long message wraps under its dot.
                         readonly property int lineHeight: 24
 
-                        width: Math.min(dot.width + 8 + statusText.implicitWidth + 6, stateLine.width)
+                        width: Math.min(dot.width + 8 + statusText.implicitWidth + 6, parent.width)
                         height: Math.max(lineHeight, statusText.implicitHeight)
 
                         Rectangle {
@@ -267,48 +365,29 @@ Rectangle {
                         }
                     }
 
-                    Repeater {
-                        model: card.keywords.filter(k => k.keyword.length > 0)
-
-                        delegate: Item { // the keyword, as keys to press; a click goes to its box
-                            id: keycap
-
-                            required property var modelData
-
-                            width: Math.max(28, keycapText.implicitWidth + 14)
-                            height: 24
-
-                            Hook { // the style's key (Theme.keySurface): it can be pressed
-                                id: keycapPart
-                                anchors.fill: parent
-                                part: Theme.keySurface
-                                hovered: keycapArea.containsMouse
-                                pressed: keycapArea.pressed
-                                role: "toolbar"
-                                dpr: card.dpr
-                            }
-                            Text {
-                                id: keycapText
-                                anchors.centerIn: parent
-                                anchors.verticalCenterOffset: keycapPart.out("contentOffsetY", 0)
-                                text: keycap.modelData.keyword
-                                textFormat: Text.PlainText
-                                color: keycap.modelData.conflict.length > 0 ? Theme.danger : keycapPart.out("foreground", Theme.text)
-                                font.pixelSize: Theme.fontCaption
-                            }
-                            MouseArea {
-                                id: keycapArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: card.focusKeyword(keycap.modelData.command)
-                            }
-                        }
+                    FlatButton { // one click to try starting again after a crash or security-program refusal
+                        dpr: card.dpr
+                        objectName: "retryPlugin-" + card.pluginId
+                        visible: card.crashed
+                        implicitHeight: 28
+                        text: qsTr("重试启动")
+                        onClicked: card.plugins.reload(card.pluginId)
                     }
                 }
-                Column { // `elevated` waits for the user (or cannot be): why, what the last 确认 came to, and the one click
-                    visible: card.elevation === "unconfirmed" || card.elevation === "changed" || card.elevation === "unavailable"
-                             || card.elevation === "confirming"
+
+                PluginReport { // an index being built: how far, and 暂停
+                    objectName: "pluginReport"
+                    width: parent.width
+                    dpr: card.dpr
+                    text: card.report
+                    tone: card.reportTone
+                    progress: card.progress
+                    actions: card.reportActions
+                    onActionRequested: (action) => card.plugins.statusAction(card.pluginId, action)
+                }
+
+                Column { // `elevated` while Win顺 runs with normal rights: how it is, and the one click
+                    visible: card.elevation === "host"
                     width: parent.width
                     spacing: 6
 
@@ -316,30 +395,19 @@ Rectangle {
                         width: parent.width
                         text: card.elevationNote
                         textFormat: Text.PlainText
-                        color: Theme.caution
-                        font.pixelSize: Theme.fontCaption
-                        wrapMode: Text.Wrap
-                        lineHeight: 1.15
-                    }
-                    Text {
-                        objectName: "elevationProblem"
-                        visible: card.elevationProblem.length > 0
-                        width: parent.width
-                        text: card.elevationProblem
-                        textFormat: Text.PlainText
-                        color: Theme.danger
+                        color: Theme.subtext // nothing wrong: how it is
                         font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
                         lineHeight: 1.15
                     }
                     FlatButton {
                         dpr: card.dpr
-                        objectName: "elevationConfirm"
-                        visible: card.elevation === "unconfirmed" || card.elevation === "changed"
+                        objectName: "elevationRestart"
+                        visible: card.elevation === "host"
                         anchors.right: parent.right
                         implicitHeight: 28
-                        text: card.elevationProblem.length > 0 ? qsTr("再试一次") : qsTr("确认")
-                        onClicked: card.plugins.confirmElevation(card.pluginId)
+                        text: qsTr("以管理员身份重新启动")
+                        onClicked: card.plugins.restartAsAdministrator()
                     }
                 }
             }
@@ -350,10 +418,30 @@ Rectangle {
                 y: 0
                 spacing: 8
 
-                FlatButton { // the plugin's own window, while it runs
+                FlatButton { // a newer version is downloaded: it waited for the plugin's program to stop
+                    id: stagedButton
+                    dpr: card.dpr
+                    objectName: "applyStagedUpdate"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: card.staged.length > 0
+                    implicitHeight: 32
+                    highlighted: true
+                    text: qsTr("更新到 %1").arg(card.staged)
+                    onClicked: card.plugins.gallery.applyNow(card.pluginId)
+
+                    HoverHandler { id: stagedHover }
+                    HoverTip {
+                        target: stagedHover.hovered ? stagedButton : null
+                        dpr: card.dpr
+                        maxWidth: 320
+                        text: qsTr("新版本已经下载好。现在更新会先停一下这个插件；不点的话，等你离开电脑、它闲着时自动换上")
+                    }
+                }
+                FlatButton { // the plugin's own settings window (webSearch's options are already inside the expanded card)
+                    objectName: "pluginSettings-" + card.pluginId
                     dpr: card.dpr
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: card.settingsWindow && card.usable && card.pluginEnabled
+                    visible: card.settingsWindow && card.usable && card.pluginEnabled && !card.crashed && !(card.webSearch && card.expanded)
                     implicitHeight: 32
                     text: qsTr("设置")
                     onClicked: card.plugins.showSettings(card.pluginId)
@@ -361,6 +449,7 @@ Rectangle {
                 ToggleSwitch {
                     dpr: card.dpr
                     anchors.verticalCenter: parent.verticalCenter
+                    word: false
                     enabled: card.usable
                     checked: card.pluginEnabled
                     onToggled: (on) => card.plugins.setEnabled(card.pluginId, on)
@@ -384,7 +473,7 @@ Rectangle {
                     Glyph {
                         anchors.centerIn: parent
                         glyph: "" // ChevronDown
-                        size: 12
+                        size: 14
                         color: headerArea.containsMouse ? Theme.text : Theme.subtext
                         rotation: card.expanded ? 180 : 0
 
@@ -448,25 +537,26 @@ Rectangle {
                 }
             }
 
-            Column { // the keywords: two to a line where they fit
+            Column { // the commands: each one's keywords, and its own shortcut (GitHub #466)
                 width: parent.width
                 spacing: 6
                 visible: card.keywords.length > 0
 
                 Text {
-                    text: qsTr("关键字")
+                    width: parent.width
+                    text: qsTr("关键字（多个用空格分开）；快捷键在任何地方按下，直接打开搜索框并填好关键字（录制时按 Backspace 清除）")
                     color: Theme.subtext
                     font.pixelSize: Theme.fontCaption
+                    wrapMode: Text.Wrap
                 }
-                Grid {
+                Column {
                     id: keywordGrid
 
-                    readonly property int cellWidth: columns > 1 ? Math.floor((width - columnSpacing) / 2) : width
+                    // The shortcut beside the keyword where both fit, under it otherwise.
+                    readonly property bool wide: width >= 560
 
                     width: parent.width
-                    columns: width >= 540 ? 2 : 1
-                    columnSpacing: 24
-                    rowSpacing: 6
+                    spacing: 6
 
                     Repeater {
                         model: card.keywords
@@ -475,6 +565,7 @@ Rectangle {
                             id: keywordCell
 
                             required property var modelData
+                            property string rejected // why what was typed is not taken (setKeyword)
 
                             function takeFocus() {
                                 if (card.pendingFocus.length > 0 && card.pendingFocus === modelData.command) {
@@ -483,7 +574,7 @@ Rectangle {
                                 }
                             }
 
-                            width: keywordGrid.cellWidth
+                            width: keywordGrid.width
                             spacing: 4
                             Component.onCompleted: takeFocus()
 
@@ -493,12 +584,17 @@ Rectangle {
                             }
 
                             Item {
+                                id: keywordLine
+
+                                // Where the keyword's box ends: at the shortcut beside it, or the line's end.
+                                readonly property real boxRight: keywordGrid.wide ? hotkeyRecorder.x - 12 : width
+
                                 width: parent.width
-                                height: 32
+                                height: keywordGrid.wide ? 32 : 32 + 6 + 32
 
                                 Text {
                                     id: keywordLabel
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    y: Theme.snap((32 - height) / 2, card.dpr)
                                     width: 84
                                     text: keywordCell.modelData.title
                                     textFormat: Text.PlainText
@@ -509,30 +605,61 @@ Rectangle {
                                 InputBox {
                                     dpr: card.dpr
                                     id: keywordBox
-                                    anchors.left: keywordLabel.right
-                                    anchors.leftMargin: 8
-                                    anchors.right: resetButton.visible ? resetButton.left : parent.right
-                                    anchors.rightMargin: resetButton.visible ? 4 : 0
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    objectName: "pluginKeyword-" + card.pluginId + "/" + keywordCell.modelData.command
+                                    x: keywordLabel.width + 8
+                                    width: (resetButton.visible ? resetButton.x - 4 : keywordLine.boxRight) - x
                                     implicitHeight: 32
                                     text: keywordCell.modelData.keyword
                                     placeholder: qsTr("无")
+                                    error: keywordCell.rejected.length > 0
+                                    onTextChanged: keywordCell.rejected = ""
                                     onEditingFinished: {
                                         if (text !== keywordCell.modelData.keyword)
-                                            card.plugins.setKeyword(card.pluginId, keywordCell.modelData.command, text)
+                                            keywordCell.rejected = card.plugins.setKeyword(card.pluginId, keywordCell.modelData.command, text)
                                     }
                                 }
                                 FlatButton { // the keyword was changed: back to the plugin's
                                     dpr: card.dpr
                                     id: resetButton
+                                    objectName: "pluginKeywordReset-" + card.pluginId + "/" + keywordCell.modelData.command
                                     visible: keywordCell.modelData.user
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: keywordLine.boxRight - width
                                     implicitHeight: 32
                                     flat: true
                                     text: qsTr("默认")
                                     onClicked: card.plugins.resetKeyword(card.pluginId, keywordCell.modelData.command)
                                 }
+                                HotkeyRecorder { // the command's own shortcut: the launcher, its keyword typed
+                                    id: hotkeyRecorder
+                                    objectName: "pluginCommandHotkey-" + card.pluginId + "/" + keywordCell.modelData.command
+                                    x: keywordGrid.wide ? Theme.snap(parent.width - width, card.dpr) : keywordBox.x
+                                    y: keywordGrid.wide ? 0 : 32 + 6
+                                    width: Math.min(Theme.snapUp(implicitWidth, card.dpr), parent.width - keywordBox.x) // whole pixels: its edges stay sharp
+                                    implicitHeight: 32
+                                    hotkey: keywordCell.modelData.hotkey
+                                    onRecordingChanged: card.plugins.recordingHotkey = recording
+                                    onRecorded: (hotkey) => card.plugins.setCommandHotkey(card.pluginId, keywordCell.modelData.command, hotkey)
+                                }
+                            }
+                            Text { // the shortcut does not work: why
+                                objectName: "pluginCommandHotkeyError-" + card.pluginId + "/" + keywordCell.modelData.command
+                                visible: keywordCell.modelData.hotkeyError.length > 0
+                                width: parent.width
+                                text: keywordCell.modelData.hotkeyError
+                                textFormat: Text.PlainText
+                                color: Theme.danger
+                                font.pixelSize: Theme.fontCaption
+                                wrapMode: Text.Wrap
+                            }
+                            Text { // not taken as typed
+                                objectName: "pluginKeywordRejected-" + card.pluginId + "/" + keywordCell.modelData.command
+                                visible: keywordCell.rejected.length > 0
+                                width: parent.width
+                                text: keywordCell.rejected
+                                textFormat: Text.PlainText
+                                color: Theme.danger
+                                font.pixelSize: Theme.fontCaption
+                                wrapMode: Text.Wrap
                             }
                             Text { // who has it
                                 visible: keywordCell.modelData.conflict.length > 0
@@ -588,84 +715,32 @@ Rectangle {
                 }
             }
 
-            Column { // the permissions
-                width: parent.width
-                spacing: 2
-                visible: card.permissions.length > 0
-
-                Text {
-                    height: 24
-                    verticalAlignment: Text.AlignVCenter
-                    text: qsTr("权限")
-                    color: Theme.subtext
-                    font.pixelSize: Theme.fontCaption
-                }
-
-                Repeater {
-                    model: card.permissions
-
-                    delegate: Item {
-                        id: permissionRow
-
-                        required property var modelData
-
-                        // A line of 24; a long sentence (the sandbox's) wraps, the
-                        // tick or tag staying on its first line.
-                        width: parent.width
-                        height: Math.max(24, permissionText.implicitHeight + 6)
-
-                        Glyph { // enforced by Windows: a tick
-                            id: tick
-                            x: 16
-                            y: Math.round((24 - height) / 2)
-                            visible: permissionRow.modelData.enforced
-                            glyph: "" // CheckMark
-                            size: 12
-                            color: Theme.success
-                        }
-                        Rectangle { // declared only: Win顺 cannot hold the plugin to it
-                            id: declaredTag
-                            x: 6
-                            y: 3
-                            visible: !permissionRow.modelData.enforced
-                            width: declaredText.implicitWidth + 10
-                            height: 18
-                            radius: Theme.smallControlRadius
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.controlBorder
-
-                            Text {
-                                id: declaredText
-                                anchors.centerIn: parent
-                                text: qsTr("仅声明")
-                                color: Theme.subtext
-                                font.pixelSize: 11
-                            }
-                        }
-                        Text {
-                            id: permissionText
-                            anchors.left: parent.left
-                            // After the tag when it is wider than the usual margin (English).
-                            anchors.leftMargin: declaredTag.visible ? Math.max(64, declaredTag.x + declaredTag.width + 8) : 64
-                            anchors.right: parent.right
-                            y: 3
-                            text: permissionRow.modelData.text
-                                  + (permissionRow.modelData.note.length > 0 ? "（" + permissionRow.modelData.note + "）" : "")
-                            textFormat: Text.PlainText
-                            color: Theme.text
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.15
-                        }
-                    }
-                }
-            }
-
             Column { // the settings the manifest declares
+                id: settingsColumn
+
+                // Down the card, the numbers' boxes and units are columns of
+                // one width each: the sliders' tracks start and end together.
+                readonly property real valueWidth: {
+                    let widest = 0
+                    for (const s of card.settings)
+                        if (s.slider === true)
+                            for (const end of [s.min, s.max])
+                                widest = Math.max(widest, valueMetrics.advanceWidth(Number(end).toFixed(s.decimals ?? 0)))
+                    return Math.max(52, Math.ceil(widest) + 24)
+                }
+                readonly property real unitWidth: {
+                    let widest = 0
+                    for (const s of card.settings)
+                        if (s.type === "number" && (s.unit ?? "").length > 0)
+                            widest = Math.max(widest, valueMetrics.advanceWidth(s.unit))
+                    return Math.ceil(widest)
+                }
+
                 width: parent.width
                 spacing: 6
                 visible: card.settings.length > 0
+
+                FontMetrics { id: valueMetrics; font.pixelSize: Theme.fontBody }
 
                 Rectangle {
                     width: parent.width
@@ -674,34 +749,57 @@ Rectangle {
                 }
 
                 Repeater {
-                    model: card.settings
+                    // By position, not over the list: a value saved gives the
+                    // card a new list, and its rows stay (with the focus in
+                    // them: a slider moved by keys) instead of being made again.
+                    model: card.settings.length
 
                     delegate: Item {
                         id: settingRow
 
-                        required property var modelData
-                        readonly property string kind: modelData.type
+                        required property int index
+                        readonly property var modelData: card.settings[index] ?? ({})
+                        readonly property string kind: modelData.type ?? ""
+                        // A text of several lines: its box the row's width, under the title.
+                        readonly property bool wide: kind === "text" && modelData.multiline === true
+                        readonly property real titleHeight: wide ? Math.ceil(settingTitle.implicitHeight) + 6 : 0
 
-                        width: parent.width
-                        height: Math.max(36, settingControl.implicitHeight) + (settingHint.visible ? settingHint.implicitHeight + 4 : 0)
+                        width: settingsColumn.width
+                        height: (wide ? titleHeight + settingControl.implicitHeight : Math.max(36, settingControl.implicitHeight))
+                                + (settingError.visible ? settingError.implicitHeight + 4 : 0)
+                                + (settingHint.visible ? settingHint.implicitHeight + 4 : 0)
 
                         Text {
                             id: settingTitle
                             anchors.left: parent.left
-                            anchors.right: settingControl.left
-                            anchors.rightMargin: 12
-                            y: Math.round((Math.max(36, settingControl.implicitHeight) - height) / 2)
-                            text: settingRow.modelData.title
+                            anchors.right: settingRow.wide ? parent.right : settingControl.left
+                            anchors.rightMargin: settingRow.wide ? 0 : 12
+                            y: settingRow.wide ? 0 : Math.round((Math.max(36, settingControl.implicitHeight) - height) / 2)
+                            text: settingRow.modelData.title ?? ""
                             textFormat: Text.PlainText
                             color: Theme.text
                             font.pixelSize: Theme.fontCaption
                             elide: Text.ElideRight
                         }
+                        Text { // a shortcut Windows would not give the plugin: why (GitHub #518)
+                            id: settingError
+                            objectName: "pluginSettingError-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: settingControl.bottom
+                            anchors.topMargin: 4
+                            visible: text.length > 0
+                            text: settingRow.modelData.hotkeyError ?? ""
+                            textFormat: Text.PlainText
+                            color: Theme.danger
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.Wrap
+                        }
                         Text {
                             id: settingHint
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.top: settingControl.bottom
+                            anchors.top: settingError.visible ? settingError.bottom : settingControl.bottom
                             anchors.topMargin: 4
                             visible: text.length > 0
                             text: settingRow.modelData.hint ?? ""
@@ -717,17 +815,21 @@ Rectangle {
                             readonly property Item control: controlLoader.item as Item
 
                             anchors.right: parent.right
+                            y: settingRow.titleHeight
                             implicitWidth: control ? control.implicitWidth : 0
                             implicitHeight: control ? control.implicitHeight : 0
-                            width: implicitWidth
+                            width: settingRow.wide ? settingRow.width : implicitWidth
                             height: implicitHeight
 
                             Loader {
                                 id: controlLoader
-                                sourceComponent: settingRow.kind === "bool" ? boolControl
+                                width: settingRow.wide ? settingControl.width : undefined
+                                sourceComponent: settingRow.wide ? linesControl
+                                               : settingRow.kind === "bool" ? boolControl
                                                : settingRow.kind === "choice" ? choiceControl
                                                : settingRow.kind === "folder" || settingRow.kind === "file" ? pathControl
                                                : settingRow.kind === "hotkey" ? hotkeyControl
+                                               : settingRow.kind === "number" && settingRow.modelData.slider === true ? rangeControl
                                                : textControl
                             }
 
@@ -740,26 +842,71 @@ Rectangle {
                                 }
                             }
                             Component {
-                                id: textControl
-                                InputBox { // text, number, password (masked, kept by the Credential Manager)
-                                    width: 220
+                                id: rangeControl
+                                SettingSlider { // a number with both ends (GitHub #359): slid, or typed into the box beside it
+                                    objectName: "pluginSlider-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                     implicitHeight: 32
-                                    text: settingRow.kind === "password" ? "" : String(settingRow.modelData.value ?? "")
-                                    placeholder: settingRow.kind === "password" ? (settingRow.modelData.set ? qsTr("已保存，输入可替换") : qsTr("未设置")) : ""
-                                    echoMode: settingRow.kind === "password" ? TextInput.Password : TextInput.Normal
-                                    validator: settingRow.kind === "number" ? numberValidator : null
-                                    onEditingFinished: {
-                                        if (settingRow.kind === "password") {
-                                            if (text.length > 0) {
-                                                card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, text)
-                                                clear()
-                                            }
-                                        } else if (text !== String(settingRow.modelData.value ?? "")) {
-                                            card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, text)
-                                        }
-                                    }
+                                    dpr: card.dpr
+                                    editable: true
+                                    boxWidth: settingsColumn.valueWidth
+                                    unitWidth: settingsColumn.unitWidth
+                                    rail: Theme.controlBorder // Theme.track is the page's: on a card it is all but gone
+                                    label: settingRow.modelData.title ?? ""
+                                    from: settingRow.modelData.min ?? 0
+                                    to: settingRow.modelData.max ?? 1
+                                    stepSize: settingRow.modelData.step ?? 1
+                                    decimals: settingRow.modelData.decimals ?? 0
+                                    unit: settingRow.modelData.unit ?? ""
+                                    value: Number(settingRow.modelData.value ?? 0)
+                                    onCommitted: (value) => card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, value)
+                                }
+                            }
+                            Component {
+                                id: textControl
+                                Row { // text, number (its unit after it), password (masked, kept by the Credential Manager)
+                                    spacing: 6
 
-                                    DoubleValidator { id: numberValidator; notation: DoubleValidator.StandardNotation }
+                                    InputBox {
+                                        objectName: "pluginSetting-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                                        dpr: card.dpr
+                                        width: 220
+                                        implicitHeight: 32
+                                        text: settingRow.kind === "password" ? "" : String(settingRow.modelData.value ?? "")
+                                        placeholder: settingRow.kind === "password" ? (settingRow.modelData.set ? qsTr("已保存，输入可替换") : qsTr("未设置")) : ""
+                                        echoMode: settingRow.kind === "password" ? TextInput.Password : TextInput.Normal
+                                        validator: settingRow.kind === "number" ? numberValidator : null
+                                        function finish() {
+                                            if (settingRow.kind === "password") {
+                                                if (text.length > 0) {
+                                                    card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, text)
+                                                    clear()
+                                                }
+                                                return
+                                            }
+                                            const number = settingRow.kind === "number"
+                                            const typed = number ? text.replace(/[,\s]/g, "") : text // "1,234" as 1234
+                                            if (typed !== String(settingRow.modelData.value ?? "")
+                                                    && (!number || (typed.length > 0 && isFinite(Number(typed)))))
+                                                card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, typed)
+                                            // What is kept: a number fitted to its range may be the one it had;
+                                            // a number box left empty shows its value again.
+                                            text = Qt.binding(() => String(settingRow.modelData.value ?? ""))
+                                        }
+                                        onEditingFinished: finish()
+                                        // The validator lets Enter, and leaving, say so only for a number.
+                                        onInputFocusedChanged: if (!inputFocused && settingRow.kind === "number") finish()
+
+                                        DoubleValidator { id: numberValidator; notation: DoubleValidator.StandardNotation }
+                                    }
+                                    Text { // a number's unit, in the card's column of them
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: settingsColumn.unitWidth
+                                        visible: settingRow.kind === "number" && width > 0
+                                        text: settingRow.modelData.unit ?? ""
+                                        textFormat: Text.PlainText
+                                        color: Theme.subtext
+                                        font.pixelSize: Theme.fontBody
+                                    }
                                 }
                             }
                             Component {
@@ -772,7 +919,12 @@ Rectangle {
 
                                     readonly property var labels: settingRow.modelData.options ?? []
                                     readonly property int index: settingRow.modelData.optionIndex ?? 0
-                                    readonly property bool fits: tabs.implicitWidth <= settingRow.width - settingTitle.implicitWidth - 24
+                                    readonly property real available: settingRow.width - settingTitle.implicitWidth - 24
+                                    readonly property real actionSpace: choiceAction.visible ? choiceAction.implicitWidth + 8 : 0
+                                    readonly property bool fits: tabs.implicitWidth + actionSpace <= available
+                                    readonly property bool stacked: choiceAction.visible && !fits
+                                        && menuButton.implicitWidth + actionSpace > available
+                                    readonly property real selectorWidth: fits ? tabs.implicitWidth : menuButton.implicitWidth
 
                                     function choose(index) {
                                         card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key,
@@ -782,8 +934,9 @@ Rectangle {
                                         return String(label ?? "").split("（")[0].split(" (")[0].trim()
                                     }
 
-                                    implicitWidth: fits ? tabs.implicitWidth : menuButton.implicitWidth
-                                    implicitHeight: fits ? tabs.implicitHeight : menuButton.implicitHeight
+                                    implicitWidth: stacked ? Math.max(selectorWidth, choiceAction.implicitWidth) : selectorWidth + actionSpace
+                                    implicitHeight: (fits ? tabs.implicitHeight : menuButton.implicitHeight)
+                                        + (stacked ? 4 + choiceAction.implicitHeight : 0)
 
                                     ScopeTabs {
                                         id: tabs
@@ -795,6 +948,8 @@ Rectangle {
                                     FlatButton {
                                         dpr: card.dpr
                                         id: menuButton
+                                        x: choice.stacked ? choice.width - width : 0
+                                        objectName: "pluginChoice-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                         visible: !choice.fits
                                         implicitHeight: 32
                                         text: choice.shortName(choice.labels[choice.index])
@@ -811,6 +966,31 @@ Rectangle {
                                             onActivated: (index) => choice.choose(index)
                                         }
                                     }
+                                    FlatButton {
+                                        id: choiceAction
+                                        objectName: "pluginChoiceAction-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                                        anchors.right: parent.right
+                                        y: choice.stacked ? menuButton.height + 4 : 0
+                                        visible: text.length > 0
+                                        dpr: card.dpr
+                                        implicitHeight: 32
+                                        highlighted: true
+                                        text: settingRow.modelData.actionTitle ?? ""
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: text
+                                        Accessible.onPressAction: clicked()
+                                        onClicked: card.plugins.statusAction(card.pluginId, settingRow.modelData.actionId)
+                                    }
+                                }
+                            }
+                            Component {
+                                id: linesControl
+                                SettingTextArea {
+                                    objectName: "pluginSetting-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
+                                    dpr: card.dpr
+                                    value: String(settingRow.modelData.value ?? "")
+                                    label: settingRow.modelData.title ?? ""
+                                    onCommitted: (text) => card.plugins.setSettingValue(card.pluginId, settingRow.modelData.key, text)
                                 }
                             }
                             Component {
@@ -839,6 +1019,7 @@ Rectangle {
                             Component {
                                 id: hotkeyControl
                                 HotkeyRecorder {
+                                    objectName: "pluginSettingHotkey-" + card.pluginId + "/" + (settingRow.modelData.key ?? "")
                                     implicitHeight: 32
                                     hotkey: String(settingRow.modelData.value ?? "")
                                     onRecordingChanged: card.plugins.recordingHotkey = recording
@@ -848,16 +1029,6 @@ Rectangle {
                         }
                     }
                 }
-            }
-
-            Text { // who made which version of it
-                width: parent.width
-                visible: text.length > 0
-                text: [card.version, card.author].filter(s => s.length > 0).join(" · ")
-                textFormat: Text.PlainText
-                color: Theme.faint
-                font.pixelSize: 12
-                elide: Text.ElideRight
             }
 
             Item { // room under the last line, inside the clip
@@ -875,6 +1046,7 @@ Rectangle {
         entries: [
             { text: qsTr("说明"), glyph: "", act: () => card.plugins.openReadme(card.pluginId), shown: card.hasReadme, danger: false }, // Document
             { text: qsTr("主页"), glyph: "", act: () => card.plugins.openHomepage(card.pluginId), shown: card.homepage.length > 0, danger: false }, // Link
+            { text: qsTr("向作者反馈问题"), glyph: "", act: () => card.plugins.reportProblem(card.pluginId), shown: card.feedback.length > 0, danger: false }, // Message
             { text: qsTr("打开文件夹"), glyph: "", act: () => card.plugins.openFolder(card.pluginId), shown: true, danger: false }, // FolderOpen
             { text: qsTr("重新加载"), glyph: "", act: () => card.plugins.reload(card.pluginId), shown: true, danger: false }, // Refresh
             { text: qsTr("查看日志"), glyph: "", act: () => card.plugins.openLog(), shown: true, danger: false }, // Log

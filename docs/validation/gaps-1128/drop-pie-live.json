@@ -1,0 +1,33 @@
+{
+    "add": {
+        "chips": 2,
+        "confirming": true,
+        "drag_under_way": true,
+        "explorer_in_front": true,
+        "favorites_changed": true,
+        "on_star": true,
+        "pie_gone": true,
+        "pie_revealed": true,
+        "star_filled": false,
+        "star_text": "收藏",
+        "status": "收藏"
+    },
+    "folder_after": [
+        "季度报告.txt"
+    ],
+    "key_left_down": false,
+    "passed": true,
+    "remove": {
+        "chips": 2,
+        "confirming": true,
+        "drag_under_way": true,
+        "explorer_in_front": true,
+        "favorites_changed": true,
+        "on_star": true,
+        "pie_gone": true,
+        "pie_revealed": true,
+        "star_filled": true,
+        "star_text": "取消收藏",
+        "status": "取消收藏"
+    }
+}

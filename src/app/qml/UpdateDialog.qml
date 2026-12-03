@@ -16,9 +16,32 @@ Item {
 
     property bool copied: false // the Scoop command was copied
 
+    // A link in the dialog's words: accent coloured, underlined under the pointer.
+    component LinkText: Text {
+        id: link
+        signal clicked()
+
+        color: Theme.accent
+        font.pixelSize: Theme.fontCaption
+        font.underline: area.containsMouse
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+        Accessible.onPressAction: link.clicked()
+
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            anchors.margins: -4
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: link.clicked()
+        }
+    }
+
     function show() {
         copied = false
         open = true
+        dialog.updater.noteShown()
         card.forceActiveFocus()
     }
     function close() { open = false }
@@ -41,10 +64,12 @@ Item {
 
     Item {
         id: card
+        objectName: "updateCard"
 
         readonly property bool newer: dialog.updater.available
         readonly property string stage: dialog.updater.installStage // "" when nothing is under way
         readonly property bool cancellable: stage === "downloading"
+        readonly property bool failed: newer && stage === "" && dialog.updater.installProblem.length > 0
 
         anchors.centerIn: parent
         width: Math.min(520, parent.width - 48)
@@ -99,6 +124,7 @@ Item {
                     Text {
                         width: parent.width
                         text: dialog.updater.checking ? qsTr("正在检查更新…")
+                            : card.newer && dialog.updater.urgent ? qsTr("Win顺 %1 是重要更新").arg(dialog.updater.availableVersion)
                             : card.newer ? qsTr("Win顺 %1 可以更新了").arg(dialog.updater.availableVersion)
                             : dialog.updater.problem.length > 0 ? qsTr("检查更新失败")
                             : qsTr("已经是最新版本")
@@ -108,12 +134,14 @@ Item {
                         wrapMode: Text.Wrap
                     }
                     Text {
+                        objectName: "updateText"
                         width: parent.width
                         visible: text.length > 0
                         text: dialog.updater.checking ? ""
                             : card.newer && card.stage === "downloading" ? qsTr("正在下载… %1 / %2 MB")
                                 .arg(dialog.updater.downloadedMB.toFixed(1)).arg(dialog.updater.packageMB.toFixed(1))
                             : card.newer && card.stage === "verifying" ? qsTr("正在校验安装包…")
+                            : card.newer && card.stage === "plugins" ? qsTr("正在下载插件的新版本，好了就安装，插件和 Win顺 一起换上…")
                             : card.newer && card.stage === "installing" ? (dialog.updater.scoop
                                 ? qsTr("Win顺 马上关闭，Scoop 在新打开的窗口里更新，完成后自动重新打开。")
                                 : dialog.updater.portable
@@ -281,20 +309,22 @@ Item {
                 }
             }
 
-            Text { // the full notes, on lcstp.com
+            Row {
                 visible: card.newer
-                text: qsTr("查看完整说明")
-                color: Theme.accent
-                font.pixelSize: Theme.fontCaption
-                font.underline: linkArea.containsMouse
+                spacing: 20
 
-                MouseArea {
-                    id: linkArea
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                LinkText { // the full notes, on lcstp.com
+                    text: qsTr("查看完整说明")
                     onClicked: dialog.updater.openDownloadPage()
+                }
+                LinkText { // updating here failed: the package by hand
+                    objectName: "updateManual"
+                    visible: card.failed && !dialog.updater.scoop
+                    text: qsTr("打开下载页")
+                    onClicked: {
+                        dialog.updater.openDownloads()
+                        dialog.close()
+                    }
                 }
             }
 
@@ -303,6 +333,7 @@ Item {
                 height: primary.implicitHeight
 
                 FlatButton { // not reminded of this version again; still shown when asked
+                    objectName: "updateSkip"
                     dpr: dialog.dpr
                     visible: card.newer && !dialog.updater.skipped && card.stage === ""
                     anchors.left: parent.left
@@ -320,6 +351,7 @@ Item {
                     spacing: 8
 
                     FlatButton {
+                        objectName: "updateLater"
                         dpr: dialog.dpr
                         role: "dialog"
                         visible: !dialog.updater.checking && (card.stage === "" || card.cancellable)
@@ -339,6 +371,7 @@ Item {
                     FlatButton {
                         dpr: dialog.dpr
                         id: primary
+                        objectName: "updatePrimary"
                         role: "dialog"
                         highlighted: true
                         enabled: !card.newer || card.stage === ""
@@ -346,6 +379,7 @@ Item {
                             : card.newer ? "" : "" // Download
                         text: card.newer ? (dialog.updater.scoop
                                 ? (dialog.updater.scoopRuns ? qsTr("用 Scoop 更新") : dialog.copied ? qsTr("已复制") : qsTr("复制命令"))
+                                : card.failed ? qsTr("重试")
                                 : dialog.updater.portable ? qsTr("下载并更新") : qsTr("下载并安装"))
                             : dialog.updater.checking ? qsTr("关闭")
                             : dialog.updater.problem.length > 0 ? qsTr("重试")

@@ -1,6 +1,11 @@
 #pragma once
 
 #include "CaptureSettings.h"
+#include "PinHistory.h"
+#include "PrintScreen.h"
+#include "SmartRedact.h"
+#include "platform/HotPages.h"
+#include "platform/UiStall.h"
 
 #include <QImage>
 #include <QFileSystemWatcher>
@@ -13,6 +18,8 @@
 
 #include <windows.h>
 
+#include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <thread>
@@ -22,10 +29,13 @@ class QQuickWindow;
 namespace ws {
 class IdleTrim;
 class PresenterHost;
+class RegistryWatch;
+class SavedWindowSize;
 class WindowFrame;
 namespace capture {
 class Capture;
 class CaptureEditor;
+class CaptureFormula;
 class CaptureOcr;
 class PinManager;
 class PinWindow;
@@ -36,6 +46,7 @@ namespace recording { class ClickStream; }
 
 namespace ws::captureplugin {
 
+class OcrBubbleWatch;
 class Protocol;
 class RawClicks;
 
@@ -68,11 +79,15 @@ private:
     // ---- what App did ----
     void apply();
     void applyHotkeys();
+    void watchStalls(); // a capture begins: its stalls written down with what they were in
+    void printScreenChanged(); // the keyboard settings were written: PrtScn taken again if it went back (#322)
     void reportHotkeyProblems(const CaptureSettings::Problems& problems);
     void applyAppearance(const QJsonObject& appearance);
     // The Theme made, the first time C++ draws by its look (the pins, the
     // countdown, the tray menu): it writes SystemTheme::nativeLook.
+    void ensureUiFonts();
     void ensureTheme();
+    void reclaimMemory();
     capture::PinManager& pins();
     capture::CaptureEditor* editor();
     PresenterHost& presenter();
@@ -80,33 +95,76 @@ private:
     void togglePresenter();
     capture::CaptureOcr& captureOcr();
     capture::SmartHooks smartHooks();
-    void showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts = nullptr);
+    void showCaptureOcr(const QImage& image, double dpr, const QRect& where, const QStringList* texts = nullptr, bool translate = false);
     void closeCaptureOcr(bool destroy = false);
+    // 公式识别 (CaptureFormula, FormulaPanel.qml): as the OCR window, one window beside the picture.
+    capture::CaptureFormula& captureFormula();
+    void showFormula(const QImage& image, const QRect& where);
+    void closeFormula(bool destroy = false);
+    // 截图翻译 (GitHub #191): a pin where the picture was taken, its words
+    // translated in place once the translation is back (TranslateOverlay).
+    // Whatever stands in the way (no reader, no service, an answer that does
+    // not match the blocks) goes to the OCR window instead, which says so.
+    void translateInPlace(const QImage& image, double dpr, const QRect& where);
+    // The same on a pin that is there (its menu's 翻译). `own`: translateInPlace
+    // made the pin for this, and takes it away when the OCR window opens instead.
+    void translatePin(capture::PinWindow* pin, bool own);
     // Bubble: 识别屏幕文字's, copied and said in the card by the region.
-    enum class OcrThen { Copy, Search, Web, Bubble };
+    enum class OcrThen { Search, Web, Bubble };
     void captureOcrThen(const QImage& image, double dpr, const QRect& where, OcrThen then);
-    void quickOcrDone();
-    // 识别屏幕文字 (#198): the hotkey, the search box, the tray menu.
-    void startOcr();
+    // 识别屏幕文字 (#198): the hotkey, the search box, the tray menu; 截图翻译
+    // (#356) with `translate`.
+    void startOcr(bool translate = false);
+    // 截图并直接贴图 (#450): the hotkey, the search box, the tray menu.
+    void startPinCapture();
     void readScreenText(const QImage& image, double dpr, const QRect& where);
     void showOcrBubble(const QString& phase, const QString& words, const QString& detail);
+    void placeOcrBubble();
     bool closeOcrBubble(); // whether it was up
     // `window` (logical size) beside `where` (physical, virtual desktop) on its monitor.
     void placeNear(QQuickWindow* window, const QRect& where);
-    void notifySaved(const QString& path, const QString& error);
-    void pinPicture(const QString& path, bool screenshot);
-    void pinCurrentImage(); // clipboard picture first, otherwise the editable last capture
+    void notifySaved(const QString& path, const QString& error, bool toSource = false);
+    void saveToSource(capture::PinWindow* pin, const QImage& image, const QString& path);
+    // `slot`: its place among several pinned at once (pinimage::cascaded).
+    void pinPicture(const QString& path, bool screenshot, int slot = 0, bool sourceFile = false);
+    void pinInTurn(quint64 ticket, QImage image, QPoint origin, QPoint anchor, bool screenshot, QString sourcePath);
+    void pinCurrentImage(); // clipboard picture first, then copied words, otherwise recall PinHistory (#446)
+    // Copied words as a card on the screen (GitHub #388), at the cursor; Ctrl+C on it copies them.
+    capture::PinWindow* pinText(const QString& text);
+    // PinHistory (#446): record screenshots/pins, update on edit/close, recall on repeated hotkey.
+    quint64 recordPinHistory(capture::PinHistoryEntry entry, capture::PinWindow* pin = nullptr);
+    void encodeHistoryAsync(quint64 id, quint64 generation, QImage image);
+    void onPinClosing(capture::PinWindow* pin);
+    void restorePinHistoryEntry(const capture::PinHistoryEntry& entry);
+    void pinNextFromHistory(bool clipboardEmpty);
+    void loadNextDiskHistory(bool clipboardEmpty);
     void editPicture(qint64 clipId, const QString& file, const QString& projectFile);
+    void editFile(const QString& path);
     void editPin(capture::PinWindow* pin);
     void showSettings();
+    void persistPinGroups();
+    capture::PinGroupStore effectivePinGroups() const;
+    void cyclePinGroup();
+    void promptNewPinGroup(capture::PinWindow* moveTarget = nullptr);
+    void promptRenamePinGroup(const QString& groupId);
+    void ensureGroupPrompt();
     QJsonArray trayMenu() const;
     void menuChosen(const QString& id);
-    void prepareWindow(QQuickWindow* window, bool backdrop);
+    void prepareWindow(QQuickWindow* window, bool backdrop, std::function<void()> onIdleRelease = {});
+
+private slots:
+    void onGroupPromptSubmitted(const QString& name);
+    void onGroupPromptCancelled();
+    void syncOcrBubbleWatch();
+
+private:
 
     // ---- Win顺's side ----
     // Into the clipboard history (copy: and onto the clipboard), as a
     // screenshot when it is one; with its annotations to edit again.
-    void copyImage(const QImage& image, const QByteArray& project, bool copy, bool screenshot, const QString& imageOrigin = {});
+    // `read`: the picture's lines of text if they have been read already (Capture::Callbacks::Read).
+    void copyImage(const QImage& image, const QByteArray& project, bool copy, bool screenshot, const QString& imageOrigin = {},
+        const std::optional<QList<capture::RedactLine>>& read = {});
     void copyText(const QString& text);
     // A click: `file` selected in its folder (reveal), else `folder` opened;
     // an older host, without reveal, opens `folder` (#194).
@@ -125,6 +183,11 @@ private:
     QQmlEngine m_qml;
     HWND m_window = nullptr;
     std::unique_ptr<IdleTrim> m_idleTrim;
+    // The pages a capture needs, read back ahead at the next one (HotPages).
+    std::shared_ptr<HotPages> m_hotPages = std::make_shared<HotPages>();
+    bool m_recordPages = false; // this capture is the first since the working set was emptied
+    // While a capture is up: what this thread and the others were in when it stopped answering.
+    std::unique_ptr<UiStallWatch> m_stallWatch;
     std::unique_ptr<capture::Capture> m_capture;
     std::unique_ptr<capture::PinManager> m_pins;
     std::unique_ptr<capture::CaptureEditor> m_editor;
@@ -132,20 +195,36 @@ private:
     std::unique_ptr<WindowFrame> m_editFrame;
     QPointer<QQuickWindow> m_editWindow;
     std::unique_ptr<capture::CaptureOcr> m_captureOcr;
-    std::unique_ptr<capture::CaptureOcr> m_quickOcr;
-    OcrThen m_quickOcrThen = OcrThen::Copy;
+    int m_quickOcrTicket = 0; // the latest quick OCR request
+    int m_translateTicket = 0; // the latest translateInPlace: an older one's answers are dropped
+    std::shared_ptr<std::atomic<bool>> m_translateCancel; // cancels superseded translateInPlace scans on m_captureOcr
     QRect m_quickOcrWhere; // the region read, physical: the card goes by it
     std::unique_ptr<WindowFrame> m_bubbleFrame;
     QPointer<QQuickWindow> m_bubbleWindow;
+    std::unique_ptr<OcrBubbleWatch> m_bubbleWatch;
+    bool m_bubbleMoved = false;
+    bool m_placingBubble = false;
     std::unique_ptr<WindowFrame> m_ocrFrame;
     QPointer<QQuickWindow> m_ocrWindow;
     bool m_resumeOcr = false; // the original picture waits while the settings window installs OCR
+    std::unique_ptr<capture::CaptureFormula> m_captureFormula;
+    std::unique_ptr<WindowFrame> m_formulaFrame;
+    QPointer<QQuickWindow> m_formulaWindow;
     std::unique_ptr<WindowFrame> m_settingsFrame;
     QPointer<QQuickWindow> m_settingsWindow;
+    QPointer<SavedWindowSize> m_settingsSize; // owned by m_settingsWindow (state.ini [SettingsWindow])
+    std::unique_ptr<WindowFrame> m_groupPromptFrame;
+    QPointer<QQuickWindow> m_groupPromptWindow;
+    QString m_groupPromptRenameId;
+    capture::PinWindow* m_groupPromptMovePin = nullptr;
+    bool m_persistingPinGroups = false;
     std::unique_ptr<RawClicks> m_clicks; // while a recording shows the clicks
     QStringList m_reportedHotkeys; // what Win顺 was told it holds (applyHotkeys)
     bool m_hostHotkeys = false;
     quint64 m_hotkeyRevision = 0;
+    std::unique_ptr<RegistryWatch> m_printScreenWatch; // while PrtScn is wanted; gone before the value is put back
+    printscreen::RetakeLimit m_retakes;
+    bool m_retakesStopped = false; // another program keeps putting the value back: until the next apply()
     std::jthread m_pinSaver;
     // The history pictures being edited: what Win顺 handed over for them.
     struct HistoryPicture {
@@ -157,6 +236,24 @@ private:
     QTimer m_applyLater;
     bool m_started = false;
     bool m_pinPending = false;
+    // Picture files read side by side, pinned in the order asked for (pinInTurn).
+    struct ReadPin {
+        QImage image; // null: it could not be read
+        QPoint origin;
+        QPoint anchor;
+        bool screenshot = false;
+        QString sourcePath;
+    };
+    std::map<quint64, ReadPin> m_pinsRead;
+    quint64 m_pinTicket = 0; // the next one asked for
+    quint64 m_pinTurn = 0; // the next one to go on the screen
+    capture::PinHistory m_pinHistory;
+    quint32 m_lastPinnedClipboardSeq = 0;
+    bool m_historyLoading = false;
+    QStringList m_diskHistoryTried;
+    std::jthread m_historyEncoder;
+    QString m_uiFont; // the family of Win顺's words (its look's resolvedUiFont): copied words pinned
+    bool m_fontsLoaded = false; // ensureUiFonts
     bool m_themeMade = false; // ensureTheme
 };
 

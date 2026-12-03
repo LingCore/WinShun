@@ -125,6 +125,12 @@ ClipKind kindOfText(const QString& text)
     return ClipKind::Path;
 }
 
+QString searchFillOf(const QString& copied)
+{
+    const QString words = copied.trimmed();
+    return words.size() > kSearchFillLength || words.contains(u'\n') || words.contains(u'\r') ? QString() : words;
+}
+
 QByteArray clipHash(ClipKind kind, const QString& text)
 {
     QCryptographicHash hash(QCryptographicHash::Sha1);
@@ -132,6 +138,51 @@ QByteArray clipHash(ClipKind kind, const QString& text)
     hash.addData(QByteArrayView(&tag, 1));
     hash.addData(QByteArrayView(reinterpret_cast<const char*>(text.utf16()), text.size() * 2));
     return hash.result();
+}
+
+namespace {
+
+// Whether RTF has the control word `word` ("\pict"), not merely one that
+// starts with it ("\pictscaled" is no "\pict"; "\mmathPr" is no "\mmath").
+bool hasControlWord(QByteArrayView rtf, QByteArrayView word)
+{
+    for (qsizetype at = rtf.indexOf(word); at >= 0; at = rtf.indexOf(word, at + 1)) {
+        const qsizetype next = at + word.size();
+        const char c = next < rtf.size() ? static_cast<char>(rtf[next] | 0x20) : '\0';
+        if (c < 'a' || c > 'z')
+            return true;
+    }
+    return false;
+}
+
+// Entries that can have a look (Clip::look): text, links and paths.
+bool hasLook(ClipKind kind)
+{
+    return kind != ClipKind::Image && kind != ClipKind::Files;
+}
+
+// The look column: 0 none, 1 how a text looked (GitHub #367), 1 + a
+// ClipFormula for a formula drawn (#514; an older Win顺 takes it as 1).
+int lookColumn(bool look, ClipFormula formula)
+{
+    return look ? 1 + static_cast<int>(formula) : 0;
+}
+
+ClipFormula formulaOfLook(int column)
+{
+    return column >= 2 && column <= 1 + static_cast<int>(ClipFormula::Typst) ? static_cast<ClipFormula>(column - 1)
+                                                                              : ClipFormula::None;
+}
+
+} // namespace
+
+bool formattedHasPictures(QByteArrayView rtf, QByteArrayView html)
+{
+    // RTF: a picture (WPS's formula, the picture Word keeps beside its math
+    // for readers without it, any other), or Word's math itself. HTML, as
+    // WPS and Word write it: an <img>, or Word's math in a conditional comment.
+    return hasControlWord(rtf, "\\pict") || hasControlWord(rtf, "\\mmath")
+        || html.contains("<img") || html.contains("<IMG") || html.contains("msEquation");
 }
 
 QByteArray packClipFormats(const QList<ClipFormat>& formats)
@@ -165,6 +216,22 @@ QList<ClipFormat> unpackClipFormats(const QByteArray& packed)
     if (in.status() != QDataStream::Ok)
         return {};
     return formats;
+}
+
+bool Clip::picturesOnly() const
+{
+    // The search's own 图片 (Settings' built-in kinds of file), so the two
+    // agree on what a picture is.
+    static const QSet<QString> kPictures {u"jpg"_s, u"jpeg"_s, u"jfif"_s, u"png"_s, u"gif"_s, u"bmp"_s, u"webp"_s,
+        u"heic"_s, u"heif"_s, u"avif"_s, u"tif"_s, u"tiff"_s, u"ico"_s, u"svg"_s, u"psd"_s, u"ai"_s, u"raw"_s, u"cr2"_s,
+        u"cr3"_s, u"nef"_s, u"arw"_s, u"dng"_s, u"orf"_s, u"rw2"_s};
+    if (kind != ClipKind::Files)
+        return false;
+    const QStringList paths = files();
+    return !paths.isEmpty() && std::ranges::all_of(paths, [](const QString& path) {
+        const qsizetype dot = path.lastIndexOf(u'.');
+        return dot > path.lastIndexOf(u'\\') + 1 && kPictures.contains(path.sliced(dot + 1).toLower());
+    });
 }
 
 QStringList Clip::files() const
@@ -225,8 +292,9 @@ bool ClipMatcher::matches(const Clip& clip) const
             return false;
     }
     const QString& text = clip.searchText(); // a picture: the words in it
-    for (const Term& term : m_terms) {
-        if (!find(term, text, &start, &length))
+    for (const Term& term : m_terms) { // each in the entry, or in the user's note for it (GitHub #267)
+        // One kept from view: not by what it says (a row found would tell).
+        if ((clip.masked || !find(term, text, &start, &length)) && (clip.note.isEmpty() || !find(term, clip.note, &start, &length)))
             return false;
     }
     return true;
@@ -422,6 +490,11 @@ bool ClipStore::open(qint64 now)
         bool hasImageFormat = false;
         bool hasAnimated = false;
         bool hasPasted = false;
+        bool hasNote = false;
+        bool hasNoteColor = false;
+        bool hasMasked = false;
+        bool hasLookColumn = false;
+        bool hasHotkey = false;
         QSqlQuery columns(db);
         columns.prepare(u"PRAGMA table_info(clips)"_s);
         if (!run(columns, "Reading the columns"))
@@ -435,6 +508,11 @@ bool ClipStore::open(qint64 now)
             hasImageFormat = hasImageFormat || columns.value(1).toString() == u"imageFormat"_s;
             hasAnimated = hasAnimated || columns.value(1).toString() == u"animated"_s;
             hasPasted = hasPasted || columns.value(1).toString() == u"pasted"_s;
+            hasNote = hasNote || columns.value(1).toString() == u"note"_s;
+            hasNoteColor = hasNoteColor || columns.value(1).toString() == u"noteColor"_s;
+            hasMasked = hasMasked || columns.value(1).toString() == u"masked"_s;
+            hasLookColumn = hasLookColumn || columns.value(1).toString() == u"look"_s;
+            hasHotkey = hasHotkey || columns.value(1).toString() == u"hotkey"_s;
         }
         columns.finish();
         if (!hasOcr && !run(db, u"ALTER TABLE clips ADD COLUMN ocr TEXT"_s))
@@ -474,6 +552,20 @@ bool ClipStore::open(qint64 now)
             return loaded;
 
         QSqlQuery groups(db);
+        if (!hasNote && !run(db, u"ALTER TABLE clips ADD COLUMN note TEXT NOT NULL DEFAULT ''"_s))
+            return loaded;
+        // The note's colour (Clip::noteColor, GitHub #398); 0 none.
+        if (!hasNoteColor && !run(db, u"ALTER TABLE clips ADD COLUMN noteColor INTEGER NOT NULL DEFAULT 0"_s))
+            return loaded;
+        if (!hasMasked && !run(db, u"ALTER TABLE clips ADD COLUMN masked INTEGER NOT NULL DEFAULT 0"_s))
+            return loaded;
+        // A text's picture of how it looked (Clip::look, GitHub #367): a PNG
+        // where a picture's is, gone with its entry as a picture's is.
+        if (!hasLookColumn && !run(db, u"ALTER TABLE clips ADD COLUMN look INTEGER NOT NULL DEFAULT 0"_s))
+            return loaded;
+        // An entry's own shortcut (Clip::hotkey); '' none.
+        if (!hasHotkey && !run(db, u"ALTER TABLE clips ADD COLUMN hotkey TEXT NOT NULL DEFAULT ''"_s))
+            return loaded;
         groups.prepare(u"SELECT id, name FROM groups ORDER BY position, id"_s);
         if (!run(groups, "Reading the groups"))
             return loaded;
@@ -484,7 +576,8 @@ bool ClipStore::open(qint64 now)
         clips.setForwardOnly(true);
         clips.prepare(u"SELECT id, kind, substr(text, 1, %1), length, hash, created, used, source, sourcePath, groupId, "
                       u"width, height, bytes, html IS NOT NULL, rtf IS NOT NULL, ocr, rank, screenshot, project, "
-                      u"formats IS NOT NULL, imageFormat, animated, pasted FROM clips ORDER BY used DESC, id DESC"_s
+                      u"formats IS NOT NULL, imageFormat, animated, pasted, note, masked, look, noteColor, hotkey "
+                      u"FROM clips ORDER BY used DESC, id DESC"_s
                 .arg(kTextInMemory));
         if (!run(clips, "Reading the history"))
             return loaded;
@@ -510,10 +603,17 @@ bool ClipStore::open(qint64 now)
             clip.rank = clips.value(16).toLongLong();
             clip.screenshot = clip.kind == ClipKind::Image && clips.value(17).toInt() != 0;
             clip.project = clip.kind == ClipKind::Image && clips.value(18).toInt() != 0;
-            clip.formats = clip.kind == ClipKind::Image && clips.value(19).toBool();
+            clip.formats = clip.kind != ClipKind::Files && clips.value(19).toBool();
             clip.imageFormat = static_cast<ClipImageFormat>(std::clamp(clips.value(20).toInt(), 0, 2));
             clip.animated = clip.kind == ClipKind::Image && clips.value(21).toBool();
             clip.pasted = clips.value(22).toLongLong();
+            clip.note = clips.value(23).toString();
+            clip.masked = clips.value(24).toInt() != 0;
+            clip.look = hasLook(clip.kind) && clips.value(25).toInt() != 0;
+            clip.formula = clip.look ? formulaOfLook(clips.value(25).toInt()) : ClipFormula::None;
+            if (const int color = clips.value(26).toInt(); !clip.note.isEmpty() && color > 0 && color <= kNoteColors)
+                clip.noteColor = static_cast<std::uint8_t>(color);
+            clip.hotkey = clips.value(27).toString();
             loaded.clips.push_back(std::move(clip));
         }
         QSqlQuery last(db);
@@ -664,6 +764,16 @@ std::vector<qint64> ClipStore::unreadPictures(bool all) const
     return ids;
 }
 
+std::vector<qint64> ClipStore::wordlessPictures() const
+{
+    std::vector<qint64> ids;
+    for (const Clip& c : m_clips) {
+        if (c.kind == ClipKind::Image && c.read && c.ocr.isEmpty() && !imagePending(c.id))
+            ids.push_back(c.id);
+    }
+    return ids;
+}
+
 void ClipStore::setPictureText(qint64 id, const QString& words)
 {
     const auto it = std::ranges::find(m_clips, id, &Clip::id);
@@ -692,7 +802,18 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
     if (!m_open)
         return 0;
     const QByteArray hash = capture.hash.isEmpty() ? clipHash(capture.kind, capture.text) : capture.hash;
-    const auto same = std::ranges::find(m_clips, hash, &Clip::hash);
+    // Keeping duplicates, every copy is an entry of its own; only the newest
+    // one written again within kSameCopyMs is that copy still. What was on
+    // the clipboard as the history started is never a copy at all.
+    const auto sameCopy = [&] {
+        if (m_clips.empty() || m_clips.front().hash != hash)
+            return false;
+        const qint64 since = now - m_clips.front().used;
+        return since >= 0 && since < kSameCopyMs;
+    };
+    const auto same = m_keepsDuplicates && !capture.initial
+        ? (sameCopy() ? m_clips.begin() : m_clips.end())
+        : std::ranges::find(m_clips, hash, &Clip::hash);
     if (same != m_clips.end() && capture.initial)
         return same->id; // listed already, and not copied just now
     if (same != m_clips.end()) {
@@ -712,15 +833,29 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         const bool newProject = same->kind == ClipKind::Image && !capture.project.isEmpty();
         same->project = same->project || newProject;
         const bool project = same->project;
-        // An equation's formats: the new ones; none (its picture alone, from
-        // somewhere else) keeps the old.
-        const QByteArray formats = same->kind == ClipKind::Image ? capture.formats : QByteArray();
+        // An equation's or WPS's text's formats: the new ones; none (its
+        // picture or text alone, from somewhere else) keeps the old, as HTML
+        // and RTF.
+        const QByteArray formats = same->kind != ClipKind::Files ? capture.formats : QByteArray();
         same->formats = same->formats || !formats.isEmpty();
+        // A text's look: the one it has stays (the same words look the same
+        // again, and its thumbnail is kept by the time it was first copied).
+        const bool newLook = hasLook(same->kind) && !same->look && !capture.look.isEmpty();
+        if (newLook) {
+            same->look = true;
+            same->formula = capture.formula;
+            same->width = capture.width;
+            same->height = capture.height;
+            m_picturesPending.insert(id);
+        }
         moveToFront(static_cast<std::size_t>(same - m_clips.begin()));
-        m_writer->post([this, id, now, capture, screenshot, project, newProject, formats](QSqlDatabase& db) {
+        m_writer->post([this, context = m_context.get(), id, now, capture, screenshot, project, newProject, formats,
+                           newLook](QSqlDatabase& db) {
             bool projectSaved = true;
             if (newProject)
                 projectSaved = writeProject(id, capture.project);
+            if (newLook)
+                writeLook(db, context, id, capture);
             QSqlQuery query(db);
             query.prepare(u"UPDATE clips SET used = ?, source = ?, sourcePath = ?, html = COALESCE(?, html), "
                           u"rtf = COALESCE(?, rtf), screenshot = ?, project = ?, formats = COALESCE(?, formats) WHERE id = ?"_s);
@@ -758,17 +893,22 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
     clip.rtf = !capture.rtf.isEmpty();
     clip.screenshot = capture.kind == ClipKind::Image && capture.screenshot;
     clip.project = capture.kind == ClipKind::Image && !capture.project.isEmpty();
-    clip.formats = capture.kind == ClipKind::Image && !capture.formats.isEmpty();
+    clip.formats = capture.kind != ClipKind::Files && !capture.formats.isEmpty();
+    clip.look = hasLook(capture.kind) && !capture.look.isEmpty();
+    clip.formula = clip.look ? capture.formula : ClipFormula::None;
+    const bool look = clip.look;
+    if (!look && capture.kind != ClipKind::Image)
+        clip.width = clip.height = 0;
     m_clips.insert(m_clips.begin(), std::move(clip));
-    if (capture.kind == ClipKind::Image)
+    if (capture.kind == ClipKind::Image || look)
         m_picturesPending.insert(id);
     // The text, its formats and the picture can be megabytes: listed now,
     // written after.
-    m_writer->post([this, context = m_context.get(), id, hash, now, capture](QSqlDatabase& db) {
+    m_writer->post([this, context = m_context.get(), id, hash, now, capture, look](QSqlDatabase& db) {
         QSqlQuery query(db);
         query.prepare(u"INSERT INTO clips (id, kind, text, length, html, rtf, hash, created, used, source, sourcePath, "
-                      u"width, height, bytes, screenshot, project, formats, imageFormat, animated) "
-                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"_s);
+                      u"width, height, bytes, screenshot, project, formats, imageFormat, animated, look) "
+                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)"_s);
         query.addBindValue(id);
         query.addBindValue(static_cast<int>(capture.kind));
         query.addBindValue(text(capture.text));
@@ -780,12 +920,12 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
         query.addBindValue(now);
         query.addBindValue(text(capture.source));
         query.addBindValue(text(capture.sourcePath));
-        query.addBindValue(capture.width);
-        query.addBindValue(capture.height);
+        query.addBindValue(capture.kind == ClipKind::Image || look ? capture.width : 0);
+        query.addBindValue(capture.kind == ClipKind::Image || look ? capture.height : 0);
         query.addBindValue(static_cast<qint64>(capture.imageData.size()));
         query.addBindValue(capture.kind == ClipKind::Image && capture.screenshot ? 1 : 0);
         query.addBindValue(capture.kind == ClipKind::Image && !capture.project.isEmpty() ? 1 : 0);
-        query.addBindValue(blob(capture.kind == ClipKind::Image ? capture.formats : QByteArray()));
+        query.addBindValue(blob(capture.kind != ClipKind::Files ? capture.formats : QByteArray()));
         query.addBindValue(static_cast<int>(capture.imageFormat));
         query.addBindValue(capture.animated ? 1 : 0);
         bool ok = run(query, "Saving an entry");
@@ -807,11 +947,37 @@ qint64 ClipStore::add(const ClipCapture& capture, qint64 now)
                 run(none, "Marking a lost project");
             }
         }
+        if (ok && look) {
+            writeLook(db, context, id, capture);
+            return;
+        }
         if (!ok || capture.kind == ClipKind::Image)
             QMetaObject::invokeMethod(context, [this, id, ok] { saved(id, ok); }, Qt::QueuedConnection);
     });
     prune(now);
     return id;
+}
+
+void ClipStore::writeLook(QSqlDatabase& db, QObject* context, qint64 id, const ClipCapture& capture)
+{
+    // The column says so only once the file is there: a crash in between
+    // leaves a file nothing shows (removed with its entry), never an entry
+    // listed with a picture it does not have.
+    QDir().mkpath(m_folder + u"/images"_s);
+    QSaveFile file(imagePath(id, ClipImageFormat::Png));
+    bool ok = file.open(QIODevice::WriteOnly) && file.write(capture.look) == capture.look.size() && file.commit();
+    if (!ok) {
+        qWarning().noquote() << "Clipboard history: cannot save how a text looked:" << file.errorString();
+    } else {
+        QSqlQuery query(db);
+        query.prepare(u"UPDATE clips SET look = ?, width = ?, height = ? WHERE id = ?"_s);
+        query.addBindValue(lookColumn(true, capture.formula));
+        query.addBindValue(capture.width);
+        query.addBindValue(capture.height);
+        query.addBindValue(id);
+        ok = run(query, "Saving how a text looked");
+    }
+    QMetaObject::invokeMethod(context, [this, id, ok] { saved(id, ok); }, Qt::QueuedConnection);
 }
 
 bool ClipStore::writeProject(qint64 id, const QByteArray& bytes) const
@@ -829,6 +995,17 @@ bool ClipStore::writeProject(qint64 id, const QByteArray& bytes) const
 void ClipStore::saved(qint64 id, bool ok)
 {
     m_picturesPending.remove(id);
+    if (const auto it = std::ranges::find(m_clips, id, &Clip::id); it != m_clips.end() && it->kind != ClipKind::Image) {
+        // A text's look: without it, the text is the whole entry still.
+        if (!ok) {
+            it->look = false;
+            it->formula = ClipFormula::None;
+            it->width = it->height = 0;
+        }
+        if (m_listener.pictureSaved)
+            m_listener.pictureSaved(id);
+        return;
+    }
     if (ok) {
         if (m_listener.pictureSaved)
             m_listener.pictureSaved(id);
@@ -909,6 +1086,8 @@ void ClipStore::restore(std::vector<ClipRecord> records)
     for (ClipRecord& record : records) {
         if (record.clip.group != 0 && !group(record.clip.group))
             record.clip.group = 0;
+        if (!record.clip.hotkey.isEmpty() && hotkeyEntry(record.clip.hotkey) != 0)
+            record.clip.hotkey.clear(); // another entry took those keys meanwhile
     }
     const std::vector<bool> written = m_writer->call([&records](QSqlDatabase& db) {
         std::vector<bool> written;
@@ -916,8 +1095,8 @@ void ClipStore::restore(std::vector<ClipRecord> records)
         QSqlQuery query(db);
         query.prepare(u"INSERT OR REPLACE INTO clips (id, kind, text, length, html, rtf, hash, created, used, source, "
                       u"sourcePath, groupId, width, height, bytes, ocr, rank, screenshot, project, formats, imageFormat, animated, "
-                      u"pasted) "
-                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"_s);
+                      u"pasted, look) "
+                      u"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"_s);
         for (const ClipRecord& record : records) {
             const Clip& c = record.clip;
             query.addBindValue(c.id);
@@ -943,11 +1122,68 @@ void ClipStore::restore(std::vector<ClipRecord> records)
             query.addBindValue(static_cast<int>(c.imageFormat));
             query.addBindValue(c.animated ? 1 : 0);
             query.addBindValue(c.pasted);
+            query.addBindValue(lookColumn(c.look, c.formula)); // its file kept until discardImages()
             written.push_back(run(query, "Restoring an entry"));
         }
         db.commit();
         return written;
     });
+    // Their notes with them, in their colours (the row written above has none yet).
+    struct Note {
+        qint64 id;
+        QString words;
+        int color;
+    };
+    std::vector<Note> notes;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (written[i] && !records[i].clip.note.isEmpty())
+            notes.push_back({records[i].clip.id, records[i].clip.note, records[i].clip.noteColor});
+    }
+    if (!notes.empty()) {
+        m_writer->post([notes](QSqlDatabase& db) {
+            QSqlQuery query(db);
+            query.prepare(u"UPDATE clips SET note = ?, noteColor = ? WHERE id = ?"_s);
+            for (const Note& note : notes) {
+                query.addBindValue(text(note.words));
+                query.addBindValue(note.color);
+                query.addBindValue(note.id);
+                run(query, "Restoring an entry's note");
+            }
+        });
+    }
+    // And kept from view as they were.
+    std::vector<qint64> masked;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (written[i] && records[i].clip.masked)
+            masked.push_back(records[i].clip.id);
+    }
+    if (!masked.empty()) {
+        m_writer->post([masked](QSqlDatabase& db) {
+            QSqlQuery query(db);
+            query.prepare(u"UPDATE clips SET masked = 1 WHERE id = ?"_s);
+            for (const qint64 id : masked) {
+                query.addBindValue(id);
+                run(query, "Restoring an entry kept from view");
+            }
+        });
+    }
+    // With their shortcuts.
+    std::vector<std::pair<qint64, QString>> hotkeys;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (written[i] && !records[i].clip.hotkey.isEmpty())
+            hotkeys.emplace_back(records[i].clip.id, records[i].clip.hotkey);
+    }
+    if (!hotkeys.empty()) {
+        m_writer->post([hotkeys](QSqlDatabase& db) {
+            QSqlQuery query(db);
+            query.prepare(u"UPDATE clips SET hotkey = ? WHERE id = ?"_s);
+            for (const auto& [id, keys] : hotkeys) {
+                query.addBindValue(keys);
+                query.addBindValue(id);
+                run(query, "Restoring an entry's shortcut");
+            }
+        });
+    }
     for (std::size_t i = 0; i < records.size(); ++i) {
         if (!written[i])
             continue;
@@ -1050,6 +1286,150 @@ void ClipStore::setGroup(std::span<const qint64> ids, qint64 groupId)
         }
         db.commit();
     });
+}
+
+void ClipStore::setMasked(std::span<const qint64> ids, bool masked)
+{
+    if (!m_open)
+        return;
+    std::vector<qint64> changed;
+    for (const qint64 id : ids) {
+        const auto it = std::ranges::find(m_clips, id, &Clip::id);
+        if (it == m_clips.end() || it->masked == masked)
+            continue;
+        it->masked = masked;
+        changed.push_back(id);
+    }
+    if (changed.empty())
+        return;
+    m_writer->post([changed, masked](QSqlDatabase& db) {
+        QSqlQuery query(db);
+        query.prepare(u"UPDATE clips SET masked = ? WHERE id = ?"_s);
+        for (const qint64 id : changed) {
+            query.addBindValue(masked ? 1 : 0);
+            query.addBindValue(id);
+            run(query, "Keeping an entry from view");
+        }
+    });
+}
+
+void ClipStore::setNote(qint64 id, const QString& note, int color)
+{
+    const auto it = std::ranges::find(m_clips, id, &Clip::id);
+    if (!m_open || it == m_clips.end())
+        return;
+    // One line: what a line break or a tab was is a space.
+    const QString words = note.simplified().left(kNoteLength);
+    const auto hue = static_cast<std::uint8_t>(words.isEmpty() || color < 0 || color > kNoteColors ? 0 : color);
+    if (it->note == words && it->noteColor == hue)
+        return;
+    it->note = words;
+    it->noteColor = hue;
+    m_writer->post([id, words, hue](QSqlDatabase& db) {
+        QSqlQuery query(db);
+        query.prepare(u"UPDATE clips SET note = ?, noteColor = ? WHERE id = ?"_s);
+        query.addBindValue(text(words));
+        query.addBindValue(int {hue});
+        query.addBindValue(id);
+        run(query, "Saving an entry's note");
+    });
+}
+
+bool ClipStore::setHotkey(qint64 id, const QString& hotkey)
+{
+    const auto it = std::ranges::find(m_clips, id, &Clip::id);
+    if (!m_open || it == m_clips.end())
+        return false;
+    const QString keys = hotkey.trimmed();
+    if (it->hotkey == keys)
+        return true;
+    // The keys are one entry's: whichever had them gives them up.
+    std::vector<qint64> cleared;
+    if (!keys.isEmpty()) {
+        for (Clip& c : m_clips) {
+            if (c.id != id && c.hotkey.compare(keys, Qt::CaseInsensitive) == 0) {
+                c.hotkey.clear();
+                cleared.push_back(c.id);
+            }
+        }
+    }
+    it->hotkey = keys;
+    m_writer->post([id, keys, cleared](QSqlDatabase& db) {
+        db.transaction();
+        QSqlQuery query(db);
+        // An empty QString binds as NULL, which the column refuses: '' for none.
+        query.prepare(u"UPDATE clips SET hotkey = COALESCE(?, '') WHERE id = ?"_s);
+        for (const qint64 other : cleared) {
+            query.addBindValue(QString());
+            query.addBindValue(other);
+            run(query, "Taking an entry's shortcut away");
+        }
+        query.addBindValue(keys);
+        query.addBindValue(id);
+        run(query, "Saving an entry's shortcut");
+        db.commit();
+    });
+    if (!keys.isEmpty() && it->group == 0) {
+        const qint64 kept[] {id};
+        setGroup(kept, kPinned);
+    }
+    return true;
+}
+
+qint64 ClipStore::hotkeyEntry(const QString& hotkey) const
+{
+    const QString keys = hotkey.trimmed();
+    if (keys.isEmpty())
+        return 0;
+    const auto it = std::ranges::find_if(m_clips, [&](const Clip& c) { return c.hotkey.compare(keys, Qt::CaseInsensitive) == 0; });
+    return it == m_clips.end() ? 0 : it->id;
+}
+
+ClipStore::TextChange ClipStore::setText(qint64 id, const QString& edited)
+{
+    const auto it = std::ranges::find(m_clips, id, &Clip::id);
+    if (!m_open || it == m_clips.end() || it->kind == ClipKind::Files || it->kind == ClipKind::Image || it->truncated())
+        return TextChange::Refused;
+    QString words = edited;
+    words.replace(u"\r\n"_s, u"\n"_s);
+    if (it->text.contains(u"\r\n"_s))
+        words.replace(u"\n"_s, u"\r\n"_s);
+    if (words.trimmed().isEmpty())
+        return TextChange::Refused;
+    if (words == it->text)
+        return TextChange::Unchanged;
+    const ClipKind kind = kindOfText(words);
+    const QByteArray hash = clipHash(kind, words);
+    if (!m_keepsDuplicates && std::ranges::any_of(m_clips, [&](const Clip& c) { return c.id != id && c.hash == hash; }))
+        return TextChange::Duplicate;
+    it->kind = kind;
+    it->text = words.left(kTextInMemory);
+    it->textLength = words.size();
+    it->hash = hash;
+    // Its formatted versions (and WPS's own copy) would paste the old
+    // words, and its look show them.
+    it->html = false;
+    it->rtf = false;
+    it->formats = false;
+    const bool look = it->look;
+    it->look = false;
+    it->formula = ClipFormula::None;
+    it->width = it->height = 0;
+    m_picturesPending.remove(id);
+    m_writer->post([this, id, kind, words, hash, look](QSqlDatabase& db) {
+        QSqlQuery query(db);
+        query.prepare(u"UPDATE clips SET kind = ?, text = ?, length = ?, hash = ?, html = NULL, rtf = NULL, "
+                      u"formats = NULL, look = 0, width = 0, height = 0 WHERE id = ?"_s);
+        query.addBindValue(static_cast<int>(kind));
+        query.addBindValue(text(words));
+        query.addBindValue(words.size());
+        query.addBindValue(hash);
+        query.addBindValue(id);
+        run(query, "Saving an entry's edited text");
+        if (look)
+            removeImageFiles(id);
+    });
+    return TextChange::Changed;
 }
 
 std::vector<qint64> ClipStore::groupOrder(qint64 groupId) const
@@ -1469,7 +1849,7 @@ std::vector<int> ClipStore::find(const ClipFilter& filter) const
             shown = c.kind == ClipKind::Link;
             break;
         case Category::Images:
-            shown = c.kind == ClipKind::Image;
+            shown = c.kind == ClipKind::Image || c.picturesOnly();
             break;
         case Category::Files:
             shown = c.kind == ClipKind::Files || c.kind == ClipKind::Path;

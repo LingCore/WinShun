@@ -6,6 +6,7 @@
 #include <uiautomation.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cwchar>
 #include <format>
 #include <iterator>
@@ -285,18 +286,75 @@ Verdict automationVerdict(const Hit& hit, BlankTrace* trace)
 
 } // namespace
 
+namespace {
+
+bool explorerFrame(HWND window)
+{
+    return hasClass(window, L"CabinetWClass") || hasClass(window, L"ExploreWClass");
+}
+
+// 360文件夹's window: tabs of Windows' Explorer browser control
+// (360ExplorerView > ExplorerBrowserControl > … > SHELLDLL_DefView), measured
+// on 1.0.0.1220.
+bool hostFrame(HWND window)
+{
+    return hasClass(window, L"360ExplorerFrame");
+}
+
+// The browser control of a 360文件夹 tab: from the folder view up.
+HWND hostedControl(HWND view, HWND frame)
+{
+    for (HWND up = ::GetParent(view); up && up != frame; up = ::GetParent(up)) {
+        if (hasClass(up, L"ExplorerBrowserControl"))
+            return up;
+    }
+    return nullptr;
+}
+
+// The browser control of the tab 360文件夹 shows: its 360ExplorerView shown.
+HWND shownHostedControl(HWND frame)
+{
+    for (HWND view = ::FindWindowExW(frame, nullptr, L"360ExplorerView", nullptr); view;
+        view = ::FindWindowExW(frame, view, L"360ExplorerView", nullptr)) {
+        if (::IsWindowVisible(view))
+            return ::FindWindowExW(view, nullptr, L"ExplorerBrowserControl", nullptr);
+    }
+    return nullptr;
+}
+
+} // namespace
+
+HWND frameOf(HWND window)
+{
+    for (int level = 0; window && level < 64; ++level) {
+        if (!(::GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD))
+            return window;
+        const HWND parent = ::GetAncestor(window, GA_PARENT);
+        if (!parent || parent == ::GetDesktopWindow())
+            return window;
+        window = parent;
+    }
+    return window;
+}
+
 Hit classify(HWND window, POINT pt, bool classicList)
 {
     Hit hit;
     if (!window)
         return hit;
     const HWND parent = ::GetParent(window);
-    const HWND root = ::GetAncestor(window, GA_ROOT);
+    const HWND root = frameOf(window);
     if (!parent || !root || !hasClass(parent, L"SHELLDLL_DefView"))
         return hit;
     const bool list = hasClass(window, L"SysListView32");
-    if ((hasClass(window, L"DirectUIHWND") || (list && classicList))
-        && (hasClass(root, L"CabinetWClass") || hasClass(root, L"ExploreWClass"))) {
+    if (hasClass(window, L"DirectUIHWND") && hostFrame(root)) {
+        const HWND control = hostedControl(window, root);
+        if (!control)
+            return hit;
+        hit.surface = Surface::Explorer;
+        hit.hosted = true;
+        hit.tab = control;
+    } else if ((hasClass(window, L"DirectUIHWND") || (list && classicList)) && explorerFrame(root)) {
         // The items view; or the classic list view in its place, which
         // ExplorerPatcher ("Enable SysListView32 for Explorer views") and
         // Windhawk's syslistview32-enabler bring back (GitHub #45).
@@ -323,14 +381,21 @@ Hit classify(HWND window, POINT pt, bool classicList)
 Hit classifyWindow(HWND root)
 {
     Hit hit;
-    if (!root || ::GetAncestor(root, GA_ROOT) != root)
+    if (!root || frameOf(root) != root)
         return hit;
-    if (hasClass(root, L"CabinetWClass") || hasClass(root, L"ExploreWClass")) {
+    if (explorerFrame(root)) {
         hit.surface = Surface::Explorer;
         // A ShellTabWindowClass child per tab, the one on top first among
         // them (Windows 10 has one: the window's only tab).
         const HWND tab = ::FindWindowExW(root, nullptr, L"ShellTabWindowClass", nullptr);
         hit.tab = tab ? tab : root;
+    } else if (hostFrame(root)) {
+        const HWND control = shownHostedControl(root);
+        if (!control)
+            return hit;
+        hit.surface = Surface::Explorer;
+        hit.hosted = true;
+        hit.tab = control;
     } else if ((hasClass(root, L"Progman") || hasClass(root, L"WorkerW"))
         && ::FindWindowExW(root, nullptr, L"SHELLDLL_DefView", nullptr)) {
         hit.surface = Surface::Desktop;
@@ -369,6 +434,33 @@ bool isOpusFileDisplay(HWND root, HWND focus)
         && hasClass(::GetParent(focus), L"dopus.filedisplaycontainer");
 }
 
+HWND opusTypingView(HWND root)
+{
+    const DWORD thread = root ? ::GetWindowThreadProcessId(root, nullptr) : 0;
+    GUITHREADINFO info {sizeof info};
+    if (!thread || !::GetGUIThreadInfo(thread, &info) || !isOpusFileDisplay(root, info.hwndFocus))
+        return nullptr;
+    // A menu of Windows' (the title bar's) puts the thread in menu mode; one
+    // of Opus's own (a file's context menu, a toolbar's drop-down) captures
+    // the mouse for as long as it is open, its submenus too. The same goes
+    // for a drag started in the files: none of these keys is a search.
+    if ((info.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE)) != 0 || info.hwndCapture)
+        return nullptr;
+    // Opus's menu takes the mouse only once it has faded in (0.2 s measured
+    // on 13.25): shown already counts, for a key pressed the moment it shows.
+    bool menuShown = false;
+    ::EnumThreadWindows(
+        thread,
+        [](HWND window, LPARAM shown) -> BOOL {
+            if (!::IsWindowVisible(window) || !hasClass(window, L"dopus.button.display.popup"))
+                return TRUE;
+            *reinterpret_cast<bool*>(shown) = true;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&menuShown));
+    return menuShown ? nullptr : info.hwndFocus;
+}
+
 RECT opusFileLists(HWND root)
 {
     // dopus.lister > dopus.filedisplaycontainer > dopus.filedisplay, one per
@@ -389,24 +481,62 @@ RECT opusFileLists(HWND root)
     return all;
 }
 
+namespace {
+
+// Where a folder view shows its items: `view`'s bounds less the scroll bars
+// shown along its edges. Explorer's are windows of their own in the view
+// (DirectUIHWND > CtrlNotifySink > ScrollBar), hidden while all fits.
+RECT itemsArea(HWND view, RECT bounds)
+{
+    struct Search {
+        RECT view;
+        RECT items;
+    } search {bounds, bounds};
+    const auto trim = [](HWND window, LPARAM param) -> BOOL {
+        auto& search = *reinterpret_cast<Search*>(param);
+        RECT bar {}, overlap {};
+        if (!hasClass(window, L"ScrollBar") || !::IsWindowVisible(window) || !::GetWindowRect(window, &bar)
+            || !::IntersectRect(&overlap, &bar, &search.view))
+            return TRUE;
+        RECT& items = search.items;
+        if (bar.bottom - bar.top > bar.right - bar.left) { // vertical: on the right, or on the left (right to left)
+            if (bar.left + bar.right > search.view.left + search.view.right)
+                items.right = std::min(items.right, bar.left);
+            else
+                items.left = std::max(items.left, bar.right);
+        } else if (bar.top + bar.bottom > search.view.top + search.view.bottom) {
+            items.bottom = std::min(items.bottom, bar.top);
+        }
+        return TRUE;
+    };
+    ::EnumChildWindows(view, trim, reinterpret_cast<LPARAM>(&search));
+    return ::IsRectEmpty(&search.items) ? bounds : search.items;
+}
+
+} // namespace
+
 RECT explorerFileList(HWND root, HWND tab)
 {
     RECT list {};
     if (!root || !::IsWindow(root))
         return list;
     const HWND within = tab && ::IsWindow(tab) ? tab : root;
-    const auto largest = [](HWND window, LPARAM param) -> BOOL {
+    struct Largest {
+        HWND view = nullptr;
         RECT bounds {};
-        RECT& list = *reinterpret_cast<RECT*>(param);
+    } largest;
+    const auto find = [](HWND window, LPARAM param) -> BOOL {
+        RECT bounds {};
+        auto& largest = *reinterpret_cast<Largest*>(param);
         const auto area = [](const RECT& r) { return static_cast<long long>(r.right - r.left) * (r.bottom - r.top); };
         if (hasClass(window, L"SHELLDLL_DefView") && ::IsWindowVisible(window) && ::GetWindowRect(window, &bounds)
-            && !::IsRectEmpty(&bounds) && area(bounds) > area(list))
-            list = bounds;
+            && !::IsRectEmpty(&bounds) && area(bounds) > area(largest.bounds))
+            largest = {window, bounds};
         return TRUE;
     };
-    ::EnumChildWindows(within, largest, reinterpret_cast<LPARAM>(&list));
-    if (!::IsRectEmpty(&list))
-        return list;
+    ::EnumChildWindows(within, find, reinterpret_cast<LPARAM>(&largest));
+    if (largest.view)
+        return itemsArea(largest.view, largest.bounds);
     if (within != root && ::IsWindowVisible(within) && ::GetWindowRect(within, &list) && !::IsRectEmpty(&list))
         return list;
     list = {};
@@ -417,6 +547,17 @@ RECT explorerFileList(HWND root, HWND tab)
     }
     ::GetWindowRect(root, &list);
     return list;
+}
+
+RECT explorerTypingCorner(HWND root, HWND tab)
+{
+    RECT corner = explorerFileList(root, tab);
+    RECT client {};
+    if (!::IsRectEmpty(&corner) && ::GetClientRect(root, &client)) {
+        ::MapWindowPoints(root, nullptr, reinterpret_cast<POINT*>(&client), 2);
+        corner.bottom = std::max(corner.bottom, client.bottom);
+    }
+    return corner;
 }
 
 bool isBlank(const Hit& hit, BlankTrace* trace)

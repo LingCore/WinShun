@@ -36,14 +36,14 @@ public:
     // token restricted to medium integrity (no usable Explorer: the user
     // may not see network places the plugins should); our own as it is
     // (not elevated: we are the user); our own elevated one (the second
-    // runner, for the plugins allowed to follow an elevated Win顺: Elevation.h).
+    // runner, for the plugins allowed to follow an elevated Win顺: `elevated`).
     enum class TokenSource { None, Explorer, Restricted, Plain, Elevated };
 
     struct Spec {
         QString exe;
         QStringList args;
         QString cwd;
-        QString qtDir; // host-validated shared runtime; never accepted by an elevated runner
+        QString qtDir; // host-validated shared runtime; an elevated runner takes only its own folder
         QList<std::pair<QString, QString>> env; // added to the user's environment
         int memoryMB = 512;
         bool processes = false;
@@ -57,7 +57,6 @@ public:
         // of the runner instead of `exe` (runner/InProcess.h); its pid is the runner's.
         QString inProcess;
         bool elevated = false; // Host's: start it on the elevated runner (not sent)
-        std::shared_ptr<void> hold; // Host's: kept until the process has started (elevation::Hold; not sent)
     };
 
     // `elevated`: the second runner, started with Win顺's own token as it is
@@ -89,7 +88,9 @@ signals:
     void ready();
     void exited(); // the runner is gone (closed, crashed, or the pipe broke); every instance with it
     void started(std::uint64_t instance, quint32 pid);
-    void failed(std::uint64_t instance, const QString& stage, quint32 error);
+    // `cause`, a refused start's (error 5): "permissions", "imageRule" or
+    // "blocked" (the runner's explainDenial), with the program's file name.
+    void failed(std::uint64_t instance, const QString& stage, quint32 error, const QString& cause, const QString& program);
     void line(std::uint64_t instance, const QByteArray& line); // a line of its stdout
     void stderrLine(std::uint64_t instance, const QString& text);
     void instanceExited(std::uint64_t instance, quint32 code, const QStringList& stderrTail, bool overlong);

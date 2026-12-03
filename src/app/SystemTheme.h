@@ -25,7 +25,7 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
     // A fill that carries white words or marks (see accentFill()).
     Q_PROPERTY(QColor accentFill READ accentFill NOTIFY changed FINAL)
     Q_PROPERTY(QString iconFont READ iconFont CONSTANT FINAL)
-    // How much larger a Phosphor icon is drawn than its box (phosphor::kScale).
+    // How much larger Phosphor's em is than the system icon font's for the same weight (phosphor::kScale).
     Q_PROPERTY(qreal iconScale READ iconScale CONSTANT FINAL)
     // Settings > Accessibility > Visual effects > Animation effects.
     Q_PROPERTY(bool animations READ animations NOTIFY changed FINAL)
@@ -44,7 +44,7 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
     // Rounded on Windows 11 when the appearance setting allows it.
     Q_PROPERTY(bool roundedCorners READ roundedCorners NOTIFY changed FINAL)
     Q_PROPERTY(bool nativeWindowBorder READ nativeWindowBorder CONSTANT FINAL)
-    // How large the launcher and the clipboard are drawn (界面大小: compact,
+    // How large the launcher and the clipboard are drawn (界面大小: dense, compact,
     // standard, roomy; see uisize::), and its header's height, as C++ places by.
     Q_PROPERTY(QString uiSize READ uiSize NOTIFY uiSizeChanged FINAL)
     Q_PROPERTY(int headerHeight READ headerHeight NOTIFY uiSizeChanged FINAL)
@@ -52,6 +52,16 @@ class SystemTheme : public QObject, public QAbstractNativeEventFilter {
     Q_PROPERTY(QString uiStyle READ uiStyle NOTIFY changed FINAL)
     // How long the mouse rests before a tip shows (SPI_GETMOUSEHOVERTIME, ms).
     Q_PROPERTY(int hoverTime READ hoverTime NOTIFY changed FINAL)
+    // Tips come up on the icons and buttons the mouse rests on (HoverTip;
+    // 外观 › 悬停提示, Settings::hoverTips, GitHub #368), and which categories
+    // show while on (GitHub #440): UI chrome, row actions/dates, folder menu paths.
+    Q_PROPERTY(bool hoverTips READ hoverTips NOTIFY changed FINAL)
+    Q_PROPERTY(bool hoverTipsInterface READ hoverTipsInterface NOTIFY changed FINAL)
+    Q_PROPERTY(bool hoverTipsActions READ hoverTipsActions NOTIFY changed FINAL)
+    Q_PROPERTY(bool hoverTipsPaths READ hoverTipsPaths NOTIFY changed FINAL)
+    // DWM draws the search box's border with its shadow as set (外观 ›
+    // 搜索框阴影, Settings::searchShadow, GitHub #412): WindowEdge.qml where not.
+    Q_PROPERTY(bool searchNativeBorder READ searchNativeBorder NOTIFY changed FINAL)
 
 public:
     explicit SystemTheme(QObject* parent = nullptr);
@@ -63,15 +73,24 @@ public:
     QString iconFont() const { return m_iconFont; }
     static QString iconFontName(); // iconFont(), for C++ (FileIconProvider draws glyph icons)
     static qreal iconScale();
-    // The Phosphor icon drawn for a Segoe code point, as {text, family}, or
-    // undefined: the icon font draws it then (see phosphor::forSegoe).
-    Q_INVOKABLE QVariant phosphorIcon(const QString& glyph) const;
+    // The font an icon's Text is given (GlyphFont.qml): the application's, of
+    // this family and size, and never merged with another font. Without
+    // that, a code the family has no glyph for sends Qt through every font
+    // installed, loading each (69 of them here, 17 MB and the time to read
+    // them), to find that none has it: an icon lent from row to row had its
+    // new code for a moment while its family was still the last one's.
+    // The size in points, or, with none, in pixels.
+    Q_INVOKABLE QFont glyphFont(const QString& family, qreal pointSize, int pixelSize = 0) const;
     // The icon font has the glyph (every character of it). An older Windows
     // 10 has an older "Segoe MDL2 Assets", without the icons added since: the
     // text would then take the character from whatever font has it, a Chinese
     // character from a font of a company's own characters, say. Remembered;
     // the GUI thread only.
     Q_INVOKABLE bool hasGlyph(const QString& glyph) const;
+    // How wide the words are in the interface's font at that size (as a
+    // TextMetrics' advanceWidth, without an object per word in every control
+    // that keeps room for its longest: ToggleSwitch's 开 / 关).
+    Q_INVOKABLE qreal textAdvance(const QString& text, int pixelSize) const;
     // hasGlyph's check, in any installed font; true when the font is not
     // there to ask (the text is drawn as it ever was).
     static bool fontHas(const QString& family, const QString& glyph);
@@ -90,11 +109,22 @@ public:
     static int glassClarity() { return s_glassClarity; }
     static void setGlassAppearance(int transparency, int clarity);
     static QMetaObject::Connection onAppearanceChanged(QObject* context, std::function<void()> slot);
+    static QMetaObject::Connection onUiSizeChanged(QObject* context, std::function<void()> slot);
     static QString uiSize() { return s_uiSize; }
     static int headerHeight();
     static void setUiSize(const QString& size);
     static QString uiStyle() { return s_uiStyle; }
     static void setUiStyle(const QString& style); // unknown names are fluent
+    static bool hoverTips() { return s_hoverTips; }
+    static void setHoverTips(bool on);
+    static bool hoverTipsInterface() { return s_hoverTipsInterface; }
+    static bool hoverTipsActions() { return s_hoverTipsActions; }
+    static bool hoverTipsPaths() { return s_hoverTipsPaths; }
+    static void setHoverTipKinds(bool interfaceTips, bool actionTips, bool pathTips);
+    // standard | light | none, as Settings::searchShadow; for win::setWindowShadow.
+    static void setSearchShadow(const QString& shadow);
+    static int searchShadow() { return s_searchShadow; } // a win::WindowShadow
+    bool searchNativeBorder() const;
 
     // The look in effect for what C++ draws itself (the tray menu, the
     // taskbar box, pins, the countdown) and for plugins without QML: a few
@@ -128,6 +158,11 @@ private:
     static inline int s_glassClarity = 50;
     static inline QString s_uiSize = QStringLiteral("standard");
     static inline QString s_uiStyle = QStringLiteral("fluent");
+    static inline bool s_hoverTips = true;
+    static inline bool s_hoverTipsInterface = true;
+    static inline bool s_hoverTipsActions = true;
+    static inline bool s_hoverTipsPaths = true;
+    static inline int s_searchShadow = 0; // win::WindowShadow::Standard
     static inline QVariantMap s_nativeLook;
     static inline QPointer<SystemTheme> s_instance; // the QML singleton
     QString m_iconFont;

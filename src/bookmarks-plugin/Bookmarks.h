@@ -7,6 +7,7 @@
 #pragma once
 
 #include "winshun.h"
+#include "Pinyin.h" // the app's own matcher and table (src/core), built in
 
 #include <string>
 #include <vector>
@@ -45,12 +46,20 @@ std::vector<Entry> parseFile(const std::string& content, const std::string& brow
 // open); empty when it cannot be read. Never writes.
 std::string readFile(const std::string& path);
 
-// Chrome's and Edge's Bookmarks of every profile under `localAppData`, then
-// `extraFile` when it is an existing file.
+// The files of these names (each with its leading backslash) in every
+// profile of Chrome and Edge under `localAppData`, those that are there.
+std::vector<std::string> profileFiles(const std::string& localAppData, std::initializer_list<const wchar_t*> names);
+
+// Chrome's and Edge's Bookmarks and AccountBookmarks of every profile under
+// `localAppData`, then `extraFile` when it is an existing file, and the
+// AccountBookmarks beside it.
 std::vector<std::string> bookmarkFiles(const std::string& localAppData, const std::string& extraFile);
 
-// The rows for the typed `text`: at most 50, title matches first. When
-// nothing is found, one invalid row says why (no files at all, or no match).
+// The rows for the typed `text`: at most 50, the best ranked ones first. A
+// word of letters also matches as the pinyin of Chinese characters in the title
+// or in a folder ("xian", "wa"); the address is matched literally only.
+// When nothing is found, one invalid row says why (no files at all, or no
+// match).
 winshun::Items search(const std::vector<Entry>& entries, const std::string& text, bool chinese);
 
 } // namespace bm

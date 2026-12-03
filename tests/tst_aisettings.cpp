@@ -71,7 +71,7 @@ QJsonValue sampleFor(const aisettings::Entry& e, State& s, int variant)
     case Type::Number:
         return variant == 0 ? 2.5 : 0.5; // 512 KB
     case Type::Text:
-        return e.key == u"Results/PreviewHotkey" ? u"Space"_s : u"zzkw"_s;
+        return e.key == u"Results/PreviewHotkey" ? u"Space"_s : e.key == u"Results/OpenHotkey" ? u"Alt+Q"_s : u"zzkw"_s;
     case Type::Hotkey:
         return u"Ctrl+Alt+F9"_s;
     case Type::List: {
@@ -89,6 +89,8 @@ QJsonValue sampleFor(const aisettings::Entry& e, State& s, int variant)
             return QJsonArray {u"D:\\Sample\\Folder"_s};
         case ListKind::LocalFolders: // on a disk of this PC's whatever the test machine is
             return QJsonArray {u"C:\\Sample\\Folder"_s};
+        case ListKind::RowActions:
+            return QJsonArray {u"preview"_s, u"reveal"_s};
         }
         break;
     }
@@ -133,9 +135,17 @@ private slots:
             if (e.writable())
                 QVERIFY2(e.bound(), qPrintable(e.key));
         }
-        // The settings window's pages are the sections'.
+        // Each section's page is one of the settings window's, by its id there.
+        QFile window(QStringLiteral(WINSHUN_QML_DIR) + u"/SettingsWindow.qml"_s);
+        QVERIFY(window.open(QIODevice::ReadOnly));
+        const QString qml = QString::fromUtf8(window.readAll());
         for (const Section& s : sections())
-            QVERIFY2(s.page >= 0 && s.page <= 10, qPrintable(s.id));
+            QVERIFY2(!s.page.isEmpty() && qml.contains(u"{ id: \"%1\", title: "_s.arg(s.page)), qPrintable(s.id));
+        // Ids of sections since merged still lead to one (winshun://settings/advanced).
+        QCOMPARE(sectionOf(u"advanced"_s), sectionOf(u"general"_s));
+        QCOMPARE(sectionOf(u"Startup"_s), sectionOf(u"general"_s));
+        QVERIFY(sectionOf(u"general"_s) != nullptr);
+        QVERIFY(sectionOf(u"nothing"_s) == nullptr);
     }
 
     // open_settings finds a row by its title (SettingsWindow.showSetting): the
@@ -156,7 +166,7 @@ private slots:
         // search's nearest row is the one opened, not an exact title.
         const QStringList nearest {u"Launcher/DoubleTapKey"_s, u"Launcher/DoubleCtrlKey"_s, u"Launcher/DoubleCtrlPauseInGames"_s,
             u"Launcher/DoubleCtrlPauseInFullScreen"_s, u"Launcher/DoubleCtrlExcludedApps"_s, u"Launcher/FileManagerRevealCommand"_s,
-            u"Results/DoubleClickToOpen"_s, u"Results/TabEntersFavoriteFolder"_s, u"Capture/Keyword"_s};
+            u"Results/DoubleClickToOpen"_s, u"Results/DoubleClickToOpen"_s, u"Results/ClickPreviews"_s, u"Results/FavoriteTiles"_s, u"Results/TabEntersFavoriteFolder"_s, u"Capture/Keyword"_s};
         for (const aisettings::Entry& e : catalog()) {
             if (e.access == Access::Hidden || e.section == u"web" || e.section == u"paste_file" || nearest.contains(e.key))
                 continue;
@@ -176,8 +186,10 @@ private slots:
         QTest::addColumn<QString>("key");
         for (const char* key : {"Mcp/Enabled", "Mcp/AllowOpen", "Mcp/Clipboard", "Mcp/Screenshot", "Mcp/ExcludedPaths",
                  "Mcp/Plugins", "Mcp/PluginActions", "Mcp/Settings", "Plugin.winshun.tools/Enabled", "Plugin.x/Setting.token",
+                 "Plugin.winshun.gestures/Setting.layout", // a hidden setting (0.41.0) is no more AI's than a shown one
                  "Plugins/DeveloperMode", "Launcher/FileManagerOpenCommand", "Launcher/FileManagerRevealCommand", "Backup/Folder",
                  "Index/Folder", "Shares/size", "Shares/1\\Path", "Capture/PrintScreenBefore", "Launcher/FolderMenuOpusBefore",
+                 "Launcher/FolderMenuOpusMiddleBefore", "Launcher/FolderMenuOpusSingleMiddleBefore",
                  "Launcher/DialogAutoJumpAsked", "Network/Threads", "Proxy/Mode", "Proxy/Address"})
             QTest::newRow(key) << QString::fromLatin1(key);
     }
@@ -238,6 +250,8 @@ private slots:
                 State state = defaultState();
                 if (e.key == u"Launcher/FolderMenuDouble") // the last way to open it cannot go off (GitHub #196)
                     state.settings.folderMenuMiddle = true;
+                if (e.key == u"Content/IndexPaused") // only an index that is on is paused (Settings::settle)
+                    state.settings.contentIndex = true;
                 const QJsonValue value = sampleFor(e, state, variant);
                 QVERIFY2(!value.isNull() && !value.isUndefined(), qPrintable(e.key));
                 const Plan plan = makePlan(state, one(e.key, value), {});
@@ -375,6 +389,11 @@ private slots:
         QTest::newRow("items text") << u"Clipboard/MaxItems"_s << QJsonValue(u"many"_s) << u"whole number"_s;
         QTest::newRow("days negative") << u"Clipboard/MaxDays"_s << QJsonValue(-1) << u"1 to 3650"_s;
         QTest::newRow("days too many") << u"Clipboard/MaxDays"_s << QJsonValue(4000) << u"1 to 3650"_s;
+        // No "0 (rows)": a row count has no zero (it once took the unit for a zero label).
+        QTest::newRow("rows zero") << u"Appearance/MaxRows"_s << QJsonValue(0) << u"must be a whole number from 4 to 20"_s;
+        QTest::newRow("recent zero") << u"Results/RecentItems"_s << QJsonValue(0) << u"must be a whole number from 1 to 200"_s;
+        QTest::newRow("tile lines zero") << u"Results/FavoriteTileLines"_s << QJsonValue(0) << u"must be a whole number from 1 to 10"_s;
+        QTest::newRow("tile lines too many") << u"Results/FavoriteTileLines"_s << QJsonValue(11) << u"1 to 10"_s;
         QTest::newRow("size too big") << u"Content/MaxFileSizeMB"_s << QJsonValue(5000) << u"4096"_s;
         QTest::newRow("size zero") << u"Content/MaxFileSizeMB"_s << QJsonValue(0) << u"4096"_s;
         QTest::newRow("size text") << u"Content/MaxFileSizeMB"_s << QJsonValue(u"big"_s) << u"4096"_s;
@@ -438,10 +457,11 @@ private slots:
     {
         QTest::addColumn<QString>("hotkey");
         QTest::addColumn<bool>("accepted");
-        for (const char* ok : {"Alt+Space", "Ctrl+Alt+D", "Win+V", "ctrl+shift+a", "Alt+F4", "F5", "Shift+F5", "F24", "Control+Alt+`", "Win+Shift+S"})
+        for (const char* ok : {"Alt+Space", "Ctrl+Alt+D", "Win+V", "ctrl+shift+a", "Alt+F4", "F5", "Shift+F5", "F24",
+                 "Control+Alt+`", "Win+Shift+S", "Shift+Space", "Alt+Home", "Ctrl+End", "Ctrl+PageUp", "Ctrl+PgDown"})
             QTest::newRow(ok) << QString::fromLatin1(ok) << true;
-        for (const char* bad : {"Enter", "Space", "A", "a", "7", "PrintScreen", "Shift+A", "Shift+Enter", "Shift+Space", "Tab", "F25", "F0",
-                 "Ctrl", "Ctrl+Alt", "Ctrl+A+B", "Banana", "Ctrl+Banana"})
+        for (const char* bad : {"Enter", "Space", "A", "a", "7", "PrintScreen", "Shift+A", "Shift+Enter", "Shift+Tab", "Tab", "F25", "F0",
+                 "Ctrl", "Ctrl+Alt", "Ctrl+A+B", "Banana", "Ctrl+Banana", "Home", "Shift+PgDown"})
             QTest::newRow(bad) << QString::fromLatin1(bad) << false;
     }
     void hotkeysNeedAModifier()
@@ -649,11 +669,27 @@ private slots:
         QVERIFY(!makePlan(scoped, adding(u"Index/Folders"_s, u"E:\\"_s), env).result.settings.indexFoldersChosen);
         QVERIFY(makePlan(scoped, one(u"Index/Scope"_s, u"folders"_s), env).askAlways()); // every change
         QVERIFY(!makePlan(scoped, one(u"Index/FolderVerifyHours"_s, 4), env).askAlways());
+        QVERIFY(!makePlan(scoped, one(u"Index/FollowIndexedLinks"_s, true), env).askAlways());
+        QVERIFY(makePlan(scoped, one(u"Index/FollowIndexedLinks"_s, true), env).result.settings.followIndexedLinks);
+        // Clipboard/Screenshots widens when moving from narrower to broader (off -> copied -> all).
+        State shots = state;
+        shots.settings.clipboardScreenshots = u"off"_s;
+        QVERIFY(makePlan(shots, one(u"Clipboard/Screenshots"_s, u"copied"_s), env).askAlways());
+        QVERIFY(makePlan(shots, one(u"Clipboard/Screenshots"_s, u"all"_s), env).askAlways());
+        QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"off"_s), env).askAlways());
+        shots.settings.clipboardScreenshots = u"copied"_s;
+        QVERIFY(makePlan(shots, one(u"Clipboard/Screenshots"_s, u"all"_s), env).askAlways());
+        QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"off"_s), env).askAlways());
+        shots.settings.clipboardScreenshots = u"all"_s;
+        QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"copied"_s), env).askAlways());
+        QVERIFY(!makePlan(shots, one(u"Clipboard/Screenshots"_s, u"off"_s), env).askAlways());
         // A switch that shows nothing more is not asked.
         QVERIFY(!makePlan(state, one(u"Clipboard/ClickToPaste"_s, !state.settings.clipboardClickToPaste), env).askAlways());
         // The model is told which ones ask.
         Query q;
         q.keys = {u"Clipboard/Enabled"_s};
+        QVERIFY(describe(state, q).value(u"settings"_s).toArray().first().toObject().contains(u"ask_always"_s));
+        q.keys = {u"Clipboard/Screenshots"_s};
         QVERIFY(describe(state, q).value(u"settings"_s).toArray().first().toObject().contains(u"ask_always"_s));
     }
 
@@ -767,6 +803,19 @@ private slots:
         QVERIFY(!makePlan(state, one(u"Index/Access"_s, u"walk"_s), {}).problems.isEmpty());
     }
 
+    void openHotkey()
+    {
+        State state = defaultState();
+        const auto env = appEnv();
+        for (const QString& key : {u"Alt+Q"_s, u"F1"_s, QString()}) {
+            const auto plan = makePlan(state, one(u"Results/OpenHotkey"_s, key), env);
+            QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+            QCOMPARE(plan.result.settings.openHotkey, key);
+        }
+        for (const QString& key : {u"Space"_s, u"Q"_s, u"Ctrl+C"_s, u"Alt+P"_s}) // Alt+P: the preview's
+            QVERIFY2(!makePlan(state, one(u"Results/OpenHotkey"_s, key), env).problems.isEmpty(), qPrintable(key));
+    }
+
     void previewHotkey()
     {
         State state = defaultState();
@@ -878,6 +927,26 @@ private slots:
         QCOMPARE(plan.items.front().newText, u"深色"_s); // the label, never the id
         plan = makePlan(state, one(u"Clipboard/MaxItems"_s, 0), {});
         QCOMPARE(plan.items.front().newText, u"不限"_s);
+        plan = makePlan(state, one(u"Launcher/FolderMenuFavoritesInline"_s, -1), {});
+        QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+        QCOMPARE(plan.items.front().oldText, u"二级菜单"_s);
+        QCOMPARE(plan.items.front().newText, u"全部"_s);
+        QCOMPARE(plan.result.settings.folderMenuFavoritesInline, Settings::kFolderMenuInlineAll);
+        QVERIFY(!makePlan(state, one(u"Launcher/FolderMenuFavoritesInline"_s, -2), {}).problems.isEmpty());
+        QVERIFY(!makePlan(state, one(u"Launcher/FolderMenuFavoritesInline"_s, 21), {}).problems.isEmpty());
+        plan = makePlan(state, one(u"Launcher/FolderMenuFavoriteApps"_s, false), {});
+        QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+        QVERIFY(!plan.result.settings.folderMenuFavoriteApps);
+        plan = makePlan(state, one(u"Launcher/FolderMenuAppsExpanded"_s, false), {});
+        QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+        QVERIFY(!plan.result.settings.folderMenuAppsExpanded);
+        QJsonArray allKindsOff;
+        for (const QString& key : {u"Launcher/FolderMenuFavoriteFolders"_s, u"Launcher/FolderMenuFavoriteFiles"_s,
+                 u"Launcher/FolderMenuFavoriteApps"_s, u"Launcher/FolderMenuFavoritePlaces"_s,
+                 u"Launcher/FolderMenuFavoriteCommands"_s}) {
+            allKindsOff.append(QJsonObject {{u"key"_s, key}, {u"value"_s, false}});
+        }
+        QVERIFY(!makePlan(state, allKindsOff, {}).problems.isEmpty());
         plan = makePlan(state, one(u"Content/MaxFileSizeMB"_s, 0.5), {});
         QCOMPARE(plan.items.front().newText, u"512 KB"_s);
         state.settings.clipboardExcludedApps = {u"A.exe"_s, u"B.exe"_s};
@@ -909,6 +978,67 @@ private slots:
         for (const Item& item : plan.items)
             restore(*item.entry, back, item.oldValue);
         QCOMPARE(back, state);
+    }
+
+    // 系统整合 tabs: 0 任务栏, 1 文件管理器, 2 文件夹菜单, 3 对话框.
+    void integrationTabsMatchLayout()
+    {
+        for (const aisettings::Entry& e : catalog()) {
+            if (e.section == u"taskbar") {
+                QCOMPARE(e.tab, 0);
+            } else if (e.section == u"files_and_dialogs") {
+                if (e.key.startsWith(u"Launcher/FolderMenu"))
+                    QCOMPARE(e.tab, 2);
+                else if (e.key.startsWith(u"Launcher/Dialog"))
+                    QCOMPARE(e.tab, 3);
+                else
+                    QCOMPARE(e.tab, 1);
+            }
+        }
+    }
+
+    void settingsEdgeScrollRoundTrip()
+    {
+        const State state = defaultState();
+        for (const QString& mode : {u"off"_s, u"light"_s, u"steady"_s}) {
+            const Plan plan = makePlan(state, one(u"Appearance/SettingsEdgeScroll"_s, mode), {});
+            QVERIFY2(plan.problems.isEmpty(), qPrintable(problemText(plan)));
+            QCOMPARE(plan.result.settings.settingsEdgeScroll, mode);
+        }
+        const Plan bad = makePlan(state, one(u"Appearance/SettingsEdgeScroll"_s, u"turbo"_s), {});
+        QVERIFY(!bad.problems.isEmpty());
+    }
+
+    void dialogBarSuggestionSources()
+    {
+        const State state = defaultState();
+        // #438: all four dialog suggestion sources can be turned off together.
+        QJsonArray allDialogOff;
+        for (const QString& key : {u"Launcher/DialogBarSuggestOpen"_s, u"Launcher/DialogBarSuggestClipboard"_s,
+                 u"Launcher/DialogBarSuggestFavorites"_s, u"Launcher/DialogBarSuggestRecent"_s}) {
+            allDialogOff.append(QJsonObject {{u"key"_s, key}, {u"value"_s, false}});
+        }
+        const Plan dialogPlan = makePlan(state, allDialogOff, {});
+        QVERIFY2(dialogPlan.problems.isEmpty(), qPrintable(problemText(dialogPlan)));
+        QVERIFY(!dialogPlan.result.settings.dialogBarSuggestOpen && !dialogPlan.result.settings.dialogBarSuggestClipboard
+            && !dialogPlan.result.settings.dialogBarSuggestFavorites && !dialogPlan.result.settings.dialogBarSuggestRecent);
+    }
+
+    void hoverTipKinds()
+    {
+        const State state = defaultState();
+        // #440: disabling UI tips while keeping actions & paths succeeds; disabling all three is refused.
+        const Plan uiOff = makePlan(state, one(u"Appearance/HoverTipsInterface"_s, false), {});
+        QVERIFY2(uiOff.problems.isEmpty(), qPrintable(problemText(uiOff)));
+        QVERIFY(!uiOff.result.settings.hoverTipsInterface);
+        QVERIFY(uiOff.result.settings.hoverTipsActions && uiOff.result.settings.hoverTipsPaths);
+
+        QJsonArray allTipsOff;
+        for (const QString& key : {u"Appearance/HoverTipsInterface"_s, u"Appearance/HoverTipsActions"_s,
+                 u"Appearance/HoverTipsPaths"_s}) {
+            allTipsOff.append(QJsonObject {{u"key"_s, key}, {u"value"_s, false}});
+        }
+        QVERIFY(!makePlan(state, allTipsOff, {}).problems.isEmpty());
     }
 };
 

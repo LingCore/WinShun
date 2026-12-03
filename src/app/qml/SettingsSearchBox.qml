@@ -30,7 +30,7 @@ Rectangle {
     // The window's, for the style's field and the key hint on whole device pixels.
     readonly property real dpr: Screen.devicePixelRatio
 
-    implicitHeight: 36
+    implicitHeight: [32, 36, 40][Theme.step]
     radius: Theme.controlRadius
     color: warm ? WarmPalette.chip : "transparent" // else the style's field draws it (below)
 
@@ -57,10 +57,10 @@ Rectangle {
     }
 
     Glyph {
-        x: 11
+        x: 10
         anchors.verticalCenter: parent.verticalCenter
         glyph: "" // Search
-        size: 16
+        size: 18
         color: box.warm ? WarmPalette.inkSoft : fieldPart.out("iconColor", Theme.subtext)
     }
 
@@ -139,8 +139,9 @@ Rectangle {
         Glyph {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: clearPart.out("contentOffsetY", 0)
+            inkScale: clearPart.out("contentScale", 1)
             glyph: "" // Cancel
-            size: 12
+            size: 14
             color: box.warm ? WarmPalette.ink : clearPart.out("foreground", clearArea.containsMouse ? Theme.text : Theme.subtext)
         }
 
@@ -163,7 +164,7 @@ Rectangle {
         x: Theme.snap(parent.width - 7 - width, box.dpr)
         y: Theme.snap((parent.height - height) / 2, box.dpr)
         width: Theme.snapUp(keyText.implicitWidth + 10, box.dpr)
-        height: 22
+        height: [20, 22, 24][Theme.step]
 
         Hook { // the style's key cap (Theme.keyHint): it only tells, never pressed
             id: keyCap

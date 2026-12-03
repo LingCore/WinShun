@@ -50,9 +50,10 @@ public:
         std::function<void()> drained;
     };
 
-    // `modifiers`: RegisterHotKey's MOD_ bits of the hotkey; `vk` its key.
-    // Called on the GUI thread; the hook is in once it returns.
-    HoldWatch(unsigned modifiers, unsigned vk, Callbacks callbacks);
+    // `modifiers`: RegisterHotKey's MOD_ bits of the hotkey; `vk` its key;
+    // `numberMask`: the number keys' modifier (hotkeysteps::numberChord), 0
+    // when they are off. Called on the GUI thread; the hook is in once it returns.
+    HoldWatch(unsigned modifiers, unsigned vk, unsigned numberMask, Callbacks callbacks);
     ~HoldWatch();
 
     HoldWatch(const HoldWatch&) = delete;
@@ -90,6 +91,7 @@ private:
 
     const unsigned m_modifiers;
     const unsigned m_vk;
+    const unsigned m_numberMask;
     Callbacks m_callbacks;
     HWND m_window = nullptr; // on the GUI thread: where the notes go
     const char* m_failed = nullptr; // set before the constructor returns

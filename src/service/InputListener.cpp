@@ -1,9 +1,12 @@
 #include "InputListener.h"
 
+#include "CaptureSurfaceProtocol.h"
 #include "DialogNav.h"
 #include "KeyListener.h"
 #include "KeyListenerProtocol.h"
 #include "Log.h"
+#include "OwnInput.h"
+#include "PasteInput.h"
 #include "Server.h"
 #include "ServiceLocation.h"
 #include "Win32Util.h"
@@ -16,11 +19,14 @@
 #include <algorithm>
 #include <array>
 #include <cwchar>
+#include <latch>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -85,7 +91,9 @@ public:
 std::mutex claimsMutex;
 std::set<DWORD> listeners;
 std::set<DWORD> navigators;
+std::set<DWORD> pasters;
 std::set<DWORD> displays;
+std::set<DWORD> captureSurfaces;
 struct Claim {
     Claim(std::set<DWORD>& registry, DWORD pid)
         : registry(registry)
@@ -308,6 +316,186 @@ bool launchSessionHelper(
     return true;
 }
 
+// A process's integrity level (SECURITY_MANDATORY_*_RID), or none when it
+// cannot be read: a protected process such as csrss.exe, whose error boxes
+// ("the program can't start because a DLL is missing") come to the front too.
+std::optional<DWORD> integrityOf(DWORD pid)
+{
+    const UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    HANDLE raw = nullptr;
+    if (!process.valid() || !::OpenProcessToken(process.get(), TOKEN_QUERY, &raw))
+        return std::nullopt;
+    const UniqueHandle token(raw);
+    const auto label = tokenInfo(token.get(), TokenIntegrityLevel);
+    if (label.empty())
+        return std::nullopt;
+    const PSID sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(label.data())->Label.Sid;
+    return *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1);
+}
+
+bool held(int vk)
+{
+    return (::GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+// GitHub #243: the UI's global hotkeys with no modifier (keyproto::relayable:
+// F1-F24, PrintScreen). Windows gives them to no normal-rights RegisterHotKey
+// while a window above the UI's integrity is in front (run as administrator;
+// docs/pitfalls.md). Over such a window this holds the key back from it, as
+// the UI's RegisterHotKey would have, and tells the UI. Over any other the
+// UI's own registration hears the key: the low-level hook is in only while
+// such a window is in front, so no key anyone types waits on this otherwise,
+// and a key is never told twice. One relay per listener, on its own thread.
+class PlainKeyRelay {
+public:
+    PlainKeyRelay(DWORD clientPid, HWND target, const std::vector<std::uint32_t>& keys)
+        : m_clientPid(clientPid)
+        , m_target(target)
+        , m_clientIntegrity(integrityOf(clientPid).value_or(SECURITY_MANDATORY_MEDIUM_RID))
+    {
+        for (const std::uint32_t vk : keys)
+            m_wanted[vk & 0xFF] = keyproto::relayable(vk);
+        std::latch ready(1);
+        m_thread = std::thread([this, &ready] {
+            MSG msg;
+            ::PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // the queue, for WM_QUIT
+            m_threadId = ::GetCurrentThreadId();
+            ready.count_down();
+            run();
+        });
+        ready.wait();
+    }
+    ~PlainKeyRelay()
+    {
+        ::PostThreadMessageW(m_threadId, WM_QUIT, 0, 0);
+        if (m_thread.joinable())
+            m_thread.join();
+    }
+    PlainKeyRelay(const PlainKeyRelay&) = delete;
+    PlainKeyRelay& operator=(const PlainKeyRelay&) = delete;
+
+private:
+    void run()
+    {
+        s_relay = this;
+        // A hook answering late holds up every key typed into that window.
+        ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        const HWINEVENTHOOK events = ::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+            &PlainKeyRelay::onForeground, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // Looked at again now and then too: a missed change, or the hook
+        // Windows took away from a thread that once answered too late.
+        const UINT_PTR timer = ::SetTimer(nullptr, 0, 2000, &PlainKeyRelay::onTimer);
+        follow(::GetForegroundWindow(), false);
+        MSG msg;
+        while (::GetMessageW(&msg, nullptr, 0, 0) > 0)
+            ::DispatchMessageW(&msg);
+        ::KillTimer(nullptr, timer);
+        if (events)
+            ::UnhookWinEvent(events);
+        hook(false);
+        s_relay = nullptr;
+    }
+
+    // Whether the window in front is above the UI: Windows keeps the UI's
+    // plain hotkeys from it. One whose process cannot be read counts as above.
+    bool above(HWND window) const
+    {
+        DWORD pid = 0;
+        if (!window || !::GetWindowThreadProcessId(window, &pid) || !pid || pid == m_clientPid)
+            return false;
+        const std::optional<DWORD> integrity = integrityOf(pid);
+        return !integrity || *integrity > m_clientIntegrity;
+    }
+
+    // `again`: hooked already, hooked anew (the timer's; Windows drops a
+    // hook that answered too late without saying so), a key held still held.
+    void follow(HWND window, bool again)
+    {
+        m_front = window;
+        m_above = above(window);
+        if (again && m_above && m_hook) {
+            ::UnhookWindowsHookEx(m_hook);
+            m_hook = nullptr;
+        }
+        hook(m_above);
+    }
+
+    void hook(bool on)
+    {
+        if (on && !m_hook) {
+            m_hook = ::SetWindowsHookExW(WH_KEYBOARD_LL, &PlainKeyRelay::keyboard, ::GetModuleHandleW(nullptr), 0);
+            if (!m_hook && !std::exchange(m_hookRefused, true))
+                log::write(L"input listener: plain hotkeys over administrator windows: hook refused (%lu)", ::GetLastError());
+        } else if (!on && m_hook) {
+            ::UnhookWindowsHookEx(m_hook);
+            m_hook = nullptr;
+            m_held.fill(false); // their releases go wherever they go now
+        }
+    }
+
+    // True: held back from the window in front (told of, or its repeat or release).
+    bool onKey(const KBDLLHOOKSTRUCT& event, bool up)
+    {
+        const std::uint32_t vk = event.vkCode & 0xFF;
+        if (!m_wanted[vk] || isOwnInput(event.dwExtraInfo))
+            return false;
+        if (up)
+            return std::exchange(m_held[vk], false);
+        if (m_held[vk] && held(static_cast<int>(vk)))
+            return true; // a repeat (MOD_NOREPEAT)
+        m_held[vk] = false;
+        // Changed since the last event about it: as it is now, without
+        // hooking or unhooking from inside the hook.
+        const HWND front = ::GetForegroundWindow();
+        const bool over = front == m_front ? m_above : above(front);
+        if (!over || held(VK_SHIFT) || held(VK_CONTROL) || held(VK_MENU) || held(VK_LWIN) || held(VK_RWIN)
+            || !targetOf(m_target, m_clientPid))
+            return false; // with a modifier it is another hotkey, which reaches the UI by itself
+        m_held[vk] = true;
+        ::AllowSetForegroundWindow(m_clientPid); // as for a double tap: the UI may come to the front
+        ::PostMessageW(m_target, keyproto::kHotkey,
+            keyproto::hotkeyWord(::GetCurrentProcessId(), vk, (event.flags & LLKHF_INJECTED) != 0), event.time);
+        return true;
+    }
+
+    static LRESULT CALLBACK keyboard(int code, WPARAM wParam, LPARAM lParam)
+    {
+        if (code == HC_ACTION && s_relay) {
+            const auto& event = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+            const bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+            if ((up || wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && s_relay->onKey(event, up))
+                return 1;
+        }
+        return ::CallNextHookEx(nullptr, code, wParam, lParam);
+    }
+
+    static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND window, LONG, LONG, DWORD, DWORD)
+    {
+        if (s_relay)
+            s_relay->follow(window, false);
+    }
+
+    static void CALLBACK onTimer(HWND, UINT, UINT_PTR, DWORD)
+    {
+        if (s_relay)
+            s_relay->follow(::GetForegroundWindow(), true);
+    }
+
+    static inline PlainKeyRelay* s_relay = nullptr; // the relay thread's; one per listener
+    const DWORD m_clientPid;
+    const HWND m_target;
+    const DWORD m_clientIntegrity;
+    std::array<bool, 256> m_wanted {};
+    // The rest on the relay thread only.
+    std::array<bool, 256> m_held {}; // told of, not let go of yet
+    HWND m_front = nullptr;
+    bool m_above = false;
+    HHOOK m_hook = nullptr;
+    bool m_hookRefused = false;
+    DWORD m_threadId = 0;
+    std::thread m_thread;
+};
+
 std::wstring processImagePath(DWORD pid)
 {
     const UniqueHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
@@ -346,6 +534,63 @@ bool mayNavigateDialogs(const Server& server, DWORD pid)
 bool canStartClipboardDisplay(DWORD pid)
 {
     return requesterIsWinShun(pid) && svcloc::pathProtected(processImagePath(pid));
+}
+
+bool canStartCaptureSurface(const Server& server, DWORD pid)
+{
+    return mayNavigateDialogs(server, pid) && svcloc::pathProtected(ownImagePath());
+}
+
+void serveCaptureSurface(Server& server, Connection& conn, std::span<const std::byte> payload)
+{
+    using namespace volproto;
+    Reader r(payload);
+    std::uint32_t pluginPid = 0;
+    std::uint64_t fullScreenHwnd = 0;
+    std::wstring pipe;
+    if (!r.u32(pluginPid) || !r.u64(fullScreenHwnd) || !r.string(pipe) || !r.done()
+        || !pluginPid || !fullScreenHwnd || !capsurface::isValidPipeName(pipe, pluginPid)) {
+        replyError(conn, ERROR_INVALID_PARAMETER, L"invalid capture surface request", 1000);
+        return;
+    }
+    if (!server.options().keyListener || !canStartCaptureSurface(server, conn.pid)) {
+        replyError(conn, ERROR_ACCESS_DENIED, L"capture surface requires the protected WinShun service and WinShun UI", 1000);
+        return;
+    }
+    const Claim claim(captureSurfaces, conn.pid);
+    if (!claim.held) {
+        replyError(conn, ERROR_BUSY, L"capture surface already leased", 1000);
+        return;
+    }
+    const UniqueHandle job(::CreateJobObjectW(nullptr, nullptr));
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    UniqueHandle child;
+    DWORD childPid = 0;
+    const wchar_t* operation = L"create capture surface job";
+    const std::wstring args = L"--capture-surface " + std::to_wstring(pluginPid)
+        + L" " + std::to_wstring(fullScreenHwnd) + L" " + pipe;
+    if (!job.valid() || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
+        || !launchSessionHelper(conn, args, job.get(), child, childPid, operation, false)) {
+        const DWORD error = ::GetLastError();
+        log::write(L"capture surface for pid %lu (plugin %lu): %ls failed (%lu)", conn.pid, pluginPid, operation, error);
+        replyError(conn, error, operation, 1000);
+        return;
+    }
+    Writer w;
+    w.u32(childPid);
+    if (!conn.channel.write(w.finish(Type::CaptureSurfaceReady), 1000))
+        return;
+    log::write(L"capture surface %lu for pid %lu (plugin %lu)", childPid, conn.pid, pluginPid);
+    Type type {};
+    std::vector<std::byte> next;
+    while (conn.channel.read(type, next, keyproto::kLeaseMs, conn.abort)) {
+        if (type != Type::CaptureSurfacePing || !next.empty()
+            || ::WaitForSingleObject(child.get(), 0) != WAIT_TIMEOUT
+            || !reply(conn, Type::CaptureSurfacePing, 1000))
+            break;
+    }
 }
 
 void serveClipboardDisplay(Server& server, Connection& conn, std::span<const std::byte> payload)
@@ -424,11 +669,39 @@ void serveInputListener(Server& server, Connection& conn, std::span<const std::b
     using namespace volproto;
     Reader r(payload);
     std::uint64_t value = 0;
-    if (!r.u64(value) || !r.done() || !value) {
+    if (!r.u64(value) || !value) {
         replyError(conn, ERROR_INVALID_PARAMETER, L"invalid listener window", 1000);
         return;
     }
-    // For any client the pipe lets in, unlike dialog navigation (Server::handshake says why).
+    // Minor 6 (#243): the UI's plain hotkeys to hold back over administrator
+    // windows, F1-F24 and PrintScreen alone.
+    std::vector<std::uint32_t> keys;
+    if (!r.done()) {
+        std::uint32_t count = 0;
+        if (!r.u32(count) || count > keyproto::kMaxRelayedKeys) {
+            replyError(conn, ERROR_INVALID_PARAMETER, L"invalid hotkeys to relay", 1000);
+            return;
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            std::uint32_t vk = 0;
+            if (!r.u32(vk) || !keyproto::relayable(vk) || std::ranges::find(keys, vk) != keys.end()) {
+                replyError(conn, ERROR_INVALID_PARAMETER, L"invalid hotkeys to relay", 1000);
+                return;
+            }
+            keys.push_back(vk);
+        }
+        if (!r.done()) {
+            replyError(conn, ERROR_INVALID_PARAMETER, L"invalid listener request", 1000);
+            return;
+        }
+    }
+    // Double taps for any client the pipe lets in, unlike dialog navigation
+    // (Server::handshake says why). Keys held back from an administrator's
+    // window only for Win顺's own UI, as the navigator acts there.
+    if (!keys.empty() && !mayNavigateDialogs(server, conn.pid)) {
+        replyError(conn, ERROR_ACCESS_DENIED, L"hotkeys are relayed for Win顺's own UI only", 1000);
+        return;
+    }
     const Claim claim(listeners, conn.pid);
     if (!claim.held) {
         replyError(conn, ERROR_ALREADY_EXISTS, L"already listening for this process", 1000);
@@ -443,7 +716,9 @@ void serveInputListener(Server& server, Connection& conn, std::span<const std::b
     UniqueHandle child;
     DWORD pid = 0;
     const wchar_t* operation = L"create listener job";
-    const std::wstring args = L"--listen-keys " + std::to_wstring(conn.pid) + L" " + std::to_wstring(value);
+    std::wstring args = L"--listen-keys " + std::to_wstring(conn.pid) + L" " + std::to_wstring(value);
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        args += (i ? L"," : L" ") + std::to_wstring(keys[i]);
     if (!server.options().keyListener || !job.valid()
         || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
         || !launchSessionHelper(conn, args, job.get(), child, pid, operation)) {
@@ -456,7 +731,7 @@ void serveInputListener(Server& server, Connection& conn, std::span<const std::b
     w.u32(pid);
     if (!conn.channel.write(w.finish(Type::KeyListenerReady), 1000))
         return;
-    log::write(L"input listener %lu for pid %lu", pid, conn.pid);
+    log::write(L"input listener %lu for pid %lu, %zu plain hotkeys relayed", pid, conn.pid, keys.size());
     Type type {};
     std::vector<std::byte> next;
     while (conn.channel.read(type, next, keyproto::kLeaseMs, conn.abort)) {
@@ -466,7 +741,7 @@ void serveInputListener(Server& server, Connection& conn, std::span<const std::b
     }
 }
 
-int runInputListener(DWORD clientPid, HWND target)
+int runInputListener(DWORD clientPid, HWND target, const std::vector<std::uint32_t>& keys)
 {
     HANDLE raw = nullptr;
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &raw))
@@ -513,6 +788,9 @@ int runInputListener(DWORD clientPid, HWND target)
                 QUOTA_LIMITS_HARDWS_MIN_ENABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE))
             log::write(L"input listener: working set floor of %zu KB refused (%lu)", keep / 1024, ::GetLastError());
     }
+    std::optional<PlainKeyRelay> relay;
+    if (!keys.empty())
+        relay.emplace(clientPid, target, keys);
     do {
         if (!targetOf(target, clientPid))
             break;
@@ -527,10 +805,13 @@ void serveDialogNav(Server& server, Connection& conn, std::span<const std::byte>
     Reader r(payload);
     std::uint64_t window = 0;
     std::wstring folder;
+    std::wstring name; // a file's, for the file name box (minor 8, #353)
     // The folder is checked as a string only: an absolute path without quotes
     // or control characters, of a sane length. Whether it exists is the
     // helper's to check, as the user; the service never opens it as SYSTEM.
-    if (!r.u64(window) || !r.string(folder) || !r.done() || !window || !dialognav::isValidFolderRequest(folder)) {
+    // The name likewise: one name, no path.
+    if (!r.u64(window) || !r.string(folder) || (!r.done() && !r.string(name)) || !r.done() || !window
+        || !dialognav::isValidFolderRequest(folder) || (!name.empty() && !dialognav::isValidFileName(name))) {
         replyError(conn, ERROR_INVALID_PARAMETER, L"invalid dialog navigation request", 1000);
         return;
     }
@@ -557,7 +838,9 @@ void serveDialogNav(Server& server, Connection& conn, std::span<const std::byte>
     const wchar_t* operation = L"create navigator job";
     // Quoted by the CommandLineToArgvW rules, so a drive root ("C:\" ->
     // "C:\\") arrives intact; isValidFolderRequest has refused quotes anyway.
-    const std::wstring args = L"--navigate-dialog " + std::to_wstring(window) + L" " + dialognav::quoteArgument(folder);
+    std::wstring args = L"--navigate-dialog " + std::to_wstring(window) + L" " + dialognav::quoteArgument(folder);
+    if (!name.empty())
+        args += L" " + dialognav::quoteArgument(name);
     if (!server.options().keyListener || !job.valid()
         || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
         || !launchSessionHelper(conn, args, job.get(), child, childPid, operation)) {
@@ -582,24 +865,133 @@ void serveDialogNav(Server& server, Connection& conn, std::span<const std::byte>
     }
 }
 
-namespace {
-// runDialogNav's checks and its one job. May throw: what it reads (a control's
-// text, a UI Automation name, a module's path) is sized by other programs.
-int navigateDialog(HWND dialog, const std::wstring& folder)
+void servePaste(Server& server, Connection& conn, std::span<const std::byte> payload)
 {
-    // Must be the uiAccess + high-integrity helper the service launches: the
-    // same check as the input listener.
+    using namespace volproto;
+    Reader r(payload);
+    std::uint64_t window = 0;
+    std::uint32_t sequence = 0;
+    if (!r.u64(window) || !window) {
+        replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste request", 1000);
+        return;
+    }
+    const bool hasSequence = !r.done();
+    if (hasSequence && (!r.u32(sequence) || !r.done())) {
+        replyError(conn, ERROR_INVALID_PARAMETER, L"invalid paste sequence", 1000);
+        return;
+    }
+    // As the navigator: an interactive session, and Win顺's own UI.
+    DWORD session = 0;
+    if (!::GetNamedPipeClientSessionId(conn.channel.handle(), &session) || session == 0
+        || !mayNavigateDialogs(server, conn.pid)) {
+        replyError(conn, ERROR_ACCESS_DENIED, L"not authorised to paste", 1000);
+        return;
+    }
+    const Claim claim(pasters, conn.pid); // one paste at a time per client
+    if (!claim.held) {
+        replyError(conn, ERROR_BUSY, L"already pasting for this process", 1000);
+        return;
+    }
+    const UniqueHandle job(::CreateJobObjectW(nullptr, nullptr));
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+    limits.BasicLimitInformation.ActiveProcessLimit = 1;
+    UniqueHandle child;
+    DWORD childPid = 0;
+    const wchar_t* operation = L"create paste job";
+    std::wstring args = L"--paste-keys " + std::to_wstring(window);
+    if (hasSequence)
+        args += L" " + std::to_wstring(sequence);
+    if (!server.options().keyListener || !job.valid()
+        || !::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits)
+        || !launchSessionHelper(conn, args, job.get(), child, childPid, operation)) {
+        const DWORD error = server.options().keyListener ? ::GetLastError() : ERROR_NOT_SUPPORTED;
+        log::write(L"paste for pid %lu: %ls failed (%lu)", conn.pid, operation, error);
+        replyError(conn, error, operation, 1000);
+        return;
+    }
+    // A handful of keys and it is gone; the job closing here ends one that lingered.
+    DWORD code = static_cast<DWORD>(WAIT_TIMEOUT);
+    if (::WaitForSingleObject(child.get(), 3000) == WAIT_OBJECT_0) {
+        DWORD exitCode = 0;
+        code = ::GetExitCodeProcess(child.get(), &exitCode) ? exitCode : ERROR_PROCESS_ABORTED;
+    }
+    if (code == 0) {
+        log::write(L"paste %lu for pid %lu: keys pressed", childPid, conn.pid);
+        reply(conn, Type::PasteDone, 1000);
+    } else {
+        log::write(L"paste %lu for pid %lu: not pressed (exit %lu)", childPid, conn.pid, code);
+        replyError(conn, code, L"the paste keys were not pressed", 1000);
+    }
+}
+
+namespace {
+// This process is the uiAccess + high-integrity helper the service launches:
+// what each of its jobs checks before it acts on another program's window.
+bool isSessionHelper()
+{
     HANDLE raw = nullptr;
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &raw))
-        return ERROR_ACCESS_DENIED;
+        return false;
     const UniqueHandle token(raw);
     DWORD uiAccess = 0, size = 0;
     const auto integrity = tokenInfo(token.get(), TokenIntegrityLevel);
     if (!::GetTokenInformation(token.get(), TokenUIAccess, &uiAccess, sizeof uiAccess, &size) || !uiAccess
         || integrity.empty())
-        return ERROR_ACCESS_DENIED;
+        return false;
     const PSID sid = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(integrity.data())->Label.Sid;
-    if (*::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1) < SECURITY_MANDATORY_HIGH_RID)
+    return *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1) >= SECURITY_MANDATORY_HIGH_RID;
+}
+
+// runPaste's checks and its one job: the one chord, into the window in front,
+// and only where the UI's own keys do not reach.
+int pasteInto(HWND window, std::optional<DWORD> expectedClipboard)
+{
+    if (!isSessionHelper())
+        return ERROR_ACCESS_DENIED;
+    // A top-level window of this very session, shown.
+    if (!window || !::IsWindow(window) || ::GetAncestor(window, GA_ROOT) != window || !::IsWindowVisible(window))
+        return ERROR_INVALID_WINDOW_HANDLE;
+    DWORD pid = 0, session = 0, ownSession = 0;
+    ::GetWindowThreadProcessId(window, &pid);
+    if (!pid || !::ProcessIdToSessionId(pid, &session) || !::ProcessIdToSessionId(::GetCurrentProcessId(), &ownSession)
+        || session != ownSession)
+        return ERROR_ACCESS_DENIED;
+    // A program run as administrator, no other: the UI presses its own keys
+    // in those at its level, and nothing is typed on request into a window
+    // of the system's (or one whose process cannot be read: csrss).
+    const std::optional<DWORD> level = integrityOf(pid);
+    if (!level || *level < SECURITY_MANDATORY_HIGH_RID || *level >= SECURITY_MANDATORY_SYSTEM_RID)
+        return ERROR_NOT_SUPPORTED;
+    // In front as the keys go: they reach whatever has the keyboard.
+    const auto inFront = [window] {
+        const HWND front = ::GetForegroundWindow();
+        return front && ::GetAncestor(front, GA_ROOT) == window;
+    };
+    if (!inFront())
+        return ERROR_NOT_READY;
+    wchar_t className[64] {};
+    ::GetClassNameW(window, className, static_cast<int>(std::size(className)));
+    const std::vector<pastekeys::Key> keys
+        = pastekeys::sequence(pastekeys::forWindowClass(className), pastekeys::heldSides(), false);
+    std::vector<INPUT> inputs = pastekeys::inputs(keys);
+    const auto count = static_cast<UINT>(inputs.size());
+    if (!inFront())
+        return ERROR_NOT_READY;
+    if (expectedClipboard && ::GetClipboardSequenceNumber() != *expectedClipboard)
+        return ERROR_REVISION_MISMATCH;
+    ::SetLastError(ERROR_SUCCESS);
+    if (::SendInput(count, inputs.data(), sizeof(INPUT)) == count)
+        return 0;
+    const DWORD error = ::GetLastError();
+    return static_cast<int>(error ? error : ERROR_ACCESS_DENIED);
+}
+
+// runDialogNav's checks and its one job. May throw: what it reads (a control's
+// text, a UI Automation name, a module's path) is sized by other programs.
+int navigateDialog(HWND dialog, const std::wstring& folder, const std::wstring& name)
+{
+    if (!isSessionHelper())
         return ERROR_ACCESS_DENIED;
     // The window must be a supported file dialog in this very session.
     if (!dialog || !::IsWindow(dialog) || dialognav::classify(dialog) == dialognav::Kind::None)
@@ -624,23 +1016,40 @@ int navigateDialog(HWND dialog, const std::wstring& folder)
         return ERROR_ACCESS_DENIED;
     // The folder: the service's string checks again, then that it exists; this
     // process runs as the user, so it is their view.
-    if (!dialognav::isValidFolderRequest(folder))
+    if (!dialognav::isValidFolderRequest(folder) || (!name.empty() && !dialognav::isValidFileName(name)))
         return ERROR_INVALID_PARAMETER;
     if (!dialognav::isExistingDirectory(folder.c_str()))
         return ERROR_PATH_NOT_FOUND;
     ::CoInitializeEx(nullptr, COINIT_MULTITHREADED); // UI Automation for SHBrowseForFolder
     const bool went = dialognav::navigateToFolder(dialog, folder);
     ::CoUninitialize();
-    return went ? 0 : static_cast<int>(ERROR_NOT_FOUND);
+    if (!went)
+        return ERROR_NOT_FOUND;
+    // Gone there: a file's name in the box for the user to open (#353). A
+    // window without one (a folder picker) is there all the same.
+    if (!name.empty())
+        dialognav::putFileName(dialog, name);
+    return 0;
 }
 } // namespace
 
-int runDialogNav(HWND dialog, const std::wstring& folder)
+int runPaste(HWND window, std::optional<DWORD> expectedClipboard)
+{
+    try {
+        return pasteInto(window, expectedClipboard);
+    } catch (const std::bad_alloc&) {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    } catch (...) {
+        return ERROR_GEN_FAILURE;
+    }
+}
+
+int runDialogNav(HWND dialog, const std::wstring& folder, const std::wstring& name)
 {
     // Nothing escapes the helper's one job: a failed allocation (or any other
     // exception) ends it as not done, which the service reports as such.
     try {
-        return navigateDialog(dialog, folder);
+        return navigateDialog(dialog, folder, name);
     } catch (const std::bad_alloc&) {
         return ERROR_NOT_ENOUGH_MEMORY;
     } catch (...) {

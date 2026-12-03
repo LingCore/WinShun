@@ -34,6 +34,8 @@ class Onboarding : public QObject {
     Q_PROPERTY(bool recording READ recording WRITE setRecording NOTIFY recordingChanged FINAL)
     Q_PROPERTY(bool testing READ testing NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString testMessage READ testMessage NOTIFY stateChanged FINAL)
+    // The keys just tried were recognised: until another try, choice or page.
+    Q_PROPERTY(bool testPassed READ testPassed NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool committed READ committed NOTIFY stateChanged FINAL)
     Q_PROPERTY(int page READ page NOTIFY stateChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY stateChanged FINAL)
@@ -41,6 +43,8 @@ class Onboarding : public QObject {
     Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool captureReady READ captureReady NOTIFY stateChanged FINAL)
     Q_PROPERTY(double progress READ progress NOTIFY stateChanged FINAL)
+    // Win顺 carries the screenshot's component (copyOfCapture): turning it on downloads nothing.
+    Q_PROPERTY(bool captureIncluded READ captureIncluded CONSTANT FINAL)
     Q_PROPERTY(ws::PluginSettings* plugins READ plugins NOTIFY pluginsChanged FINAL)
 
 public:
@@ -54,6 +58,7 @@ public:
     void setRecording(bool on);
     bool testing() const { return m_testing; }
     QString testMessage() const { return m_testMessage; }
+    bool testPassed() const { return m_testPassed; }
     bool committed() const { return m_committed; }
     int page() const { return m_page; }
     QString message() const { return m_message; }
@@ -61,7 +66,15 @@ public:
     bool canRetry() const { return m_canRetry; }
     bool captureReady() const { return m_captureReady; }
     double progress() const { return m_progress; }
+    bool captureIncluded() const { return !m_captureCopy.isEmpty(); }
     PluginSettings* plugins() const { return m_plugins; }
+
+    // The screenshot plugin's copy that comes with Win顺 in `appDir`
+    // (library-plugins\winshun.capture: the setup's and the portable copy's,
+    // staged so by the build): its folder, or empty when there is none.
+    // WINSHUN_PLUGIN_COPIES names another folder of copies (tests; a missing
+    // one for none).
+    static QString copyOfCapture(const QString& appDir);
 
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
@@ -69,7 +82,6 @@ public:
     Q_INVOKABLE void beginTest(bool capture = false);
     Q_INVOKABLE void stopTest();
     Q_INVOKABLE void retryCapture();
-    Q_INVOKABLE void permissionClosed();
     Q_INVOKABLE void finish();
 
 signals:
@@ -90,6 +102,7 @@ private:
     void updateKeyCapture();
     void updateCaptureState();
     void captureProblem(const QString& message);
+    bool installCopy();
 
     Settings m_settings;
     QPointer<QWindow> m_window;
@@ -108,6 +121,7 @@ private:
     bool m_testing = false;
     bool m_testCapture = false;
     QString m_testMessage;
+    bool m_testPassed = false;
     bool m_committed = false;
     int m_page = 0;
     QString m_message;
@@ -117,8 +131,9 @@ private:
     double m_progress = -1;
     bool m_installRequested = false;
     bool m_enableRequested = false;
-    bool m_waitingPermission = false;
     QString m_captureFolder;
+    QString m_captureCopy; // copyOfCapture(): installed from, with no network
+    bool m_copyTried = false; // once: a copy that will not install leaves it to the library
 };
 
 } // namespace ws

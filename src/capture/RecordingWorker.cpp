@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QDir>
 #include <QScopeGuard>
+#include <QStringDecoder>
 #include <QUuid>
 
 #include <windows.h>
@@ -36,7 +37,8 @@ constexpr qsizetype kMaxMessage = 64 * 1024;
 QJsonObject progressJson(const Progress& p)
 {
     return {{u"elapsed"_s, p.elapsedMs}, {u"bytes"_s, p.bytes}, {u"frames"_s, qint64(p.frames)},
-        {u"encoder"_s, p.encoder}, {u"hardware"_s, p.hardware}, {u"percent"_s, p.percent}, {u"stage"_s, p.stage}};
+        {u"encoder"_s, p.encoder}, {u"hardware"_s, p.hardware}, {u"percent"_s, p.percent}, {u"stage"_s, p.stage},
+        {u"screen"_s, p.screen}, {u"rate"_s, p.rate}, {u"scale"_s, p.scale}, {u"refused"_s, p.refused}, {u"timing"_s, p.timing}};
 }
 
 Progress readProgress(const QJsonObject& json)
@@ -49,6 +51,11 @@ Progress readProgress(const QJsonObject& json)
     p.hardware = json.value(u"hardware"_s).toBool();
     p.percent = json.value(u"percent"_s).toInt(-1);
     p.stage = json.value(u"stage"_s).toString();
+    p.screen = json.value(u"screen"_s).toString();
+    p.rate = json.value(u"rate"_s).toString();
+    p.scale = json.value(u"scale"_s).toInt(1);
+    p.refused = json.value(u"refused"_s).toString();
+    p.timing = json.value(u"timing"_s).toString();
     return p;
 }
 
@@ -136,39 +143,62 @@ Result supervise(const WorkerProgram& program, QJsonObject request, const Option
         ::CloseHandle(child);
     }
     process.write(line(request));
-    QElapsedTimer lastProgress, stopping;
+    QElapsedTimer lastProgress, stopping, lastCommand;
     lastProgress.start();
+    lastCommand.start();
     QByteArray received;
     bool complete = false;
     bool wasPaused = false;
+    bool sentInitial = false;
+    bool lastStop = false;
+    bool lastDiscard = false;
+    bool lastPaused = false;
     QString reason;
     while (!complete) {
-        QJsonObject command {{u"stop"_s, control.stop.load()}, {u"discard"_s, control.discard.load()},
-            {u"paused"_s, control.paused.load()}};
-        if (capturing && control.stop && !stopping.isValid()) stopping.start();
+        const bool stopNow = control.stop.load();
+        const bool discardNow = control.discard.load();
+        const bool pausedNow = control.paused.load();
+        if (capturing && stopNow && !stopping.isValid()) stopping.start();
+        QJsonArray clicks;
         if (inputs && inputs->clickInput) {
-            QJsonArray clicks;
             const auto batch = inputs->clickInput->take();
             for (const Click& click : batch.view())
                 clicks.append(QJsonArray {click.point.x(), click.point.y(), click.time, click.secondary});
-            command.insert(u"clicks"_s, clicks);
         }
+        QJsonArray keys;
         if (inputs && inputs->keyInput) {
-            QJsonArray keys;
             const auto batch = inputs->keyInput->take();
             for (const keycaps::Key& key : batch.view())
                 keys.append(QJsonArray {key.time, key.vk, key.mods, key.down, key.repeat, key.inside,
                     int(key.legend), int(key.text[0]), int(key.text[1])});
-            command.insert(u"keys"_s, keys);
         }
-        if (process.bytesToWrite() > kMaxMessage || process.write(line(command)) < 0) {
-            reason = u"control pipe"_s;
-            break;
+        const bool stateChanged = !sentInitial || stopNow != lastStop || discardNow != lastDiscard || pausedNow != lastPaused;
+        const bool hasInput = !clicks.isEmpty() || !keys.isEmpty();
+        if (stateChanged || hasInput || lastCommand.elapsed() >= 250) {
+            QJsonObject command {{u"stop"_s, stopNow}, {u"discard"_s, discardNow}, {u"paused"_s, pausedNow}};
+            if (!clicks.isEmpty())
+                command.insert(u"clicks"_s, clicks);
+            if (!keys.isEmpty())
+                command.insert(u"keys"_s, keys);
+            if (process.bytesToWrite() > kMaxMessage || process.write(line(command)) < 0) {
+                reason = u"control pipe"_s;
+                break;
+            }
+            sentInitial = true;
+            lastStop = stopNow;
+            lastDiscard = discardNow;
+            lastPaused = pausedNow;
+            lastCommand.restart();
         }
         process.waitForReadyRead(16);
         received += process.readAllStandardOutput();
         const QByteArray errors = process.readAllStandardError();
-        if (!errors.isEmpty()) qWarning().noquote() << "Recording worker:" << QString::fromUtf8(errors).trimmed();
+        if (!errors.isEmpty()) {
+            // UTF-8 if it is; else Qt's own log in the ANSI code page (QT_FORCE_STDERR_LOGGING).
+            QStringDecoder utf8(QStringConverter::Utf8);
+            const QString text = utf8(errors);
+            qWarning().noquote() << "Recording worker:" << (utf8.hasError() ? QString::fromLocal8Bit(errors) : text).trimmed();
+        }
         if (received.size() > kMaxMessage) { reason = u"worker protocol"_s; break; }
         qsizetype end;
         while ((end = received.indexOf('\n')) >= 0) {
@@ -225,9 +255,10 @@ Result recordIsolated(const WorkerProgram& program, const Options& options, Cont
     for (const auto& key : options.keys.own) hotkeys.append(QJsonArray {key.mods, key.vk});
     QJsonObject request {{u"operation"_s, u"record"_s}, {u"path"_s, options.path},
         {u"region"_s, QJsonArray {options.region.x(), options.region.y(), options.region.width(), options.region.height()}},
-        {u"fps"_s, options.fps}, {u"quality"_s, options.quality}, {u"cursor"_s, options.cursor},
+        {u"fps"_s, options.fps}, {u"quality"_s, options.quality}, {u"scale"_s, options.scale}, {u"cursor"_s, options.cursor},
         {u"systemAudio"_s, options.systemAudio}, {u"microphone"_s, options.microphone},
-        {u"clickHighlights"_s, options.clickHighlights}, {u"pointerScale"_s, options.pointerScale},
+        {u"clickHighlights"_s, options.clickHighlights}, {u"cursorTrail"_s, options.cursorTrail},
+        {u"pointerScale"_s, options.pointerScale},
         {u"outputScale"_s, options.outputScale}, {u"font"_s, options.keyFont.toString()},
         {u"keys"_s, int(options.keys.mode)}, {u"mouse"_s, options.keys.mouse},
         {u"doubleTap"_s, options.keys.doubleTap}, {u"hotkeys"_s, hotkeys},
@@ -235,6 +266,10 @@ Result recordIsolated(const WorkerProgram& program, const Options& options, Cont
     Result result;
     for (int attempt = 0; attempt < (options.software ? 1 : 2); ++attempt) {
         request.insert(u"software"_s, options.software || attempt > 0);
+        // The second attempt is the plainest way there is: the system's
+        // encoder at the region's own size. Whatever stalled the first (a
+        // GPU's encoder, or its driver at the doubled size) is not asked again.
+        if (attempt > 0) request.insert(u"scale"_s, 1);
         request.insert(u"temporary"_s, options.path + u'.' + QUuid::createUuid().toString(QUuid::Id128) + u".partial.mp4"_s);
         result = supervise(program, request, &options, control, progress);
         const QString temporary = request.value(u"temporary"_s).toString();
@@ -248,8 +283,11 @@ Result recordIsolated(const WorkerProgram& program, const Options& options, Cont
             if (progress) progress(retry);
         }
     }
-    qInfo().noquote() << "Recording finished: encoder" << result.encoder << "hardware" << result.hardware
-                     << "frames" << result.frames << "elapsed ms" << result.elapsedMs << "stage" << result.stage;
+    // Frames against the time say whether this computer kept up with the rate asked for.
+    qInfo().noquote() << "Recording finished: encoder" << result.encoder << "hardware" << result.hardware << result.rate
+                     << "screen" << result.screen << "size" << options.region.size() << "scale" << result.scale << "fps" << options.fps
+                     << "frames" << result.frames << "elapsed ms" << result.elapsedMs << "stage" << result.stage << "-" << result.timing;
+    if (!result.refused.isEmpty()) qWarning().noquote() << "Recording: refused before that:" << result.refused;
     if (!result.error.isEmpty()) qWarning().noquote() << result.error;
     return result;
 }
@@ -264,7 +302,8 @@ Result exportGifIsolated(const WorkerProgram& program, const QString& mp4, const
         return result;
     }
     return supervise(program, {{u"operation"_s, u"gif"_s}, {u"input"_s, mp4}, {u"path"_s, options.path},
-        {u"fps"_s, options.fps}, {u"longest"_s, options.maximumEdge}, {u"scratch"_s, staging.path()}}, nullptr, control, progress);
+        {u"fps"_s, options.fps}, {u"longest"_s, options.maximumEdge}, {u"sourceScale"_s, options.sourceScale},
+        {u"scratch"_s, staging.path()}}, nullptr, control, progress);
 }
 
 static int runWorker()
@@ -283,12 +322,14 @@ static int runWorker()
     options.path = request.value(u"path"_s).toString();
     options.temporary = request.value(u"temporary"_s).toString();
     options.fps = request.value(u"fps"_s).toInt(30);
-    options.quality = request.value(u"quality"_s).toInt(75);
+    options.quality = request.value(u"quality"_s).toInt(options.quality);
+    options.scale = request.value(u"scale"_s).toInt(1);
     options.cursor = request.value(u"cursor"_s).toBool();
     options.systemAudio = request.value(u"systemAudio"_s).toBool();
     options.microphone = request.value(u"microphone"_s).toBool();
     options.software = request.value(u"software"_s).toBool();
     options.clickHighlights = request.value(u"clickHighlights"_s).toBool();
+    options.cursorTrail = request.value(u"cursorTrail"_s).toBool();
     options.pointerScale = request.value(u"pointerScale"_s).toDouble(1);
     options.outputScale = request.value(u"outputScale"_s).toDouble(1);
     options.keyFont.fromString(request.value(u"font"_s).toString());
@@ -305,7 +346,10 @@ static int runWorker()
     options.clickInput = std::make_shared<ClickStream>(options.region);
     options.keyInput = std::make_shared<KeyStream>();
     Control control;
-    std::jthread commands([&](std::stop_token stop) {
+    const auto pollInterval = (options.clickHighlights || options.keys.mode != keycaps::Mode::Off)
+        ? std::chrono::milliseconds(8)
+        : std::chrono::milliseconds(16);
+    std::jthread commands([&, pollInterval](std::stop_token stop) {
         while (!stop.stop_requested()) {
             QJsonObject command;
             while (input.next(command)) {
@@ -326,14 +370,15 @@ static int runWorker()
                 }
             }
             if (input.closed) { control.stop = true; control.discard = true; return; }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(pollInterval);
         }
     });
     const auto update = [](const Progress& p) { send(progressJson(p)); };
     Result result;
     if (request.value(u"operation"_s).toString() == u"gif") {
         result = exportGif(request.value(u"input"_s).toString(), {options.path, options.fps,
-            request.value(u"longest"_s).toInt(), request.value(u"scratch"_s).toString()}, control, update);
+            request.value(u"longest"_s).toInt(), request.value(u"scratch"_s).toString(),
+            request.value(u"sourceScale"_s).toInt(1)}, control, update);
     } else if (request.value(u"operation"_s).toString() == u"record") {
         const int syntheticMs = request.value(u"syntheticMs"_s).toInt(-1);
         result = syntheticMs < 0 ? record(options, control, update) : sample(options, syntheticMs, control, update);

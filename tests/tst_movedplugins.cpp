@@ -92,10 +92,12 @@ private slots:
         QCOMPARE(QSettings(ini, QSettings::IniFormat).value(u"Capture/Hotkey"_s).toString(), u"Ctrl+Alt+A"_s);
     }
 
-    // Migrating the old built-in switch is not approval of permissions added
-    // by a later plugin version. Exercise the persisted migration with the
-    // current production manifest and the catalog's actual consent gate.
-    void captureMigrationRequiresNewPermissionConsent()
+    // The old built-in switch moves over with the permissions it had. A
+    // later version asking for more does not wait for a yes: it is Win顺's
+    // own (officialPluginId), trusted as it comes. Exercised with the
+    // persisted migration, the current production manifest and the
+    // catalog's actual consent gate.
+    void captureMigrationKeepsItOn()
     {
         const QStringList original {u"ui"_s, u"clipboard:read"_s, u"clipboard:write"_s,
             u"files:write"_s, u"notifications"_s, u"winshun:open"_s};
@@ -122,16 +124,10 @@ private slots:
         QVERIFY(entry);
         QVERIFY2(entry->usable(), qPrintable(entry->error));
         QVERIFY(entry->manifest->permissions.has(ws::plugin::Permission::Processes));
+        QVERIFY(entry->manifest->permissions.has(ws::plugin::Permission::Elevated)); // GitHub #517
         catalog.setConfirmed({{ws::moved::kCapture.toString(), confirmed}});
         catalog.setEnabled(ws::moved::kCapture.toString(), true);
         QVERIFY(catalog.switchedOn(ws::moved::kCapture));
-        QVERIFY(!catalog.enabled(ws::moved::kCapture));
-        QCOMPARE(catalog.awaitingConsent(ws::moved::kCapture), QStringList {u"processes"_s});
-        QVERIFY(catalog.match(u"cap x"_s).empty());
-
-        // Explicitly approving the current list makes it usable again.
-        QCOMPARE(catalog.setConfirmed({{ws::moved::kCapture.toString(), entry->manifest->permissions.names()}}),
-            QStringList {ws::moved::kCapture.toString()});
         QVERIFY(catalog.enabled(ws::moved::kCapture));
         QVERIFY(catalog.awaitingConsent(ws::moved::kCapture).isEmpty());
         QCOMPARE(catalog.match(u"cap x"_s).size(), 1u);

@@ -9,6 +9,20 @@
 //     (PluginSettings::loadPreview), or the AI 助手 page.
 //     --menu card --pointer-check checks pointer hit/highlight alignment
 //     through repeated menu-row changes, including first/last-row jumps.
+//     --homepage-check checks the library entries' 主页 (GitHub #248): there
+//     for an address of the web, not for none or for anything else; the host
+//     its tip names; faint until the pointer is on it (put there, not pressed).
+//     --pointer-at <x>,<y> puts the pointer there before the picture is taken.
+//     --keyword-check types a command's keywords into its card (GitHub #282)
+//     over a real catalog with one plugin that starts nothing: several words,
+//     a quote, the plugin's own again, none, 默认; the box, the note under
+//     it, the INI and the index are read each time; also a command's own
+//     shortcut (GitHub #466) and a shortcut setting's (#518): why Windows
+//     would not give it, in red under its recorder.
+//     --slider-check does the same for numbers with a range (GitHub #359):
+//     keys on the sliders (the focus kept, a held key saved once), the boxes
+//     typed into, a drag, a value the plugin sends, a box with a minimum only;
+//     the box, the slider, the INI and what the plugin is told each time.
 //
 //   WinShun.exe --preview-settings <folder> [--dark] [--scale 1.5] [--tree]
 //     [--corners round|square] [--page 1]: one appearance for a selected page.
@@ -49,6 +63,17 @@
 //     keyboard navigation, selection, mode switching, zoom and minimum width.
 //     --drop-pie-check checks the ordinary-user helper's real OLE registration,
 //     favorite refresh and shutdown on a temporary profile, with no file drag.
+//     --drop-pie-hit [--renderer software|d3d11] [--unrevealed] shows the
+//     real pie window at the middle of the primary screen for under a second
+//     (never active, no input sent, not while a mouse button is held: exit 5)
+//     and asks WindowFromPoint whether every point over it is its own (GitHub
+//     #150); --unrevealed as it waits for a drag, nothing of it drawn. Exit 0
+//     all of them, 4 some not, 6 not measured (hidden meanwhile, or not the
+//     renderer asked for). drop-pie-hit.json has the counts. No file drag.
+//     --scope-memory checks that the scope the user chose (a tab, Tab, a
+//     chip) is kept in state.ini and comes back in a new Launcher set up as
+//     App sets it up, and that a prefix typed or the scope set from inside
+//     is not kept (GitHub #263); scope-memory.json lists what failed.
 //     It also exercises configurable preview keys through Main.qml and the
 //     real FilePreview window, including held Space and Shift+Space input.
 //     --preview-hotkeys runs this production key/preview check on its own.
@@ -78,12 +103,20 @@
 //     is tst_keyrouter.exe renamed SearchHost.exe; native uses the real Start
 //     menu. Neither mode writes the system clipboard or changes global hotkeys.
 //     [--runtime-plugins <folder>] [--settle-ms 3000] [--renderer d3d11]
+//     --ws-plugin-check <ws.exe> runs the real ws.exe against this App on a
+//     pipe of the probe's own (ws plugin, GitHub #251): a folder installed,
+//     the permission dialog on the first enable, the library's install and
+//     its question about an unreviewed package, the removal's question.
 //     --live [--style …] [--dark] keeps it running on the real desktop at the
 //     screen's own scale, beside the user's Win顺, with a few made-up clips,
 //     taking commands from <folder>\cmd.txt until <folder>\stop exists
 //     (runLive in Preview.cpp): a real-window audit without stopping theirs.
 //     A separate production startup probe: real App::start, temporary profile,
 //     process-local HKCU redirection, no global shortcuts/service/shell setup.
+//     --scope-restore-check <all|files|content> [--clear-on-open] writes that
+//     scope into the profile's state.ini first and checks the started App's
+//     launcher is in it (in 全部 with 每次打开时清空搜索 on): runtime.json's
+//     scope_restore (GitHub #263).
 //     Optional clipboard recording reads but never changes the clipboard;
 //     --onboarding-probe fresh|later|apply|legacy|capture|decline|offline|incompatible|retry
 //     checks first-run gating and choices in the real guide. Capture cases use

@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -25,6 +26,10 @@ struct HistoryShot {
     std::vector<Screen> screens;
     int screen = -1; // the selection's, an index into screens
     QRect selection; // physical, that monitor's own
+    // The selection was over several monitors (GitHub #409): `screen` is -1,
+    // and `selection` and the annotations are on their picture together (the
+    // box round all of them, physical, 0,0 at its top left).
+    bool spans = false;
     QByteArray document; // the annotations' doc.json, on that monitor's whole picture; empty: none
 
     // Shown on monitors where `monitors` are now (physical, virtual desktop),
@@ -54,6 +59,9 @@ public:
 
     // Their ids, newest first, as on the disk now.
     QStringList ids() const;
+    // Optional notification once a background write (and its HistoryShot
+    // pixel buffers) has finished. Called on the writer thread.
+    void setOnWritten(std::function<void()> callback) { m_onWritten = std::move(callback); }
     // Kept, the oldest beyond the limit deleted; `replaces`, a capture brought
     // back and taken again (the same pictures), goes too.
     void add(HistoryShot shot, const QString& replaces = {});
@@ -69,7 +77,19 @@ private:
 
     QString m_folder;
     int m_limit = 10;
+    std::function<void()> m_onWritten;
     std::jthread m_writer; // each write joins the one before it
 };
+
+// Rendered output of a saved HistoryShot for pinning back onto the screen
+// (single monitor or spanning multiple monitors, with annotations composed
+// and packed as an editable project).
+struct RenderedHistoryShot {
+    QImage image;
+    QByteArray project;
+    QPoint origin; // physical, virtual desktop
+};
+
+std::optional<RenderedHistoryShot> renderHistoryShot(const HistoryShot& shot);
 
 } // namespace ws::capture

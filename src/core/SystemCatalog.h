@@ -64,6 +64,42 @@ using PlaceList = std::vector<PlaceInfo>;
 // administrator" means anything here (the 管理员直读 mode, GitHub #21).
 bool userIsAdministrator();
 
+// What the place "以管理员身份重新启动 Win顺" of places.txt opens (GitHub
+// #288): no program, the launcher carries it out. Listed only where it does
+// something: an administrator's account, Win顺 running with normal rights.
+inline constexpr QStringView kRestartElevatedCommand = u"winshun:restart-as-administrator";
+
+// Windows power and session actions in places.txt (GitHub #428):
+// "winshun:power/shutdown", "restart", "sleep", "hibernate", "lock", "signout".
+// They come with the 系统开关 plugin (GitHub #477): listed only while it is
+// on and its 电源命令 setting is (SystemCatalog::setPowerCommands). Carried
+// out by Win顺 (platform/Power), which has the shutdown privilege a plugin
+// lacks; disruptive actions require a second press to confirm. A weak guess
+// ranks behind apps and ordinary pages; one that asks first is no guess when
+// its whole name was typed, initials included ("gj", "cq": PlaceHit::entire).
+// Found by pinyin or a guess, either gives way to every row spelled as typed,
+// files and folders too ("gj": a folder GJ).
+inline constexpr QStringView kPowerCommandPrefix = u"winshun:power/";
+bool isPowerCommand(QStringView command) noexcept;
+QStringView powerCommandAction(QStringView command) noexcept;
+bool powerCommandNeedsConfirm(QStringView command) noexcept;
+
+// Win顺's own places (SystemCatalog::setOwnPlaces, GitHub #389, #390): its
+// settings ("winshun/settings") and each plugin's ("winshun/settings/plugin/
+// <id>"), named in Win顺's language. Found, remembered and kept among the
+// favorites as any place is; their commands are carried out by Win顺, never
+// the shell, and they are no page of Windows.
+inline constexpr QStringView kSettingsCommand = u"winshun:settings";
+inline constexpr QStringView kPluginSettingsCommand = u"winshun:settings/plugin/"; // + the plugin's id
+bool isOwnPlace(const PlaceInfo& place) noexcept;
+bool isOwnCommand(QStringView command) noexcept; // kSettingsCommand, or a plugin's
+// Whether Windows' places are in `places` (read, setPlaces): Win顺's own are
+// there from the start, so an empty list no longer says they are not.
+bool windowsPlacesRead(const PlaceList& places) noexcept;
+// Win顺's settings as its own place: so named (in its language), with this
+// icon, found by the words for settings in either language.
+PlaceInfo settingsPlace(const QString& name, const QString& icon);
+
 // "winshun-place:<key>": stands for a place in History.
 QString placePath(const QString& key);
 bool isPlacePath(QStringView path) noexcept;
@@ -77,6 +113,11 @@ struct PlaceHit {
     // ranks below the apps and pages found as well, as a wrong Enter on it
     // changes the system.
     bool weak = false;
+    // Every word of the query spells out the whole name or a whole keyword
+    // of places.txt, as typed or as pinyin ("gj", "guanji": 关机; "cq": 重启):
+    // asked for by its name, however short. A power command that asks before
+    // it acts is then no guess (SearchEngine).
+    bool entire = false;
 };
 
 // The places matching `query`, best first, one per command (several tasks
@@ -148,10 +189,18 @@ public:
     explicit SystemCatalog(QObject* parent = nullptr);
     ~SystemCatalog() override;
 
-    // Empty until the first load finishes. Thread-safe.
+    // Empty until the first load finishes; then what was read and Win顺's
+    // own places (setOwnPlaces). Thread-safe.
     std::shared_ptr<const PlaceList> places() const;
     // Puts this list in as if it had been read (tests). Thread-safe.
     void setPlaces(std::shared_ptr<const PlaceList> places);
+    // Win顺's own places (isOwnPlace), in places() along with what is read;
+    // each prepared here. changed() follows. Call from the owner thread.
+    void setOwnPlaces(PlaceList own);
+    // The power commands (isPowerCommand) in places(), or left out: the
+    // 系统开关 plugin's (GitHub #477). Off until told. changed() follows a
+    // change. Call from the owner thread.
+    void setPowerCommands(bool on);
 
     // Reads the list again in the background if the index files or the
     // display language changed since the last read (a check of well under a
@@ -168,9 +217,13 @@ private:
     };
 
     void publish(const Outcome& outcome);
+    void merge(); // m_places from m_read and m_own; m_mutex held
 
     mutable std::mutex m_mutex;
-    std::shared_ptr<const PlaceList> m_places; // guarded by m_mutex
+    std::shared_ptr<const PlaceList> m_read; // guarded by m_mutex; null: not read
+    PlaceList m_own; // guarded by m_mutex
+    bool m_powerCommands = false; // guarded by m_mutex
+    std::shared_ptr<const PlaceList> m_places; // guarded by m_mutex: both, null while there are neither
 
     // Owner thread only.
     quint64 m_fingerprint = 0;

@@ -371,11 +371,20 @@ bool Server::handshake(Connection& conn)
     // Win顺's own UI gets it (the WinShun.exe beside this service, or the one
     // it was installed from: mayNavigateDialogs); another copy is told it is
     // kept from it, to say so instead of suggesting to install the service.
+    // Holding the UI's plain hotkeys back from an administrator's window
+    // (#243) acts on that window's input too: for Win顺's own UI likewise.
     if (m_options.keyListener) {
         ok.capabilities |= kCapabilityKeyListener;
-        ok.capabilities |= mayNavigateDialogs(*this, conn.pid) ? kCapabilityDialogNav : kCapabilityDialogNavBesideOnly;
+        const bool own = mayNavigateDialogs(*this, conn.pid);
+        // Pressing the paste keys there (#277) types into that window: its own UI only.
+        ok.capabilities |= own
+            ? kCapabilityDialogNav | kCapabilityDialogNavName | kCapabilityHotkeyRelay | kCapabilityPasteRelay
+                | kCapabilityPasteSequence
+            : kCapabilityDialogNavBesideOnly;
         if (canStartClipboardDisplay(conn.pid))
             ok.capabilities |= kCapabilityClipboardDisplay;
+        if (canStartCaptureSurface(*this, conn.pid))
+            ok.capabilities |= kCapabilityCaptureSurface;
     }
     encode(w, ok);
     return conn.channel.write(w.finish(Type::HelloOk), m_options.writeTimeoutMs);
@@ -409,8 +418,14 @@ void Server::serve(std::shared_ptr<Connection> conn)
             case Type::OpenDialogNav:
                 serveDialogNav(*this, *conn, payload);
                 break;
+            case Type::OpenPaste:
+                servePaste(*this, *conn, payload);
+                break;
             case Type::OpenClipboardDisplay:
                 serveClipboardDisplay(*this, *conn, payload);
+                break;
+            case Type::OpenCaptureSurface:
+                serveCaptureSurface(*this, *conn, payload);
                 break;
             default:
                 log::write(L"pid %lu: unknown request %u", conn->pid, static_cast<unsigned>(type));

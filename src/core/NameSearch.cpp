@@ -19,7 +19,7 @@ static_assert(FileIndex::kChunkSize % kSliceSize == 0);
 constexpr int kLowPriorityCost = 35; // under system, program and tool folders
 
 // Ranking signals that do not depend on the query.
-int staticBonus(const Entry& e) noexcept
+int staticBonus(const EntryScan& e) noexcept
 {
     int bonus = 0;
     if (e.isDir())
@@ -34,7 +34,7 @@ int staticBonus(const Entry& e) noexcept
 // What a file of a type listed first (PreferredTypes) scores more; 0 for
 // any other. Named just what was typed, it is the program asked for: what
 // being in a program folder took off is given back. Asked for matches only.
-int preferredBonus(const FileIndex& index, const Entry& e, const NameMatcher& matcher, const PreferredTypes& preferred)
+int preferredBonus(const FileIndex& index, const EntryScan& e, const NameMatcher& matcher, const PreferredTypes& preferred)
 {
     std::size_t extLength = 0;
     const std::string_view name = index.fileName(e, extLength);
@@ -62,6 +62,8 @@ template <RankBy By> constexpr std::uint32_t timeKey(FileTime modified) noexcept
 template <RankBy By> bool better(const NameHit& a, const NameHit& b) noexcept
 {
     if constexpr (By == RankBy::Match) {
+        if (a.fuzzy != b.fuzzy)
+            return !a.fuzzy; // normal hits always rank before fuzzy-only hits
         if (a.score != b.score)
             return a.score > b.score;
         if (a.modified != b.modified)
@@ -124,12 +126,18 @@ private:
 // testing the names first and then a bit each about 2.
 class NameBits {
 public:
-    // False when cancelled. `test(name, fileExtLength, han)`.
-    template <typename Test>
-    bool build(const FileIndex& index, WorkerPool& pool, const std::function<bool()>& isCancelled, Test&& test)
+    // False when cancelled. `classify(name, fileExtLength, han)` returns
+    // NameMatcher::NameCandidate. When `trackFuzzy` is false, the second
+    // bitset is untouched (zero overhead for normal searches).
+    template <typename Classify>
+    bool build(const FileIndex& index, WorkerPool& pool, const std::function<bool()>& isCancelled, bool trackFuzzy,
+        Classify&& classify)
     {
         const std::size_t chunks = index.nameChunkCount();
         m_words.resize(chunks * kWordsPerChunk); // kept from search to search: no zeroing, no page faults
+        m_hasFuzzy = trackFuzzy;
+        if (trackFuzzy)
+            m_fuzzyOnly.resize(chunks * kWordsPerChunk);
         std::atomic<bool> cancelled {false};
         pool.parallelFor(chunks, [&](std::size_t chunk) {
             if (cancelled.load(std::memory_order_relaxed) || (isCancelled && isCancelled())) {
@@ -137,10 +145,16 @@ public:
                 return;
             }
             std::fill_n(m_words.data() + chunk * kWordsPerChunk, kWordsPerChunk, 0);
+            if (trackFuzzy)
+                std::fill_n(m_fuzzyOnly.data() + chunk * kWordsPerChunk, kWordsPerChunk, 0);
             index.forEachName(chunk, [&](std::uint32_t offset, std::string_view name) {
-                if (test(name, index.nameExtLength(offset), index.nameHasHan(offset))) {
+                const auto kind = classify(name, index.nameExtLength(offset), index.nameHasHan(offset));
+                if (kind != NameMatcher::NameCandidate::None) {
                     const std::size_t bit = bitOf(offset);
-                    m_words[bit >> 6] |= std::uint64_t {1} << (bit & 63);
+                    const std::uint64_t mask = std::uint64_t {1} << (bit & 63);
+                    m_words[bit >> 6] |= mask;
+                    if (trackFuzzy && kind == NameMatcher::NameCandidate::FuzzyOnly)
+                        m_fuzzyOnly[bit >> 6] |= mask;
                 }
             });
         });
@@ -151,6 +165,14 @@ public:
     {
         const std::size_t bit = bitOf(nameOffset);
         return (m_words[bit >> 6] >> (bit & 63)) & 1;
+    }
+
+    bool isFuzzyOnly(std::uint32_t nameOffset) const noexcept
+    {
+        if (!m_hasFuzzy)
+            return false;
+        const std::size_t bit = bitOf(nameOffset);
+        return (m_fuzzyOnly[bit >> 6] >> (bit & 63)) & 1;
     }
 
     // One per searching thread, reused.
@@ -172,7 +194,9 @@ private:
             + (offset & (FileIndex::kNameChunkSize - 1)) / kMinRecord;
     }
 
+    bool m_hasFuzzy = false;
     std::vector<std::uint64_t> m_words;
+    std::vector<std::uint64_t> m_fuzzyOnly;
 };
 
 // The best `limit` of `hits`, best first. Picked, then only those sorted:
@@ -209,6 +233,14 @@ public:
     bool mayAccept(const NameHit& hit) const noexcept
     {
         return m_heap.size() < m_capacity || m_order(hit, m_heap.front());
+    }
+
+    // In RankBy::Match, m_heap.front() is the worst hit kept; if it is non-fuzzy,
+    // all `m_capacity` slots are filled with normal hits and no fuzzy-only hit
+    // can enter the heap.
+    bool fullOfNonFuzzy() const noexcept
+    {
+        return !m_all && m_heap.size() >= m_capacity && !m_heap.front().fuzzy;
     }
 
     void push(const NameHit& hit)
@@ -332,7 +364,7 @@ struct FolderOrder {
     bool descending;
     bool operator()(const NameHit& a, const NameHit& b) const noexcept
     {
-        const EntryId x = index.entry(a.id).parent, y = index.entry(b.id).parent;
+        const EntryId x = index.scan(a.id).parent, y = index.scan(b.id).parent;
         const auto name = [&](EntryId id) { return id == kNoEntry ? std::string_view() : index.name(id); };
         const int compared = compareNames(name(x), name(y));
         return compared != 0 ? (descending ? compared > 0 : compared < 0) : NameOrder {index, descending}(a, b);
@@ -360,7 +392,7 @@ std::vector<std::uint32_t> folderRanks(const FileIndex& index)
             stack.push_back(*it);
     };
     std::vector<EntryId> roots(index.roots());
-    std::erase_if(roots, [&](EntryId r) { return index.entry(r).isDeleted(); });
+    std::erase_if(roots, [&](EntryId r) { return index.scan(r).isDeleted(); });
     pushSorted(roots);
     std::uint32_t next = 1;
     while (!stack.empty()) {
@@ -388,8 +420,8 @@ struct PathOrder {
     {
         if (a.id == b.id)
             return false;
-        const EntryId pa = index.entry(a.id).parent;
-        const EntryId pb = index.entry(b.id).parent;
+        const EntryId pa = index.scan(a.id).parent;
+        const EntryId pb = index.scan(b.id).parent;
         int c = 0;
         if (pa != pb) {
             const std::uint32_t ra = pa == kNoEntry ? 0 : ranks[pa];
@@ -414,7 +446,7 @@ public:
     {
         m_cache.fill({kNoEntry, false});
     }
-    bool operator()(const Entry& e)
+    bool operator()(const EntryScan& e)
     {
         const EntryId parent = e.parent;
         if (parent == kNoEntry)
@@ -422,7 +454,7 @@ public:
         Slot& slot = m_cache[parent & (m_cache.size() - 1)];
         if (slot.parent != parent) {
             bool under = false;
-            for (EntryId cur = parent; cur != kNoEntry && !under; cur = m_index.entry(cur).parent)
+            for (EntryId cur = parent; cur != kNoEntry && !under; cur = m_index.parent(cur))
                 under = std::binary_search(m_folders.begin(), m_folders.end(), cur);
             slot = {parent, under};
         }
@@ -437,6 +469,43 @@ private:
     const FileIndex& m_index;
     const std::vector<EntryId>& m_folders;
     std::array<Slot, 4096> m_cache {};
+};
+
+// Which kinds (TypeTally) a file is of, by its extension: asked for every
+// match, so a lookup by the folded extension, no walk through the kinds.
+class TallyMap {
+public:
+    explicit TallyMap(const TypeTally& tally)
+    {
+        for (std::size_t type = 0; type < tally.types.size(); ++type) {
+            const auto kind = static_cast<std::uint16_t>(type);
+            const std::vector<std::string>& extensions = tally.types[type].extensions;
+            if (std::ranges::find(extensions, std::string_view(kEveryFileExtension)) != extensions.end()) {
+                m_everyFile.push_back(kind); // its other extensions are files too: counted once
+                continue;
+            }
+            for (const std::string& extension : extensions) {
+                std::vector<std::uint16_t>& of = m_kinds[extension];
+                if (std::ranges::find(of, kind) == of.end())
+                    of.push_back(kind);
+            }
+        }
+    }
+    // `extension` as the name has it; none for one no kind lists.
+    const std::vector<std::uint16_t>* kindsOf(std::string_view extension) const
+    {
+        if (extension.empty() || extension.size() > kLongest)
+            return nullptr;
+        const auto found = m_kinds.find(text::foldAscii(extension));
+        return found == m_kinds.end() ? nullptr : &found->second;
+    }
+    // The kinds every file is of, whatever its extension.
+    const std::vector<std::uint16_t>& everyFile() const noexcept { return m_everyFile; }
+
+private:
+    static constexpr std::size_t kLongest = 32;
+    std::unordered_map<std::string, std::vector<std::uint16_t>> m_kinds;
+    std::vector<std::uint16_t> m_everyFile;
 };
 
 // The hits in the folder typed in first (NameSearchOptions::insideFirst),
@@ -481,19 +550,32 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
     std::vector<std::vector<NameHit>> partialFolders(apart ? parts : 0);
     std::atomic<std::size_t> nextSlice {0};
     std::atomic<std::size_t> total {0};
+    std::atomic<std::size_t> hiddenFolderTotal {0};
+    std::atomic<std::size_t> excludedFileTotal {0};
     std::atomic<bool> cancelled {false};
+    const auto skipMode = options.skipMode;
+    const bool checkExcluded
+        = matcher.hasExcludedFiles() && skipMode != NameSearchOptions::SkipMode::OnlyHiddenFolders;
     // The folder typed in (insideFirst), for UnderAny: one, so its test is a
     // compare per folder up the way, remembered by parent as for the filter.
     const std::vector<EntryId> insideOf
         = options.insideFirst == kNoEntry ? std::vector<EntryId>() : std::vector<EntryId> {options.insideFirst};
+    // Counted by kind as well (TypeTally): each worker its own counts, added up at its end.
+    const TypeTally* tally = options.tally;
+    const std::optional<TallyMap> tallyMap = tally ? std::optional<TallyMap>(std::in_place, *tally) : std::nullopt;
+    const std::size_t tallied = tally ? tally->types.size() : 0;
+    std::vector<std::atomic<std::size_t>> typeTotals(tallied);
+    std::atomic<std::size_t> folderTotal {0};
 
     NameBits* names = nullptr;
+    const bool rankByMatch = options.order.key == SortKey::Rank && options.rankBy == RankBy::Match;
     if (matcher.filtersNames()) {
         names = &NameBits::forThisThread();
-        const bool built
-            = names->build(index, pool, isCancelled, [&](std::string_view name, std::size_t extLength, bool han) {
-                  return matcher.nameMayMatch(name, extLength, han);
-              });
+        const bool trackFuzzy = matcher.hasFuzzyTerms();
+        const bool built = names->build(
+            index, pool, isCancelled, trackFuzzy, [&](std::string_view name, std::size_t extLength, bool han) {
+                return matcher.classifyName(name, extLength, han);
+            });
         if (!built) {
             output.cancelled = true;
             return output;
@@ -507,11 +589,27 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
         TopHits<decltype(order)> folders(apart ? limit : 0, most, order);
         NameMatcher::Folders seen;
         UnderAny under(index, filter.folders);
+        std::optional<UnderAny> typeScope;
+        if (!options.typeFolders.empty())
+            typeScope.emplace(index, options.typeFolders);
+        std::optional<UnderAny> withinScope;
+        if (!options.within.empty())
+            withinScope.emplace(index, options.within);
         // Each worker its own, as `under`: their caches are written as they are asked.
         std::optional<UnderAny> inside;
         if (!insideOf.empty())
             inside.emplace(index, insideOf);
         std::size_t matches = 0;
+        std::size_t hiddenFolders = 0;
+        std::size_t excludedFiles = 0;
+        std::size_t folderMatches = 0;
+        std::vector<std::size_t> typeMatches(tallied);
+        // A kind bound to folders: whether a file lies under them, each kind its own cache.
+        std::vector<std::optional<UnderAny>> typeUnder(tallied);
+        for (std::size_t type = 0; type < tallied; ++type) {
+            if (!tally->types[type].folders.empty())
+                typeUnder[type].emplace(index, tally->types[type].folders);
+        }
         for (std::size_t slice = grouped ? nextSlice.fetch_add(1, std::memory_order_relaxed) : part; slice < slices;
             slice = grouped ? nextSlice.fetch_add(1, std::memory_order_relaxed) : slices) {
             if (cancelled.load(std::memory_order_relaxed))
@@ -522,10 +620,11 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
             }
             const std::size_t first = slice * kSliceSize;
             const std::size_t count = std::min(kSliceSize, slotCount - first);
-            const Entry* entries
-                = index.chunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
+            // What a search reads of each entry, alone (EntryScan): the folders' lists stay where they are.
+            const EntryScan* entries
+                = index.scanChunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
             for (std::size_t i = 0; i < count; ++i) {
-                const Entry& e = entries[i];
+                const EntryScan& e = entries[i];
                 if (e.flags & (EntryFlag::Deleted | EntryFlag::Root))
                     continue;
                 if (options.foldersOnly && !e.isDir())
@@ -541,19 +640,60 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     continue;
                 if (!filter.folders.empty() && !under(e))
                     continue;
+                if (typeScope && !(*typeScope)(e))
+                    continue;
+                if (withinScope && !std::ranges::binary_search(options.within, id) && !(*withinScope)(e))
+                    continue;
                 if (filter.directIn != kNoEntry && e.parent != filter.directIn)
                     continue;
-                int score = matcher.match(index, e, seen, id);
-                if (score < 0)
+                TopHits<decltype(order)>& heap = apart && e.isDir() ? folders : top;
+                const bool skipFuzzyScore = rankByMatch && !inside && names && names->isFuzzyOnly(e.nameOffset)
+                    && heap.fullOfNonFuzzy();
+                NameMatcher::SkipReason skipped = NameMatcher::SkipReason::None;
+                const NameMatcher::MatchResult matched
+                    = matcher.matchDetailed(index, e, seen, id, skipped, checkExcluded, skipFuzzyScore);
+                if (!matched.matched())
                     continue;
+                if (skipMode == NameSearchOptions::SkipMode::Shown) {
+                    if (skipped == NameMatcher::SkipReason::HiddenFolder) {
+                        ++hiddenFolders;
+                        continue;
+                    }
+                    if (skipped == NameMatcher::SkipReason::ExcludedFile) {
+                        ++excludedFiles;
+                        continue;
+                    }
+                } else if (skipMode == NameSearchOptions::SkipMode::OnlyHiddenFolders) {
+                    if (skipped != NameMatcher::SkipReason::HiddenFolder)
+                        continue;
+                } else {
+                    if (skipped != NameMatcher::SkipReason::ExcludedFile)
+                        continue;
+                }
                 ++matches;
-                score += staticBonus(e);
+                if (tallyMap) {
+                    if (e.isDir()) {
+                        ++folderMatches;
+                    } else {
+                        const auto tallyKind = [&](std::uint16_t type) {
+                            if (!typeUnder[type] || (*typeUnder[type])(e))
+                                ++typeMatches[type];
+                        };
+                        std::size_t extLength = 0;
+                        const std::string_view name = index.fileName(e, extLength);
+                        if (const auto* kinds = tallyMap->kindsOf(name.substr(name.size() - extLength)))
+                            std::ranges::for_each(*kinds, tallyKind);
+                        std::ranges::for_each(tallyMap->everyFile(), tallyKind);
+                    }
+                    if (options.countOnly)
+                        continue;
+                }
+                int score = matched.score + staticBonus(e);
                 // Before mayAccept, which takes the score for the most it can be:
                 // asking it first with the most this could add let many more
                 // through each slice's heap (1 ms slower for "a", not faster).
                 if (prefer && !e.isDir())
                     score += preferredBonus(index, e, matcher, options.preferred);
-                TopHits<decltype(order)>& heap = apart && e.isDir() ? folders : top;
                 // Asked first as if it were in the folder typed in (InsideFirst
                 // puts those first), so its parents are walked only for hits
                 // that could still make the list; one found elsewhere is asked
@@ -562,6 +702,7 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
                     .score = score,
                     .modified = modified > options.trustedUntil ? FileTime {0} : modified,
                     .inside = inside.has_value(),
+                    .fuzzy = matched.fuzzy,
                     .size = size};
                 if (!heap.mayAccept(hit))
                     continue;
@@ -575,6 +716,15 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
             }
         }
         total.fetch_add(matches, std::memory_order_relaxed);
+        if (tallyMap) {
+            folderTotal.fetch_add(folderMatches, std::memory_order_relaxed);
+            for (std::size_t type = 0; type < tallied; ++type)
+                typeTotals[type].fetch_add(typeMatches[type], std::memory_order_relaxed);
+        }
+        if (hiddenFolders > 0)
+            hiddenFolderTotal.fetch_add(hiddenFolders, std::memory_order_relaxed);
+        if (excludedFiles > 0)
+            excludedFileTotal.fetch_add(excludedFiles, std::memory_order_relaxed);
         partial[part] = top.take();
         if (apart)
             partialFolders[part] = folders.take();
@@ -618,6 +768,14 @@ NameSearchOutput search(const FileIndex& index, const NameMatcher& matcher, cons
             output.hits.end(), order);
     }
     output.totalMatches = total.load();
+    if (tally) {
+        output.typeCounts.all = output.totalMatches;
+        output.typeCounts.folders = folderTotal.load();
+        for (const std::atomic<std::size_t>& count : typeTotals)
+            output.typeCounts.types.push_back(count.load());
+    }
+    output.hiddenFolderMatches = hiddenFolderTotal.load();
+    output.excludedFileMatches = excludedFileTotal.load();
     return output;
 }
 
@@ -750,7 +908,7 @@ public:
         // Up to a folder known already (or the top), then down again.
         m_chain.clear();
         bool inside = false;
-        for (EntryId cur = folder; cur != kNoEntry; cur = m_index.entry(cur).parent) {
+        for (EntryId cur = folder; cur != kNoEntry; cur = m_index.parent(cur)) {
             if (const auto it = m_known.find(cur); it != m_known.end()) {
                 inside = it->second;
                 break;
@@ -788,7 +946,7 @@ private:
 EntryId workTree(const FileIndex& index, EntryId folder)
 {
     std::vector<EntryId> chain; // folder first, the drive last
-    for (EntryId cur = folder; cur != kNoEntry; cur = index.entry(cur).parent)
+    for (EntryId cur = folder; cur != kNoEntry; cur = index.parent(cur))
         chain.push_back(cur);
     const auto level = [&](std::size_t k) { return chain[chain.size() - 1 - k]; }; // 0: the drive
     const bool inProfile = chain.size() >= 3 && text::equalsIgnoreAsciiCase(index.name(level(1)), "Users");
@@ -824,12 +982,12 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
         }
         const std::size_t first = slice * kSliceSize;
         const std::size_t count = std::min(kSliceSize, slotCount - first);
-        const Entry* entries
-            = index.chunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
+        const EntryScan* entries
+            = index.scanChunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
         TopK<RankBy::Newest> top(kept);
         OutputTrees outputs(index);
         for (std::size_t i = 0; i < count; ++i) {
-            const Entry& e = entries[i];
+            const EntryScan& e = entries[i];
             if ((e.flags & skipped) || e.isDir())
                 continue;
             const auto id = static_cast<EntryId>(first + i);
@@ -874,6 +1032,7 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
     std::size_t sorted = 0;
     std::unordered_map<EntryId, std::size_t> perFolder;
     std::unordered_map<EntryId, std::size_t> perTree;
+    HiddenFolders::Memo hiddenMemo;
     for (std::size_t i = 0; i < hits.size(); ++i) {
         if (output.hits.size() >= options.limit)
             break;
@@ -885,8 +1044,8 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
             sorted = static_cast<std::size_t>(to - hits.begin());
         }
         const NameHit& hit = hits[i];
-        const EntryId parent = index.entry(hit.id).parent;
-        if (parent == kNoEntry)
+        const EntryId parent = index.scan(hit.id).parent;
+        if (parent == kNoEntry || (options.hiddenFolders && options.hiddenFolders->hides(index, index.scan(hit.id), hiddenMemo)))
             continue;
         std::size_t& inFolder = perFolder[parent];
         std::size_t& inTree = perTree[workTree(index, parent)];
@@ -896,7 +1055,7 @@ NewestOutput newestFiles(const FileIndex& index, const NewestOptions& options, W
         ++inTree;
         if (!options.folders)
             output.hits.push_back(hit);
-        else if (!(index.entry(parent).flags & EntryFlag::Root)) // a drive is no place one works in
+        else if (!(index.scan(parent).flags & EntryFlag::Root)) // a drive is no place one works in
             output.hits.push_back({parent, 0, hit.modified});
     }
     return output;
@@ -957,8 +1116,10 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
     std::vector<std::vector<EntryId>> partial(slices);
     std::atomic<bool> cancelled {false};
     NameBits& named = NameBits::forThisThread();
-    if (!named.build(index, pool, isCancelled, [&](std::string_view name, std::size_t, bool) {
-            return name.size() == last.size() && text::equalsIgnoreAsciiCase(name, last);
+    if (!named.build(index, pool, isCancelled, false, [&](std::string_view name, std::size_t, bool) {
+            return name.size() == last.size() && text::equalsIgnoreAsciiCase(name, last)
+                ? NameMatcher::NameCandidate::Normal
+                : NameMatcher::NameCandidate::None;
         }))
         return {};
 
@@ -971,17 +1132,17 @@ std::vector<EntryId> findRelativePath(const FileIndex& index, const std::vector<
         }
         const std::size_t first = slice * kSliceSize;
         const std::size_t count = std::min(kSliceSize, slotCount - first);
-        const Entry* entries
-            = index.chunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
+        const EntryScan* entries
+            = index.scanChunk(first >> FileIndex::kChunkBits).data() + (first & (FileIndex::kChunkSize - 1));
         std::vector<EntryId>& found = partial[slice];
         for (std::size_t i = 0; i < count && found.size() < limit; ++i) {
-            const Entry& e = entries[i];
+            const EntryScan& e = entries[i];
             if ((e.flags & (EntryFlag::Deleted | EntryFlag::Root)) || (foldersOnly && !e.isDir())
                 || !named.has(e.nameOffset))
                 continue;
             // Then the folders it lies in, inside out.
             std::size_t k = names.size() - 1;
-            for (EntryId cur = e.parent; k > 0 && cur != kNoEntry; cur = index.entry(cur).parent, --k) {
+            for (EntryId cur = e.parent; k > 0 && cur != kNoEntry; cur = index.parent(cur), --k) {
                 if (!text::equalsIgnoreAsciiCase(index.name(cur), names[k - 1]))
                     break;
             }

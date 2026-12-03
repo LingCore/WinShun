@@ -5,9 +5,13 @@
 
 #include <windows.h>
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 
 class QWindow;
+
+struct ITfThreadMgr;
 
 namespace ws::win {
 
@@ -43,6 +47,21 @@ bool setRoundedCorners(bool on);
 // Native preview pages use smaller corners. Remember the choice for live updates.
 void setWindowCorners(HWND window, bool smallCorners = false);
 
+// A styled window's shadow (GitHub #412, the search box's). DWM shadows a
+// window by its kind, with no size or depth to ask for (measured on Windows 11):
+// Standard, with a caption (styleFramelessWindow's), the full shadow and
+// border; Light, a popup's: rounded, about half as deep and wide, the border
+// kept, and on a square popup (Windows 10's, the 直角 setting) none at all;
+// None, a popup made square: no shadow, no border (WindowEdge.qml draws it).
+// Windows rounds only what it shadows, so None is square. A window with a
+// sizing frame (WS_THICKFRAME) has the full shadow whatever is set here. The
+// backdrop is the same on all three. Any time after styleFramelessWindow,
+// which keeps it.
+enum class WindowShadow { Standard, Light, None };
+void setWindowShadow(QWindow* window, WindowShadow shadow);
+// Whether DWM draws a window's border with this shadow, its corners as they are now.
+bool nativeBorder(WindowShadow shadow);
+
 // Dark mode for the frame and its backdrop (DWMWA_USE_IMMERSIVE_DARK_MODE);
 // Mica follows it at once. Qt sets it too, a few milliseconds after a theme
 // change and after every change of the application palette (an accent
@@ -77,9 +96,56 @@ bool materialsEnabled();
 // while it still gets focus and draws as usual.
 void setCloaked(QWindow* window, bool cloaked);
 
+// A window of its own to the shell (GitHub #418, the launcher pinned): a
+// button on the taskbar, in Alt+Tab, minimized by that button and Win+D as
+// any other, and back from them. Off: as Qt made it from its flags (a
+// Qt::Tool window: none of that). Kept while hidden, shown again, and across
+// native handle recreation; turning it on also applies the app icon so tool
+// windows (whose Qt window class has no icon) never show the generic shell
+// fallback.
+void setTaskbarWindow(QWindow* window, bool on);
+
+// Over every other window (the topmost ones among themselves), or among the
+// rest: where it is in front until another window is. Neither activates it.
+void setOnTop(QWindow* window, bool on);
+bool isOnTop(QWindow* window);
+
+// A companion of `by` (its preview): among the same windows as `by` (over
+// every other, or not: it follows), just under it or just over it. `by`
+// hidden or none: over every other window. Not activated.
+void stackBy(QWindow* window, QWindow* by, bool over);
+
+// Gives a window the executable's IDI_ICON1 for ICON_BIG and ICON_SMALL at
+// the window's current DPI, refreshed across DPI changes and native handle
+// recreation. Leaves windows with an explicit QWindow::icon() untouched, and
+// does nothing in executables without an IDI_ICON1 resource.
+void setAppIcon(QWindow* window);
+
 // No DWM fade as the window is shown or hidden: hidden, it is off the screen
 // in the next composition, not some 200 ms later (a capture must not catch it).
+// Not for a window that can be maximized or snapped: sized so with them off,
+// DWM leaves it without its backdrop, black where it is see-through, until it
+// is hidden and shown again, and turning them back on once it is on show does
+// not help (#301; measured on Windows 11 26200, reported on 26300). Such a
+// window is shown cloaked until its first frame instead (setCloaked).
 void disableTransitions(QWindow* window);
+// What `window` looks like on the screen now, its shadow too, faded out over
+// `duration` in a window of its own that takes no input and is never active,
+// gone after that; as Windows fades its menus out (a picture of them). The
+// window itself may go at once: its focus, its keys and whatever comes next
+// are as they would be without this. False, and nothing shown, when it is
+// not on the screen (hidden, minimized, cloaked) or the screen can't be read.
+bool fadeOutCopy(QWindow* window, std::chrono::milliseconds duration, std::function<void()> done = {});
+// A window (hidden or not) put on the monitor that has `logicalPoint` (Qt's
+// coordinates), where it is not on it yet: only moved, at the size it has,
+// so that a change of scale reaches Qt as WM_DPICHANGED does for a window
+// dragged across.
+void moveToMonitorOf(QWindow* window, const QPoint& logicalPoint);
+// A window about to be shown and put in front: its frame is active for DWM
+// already, so its backdrop is there with the first frame. Left to the
+// activation that follows, Windows fades the backdrop in over a quarter of
+// a second (measured on the settings window: docs/pitfalls.md).
+void expectActivation(QWindow* window);
 
 // Windows' Start menu, search, notification center or quick settings: they
 // stay above every other window while open.
@@ -88,6 +154,12 @@ bool isShellFlyout(HWND window);
 // Phone Link sidebar). Uses window regions for full-monitor transparent hosts.
 // Physical screen pixels; empty for non-flyouts.
 QRect shellFlyoutBounds(HWND window);
+
+// Another program's window is in front and cannot be seen: no click and no
+// switch of the user's put it there. A process just started may take the
+// front with a window it has not shown (Tk activates the first one it makes,
+// a withdrawn one too: GitHub #242).
+bool hiddenWindowInFront();
 
 // How bringToFront went: in front already; directly; after an input that
 // does nothing (Windows lets the process that sent the latest input set the
@@ -114,6 +186,9 @@ void setMenuTheme(bool dark);
 // the first tray menu about 14 ms slower (a Chinese IME brings a dozen DLLs).
 // Nothing shows; call it on the GUI thread.
 void prepareTextInput();
+// Returns the GUI thread's active TSF thread manager and client id (creating
+// and activating it on first call, as prepareTextInput does).
+bool textInputThread(::ITfThreadMgr** manager, DWORD* client);
 
 // Whether a keyboard layout (GetKeyboardLayout) is for Chinese: Simplified
 // or Traditional, whichever input method.

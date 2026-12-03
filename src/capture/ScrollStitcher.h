@@ -5,6 +5,7 @@
 #include <QString>
 #include <QtGlobal>
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -45,11 +46,19 @@ public:
         Full, // at the limit: nothing more is added
     };
     struct Limits {
-        int maxHeight = 30000;
-        qint64 maxPixels = 60'000'000;
+        int maxHeight = 1 << 20; // the annotation document's maximum side
+        qint64 maxPixels = (qint64(1) << 29) - 1; // a single 32-bit bitmap under 2 GiB
+        qint64 memoryPixels = 60'000'000; // above this, back new blocks and the final image with files
     };
     struct Options {
         int ignoreRight = 0; // px on the right left out of the comparing (still in the picture)
+        // Content scrolled sideways (feedback 2026-11-16): each frame goes in
+        // turned (rows and columns swapped, transposed()) and the result and
+        // the preview come out turned back, so the stitching is the same.
+        // All the rest speaks of the frames as stitched: "rows" and "height"
+        // are columns and width, top and bottom the left and the right, and
+        // ignoreRight a strip at the bottom (an overlay scroll bar there).
+        bool horizontal = false;
     };
     struct Step {
         State state = State::Waiting;
@@ -75,7 +84,7 @@ public:
     // `expectDy` anyway; the result is then only partly right (partial()).
     Step add(const QImage& frame, std::optional<int> expectDy = std::nullopt, bool guess = false);
 
-    QSize frameSize() const { return m_size; }
+    QSize frameSize() const { return m_size; } // as stitched: turned when horizontal
     int height() const; // the result's height now (0 before the first frame)
     int frames() const { return m_frames; }
     bool partial() const { return m_partial; }
@@ -85,41 +94,84 @@ public:
     // The topmost frame's header + the content + the bottommost frame's
     // footer, Format_RGB32. Either end can grow from the initial viewport.
     QImage result() const;
-    // The end most recently extended, scaled to `box`'s width.
+    // The end most recently extended, scaled to `box`'s width (horizontal: its height).
     QImage preview(QSize box) const;
     // Gives the memory back (the result was taken); add() starts over.
     void release();
+    // Rows at the frame's top that a window of ours stood over after the
+    // first frame (the long screenshot's panel inside the region; GitHub
+    // #519, where the system drew it black in the frames): while the result
+    // starts where the first frame did, those rows are the first frame's.
+    // Up to a quarter of the frame; 0, none.
+    void setCoveredTop(int rows);
 
     struct Analysis;
 
 private:
     struct Match;
+    struct RowSig {
+        std::array<uint8_t, 16> mean {};
+        std::array<uint8_t, 16> act {};
+    };
+    struct RelocHit {
+        int offset = 0;
+        double score = 0;
+        int votes = 0;
+    };
 
     uint32_t* row(int y); // the canvas row, its block made when first needed
     const uint32_t* row(int y) const;
+    const uint32_t* canvasRow(int y) const; // row() above m_farFrom, m_far below
     bool write(const QImage& frame, int offset, int from, int to); // false: at the limit
+    void writeSigs(const Analysis& frame, int offset, int from, int to);
     Match match(const Analysis& a, const Analysis& b, std::optional<int> expectDy);
+    std::optional<RelocHit> relocalize(const Analysis& b) const;
     bool bounced(const Analysis& end, const Analysis& now, int gone, bool top = false) const;
     int limitHeight() const;
+    const uint32_t* resultRow(int y) const; // content coordinate, with the original uncovered header
+    QImage strip(QSize box) const; // preview() as stitched
 
     QSize m_size;
     Limits m_limits;
     Options m_options;
     // Signed content coordinates, so scrolling above the first viewport
     // allocates blocks at the front without moving any captured pixels.
-    std::deque<uint32_t*> m_blocks;
+    std::deque<QImage> m_blocks;
+    qint64 m_memoryPixels = 0;
+    bool m_storageFailed = false;
     int m_firstBlock = 0;
-    std::unique_ptr<Analysis> m_prev; // the last frame that matched
+    // Compact per-row segment signatures across the stitched canvas for instant
+    // whole-canvas re-localization when fast scrolling loses lock with m_prev.
+    std::deque<RowSig> m_sigs;
+    int m_sigStart = 0;
+    // Keyframe anchor: small continuous scroll steps match directly against
+    // m_anchor to prevent cumulative subpixel drift and shrug off transient
+    // mid-scroll frame glitches; m_prev always tracks the newest matched frame.
+    std::shared_ptr<const Analysis> m_anchor;
+    int m_anchorOffset = 0;
+    std::shared_ptr<const Analysis> m_prev;
     int m_prevOffset = 0;
+    std::shared_ptr<const Analysis> m_nearAnalysis;
+    std::shared_ptr<const Analysis> m_farAnalysis;
     int m_nearOffset = 0; // topmost row of the result, possibly negative
     bool m_previewTop = false;
+    QImage m_firstTop; // the first frame's top quarter (setCoveredTop)
+    int m_coveredTop = 0;
     QImage m_far; // the frame that went farthest: the result's end comes from it
     int m_farOffset = 0;
     int m_farRows = 0; // of m_far's rows, those in the result (fewer at the limit)
     int m_farFrom = 0; // m_far's first row in the result; the canvas has the rows above
     int m_top = 0;
     int m_bottom = 0;
+    int m_topCandidate = 0;
+    int m_topStable = 0;
+    int m_topTravel = 0;
+    int m_bottomCandidate = 0;
+    int m_bottomStable = 0;
+    int m_bottomTravel = 0;
     bool m_bandsKnown = false;
+    std::array<char, 16> m_fixedCols {};
+    bool m_fixedColsKnown = false;
     int m_velocity = 0; // the last dy that moved
     int m_lost = 0; // frames lost in a row
     int m_frames = 0;
@@ -128,5 +180,7 @@ private:
 };
 
 QString stateName(ScrollStitcher::State state);
+// Rows and columns swapped (32 bits a pixel; others converted to Format_RGB32 first).
+QImage transposed(const QImage& image);
 
 } // namespace ws::capture

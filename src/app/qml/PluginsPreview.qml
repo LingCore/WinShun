@@ -15,7 +15,9 @@ Window {
     required property SettingsEditor editor
     property bool dialogShown: false
     property bool allowShown: false // 更新并允许
+    property bool asideShown: false // a folder of the id's name that is no plugin (GitHub #253)
     property bool aiPage: false
+    property bool opened: false // two plugins opened (--open): their cards in place of the tiles
 
     width: 900
     height: page.implicitHeight + 48
@@ -68,6 +70,7 @@ Window {
             width: parent.width
             visible: !preview.aiPage
             plugins: preview.plugins
+            editor: preview.editor
         }
 
         PluginDevSection {
@@ -87,7 +90,7 @@ Window {
     }
 
     Component.onCompleted: {
-        if (!preview.aiPage) {
+        if (preview.opened && !preview.aiPage) {
             pluginsSection.expandAt(1) // one card unfolded, its permissions with it
             pluginsSection.expandAt(4) // ... and the strict-sandbox one: its first permission wraps
         }
@@ -97,9 +100,16 @@ Window {
                 downgrade: false, same: false, allow: true, more: true, newNames: ["processes"],
                 permissions: [
                     { name: "", text: qsTr("以普通用户权限运行，不是管理员；内存上限 %1 MB").arg(64), enforced: true, note: "" },
-                    { name: "processes", text: qsTr("启动程序（起子进程，或打开程序、非网页链接）"), enforced: true, note: "" },
+                    { name: "processes", text: qsTr("启动程序（起子进程，或打开程序、非网页链接）"), enforced: false, note: "" },
                     { name: "network", text: qsTr("联网"), enforced: false, note: qsTr("Win顺 不能阻止它联网") }
                 ]
+            })
+        }
+        if (preview.asideShown && !preview.aiPage) {
+            dialog.ask("install", {
+                id: "ra9fael.findmouse", name: qsTr("晃动找鼠标"), newVersion: "0.2.0", newInstall: true,
+                foreignFolder: "C:\\Users\\me\\AppData\\Local\\WinShun\\plugins\\ra9fael.findmouse",
+                asideName: "ra9fael.findmouse.old-20261108-183000"
             })
         }
         if (preview.dialogShown && !preview.aiPage) {

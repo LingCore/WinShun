@@ -7,9 +7,12 @@
 add_executable(WinShunBreak
     main.cpp
     Core.h
+    Keys.h
+    Layout.h
     Schedule.cpp Schedule.h
     Sense.cpp Sense.h
     Ui.cpp Ui.h
+    WinShunBreak.manifest
     ${PROJECT_SOURCE_DIR}/resources/WinShunBreak.rc
 )
 target_include_directories(WinShunBreak PRIVATE ${PROJECT_SOURCE_DIR}/src/plugins-sdk)

@@ -24,6 +24,13 @@ enum class ServiceState {
     Running, // the pipe still has to answer
 };
 
+// Delay until the next probe of the index service.
+// - Already healthy in use, or SCM says not installed / disabled: 5 min.
+// - SCM says Starting (e.g. slow USB / Windows To Go boot): 2 s regardless of elapsed time.
+// - First 30 s waiting: 2 s; 30 s..3 min: 10 s; thereafter: 5 min.
+std::chrono::milliseconds serviceRetryDelay(
+    bool inUse, ServiceState state, std::chrono::milliseconds elapsed) noexcept;
+
 // The volumes through the index service (WinShunService.exe, src/service),
 // over its pipe: for a Win顺 that runs with the user's normal rights. Each
 // MFT read, journal query, journal followed and CloseVolume is a connection
@@ -34,6 +41,8 @@ enum class ServiceState {
 // again on each of its next reads, for up to reconnectWindow(), and goes on
 // from the same USN: only the service saying that the journal is lost (or
 // the window running out) makes finish() return false.
+struct ServiceErrorSink;
+
 class ServiceVolumeAccess final : public VolumeAccess {
 public:
     explicit ServiceVolumeAccess(std::wstring pipeName = defaultPipeName());
@@ -99,7 +108,7 @@ private:
     std::wstring m_pipeName;
     mutable std::mutex m_mutex;
     std::wstring m_serviceVersion;
-    std::wstring m_lastError;
+    std::shared_ptr<ServiceErrorSink> m_error;
 };
 
 } // namespace ws::ntfs

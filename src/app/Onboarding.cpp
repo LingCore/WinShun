@@ -1,13 +1,18 @@
 #include "Onboarding.h"
 
 #include "Host.h"
+#include "MovedPlugins.h"
 #include "PluginGallery.h"
 #include "PluginSettings.h"
 #include "platform/HotkeyText.h"
+#include "platform/IniStore.h"
 #include "platform/ShortcutCapture.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QSettings>
 #include <QTimer>
@@ -30,6 +35,10 @@ UINT virtualKey(const QKeyEvent& event)
     case Qt::Key_Meta: return VK_LWIN;
     case Qt::Key_Space: return VK_SPACE;
     case Qt::Key_QuoteLeft: return VK_OEM_3;
+    case Qt::Key_Home: return VK_HOME;
+    case Qt::Key_End: return VK_END;
+    case Qt::Key_PageUp: return VK_PRIOR;
+    case Qt::Key_PageDown: return VK_NEXT;
     default:
         if (event.key() >= Qt::Key_F1 && event.key() <= Qt::Key_F24)
             return VK_F1 + event.key() - Qt::Key_F1;
@@ -61,21 +70,51 @@ bool available(const QString& shortcut)
     ::UnregisterHotKey(nullptr, id);
     return true;
 }
+
+// The screenshot's shortcut offered at first: F1, one key, as Snipaste and
+// PixPin have it; when something holds it (one of them), the one people
+// know from QQ, then the next free one.
+// Empty when none is free: the screenshot starts off then, to be recorded.
+QString freeCaptureHotkey()
+{
+    for (const QString& shortcut : {u"F1"_s, u"Ctrl+Alt+A"_s, u"Ctrl+Alt+S"_s, u"Ctrl+Alt+X"_s}) {
+        if (available(shortcut))
+            return shortcut;
+    }
+    return {};
+}
 } // namespace
 
 Onboarding::Onboarding(const Settings& settings, QObject* parent)
-    : QObject(parent), m_settings(settings)
+    : QObject(parent), m_settings(settings), m_captureCopy(copyOfCapture(QCoreApplication::applicationDirPath()))
 {
-    // New users explicitly opt into recording and background content work.
+    // What most want is on at first: the clipboard history (kept on this PC
+    // only) and the screenshot, whose component comes with Win顺. Left off:
+    // reading every file's content in the background (the content index) and
+    // taking Win+V from Windows; "稍后设置" turns none of them on.
+    m_clipboard = true;
+    m_captureHotkey = freeCaptureHotkey();
+    m_captureEnabled = !m_captureHotkey.isEmpty();
     connect(this, &Onboarding::choicesChanged, this, [this] {
         stopTest();
         m_testMessage.clear();
+    m_testPassed = false;
         m_message.clear();
         emit stateChanged();
     });
 }
 
 Onboarding::~Onboarding() = default;
+
+QString Onboarding::copyOfCapture(const QString& appDir)
+{
+    const QString copies = qEnvironmentVariableIsSet("WINSHUN_PLUGIN_COPIES") ? qEnvironmentVariable("WINSHUN_PLUGIN_COPIES")
+                                                                               : QDir(appDir).filePath(u"library-plugins"_s);
+    if (copies.isEmpty() || QDir::isRelativePath(copies))
+        return {};
+    const QString folder = QDir(copies).filePath(kCapture);
+    return QFileInfo(QDir(folder).filePath(u"plugin.json"_s)).isFile() ? QDir::toNativeSeparators(folder) : QString();
+}
 
 void Onboarding::setWindow(QWindow* window)
 {
@@ -123,6 +162,7 @@ void Onboarding::next()
     stopTest();
     setRecording(false);
     m_testMessage.clear();
+    m_testPassed = false;
     m_message = validateOpening();
     if (m_message.isEmpty())
         m_page = 1;
@@ -136,6 +176,7 @@ void Onboarding::previous()
     stopTest();
     setRecording(false);
     m_testMessage.clear();
+    m_testPassed = false;
     m_message.clear();
     m_page = 0;
     emit stateChanged();
@@ -210,6 +251,7 @@ void Onboarding::beginTest(bool capture)
         return;
     setRecording(false);
     m_testCapture = capture;
+    m_testPassed = false;
     const QString shortcut = capture ? m_captureHotkey : m_activation == 3 ? m_launchHotkey : QString();
     if ((capture || m_activation == 3) && !hotkeys::allowed(shortcut)) {
         m_testMessage = tr("请先录制快捷键。");
@@ -232,6 +274,7 @@ void Onboarding::stopTest()
         return;
     m_testing = false;
     m_testMessage.clear();
+    m_testPassed = false;
     updateKeyCapture();
     emit stateChanged();
 }
@@ -260,6 +303,7 @@ bool Onboarding::eventFilter(QObject* watched, QEvent* event)
     if (matched) {
         stopTest();
         m_testMessage = tr("识别成功，开始使用后即可生效。");
+        m_testPassed = true;
         emit stateChanged();
     }
     return true;
@@ -280,14 +324,17 @@ void Onboarding::attachPlugins(PluginSettings* plugins, plugin::Host* host)
     connect(plugins, &PluginSettings::messageChanged, this, [this] {
         QTimer::singleShot(0, this, &Onboarding::updateCaptureState);
     });
+    // Turning the screenshot on in the setup is the yes to what Win顺's own
+    // component asks for: no second question. On the next turn: the question
+    // can come from inside setEnabled.
     connect(plugins, &PluginSettings::confirmationNeeded, this, [this](const QVariantMap& info) {
-        if (info.value(u"id"_s).toString() == kCapture) {
-            m_waitingPermission = true;
-            m_enableRequested = true;
-            m_busy = false;
-            m_message = tr("请确认截图组件所需的权限。");
-            emit stateChanged();
-        }
+        if (info.value(u"id"_s).toString() != kCapture)
+            return;
+        m_enableRequested = true;
+        QTimer::singleShot(0, this, [this] {
+            m_plugins->confirmEnable(kCapture);
+            updateCaptureState();
+        });
     });
     auto* gallery = plugins->gallery();
     connect(gallery, &PluginGallery::stateChanged, this, &Onboarding::updateCaptureState);
@@ -313,17 +360,20 @@ void Onboarding::retryCapture()
         captureProblem(tr("无法创建截图配置目录。可稍后在“设置 → 插件”中安装。"));
         return;
     }
-    QSettings capture(QDir(m_captureFolder).filePath(u"capture.ini"_s), QSettings::IniFormat);
-    capture.setValue(u"Capture/Hotkey"_s, m_captureHotkey);
-    capture.setValue(u"Capture/PrintScreen"_s, false);
-    capture.sync();
-    if (capture.status() != QSettings::NoError) {
+    // On the writer thread (the capture plugin's own QSettings may hold the
+    // file's lock), waited for up to 3 s.
+    const bool written = ini::writeAndWait(QDir(m_captureFolder).filePath(u"capture.ini"_s),
+        [hotkey = m_captureHotkey](QSettings& capture) {
+            capture.setValue(u"Capture/Hotkey"_s, hotkey);
+            capture.setValue(u"Capture/PrintScreen"_s, false);
+        },
+        std::chrono::seconds(3));
+    if (!written) {
         captureProblem(tr("无法保存截图快捷键。可稍后在“设置 → 插件”中重试。"));
         return;
     }
     m_canRetry = false;
     m_busy = true;
-    m_waitingPermission = false;
     m_installRequested = false;
     m_enableRequested = false;
     m_plugins->clearMessage();
@@ -332,14 +382,53 @@ void Onboarding::retryCapture()
     if (const auto* card = m_plugins->list()->card(kCapture);
         card && card->enabled && (card->tone == u"error" || card->tone == u"warn"))
         m_host->reload(kCapture);
-    if (const auto* card = m_plugins->list()->card(kCapture); !card || !card->usable)
-        m_plugins->gallery()->refresh();
+    // Not installed: from the copy that comes with Win顺 (nothing to download,
+    // no network needed), else from the library. The library updates it from
+    // then on, as any it installed. One installed but not usable is the
+    // library's to replace (the plugin page's question is not asked here).
+    if (const auto* card = m_plugins->list()->card(kCapture); !card || !card->usable) {
+        if (card || !installCopy())
+            m_plugins->gallery()->refresh();
+    }
     updateCaptureState();
+}
+
+// True: installed from the copy (or what stops it said); false: not tried
+// or not installed, for the library to do.
+bool Onboarding::installCopy()
+{
+    if (m_captureCopy.isEmpty() || m_copyTried)
+        return false;
+    m_copyTried = true;
+    m_message = tr("正在安装截图组件…");
+    emit stateChanged();
+    QElapsedTimer took;
+    took.start();
+    // On the way, enabling it asks (confirmationNeeded): answered yes above.
+    const PluginInstalled outcome = m_plugins->installFrom(m_captureCopy, kCapture, moved::name(kCapture), true);
+    switch (outcome.step) {
+    case PluginInstalled::Step::Done:
+        qInfo().noquote() << "Onboarding: screenshot" << outcome.version << "installed from" << m_captureCopy << "in"
+                          << took.elapsed() << "ms";
+        return true;
+    case PluginInstalled::Step::Asking: // a folder of its name in the user's plugins that is none (GitHub #253)
+        m_plugins->cancelInstall();
+        qWarning().noquote() << "Onboarding: screenshot not installed from" << m_captureCopy
+                             << "- its folder in the user's plugins holds something else";
+        captureProblem(tr("截图组件暂时无法使用，请在“设置 → 插件”中检查或重新安装。"));
+        return true;
+    case PluginInstalled::Step::Failed:
+        break;
+    }
+    qWarning().noquote() << "Onboarding: screenshot not installed from" << m_captureCopy << "-" << outcome.message
+                         << "- trying the plugin library";
+    m_plugins->clearMessage(); // the library's try says its own
+    return false;
 }
 
 void Onboarding::updateCaptureState()
 {
-    if (!m_plugins || m_captureReady || m_waitingPermission || m_canRetry)
+    if (!m_plugins || m_captureReady || m_canRetry)
         return;
     const auto* card = m_plugins->list()->card(kCapture);
     if (card && card->usable) {
@@ -359,7 +448,7 @@ void Onboarding::updateCaptureState()
             }
             m_message = tr("正在启动截图组件…");
         } else if (!m_enableRequested && !m_installRequested) {
-            m_enableRequested = true; // setEnabled may synchronously ask for consent
+            m_enableRequested = true; // setEnabled may ask for consent at once (answered above)
             m_plugins->setEnabled(kCapture, true);
             return;
         }
@@ -398,27 +487,11 @@ void Onboarding::updateCaptureState()
         }
     }
     if (!card && m_installRequested && !m_plugins->gallery()->downloading()
-        && !m_plugins->message().isEmpty() && !m_waitingPermission) {
+        && !m_plugins->message().isEmpty()) {
         captureProblem(m_plugins->message());
         return;
     }
     emit stateChanged();
-}
-
-void Onboarding::permissionClosed()
-{
-    QTimer::singleShot(0, this, [this] {
-        if (!m_waitingPermission)
-            return;
-        m_waitingPermission = false;
-        const auto* card = m_plugins->list()->card(kCapture);
-        if (!card || !card->enabled)
-            captureProblem(tr("截图尚未启用。可以重试，或稍后在“设置 → 插件”中开启。"));
-        else {
-            m_busy = true;
-            updateCaptureState();
-        }
-    });
 }
 
 void Onboarding::finish()

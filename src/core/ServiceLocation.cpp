@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -16,17 +17,13 @@ namespace {
 // generic/all form of those.
 constexpr DWORD kObjectWrite = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES
     | FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
-// Rights on an ancestor directory that let a non-admin swap the child below
-// it: delete a child, rename / re-permission / re-own the directory itself.
-// Note the absence of FILE_ADD_FILE / FILE_ADD_SUBDIRECTORY (creating a
-// sibling) and of GENERIC_WRITE (which, for a directory, is add-file, not
-// delete-child) — including them would call the default C:\ unsafe.
-constexpr DWORD kAncestorWrite = FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
-// Rights on the executable's own folder: those, plus adding a file or a
-// subfolder (and the generic write that includes them). The loader searches a
-// program's folder for its DLLs before System32, so a file a non-admin may
-// put there is code a SYSTEM service would run.
-constexpr DWORD kParentWrite = kAncestorWrite | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | GENERIC_WRITE;
+// Rights on the executable's own folder that let someone else swap the
+// program or put code beside it: delete a child, add a file or a subfolder,
+// rename / re-permission / re-own the folder (and the generic forms). The
+// loader searches a program's folder for its DLLs before System32, so a file
+// a non-admin may put there is code a SYSTEM service would run.
+constexpr DWORD kParentWrite = FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | FILE_ADD_FILE
+    | FILE_ADD_SUBDIRECTORY | GENERIC_WRITE;
 
 // The folder created for a portable copy's service: Administrators own it,
 // Administrators and SYSTEM have full control (inherited by the exe inside),
@@ -90,40 +87,19 @@ std::wstring parentOf(const std::wstring& path)
     return path.substr(0, slash);
 }
 
-bool checkOne(const std::wstring& path, Role role, std::wstring* why)
+// A non-administrator owner (who can always rewrite the DACL), no DACL at
+// all, an entry that cannot be read, or one granting someone else the rights
+// `role` watches.
+bool writable(PSID owner, PACL dacl, Role role) noexcept
 {
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    PSID owner = nullptr;
-    PACL dacl = nullptr;
-    const DWORD error = ::GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT,
-        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &dacl, nullptr, &descriptor);
-    if (error != ERROR_SUCCESS) {
-        if (why)
-            *why = path + L" (cannot read its security, error " + std::to_wstring(error) + L")";
-        return false; // unknown is treated as unsafe
-    }
-    const bool unsafe = writableByNonAdmin(owner, dacl, role);
-    ::LocalFree(descriptor);
-    if (unsafe && why)
-        *why = path;
-    return !unsafe;
-}
-
-} // namespace
-
-bool writableByNonAdmin(PSID owner, PACL dacl, Role role) noexcept
-{
-    // The owner can always rewrite the DACL, so a non-admin owner is unsafe.
-    if (!isAdministrativeSid(owner))
+    if (!isAdministrativeSid(owner) || !dacl)
         return true;
-    if (!dacl)
-        return true; // a NULL DACL grants everyone every right
-    const DWORD watched = role == Role::Object ? kObjectWrite : role == Role::Parent ? kParentWrite : kAncestorWrite;
+    const DWORD watched = role == Role::Object ? kObjectWrite : kParentWrite;
     for (WORD i = 0; i < dacl->AceCount; ++i) {
         void* raw = nullptr;
         if (!::GetAce(dacl, i, &raw))
-            return true; // cannot read an ACE: assume the worst
-        auto* header = static_cast<ACE_HEADER*>(raw);
+            return true;
+        const auto* header = static_cast<const ACE_HEADER*>(raw);
         if (header->AceType != ACCESS_ALLOWED_ACE_TYPE && header->AceType != ACCESS_ALLOWED_CALLBACK_ACE_TYPE)
             continue; // deny and audit aces do not grant anything
         if (header->AceFlags & INHERIT_ONLY_ACE)
@@ -135,11 +111,38 @@ bool writableByNonAdmin(PSID owner, PACL dacl, Role role) noexcept
     return false;
 }
 
-namespace {
+// The same, read from the disk; security that cannot be read counts as writable.
+bool writableOnDisk(const std::wstring& path, Role role)
+{
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    PSID owner = nullptr;
+    PACL dacl = nullptr;
+    if (::GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &owner, nullptr, &dacl, nullptr, &descriptor)
+        != ERROR_SUCCESS)
+        return true;
+    const bool result = writable(owner, dacl, role);
+    ::LocalFree(descriptor);
+    return result;
+}
 
-// `path` as an Object, the folder it is in as `parentRole`, and every
-// directory above that as an Ancestor.
-bool chainProtected(const std::wstring& path, Role parentRole, std::wstring* why)
+bool judged(const std::wstring& path, Role role, std::wstring* why)
+{
+    if (!writableOnDisk(path, role))
+        return true;
+    if (why)
+        *why = path;
+    return false;
+}
+
+} // namespace
+
+bool writableByNonAdmin(PSID owner, PACL dacl, Role role) noexcept
+{
+    return writable(owner, dacl, role);
+}
+
+bool pathProtected(const std::wstring& path, std::wstring* why)
 {
     if (path.empty()) {
         if (why)
@@ -147,38 +150,68 @@ bool chainProtected(const std::wstring& path, Role parentRole, std::wstring* why
         return false;
     }
     const std::wstring full = fullPath(path);
-    if (!checkOne(full, Role::Object, why))
-        return false;
-    Role role = parentRole;
-    for (std::wstring dir = parentOf(full); !dir.empty(); dir = parentOf(dir)) {
-        if (!checkOne(dir, role, why))
-            return false;
-        role = Role::Ancestor;
-    }
-    return true;
-}
-
-} // namespace
-
-bool pathProtected(const std::wstring& path, std::wstring* why)
-{
-    return chainProtected(path, Role::Parent, why);
+    const std::wstring dir = parentOf(full);
+    return judged(full, Role::Object, why) && (dir.empty() || judged(dir, Role::Parent, why));
 }
 
 bool folderProtected(const std::wstring& dir, std::wstring* why)
 {
-    return chainProtected(dir, Role::Ancestor, why);
+    if (dir.empty()) {
+        if (why)
+            *why = L"(empty path)";
+        return false;
+    }
+    return judged(fullPath(dir), Role::Object, why);
+}
+
+namespace {
+
+std::wstring knownServiceDir(REFKNOWNFOLDERID id)
+{
+    PWSTR folder = nullptr;
+    std::wstring dir;
+    if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &folder)) && folder)
+        dir = std::wstring(folder) + L"\\WinShun Service";
+    if (folder)
+        ::CoTaskMemFree(folder);
+    return dir;
+}
+
+} // namespace
+
+std::vector<std::wstring> protectedServiceDirs()
+{
+    std::vector<std::wstring> dirs;
+    const auto add = [&](REFKNOWNFOLDERID id) {
+        std::wstring dir = knownServiceDir(id);
+        if (dir.empty())
+            return;
+        const bool seen = std::any_of(dirs.begin(), dirs.end(), [&](const std::wstring& existing) {
+            return existing.size() == dir.size()
+                && ::CompareStringOrdinal(existing.c_str(), -1, dir.c_str(), -1, TRUE) == CSTR_EQUAL;
+        });
+        if (!seen)
+            dirs.push_back(std::move(dir));
+    };
+    add(FOLDERID_ProgramFiles);
+    add(FOLDERID_ProgramData);
+    add(FOLDERID_ProgramFilesX86);
+    return dirs;
 }
 
 std::wstring protectedServiceDir()
 {
-    PWSTR programFiles = nullptr;
-    std::wstring dir;
-    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, nullptr, &programFiles)) && programFiles)
-        dir = std::wstring(programFiles) + L"\\WinShun Service";
-    if (programFiles)
-        ::CoTaskMemFree(programFiles);
-    return dir;
+    const std::vector<std::wstring> dirs = protectedServiceDirs();
+    return dirs.empty() ? std::wstring() : dirs.front();
+}
+
+bool inProtectedServiceDir(const std::wstring& path)
+{
+    for (const std::wstring& dir : protectedServiceDirs()) {
+        if (parentIs(path, dir))
+            return true;
+    }
+    return false;
 }
 
 bool ensureProtectedDir(const std::wstring& dir, std::wstring* error)
@@ -189,32 +222,35 @@ bool ensureProtectedDir(const std::wstring& dir, std::wstring* error)
         return false;
     }
     const DWORD attributes = ::GetFileAttributesW(dir.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES) {
-        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-            if (error)
-                *error = dir + L" exists but is not a folder";
-            return false;
-        }
-        // It was there already: trust it only if it is actually protected.
-        std::wstring why;
-        if (!folderProtected(dir, &why)) {
-            if (error)
-                *error = why + L" can be changed by a non-administrator";
-            return false;
-        }
-        return true;
-    }
-    if (!::CreateDirectoryW(dir.c_str(), nullptr) && ::GetLastError() != ERROR_ALREADY_EXISTS) {
+    if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
         if (error)
-            *error = dir + L" could not be created (error " + std::to_wstring(::GetLastError()) + L")";
+            *error = dir + L" exists but is not a folder";
         return false;
     }
-    // Set the owner (Administrators) and a protected DACL in one step, rather
-    // than trusting what the directory inherited.
+    // A link: its security is the target's, which is not ours to change.
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (error)
+            *error = dir + L" is a link";
+        return false;
+    }
+    bool created = false;
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        if (::CreateDirectoryW(dir.c_str(), nullptr)) {
+            created = true;
+        } else if (const DWORD err = ::GetLastError(); err != ERROR_ALREADY_EXISTS) {
+            if (error)
+                *error = dir + L" could not be created (error " + std::to_wstring(err) + L")";
+            return false;
+        }
+    }
+    // New, or there already (an older version's, or made by someone else):
+    // ours from now on, Administrators as owner and a DACL of our own.
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(kProtectedSddl, SDDL_REVISION_1, &descriptor, nullptr)) {
         if (error)
             *error = L"could not build the protected descriptor (error " + std::to_wstring(::GetLastError()) + L")";
+        if (created)
+            ::RemoveDirectoryW(dir.c_str());
         return false;
     }
     BOOL ownerDefaulted = FALSE;
@@ -231,15 +267,36 @@ bool ensureProtectedDir(const std::wstring& dir, std::wstring* error)
     if (set != ERROR_SUCCESS) {
         if (error)
             *error = dir + L": could not set its security (error " + std::to_wstring(set) + L")";
-        return false;
-    }
-    std::wstring why;
-    if (!folderProtected(dir, &why)) {
-        if (error)
-            *error = why + L" is still not protected after creating the folder";
+        if (created)
+            ::RemoveDirectoryW(dir.c_str());
         return false;
     }
     return true;
+}
+
+bool ensureAnyProtectedDir(
+    const std::vector<std::wstring>& candidates, std::wstring& chosen, std::wstring* error)
+{
+    chosen.clear();
+    if (candidates.empty()) {
+        if (error)
+            *error = L"no protected folder candidates were given";
+        return false;
+    }
+    std::wstring combined;
+    for (const std::wstring& dir : candidates) {
+        std::wstring oneError;
+        if (ensureProtectedDir(dir, &oneError)) {
+            chosen = dir;
+            return true;
+        }
+        if (!combined.empty())
+            combined += L"; ";
+        combined += oneError;
+    }
+    if (error)
+        *error = std::move(combined);
+    return false;
 }
 
 namespace {
@@ -341,12 +398,6 @@ bool copyExeInto(const std::wstring& dir, const std::wstring& name, const std::w
         if (error)
             *error = target + L": cannot replace it (error " + std::to_wstring(moveError) + L")";
         ::DeleteFileW(temp.c_str());
-        return false;
-    }
-    std::wstring why;
-    if (!pathProtected(target, &why)) {
-        if (error)
-            *error = why + L" is writable by a non-administrator after the copy";
         return false;
     }
     std::string back;

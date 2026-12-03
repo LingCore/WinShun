@@ -1,8 +1,12 @@
 #include "Settings.h"
+#include "AppCatalog.h"
 #include "DoubleTapAction.h"
+#include "TrayAction.h"
+#include "UiSize.h"
 #include "WebSearchConfig.h"
 #include "PreviewShortcut.h"
 #include "platform/HotkeyText.h"
+#include "platform/IniStore.h"
 #include "PathText.h"
 #include "Query.h"
 #include "SwitchWire.h"
@@ -12,16 +16,19 @@
 #include "WebDav.h"
 #include "Win32Util.h"
 #include "ExplorerLanguage.h" // windowsIsChinese
+#include "Mojibake.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
+#include <QMutex>
 #include <QOperatingSystemVersion>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 
 #include <windows.h>
 
@@ -39,6 +46,10 @@ namespace ws {
 namespace {
 
 QString g_profile; // see Settings::useProfile()
+// Settings::filePath(), asked of QSettings once: a QSettings of the file made
+// on the GUI thread waits on the file's mutex while the writer has it.
+QMutex g_filePathMutex;
+QString g_filePath;
 
 // Never indexed: system stores and machine-generated caches nobody searches.
 // Forward slashes keep the INI file readable; %VARS% are expanded.
@@ -114,6 +125,8 @@ const QStringList kDefaultPreferredTypes {u"exe"_s, u"bat"_s, u"cmd"_s, u"ps1"_s
 // some defaults are the machine's at the first start (clipboard history,
 // renderer, low memory), which must stay as they were.
 const QString kPreferredTypesKey = u"Results/PreferredTypes"_s;
+const QString kRowActionsKey = u"Results/RowActions"_s;
+const QStringList kTerminals {u"cmd"_s, u"powershell"_s, u"pwsh"_s, u"wt"_s, u"gitbash"_s, u"wsl"_s, u"custom"_s}; // Settings::terminal
 
 // Plain-text formats: the scanner reads their raw bytes. Documents (docx,
 // xlsx, pdf...) are read by WinShunExtract.exe instead, under their own
@@ -180,13 +193,30 @@ std::wstring normalizeName(const QString& name)
     return QDir::toNativeSeparators(name.trimmed()).toStdWString();
 }
 
+// A share's place, not one of this PC's disks: "\\host\..." or a drive letter
+// mapped to one. By the letter's type as the process's drive map has it, and
+// as Windows remembers it for the user (an elevated Win顺 does not see the
+// user's letters): nothing is read from the network.
+bool onNetwork(std::wstring_view p)
+{
+    if (unc::isUnc(p))
+        return true;
+    if (p.size() < 2 || p[1] != L':' || !std::iswalpha(p[0]))
+        return false;
+    const wchar_t root[] {p[0], L':', L'\\', L'\0'};
+    const UINT type = ::GetDriveTypeW(root);
+    return type == DRIVE_REMOTE || (type == DRIVE_NO_ROOT_DIR && !unc::fromMappedDrive(std::wstring_view(root, 2)).empty());
+}
+
 std::wstring normalizePath(const QString& path)
 {
     std::wstring p = win32::expandEnvironment(QDir::toNativeSeparators(path.trimmed()).toStdWString());
     while (p.size() > 3 && p.back() == L'\\')
         p.pop_back();
     // %TEMP% can be an 8.3 short path (C:\Users\JOHNDO~1\...); the crawler sees long names.
-    if (const DWORD n = ::GetLongPathNameW(p.c_str(), nullptr, 0); n > 0) {
+    // Not asked of a server: one that does not answer would hold whoever asks
+    // (the start, the settings window) for as long as Windows waits for it.
+    if (const DWORD n = onNetwork(p) ? 0 : ::GetLongPathNameW(p.c_str(), nullptr, 0); n > 0) {
         std::wstring full(n, L'\0');
         if (const DWORD written = ::GetLongPathNameW(p.c_str(), full.data(), n); written > 0 && written < n) {
             full.resize(written);
@@ -196,6 +226,27 @@ std::wstring normalizePath(const QString& path)
     if (p.size() == 3 && p[1] == L':' && p[2] == L'\\')
         p.pop_back(); // "C:\" -> "C:"
     return p;
+}
+
+// A folder left out of the search, as the index names it. One on a mapped
+// drive ("Z:\rushes") is the share's ("\\nas\video\rushes"): network places
+// are kept by their UNC paths, whatever letter stands for them today, and
+// the letter would match nothing there.
+struct ExcludedPath {
+    std::wstring path;
+    bool wholeDrive = false; // written as a drive ("D:\", a mapped "Z:\" too)
+};
+
+ExcludedPath excludedPath(const QString& text)
+{
+    ExcludedPath excluded {normalizePath(text)};
+    std::wstring& p = excluded.path;
+    excluded.wholeDrive = p.size() == 2 && p[1] == L':';
+    if (p.size() >= 2 && p[1] == L':' && onNetwork(p)) {
+        if (std::wstring share = unc::fromMappedDrive(p); !share.empty())
+            p = std::move(share);
+    }
+    return excluded;
 }
 
 template <typename T> T readOrDefault(QSettings& s, const QString& key, const T& fallback)
@@ -212,6 +263,38 @@ template <typename T> T readOrDefault(QSettings& s, const QString& key, const T&
     } else {
         return s.value(key).value<T>();
     }
+}
+
+// [AppNames] (#505): one entry per app the user named, by its launch path.
+void writeAppNames(QSettings& s, const QList<AppName>& names)
+{
+    s.remove(u"AppNames"_s); // no entries left over from a longer list
+    if (names.isEmpty())
+        return;
+    s.beginWriteArray(u"AppNames"_s, static_cast<int>(names.size()));
+    for (int i = 0; i < names.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue(u"Path"_s, names[i].path);
+        s.setValue(u"Name"_s, names[i].name);
+    }
+    s.endArray();
+}
+
+// As written by hand too: names tidied as typed ones are, one per app, none
+// without a path or a name.
+QList<AppName> readAppNames(QSettings& s)
+{
+    QList<AppName> names;
+    const int size = s.beginReadArray(u"AppNames"_s);
+    for (int i = 0; i < size; ++i) {
+        s.setArrayIndex(i);
+        AppName named {s.value(u"Path"_s).toString().trimmed(), cleanAppName(s.value(u"Name"_s).toString())};
+        const bool twice = std::ranges::any_of(names, [&](const AppName& n) { return n.path.compare(named.path, Qt::CaseInsensitive) == 0; });
+        if (!named.path.isEmpty() && !named.name.isEmpty() && !twice)
+            names.push_back(std::move(named));
+    }
+    s.endArray();
+    return names;
 }
 
 void writeWebShortcuts(QSettings& s, const WebShortcuts& shortcuts, bool suggestions)
@@ -310,8 +393,57 @@ void writeFileTypes(QSettings& s, const FileTypes& types)
             s.setValue(u"Name"_s, types[i].name);
         s.setValue(u"Extensions"_s, types[i].extensions.join(u' '));
         s.setValue(u"Keyword"_s, types[i].keyword);
+        if (!types[i].folder.isEmpty())
+            s.setValue(u"Folder"_s, types[i].folder);
     }
     s.endArray();
+}
+
+void writeQuickFilters(QSettings& s, const QuickFilters& filters)
+{
+    s.remove(u"QuickFilters"_s); // no entries left over from a longer list
+    if (filters.isEmpty())
+        return;
+    s.beginWriteArray(u"QuickFilters"_s, static_cast<int>(filters.size()));
+    for (int i = 0; i < filters.size(); ++i) {
+        s.setArrayIndex(i);
+        s.setValue(u"Name"_s, filters[i].name);
+        s.setValue(u"Query"_s, filters[i].query);
+        if (!filters[i].keyword.isEmpty())
+            s.setValue(u"Keyword"_s, filters[i].keyword);
+        if (!filters[i].sort.isEmpty())
+            s.setValue(u"Sort"_s, filters[i].sort);
+    }
+    s.endArray();
+}
+
+// Edited by hand perhaps: one with no name or no query left out, and a name
+// a second time (any case). A query that cannot be read stays, to be put
+// right in the settings; the search passes it over. A keyword that cannot
+// be one, or is taken (`keywords`: the kinds of file's and the folders',
+// and each filter's as it is read), is none; so is a sort not known.
+QuickFilters readQuickFilters(QSettings& s, QSet<QString> keywords)
+{
+    QuickFilters filters;
+    const int size = s.beginReadArray(u"QuickFilters"_s);
+    for (int i = 0; i < size; ++i) {
+        s.setArrayIndex(i);
+        QuickFilter filter {s.value(u"Name"_s).toString().simplified(), s.value(u"Query"_s).toString().trimmed(),
+            normalizedTypeKeyword(s.value(u"Keyword"_s).toString()).value_or(QString()),
+            s.value(u"Sort"_s).toString().trimmed().toLower()};
+        if (keywords.contains(filter.keyword))
+            filter.keyword.clear();
+        if (!isSortName(filter.sort))
+            filter.sort.clear();
+        const bool named = std::ranges::any_of(filters, [&](const QuickFilter& f) { return f.name.compare(filter.name, Qt::CaseInsensitive) == 0; });
+        if (!filter.name.isEmpty() && !filter.query.isEmpty() && !named) {
+            filters.append(filter);
+            if (!filter.keyword.isEmpty())
+                keywords.insert(filter.keyword);
+        }
+    }
+    s.endArray();
+    return filters;
 }
 
 // Edited by hand perhaps: extensions tidied (".JPG," is jpg), one with no
@@ -329,11 +461,12 @@ FileTypes readFileTypes(QSettings& s, const FileTypes& fallback)
         FileType type;
         type.id = s.value(u"Id"_s).toString().trimmed();
         type.name = s.value(u"Name"_s).toString().trimmed();
-        type.extensions = Settings::fileExtensions(s.value(u"Extensions"_s).toString());
+        type.extensions = Settings::fileTypeExtensions(s.value(u"Extensions"_s).toString());
         const bool builtIn = std::ranges::any_of(kBuiltInFileTypes, [&](const BuiltInFileType& b) { return type.id == QLatin1StringView(b.id); });
         if (!builtIn)
             type.id.clear();
         type.keyword = normalizedTypeKeyword(s.value(u"Keyword"_s, type.id).toString()).value_or(QString());
+        type.folder = pathtext::pathFromText(s.value(u"Folder"_s).toString());
         if ((type.name.isEmpty() && !builtIn) || type.extensions.isEmpty())
             continue;
         types.append(type);
@@ -413,6 +546,8 @@ QList<PluginConfig> readPlugins(QSettings& s)
                 config.ai = s.value(key).toBool();
             else if (key.startsWith(u"Keyword."))
                 config.keywords.append({key.mid(8), value.trimmed()});
+            else if (key.startsWith(u"Hotkey.") && !value.trimmed().isEmpty())
+                config.hotkeys.append({key.mid(7), value.trimmed()});
             else if (key.startsWith(u"Setting."))
                 config.settings.append({key.mid(8), value});
         }
@@ -437,6 +572,8 @@ void writePlugins(QSettings& s, const QList<PluginConfig>& plugins)
             s.setValue(u"Ai"_s, false);
         for (const auto& [command, keyword] : config.keywords)
             s.setValue(u"Keyword."_s + command, keyword);
+        for (const auto& [command, keys] : config.hotkeys)
+            s.setValue(u"Hotkey."_s + command, keys);
         for (const auto& [key, value] : config.settings)
             s.setValue(u"Setting."_s + key, value);
         s.endGroup();
@@ -449,6 +586,18 @@ const PluginConfig* Settings::plugin(QStringView id) const
 {
     const auto it = std::find_if(plugins.cbegin(), plugins.cend(), [&](const PluginConfig& p) { return p.id == id; });
     return it == plugins.cend() ? nullptr : &*it;
+}
+
+QList<Settings::CommandHotkey> Settings::commandHotkeys() const
+{
+    QList<CommandHotkey> all;
+    for (const PluginConfig& config : plugins) {
+        if (!config.enabled)
+            continue;
+        for (const auto& [command, keys] : config.hotkeys)
+            all.append({config.id, command, keys});
+    }
+    return all;
 }
 
 const WebShortcuts& Settings::webShortcutsInUse() const
@@ -485,16 +634,7 @@ QString Settings::sharePath(const QString& text)
 
 bool Settings::isNetworkPath(const QString& path)
 {
-    const std::wstring p = win32::expandEnvironment(QDir::toNativeSeparators(path.trimmed()).toStdWString());
-    if (unc::isUnc(p))
-        return true;
-    if (p.size() < 2 || p[1] != L':' || !std::iswalpha(p[0]))
-        return false;
-    // The letter's type as the process's drive map has it: nothing is read.
-    const wchar_t root[] {p[0], L':', L'\\', L'\0'};
-    const UINT type = ::GetDriveTypeW(root);
-    // An elevated Win顺 does not see the user's mapped letters: as Windows remembers them.
-    return type == DRIVE_REMOTE || (type == DRIVE_NO_ROOT_DIR && !unc::fromMappedDrive(std::wstring(root, 2)).empty());
+    return onNetwork(win32::expandEnvironment(QDir::toNativeSeparators(path.trimmed()).toStdWString()));
 }
 
 std::vector<Settings::KnownFolder> Settings::knownFolders()
@@ -562,9 +702,22 @@ QStringList Settings::defaultIndexFolders()
     return folders;
 }
 
+QString Settings::normalizedJumpKeys(const QString& keys)
+{
+    QString result;
+    for (const QChar c : keys.toUpper()) {
+        if (((c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9')) && !result.contains(c))
+            result += c;
+    }
+    return result.isEmpty() ? defaultJumpKeys() : result;
+}
+
 QString Settings::filePath()
 {
-    return QSettings(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s).fileName();
+    const QMutexLocker locked(&g_filePathMutex);
+    if (g_filePath.isEmpty())
+        g_filePath = QSettings(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s).fileName();
+    return g_filePath;
 }
 
 QString Settings::storedRenderer()
@@ -603,6 +756,8 @@ void Settings::useProfile(const QString& folder)
 {
     g_profile = QDir::toNativeSeparators(QDir(folder).absolutePath());
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, g_profile); // <folder>\WinShun\WinShun.ini
+    const QMutexLocker locked(&g_filePathMutex);
+    g_filePath.clear();
 }
 
 QString Settings::profile()
@@ -645,6 +800,16 @@ QString Settings::resolveLanguage(const QString& language)
     return explorerlang::windowsIsChinese() ? u"zh"_s : u"en"_s;
 }
 
+QString Settings::quickFilterProblem(const QString& query)
+{
+    const ParsedQuery parsed = parseQuery(query);
+    if (!parsed.error.isEmpty())
+        return parsed.error;
+    if (parsed.isEmpty())
+        return QCoreApplication::translate("ws::Settings", "请填写筛选条件，例如 !$RECYCLE.BIN\\ 或 ext:pdf size:>1mb");
+    return {};
+}
+
 FileTypes Settings::defaultFileTypes()
 {
     FileTypes types;
@@ -653,11 +818,30 @@ FileTypes Settings::defaultFileTypes()
     return types;
 }
 
-QStringList Settings::fileExtensions(const QString& text)
+namespace {
+const QRegularExpression& extensionSeparators()
 {
     static const QRegularExpression separators(u"[\\s,;，；、]+"_s);
+    return separators;
+}
+} // namespace
+
+QStringList Settings::fileTypeExtensions(const QString& text)
+{
+    // "*", "*.*", as a Chinese input method may type them too ("＊。＊").
+    const auto everyFile = [](const QString& word) {
+        return (word.contains(u'*') || word.contains(u'＊'))
+            && std::ranges::all_of(word, [](QChar c) { return QStringView(u"*＊.。．").contains(c); });
+    };
+    if (std::ranges::any_of(text.split(extensionSeparators(), Qt::SkipEmptyParts), everyFile))
+        return {QString::fromLatin1(kEveryFileExtension)};
+    return fileExtensions(text);
+}
+
+QStringList Settings::fileExtensions(const QString& text)
+{
     QStringList extensions;
-    for (QString ext : text.split(separators, Qt::SkipEmptyParts)) {
+    for (QString ext : text.split(extensionSeparators(), Qt::SkipEmptyParts)) {
         while (ext.startsWith(u'*') || ext.startsWith(u'.'))
             ext.remove(0, 1);
         ext = ext.sliced(ext.lastIndexOf(u'.') + 1).toLower(); // "tar.gz": what comes after the last dot
@@ -726,6 +910,50 @@ bool Settings::hotkeyAllowed(const QString& shortcut)
     return hotkeys::allowed(shortcut);
 }
 
+bool Settings::setAppName(const QString& path, const QString& name)
+{
+    if (path.isEmpty())
+        return false;
+    const QString clean = cleanAppName(name);
+    const auto it = std::ranges::find_if(appNames, [&](const AppName& n) { return n.path.compare(path, Qt::CaseInsensitive) == 0; });
+    if (it == appNames.end()) {
+        if (clean.isEmpty())
+            return false;
+        appNames.push_back({path, clean});
+    } else if (clean.isEmpty()) {
+        appNames.erase(it);
+    } else if (it->name != clean) {
+        it->name = clean;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool Settings::moveStripChip(int from, int to)
+{
+    const int count = static_cast<int>(fileTypes.size()) + 1; // the kinds and 文件夹
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to)
+        return false;
+    // The places in order: -1 for 文件夹, a kind's index otherwise.
+    QList<int> places;
+    places.reserve(count);
+    for (int i = 0; i < fileTypes.size(); ++i)
+        places.append(i);
+    places.insert(std::clamp(folderChipAt, 0, count - 1), -1);
+    places.move(from, to);
+    FileTypes moved;
+    moved.reserve(fileTypes.size());
+    for (int i = 0; i < count; ++i) {
+        if (places[i] < 0)
+            folderChipAt = i;
+        else
+            moved.append(fileTypes[places[i]]);
+    }
+    fileTypes = std::move(moved);
+    return true;
+}
+
 FileTypes Settings::namedFileTypes() const
 {
     FileTypes types = fileTypes;
@@ -789,6 +1017,7 @@ bool Settings::exists()
 
 void Settings::load()
 {
+    ini::flush(filePath(), std::chrono::seconds(3)); // what save() asked for, read back
     QSettings s(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
     const Settings d = defaults();
     // Before anything below writes to it: nothing in it, a new install.
@@ -812,8 +1041,11 @@ void Settings::load()
     doubleCtrlExcludedApps = readOrDefault(s, u"Launcher/DoubleCtrlExcludedApps"_s, d.doubleCtrlExcludedApps);
     hotkey = readOrDefault(s, u"Launcher/Hotkey"_s, d.hotkey);
     panelHotkey = readOrDefault(s, u"Launcher/PanelHotkey"_s, d.panelHotkey).trimmed();
+    settingsHotkey = readOrDefault(s, u"Launcher/SettingsHotkey"_s, d.settingsHotkey).trimmed();
     adminTapHinted = readOrDefault(s, u"Launcher/AdminTapHinted"_s, d.adminTapHinted);
     adminDialogHinted = readOrDefault(s, u"Launcher/AdminDialogHinted"_s, d.adminDialogHinted);
+    tessoaPickerHinted = readOrDefault(s, u"Launcher/TessoaPickerHinted"_s, d.tessoaPickerHinted);
+    serviceUpdateHinted = readOrDefault(s, u"Launcher/ServiceUpdateHinted"_s, d.serviceUpdateHinted).trimmed();
     shortcutAgain = readOrDefault(s, u"Launcher/ShortcutAgain"_s, d.shortcutAgain).trimmed().toLower();
     if (shortcutAgain != u"panel")
         shortcutAgain = d.shortcutAgain;
@@ -823,16 +1055,28 @@ void Settings::load()
         proxyMode = d.proxyMode;
     proxyAddress = readOrDefault(s, u"Proxy/Address"_s, d.proxyAddress).trimmed();
     recordHistory = readOrDefault(s, u"Launcher/History"_s, d.recordHistory);
+    rememberAdmin = readOrDefault(s, u"Launcher/RememberAdmin"_s, d.rememberAdmin);
     mergeFileScope = readOrDefault(s, u"Results/MergeFileScope"_s, d.mergeFileScope);
+    appsTab = readOrDefault(s, u"Results/AppsTab"_s, d.appsTab);
     queryHistoryKeys = readOrDefault(s, u"Launcher/QueryHistoryKeys"_s, d.queryHistoryKeys);
     if (queryHistoryKeys != u"ctrl" && queryHistoryKeys != u"alt" && queryHistoryKeys != u"off")
         queryHistoryKeys = d.queryHistoryKeys;
+    searchLogo = readOrDefault(s, u"Launcher/SearchLogo"_s, d.searchLogo);
+    logoRightClick = readOrDefault(s, u"Launcher/LogoRightClick"_s, d.logoRightClick);
+    if (logoRightClick != u"menu" && logoRightClick != u"top" && logoRightClick != u"center" && logoRightClick != u"restore")
+        logoRightClick = d.logoRightClick;
     dialogJump = readOrDefault(s, u"Launcher/DialogJump"_s, d.dialogJump);
-    // Off for new installs; an ini from before without the key had it on.
-    dialogBar = readOrDefault(s, u"Launcher/DialogBar"_s, firstRun ? d.dialogBar : true);
+    dialogBar = readOrDefault(s, u"Launcher/DialogBar"_s, d.dialogBar);
     dialogBarPlace = readOrDefault(s, u"Launcher/DialogBarPlace"_s, d.dialogBarPlace).trimmed().toLower();
     if (dialogBarPlace != u"below" && dialogBarPlace != u"left" && dialogBarPlace != u"right")
         dialogBarPlace = d.dialogBarPlace;
+    dialogBarFolderOnly = readOrDefault(s, u"Launcher/DialogBarFolderOnly"_s, d.dialogBarFolderOnly);
+    dialogBarFolderFirst = readOrDefault(s, u"Launcher/DialogBarFolderFirst"_s, d.dialogBarFolderFirst);
+    dialogBarSuggestions =readOrDefault(s, u"Launcher/DialogBarSuggestions"_s, d.dialogBarSuggestions);
+    dialogBarSuggestOpen = readOrDefault(s, u"Launcher/DialogBarSuggestOpen"_s, d.dialogBarSuggestOpen);
+    dialogBarSuggestClipboard = readOrDefault(s, u"Launcher/DialogBarSuggestClipboard"_s, d.dialogBarSuggestClipboard);
+    dialogBarSuggestFavorites = readOrDefault(s, u"Launcher/DialogBarSuggestFavorites"_s, d.dialogBarSuggestFavorites);
+    dialogBarSuggestRecent = readOrDefault(s, u"Launcher/DialogBarSuggestRecent"_s, d.dialogBarSuggestRecent);
     dialogAutoJump = readOrDefault(s, u"Launcher/DialogAutoJump"_s, d.dialogAutoJump);
     dialogAutoJumpWhen = readOrDefault(s, u"Launcher/DialogAutoJumpWhen"_s, d.dialogAutoJumpWhen).trimmed().toLower();
     if (dialogAutoJumpWhen != u"back")
@@ -842,24 +1086,28 @@ void Settings::load()
     dialogBarExcludedApps = readOrDefault(s, u"Launcher/DialogBarExcludedApps"_s, d.dialogBarExcludedApps);
     fileManager = readOrDefault(s, u"Launcher/FileManager"_s, d.fileManager).trimmed().toLower();
     if (fileManager != u"totalcmd" && fileManager != u"dopus" && fileManager != u"xyplorer" && fileManager != u"pulse"
-        && fileManager != u"onecommander" && fileManager != u"custom")
+        && fileManager != u"onecommander" && fileManager != u"arke" && fileManager != u"custom")
         fileManager = d.fileManager;
     fileManagerOpenCommand = readOrDefault(s, u"Launcher/FileManagerOpenCommand"_s, d.fileManagerOpenCommand).trimmed();
     fileManagerRevealCommand = readOrDefault(s, u"Launcher/FileManagerRevealCommand"_s, d.fileManagerRevealCommand).trimmed();
     explorerMenu = readOrDefault(s, u"Launcher/ExplorerMenu"_s, d.explorerMenu);
-    explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, d.explorerTyping);
+    explorerPinPicture = readOrDefault(s, u"Launcher/ExplorerPinPicture"_s, d.explorerPinPicture);
+    uriProtocol = readOrDefault(s, u"Launcher/UriProtocol"_s, d.uriProtocol);
+    // On for new installs; an ini from before without the key had it off.
+    explorerTyping = readOrDefault(s, u"Launcher/ExplorerTyping"_s, firstRun ? d.explorerTyping : false);
+    desktopTyping = readOrDefault(s, u"Launcher/DesktopTyping"_s, d.desktopTyping);
     opusTyping = readOrDefault(s, u"Launcher/OpusTyping"_s, d.opusTyping);
+    oneCommanderTyping = readOrDefault(s, u"Launcher/OneCommanderTyping"_s, d.oneCommanderTyping);
+    everythingCompat = readOrDefault(s, u"Launcher/EverythingCompat"_s, d.everythingCompat);
     opusTypingScope = readOrDefault(s, u"Launcher/OpusTypingScope"_s, d.opusTypingScope).trimmed().toLower();
     if (opusTypingScope != u"all")
         opusTypingScope = d.opusTypingScope;
     folderTyping = readOrDefault(s, u"Launcher/FolderTyping"_s, d.folderTyping).trimmed().toLower();
     if (folderTyping != u"only" && folderTyping != u"level")
         folderTyping = d.folderTyping; // the folder first (GitHub #110), for those who had nothing to set before too
-    // Off for new installs, auto before (as dialogBar).
-    const QString folderMenuBefore = firstRun ? d.folderMenu : u"auto"_s;
-    folderMenu = readOrDefault(s, u"Launcher/FolderMenu"_s, folderMenuBefore).trimmed().toLower();
+    folderMenu = readOrDefault(s, u"Launcher/FolderMenu"_s, d.folderMenu).trimmed().toLower();
     if (folderMenu != u"auto" && folderMenu != u"on" && folderMenu != u"off")
-        folderMenu = folderMenuBefore;
+        folderMenu = d.folderMenu;
     folderMenuExplorer = readOrDefault(s, u"Launcher/FolderMenuExplorer"_s, d.folderMenuExplorer);
     folderMenuDesktop = readOrDefault(s, u"Launcher/FolderMenuDesktop"_s, d.folderMenuDesktop);
     folderMenuDouble = readOrDefault(s, u"Launcher/FolderMenuDouble"_s, d.folderMenuDouble);
@@ -871,8 +1119,25 @@ void Settings::load()
     folderMenuFavorites = readOrDefault(s, u"Launcher/FolderMenuFavorites"_s, d.folderMenuFavorites);
     folderMenuRecent = readOrDefault(s, u"Launcher/FolderMenuRecent"_s, d.folderMenuRecent);
     folderMenuWindows = readOrDefault(s, u"Launcher/FolderMenuWindows"_s, d.folderMenuWindows);
-    folderMenuRecentInline = std::clamp(readOrDefault(s, u"Launcher/FolderMenuRecentInline"_s, d.folderMenuRecentInline), 0, 10);
-    folderMenuWindowsInline = std::clamp(readOrDefault(s, u"Launcher/FolderMenuWindowsInline"_s, d.folderMenuWindowsInline), 0, 10);
+    folderMenuFavoriteFolders = readOrDefault(s, u"Launcher/FolderMenuFavoriteFolders"_s, d.folderMenuFavoriteFolders);
+    folderMenuFavoriteFiles = readOrDefault(s, u"Launcher/FolderMenuFavoriteFiles"_s, d.folderMenuFavoriteFiles);
+    folderMenuFavoriteApps = readOrDefault(s, u"Launcher/FolderMenuFavoriteApps"_s, d.folderMenuFavoriteApps);
+    folderMenuFavoritePlaces = readOrDefault(s, u"Launcher/FolderMenuFavoritePlaces"_s, d.folderMenuFavoritePlaces);
+    folderMenuFavoriteCommands = readOrDefault(s, u"Launcher/FolderMenuFavoriteCommands"_s, d.folderMenuFavoriteCommands);
+    if (!folderMenuFavoriteFolders && !folderMenuFavoriteFiles && !folderMenuFavoriteApps
+        && !folderMenuFavoritePlaces && !folderMenuFavoriteCommands) {
+        folderMenuFavoriteFolders = folderMenuFavoriteFiles = folderMenuFavoriteApps
+            = folderMenuFavoritePlaces = folderMenuFavoriteCommands = true;
+    }
+    folderMenuAppsExpanded = readOrDefault(s, u"Launcher/FolderMenuAppsExpanded"_s, d.folderMenuAppsExpanded);
+    const auto readInline = [&](const QString& key, int fallback) {
+        if (s.contains(key) && s.value(key).toString().trimmed().compare(u"all"_s, Qt::CaseInsensitive) == 0)
+            return kFolderMenuInlineAll;
+        return clampFolderMenuInline(readOrDefault(s, key, fallback));
+    };
+    folderMenuFavoritesInline = readInline(u"Launcher/FolderMenuFavoritesInline"_s, d.folderMenuFavoritesInline);
+    folderMenuRecentInline = readInline(u"Launcher/FolderMenuRecentInline"_s, d.folderMenuRecentInline);
+    folderMenuWindowsInline = readInline(u"Launcher/FolderMenuWindowsInline"_s, d.folderMenuWindowsInline);
     if (!folderMenuFavorites && !folderMenuRecent && !folderMenuWindows) // a menu of nothing: back to all (#51)
         folderMenuFavorites = folderMenuRecent = folderMenuWindows = true;
     folderMenuItemSearch = readOrDefault(s, u"Launcher/FolderMenuItemSearch"_s, d.folderMenuItemSearch);
@@ -881,8 +1146,12 @@ void Settings::load()
     folderMenuItemPowerShell = readOrDefault(s, u"Launcher/FolderMenuItemPowerShell"_s, d.folderMenuItemPowerShell);
     folderMenuItemFavorite = readOrDefault(s, u"Launcher/FolderMenuItemFavorite"_s, d.folderMenuItemFavorite);
     folderMenuItemSettings = readOrDefault(s, u"Launcher/FolderMenuItemSettings"_s, d.folderMenuItemSettings);
+    folderMenuFiles = readOrDefault(s, u"Launcher/FolderMenuFiles"_s, d.folderMenuFiles);
     folderMenuHotkey = readOrDefault(s, u"Launcher/FolderMenuHotkey"_s, d.folderMenuHotkey).trimmed();
     folderMenuOpusBefore = readOrDefault(s, u"Launcher/FolderMenuOpusBefore"_s, d.folderMenuOpusBefore);
+    folderMenuOpusMiddleBefore = readOrDefault(s, u"Launcher/FolderMenuOpusMiddleBefore"_s, d.folderMenuOpusMiddleBefore);
+    folderMenuOpusSingleMiddleBefore
+        = readOrDefault(s, u"Launcher/FolderMenuOpusSingleMiddleBefore"_s, d.folderMenuOpusSingleMiddleBefore);
     dropPie = readOrDefault(s, u"Favorites/DropPie"_s, d.dropPie);
     dropPieKeyTakenTold = readOrDefault(s, u"Favorites/DropPieKeyTakenTold"_s, d.dropPieKeyTakenTold);
 
@@ -898,13 +1167,28 @@ void Settings::load()
     showModified = readOrDefault(s, u"Results/ShowModified"_s, d.showModified);
     showModifiedTime = readOrDefault(s, u"Results/ShowModifiedTime"_s, d.showModifiedTime);
     showFileSize = readOrDefault(s, u"Results/ShowFileSize"_s, d.showFileSize);
+    typeCounts = readOrDefault(s, u"Results/TypeCounts"_s, d.typeCounts);
     folderKeyword = normalizedTypeKeyword(readOrDefault(s, u"Results/FolderKeyword"_s, d.folderKeyword)).value_or(d.folderKeyword);
     doubleClickToOpen = readOrDefault(s, u"Results/DoubleClickToOpen"_s, d.doubleClickToOpen);
+    clickPreviews = readOrDefault(s, u"Results/ClickPreviews"_s, d.clickPreviews);
+    defaultSystemMenu = readOrDefault(s, u"Results/DefaultSystemMenu"_s, d.defaultSystemMenu);
     tabEntersFavoriteFolder = readOrDefault(s, u"Results/TabEntersFavoriteFolder"_s, d.tabEntersFavoriteFolder);
     thumbnails = readOrDefault(s, u"Results/Thumbnails"_s, d.thumbnails);
+    // Before there was a choice of buttons there was one switch, for the
+    // delete button (GitHub #316): off, the buttons as they were without it.
+    if (s.contains(kRowActionsKey)) {
+        rowActions = rowactions::normalized(s.value(kRowActionsKey).toStringList());
+    } else {
+        rowActions = d.rowActions;
+        if (!readOrDefault(s, u"Results/DeleteButton"_s, true))
+            rowActions.removeAll(u"delete"_s);
+    }
     searchApps = readOrDefault(s, u"Results/SearchApps"_s, d.searchApps);
     searchSystem = readOrDefault(s, u"Results/SearchSystem"_s, d.searchSystem);
     regexMode = readOrDefault(s, u"Results/RegexMode"_s, d.regexMode);
+    fuzzyMode = readOrDefault(s, u"Results/FuzzyMode"_s, d.fuzzyMode).trimmed().toLower();
+    if (fuzzyMode != u"off" && fuzzyMode != u"fallback" && fuzzyMode != u"on")
+        fuzzyMode = d.fuzzyMode;
     if (!s.contains(u"Results/Sort"_s) && s.value(u"Results/SortByModified"_s).toBool())
         s.setValue(u"Results/Sort"_s, u"newest"_s); // 0.6.0's switch: newest first, or best match
     s.remove(u"Results/SortByModified"_s);
@@ -914,29 +1198,74 @@ void Settings::load()
     startList = readOrDefault(s, u"Results/StartList"_s, d.startList).trimmed().toLower();
     recentItems = std::clamp(readOrDefault(s, u"Results/RecentItems"_s, d.recentItems), 1, 200);
     favoritesOnStart = readOrDefault(s, u"Results/FavoritesOnStart"_s, d.favoritesOnStart);
+    favoriteTiles = readOrDefault(s, u"Results/FavoriteTiles"_s, d.favoriteTiles);
+    favoriteTileLines = std::clamp(readOrDefault(s, u"Results/FavoriteTileLines"_s, d.favoriteTileLines), 1, 10);
     if (startList != u"modified" && startList != u"none")
         startList = d.startList;
+    homeApps = readOrDefault(s, u"Results/HomeApps"_s, d.homeApps).trimmed().toLower();
+    if (homeApps != u"favorites" && homeApps != u"none")
+        homeApps = d.homeApps;
+    homeAppsHidden = readOrDefault(s, u"Results/HomeAppsHidden"_s, d.homeAppsHidden);
+    homeAppsHidden.removeAll(QString());
     clearOnOpen = readOrDefault(s, u"Launcher/ClearOnOpen"_s, d.clearOnOpen);
+    reopenWhereLeft = readOrDefault(s, u"Launcher/ReopenWhereLeft"_s, d.reopenWhereLeft);
+    pinnedOnTop = readOrDefault(s, u"Launcher/PinnedOnTop"_s, d.pinnedOnTop);
+    keepPinned = readOrDefault(s, u"Launcher/KeepPinned"_s, d.keepPinned);
     englishOnOpen = readOrDefault(s, u"Launcher/EnglishOnOpen"_s, d.englishOnOpen);
+    clipboardFillSeconds = std::clamp(readOrDefault(s, u"Launcher/ClipboardFill"_s, d.clipboardFillSeconds), 0, 60);
     numberKeys = readOrDefault(s, u"Results/NumberKeys"_s, d.numberKeys).trimmed().toLower();
     if (numberKeys != u"alt" && numberKeys != u"off")
         numberKeys = d.numberKeys;
     numberHints = readOrDefault(s, u"Results/NumberHints"_s, d.numberHints).trimmed().toLower();
     if (numberHints != u"held" && numberHints != u"always" && numberHints != u"off")
         numberHints = d.numberHints;
+    letterJump = readOrDefault(s, u"Results/LetterJump"_s, d.letterJump);
+    letterJumpLauncherOnOpen = readOrDefault(s, u"Results/LetterJumpLauncherOnOpen"_s, d.letterJumpLauncherOnOpen);
+    letterJumpDialogBarOnOpen = readOrDefault(s, u"Results/LetterJumpDialogBarOnOpen"_s, d.letterJumpDialogBarOnOpen);
+    letterJumpClipboardOnOpen = readOrDefault(s, u"Results/LetterJumpClipboardOnOpen"_s, d.letterJumpClipboardOnOpen);
+    letterJumpOnOpenDelayMs = std::clamp(readOrDefault(s, u"Results/LetterJumpOnOpenDelayMs"_s, d.letterJumpOnOpenDelayMs), 0, 5000);
+    letterJumpKey = readOrDefault(s, u"Results/LetterJumpKey"_s, d.letterJumpKey).trimmed().toLower();
+    if (letterJumpKey != u"ctrl" && letterJumpKey != u"alt" && letterJumpKey != u"shift")
+        letterJumpKey = d.letterJumpKey;
+    letterJumpKeys = normalizedJumpKeys(readOrDefault(s, u"Results/LetterJumpKeys"_s, d.letterJumpKeys));
     shortcutHelp = readOrDefault(s, u"Results/ShortcutHelp"_s, d.shortcutHelp);
     footerHints = readOrDefault(s, u"Results/FooterHints"_s, d.footerHints);
     pureSearch = readOrDefault(s, u"Results/PureSearch"_s, d.pureSearch);
+    panelListsAll = readOrDefault(s, u"Panel/ListAll"_s, d.panelListsAll);
+    scopeButton = readOrDefault(s, u"Appearance/ScopeButton"_s, d.scopeButton);
+    openAnimation = readOrDefault(s, u"Appearance/OpenAnimation"_s, d.openAnimation);
+    searchShadow = readOrDefault(s, u"Appearance/SearchShadow"_s, d.searchShadow).trimmed().toLower();
+    if (searchShadow != u"standard" && searchShadow != u"light" && searchShadow != u"none")
+        searchShadow = d.searchShadow;
+    rememberWindowSize = readOrDefault(s, u"Appearance/RememberWindowSize"_s, d.rememberWindowSize);
+    settingsEdgeScroll = readOrDefault(s, u"Appearance/SettingsEdgeScroll"_s, d.settingsEdgeScroll).trimmed().toLower();
+    if (!isSettingsEdgeScrollMode(settingsEdgeScroll))
+        settingsEdgeScroll = d.settingsEdgeScroll;
+    donateOnGleaningPage = readOrDefault(s, u"Appearance/DonateOnGleaningPage"_s, d.donateOnGleaningPage);
+    hoverTips = readOrDefault(s, u"Appearance/HoverTips"_s, d.hoverTips);
+    hoverTipsInterface = readOrDefault(s, u"Appearance/HoverTipsInterface"_s, d.hoverTipsInterface);
+    hoverTipsActions = readOrDefault(s, u"Appearance/HoverTipsActions"_s, d.hoverTipsActions);
+    hoverTipsPaths = readOrDefault(s, u"Appearance/HoverTipsPaths"_s, d.hoverTipsPaths);
+    if (!hoverTipsInterface && !hoverTipsActions && !hoverTipsPaths)
+        hoverTipsInterface = hoverTipsActions = hoverTipsPaths = true;
     previewWith = readOrDefault(s, u"Results/PreviewWith"_s, d.previewWith).trimmed().toLower();
     if (previewWith != u"builtin")
         previewWith = d.previewWith;
     previewFollowsPointer = readOrDefault(s, u"Results/PreviewFollowsPointer"_s, d.previewFollowsPointer);
+    previewRestore = readOrDefault(s, u"Results/PreviewRestore"_s, d.previewRestore);
     previewHotkey = readOrDefault(s, u"Results/PreviewHotkey"_s, d.previewHotkey).trimmed();
     if (!previewHotkey.isEmpty()) {
         previewHotkey = previewkeys::normalized(previewHotkey);
         if (previewHotkey.isEmpty())
             previewHotkey = d.previewHotkey;
     }
+    openHotkey = previewkeys::normalizedOpen(readOrDefault(s, u"Results/OpenHotkey"_s, d.openHotkey).trimmed());
+    if (openHotkey == previewHotkey)
+        openHotkey.clear();
+    terminal = readOrDefault(s, u"Results/Terminal"_s, d.terminal).trimmed().toLower();
+    if (!kTerminals.contains(terminal))
+        terminal = d.terminal;
+    terminalCommand = readOrDefault(s, u"Results/TerminalCommand"_s, d.terminalCommand).trimmed();
 
     theme = readOrDefault(s, u"Appearance/Theme"_s, d.theme).trimmed().toLower();
     if (theme != u"light" && theme != u"dark")
@@ -959,8 +1288,9 @@ void Settings::load()
         taskbarIcon = d.taskbarIcon;
     uiSize = readOrDefault(s, u"Appearance/UiSize"_s, d.uiSize).trimmed().toLower();
     uiFont = readOrDefault(s, u"Appearance/UiFont"_s, d.uiFont).trimmed();
-    if (uiSize != u"compact" && uiSize != u"roomy")
+    if (!uisize::isValid(uiSize))
         uiSize = d.uiSize;
+    maxRows = std::clamp(readOrDefault(s, u"Appearance/MaxRows"_s, d.maxRows), 4, 20);
     corners = readOrDefault(s, u"Appearance/Corners"_s, d.corners).trimmed().toLower();
     if (corners != u"round" && corners != u"square")
         corners = d.corners;
@@ -975,7 +1305,19 @@ void Settings::load()
     }
 
     autoUpdate = readOrDefault(s, u"Update/Automatic"_s, d.autoUpdate);
-    backupFolder = readOrDefault(s, u"Backup/Folder"_s, d.backupFolder);
+    pluginAutoUpdate = readOrDefault(s, u"Update/Plugins"_s, autoUpdate);
+    usageReport = readOrDefault(s, u"Update/UsageReport"_s, d.usageReport);
+    // Picked folders some program garbled before they were kept (#346): as they were.
+    backupFolder = ungarbledPath(readOrDefault(s, u"Backup/Folder"_s, d.backupFolder));
+
+    portableFolders.clear();
+    for (const QString& folder : readOrDefault(s, u"Apps/PortableFolders"_s, d.portableFolders)) {
+        if (const QString path = ungarbledPath(folder.trimmed()); !path.isEmpty() && !portableFolders.contains(path, Qt::CaseInsensitive))
+            portableFolders.push_back(path);
+    }
+    hiddenApps = readOrDefault(s, u"Apps/Hidden"_s, d.hiddenApps);
+    hiddenApps.removeAll(QString());
+    appNames = readAppNames(s);
 
     excludedPaths = readOrDefault(s, u"Index/ExcludedPaths"_s, d.excludedPaths);
     excludedNames = readOrDefault(s, u"Index/ExcludedNames"_s, d.excludedNames);
@@ -998,7 +1340,7 @@ void Settings::load()
     indexAccess = readOrDefault(s, u"Index/Access"_s, d.indexAccess).trimmed().toLower();
     if (indexAccess != u"service" && indexAccess != u"direct" && indexAccess != u"walk")
         indexAccess = d.indexAccess;
-    indexFolder = readOrDefault(s, u"Index/Folder"_s, d.indexFolder).trimmed();
+    indexFolder = ungarbledPath(readOrDefault(s, u"Index/Folder"_s, d.indexFolder).trimmed());
     // GitHub #52. Whole disks were all there was: an older file without the
     // key goes on so (written, so that it stays so), a new install starts
     // with auto.
@@ -1019,6 +1361,7 @@ void Settings::load()
     indexFoldersChosen = s.contains(u"Index/Folders"_s);
     indexFolders = indexFoldersChosen ? s.value(u"Index/Folders"_s).value<QStringList>() : d.indexFolders;
     folderVerifyHours = std::clamp(readOrDefault(s, u"Index/FolderVerifyHours"_s, d.folderVerifyHours), 0, 24 * 7);
+    followIndexedLinks = readOrDefault(s, u"Index/FollowIndexedLinks"_s, d.followIndexedLinks);
     folderHintDismissed = readOrDefault(s, u"Index/FolderHintDismissed"_s, d.folderHintDismissed);
 
     contentSearch = readOrDefault(s, u"Content/Enabled"_s, d.contentSearch);
@@ -1059,12 +1402,16 @@ void Settings::load()
     } else {
         contentIndex = s.value(u"Content/Index"_s).toBool();
     }
+    contentIndexPaused = readOrDefault(s, u"Content/IndexPaused"_s, d.contentIndexPaused);
+    contentIndexWhenIdle = readOrDefault(s, u"Content/IndexWhenIdle"_s, d.contentIndexWhenIdle);
     contentInLowPriority = readOrDefault(s, u"Content/IncludeSystemFolders"_s, d.contentInLowPriority);
+    contentFolders = readOrDefault(s, u"Content/Folders"_s, d.contentFolders);
     contentDocuments = readOrDefault(s, u"Content/Documents"_s, d.contentDocuments);
 
     clipboard = readOrDefault(s, u"Clipboard/Enabled"_s, d.clipboard);
     clipboardWinV = readOrDefault(s, u"Clipboard/WinV"_s, d.clipboardWinV);
     clipboardHotkey = readOrDefault(s, u"Clipboard/Hotkey"_s, d.clipboardHotkey);
+    pastePlainHotkey = readOrDefault(s, u"Clipboard/PastePlainHotkey"_s, d.pastePlainHotkey).trimmed();
     clipboardMaxItems = readOrDefault(s, u"Clipboard/MaxItems"_s, d.clipboardMaxItems);
     if (clipboardMaxItems != 0) // 0 = no limit (GitHub #32)
         clipboardMaxItems = std::clamp(clipboardMaxItems, 10, 100000);
@@ -1073,19 +1420,43 @@ void Settings::load()
     if (clipboardMissingFiles != u"hide" && clipboardMissingFiles != u"clean")
         clipboardMissingFiles = d.clipboardMissingFiles;
     clipboardImages = readOrDefault(s, u"Clipboard/Images"_s, d.clipboardImages);
+    // Clipboard/Images used to gate Win顺 screenshots too; an upgrade with it off keeps them off.
+    const QString screenshotDefault = clipboardImages ? d.clipboardScreenshots : u"off"_s;
+    clipboardScreenshots = readOrDefault(s, u"Clipboard/Screenshots"_s, screenshotDefault).trimmed().toLower();
+    if (clipboardScreenshots != u"all" && clipboardScreenshots != u"copied" && clipboardScreenshots != u"off")
+        clipboardScreenshots = screenshotDefault;
     clipboardClickToPaste = readOrDefault(s, u"Clipboard/ClickToPaste"_s, d.clipboardClickToPaste);
+    clipboardPlainByDefault = readOrDefault(s, u"Clipboard/PlainByDefault"_s, d.clipboardPlainByDefault);
     clipboardUiSize = readOrDefault(s, u"Clipboard/UiSize"_s, d.clipboardUiSize).trimmed().toLower();
-    if (clipboardUiSize != u"dense" && clipboardUiSize != u"compact" && clipboardUiSize != u"standard" && clipboardUiSize != u"roomy")
+    if (!uisize::isValid(clipboardUiSize))
         clipboardUiSize = d.clipboardUiSize;
-    clipboardLargePictures = readOrDefault(s, u"Clipboard/LargePictures"_s, d.clipboardLargePictures);
+    // Clipboard/LargePictures was a switch until 0.28: on is "large".
+    clipboardPictureSize = readOrDefault(s, u"Clipboard/PictureSize"_s,
+        s.value(u"Clipboard/LargePictures"_s, false).toBool() ? u"large"_s : d.clipboardPictureSize).trimmed().toLower();
+    if (clipboardPictureSize != u"small" && clipboardPictureSize != u"standard" && clipboardPictureSize != u"large")
+        clipboardPictureSize = d.clipboardPictureSize;
     clipboardKeepPlace = readOrDefault(s, u"Clipboard/KeepPlace"_s, d.clipboardKeepPlace);
-    clipboardAtPointer = readOrDefault(s, u"Clipboard/AtPointer"_s, d.clipboardAtPointer);
+    clipboardKeepPinned = readOrDefault(s, u"Clipboard/KeepPinned"_s, d.clipboardKeepPinned);
+    clipboardDuplicates = readOrDefault(s, u"Clipboard/KeepDuplicates"_s, d.clipboardDuplicates);
+    // Clipboard/AtPointer was a switch until 0.37: on is "pointer".
+    clipboardOpenAt = readOrDefault(s, u"Clipboard/OpenAt"_s,
+        s.value(u"Clipboard/AtPointer"_s, false).toBool() ? u"pointer"_s : d.clipboardOpenAt).trimmed().toLower();
+    if (clipboardOpenAt != u"caret" && clipboardOpenAt != u"pointer" && clipboardOpenAt != u"last")
+        clipboardOpenAt = d.clipboardOpenAt;
+    clipboardPreviewRestore = readOrDefault(s, u"Clipboard/PreviewRestore"_s, d.clipboardPreviewRestore);
+    clipboardOpenTab = readOrDefault(s, u"Clipboard/OpenTab"_s, d.clipboardOpenTab).trimmed().toLower();
+    static const QRegularExpression openTab(u"^(all|last|text|links|images|files|pinned|group:[1-9][0-9]{0,17})$"_s);
+    if (!openTab.match(clipboardOpenTab).hasMatch())
+        clipboardOpenTab = d.clipboardOpenTab;
     clipboardPauseInFullScreen = readOrDefault(s, u"Clipboard/PauseInFullScreen"_s, d.clipboardPauseInFullScreen);
     clipboardFlipAbove = readOrDefault(s, u"Clipboard/FlipAbove"_s, d.clipboardFlipAbove);
     clipboardHoldToStep = readOrDefault(s, u"Clipboard/HoldToStep"_s, d.clipboardHoldToStep);
+    clipboardPasteElevated = readOrDefault(s, u"Clipboard/PasteElevated"_s, d.clipboardPasteElevated);
     clipboardSearchBoxSide = readOrDefault(s, u"Clipboard/SearchBoxSide"_s, d.clipboardSearchBoxSide).trimmed().toLower();
     if (clipboardSearchBoxSide != u"far")
         clipboardSearchBoxSide = d.clipboardSearchBoxSide;
+    clipboardSearchBox = readOrDefault(s, u"Clipboard/SearchBox"_s, d.clipboardSearchBox);
+    clipboardSimple = readOrDefault(s, u"Clipboard/Simple"_s, d.clipboardSimple);
     clipboardExcludedApps = readOrDefault(s, u"Clipboard/ExcludedApps"_s, d.clipboardExcludedApps);
     clipboardNumberKeys = readOrDefault(s, u"Clipboard/NumberKeys"_s, d.clipboardNumberKeys).trimmed().toLower();
     if (clipboardNumberKeys != u"ctrl" && clipboardNumberKeys != u"off")
@@ -1093,6 +1464,22 @@ void Settings::load()
     clipboardQuickPaste = readOrDefault(s, u"Clipboard/QuickPaste"_s, d.clipboardQuickPaste).trimmed().toLower();
     if (clipboardQuickPaste != u"ctrl" && clipboardQuickPaste != u"alt")
         clipboardQuickPaste = d.clipboardQuickPaste;
+    // Customizable keys inside the clipboard panel (#530): missing -> default,
+    // empty -> none, invalid or clashing -> default (or none if taken too).
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions)
+        clipboardKeys.set(a.action, {});
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        const QString name = u"Clipboard/Keys/"_s + QLatin1StringView(a.id);
+        QKeyCombination key = a.key;
+        if (s.contains(name)) {
+            const QVariant raw = s.value(name);
+            const QString text = raw.metaType().id() == QMetaType::QStringList ? raw.toStringList().join(u',') : raw.toString();
+            key = ClipboardKeys::parse(text).value_or(a.key);
+        }
+        if (clipboardKeys.problem(a.action, key, clipboardNumberKeys))
+            key = clipboardKeys.problem(a.action, a.key, clipboardNumberKeys) ? QKeyCombination() : a.key;
+        clipboardKeys.set(a.action, key);
+    }
 
     taskbarWinS = readOrDefault(s, u"Taskbar/WinS"_s, d.taskbarWinS);
     taskbarStartTyping = readOrDefault(s, u"Taskbar/StartMenuTyping"_s, d.taskbarStartTyping);
@@ -1100,13 +1487,24 @@ void Settings::load()
     taskbarSearchBoxStyle = readOrDefault(s, u"Taskbar/SearchBoxStyle"_s, d.taskbarSearchBoxStyle).trimmed().toLower();
     if (taskbarSearchBoxStyle != u"label" && taskbarSearchBoxStyle != u"icon")
         taskbarSearchBoxStyle = d.taskbarSearchBoxStyle;
+    taskbarSearchBoxSide = readOrDefault(s, u"Taskbar/SearchBoxSide"_s, d.taskbarSearchBoxSide).trimmed().toLower();
+    if (taskbarSearchBoxSide != u"tray")
+        taskbarSearchBoxSide = d.taskbarSearchBoxSide;
+    trayLeftAction = readOrDefault(s, u"Taskbar/TrayLeftAction"_s, d.trayLeftAction).trimmed();
+    if (!trayaction::valid(trayLeftAction))
+        trayLeftAction = d.trayLeftAction;
+    trayMiddleAction = readOrDefault(s, u"Taskbar/TrayMiddleAction"_s, d.trayMiddleAction).trimmed();
+    if (!trayaction::valid(trayMiddleAction))
+        trayMiddleAction = d.trayMiddleAction;
     // 0.7.1 to 0.11: the box right of Start (a DLL in Explorer made room
     // there). The box has one place now (taskbar::SearchBox).
     s.remove(u"Taskbar/StartGap"_s);
 
     // The rest of [Capture] is the screenshot plugin's (MovedPlugins).
     captureEnabled = readOrDefault(s, u"Capture/Enabled"_s, d.captureEnabled);
-    capturePrintScreenBefore = readOrDefault(s, u"Capture/PrintScreenBefore"_s, d.capturePrintScreenBefore).trimmed();
+    // Read, never written as a default: save drops it while empty, so a
+    // default put back here wrote the file a second time after every save.
+    capturePrintScreenBefore = s.value(u"Capture/PrintScreenBefore"_s).toString().trimmed();
     captureKeyword = readOrDefault(s, u"Capture/Keyword"_s, d.captureKeyword).trimmed();
 
     pasteFileEnabled = readOrDefault(s, u"PasteFile/Enabled"_s, d.pasteFileEnabled);
@@ -1125,6 +1523,9 @@ void Settings::load()
             typeKeywords.insert(type.keyword);
     }
 
+    folderChipAt = std::clamp(readOrDefault(s, u"Results/FolderChipAt"_s, d.folderChipAt), 0, static_cast<int>(fileTypes.size()));
+
+    quickFilters = readQuickFilters(s, typeKeywords);
     shares = readShares(s);
     networkVerifyHours = std::clamp(readOrDefault(s, u"Network/VerifyHours"_s, d.networkVerifyHours), 0, 24 * 7);
     networkVerifyHoursUnwatched
@@ -1146,6 +1547,13 @@ void Settings::load()
 
     pluginDeveloperMode = readOrDefault(s, u"Plugins/DeveloperMode"_s, d.pluginDeveloperMode);
     pluginBuiltinsExpanded = readOrDefault(s, u"Plugins/BuiltinsExpanded"_s, d.pluginBuiltinsExpanded);
+    pluginGalleryHidden = s.value(u"Plugins/GalleryHidden"_s).toStringList();
+    pluginGalleryHidden.removeAll(QString());
+    pluginGalleryHidden.removeDuplicates();
+    pluginGalleryOrder = readOrDefault(s, u"Plugins/GalleryOrder"_s, d.pluginGalleryOrder).trimmed().toLower();
+    if (pluginGalleryOrder != u"newest" && pluginGalleryOrder != u"updated")
+        pluginGalleryOrder = d.pluginGalleryOrder;
+    pluginMaxResident =std::clamp(readOrDefault(s, u"Plugins/MaxResident"_s, d.pluginMaxResident), 0, 64);
     plugins = readPlugins(s);
     // The former built-in and the old URL sample become one optional plugin.
     // Keep the old section for rollback, but read it only during this migration.
@@ -1171,7 +1579,7 @@ void Settings::load()
                     legacyCommands = object.value(u"commands"_s).toArray();
             }
             webplugin::mergeLegacyCommands(webShortcuts, config, legacyCommands);
-            webplugin::store(config, webShortcuts, webSuggestions);
+            webplugin::store(config, webShortcuts, webSuggestions, webFallback, webBrowser);
             config.enabled = !firstRun || legacy || config.enabled;
             if (config.enabled && config.confirmed.isEmpty())
                 config.confirmed = {u"none"_s}; // URL-only; the migration adds no permission.
@@ -1182,6 +1590,8 @@ void Settings::load()
     }
     webShortcuts = webplugin::shortcuts(plugin(webplugin::kId));
     webSuggestions = webplugin::suggestions(plugin(webplugin::kId));
+    webFallback = webplugin::fallback(plugin(webplugin::kId));
+    webBrowser = QDir::toNativeSeparators(webplugin::browser(plugin(webplugin::kId)).trimmed());
     // System switches used to be unconditional native backends. Preserve
     // existing users' system-search choice once; a fresh profile starts off.
     // Persist the marker even when off, so the second load is not an upgrade.
@@ -1199,16 +1609,22 @@ void Settings::load()
         s.setValue(u"Plugins/SwitchesMigrated"_s, true);
         s.sync();
     }
+    settle(); // an ini edited by hand, the index off and still 暂停
 }
 
 void Settings::save() const
 {
-    saveChecked();
+    ini::write(filePath(), [settings = *this](QSettings& s) { settings.writeTo(s); });
 }
 
 bool Settings::saveChecked() const
 {
-    QSettings s(QSettings::IniFormat, QSettings::UserScope, u"WinShun"_s, u"WinShun"_s);
+    return ini::writeAndWait(filePath(), [settings = *this](QSettings& s) { settings.writeTo(s); }, std::chrono::seconds(3));
+}
+
+// On the writer thread (ini::write), with a copy of the settings.
+void Settings::writeTo(QSettings& s) const
+{
     s.setValue(u"Setup/Completed"_s, onboardingComplete);
     s.setValue(u"Setup/CapturePending"_s, onboardingCapturePending);
     s.setValue(u"Launcher/DoubleCtrl"_s, doubleCtrl);
@@ -1220,16 +1636,27 @@ bool Settings::saveChecked() const
     s.setValue(u"Launcher/DoubleCtrlExcludedApps"_s, doubleCtrlExcludedApps);
     s.setValue(u"Launcher/Hotkey"_s, hotkey);
     s.setValue(u"Launcher/PanelHotkey"_s, panelHotkey);
+    s.setValue(u"Launcher/SettingsHotkey"_s, settingsHotkey);
     s.setValue(u"Launcher/AdminTapHinted"_s, adminTapHinted);
     s.setValue(u"Launcher/AdminDialogHinted"_s, adminDialogHinted);
+    s.setValue(u"Launcher/TessoaPickerHinted"_s, tessoaPickerHinted);
+    s.setValue(u"Launcher/ServiceUpdateHinted"_s, serviceUpdateHinted);
     s.setValue(u"Launcher/ShortcutAgain"_s, shortcutAgain);
     s.setValue(u"Launcher/Renderer"_s, renderer);
     s.setValue(u"Proxy/Mode"_s, proxyMode);
     s.setValue(u"Proxy/Address"_s, proxyAddress);
     s.setValue(u"Launcher/History"_s, recordHistory);
+    s.setValue(u"Launcher/RememberAdmin"_s, rememberAdmin);
     s.setValue(u"Launcher/DialogJump"_s, dialogJump);
     s.setValue(u"Launcher/DialogBar"_s, dialogBar);
     s.setValue(u"Launcher/DialogBarPlace"_s, dialogBarPlace);
+    s.setValue(u"Launcher/DialogBarFolderOnly"_s, dialogBarFolderOnly);
+    s.setValue(u"Launcher/DialogBarFolderFirst"_s, dialogBarFolderFirst);
+    s.setValue(u"Launcher/DialogBarSuggestions"_s, dialogBarSuggestions);
+    s.setValue(u"Launcher/DialogBarSuggestOpen"_s, dialogBarSuggestOpen);
+    s.setValue(u"Launcher/DialogBarSuggestClipboard"_s, dialogBarSuggestClipboard);
+    s.setValue(u"Launcher/DialogBarSuggestFavorites"_s, dialogBarSuggestFavorites);
+    s.setValue(u"Launcher/DialogBarSuggestRecent"_s, dialogBarSuggestRecent);
     s.setValue(u"Launcher/DialogAutoJump"_s, dialogAutoJump);
     s.setValue(u"Launcher/DialogAutoJumpWhen"_s, dialogAutoJumpWhen);
     s.setValue(u"Launcher/DialogAutoJumpAsked"_s, dialogAutoJumpAsked);
@@ -1238,8 +1665,13 @@ bool Settings::saveChecked() const
     s.setValue(u"Launcher/FileManagerOpenCommand"_s, fileManagerOpenCommand);
     s.setValue(u"Launcher/FileManagerRevealCommand"_s, fileManagerRevealCommand);
     s.setValue(u"Launcher/ExplorerMenu"_s, explorerMenu);
+    s.setValue(u"Launcher/ExplorerPinPicture"_s, explorerPinPicture);
+    s.setValue(u"Launcher/UriProtocol"_s, uriProtocol);
     s.setValue(u"Launcher/ExplorerTyping"_s, explorerTyping);
+    s.setValue(u"Launcher/DesktopTyping"_s, desktopTyping);
     s.setValue(u"Launcher/OpusTyping"_s, opusTyping);
+    s.setValue(u"Launcher/OneCommanderTyping"_s, oneCommanderTyping);
+    s.setValue(u"Launcher/EverythingCompat"_s, everythingCompat);
     s.setValue(u"Launcher/OpusTypingScope"_s, opusTypingScope);
     s.setValue(u"Launcher/FolderTyping"_s, folderTyping);
     s.setValue(u"Launcher/FolderMenu"_s, folderMenu);
@@ -1250,6 +1682,13 @@ bool Settings::saveChecked() const
     s.setValue(u"Launcher/FolderMenuFavorites"_s, folderMenuFavorites);
     s.setValue(u"Launcher/FolderMenuRecent"_s, folderMenuRecent);
     s.setValue(u"Launcher/FolderMenuWindows"_s, folderMenuWindows);
+    s.setValue(u"Launcher/FolderMenuFavoriteFolders"_s, folderMenuFavoriteFolders);
+    s.setValue(u"Launcher/FolderMenuFavoriteFiles"_s, folderMenuFavoriteFiles);
+    s.setValue(u"Launcher/FolderMenuFavoriteApps"_s, folderMenuFavoriteApps);
+    s.setValue(u"Launcher/FolderMenuFavoritePlaces"_s, folderMenuFavoritePlaces);
+    s.setValue(u"Launcher/FolderMenuFavoriteCommands"_s, folderMenuFavoriteCommands);
+    s.setValue(u"Launcher/FolderMenuAppsExpanded"_s, folderMenuAppsExpanded);
+    s.setValue(u"Launcher/FolderMenuFavoritesInline"_s, folderMenuFavoritesInline);
     s.setValue(u"Launcher/FolderMenuRecentInline"_s, folderMenuRecentInline);
     s.setValue(u"Launcher/FolderMenuWindowsInline"_s, folderMenuWindowsInline);
     s.setValue(u"Launcher/FolderMenuItemSearch"_s, folderMenuItemSearch);
@@ -1258,8 +1697,11 @@ bool Settings::saveChecked() const
     s.setValue(u"Launcher/FolderMenuItemPowerShell"_s, folderMenuItemPowerShell);
     s.setValue(u"Launcher/FolderMenuItemFavorite"_s, folderMenuItemFavorite);
     s.setValue(u"Launcher/FolderMenuItemSettings"_s, folderMenuItemSettings);
+    s.setValue(u"Launcher/FolderMenuFiles"_s, folderMenuFiles);
     s.setValue(u"Launcher/FolderMenuHotkey"_s, folderMenuHotkey);
     s.setValue(u"Launcher/FolderMenuOpusBefore"_s, folderMenuOpusBefore);
+    s.setValue(u"Launcher/FolderMenuOpusMiddleBefore"_s, folderMenuOpusMiddleBefore);
+    s.setValue(u"Launcher/FolderMenuOpusSingleMiddleBefore"_s, folderMenuOpusSingleMiddleBefore);
     s.setValue(u"Favorites/DropPie"_s, dropPie);
     s.setValue(u"Favorites/DropPieKeyTakenTold"_s, dropPieKeyTakenTold);
     s.setValue(u"Results/FoldersFirst"_s, foldersFirst);
@@ -1270,29 +1712,70 @@ bool Settings::saveChecked() const
     s.setValue(u"Results/ShowModified"_s, showModified);
     s.setValue(u"Results/ShowModifiedTime"_s, showModifiedTime);
     s.setValue(u"Results/ShowFileSize"_s, showFileSize);
+    s.setValue(u"Results/TypeCounts"_s, typeCounts);
     s.setValue(u"Results/FolderKeyword"_s, folderKeyword);
+    s.setValue(u"Results/FolderChipAt"_s, folderChipAt);
     s.setValue(u"Results/DoubleClickToOpen"_s, doubleClickToOpen);
+    s.setValue(u"Results/ClickPreviews"_s, clickPreviews);
+    s.setValue(u"Results/DefaultSystemMenu"_s, defaultSystemMenu);
     s.setValue(u"Results/TabEntersFavoriteFolder"_s, tabEntersFavoriteFolder);
     s.setValue(u"Results/Thumbnails"_s, thumbnails);
+    s.remove(u"Results/DeleteButton"_s); // Results/RowActions says it since
+    if (rowActions == rowactions::defaults())
+        s.remove(kRowActionsKey);
+    else // none at all is a choice too, and an empty list is not kept as one
+        s.setValue(kRowActionsKey, rowActions.isEmpty() ? QVariant(u"none"_s) : QVariant(rowActions));
     s.setValue(u"Results/SearchApps"_s, searchApps);
     s.setValue(u"Results/SearchSystem"_s, searchSystem);
     s.setValue(u"Results/RegexMode"_s, regexMode);
+    s.setValue(u"Results/FuzzyMode"_s, fuzzyMode);
     s.setValue(u"Results/Sort"_s, sort);
     s.setValue(u"Results/StartList"_s, startList);
     s.setValue(u"Results/RecentItems"_s, recentItems);
     s.setValue(u"Results/MergeFileScope"_s, mergeFileScope);
+    s.setValue(u"Results/AppsTab"_s, appsTab);
     s.setValue(u"Launcher/QueryHistoryKeys"_s, queryHistoryKeys);
+    s.setValue(u"Launcher/SearchLogo"_s, searchLogo);
+    s.setValue(u"Launcher/LogoRightClick"_s, logoRightClick);
     s.setValue(u"Results/FavoritesOnStart"_s, favoritesOnStart);
+    s.setValue(u"Results/FavoriteTiles"_s, favoriteTiles);
+    s.setValue(u"Results/FavoriteTileLines"_s, favoriteTileLines);
     s.setValue(u"Launcher/ClearOnOpen"_s, clearOnOpen);
+    s.setValue(u"Launcher/ReopenWhereLeft"_s, reopenWhereLeft);
+    s.setValue(u"Launcher/PinnedOnTop"_s, pinnedOnTop);
+    s.setValue(u"Launcher/KeepPinned"_s, keepPinned);
     s.setValue(u"Launcher/EnglishOnOpen"_s, englishOnOpen);
+    s.setValue(u"Launcher/ClipboardFill"_s, clipboardFillSeconds);
     s.setValue(u"Results/NumberKeys"_s, numberKeys);
     s.setValue(u"Results/NumberHints"_s, numberHints);
+    s.setValue(u"Results/LetterJump"_s, letterJump);
+    s.setValue(u"Results/LetterJumpLauncherOnOpen"_s, letterJumpLauncherOnOpen);
+    s.setValue(u"Results/LetterJumpDialogBarOnOpen"_s, letterJumpDialogBarOnOpen);
+    s.setValue(u"Results/LetterJumpClipboardOnOpen"_s, letterJumpClipboardOnOpen);
+    s.setValue(u"Results/LetterJumpOnOpenDelayMs"_s, letterJumpOnOpenDelayMs);
+    s.setValue(u"Results/LetterJumpKey"_s, letterJumpKey);
+    s.setValue(u"Results/LetterJumpKeys"_s, letterJumpKeys);
     s.setValue(u"Results/ShortcutHelp"_s, shortcutHelp);
     s.setValue(u"Results/FooterHints"_s, footerHints);
     s.setValue(u"Results/PureSearch"_s, pureSearch);
+    s.setValue(u"Panel/ListAll"_s, panelListsAll);
+    s.setValue(u"Appearance/ScopeButton"_s, scopeButton);
+    s.setValue(u"Appearance/OpenAnimation"_s, openAnimation);
+    s.setValue(u"Appearance/SearchShadow"_s, searchShadow);
+    s.setValue(u"Appearance/RememberWindowSize"_s, rememberWindowSize);
+    s.setValue(u"Appearance/SettingsEdgeScroll"_s, settingsEdgeScroll);
+    s.setValue(u"Appearance/DonateOnGleaningPage"_s, donateOnGleaningPage);
+    s.setValue(u"Appearance/HoverTips"_s, hoverTips);
+    s.setValue(u"Appearance/HoverTipsInterface"_s, hoverTipsInterface);
+    s.setValue(u"Appearance/HoverTipsActions"_s, hoverTipsActions);
+    s.setValue(u"Appearance/HoverTipsPaths"_s, hoverTipsPaths);
     s.setValue(u"Results/PreviewWith"_s, previewWith);
     s.setValue(u"Results/PreviewHotkey"_s, previewHotkey);
+    s.setValue(u"Results/OpenHotkey"_s, openHotkey);
+    s.setValue(u"Results/Terminal"_s, terminal);
+    s.setValue(u"Results/TerminalCommand"_s, terminalCommand);
     s.setValue(u"Results/PreviewFollowsPointer"_s, previewFollowsPointer);
+    s.setValue(u"Results/PreviewRestore"_s, previewRestore);
     s.setValue(u"Appearance/Theme"_s, theme);
     s.setValue(u"Appearance/Language"_s, language);
     s.setValue(u"Appearance/Transparency"_s, transparency);
@@ -1301,11 +1784,23 @@ bool Settings::saveChecked() const
     s.setValue(u"Appearance/TaskbarIcon"_s, taskbarIcon);
     s.remove(u"Appearance/SearchLogo"_s); // retired exterior decoration; inline logos are always present
     s.setValue(u"Appearance/UiSize"_s, uiSize);
+    s.setValue(u"Appearance/MaxRows"_s, maxRows);
     s.setValue(u"Appearance/UiFont"_s, uiFont);
     s.setValue(u"Appearance/Corners"_s, corners);
     s.setValue(u"Appearance/UiStyle"_s, uiStyle);
     s.setValue(u"Update/Automatic"_s, autoUpdate);
+    s.setValue(u"Update/Plugins"_s, pluginAutoUpdate);
+    s.setValue(u"Update/UsageReport"_s, usageReport);
     s.setValue(u"Backup/Folder"_s, backupFolder);
+    s.setValue(u"Results/HomeApps"_s, homeApps);
+    for (const auto& [key, list] : {std::pair {u"Apps/PortableFolders"_s, &portableFolders}, std::pair {u"Apps/Hidden"_s, &hiddenApps},
+             std::pair {u"Results/HomeAppsHidden"_s, &homeAppsHidden}}) {
+        if (list->isEmpty())
+            s.remove(key); // nothing in the file for those who never used it
+        else
+            s.setValue(key, *list);
+    }
+    writeAppNames(s, appNames);
     s.setValue(u"Index/ExcludedPaths"_s, excludedPaths);
     s.setValue(u"Index/ExcludedNames"_s, excludedNames);
     s.setValue(u"Index/ExcludedTypes"_s, excludedTypes);
@@ -1324,6 +1819,7 @@ bool Settings::saveChecked() const
     else
         s.remove(u"Index/Folders"_s);
     s.setValue(u"Index/FolderVerifyHours"_s, folderVerifyHours);
+    s.setValue(u"Index/FollowIndexedLinks"_s, followIndexedLinks);
     s.setValue(u"Index/FolderHintDismissed"_s, folderHintDismissed);
     s.setValue(u"Index/Folder"_s, indexFolder);
     s.setValue(u"Content/Enabled"_s, contentSearch);
@@ -1331,31 +1827,56 @@ bool Settings::saveChecked() const
     for (std::size_t k = 0; k < ContentSizeLimits::kKinds; ++k)
         s.setValue(kContentSizeKeys[k], contentMaxSizeMB[k]);
     s.setValue(u"Content/Index"_s, contentIndex);
+    s.setValue(u"Content/IndexPaused"_s, contentIndexPaused);
+    s.setValue(u"Content/IndexWhenIdle"_s, contentIndexWhenIdle);
     s.setValue(u"Content/IncludeSystemFolders"_s, contentInLowPriority);
+    s.setValue(u"Content/Folders"_s, contentFolders);
     s.setValue(u"Content/Documents"_s, contentDocuments);
     s.setValue(u"Clipboard/Enabled"_s, clipboard);
     s.setValue(u"Clipboard/WinV"_s, clipboardWinV);
     s.setValue(u"Clipboard/Hotkey"_s, clipboardHotkey);
+    s.setValue(u"Clipboard/PastePlainHotkey"_s, pastePlainHotkey);
     s.setValue(u"Clipboard/MaxItems"_s, clipboardMaxItems);
     s.setValue(u"Clipboard/MaxDays"_s, clipboardMaxDays);
     s.setValue(u"Clipboard/MissingFiles"_s, clipboardMissingFiles);
     s.setValue(u"Clipboard/Images"_s, clipboardImages);
+    s.setValue(u"Clipboard/Screenshots"_s, clipboardScreenshots);
     s.setValue(u"Clipboard/ClickToPaste"_s, clipboardClickToPaste);
+    s.setValue(u"Clipboard/PlainByDefault"_s, clipboardPlainByDefault);
     s.setValue(u"Clipboard/UiSize"_s, clipboardUiSize);
-    s.setValue(u"Clipboard/LargePictures"_s, clipboardLargePictures);
+    s.setValue(u"Clipboard/PictureSize"_s, clipboardPictureSize);
+    s.remove(u"Clipboard/LargePictures"_s); // said by PictureSize now
     s.setValue(u"Clipboard/KeepPlace"_s, clipboardKeepPlace);
-    s.setValue(u"Clipboard/AtPointer"_s, clipboardAtPointer);
+    s.setValue(u"Clipboard/KeepPinned"_s, clipboardKeepPinned);
+    s.setValue(u"Clipboard/KeepDuplicates"_s, clipboardDuplicates);
+    s.setValue(u"Clipboard/OpenAt"_s, clipboardOpenAt);
+    s.remove(u"Clipboard/AtPointer"_s); // said by OpenAt now
+    s.setValue(u"Clipboard/PreviewRestore"_s, clipboardPreviewRestore);
+    s.setValue(u"Clipboard/OpenTab"_s, clipboardOpenTab);
     s.setValue(u"Clipboard/PauseInFullScreen"_s, clipboardPauseInFullScreen);
     s.setValue(u"Clipboard/FlipAbove"_s, clipboardFlipAbove);
     s.setValue(u"Clipboard/HoldToStep"_s, clipboardHoldToStep);
+    s.setValue(u"Clipboard/PasteElevated"_s, clipboardPasteElevated);
     s.setValue(u"Clipboard/SearchBoxSide"_s, clipboardSearchBoxSide);
+    s.setValue(u"Clipboard/SearchBox"_s, clipboardSearchBox);
+    s.setValue(u"Clipboard/Simple"_s, clipboardSimple);
     s.setValue(u"Clipboard/ExcludedApps"_s, clipboardExcludedApps);
     s.setValue(u"Clipboard/NumberKeys"_s, clipboardNumberKeys);
     s.setValue(u"Clipboard/QuickPaste"_s, clipboardQuickPaste);
+    for (const clipkeys::ActionInfo& a : clipkeys::kActions) {
+        const QString name = u"Clipboard/Keys/"_s + QLatin1StringView(a.id);
+        if (clipboardKeys.key(a.action) == a.key)
+            s.remove(name);
+        else
+            s.setValue(name, clipboardKeys.portable(a.action));
+    }
     s.setValue(u"Taskbar/WinS"_s, taskbarWinS);
     s.setValue(u"Taskbar/StartMenuTyping"_s, taskbarStartTyping);
     s.setValue(u"Taskbar/SearchBox"_s, taskbarSearchBox);
     s.setValue(u"Taskbar/SearchBoxStyle"_s, taskbarSearchBoxStyle);
+    s.setValue(u"Taskbar/SearchBoxSide"_s, taskbarSearchBoxSide);
+    s.setValue(u"Taskbar/TrayLeftAction"_s, trayLeftAction);
+    s.setValue(u"Taskbar/TrayMiddleAction"_s, trayMiddleAction);
     if (capturePrintScreenBefore.isEmpty())
         s.remove(u"Capture/PrintScreenBefore"_s);
     else
@@ -1365,6 +1886,7 @@ bool Settings::saveChecked() const
     s.setValue(u"PasteFile/CtrlV"_s, pasteFileCtrlV);
     s.setValue(u"PasteFile/Menu"_s, pasteFileMenu);
     writeFileTypes(s, fileTypes);
+    writeQuickFilters(s, quickFilters);
     writeShares(s, shares);
     s.setValue(u"Network/VerifyHours"_s, networkVerifyHours);
     s.setValue(u"Network/VerifyHoursUnwatched"_s, networkVerifyHoursUnwatched);
@@ -1381,6 +1903,12 @@ bool Settings::saveChecked() const
     s.setValue(u"Mcp/Settings"_s, mcpSettings);
     s.setValue(u"Plugins/DeveloperMode"_s, pluginDeveloperMode);
     s.setValue(u"Plugins/BuiltinsExpanded"_s, pluginBuiltinsExpanded);
+    if (pluginGalleryHidden.isEmpty())
+        s.remove(u"Plugins/GalleryHidden"_s);
+    else
+        s.setValue(u"Plugins/GalleryHidden"_s, pluginGalleryHidden);
+    s.setValue(u"Plugins/GalleryOrder"_s, pluginGalleryOrder);
+    s.setValue(u"Plugins/MaxResident"_s, pluginMaxResident);
     auto pluginConfigs = plugins;
     auto web = std::find_if(pluginConfigs.begin(), pluginConfigs.end(), [](const PluginConfig& c) { return c.id == webplugin::kId; });
     if (web == pluginConfigs.end()) {
@@ -1389,11 +1917,9 @@ bool Settings::saveChecked() const
         pluginConfigs.append(config);
         web = std::prev(pluginConfigs.end());
     }
-    webplugin::store(*web, webShortcuts, webSuggestions);
+    webplugin::store(*web, webShortcuts, webSuggestions, webFallback, webBrowser);
     writePlugins(s, pluginConfigs);
     s.setValue(u"Plugins/WebSearchMigrated"_s, true);
-    s.sync();
-    return s.status() == QSettings::NoError;
 }
 
 ContentSizeLimits Settings::contentSizeLimits() const
@@ -1408,8 +1934,10 @@ CrawlRules Settings::crawlRules() const
 {
     CrawlRules rules;
     for (const QString& p : excludedPaths) {
-        if (!p.trimmed().isEmpty())
-            rules.excludedPaths.push_back(normalizePath(p));
+        if (p.trimmed().isEmpty())
+            continue;
+        if (ExcludedPath excluded = excludedPath(p); !everythingCompat || excluded.wholeDrive)
+            rules.excludedPaths.push_back(std::move(excluded.path));
     }
     // Our own files churn constantly. Not when they are a drive's root (an
     // empty drive chosen for the index): that would leave the whole drive out.
@@ -1421,8 +1949,14 @@ CrawlRules Settings::crawlRules() const
     ownFolder(dataDir());
     if (!indexFolder.isEmpty())
         ownFolder(indexDir());
+    // But not the plugins installed there (GitHub #406): found by name, as
+    // anything of the user's, ranked with the program folders. Each one's
+    // .data folder too: a plugin's own files, written now and then.
+    const std::wstring pluginsDir = normalizePath(dataDir() + u"\\plugins"_s);
+    rules.keptPaths.push_back(pluginsDir);
+    rules.lowPriorityPaths.push_back(pluginsDir);
     for (const QString& n : excludedNames) {
-        if (!n.trimmed().isEmpty())
+        if (!n.trimmed().isEmpty() && !everythingCompat)
             rules.excludedNames.push_back(normalizeName(n));
     }
     for (const QString& p : kLowPriorityPaths) {
@@ -1435,16 +1969,96 @@ CrawlRules Settings::crawlRules() const
     return rules;
 }
 
+CrawlRules Settings::hiddenRules() const
+{
+    CrawlRules rules;
+    if (!everythingCompat)
+        return rules;
+    for (const QString& p : excludedPaths) {
+        if (p.trimmed().isEmpty())
+            continue;
+        if (ExcludedPath excluded = excludedPath(p); !excluded.wholeDrive)
+            rules.excludedPaths.push_back(std::move(excluded.path));
+    }
+    for (const QString& n : excludedNames) {
+        if (!n.trimmed().isEmpty())
+            rules.excludedNames.push_back(normalizeName(n));
+    }
+    return rules;
+}
+
 std::wstring Settings::indexFolderPath(const QString& folder)
 {
-    if (folder.trimmed().isEmpty() || isNetworkPath(folder))
+    const QString cleaned = cleanFolderPath(folder);
+    if (cleaned.isEmpty() || isNetworkPath(cleaned))
         return {}; // a share's place is 网络共享 (ShareIndexer), and its folders are not looked up here
-    std::wstring path = win32::expandEnvironment(QDir::toNativeSeparators(folder.trimmed()).toStdWString());
+    std::wstring path = win32::expandEnvironment(cleaned.toStdWString());
     if (path.size() < 2 || path[1] != L':' || !std::iswalpha(path[0]) || (path.size() > 2 && path[2] != L'\\'))
         return {}; // no full path
-    path = path.find_first_not_of(L'\\', 2) == std::wstring::npos ? path.substr(0, 2) : normalizePath(folder); // "D:\" -> "D:"
+    path = path.find_first_not_of(L'\\', 2) == std::wstring::npos ? path.substr(0, 2) : normalizePath(cleaned); // "D:\" -> "D:"
     path[0] = static_cast<wchar_t>(std::towupper(path[0]));
     return path;
+}
+
+QString Settings::cleanFolderPath(const QString& text)
+{
+    QString t = text.trimmed();
+    if (t.size() >= 2 && t.front() == u'"' && t.back() == u'"')
+        t = t.mid(1, t.size() - 2).trimmed();
+    if (t.startsWith(u"file:"_s, Qt::CaseInsensitive))
+        t = QUrl(t).toLocalFile();
+    t = QDir::toNativeSeparators(t);
+    while (t.size() > 3 && t.endsWith(u'\\'))
+        t.chop(1);
+    if (t.size() == 2 && t[1] == u':')
+        t += u'\\';
+    return t;
+}
+
+bool Settings::hasEnvVar(QStringView text)
+{
+    qsizetype from = 0;
+    while (from < text.size()) {
+        const qsizetype open = text.indexOf(u'%', from);
+        if (open < 0)
+            return false;
+        const qsizetype close = text.indexOf(u'%', open + 1);
+        if (close < 0)
+            return false;
+        if (close > open + 1)
+            return true;
+        from = close + 1;
+    }
+    return false;
+}
+
+QString Settings::resolvedEnvPath(const QString& text)
+{
+    const QString raw = cleanFolderPath(text);
+    if (!hasEnvVar(raw))
+        return {};
+    const QString expanded
+        = cleanFolderPath(QString::fromStdWString(win32::expandEnvironment(raw.toStdWString())));
+    if (expanded.isEmpty() || hasEnvVar(expanded) || expanded.compare(raw, Qt::CaseInsensitive) == 0)
+        return {};
+    return expanded;
+}
+
+std::wstring Settings::excludedCompareKey(const QString& path)
+{
+    return excludedPath(cleanFolderPath(path)).path;
+}
+
+bool Settings::excludesShare(const QString& share) const
+{
+    // By the folders alone: a name rule is for the folders inside a share,
+    // not for the place the user added by its path.
+    CrawlRules paths;
+    for (const QString& p : excludedPaths) {
+        if (!p.trimmed().isEmpty())
+            paths.excludedPaths.push_back(excludedPath(p).path);
+    }
+    return !paths.excludedPaths.empty() && Crawler(paths).isExcludedPath(share.toStdWString());
 }
 
 std::vector<std::wstring> Settings::indexFolderPaths() const
@@ -1491,9 +2105,15 @@ bool Settings::foldersInEffect(bool walked, bool elevated, bool serviceWanted, n
 ShareIndexer::Options Settings::shareOptions() const
 {
     ShareIndexer::Options o;
-    for (const NetworkShare& n : shares)
-        o.shares.push_back({n.path.toStdWString(), n.name.toStdWString(), n.content, n.scan});
     o.rules = crawlRules();
+    // A share in a folder left out of the search (the drive mapped to it
+    // excluded whole, say) is not read at all: what is excluded wins over what
+    // is added, on a server as on this PC's disks (the settings say so on its card).
+    const Crawler excluded(CrawlRules {o.rules.excludedPaths, {}, {}, {}, {}});
+    for (const NetworkShare& n : shares) {
+        if (std::wstring path = n.path.toStdWString(); !excluded.isExcludedPath(path))
+            o.shares.push_back({std::move(path), n.name.toStdWString(), n.content, n.scan});
+    }
     for (const QString& n : networkExcludedNames) {
         if (!n.trimmed().isEmpty())
             o.rules.excludedNames.push_back(normalizeName(n));

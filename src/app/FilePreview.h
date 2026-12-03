@@ -24,9 +24,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QQuickItem;
 class QWindow;
+using HWND = struct HWND__*;
 
 namespace ws {
 
@@ -40,8 +42,8 @@ enum class Engine;
 // menu; the forum's #157, #162, #225): QuickLook (QL-Win) or Seer when one of
 // them runs in the background and the settings leave it to them (预览方式:
 // 自动), else Win顺's own window (PreviewWindow.qml): a picture (Windows
-// Imaging Component decodes it, any format Windows reads), the start of a
-// text file (decoded as the content search decodes), a document through
+// Imaging Component decodes it, any format Windows reads), a video (played
+// by Windows' media engine, VideoView), the start of a text file (decoded as the content search decodes), a document through
 // the preview handler Explorer's preview pane uses (PreviewHost), else a
 // large thumbnail and what is known of the file; a folder, its icon and
 // what it holds.
@@ -69,13 +71,26 @@ class FilePreview : public QObject {
     // that goes on from the row before).
     Q_PROPERTY(QStringListModel* lines READ lines CONSTANT FINAL)
     Q_PROPERTY(int lineCount READ lineCount NOTIFY contentChanged FINAL)
+    // Text (GitHub #291): changes with the text, for what QML asks row by
+    // row (spansAt, marksAt); the first row with a word searched for in it
+    // (-1: none), which the view brings into sight.
+    Q_PROPERTY(int revision READ revision NOTIFY contentChanged FINAL)
+    Q_PROPERTY(int firstMarkRow READ firstMarkRow NOTIFY contentChanged FINAL)
     // Facts: label, value, label, value …
     Q_PROPERTY(QStringList facts READ facts NOTIFY contentChanged FINAL)
     Q_PROPERTY(QString message READ message NOTIFY contentChanged FINAL) // Message: why nothing shows
     Q_PROPERTY(bool slow READ slow NOTIFY slowChanged FINAL) // Loading for a moment already
+    // Loading for seconds (GitHub #307): the place the file is in does not
+    // answer (a share gone, a disk asleep, a program holding the read back).
+    Q_PROPERTY(bool stalled READ stalled NOTIFY slowChanged FINAL)
+    // The window as large as the screen lets it be instead of the size the
+    // file would like (enlargedPreview): the key in its header, a double
+    // click on the header. Kept from one file to the next, and by whoever
+    // owns it from one run to the next.
+    Q_PROPERTY(bool enlarged READ enlarged WRITE setEnlarged NOTIFY enlargedChanged FINAL)
 
 public:
-    enum Kind { Loading, Picture, Text, Handler, Facts, Message };
+    enum Kind { Loading, Picture, Text, Handler, Facts, Message, Video };
     Q_ENUM(Kind)
 
     struct Item {
@@ -86,10 +101,13 @@ public:
         // why there is none (yet).
         std::shared_ptr<const QString> text;
         QString message;
+        // The words searched for, marked in a text file's lines (GitHub #291).
+        QStringList words;
         bool inPlace() const { return text || !message.isEmpty(); }
         bool same(const Item& other) const
         {
-            return path.compare(other.path, Qt::CaseInsensitive) == 0 && text == other.text && message == other.message;
+            return path.compare(other.path, Qt::CaseInsensitive) == 0 && text == other.text && message == other.message
+                && words == other.words;
         }
     };
 
@@ -107,6 +125,9 @@ public:
     // its frame ready), the launcher it goes beside, the settings.
     void setWindowFactory(std::function<QQuickWindow*()> factory) { m_makeWindow = std::move(factory); }
     void setLauncherWindow(QWindow* launcher);
+    // The launcher went over every other window, or back among them: its
+    // window goes with it, beside (or over) the launcher as before.
+    void restack();
     void setBuiltInOnly(bool on) { m_builtInOnly = on || m_embedded; } // 预览方式: 内置
     void setDark(bool dark);
     // Text files besides the usual ones (the content search's kinds).
@@ -134,6 +155,8 @@ public:
     // previewer's): the launcher is not to go for that.
     bool ownsForeground() const;
     bool foregroundIsOurs() const; // ...and it is a window of Win顺's own (handed back to the launcher)
+    // That window is the preview's (a click on it is not a click elsewhere).
+    bool owns(HWND window) const;
     QQuickWindow* window() const { return m_window; }
 
     Kind kind() const { return m_kind; }
@@ -146,14 +169,25 @@ public:
     QStringListModel* lines() { return &m_lines; }
     int lineCount() const { return m_lineCount; }
     Q_INVOKABLE int lineNumberAt(int row) const { return row >= 0 && row < m_lineNumbers.size() ? m_lineNumbers[row] : 0; }
+    Q_INVOKABLE QString lineAt(int row) const { return m_lines.stringList().value(row); }
+    // A row's colours (start, length, syntax::Kind …) and where the words
+    // searched for are in it (start, length …): LineHighlighter draws them.
+    Q_INVOKABLE QList<int> spansAt(int row) const { return m_spans.value(row); }
+    Q_INVOKABLE QList<int> marksAt(int row) const { return m_marks.value(row); }
+    int revision() const { return m_revision; }
+    int firstMarkRow() const { return m_firstMarkRow; }
     // The text picked with the mouse, from a position in a row to one in a
     // later row (the window draws it); selectedText: as in the file, pieces
     // of one long line joined again. Gone with the content.
     Q_INVOKABLE void setSelection(int fromRow, int fromPos, int toRow, int toPos);
-    QString selectedText() const;
+    Q_INVOKABLE QString selectedText() const;
     QStringList facts() const { return m_facts; }
     QString message() const { return m_message; }
     bool slow() const { return m_slow; }
+    bool stalled() const { return m_stalled; }
+    bool enlarged() const { return m_enlarged; }
+    void setEnlarged(bool on);
+    Q_INVOKABLE void toggleEnlarged() { setEnlarged(!m_enlarged); }
 
     Q_INVOKABLE void openFile(); // 打开 in the header: as Enter on the row
     // The content area, where a preview handler draws (PreviewBody.qml).
@@ -166,14 +200,21 @@ public:
     // "image://preview/<n>": the picture, or the thumbnail, of the file shown.
     QQuickImageProvider* imageProvider();
 
+    // For the checks: called on the reading thread with each file's path
+    // before it is read (one that does not return is a place that does not
+    // answer).
+    static void setReadProbe(std::function<void(const QString& path)> probe);
+
 signals:
     void contentChanged();
     void slowChanged();
+    void enlargedChanged();
     void closedByUser();
     void openRequested(const QString& path); // 打开: the launcher opens it, as Enter would
 
 private:
     struct Loaded; // what the worker found out
+    struct Lane; // a thread files are read on, and what it is at
     class Images;
 
     void load(const Item& item, bool followed = false); // followed: a handler waits until the row stayed
@@ -184,7 +225,8 @@ private:
     void handlerFailed(quint64 generation);
     bool screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const; // physical
     void showExternal(const Item& item);
-    void setSlow(bool slow);
+    void setWaiting(bool slow, bool stalled = false);
+    Lane* laneForNext();
 
     std::function<QQuickWindow*()> m_makeWindow;
     QPointer<QQuickWindow> m_window;
@@ -202,7 +244,10 @@ private:
     Item m_item;
     std::atomic<quint64> m_generation {0};
     QDeadlineTimer m_handlerNotBefore; // load(followed): when its handler may start (expired: at once)
-    ComWorker* m_worker = nullptr; // never deleted: a shell call may still be running at exit
+    // The threads files are read on, never deleted: a shell call may still
+    // be running at exit. One for all, until a file keeps it (laneForNext).
+    std::vector<Lane*> m_lanes;
+    Lane* m_lane = nullptr; // the one the next file goes to
     std::unique_ptr<PreviewHost> m_host;
     std::shared_ptr<Images> m_images;
 
@@ -212,16 +257,22 @@ private:
     QSize m_imageSize;
     QStringListModel m_lines;
     QVector<int> m_lineNumbers;
+    QVector<QList<int>> m_spans; // by row; shorter than the rows when the last ones have none
+    QVector<QList<int>> m_marks;
+    int m_revision = 0;
+    int m_firstMarkRow = -1;
     int m_selFromRow = 0, m_selFromPos = 0, m_selToRow = 0, m_selToPos = 0; // empty when equal
     int m_lineCount = 0;
     int m_textRows = 0;
     PreviewSide m_side = PreviewSide::None; // placeBeside's side; None: not chosen yet
     QRect m_sideArea; // reset the side only when the monitor/work area changes
     bool m_overLauncher = false; // no room beside it: in front of it
+    bool m_enlarged = false;
     QStringList m_facts;
     QString m_message;
     bool m_slow = false;
-    QTimer m_slowTimer;
+    bool m_stalled = false;
+    QTimer m_slowTimer; // Loading: slow after a moment, stalled after seconds
     QTimer m_relayout; // the launcher moved or changed size: placed again
     QTimer m_externalCheck; // Seer asked: did it show anything? (GitHub #131)
     QString m_noHandlerFor; // a handler failed on it: shown as facts instead

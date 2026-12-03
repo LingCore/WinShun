@@ -6,6 +6,7 @@
 #include "Win32Util.h"
 #include "Wtf8.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -18,6 +19,7 @@
 // After windows.h; ole2.h first, as WIN32_LEAN_AND_MEAN keeps it out of windows.h.
 #include <ole2.h>
 
+#include <powrprof.h>
 #include <shlwapi.h>
 #include <versionhelpers.h>
 
@@ -47,6 +49,18 @@ bool userIsAdministrator()
 }
 
 namespace {
+
+// Win顺's own token is elevated.
+bool processElevated()
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+        return false;
+    const win32::UniqueHandle owned(token);
+    TOKEN_ELEVATION elevation {};
+    DWORD size = 0;
+    return ::GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size) && elevation.TokenIsElevated;
+}
 
 constexpr QStringView kPathPrefix = u"winshun-place:";
 
@@ -348,7 +362,19 @@ struct Word {
     pinyin::Matcher pinyin; // by each character's most common reading
     bool han = false;
     std::size_t chars = 0; // code points
+    pinyin::Matcher anyReading; // by any reading of a character ("cq": 重启)
 };
+
+// Whether the word is all of `text` (folded), as typed or as its pinyin.
+bool spellsWhole(std::string_view text, const Word& word)
+{
+    if (text == word.text)
+        return true;
+    if (!word.anyReading.valid())
+        return false;
+    const auto span = word.anyReading.findUtf8(text);
+    return span && span->start == 0 && span->length == text.size();
+}
 
 // How many characters of `name` the word fills, spelled out or as pinyin; 0
 // if it is not in the name.
@@ -427,7 +453,7 @@ std::vector<PlaceHit> searchPlaces(
             excluded.push_back(t.text);
             continue;
         }
-        Word w {t.text, pinyin::Matcher(t.text, true), pinyin::hasHan(t.text), charCount(t.text)};
+        Word w {t.text, pinyin::Matcher(t.text, true), pinyin::hasHan(t.text), charCount(t.text), pinyin::Matcher(t.text)};
         words.push_back(std::move(w));
     }
     byKeyword = byKeyword && !words.empty();
@@ -441,6 +467,7 @@ std::vector<PlaceHit> searchPlaces(
         int score;
         bool byInitials; // through a keyword's initials, not the name
         bool weak; // see PlaceHit
+        bool entire; // see PlaceHit
     };
     std::vector<Found> found;
     int belowNames = std::numeric_limits<int>::max(); // the cap for those places
@@ -497,14 +524,21 @@ std::vector<PlaceHit> searchPlaces(
             if (byWords >= 0 && 2 * filled >= charCount(place.nameUtf8))
                 belowNames = std::min(belowNames, score - 1);
         }
-        if (score >= 0)
-            found.push_back({i, score, byInitials, weak});
+        if (score < 0)
+            continue;
+        // Asked for by its whole name, or a whole keyword of places.txt.
+        const std::string foldedName = text::foldAscii(place.nameUtf8);
+        const bool entire = byKeyword && std::ranges::all_of(words, [&](const Word& w) {
+            return spellsWhole(foldedName, w)
+                || std::ranges::any_of(place.ownFolded, [&](const std::string& keyword) { return spellsWhole(keyword, w); });
+        });
+        found.push_back({i, score, byInitials, weak, entire});
     }
     for (const Found& f : found) {
         int score = f.byInitials ? std::min(f.score, belowNames) : f.score;
         if (recent.contains(places[f.index].key))
             score += affinities.isEmpty() ? 4 : History::affinity(affinities, places[f.index].path()).bonus();
-        hits.push_back({f.index, score, f.weak});
+        hits.push_back({f.index, score, f.weak, f.entire});
     }
     // Equal scores: the shorter name, which is more often the page itself
     // than one of the tasks on it.
@@ -788,7 +822,101 @@ std::shared_ptr<const PlaceList> SystemCatalog::places() const
 void SystemCatalog::setPlaces(std::shared_ptr<const PlaceList> places)
 {
     std::lock_guard lock(m_mutex);
-    m_places = std::move(places);
+    m_read = std::move(places);
+    merge();
+}
+
+void SystemCatalog::setOwnPlaces(PlaceList own)
+{
+    // Given again with every change of the settings: as they were, nothing
+    // is merged anew nor searched again.
+    const auto same = [](const PlaceInfo& a, const PlaceInfo& b) {
+        return a.key == b.key && a.name == b.name && a.command == b.command && a.icon == b.icon && a.ownKeywords == b.ownKeywords;
+    };
+    {
+        std::lock_guard lock(m_mutex);
+        if (std::ranges::equal(own, m_own, same))
+            return;
+    }
+    for (PlaceInfo& place : own)
+        place.prepare();
+    {
+        std::lock_guard lock(m_mutex);
+        m_own = std::move(own);
+        merge();
+    }
+    emit changed();
+}
+
+void SystemCatalog::setPowerCommands(bool on)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_powerCommands == on)
+            return;
+        m_powerCommands = on;
+        merge();
+    }
+    emit changed();
+}
+
+void SystemCatalog::merge()
+{
+    const bool withoutPower = !m_powerCommands && m_read
+        && std::ranges::any_of(*m_read, [](const PlaceInfo& place) { return isPowerCommand(place.command); });
+    if (m_own.empty() && !withoutPower) {
+        m_places = m_read;
+        return;
+    }
+    // Win顺's own also while Windows' are still being read (just started).
+    auto both = m_read ? std::make_shared<PlaceList>(*m_read) : std::make_shared<PlaceList>();
+    if (withoutPower)
+        std::erase_if(*both, [](const PlaceInfo& place) { return isPowerCommand(place.command); });
+    both->insert(both->end(), m_own.begin(), m_own.end());
+    m_places = std::move(both);
+}
+
+bool windowsPlacesRead(const PlaceList& places) noexcept
+{
+    return std::ranges::any_of(places, [](const PlaceInfo& place) { return !isOwnPlace(place); });
+}
+
+PlaceInfo settingsPlace(const QString& name, const QString& icon)
+{
+    PlaceInfo settings;
+    settings.name = name;
+    settings.key = u"winshun/settings"_s;
+    settings.command = kSettingsCommand.toString();
+    settings.kind = AppKind::Tool;
+    settings.icon = icon;
+    settings.ownKeywords = {u"设置"_s, u"配置"_s, u"WinShun"_s, u"WinShun settings"_s, u"WinShun config"_s, u"settings"_s,
+        u"preferences"_s, u"config"_s};
+    return settings;
+}
+
+bool isOwnPlace(const PlaceInfo& place) noexcept
+{
+    return place.key == u"winshun/settings" || place.key.startsWith(u"winshun/settings/");
+}
+
+bool isOwnCommand(QStringView command) noexcept
+{
+    return command == kSettingsCommand || command.startsWith(kPluginSettingsCommand);
+}
+
+bool isPowerCommand(QStringView command) noexcept
+{
+    return command.startsWith(kPowerCommandPrefix) && command.size() > kPowerCommandPrefix.size();
+}
+
+QStringView powerCommandAction(QStringView command) noexcept
+{
+    return isPowerCommand(command) ? command.mid(kPowerCommandPrefix.size()) : QStringView {};
+}
+
+bool powerCommandNeedsConfirm(QStringView command) noexcept
+{
+    return isPowerCommand(command) && powerCommandAction(command) != u"lock";
 }
 
 void SystemCatalog::refresh(bool force)
@@ -800,7 +928,7 @@ void SystemCatalog::refresh(bool force)
     m_busy = true;
     {
         std::lock_guard lock(m_mutex);
-        force = force || !m_places;
+        force = force || !m_read;
     }
     if (m_worker.joinable())
         m_worker.join(); // the previous read; it has posted its outcome, so it is done
@@ -825,7 +953,8 @@ void SystemCatalog::publish(const Outcome& outcome)
         m_fingerprint = outcome.fingerprint;
         {
             std::lock_guard lock(m_mutex);
-            m_places = outcome.places;
+            m_read = outcome.places;
+            merge();
         }
         emit changed();
     }
@@ -921,7 +1050,15 @@ PlaceList loadPlaces(const std::stop_token& stop)
     if (extras.open(QIODevice::ReadOnly | QIODevice::Text))
         applyPlaceExtras(places, QString::fromUtf8(extras.readAll()), displayLanguageIsChinese());
     std::erase_if(places, [](const PlaceInfo& p) { return p.key.startsWith(u"winshun/") && !commandRunsHere(p.command); });
+    if (!userIsAdministrator() || processElevated())
+        std::erase_if(places, [](const PlaceInfo& p) { return p.command == kRestartElevatedCommand; });
+    if (!::IsPwrHibernateAllowed())
+        std::erase_if(places, [](const PlaceInfo& p) { return p.command == u"winshun:power/hibernate"; });
+    if (!::IsPwrSuspendAllowed())
+        std::erase_if(places, [](const PlaceInfo& p) { return p.command == u"winshun:power/sleep"; });
     for (PlaceInfo& p : places) {
+        if (p.icon == u"winshun") // Win顺's own pages (GitHub #254): its logo
+            p.icon = QCoreApplication::applicationFilePath();
         if (p.icon.isEmpty())
             p.icon = iconForCommand(p.command);
         p.prepare();

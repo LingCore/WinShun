@@ -1,6 +1,7 @@
 #include "PanelColumns.h"
 #include "ResultColumns.h"
 #include "FolderSize.h"
+#include "platform/IniStore.h"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -27,8 +28,13 @@ private slots:
         QVERIFY(!indexedFolderSize(index, first));
         QVERIFY(!indexedFolderSize(index, kNoEntry));
         QVERIFY(!indexedFolderSize(index, folder, [] { return true; }));
+        // A file with no size (written since, still open) is left out, not the whole folder (GitHub #364)...
         const auto unknown = index.add(nested, "unknown.txt", 0);
-        QVERIFY(!indexedFolderSize(index, folder));
+        QCOMPARE(indexedFolderSize(index, folder).value(), std::uint64_t(3072));
+        // ... unless nothing in it has one.
+        const auto alone = index.add(root, "alone", EntryFlag::Directory);
+        index.add(alone, "new.log", 0);
+        QVERIFY(!indexedFolderSize(index, alone));
         index.remove(unknown);
         index.remove(nested);
         QCOMPARE(indexedFolderSize(index, folder).value(), std::uint64_t(1024));
@@ -64,6 +70,7 @@ private slots:
         QCOMPARE(visible[2].toMap().value(u"width"_s).toInt(), 2000);
         repaired.reset();
         QCOMPARE(repaired.visibleColumns().size(), 4);
+        QVERIFY(ini::flush(std::chrono::seconds(10))); // written on ini::write()'s thread
         QCOMPARE(QSettings(file, QSettings::IniFormat).value(u"Other/Keep"_s).toInt(), 42);
     }
 

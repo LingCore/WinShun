@@ -7,8 +7,17 @@ namespace ws::uifont {
 
 // Load the bundled face once; an empty preference always returns to it.
 QJsonObject initialize();
+// The installed fonts, by the names Windows lists them under for this user.
 QStringList families();
+// The name among families() of the font `family` names, in whichever of its
+// languages ("霞鹜文楷" for "LXGW WenKai" on a Chinese system); empty when no
+// such font is installed.
+QString listedFamily(const QString& family);
 bool available(const QString& family);
+// The family to give a QFont for it: listedFamily as a rule, another name
+// where Qt has the font under one of its own (a font that Qt's list of the
+// installed ones leaves out is added from its file first); the bundled
+// default's family when no such font is installed.
 QString resolvedFamily(const QString& family);
 void apply(const QString& family);
 

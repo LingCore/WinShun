@@ -26,6 +26,8 @@ Window {
     readonly property real dpr: Screen.devicePixelRatio
 
     function clearFocus() { focusSink.forceActiveFocus() }
+    function unloadTabs() { options.unloadTabs() }
+    onVisibleChanged: if (visible) options.ensureCurrentTab()
 
     Item {
         id: focusSink

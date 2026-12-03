@@ -1,20 +1,26 @@
 #include "Launcher.h"
 #include "platform/ContentOpen.h"
+#include "Phosphor.h"
 #include "PreviewShortcut.h"
+#include "RenameCheck.h"
 #include "ResultColumns.h"
 #include "Settings.h"
 #include "Wsl.h"
 
 #include "AppCatalog.h"
+#include "CommandLaunch.h"
+#include "Crawler.h"
 #include "Details.h"
 #include "FileIconProvider.h"
 #include "FilePreview.h"
 #include "History.h"
 #include "Host.h"
 #include "IndexService.h"
+#include "KeyChord.h"
 #include "Merge.h"
-#include "OpenPolicy.h"
+#include "ZeroCode.h"
 #include "PathText.h"
+#include "PictureFile.h"
 #include "Query.h"
 #include "SearchEngine.h"
 #include "ShareLister.h"
@@ -25,17 +31,23 @@
 #include "ToastPolicy.h"
 #include "Unc.h"
 #include "WebDav.h"
+#include "Win32Util.h"
+#include "DragPicture.h"
 #include "platform/DragOut.h"
+#include "platform/FileManagers.h"
+#include "platform/IniStore.h"
+#include "platform/Power.h"
 #include "platform/Shell.h"
 #include "platform/ShellContextMenu.h"
 #include "platform/WindowEffects.h"
 #include "platform/WindowSearch.h"
 
-#include <QCursor>
+#include <QCollator>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -45,14 +57,18 @@
 #include <QScreen>
 #include <QSet>
 #include <QSettings>
+#include <QTimer>
 #include <QStyleHints>
 #include <QTimeZone>
+#include <QVarLengthArray>
 
 #include <windows.h>
 
 #include <algorithm>
 #include <condition_variable>
+#include <limits>
 #include <mutex>
+#include <numeric>
 #include <thread>
 
 using namespace Qt::StringLiterals;
@@ -69,8 +85,51 @@ static_assert(Launcher::BestMatch == static_cast<int>(RankBy::Match)
     && Launcher::OldestFirst == static_cast<int>(RankBy::Oldest));
 static_assert(Launcher::RecentlyOpened == static_cast<int>(ws::StartList::Opened)
     && Launcher::RecentlyModified == static_cast<int>(ws::StartList::Modified));
+static_assert(std::size(kSortNames) == Launcher::MostOpened + 1); // a quick filter's sort is one by name
+
+// A sort of the compact list as the panel's columns order it (setPanel, a
+// quick filter's own order); by best match or most opened: as ranked.
+static SortOrder columnOrder(Launcher::Sort sort)
+{
+    switch (sort) {
+    case Launcher::NewestFirst:
+        return {SortKey::Modified, true};
+    case Launcher::OldestFirst:
+        return {SortKey::Modified, false};
+    case Launcher::ByName:
+        return {SortKey::Name, false};
+    case Launcher::ByFolder:
+        return {SortKey::Path, false};
+    case Launcher::ByType:
+        return {SortKey::Type, false};
+    case Launcher::LargestFirst:
+        return {SortKey::Size, true};
+    case Launcher::SmallestFirst:
+        return {SortKey::Size, false};
+    case Launcher::BestMatch:
+    case Launcher::MostOpened:
+        break;
+    }
+    return {};
+}
 
 namespace {
+
+// A plugin's link into Win顺's settings: "winshun:settings" is its own card,
+// "winshun:settings/plugin/<id>" another plugin's (capability settingsLinks:
+// the local models' row opening Translate's card). The card's plugin, or
+// empty for a link that is not one (handed to the shell as before).
+QString settingsCardOf(const QString& url, const QString& own)
+{
+    if (url.compare(u"winshun:settings", Qt::CaseInsensitive) == 0)
+        return own;
+    if (url.startsWith(ws::kPluginSettingsCommand, Qt::CaseInsensitive)) {
+        const QString id = url.mid(ws::kPluginSettingsCommand.size());
+        if (plugin::validPluginId(id))
+            return id;
+    }
+    return {};
+}
 
 // Files 内容 reads at once. Opening a file waits for the antivirus to scan
 // it, so throughput grows well past the processor count: about 2x at 16
@@ -82,6 +141,22 @@ constexpr qsizetype kShownExtensions = 3; // named in the search box and the sta
 // The most a content size limit can be set to (Settings: roundedSizeMB), the
 // limit for the files asked for after being left out (searchLeftOut "large").
 constexpr std::int64_t kLargestFile = 4096ll << 20;
+
+// The strip's numbers (all, folders, then one for each of `counted`) for the
+// kinds `kinds`: each kind keeps its own wherever it stands now, -1 (no
+// number) for a kind not counted. Empty when there are none.
+QVariantList countsInOrder(const QVariantList& counts, const FileTypes& counted, const FileTypes& kinds)
+{
+    if (counts.size() != counted.size() + 2)
+        return {};
+    QVariantList list {counts[0], counts[1]};
+    list.reserve(kinds.size() + 2);
+    for (const FileType& kind : kinds) {
+        const qsizetype at = counted.indexOf(kind);
+        list.append(at >= 0 ? counts[at + 2] : QVariant(qint64 {-1}));
+    }
+    return list;
+}
 
 // The hints' kinds (leftOutHints), and a drive's root from its kind.
 constexpr QLatin1StringView kLargeHint("large");
@@ -104,6 +179,14 @@ constexpr QLatin1StringView kFoldersDismissHint("folders-dismiss");
 constexpr QLatin1StringView kEverywhereHint("everywhere");
 // ... and whether its subfolders are in it (GitHub #182): the other way, this time.
 constexpr QLatin1StringView kLevelHint("level");
+// Matches left out by exclusion rules: in-memory counts (everythingCompat or
+// skipped files), on-demand disk walk of excludedPaths, and settings links.
+constexpr QLatin1StringView kHiddenFoldersHint("hidden-folders");
+constexpr QLatin1StringView kExcludedFilesHint("excluded-files");
+constexpr QLatin1StringView kExcludedFoldersHint("excluded-folders");
+constexpr QLatin1StringView kExcludedSettingsHint("excluded-settings");
+constexpr QLatin1StringView kExcludedFileSettingsHint("excluded-file-settings");
+constexpr QLatin1StringView kScopeSettingsHint("scope-settings");
 
 // What a hint that walks the disk walks: a drive's root, or a folder.
 QString walkedPath(const QString& kind)
@@ -118,7 +201,6 @@ QString walkedPath(const QString& kind)
 // Rows asked for at a time: names, content matches, files written lately.
 // Scrolled to the end, a page more (loadMore), up to kMaxPages.
 constexpr int kPage = 256;
-constexpr int kFewRows = 8; // fewer found than the window shows: the content scan's left-out hints
 constexpr int kMaxPages = 16;
 
 // Ranked by time: where a content match goes among `count` rows (`at(i)`
@@ -413,14 +495,6 @@ bool isShotHistory(const QString& pluginId, const QString& commandId)
     return pluginId == kShotPlugin && commandId == kShotCommand;
 }
 
-// 贴到屏幕 on a file's row: the pictures Windows Imaging Component reads
-// (WebP with Windows' codec; a GIF's first frame).
-static bool pinnablePicture(const QString& path)
-{
-    static const QStringList kinds {u"png"_s, u"jpg"_s, u"jpeg"_s, u"bmp"_s, u"gif"_s, u"webp"_s};
-    return kinds.contains(QFileInfo(path).suffix().toLower());
-}
-
 // The result model as plugin::Merge writes it: a plugin's whole list goes
 // through showRows (keyword mode); pushed rows go in and out one by one.
 class Launcher::ModelSink : public plugin::RowSink {
@@ -481,7 +555,9 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     m_columns.load(Settings::filePath());
     m_queryHistory.load();
     m_panelSidebarVisible = QSettings(Settings::filePath(), QSettings::IniFormat).value(u"Panel/SidebarVisible"_s, true).toBool();
+    m_panelFiltersOnTop = QSettings(Settings::filePath(), QSettings::IniFormat).value(u"Panel/FiltersOnTop"_s, false).toBool();
     m_contentPane = std::make_unique<ContentPane>(index);
+    connect(this, &Launcher::scopeChanged, this, &Launcher::favoriteGroupsChanged);
     const auto syncPane = [this] { syncContentPane(); };
     connect(this, &Launcher::currentRowChanged, this, syncPane);
     connect(this, &Launcher::statusChanged, this, syncPane);
@@ -490,7 +566,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(&m_results, &ResultModel::selectionChanged, this, syncPane);
     connect(m_contentPane.get(), &ContentPane::openRequested, this, [this](const QString& key, const QString& path, int line) {
         // A plugin's row (GitHub #202): its file, only as its own Enter
-        // would open it (held to the plugin's permissions, OpenPolicy).
+        // would open it (and only while the plugin is on).
         if (plugin::isPluginPath(key)) {
             const int row = m_results.indexOf(key);
             const SearchResult* r = m_results.at(row);
@@ -499,7 +575,7 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
                 return;
             }
             if (!r || !r->isPlugin() || plugin::rowFile(*r->plugin).compare(path, Qt::CaseInsensitive) != 0
-                || !pluginOpenAllowed(r->plugin->pluginId, plugin::Open {plugin::Open::Kind::Path, path, {}, {}}))
+                || !pluginOpenAllowed(r->plugin->pluginId))
                 return;
         }
         remember(path, m_query);
@@ -517,7 +593,6 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(m_contentPane.get(), &ContentPane::activeChanged, this, paneShown);
     // Into the panel's details and out again: the preview window gives way to
     // their 预览 tab, and comes back after (GitHub #224).
-    connect(this, &Launcher::panelChanged, this, &Launcher::handOverPreview);
     connect(this, &Launcher::scopeChanged, this, &Launcher::handOverPreview);
     connect(m_contentPane.get(), &ContentPane::preferencesChanged, this, &Launcher::handOverPreview);
     m_detailsTimer.setSingleShot(true);
@@ -539,7 +614,14 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
 
     m_contentDebounce.setSingleShot(true);
     m_contentDebounce.setInterval(300ms); // content search reads files: wait for a pause in typing
-    connect(&m_contentDebounce, &QTimer::timeout, this, &Launcher::startContentSearch);
+    connect(&m_contentDebounce, &QTimer::timeout, this, [this] {
+        // The pause waited for is no lateness: how long the rows take is
+        // counted from here (showRows' line in the log; it came with every
+        // search of 内容 otherwise).
+        if (m_replacePending && m_replaceClock.isValid())
+            m_replaceClock.restart();
+        startContentSearch();
+    });
 
     m_flashTimer.setSingleShot(true);
     m_flashTimer.setInterval(2s);
@@ -547,6 +629,13 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
         m_flash.clear();
         emit statusChanged();
     });
+
+    m_armedPowerTimer.setSingleShot(true);
+    m_armedPowerTimer.setInterval(5s);
+    connect(&m_armedPowerTimer, &QTimer::timeout, this, [this] { disarmPower(); });
+
+    m_runningTick.setInterval(1500ms);
+    connect(&m_runningTick, &QTimer::timeout, this, &Launcher::runningTicked);
 
     m_statusPoll.setInterval(500ms); // live item count while the index is being built
     connect(&m_statusPoll, &QTimer::timeout, this, [this] {
@@ -570,6 +659,8 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(&m_results, &ResultModel::selectionChanged, this, &Launcher::refreshStatus);
     connect(&m_suggester, &WebSuggester::answered, this, &Launcher::onSuggestions);
     connect(m_engine, &SearchEngine::resultsReady, this, &Launcher::onResults);
+    connect(m_engine, &SearchEngine::nameLeftOut, this, &Launcher::onNameLeftOut);
+    connect(m_engine, &SearchEngine::typeCounts, this, &Launcher::onTypeCounts);
     connect(m_engine, &SearchEngine::contentResults, this, &Launcher::onContentResults);
     connect(m_engine, &SearchEngine::contentProgress, this, &Launcher::onContentProgress);
     connect(m_engine, &SearchEngine::contentLeftOut, this, &Launcher::onContentLeftOut);
@@ -578,14 +669,28 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     connect(this, &Launcher::folderChipsChanged, this, &Launcher::refreshKeyHints); // Tab: 换个文件夹, or none to go to
     connect(this, &Launcher::queryChanged, this, &Launcher::folderChipsChanged); // a folder typed, or no longer
     connect(this, &Launcher::scopeChanged, this, &Launcher::folderChipsChanged);
-    connect(m_engine, &SearchEngine::removableDrives, this, &Launcher::onRemovableDrives);
+    connect(m_engine, &SearchEngine::leftOutDrives, this, &Launcher::onLeftOutDrives);
     connect(m_engine, &SearchEngine::driveResults, this, &Launcher::onDriveResults);
     connect(m_engine, &SearchEngine::driveProgress, this, &Launcher::onDriveProgress);
+    m_indexSettled = m_index->state() == IndexService::State::Ready && !m_index->isRefreshing();
+    m_searchAgain.setSingleShot(true);
+    connect(&m_searchAgain, &QTimer::timeout, this, &Launcher::searchAgainNow);
     connect(m_index, &IndexService::stateChanged, this, [this] {
-        // A finished index can only improve the current results.
-        if (m_index->state() == IndexService::State::Ready && m_window && m_window->isVisible() && m_scope != Content)
-            search();
+        // A finished index (built, or read again) can only improve the
+        // current results: once, when it gets there, not at every word of it.
+        const bool settled = m_index->state() == IndexService::State::Ready && !m_index->isRefreshing();
+        if (settled && !std::exchange(m_indexSettled, settled) && m_window && m_window->isVisible() && m_scope != Content)
+            searchFor("the index's state changed");
+        m_indexSettled = settled;
         refreshStatus();
+    });
+    connect(m_index, &IndexService::contentScopeChanged, this, [this] {
+        if (!m_contentEnabled || (m_scope != Content && m_scope != All) || m_query.isEmpty())
+            return;
+        if (m_window && m_window->isVisible())
+            searchFor("the content scope changed");
+        else
+            m_shownStale = true;
     });
     connect(m_index, &IndexService::sharesChanged, this, [this] {
         // A share gone offline or back: its rows say so now, as its card
@@ -609,19 +714,38 @@ Launcher::Launcher(IndexService* index, AppCatalog* apps, SystemCatalog* places,
     });
     connect(m_apps, &AppCatalog::changed, this, [this] {
         // Apps installed or removed (or the first list arrived): 全部 shows them.
-        if (m_window && m_window->isVisible() && m_scope == All)
-            search();
+        if (m_window && m_window->isVisible() && (m_scope == All || m_scope == Apps))
+            searchFor("the apps changed");
         refreshFrequentApps(); // one whose program was deleted goes from the row too (#207)
         refreshStatus();
     });
     connect(m_places, &SystemCatalog::changed, this, [this] {
         if (m_window && m_window->isVisible() && m_scope == All)
-            search();
+            searchFor("the settings places changed");
     });
+    if (QStyleHints* hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
+            refreshFrequentApps(false);
+            if (m_keyword) {
+                if (const std::optional<KeywordMode> updated = matchKeyword(m_query);
+                    updated && updated->pluginId == m_keyword->pluginId
+                    && updated->commandId == m_keyword->commandId
+                    && updated->icon != m_keyword->icon) {
+                    m_keyword->icon = updated->icon;
+                    emit pluginChanged();
+                }
+            }
+        });
+    }
     refreshStatus();
 }
 
-Launcher::~Launcher() = default;
+Launcher::~Launcher()
+{
+    m_windowsUsesWorker.request_stop();
+    if (m_windowsUsesWorker.joinable())
+        m_windowsUsesWorker.join();
+}
 
 void Launcher::setPluginHost(plugin::Host* host)
 {
@@ -640,12 +764,15 @@ void Launcher::setPluginHost(plugin::Host* host)
     connect(host, &plugin::Host::queryFailed, this, &Launcher::onPluginFailed);
     connect(host, &plugin::Host::progress, this, &Launcher::onPluginProgress);
     connect(host, &plugin::Host::notice, this, [this](const QString&, const QString& text) { flash(text); });
+    // A card's button (获取密钥): an http(s) page, opened as a row's link is.
+    connect(host, &plugin::Host::statusLink, this, [](const QString&, const QString& url) { shell::openUrl(url); });
     connect(host, &plugin::Host::actionDone, this, &Launcher::onPluginActionDone);
 }
 
 void Launcher::updateQueryPrefix()
 {
-    const FileTypeQuery parsed = splitFileTypeQuery(m_query, m_fileTypes, m_folderKeyword);
+    // Less the quick filters named in it: ":nobin :pic 报告" is both.
+    const FileTypeQuery parsed = splitFileTypeQuery(typedQuick().filters.isEmpty() ? m_query : typedQuick().words, m_fileTypes, m_folderKeyword);
     const Scope oldScope = m_scope;
     const int oldType = m_fileType;
     const auto oldExtra = m_extraFileTypes;
@@ -693,6 +820,9 @@ bool Launcher::clearQueryPrefix()
     m_filePrefix.reset();
     m_prefixWords.clear();
     emit queryChanged();
+    // The prefix's kinds stay on the strip as the user's own now; what is
+    // kept was the strip before the prefix (fileChoice) until here.
+    emit fileChoiceChanged();
     return true;
 }
 
@@ -705,6 +835,8 @@ void Launcher::setFolderKeyword(const QString& keyword)
     updateQueryPrefix();
     if (m_window && m_window->isVisible())
         search();
+    else
+        m_shownStale = true;
 }
 
 void Launcher::setSearchKinds(bool apps, bool places)
@@ -715,6 +847,8 @@ void Launcher::setSearchKinds(bool apps, bool places)
     m_searchPlaces = places;
     if (m_window && m_window->isVisible())
         search();
+    else
+        m_shownStale = true;
 }
 
 void Launcher::setRegexMode(bool on)
@@ -725,27 +859,67 @@ void Launcher::setRegexMode(bool on)
     emit regexModeChanged();
     if (m_window && m_window->isVisible())
         search();
+    else
+        m_shownStale = true;
 }
 
 void Launcher::toggleRegexMode()
 {
     setRegexMode(!m_regexMode);
     if (m_window && m_window->isVisible())
-        flash(m_regexMode ? tr("正则模式：每个词都按正则表达式匹配名字") : tr("已关闭正则模式"));
+        flash(!m_regexMode ? tr("已关闭正则模式")
+            : m_scope == Content ? tr("正则模式：每个词都按正则表达式匹配文件里的文字")
+            : tr("正则模式：每个词都按正则表达式匹配名字"));
+}
+
+void Launcher::setFuzzyMode(const QString& mode)
+{
+    const QString clean = fuzzyModeName(fuzzyModeFromName(mode));
+    if (clean == m_fuzzyMode)
+        return;
+    if (clean != u"on")
+        m_fuzzyBeforeOn = clean;
+    m_fuzzyMode = clean;
+    emit fuzzyModeChanged();
+    if (m_window && m_window->isVisible())
+        search();
+}
+
+void Launcher::toggleFuzzyMode()
+{
+    const bool turningOff = m_fuzzyMode == u"on";
+    setFuzzyMode(turningOff ? m_fuzzyBeforeOn : u"on"_s);
+    if (m_window && m_window->isVisible()) {
+        flash(m_fuzzyMode == u"on" ? tr("已始终开启模糊匹配（常规结果仍排在前面）")
+            : m_fuzzyMode == u"off" ? tr("已关闭模糊匹配（仍可用 fz: 按需触发）")
+            : tr("已切回无结果时自动模糊兜底"));
+    }
 }
 
 void Launcher::setQuery(const QString& query)
 {
     if (query == m_query)
         return;
+    disarmPower();
     m_query = query;
     m_queryRecorded = false;
     if (!m_recallingQuery) m_queryHistory.resetNavigation();
     // The folder typed in, edited: a path typed from now on (GitHub #110).
     if (!m_typingPrefix.isEmpty() && !m_query.startsWith(m_typingPrefix, Qt::CaseInsensitive))
         setTypingFolder({});
+    // GitHub #361: the list for these words starts on its first row, chosen
+    // by nobody; back out of a folder (returnTo), on that folder's row. The
+    // steps into folders the box has left are forgotten.
+    m_chosenPath = m_returnRow;
+    m_results.setStartPath(m_returnRow);
+    m_tabHeld = false; // typed on: a Tab waiting for the rows before is not for these
+    const QString inFolder = pathtext::splitTyped(m_query).folder;
+    while (!m_folderSteps.isEmpty() && (inFolder.isEmpty() || !navigation::within(m_folderSteps.last().folder, inFolder)))
+        m_folderSteps.removeLast();
     updateQueryPrefix();
+    followKeywordScope();
     emit queryChanged();
+    followFilterSort(); // a quick filter typed by its keyword, or taken away
     m_results.setSelection({});
     m_held.reset(); // typed on: a key held for the rows before is not for these
     search();
@@ -766,9 +940,25 @@ void Launcher::setHistoryKeys(const QString& keys)
     emit historyChanged();
 }
 
+void Launcher::setLogoRightClick(const QString& action)
+{
+    if (m_logoRightClick == action) return;
+    m_logoRightClick = action;
+    emit logoRightClickChanged();
+}
+
+void Launcher::setSearchLogo(bool on)
+{
+    if (m_searchLogo == on) return;
+    m_searchLogo = on;
+    emit searchLogoChanged();
+}
+
 void Launcher::rememberQuery()
 {
-    if (m_recordHistory && !m_queryRecorded && !m_keyword && !m_systemCommand && !m_folderSearch) {
+    // A plugin's keyword too ("= 3*7", GitHub #395), unless its command keeps
+    // what is typed to it out (hashes, Base64: passwords and tokens go there).
+    if (m_recordHistory && !m_queryRecorded && (!m_keyword || m_keyword->history) && !m_systemCommand && !m_folderSearch) {
         m_queryRecorded = true;
         if (m_queryHistory.record(m_query)) {
             emit queryHistoryChanged();
@@ -807,9 +997,13 @@ void Launcher::removeQuery(int index)
 
 void Launcher::setScope(Scope scope)
 {
+    m_keywordFrom.reset(); // chosen: the box stays there, a command typed or not
     const bool hadPrefix = clearQueryPrefix();
     if (scope == Content && !m_contentEnabled)
         scope = All; // a plugin's row may still ask for it
+    if (scope == Apps && !appsTab())
+        scope = All;
+    m_appsLeft = false; // chosen: nothing to come back to
     // Back in 文件: as it was left (文件夹, or the kind chosen kept meanwhile).
     if (scope == Files && m_scope != Folders && m_foldersChosen)
         scope = Folders;
@@ -818,10 +1012,10 @@ void Launcher::setScope(Scope scope)
             search();
         return;
     }
-    // A different search scope must not carry a floating preview of its
+    // A different search scope must not carry a preview of its
     // old results over the new controls (#186).
     const bool intoDetails = m_panel && scope == Content && m_contentPane && m_contentPane->opened();
-    if (m_preview && m_preview->isOpen() && !intoDetails) {
+    if ((m_panelPreviewOpen || (m_preview && m_preview->isOpen())) && !intoDetails) {
         closePreview();
         m_previewResume = false;
         m_previewHandedOver = false;
@@ -834,17 +1028,60 @@ void Launcher::setScope(Scope scope)
     emit scopeChanged();
     m_results.setSelection({});
     m_held.reset();
+    m_chosenPath.clear(); // another list: its first row, as typing gives (GitHub #361)
+    m_results.setStartPath({});
+    m_tabHeld = false;
     refreshKeyHints(); // Tab: through the kinds in 文件
     // Keep the old rows until the new results replace them: clearing first
     // collapses the window and then grows it back (flicker).
     search();
 }
 
+void Launcher::chooseScope(Scope scope)
+{
+    setScope(scope);
+    rememberScope();
+}
+
+void Launcher::rememberScope() const
+{
+    if (m_stateFile.isEmpty())
+        return;
+    // By its tab: 文件夹 is under 文件 (which of the two, the strip's choice keeps: Search/FileType).
+    const QString tab = m_scope == Content ? u"content"_s : m_scope == Apps ? u"apps"_s : m_scope == All ? u"all"_s : u"files"_s;
+    ini::Store::of(m_stateFile).setValue(u"Search/Scope"_s, tab);
+}
+
+void Launcher::restoreScope()
+{
+    if (m_stateFile.isEmpty())
+        return;
+    const QString tab = ini::Store::of(m_stateFile).value(u"Search/Scope"_s).toString();
+    m_keywordFrom.reset();
+    Scope scope = All;
+    if (tab == u"content" && m_contentEnabled)
+        scope = Content;
+    else if (tab == u"apps" && appsTab())
+        scope = Apps;
+    else if (tab == u"files" && !(m_mergeFileScope && m_fileType < 0 && !m_foldersChosen)) // as setMergeFileScope has it
+        scope = m_foldersChosen ? Folders : Files;
+    if (scope == m_scope)
+        return;
+    // Not through setScope: nothing is searched before the first showing,
+    // which searches itself (handleShown), as after startOver.
+    m_scope = scope;
+    emit scopeChanged();
+    refreshKeyHints();
+}
+
 bool Launcher::busy() const
 {
     const auto state = m_index->state();
     return state == IndexService::State::Loading || state == IndexService::State::Building
-        || (m_contentRunning && !m_quiet) || m_walkRunning;
+        || (m_contentRunning && !m_quiet) || m_walkRunning
+        // Past a moment (m_slowSearch, m_pluginWait): the search, or the plugins
+        // still to answer it. The footer's words leave these to the divider.
+        || (m_searchSlow && m_replacePending) || (m_pluginSlow && !m_pluginPending.isEmpty());
 }
 
 qreal Launcher::progress() const
@@ -889,6 +1126,88 @@ void Launcher::setChosenFolders(bool only, const QStringList& folders, bool note
         refreshStatus(); // a folder just added is indexed: its note goes
 }
 
+void Launcher::setExcludedFolders(const QStringList& paths, const QStringList& names, bool everythingCompat,
+    const std::optional<QStringList>& selectedDrives)
+{
+    if (paths == m_excludedPathsRaw && names == m_excludedNamesRaw && everythingCompat == m_everythingCompat
+        && selectedDrives == m_selectedDrives)
+        return;
+    const bool compatChanged = everythingCompat != m_everythingCompat;
+    m_excludedPathsRaw = paths;
+    m_excludedNamesRaw = names;
+    m_everythingCompat = everythingCompat;
+    m_selectedDrives = selectedDrives;
+    m_outsideKnown = false;
+
+    CrawlRules rules;
+    for (const QString& p : paths) {
+        if (p.trimmed().isEmpty())
+            continue;
+        if (std::wstring key = Settings::excludedCompareKey(p); !key.empty())
+            rules.excludedPaths.push_back(std::move(key));
+    }
+    for (const QString& n : names) {
+        const QString trimmed = n.trimmed();
+        if (!trimmed.isEmpty())
+            rules.excludedNames.push_back(QDir::toNativeSeparators(trimmed).toStdWString());
+    }
+    m_excludedCrawler = !rules.excludedPaths.empty() || !rules.excludedNames.empty()
+        ? std::make_unique<Crawler>(rules)
+        : nullptr;
+
+    const auto atOrUnder = [](std::wstring_view path, std::wstring_view dir) {
+        return !dir.empty() && path.size() >= dir.size() && (path.size() == dir.size() || path[dir.size()] == L'\\')
+            && win32::equalsIgnoreCase(path.substr(0, dir.size()), dir);
+    };
+    const std::wstring windir = Settings::excludedCompareKey(u"%WINDIR%"_s);
+    const std::wstring winSxs = Settings::excludedCompareKey(u"%WINDIR%\\WinSxS"_s);
+    const std::wstring winRe = Settings::excludedCompareKey(u"%SystemDrive%\\$WinREAgent"_s);
+
+    struct Candidate {
+        ExcludedFolder entry;
+        std::wstring wide;
+    };
+    std::vector<Candidate> candidates;
+    candidates.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& raw : paths) {
+        const QString trimmed = raw.trimmed();
+        if (trimmed.isEmpty())
+            continue;
+        std::wstring norm = Settings::excludedCompareKey(trimmed);
+        if (norm.size() < 3 || norm[1] != L':' || norm[2] != L'\\' || norm.find(L'%') != std::wstring::npos
+            || unc::isUnc(norm))
+            continue;
+        const int priority = atOrUnder(norm, winSxs) ? 2
+                           : (atOrUnder(norm, windir) || atOrUnder(norm, winRe)) ? 1
+                                                                                 : 0;
+        const QString qpath = QString::fromStdWString(norm);
+        const bool bareEnvVar = trimmed.size() >= 3 && trimmed.front() == u'%' && trimmed.back() == u'%'
+            && trimmed.indexOf(u'%', 1) == trimmed.size() - 1;
+        const QString label = bareEnvVar ? trimmed : folderLabel(qpath);
+        candidates.push_back({ExcludedFolder {trimmed, qpath, label, priority}, std::move(norm)});
+    }
+    m_excludedFolders.clear();
+    m_excludedFolders.reserve(candidates.size());
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        const std::wstring& path = candidates[i].wide;
+        const bool duplicate = std::any_of(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(i),
+            [&](const Candidate& prev) { return win32::equalsIgnoreCase(prev.wide, path); });
+        const bool nested = std::ranges::any_of(candidates, [&](const Candidate& other) {
+            return other.wide.size() < path.size() && atOrUnder(path, other.wide);
+        });
+        if (!duplicate && !nested)
+            m_excludedFolders.push_back(std::move(candidates[i].entry));
+    }
+    std::ranges::stable_sort(m_excludedFolders, {}, &ExcludedFolder::priority);
+
+    if (m_window && m_window->isVisible()) {
+        if (compatChanged)
+            search();
+        else
+            refreshStatus();
+    }
+}
+
 void Launcher::noteSearchHere(const QString& folder)
 {
     m_hereFolder = folder;
@@ -916,12 +1235,29 @@ void Launcher::setTypingFolder(const QString& prefix)
         search();
 }
 
+void Launcher::awaitTyping(const QString& text)
+{
+    m_awaitedText = text.trimmed();
+    setTypingAwaited(true);
+}
+
+void Launcher::setTypingAwaited(bool awaited)
+{
+    if (m_typingAwaited == awaited)
+        return;
+    m_typingAwaited = awaited;
+    emit typingAwaitedChanged();
+}
+
 void Launcher::setFolderSearch(bool enabled)
 {
     if (m_folderSearch == enabled)
         return;
     m_folderSearch = enabled;
+    if (!m_window || !m_window->isVisible())
+        m_shownStale = true;
     emit folderSearchChanged();
+    appsTabMoved();
 }
 
 void Launcher::setFolderTyping(const QString& how)
@@ -935,21 +1271,80 @@ QString Launcher::typingFolder() const
     return m_typingPrefix.isEmpty() ? QString() : folderLabel(m_typingFolder);
 }
 
+const QString& Launcher::typedWithoutKind() const
+{
+    return m_filePrefix ? m_prefixWords : m_query;
+}
+
 bool Launcher::typedInFolder() const
 {
-    return !m_typingPrefix.isEmpty() && m_scope != Content && !m_panel && !m_filePrefix
-        && m_query.startsWith(m_typingPrefix, Qt::CaseInsensitive);
+    // A kind of file named after the folder ("D:\work\ doc: 报告") is taken
+    // out of the box's text (updateQueryPrefix); what is left still starts
+    // with the folder, and its words are looked for there first, then
+    // elsewhere, as without it (GitHub #366).
+    return !m_typingPrefix.isEmpty() && m_scope != Content && !m_panel
+        && typedWithoutKind().startsWith(m_typingPrefix, Qt::CaseInsensitive);
+}
+
+QString Launcher::terminalTypedIn(const SearchResult& r) const
+{
+    if (!typedInFolder() || !QFileInfo(m_typingFolder).isAbsolute())
+        return {};
+    if (r.app == AppKind::None) // a file's row: the program itself
+        return r.isDir ? QString() : commandlaunch::terminalOfApp({}, r.path);
+    const bool program = r.app == AppKind::Desktop || r.isPackagedApp();
+    return program && !r.hosted ? commandlaunch::terminalOfApp(r.path, r.target) : QString();
+}
+
+bool Launcher::openTerminalTypedIn(const SearchResult& r, bool asAdministrator)
+{
+    const QString terminal = terminalTypedIn(r);
+    if (terminal.isEmpty())
+        return false;
+    const QString program = r.app == AppKind::None ? r.path : r.target;
+    if (m_terminalOpener && m_terminalOpener({terminal, program, m_typingFolder, asAdministrator}))
+        return true;
+    if (!shell::openTerminalProgram(terminal, program, m_typingFolder, reportFailure(r.name), asAdministrator))
+        return false;
+    qInfo().noquote() << u"Opening the terminal %1 in the folder typed in"_s.arg(terminal);
+    return true;
 }
 
 QString Launcher::typingWords() const
 {
-    return typedInFolder() ? m_query.mid(m_typingPrefix.size()).trimmed() : QString();
+    return typedInFolder() ? typedWithoutKind().mid(m_typingPrefix.size()).trimmed() : QString();
 }
 
 QString Launcher::nameText() const
 {
     const QString words = typingWords();
-    return words.isEmpty() ? searchText() : words;
+    if (!words.isEmpty())
+        return words;
+    if (const auto files = commandFiles())
+        return files->words;
+    return searchText();
+}
+
+std::optional<Launcher::CommandFiles> Launcher::commandFiles() const
+{
+    if (!m_favorites || m_keyword || m_filePrefix || (m_scope != All && m_scope != Files) || typedInFolder())
+        return std::nullopt;
+    const QString text = searchText();
+    const qsizetype at = typedCommandKeyword(m_favorites->items(), text);
+    if (at < 0)
+        return std::nullopt;
+    const Favorite& f = m_favorites->items()[at];
+    if (!f.searchFiles || !f.command.contains(u"{query}"))
+        return std::nullopt;
+    const QString words = commandWords(f, text);
+    if (words.isEmpty())
+        return std::nullopt;
+    return CommandFiles {f, words};
+}
+
+bool Launcher::fileRow(const SearchResult& r)
+{
+    return !r.isApp() && !r.isCommand() && r.line == 0 && !r.missing && !r.path.isEmpty();
 }
 
 QString Launcher::typingKey() const
@@ -980,25 +1375,75 @@ bool Launcher::setTypingScope(TypingScope scope)
     return true;
 }
 
-QString Launcher::outsideFolder() const
+Launcher::OutsideTarget Launcher::outsideTarget() const
 {
-    if (!m_foldersOnly || m_scope == Content || m_keyword)
+    if (m_scope == Content || m_keyword || regexTerms())
         return {};
     const QString text = searchText();
-    if (m_outsideKnown && m_outsideQuery == text)
+    const QString panelFolder = m_panel ? m_folderFilter : QString();
+    const QString cacheKey = panelFolder.isEmpty() ? text : text + u'\0' + panelFolder;
+    if (m_outsideKnown && m_outsideQuery == cacheKey)
         return m_outside;
     m_outsideKnown = true;
-    m_outsideQuery = text;
-    m_outside.clear();
-    const pathtext::TypedPath typed = pathtext::typedOutside(text, m_chosenFolders);
+    m_outsideQuery = cacheKey;
+    m_outside = {};
+    const pathtext::TypedPath typed = pathtext::splitTyped(text);
+    const QString target = !typed.folder.isEmpty() ? typed.folder : panelFolder;
+    if (target.size() < 2 || !target[0].isLetter() || target[1] != u':')
+        return m_outside;
+
+    OutsideTarget::Kind kind = OutsideTarget::Kind::None;
+    const std::wstring key = Settings::excludedCompareKey(target);
+    const bool excluded = !key.empty() && m_excludedCrawler
+        && (!m_everythingCompat
+                ? m_excludedCrawler->isExcludedPath(key)
+                : m_excludedCrawler->isExcludedDir(key.substr(0, 2), key.substr(0, 2)));
+    if (excluded)
+        kind = OutsideTarget::Kind::Excluded;
+    else if (m_foldersOnly && !pathtext::inChosenFolders(m_chosenFolders, target))
+        kind = OutsideTarget::Kind::NotChosen;
+    else if (!m_foldersOnly && m_selectedDrives && !m_selectedDrives->contains(target.left(2), Qt::CaseInsensitive))
+        kind = OutsideTarget::Kind::UnselectedDrive;
+    if (kind == OutsideTarget::Kind::None)
+        return m_outside;
+
     // A fixed disk of this PC, and the folder there: a removable drive has its
     // own hint, a share its own list, and a folder that is not there holds nothing.
-    if (!typed.folder.isEmpty()) {
-        const std::wstring root = typed.folder.left(3).toStdWString(); // "D:\"
-        if (::GetDriveTypeW(root.c_str()) == DRIVE_FIXED && QFileInfo(typed.folder).isDir())
-            m_outside = typed.folder;
-    }
+    const std::wstring root = (target.left(2) + u'\\').toStdWString(); // "D:\"
+    if (::GetDriveTypeW(root.c_str()) == DRIVE_FIXED && QFileInfo(target).isDir())
+        m_outside = {kind, target};
     return m_outside;
+}
+
+bool Launcher::searchesOneFolder() const
+{
+    if (m_panel && !m_folderFilter.isEmpty())
+        return true;
+    return !regexTerms() && !pathtext::splitTyped(searchText()).folder.isEmpty();
+}
+
+std::vector<const Launcher::ExcludedFolder*> Launcher::applicableExcludedFolders() const
+{
+    std::vector<const ExcludedFolder*> result;
+    if (m_everythingCompat || m_excludedFolders.empty())
+        return result;
+    const QString text = searchText();
+    const pathtext::TypedPath typed = regexTerms() ? pathtext::TypedPath() : pathtext::splitTyped(text);
+    const QString scopeFolder = !typed.folder.isEmpty() ? typed.folder
+                              : (m_panel && !m_folderFilter.isEmpty()) ? m_folderFilter
+                                                                       : QString();
+    for (const ExcludedFolder& entry : m_excludedFolders) {
+        if (m_foldersOnly) {
+            if (!pathtext::inChosenFolders(m_chosenFolders, entry.path))
+                continue;
+        } else if (m_selectedDrives && !m_selectedDrives->contains(entry.path.left(2), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (!scopeFolder.isEmpty() && !pathtext::inChosenFolders({scopeFolder}, entry.path))
+            continue;
+        result.push_back(&entry);
+    }
+    return result;
 }
 
 // "Search here" named a folder that is not indexed: what is typed after it is
@@ -1008,14 +1453,14 @@ void Launcher::walkHereSoon()
 {
     if (m_hereFolder.isEmpty())
         return;
-    const QString outside = outsideFolder();
-    if (outside.isEmpty() || !pathtext::sameFolder(outside, m_hereFolder)) {
+    const OutsideTarget outside = outsideTarget();
+    if (outside.folder.isEmpty() || !pathtext::sameFolder(outside.folder, m_hereFolder)) {
         if (m_hereSeen || (!searchText().isEmpty() && !pathtext::sameFolder(pathtext::splitTyped(searchText()).folder, m_hereFolder)))
             m_hereFolder.clear(); // typed on elsewhere
         return;
     }
     m_hereSeen = true;
-    const QString kind = kFolderHint + outside;
+    const QString kind = kFolderHint + outside.folder;
     if (!m_hintRunning.isEmpty() || m_hintsTaken.contains(kind) || pathtext::splitTyped(searchText()).name.trimmed().isEmpty()
         || !hintsSettled())
         return;
@@ -1031,6 +1476,8 @@ void Launcher::walkHereSoon()
 QVariantList Launcher::leftOutHints() const
 {
     QVariantList hints;
+    if (m_scope == Apps)
+        return hints; // nothing is passed over: the apps are all there
     // `action2`: a second link on the row, its own kind (clicked, not Enter).
     const auto add = [&](const QString& kind, const QString& text, const QString& action, const QString& kind2 = {},
                          const QString& action2 = {}) {
@@ -1045,6 +1492,12 @@ QVariantList Launcher::leftOutHints() const
             text = tr("正在搜系统和程序文件夹里的文件…");
         else if (m_hintRunning == kTypesHint)
             text = tr("正在搜这些类型的文件…");
+        else if (m_hintRunning == kHiddenFoldersHint)
+            text = tr("正在读取排除目录里的结果…");
+        else if (m_hintRunning == kExcludedFilesHint)
+            text = tr("正在读取已跳过的文件…");
+        else if (m_hintRunning == kExcludedFoldersHint)
+            text = tr("正在搜排除目录… 已看 %Ln 项", nullptr, m_walkSeen);
         else
             text = tr("正在搜 %1… 已看 %Ln 项", nullptr, m_walkSeen).arg(QDir::toNativeSeparators(walkedPath(m_hintRunning)));
         add(m_hintRunning, text, tr("停止"));
@@ -1063,12 +1516,104 @@ QVariantList Launcher::leftOutHints() const
         add(kLevelHint, m_typingLevel ? tr("没有搜子文件夹里的") : tr("包含子文件夹里的"),
             m_typingLevel ? tr("含子文件夹") : tr("只搜这一层"));
     }
+    // Name-search left-out hints come first so an empty filename search offers
+    // excluded folders / skipped files before content size-limit hints.
+    const bool noLocalResults = m_results.count() == 0 || m_webFallbackOnly;
+    const bool sparseResults = noLocalResults || m_results.count() < m_maxRows;
+    OutsideTarget outside;
+    if (m_scope != Content && !m_moreNames) {
+        if (!onlyTypingFolder && sparseResults) {
+            if (m_nameLeftOut.hiddenFolders > 0 && !m_hintsTaken.contains(kHiddenFoldersHint)) {
+                add(kHiddenFoldersHint,
+                    noLocalResults ? tr("排除目录里有 %Ln 项", nullptr, m_nameLeftOut.hiddenFolders)
+                                   : tr("排除目录里另有 %Ln 项", nullptr, m_nameLeftOut.hiddenFolders),
+                    tr("这次也显示"), kExcludedSettingsHint, tr("排除设置…"));
+            }
+            if (m_nameLeftOut.excludedFiles > 0 && !m_hintsTaken.contains(kExcludedFilesHint)) {
+                add(kExcludedFilesHint,
+                    noLocalResults ? tr("已跳过的文件里有 %Ln 项", nullptr, m_nameLeftOut.excludedFiles)
+                                   : tr("已跳过的文件里另有 %Ln 项", nullptr, m_nameLeftOut.excludedFiles),
+                    tr("这次也显示"), kExcludedFileSettingsHint, tr("设置…"));
+            }
+        }
+        outside = outsideTarget();
+        const bool outsideOnDrive = !outside.folder.isEmpty()
+            && std::any_of(m_drives.cbegin(), m_drives.cend(), [&](const LeftOutDrive& drive) {
+                   return drive.removable && outside.folder.startsWith(drive.root, Qt::CaseInsensitive);
+               });
+        if (outside.kind != OutsideTarget::Kind::None && !outsideOnDrive) {
+            const QString walkKind = kFolderHint + outside.folder;
+            switch (outside.kind) {
+            case OutsideTarget::Kind::Excluded:
+                if (!m_hintsTaken.contains(walkKind))
+                    add(walkKind, tr("这个文件夹在排除目录里，未建索引"), tr("这次也搜它"), kExcludedSettingsHint, tr("排除设置…"));
+                else
+                    add(kExcludedSettingsHint, tr("这个文件夹在排除目录里，未建索引"), tr("排除设置…"));
+                break;
+            case OutsideTarget::Kind::NotChosen:
+                if (!m_hintsTaken.contains(walkKind))
+                    add(walkKind, tr("这个文件夹不在索引范围内"), tr("这次也搜它"), kAddFolderHint + outside.folder, tr("加入索引"));
+                else if (!m_hintsTaken.contains(kAddFolderHint + outside.folder))
+                    add(kAddFolderHint + outside.folder, tr("这个文件夹不在索引范围内"), tr("加入索引"));
+                break;
+            case OutsideTarget::Kind::UnselectedDrive:
+                if (!m_hintsTaken.contains(walkKind))
+                    add(walkKind, tr("这个磁盘不在索引范围内"), tr("这次也搜它"), kScopeSettingsHint, tr("搜索范围…"));
+                else
+                    add(kScopeSettingsHint, tr("这个磁盘不在索引范围内"), tr("搜索范围…"));
+                break;
+            case OutsideTarget::Kind::None:
+                break;
+            }
+        } else if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty() && !m_everythingCompat
+            && !m_hintsTaken.contains(kExcludedFoldersHint)) {
+            const std::vector<const ExcludedFolder*> excluded = applicableExcludedFolders();
+            if (excluded.size() == 1) {
+                add(kExcludedFoldersHint, tr("排除目录 %1 没搜").arg(excluded.front()->label), tr("这次也搜它"),
+                    kExcludedSettingsHint, tr("排除设置…"));
+            } else if (!excluded.empty()) {
+                const QString text = excluded.front()->priority == 0
+                    ? tr("%1 等 %Ln 个排除目录没搜", nullptr, static_cast<int>(excluded.size())).arg(excluded.front()->label)
+                    : tr("另有 %Ln 个排除目录没搜", nullptr, static_cast<int>(excluded.size()));
+                add(kExcludedFoldersHint, text, tr("也搜这些"), kExcludedSettingsHint, tr("排除设置…"));
+            }
+        }
+        // Nothing found, and one of the computer's own disks is not in the
+        // index (unchecked in 搜索范围, no chosen folder is on it: GitHub #52,
+        // or excluded whole: #17): the file may well be there, and 没有找到
+        // alone would not say that it was not looked at. Not when a folder
+        // was asked for, nor under rows that came.
+        if (!onlyTypingFolder && noLocalResults && m_queryError.isEmpty() && outside.kind == OutsideTarget::Kind::None
+            && !searchesOneFolder()) {
+            for (const LeftOutDrive& drive : m_drives) {
+                if (drive.removable)
+                    continue; // offered below, whatever was found
+                const QString kind = kDriveHint + drive.root;
+                const QString text = tr("%1 盘没收录", "a disk of this computer, as D").arg(drive.root.left(1));
+                // Where it is kept from now on: the excluded folders, its box
+                // in 搜索范围, or the chosen folders, which take it whole.
+                const std::wstring root = drive.root.toStdWString();
+                const bool excluded = m_excludedCrawler && m_excludedCrawler->isExcludedDir(root, root);
+                const bool unchecked = m_selectedDrives && !m_selectedDrives->contains(drive.root, Qt::CaseInsensitive);
+                const bool addable = !excluded && !unchecked && m_foldersOnly;
+                const QString kind2 = excluded ? QString(kExcludedSettingsHint)
+                    : addable                  ? kAddFolderHint + drive.root + u'\\'
+                                               : QString(kScopeSettingsHint);
+                const QString action2 = excluded ? tr("排除设置…") : addable ? tr("加入索引") : tr("搜索范围…");
+                if (!m_hintsTaken.contains(kind))
+                    add(kind, text, tr("这次也搜它"), m_hintsTaken.contains(kind2) ? QString() : kind2,
+                        m_hintsTaken.contains(kind2) ? QString() : action2);
+                else if (!m_hintsTaken.contains(kind2))
+                    add(kind2, text, action2);
+            }
+        }
+    }
     if (m_scope == All && m_scanComplete && !m_moreContent && m_leftOut.deferred > 0)
         add(kDeferredHint, tr("还有 %Ln 个文件未搜索内容", nullptr, m_leftOut.deferred), tr("搜索内容"));
     // The counts are of files not read, whatever was typed: offered under
     // every list they would be noise. Only when what was found does not fill
     // the window (Main.qml maxRows), where "is that all?" is the question.
-    if (m_scanComplete && !m_moreContent && m_results.count() < kFewRows) {
+    if (m_scanComplete && !m_moreContent && m_results.count() < m_maxRows) {
         if (!m_leftOut.large.isEmpty()) {
             add(kLargeHint, tr("另有 %Ln 个大文件超过大小上限没搜", nullptr, static_cast<int>(m_leftOut.large.size())),
                 tr("也搜这些"));
@@ -1089,37 +1634,52 @@ QVariantList Launcher::leftOutHints() const
         }
         if (m_scope == Content && m_leftOut.remote > 0)
             add(kRemoteHint, tr("网络位置上还有 %Ln 个文件没建内容索引", nullptr, m_leftOut.remote), tr("设置…"));
+        // Nothing found in 内容 either: still tell the user when a local disk
+        // (or external drive) is not in the index, rather than only saying no
+        // document matched (no 这次也搜它 here: drive walks only match names).
+        if (m_scope == Content && noLocalResults && m_queryError.isEmpty() && !searchesOneFolder()
+            && m_contentFolder.isEmpty()
+            && std::ranges::none_of(m_contentScope.places,
+                [](const ContentScope::Place& p) { return p.status != ContentScope::Status::Words; })) {
+            for (const LeftOutDrive& drive : m_drives) {
+                if (!drive.removable) {
+                    const QString text = tr("%1 盘没收录", "a disk of this computer, as D").arg(drive.root.left(1));
+                    const std::wstring root = drive.root.toStdWString();
+                    const bool excluded = m_excludedCrawler && m_excludedCrawler->isExcludedDir(root, root);
+                    const bool unchecked = m_selectedDrives && !m_selectedDrives->contains(drive.root, Qt::CaseInsensitive);
+                    const bool addable = !excluded && !unchecked && m_foldersOnly;
+                    const QString kind2 = excluded ? QString(kExcludedSettingsHint)
+                        : addable                  ? kAddFolderHint + drive.root + u'\\'
+                                                   : QString(kScopeSettingsHint);
+                    const QString action2 = excluded ? tr("排除设置…") : addable ? tr("加入索引") : tr("搜索范围…");
+                    if (!m_hintsTaken.contains(kind2))
+                        add(kind2, text, action2);
+                } else {
+                    const QString text = drive.label.isEmpty()
+                        ? tr("U 盘 %1 没收录").arg(drive.root)
+                        : tr("U 盘 %1（%2）没收录").arg(drive.root, drive.label);
+                    add(kScopeSettingsHint, text, tr("搜索范围…"));
+                }
+            }
+        }
     }
     if (m_scope != Content && !m_moreNames && !onlyTypingFolder) {
-        for (const RemovableDrive& drive : m_drives) {
+        for (const LeftOutDrive& drive : m_drives) {
             const QString kind = kDriveHint + drive.root;
-            if (m_hintsTaken.contains(kind))
+            if (!drive.removable || m_hintsTaken.contains(kind))
                 continue;
             add(kind,
                 drive.label.isEmpty() ? tr("U 盘 %1 没收录").arg(drive.root) : tr("U 盘 %1（%2）没收录").arg(drive.root, drive.label),
                 tr("这次也搜它"));
         }
     }
-    // Only the chosen folders are indexed (GitHub #52). The folder typed is
-    // not among them: walked for the words typed after it, or added; once
-    // walked, adding it is what is left to offer. Else, when few rows came,
-    // a word that more may be elsewhere, once (closed for good).
-    if (m_scope != Content && !m_moreNames) {
-        const QString outside = outsideFolder();
-        switch (pathtext::scopeNote(m_foldersOnly, !outside.isEmpty(), m_folderNoteDismissed, static_cast<int>(m_results.count()),
-            kFewRows, searchText().size())) {
-        case pathtext::ScopeNote::Outside:
-            if (!m_hintsTaken.contains(kFolderHint + outside))
-                add(kFolderHint + outside, tr("这个文件夹不在索引范围内"), tr("这次也搜它"), kAddFolderHint + outside, tr("加入索引"));
-            else if (!m_hintsTaken.contains(kAddFolderHint + outside))
-                add(kAddFolderHint + outside, tr("这个文件夹不在索引范围内"), tr("加入索引"));
-            break;
-        case pathtext::ScopeNote::Chosen:
-            add(kFoldersHint, tr("只索引了你选的文件夹，可能有别的地方没搜到"), tr("设置文件夹…"), kFoldersDismissHint, tr("不再提示"));
-            break;
-        case pathtext::ScopeNote::None:
-            break;
-        }
+    // Only the chosen folders are indexed (GitHub #52): when few rows came,
+    // a general note once (closed for good).
+    if (m_scope != Content && !m_moreNames && outside.kind == OutsideTarget::Kind::None
+        && pathtext::scopeNote(m_foldersOnly, false, m_folderNoteDismissed, static_cast<int>(m_results.count()),
+               m_maxRows, searchText().size())
+            == pathtext::ScopeNote::Chosen) {
+        add(kFoldersHint, tr("只索引了你选的文件夹，可能有别的地方没搜到"), tr("设置文件夹…"), kFoldersDismissHint, tr("不再提示"));
     }
     return hints;
 }
@@ -1130,7 +1690,10 @@ QString Launcher::approximateHeading() const
         return {};
     // What was typed, on one line (as Main.qml shows it when nothing is found).
     static const QRegularExpression kSpaces(u"\\s+"_s);
-    return tr("没有叫“%1”的，按读音找到：").arg(QString(m_shownText).replace(kSpaces, u" "_s));
+    const QString shown = QString(m_shownText).replace(kSpaces, u" "_s);
+    return m_approximateFuzzy
+        ? tr("没有直接匹配“%1”的结果，按模糊匹配找到：").arg(shown)
+        : tr("没有叫“%1”的，按读音找到：").arg(shown);
 }
 
 // A hint taken up: the same query over that part alone. The content parts
@@ -1159,6 +1722,18 @@ void Launcher::searchLeftOut(const QString& kind)
     // Not searches: the settings' page, the note closed, a folder added.
     if (kind == kRemoteHint) {
         emit shareSettingsRequested();
+        return;
+    }
+    if (kind == kExcludedSettingsHint) {
+        emit excludedSettingsRequested();
+        return;
+    }
+    if (kind == kExcludedFileSettingsHint) {
+        emit excludedFilesSettingsRequested();
+        return;
+    }
+    if (kind == kScopeSettingsHint) {
+        emit folderSettingsRequested();
         return;
     }
     if (kind == kFoldersHint || kind == kFoldersDismissHint) {
@@ -1197,20 +1772,67 @@ void Launcher::searchLeftOut(const QString& kind)
     request.preferredTypes = m_preferredTypes;
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
-    if (kind.startsWith(kDriveHint) || kind.startsWith(kFolderHint)) {
+    if (kind == kHiddenFoldersHint || kind == kExcludedFilesHint) {
+        request.text = nameText();
+        if (!typingWords().isEmpty()) {
+            request.currentFolder = m_typingFolder;
+            request.currentFolderOnly = m_typingOnly;
+            request.currentFolderLevel = m_typingOnly && m_typingLevel;
+        }
+        request.scope = m_scope == Folders ? ws::Scope::Folders : ws::Scope::Files;
+        request.extensions = fileExtensions();
+        request.typeFolders = fileTypeFolders();
+        request.conditions = quickConditions();
+        request.kindOrder = m_kindOrder;
+        if (m_panel) {
+            request.filter = panelFilter();
+            if (!m_folderFilter.isEmpty())
+                request.folders = {m_folderFilter};
+        }
+        request.order = nameOrder();
+        request.limit = kPage;
+        request.regex = regexTerms();
+        request.nameSet = kind == kHiddenFoldersHint ? SearchEngine::NameSet::HiddenFolders
+                                                     : SearchEngine::NameSet::ExcludedFiles;
+        m_walkRunning = true;
+        m_walkSeen = 0;
+    } else if (kind == kExcludedFoldersHint) {
+        const QString text = searchText();
+        const pathtext::TypedPath typed = regexTerms() ? pathtext::TypedPath() : pathtext::splitTyped(text);
+        request.text = !typed.folder.isEmpty() ? typed.name.trimmed() : nameText();
+        request.scope = m_scope == Folders ? ws::Scope::Folders : ws::Scope::Files;
+        request.extensions = fileExtensions();
+        request.typeFolders = fileTypeFolders();
+        request.conditions = quickConditions();
+        if (m_panel)
+            request.filter = panelFilter();
+        request.limit = kPage;
+        for (const ExcludedFolder* entry : applicableExcludedFolders())
+            request.walkFolders.append(entry->path);
+        request.regex = regexTerms();
+        m_walkRunning = true;
+        m_walkSeen = 0;
+    } else if (kind.startsWith(kDriveHint) || kind.startsWith(kFolderHint)) {
         // A folder typed as a path: the words after it are what is looked for
-        // (typed in a folder's window, on a drive too: nameText).
-        request.text = kind.startsWith(kFolderHint) ? pathtext::splitTyped(searchText()).name.trimmed() : nameText();
+        // (typed in a folder's window, on a drive, or in a panel folder filter: nameText).
+        const pathtext::TypedPath typed = pathtext::splitTyped(searchText());
+        request.text = kind.startsWith(kFolderHint) && !typed.folder.isEmpty() ? typed.name.trimmed() : nameText();
         request.scope = m_scope == Folders ? ws::Scope::Folders : ws::Scope::Files; // 全部: its files and folders
         request.extensions = fileExtensions();
+        request.typeFolders = fileTypeFolders();
+        request.conditions = quickConditions();
+        if (m_panel)
+            request.filter = panelFilter();
         request.limit = kPage;
         request.walkFolder = walkedPath(kind);
         request.regex = regexTerms();
+        request.fuzzyMode = fuzzyModeFromName(m_fuzzyMode);
         m_walkRunning = true;
         m_walkSeen = 0;
     } else {
         request.text = m_scope == Content ? searchText() : contentNeedle();
         request.scope = ws::Scope::Content;
+        request.regex = m_regexMode;
         request.contentExtensions = m_contentExtensions;
         request.contentSizeLimits = m_contentSizeLimits;
         request.contentDocuments = m_contentDocuments;
@@ -1264,6 +1886,10 @@ void Launcher::finishLeftOut(bool stopped)
         m_leftOut.lowPriority = 0;
     else if (kind == kTypesHint)
         m_leftOut.otherTypes = 0;
+    else if (kind == kHiddenFoldersHint)
+        m_nameLeftOut.hiddenFolders = 0;
+    else if (kind == kExcludedFilesHint)
+        m_nameLeftOut.excludedFiles = 0;
     QString said;
     if (stopped)
         said = hits > 0 ? tr("已停止，找到 %Ln 条", nullptr, hits) : tr("已停止");
@@ -1273,6 +1899,12 @@ void Launcher::finishLeftOut(bool stopped)
         said = hits > 0 ? tr("系统和程序文件夹里找到 %Ln 条", nullptr, hits) : tr("系统和程序文件夹里也没有");
     else if (kind == kTypesHint)
         said = hits > 0 ? tr("这些类型的文件里找到 %Ln 条", nullptr, hits) : tr("这些类型的文件里也没有");
+    else if (kind == kHiddenFoldersHint)
+        said = hits > 0 ? tr("排除目录里显示了 %Ln 项", nullptr, hits) : tr("排除目录里也没有");
+    else if (kind == kExcludedFilesHint)
+        said = hits > 0 ? tr("已跳过的文件里显示了 %Ln 项", nullptr, hits) : tr("已跳过的文件里也没有");
+    else if (kind == kExcludedFoldersHint)
+        said = hits > 0 ? tr("排除目录里找到 %Ln 项", nullptr, hits) : tr("排除目录里也没有");
     else {
         const QString root = QDir::toNativeSeparators(walkedPath(kind));
         said = hits > 0 ? tr("%1 里找到 %Ln 项", nullptr, hits).arg(root) : tr("%1 里也没有").arg(root);
@@ -1301,6 +1933,8 @@ QString Launcher::contentFilesLabel() const
 QString Launcher::placeholder() const
 {
     switch (m_scope) {
+    case Apps:
+        return tr("搜索应用");
     case Files:
         if (m_fileType >= 0) {
             QStringList names;
@@ -1312,6 +1946,14 @@ QString Launcher::placeholder() const
     case Folders:
         return tr("搜索文件夹");
     case Content:
+        if (!m_contentTypes.isEmpty()) { // GitHub #447: the kinds chosen, 图片 or 文档
+            QStringList names;
+            for (int type : m_contentTypes)
+                names.append(m_fileTypes[type].name);
+            return m_contentFolder.isEmpty()
+                ? tr("搜索%1中的文字", "kinds of file, as 图片").arg(names.join(tr("、")))
+                : tr("在 %1 里搜索%2中的文字", "a folder, then kinds of file").arg(folderLabel(m_contentFolder), names.join(tr("、")));
+        }
         if (!m_contentFolder.isEmpty())
             return tr("搜索 %1 里的文字").arg(folderLabel(m_contentFolder));
         if (m_contentDocuments)
@@ -1355,8 +1997,12 @@ void Launcher::setContentOptions(
         return;
     }
     emit scopeChanged(); // placeholder text mentions the extensions
-    if (enabled != wasEnabled && m_scope == All && m_window && m_window->isVisible())
-        search(); // 全部: content matches below the names come or go
+    if (enabled != wasEnabled && m_scope == All) {
+        if (m_window && m_window->isVisible())
+            search(); // 全部: content matches below the names come or go
+        else
+            m_shownStale = true;
+    }
 }
 
 void Launcher::setWebShortcuts(const WebShortcuts& shortcuts)
@@ -1369,8 +2015,83 @@ void Launcher::setWebShortcuts(const WebShortcuts& shortcuts)
     // site may have changed its name or address) wait for the new answer.
     m_suggester.clearCache();
     dropSuggestions();
-    if (m_window && m_window->isVisible() && m_scope == All && !searchText().isEmpty())
-        search();
+    if (m_scope == All && !searchText().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
+}
+
+void Launcher::openWebAddress(const QString& url) const
+{
+    if (m_webBrowser.isEmpty())
+        shell::openUrl(url);
+    else
+        shell::openUrlWith(m_webBrowser, url);
+}
+
+void Launcher::setWebFallback(bool on)
+{
+    if (on == m_webFallback)
+        return;
+    m_webFallback = on;
+    if (m_scope == All && !searchText().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
+}
+
+// Nothing found for words typed in 全部: the row that searches the web for
+// them, with the first site of the user's list that searches (the one the
+// OCR's 网页搜索 uses too). Not for what is not plain words to look up: a
+// folder typed in or a path, a filter, a regular expression, a mistake in
+// the query, a command's or a site's keyword (those have their own rows).
+std::optional<SearchResult> Launcher::webFallbackRow() const
+{
+    const QString words = m_query.trimmed();
+    if (!m_webFallback || m_scope != All || m_panel || m_folderSearch || m_keyword || m_filePrefix || m_regexMode
+        || words.isEmpty() || !m_queryError.isEmpty() || !m_typingPrefix.isEmpty() || !typedQuick().filters.isEmpty()
+        || typedKeyword(m_web, m_query) || words.contains(QDir::separator()) || words.contains(u'/'))
+        return std::nullopt;
+    const qsizetype first = defaultWebSearch(m_web);
+    if (first < 0)
+        return std::nullopt;
+    const WebShortcut& web = m_web[first];
+    SearchResult r; // as SearchEngine's fromWeb makes a search's row
+    r.name = web.name;
+    r.path = webPath(web.keyword, words);
+    r.app = AppKind::Web;
+    r.target = web.searchUrl(words);
+    r.keyword = web.keyword;
+    r.words = words;
+    r.icon = web.iconRef();
+    return r;
+}
+
+// A web address typed in 全部 (GitHub #171): the row that opens it, with the
+// web search plugin on. Listed with what else the words find, never in
+// place of it: which one Enter means is the user's to see and choose.
+std::optional<SearchResult> Launcher::webAddressRow() const
+{
+    if (m_web.isEmpty() || m_scope != All || m_panel || m_folderSearch || m_keyword || m_filePrefix || m_regexMode
+        || !m_queryError.isEmpty() || !m_typingPrefix.isEmpty() || !typedQuick().filters.isEmpty() || typedKeyword(m_web, m_query))
+        return std::nullopt;
+    const QString words = m_query.trimmed();
+    const std::optional<QString> address = typedWebAddress(words);
+    if (!address)
+        return std::nullopt;
+    SearchResult r;
+    r.name = words; // as typed: the row's second line says what opens
+    r.path = webAddressPath(*address);
+    r.app = AppKind::Web;
+    r.target = *address;
+    r.icon = *address; // its site's own
+    r.exact = true;
+    r.score = 1000; // as a typed keyword's row (SearchEngine's kTypedKeywordScore)
+    return r;
 }
 
 void Launcher::setWebSuggestions(bool on)
@@ -1393,18 +2114,206 @@ void Launcher::setFavorites(Favorites* favorites)
     m_favorites = favorites;
     if (favorites) {
         connect(favorites, &Favorites::changed, this, [this] {
+            normalizeFavoriteGroup();
             emit favoritesChanged();
+            emit favoriteGroupsChanged();
             emit folderChipsChanged();
-            if (m_window && m_window->isVisible() && !m_keyword && m_scope != Content)
-                search(); // the rows refreshed in place: 收藏 comes or goes
+            if (m_homeApps == FavoriteHome)
+                refreshFrequentApps(false); // the row of apps is the favorite ones
+            if (!m_keyword && m_scope != Content) {
+                if (m_window && m_window->isVisible())
+                    searchFor("the favorites changed"); // the rows refreshed in place: 收藏 comes or goes
+                else
+                    m_shownStale = true;
+            }
         });
     }
+    normalizeFavoriteGroup();
     emit favoritesChanged();
+    emit favoriteGroupsChanged();
 }
 
 bool Launcher::hasFavorites() const
 {
     return m_favorites && !m_favorites->items().isEmpty();
+}
+
+void Launcher::normalizeFavoriteGroup()
+{
+    QString next = m_favoriteGroup;
+    if (!m_favorites || m_favorites->groups().isEmpty()) {
+        next.clear();
+    } else if (next == kUngroupedFavoriteFilter) {
+        const bool anyUngrouped = std::ranges::any_of(m_favorites->items(), [](const Favorite& f) { return f.group.isEmpty(); });
+        if (!anyUngrouped)
+            next.clear();
+    } else if (!next.isEmpty() && m_favorites->indexOfGroup(next) < 0) {
+        next.clear();
+    }
+    if (next == m_favoriteGroup)
+        return;
+    m_favoriteGroup = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Search/FavoriteGroup"_s, m_favoriteGroup);
+    emit favoriteGroupChanged();
+}
+
+QString Launcher::activeEmptyAddGroup() const
+{
+    if (!m_favorites || !searchText().isEmpty() || m_favoriteGroup.isEmpty() || m_favoriteGroup == kUngroupedFavoriteFilter)
+        return {};
+    return m_favorites->indexOfGroup(m_favoriteGroup) >= 0 ? m_favoriteGroup : QString();
+}
+
+QVariantList Launcher::favoriteGroups() const
+{
+    QVariantList out;
+    if (!m_favorites || m_favorites->groups().isEmpty())
+        return out;
+    const ws::Scope scope = m_scope == Apps ? ws::Scope::All : static_cast<ws::Scope>(m_scope);
+    const auto& items = m_favorites->items();
+    const auto& groups = m_favorites->groups();
+    int total = 0;
+    int ungrouped = 0;
+    QHash<QString, int> counts;
+    for (const Favorite& f : items) {
+        if (!scopeShows(scope, f.kind))
+            continue;
+        ++total;
+        if (f.group.isEmpty())
+            ++ungrouped;
+        else
+            ++counts[f.group];
+    }
+    out.reserve(groups.size() + 2);
+    out.append(QVariantMap {{u"id"_s, QString()}, {u"name"_s, tr("全部")}, {u"count"_s, total}});
+    for (const FavoriteGroup& g : groups)
+        out.append(QVariantMap {{u"id"_s, g.id}, {u"name"_s, g.name}, {u"count"_s, counts.value(g.id, 0)}});
+    if (ungrouped > 0)
+        out.append(QVariantMap {{u"id"_s, kUngroupedFavoriteFilter.toString()}, {u"name"_s, tr("未分组")}, {u"count"_s, ungrouped}});
+    return out;
+}
+
+void Launcher::setFavoriteGroup(const QString& groupId)
+{
+    QString next;
+    if (m_favorites && !m_favorites->groups().isEmpty()) {
+        if (groupId == kUngroupedFavoriteFilter)
+            next = kUngroupedFavoriteFilter.toString();
+        else if (!groupId.isEmpty() && m_favorites->indexOfGroup(groupId) >= 0)
+            next = groupId;
+    }
+    if (next == m_favoriteGroup)
+        return;
+    m_favoriteGroup = next;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Search/FavoriteGroup"_s, m_favoriteGroup);
+    emit favoriteGroupChanged();
+    if (searchText().isEmpty() && !m_keyword && m_scope != Content && m_scope != Apps) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
+}
+
+bool Launcher::assignFavoriteGroup(const QString& path, const QString& groupId)
+{
+    if (!m_favorites || path.isEmpty() || groupId.isEmpty())
+        return false;
+    const QString targetId = groupId == kUngroupedFavoriteFilter ? QString() : groupId;
+    if (!targetId.isEmpty() && m_favorites->indexOfGroup(targetId) < 0)
+        return false;
+    if (!m_favorites->setItemGroup(path, targetId))
+        return false;
+    const QString label = targetId.isEmpty() ? tr("未分组") : m_favorites->groupName(targetId);
+    flash(tr("已移至“%1”").arg(label));
+    return true;
+}
+
+void Launcher::cycleFavoriteGroup(int delta)
+{
+    const QVariantList groups = favoriteGroups();
+    if (groups.size() < 2 || delta == 0)
+        return;
+    int current = 0;
+    for (int i = 0; i < groups.size(); ++i) {
+        if (groups[i].toMap().value(u"id"_s).toString() == m_favoriteGroup) {
+            current = i;
+            break;
+        }
+    }
+    const int n = static_cast<int>(groups.size());
+    const int next = ((current + delta) % n + n) % n;
+    setFavoriteGroup(groups[next].toMap().value(u"id"_s).toString());
+}
+
+QVariantList Launcher::favoriteMenuItems() const
+{
+    QVariantList items;
+    if (!hasFavorites())
+        return items;
+    const auto apps = m_apps->apps();
+    const auto places = m_places->places();
+    const auto& favorites = m_favorites->items();
+    const auto& groups = m_favorites->groups();
+    const auto appendItem = [&](const Favorite& favorite) {
+        const SearchResult row = favoriteResult(favorite, apps.get(), places.get(), {}, &groups);
+        const QString glyph = row.isDir ? u"ph:folder"_s : favorite.isFileOrFolder() ? u"ph:file"_s : u"ph:star"_s;
+        items.append(QVariantMap {{u"text"_s, row.name}, {u"icon"_s, ResultModel::iconFor(row)}, {u"glyph"_s, glyph},
+            {u"path"_s, favorite.path}, {u"action"_s, static_cast<int>(items.size())}});
+    };
+    if (groups.isEmpty()) {
+        items.reserve(favorites.size());
+        for (const Favorite& favorite : favorites)
+            appendItem(favorite);
+        return items;
+    }
+    for (const Favorite& favorite : favorites) {
+        if (favorite.group.isEmpty())
+            appendItem(favorite);
+    }
+    for (const FavoriteGroup& group : groups) {
+        bool headerAdded = false;
+        for (const Favorite& favorite : favorites) {
+            if (favorite.group != group.id)
+                continue;
+            if (!headerAdded) {
+                if (!items.isEmpty())
+                    items.append(QVariantMap {{u"separator"_s, true}});
+                items.append(QVariantMap {{u"text"_s, group.name}, {u"heading"_s, true}, {u"enabled"_s, false}});
+                headerAdded = true;
+            }
+            appendItem(favorite);
+        }
+    }
+    return items;
+}
+
+void Launcher::openMenuFavorite(const QString& path)
+{
+    const qsizetype at = m_favorites ? m_favorites->indexOf(path) : -1;
+    if (at < 0)
+        return;
+    const Favorite& favorite = m_favorites->items()[at];
+    const auto apps = m_apps->apps();
+    const auto places = m_places->places();
+    SearchResults rows {favoriteResult(favorite, apps.get(), places.get())};
+    const SearchResult& row = rows.first();
+    if (row.missing && ((favorite.kind == Favorite::Kind::App && (!apps || apps->empty()))
+        || (favorite.kind == Favorite::Kind::Place && (!places || !windowsPlacesRead(*places))))) {
+        flash(tr("这一项暂不可用，请稍后重试"));
+        return;
+    }
+    fillPluginFavorites(rows);
+    // The search results own the second confirmation for these commands.
+    if (ws::powerCommandNeedsConfirm(row.target)) {
+        flash(tr("请在搜索框中搜索“%1”并二次确认执行").arg(row.name));
+        return;
+    }
+    if (row.isPlugin() && row.plugin && !row.plugin->setQuery.isEmpty())
+        setScope(All);
+    perform(row, Open, false, OpenSource::FavoritesMenu);
 }
 
 void Launcher::setSwitches(Switches* switches, const QString& stateFile)
@@ -1414,9 +2323,21 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
     m_switches = switches;
     m_switchWaiting.clear();
     m_stateFile = stateFile;
+    if (!stateFile.isEmpty()) {
+        const QString view = ini::Store::of(stateFile).value(u"Search/AppsView"_s).toString();
+        m_appsView = view == u"favorites" ? FavoriteApps
+            : view == u"all"          ? AllApps
+            : view == u"running"      ? RunningApps
+                                      : FrequentApps;
+        emit appsViewChanged();
+        m_favoriteGroup = ini::Store::of(stateFile).value(u"Search/FavoriteGroup"_s).toString();
+        normalizeFavoriteGroup();
+        emit favoriteGroupChanged();
+    }
     m_contentPane->loadPreferences(stateFile);
-    m_switchPageTold = !stateFile.isEmpty() && QSettings(stateFile, QSettings::IniFormat).value(u"Hints/SwitchPage"_s).toBool();
-    m_previewWanted = !stateFile.isEmpty() && QSettings(stateFile, QSettings::IniFormat).value(u"Launcher/PreviewOpen"_s).toBool();
+    m_switchPageTold = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Hints/SwitchPage"_s).toBool();
+    m_pinHintsTold = stateFile.isEmpty() ? kPinHints : ini::Store::of(stateFile).value(u"Hints/PinAfterOpen"_s).toInt();
+    m_previewWanted = !stateFile.isEmpty() && ini::Store::of(stateFile).value(u"Launcher/PreviewOpen"_s).toBool();
     m_results.setSwitches(switches);
     refreshKeyHints();
     scheduleAwakeTick();
@@ -1443,7 +2364,7 @@ void Launcher::setSwitches(Switches* switches, const QString& stateFile)
                 const SwitchState awake = m_switches->state(id);
                 const bool wanted = awake.ready() && awake.on == SwitchState::Value::On;
                 if (m_pending || pinned != wanted)
-                    search(); // async startup, expiry or a provider crash changed the status row
+                    searchFor("keep-awake changed"); // async startup, expiry or a provider crash changed the status row
             }
         }
     });
@@ -1483,6 +2404,22 @@ void Launcher::setDoubleClickToOpen(bool on)
     emit resultOptionsChanged();
 }
 
+void Launcher::setDefaultSystemMenu(bool on)
+{
+    if (on == m_defaultSystemMenu)
+        return;
+    m_defaultSystemMenu = on;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setClickPreviews(bool on)
+{
+    if (on == m_clickPreviews)
+        return;
+    m_clickPreviews = on;
+    emit resultOptionsChanged();
+}
+
 void Launcher::setTabEntersFavoriteFolder(bool on)
 {
     if (on == m_tabEntersFavoriteFolder)
@@ -1510,6 +2447,34 @@ void Launcher::setExcludedFiles(const QStringList& types, const QStringList& nam
     // Files come or go in whatever is listed now: asked again, in place.
     if (m_window && m_window->isVisible())
         search();
+    else
+        m_shownStale = true;
+}
+
+void Launcher::setLetterJump(bool on, const QString& key, const QString& keys)
+{
+    if (m_letterJump == on && m_letterJumpKey == key && m_letterJumpKeys == keys)
+        return;
+    m_letterJump = on;
+    m_letterJumpKey = key;
+    m_letterJumpKeys = keys;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setLetterJumpOnOpen(bool on)
+{
+    if (m_letterJumpOnOpen == on)
+        return;
+    m_letterJumpOnOpen = on;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setLetterJumpOnOpenDelayMs(int delayMs)
+{
+    if (m_letterJumpOnOpenDelayMs == delayMs)
+        return;
+    m_letterJumpOnOpenDelayMs = delayMs;
+    emit resultOptionsChanged();
 }
 
 void Launcher::setNumberHints(const QString& hints)
@@ -1517,6 +2482,14 @@ void Launcher::setNumberHints(const QString& hints)
     if (m_numberHints == hints)
         return;
     m_numberHints = hints;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setRowActions(const QStringList& order)
+{
+    if (m_rowActions == order)
+        return;
+    m_rowActions = order;
     emit resultOptionsChanged();
 }
 
@@ -1529,14 +2502,48 @@ void Launcher::setKeyboardHints(bool help, bool footer)
     emit resultOptionsChanged();
 }
 
+void Launcher::setMaxRows(int rows)
+{
+    rows = std::clamp(rows, 4, 20);
+    if (m_maxRows == rows)
+        return;
+    m_maxRows = rows;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setScopeButton(bool on)
+{
+    if (m_scopeButton == on)
+        return;
+    m_scopeButton = on;
+    emit resultOptionsChanged();
+}
+
 void Launcher::setPureSearch(bool on)
 {
     if (m_pureSearch == on)
         return;
     m_pureSearch = on;
     emit resultOptionsChanged();
-    if (m_window && m_window->isVisible() && m_query.trimmed().isEmpty())
-        search();
+    if (m_query.trimmed().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
+}
+
+void Launcher::setPanelListsAll(bool on)
+{
+    if (m_panelListsAll == on)
+        return;
+    m_panelListsAll = on;
+    if (m_panel && m_query.trimmed().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
 }
 
 void Launcher::setPreviewHotkey(const QString& shortcut)
@@ -1554,6 +2561,21 @@ bool Launcher::isPreviewKey(int key, int modifiers) const
     return previewkeys::matches(m_previewSequence, key, modifiers);
 }
 
+void Launcher::setOpenHotkey(const QString& shortcut)
+{
+    const QString value = previewkeys::normalizedOpen(shortcut);
+    if (m_openHotkey == value)
+        return;
+    m_openHotkey = value;
+    m_openSequence = QKeySequence::fromString(value, QKeySequence::PortableText);
+    emit resultOptionsChanged();
+}
+
+bool Launcher::isOpenKey(int key, int modifiers) const
+{
+    return previewkeys::matches(m_openSequence, key, modifiers);
+}
+
 void Launcher::setNumberKeysLeft(unsigned digits)
 {
     if (digits == m_numberKeysLeft)
@@ -1564,11 +2586,17 @@ void Launcher::setNumberKeysLeft(unsigned digits)
 
 void Launcher::setSort(Sort sort)
 {
-    if (sort == m_sort)
-        return;
+    // Chosen: in force from now on, a quick filter's own set aside (GitHub #392).
+    const Sort before = this->sort();
+    const bool chosen = sort != m_sort;
+    m_filterSort.reset();
     m_sort = sort;
-    emit sortChanged();
-    if (!m_window || !m_window->isVisible() || searchText().isEmpty() || m_keyword)
+    if (chosen || sort != before)
+        emit sortChanged();
+    if (sort == before)
+        return;
+    // A quick filter named alone (":nobin") lists what it lets through, in this order too.
+    if (!m_window || !m_window->isVisible() || (searchText().isEmpty() && typedQuick().filters.isEmpty()) || m_keyword)
         return; // hidden: handleShown() searches
     // 内容, every match on screen: put in the other order, not searched again
     // (that would read the files once more).
@@ -1599,14 +2627,54 @@ void Launcher::setStartList(StartList list)
         search();
 }
 
+void Launcher::setFavoriteTileLines(int lines)
+{
+    lines = std::clamp(lines, 1, 10);
+    if (m_favoriteTileLines == lines)
+        return;
+    m_favoriteTileLines = lines;
+    emit resultOptionsChanged();
+}
+
+void Launcher::setFavoriteTiles(bool on)
+{
+    if (m_favoriteTilesOn == on)
+        return;
+    m_favoriteTilesOn = on;
+    emit resultOptionsChanged();
+    if (searchText().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
+}
+
+void Launcher::moveFavoriteTile(int from, int to)
+{
+    const SearchResult* a = m_tiles.at(from);
+    const SearchResult* b = m_tiles.at(to);
+    if (!m_favorites || !a || !b)
+        return;
+    const qsizetype at = m_favorites->indexOf(a->path);
+    const qsizetype there = m_favorites->indexOf(b->path);
+    if (at >= 0 && there >= 0 && at != there)
+        m_favorites->move(at, there); // saved; the tiles come again in the new order (setFavorites)
+}
+
 void Launcher::setStartOptions(int recentItems, bool favorites)
 {
     if (m_recentItems == recentItems && m_favoritesOnStart == favorites)
         return;
     m_recentItems = recentItems;
     m_favoritesOnStart = favorites;
-    if (m_window && m_window->isVisible() && searchText().isEmpty())
-        search();
+    emit resultOptionsChanged();
+    if (searchText().isEmpty()) {
+        if (m_window && m_window->isVisible())
+            search();
+        else
+            m_shownStale = true;
+    }
 }
 
 RankBy Launcher::rankBy() const
@@ -1617,35 +2685,21 @@ RankBy Launcher::rankBy() const
     if (m_panel && m_panelSort.key == SortKey::Rank && searchText().isEmpty())
         return RankBy::Newest;
     // The sorts by a column are the names' (nameOrder); content matches stay as ranked.
-    return m_sort <= OldestFirst ? static_cast<RankBy>(m_sort) : RankBy::Match;
+    return sort() <= OldestFirst ? static_cast<RankBy>(sort()) : RankBy::Match;
 }
 
 SortOrder Launcher::nameOrder() const
 {
     if (m_panel)
         return m_panelSort; // its columns; the sorts below are the compact list's
-    switch (m_sort) {
-    case ByName:
-        return {SortKey::Name, false};
-    case ByFolder:
-        return {SortKey::Path, false};
-    case ByType:
-        return {SortKey::Type, false};
-    case LargestFirst:
-        return {SortKey::Size, true};
-    case SmallestFirst:
-        return {SortKey::Size, false};
-    case BestMatch:
-    case NewestFirst:
-    case OldestFirst:
-        break;
-    }
-    return {};
+    // By time: ranked so (rankBy), the names in no other order.
+    return sort() == NewestFirst || sort() == OldestFirst ? SortOrder {} : columnOrder(sort());
 }
 
 bool Launcher::showsStartList() const
 {
-    return m_scope != Content && searchText().isEmpty() && !m_panel && !m_filePrefix;
+    return m_scope != Content && m_scope != Apps && searchText().isEmpty() && !m_panel && !m_filePrefix
+        && typedQuick().filters.isEmpty(); // a quick filter named alone lists its own (GitHub #392)
 }
 
 void Launcher::switchOrder()
@@ -1668,7 +2722,7 @@ void Launcher::switchOrder()
     else if (!m_keyword) // a command's list is in the plugin's order
         // Ctrl+S goes round the first three; the other sorts (#44) are chosen
         // from the menu, and from one of them it goes back to the best match.
-        setSort(m_sort <= OldestFirst ? static_cast<Sort>((m_sort + 1) % 3) : BestMatch);
+        setSort(sort() <= OldestFirst ? static_cast<Sort>((sort() + 1) % 3) : BestMatch);
 }
 
 void Launcher::setInTaskbarBox(bool on)
@@ -1676,6 +2730,8 @@ void Launcher::setInTaskbarBox(bool on)
     if (on == m_inTaskbarBox)
         return;
     m_inTaskbarBox = on;
+    if (!m_window || !m_window->isVisible())
+        m_shownStale = true;
     emit inTaskbarBoxChanged();
 }
 
@@ -1710,6 +2766,7 @@ bool Launcher::holdUntilShown(int action, int number)
 
 void Launcher::startOver()
 {
+    m_keywordFrom.reset();
     m_filePrefix.reset();
     m_prefixWords.clear();
     setTypingFolder({});
@@ -1726,6 +2783,8 @@ void Launcher::startOver()
         m_sizeMin.clear();
         m_sizeMax.clear();
         m_folderFilter.clear();
+        m_quickFiltersOn.clear();
+        clearNameFilter();
         emit filtersChanged();
     }
     if (m_scope != All) {
@@ -1737,51 +2796,450 @@ void Launcher::startOver()
         updateQueryPrefix();
         emit queryChanged();
     }
+    m_folderSteps.clear(); // no folder to step back out of (GitHub #361)
     m_results.setSelection({});
     m_held.reset();
     refreshKeyHints();
 }
 
-void Launcher::handleShown()
+void Launcher::handleShown(bool deferBackgroundWork)
 {
     m_queryHistory.resetNavigation();
     m_index->contentIndexer()->setSearchBoxOpen(true); // the files it searches are read before the indexer's
     m_statusPoll.start();
-    m_apps->refresh(); // reads the list again only if apps were installed or removed
-    m_places->refresh(); // ... if Windows was updated or its language changed
-    if (m_switches)
-        m_switches->refresh(); // the switches' rows show what they are now
     scheduleAwakeTick();
     m_previewResume = m_previewWanted;
-    search(); // refresh: files may have changed, and "recent" certainly has
+    // Up again, it starts on its first row, as ever: the row a step out of a
+    // folder came back to, or one chosen before, is no longer meant (GitHub #361).
+    m_chosenPath.clear();
+    m_results.setStartPath({});
+    // Unless it is to come back where it was left (Settings::reopenWhereLeft):
+    // the same words still there (not cleared on opening), on the row left
+    // on, the pages scrolled through listed again.
+    if (m_reopenWhereLeft && !m_leftPath.isEmpty() && m_query == m_leftQuery) {
+        m_chosenPath = m_leftPath;
+        m_results.setStartPath(m_leftPath);
+        m_pages = m_leftPages;
+    }
+    m_tabHeld = false;
+    m_deferredCatalogRefresh = deferBackgroundWork;
+    if (!deferBackgroundWork) {
+        m_apps->refresh(); // reads the list again only if apps were installed or removed
+        m_places->refresh(); // ... if Windows was updated or its language changed
+        if (m_switches)
+            m_switches->refresh(); // the switches' rows show what they are now
+    }
+    // Reopening to the exact list already on screen: reveal immediately and
+    // refresh quietly in place once visible (finishShownRefresh), instead of
+    // holding the window cloaked behind a cold FileIndex scan or disk stat.
+    const bool recentNeedsFresh = searchText().isEmpty() && m_startList == RecentlyOpened && m_historyDirty;
+    const bool deferSearch = deferBackgroundWork && !m_typingAwaited && !m_shownStale && !recentNeedsFresh
+        && m_scope != Apps && matchesShownRows();
+    m_deferredSearchRefresh = deferSearch;
+    if (!deferSearch)
+        search(); // new query, changed settings, or updated recent history
     emit historyChanged(); // things were opened since
-    refreshFrequentApps();
+    refreshFrequentApps(!deferBackgroundWork);
+    if (!deferSearch)
+        tellPinHint(); // else after that search, which clears what the footer says (finishShownRefresh)
     emit shown();
 }
 
-void Launcher::refreshFrequentApps()
+void Launcher::handleBroughtForward()
 {
-    constexpr std::size_t kFrequentApps = 6; // a row over the taskbar
+    if (searchText().isEmpty()) {
+        handleShown();
+        return;
+    }
+    m_queryHistory.resetNavigation();
+    emit broughtForward();
+}
+
+void Launcher::finishShownRefresh()
+{
+    if (!m_window || !m_window->isVisible()) {
+        m_deferredCatalogRefresh = false;
+        m_deferredSearchRefresh = false;
+        return;
+    }
+    if (std::exchange(m_deferredCatalogRefresh, false)) {
+        m_apps->refresh();
+        m_places->refresh();
+        if (m_switches)
+            m_switches->refresh();
+        refreshFrequentApps(true);
+    }
+    if (std::exchange(m_deferredSearchRefresh, false)) {
+        m_searchWhy = "deferred open refresh";
+        search();
+        tellPinHint();
+    }
+}
+
+void Launcher::refreshFrequentApps(bool refreshWindows)
+{
+    constexpr std::size_t kHomeApps = 6; // a row over the taskbar
     std::vector<FrequentApp> picked;
     const std::shared_ptr<const AppList> apps = m_apps->apps();
-    if (m_recordHistory && apps) {
-        if (!m_windowsUsesAge.isValid() || m_windowsUsesAge.hasExpired(60'000)) {
-            m_windowsUses = windowsAppUses(); // some 500 registry values: a few ms
-            m_windowsUsesAge.start();
-        }
+    std::vector<std::size_t> indexes;
+    if (apps && m_homeApps == FrequentHome && m_recordHistory) {
+        if (refreshWindows)
+            refreshWindowsUsesAsync();
+        indexes = ws::frequentApps(*apps, *m_history, m_windowsUses, QDateTime::currentMSecsSinceEpoch(), kHomeApps, m_homeHidden);
+    } else if (apps && m_homeApps == FavoriteHome) { // the user's own choice: kept whether history is or not
+        indexes = favoriteApps(*apps);
+        if (indexes.size() > kHomeApps)
+            indexes.resize(kHomeApps);
+    }
+    if (!indexes.empty()) {
         const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-        const auto indexes
-            = ws::frequentApps(*apps, *m_history, m_windowsUses, QDateTime::currentMSecsSinceEpoch(), kFrequentApps);
         for (const std::size_t i : indexes) {
             const AppInfo& app = (*apps)[i];
             const bool packaged = app.kind == AppKind::Store || app.kind == AppKind::System || app.kind == AppKind::Package;
-            picked.push_back({app.name, app.launchPath(), FileIconProvider::appIconUrl(app.id, packaged, dark)});
+            picked.push_back({app.name, app.launchPath(),
+                app.portable ? FileIconProvider::iconUrl(app.target, false) : FileIconProvider::appIconUrl(app.id, packaged, dark)});
         }
     }
     if (picked == m_frequent)
         return;
     m_frequent = std::move(picked);
     emit frequentAppsChanged();
+}
+
+// The favorites that are apps, in the favorites' own order: each keeps its place.
+std::vector<std::size_t> Launcher::favoriteApps(const AppList& apps) const
+{
+    std::vector<std::size_t> favorites;
+    if (!m_favorites)
+        return favorites;
+    QHash<QString, std::size_t> byPath;
+    byPath.reserve(static_cast<qsizetype>(apps.size()));
+    for (std::size_t i = 0; i < apps.size(); ++i)
+        byPath.insert(pathtext::pathKey(apps[i].launchPath()), i);
+    for (const Favorite& f : m_favorites->items()) {
+        if (f.kind != Favorite::Kind::App)
+            continue;
+        if (const auto it = byPath.constFind(pathtext::pathKey(f.path)); it != byPath.cend())
+            favorites.push_back(*it);
+    }
+    return favorites;
+}
+
+void Launcher::setHomeApps(HomeApps apps)
+{
+    if (apps != FrequentHome && apps != FavoriteHome && apps != NoHome)
+        return;
+    if (m_homeApps == apps)
+        return;
+    m_homeApps = apps;
+    emit homeAppsChanged();
+    refreshFrequentApps();
+}
+
+void Launcher::setHomeAppsHidden(const QStringList& paths)
+{
+    if (m_homeHidden == paths)
+        return;
+    m_homeHidden = paths;
+    emit homeAppsHiddenChanged();
+    refreshFrequentApps(false);
+    if (m_scope == Apps && m_appsView == FrequentApps && m_window && m_window->isVisible())
+        showApps(); // 常用 leaves them out too
+}
+
+QVariantList Launcher::homeMenuItems(int index) const
+{
+    const auto entry = [](HomeAction action, const QString& text, const QString& glyph, const QString& shortcut = {}) {
+        return QVariantMap {{u"action"_s, static_cast<int>(action)}, {u"text"_s, text}, {u"glyph"_s, glyph}, {u"shortcut"_s, shortcut}};
+    };
+    const auto choice = [this](HomeAction action, const QString& text, HomeApps apps) {
+        return QVariantMap {{u"action"_s, static_cast<int>(action)}, {u"text"_s, text}, {u"checked"_s, m_homeApps == apps}};
+    };
+    const QVariantMap separator {{u"separator"_s, true}};
+    QVariantList items;
+    if (index >= 0 && index < static_cast<int>(m_frequent.size())) {
+        items.append(entry(HomeOpen, tr("打开"), u""_s, u"Enter"_s)); // OpenInNewWindow
+        if (m_homeApps == FavoriteHome)
+            items.append(entry(HomeUnfavorite, tr("从收藏夹移除"), u""_s)); // Unfavorite
+        else
+            items.append(entry(HomeHide, tr("不在常用应用里显示"), u"ph:eye-slash"_s));
+        items.append(separator);
+    }
+    items.append(choice(HomeShowFrequent, tr("显示打开最多的应用"), FrequentHome));
+    items.append(choice(HomeShowFavorites, tr("显示收藏的应用"), FavoriteHome));
+    items.append(choice(HomeShowNone, tr("不显示这一行"), NoHome));
+    items.append(separator);
+    items.append(entry(HomeSettings, tr("设置…"), u""_s)); // Settings
+    return items;
+}
+
+void Launcher::triggerHomeMenu(int index, int action)
+{
+    const bool onApp = index >= 0 && index < static_cast<int>(m_frequent.size());
+    switch (static_cast<HomeAction>(action)) {
+    case HomeOpen:
+        openFrequentApp(index);
+        break;
+    case HomeHide:
+        if (onApp) {
+            const FrequentApp app = m_frequent[static_cast<std::size_t>(index)]; // a copy: the row is made again
+            QStringList hidden = m_homeHidden;
+            hidden.append(app.path);
+            setHomeAppsHidden(hidden);
+            flash(tr("常用应用里不再显示“%1”，可在设置里恢复").arg(app.name));
+        }
+        break;
+    case HomeUnfavorite:
+        if (onApp && m_favorites && m_favorites->remove(m_frequent[static_cast<std::size_t>(index)].path))
+            flash(tr("已从收藏夹移除"));
+        break;
+    case HomeShowFrequent:
+        setHomeApps(FrequentHome);
+        break;
+    case HomeShowFavorites:
+        setHomeApps(FavoriteHome);
+        break;
+    case HomeShowNone:
+        setHomeApps(NoHome);
+        flash(tr("已不显示常用应用，可在 设置 › 结果列表 里重新打开"));
+        break;
+    case HomeSettings:
+        emit homeAppsSettingsRequested();
+        break;
+    }
+}
+
+void Launcher::refreshWindowsUsesAsync()
+{
+    if (m_windowsUsesLoading.load(std::memory_order_acquire))
+        return;
+    if (m_windowsUsesAge.isValid() && !m_windowsUsesAge.hasExpired(60'000))
+        return;
+    m_windowsUsesLoading.store(true, std::memory_order_release);
+    QPointer<Launcher> self(this);
+    m_windowsUsesWorker = std::jthread([self](std::stop_token stop) {
+        std::vector<AppUse> uses = windowsAppUses(); // some 500+ registry values: keep off the GUI thread
+        if (stop.stop_requested() || !self)
+            return;
+        QMetaObject::invokeMethod(self, [self, uses = std::move(uses)]() mutable {
+            if (!self)
+                return;
+            self->m_windowsUsesLoading.store(false, std::memory_order_release);
+            self->m_windowsUses = std::move(uses);
+            self->m_windowsUsesAge.start();
+            self->refreshFrequentApps(false);
+            if (self->m_scope == Apps && self->m_window && self->m_window->isVisible())
+                self->showApps();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Launcher::setAppsTab(bool wanted)
+{
+    if (m_appsTabWanted == wanted)
+        return;
+    m_appsTabWanted = wanted;
+    m_appsLeft = false;
+    appsTabMoved();
+}
+
+// The tab came or went (the setting, the panel, a file dialog's bar): 程序
+// cannot stay without it, and is come back to when it went only for a while.
+void Launcher::appsTabMoved()
+{
+    if (m_scope == Apps && !appsTab()) {
+        m_appsLeft = m_appsTabWanted;
+        m_scope = All;
+        m_results.setSelection({});
+        m_held.reset();
+        refreshKeyHints();
+        emit scopeChanged();
+        if (m_window && m_window->isVisible())
+            search();
+        return;
+    }
+    if (m_scope == All && m_appsLeft && appsTab()) {
+        m_appsLeft = false;
+        m_scope = Apps;
+        m_results.setSelection({});
+        m_held.reset();
+        refreshKeyHints();
+        emit scopeChanged();
+        if (m_window && m_window->isVisible())
+            search();
+        return;
+    }
+    emit scopeChanged(); // appsTab
+}
+
+void Launcher::setAppsView(AppsView view)
+{
+    if (view != FrequentApps && view != FavoriteApps && view != AllApps && view != RunningApps)
+        return;
+    if (m_appsView == view)
+        return;
+    m_appsView = view;
+    if (!m_stateFile.isEmpty()) {
+        ini::Store::of(m_stateFile)
+            .setValue(u"Search/AppsView"_s,
+                view == FavoriteApps ? u"favorites"_s
+                : view == AllApps   ? u"all"_s
+                : view == RunningApps ? u"running"_s
+                                    : u"frequent"_s);
+    }
+    emit appsViewChanged();
+    if (m_scope == Apps) {
+        m_results.setSelection({});
+        m_held.reset();
+        search();
+    }
+}
+
+void Launcher::cycleAppsView(int delta)
+{
+    static constexpr AppsView kOrder[] {RunningApps, FrequentApps, FavoriteApps, AllApps}; // as the strip shows them
+    const int at = static_cast<int>(std::find(std::begin(kOrder), std::end(kOrder), m_appsView) - std::begin(kOrder));
+    const int size = static_cast<int>(std::size(kOrder));
+    setAppsView(kOrder[((at + delta) % size + size) % size]);
+}
+
+namespace {
+
+// What tells one list of windows from another: which they are, and their titles.
+QStringList windowKeys(const SearchResults& windows)
+{
+    QStringList keys;
+    keys.reserve(windows.size());
+    for (const SearchResult& w : windows)
+        keys.append(w.path + u'\n' + w.name);
+    return keys;
+}
+
+} // namespace
+
+// search() in 程序: the apps the strip chose, as rows; narrowed by what is
+// typed, matched and ranked as 全部 does apps (names, pinyin, other names,
+// abbreviations). Nothing else is asked: no file, no plugin, no site.
+void Launcher::showApps()
+{
+    constexpr std::size_t kFrequentShown = 60; // some six rows of the grid
+    m_engine->cancel();
+    m_requestId = 0;
+    m_pending = false;
+    m_contentRunning = false;
+    m_pluginPending.clear();
+    m_pluginWait.stop();
+    m_pluginSlow = false;
+    m_pluginProgress.clear();
+    ++m_pluginQueryId; // what an earlier search asked for is moot now
+    if (m_plugins)
+        m_plugins->cancelAll();
+    if (m_merge)
+        m_merge->begin(m_pluginQueryId, searchText(), {}, {}, false, false);
+    if (m_keyword) {
+        m_keyword.reset();
+        emit pluginChanged();
+    }
+    m_suggestRows.clear();
+    m_withContent = false;
+    m_unconfirmed.clear();
+    m_quiet = m_refresh;
+    m_scanComplete = true;
+
+    SearchResults rows;
+    QStringList highlights;
+    QStringList fuzzyHighlights;
+    QList<int> counts {0, 0, 0, 0};
+    const QString text = searchText();
+    const SearchResults running = windowsearch::snapshot(windowsearch::Own::Included); // 运行: the windows open on this desktop
+    counts[RunningApps] = static_cast<int>(running.size());
+    if (m_appsView == RunningApps)
+        rows = text.trimmed().isEmpty() ? running : windowsearch::matching(running, text, regexTerms());
+    m_runningShown = windowKeys(running);
+    if (const std::shared_ptr<const AppList> apps = m_apps->apps()) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        std::vector<std::size_t> frequent;
+        if (m_recordHistory) {
+            refreshWindowsUsesAsync();
+            frequent = ws::frequentApps(*apps, *m_history, m_windowsUses, now, kFrequentShown, m_homeHidden);
+        }
+        const std::vector<std::size_t> favorites = favoriteApps(*apps);
+        std::vector<std::size_t> all; // uninstallers and manuals aside, by name
+        all.reserve(apps->size());
+        for (std::size_t i = 0; i < apps->size(); ++i) {
+            if (!(*apps)[i].auxiliary)
+                all.push_back(i);
+        }
+        QCollator byName;
+        byName.setCaseSensitivity(Qt::CaseInsensitive);
+        byName.setNumericMode(true);
+        std::stable_sort(all.begin(), all.end(),
+            [&](std::size_t a, std::size_t b) { return byName.compare((*apps)[a].name, (*apps)[b].name) < 0; });
+        counts[FrequentApps] = static_cast<int>(frequent.size());
+        counts[FavoriteApps] = static_cast<int>(favorites.size());
+        counts[AllApps] = static_cast<int>(all.size());
+
+        if (m_appsView != RunningApps) { // 运行's rows are the windows, made above
+            const std::vector<std::size_t>& chosen
+                = m_appsView == FavoriteApps ? favorites : m_appsView == AllApps ? all : frequent;
+            if (text.trimmed().isEmpty()) {
+                rows.reserve(static_cast<qsizetype>(chosen.size()));
+                for (const std::size_t i : chosen)
+                    rows.push_back(ws::appResult((*apps)[i]));
+            } else if (const ParsedQuery query = parseQuery(text, regexTerms()); query.error.isEmpty()) {
+                const FuzzyMode appFuzzy = regexTerms() ? FuzzyMode::Off : fuzzyModeFromName(m_fuzzyMode);
+                const NameMatcher matcher(query, appFuzzy == FuzzyMode::On);
+                const QSet<std::size_t> among(chosen.cbegin(), chosen.cend());
+                const QStringList history = m_recordHistory ? m_history->ranked(text, now) : QStringList();
+                const History::Affinities affinities
+                    = m_recordHistory ? m_history->affinities(text, now) : History::Affinities();
+                for (const AppHit& hit : searchApps(*apps, query, matcher, history, affinities, appFuzzy)) {
+                    if (!among.contains(hit.index))
+                        continue;
+                    rows.push_back(ws::appResult((*apps)[hit.index], false, hit.otherName));
+                    rows.back().exact = hit.exact;
+                    rows.back().fuzzy = hit.fuzzy;
+                }
+                highlights = query.highlights;
+                fuzzyHighlights = query.fuzzyHighlights;
+            }
+            if (m_favorites) { // the tiles' stars
+                for (SearchResult& r : rows) {
+                    if (const qsizetype at = m_favorites->indexOf(r.path); at >= 0) {
+                        r.favorite = true;
+                        r.favoriteKeyword = m_favorites->items()[at].keyword;
+                    }
+                }
+            }
+        }
+    }
+    if (counts != m_appCounts) {
+        m_appCounts = counts;
+        emit appCountsChanged();
+    }
+    m_totalMatches = rows.size();
+    m_shownAppsView = m_appsView;
+    showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
+    refreshStatus();
+    // 运行 follows the windows while it is looked at: one opened or closed
+    // meanwhile, or named anew, is in the grid within the tick.
+    if (m_appsView == RunningApps && m_window && m_window->isVisible())
+        m_runningTick.start();
+    else
+        m_runningTick.stop();
+}
+
+// The tick of 运行. The grid is made again only when the windows are not the
+// ones shown: rows given again for nothing would take the selection back to
+// the first tile under the arrow keys.
+void Launcher::runningTicked()
+{
+    if (m_scope != Apps || m_appsView != RunningApps || !m_window || !m_window->isVisible()) {
+        m_runningTick.stop();
+        return;
+    }
+    if (windowKeys(windowsearch::snapshot(windowsearch::Own::Included)) != m_runningShown)
+        showApps();
 }
 
 QVariantList Launcher::frequentApps() const
@@ -1818,13 +3276,20 @@ void Launcher::retranslate()
 
 void Launcher::handleHidden()
 {
+    setTypingAwaited(false);
     rememberQuery();
-    closePreview(); // the wish to have it stays (m_previewWanted)
+    closePreview(); // the wish to have it stays (m_previewWanted) ...
+    if (!m_previewRestore)
+        setPreviewWanted(false); // ... unless the user has it close with the launcher (GitHub #258)
     dropServerWait();
     m_previewResume = false;
     m_previewHandedOver = false; // back with the launcher as left (m_previewWanted), wherever it opens
     m_index->contentIndexer()->setSearchBoxOpen(false);
     m_systemCommand = false;
+    // Where it was left, should it open there again (handleShown).
+    m_leftQuery = m_query;
+    m_leftPath = m_results.pathAt(m_currentRow);
+    m_leftPages = m_pages;
     m_results.setSelection({});
     m_held.reset();
     m_statusPoll.stop();
@@ -1832,6 +3297,8 @@ void Launcher::handleHidden()
     m_contentDebounce.stop();
     m_slowSearch.stop();
     m_searchSlow = false;
+    m_replaceClock.invalidate(); // nobody waits for those rows now
+    m_searchAgain.stop(); // showing the window searches again
     m_suggester.cancel(); // nobody is looking; shown again, the same words come from the cache
     if (m_contentRunning || m_pending || m_walkRunning) {
         m_engine->cancel();
@@ -1851,6 +3318,53 @@ void Launcher::handleHidden()
     // Opened again, a page, as quick as ever; more as it is scrolled again.
     m_pages = 1;
     m_loadingMore = false;
+    m_deferredCatalogRefresh = false;
+    m_deferredSearchRefresh = false;
+}
+
+void Launcher::searchFor(const char* why)
+{
+    m_searchAgainWhy = why;
+    if (m_searchAgain.isActive())
+        return; // one on its way takes this too
+    constexpr qint64 kEvery = 1000;
+    const qint64 since = m_lastSearchAgain.isValid() ? m_lastSearchAgain.elapsed() : kEvery;
+    m_searchAgain.start(static_cast<int>(std::max<qint64>(0, kEvery - since)));
+}
+
+void Launcher::searchAgainNow()
+{
+    // What is under way searches the index as it is now: its rows come first
+    // (asked again, they would never come while the background keeps changing).
+    if (m_pending || m_contentRunning || m_walkRunning) {
+        m_searchAgain.start(100);
+        return;
+    }
+    if (!m_window || !m_window->isVisible())
+        return; // showing the window searches again anyway
+    m_lastSearchAgain.start();
+    m_searchWhy = std::exchange(m_searchAgainWhy, nullptr);
+    search();
+}
+
+bool Launcher::matchesShownRows() const
+{
+    if (!m_haveResults || m_replacePending)
+        return false;
+    const QString text = searchText();
+    const std::optional<KeywordMode> keyword = m_filePrefix || m_scope == Apps ? std::nullopt : matchKeyword(m_query);
+    const QString keywordKey = keyword ? keyword->pluginId + u'/' + keyword->commandId : QString();
+    return text == m_shownText && m_scope == m_shownScope
+        && fileExtensions() == m_shownExtensions && fileTypeFolders() == m_shownTypeFolders
+        && rankBy() == m_shownRankBy && nameOrder() == m_shownOrder && (m_panel || sort() == m_shownSort)
+        && m_kindOrder == m_shownKindOrder
+        && m_preferredTypes == m_shownPreferredTypes && keywordKey == m_shownKeyword
+        && (m_scope != Content || (m_contentFolder == m_shownContentFolder && pickKey(m_contentPick) == m_shownPick
+                                   && contentTypesKey() == m_shownContentTypes))
+        && (!text.isEmpty() || (m_startList == m_shownStartList && m_favoriteGroup == m_shownFavoriteGroup))
+        && panelKey() == m_shownPanelKey
+        && typingKey() == m_shownTyping && regexTerms() == m_shownRegex && m_fuzzyMode == m_shownFuzzyMode
+        && (m_scope != Apps || m_appsView == m_shownAppsView);
 }
 
 // Nothing is cleared up front: the rows on screen stay until results replace
@@ -1859,6 +3373,13 @@ void Launcher::handleHidden()
 // from the last scan stay until the new scan has had a chance to find them.
 void Launcher::search(bool more)
 {
+    m_deferredSearchRefresh = false;
+    if (!m_openedWords.isEmpty() && searchText() != m_openedWords) { // other words: another search, nothing of it opened yet
+        m_results.clearOpened();
+        m_openedWords.clear();
+    }
+    const char* why = std::exchange(m_searchWhy, nullptr);
+    const bool wasReplacing = m_replacePending && m_replaceClock.isValid();
     m_flash.clear();
     m_contentDebounce.stop();
     m_slowSearch.stop();
@@ -1867,22 +3388,29 @@ void Launcher::search(bool more)
     // Sorted another way, or the other start list, the rows are new ones
     // (the first is selected). So is a plugin command's list in place of
     // the names' (or back): "=" and "= " are the same text trimmed.
-    std::optional<KeywordMode> keyword = m_filePrefix ? std::nullopt : matchKeyword(m_query);
-    const QString error = m_scope == Content || keyword || typedKeyword(m_web, m_query)
-        ? QString() : parseQuery(nameText(), regexTerms()).error;
+    std::optional<KeywordMode> keyword = m_filePrefix || m_scope == Apps ? std::nullopt : matchKeyword(m_query);
+    const QString error = keyword || typedKeyword(m_web, m_query) ? QString()
+        : m_scope == Content ? contentPattern(splitContentQuery(text, m_regexMode).words, m_regexMode).error
+        : parseQuery(nameText(), regexTerms()).error;
     if (m_queryError != error) {
         m_queryError = error;
         emit queryErrorChanged();
     }
-    const QString keywordKey = keyword ? keyword->pluginId + u'/' + keyword->commandId : QString();
     // The folder typed in, first or alone (typingKey), is a list of its own too.
-    m_refresh = m_haveResults && !m_replacePending && text == m_shownText && m_scope == m_shownScope
-        && fileExtensions() == m_shownExtensions && rankBy() == m_shownRankBy && nameOrder() == m_shownOrder && m_kindOrder == m_shownKindOrder
-        && m_preferredTypes == m_shownPreferredTypes && keywordKey == m_shownKeyword
-        && (m_scope != Content || (m_contentFolder == m_shownContentFolder && pickKey(m_contentPick) == m_shownPick))
-        && (!text.isEmpty() || m_startList == m_shownStartList) && panelKey() == m_shownPanelKey
-        && typingKey() == m_shownTyping && regexTerms() == m_shownRegex;
+    m_refresh = matchesShownRows();
     m_replacePending = !m_refresh;
+    if (m_replacePending) {
+        if (!wasReplacing) { // the rows on screen just became another query's
+            m_replaceClock.start();
+            m_replaceAsks = 0;
+            m_replaceWhy.clear();
+        } else { // asked again before the new rows came
+            ++m_replaceAsks;
+            const QString reason = why ? QString::fromLatin1(why) : u"typed on, or another choice"_s;
+            if (!m_replaceWhy.contains(reason))
+                m_replaceWhy.append(reason);
+        }
+    }
     // The text is the one shown (another scope, order, kind of file): nobody
     // is typing, so a content scan starts at once, without waiting for a pause.
     m_contentAtOnce = m_refresh || text == m_shownText;
@@ -1896,10 +3424,17 @@ void Launcher::search(bool more)
         m_moreNames = false;
         m_moreContent = false;
         m_leftOut = {};
+        m_nameLeftOut = {};
+        m_webFallbackOnly = false;
         m_drives.clear();
         m_hintsTaken.clear();
         m_leftOutFound.clear();
         m_approximate = false;
+        m_approximateFuzzy = false;
+    }
+    if (m_scope == Apps) {
+        showApps();
+        return;
     }
     // The plugins are asked first: a keyword makes the list theirs, and
     // then neither names nor contents are searched (nothing waits for them
@@ -1925,13 +3460,23 @@ void Launcher::search(bool more)
         m_requestId = 0;
         m_pending = false;
         m_contentRunning = false;
+        if (suggestsPaths())
+            searchSuggestedPaths();
         refreshStatus();
         if (isShotHistory(m_keyword->pluginId, m_keyword->commandId)) // the screenshots: in memory, at once
             showPluginRows(screenshotRows(m_keyword->words));
         return;
     }
 
-    const bool pureEmpty = m_pureSearch && !m_panel && !m_folderSearch && !m_inTaskbarBox && m_query.trimmed().isEmpty();
+    // The words typed in a file manager are on their way (awaitTyping).
+    if (m_typingAwaited && m_query.trimmed() != m_awaitedText)
+        setTypingAwaited(false);
+    const bool pureEmpty = (m_pureSearch && !m_panel && !m_folderSearch && !m_inTaskbarBox && m_query.trimmed().isEmpty())
+        || (m_typingAwaited && m_scope != Content)
+        // The panel as set to list nothing of itself (GitHub #321): a filter
+        // chosen, or a kind of file, is something asked for, and lists.
+        || (m_panel && !m_panelListsAll && m_scope != Content && m_query.trimmed().isEmpty() && !filtersActive()
+            && !(m_scope == Files && m_fileType >= 0));
     if (m_scope == Content || pureEmpty) {
         m_engine->cancel();
         m_requestId = 0;
@@ -1941,6 +3486,9 @@ void Launcher::search(bool more)
             m_replacePending = false;
             m_results.clear();
             m_haveResults = false;
+            m_shownStale = false;
+            m_historyDirty = false;
+            m_chosenPath.clear(); // nothing listed, nothing chosen (GitHub #361)
             emit resultsReplaced();
         } else if (m_refresh) {
             // Asked again, the rows not found again go (not those a one-off
@@ -1973,6 +3521,10 @@ void Launcher::search(bool more)
 
     SearchEngine::Request request;
     request.text = nameText();
+    if (const auto files = commandFiles()) {
+        request.commandPath = files->command.path;
+        request.commandText = searchText();
+    }
     // Typed in a folder's window (GitHub #110): its words, there first (or
     // only there). The folder alone is listed as the path typed it is.
     if (!typingWords().isEmpty()) {
@@ -1982,6 +3534,7 @@ void Launcher::search(bool more)
     }
     request.scope = static_cast<ws::Scope>(m_scope);
     request.extensions = fileExtensions();
+    request.typeFolders = fileTypeFolders();
     request.kindOrder = m_kindOrder;
     request.rankBy = rankBy();
     request.preferredTypes = m_preferredTypes;
@@ -1991,20 +3544,22 @@ void Launcher::search(bool more)
     request.recentItems = m_recentItems;
     request.favoritesOnStart = m_favoritesOnStart;
     request.limit = kPage * m_pages;
-    request.browse = m_filePrefix.has_value() || (m_scope == Files && m_fileType >= 0);
+    // A quick filter named alone (":nobin") lists what it lets through, as a kind of file does.
+    request.browse = m_filePrefix.has_value() || (m_scope == Files && m_fileType >= 0) || !typedQuick().filters.isEmpty();
+    request.conditions = quickConditions();
     if (m_panel) { // its filters and order; nothing typed lists everything
         request.filter = panelFilter();
         if (!m_folderFilter.isEmpty())
             request.folders = {m_folderFilter};
         request.browse = true;
     }
-    if (m_panel || m_filePrefix || !text.isEmpty())
+    if (m_panel || m_filePrefix || !text.isEmpty() || !typedQuick().filters.isEmpty())
         request.order = nameOrder();
     // With no start list, nothing opened shows before something is typed.
     if (m_recordHistory && !(text.isEmpty() && m_startList == NoStartList)) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         request.history = m_history->ranked(text, now);
-        request.historyAffinity = m_history->affinities(text, now);
+        request.historyAffinity = byOpenCount() ? m_history->counts() : m_history->affinities(text, now);
     }
     request.web = m_web;
     request.apps = m_searchApps;
@@ -2014,18 +3569,35 @@ void Launcher::search(bool more)
         };
     }
     request.places = m_searchPlaces;
-    request.settingsName = tr("Win顺 设置");
+    request.ownPlaces = true; // carried out here (performPlace)
     request.regex = regexTerms();
-    if (m_favorites)
+    request.fuzzyMode = fuzzyModeFromName(m_fuzzyMode);
+    if (m_favorites) {
         request.favorites = m_favorites->items();
+        request.favoriteGroups = m_favorites->groups();
+        request.favoriteGroupFilter = m_favoriteGroup;
+    }
     // Keep awake is Win顺's own state: while it is on it is listed first, to be seen and ended.
     if (m_switches) {
         const SwitchState awake = m_switches->state(u"keep-awake");
         if (awake.ready() && awake.on == SwitchState::Value::On)
             request.pinnedPlaces = {placePath(u"winshun/switch-keep-awake"_s)};
     }
+    // 文件 (and 文件夹): what is typed counted for each kind on the strip. The
+    // numbers there stay until this search's come: no blink at every letter.
+    const bool counting = m_typeCounts && (m_scope == Files || m_scope == Folders) && !request.text.trimmed().isEmpty();
+    m_countedTypes.clear();
+    if (counting) {
+        for (const FileType& type : m_fileTypes)
+            request.countTypes.append({type.extensions, type.folder.isEmpty() ? QStringList() : QStringList {type.folder}});
+        m_countedTypes = m_fileTypes;
+    }
     m_requestId = m_engine->submit(std::move(request)); // also stops a running content scan
     m_nameRequestId = m_requestId;
+    m_countRequestId = counting ? m_requestId : 0;
+    if (!counting)
+        setFileTypeCounts({});
+    m_lastAsk.start();
     m_pending = true;
     m_contentRunning = false;
     if (m_replacePending)
@@ -2035,8 +3607,49 @@ void Launcher::search(bool more)
 
 // Rows for the current query and scope. Replacing another query's rows
 // moves the selection back to the first one; a refresh keeps it.
-void Launcher::showRows(SearchResults rows, QStringList highlights)
+bool Launcher::byOpenCount() const
 {
+    return sort() == MostOpened && !m_panel && !m_keyword && !searchText().isEmpty();
+}
+
+void Launcher::showRows(SearchResults rows, QStringList highlights, QStringList fuzzyHighlights)
+{
+    // 打开最多: the rows opened most often first, each by its own count; a
+    // status row and a keyword typed (a site's) stay first, the rest
+    // (never opened) as best matched.
+    if (byOpenCount() && m_recordHistory) {
+        const auto count = [&](const SearchResult& r) {
+            // 1000: a typed keyword's row (SearchEngine's kTypedKeywordScore)
+            return r.statusRow || r.score >= 1000 ? std::numeric_limits<int>::max() : m_history->use(r.path).count;
+        };
+        std::vector<int> counts;
+        counts.reserve(rows.size());
+        for (const SearchResult& r : rows)
+            counts.push_back(count(r));
+        std::vector<qsizetype> order(rows.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::stable_sort(order, [&](qsizetype a, qsizetype b) { return counts[a] > counts[b]; });
+        SearchResults sorted;
+        sorted.reserve(rows.size());
+        for (const qsizetype i : order)
+            sorted.append(std::move(rows[i]));
+        rows = std::move(sorted);
+    }
+    m_webFallbackOnly = false;
+    if (rows.isEmpty()) {
+        if (std::optional<SearchResult> web = webFallbackRow()) {
+            rows.append(std::move(*web)); // Enter looks the words up instead of 没有找到 (GitHub #320)
+            m_webFallbackOnly = true;
+        }
+    }
+    if (std::optional<SearchResult> address = webAddressRow()) {
+        // First, but after a file or an app of that very name ("baidu.txt"
+        // there on the disk is what Enter opens; the address is the next row).
+        const bool named = !rows.isEmpty() && !rows.first().isWeb()
+            && rows.first().name.compare(address->name, Qt::CaseInsensitive) == 0;
+        rows.removeIf([&](const SearchResult& r) { return r.path == address->path; });
+        rows.insert(named ? 1 : 0, std::move(*address));
+    }
     // The site's suggestions under its search's row, as they were: a new
     // list for the next word typed keeps them until the site answers for it
     // (rows coming and going at every key would make the window jump).
@@ -2053,30 +3666,87 @@ void Launcher::showRows(SearchResults rows, QStringList highlights)
             }
         }
     }
-    m_results.assign(std::move(rows), std::move(highlights));
+    fillPluginFavorites(rows);
+    if (m_rememberAdmin && m_recordHistory) {
+        for (SearchResult& r : rows) {
+            if (adminRemembered(r))
+                r.runAsAdmin = true; // the row says so (管理员)
+        }
+    }
+    // Nothing typed in 全部, the favorites as tiles: their rows first (over
+    // a keep-awake's, which the tiles stand over anyway), drawn as tiles by
+    // Main.qml and left out of the list there. Rows still, so the keys, the
+    // menu, the preview and the selection are a row's.
+    SearchResults tiles;
+    if (m_favoriteTilesOn && m_favoritesOnStart && !m_panel && !m_keyword && m_scope == All && searchText().isEmpty()) {
+        // A favorite switch needs its full row for the live controls (including volume).
+        const auto firstRow = std::stable_partition(rows.begin(), rows.end(), [this](const SearchResult& r) {
+            return r.favorite && !r.statusRow && !liveSwitch(r);
+        });
+        tiles.assign(rows.begin(), firstRow);
+    }
+    const int tileRows = static_cast<int>(tiles.size());
+    m_tiles.assign(std::move(tiles), {}); // what the tiles draw: these rows' copies
+    if (m_tileRows != tileRows) {
+        m_tileRows = tileRows;
+        emit tileRowsChanged(); // before the rows: the list counts them out as it takes these
+    }
+    m_results.assign(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
     m_shownText = searchText();
     m_shownScope = m_scope;
     m_shownExtensions = fileExtensions();
+    m_shownTypeFolders = fileTypeFolders();
     m_shownRankBy = rankBy();
     m_shownOrder = nameOrder();
+    m_shownSort = sort();
     m_shownStartList = m_startList;
+    m_shownFavoriteGroup = m_favoriteGroup;
     m_shownKindOrder = m_kindOrder;
     m_shownPreferredTypes = m_preferredTypes;
     m_shownKeyword = m_keyword ? m_keyword->pluginId + u'/' + m_keyword->commandId : QString();
     m_shownContentFolder = m_contentFolder;
+    m_shownContentTypes = contentTypesKey();
     m_shownPick = pickKey(m_contentPick);
     m_shownPanelKey = panelKey();
     m_shownTyping = typingKey();
     m_shownRegex = regexTerms();
+    m_shownFuzzyMode = m_fuzzyMode;
     m_haveResults = true;
+    m_shownStale = false;
+    m_historyDirty = false;
     if (m_replacePending) {
+        if (m_replaceClock.isValid() && m_replaceClock.elapsed() >= 300) {
+            // Dimmed long enough to be seen (after 250 ms): why, in the log.
+            qWarning("WinShun: new rows %lld ms after the list asked for them (asked again %d times meanwhile%s%s; "
+                     "the last name search answered %lld ms after it was asked, %lld ms of it searching)",
+                static_cast<long long>(m_replaceClock.elapsed()), m_replaceAsks, m_replaceWhy.isEmpty() ? "" : ": ",
+                qUtf8Printable(m_replaceWhy.join(u", "_s)), static_cast<long long>(m_lastAsk.isValid() ? m_lastAsk.elapsed() : -1),
+                static_cast<long long>(m_elapsedUs / 1000));
+        }
+        m_replaceClock.invalidate();
         m_replacePending = false;
         m_slowSearch.stop();
         m_searchSlow = false;
         forgetRowChanges(); // another list: what changed in the last one says nothing here
+        // Its first row is the list's choice, not the user's; back out of a
+        // folder, the folder's row (GitHub #361), chosen as it was.
+        m_chosenPath = m_results.startRow() >= 0 ? m_results.startPath() : QString();
+        if (!m_armedPowerCommand.isEmpty()) {
+            const SearchResult* cur = m_results.at(m_currentRow);
+            if (!cur || !cur->isPlace() || cur->target != m_armedPowerCommand)
+                disarmPower();
+        }
         emit resultsReplaced();
         if (const auto held = std::exchange(m_held, std::nullopt))
             emit heldKey(held->first, held->second); // on the rows it was pressed for
+        // A Tab that waited for these rows (autocomplete), on them once they
+        // are in; as Main.qml's Tab, the scopes when nothing completes.
+        if (std::exchange(m_tabHeld, false)) {
+            QMetaObject::invokeMethod(this, [this, query = m_query] {
+                if (query == m_query && !autocomplete(m_currentRow))
+                    cycleScope(1);
+            }, Qt::QueuedConnection);
+        }
     }
     // Plugins that answered before the names: their rows go in now, among
     // these (after the first row is current again, so they are placed by it).
@@ -2093,10 +3763,78 @@ void Launcher::showRows(SearchResults rows, QStringList highlights)
 // Keyword mode: the command's answer is the list (ModelSink::assign).
 void Launcher::showPluginRows(SearchResults rows)
 {
+    if (m_keyword && !m_keyword->suggest.isEmpty()) {
+        m_keywordOwn = std::move(rows);
+        showSuggestedPaths();
+        return;
+    }
     if (m_panel && m_panelSort.key != SortKey::Rank)
         std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return resultColumnLess(a, b, m_panelSort); });
     showRows(std::move(rows), m_keyword ? ws::parseQuery(m_keyword->words).highlights : QStringList());
     refreshStatus();
+}
+
+bool Launcher::suggestsPaths() const
+{
+    return m_keyword && !m_keyword->suggest.isEmpty() && !m_keyword->words.trimmed().isEmpty();
+}
+
+// "code 项目" (GitHub #344): the words looked for as files or folders, as
+// a command of the user's own does (commandFiles), the program's row kept.
+void Launcher::searchSuggestedPaths()
+{
+    SearchEngine::Request request;
+    request.text = m_keyword->words.trimmed();
+    request.scope = m_keyword->suggest == u"folders" ? ws::Scope::Folders : ws::Scope::Files;
+    request.kindOrder = m_kindOrder;
+    request.rankBy = rankBy();
+    request.preferredTypes = m_preferredTypes;
+    request.excludedTypes = m_excludedTypes;
+    request.excludedFileNames = m_excludedFileNames;
+    request.limit = kPage;
+    request.order = nameOrder();
+    request.regex = regexTerms();
+    request.fuzzyMode = fuzzyModeFromName(m_fuzzyMode);
+    if (m_recordHistory) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        request.history = m_history->ranked(request.text, now);
+        request.historyAffinity = byOpenCount() ? m_history->counts() : m_history->affinities(request.text, now);
+    }
+    m_requestId = m_engine->submit(std::move(request));
+    m_nameRequestId = m_requestId;
+    m_lastAsk.start();
+    m_pending = true;
+}
+
+// The paths found, then the program's own row (the words as they are),
+// or that row first when the words are a path there is ("code D:\项目").
+void Launcher::showSuggestedPaths()
+{
+    const QString key = m_keyword->pluginId + u'/' + m_keyword->commandId;
+    const QString words = m_keyword->words.trimmed();
+    SearchResults rows;
+    if (suggestsPaths() && m_keywordFoundFor == key)
+        rows = m_keywordFound;
+    const QFileInfo typed(words);
+    const bool path = typed.isAbsolute() && !words.startsWith(u"\\\\") && typed.exists();
+    rows = path ? m_keywordOwn + rows : rows + m_keywordOwn;
+    showRows(std::move(rows), ws::parseQuery(words).highlights);
+    refreshStatus();
+}
+
+bool Launcher::runWithPath(const SearchResult& row)
+{
+    const plugin::Entry* entry = m_plugins ? m_plugins->catalog().find(m_keyword->pluginId) : nullptr;
+    const plugin::Command* command = entry && entry->manifest ? entry->manifest->command(m_keyword->commandId) : nullptr;
+    if (!command || command->run.kind != plugin::Run::Kind::Program)
+        return false;
+    const QString locale = uiLocale();
+    const plugin::Items items = plugin::runZeroCode(*command, plugin::zeroCodePathArgument(command->run, row.path), locale);
+    if (items.isEmpty())
+        return false;
+    remember(row.path, m_keyword->words.trimmed()); // found for these words: first for them next time
+    performPlugin(plugin::toRow(*entry, *command, items.front(), 0, locale), Open);
+    return true;
 }
 
 // Only for a site's keyword followed by words: nothing typed otherwise ever
@@ -2192,7 +3930,8 @@ void Launcher::dropSuggestions()
 
 
 // 全部 looks for the typed text inside files too, as the 内容 scope does
-// (contentTerms: the words, "a phrase", or a line of code as it is). Not for
+// (contentPattern: the words, "a phrase", either of some, expressions, or a
+// line of code as it is). Not for
 // name syntax (ext:, wildcards, !exclusions: "*.log", "report !draft"),
 // unless the text reads as code anyway ("if (!ok)", "char* p = s;"). Nor
 // after a web shortcut's keyword: that is a search on the web ("gh
@@ -2206,16 +3945,37 @@ QString Launcher::contentNeedle() const
         return {};
     const QString text = searchText();
     const ParsedQuery query = ws::parseQuery(text, regexTerms());
-    if (!query.alternatives.empty() || !query.error.isEmpty()
-        || std::ranges::any_of(query.terms, [](const QueryTerm& t) { return t.regex; }))
+    if (!query.error.isEmpty())
         return {};
-    if (query.terms.empty() || m_keyword || typedKeyword(m_web, m_query) || !pathtext::splitTyped(text).folder.isEmpty())
+    // "报告 | 总结": each part is a query of its own, and what goes for one
+    // goes for them all.
+    const std::vector<ParsedQuery> one {query};
+    const std::vector<ParsedQuery>& parts = query.alternatives.empty() ? one : query.alternatives;
+    const auto anyTerm = [&](const auto& is) {
+        return std::ranges::any_of(parts, [&](const ParsedQuery& q) { return std::ranges::any_of(q.terms, is); });
+    };
+    if (!anyTerm([](const QueryTerm&) { return true; }) || m_keyword || typedKeyword(m_web, m_query)
+        || !pathtext::splitTyped(text).folder.isEmpty())
         return {};
+    // An expression is one for the text of files too (GitHub #295): in regex
+    // mode every word, else the words that say so (regex:). "^IMG" and
+    // ".pdf$" are about names.
+    if (!regexTerms()) {
+        qsizetype expressions = 0;
+        for (const ParsedQuery& q : parts)
+            expressions += std::ranges::count_if(q.terms, &QueryTerm::regex);
+        const QStringList words = ws::queryWords(text);
+        const qsizetype said = std::ranges::count_if(words, [](const QString& w) {
+            return w.startsWith(u"regex:", Qt::CaseInsensitive) || w.startsWith(u"re:", Qt::CaseInsensitive);
+        });
+        if (expressions != said)
+            return {};
+    }
     if (m_favorites && (typedFavoriteKeyword(m_favorites->items(), text) >= 0
         || typedCommandKeyword(m_favorites->items(), text) >= 0))
         return {};
-    const bool nameSyntax = !query.extensions.empty()
-        || std::any_of(query.terms.cbegin(), query.terms.cend(), [](const QueryTerm& t) { return t.negated || t.wildcard; });
+    const bool nameSyntax = std::ranges::any_of(parts, [](const ParsedQuery& q) { return !q.extensions.empty(); })
+        || anyTerm([](const QueryTerm& t) { return t.negated || t.wildcard || t.fuzzy; });
     if (nameSyntax && !ws::looksLikeCode(text))
         return {};
     return text;
@@ -2226,6 +3986,7 @@ SearchEngine::Request Launcher::contentRequest() const
     SearchEngine::Request request;
     request.text = m_scope == Content ? searchText() : contentNeedle();
     request.scope = ws::Scope::Content;
+    request.regex = m_regexMode; // every word an expression, on the files' text (GitHub #295)
     request.rankBy = rankBy();
     request.excludedTypes = m_excludedTypes;
     request.excludedFileNames = m_excludedFileNames;
@@ -2238,6 +3999,7 @@ SearchEngine::Request Launcher::contentRequest() const
         if (!m_folderFilter.isEmpty())
             request.contentFolders = {m_folderFilter};
     }
+    request.conditions = quickConditions();
     if (m_scope == Content) {
         // Asked for: system and program folders too if so set, and many
         // files at once (each open mostly waits for the antivirus).
@@ -2271,7 +4033,7 @@ SearchResults paneFiles(const SearchResults& rows)
         }
     }
     for (const SearchResult& row : rows) {
-        const QString file = row.isPlugin() && !plugin::asksDetails(*row.plugin) ? plugin::rowFile(*row.plugin) : QString();
+        const QString file = plugin::fileOf(row);
         if (file.isEmpty() || listed.contains(file.toCaseFolded()))
             continue;
         listed.insert(file.toCaseFolded());
@@ -2324,7 +4086,7 @@ void Launcher::syncContentPane()
     // A plugin's keyword list: its words (as its details request has them,
     // GitHub #202), not those of the content search before it.
     const QString words = m_keyword ? m_keyword->words
-        : m_contentScope.words.isEmpty() ? splitContentQuery(searchText()).words : m_contentScope.words;
+        : m_contentScope.words.isEmpty() ? splitContentQuery(searchText(), m_regexMode).words : m_contentScope.words;
     m_contentPane->setContentIndexEnabled(m_contentIndex);
     m_contentPane->update(contentRequest(), words, searchText() + u'\n' + panelKey() + u'\n' + pickKey(m_contentPick)
             + u'\n' + m_contentFolder, std::move(rows), stale() ? SearchResults{} : paneFiles(m_results.selection()), current,
@@ -2347,6 +4109,17 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     if (m_contentRunning) {
         refreshStatus();
         return; // the (empty) start of a content scan: rows come with contentResults
+    }
+    if (m_keyword) { // the paths for a program's words (searchSuggestedPaths)
+        m_keywordFound.clear();
+        for (const SearchResult& r : results) {
+            if (fileRow(r) && !(m_keyword->suggest == u"files" && r.isDir))
+                m_keywordFound.append(r);
+        }
+        m_keywordFoundFor = m_keyword->pluginId + u'/' + m_keyword->commandId;
+        m_replacePending = true; // another list: its first row is current (what Enter hands over)
+        showSuggestedPaths();
+        return;
     }
 
     // More to list than came: names beyond the page, or the files written
@@ -2375,6 +4148,19 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     }
 
     SearchResults rows = results;
+    if (const auto files = commandFiles()) {
+        // The files and folders its words found, for the command; what a
+        // command cannot be handed (apps, settings, sites) is not listed.
+        // Its own row, the words as they are: after them, or before when
+        // the words are a path there is ("code D:\\项目" runs as ever).
+        const QString own = files->command.path;
+        rows.removeIf([&](const SearchResult& r) { return r.path != own && !fileRow(r); });
+        const auto it = std::ranges::find_if(rows, [&](const SearchResult& r) { return r.path == own; });
+        const QFileInfo typed(files->words);
+        const bool path = typed.isAbsolute() && !files->words.startsWith(u"\\\\") && typed.exists();
+        if (it != rows.end() && !path)
+            std::rotate(it, it + 1, rows.end());
+    }
     QSet<QString> names;
     if (m_refresh) {
         for (const SearchResult& r : rows)
@@ -2416,10 +4202,13 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
     if (m_refresh) {
         // Likewise the plugins' rows, where they are: their new answer
         // rewrites them in place (plugin::Merge) instead of taking them
-        // out and putting them back.
+        // out and putting them back. Not a plugin's function kept in the
+        // favorites: that row is the search's, which gives it again (or no
+        // more, taken out of them); kept too, it was there once more at
+        // every reopening (feedback 2026-11-30: 局域网传输 tiles).
         for (int row = 0; row < m_results.count(); ++row) {
             const SearchResult* r = m_results.at(row);
-            if (r->isPlugin())
+            if (r->isPlugin() && !r->favorite)
                 rows.insert(std::min<qsizetype>(row, rows.size()), *r);
         }
         // Typed in a folder's window, one of the rows found elsewhere when it
@@ -2445,14 +4234,18 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
         else
             m_contentDebounce.start();
     }
-    // Rows found by how their names read (nothing is named as typed): the
-    // heading says so (approximateHeading), and the names are highlighted by
-    // the pinyin, as the result list reads "bg" back into 报告.
+    // Rows found by how their names read (homophone) or by automatic FZF fuzzy
+    // fallback: the heading says so (approximateHeading). Homophone highlights
+    // are expanded to pinyin; fuzzy fallback keeps the typed query terms for
+    // discrete FZF character highlighting.
     m_approximate = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate; });
+    m_approximateFuzzy = std::ranges::any_of(results, [](const SearchResult& r) { return r.approximate && r.fuzzy; });
     const ParsedQuery query = ws::parseQuery(nameText(), regexTerms()); // typed in a folder, its words each (GitHub #110)
     QStringList highlights = query.highlights;
-    if (m_approximate) {
+    QStringList fuzzyHighlights = query.fuzzyHighlights;
+    if (m_approximate && !m_approximateFuzzy) {
         highlights.clear();
+        fuzzyHighlights.clear();
         for (const ParsedQuery& reading : ws::homophoneQueries(query)) {
             for (const QString& word : reading.highlights) {
                 if (!highlights.contains(word))
@@ -2460,7 +4253,7 @@ void Launcher::onResults(quint64 id, const SearchResults& results, qint64 total,
             }
         }
     }
-    showRows(std::move(rows), std::move(highlights));
+    showRows(std::move(rows), std::move(highlights), std::move(fuzzyHighlights));
     refreshStatus();
     emit namesShown();
 }
@@ -2573,6 +4366,77 @@ void Launcher::onContentProgress(quint64 id, int scanned, int total, bool finish
     refreshStatus();
 }
 
+void Launcher::onNameLeftOut(quint64 id, const NameLeftOut& leftOut)
+{
+    if (id != m_nameRequestId || !m_hintRunning.isEmpty())
+        return; // superseded
+    m_nameLeftOut = leftOut;
+    if (m_hintsTaken.contains(kHiddenFoldersHint))
+        m_nameLeftOut.hiddenFolders = 0;
+    if (m_hintsTaken.contains(kExcludedFilesHint))
+        m_nameLeftOut.excludedFiles = 0;
+}
+
+void Launcher::onTypeCounts(quint64 id, const NameTypeCounts& counts)
+{
+    if (id != m_nameRequestId || id != m_countRequestId)
+        return; // superseded
+    // For the kinds as they are now (they may have been edited or moved meanwhile).
+    QVariantList list;
+    list.reserve(counts.types.size() + 2);
+    list << counts.all << counts.folders;
+    for (const qint64 count : counts.types)
+        list << count;
+    setFileTypeCounts(countsInOrder(list, m_countedTypes, m_fileTypes));
+}
+
+void Launcher::setFileTypeCounts(QVariantList counts)
+{
+    if (counts == m_fileTypeCounts)
+        return;
+    m_fileTypeCounts = std::move(counts);
+    emit fileTypeCountsChanged();
+}
+
+QString Launcher::countLabel(qint64 count) const
+{
+    if (count < 10'000)
+        return QString::number(std::max<qint64>(0, count));
+    // The unit the language counts large numbers in, and how many it stands for.
+    struct Unit {
+        qint64 size;
+        QString name;
+    };
+    const Unit units[] {{100'000'000, tr("亿", "count unit: 10^8, or M (10^6) in English")},
+        {10'000, tr("万", "count unit: 10^4, or k (10^3) in English")}};
+    const bool western = units[1].name == u"k";
+    for (const Unit& unit : units) {
+        const qint64 size = western ? (unit.size == 10'000 ? 1'000 : 1'000'000) : unit.size;
+        if (count < size)
+            continue;
+        const double value = static_cast<double>(count) / static_cast<double>(size);
+        // One decimal under ten of them ("1.2万", but "1万"), cut, not rounded up to a figure it has not reached.
+        const qint64 tenths = static_cast<qint64>(std::floor(value * 10));
+        return (value < 10 && tenths % 10 != 0 ? QString::number(static_cast<double>(tenths) / 10, 'f', 1)
+                                               : QString::number(tenths / 10))
+            + unit.name;
+    }
+    return QString::number(count);
+}
+
+void Launcher::setTypeCounts(bool on)
+{
+    if (on == m_typeCounts)
+        return;
+    m_typeCounts = on;
+    if (!on) {
+        m_countRequestId = 0;
+        setFileTypeCounts({});
+    } else if (m_window && m_window->isVisible() && (m_scope == Files || m_scope == Folders)) {
+        search();
+    }
+}
+
 void Launcher::onContentLeftOut(quint64 id, const ContentLeftOut& leftOut)
 {
     if (id != m_requestId || !m_hintRunning.isEmpty())
@@ -2588,9 +4452,10 @@ void Launcher::onContentLeftOut(quint64 id, const ContentLeftOut& leftOut)
         m_leftOut.otherTypes = 0;
 }
 
-void Launcher::onRemovableDrives(quint64 id, const RemovableDrives& drives)
+void Launcher::onLeftOutDrives(quint64 id, const LeftOutDrives& drives)
 {
-    if (id != m_nameRequestId || drives == m_drives)
+    const quint64 expected = m_scope == Content ? m_requestId : m_nameRequestId;
+    if (id == 0 || id != expected || drives == m_drives)
         return;
     m_drives = drives;
     refreshStatus();
@@ -2615,14 +4480,23 @@ void Launcher::onDriveResults(quint64 id, const SearchResults& results)
             fresh.append(std::move(r));
         }
     }
+    if (fresh.isEmpty())
+        return;
+    const bool hadNoLocal = m_results.count() == 0 || m_webFallbackOnly;
+    if (m_webFallbackOnly && m_results.count() == 1 && m_results.at(0)->isWeb()) {
+        m_results.removeRange(0, 1);
+        m_webFallbackOnly = false;
+    }
     m_hintHits += static_cast<int>(fresh.size());
     const int at = grouped && ownFolder ? m_results.elsewhereRow() : -1;
     if (at < 0) {
         m_results.append(fresh);
-        return;
+    } else {
+        for (qsizetype i = 0; i < fresh.size(); ++i)
+            m_results.insert(at + static_cast<int>(i), fresh[i]);
     }
-    for (qsizetype i = 0; i < fresh.size(); ++i)
-        m_results.insert(at + static_cast<int>(i), fresh[i]);
+    if (hadNoLocal)
+        emit betterFirstRow();
 }
 
 void Launcher::onDriveProgress(quint64 id, int seen, bool finished)
@@ -2644,14 +4518,25 @@ void Launcher::setPanel(bool on)
 {
     if (on == m_panel)
         return;
+    // The compact box and the panel have separate views. Keep the same
+    // result when transferring an open preview between them.
+    const QString previewPath = m_panelPreviewOpen || (m_preview && m_preview->isOpen())
+        ? m_results.pathAt(m_currentRow) : QString();
     if (on) {
-        m_panelSort = m_sort == NewestFirst ? SortOrder{SortKey::Modified, true}
-            : m_sort == OldestFirst ? SortOrder{SortKey::Modified, false} : nameOrder();
+        m_panelSort = columnOrder(sort());
         emit panelSortChanged();
     }
     m_panel = on;
+    followFilterSort(); // the chips count in the panel only
     m_results.setFolderSizesEnabled(on);
     emit panelChanged();
+    if (!previewPath.isEmpty()) {
+        m_results.setStartPath(previewPath);
+        emit currentRowMoved(m_results.indexOf(previewPath));
+    }
+    handOverPreview();
+    if (m_appsTabWanted)
+        appsTabMoved(); // 程序 is the box's
     refreshStatus();
     if (m_window && m_window->isVisible() && !m_keyword)
         search(); // the rows as the panel (or the box) lists them; the same ones stay where they are
@@ -2667,8 +4552,17 @@ void Launcher::setPanelSidebarVisible(bool visible)
     if (m_panelSidebarVisible == visible)
         return;
     m_panelSidebarVisible = visible;
-    QSettings(Settings::filePath(), QSettings::IniFormat).setValue(u"Panel/SidebarVisible"_s, visible);
+    ini::write(Settings::filePath(), [visible](QSettings& s) { s.setValue(u"Panel/SidebarVisible"_s, visible); });
     emit panelSidebarVisibleChanged();
+}
+
+void Launcher::setPanelFiltersOnTop(bool top)
+{
+    if (m_panelFiltersOnTop == top)
+        return;
+    m_panelFiltersOnTop = top;
+    ini::write(Settings::filePath(), [top](QSettings& s) { s.setValue(u"Panel/FiltersOnTop"_s, top); });
+    emit panelFiltersOnTopChanged();
 }
 
 void Launcher::setPinned(bool on)
@@ -2677,15 +4571,164 @@ void Launcher::setPinned(bool on)
         return;
     m_pinned = on;
     emit pinnedChanged();
+    if (on)
+        setPinHintsTold(kPinHints); // found: nothing more to tell (tellPinHint)
     // Said in the footer as well: Ctrl+T leaves no other trace near the keys (short,
     // so the key hints keep their room).
     if (m_window && m_window->isVisible())
         flash(on ? tr("已钉住") : tr("已取消钉住")); // what pinning means is in the pin button's tip
 }
 
+void Launcher::setPinHintsTold(int told)
+{
+    if (m_pinHintsTold == told)
+        return;
+    m_pinHintsTold = told;
+    if (!m_stateFile.isEmpty())
+        ini::Store::of(m_stateFile).setValue(u"Hints/PinAfterOpen"_s, told);
+}
+
+// A file opened from here, and here again within the minute with the same
+// words still typed: going through the results one after another, the box
+// closing each time. That is what pinning is for, and Ctrl+T is not found by
+// itself; said in the footer, kPinHints times at most, never once it was pinned.
+void Launcher::tellPinHint()
+{
+    constexpr qint64 kBackWithin = 60'000;
+    const bool back = m_lookedAt.isValid() && m_lookedAt.elapsed() < kBackWithin && !m_query.isEmpty() && m_query == m_lookedQuery;
+    m_lookedAt.invalidate();
+    if (!back || m_pinned || m_pinHintsTold >= kPinHints)
+        return;
+    setPinHintsTold(m_pinHintsTold + 1);
+    flash(tr("要接着看别的结果？按 Ctrl+T 钉住，打开后搜索框不收起"), 8s);
+}
+
+void Launcher::setClosing(bool on)
+{
+    if (on == m_closing)
+        return;
+    m_closing = on;
+    emit closingChanged();
+}
+
 bool Launcher::filtersActive() const
 {
-    return m_dateChoice != 0 || m_sizeChoice != 0 || !m_folderFilter.isEmpty();
+    return m_dateChoice != 0 || m_sizeChoice != 0 || !m_folderFilter.isEmpty() || !m_quickFiltersOn.isEmpty() || !m_nameCondition.isEmpty();
+}
+
+QVariantList Launcher::quickFilters() const
+{
+    QVariantList filters;
+    for (const QuickFilter& f : m_quickFilters)
+        filters.append(QVariantMap {{u"name"_s, f.name}, {u"query"_s, f.query}, {u"keyword"_s, f.keyword}, {u"sort"_s, f.sort}});
+    return filters;
+}
+
+QStringList Launcher::quickConditions() const
+{
+    QStringList conditions;
+    const QList<int>& typed = typedQuick().filters;
+    for (qsizetype i = 0; i < m_quickFilters.size(); ++i) {
+        if ((m_panel && m_quickFiltersOn.contains(m_quickFilters[i].name)) || typed.contains(int(i)))
+            conditions.append(m_quickFilters[i].query);
+    }
+    if (m_panel && !m_nameCondition.isEmpty()) // 名称: one more condition, the panel's
+        conditions.append(m_nameCondition);
+    return conditions;
+}
+
+const QuickFilterQuery& Launcher::typedQuick() const
+{
+    if (!m_typedQuickRead || m_typedQuickFor != m_query) {
+        m_typedQuick = splitQuickFilterQuery(m_query.trimmed(), m_quickFilters);
+        m_typedQuickFor = m_query;
+        m_typedQuickRead = true;
+    }
+    return m_typedQuick;
+}
+
+// GitHub #392: a quick filter with an order of its own ("大文件", largest
+// first) puts the list in that order while it is on: named in the box, or
+// its chip in the panel. The first one on that has an order decides. The
+// order chosen is kept as it was (chosenSort, the one remembered): with the
+// filter gone, it is in force again. Choosing another meanwhile (setSort, a
+// column of the panel) sets the filter's aside until another one comes.
+void Launcher::followFilterSort()
+{
+    QString from;
+    std::optional<Sort> wanted;
+    const QList<int>& typed = typedQuick().filters;
+    for (qsizetype i = 0; i < m_quickFilters.size() && !wanted; ++i) {
+        const QuickFilter& f = m_quickFilters[i];
+        if (isSortName(f.sort) && ((m_panel && m_quickFiltersOn.contains(f.name)) || typed.contains(int(i)))) {
+            from = f.sort + u'|' + f.name; // no '|' in a sort's name
+            wanted = static_cast<Sort>(sortIndex(f.sort));
+        }
+    }
+    if (from == m_filterSortFrom)
+        return; // the same: in force, or set aside
+    const std::optional<Sort> was = m_filterSort;
+    const Sort before = sort();
+    const SortOrder panelBefore = m_panelSort;
+    m_filterSortFrom = from;
+    m_filterSort = wanted;
+    // The panel's columns too: the filter's order, the one before given back
+    // after, unless a column was clicked meanwhile.
+    if (wanted) {
+        if (!was) // the panel's own, or the one it would open with
+            m_panelSortBeforeFilter = m_panel ? m_panelSort : columnOrder(m_sort);
+        m_panelSort = columnOrder(*wanted);
+    } else if (was && m_panelSort == columnOrder(*was)) {
+        m_panelSort = m_panelSortBeforeFilter;
+    }
+    if (sort() != before)
+        emit sortChanged();
+    if (m_panelSort != panelBefore)
+        emit panelSortChanged();
+}
+
+void Launcher::setQuickFilters(const QuickFilters& filters)
+{
+    if (filters == m_quickFilters)
+        return;
+    const QStringList before = quickConditions();
+    const QString words = searchText();
+    const SortOrder order = nameOrder();
+    const RankBy ranked = rankBy();
+    m_quickFilters = filters;
+    m_typedQuickRead = false; // a keyword given or taken away: what is typed reads otherwise
+    updateQueryPrefix();
+    // Renamed or removed: off, as nothing shows it any more.
+    m_quickFiltersOn.removeIf([&](const QString& name) {
+        return std::ranges::none_of(filters, [&](const QuickFilter& f) { return f.name == name; });
+    });
+    emit quickFiltersChanged();
+    emit filtersChanged();
+    followFilterSort(); // its order changed, or it is no more
+    const bool reordered = nameOrder() != order || rankBy() != ranked;
+    if ((quickConditions() != before || searchText() != words || reordered) && m_window && m_window->isVisible())
+        search(); // one that is on was edited: its rows, in place
+}
+
+void Launcher::toggleQuickFilter(int index)
+{
+    if (index < 0 || index >= m_quickFilters.size())
+        return;
+    const QString name = m_quickFilters[index].name;
+    if (!m_quickFiltersOn.removeOne(name))
+        m_quickFiltersOn.append(name);
+    emit filtersChanged();
+    followFilterSort();
+    if (m_panel)
+        search();
+}
+
+void Launcher::editQuickFilters()
+{
+    // What is typed as the new one's query ("!node_modules\ ext:js"), as
+    // Everything's "Add to filters": names only, and only what can be one.
+    const QString typed = m_scope == Content || regexTerms() ? QString() : searchText().trimmed();
+    emit quickFilterSettingsRequested(Settings::quickFilterProblem(typed).isEmpty() ? typed : QString());
 }
 
 QVariantList Launcher::favoriteFolders() const
@@ -2702,27 +4745,29 @@ QVariantList Launcher::favoriteFolders() const
 
 namespace {
 
-QDate dateOf(const QString& text)
-{
-    return QDate::fromString(text.trimmed(), Qt::ISODate);
-}
-
 FileTime fileTimeOf(const QDateTime& when)
 {
     const qint64 secs = when.toSecsSinceEpoch();
     return secs <= 0 ? 0 : secs >= 0xFFFF'FFFFll ? 0xFFFF'FFFFu : static_cast<FileTime>(secs);
 }
 
-std::optional<std::uint64_t> megabytesOf(const QString& text)
+// The panel's own size boxes: "40 KB", "1.5 GB", or a bare number of MB (GitHub #394).
+std::optional<std::uint64_t> sizeBoundOf(const QString& text)
 {
-    bool ok = false;
-    const double mb = text.trimmed().toDouble(&ok);
-    if (!ok || mb < 0 || mb > 1e9)
-        return std::nullopt;
-    return static_cast<std::uint64_t>(mb * 1048576.0 + 0.5);
+    return ws::parseSizeValue(text, std::uint64_t {1} << 20);
 }
 
 } // namespace
+
+bool Launcher::readsAsSize(const QString& text) const
+{
+    return text.trimmed().isEmpty() || sizeBoundOf(text).has_value();
+}
+
+bool Launcher::readsAsDate(const QString& text) const
+{
+    return text.trimmed().isEmpty() || ws::parseDateValue(text).has_value();
+}
 
 EntryFilter Launcher::panelFilter() const
 {
@@ -2743,13 +4788,14 @@ EntryFilter Launcher::panelFilter() const
         f.after = fileTimeOf(QDate(today.year(), 1, 1).startOfDay());
         break;
     case 5: {
-        const QDate from = dateOf(m_dateFrom);
-        const QDate to = dateOf(m_dateTo);
-        if (from.isValid())
-            f.after = fileTimeOf(from.startOfDay());
-        if (to.isValid())
-            f.before = fileTimeOf(to.addDays(1).startOfDay());
-        if (!from.isValid() && !to.isValid())
+        // "2026" or "2026-3" as well: from its first day, to its last.
+        const auto from = ws::parseDateValue(m_dateFrom);
+        const auto to = ws::parseDateValue(m_dateTo);
+        if (from)
+            f.after = fileTimeOf(from->first);
+        if (to)
+            f.before = fileTimeOf(to->second);
+        if (!from && !to)
             f.after = 1; // a bound all the same: times not known stay out, as the choice says
         break;
     }
@@ -2773,8 +4819,8 @@ EntryFilter Launcher::panelFilter() const
         f.minSize = packSize(1024 * mb + 1);
         break;
     case 5: {
-        const auto min = megabytesOf(m_sizeMin);
-        const auto max = megabytesOf(m_sizeMax);
+        const auto min = sizeBoundOf(m_sizeMin);
+        const auto max = sizeBoundOf(m_sizeMax);
         if (min)
             f.minSize = packSize(*min);
         if (max)
@@ -2791,11 +4837,13 @@ EntryFilter Launcher::panelFilter() const
 
 QString Launcher::panelKey() const
 {
-    if (!m_panel)
-        return {};
     // Only what changes the rows: the box's list is the panel's when nothing
     // narrows or reorders it, so expanding keeps the rows (and the selection).
     QString key;
+    if (const QStringList conditions = quickConditions(); !conditions.isEmpty())
+        key += u"q:"_s + conditions.join(QChar(0x1f)) + u';'; // in the box too: named by keyword
+    if (!m_panel)
+        return key;
     if (filtersActive()) {
         key += u"f:%1,%2,%3,%4,%5,%6,%7;"_s.arg(m_dateChoice).arg(m_dateFrom, m_dateTo).arg(m_sizeChoice).arg(m_sizeMin, m_sizeMax, m_folderFilter);
     }
@@ -2813,8 +4861,17 @@ QJsonObject Launcher::pluginFilters() const
         {u"excludedExtensions"_s, QJsonArray::fromStringList(m_excludedTypes)},
         {u"excludedFileNames"_s, QJsonArray::fromStringList(m_excludedFileNames)}};
     if (m_scope == Content) {
-        content.insert(u"folder"_s, m_contentFolder.isEmpty() ? m_folderFilter : m_contentFolder);
+        const QStringList typeFolders = contentTypeFolders();
+        content.insert(u"folder"_s, !m_contentFolder.isEmpty() ? m_contentFolder
+                : !m_folderFilter.isEmpty() || typeFolders.size() != 1 ? m_folderFilter : typeFolders.front());
         content.insert(u"contentPick"_s, m_contentPick.folder);
+        if (!m_contentTypes.isEmpty()) { // the kinds chosen (GitHub #447), as the panel's filters name them
+            QJsonArray kinds;
+            for (int type : m_contentTypes)
+                kinds.append(m_fileTypes[type].id.isEmpty() ? m_fileTypes[type].name : m_fileTypes[type].id);
+            content.insert(u"kinds"_s, kinds);
+            content.insert(u"extensions"_s, QJsonArray::fromStringList(contentTypeExtensions()));
+        }
     }
     if (!m_panel)
         return content;
@@ -2824,6 +4881,9 @@ QJsonObject Launcher::pluginFilters() const
                           : QJsonValue(QDateTime::fromSecsSinceEpoch(value, QTimeZone::UTC).toString(Qt::ISODate));
     };
     QJsonArray kinds;
+    QStringList extensions = fileExtensions();
+    if (listsEveryFile(extensions))
+        extensions.clear(); // every file: no extension to narrow to, as the plugins read it (docs/plugins.md)
     if (m_fileType >= 0 && m_fileType < m_fileTypes.size()) {
         for (int type : selectedFileTypes())
             kinds.append(m_fileTypes[type].id.isEmpty() ? m_fileTypes[type].name : m_fileTypes[type].id);
@@ -2836,7 +4896,7 @@ QJsonObject Launcher::pluginFilters() const
     QJsonObject result {{u"modifiedFrom"_s, time(filter.after)}, {u"modifiedTo"_s, time(filter.before)},
         {u"minSize"_s, filter.minSize == 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.minSize)))},
         {u"maxSize"_s, filter.maxSize == kUnknownSize ? QJsonValue(QJsonValue::Null) : QJsonValue(qint64(unpackSize(filter.maxSize)))},
-        {u"kinds"_s, kinds}, {u"extensions"_s, QJsonArray::fromStringList(fileExtensions())},
+        {u"kinds"_s, kinds}, {u"extensions"_s, QJsonArray::fromStringList(extensions)},
         {u"folder"_s, m_folderFilter}};
     for (auto it = content.begin(); it != content.end(); ++it)
         result.insert(it.key(), it.value());
@@ -2904,6 +4964,27 @@ void Launcher::setSizeRange(const QString& minMb, const QString& maxMb)
         search();
 }
 
+void Launcher::setNameFilter(const QString& starts, const QString& ends, const QString& lacks)
+{
+    if (starts == m_nameStarts && ends == m_nameEnds && lacks == m_nameLacks)
+        return;
+    m_nameStarts = starts;
+    m_nameEnds = ends;
+    m_nameLacks = lacks;
+    m_nameCondition = nameCondition(starts, ends, lacks);
+    emit filtersChanged();
+    if (m_panel)
+        search();
+}
+
+void Launcher::clearNameFilter()
+{
+    m_nameStarts.clear();
+    m_nameEnds.clear();
+    m_nameLacks.clear();
+    m_nameCondition.clear();
+}
+
 void Launcher::setFolderFilter(const QString& path)
 {
     QString folder = QDir::toNativeSeparators(path.trimmed());
@@ -2923,12 +5004,15 @@ void Launcher::pickFolderFilter()
     // (App's activeChanged lets a command of ours keep it, systemCommandRunning).
     const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
     m_systemCommand = true;
-    const QString path = shell::pickFolder(owner, tr("选择要在其中搜索的文件夹"));
+    const QString path = shell::pickFolder(owner, tr("选择要在其中搜索的文件夹"), m_folderFilter);
     m_systemCommand = false;
     if (m_window)
         m_window->requestActivate();
-    if (!path.isEmpty())
-        setFolderFilter(path);
+    if (path.isEmpty())
+        return;
+    setFolderFilter(path);
+    if (!m_panel)
+        togglePanel();
 }
 
 void Launcher::clearFilters()
@@ -2942,6 +5026,8 @@ void Launcher::clearFilters()
     m_sizeMin.clear();
     m_sizeMax.clear();
     m_folderFilter.clear();
+    m_quickFiltersOn.clear();
+    clearNameFilter();
     emit filtersChanged();
     if (m_panel)
         search();
@@ -2957,6 +5043,25 @@ void Launcher::sortBy(int key)
         // Names and paths up (a to z); sizes and times down (the largest, the newest first).
         order = {sortKey, sortKey == SortKey::Size || sortKey == SortKey::Modified || sortKey == SortKey::Created};
     }
+    setPanelSort(order);
+}
+
+int Launcher::panelSortChoice() const
+{
+    for (int sort = BestMatch; sort < MostOpened; ++sort) {
+        if (columnOrder(static_cast<Sort>(sort)) == m_panelSort)
+            return sort;
+    }
+    return -1;
+}
+
+void Launcher::choosePanelSort(int sort)
+{
+    setPanelSort(columnOrder(static_cast<Sort>(std::clamp(sort, int(BestMatch), int(MostOpened)))));
+}
+
+void Launcher::setPanelSort(SortOrder order)
+{
     if (order == m_panelSort)
         return;
     m_panelSort = order;
@@ -2993,29 +5098,23 @@ void Launcher::refreshStatus()
         // Nothing to say: the divider shows the scan, and more matches than
         // listed come as the list is scrolled (loadMore).
     } else if (m_keyword) {
-        // The command's list: nothing of the wait for the first 150 ms, then
-        // who is being waited for; its failure for a few seconds.
+        // The command's list: its failure for a few seconds, or what its
+        // plugin says it is doing (winshun/progress). Who is being waited for
+        // is the divider's (busy()), and the empty list's (pluginWaiting).
         if (!m_pluginError.isEmpty())
             s = m_pluginError;
         else if (!m_pluginPending.isEmpty() && m_pluginSlow)
-            s = pluginWaiting();
+            s = m_pluginProgress;
     } else {
+        // Not the work going on (a search slower than a moment, plugins yet
+        // to answer, 图片文字搜索 among them): that is the divider's. Words
+        // that came and went with each key typed pushed the key hints out
+        // and back.
         QStringList parts;
-        if (m_searchSlow && m_replacePending)
-            parts.append(tr("正在搜索…")); // the rows on screen are the last query's
         if (state == IndexService::State::Building)
             parts.append(tr("索引尚未建完"));
-        // Plugins pushing into the list: who is still being waited for
-        // (once it takes a while), who gave up.
-        if (!m_pluginPending.isEmpty() && m_pluginSlow) {
-            QStringList names;
-            for (const QString& id : m_pluginPending)
-                names.append(pluginName(id));
-            names.sort();
-            parts.append(tr("正在等 %1…").arg(names.join(tr("、"))));
-        }
         if (!m_pluginError.isEmpty())
-            parts.append(m_pluginError);
+            parts.append(m_pluginError); // a plugin that gave up
         s = parts.join(u" · "_s);
     }
     // The panel says how many there are in all (a browse of 3 million files
@@ -3023,6 +5122,21 @@ void Launcher::refreshStatus()
     if (m_panel && m_haveResults && !m_replacePending && !m_keyword && m_scope != Content && m_totalMatches > 0) {
         const QString count = tr("共 %Ln 项", nullptr, totalMatches());
         s = s.isEmpty() ? count : count + u" · "_s + s;
+    }
+    // 内容 there too (GitHub #476): the files listed with the words in them,
+    // as a figure that stays while the scan goes on (the divider shows how
+    // far it is) and says when scrolling brings more.
+    if (m_panel && m_haveResults && !m_replacePending && !m_keyword && m_scope == Content && s.isEmpty()) {
+        QSet<QString> files;
+        for (int i = 0; i < m_results.count(); ++i) {
+            if (const SearchResult* r = m_results.at(i); r && r->line != 0)
+                files.insert(r->path);
+        }
+        if (const int found = static_cast<int>(files.size()); found > 0) {
+            s = m_contentRunning ? tr("已找到 %Ln 个文件，还在找…", nullptr, found)
+                : m_moreContent  ? tr("已列出 %Ln 个文件，往下滚动列出更多", nullptr, found)
+                                 : tr("共 %Ln 个文件", nullptr, found);
+        }
     }
     if (const int selected = m_results.selectedCount(); selected > 0)
         s = tr("已选择 %Ln 项", nullptr, selected);
@@ -3043,6 +5157,7 @@ void Launcher::setCurrentRow(int row)
     if (row == m_currentRow)
         return;
     m_currentRow = row;
+    disarmPower();
     // The keyboard chose another row: that one is meant, unless it changed a
     // moment ago by itself (a number key, an arrow onto a row that just
     // came): then Enter waits a moment as for a row that went. Moving with
@@ -3070,35 +5185,63 @@ void Launcher::refreshKeyHints()
     QString secondKeys;
     QString second;
     QString tab;
+    QString tabKeys = u"Tab"_s; // the volume's row: its place is Alt+←→'s (Tab still does the same)
     switch (tabAction(m_currentRow)) {
     case navigation::TabAction::BrowseFolder: tab = tr("进入文件夹"); break;
     case navigation::TabAction::Complete: tab = tr("补全"); break;
     case navigation::TabAction::SwitchScope:
-        if (!m_query.trimmed().isEmpty())
+        // In a folder, the way back out (GitHub #361) where Tab only switches
+        // the scope, which goes unsaid; not while a name is typed in it (the
+        // key takes that away first, as editing).
+        if (pathtext::splitTyped(m_query).name.isEmpty() && stepBack()) {
+            tabKeys = u"Ctrl+Backspace"_s;
+            tab = tr("返回上一级");
+        } else if (!m_query.trimmed().isEmpty() && !keywordAlone()) {
             tab = tr("切换范围");
+        }
         break;
     case navigation::TabAction::None: break;
     }
-    QString tabKeys = u"Tab"_s; // the volume's row: its place is Alt+←→'s (Tab still does the same)
+    // A keyword took the list, or leads it typed alone: Shift+Tab looks for
+    // the words as names (GitHub #411, #479), or in the scope the command
+    // was typed in (followKeywordScope).
+    if (tab.isEmpty() && (m_keyword || keywordAlone())) {
+        tabKeys = u"Shift+Tab"_s;
+        tab = m_keywordFrom == Content ? tr("改搜文件里的文字") : m_keywordFrom == Apps ? tr("改搜应用") : tr("改搜文件名");
+    }
     const SearchResult* r = m_results.at(m_currentRow);
     if (!r) {
         // Without a row, a nonblank query can still offer scope switching.
     } else if (r->isPlugin()) {
         const PluginRow& p = *r->plugin;
         if (p.valid) {
-            if (!p.actions.isEmpty()) {
+            if (!p.setQuery.isEmpty() || !p.searchQuery.isEmpty()) {
+                // Enter drills (performPlugin prefers setQuery over actions for
+                // a row that has both): the hint must say so, not name action 0.
+                enter = !p.searchQuery.isEmpty() ? tr("搜索") : tr("填入搜索框");
+                if (p.actions.size() > 1) {
+                    secondKeys = p.actions[1].key.isEmpty() ? u"Ctrl+Enter"_s : p.actions[1].key;
+                    second = p.actions[1].title;
+                }
+            } else if (!p.actions.isEmpty()) {
                 enter = p.actions[0].title;
                 if (p.actions.size() > 1) {
                     secondKeys = p.actions[1].key.isEmpty() ? u"Ctrl+Enter"_s : p.actions[1].key;
                     second = p.actions[1].title;
                 }
             } else {
-                enter = p.openKind == PluginRow::OpenKind::Url ? (p.openTarget.compare(u"winshun:settings", Qt::CaseInsensitive) == 0 ? tr("打开设置") : tr("打开网址"))
+                enter = p.openKind == PluginRow::OpenKind::Url ? (!settingsCardOf(p.openTarget, p.pluginId).isEmpty() ? tr("打开设置") : tr("打开网址"))
                     : p.openKind == PluginRow::OpenKind::Path ? tr("打开")
                     : !p.searchQuery.isEmpty()                ? tr("搜索")
                     : plugin::isHintRow(*r)                   ? tr("进入")
                     : !p.setQuery.isEmpty()                   ? tr("填入搜索框")
                                                               : tr("复制"); // the plugin's default action copies the row's text
+            }
+            // A file's row (GitHub #448): Ctrl+Enter shows it in its folder
+            // when the plugin has no second action of its own (performPlugin).
+            if (second.isEmpty() && p.actions.size() < 2 && !plugin::fileOf(*r).isEmpty()) {
+                secondKeys = u"Ctrl+Enter"_s;
+                second = tr("打开位置");
             }
         }
     } else if (r->isWindow()) {
@@ -3106,7 +5249,15 @@ void Launcher::refreshKeyHints()
     } else if (r->isWeb()) {
         enter = r->words.isEmpty() ? tr("打开网站") : tr("搜索");
     } else if (r->isPlace()) {
-        enter = tr("打开");
+        if (ws::isPowerCommand(r->target)) {
+            enter = isPowerArmed(r->target) ? tr("确认%1").arg(r->name)
+                  : !ws::powerCommandNeedsConfirm(r->target) ? tr("锁定")
+                  : tr("执行");
+        } else if (r->isCommand() && keychord::isCommand(r->target)) {
+            enter = tr("按下快捷键"); // which one, the row says (快捷键 · Ctrl+Shift+N)
+        } else {
+            enter = ws::isOwnCommand(r->target) ? tr("打开设置") : tr("打开");
+        }
         if (!r->switchId.isEmpty())
             switchKeyHints(*r, enter, secondKeys, second);
         if (steppable(*r)) {
@@ -3114,13 +5265,17 @@ void Launcher::refreshKeyHints()
             tab = tr("调音量");
         }
     } else if (r->isApp()) {
-        enter = tr("打开");
+        enter = adminRemembered(*r) ? tr("以管理员身份运行") : tr("打开"); // GitHub #313: said before Enter is pressed
+        if (!terminalTypedIn(*r).isEmpty())
+            enter = adminRemembered(*r) ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
         if (!r->target.isEmpty()) {
             secondKeys = u"Ctrl+Enter"_s;
             second = r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开位置");
         }
     } else {
-        enter = r->isDir ? tr("打开文件夹") : tr("打开");
+        enter = r->isDir ? tr("打开文件夹") : adminRemembered(*r) ? tr("以管理员身份运行") : tr("打开");
+        if (!terminalTypedIn(*r).isEmpty())
+            enter = adminRemembered(*r) ? tr("以管理员身份在此文件夹打开") : tr("在此文件夹打开");
         secondKeys = u"Ctrl+Enter"_s;
         // Typed in a folder's window: its direct items are followed there as the
         // keys move; the rest are not (that would navigate the tab), Ctrl+Enter
@@ -3128,6 +5283,12 @@ void Launcher::refreshKeyHints()
         second = typedInFolder() && !pathtext::sameFolder(QFileInfo(r->path).absolutePath(), m_typingFolder)
             ? tr("在原窗口定位") : tr("打开位置");
     }
+    if (r && m_keyword && !m_keyword->suggest.isEmpty() && !r->isPlugin() && fileRow(*r))
+        enter = m_keyword->label; // the command's title says what it does with it: 用 VS Code 打开
+    else if (const auto files = r && fileRow(*r) ? commandFiles() : std::nullopt)
+        enter = tr("用“%1”打开").arg(files->command.name);
+    else if (r && r->isCommand() && commandFiles())
+        enter = tr("原样传入“%1”").arg(r->words);
     const QVariantMap hints {{u"enter"_s, enter}, {u"secondKeys"_s, secondKeys}, {u"second"_s, second}, {u"tab"_s, tab},
         {u"tabKeys"_s, tabKeys}};
     if (hints == m_keyHints)
@@ -3187,6 +5348,26 @@ void Launcher::dropServerWait()
         emit statusChanged();
     }
     m_serverWaitFlash.clear();
+}
+
+void Launcher::disarmPower()
+{
+    if (m_armedPowerCommand.isEmpty())
+        return;
+    m_armedPowerCommand.clear();
+    m_armedPowerTimer.stop();
+    if (!m_armedPowerFlash.isEmpty() && m_flash == m_armedPowerFlash) {
+        m_flashTimer.stop();
+        m_flash.clear();
+        emit statusChanged();
+    }
+    m_armedPowerFlash.clear();
+    refreshKeyHints();
+}
+
+bool Launcher::isPowerArmed(QStringView command) const noexcept
+{
+    return !m_armedPowerCommand.isEmpty() && m_armedPowerTimer.isActive() && m_armedPowerCommand == command;
 }
 
 // `r`, which an action needed, is not there (any more): out of the history
@@ -3258,6 +5439,31 @@ void Launcher::checkServersThen(const QStringList& paths, std::function<void(con
     }).detach();
 }
 
+// A real disk/share file or folder path (not an app, place, web, plugin,
+// window, custom command, screenshot row, drive root, or bare UNC share root).
+static bool isDeletablePath(const SearchResult& r)
+{
+    if (r.isApp() || r.isCommand() || r.clipId != 0 || r.name.isEmpty())
+        return false;
+    QString path = QDir::toNativeSeparators(r.path);
+    while (path.size() > 3 && path.endsWith(u'\\'))
+        path.chop(1);
+    if (path.size() <= 3 || path.lastIndexOf(u'\\') <= 1)
+        return false;
+    const std::wstring wide = path.toStdWString();
+    if (unc::isUnc(wide)) {
+        const std::wstring_view root = unc::shareRoot(wide);
+        if (root.empty() || wide.size() <= root.size() + 1)
+            return false;
+    }
+    return true;
+}
+
+static bool recyclable(const SearchResult& r)
+{
+    return isDeletablePath(r) && !r.missing && !r.offline;
+}
+
 void Launcher::copyFiles(const QStringList& files)
 {
     if (m_fileCopier)
@@ -3266,38 +5472,100 @@ void Launcher::copyFiles(const QStringList& files)
         shell::copyFiles(files);
 }
 
-void Launcher::cycleScope(int delta)
+void Launcher::copyText(const QString& text)
 {
-    if (m_mergeFileScope) {
-        if (m_contentEnabled) setScope(m_scope == Content ? All : Content);
+    if (m_textCopier)
+        m_textCopier(text);
+    else
+        shell::copyText(text);
+}
+
+void Launcher::recycleFiles(const QStringList& files, std::function<void(bool)> done)
+{
+    const QStringList prepared = shell::prepareRecyclePaths(files);
+    if (prepared.isEmpty()) {
+        done(false);
         return;
     }
-    static constexpr Scope kOrder[] {All, Files, Content}; // as the tabs show them (文件夹 within 文件)
-    const int scopes = static_cast<int>(std::size(kOrder)) - (m_contentEnabled ? 0 : 1); // Content last
-    const Scope tab = m_scope == Folders ? Files : m_scope;
-    const int at = static_cast<int>(std::find(std::begin(kOrder), std::end(kOrder), tab) - std::begin(kOrder));
-    setScope(kOrder[((at + delta) % scopes + scopes) % scopes]);
+    ++m_shellOpsInFlight;
+    auto finish = [self = QPointer(this), done = std::move(done)](bool ok) mutable {
+        QMetaObject::invokeMethod(qApp, [self, done = std::move(done), ok] {
+            if (!self)
+                return;
+            self->m_shellOpsInFlight = std::max(0, self->m_shellOpsInFlight - 1);
+            done(ok);
+        }, Qt::QueuedConnection);
+    };
+    if (m_fileRecycler) {
+        m_fileRecycler(prepared, std::move(finish));
+        return;
+    }
+    const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    shell::recycle(prepared, owner, std::move(finish));
+}
+
+void Launcher::cycleScope(int delta)
+{
+    // As the tabs show them (文件夹 within 文件): 全部, 文件, 内容, 程序.
+    QVarLengthArray<Scope, 4> order {All};
+    if (!m_mergeFileScope)
+        order.append(Files);
+    if (m_contentEnabled)
+        order.append(Content);
+    if (appsTab())
+        order.append(Apps);
+    const int scopes = static_cast<int>(order.size());
+    if (scopes < 2)
+        return;
+    const Scope tab = m_scope == Folders || (m_mergeFileScope && m_scope == Files) ? (m_mergeFileScope ? All : Files) : m_scope;
+    const int at = std::max(0, static_cast<int>(order.indexOf(tab)));
+    chooseScope(order[((at + delta) % scopes + scopes) % scopes]);
 }
 
 QVariantList Launcher::fileTypes() const
 {
     QVariantList types;
     for (const FileType& type : m_fileTypes)
-        types.append(QVariantMap {{u"name"_s, type.name}, {u"extensions"_s, type.extensions.join(u' ')}, {u"keyword"_s, type.keyword}});
+        types.append(QVariantMap {{u"name"_s, type.name}, {u"extensions"_s, type.extensions.join(u' ')}, {u"keyword"_s, type.keyword},
+            {u"folder"_s, type.folder}});
     return types;
 }
 
-void Launcher::setFileTypes(const FileTypes& types)
+void Launcher::setFileTypes(const FileTypes& types, int folderChipAt)
 {
-    if (types == m_fileTypes)
+    folderChipAt = std::clamp(folderChipAt, 0, static_cast<int>(types.size()));
+    if (types == m_fileTypes) {
+        if (folderChipAt != m_folderChipAt) { // 文件夹 alone moved: the strip and Ctrl+Tab
+            m_folderChipAt = folderChipAt;
+            emit fileTypesChanged();
+        }
         return;
+    }
+    m_folderChipAt = folderChipAt;
+    // Only put in another order (a chip dragged): the same files, nothing to list again.
+    const bool reordered = types.size() == m_fileTypes.size()
+        && std::ranges::all_of(types, [&](const FileType& type) { return m_fileTypes.contains(type); });
+    // The numbers on the chips go with their kinds; a kind new or edited has none until counted again.
+    const QVariantList counts = countsInOrder(m_fileTypeCounts, m_fileTypes, types);
+    const bool recount = m_countRequestId != 0 && counts.contains(QVariant(qint64 {-1}));
     // The kind chosen stays chosen where it went (moved up, renamed: by its
     // id or name); gone, any kind.
     QStringList chosen;
     const auto oldTypes = selectedFileTypes();
     for (int type : oldTypes)
         chosen.append(fileTypeKey(m_fileTypes[type]));
+    QStringList contentChosen;
+    for (int type : m_contentTypes)
+        contentChosen.append(fileTypeKey(m_fileTypes[type]));
     m_fileTypes = types;
+    setFileTypeCounts(counts);
+    QList<int> contentTypes;
+    for (const QString& key : contentChosen) {
+        if (const int type = fileTypeIndex(key); type >= 0)
+            contentTypes.append(type);
+    }
+    const bool contentMoved = contentTypes != m_contentTypes;
+    m_contentTypes = std::move(contentTypes);
     QList<int> selected;
     for (const QString& key : chosen) {
         const int type = fileTypeIndex(key);
@@ -3309,12 +5577,16 @@ void Launcher::setFileTypes(const FileTypes& types)
         m_extraFileTypes = selected;
         emit fileTypeChanged();
         emit fileChoiceChanged();
+    } else if (contentMoved) {
+        emit fileTypeChanged();
     }
     emit fileTypesChanged();
+    emit folderChipsChanged(); // 内容's strip names its kinds
     updateQueryPrefix();
     emit scopeChanged(); // the placeholder names the kind
-    // Its extensions changed: listed again (a refresh when they did not).
-    if (m_fileType >= 0 && m_window && m_window->isVisible())
+    // Its extensions changed: listed again (a refresh when they did not); counted again for a kind without its number.
+    if (!reordered && (m_fileType >= 0 || recount || (m_scope == Content && (contentMoved || !m_contentTypes.isEmpty())))
+        && m_window && m_window->isVisible())
         search();
 }
 
@@ -3325,8 +5597,67 @@ QStringList Launcher::fileExtensions() const
         for (int type : selectedFileTypes())
             extensions.append(m_fileTypes[type].extensions);
     }
+    if (listsEveryFile(extensions))
+        return {QString::fromLatin1(kEveryFileExtension)}; // with others chosen too: every file all the same
     extensions.removeDuplicates();
     return extensions;
+}
+
+QStringList Launcher::fileTypeFolders() const
+{
+    QStringList folders;
+    if (m_scope == Files) {
+        for (int type : selectedFileTypes()) {
+            const QString& folder = m_fileTypes[type].folder;
+            // 多选的类型和范围分别合并；有不限范围的类型时使用整个索引。
+            if (folder.isEmpty())
+                return {};
+            folders.append(folder);
+        }
+    }
+    folders.removeDuplicates();
+    return folders;
+}
+
+QStringList Launcher::contentTypeExtensions() const
+{
+    QStringList extensions;
+    for (int type : m_contentTypes)
+        extensions.append(m_fileTypes[type].extensions);
+    if (listsEveryFile(extensions))
+        return {}; // every file: any the content search reads
+    extensions.removeDuplicates();
+    return extensions;
+}
+
+QStringList Launcher::contentTypeFolders() const
+{
+    QStringList folders;
+    for (int type : m_contentTypes) {
+        const QString& folder = m_fileTypes[type].folder;
+        if (folder.isEmpty())
+            return {}; // one kind is anywhere: so is the search (as fileTypeFolders)
+        folders.append(folder);
+    }
+    folders.removeDuplicates();
+    return folders;
+}
+
+void Launcher::setContentTypes(QList<int> types)
+{
+    types.removeIf([&](int type) { return type < 0 || type >= m_fileTypes.size(); });
+    if (types == m_contentTypes)
+        return;
+    m_contentTypes = std::move(types);
+    emit fileTypeChanged();
+    emit folderChipsChanged(); // the strip shows them
+    emit scopeChanged(); // the placeholder names them
+    if (m_scope != Content)
+        return; // kept for when 内容 comes back
+    m_results.setSelection({});
+    m_held.reset();
+    refreshKeyHints();
+    search(); // the rows stay until the new ones come (see setScope)
 }
 
 QList<int> Launcher::selectedFileTypes() const
@@ -3365,7 +5696,17 @@ void Launcher::toggleFileType(int type)
         chooseFileType(type);
         return;
     }
+    if (m_scope == Content) { // the words in that kind of file too, or no longer (GitHub #447)
+        QList<int> types = m_contentTypes;
+        if (types.contains(type))
+            types.removeAll(type);
+        else
+            types.append(type);
+        setContentTypes(std::move(types));
+        return;
+    }
     clearQueryPrefix();
+    m_keywordFrom.reset(); // as chooseFileType
     auto types = m_scope == Files ? selectedFileTypes() : QList<int>();
     if (types.contains(type))
         types.removeAll(type);
@@ -3381,11 +5722,18 @@ void Launcher::toggleFileType(int type)
     m_results.setSelection({});
     m_held.reset();
     refreshKeyHints();
+    rememberScope(); // a chip of the strip: the user's own (chooseScope)
     search();
 }
 
 void Launcher::chooseFileType(int type)
 {
+    m_keywordFrom.reset(); // a chip: the user's choice, as setScope
+    // In 内容 a kind narrows the words' search; 文件夹 (no words in a folder) is 文件夹's scope.
+    if (m_scope == Content && type != kFoldersChip) {
+        setContentTypes(type >= 0 && type < m_fileTypes.size() ? QList<int> {type} : QList<int> {});
+        return;
+    }
     const bool hadMultiple = !m_extraFileTypes.isEmpty();
     m_extraFileTypes.clear();
     const bool hadPrefix = clearQueryPrefix();
@@ -3393,8 +5741,12 @@ void Launcher::chooseFileType(int type)
     if (type < -1 || type >= m_fileTypes.size())
         type = -1;
     if (scope == m_scope && type == m_fileType && !hadMultiple) {
-        if (hadPrefix)
+        if (hadPrefix) {
+            // The chip the prefix already showed, clicked: the user's own
+            // choice from here on (kept by clearQueryPrefix), its scope too.
+            rememberScope();
             search();
+        }
         return;
     }
     m_scope = scope;
@@ -3408,14 +5760,16 @@ void Launcher::chooseFileType(int type)
     m_results.setSelection({});
     m_held.reset();
     refreshKeyHints();
+    rememberScope(); // a chip, or Ctrl+Tab through them: the user's own (chooseScope)
     search(); // the rows stay until the new ones come (see setScope)
 }
 
 void Launcher::cycleFileType(int delta)
 {
-    QList<int> chips {-1, kFoldersChip};
+    QList<int> chips {-1};
     for (int i = 0; i < m_fileTypes.size(); ++i)
         chips.append(i);
+    chips.insert(1 + m_folderChipAt, kFoldersChip);
     const int at = std::max(0, static_cast<int>(chips.indexOf(m_scope == Folders ? kFoldersChip : m_scope == All ? -1 : m_fileType)));
     const int count = static_cast<int>(chips.size());
     chooseFileType(chips[((at + delta) % count + count) % count]);
@@ -3442,6 +5796,18 @@ int Launcher::fileTypeIndex(const QString& key) const
 
 QString Launcher::fileChoice() const
 {
+    // While a prefix is typed the strip shows the prefix's kinds, and those
+    // only pass: what is kept between runs is what the strip goes back to
+    // once the prefix is gone (m_filePrefix). Kept as shown, a quit with the
+    // prefix still typed left the strip on the prefix's kind at the next start.
+    if (m_filePrefix) {
+        const QStringList& keys = m_filePrefix->typeKeys;
+        if (m_filePrefix->folders)
+            return u"folders"_s;
+        if (keys.size() > 1)
+            return QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(keys)).toJson(QJsonDocument::Compact));
+        return keys.value(0);
+    }
     if (!m_foldersChosen && !m_extraFileTypes.isEmpty()) {
         QStringList keys;
         for (int type : selectedFileTypes())
@@ -3493,6 +5859,8 @@ constexpr QStringView kPinPrefix = u"pin:"; // a folder chosen: m_contentFolder
 constexpr QStringView kPickPrefix = u"pick:"; // one of those the name typed stands for: m_contentPick
 constexpr QStringView kMissingChip = u"missing"; // a place not in the index: nothing to choose
 constexpr QStringView kTypedChip = u"typed"; // a folder typed, not made out yet
+constexpr QStringView kTypePrefix = u"type:"; // a kind of file 内容 is narrowed to (m_contentTypes): taken off when clicked
+constexpr QStringView kFilesChip = u"files"; // the files named among the words ("*.py"): those words go when clicked
 constexpr QStringView kFolderDot = u"#E8B84A"; // as the strip's 文件夹 in 文件
 
 // The last few names of each path, as many as tell them apart (up to
@@ -3543,13 +5911,18 @@ void Launcher::setContentPlace(SearchEngine::Request& request) const
     if (!m_contentFolder.isEmpty())
         request.contentFolders = {m_contentFolder}; // the strip's choice, before the panel's folder
     request.contentPick = m_contentPick;
+    // The kinds chosen (GitHub #447), and where they are kept when each is
+    // bound to a folder (as 文件's typeFolders), unless a folder is chosen.
+    request.contentTypes = contentTypeExtensions();
+    if (request.contentFolders.isEmpty())
+        request.contentFolders = contentTypeFolders();
 }
 
 const ContentScope::Place* Launcher::typedPlace() const
 {
     if (m_scope != Content)
         return nullptr;
-    const ContentQuery typed = splitContentQuery(searchText());
+    const ContentQuery typed = splitContentQuery(searchText(), m_regexMode);
     if (typed.folders.empty())
         return nullptr;
     for (const ContentScope::Place& place : m_contentScope.places) {
@@ -3580,8 +5953,25 @@ QVariantList Launcher::folderChips() const
     };
     if (m_scope != Content)
         return chips;
+    // The kinds of file it is narrowed to (GitHub #447), first and on; a
+    // click takes one off. `kind` its index in fileTypes (its colour), with
+    // its extensions (its icon), as 文件's chips.
+    for (const int type : m_contentTypes) {
+        const FileType& kind = m_fileTypes[type];
+        chips.append(QVariantMap {{u"type"_s, kTypePrefix.toString() + fileTypeKey(kind)}, {u"name"_s, kind.name},
+            {u"tip"_s, tr("只搜%1中的文字，点一下取消").arg(kind.name)}, {u"dot"_s, QString()}, {u"kind"_s, type},
+            {u"extensions"_s, kind.extensions.join(u' ')}});
+    }
+    // The files named among the words ("ext:py", "*.md"): on as a kind is,
+    // so that what was typed is seen to be understood; a click takes the
+    // words out of the box.
+    const ContentQuery typed = splitContentQuery(searchText(), m_regexMode);
+    if (!typed.files.isEmpty()) {
+        chips.append(QVariantMap {{u"type"_s, kFilesChip.toString()}, {u"name"_s, typed.files.join(u' ')},
+            {u"tip"_s, tr("只搜名字符合 %1 的文件，点一下取消。要搜这几个字本身，给它加上引号").arg(typed.files.join(u' '))},
+            {u"dot"_s, QString()}, {u"kind"_s, -1}, {u"glyph"_s, u"ph:funnel"_s}});
+    }
     // A folder named among the words: that one, or the ones it stands for.
-    const ContentQuery typed = splitContentQuery(searchText());
     if (!typed.folders.empty()) {
         const ContentFolderSpec& spec = typed.folders.front();
         const QString label = spec.path.isEmpty() ? spec.names.join(u'\\') : spec.path;
@@ -3642,7 +6032,7 @@ QString Launcher::folderChip() const
                 return kPickPrefix.toString() + place->chosen;
             return place->count > 1 || place->folders.isEmpty() ? kAllChip.toString() : kPickPrefix.toString() + place->folders.first();
         }
-    } else if (!splitContentQuery(searchText()).folders.empty()) {
+    } else if (!splitContentQuery(searchText(), m_regexMode).folders.empty()) {
         return kTypedChip.toString();
     }
     return m_contentFolder.isEmpty() ? QString() : kPinPrefix.toString() + m_contentFolder;
@@ -3661,16 +6051,18 @@ QString Launcher::folderHint() const
             return tr("没有叫 %1 的文件夹，当作文字搜").arg(name);
         }
     }
-    if (!splitContentQuery(searchText()).folders.empty())
-        return {};
-    return tr("或在词后加“文件夹名/”");
+    if (m_regexMode || !splitContentQuery(searchText(), m_regexMode).folders.empty())
+        return {}; // in regex mode "abc/" is an expression: the folders below are the way
+    if (!splitContentQuery(searchText(), m_regexMode).files.isEmpty())
+        return tr("或在词后加“文件夹名/”");
+    return tr("或在词后加“文件夹名/”、“*.docx”");
 }
 
 QString Launcher::contentWords() const
 {
     if (typedPlace())
         return m_contentScope.words;
-    return splitContentQuery(searchText()).words;
+    return splitContentQuery(searchText(), m_regexMode).words;
 }
 
 QString Launcher::contentWhere() const
@@ -3719,10 +6111,33 @@ QString Launcher::whereMissing() const
 
 void Launcher::chooseFolderChip(const QString& key)
 {
+    if (key.startsWith(kTypePrefix)) { // a kind it is narrowed to: off
+        QList<int> types = m_contentTypes;
+        types.removeAll(fileTypeIndex(key.sliced(kTypePrefix.size())));
+        setContentTypes(std::move(types));
+        return;
+    }
+    if (key == kFilesChip) { // the files typed: those words out of the box, the rest as it is
+        setQuery(splitContentQuery(m_query, m_regexMode).withoutFiles);
+        return;
+    }
+    if (key.isEmpty() && !m_contentTypes.isEmpty()) { // 不限: in all files, of any kind
+        m_contentTypes.clear();
+        emit fileTypeChanged();
+    }
+    if (key.isEmpty()) { // and of any name: the files typed go as well
+        if (const ContentQuery typed = splitContentQuery(m_query, m_regexMode); !typed.files.isEmpty())
+            setQuery(typed.withoutFiles);
+    }
+    chooseFolder(key);
+}
+
+void Launcher::chooseFolder(const QString& key)
+{
     if (key == kAllChip) {
         m_contentPick = {};
     } else if (key.startsWith(kPickPrefix)) {
-        const ContentQuery typed = splitContentQuery(searchText());
+        const ContentQuery typed = splitContentQuery(searchText(), m_regexMode);
         if (typed.folders.empty())
             return;
         m_contentPick = {typed.folders.front().typed, key.mid(kPickPrefix.size())};
@@ -3736,7 +6151,7 @@ void Launcher::chooseFolderChip(const QString& key)
     m_results.setSelection({});
     m_held.reset();
     if (m_scope != Content) {
-        setScope(Content);
+        chooseScope(Content); // by a chip of 内容's strip: the user's own
         return;
     }
     refreshKeyHints();
@@ -3748,14 +6163,14 @@ void Launcher::cycleFolderChip(int delta)
     QStringList keys;
     for (const QVariant& c : folderChips()) {
         const QString key = c.toMap()[u"type"_s].toString();
-        if (key != kMissingChip && key != kTypedChip)
+        if (key != kMissingChip && key != kTypedChip && key != kFilesChip && !key.startsWith(kTypePrefix)) // the folders, not the kinds
             keys.append(key);
     }
     if (keys.size() < 2)
         return; // no folder to go to
     const auto count = keys.size();
     const qsizetype at = std::max<qsizetype>(0, keys.indexOf(folderChip()));
-    chooseFolderChip(keys[((at + delta) % count + count) % count]);
+    chooseFolder(keys[((at + delta) % count + count) % count]);
 }
 
 bool Launcher::clearContentWords()
@@ -3771,8 +6186,14 @@ void Launcher::editFolderChips()
     emit favoriteSettingsRequested(QString());
 }
 
+void Launcher::openFavoritesSettings()
+{
+    emit favoriteSettingsRequested(QString());
+}
+
 void Launcher::dismiss()
 {
+    disarmPower();
     emit escaped();
     emit dismissRequested();
 }
@@ -3782,27 +6203,53 @@ void Launcher::dismiss()
 // plain file it opens, or what the plugin tells of it (GitHub #202).
 std::optional<FilePreview::Item> Launcher::previewItem(const SearchResult* r, bool ask)
 {
+    // With the words searched for, marked in a text file's lines (GitHub
+    // #291): those typed (a plugin's list: after its keyword), and in 内容
+    // the words looked for in the files. Not a regular expression's text.
+    const auto item = [this](FilePreview::Item item) {
+        if (!regexTerms()) {
+            item.words = ws::parseQuery(m_keyword ? m_keyword->words : searchText()).highlights;
+            const QString needle = m_scope == Content || m_withContent ? contentNeedle() : QString();
+            for (const QString& word : needle.split(u' ', Qt::SkipEmptyParts)) {
+                if (!item.words.contains(word, Qt::CaseInsensitive))
+                    item.words.append(word);
+            }
+        }
+        return item;
+    };
     if (r && r->clipId > 0 && !r->target.isEmpty()) // a screenshot: its picture
         return FilePreview::Item {r->target, r->name, false};
     if (r && r->isPlugin()) {
         if (const auto details = pluginDetails(*r, ask)) {
             if (!details->file.isEmpty())
-                return FilePreview::Item {details->file, r->name, false};
-            return FilePreview::Item {r->path, r->name, false, details->text, details->message};
+                return item({details->file, r->name, false});
+            return item({r->path, r->name, false, details->text, details->message});
         }
         const QString file = plugin::rowFile(*r->plugin);
         if (file.isEmpty())
             return std::nullopt;
-        return FilePreview::Item {file, file.mid(file.lastIndexOf(u'\\') + 1), false};
+        return item({file, file.mid(file.lastIndexOf(u'\\') + 1), false});
     }
     if (!r || r->isApp() || r->missing || r->offline || r->path.isEmpty())
         return std::nullopt;
-    return FilePreview::Item {r->path, r->name, r->isDir};
+    return item({r->path, r->name, r->isDir});
+}
+
+// The words a plugin's row is about, for its actions and details: those
+// after the keyword in a command's own list, none for the rows of an instant
+// command whose keyword was typed alone, else the text typed.
+QString Launcher::pluginWords(const SearchResult& row) const
+{
+    if (row.favorite)
+        return {}; // a favorite does what it did when kept, whatever is typed (its keyword)
+    if (m_keyword)
+        return m_keyword->words;
+    return m_merge && m_merge->keywordAlone(row) ? QString() : searchText();
 }
 
 QString Launcher::detailsKey(const SearchResult& row) const
 {
-    const QString words = m_keyword ? m_keyword->words : searchText(); // as an action's
+    const QString words = pluginWords(row); // as an action's
     return row.plugin->pluginId + u'\n' + QString::fromUtf8(QJsonDocument(row.plugin->item).toJson(QJsonDocument::Compact))
         + u'\n' + words;
 }
@@ -3819,7 +6266,7 @@ std::optional<Launcher::RowDetails> Launcher::pluginDetails(const SearchResult& 
     if (ask) {
         m_detailsFailed.clear(); // another row: the failed one is asked again when it comes back
         if (m_detailsWant.key != key && m_detailsAsking != key) {
-            m_detailsWant = {key, row.plugin->pluginId, row.plugin->item, m_keyword ? m_keyword->words : searchText()};
+            m_detailsWant = {key, row.plugin->pluginId, row.plugin->item, pluginWords(row)};
             if (m_detailsAsking.isEmpty())
                 m_detailsTimer.start();
         }
@@ -3878,7 +6325,15 @@ void Launcher::setPreview(FilePreview* preview)
     });
     // 打开 in the preview's header: as Enter on that file's row.
     connect(preview, &FilePreview::closedByUser, this, [this] { setPreviewWanted(false); });
-    connect(preview, &FilePreview::openRequested, this, [this](const QString& path) {
+    // Enlarged or not, as it was left (state.ini): a screen its own size is
+    // too small on stays so.
+    if (!m_stateFile.isEmpty())
+        preview->setEnlarged(ini::Store::of(m_stateFile).value(u"Launcher/PreviewEnlarged"_s).toBool());
+    connect(preview, &FilePreview::enlargedChanged, this, [this, preview] {
+        if (!m_stateFile.isEmpty())
+            ini::Store::of(m_stateFile).setValue(u"Launcher/PreviewEnlarged"_s, preview->enlarged());
+    });
+    const auto openPreviewedFile = [this](const QString& path) {
         for (int row = 0; row < m_results.count(); ++row) {
             const SearchResult* r = m_results.at(row);
             const std::optional<FilePreview::Item> shown
@@ -3888,7 +6343,34 @@ void Launcher::setPreview(FilePreview* preview)
                 return;
             }
         }
-    });
+    };
+    connect(preview, &FilePreview::openRequested, this, openPreviewedFile);
+    connect(m_contentPane->filePreview(), &FilePreview::openRequested, this, openPreviewedFile);
+}
+
+void Launcher::showPanelPreview(const FilePreview::Item& item)
+{
+    m_preview->close();
+    m_previewResume = false;
+    const bool opened = std::exchange(m_panelPreviewOpen, true);
+    m_contentPane->setResultPreview(true, item);
+    setPreviewWanted(true);
+    if (!opened)
+        emit panelPreviewChanged();
+}
+
+void Launcher::hidePanelPreview()
+{
+    if (!std::exchange(m_panelPreviewOpen, false))
+        return;
+    m_contentPane->setResultPreview(false);
+    emit panelPreviewChanged();
+}
+
+void Launcher::closePanelPreview()
+{
+    hidePanelPreview();
+    setPreviewWanted(false);
 }
 
 void Launcher::togglePreview(int row)
@@ -3907,6 +6389,13 @@ void Launcher::togglePreview(int row)
             m_tabBeforePreview = m_contentPane->tab();
             m_contentPane->setTab(ContentPane::PreviewTab);
         }
+        return;
+    }
+    if (m_panelPreviewOpen || (item && m_panel && m_scope != Content && !m_preview->showsElsewhere())) {
+        if (!item || m_contentPane->isPreviewingResult(item->path))
+            closePanelPreview();
+        else
+            showPanelPreview(*item);
         return;
     }
     // Open: the same key closes it, unless it was pressed for another file
@@ -3928,26 +6417,52 @@ void Launcher::togglePreview(int row)
     setPreviewWanted(true);
 }
 
+void Launcher::previewRow(int row)
+{
+    if (!m_preview)
+        return;
+    if (detailsShown()) { // the panel's details: their 预览 tab
+        if (m_contentPane->tab() != ContentPane::PreviewTab)
+            togglePreview(row);
+        return;
+    }
+    const std::optional<FilePreview::Item> item = previewItem(m_results.at(row));
+    if (!item)
+        return;
+    if (m_panelPreviewOpen || (m_panel && m_scope != Content && !m_preview->showsElsewhere())) {
+        showPanelPreview(*item);
+        return;
+    }
+    m_preview->forgetClosedExternal(); // QuickLook or Seer closed on its own meanwhile
+    if (m_preview->isOpen() && m_preview->isShowing(item->path))
+        return;
+    togglePreview(row); // opens it, or (open on another file) shows this one
+}
+
 void Launcher::previewHover(int row)
 {
-    if (m_previewFollowsPointer && m_preview && m_preview->isOpen() && row >= 0 && row < m_results.count())
+    if (m_previewFollowsPointer && m_panelPreviewOpen && row >= 0 && row < m_results.count())
+        m_contentPane->setResultPreview(true, previewItem(m_results.at(row)));
+    else if (m_previewFollowsPointer && m_preview && m_preview->isOpen() && row >= 0 && row < m_results.count())
         m_preview->follow(previewItem(m_results.at(row)));
 }
 
 void Launcher::previewPointerMoved()
 {
-    if (m_previewFollowsPointer && m_preview)
+    if (m_previewFollowsPointer && m_panelPreviewOpen)
+        m_contentPane->filePreview()->postponeHandler();
+    else if (m_previewFollowsPointer && m_preview)
         m_preview->postponeHandler();
 }
 
 bool Launcher::copyPreviewSelection()
 {
     const QString text = m_preview && m_preview->isOpen() ? m_preview->selectedText()
-        : detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab ? m_contentPane->filePreview()->selectedText()
-                                                                           : QString();
+        : (m_panelPreviewOpen || (detailsShown() && m_contentPane->tab() == ContentPane::PreviewTab))
+            ? m_contentPane->filePreview()->selectedText() : QString();
     if (text.isEmpty())
         return false;
-    shell::copyText(text);
+    copyText(text);
     return true;
 }
 
@@ -3957,11 +6472,15 @@ void Launcher::setPreviewWanted(bool on)
         return;
     m_previewWanted = on;
     if (!m_stateFile.isEmpty())
-        QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Launcher/PreviewOpen"_s, on);
+        ini::Store::of(m_stateFile).setValue(u"Launcher/PreviewOpen"_s, on);
 }
 
 bool Launcher::closePreview()
 {
+    if (m_panelPreviewOpen) {
+        hidePanelPreview();
+        return true;
+    }
     if (m_preview)
         m_preview->forgetClosedExternal(); // Esc then goes on to the launcher
     if (!m_preview || !m_preview->isOpen())
@@ -3974,8 +6493,31 @@ void Launcher::followPreview()
 {
     if (!m_preview)
         return;
+    if (m_panelPreviewOpen) {
+        if (m_panel && m_scope != Content) {
+            const auto item = previewItem(m_results.at(m_currentRow));
+            if (!item && m_results.count() == 0 && m_query.trimmed().isEmpty()) {
+                hidePanelPreview();
+                m_previewResume = true;
+            } else {
+                m_contentPane->setResultPreview(true, item);
+            }
+        }
+        return;
+    }
     if (m_preview->isOpen()) {
-        m_preview->follow(previewItem(m_results.at(m_currentRow)));
+        const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow));
+        // The box emptied, nothing listed to show: an empty window beside it
+        // is only in the way (GitHub #492). Still wanted: back on the next
+        // row with a file, as when the launcher opens. Not while words are
+        // typed (a row without a file, or no match yet: it would flicker),
+        // nor QuickLook's or Seer's window, which is theirs to close.
+        if (!item && m_results.count() == 0 && m_query.trimmed().isEmpty() && !m_preview->showsElsewhere()) {
+            m_preview->close();
+            m_previewResume = true;
+            return;
+        }
+        m_preview->follow(item);
         return;
     }
     // In the panel's details their 预览 tab is the preview: the window waits
@@ -3993,7 +6535,10 @@ void Launcher::followPreview()
             m_previewResume = false;
         else if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow))) {
             m_previewResume = false;
-            m_preview->show(*item);
+            if (m_panel && m_scope != Content)
+                showPanelPreview(*item);
+            else
+                m_preview->show(*item);
         }
     }
 }
@@ -4007,10 +6552,16 @@ void Launcher::handOverPreview()
 {
     if (!m_preview)
         return;
+    const bool fromPanelPreview = m_panelPreviewOpen;
+    if (fromPanelPreview) {
+        if (m_panel && m_scope != Content)
+            return;
+        hidePanelPreview();
+    }
     if (detailsShown()) {
         // In: the window goes, what it showed is on the 预览 tab now.
         m_preview->forgetClosedExternal();
-        if (!m_preview->isOpen())
+        if (!fromPanelPreview && !m_preview->isOpen())
             return;
         m_preview->close(); // not by the user: still wanted (m_previewWanted)
         m_previewHandedOver = true;
@@ -4020,25 +6571,24 @@ void Launcher::handOverPreview()
         }
         return;
     }
+    if (fromPanelPreview) {
+        m_previewResume = m_previewWanted;
+        followPreview();
+        return;
+    }
     // Out: the window again, on the current row, if the tab still showed
     // it (left for another tab, the preview was put away). Ours only, as when
     // the launcher opens (followPreview): QuickLook or Seer popping up is in the way.
-    if (!std::exchange(m_previewHandedOver, false) || m_contentPane->tab() != ContentPane::PreviewTab || !m_window
-        || !m_window->isVisible() || m_preview->showsElsewhere())
+    const bool leavingDetails = std::exchange(m_previewHandedOver, false)
+        && m_contentPane->tab() == ContentPane::PreviewTab;
+    if (!m_window || !m_window->isVisible() || m_preview->showsElsewhere())
         return;
-    if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow)))
-        m_preview->show(*item);
-}
-
-void Launcher::keyboardMoved()
-{
-    m_pointerAtKeys = QCursor::pos();
-}
-
-QVariant Launcher::pointerIfMoved() const
-{
-    const QPoint now = QCursor::pos();
-    return now == m_pointerAtKeys ? QVariant() : QVariant(QPointF(now));
+    if (const std::optional<FilePreview::Item> item = previewItem(m_results.at(m_currentRow))) {
+        if (m_panel && m_scope != Content && (leavingDetails || m_preview->isOpen()))
+            showPanelPreview(*item);
+        else if (leavingDetails)
+            m_preview->show(*item);
+    }
 }
 
 void Launcher::trigger(int row, int action)
@@ -4063,7 +6613,7 @@ void Launcher::trigger(int row, int action)
         return;
     }
     // A terminal opens for the row it was asked on, not for each of a selection.
-    if (action != OpenTerminal && m_results.isSelected(row) && m_results.selectedCount() > 1) {
+    if (action != OpenTerminal && action != OpenTerminalAdmin && m_results.isSelected(row) && m_results.selectedCount() > 1) {
         performMany(m_results.selection(), static_cast<Action>(action));
         return;
     }
@@ -4154,41 +6704,42 @@ void Launcher::dragOut(int row)
     // server asked by its first file, all together (dragAnswers).
     QHash<QString, QString> asker; // serverKey: the file it is asked by
     QStringList asked;
+    // What goes: a file's or folder's own path, the file a plugin's row
+    // stands for (GitHub #448); nothing of apps, places, other plugins' rows.
+    const auto dragged = [](const SearchResult& r) {
+        return r.offline ? QString() : r.isPlugin() ? plugin::fileOf(r) : r.isApp() ? QString() : r.path;
+    };
     for (const SearchResult& r : items) {
-        if (!r.isApp() && !r.offline && onServer(r.path) && !asker.contains(serverKey(r.path))) {
-            asker.insert(serverKey(r.path), r.path);
-            asked.append(r.path);
+        if (const QString path = dragged(r); !path.isEmpty() && onServer(path) && !asker.contains(serverKey(path))) {
+            asker.insert(serverKey(path), path);
+            asked.append(path);
         }
     }
     const QSet<QString> answering = dragAnswers(asked);
     QStringList paths;
     QString away; // the first that did not answer
     for (const SearchResult& r : items) {
-        if (r.isApp() || r.offline)
+        const QString path = dragged(r);
+        if (path.isEmpty())
             continue;
         bool answers = true;
-        if (onServer(r.path)) {
-            answers = answering.contains(asker.value(serverKey(r.path)));
+        if (onServer(path)) {
+            answers = answering.contains(asker.value(serverKey(path)));
             if (!answers && away.isEmpty())
-                away = serverName(r.path);
+                away = serverName(path);
         } else {
-            answers = serverAnswers(r.path); // WSL: its state, without asking
+            answers = serverAnswers(path); // WSL: its state, without asking
         }
         if (answers)
-            paths.append(r.path);
+            paths.append(path);
     }
     if (paths.isEmpty() && !away.isEmpty())
         flash(tr("连不上 %1（离线或不在同一网络）").arg(away));
     if (paths.isEmpty() || !m_window)
         return;
     const auto hwnd = reinterpret_cast<HWND>(m_window->winId());
-    dragout::drag(paths, hwnd);
-    // OLE's loop took the button's release: Qt still holds the press. Let it
-    // go where the pointer is now (over another program, mostly).
-    POINT p {};
-    ::GetCursorPos(&p);
-    ::ScreenToClient(hwnd, &p);
-    ::PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(static_cast<short>(p.x), static_cast<short>(p.y)));
+    const DragPicture picture = dragPicture(paths, m_window->devicePixelRatio());
+    dragout::drag(paths, hwnd, true, picture.image, picture.hotspot);
 }
 
 void Launcher::toggleSelected(int row)
@@ -4217,15 +6768,30 @@ void Launcher::clearSelection()
     m_results.setSelection({});
 }
 
-void Launcher::perform(const SearchResult& result, Action action, bool fileChecked)
+void Launcher::perform(const SearchResult& result, Action action, bool fileChecked, OpenSource source)
 {
     const SearchResult r = result; // the model may change underneath us
+    const bool fromSearch = source == OpenSource::Search;
+    m_adminNote.reset(); // set below for the row being run, taken by remember()
+    // A path found for a program's words (GitHub #344): Enter hands it over.
+    if (fromSearch && action == Open && m_keyword && !m_keyword->suggest.isEmpty() && !r.isPlugin() && fileRow(r) && runWithPath(r))
+        return;
+    // A file or folder found for a command (commandFiles): Enter hands it over.
+    if (const auto files = fromSearch && action == Open && fileRow(r) ? commandFiles() : std::nullopt) {
+        const Favorite& command = files->command;
+        remember(command.path, m_shownText);
+        shell::runCustom(command.command, command.workingDirectory, r.path, reportFailure(command.name),
+            {command.silent, command.runAsAdmin});
+        emit dismissRequested();
+        return;
+    }
     if (!fileChecked)
         dropServerWait(); // a server still being waited for no longer matters
     if (r.isWindow()) {
         if (action == Open || action == Alternate) {
             switch (windowsearch::activate(r)) {
             case windowsearch::Activation::Switched:
+                rememberWindow(r);
                 emit dismissRequested();
                 break;
             case windowsearch::Activation::Gone:
@@ -4236,14 +6802,9 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
                 break;
             }
         } else if (action == CopyItem || action == CopyName || action == CopyPath) {
-            shell::copyText(r.name);
+            copyText(r.name);
             flash(tr("已复制名称"));
         }
-        return;
-    }
-    if (r.isSettings()) {
-        if (action == Open || action == Alternate || action == Reveal || action == RunAsAdmin)
-            openSettings();
         return;
     }
     if (action == EditWebShortcuts) {
@@ -4269,6 +6830,13 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         }
         return;
     }
+    if (action == EditPicture) {
+        if (!r.isApp() && !r.isDir && m_pictureVerbs.edit && isPinnablePicture(r.path)) {
+            emit dismissRequested(); // first: the editing window takes the front
+            emit editPictureRequested(r.path);
+        }
+        return;
+    }
     if (r.isPlugin()) {
         performPlugin(r, action);
         return;
@@ -4285,15 +6853,28 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         return;
     }
     if (r.isPlace()) {
-        performPlace(r, action);
+        performPlace(r, action == RunAsUser ? Open : action, fromSearch);
         return;
     }
+    // 记住以管理员身份运行 (GitHub #313): Enter runs as it was last run from
+    // here. remember() keeps which with the row. Not on the second pass for
+    // a file checked meanwhile: `action` is already what it became.
+    if (action == RunAsUser) {
+        action = Open;
+        if (canRememberAdmin(r))
+            m_adminNote = false;
+    } else if (action == RunAsAdmin && canRememberAdmin(r)) {
+        m_adminNote = true;
+    } else if (!fileChecked && action == Open && adminRemembered(r)) {
+        action = RunAsAdmin;
+    }
     if (r.isApp()) {
-        performApp(r, action);
+        performApp(r, action, fromSearch);
         return;
     }
     const bool needsFile
-        = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle || action == OpenTerminal;
+        = action == Open || action == Reveal || action == RunAsAdmin || action == Recycle
+        || action == OpenTerminal || action == OpenTerminalAdmin;
     const std::wstring sourcePath = r.path.toStdWString();
     const auto distro = unc::wslDistribution(sourcePath);
     if (needsFile && !distro.empty() && !fileChecked) {
@@ -4304,10 +6885,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // The user may just have started WSL elsewhere. Refresh and check the
         // actual file off the UI thread, including a slow first access to 9P.
         flash(tr("正在连接 WSL…"));
-        std::thread([guard = QPointer(this), r, action, key] {
+        std::thread([guard = QPointer(this), r, action, key, source] {
             const auto state = wsl::probe(r.path.toStdWString(), true);
             const bool exists = state == wsl::State::Running && QFileInfo::exists(r.path);
-            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists] {
+            QMetaObject::invokeMethod(qApp, [guard, r, action, key, state, exists, source] {
                 if (!guard)
                     return;
                 guard->m_wslOpening.remove(key);
@@ -4321,7 +6902,7 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
                 } else if (!exists) {
                     guard->flash(tr("“%1” 已不存在，或当前 Linux 用户没有访问权限").arg(r.name));
                 } else {
-                    guard->perform(r, action, true);
+                    guard->perform(r, action, true, source);
                 }
             });
         }).detach();
@@ -4333,10 +6914,10 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         // half a minute (even seconds after it last answered), and a NAS just
         // started takes seconds. The probe and Windows at once; the action
         // once they answered.
-        checkServersThen({r.path}, [this, r, action](const ServerFound& found) {
+        checkServersThen({r.path}, [this, r, action, source](const ServerFound& found) {
             switch (found.value(r.path, share::Reach::Unreachable)) {
             case share::Reach::There:
-                perform(r, action, true);
+                perform(r, action, true, source);
                 break;
             case share::Reach::Missing:
                 forgetMissing(r, action);
@@ -4381,12 +6962,20 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
     switch (action) {
     case Open:
     case RunAsAdmin:
-        remember(r.path, m_shownText);
+        remember(r.path, fromSearch ? m_shownText : QString());
         // Opened by typing in Explorer, a folder goes to that tab (GitHub #39).
         if (action == Open && r.where == SearchResult::Where::Line && r.line > 0 && !r.isDir)
             contentopen::open(r.path, r.line, reportFailure(r.name)); // at the matching line, in an editor that can
+        else if (fromSearch && openTerminalTypedIn(r, action == RunAsAdmin))
+            ; // a terminal's program, typed in a folder: opened there (GitHub #430)
         else if (action != Open || !r.isDir || !m_folderOpener || !m_folderOpener(r.path))
             shell::open(r.path, action == RunAsAdmin, reportFailure(r.name));
+        if (fromSearch)
+            markOpened(r);
+        if (fromSearch && action == Open && !m_pinned) { // back soon with the same words: tellPinHint
+            m_lookedAt.start();
+            m_lookedQuery = m_query;
+        }
         emit dismissRequested();
         break;
     case Reveal:
@@ -4396,11 +6985,11 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         emit dismissRequested();
         break;
     case CopyPath:
-        shell::copyText(r.path);
+        copyText(r.path);
         flash(tr("已复制路径"));
         break;
     case CopyName:
-        shell::copyText(r.name);
+        copyText(r.name);
         flash(tr("已复制名称"));
         break;
     case CopyItem:
@@ -4411,34 +7000,36 @@ void Launcher::perform(const SearchResult& result, Action action, bool fileCheck
         forgetRecent({r.path});
         break;
     case Recycle: {
-        const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
-        // Back on the GUI thread, where `self` can be checked safely.
-        shell::recycle({r.path}, owner, [self = QPointer(this), r](bool ok) {
-            QMetaObject::invokeMethod(qApp, [self, r, ok] {
-                if (self)
-                    self->onRecycled(r, ok);
-            }, Qt::QueuedConnection);
-        });
+        if (!isDeletablePath(r))
+            break;
+        recycleFiles({r.path}, [this, r](bool ok) { onRecycled(r, ok); });
         break;
     }
     case EditWebShortcuts:
     case AddFavorite:
     case RemoveFavorite:
     case OpenTerminal:
+    case OpenTerminalAdmin: {
+        const QString folder = r.isDir ? r.path : folderOf(r.path);
+        const bool asAdmin = action == OpenTerminalAdmin;
         remember(r.path, m_shownText);
-        shell::openTerminal(r.isDir ? r.path : folderOf(r.path), reportFailure(r.name));
+        if (!m_terminalOpener || !m_terminalOpener({m_terminal, {}, folder, asAdmin}))
+            shell::openTerminalIn(m_terminal, m_terminalCommand, folder, reportFailure(r.name), asAdmin);
         emit dismissRequested();
         break;
+    }
     case FavoriteFolder:
     case EditFavorite:
     case SystemMenu:
-        break; // not for a file, or done above (SystemMenu: trigger)
+    case Rename:
+    case SetAlias:
+        break; // not for a file, or done above (SystemMenu: trigger; Rename, SetAlias: Main.qml's box)
     }
 }
 
 // An installed app opens through the shell (shell:AppsFolder\<id>), as the
 // Start menu opens it; its "location" is its program or install folder.
-void Launcher::performApp(const SearchResult& app, Action action)
+void Launcher::performApp(const SearchResult& app, Action action, bool fromSearch)
 {
     switch (action) {
     case Open:
@@ -4447,8 +7038,10 @@ void Launcher::performApp(const SearchResult& app, Action action)
             flash(tr("“%1”不能以管理员身份运行").arg(app.name));
             return;
         }
-        remember(app.path, m_shownText);
-        shell::launchApp(app.path, action == RunAsAdmin, reportFailure(app.name));
+        remember(app.path, fromSearch ? m_shownText : QString());
+        // A terminal found while typing in a folder opens in that folder (terminalTypedIn).
+        if (!fromSearch || !openTerminalTypedIn(app, action == RunAsAdmin))
+            shell::launchApp(app.path, action == RunAsAdmin, reportFailure(app.name));
         emit dismissRequested();
         break;
     case Reveal:
@@ -4471,11 +7064,11 @@ void Launcher::performApp(const SearchResult& app, Action action)
         }
         [[fallthrough]]; // nothing to paste: copy where it is instead
     case CopyPath:
-        shell::copyText(app.target.isEmpty() ? app.path : app.target);
+        copyText(app.target.isEmpty() ? app.path : app.target);
         flash(tr("已复制路径"));
         break;
     case CopyName:
-        shell::copyText(app.name);
+        copyText(app.name);
         flash(tr("已复制名称"));
         break;
     case ForgetRecent:
@@ -4488,6 +7081,7 @@ void Launcher::performApp(const SearchResult& app, Action action)
     case FavoriteFolder:
     case EditFavorite:
     case OpenTerminal:
+    case OpenTerminalAdmin:
         break;
     }
 }
@@ -4495,15 +7089,55 @@ void Launcher::performApp(const SearchResult& app, Action action)
 // A place in Windows opens by its command, with the user's normal rights
 // (Settings and Control Panel ask for more themselves when they need it).
 // It has no file of its own to reveal or copy: copying takes the command.
-void Launcher::performPlace(const SearchResult& place, Action action)
+void Launcher::performPlace(const SearchResult& place, Action action, bool fromSearch)
 {
-    if (!place.switchId.isEmpty() && performSwitch(place, action))
+    if (fromSearch && !place.switchId.isEmpty() && performSwitch(place, action))
         return;
+    const bool own = ws::isOwnCommand(place.target); // Win顺's settings, or a plugin's (GitHub #389, #390)
+    if (own && (action == Alternate || action == Reveal))
+        action = Open; // where else would it go
     switch (action) {
     case Open:
     case RunAsAdmin:
-        remember(place.path, m_shownText);
-        if (place.isCommand())
+        if (place.target == ws::kRestartElevatedCommand) { // Win顺's own: nothing for the shell
+            emit dismissRequested();
+            emit elevatedRestartRequested();
+            return;
+        }
+        if (ws::isPowerCommand(place.target)) { // Win顺's own power/session commands (GitHub #428)
+            const auto powerAction = power::parseAction(ws::powerCommandAction(place.target).toString());
+            if (!powerAction) {
+                flash(tr("暂不支持“%1”").arg(place.name));
+                return;
+            }
+            if (ws::powerCommandNeedsConfirm(place.target) && !isPowerArmed(place.target)) {
+                m_armedPowerCommand = place.target;
+                m_armedPowerFlash = tr("再按一次 Enter 或再点一次确认%1 · Esc 取消").arg(place.name);
+                m_armedPowerTimer.start(5s);
+                flash(m_armedPowerFlash, 5s);
+                refreshKeyHints();
+                return;
+            }
+            disarmPower();
+            emit dismissRequested();
+            power::execute(*powerAction, [self = QPointer(this), name = place.name](const QString& error) {
+                if (!error.isEmpty() && self)
+                    emit self->openFailed(u"%1（%2）"_s.arg(name, error));
+            });
+            return;
+        }
+        remember(place.path, fromSearch ? m_shownText : QString());
+        if (own) {
+            if (place.target == ws::kSettingsCommand)
+                openSettings();
+            else
+                emit pluginSettingsRequested(place.target.mid(ws::kPluginSettingsCommand.size()));
+            emit dismissRequested();
+            return;
+        }
+        if (place.isCommand() && keychord::isCommand(place.target)) // a shortcut: as administrator means nothing
+            emit keysRequested(place.target, place.name);
+        else if (place.isCommand())
             shell::runCustom(place.target, place.workingDirectory, place.words, reportFailure(place.name),
                 {place.silent, place.runAsAdmin || action == RunAsAdmin});
         else
@@ -4515,11 +7149,25 @@ void Launcher::performPlace(const SearchResult& place, Action action)
         break;
     case CopyItem:
     case CopyPath:
-        shell::copyText(place.target);
+        if (place.target == ws::kRestartElevatedCommand || ws::isPowerCommand(place.target)) {
+            flash(tr("“%1”没有可复制的命令").arg(place.name));
+            break;
+        }
+        if (own) { // as a winshun:// link opens it (WinShunUri)
+            copyText(u"winshun://"_s + place.target.mid(place.target.indexOf(u':') + 1));
+            flash(tr("已复制链接"));
+            break;
+        }
+        if (place.isCommand() && keychord::isCommand(place.target)) {
+            copyText(place.target.mid(keychord::kCommandPrefix.size()));
+            flash(tr("已复制快捷键"));
+            break;
+        }
+        copyText(place.target);
         flash(tr("已复制打开它的命令"));
         break;
     case CopyName:
-        shell::copyText(place.name);
+        copyText(place.name);
         flash(tr("已复制名称"));
         break;
     case ForgetRecent:
@@ -4532,6 +7180,7 @@ void Launcher::performPlace(const SearchResult& place, Action action)
     case FavoriteFolder:
     case EditFavorite:
     case OpenTerminal:
+    case OpenTerminalAdmin:
     case SwitchOn:
     case SwitchOff:
         break;
@@ -4601,7 +7250,7 @@ void Launcher::switchOutcome(const SearchResult& row, const SwitchIntent& resolv
         if (!m_switchPageTold) { // who pressed Enter on 蓝牙 for its page, once
             m_switchPageTold = true;
             if (!m_stateFile.isEmpty())
-                QSettings(m_stateFile, QSettings::IniFormat).setValue(u"Hints/SwitchPage"_s, true);
+                ini::Store::of(m_stateFile).setValue(u"Hints/SwitchPage"_s, true);
             flash(tr("要打开设置页：Ctrl+Enter"));
         }
         break;
@@ -4676,10 +7325,11 @@ void Launcher::performWeb(const SearchResult& web, Action action)
     case RunAsAdmin: {
         // WINSHUN_WEB_DRYRUN (tests): said in the log (WINSHUN_LOG_INFO), not opened.
         static const bool dryRun = qEnvironmentVariableIsSet("WINSHUN_WEB_DRYRUN");
-        qInfo().noquote() << (dryRun ? u"Web: would open %1%2"_s : u"Web: open %1%2"_s)
-                                 .arg(web.target, web.suggestion ? u" (a suggestion)"_s : QString());
+        qInfo().noquote() << (dryRun ? u"Web: would open %1%2%3"_s : u"Web: open %1%2%3"_s)
+                                 .arg(web.target, web.suggestion ? u" (a suggestion)"_s : QString(),
+                                     m_webBrowser.isEmpty() ? QString() : u" in "_s + m_webBrowser);
         if (!dryRun)
-            shell::openUrl(web.target);
+            openWebAddress(web.target);
         emit dismissRequested();
         break;
     }
@@ -4688,11 +7338,11 @@ void Launcher::performWeb(const SearchResult& web, Action action)
         break;
     case CopyItem:
     case CopyPath:
-        shell::copyText(web.target);
+        copyText(web.target);
         flash(tr("已复制网址"));
         break;
     case CopyName:
-        shell::copyText(web.name);
+        copyText(web.name);
         flash(tr("已复制名称"));
         break;
     case ForgetRecent:
@@ -4703,6 +7353,7 @@ void Launcher::performWeb(const SearchResult& web, Action action)
     case FavoriteFolder:
     case EditFavorite:
     case OpenTerminal:
+    case OpenTerminalAdmin:
         break;
     }
 }
@@ -4716,8 +7367,14 @@ void Launcher::performFavorite(const SearchResult& result, Action action)
         return;
     switch (action) {
     case AddFavorite:
-        if (const std::optional<Favorite> f = favoriteOf(result))
-            flash(m_favorites->add(*f) ? tr("已加入收藏夹") : tr("已在收藏夹里"));
+        if (std::optional<Favorite> f = favoriteOf(result)) {
+            const QString groupId = activeEmptyAddGroup();
+            f->group = groupId;
+            if (m_favorites->add(*f))
+                flash(groupId.isEmpty() ? tr("已加入收藏夹") : tr("已加入“%1”").arg(m_favorites->groupName(groupId)));
+            else
+                flash(tr("已在收藏夹里"));
+        }
         break;
     case RemoveFavorite:
         if (m_favorites->remove(result.path))
@@ -4730,7 +7387,12 @@ void Launcher::performFavorite(const SearchResult& result, Action action)
         if (f.path.isEmpty())
             break;
         f.name = f.path.size() == 3 ? f.path : f.path.mid(f.path.lastIndexOf(u'\\') + 1);
-        flash(m_favorites->add(f) ? tr("已把“%1”加入收藏夹").arg(f.name) : tr("“%1”已在收藏夹里").arg(f.name));
+        const QString groupId = activeEmptyAddGroup();
+        f.group = groupId;
+        if (m_favorites->add(f))
+            flash(groupId.isEmpty() ? tr("已把“%1”加入收藏夹").arg(f.name) : tr("已把“%1”加入“%2”").arg(f.name, m_favorites->groupName(groupId)));
+        else
+            flash(tr("“%1”已在收藏夹里").arg(f.name));
         break;
     }
     case EditFavorite:
@@ -4760,7 +7422,10 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         for (const SearchResult& r : items) {
             // What the action looks up for it: an app's target where that is
             // shown (its shortcut starts it as it is).
-            const QString path = !r.isApp() ? r.path : action == Reveal ? r.target : QString();
+            const QString path = r.isPlugin() ? plugin::fileOf(r)
+                : !r.isApp()                  ? r.path
+                : action == Reveal            ? r.target
+                                              : QString();
             if (!onServer(path))
                 elsewhere = true;
             else if (!seen.contains(path)) {
@@ -4788,13 +7453,19 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         return serverAnswers(path) && QFileInfo::exists(path);
     };
     if (action == AddFavorite && m_favorites) {
+        const QString groupId = activeEmptyAddGroup();
         FavoriteList favorites;
         for (const SearchResult& r : items) {
-            if (const std::optional<Favorite> f = favoriteOf(r))
-                favorites.append(*f);
+            if (std::optional<Favorite> f = favoriteOf(r)) {
+                f->group = groupId;
+                favorites.append(std::move(*f));
+            }
         }
         const int added = m_favorites->addAll(favorites);
-        flash(added > 0 ? tr("已加入收藏夹 %Ln 项", nullptr, added) : tr("选中的项目都已在收藏夹里"));
+        flash(added > 0
+                ? (groupId.isEmpty() ? tr("已加入收藏夹 %Ln 项", nullptr, added)
+                                     : tr("已加入“%1” %2 项").arg(m_favorites->groupName(groupId)).arg(added))
+                : tr("选中的项目都已在收藏夹里"));
         return;
     }
     if (action == RemoveFavorite && m_favorites) {
@@ -4812,8 +7483,10 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         int started = 0;
         for (const SearchResult& r : items) {
             if (r.isWindow()) {
-                if (!admin && windowsearch::activate(r) == windowsearch::Activation::Switched)
+                if (!admin && windowsearch::activate(r) == windowsearch::Activation::Switched) {
+                    rememberWindow(r);
                     ++started;
+                }
                 continue;
             }
             if (r.isPlugin()) { // its own default action (which may close the window itself)
@@ -4826,14 +7499,19 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             if (r.isWeb()) {
                 if (admin)
                     continue;
-                shell::openUrl(r.target);
+                openWebAddress(r.target);
                 ++started;
                 continue; // not remembered (see performWeb)
             }
             if (r.isPlace()) {
-                if (admin || drawsSwitch(r)) // a switch is not "opened" with the others
-                    continue;
-                shell::run(r.target, reportFailure(r.name));
+                if (admin || drawsSwitch(r) || ws::isPowerCommand(r.target) || r.target == ws::kRestartElevatedCommand)
+                    continue; // switches and power/elevation actions are never batch-opened with others
+                if (r.target == ws::kSettingsCommand) // Win顺's own (GitHub #389, #390): never the shell
+                    openSettings();
+                else if (r.target.startsWith(ws::kPluginSettingsCommand))
+                    emit pluginSettingsRequested(r.target.mid(ws::kPluginSettingsCommand.size()));
+                else
+                    shell::run(r.target, reportFailure(r.name));
             } else if (r.isApp()) {
                 if (admin && !r.elevatable)
                     continue;
@@ -4842,6 +7520,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
                 if (!exists(r.path) || (admin && (r.isDir || !shell::canRunAsAdministrator(r.path))))
                     continue;
                 shell::open(r.path, admin, reportFailure(r.name));
+                markOpened(r);
             }
             remember(r.path, m_shownText);
             ++started;
@@ -4857,7 +7536,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         QStringList paths;
         int shown = 0;
         for (const SearchResult& r : items) {
-            const QString& place = r.isApp() ? r.target : r.path;
+            const QString place = r.isPlugin() ? plugin::fileOf(r) : r.isApp() ? r.target : r.path;
             if (r.isWindow() || r.isPlace() || place.isEmpty() || !exists(place))
                 continue;
             remember(r.path, m_shownText);
@@ -4879,7 +7558,9 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
     case CopyItem: {
         QStringList files;
         for (const SearchResult& r : items) {
-            const QString file = r.isApp() ? (r.hasCopyableTarget() ? r.target : QString()) : r.path;
+            const QString file = r.isPlugin() ? plugin::fileOf(r)
+                : r.isApp()                   ? (r.hasCopyableTarget() ? r.target : QString())
+                                              : r.path;
             if (!file.isEmpty() && (onServer(file) || exists(file))) // on a server: not asked (see above)
                 files.append(file);
         }
@@ -4896,12 +7577,14 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         for (const SearchResult& r : items) {
             if (r.isWindow())
                 paths.append(r.name);
+            else if (const QString file = plugin::fileOf(r); !file.isEmpty())
+                paths.append(file);
             else if (r.isPlugin())
                 paths.append(r.plugin->copy.isEmpty() ? r.name : r.plugin->copy);
             else
                 paths.append(r.isApp() && !r.target.isEmpty() ? r.target : r.path);
         }
-        shell::copyText(paths.join(u'\n'));
+        copyText(paths.join(u'\n'));
         flash(tr("已复制 %Ln 个路径", nullptr, static_cast<int>(paths.size())));
         break;
     }
@@ -4909,7 +7592,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
         QStringList names;
         for (const SearchResult& r : items)
             names.append(r.name);
-        shell::copyText(names.join(u'\n'));
+        copyText(names.join(u'\n'));
         flash(tr("已复制 %Ln 个名称", nullptr, static_cast<int>(names.size())));
         break;
     }
@@ -4925,9 +7608,14 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
     case Recycle: {
         SearchResults files;
         QStringList paths;
+        QSet<QString> seen;
         for (const SearchResult& r : items) {
-            if (r.isApp()) // apps are uninstalled in Windows Settings
+            if (!isDeletablePath(r))
                 continue;
+            const QString key = pathtext::pathKey(r.path);
+            if (seen.contains(key))
+                continue;
+            seen.insert(key);
             if (!exists(r.path)) {
                 // Gone: out of the list. One on a server is not asked again
                 // here (it may hold the window up): out when its server said
@@ -4946,13 +7634,7 @@ void Launcher::performMany(const SearchResults& items, Action action, const Serv
             flash(tr("选中的项目不能删除"));
             return;
         }
-        const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
-        shell::recycle(paths, owner, [self = QPointer(this), files](bool ok) {
-            QMetaObject::invokeMethod(qApp, [self, files, ok] {
-                if (self)
-                    self->onRecycledMany(files, ok);
-            }, Qt::QueuedConnection);
-        });
+        recycleFiles(paths, [this, files](bool ok) { onRecycledMany(files, ok); });
         break;
     }
     case EditWebShortcuts:
@@ -4973,6 +7655,8 @@ void Launcher::setRecordHistory(bool on)
     refreshFrequentApps();
     if (m_window && m_window->isVisible())
         search(); // "最近" rows come or go
+    else
+        m_shownStale = true;
 }
 
 bool Launcher::canClearHistory() const
@@ -4985,6 +7669,7 @@ void Launcher::clearHistory()
     m_history->clear();
     m_queryHistory.clear();
     m_queryRecorded = true;
+    m_historyDirty = true;
     emit queryHistoryChanged();
     emit historyChanged();
     refreshFrequentApps();
@@ -4993,11 +7678,74 @@ void Launcher::clearHistory()
     flash(tr("已清除搜索和最近使用记录"));
 }
 
+void Launcher::markHistoryDirty()
+{
+    m_historyDirty = true;
+    emit historyChanged();
+}
+
+void Launcher::markOpened(const SearchResult& r)
+{
+    const QString words = searchText();
+    if (words.isEmpty() || r.isApp() || r.path.isEmpty())
+        return;
+    if (words != m_openedWords) {
+        m_results.clearOpened();
+        m_openedWords = words;
+    }
+    m_results.markOpened(r.path);
+}
+
 void Launcher::remember(const QString& path, const QString& query)
 {
     rememberQuery();
-    if (m_recordHistory)
+    if (m_recordHistory) {
         m_history->record(path, query, QDateTime::currentMSecsSinceEpoch());
+        m_historyDirty = true;
+    }
+    if (m_recordHistory && m_adminNote)
+        m_history->setAdmin(path, *m_adminNote);
+    m_adminNote.reset();
+}
+
+void Launcher::setRememberAdmin(bool on)
+{
+    if (m_rememberAdmin == on)
+        return;
+    m_rememberAdmin = on;
+    if (m_window && m_window->isVisible())
+        search(); // 管理员 comes or goes
+    else
+        m_shownStale = true;
+}
+
+bool Launcher::canRememberAdmin(const SearchResult& r) const
+{
+    if (!m_rememberAdmin || !m_recordHistory || r.missing || r.offline || r.isPlace() || r.isWeb() || r.isPlugin() || r.isWindow())
+        return false;
+    return r.isApp() ? r.elevatable : !r.isDir && shell::canRunAsAdministrator(r.path);
+}
+
+bool Launcher::adminRemembered(const SearchResult& r) const
+{
+    return m_rememberAdmin && m_recordHistory && m_history->admin(r.path) && canRememberAdmin(r);
+}
+
+// A window switched to that shows a folder (Explorer, Total Commander, Opus:
+// filemanager::frontFolder): the folder is what the user went to, remembered
+// as one opened from here is, so it is among the recent ones next time
+// (GitHub #231). Other windows leave nothing: a program's window is not a
+// file to list.
+void Launcher::rememberWindow(const SearchResult& window)
+{
+    if (!m_recordHistory || !window.windowHandle)
+        return;
+    const std::wstring folder = filemanager::frontFolder(reinterpret_cast<HWND>(window.windowHandle));
+    if (folder.empty())
+        return;
+    const QString path = QDir::toNativeSeparators(QString::fromStdWString(folder));
+    if (QFileInfo(path).isDir())
+        remember(path, m_shownText);
 }
 
 void Launcher::forgetRecent(const QStringList& paths)
@@ -5054,6 +7802,153 @@ void Launcher::onRecycledMany(const SearchResults& items, bool ok)
         flash(tr("已删除 %Ln 项", nullptr, gone));
 }
 
+// A file or folder of the user's that is there now: not an app, a place, a
+// web page, a plugin's or the clipboard's row, nor a drive or a share itself.
+static bool renamable(const SearchResult& r)
+{
+    return recyclable(r);
+}
+
+// An app's row (installed, packaged or portable), or a program file's that
+// becomes an app so (#505): one Win顺 may call by a name of the user's.
+static bool aliasable(const SearchResult& r)
+{
+    if (r.missing || r.offline)
+        return false;
+    if (r.app == AppKind::Desktop || r.isPackagedApp())
+        return true;
+    return r.app == AppKind::None && renamable(r) && !r.isDir && isListedProgram(r.path)
+        && !r.path.startsWith(u"\\\\"_s); // not a share's: maybe not there when the list is made
+}
+
+bool Launcher::beginRename(int row, bool alias)
+{
+    m_renaming.reset();
+    const SearchResult* r = m_results.at(row);
+    if (!r || m_results.selectedCount() > 1)
+        return false;
+    // F2 on an app's row: nothing to rename but what Win顺 calls it.
+    m_aliasing = alias || !renamable(*r);
+    if (m_aliasing ? !aliasable(*r) : !renamable(*r))
+        return false;
+    m_renaming = *r;
+    if (m_aliasing && r->app == AppKind::None) // a program file's row: its name without the extension
+        m_renaming->name = QFileInfo(r->path).completeBaseName();
+    return true;
+}
+
+int Launcher::renameStem() const
+{
+    if (m_renaming && m_aliasing)
+        return static_cast<int>(m_renaming->name.size()); // all of it: typed anew more often than not
+    return m_renaming ? static_cast<int>(renamecheck::stemLength(m_renaming->name, m_renaming->isDir)) : 0;
+}
+
+int Launcher::renameMaxLength() const
+{
+    return m_renaming && m_aliasing ? static_cast<int>(kMaxAppNameLength) : 32767;
+}
+
+bool Launcher::finishRename(const QString& typed)
+{
+    if (!m_renaming)
+        return true;
+    if (m_aliasing) {
+        const SearchResult was = *std::exchange(m_renaming, std::nullopt);
+        finishAlias(was, cleanAppName(typed));
+        return true;
+    }
+    using renamecheck::Problem;
+    const SearchResult was = *m_renaming;
+    const QString name = renamecheck::cleaned(typed);
+    switch (renamecheck::problem(was.name, typed)) {
+    case Problem::None: break;
+    case Problem::Same:
+        m_renaming.reset();
+        return true; // nothing to do
+    case Problem::Empty:
+        flash(tr("名字不能是空的"));
+        return false;
+    case Problem::Character:
+        flash(tr("名字里不能有 \\ / : * ? \" < > |"));
+        return false;
+    case Problem::Reserved:
+        flash(tr("“%1”是 Windows 保留的名字，换一个").arg(name));
+        return false;
+    case Problem::Ending:
+        flash(tr("名字不能以句点结尾"));
+        return false;
+    case Problem::Long:
+        flash(tr("名字太长了"));
+        return false;
+    }
+    const QString folder = was.path.left(was.path.lastIndexOf(u'\\') + 1);
+    // Another one of that name there (not this one in another case).
+    if (name.compare(was.name, Qt::CaseInsensitive) != 0 && QFileInfo::exists(folder + name)) {
+        flash(tr("这里已经有“%1”了，换一个名字").arg(name));
+        return false;
+    }
+    m_renaming.reset();
+    const auto owner = m_window ? reinterpret_cast<HWND>(m_window->winId()) : nullptr;
+    ++m_shellOpsInFlight;
+    shell::rename(was.path, name, owner, [self = QPointer(this), was, name](bool ok) {
+        QMetaObject::invokeMethod(qApp, [self, was, name, ok] {
+            if (self) {
+                self->m_shellOpsInFlight = std::max(0, self->m_shellOpsInFlight - 1);
+                self->onRenamed(was, name, ok);
+            }
+        }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
+// The name kept in the settings (App) and the list made again with it; the
+// row takes it at once. Its own name typed, or none: it has that again.
+void Launcher::finishAlias(const SearchResult& was, const QString& name)
+{
+    const std::shared_ptr<const AppList> apps = m_apps->apps();
+    const AppInfo* app = findApp(*apps, was.path);
+    // Its own name: the app's before the user's, a program file's without extension.
+    const QString own = app ? (app->ownName.isEmpty() ? app->name : app->ownName) : was.name;
+    const bool named = app && !app->ownName.isEmpty();
+    if (name == was.name || ((name.isEmpty() || name == own) && !named))
+        return; // as it was
+    const QString given = name == own ? QString() : name;
+    emit appNameRequested(was.path, given);
+    const QString shown = given.isEmpty() ? own : given;
+    for (int row = 0; row < m_results.count(); ++row) {
+        const SearchResult* r = m_results.at(row);
+        if (r->path.compare(was.path, Qt::CaseInsensitive) != 0 || r->app == AppKind::None)
+            continue; // a program file's row becomes an app's as the list is made
+        SearchResult renamed = *r;
+        renamed.name = shown;
+        m_results.update(row, renamed);
+    }
+    flash(given.isEmpty() ? tr("已改回“%1”").arg(own) : tr("已设为“%1”，搜它就能找到").arg(given));
+}
+
+// The row takes the new name where it is (the index hears of it from the
+// disk a moment later); a recent or pinned entry of the old path goes with it.
+void Launcher::onRenamed(const SearchResult& was, const QString& newName, bool ok)
+{
+    const QString path = was.path.left(was.path.lastIndexOf(u'\\') + 1) + newName;
+    if (!ok || !QFileInfo::exists(path)) { // cancelled, in use, access denied…
+        flash(tr("没有重命名“%1”").arg(was.name));
+        return;
+    }
+    for (int row = 0; row < m_results.count(); ++row) {
+        const SearchResult* r = m_results.at(row);
+        if (r->path.compare(was.path, Qt::CaseInsensitive) != 0)
+            continue;
+        SearchResult renamed = *r;
+        renamed.name = newName;
+        renamed.path = path;
+        m_results.update(row, renamed);
+        break;
+    }
+    flash(tr("已重命名为“%1”").arg(newName));
+}
+
 bool Launcher::forgetRecycled(const SearchResult& result)
 {
     if (QFileInfo::exists(result.path))
@@ -5066,13 +7961,16 @@ void Launcher::forgetRow(const SearchResult& result)
 {
     m_history->remove(result.path);
     emit historyChanged();
-    const SearchResult* row = m_results.at(m_results.indexOf(result.path));
-    const bool contentRow = row && row->line > 0;
-    if (m_results.remove(result.path) && m_scope != Content) {
-        if (contentRow)
-            --m_contentHits;
-        else if (m_totalMatches > 0)
-            --m_totalMatches;
+    // Content search can list multiple line matches for the same file path.
+    for (int rowIndex = m_results.indexOf(result.path); rowIndex >= 0; rowIndex = m_results.indexOf(result.path)) {
+        const SearchResult* row = m_results.at(rowIndex);
+        const bool contentRow = row && row->line > 0;
+        if (m_results.remove(result.path) && m_scope != Content) {
+            if (contentRow)
+                --m_contentHits;
+            else if (m_totalMatches > 0)
+                --m_totalMatches;
+        }
     }
 }
 
@@ -5082,16 +7980,18 @@ QVariantList Launcher::menuItems(int row) const
     const SearchResult* r = m_results.at(row);
     if (!r)
         return {};
-    const auto entry = [](Action action, const QString& text, const QString& shortcut, const QString& glyph) {
-        return QVariantMap {
+    const auto entry = [](Action action, const QString& text, const QString& shortcut, const QString& glyph,
+                           bool danger = false) {
+        QVariantMap map {
             {u"action"_s, static_cast<int>(action)},
             {u"text"_s, text},
             {u"shortcut"_s, shortcut},
             {u"glyph"_s, glyph},
         };
+        if (danger)
+            map.insert(u"danger"_s, true);
+        return map;
     };
-    if (r->isSettings())
-        return {entry(Open, tr("打开设置"), u"Enter"_s, u"\uE713"_s)};
     const QVariantMap separator {{u"separator"_s, true}};
     // The plugins' `files` commands (用局域网发送… and the like) for the row's
     // file or folder, or the whole selection: a group of their own.
@@ -5113,11 +8013,17 @@ QVariantList Launcher::menuItems(int row) const
             const QString icon = !c.command->icon.isEmpty() ? c.command->icon : c.entry->manifest->icon;
             bool ok = false;
             const uint code = icon.startsWith(u"glyph:U+", Qt::CaseInsensitive) ? icon.mid(8).toUInt(&ok, 16) : 0;
-            const QChar glyph(static_cast<char16_t>(ok && code >= 0xE000 && code <= 0xF8FF ? code : 0xEA86));
+            // A named Phosphor icon stays a spec: the tray menu resolves it
+            // when it draws the row (see phosphor::resolve).
+            // A name Phosphor does not have is the puzzle, as a glyph not there is.
+            const QString named = icon.toLower();
+            const QString glyph = (named.startsWith(u"ph:"_s) || named.startsWith(u"ph-fill:"_s)) && phosphor::resolve(named)
+                ? named
+                : QString(QChar(static_cast<char16_t>(ok && code >= 0xE000 && code <= 0xF8FF ? code : 0xEA86)));
             if (i == 0)
                 into.append(separator);
             into.append(entry(static_cast<Action>(PluginFileAction + static_cast<int>(m_menuFileCommands.size())), text, QString(),
-                QString(glyph)));
+                glyph));
             m_menuFileCommands.push_back({c.entry->id, c.command->id, paths});
         }
     };
@@ -5127,11 +8033,13 @@ QVariantList Launcher::menuItems(int row) const
         const auto any = [&](auto test) { return std::any_of(selection.cbegin(), selection.cend(), test); };
         QVariantList items;
         items.append(entry(Open, tr("打开 %Ln 项", nullptr, static_cast<int>(selection.size())), u"Enter"_s, u"\uE8E5"_s));
-        if (any([](const SearchResult& r) { return !r.isApp() || (!r.isWindow() && !r.isPlace() && !r.target.isEmpty()); }))
+        if (any([](const SearchResult& r) {
+                return !r.isApp() || (!r.isWindow() && !r.isPlace() && !r.target.isEmpty()) || !plugin::fileOf(r).isEmpty();
+            }))
             items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
         fileCommandItems(items);
         items.append(separator);
-        if (any([](const SearchResult& r) { return !r.isApp() || r.hasCopyableTarget(); }))
+        if (any([](const SearchResult& r) { return !r.isApp() || r.hasCopyableTarget() || !plugin::fileOf(r).isEmpty(); }))
             items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
         items.append(entry(CopyPath, any([](const SearchResult& r) { return r.isWindow(); })
             ? tr("复制路径或窗口标题") : tr("复制完整路径"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
@@ -5154,9 +8062,19 @@ QVariantList Launcher::menuItems(int row) const
             else if (kept > 0)
                 items.append(entry(RemoveFavorite, tr("从收藏夹移除（%Ln 项）", nullptr, kept), QString(), u"\uE8D9"_s));
         }
+        QSet<QString> deletablePaths;
+        for (const SearchResult& s : selection) {
+            if (recyclable(s))
+                deletablePaths.insert(pathtext::pathKey(s.path));
+        }
+        if (!deletablePaths.isEmpty()) {
+            items.append(separator);
+            items.append(entry(Recycle, tr("移到回收站（%Ln 项）", nullptr, static_cast<int>(deletablePaths.size())),
+                QString(), u"\uE74D"_s, true)); // Delete
+        }
         if (any([](const SearchResult& r) { return !r.isApp() && !r.missing && !r.offline; })) {
             items.append(separator);
-            items.append(entry(SystemMenu, tr("更多选项"), tr("Shift+右键"), u"\uE712"_s)); // More
+            items.append(entry(SystemMenu, tr("更多选项"), m_defaultSystemMenu ? tr("右键") : tr("Shift+右键"), u"\uE712"_s)); // More
         }
         return items;
     }
@@ -5198,18 +8116,27 @@ QVariantList Launcher::menuItems(int row) const
         if (r->plugin && !r->plugin->copy.isEmpty())
             items.append(entry(CopyName, tr("复制识别出的文字"), QString(), u"\uE8AC"_s));
         items.append(separator);
-        items.append(entry(RemoveScreenshot, tr("从历史删除"), tr("Delete"), u"\uE74D"_s)); // Delete
+        items.append(entry(RemoveScreenshot, tr("从历史删除"), tr("Delete"), u"\uE74D"_s, true)); // Delete
         return items;
     }
     if (r->isPlugin()) {
         // Its actions as the plugin named them (Enter, Ctrl+Enter, Shift+Enter
-        // in that order), else what its default does; then copying its text.
+        // in that order), else what its default does; then copying its text,
+        // or the file it stands for as that file's row (GitHub #448).
         const PluginRow& p = *r->plugin;
+        const QString file = plugin::fileOf(*r);
         static constexpr QStringView kKeys[] {u"Enter", u"Ctrl+Enter", u"Shift+Enter"};
         if (p.valid) {
+            // A row that drills (setQuery/searchQuery) keeps that as its Enter
+            // even when it also carries actions: the menu names it first.
+            if (!p.setQuery.isEmpty() || !p.searchQuery.isEmpty()) {
+                const QString text = !p.searchQuery.isEmpty() ? tr("搜索") : tr("填入搜索框");
+                items.append(entry(Open, text, u"Enter"_s, u"\uE8A7"_s));
+            }
+            const bool drills = !p.setQuery.isEmpty() || !p.searchQuery.isEmpty(); // Enter is that row's, not its first action's
             for (int i = 0; i < p.actions.size(); ++i) {
                 const QString key = !p.actions[i].key.isEmpty() ? p.actions[i].key
-                    : i < 3                                     ? kKeys[i].toString()
+                    : i < 3 && !(drills && i == 0)              ? kKeys[i].toString()
                                                                 : QString();
                 items.append(entry(static_cast<Action>(PluginAction + i), p.actions[i].title, key,
                     i == 0 ? u"\uE8A7"_s : u"\uE768"_s));
@@ -5221,10 +8148,18 @@ QVariantList Launcher::menuItems(int row) const
                                                                             : tr("打开");
                 items.append(entry(Open, text, u"Enter"_s, u"\uE8A7"_s));
             }
+            if (!file.isEmpty() && p.actions.size() < 2) // Ctrl+Enter: else the plugin's second action
+                items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
             items.append(separator);
         }
         items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
+        if (!file.isEmpty()) {
+            items.append(entry(CopyPath, tr("复制完整路径"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
+            if (!p.copy.isEmpty() && QDir::toNativeSeparators(p.copy).compare(file, Qt::CaseInsensitive) != 0)
+                items.append(entry(CopyText, tr("复制文字"), QString(), u"\uE8D2"_s)); // Font: text-aa
+        }
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems(); // one its plugin lets be kept (PluginRow::favorite), or kept already
         return items;
     }
     if (r->isWeb()) {
@@ -5249,10 +8184,33 @@ QVariantList Launcher::menuItems(int row) const
         }
         items.append(separator);
         items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems();
         if (r->recent) {
             items.append(separator);
             items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
         }
+        return items;
+    }
+    if (r->isPlace() && ws::isOwnCommand(r->target)) { // Win顺's settings, a plugin's: kept like any place (GitHub #389)
+        items.append(entry(Open, tr("打开设置"), u"Enter"_s, u"\uE713"_s)); // Settings
+        items.append(separator);
+        // winshun://settings/plugin/<id>: for a desktop shortcut or a script (GitHub #390)
+        items.append(entry(CopyPath, tr("复制链接"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
+        items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
+        favoriteItems();
+        if (r->recent) {
+            items.append(separator);
+            items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
+        }
+        return items;
+    }
+    if (r->isPlace() && ws::isPowerCommand(r->target)) { // Win顺's own power/session actions (GitHub #428)
+        const QString label = isPowerArmed(r->target) ? tr("确认%1").arg(r->name)
+                            : !ws::powerCommandNeedsConfirm(r->target) ? tr("锁定")
+                            : tr("执行");
+        items.append(entry(Open, label, u"Enter"_s, u"\uE7E8"_s)); // Power
+        items.append(separator);
+        items.append(entry(CopyName, tr("复制名称"), QString(), u"\uE8AC"_s));
         return items;
     }
     if (r->isPlace()) {
@@ -5268,12 +8226,18 @@ QVariantList Launcher::menuItems(int row) const
         return items;
     }
     if (r->isApp()) {
-        items.append(entry(Open, tr("打开"), u"Enter"_s, u"\uE8A7"_s)); // OpenInNewWindow
-        if (r->elevatable && !r->missing && !r->offline)
+        // Enter runs it as administrator (GitHub #313): said so, with the way back.
+        const bool admin = adminRemembered(*r);
+        items.append(entry(Open, admin ? tr("以管理员身份运行") : tr("打开"), u"Enter"_s, admin ? u"\uE7EF"_s : u"\uE8A7"_s)); // Admin, OpenInNewWindow
+        if (admin)
+            items.append(entry(RunAsUser, tr("以普通权限运行"), QString(), u"\uE8A7"_s));
+        else if (r->elevatable && !r->missing && !r->offline)
             items.append(entry(RunAsAdmin, tr("以管理员身份运行"), u"Ctrl+Shift+Enter"_s, u"\uE7EF"_s));
         if (!r->target.isEmpty())
             items.append(entry(Reveal, r->isPackagedApp() ? tr("打开安装文件夹") : tr("打开所在位置"), u"Ctrl+Enter"_s,
                 u"\uE8DA"_s));
+        if (aliasable(*r) && m_results.selectedCount() <= 1)
+            items.append(entry(SetAlias, tr("设置别名"), u"F2"_s, u"\uE70F"_s)); // Edit: Phosphor's pencil
         items.append(separator);
         if (r->hasCopyableTarget())
             items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
@@ -5287,20 +8251,34 @@ QVariantList Launcher::menuItems(int row) const
         }
         return items;
     }
-    items.append(entry(Open, r->isDir ? tr("打开文件夹") : tr("打开"), u"Enter"_s, r->isDir ? u"\uE838"_s : u"\uE8E5"_s));
+    const bool admin = adminRemembered(*r); // as an app's above
+    items.append(entry(Open, r->isDir ? tr("打开文件夹") : admin ? tr("以管理员身份运行") : tr("打开"), u"Enter"_s,
+        r->isDir ? u"\uE838"_s : admin ? u"\uE7EF"_s : u"\uE8E5"_s));
     items.append(entry(Reveal, tr("打开所在位置"), u"Ctrl+Enter"_s, u"\uE8DA"_s));
     if (navigation::canBrowseFolder(*r))
         items.append(entry(BrowseFolder, tr("进入此文件夹搜索"), QString(), u"\uE721"_s));
     if (!r->missing && !r->offline)
         items.append(entry(Preview, tr("预览"), m_previewHotkey, u"\uE890"_s)); // View
-    if (!r->isDir && !r->missing && !r->offline && m_pictureVerbs.pin && pinnablePicture(r->path))
+    // A picture file: on the screen, or in the editing window (as the clipboard history's).
+    const bool picture = !r->isDir && !r->missing && !r->offline && isPinnablePicture(r->path);
+    if (picture && m_pictureVerbs.pin)
         items.append(entry(PinPicture, tr("贴到屏幕"), QString(), u"\uE718"_s)); // Pin
+    if (picture && m_pictureVerbs.edit)
+        items.append(entry(EditPicture, tr("编辑"), QString(), u"\uE70F"_s)); // Edit
     items.append(entry(OpenTerminal, tr("在终端中打开"), QString(), u"\uE756"_s)); // CommandPrompt
+    if (!r->missing && !r->offline)
+        items.append(entry(OpenTerminalAdmin, tr("以管理员身份在终端中打开"), QString(), u"\uE7EF"_s)); // Admin shield
     if (r->isDir && m_contentEnabled && !r->path.startsWith(u"\\\\"_s)) // shares: contents are not read there
         items.append(entry(SearchInFolder, tr("在此文件夹中搜内容"), QString(), u"\uE721"_s)); // Search
-    if (!r->isDir && !r->missing && !r->offline && shell::canRunAsAdministrator(r->path))
+    if (admin)
+        items.append(entry(RunAsUser, tr("以普通权限运行"), QString(), u"\uE8E5"_s));
+    else if (!r->isDir && !r->missing && !r->offline && shell::canRunAsAdministrator(r->path))
         items.append(entry(RunAsAdmin, tr("以管理员身份运行"), u"Ctrl+Shift+Enter"_s, u"\uE7EF"_s));
     fileCommandItems(items);
+    if (renamable(*r) && m_results.selectedCount() <= 1)
+        items.append(entry(Rename, tr("重命名"), u"F2"_s, u"\uE70F"_s)); // Edit: Phosphor's pencil
+    if (aliasable(*r) && m_results.selectedCount() <= 1) // a program: found by a name of the user's, as an app
+        items.append(entry(SetAlias, tr("设置别名"), QString(), u"\uE70F"_s));
     items.append(separator);
     items.append(entry(CopyItem, tr("复制"), u"Ctrl+C"_s, u"\uE8C8"_s));
     items.append(entry(CopyPath, tr("复制完整路径"), u"Ctrl+Shift+C"_s, u"copyPath"_s));
@@ -5310,9 +8288,13 @@ QVariantList Launcher::menuItems(int row) const
         items.append(separator);
         items.append(entry(ForgetRecent, tr("从最近使用中移除"), QString(), u"\uE711"_s));
     }
+    if (recyclable(*r)) {
+        items.append(separator);
+        items.append(entry(Recycle, tr("移到回收站"), QString(), u"\uE74D"_s, true)); // Delete
+    }
     if (!r->missing && !r->offline) { // the shell's menu for it, for whom Shift+right-click is news
         items.append(separator);
-        items.append(entry(SystemMenu, tr("更多选项"), tr("Shift+右键"), u"\uE712"_s)); // More
+        items.append(entry(SystemMenu, tr("更多选项"), m_defaultSystemMenu ? tr("右键") : tr("Shift+右键"), u"\uE712"_s)); // More
     }
     return items;
 }
@@ -5424,8 +8406,12 @@ void Launcher::runSystemMenu(const QStringList& paths, std::optional<QPointF> gl
             return;
         }
         if (c.verb == L"open" || c.verb == L"edit" || c.verb == L"runas") {
-            for (const QString& path : paths)
-                remember(path, m_shownText);
+            if (c.singleFallback && !paths.isEmpty()) {
+                remember(paths.first(), m_shownText);
+            } else {
+                for (const QString& path : paths)
+                    remember(path, m_shownText);
+            }
         }
         emit dismissRequested();
     });
@@ -5457,15 +8443,22 @@ void Launcher::runSystemMenu(const QStringList& paths, std::optional<QPointF> gl
             }
         });
     }
-    // What Win顺's own menu says for the like of it.
-    if (choice.verb == L"copy")
+    // What Win顺's own menu says for the like of it. Should the shell have
+    // given no menu for the selection together (items of several folders
+    // have one too, GitHub #464: this is its failing), the menu was the
+    // clicked item's alone, and a command that stays here says so.
+    if (choice.singleFallback && paths.size() > 1) {
+        if (shellcontext::keepsLauncher(choice.verb))
+            flash(tr("Windows 没能给出选中这几项共用的菜单，这次只处理了当前这一项"), std::chrono::seconds(4));
+    } else if (choice.verb == L"copy") {
         flash(paths.size() == 1 ? tr("已复制，可在资源管理器中粘贴")
                                 : tr("已复制 %Ln 项，可在资源管理器中粘贴", nullptr, static_cast<int>(paths.size())));
-    else if (choice.verb == L"cut")
+    } else if (choice.verb == L"cut") {
         flash(tr("已剪切，可在资源管理器中粘贴"));
-    else if (choice.verb == L"copyaspath")
+    } else if (choice.verb == L"copyaspath") {
         flash(paths.size() == 1 ? tr("已复制路径") : tr("已复制 %Ln 个路径", nullptr, static_cast<int>(paths.size())));
-    forgetGone(paths, 0);
+    }
+    forgetGone(choice.singleFallback && !paths.isEmpty() ? QStringList {paths.first()} : paths, 0);
 }
 
 void Launcher::forgetGone(const QStringList& paths, int attempt)
@@ -5537,40 +8530,166 @@ bool Launcher::clearToKeyword()
 // The row with an autocomplete: `row` itself, else (outside keyword mode,
 // where the row's own is all Tab means) the hint row offering a keyword
 // that begins with what was typed, which sits among the rows, not under
-// the keyboard ("uu": Tab gives "uuid " from the app row above it).
+// the keyboard ("uu": Tab gives "uuid " from the app row above it). A
+// command kept in the favorites is a hint row in the start list too, with
+// nothing typed: only the keyboard on it has Tab complete it (GitHub #537).
 const SearchResult* Launcher::completionRow(int row) const
 {
     const SearchResult* r = m_results.at(row);
-    if (r && ((r->isPlugin() && !r->plugin->autocomplete.isEmpty()) || r->suggestion))
+    if (r && ((r->isPlugin() && !r->plugin->autocomplete.isEmpty()) || r->suggestion || completesWebKeyword(*r)))
         return r;
     if (m_keyword)
         return nullptr;
     for (int i = 0; i < m_results.count(); ++i) {
         const SearchResult* h = m_results.at(i);
-        if (plugin::isHintRow(*h) && !h->plugin->autocomplete.isEmpty())
+        if (plugin::isHintRow(*h) && navigation::offersKeyword(m_query, h->plugin->autocomplete))
             return h;
     }
     return nullptr;
 }
 
+// A site's own row, found by a part of its keyword or by its name ("b" or
+// "百度" for baidu, GitHub #303): Tab puts its keyword and a space in the
+// box, the words to search for typed on from there. Not for a page that
+// takes no words, nor once the box holds just that.
+bool Launcher::completesWebKeyword(const SearchResult& r) const
+{
+    if (!r.isWeb() || r.suggestion || !r.words.isEmpty() || r.keyword.isEmpty() || m_keyword)
+        return false;
+    const auto web = std::ranges::find_if(m_web, [&](const WebShortcut& w) { return w.keyword.compare(r.keyword, Qt::CaseInsensitive) == 0; });
+    if (web == m_web.end() || !web->searches())
+        return false;
+    return !(m_query.endsWith(u' ') && m_query.trimmed().compare(r.keyword, Qt::CaseInsensitive) == 0);
+}
+
 navigation::TabAction Launcher::tabAction(int row) const
 {
-    return navigation::tabAction(static_cast<ws::Scope>(m_scope), bool(m_keyword), m_tabEntersFavoriteFolder,
-        m_results.at(row), completionRow(row) != nullptr);
+    if (m_scope == Apps)
+        return navigation::TabAction::SwitchScope;
+    const SearchResult* r = m_results.at(row);
+    // The folder the box lists already (the first row under "D:\Work\"):
+    // going into it changes nothing, Tab is the scopes' there (GitHub #361).
+    const pathtext::TypedPath typed = pathtext::splitTyped(m_query);
+    if (r && typed.name.isEmpty() && pathtext::sameFolder(typed.folder, r->path))
+        r = nullptr;
+    return navigation::tabAction(static_cast<ws::Scope>(m_scope), bool(m_keyword), m_tabEntersFavoriteFolder, r,
+        completionRow(row) != nullptr, r && stepsInto(*r));
+}
+
+// GitHub #361: a folder the user chose in this list (chooseRow), or the one
+// that completes the path being typed ("D:\Wo" on D:\Work, as a shell
+// completes it). Not where the words are no names or no path: a plugin's
+// keyword, regex mode. Typed in a folder's window (GitHub #454), the words
+// are a path from that folder: "合" there is completed by its folder 合同.
+bool Launcher::stepsInto(const SearchResult& r) const
+{
+    if (m_keyword || regexTerms() || !navigation::canBrowseFolder(r))
+        return false;
+    if (!m_chosenPath.isEmpty() && pathtext::samePath(r.path, m_chosenPath))
+        return true;
+    // A moment after typing, the rows on screen are the last query's: none
+    // of them completes what is typed now (autocomplete waits for this one's).
+    return !rowsComing() && navigation::completesPath(typedPath(), r.path);
+}
+
+pathtext::TypedPath Launcher::typedPath() const
+{
+    return typedInFolder() ? navigation::typedIn(m_typingFolder, typingWords()) : pathtext::splitTyped(m_query);
+}
+
+bool Launcher::completingPath() const
+{
+    if (m_keyword || regexTerms() || m_scope == Content || m_scope == Apps)
+        return false;
+    const pathtext::TypedPath typed = typedPath();
+    return !typed.folder.isEmpty() && !typed.name.isEmpty() && !typed.name.front().isSpace();
+}
+
+void Launcher::chooseRow(int row)
+{
+    const SearchResult* r = m_results.at(row);
+    const QString path = r ? r->path : QString();
+    if (path == m_chosenPath)
+        return;
+    m_chosenPath = path;
+    refreshKeyHints();
 }
 
 void Launcher::browseFolder(const SearchResult& folder)
 {
     if (!navigation::canBrowseFolder(folder))
         return;
-    const QString query = folder.path.endsWith(u'\\') ? folder.path : folder.path + u'\\';
+    const QString query = navigation::browseQuery(folder.path);
+    // Where Ctrl+Backspace comes back to (stepOut, GitHub #361): these words,
+    // in the scope under them (a prefix such as ":folder" sets its own again).
+    // Typed in a folder's window (GitHub #454), the box goes on as a path
+    // typed in full (setQuery drops the folder typed in); back out, it is
+    // that window's folder again, searched as it was.
+    const bool typedIn = typedInFolder();
+    const FolderStep step {m_query, m_filePrefix ? m_filePrefix->scope : m_scope, folder.path,
+        typedIn ? m_typingPrefix : QString(), typedIn && m_typingOnly, typedIn && m_typingLevel};
+    const bool moved = query != m_query;
     if (m_scope != All)
         setScope(All);
     setQuery(query);
+    if (moved)
+        m_folderSteps.append(step);
+    emit caretRequested(static_cast<int>(m_query.size()), false);
+}
+
+std::optional<Launcher::StepBack> Launcher::stepBack() const
+{
+    if (m_keyword || regexTerms() || typedInFolder() || m_scope == Content || m_scope == Apps)
+        return std::nullopt;
+    const pathtext::TypedPath typed = pathtext::splitTyped(m_query);
+    if (typed.folder.isEmpty())
+        return std::nullopt;
+    if (typed.name.isEmpty() && !m_folderSteps.isEmpty() && pathtext::sameFolder(m_folderSteps.last().folder, typed.folder)) {
+        const FolderStep& step = m_folderSteps.last();
+        return StepBack {step.from, step.folder, step.scope != m_scope ? std::optional(step.scope) : std::nullopt, true};
+    }    const std::optional<navigation::Up> up = navigation::upFrom(typed);
+    if (!up)
+        return std::nullopt;
+    return StepBack {up->query, up->row, std::nullopt, false};
+}
+
+bool Launcher::stepOut()
+{
+    const std::optional<StepBack> out = stepBack();
+    if (!out)
+        return false;
+    if (out->back) {
+        const FolderStep step = m_folderSteps.takeLast();
+        if (!step.typingPrefix.isEmpty()) { // back in the folder's window it was typed in (GitHub #454)
+            m_typingPrefix = step.typingPrefix;
+            m_typingFolder = pathtext::pathFromText(step.typingPrefix);
+            m_typingOnly = step.typingOnly;
+            m_typingLevel = step.typingLevel;
+            emit typingFolderChanged();
+        }
+    }
+    if (out->scope)
+        setScope(*out->scope); // as it was, not remembered as chosen (chooseScope, GitHub #263)
+    returnTo(out->query, out->row);
+    return true;
+}
+
+void Launcher::returnTo(const QString& query, const QString& row)
+{
+    const QScopedValueRollback back(m_returnRow, row);
+    setQuery(query);
+    emit caretRequested(static_cast<int>(m_query.size()), false);
 }
 
 bool Launcher::autocomplete(int row)
 {
+    // GitHub #361: Tab right after a part of a name was typed in a path, its
+    // rows not here yet: it waits for them (showRows), neither taking a
+    // folder of the last query's rows for the completion nor the scopes.
+    if (rowsComing() && completingPath()) {
+        m_tabHeld = true;
+        return true;
+    }
     const navigation::TabAction action = tabAction(row);
     if (action == navigation::TabAction::BrowseFolder) {
         browseFolder(*m_results.at(row));
@@ -5580,7 +8699,7 @@ bool Launcher::autocomplete(int row)
         return false;
     const SearchResult* r = completionRow(row);
     // A site's suggestion: into the box after its keyword, to type on from.
-    setQuery(r->suggestion ? r->keyword + u' ' + r->words : r->plugin->autocomplete);
+    setQuery(r->suggestion ? r->keyword + u' ' + r->words : r->isWeb() ? r->keyword + u' ' : r->plugin->autocomplete);
     return true;
 }
 
@@ -5588,6 +8707,37 @@ void Launcher::leaveKeyword()
 {
     if (m_keyword)
         setQuery({});
+}
+
+bool Launcher::searchKeywordAsWords()
+{
+    // Only the first word as typed is a keyword (Catalog::match): quoted, it
+    // is a word of the name, as any quoted word is.
+    QString keyword;
+    QString words;
+    if (m_keyword) {
+        keyword = m_keyword->keyword;
+        words = m_keyword->words.trimmed();
+    } else if (keywordAlone()) {
+        keyword = m_query.trimmed();
+    } else {
+        return false;
+    }
+    setQuery(u'"' + keyword + u'"' + (words.isEmpty() ? u" "_s : u' ' + words));
+    emit caretRequested(static_cast<int>(m_query.size()), false);
+    return true;
+}
+
+bool Launcher::keywordAlone() const
+{
+    if (m_keyword || m_filePrefix || !m_queryError.isEmpty())
+        return false;
+    if (!m_shotKeyword.isEmpty() && m_shotHooks.list && m_scope == All
+        && searchText().compare(m_shotKeyword, Qt::CaseInsensitive) == 0)
+        return true;
+    // Where Merge offers it (startPluginQuery's begin(): 全部, or the panel outside 内容).
+    return m_plugins && m_merge && (m_scope == All || m_panel) && m_scope != Content && m_scope != Apps
+        && m_plugins->catalog().loneKeyword(m_query);
 }
 
 // ---- The screenshot history (jt) ----------------------------------------
@@ -5621,10 +8771,10 @@ bool Launcher::undoScreenshotRemoval()
 }
 
 // As a plugin's keyword: first in the box, then a space; the words after it
-// are looked for in what was read in the pictures. In 全部 only, as theirs.
+// are looked for in what was read in the pictures. In 全部 only (matchKeyword).
 std::optional<Launcher::KeywordMode> Launcher::matchScreenshotKeyword(const QString& text) const
 {
-    if (m_shotKeyword.isEmpty() || !m_shotHooks.list || m_scope != All)
+    if (m_shotKeyword.isEmpty() || !m_shotHooks.list)
         return std::nullopt;
     QStringView typed(text);
     while (!typed.isEmpty() && typed.front().isSpace())
@@ -5740,7 +8890,7 @@ void Launcher::performScreenshot(const SearchResult& result, Action action)
     case CopyName:
     case CopyPath:
         if (result.plugin && !result.plugin->copy.isEmpty()) {
-            shell::copyText(result.plugin->copy);
+            copyText(result.plugin->copy);
             flash(tr("已复制文字"));
         }
         return;
@@ -5758,21 +8908,73 @@ void Launcher::performScreenshot(const SearchResult& result, Action action)
 
 std::optional<Launcher::KeywordMode> Launcher::matchKeyword(const QString& text) const
 {
-    if (std::optional<KeywordMode> shots = matchScreenshotKeyword(text))
-        return shots;
-    if (!m_plugins || !m_merge || (m_scope != All && !m_panel) || text.trimmed().isEmpty())
+    // 全部's (a command typed in another scope brings the box there:
+    // followKeywordScope); the panel's plugins answer in its every scope.
+    if (m_scope == All)
+        return keywordOf(text, true);
+    return m_panel ? keywordOf(text, false) : std::nullopt;
+}
+
+std::optional<Launcher::KeywordMode> Launcher::keywordOf(const QString& text, bool shots) const
+{
+    if (shots) {
+        if (std::optional<KeywordMode> found = matchScreenshotKeyword(text))
+            return found;
+    }
+    if (!m_plugins || !m_merge || text.trimmed().isEmpty())
         return std::nullopt;
     for (const plugin::Match& m : m_plugins->catalog().match(text)) {
-        if (m.kind != plugin::Match::Kind::Keyword)
+        // An instant command's keyword alone leaves the list the search's:
+        // its rows lead it (plugin::Merge, GitHub #242).
+        if (m.kind != plugin::Match::Kind::Keyword || m.alone)
             continue;
         const bool dark = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
         const QString locale = uiLocale();
         const QString icon = !m.command->icon.isEmpty() ? m.command->icon : m.entry->manifest->icon;
         return KeywordMode {m.entry->id, m.command->id, m.keyword, m.text,
             m.command->title.pick(locale).isEmpty() ? m.entry->manifest->name.pick(locale) : m.command->title.pick(locale),
-            m.command->hint.pick(locale), FileIconProvider::pluginIconUrl(m.entry->id, icon, dark)};
+            m.command->hint.pick(locale), FileIconProvider::pluginIconUrl(m.entry->id, icon, dark),
+            m.command->run.kind == plugin::Run::Kind::Program ? m.command->run.suggest : QString(), m.command->history};
     }
     return std::nullopt;
+}
+
+bool Launcher::typedCommand(const QString& text) const
+{
+    if (keywordOf(text, true))
+        return true;
+    // A site's search, from the space after its keyword on ("baidu ", then
+    // "baidu 天气"). Not a page's: its keyword and more words are a name.
+    const std::optional<TypedKeyword> typed = typedKeyword(m_web, text);
+    return typed && !typed->atEnd && m_web[typed->index].searches()
+        && (!typed->words.isEmpty() || (!text.isEmpty() && text.back().isSpace()));
+}
+
+void Launcher::followKeywordScope()
+{
+    if (m_keywordFrom) {
+        if (typedCommand(m_query))
+            return; // the command's still
+        Scope back = *std::exchange(m_keywordFrom, std::nullopt);
+        if ((back == Content && !m_contentEnabled) || (back == Apps && !appsTab()))
+            back = All; // its tab went meanwhile
+        if (m_filePrefix) { // typed in the command's place (":pic 报告"): the scope after that prefix
+            m_filePrefix->scope = back;
+            return;
+        }
+        if (back == m_scope)
+            return;
+        m_scope = back;
+    } else {
+        // The panel takes keywords in its every scope (matchKeyword), the
+        // bar on a folder keeps to its own; a prefix gives its scope.
+        if (m_scope == All || m_panel || m_folderSearch || m_filePrefix || !typedCommand(m_query))
+            return;
+        m_keywordFrom = m_scope;
+        m_scope = All;
+    }
+    emit scopeChanged();
+    refreshKeyHints();
 }
 
 // Part of search(): the plugins the text triggers are asked (and the
@@ -5815,6 +9017,11 @@ void Launcher::startPluginQuery(const QString& text, std::optional<KeywordMode> 
     const auto scope = keyword && m_panel ? ws::Scope::All : static_cast<ws::Scope>(m_scope);
     const std::uint64_t id = ++m_pluginQueryId;
     m_keyword = std::move(keyword);
+    // 内容 narrowed to kinds of file: the providers' rows too (GitHub #447), as the scan's (setContentPlace).
+    const bool kinds = m_scope == Content && !m_keyword;
+    m_merge->setContentKinds(kinds ? contentTypeExtensions() : QStringList(),
+        kinds && m_contentFolder.isEmpty() && m_folderFilter.isEmpty() ? contentTypeFolders() : QStringList());
+    m_merge->setContentFiles(kinds ? splitContentQuery(text, m_regexMode).files : QStringList());
     // The keywords offered as rows are 全部's (matchKeyword): in 文件 and 文件夹 they could not be run.
     m_merge->begin(id, text, m_keyword ? m_keyword->pluginId : QString(), m_keyword ? m_keyword->commandId : QString(),
         m_scope == Content, m_scope == All || m_panel);
@@ -5824,6 +9031,8 @@ void Launcher::startPluginQuery(const QString& text, std::optional<KeywordMode> 
         m_pluginWait.start();
     if (was || m_keyword)
         emit pluginChanged();
+    if (was != m_keyword.has_value())
+        refreshKeyHints(); // Shift+Tab's, before any row comes
 }
 
 void Launcher::onPluginTaken(std::uint64_t queryId, const QString& pluginId)
@@ -5849,9 +9058,28 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
             before.append(m_results.at(i)->path);
     }
     plugin::Items filtered = items;
+    const QStringList typeFolders = fileTypeFolders();
+    if (!m_keyword && !typeFolders.isEmpty()) {
+        const QStringList extensions = fileExtensions();
+        filtered.removeIf([&](const plugin::Item& item) {
+            if (item.open.kind != plugin::Open::Kind::Path || !pathtext::inChosenFolders(typeFolders, item.open.target))
+                return true;
+            return !listsEveryFile(extensions) && !extensions.contains(QFileInfo(item.open.target).suffix(), Qt::CaseInsensitive);
+        });
+    }
     if (m_panel) {
         const EntryFilter filter = panelFilter();
+        // The quick filters, for a row that opens a file: by its path, as a
+        // file's own row. The rest (a note, a web page) are in no folder.
+        ws::ParsedQuery gate;
+        gate.conditions = ws::parseConditions(quickConditions());
+        const ws::NameMatcher quick(gate);
         filtered.removeIf([&](const plugin::Item& item) {
+            if (!gate.conditions.empty() && item.open.kind == plugin::Open::Kind::Path
+                && quick.matchPath(QDir::toNativeSeparators(item.open.target), false, item.modified,
+                       item.size >= 0 ? packSize(static_cast<std::uint64_t>(item.size)) : kUnknownSize)
+                    < 0)
+                return true;
             if (item.modified != 0 && filter.byTime()) {
                 EntryFilter time = filter;
                 time.minSize = 0;
@@ -5873,7 +9101,8 @@ void Launcher::onPluginResults(std::uint64_t queryId, const QString& pluginId, c
             }
             const QStringList extensions = fileExtensions();
             const QString extension = QFileInfo(item.title).suffix().toLower();
-            return !extensions.isEmpty() && !extension.isEmpty() && !extensions.contains(extension, Qt::CaseInsensitive);
+            return !extensions.isEmpty() && !listsEveryFile(extensions) && !extension.isEmpty()
+                && !extensions.contains(extension, Qt::CaseInsensitive);
         });
     }
     m_merge->results(queryId, pluginId, commandId, filtered, partial, replace);
@@ -5999,18 +9228,86 @@ void Launcher::pluginSettled(const QString& pluginId)
 // setQuery, search: no round trip, and no process needed); every other
 // goes to the plugin, whose effects come back (onPluginActionDone). Never
 // as administrator: a plugin's rows open with the user's rights, always.
+void Launcher::fillPluginFavorites(SearchResults& rows) const
+{
+    std::optional<plugin::FavoriteTexts> texts; // made for the first such row
+    for (SearchResult& r : rows) {
+        if (!r.isPlugin() || !r.favorite || !r.plugin)
+            continue;
+        if (!m_plugins) {
+            r.missing = true;
+            continue;
+        }
+        if (!texts)
+            texts = plugin::FavoriteTexts {tr("打开"), tr("%1 · 关键词 %2")};
+        plugin::fillFavoriteRow(r, m_plugins->catalog(), uiLocale(), *texts);
+    }
+}
+
+QString Launcher::performPluginFavorite(const SearchResult& row)
+{
+    if (!row.isPlugin() || !row.plugin)
+        return {};
+    if (!row.plugin->setQuery.isEmpty())
+        return row.plugin->setQuery;
+    performPlugin(row, Open);
+    return {};
+}
+
+// Why a plugin favorite's row does nothing (`missing`): its plugin off, or
+// gone (uninstalled, its command dropped by an update).
+QString Launcher::pluginFavoriteMissing(const SearchResult& result) const
+{
+    const QString name = pluginName(result.plugin->pluginId);
+    if (m_plugins && m_plugins->catalog().find(result.plugin->pluginId) && !m_plugins->catalog().enabled(result.plugin->pluginId))
+        return tr("“%1”的插件“%2”没有启用，可在设置的“插件”里打开").arg(result.name, name);
+    return tr("“%1”的插件已不在（卸载了，或新版本没有这项）；右键可从收藏夹移除").arg(result.name);
+}
+
 void Launcher::performPlugin(const SearchResult& result, Action action)
 {
     const PluginRow& p = *result.plugin;
-    const QString copyText = p.copy.isEmpty() ? result.name : p.copy;
+    if (result.missing && result.favorite && (action == Open || action == Reveal || action == Alternate || action >= PluginAction)) {
+        const QString why = pluginFavoriteMissing(result);
+        if (m_window && m_window->isVisible())
+            flash(why);
+        else
+            emit unseenNotice(m_plugins && m_plugins->catalog().find(p.pluginId) ? pluginName(p.pluginId) : tr("收藏夹"), why);
+        return;
+    }
+    const QString text = p.copy.isEmpty() ? result.name : p.copy;
+    // A row that stands for a file (图片文字搜索's) is copied, its path copied
+    // and its folder opened as the file's own row; its text is the menu's
+    // 复制文字 (GitHub #448).
+    const QString file = plugin::fileOf(result);
     switch (action) {
     case CopyItem:
-    case CopyPath:
-        shell::copyText(copyText);
+        if (!file.isEmpty()) {
+            copyFiles({file});
+            flash(tr("已复制，可在资源管理器中粘贴"));
+            return;
+        }
+        copyText(text);
         flash(tr("已复制"));
         return;
+    case CopyPath:
+        copyText(file.isEmpty() ? text : file);
+        flash(file.isEmpty() ? tr("已复制") : tr("已复制路径"));
+        return;
+    case CopyText:
+        copyText(text);
+        flash(tr("已复制文字"));
+        return;
+    case Reveal:
+        if (!file.isEmpty() && p.actions.size() < 2) { // else the plugin's second action, below
+            if (!m_revealer || !m_revealer(file))
+                shell::reveal(file);
+            emit dismissRequested();
+            return;
+        }
+        break;
     case CopyName:
-        shell::copyText(result.name);
+        copyText(result.name);
         flash(tr("已复制名称"));
         return;
     case RunAsAdmin:
@@ -6030,16 +9327,9 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
         switch (p.openKind) {
         case PluginRow::OpenKind::Path: {
             // A program with arguments or a working folder is started as
-            // such; anything else opens as the shell would open it. Win顺
-            // carries this out, so a plugin without `processes` may not have
-            // it start a program (pluginOpenAllowed); the launcher stays open
-            // to show the notice.
-            plugin::Open open;
-            open.kind = plugin::Open::Kind::Path;
-            open.target = p.openTarget;
-            open.args = p.openArgs;
-            open.cwd = p.openCwd;
-            if (!pluginOpenAllowed(p.pluginId, open))
+            // such; anything else opens as the shell would open it (the
+            // plugin off: nothing, the launcher stays open to say so).
+            if (!pluginOpenAllowed(p.pluginId))
                 return;
             if (p.openArgs.isEmpty() && p.openCwd.isEmpty())
                 shell::open(p.openTarget, false, reportFailure(result.name));
@@ -6050,16 +9340,14 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
         }
         case PluginRow::OpenKind::Url: {
             // "winshun:settings": Win顺's own settings at the plugin's card
-            // (a row saying what to set up); never handed to the shell.
-            if (p.openTarget.compare(u"winshun:settings", Qt::CaseInsensitive) == 0) {
-                emit pluginSettingsRequested(p.pluginId);
+            // (a row saying what to set up), or another plugin's
+            // (settingsCardOf); never handed to the shell.
+            if (const QString card = settingsCardOf(p.openTarget, p.pluginId); !card.isEmpty()) {
+                emit pluginSettingsRequested(card);
                 emit dismissRequested();
                 return;
             }
-            plugin::Open open;
-            open.kind = plugin::Open::Kind::Url;
-            open.target = p.openTarget;
-            if (!pluginOpenAllowed(p.pluginId, open))
+            if (!pluginOpenAllowed(p.pluginId))
                 return;
             shell::openUrl(p.openTarget);
             emit dismissRequested();
@@ -6084,15 +9372,18 @@ void Launcher::performPlugin(const SearchResult& result, Action action)
     if (!m_plugins)
         return;
     const QString actionId = index < p.actions.size() ? p.actions[index].id : u"default"_s;
-    const QString words = m_keyword ? m_keyword->words : searchText();
-    m_plugins->action(++m_pluginRequest, p.pluginId, p.commandId, actionId, p.item, words);
+    m_plugins->action(++m_pluginRequest, p.pluginId, p.commandId, actionId, p.item, pluginWords(result));
 }
 
 void Launcher::onPluginActionDone(std::uint64_t requestId, const QString& pluginId, const QList<ws::plugin::Effect>& effects, bool ok, const QString& error)
 {
     (void)requestId;
     if (!ok) {
-        flash(error.isEmpty() ? tr("插件没有完成这个操作") : error);
+        const QString why = error.isEmpty() ? tr("插件没有完成这个操作") : error;
+        if (m_window && m_window->isVisible())
+            flash(why);
+        else
+            emit unseenNotice(pluginName(pluginId), why); // a favorite chosen in the folder menu, or the window closed meanwhile
         return;
     }
     applyEffects(pluginId, effects);
@@ -6148,10 +9439,9 @@ void Launcher::runPluginCommand(const QString& pluginId, const QString& commandI
 }
 
 // Win顺 carries out a plugin's declarative open (an item's default action, or
-// an `open` effect): to a program or a non-web link only when the plugin has
-// `processes` (OpenPolicy). Blocked: don't run it, say so plainly, log the
-// first block of each plugin.
-bool Launcher::pluginOpenAllowed(const QString& pluginId, const plugin::Open& open)
+// an `open` effect), whatever it opens, as its manifest's `processes` is the
+// plugin's word only. Not for a plugin that is off.
+bool Launcher::pluginOpenAllowed(const QString& pluginId)
 {
     // Off, or a newer version waiting for the user's OK on more permissions
     // (Catalog::setConfirmed): its rows still on show open nothing, as its
@@ -6162,23 +9452,12 @@ bool Launcher::pluginOpenAllowed(const QString& pluginId, const plugin::Open& op
                 : tr("“%1”的新版本要更多权限，到设置里同意后才能用").arg(pluginName(pluginId)));
         return false;
     }
-    const plugin::Entry* e = m_plugins ? m_plugins->catalog().find(pluginId) : nullptr;
-    const bool hasProcesses = e && e->manifest && e->manifest->permissions.has(plugin::Permission::Processes);
-    const plugin::OpenRuling ruling = plugin::ruleOpen(open, hasProcesses, plugin::systemProbe());
-    if (ruling.allowed())
-        return true;
-    const QString shown = ruling.target.size() > 60 ? ruling.target.left(57) + QStringLiteral("…") : ruling.target;
-    flash(tr("“%1”没有“启动程序”权限，没能打开 %2").arg(pluginName(pluginId), shown));
-    if (!m_openBlockedLogged.contains(pluginId)) {
-        m_openBlockedLogged.insert(pluginId);
-        qWarning().noquote() << u"[plugin] "_s + pluginId + u" 没有 processes 权限，拦下 open："_s + ruling.target;
-    }
-    return false;
+    return true;
 }
 
 // What a plugin asked for after an action, in its order: hide (the default),
 // keep, setQuery, notify, copy, open, replace (its items as the list), reveal.
-// `pluginId`: whose action it was (onPluginActionDone), for the open policy.
+// `pluginId`: whose action it was (onPluginActionDone): its `open` only while it is on.
 void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Effect>& effects)
 {
     bool hide = false;
@@ -6193,17 +9472,22 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
             setQuery(e.text);
             break;
         case plugin::Effect::Kind::Notify:
-            flash(e.text);
+            if (m_window && m_window->isVisible())
+                flash(e.text);
+            else if (!e.text.isEmpty())
+                emit unseenNotice(pluginName(pluginId), e.text); // a favorite chosen in the folder menu
             break;
         case plugin::Effect::Kind::Copy:
-            shell::copyText(e.text);
+            copyText(e.text);
             break;
         case plugin::Effect::Kind::Open:
-            if (e.open.kind == plugin::Open::Kind::Url && e.open.target.compare(u"winshun:settings", Qt::CaseInsensitive) == 0) {
-                const QString card = !pluginId.isEmpty() ? pluginId : (m_keyword ? m_keyword->pluginId : QString());
+            if (e.open.kind == plugin::Open::Kind::Url
+                && !settingsCardOf(e.open.target, u"-"_s).isEmpty()) { // "-": any card, its own named below
+                const QString own = !pluginId.isEmpty() ? pluginId : (m_keyword ? m_keyword->pluginId : QString());
+                const QString card = settingsCardOf(e.open.target, own);
                 if (!card.isEmpty())
                     emit pluginSettingsRequested(card); // its own card (see performPlugin)
-            } else if (pluginOpenAllowed(pluginId, e.open)) {
+            } else if (pluginOpenAllowed(pluginId)) {
                 if (e.open.kind == plugin::Open::Kind::Url)
                     shell::openUrl(e.open.target);
                 else if (e.open.args.isEmpty() && e.open.cwd.isEmpty())
@@ -6241,6 +9525,13 @@ void Launcher::applyEffects(const QString& pluginId, const QList<ws::plugin::Eff
     }
     if (hide)
         emit dismissRequested();
+}
+
+bool Launcher::clipboardHasText() const
+{
+    // Clipboard change signals are blocked app-wide. Ask Windows on demand
+    // without opening the clipboard or making its owner render the text.
+    return ::IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
 }
 
 QRectF Launcher::screenArea(QPointF globalPos) const

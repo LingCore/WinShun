@@ -11,6 +11,7 @@
 #include "SystemCatalog.h"
 #include "Win32Util.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
@@ -34,6 +35,7 @@
 #include <wrl/implements.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <mutex>
@@ -192,6 +194,55 @@ private:
     LPVOID m_block = nullptr;
 };
 
+// "以管理员身份运行此程序" ticked in a program's properties (the compatibility
+// flag RUNASADMIN, kept by its path) makes every start of it without
+// administrator rights fail with error 740. The compatibility layer
+// RunAsInvoker in the new process's environment takes that flag's place: it
+// starts with the rights it is given. For Win顺's own programs alone (GitHub
+// #111: the drop pie's helper never started for such a copy), and the marker
+// beside it has the program take both out again (shell::dropInvokerLayer), so
+// that nothing it starts in turn is kept from asking for administrator rights.
+constexpr wchar_t kCompatLayer[] = L"__COMPAT_LAYER";
+constexpr wchar_t kInvokerMarker[] = L"WINSHUN_AS_INVOKER";
+
+// `block` (an environment block; ours when null) with the two variables set.
+std::vector<wchar_t> asInvokerEnvironment(const wchar_t* block)
+{
+    LPWCH own = block ? nullptr : ::GetEnvironmentStringsW();
+    std::vector<wchar_t> result;
+    const auto named = [](std::wstring_view entry, std::wstring_view name) {
+        return entry.size() > name.size() && entry[name.size()] == L'='
+            && ::CompareStringOrdinal(entry.data(), int(name.size()), name.data(), int(name.size()), TRUE) == CSTR_EQUAL;
+    };
+    for (const wchar_t* at = block ? block : own; at && *at;) {
+        const std::wstring_view entry(at);
+        if (!named(entry, kCompatLayer) && !named(entry, kInvokerMarker))
+            result.insert(result.end(), at, at + entry.size() + 1);
+        at += entry.size() + 1;
+    }
+    if (own)
+        ::FreeEnvironmentStringsW(own);
+    for (const std::wstring_view entry : {std::wstring_view(L"WINSHUN_AS_INVOKER=1"), std::wstring_view(L"__COMPAT_LAYER=RunAsInvoker")}) {
+        result.insert(result.end(), entry.begin(), entry.end());
+        result.push_back(L'\0');
+    }
+    result.push_back(L'\0');
+    return result;
+}
+
+// Whether `program` is in Win顺's own folder.
+bool ownProgram(const std::wstring& program)
+{
+    wchar_t exe[MAX_PATH] = {};
+    const DWORD n = ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH)
+        return false;
+    const std::wstring_view own(exe, n);
+    const size_t folder = own.find_last_of(L'\\');
+    return folder != std::wstring_view::npos && program.size() > folder + 1 && program.find_last_of(L"\\/") == folder
+        && ::CompareStringOrdinal(program.data(), int(folder), own.data(), int(folder), TRUE) == CSTR_EQUAL;
+}
+
 // The standard handles of a console program started for its output
 // (runUnelevatedCaptured): what it reads, and where it writes (both streams).
 struct StdHandles {
@@ -203,9 +254,9 @@ struct StdHandles {
 // rights and environment. Invalid when there is no shell to take them from.
 // `io`: the program's standard handles, and no console window (a console
 // program started from a program of ours would open one). `failure`: which
-// step failed, for the log (GitHub #172).
+// step failed, for the log (GitHub #172). `asInvoker`: see asInvokerEnvironment.
 win32::UniqueHandle startWithShellToken(std::wstring command, const std::wstring& dir, DWORD flags = 0,
-    const StdHandles* io = nullptr, StartFailure* failure = nullptr)
+    const StdHandles* io = nullptr, StartFailure* failure = nullptr, bool asInvoker = false)
 {
     const auto failed = [failure](const char* step, DWORD error) {
         if (failure)
@@ -243,14 +294,20 @@ win32::UniqueHandle startWithShellToken(std::wstring command, const std::wstring
     // What it starts gets the user's own environment, from their token (their
     // variables as the registry has them now), not this process's, which is as
     // old as this process and may be an administrator's (another account's, even).
-    EnvironmentBlock environment;
-    if (environment.create(token.get(), false))
+    EnvironmentBlock users;
+    LPVOID environment = users.create(token.get(), false) ? users.get() : nullptr;
+    std::vector<wchar_t> invoker;
+    if (asInvoker) {
+        invoker = asInvokerEnvironment(static_cast<const wchar_t*>(environment));
+        environment = invoker.data();
+    }
+    if (environment)
         flags |= CREATE_UNICODE_ENVIRONMENT;
     PROCESS_INFORMATION started {};
     // WINSHUN_TEST_NO_SECLOGON (live tests): as if Secondary Logon were turned off.
     static const bool noSecondaryLogon = qEnvironmentVariableIsSet("WINSHUN_TEST_NO_SECLOGON");
     if (!noSecondaryLogon && ::CreateProcessWithTokenW(token.get(), 0, nullptr, command.data(), flags,
-            environment.get(), dir.empty() ? nullptr : dir.c_str(), &startup, &started)) {
+            environment, dir.empty() ? nullptr : dir.c_str(), &startup, &started)) {
         ::CloseHandle(started.hThread);
         return win32::UniqueHandle(started.hProcess);
     }
@@ -287,7 +344,7 @@ win32::UniqueHandle startWithShellToken(std::wstring command, const std::wstring
     const bool ok = ::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &parentHandle,
                         sizeof parentHandle, nullptr, nullptr)
         && ::CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, flags | EXTENDED_STARTUPINFO_PRESENT,
-            environment.get(), dir.empty() ? nullptr : dir.c_str(), &extended.StartupInfo, &started);
+            environment, dir.empty() ? nullptr : dir.c_str(), &extended.StartupInfo, &started);
     ::DeleteProcThreadAttributeList(attributes);
     if (!ok)
         return failed("CreateProcessWithTokenW", error); // the first one's: what keeps it from the usual way
@@ -546,6 +603,40 @@ bool startViaHelperAsAdministrator(const commandlaunch::Plan& plan, const std::w
     return executeAsAdministrator(exe, parameters, dir, nullptr, SW_HIDE);
 }
 
+// Starts an elevated console program (cmd.exe, Windows PowerShell) with its
+// visible window in `dir`. Direct ShellExecuteExW("runas") drops lpDirectory
+// to System32 for those shells, so we spawn directly when Win顺 is already
+// elevated or via WinShun.exe --run-shown (which preserves `dir`) otherwise.
+// Declining UAC (ERROR_CANCELLED) is not a failure to report.
+bool startElevatedConsole(const QString& program, const QString& arguments, const std::wstring& dir)
+{
+    const commandlaunch::Plan plan = commandlaunch::silentPlan(
+        program, arguments, commandlaunch::Kind::Console, commandlaunch::systemTools(), true);
+    if (!plan.ok)
+        return false;
+    if (integrity::processElevated()) {
+        std::wstring line = plan.commandLine.toStdWString();
+        STARTUPINFOW startup {sizeof(STARTUPINFOW)};
+        PROCESS_INFORMATION started {};
+        if (!::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                dir.empty() ? nullptr : dir.c_str(), &startup, &started))
+            return false;
+        ::CloseHandle(started.hThread);
+        ::CloseHandle(started.hProcess);
+        return true;
+    }
+    const bool ok = startViaHelperAsAdministrator(plan, dir, false);
+    const DWORD error = ok ? ERROR_SUCCESS : ::GetLastError();
+    return ok || error == ERROR_CANCELLED;
+}
+
+bool executeAsAdministratorAllowCancel(const std::wstring& file, const std::wstring& args, const std::wstring& dir)
+{
+    const bool ok = executeAsAdministrator(file, args, dir);
+    const DWORD error = ok ? ERROR_SUCCESS : ::GetLastError();
+    return ok || error == ERROR_CANCELLED;
+}
+
 bool launchCustom(const QString& command, const QString& directory, const QString& query, CommandOptions options)
 {
     const auto [file, arguments] = splitCommand(command);
@@ -612,11 +703,48 @@ void openUrl(const QString& url)
     runOnShellThread([target = url.toStdWString()] { executeUnelevated(target, {}, {}); });
 }
 
-void openTerminal(const QString& folder, std::function<void(bool)> done)
+void openUrlWith(const QString& program, const QString& url)
+{
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    runOnShellThread([program = QDir::toNativeSeparators(program).toStdWString(), target = url.toStdWString()] {
+        // Quoted: an address may hold spaces once decoded; it holds no quote (%22).
+        if (!executeUnelevated(program, L"\"" + target + L"\"", {}))
+            executeUnelevated(target, {}, {}); // gone or refused: the default browser after all
+    });
+}
+
+std::vector<InstalledBrowser> installedBrowsers()
+{
+    std::vector<InstalledBrowser> found;
+    for (const char16_t* root : {u"HKEY_CURRENT_USER", u"HKEY_LOCAL_MACHINE"}) {
+        QSettings clients(QString::fromUtf16(root) + u"\\SOFTWARE\\Clients\\StartMenuInternet"_s, QSettings::NativeFormat);
+        for (const QString& key : clients.childGroups()) {
+            if (key.compare(u"IEXPLORE.EXE"_s, Qt::CaseInsensitive) == 0)
+                continue; // still listed on Windows 11, where it only starts Edge
+            const QString name = clients.value(key + u"/."_s).toString().trimmed();
+            QString command = clients.value(key + u"/shell/open/command/."_s).toString().trimmed();
+            // "C:\...\firefox.exe" or C:\...\chrome.exe --flags: the program alone.
+            QString program;
+            if (command.startsWith(u'"'))
+                program = command.mid(1, command.indexOf(u'"', 1) - 1);
+            else
+                program = command.left(command.indexOf(u".exe"_s, 0, Qt::CaseInsensitive) + 4);
+            program = QDir::toNativeSeparators(program);
+            if (!program.endsWith(u".exe"_s, Qt::CaseInsensitive) || !QFileInfo::exists(program))
+                continue;
+            if (std::any_of(found.cbegin(), found.cend(), [&](const InstalledBrowser& b) { return b.program.compare(program, Qt::CaseInsensitive) == 0; }))
+                continue;
+            found.push_back({name.isEmpty() || name.startsWith(u'@') ? key : name, program});
+        }
+    }
+    return found;
+}
+
+void openTerminal(const QString& folder, std::function<void(bool)> done, bool asAdministrator)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
     const QString native = QDir::toNativeSeparators(folder);
-    runOnShellThread([dir = native.toStdWString(), done = std::move(done)] {
+    runOnShellThread([dir = native.toStdWString(), asAdministrator, done = std::move(done)] {
         wchar_t system[MAX_PATH] = {};
         const UINT n = ::GetSystemDirectoryW(system, MAX_PATH);
         bool ok = false;
@@ -627,9 +755,12 @@ void openTerminal(const QString& folder, std::function<void(bool)> done)
                 std::wstring target = dir;
                 while (target.ends_with(L'\\'))
                     target.pop_back();
-                ok = executeUnelevated(cmd, L"/k pushd \"" + target + L'"', {});
+                const std::wstring args = L"/k pushd \"" + target + L'"';
+                ok = asAdministrator ? executeAsAdministratorAllowCancel(cmd, args, {})
+                                     : executeUnelevated(cmd, args, {});
             } else {
-                ok = executeUnelevated(cmd, {}, dir);
+                ok = asAdministrator ? startElevatedConsole(QString::fromStdWString(cmd), {}, dir)
+                                     : executeUnelevated(cmd, {}, dir);
             }
         }
         if (done)
@@ -637,22 +768,157 @@ void openTerminal(const QString& folder, std::function<void(bool)> done)
     });
 }
 
-void openPowerShell(const QString& folder, std::function<void(bool)> done)
+void openPowerShell(const QString& folder, std::function<void(bool)> done, bool asAdministrator)
 {
     ::AllowSetForegroundWindow(ASFW_ANY);
-    runOnShellThread([folder, done = std::move(done)] {
-        QString program = commandlaunch::resolveProgram(u"pwsh"_s, {});
-        if (program.isEmpty()) {
+    runOnShellThread([folder, asAdministrator, done = std::move(done)] {
+        const QString pwsh = commandlaunch::resolveProgram(u"pwsh"_s, {});
+        QString program = pwsh;
+        const bool isPwsh = !pwsh.isEmpty();
+        if (!isPwsh) {
             wchar_t system[MAX_PATH] {};
             const UINT length = ::GetSystemDirectoryW(system, MAX_PATH);
             if (length > 0 && length < MAX_PATH)
                 program = QString::fromWCharArray(system, length) + u"\\WindowsPowerShell\\v1.0\\powershell.exe"_s;
         }
-        const bool ok = !program.isEmpty() && executeUnelevated(program.toStdWString(), L"-NoLogo -NoExit",
-            QDir::toNativeSeparators(folder).toStdWString());
+        const std::wstring dir = QDir::toNativeSeparators(folder).toStdWString();
+        bool ok = false;
+        if (!program.isEmpty()) {
+            const QString id = isPwsh ? u"pwsh"_s : u"powershell"_s;
+            const QString args = commandlaunch::terminalArguments(id, folder, asAdministrator);
+            if (!asAdministrator)
+                ok = executeUnelevated(program.toStdWString(), args.toStdWString(), dir);
+            else if (isPwsh)
+                ok = executeAsAdministratorAllowCancel(program.toStdWString(), args.toStdWString(), dir);
+            else
+                ok = startElevatedConsole(program, args, dir);
+        }
         if (done)
             done(ok);
     });
+}
+
+namespace {
+
+QString systemFolder()
+{
+    wchar_t system[MAX_PATH] {};
+    const UINT length = ::GetSystemDirectoryW(system, MAX_PATH);
+    return length > 0 && length < MAX_PATH ? QString::fromWCharArray(system, length) : QString();
+}
+
+// Git for Windows' git-bash.exe: where its installer says, else beside the
+// git on PATH (<Git>\cmd\git.exe).
+QString gitBash()
+{
+    for (const QString& key : {u"HKEY_LOCAL_MACHINE\\SOFTWARE\\GitForWindows"_s, u"HKEY_CURRENT_USER\\SOFTWARE\\GitForWindows"_s}) {
+        const QString install = QSettings(key, QSettings::Registry64Format).value(u"InstallPath"_s).toString();
+        if (const QFileInfo bash(install + u"\\git-bash.exe"_s); !install.isEmpty() && bash.isFile())
+            return QDir::toNativeSeparators(bash.absoluteFilePath());
+    }
+    if (const QString git = commandlaunch::resolveProgram(u"git"_s); !git.isEmpty()) {
+        QDir root = QFileInfo(git).dir();
+        if (root.cdUp() && QFileInfo(root.filePath(u"git-bash.exe"_s)).isFile())
+            return QDir::toNativeSeparators(root.filePath(u"git-bash.exe"_s));
+    }
+    return {};
+}
+
+// wsl.exe, when a Linux distribution is registered for the user (Windows 11
+// has wsl.exe even without one: it would only offer to install).
+QString wslProgram()
+{
+    const QString program = systemFolder() + u"\\wsl.exe"_s;
+    QSettings distributions(u"HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss"_s, QSettings::NativeFormat);
+    return QFileInfo(program).isFile() && !distributions.childGroups().isEmpty() ? program : QString();
+}
+
+QString terminalProgram(const QString& id)
+{
+    if (id == u"cmd")
+        return systemFolder() + u"\\cmd.exe"_s;
+    if (id == u"powershell")
+        return systemFolder() + u"\\WindowsPowerShell\\v1.0\\powershell.exe"_s;
+    if (id == u"pwsh")
+        return commandlaunch::resolveProgram(u"pwsh"_s);
+    if (id == u"wt")
+        return commandlaunch::resolveProgram(u"wt"_s);
+    if (id == u"gitbash")
+        return gitBash();
+    if (id == u"wsl")
+        return wslProgram();
+    return {};
+}
+
+// `program`, the terminal `id`, in `folder`: told the folder its own way.
+void startTerminal(const QString& id, const QString& program, const QString& folder, std::function<void(bool)> done,
+    bool asAdministrator)
+{
+    ::AllowSetForegroundWindow(ASFW_ANY);
+    const QString arguments = commandlaunch::terminalArguments(id, folder, asAdministrator);
+    runOnShellThread([id, program, arguments, dir = QDir::toNativeSeparators(folder).toStdWString(), asAdministrator,
+                         done = std::move(done)] {
+        bool ok = false;
+        if (!asAdministrator)
+            ok = executeUnelevated(program.toStdWString(), arguments.toStdWString(), dir);
+        else if (id == u"powershell") // Windows PowerShell 5.1 has no -WorkingDirectory and ignores runas lpDirectory
+            ok = startElevatedConsole(program, arguments, dir);
+        else
+            ok = executeAsAdministratorAllowCancel(program.toStdWString(), arguments.toStdWString(), dir);
+        if (done)
+            done(ok);
+    });
+}
+
+} // namespace
+
+std::vector<TerminalChoice> installedTerminals()
+{
+    std::vector<TerminalChoice> found;
+    const std::array<std::pair<QString, QString>, 6> known {{
+        {u"cmd"_s, QCoreApplication::translate("Shell", "命令提示符")},
+        {u"powershell"_s, u"Windows PowerShell"_s},
+        {u"pwsh"_s, u"PowerShell 7"_s},
+        {u"wt"_s, QCoreApplication::translate("Shell", "Windows 终端（默认配置）")},
+        {u"gitbash"_s, u"Git Bash"_s},
+        {u"wsl"_s, u"WSL"_s},
+    }};
+    for (const auto& [id, name] : known) {
+        if (!terminalProgram(id).isEmpty())
+            found.push_back({id, name});
+    }
+    found.push_back({u"custom"_s, QCoreApplication::translate("Shell", "自定义命令")});
+    return found;
+}
+
+void openTerminalIn(const QString& choice, const QString& command, const QString& folder, std::function<void(bool)> done,
+    bool asAdministrator)
+{
+    if (choice == u"custom" && !command.trimmed().isEmpty()) { // {query} is the folder, which it also runs in
+        runCustom(command, folder, QDir::toNativeSeparators(folder), std::move(done), {.administrator = asAdministrator});
+        return;
+    }
+    const QString program = choice == u"cmd" || choice == u"custom" ? QString() : terminalProgram(choice);
+    if (program.isEmpty()) { // cmd, and any no longer there: a share needs its pushd
+        openTerminal(folder, std::move(done), asAdministrator);
+        return;
+    }
+    startTerminal(choice, program, folder, std::move(done), asAdministrator);
+}
+
+bool openTerminalProgram(const QString& id, const QString& program, const QString& folder, std::function<void(bool)> done,
+    bool asAdministrator)
+{
+    if (id == u"cmd") { // a share needs its pushd
+        openTerminal(folder, std::move(done), asAdministrator);
+        return true;
+    }
+    const QString own = id != u"wt" && !program.isEmpty() && QFileInfo(program).isFile() ? QDir::toNativeSeparators(program)
+                                                                                         : terminalProgram(id);
+    if (own.isEmpty())
+        return false;
+    startTerminal(id, own, folder, std::move(done), asAdministrator);
+    return true;
 }
 
 void run(const QString& command, std::function<void(bool)> done)
@@ -772,6 +1038,8 @@ void selectInExplorer(const std::vector<std::wstring>& paths)
         it->second.push_back(path);
     }
     for (const auto& [folder, files] : folders) {
+        if (filemanager::revealInExplorerTab(folder, files))
+            continue;
         PIDLIST_ABSOLUTE parent = ::ILCreateFromPathW(folder.c_str());
         if (!parent)
             continue;
@@ -846,20 +1114,43 @@ win32::UniqueHandle startUnelevated(
     std::wstring command = L'"' + program + L'"';
     if (!args.empty())
         command += L' ' + args;
-    if (integrity::processElevated())
-        return startWithShellToken(std::move(command), cwd, 0, nullptr, failure);
-    // Not elevated: our own rights are the user's (CreateProcessWithTokenW
-    // needs a privilege only administrators have, error 1314).
-    STARTUPINFOW startup {sizeof(STARTUPINFOW)};
-    PROCESS_INFORMATION started {};
-    if (!::CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
-            cwd.empty() ? nullptr : cwd.c_str(), &startup, &started)) {
-        if (failure)
-            *failure = {"CreateProcessW", ::GetLastError()};
-        return {};
-    }
-    ::CloseHandle(started.hThread);
-    return win32::UniqueHandle(started.hProcess);
+    StartFailure why;
+    const auto start = [&](bool asInvoker) {
+        if (integrity::processElevated())
+            return startWithShellToken(command, cwd, 0, nullptr, &why, asInvoker);
+        // Not elevated: our own rights are the user's (CreateProcessWithTokenW
+        // needs a privilege only administrators have, error 1314).
+        std::vector<wchar_t> environment;
+        if (asInvoker)
+            environment = asInvokerEnvironment(nullptr);
+        std::wstring line = command; // CreateProcessW writes in it
+        STARTUPINFOW startup {sizeof(STARTUPINFOW)};
+        PROCESS_INFORMATION started {};
+        if (!::CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, asInvoker ? CREATE_UNICODE_ENVIRONMENT : 0,
+                asInvoker ? environment.data() : nullptr, cwd.empty() ? nullptr : cwd.c_str(), &startup, &started)) {
+            why = {"CreateProcessW", ::GetLastError()};
+            return win32::UniqueHandle();
+        }
+        ::CloseHandle(started.hThread);
+        return win32::UniqueHandle(started.hProcess);
+    };
+    win32::UniqueHandle process = start(false);
+    // A program of ours set to run as administrator: once more, as the
+    // invoker (asInvokerEnvironment).
+    if (!process.valid() && why.error == ERROR_ELEVATION_REQUIRED && ownProgram(program))
+        process = start(true);
+    if (!process.valid() && failure)
+        *failure = why;
+    return process;
+}
+
+void dropInvokerLayer()
+{
+    if (::GetEnvironmentVariableW(kInvokerMarker, nullptr, 0) == 0)
+        return;
+    // Out of the C runtime's copy too (what qgetenv reads), which takes them out of Windows' own.
+    ::_wputenv_s(kInvokerMarker, L"");
+    ::_wputenv_s(kCompatLayer, L"");
 }
 
 bool runsAsShellUser()
@@ -999,11 +1290,72 @@ Captured runUnelevatedCaptured(const std::wstring& program, const std::wstring& 
     return result;
 }
 
+QStringList prepareRecyclePaths(const QStringList& paths)
+{
+    struct Item {
+        QString native;
+        std::wstring wide;
+        bool uncPath = false;
+    };
+    const auto normalizePath = [](const QString& raw) -> QString {
+        QString native = QDir::toNativeSeparators(raw);
+        while (native.size() > 3 && native.endsWith(u'\\'))
+            native.chop(1);
+        return native;
+    };
+    const auto samePath = [](const Item& a, const Item& b) -> bool {
+        if (a.uncPath || b.uncPath)
+            return a.uncPath && b.uncPath && unc::equal(a.wide, b.wide);
+        return a.native.compare(b.native, Qt::CaseInsensitive) == 0;
+    };
+    const auto strictAncestor = [&](const Item& parent, const Item& child) -> bool {
+        if (samePath(parent, child))
+            return false;
+        if (parent.uncPath || child.uncPath)
+            return parent.uncPath && child.uncPath && unc::contains(parent.wide, child.wide);
+        if (child.native.size() <= parent.native.size())
+            return false;
+        if (!child.native.startsWith(parent.native, Qt::CaseInsensitive))
+            return false;
+        return parent.native.endsWith(u'\\') || child.native.at(parent.native.size()) == u'\\';
+    };
+
+    std::vector<Item> unique;
+    unique.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& raw : paths) {
+        const QString native = normalizePath(raw);
+        if (native.isEmpty())
+            continue;
+        const std::wstring wide = native.toStdWString();
+        Item candidate {native, wide, unc::isUnc(wide)};
+        if (std::ranges::any_of(unique, [&](const Item& existing) { return samePath(existing, candidate); }))
+            continue;
+        unique.push_back(std::move(candidate));
+    }
+
+    QStringList prepared;
+    prepared.reserve(static_cast<qsizetype>(unique.size()));
+    for (std::size_t i = 0; i < unique.size(); ++i) {
+        bool covered = false;
+        for (std::size_t j = 0; j < unique.size(); ++j) {
+            if (i != j && strictAncestor(unique[j], unique[i])) {
+                covered = true;
+                break;
+            }
+        }
+        if (!covered)
+            prepared.append(unique[i].native);
+    }
+    return prepared;
+}
+
 void recycle(const QStringList& paths, HWND owner, std::function<void(bool)> done)
 {
+    const QStringList prepared = prepareRecyclePaths(paths);
     std::vector<std::wstring> files;
-    for (const QString& path : paths)
-        files.push_back(QDir::toNativeSeparators(path).toStdWString());
+    files.reserve(static_cast<std::size_t>(prepared.size()));
+    for (const QString& path : prepared)
+        files.push_back(path.toStdWString());
     runOnShellThread([files = std::move(files), owner, done = std::move(done)] {
         bool ok = false;
         {
@@ -1025,6 +1377,28 @@ void recycle(const QStringList& paths, HWND owner, std::function<void(bool)> don
                 BOOL aborted = FALSE;
                 ok = queued && SUCCEEDED(op->PerformOperations()) && SUCCEEDED(op->GetAnyOperationsAborted(&aborted))
                     && !aborted;
+            }
+        } // released before COM is uninitialised
+        done(ok);
+    });
+}
+
+void rename(const QString& path, const QString& newName, HWND owner, std::function<void(bool)> done)
+{
+    runOnShellThread([file = QDir::toNativeSeparators(path).toStdWString(), name = newName.toStdWString(), owner, done = std::move(done)] {
+        bool ok = false;
+        {
+            ComPtr<IFileOperation> op;
+            ComPtr<IShellItem> item;
+            if (SUCCEEDED(::CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&op)))
+                && SUCCEEDED(::SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+                // Asked for already, name and all: no progress, no "are you sure"; what goes wrong is still said.
+                op->SetOperationFlags(FOF_ALLOWUNDO | FOF_SILENT | FOF_NOCONFIRMATION);
+                if (owner)
+                    op->SetOwnerWindow(owner);
+                BOOL aborted = FALSE;
+                ok = SUCCEEDED(op->RenameItem(item.Get(), name.c_str(), nullptr)) && SUCCEEDED(op->PerformOperations())
+                    && SUCCEEDED(op->GetAnyOperationsAborted(&aborted)) && !aborted;
             }
         } // released before COM is uninitialised
         done(ok);

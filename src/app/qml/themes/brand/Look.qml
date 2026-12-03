@@ -35,7 +35,7 @@ QtObject {
     // ---- Neutrals ----
     readonly property color ink: dark ? "#F2F2F5" : "#1B1B20"
     readonly property color ink2: dark ? "#B6B6BF" : "#5C5C66"
-    readonly property color ink3: dark ? "#8C8C96" : "#8A8A93"
+    readonly property color ink3: dark ? "#8C8C96" : "#74747D" // light: ≥ 3:1 on a selected tile too
     // The window without Mica (透明效果 off, or inactive): the prototype's Mica tone, settled.
     readonly property color windowFill: dark ? "#202024" : "#FAF9FA"
     // The results area: one step lighter (light) / darker (dark) than the window.
@@ -55,9 +55,15 @@ QtObject {
     readonly property color neutralFillInk: dark ? "#1B1B20" : "#FFFFFF"
     readonly property color capEdge: dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.14)
     readonly property color capsuleFill: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.045)
-    readonly property color rowSelected: dark ? Qt.rgba(1, 1, 1, 0.07) : "#FFFFFF"
-    readonly property color rowSelectedEdge: dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.08)
-    readonly property color rowSelectedShadow: dark ? "transparent" : Qt.rgba(0, 0, 0, 0.04)
+    // Dark: white 7 % was lost on a dim screen (GitHub #474); 10 % stands
+    // clear of the list and of the row under the pointer.
+    readonly property color rowSelected: dark ? Qt.rgba(1, 1, 1, 0.10) : "#FFFFFF"
+    // Light: a white face on a near-white list tells little by its fill, so
+    // its edge and shadow carry it; fainter (0.08 / 0.04) it read weaker
+    // than the grey under the pointer on the row beside it (GitHub #267).
+    // Dark: a rim a step lighter than the face, as a key cap's.
+    readonly property color rowSelectedEdge: dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.16)
+    readonly property color rowSelectedShadow: dark ? "transparent" : Qt.rgba(0, 0, 0, 0.10)
     readonly property color rowHover: dark ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.025)
     // Under the pointer on a settings card (rows, the panel's choices): the same lightness step in dark as in light (CIE L* 2.2) —
     // white 3.5 % over the card's #28282D steps 3.5, the launcher list's darker floor takes it better.
@@ -107,8 +113,9 @@ QtObject {
     readonly property int segPad: 2
     readonly property int toggleWidth: 40
     readonly property int toggleHeight: 20
-    readonly property int animFast: 120
-    readonly property int animMove: 180
+    readonly property bool animations: SystemTheme.animations
+    readonly property int animFast: animations ? 120 : 0
+    readonly property int animMove: animations ? 180 : 0
     readonly property var easeOut: [0, 0, 0, 1, 1, 1] // cubic-bezier(0,0,0,1)
 
     // ---- Geometry the hosts lay out by (themes/README.md) ----
@@ -269,7 +276,6 @@ QtObject {
     // ---- Theme's existing tokens, in brand values (same names) ----
     readonly property color accent: brandInk // text, glyphs, lines
     readonly property color accentFill: "#A8402C" // under white words: 6.1:1, both themes
-    readonly property color previewAccent: accentFill // the theme pictures of the settings (ThemeCard): this style's colour, not the Windows one
     readonly property color accentText: "#FFFFFF"
     readonly property int fontStrong: Font.Bold
     readonly property color background: listFill // the window's base (results, page body); chrome lies on it as `layer`
@@ -279,7 +285,8 @@ QtObject {
     readonly property color subtext: ink2
     readonly property color faint: ink3
     readonly property color hover: hoverFill
-    readonly property color selection: dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06)
+    // The keyboard's tile, a chosen chip or card: clearly more than hover (GitHub #474).
+    readonly property color selection: dark ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(0, 0, 0, 0.10)
     readonly property color textSelection: Qt.rgba(brandInk.r, brandInk.g, brandInk.b, 0.30)
     readonly property color badge: dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05) // neutral: brand stays on the ring and the matches
     readonly property color track: segTrack
@@ -346,6 +353,9 @@ QtObject {
     readonly property color folderHue: kinds.folder.ink[dark ? 1 : 0]
     function hueFor(index: int): color { return index === -2 ? folderHue : index < 0 ? faint : typeHues[index % typeHues.length] }
     readonly property string iconFont: SystemTheme.iconFont
+    // A Text's font for one of its glyphs, `pixels` high: that font alone,
+    // never merged with another (SystemTheme.glyphFont).
+    function glyphFont(pixels: int): font { return SystemTheme.glyphFont(iconFont, 0, pixels) }
 
     // ---- Parts (hooks): Hook { part: Theme.look.keySurface; ... } ----
     readonly property Component searchField: Component { SearchField { look: brandLook } }

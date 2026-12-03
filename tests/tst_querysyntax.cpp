@@ -94,6 +94,42 @@ private slots:
         QVERIFY(parseQuery(u"a["_s, true).error.size() > 0);
     }
 
+    // GitHub #411: what every match must contain, looked for before the
+    // expression runs; nothing when that is not sure.
+    void regexLiteral_data()
+    {
+        QTest::addColumn<QString>("pattern");
+        QTest::addColumn<QString>("literal");
+        QTest::newRow("tail") << u"disk.*"_s << u"disk"_s;
+        QTest::newRow("anchored") << u"^IMG_\\d+"_s << u"img_"_s;
+        QTest::newRow("escaped-dot") << u"\\.pdf$"_s << u".pdf"_s;
+        QTest::newRow("escaped-run") << u"file\\.txt"_s << u"file.txt"_s;
+        QTest::newRow("optional-char") << u"colou?r"_s << u"colo"_s;
+        QTest::newRow("optional-star") << u"abc*d"_s << u"ab"_s;
+        QTest::newRow("counted") << u"x{2}yz"_s << u"yz"_s;
+        QTest::newRow("counted-none") << u"ab{0,2}"_s << u"a"_s;
+        QTest::newRow("class") << u"[abc]+def"_s << u"def"_s;
+        QTest::newRow("class-bracket") << u"[]x]+def"_s << u"def"_s;
+        QTest::newRow("group-alternatives") << u"img(jpg|png)$"_s << u"img"_s;
+        QTest::newRow("han") << u"报告\\d+"_s << u"报告"_s;
+        QTest::newRow("top-alternative") << u"abc|def"_s << QString();
+        QTest::newRow("inline-option") << u"(?-i)^IMG"_s << QString();
+        QTest::newRow("hex") << u"\\x41bc"_s << QString();
+        QTest::newRow("backreference") << u"(a)\\1bc"_s << QString();
+        QTest::newRow("cased-not-ascii") << u"Ä\\w"_s << QString();
+        QTest::newRow("only-classes") << u"\\d{4}"_s << QString();
+    }
+
+    void regexLiteral()
+    {
+        QFETCH(QString, pattern);
+        QFETCH(QString, literal);
+        const auto parsed = parseQuery(pattern, true);
+        QVERIFY2(parsed.error.isEmpty(), qPrintable(parsed.error));
+        QCOMPARE(parsed.terms.size(), std::size_t(1));
+        QCOMPARE(QString::fromStdString(parsed.terms.front().literal), literal);
+    }
+
     void regexModeInIndex()
     {
         FileIndex index;
@@ -193,6 +229,84 @@ private slots:
         const auto result = splitFileTypeQuery(query, types, u"folder");
         QCOMPARE(result.words, words);
         QCOMPARE(result.type.value_or(-1), type);
+    }
+
+    // 名称 in the panel's filters (GitHub #457): the three boxes as a condition.
+    void nameConditionFromItsBoxes()
+    {
+        QCOMPARE(nameCondition({}, u"  "_s, u"\"\""_s), QString());
+        const auto finds = [](const QString& condition, const char* name) {
+            const ParsedQuery q = parseQuery(condition);
+            if (!q.error.isEmpty() || q.terms.empty())
+                return false;
+            const QString text = QString::fromUtf8(name);
+            return std::ranges::all_of(q.terms, [&](const QueryTerm& term) {
+                return term.regex && term.expression.match(text).hasMatch() != term.negated;
+            });
+        };
+        const QString starts = nameCondition(u"IMG_2026"_s, {}, {});
+        QVERIFY(finds(starts, "img_20260101.jpg")); // any case
+        QVERIFY(!finds(starts, "my IMG_2026.jpg"));
+        // Spaces and what a regular expression would read otherwise are the name's own.
+        const QString spaced = nameCondition(u" 年度 报告 (终"_s, {}, {});
+        QVERIFY(finds(spaced, "年度 报告 (终稿).docx"));
+        QVERIFY(!finds(spaced, "年度报告 (终稿).docx"));
+        // The end: before the extension, or with it.
+        const QString ends = nameCondition({}, u"终稿"_s, {});
+        QVERIFY(finds(ends, "报告终稿.docx"));
+        QVERIFY(finds(ends, "报告终稿"));
+        QVERIFY(!finds(ends, "终稿报告.docx"));
+        QVERIFY(!finds(ends, "报告终稿.tar.gz"));
+        QVERIFY(finds(nameCondition({}, u".tar.gz"_s, {}), "报告终稿.tar.gz"));
+        QVERIFY(finds(nameCondition({}, u".DOCX"_s, {}), "报告.docx"));
+        QVERIFY(!finds(nameCondition({}, u".doc"_s, {}), "报告.docx"));
+        // Not these words, none of them; "!" typed out of habit means the same.
+        const QString lacks = nameCondition({}, {}, u"草稿  !副本 a.b"_s);
+        QCOMPARE(parseQuery(lacks).terms.size(), 3u);
+        QVERIFY(finds(lacks, "报告.docx"));
+        QVERIFY(!finds(lacks, "报告草稿.docx"));
+        QVERIFY(!finds(lacks, "报告 - 副本.docx"));
+        QVERIFY(!finds(lacks, "A.B.txt"));
+        QVERIFY(finds(lacks, "axb.txt")); // the dot is a dot
+        // All three at once, quotes dropped.
+        const QString all = nameCondition(u"\"报告\""_s, u"v2"_s, u"草稿"_s);
+        QCOMPARE(parseQuery(all).terms.size(), 3u);
+        QVERIFY(finds(all, "报告_v2.pdf"));
+        QVERIFY(!finds(all, "报告草稿_v2.pdf"));
+        QVERIFY(!finds(all, "报告_v3.pdf"));
+    }
+
+    // Quick filters named by keyword among what is typed (splitQuickFilterQuery).
+    void quickFilterKeywords()
+    {
+        const QuickFilters filters {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, u"nobin"_s}, {u"大 PDF"_s, u"ext:pdf size:>10mb"_s, u"bigpdf"_s},
+            {u"没有前缀"_s, u"ext:txt"_s, {}}};
+        const auto split = [&](const QString& text) { return splitQuickFilterQuery(text, filters); };
+        QCOMPARE(split(u":nobin 报告"_s).words, u"报告"_s);
+        QCOMPARE(split(u":nobin 报告"_s).filters, (QList<int> {0}));
+        QCOMPARE(split(u"报告 NoBin:"_s).words, u"报告"_s); // after, any case
+        QCOMPARE(split(u"报告 NoBin:"_s).filters, (QList<int> {0}));
+        // Several, anywhere, each once; the words between as typed.
+        const auto both = split(u":bigpdf 年度  报告 :nobin :bigpdf"_s);
+        QCOMPARE(both.filters, (QList<int> {1, 0}));
+        QCOMPARE(both.words, u"年度  报告"_s);
+        // Alone: nothing left to find by.
+        QCOMPARE(split(u":nobin"_s).words, QString());
+        QCOMPARE(split(u":nobin"_s).filters, (QList<int> {0}));
+        // The rest of the syntax stays for the query: a kind of file's keyword, ext:, a drive, a path.
+        QCOMPARE(split(u":nobin :pic 报告 ext:pdf"_s).words, u":pic 报告 ext:pdf"_s);
+        QCOMPARE(split(u"D:\\My Files\\ 报告 :nobin"_s).words, u"D:\\My Files\\ 报告"_s);
+        for (const QString& plain : {u"报告"_s, u"\":nobin\" 报告"_s, u":unknown 报告"_s, u"nobin 报告"_s, u"C: 报告"_s, u"a:nobin"_s, u":"_s, QString()}) {
+            QCOMPARE(split(plain).words, plain);
+            QVERIFY(split(plain).filters.isEmpty());
+        }
+        // No filter has a keyword: nothing is one.
+        QVERIFY(splitQuickFilterQuery(u":nobin 报告"_s, {{u"排除回收站"_s, u"!$RECYCLE.BIN\\"_s, {}}}).filters.isEmpty());
+        // With the kinds of file: both read, in either order.
+        const FileTypes types {{u"图片"_s, {u"png"_s}, u"pictures"_s, u"pic"_s}};
+        const auto kind = splitFileTypeQuery(split(u":pic :nobin 报告"_s).words, types, u"folder");
+        QCOMPARE(kind.type.value_or(-1), 0);
+        QCOMPARE(kind.words, u"报告"_s);
     }
 
     void multipleTypePrefixes()

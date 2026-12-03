@@ -16,51 +16,95 @@ Window {
     property var key // what the row was (a path): the page closes the menu if a refresh puts another there
     property var entries: []
     property int highlighted: -1
+    property real heightLimit: Infinity
+    property bool keyboardHighlight: false
+    property point pointerPosition: Qt.point(-1, -1)
 
     readonly property real padding: Theme.menuPadding
     readonly property int itemHeight: Theme.menuItemHeight
     readonly property real dpr: Screen.devicePixelRatio
+    // Up for the user: not while it is drawn ahead (prewarm), unseen.
+    readonly property bool opened: visible && !reveal.prewarming
 
     signal triggered(int row, int action)
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: Theme.menuBackground
-    height: content.implicitHeight + 2 * padding
+    height: Math.min(content.implicitHeight + 2 * padding, heightLimit)
+
+    // Seen once its frame is drawn: never white while a first frame sets up
+    // the window's graphics, nor with the entries it had when last hidden.
+    PopupReveal {
+        id: reveal
+        window: menu
+    }
 
     // `pos`: global point (logical pixels) for the top-left corner (`upward`:
     // the bottom-left one); the menu flips left / up (down) when it would
     // leave the screen there.
-    function popup(row, key, items, pos, fromKeyboard, upward) {
+    // With a button anchor, align the right edges and fit on one side of it.
+    function popup(row, key, items, pos, fromKeyboard, upward, anchor = null) {
+        if (!place(row, key, items, pos, fromKeyboard, upward, anchor))
+            return
+        reveal.show()
+        raise()
+    }
+
+    // Drawn once ahead, unseen, then hidden again: a window's first frame
+    // sets up its graphics, which takes a second or more on some PCs, and the
+    // first right-click would wait for it. What it draws is never seen.
+    function prewarm(pos) {
+        if (!visible && place(-1, undefined, [{ text: "Win顺" }], pos, false, false))
+            reveal.prewarm()
+    }
+
+    function place(row, key, items, pos, fromKeyboard, upward, anchor = null) {
         menu.row = row
         menu.key = key
         entries = items
         if (entries.length === 0) {
             dismiss()
-            return
+            return false
         }
         let w = 0
         for (let i = 0; i < repeater.count; ++i)
             w = Math.max(w, repeater.itemAt(i).implicitWidth)
-        width = Math.max(240, w + 2 * padding)
-        highlighted = fromKeyboard ? step(-1, 1) : -1
-
         const area = host.screenArea(pos)
         content.forceLayout() // its height for these entries, now
+        const naturalHeight = content.implicitHeight + 2 * padding
+        const maxWidth = area.width > 0 ? area.width : Infinity
+        width = Math.min(Math.max(240, w + 2 * padding), anchor ? Math.min(440, maxWidth) : maxWidth)
+        heightLimit = area.height > 0 ? area.height : Infinity
+
         let x = pos.x
         let y = upward ? pos.y - height : pos.y
+        if (anchor) {
+            const preferredHeight = Math.min(naturalHeight, 12 * itemHeight + 2 * padding)
+            const above = anchor.mapToGlobal(0, -4).y
+            const roomBelow = area.y + area.height - pos.y
+            const roomAbove = above - area.y
+            const placeAbove = area.height > 0 && preferredHeight > roomBelow && roomAbove > roomBelow
+            const available = area.height > 0 ? Math.max(itemHeight + 2 * padding, placeAbove ? roomAbove : roomBelow) : Infinity
+            heightLimit = Math.min(preferredHeight, available)
+            x = pos.x - width
+            y = placeAbove ? above - height : pos.y
+        }
         if (area.width > 0) {
-            if (x + width > area.x + area.width)
+            if (!anchor && x + width > area.x + area.width)
                 x = x - width
-            if (upward ? y < area.y : y + height > area.y + area.height)
+            if (!anchor && (upward ? y < area.y : y + height > area.y + area.height))
                 y = upward ? pos.y : y - height
             x = Math.max(area.x, Math.min(x, area.x + area.width - width))
             y = Math.max(area.y, Math.min(y, area.y + area.height - height))
         }
         menu.x = x
         menu.y = y
+        viewport.cancelFlick()
+        viewport.contentY = 0
+        pointerPosition = Qt.point(-1, -1)
+        moveHighlight(fromKeyboard ? step(-1, 1) : -1)
         host.prepareMenuWindow(menu)
-        show()
-        raise()
+        return true
     }
 
     function dismiss() {
@@ -70,7 +114,7 @@ Window {
 
     function activate(i) {
         const entry = entries[i]
-        if (!entry || entry.separator || entry.enabled === false)
+        if (!entry || entry.separator || entry.heading || entry.enabled === false)
             return
         const r = row
         dismiss()
@@ -83,24 +127,46 @@ Window {
         let i = from
         for (let k = 0; k < n; ++k) {
             i = ((i + delta) % n + n) % n
-            if (!entries[i].separator && entries[i].enabled !== false)
+            if (!entries[i].separator && !entries[i].heading && entries[i].enabled !== false)
                 return i
         }
         return -1
+    }
+
+    function moveHighlight(index) {
+        keyboardHighlight = index >= 0
+        highlighted = index
+        if (!current)
+            return
+        if (current.y < viewport.contentY)
+            viewport.contentY = current.y
+        else if (current.y + current.height > viewport.contentY + viewport.height)
+            viewport.contentY = current.y + current.height - viewport.height
+    }
+
+    function pointAt(index, position) {
+        // Scrolling can deliver hover events even while the pointer is stationary.
+        const moved = pointerPosition.x >= 0 && (Math.abs(position.x - pointerPosition.x) * dpr >= 0.5
+                                                || Math.abs(position.y - pointerPosition.y) * dpr >= 0.5)
+        pointerPosition = position
+        if (keyboardHighlight && !moved)
+            return
+        keyboardHighlight = false
+        highlighted = index
     }
 
     // Returns true when the key was for the menu.
     function handleKey(event) {
         if (event.key === Qt.Key_O && (event.modifiers & ~Qt.KeypadModifier) === Qt.ControlModifier) {
             if (highlighted < 0)
-                highlighted = step(-1, 1)
+                moveHighlight(step(-1, 1))
             return true
         }
         switch (event.key) {
-        case Qt.Key_Down: highlighted = step(highlighted, 1); return true
-        case Qt.Key_Up: highlighted = step(highlighted < 0 ? 0 : highlighted, -1); return true
-        case Qt.Key_Home: highlighted = step(-1, 1); return true
-        case Qt.Key_End: highlighted = step(0, -1); return true
+        case Qt.Key_Down: moveHighlight(step(highlighted, 1)); return true
+        case Qt.Key_Up: moveHighlight(step(highlighted < 0 ? 0 : highlighted, -1)); return true
+        case Qt.Key_Home: moveHighlight(step(-1, 1)); return true
+        case Qt.Key_End: moveHighlight(step(0, -1)); return true
         case Qt.Key_Return:
         case Qt.Key_Enter:
         case Qt.Key_Space:
@@ -128,9 +194,23 @@ Window {
     // menu (the style's rowHighlight, role "menu"), jumping from item to item
     // or sliding as the style says (Theme.rowSlide).
     readonly property Item current: highlighted >= 0 && highlighted < repeater.count ? repeater.itemAt(highlighted) : null
+    Flickable {
+        id: viewport
+        objectName: "contextMenuViewport"
+        anchors.fill: parent
+        anchors.topMargin: menu.padding
+        anchors.bottomMargin: menu.padding
+        clip: true
+        contentWidth: width
+        contentHeight: content.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+    }
     Hook {
         id: highlight
         objectName: "contextMenuHighlight"
+        parent: viewport.contentItem
 
         readonly property real wantedY: menu.current ? content.y + menu.current.y : 0
         property bool placed: false // it stood under an item before: slides from there
@@ -180,8 +260,9 @@ Window {
 
     Column {
         id: content
+        parent: viewport.contentItem
+        z: 1 // the highlight is behind the labels and icons
         x: menu.padding
-        y: menu.padding
 
         Repeater {
             id: repeater
@@ -194,11 +275,14 @@ Window {
                 required property var modelData
                 required property int index
                 readonly property bool separator: modelData.separator === true
+                readonly property bool heading: modelData.heading === true
                 readonly property bool disabled: modelData.enabled === false // shown, cannot be picked
+                readonly property bool danger: modelData.danger === true
 
                 width: menu.width - 2 * menu.padding
-                height: separator ? 9 : menu.itemHeight
-                implicitWidth: separator ? 0 : 44 + label.implicitWidth + 40 + shortcut.implicitWidth + 14
+                height: separator ? 9 : heading ? 24 : menu.itemHeight
+                implicitWidth: separator ? 0 : heading ? 28 + headingLabel.implicitWidth
+                    : 44 + label.implicitWidth + 40 + shortcut.implicitWidth + 14
 
                 Hook { // the style's seam, edge to edge
                     visible: entry.separator
@@ -210,29 +294,60 @@ Window {
                     dpr: menu.dpr
                 }
 
+                Text {
+                    id: headingLabel
+                    visible: entry.heading
+                    x: 14
+                    width: Math.max(0, parent.width - 28)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: entry.modelData.text ?? ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.subtext
+                    font.pixelSize: Theme.menuCaptionSize
+                    font.weight: Font.DemiBold
+                }
+
                 Glyph {
-                    visible: !entry.separator
+                    visible: !entry.separator && !entry.heading && icon.status !== Image.Ready
                     x: 14
                     anchors.verticalCenter: parent.verticalCenter
                     // `checked: true` marks the entry as on (a column that is shown) in the icon's place
                     glyph: entry.modelData.checked === true ? String.fromCharCode(0xE73E) : (entry.modelData.glyph ?? "") // CheckMark
-                    size: 16
-                    color: entry.disabled ? Theme.faint : Theme.text
+                    size: 18
+                    color: entry.disabled ? Theme.faint : entry.danger ? Theme.danger : Theme.text
+                }
+
+                Image {
+                    id: icon
+                    x: 14
+                    width: 18
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: menu.visible && !entry.heading && entry.y + entry.height > viewport.contentY
+                            && entry.y < viewport.contentY + viewport.height ? (entry.modelData.icon ?? "") : ""
+                    sourceSize: Qt.size(Math.ceil(width * menu.dpr), Math.ceil(height * menu.dpr))
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    visible: status === Image.Ready
                 }
 
                 Text {
                     id: label
-                    visible: !entry.separator
+                    visible: !entry.separator && !entry.heading
                     x: 44
+                    width: Math.max(0, parent.width - x - (shortcut.text.length ? shortcut.width + 26 : 18))
                     anchors.verticalCenter: parent.verticalCenter
                     text: entry.modelData.text ?? ""
-                    color: entry.disabled ? Theme.faint : Theme.text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: entry.disabled ? Theme.faint : entry.danger ? Theme.danger : Theme.text
                     font.pixelSize: Theme.menuTextSize
                 }
 
                 Text {
                     id: shortcut
-                    visible: !entry.separator
+                    visible: !entry.separator && !entry.heading
                     anchors.right: parent.right
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
@@ -242,16 +357,26 @@ Window {
                 }
 
                 MouseArea {
+                    id: pointerArea
                     anchors.fill: parent
-                    enabled: !entry.separator && !entry.disabled
+                    enabled: !entry.separator && !entry.heading && !entry.disabled
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onEntered: menu.highlighted = entry.index
-                    onExited: if (menu.highlighted === entry.index) menu.highlighted = -1
+                    onPositionChanged: mouse => menu.pointAt(entry.index,
+                        pointerArea.mapToItem(menu.contentItem, mouse.x, mouse.y))
+                    onExited: if (!menu.keyboardHighlight && menu.highlighted === entry.index) menu.highlighted = -1
                     onClicked: menu.activate(entry.index)
                 }
             }
         }
+    }
+
+    ListScrollBar {
+        flickable: viewport
+        anchors.right: viewport.right
+        anchors.top: viewport.top
+        anchors.bottom: viewport.bottom
+        dpr: menu.dpr
     }
 
     WindowEdge { body: false } // the menu's colour is the window's

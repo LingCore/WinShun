@@ -11,6 +11,7 @@ Rectangle {
     required property ContentPane pane
     required property Launcher launcher
     property bool compact: false
+    property bool previewOnly: false
     property int hoveredTab: -1
     property int pressedTab: -1
     signal searchFocusRequested()
@@ -18,9 +19,12 @@ Rectangle {
     objectName: "contentPaneView"
 
     function handleKey(event) {
+        if (root.previewOnly)
+            return false
         const mods = event.modifiers & ~Qt.KeypadModifier
-        if (mods === (Qt.ControlModifier | Qt.ShiftModifier) && event.key >= Qt.Key_1 && event.key <= Qt.Key_5) {
-            pane.tab = event.key - Qt.Key_1
+        const digit = SearchKeys.shiftDigit(event)
+        if (digit > 0) {
+            pane.tab = digit - 1
         } else if (event.key === Qt.Key_F3 && (mods === Qt.NoModifier || mods === Qt.ShiftModifier)) {
             if (pane.tab !== 1 && pane.tab !== 2) pane.tab = 1
             pane.nextMatch(mods === Qt.ShiftModifier ? -1 : 1)
@@ -33,10 +37,22 @@ Rectangle {
     }
     Keys.onPressed: event => {
         if (root.handleKey(event)) return
-        if (event.key === Qt.Key_Escape) { root.searchFocusRequested(); event.accepted = true }
+        if (event.key === Qt.Key_Escape) {
+            if (root.previewOnly)
+                root.launcher.closePanelPreview()
+            root.searchFocusRequested()
+            event.accepted = true
+        }
     }
     Binding { target: root.pane; property: "highlightColor"; value: Theme.matchColor }
     Binding { target: root.pane; property: "highlightWeight"; value: Theme.matchWeight }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.compact
+        acceptedButtons: Qt.AllButtons
+        onWheel: wheel => { wheel.accepted = true }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -47,7 +63,8 @@ Rectangle {
             spacing: 6
             Text {
                 Layout.fillWidth: true
-                text: root.pane.tab === 0 || root.pane.tab === 4 ? qsTr("本次内容搜索")
+                text: root.previewOnly ? (root.pane.filePreview.name || qsTr("预览"))
+                    : root.pane.tab === 0 || root.pane.tab === 4 ? qsTr("本次内容搜索")
                     : root.pane.title.length > 0 ? root.pane.title : qsTr("内容详情")
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
@@ -60,9 +77,14 @@ Rectangle {
                 Layout.preferredHeight: 30
                 flat: true
                 text: qsTr("打开")
-                visible: root.pane.tab > 0 && root.pane.tab < 4
-                enabled: root.pane.title.length > 0 && !root.pane.busy
-                onClicked: root.pane.openCurrent()
+                visible: root.previewOnly || (root.pane.tab > 0 && root.pane.tab < 4)
+                enabled: root.previewOnly ? root.pane.filePreview.path.length > 0 : root.pane.title.length > 0 && !root.pane.busy
+                onClicked: {
+                    if (root.previewOnly)
+                        root.pane.filePreview.openFile()
+                    else
+                        root.pane.openCurrent()
+                }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("打开当前文件")
             }
@@ -70,12 +92,19 @@ Rectangle {
                 dpr: root.pixelRatio
                 Layout.preferredHeight: 30
                 Layout.preferredWidth: root.compact ? implicitWidth : 30
+                objectName: "contentPaneClose"
                 flat: true
-                glyph: root.compact ? "" : ""
+                glyph: root.compact ? "ph:arrow-left" : "ph:x"
                 text: root.compact ? qsTr("返回列表") : ""
-                onClicked: { root.pane.opened = false; root.searchFocusRequested() }
+                onClicked: {
+                    if (root.previewOnly)
+                        root.launcher.closePanelPreview()
+                    else
+                        root.pane.opened = false
+                    root.searchFocusRequested()
+                }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("收起内容详情")
+                Accessible.name: root.previewOnly ? qsTr("关闭预览") : qsTr("收起内容详情")
             }
         }
         TabBar {
@@ -83,6 +112,7 @@ Rectangle {
             implicitWidth: 320
             implicitHeight: 36
             objectName: "contentPaneTabs"
+            visible: !root.previewOnly
             Layout.fillWidth: true
             Layout.preferredHeight: 36
             spacing: 0
@@ -141,8 +171,8 @@ Rectangle {
             id: page
             Layout.fillWidth: true
             Layout.fillHeight: true
-            sourceComponent: root.pane.tab === 0 ? summaryPage : root.pane.tab === 1 ? hitsPage
-                : root.pane.tab === 2 ? textPage : root.pane.tab === 3 ? previewPage : reportPage
+            sourceComponent: root.previewOnly || root.pane.tab === 3 ? previewPage : root.pane.tab === 0 ? summaryPage
+                : root.pane.tab === 1 ? hitsPage : root.pane.tab === 2 ? textPage : reportPage
         }
     }
     Component { id: summaryPage; ContentSummaryView { pane: root.pane; launcher: root.launcher } }

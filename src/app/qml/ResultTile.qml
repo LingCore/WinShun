@@ -16,15 +16,23 @@ Item {
     required property string size
     required property string modifiedDate
     required property bool isApp
+    required property bool pluginFile // a plugin's row that stands for a file: dragged out as that file (GitHub #448)
     required property bool offline
     required property bool missing
+    readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property bool selected
     property NameTip nameTip: null
     property real dpr: 1 // the window's, passed by the gallery (GitHub #111)
     readonly property bool current: GridView.isCurrentItem
+    // The name's line, top and bottom: a rename's box goes beside it, never over it (GitHub #335).
+    readonly property real nameTop: title.y
+    readonly property real nameBottom: title.y + title.height
     readonly property var results: GridView.view ? GridView.view.model : null
     readonly property int selectedCount: results ? results.selectedCount : 0
     readonly property bool wantsTip: area.containsMouse && !area.pressed
+    // The name or folder shown shortened (elidedHtml puts in a "…" of its own):
+    // its tip comes with 外观 › 悬停提示 off too (NameTip).
+    readonly property bool cut: title.truncated || title.text.split("…").length > name.split("…").length || place.truncated
     signal clicked(int index, int modifiers)
     signal doubleClicked(int index, int modifiers)
     signal menuRequested(int index, point globalPos, int modifiers)
@@ -50,7 +58,7 @@ Item {
         }
         nameTip.offer(tile, title, {
             name: name, folder: folder, path: path, size: size, modified: modifiedDate,
-            onDisk: !isApp && !offline && !missing, at: area.mapToGlobal(area.mouseX, area.mouseY)
+            onDisk: !isApp && !offline && !missing, essential: cut, at: area.mapToGlobal(area.mouseX, area.mouseY)
         })
     }
     onWantsTipChanged: offerTip()
@@ -109,6 +117,7 @@ Item {
         color: tile.missing || tile.offline ? Theme.faint : Theme.text
     }
     Text {
+        id: place
         x: title.x
         y: title.y + title.height + 3
         width: title.width
@@ -126,18 +135,21 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         property point pressedAt
         property bool draggedOut: false
+        property int dragButton: Qt.NoButton // the button that pressed, which drags
         onPressed: mouse => {
             tile.dropTip()
             draggedOut = false
             pressedAt = Qt.point(mouse.x, mouse.y)
-            preventStealing = mouse.button === Qt.LeftButton && !tile.isApp && !tile.offline && !tile.missing
+            dragButton = mouse.button
+            // The right button too: Explorer then asks what to do with the drop (#338).
+            preventStealing = (mouse.button & (Qt.LeftButton | Qt.RightButton)) !== 0 && tile.draggable
                 && mouse.source === Qt.MouseEventNotSynthesized
         }
         onPositionChanged: mouse => {
             if (!pressed) {
                 tile.offerTip()
                 tile.hoverMoved(tile.index, mapToGlobal(mouse.x, mouse.y))
-            } else if (preventStealing && !draggedOut && (mouse.buttons & Qt.LeftButton)
+            } else if (preventStealing && !draggedOut && (mouse.buttons & dragButton)
                 && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) >= Application.styleHints.startDragDistance) {
                 draggedOut = true
                 tile.dragRequested(tile.index)

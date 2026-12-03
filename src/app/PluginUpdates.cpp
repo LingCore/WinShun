@@ -4,17 +4,21 @@
 #include "Host.h"
 #include "Settings.h"
 #include "platform/Http.h"
+#include "platform/IniStore.h"
 
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QThreadPool>
 
 #include <algorithm>
+
+#include <windows.h>
 
 using namespace Qt::StringLiterals;
 
@@ -29,6 +33,30 @@ constexpr int kHourMs = 60 * 60 * 1000;
 constexpr int kFirstCheckMs = 90 * 1000;
 constexpr int kDaySecs = 24 * 3600;
 constexpr int kTimeoutMs = 30000;
+constexpr int kQuietLookMs = 3 * 60 * 1000;
+
+qint64 windowsIdleMs()
+{
+    LASTINPUTINFO info {sizeof(info), 0};
+    if (!::GetLastInputInfo(&info))
+        return 0;
+    return static_cast<DWORD>(::GetTickCount() - info.dwTime); // both wrap after 49.7 days, together
+}
+
+QString actionName(updates::Action action)
+{
+    switch (action) {
+    case updates::Action::None:
+        return u"none"_s;
+    case updates::Action::Install:
+        return u"install"_s;
+    case updates::Action::Ask:
+        return u"ask"_s;
+    case updates::Action::NeedsNewerApp:
+        return u"needs-newer-app"_s;
+    }
+    return {};
+}
 
 gallery::Fetcher webFetcher(int timeoutMs)
 {
@@ -62,6 +90,8 @@ PluginUpdates::PluginUpdates(plugin::Host* host, Options options, QObject* paren
         m_options.web = webFetcher(kTimeoutMs);
     if (m_options.appVersion.isEmpty())
         m_options.appVersion = QStringLiteral(WINSHUN_VERSION);
+    if (!m_options.idleMs)
+        m_options.idleMs = windowsIdleMs;
     if (!m_host) {
         m_ownCatalog = std::make_unique<plugin::Catalog>(m_options.userDir, m_options.bundledDir);
         m_ownCatalog->scan();
@@ -70,6 +100,9 @@ PluginUpdates::PluginUpdates(plugin::Host* host, Options options, QObject* paren
     connect(&m_hourly, &QTimer::timeout, this, &PluginUpdates::tick);
     m_first.setSingleShot(true);
     connect(&m_first, &QTimer::timeout, this, &PluginUpdates::tick);
+    m_quiet.setInterval(kQuietLookMs);
+    connect(&m_quiet, &QTimer::timeout, this, &PluginUpdates::applyWhenQuiet);
+    armQuiet(); // what the last start could not put in place
     connect(&catalog(), &plugin::Catalog::changed, this, [this] { evaluate(false); });
     // The list kept from the last time, for hints until a signed one comes.
     if (m_options.source == gallery::kIndexUrl) {
@@ -104,9 +137,11 @@ plugin::Catalog& PluginUpdates::catalog() const
     return m_host ? m_host->catalog() : *m_ownCatalog;
 }
 
-QSettings PluginUpdates::state() const
+// In memory, written off the GUI thread (ini::Store): QSettings' sync may
+// wait 30 s for its lock file.
+ini::Store& PluginUpdates::state() const
 {
-    return QSettings(m_options.dataDir + u"/update.ini"_s, QSettings::IniFormat);
+    return ini::Store::of(m_options.dataDir + u"/update.ini"_s);
 }
 
 QString PluginUpdates::stagingRoot() const
@@ -124,6 +159,54 @@ bool PluginUpdates::isRunning(const QString& id) const
     return s == plugin::Host::State::Status::Running || s == plugin::Host::State::Status::Starting;
 }
 
+bool PluginUpdates::showsWindow(quint32 pid)
+{
+    struct Look {
+        DWORD pid;
+        bool found = false;
+    } look {pid};
+    ::EnumWindows(
+        [](HWND hwnd, LPARAM param) -> BOOL {
+            auto* look = reinterpret_cast<Look*>(param);
+            DWORD owner = 0;
+            ::GetWindowThreadProcessId(hwnd, &owner);
+            if (owner != look->pid || !::IsWindowVisible(hwnd))
+                return TRUE;
+            RECT r {};
+            if (::GetWindowRect(hwnd, &r) && r.right > r.left && r.bottom > r.top) {
+                look->found = true;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&look));
+    return look.found;
+}
+
+bool PluginUpdates::isQuiet(const QString& id) const
+{
+    if (m_quietOf)
+        return m_quietOf(id);
+    if (!m_host || !m_host->quiet(id))
+        return false;
+    const quint32 pid = m_host->state(id).pid;
+    return pid != 0 && !showsWindow(pid);
+}
+
+QStringList PluginUpdates::stagedIds() const
+{
+    return state().childKeys(key("Staged"));
+}
+
+void PluginUpdates::armQuiet()
+{
+    if (m_target.isEmpty() && !stagedIds().isEmpty()) {
+        if (!m_quiet.isActive())
+            m_quiet.start();
+    } else
+        m_quiet.stop();
+}
+
 bool PluginUpdates::hasUserPlugins() const
 {
     return std::ranges::any_of(catalog().entries(), [](const plugin::Entry& e) { return e.source == plugin::Entry::Source::User; });
@@ -131,7 +214,7 @@ bool PluginUpdates::hasUserPlugins() const
 
 updates::Policy PluginUpdates::policy() const
 {
-    return {m_automatic, m_developerMode, m_trusted, m_options.appVersion};
+    return {m_automatic, m_developerMode, m_trusted, judgedFor()};
 }
 
 updates::Installed PluginUpdates::installedOf(const plugin::Entry& entry) const
@@ -148,7 +231,7 @@ updates::Installed PluginUpdates::installedOf(const plugin::Entry& entry) const
 
 updates::History PluginUpdates::historyOf(const QString& id) const
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     updates::History h;
     h.widened = s.value(key("Widened", id)).toString();
     h.dismissed = s.value(key("Dismissed", id)).toString();
@@ -192,6 +275,46 @@ void PluginUpdates::setBusy(std::function<bool()> busy)
 void PluginUpdates::setRunning(std::function<bool(const QString&)> running)
 {
     m_running = std::move(running);
+}
+
+void PluginUpdates::setQuiet(std::function<bool(const QString&)> quiet)
+{
+    m_quietOf = std::move(quiet);
+}
+
+bool PluginUpdates::follow(const QString& appVersion)
+{
+    if (!m_automatic || m_developerMode || appVersion.isEmpty() || plugin::compareVersions(appVersion, m_options.appVersion) <= 0
+        || !hasUserPlugins())
+        return false;
+    m_target = appVersion;
+    m_followPending = true;
+    armQuiet(); // nothing is put in place now: the next start does it
+    qInfo().noquote() << "Plugin updates: WinShun" << appVersion << "is being installed, the plugins come along";
+    evaluate(false);
+    startCheck(); // a list of now: plugins are often published with the release
+    return true;
+}
+
+void PluginUpdates::unfollow()
+{
+    if (m_target.isEmpty())
+        return;
+    qInfo().noquote() << "Plugin updates: WinShun stays" << m_options.appVersion << "- judged for it again";
+    m_target.clear();
+    m_followPending = false;
+    evaluate(false);
+    applyStaged(); // what this version cannot run goes; plugins not running get theirs now
+    armQuiet();
+}
+
+void PluginUpdates::settleFollow()
+{
+    if (!m_followPending || m_checking || m_working || !m_queue.isEmpty())
+        return;
+    m_followPending = false;
+    qInfo().noquote() << "Plugin updates: ready for WinShun" << m_target;
+    emit followed();
 }
 
 void PluginUpdates::setList(const QByteArray& bytes)
@@ -242,7 +365,7 @@ bool PluginUpdates::claimed(const QString& id) const
 
 void PluginUpdates::clearStage(const QString& id)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     const QString dir = s.value(key("StagedDir", id)).toString();
     if (!dir.isEmpty() && QFileInfo::exists(dir) && !QFileInfo(dir).isJunction() && !QFileInfo(dir).isSymLink())
         QDir(dir).removeRecursively();
@@ -250,34 +373,31 @@ void PluginUpdates::clearStage(const QString& id)
         QDir().rmdir(QFileInfo(dir).dir().path()); // the plugin's staging folder, if empty now
     for (const char* what : {"Staged", "StagedFrom", "StagedDir", "StagedTries"})
         s.remove(key(what, id));
-    s.sync();
+    armQuiet();
 }
 
 void PluginUpdates::forget(const QString& id)
 {
     clearStage(id);
-    QSettings s = state();
+    ini::Store& s = state();
     for (const char* what : {"Failed", "FailedAt", "Widened", "Dismissed", "Notified"})
         s.remove(key(what, id));
-    s.sync();
     m_problems.remove(id);
     evaluate(false);
 }
 
 void PluginUpdates::dismiss(const QString& id, const QString& version)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Dismissed", id), version);
-    s.sync();
     evaluate(false);
 }
 
 void PluginUpdates::recordFailure(const QString& id, const QString& version, const QString& why)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Failed", id), version);
     s.setValue(key("FailedAt", id), m_options.now());
-    s.sync();
     m_problems.insert(id, why);
     qWarning().noquote() << "Plugin updates:" << id << version << "not updated -" << why;
     evaluate(false);
@@ -285,13 +405,12 @@ void PluginUpdates::recordFailure(const QString& id, const QString& version, con
 
 void PluginUpdates::recordUpdated(const QString& id, const QString& version, const QString& from)
 {
-    QSettings s = state();
+    ini::Store& s = state();
     s.setValue(key("Updated", id), version);
     s.setValue(key("UpdatedFrom", id), from);
     s.setValue(key("UpdatedAt", id), m_options.now());
     for (const char* what : {"Failed", "FailedAt", "Widened"})
         s.remove(key(what, id));
-    s.sync();
     m_problems.remove(id);
     qInfo().noquote() << "Plugin updates: updated" << id << from << "->" << version;
     evaluate(false);
@@ -311,10 +430,67 @@ void PluginUpdates::tick()
         return;
     if (!hasUserPlugins())
         return; // nothing of the user's to update: no network
-    const QDateTime checked = state().value(key("Checked")).toDateTime();
-    if (checked.isValid() && checked.secsTo(m_options.now()) < kDaySecs)
+    // Once a day, and at once when Win顺 is another version than the one
+    // that checked (a newer one may let newer plugins in).
+    const ini::Store& s = state();
+    const QDateTime checked = s.value(key("Checked")).toDateTime();
+    if (checked.isValid() && checked.secsTo(m_options.now()) < kDaySecs && s.value(key("CheckedBy")).toString() == m_options.appVersion)
         return;
     startCheck();
+}
+
+void PluginUpdates::applyWhenQuiet()
+{
+    if (!m_target.isEmpty())
+        return; // Win顺 is updating itself: its next start puts them in place
+    applyStaged(); // those whose plugin stopped meanwhile
+    if (m_options.idleMs() >= kAwayMs && !m_developerMode) {
+        for (const QString& id : stagedIds()) {
+            const plugin::Entry* e = catalog().find(id);
+            if (!e || claimed(id) || !isRunning(id) || updates::developerCopy(e->dir) || !isQuiet(id))
+                continue;
+            qInfo().noquote() << "Plugin updates: the user is away and" << id << "does nothing: its new version now";
+            applyNow(id); // stopped, swapped, started again as it was (Host: eager ones at once)
+        }
+    }
+    armQuiet();
+}
+
+QJsonObject PluginUpdates::facts() const
+{
+    const ini::Store& s = state();
+    const auto time = [&s](const char* what, const QString& id = {}) {
+        const QDateTime at = s.value(key(what, id)).toDateTime();
+        return at.isValid() ? at.toString(Qt::ISODate) : QString();
+    };
+    QJsonObject out {{u"automatic"_s, m_automatic}, {u"developer_mode"_s, m_developerMode}, {u"checked"_s, time("Checked")},
+        {u"checked_by"_s, s.value(key("CheckedBy")).toString()},
+        {u"list"_s, !m_hasIndex ? u"none"_s : !m_trusted ? u"unchecked"_s : m_signed ? u"signed"_s : u"local"_s}};
+    if (!m_target.isEmpty())
+        out[u"following"_s] = m_target;
+    QJsonArray plugins;
+    for (const plugin::Entry& e : catalog().entries()) {
+        if (e.source != plugin::Entry::Source::User)
+            continue;
+        QJsonObject p {{u"id"_s, e.id}, {u"installed"_s, e.manifest ? e.manifest->version : QString()}};
+        if (const auto it = m_verdicts.constFind(e.id); it != m_verdicts.cend()) {
+            p[u"listed"_s] = it->version;
+            p[u"verdict"_s] = actionName(it->decision.action);
+            p[u"why"_s] = it->decision.why;
+        }
+        for (const auto& [what, name] : {std::pair {"Staged", "staged"}, std::pair {"Failed", "failed"}, std::pair {"Dismissed", "dismissed"},
+                 std::pair {"Widened", "widened"}, std::pair {"Updated", "updated"}, std::pair {"UpdatedFrom", "updated_from"}}) {
+            if (const QString value = s.value(key(what, e.id)).toString(); !value.isEmpty())
+                p[QLatin1StringView(name)] = value;
+        }
+        for (const auto& [what, name] : {std::pair {"FailedAt", "failed_at"}, std::pair {"UpdatedAt", "updated_at"}}) {
+            if (const QString at = time(what, e.id); !at.isEmpty())
+                p[QLatin1StringView(name)] = at;
+        }
+        plugins.append(p);
+    }
+    out[u"plugins"_s] = plugins;
+    return out;
 }
 
 void PluginUpdates::checkNow()
@@ -342,6 +518,7 @@ void PluginUpdates::startCheck()
 void PluginUpdates::finishCheck(const updates::SignedList& fetched)
 {
     m_checking = false;
+    const auto settle = qScopeGuard([this] { settleFollow(); });
     if (fetched.list.body.isEmpty()) {
         // Not a check: tried again at the next hourly beat.
         qInfo().noquote() << "Plugin updates: no list from" << m_options.source << "-" << fetched.why;
@@ -353,9 +530,9 @@ void PluginUpdates::finishCheck(const updates::SignedList& fetched)
         return;
     }
     {
-        QSettings s = state();
+        ini::Store& s = state();
         s.setValue(key("Checked"), m_options.now());
-        s.sync();
+        s.setValue(key("CheckedBy"), judgedFor());
     }
     qInfo().noquote() << "Plugin updates: list of" << index->items.size() << "from" << m_options.source
                       << (fetched.trusted ? u"signed by "_s + fetched.key : u"not trusted: "_s + fetched.why);
@@ -396,7 +573,7 @@ void PluginUpdates::evaluate(bool installs)
 {
     m_verdicts.clear();
     if (m_hasIndex) {
-        const QSettings s = state();
+        const ini::Store& s = state();
         const QDateTime now = m_options.now();
         for (const plugin::Entry& e : catalog().entries()) {
             if (e.source != plugin::Entry::Source::User)
@@ -421,7 +598,7 @@ void PluginUpdates::evaluate(bool installs)
     QSet<QString> waiting;
     QStringList consent;
     QStringList signature;
-    QSettings s = state();
+    ini::Store& s = state();
     for (auto it = m_verdicts.cbegin(); it != m_verdicts.cend(); ++it) {
         const QString& id = it.key();
         const Verdict& v = it.value();
@@ -446,7 +623,6 @@ void PluginUpdates::evaluate(bool installs)
         consent.sort();
         for (const QString& id : std::as_const(consent))
             s.setValue(key("Notified", id), m_verdicts.value(id).version);
-        s.sync();
         qInfo().noquote() << "Plugin updates: new permissions to agree to:" << consent.join(u", "_s);
         emit consentNeeded(consent);
     }
@@ -469,15 +645,7 @@ void PluginUpdates::startNext()
         }
         m_working = true;
         const QString root = stagingRoot();
-        // An elevated Win顺 updating a plugin it runs as administrator: the
-        // checked bytes become its confirmed copy too (plugin::elevation).
-        // Only from a list whose signature checked (installs need a trusted
-        // one; the unsigned local file of development does not count).
-        const bool elevated = m_host && m_host->hostElevated() && m_trusted && m_signed;
-        const plugin::elevation::Store store = m_host ? m_host->elevationStore() : plugin::elevation::Store {};
-        const QString pluginDir = QDir::toNativeSeparators(QDir(m_options.userDir).filePath(found->id));
-        QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, item = *found, web = m_options.web, root, elevated,
-                                                 store, pluginDir] {
+        QThreadPool::globalInstance()->start([self = QPointer(this), cancel = m_cancel, item = *found, web = m_options.web, root] {
             auto d = std::make_shared<Downloaded>();
             d->item = item;
             const gallery::Fetched f = gallery::fetch(
@@ -490,8 +658,6 @@ void PluginUpdates::startNext()
             else if (gallery::check(item, f.body) != gallery::Problem::None)
                 d->error = u"the package does not match the list (size or SHA-256)"_s;
             else {
-                if (QString why; elevated && !plugin::elevation::keepConfirmed(store, item.id, pluginDir, f.body, &why))
-                    qWarning().noquote() << "Plugin updates:" << item.id << "confirmed copy not kept:" << why;
                 QString saveError;
                 const QString path = gallery::saveTemporary(item, f.body, &saveError);
                 if (path.isEmpty())
@@ -518,6 +684,7 @@ void PluginUpdates::startNext()
         });
         return;
     }
+    settleFollow();
 }
 
 void PluginUpdates::finishDownload(const Downloaded& downloaded)
@@ -551,16 +718,22 @@ void PluginUpdates::finishDownload(const Downloaded& downloaded)
     }
     const auto releaseIt = qScopeGuard([&] { release(id); });
     const QString from = e->manifest->version;
+    if (const QString& needs = candidate->manifest->minWinShun; !needs.isEmpty() && plugin::compareVersions(needs, judgedFor()) > 0) {
+        // Fetched for a Win顺 update that did not come about (unfollow): not
+        // a failure of the package, which the next update takes along again.
+        drop();
+        qInfo().noquote() << "Plugin updates:" << id << item.version << "needs WinShun" << needs << "- not now";
+        return;
+    }
     const auto [enabled, confirmed] = m_switches.value(id);
-    if (const QString why = updates::review(*e->manifest, *candidate->manifest, id, item.version, m_options.appVersion, confirmed, enabled);
+    if (const QString why = updates::review(*e->manifest, *candidate->manifest, id, item.version, judgedFor(), confirmed, enabled);
         !why.isEmpty()) {
         const bool wider = candidate->manifest->id == id && candidate->manifest->version == item.version
             && !updates::widening(*e->manifest, *candidate->manifest, confirmed, enabled).isEmpty();
         drop();
         if (wider) { // asks for more than the list said: not again until a newer one
-            QSettings s = state();
+            ini::Store& s = state();
             s.setValue(key("Widened", id), item.version);
-            s.sync();
             m_problems.insert(id, why);
             qWarning().noquote() << "Plugin updates:" << id << item.version << "package" << why;
             evaluate(false);
@@ -568,14 +741,18 @@ void PluginUpdates::finishDownload(const Downloaded& downloaded)
             recordFailure(id, item.version, why);
         return;
     }
-    if (isRunning(id)) { // for the next start
-        QSettings s = state();
+    // Kept aside: for the version of Win顺 coming (its first start puts it
+    // in place), or until the running plugin stops or is quiet.
+    if (const bool following = !m_target.isEmpty(); following || isRunning(id)) {
+        ini::Store& s = state();
         if (const QString error = updates::stage(*candidate, from, s); !error.isEmpty()) {
             drop();
             recordFailure(id, item.version, error);
             return;
         }
-        qInfo().noquote() << "Plugin updates:" << id << item.version << "is running, kept for the next start";
+        qInfo().noquote() << "Plugin updates:" << id << item.version
+                          << (following ? u"kept for WinShun "_s + m_target : u"is running, kept until it stops or is quiet"_s);
+        armQuiet();
         evaluate(false);
         emit changed();
         return;
@@ -592,20 +769,17 @@ void PluginUpdates::finishDownload(const Downloaded& downloaded)
     recordUpdated(id, item.version, from);
 }
 
-// The versions kept for the next start, of plugins that are not running now.
+// The versions kept aside, of plugins that are not running now. Not while
+// Win顺 updates itself: those are for the version coming.
 void PluginUpdates::applyStaged()
 {
-    QStringList ids;
-    {
-        QSettings s = state();
-        s.beginGroup(key("Staged"));
-        ids = s.childKeys();
-    }
-    for (const QString& id : ids) {
+    if (!m_target.isEmpty())
+        return;
+    for (const QString& id : stagedIds()) {
         if (claimed(id) || isRunning(id))
             continue;
         const plugin::Entry* e = catalog().find(id);
-        const QSettings s = state();
+        const ini::Store& s = state();
         const QString version = s.value(key("Staged", id)).toString();
         const QString from = s.value(key("StagedFrom", id)).toString();
         const QString dir = s.value(key("StagedDir", id)).toString();
@@ -644,11 +818,13 @@ void PluginUpdates::applyStaged()
 
 QString PluginUpdates::applyNow(const QString& id)
 {
-    const QSettings s = state();
+    const ini::Store& s = state();
     const QString version = s.value(key("Staged", id)).toString();
     const QString dir = s.value(key("StagedDir", id)).toString();
     if (version.isEmpty())
         return tr("没有等着更新的版本");
+    if (!m_target.isEmpty())
+        return tr("Win顺 正在更新，重新打开时这个插件一起换上新版本");
     const plugin::Entry* e = catalog().find(id);
     if (!e || e->source != plugin::Entry::Source::User || !e->manifest) {
         clearStage(id);

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 
@@ -30,6 +31,9 @@ struct ClipWrite {
     // ... or the image itself, for a picture with no file yet (a screen capture:
     // the history writes its file later).
     QByteArray imageData;
+    // imageData's pixels, when whoever asks has them already (a screenshot
+    // just taken): written as they are, not decoded from imageData again.
+    QImage image;
     QString imageOrigin; // opaque identity written with these pixels, even without history
     // An equation's or an embedded object's own formats (packClipFormats()),
     // put first, in the order the program that copied it put them: Word and
@@ -60,6 +64,26 @@ struct ClipWrite {
 // the excluded programs, what this class wrote itself (see
 // ClipWrite::id), and text a remote-desktop sync garbled into the ANSI bytes
 // read as UTF-16 right after a copy (ClipMisread.h, GitHub #181).
+//
+// Also skipped: a copy another program made in the one in front and then
+// undid. 有道词典's selection translation (划词) presses Ctrl+C in the
+// program in front; with no text among what that copied (files in Directory
+// Opus, a picture in 微信), it waits about a second for text that never
+// comes, then puts back what was on the clipboard before, as its own write.
+// The copy is the program's, so excluding 有道词典 cannot stop it. A copy with
+// no text is therefore held back for a moment (kHoldMs) before it goes into
+// the history, and dropped if a program other than the one that made it, and
+// not the one in front, changes the clipboard meanwhile. Text is never held:
+// 有道 reads it as soon as it is there and puts the old back at once, before
+// the read here (kSettleMs).
+//
+// A picture copied alone (no text, no files) by a program that copied
+// through OLE (Qt's clipboard, which screenshot tools and 微信 are built on,
+// WinRT's, .NET's, Office) is asked of that program, the clipboard closed
+// (GitHub #538, OleClipboard.h). It draws what it copied only when asked,
+// and asked through the clipboard it held it meanwhile: a paste right after
+// the copy found it busy and pasted nothing (a big picture's PNG takes Qt a
+// second). The bitmap is asked for first, drawn in a moment.
 //
 // An equation (Word offers MathML for one copied alone) or an embedded
 // object (Equation 3.0, MathType, WPS's 公式编辑器) is recorded as a
@@ -93,14 +117,24 @@ public:
     // bundle. No clipboard payload, content hash, paths or arbitrary format names.
     QJsonObject diagnosticStatus() const; // any thread, never opens the clipboard
     // Puts `data` on the clipboard, on the watcher's thread; `done` runs
-    // there with whether that worked.
-    void write(ClipWrite data, std::function<void(bool)> done);
+    // there with the sequence that identifies this write. A failed write has
+    // no sequence.
+    void write(ClipWrite data, std::function<void(std::optional<DWORD>)> done);
+    // The history is about to be looked at: a copy held back (see above)
+    // goes into it now. Any thread.
+    void recordHeldNow();
 
 private:
     struct WriteJob;
+    // A copy held back, and the process that made it.
+    struct Held {
+        ClipCapture capture;
+        DWORD writer = 0;
+    };
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     void read();
-    bool writeNow(const ClipWrite& data);
+    void releaseHeld(bool record); // the held copy into the history, or dropped
+    std::optional<DWORD> writeNow(const ClipWrite& data);
     bool openClipboard(DWORD* lastError = nullptr, int* attempts = nullptr);
     void startWorker(bool captureInitial); // m_lifecycleMutex held
     void configureWatching(HWND window); // on the worker
@@ -126,6 +160,7 @@ private:
     QString m_lastText; // the last text seen or written (empty if long), to tell a garbled copy of it
     std::chrono::steady_clock::time_point m_lastTextAt;
     std::unordered_map<std::wstring, QString> m_programNames;
+    std::optional<Held> m_held;
 };
 
 } // namespace ws

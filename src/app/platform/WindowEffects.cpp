@@ -4,18 +4,29 @@
 #include "OwnInput.h"
 
 #include <QDebug>
+#include <QEvent>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QPlatformSurfaceEvent>
+#include <QScopeGuard>
+#include <QScreen>
 #include <QOperatingSystemVersion>
 #include <QStyleHints>
+#include <QVariantAnimation>
 #include <QWindow>
 
 #include <dwmapi.h>
 #include <commctrl.h>
 #include <windows.h>
 #include <msctf.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <atomic>
 #include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -32,6 +43,7 @@ constexpr int kCornerRound = 2; // DWMWCP_ROUND
 constexpr int kCornerSquare = 1; // DWMWCP_DONOTROUND
 constexpr int kCornerSmall = 3; // DWMWCP_ROUNDSMALL
 constexpr wchar_t kCornerStyle[] = L"WinShun.CornerStyle";
+constexpr wchar_t kShadow[] = L"WinShun.Shadow"; // WindowShadow + 1; none for Standard
 bool g_compositedPreview = false;
 std::atomic<bool> g_round {true};
 std::mutex g_cornerMutex; // preview HWNDs are created on another thread
@@ -51,6 +63,37 @@ void applyBackdrop(HWND window)
             || (::GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE)), -1);
 }
 
+WindowShadow shadowOf(HWND window)
+{
+    const auto value = reinterpret_cast<INT_PTR>(::GetPropW(window, kShadow));
+    return value == INT_PTR(WindowShadow::Light) + 1 ? WindowShadow::Light
+        : value == INT_PTR(WindowShadow::None) + 1   ? WindowShadow::None
+                                                     : WindowShadow::Standard;
+}
+
+constexpr UINT kNcUahDrawCaption = 0x00AE;
+constexpr UINT kNcUahDrawFrame = 0x00AF;
+
+// Disable uxtheme's visual-style non-client hook on a frameless HWND. When a
+// layered D3D11 window (WS_EX_LAYERED + SetLayeredWindowAttributes from fade
+// animations) carries WS_CAPTION, DWMWA_NCRENDERING_ENABLED is FALSE, so
+// uxtheme's ThemeDefWindowProc intercepts DefWindowProcW(WM_NCACTIVATE, ...,
+// -1), ignores lParam == -1, and paints the legacy Windows 7 Aero Basic title
+// bar and borders directly into the GDI redirection bitmap, bleeding through
+// Mica/Acrylic surfaces. Clearing the HWND theme lets user32's DefWindowProcW
+// honour lParam == -1 without painting any non-client chrome while preserving
+// DWM corners, shadow, dark frame and Mica/Acrylic backdrop.
+void disableLegacyFrameTheme(HWND hwnd)
+{
+    using SetWindowThemeFn = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+    static const HMODULE uxtheme = ::LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    static const auto setTheme = uxtheme
+        ? reinterpret_cast<SetWindowThemeFn>(::GetProcAddress(uxtheme, "SetWindowTheme"))
+        : nullptr;
+    if (setTheme)
+        setTheme(hwnd, L"", L"");
+}
+
 LRESULT CALLBACK nativeFrameProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR)
 {
     switch (message) {
@@ -58,11 +101,30 @@ LRESULT CALLBACK nativeFrameProc(HWND window, UINT message, WPARAM wParam, LPARA
         if (!::IsZoomed(window))
             return 0; // Keep the native frame entirely in the client area.
         break;
+    case WM_NCPAINT:
+    case kNcUahDrawCaption:
+    case kNcUahDrawFrame:
+        // The entire window is client area (WM_NCCALCSIZE returns 0); DWM
+        // renders the outer rounded border, shadow and backdrop itself.
+        return 0;
+    case WM_NCACTIVATE:
+        // Pass -1 so user32's DefWindowProcW updates DWM's active frame state
+        // without drawing a classic border even on windows without WindowFrame.
+        return ::DefSubclassProc(window, message, wParam, static_cast<LPARAM>(-1));
+    case WM_PRINT:
+        if (lParam & PRF_NONCLIENT)
+            lParam &= ~static_cast<LPARAM>(PRF_NONCLIENT);
+        break;
     case WM_STYLECHANGING:
         if (static_cast<int>(wParam) == GWL_STYLE) {
             auto* styles = reinterpret_cast<STYLESTRUCT*>(lParam);
-            if (!(styles->styleNew & WS_CHILD))
+            // The caption is what gives the full shadow (setWindowShadow).
+            if (styles->styleNew & WS_CHILD)
+                break;
+            if (shadowOf(window) == WindowShadow::Standard)
                 styles->styleNew |= WS_CAPTION;
+            else
+                styles->styleNew &= ~WS_CAPTION;
         }
         break;
     case WM_NCDESTROY:
@@ -80,13 +142,291 @@ LRESULT CALLBACK nativeFrameProc(HWND window, UINT message, WPARAM wParam, LPARA
 // controls inside (Theme.qml).
 void applyWindowCorners(HWND window, int style)
 {
-    const int value = g_round.load() && nativeWindowCorners() ? style : kCornerSquare;
+    const int value = g_round.load() && nativeWindowCorners() && shadowOf(window) != WindowShadow::None ? style : kCornerSquare;
     ::DwmSetWindowAttribute(window, kCornerPreference, &value, sizeof value);
+}
+
+// Before Windows 10 20H1 (build 18985) the same attribute was 19: on 1809
+// to 1909 a frame asked with 20 stayed light.
+DWORD darkModeAttribute()
+{
+    static const DWORD attribute = QOperatingSystemVersion::current().microVersion() >= 18985 ? kUseImmersiveDarkMode : 19;
+    return attribute;
+}
+
+void applyDarkFrame(HWND hwnd, bool dark)
+{
+    if (!hwnd)
+        return;
+    const BOOL value = dark;
+    ::DwmSetWindowAttribute(hwnd, darkModeAttribute(), &value, sizeof value);
+}
+
+constexpr wchar_t kAppIconResource[] = L"IDI_ICON1"; // embedded by app.rc and each plugin's .rc
+
+struct CachedAppIcon {
+    int width = 0;
+    int height = 0;
+    HICON icon = nullptr;
+};
+
+struct AppIconCache {
+    std::mutex mutex;
+    std::vector<CachedAppIcon> entries;
+
+    ~AppIconCache()
+    {
+        for (const auto& entry : entries) {
+            if (entry.icon)
+                ::DestroyIcon(entry.icon);
+        }
+    }
+
+    HICON load(int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return nullptr;
+        std::lock_guard lock(mutex);
+        for (const auto& entry : entries) {
+            if (entry.width == width && entry.height == height)
+                return entry.icon;
+        }
+        const auto icon = static_cast<HICON>(::LoadImageW(
+            ::GetModuleHandleW(nullptr), kAppIconResource, IMAGE_ICON, width, height, LR_DEFAULTCOLOR));
+        entries.push_back({width, height, icon});
+        return icon;
+    }
+};
+
+HICON loadAppIcon(int width, int height)
+{
+    static AppIconCache cache;
+    return cache.load(width, height);
+}
+
+UINT resolveWindowDpi(HWND hwnd, UINT dpi = 0)
+{
+    if (dpi)
+        return dpi;
+    if (hwnd) {
+        if (const UINT windowDpi = ::GetDpiForWindow(hwnd))
+            return windowDpi;
+    }
+    if (const UINT systemDpi = ::GetDpiForSystem())
+        return systemDpi;
+    return 96;
+}
+
+void setIconSlotIfNeeded(HWND hwnd, WPARAM slot, HICON icon)
+{
+    if (!hwnd || !icon)
+        return;
+    if (reinterpret_cast<HICON>(::SendMessageW(hwnd, WM_GETICON, slot, 0)) == icon)
+        return;
+    ::SendMessageW(hwnd, WM_SETICON, slot, reinterpret_cast<LPARAM>(icon));
+}
+
+void applyAppIconToHwnd(const QWindow* window, HWND hwnd, UINT dpi = 0)
+{
+    if (!hwnd || (window && !window->icon().isNull()))
+        return;
+    const UINT resolved = resolveWindowDpi(hwnd, dpi);
+    const HICON bigIcon = loadAppIcon(
+        ::GetSystemMetricsForDpi(SM_CXICON, resolved), ::GetSystemMetricsForDpi(SM_CYICON, resolved));
+    const HICON smallIcon = loadAppIcon(
+        ::GetSystemMetricsForDpi(SM_CXSMICON, resolved), ::GetSystemMetricsForDpi(SM_CYSMICON, resolved));
+    setIconSlotIfNeeded(hwnd, ICON_BIG, bigIcon);
+    setIconSlotIfNeeded(hwnd, ICON_SMALL, smallIcon);
+}
+
+void applyTaskbarWindowToHwnd(QWindow* window, HWND hwnd, bool on)
+{
+    if (!window || !hwnd)
+        return;
+    // Qt's tool-window class carries no icon (unlike QWindowIcon): give the
+    // HWND the executable's IDI_ICON1 before AddTab/show so the taskbar
+    // button, thumbnail preview and Alt+Tab never show the generic fallback.
+    if (on)
+        applyAppIconToHwnd(window, hwnd);
+    const Qt::WindowFlags flags = window->flags();
+    const LONG_PTR exStyle = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR wantedEx = exStyle & ~(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW);
+    if (on)
+        wantedEx |= WS_EX_APPWINDOW;
+    else if ((flags & Qt::WindowType_Mask) == Qt::Tool)
+        wantedEx |= WS_EX_TOOLWINDOW;
+    // The minimize box: what the taskbar's button and Win+D go by; the
+    // window menu with it, as their minimizing needs (none of it drawn: no
+    // caption, see nativeFrameProc).
+    LONG_PTR wanted = style & ~(WS_MINIMIZEBOX | WS_SYSMENU);
+    if (on || (flags & Qt::WindowMinimizeButtonHint))
+        wanted |= WS_MINIMIZEBOX;
+    if (on || (flags & Qt::WindowSystemMenuHint))
+        wanted |= WS_SYSMENU;
+    if (wantedEx == exStyle && wanted == style)
+        return;
+    ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wantedEx);
+    ::SetWindowLongPtrW(hwnd, GWL_STYLE, wanted);
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    // The taskbar looks at the styles as a window is shown; one on the
+    // screen already is added or taken away by hand.
+    if (!::IsWindowVisible(hwnd))
+        return;
+    Microsoft::WRL::ComPtr<ITaskbarList> taskbar;
+    if (FAILED(::CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar)))
+        || FAILED(taskbar->HrInit())) {
+        qWarning("Taskbar button: no ITaskbarList");
+        return;
+    }
+    if (FAILED(on ? taskbar->AddTab(hwnd) : taskbar->DeleteTab(hwnd)))
+        qWarning("Taskbar button: could not %s it", on ? "add" : "remove");
+}
+
+void applyFramelessToHwnd(HWND hwnd, bool backdrop, WindowShadow shadow)
+{
+    if (!hwnd)
+        return;
+    {
+        std::lock_guard lock(g_cornerMutex);
+        if (shadow == WindowShadow::Standard)
+            ::RemovePropW(hwnd, kShadow);
+        else
+            ::SetPropW(hwnd, kShadow, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(shadow) + 1));
+    }
+    // Prevent uxtheme from painting an Aero Basic non-client frame into the
+    // GDI redirection surface of layered D3D11 windows when WS_CAPTION is set.
+    disableLegacyFrameTheme(hwnd);
+    // Retain a fixed native frame for DWM's border and shadow, while
+    // Qt/WindowFrame still own hit testing and resizing.
+    if (::SetWindowSubclass(hwnd, nativeFrameProc, 0, 0)) {
+        const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+        const LONG_PTR wanted = shadow == WindowShadow::Standard ? (style | WS_CAPTION) : (style & ~WS_CAPTION);
+        ::SetWindowLongPtrW(hwnd, GWL_STYLE, wanted);
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    }
+    setWindowCorners(hwnd);
+    // Windows 10 draws no border here; the preview of it on Windows 11 neither.
+    constexpr COLORREF noBorder = 0xFFFFFFFE; // DWMWA_COLOR_NONE
+    ::DwmSetWindowAttribute(hwnd, kBorderColor, g_compositedPreview ? &noBorder : &kColorDefault, sizeof kColorDefault);
+    // Extend a single pixel for DWM's shadow when the native frame/corner
+    // style supports it, without exposing the system's caption buttons.
+    const MARGINS margins {0, 0, 1, 0};
+    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
+    // The backdrop fills the whole window, frame extended or not; extended,
+    // DWM would also draw its caption buttons on it, next to ours.
+    if (backdrop && backdropSupported()) {
+        ::SetPropW(hwnd, kBackdropWindow, reinterpret_cast<HANDLE>(INT_PTR(1)));
+        applyBackdrop(hwnd);
+    } else {
+        ::RemovePropW(hwnd, kBackdropWindow);
+        ::DwmSetWindowAttribute(hwnd, kSystemBackdropType, &kBackdropNone, sizeof kBackdropNone);
+    }
+}
+
+constexpr QLatin1StringView kStyleKeeperName("__ws_framelessStyleKeeper");
+
+// Qt can destroy and recreate a QWindow's native HWND (for example when a
+// reusable window is closed without intercepting QEvent::Close and opened
+// again, or after flag/display/graphics changes). Subclasses, window
+// properties, DWM attributes, taskbar styles and WM_SETICON handles die with
+// the old HWND, so re-apply them whenever Qt creates a new platform surface,
+// and refresh the DPI-matched app icon when the window's scale changes.
+class FramelessStyleKeeper final : public QObject {
+public:
+    explicit FramelessStyleKeeper(QWindow* window)
+        : QObject(window)
+        , m_window(window)
+    {
+        setObjectName(kStyleKeeperName);
+        window->installEventFilter(this);
+    }
+
+    bool styled = false;
+    bool backdrop = false;
+    WindowShadow shadow = WindowShadow::Standard;
+    std::optional<bool> darkFrame;
+    bool appIcon = false;
+    std::optional<bool> taskbarWindow;
+    WId hwnd = 0;
+    bool applying = false;
+
+    void applyTo(HWND native)
+    {
+        if (!native)
+            return;
+        const bool wasApplying = std::exchange(applying, true);
+        const auto done = qScopeGuard([this, wasApplying] { applying = wasApplying; });
+        hwnd = reinterpret_cast<WId>(native);
+        if (styled)
+            applyFramelessToHwnd(native, backdrop, shadow);
+        if (darkFrame.has_value())
+            applyDarkFrame(native, *darkFrame);
+        if (appIcon)
+            applyAppIconToHwnd(m_window, native);
+        if (taskbarWindow.has_value())
+            applyTaskbarWindowToHwnd(m_window, native, *taskbarWindow);
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (watched != m_window)
+            return QObject::eventFilter(watched, event);
+        if (event->type() == QEvent::DevicePixelRatioChange) {
+            if (appIcon && !applying && m_window->handle()) {
+                if (const HWND native = reinterpret_cast<HWND>(m_window->winId()))
+                    applyAppIconToHwnd(m_window, native);
+            }
+            return QObject::eventFilter(watched, event);
+        }
+        if (event->type() != QEvent::PlatformSurface)
+            return QObject::eventFilter(watched, event);
+        const auto kind = static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType();
+        if (kind == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+            hwnd = 0;
+        } else if (kind == QPlatformSurfaceEvent::SurfaceCreated && !applying && m_window->handle()) {
+            const WId id = m_window->winId();
+            if (id && id != hwnd)
+                applyTo(reinterpret_cast<HWND>(id));
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QWindow* m_window;
+};
+
+FramelessStyleKeeper* styleKeeperFor(QWindow* window, bool create)
+{
+    if (!window)
+        return nullptr;
+    if (QObject* existing = window->findChild<QObject*>(kStyleKeeperName, Qt::FindDirectChildrenOnly))
+        return static_cast<FramelessStyleKeeper*>(existing);
+    return create ? new FramelessStyleKeeper(window) : nullptr;
 }
 
 HWND handleOf(QWindow* window)
 {
     return window ? reinterpret_cast<HWND>(window->winId()) : nullptr;
+}
+
+template <typename Apply>
+void applyKeeping(QWindow* window, FramelessStyleKeeper* keeper, Apply&& applyExisting)
+{
+    const bool fresh = !window->handle();
+    const HWND hwnd = handleOf(window);
+    if (!hwnd)
+        return;
+    const auto id = reinterpret_cast<WId>(hwnd);
+    if (fresh && keeper->hwnd != id) {
+        keeper->applyTo(hwnd);
+    } else if (!fresh) {
+        keeper->hwnd = id;
+        applyExisting(hwnd);
+    }
 }
 
 using foreground::programOf;
@@ -134,6 +474,13 @@ HWND closeShellFlyout(HWND foreground)
 bool isShellFlyout(HWND window)
 {
     return window && foreground::isShellFlyout(programOf(window));
+}
+
+bool hiddenWindowInFront()
+{
+    const HWND front = ::GetForegroundWindow();
+    DWORD pid = 0;
+    return front && ::GetWindowThreadProcessId(front, &pid) && pid != ::GetCurrentProcessId() && !::IsWindowVisible(front);
 }
 
 QRect shellFlyoutBounds(HWND window)
@@ -204,33 +551,16 @@ void useCompositedFramesForPreview() { g_compositedPreview = true; }
 
 void styleFramelessWindow(QWindow* window, bool backdrop)
 {
-    const HWND hwnd = handleOf(window);
-    if (!hwnd)
+    if (!window)
         return;
-    // Retain a fixed native frame for DWM's border and shadow, while
-    // Qt/WindowFrame still own hit testing and resizing.
-    if (::SetWindowSubclass(hwnd, nativeFrameProc, 0, 0)) {
-        ::SetWindowLongPtrW(hwnd, GWL_STYLE, ::GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_CAPTION);
-        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-    }
-    setWindowCorners(hwnd);
-    // Windows 10 draws no border here; the preview of it on Windows 11 neither.
-    constexpr COLORREF noBorder = 0xFFFFFFFE; // DWMWA_COLOR_NONE
-    ::DwmSetWindowAttribute(hwnd, kBorderColor, g_compositedPreview ? &noBorder : &kColorDefault, sizeof kColorDefault);
-    // Extend a single pixel for DWM's shadow when the native frame/corner
-    // style supports it, without exposing the system's caption buttons.
-    const MARGINS margins {0, 0, 1, 0};
-    ::DwmExtendFrameIntoClientArea(hwnd, &margins);
-    // The backdrop fills the whole window, frame extended or not; extended,
-    // DWM would also draw its caption buttons on it, next to ours.
-    if (backdrop && backdropSupported()) {
-        ::SetPropW(hwnd, kBackdropWindow, reinterpret_cast<HANDLE>(INT_PTR(1)));
-        applyBackdrop(hwnd);
-    } else {
-        ::RemovePropW(hwnd, kBackdropWindow);
-        ::DwmSetWindowAttribute(hwnd, kSystemBackdropType, &kBackdropNone, sizeof kBackdropNone);
-    }
+    FramelessStyleKeeper* keeper = styleKeeperFor(window, true);
+    keeper->styled = true;
+    keeper->backdrop = backdrop;
+    keeper->appIcon = true;
+    applyKeeping(window, keeper, [window, backdrop, shadow = keeper->shadow](HWND hwnd) {
+        applyFramelessToHwnd(hwnd, backdrop, shadow);
+        applyAppIconToHwnd(window, hwnd);
+    });
 }
 
 void setBackdropMaterial(BackdropMaterial material)
@@ -254,17 +584,18 @@ bool backdropFrameActive(HWND window, bool active)
 
 void setDarkFrame(QWindow* window, bool dark)
 {
-    if (const HWND hwnd = handleOf(window)) {
-        const BOOL value = dark;
-        ::DwmSetWindowAttribute(hwnd, kUseImmersiveDarkMode, &value, sizeof value);
-    }
+    if (!window)
+        return;
+    FramelessStyleKeeper* keeper = styleKeeperFor(window, true);
+    keeper->darkFrame = dark;
+    applyKeeping(window, keeper, [dark](HWND hwnd) { applyDarkFrame(hwnd, dark); });
 }
 
 bool isDarkFrame(QWindow* window)
 {
     BOOL value = FALSE;
     if (const HWND hwnd = handleOf(window))
-        ::DwmGetWindowAttribute(hwnd, kUseImmersiveDarkMode, &value, sizeof value);
+        ::DwmGetWindowAttribute(hwnd, darkModeAttribute(), &value, sizeof value);
     return value;
 }
 
@@ -293,6 +624,40 @@ void setWindowCorners(HWND window, bool smallCorners)
     const int style = smallCorners ? kCornerSmall : kCornerRound;
     ::SetPropW(window, kCornerStyle, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(style)));
     applyWindowCorners(window, style);
+}
+
+void setWindowShadow(QWindow* window, WindowShadow shadow)
+{
+    if (!window)
+        return;
+    if (FramelessStyleKeeper* keeper = styleKeeperFor(window, true))
+        keeper->shadow = shadow;
+    const HWND hwnd = handleOf(window);
+    if (!hwnd)
+        return;
+    {
+        std::lock_guard lock(g_cornerMutex);
+        if (shadow == WindowShadow::Standard)
+            ::RemovePropW(hwnd, kShadow);
+        else
+            ::SetPropW(hwnd, kShadow, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(shadow) + 1));
+        const auto corners = reinterpret_cast<INT_PTR>(::GetPropW(hwnd, kCornerStyle));
+        applyWindowCorners(hwnd, corners ? static_cast<int>(corners) : kCornerRound);
+    }
+    // nativeFrameProc adds the caption or takes it away, as the property says.
+    const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool caption = (style & WS_CAPTION) == WS_CAPTION;
+    if (caption == (shadow == WindowShadow::Standard))
+        return;
+    ::SetWindowLongPtrW(hwnd, GWL_STYLE, caption ? style & ~WS_CAPTION : style | WS_CAPTION);
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+
+bool nativeBorder(WindowShadow shadow)
+{
+    return nativeWindowCorners()
+        && (shadow == WindowShadow::Standard || (shadow == WindowShadow::Light && g_round.load()));
 }
 
 bool setRoundedCorners(bool on)
@@ -345,12 +710,204 @@ void setCloaked(QWindow* window, bool cloaked)
     }
 }
 
+void setTaskbarWindow(QWindow* window, bool on)
+{
+    if (!window)
+        return;
+    FramelessStyleKeeper* keeper = styleKeeperFor(window, true);
+    keeper->taskbarWindow = on;
+    if (on)
+        keeper->appIcon = true;
+    applyKeeping(window, keeper, [window, on](HWND hwnd) { applyTaskbarWindowToHwnd(window, hwnd, on); });
+}
+
+namespace {
+constexpr UINT kStackOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+}
+
+bool isOnTop(QWindow* window)
+{
+    const HWND hwnd = handleOf(window);
+    return hwnd && (::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST);
+}
+
+void setOnTop(QWindow* window, bool on)
+{
+    if (const HWND hwnd = handleOf(window))
+        ::SetWindowPos(hwnd, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, kStackOnly);
+}
+
+void stackBy(QWindow* window, QWindow* by, bool over)
+{
+    const HWND hwnd = handleOf(window);
+    if (!hwnd)
+        return;
+    const HWND anchor = by && by->isVisible() ? handleOf(by) : nullptr;
+    const bool onTop = !anchor || isOnTop(by);
+    // Its band first: a window placed after one of the other band may or may
+    // not change band with it, by where that one stands in its own.
+    if (onTop != isOnTop(window))
+        ::SetWindowPos(hwnd, onTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, kStackOnly);
+    if (!anchor)
+        return;
+    if (!over) {
+        ::SetWindowPos(hwnd, anchor, 0, 0, 0, 0, kStackOnly);
+        return;
+    }
+    // Just over it: after the window above it. None there, or one of the
+    // band over this one (`by` is the first of its own): the first of the band.
+    const HWND above = ::GetWindow(anchor, GW_HWNDPREV);
+    if (above == hwnd)
+        return;
+    const bool aboveOnTop = above && (::GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST);
+    ::SetWindowPos(hwnd, above && aboveOnTop == onTop ? above : onTop ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0, kStackOnly);
+}
+
+void setAppIcon(QWindow* window)
+{
+    if (!window)
+        return;
+    FramelessStyleKeeper* keeper = styleKeeperFor(window, true);
+    keeper->appIcon = true;
+    applyKeeping(window, keeper, [window](HWND hwnd) { applyAppIconToHwnd(window, hwnd); });
+}
+
+void expectActivation(QWindow* window)
+{
+    if (const HWND hwnd = handleOf(window); hwnd && ::GetPropW(hwnd, kBackdropWindow))
+        ::DefWindowProcW(hwnd, WM_NCACTIVATE, TRUE, -1);
+}
+
+void moveToMonitorOf(QWindow* window, const QPoint& logicalPoint)
+{
+    const HWND hwnd = handleOf(window);
+    QScreen* screen = QGuiApplication::screenAt(logicalPoint);
+    if (!hwnd || !screen)
+        return;
+    // The screen's own corner in device pixels: its logical corner is the same point (Qt scales a screen about it).
+    const QPoint corner = screen->geometry().topLeft();
+    const POINT inside {corner.x() + 8, corner.y() + 8};
+    const HMONITOR target = ::MonitorFromPoint(inside, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info {sizeof info};
+    if (target == ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) || !::GetMonitorInfoW(target, &info))
+        return;
+    ::SetWindowPos(hwnd, nullptr, info.rcWork.left, info.rcWork.top, 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+}
+
 void disableTransitions(QWindow* window)
 {
     if (const HWND hwnd = handleOf(window)) {
         const BOOL value = TRUE;
         ::DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &value, sizeof value);
     }
+}
+
+namespace {
+
+// fadeOutCopy's picture: layered, transparent to the mouse, never active,
+// over every window; its opacity stepped down by an animation it owns.
+class FadingCopy : public QVariantAnimation {
+public:
+    FadingCopy(HWND window, std::function<void()> done)
+        : QVariantAnimation(qApp)
+        , m_window(window)
+        , m_done(std::move(done))
+    {
+        setStartValue(255);
+        setEndValue(0);
+        connect(this, &QVariantAnimation::valueChanged, this, [this](const QVariant& alpha) {
+            if (!m_window)
+                return;
+            BLENDFUNCTION blend {AC_SRC_OVER, 0, static_cast<BYTE>(alpha.toInt()), 0};
+            ::UpdateLayeredWindow(m_window, nullptr, nullptr, nullptr, nullptr, nullptr, 0, &blend, ULW_ALPHA);
+        });
+        connect(this, &QVariantAnimation::finished, this, [this] {
+            if (const HWND w = std::exchange(m_window, nullptr))
+                ::DestroyWindow(w);
+            if (auto done = std::exchange(m_done, {}))
+                done();
+        });
+    }
+    ~FadingCopy() override
+    {
+        if (m_window)
+            ::DestroyWindow(m_window);
+    }
+
+private:
+    HWND m_window;
+    std::function<void()> m_done;
+};
+
+} // namespace
+
+bool fadeOutCopy(QWindow* window, std::chrono::milliseconds duration, std::function<void()> done)
+{
+    const HWND hwnd = handleOf(window);
+    RECT bounds {};
+    DWORD cloaked = 0;
+    if (!hwnd || !::IsWindowVisible(hwnd) || ::IsIconic(hwnd) || !::GetWindowRect(hwnd, &bounds)
+        || (SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked))
+        return false;
+    // With the shadow DWM draws outside GetWindowRect, on the screens only.
+    const int reach = ::MulDiv(40, static_cast<int>(::GetDpiForWindow(hwnd)), 96);
+    const RECT around {bounds.left - reach, bounds.top - reach, bounds.right + reach, bounds.bottom + reach};
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const RECT screens {left, top, left + ::GetSystemMetrics(SM_CXVIRTUALSCREEN), top + ::GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    RECT area {};
+    if (!::IntersectRect(&area, &around, &screens))
+        return false;
+    static const wchar_t* const name = L"WinShun.FadingCopy";
+    static const bool registered = [] {
+        WNDCLASSEXW c {sizeof(WNDCLASSEXW)};
+        c.lpfnWndProc = ::DefWindowProcW;
+        c.hInstance = ::GetModuleHandleW(nullptr);
+        c.lpszClassName = name;
+        return ::RegisterClassExW(&c) != 0;
+    }();
+    if (!registered)
+        return false;
+    POINT at {area.left, area.top};
+    SIZE size {area.right - area.left, area.bottom - area.top};
+    const HWND copy = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+        name, L"", WS_POPUP, at.x, at.y, size.cx, size.cy, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!copy)
+        return false;
+    BITMAPINFO info {};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = size.cx;
+    info.bmiHeader.biHeight = -size.cy;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    const HDC screen = ::GetDC(nullptr);
+    const HDC memory = ::CreateCompatibleDC(screen);
+    void* bits = nullptr;
+    const HBITMAP bitmap = ::CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool shown = false;
+    if (bitmap && bits) {
+        const HGDIOBJ old = ::SelectObject(memory, bitmap);
+        POINT origin {};
+        BLENDFUNCTION blend {AC_SRC_OVER, 0, 255, 0}; // whole: the pixels' alpha is the screen's, meaningless
+        shown = ::BitBlt(memory, 0, 0, size.cx, size.cy, screen, at.x, at.y, SRCCOPY)
+            && ::UpdateLayeredWindow(copy, screen, &at, &size, memory, &origin, 0, &blend, ULW_ALPHA);
+        ::SelectObject(memory, old);
+    }
+    if (bitmap)
+        ::DeleteObject(bitmap);
+    ::DeleteDC(memory);
+    ::ReleaseDC(nullptr, screen);
+    if (!shown) {
+        ::DestroyWindow(copy);
+        return false;
+    }
+    ::ShowWindow(copy, SW_SHOWNOACTIVATE);
+    auto* fading = new FadingCopy(copy, std::move(done));
+    fading->setDuration(static_cast<int>(duration.count()));
+    fading->start(QAbstractAnimation::DeleteWhenStopped);
+    return true;
 }
 
 Front bringToFront(QWindow* window, ShellFlyout flyout)
@@ -438,28 +995,43 @@ void setMenuTheme(bool dark)
         return;
     static const auto setMode = reinterpret_cast<SetPreferredAppMode>(::GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
     static const auto flush = reinterpret_cast<FlushMenuThemes>(::GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+    // Windows 10 1809's 135 is AllowDarkModeForApp(BOOL): 3 (ForceLight)
+    // allowed dark menus all the same.
+    static const bool appMode = QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows10_1903;
     if (setMode)
-        setMode(dark ? 2 /* ForceDark */ : 3 /* ForceLight */);
+        setMode(appMode ? (dark ? 2 /* ForceDark */ : 3 /* ForceLight */) : (dark ? TRUE : FALSE));
     if (flush)
         flush();
 }
 
-void prepareTextInput()
+bool textInputThread(::ITfThreadMgr** outManager, DWORD* outClient)
 {
     // Kept active for the life of the thread, and never released: COM is
     // gone by the time statics are destroyed.
-    static ITfThreadMgr* manager = nullptr;
-    if (manager)
-        return;
-    ITfThreadMgr* created = nullptr;
-    TfClientId client = TF_CLIENTID_NULL;
-    if (FAILED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&created))))
-        return;
-    if (FAILED(created->Activate(&client))) {
-        created->Release();
-        return;
+    static ::ITfThreadMgr* manager = nullptr;
+    static TfClientId client = TF_CLIENTID_NULL;
+    if (!manager) {
+        ::ITfThreadMgr* created = nullptr;
+        TfClientId id = TF_CLIENTID_NULL;
+        if (FAILED(::CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&created))))
+            return false;
+        if (FAILED(created->Activate(&id))) {
+            created->Release();
+            return false;
+        }
+        manager = created;
+        client = id;
     }
-    manager = created;
+    if (outManager)
+        *outManager = manager;
+    if (outClient)
+        *outClient = client;
+    return true;
+}
+
+void prepareTextInput()
+{
+    textInputThread(nullptr, nullptr);
 }
 
 bool isChineseLayout(HKL layout)

@@ -2,6 +2,7 @@
 
 #include "ContentIndex.h"
 #include "ContentScanner.h"
+#include "Crawler.h"
 #include "DocExtractor.h"
 #include "Ntfs.h"
 
@@ -69,6 +70,10 @@ public:
         // The local disks too ([Content] Index). Off while it is on: only the
         // shares whose contents are indexed (Volume::remote; GitHub #114).
         bool local = true;
+        // GitHub #351: folders the index holds and searches leave out
+        // (IndexService::Options::hidden): their files are not read either.
+        CrawlRules hidden;
+        std::vector<std::wstring> localFolders; // empty: all indexed local folders
 
         bool operator==(const Options&) const = default;
     };
@@ -81,6 +86,10 @@ public:
         // indexed: its documents are kept, and its own thread reads its
         // files (RemoteContent), not a pass. Suspended while offline.
         bool remote = false;
+        // True for NTFS volumes followed through their USN change journal
+        // (eligible for MFT bulk reads). False for exFAT / FAT32 / ReFS and
+        // walked local volumes, which are read through regular Win32 handles.
+        bool journaled = true;
 
         bool operator==(const Volume&) const = default;
     };
@@ -123,10 +132,20 @@ public:
         // nothing has been read yet (the first run), no wait. Either way the
         // first pass waits for the file index to be complete (Source::ready).
         std::chrono::milliseconds start {std::chrono::seconds(30)};
-        std::chrono::milliseconds gather {std::chrono::minutes(2)}; // after a change, wait for more
-        std::chrono::milliseconds interval {std::chrono::minutes(15)}; // new files come without a change of an indexed one
+        // Woken by a file to read (wake()): the pass waits until none has come
+        // for `settle` (a program saves several files, a build writes many),
+        // `gather` at most; and passes woken one after another start `gather`
+        // apart, so that files written every few seconds are not read for each.
+        std::chrono::milliseconds gather {std::chrono::minutes(2)};
+        // What no file closed tells (one kept open while written, a folder
+        // moved in from outside the index): looked for this often.
+        std::chrono::milliseconds interval {std::chrono::minutes(15)};
         std::chrono::milliseconds cooldown {std::chrono::minutes(10)}; // a file is read at most this often
         std::chrono::milliseconds report {std::chrono::seconds(30)}; // diagnostics heartbeat; tests shorten it
+        // (gather at most) The files are closed by then: done with by their writers.
+        std::chrono::milliseconds settle {std::chrono::seconds(2)};
+        // A round waiting for the computer to be idle (setIdleOnly): whether it is, looked at this often.
+        std::chrono::milliseconds idleCheck {std::chrono::seconds(30)};
     };
 
     ContentIndexer(std::shared_ptr<ContentIndex> content, Source source, Options options, Timing timing = {});
@@ -135,7 +154,7 @@ public:
     ContentIndexer& operator=(const ContentIndexer&) = delete;
 
     void setOptions(Options options);
-    void wake(); // documents turned dirty: read them again a little later
+    void wake(); // files to read (new, or written since read): a pass soon (Timing)
     // What Source::volumes gives changed so that a pass should look now, not
     // after the wait for more changes: a share's contents turned on or off
     // (its documents read, or let go at once; GitHub #114).
@@ -160,6 +179,8 @@ public:
     struct Status {
         bool reading = false; // a pass is under way (its tidy-up too); done and total are the last pass's once it is over
         bool finishing = false; // ... and is in the last merge: done == total
+        // Not reading: the round waits for the computer to be idle (setIdleOnly), total - done files of it left.
+        bool waitingForIdle = false;
         int pause = 0;
         std::size_t done = 0;
         std::size_t total = 0;
@@ -202,15 +223,38 @@ public:
     // (IndexService::moveTo).
     void pause();
     void resume();
+    // The user's 暂停 ([Content] IndexPaused): a pass under way stops after
+    // the files it is reading, and none starts until it is off again; what
+    // was read stays in the index, and the next pass goes on with the rest
+    // (Lookout). Nor do searches or shares' threads hand files over meanwhile.
+    // Apart from pause(): either keeps the indexer still. Returns at once.
+    void setUserPaused(bool paused);
+    bool userPaused() const noexcept { return m_userPaused.load(); }
+    // Only while the computer is idle ([Content] IndexWhenIdle): a round of
+    // more files than kIdleOnlyFew (a first build, a folder copied in, a
+    // checkout) starts once nobody has used it for kIdleAfter, on mains power
+    // with nothing full screen (win32::userAway), and stops after the files it
+    // is reading when someone does (what was read stays; the rest waits for
+    // the next idle time). Fewer, files someone saved, are read at once as
+    // ever. The shares' threads hold their rounds the same way (mayReadRemote).
+    static constexpr std::size_t kIdleOnlyFew = 200;
+    static constexpr std::chrono::minutes kIdleAfter {5};
+    void setIdleOnly(bool on);
+    bool idleOnly() const noexcept { return m_idleOnly.load(); }
     void stop(); // idempotent; nothing is taken (Intake) from when it starts
+
+    // Builds the file-eligibility filter matching `options` (extensions,
+    // document types, and low-priority folder rule).
+    static ContentFilter filterOf(const Options& options);
 
     // For the threads of network shares and WSL folders, which read their
     // files' contents themselves (RemoteContent; GitHub #114).
     Options options();
     // Whether such a thread may read a file now, as a pass would: on, not
-    // paused or stopping, no battery saver, no content search reading and no
+    // paused (by either way) or stopping, no battery saver, no content search reading and no
     // search box open (or just closed). `few`: a handful of files written to
-    // lately, read even while the search box is open.
+    // lately, read even while the search box is open, or while someone uses
+    // the computer when the index is built only while it is idle (setIdleOnly).
     bool mayReadRemote(bool few);
     bool stopping() const noexcept { return m_stopping.load(); } // stop() has begun: a read under way gives up
     DocExtractor* documents() noexcept { return &m_documents; }
@@ -287,6 +331,8 @@ public:
 
     private:
         ContentIndexer* m_indexer = nullptr;
+        std::vector<std::wstring> m_localFolders;
+        std::uint64_t m_scopeRevision = 0;
         std::vector<std::wstring> m_roots; // "C:\"
         std::vector<std::wstring> m_remote; // "\\nas\docs" (Volume::remote; unc::contains)
         std::atomic<std::size_t> m_taken {0};
@@ -326,7 +372,8 @@ public:
     // short) and those searches handed over (taken(): Intake). Every file
     // when that cannot be told: the first pass, another file index or its
     // ids renumbered, the content index cleared or restored, other options
-    // or volumes, too many changes; and once a day, should anything have
+    // or volumes, a moved folder under a local scope setting, too many
+    // changes; and once a day, should anything have
     // been missed all the same.
     class Lookout {
     public:
@@ -365,6 +412,9 @@ private:
     std::vector<Work> findWork(const FileIndex& index, const Options& options, const std::vector<Volume>& volumes,
         const std::vector<EntryId>* only);
     bool interrupted(std::stop_token stop);
+    // Whether a pass would read any of these files (ContentIndex's listener):
+    // of a type read, as far as their names tell. Takes a read lock of the index.
+    bool readsAny(std::span<const EntryId> files);
     static int documentProcesses() noexcept; // documents read at once, at most
     static std::uint64_t largeDocumentBytes() noexcept; // documents this large are read one at a time
     void tidy(std::size_t added); // merges after `added` files were read (by passes or searches)
@@ -379,10 +429,19 @@ private:
     std::mutex m_mutex;
     std::condition_variable_any m_cv;
     Options m_options;
+    std::uint64_t m_scopeRevision = 0; // a search started before a scope change cannot add content
+    std::shared_ptr<const ContentFilter> m_filter; // the files m_options has read (readsAny)
     bool m_optionsChanged = false;
     bool m_woken = false;
     bool m_passRunning = false;
     bool m_paused = false;
+    std::atomic<bool> m_userPaused {false}; // set under m_mutex (the waits read it there)
+    bool still() const noexcept { return m_paused || m_userPaused.load(); } // under m_mutex
+    std::atomic<bool> m_idleOnly {false}; // set under m_mutex, as m_userPaused
+    std::atomic<bool> m_waitingForIdle {false}; // the last pass held its round for idle time (Status)
+    // A large round held while someone uses the computer (setIdleOnly): until
+    // it is idle, the options change, the user's 暂停, or Timing::interval.
+    void waitForIdle(std::unique_lock<std::mutex>& lock, std::stop_token stop);
     std::atomic<bool> m_stopping {false}; // stop() has begun: nothing more is taken
     std::atomic<bool> m_interrupt {false}; // checked before each file
     std::atomic<bool> m_reading {false};

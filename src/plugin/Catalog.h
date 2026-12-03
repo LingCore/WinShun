@@ -10,6 +10,7 @@
 #include "Manifest.h"
 
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QRegularExpression>
 #include <QSet>
@@ -39,6 +40,17 @@ struct Entry {
 };
 
 // A plugin's keyword that cannot be used: what has it.
+// The keywords typed for a command in the settings (GitHub #282): words
+// apart by spaces, as the card lists a command's ("tr fy"), each of them
+// one keyword of the command. The same word twice (case aside) counts once.
+// A word no keyword can be (a quote in it: the search box reads quotes as
+// its own) is named in `rejected`, and nothing is taken.
+struct TypedKeywords {
+    QStringList words; // as typed, in order
+    QString rejected;
+};
+TypedKeywords typedKeywords(QStringView typed);
+
 struct KeywordConflict {
     QString pluginId;
     QString commandId;
@@ -59,6 +71,10 @@ struct Match {
     QStringList captures; // Regex: the groups
     int maxItems = 0; // Push: the trigger's cap
     bool partial = false; // hints(): the keyword only begins with what was typed
+    // Keyword: an instant command's keyword with nothing after it, not even
+    // a space ("pl"). Its rows lead the list, which stays the search's: the
+    // names found for the word follow (Merge; GitHub #242).
+    bool alone = false;
 };
 
 class Catalog : public QObject {
@@ -75,6 +91,14 @@ public:
 
     const std::vector<Entry>& entries() const noexcept { return m_entries; }
     const Entry* find(QStringView id) const;
+    // The plugins that translate, whether on or not (GitHub #340): each
+    // with the command to hand a text to (its manifest's `translate`). The
+    // official one first, also from before it said so ("tr").
+    struct Translator {
+        QString pluginId;
+        QString commandId;
+    };
+    std::vector<Translator> translators() const;
     const QString& userDir() const noexcept { return m_userDir; }
 
     // From the settings: which plugins are on, the keywords the user
@@ -88,7 +112,7 @@ public:
     // newer version put over it) waits for the user's OK: not enabled(),
     // so not started, queried, offered to the AI or heard, and out of the
     // index, until the settings say yes to the new ones too. The bundled
-    // ones come with Win顺 and are trusted as they come. Without the call
+    // ones and Win顺's own (officialPluginId) are trusted as they come. Without the call
     // (tests, wsbench, the preview) nothing waits.
     // Returns who waited until now and no longer does (the user said yes):
     // the caller clears their crash state, as switching them on would.
@@ -101,7 +125,12 @@ public:
     // yes to, in Win顺's order of the permissions (Permissions::names()): it
     // waits for their OK on these. Empty when it waits for nothing.
     QStringList awaitingConsent(QStringView id) const { return m_awaiting.value(id.toString()); }
-    void setKeywordOverrides(QHash<QString, QString> overrides);
+    // "plugin/command" -> the user's keywords in place of the manifest's
+    // (typedKeywords); none: the command has no keyword.
+    void setKeywordOverrides(QHash<QString, QStringList> overrides);
+    // The user's values for a plugin's settings (Host::setPluginSettings):
+    // a files trigger's `if` reads them, under the manifest's default.
+    void setPluginSettings(const QString& id, const QJsonObject& settings);
     void setWebKeywords(QList<std::pair<QString, QString>> keywords);
     void setFavoriteKeywords(QList<std::pair<QString, QString>> keywords);
     // Win顺's own keywords (the screenshot history's jt), (keyword, name):
@@ -116,14 +145,20 @@ public:
     // match (first), then regex and push matches. Only "全部" asks. A list
     // command's keyword counts only with a space after it ("kill ": typed
     // alone, "kill" is a name to search for; see hint()); an instant
-    // command's counts alone too. Leading spaces are ignored, trailing ones
-    // are not: give it the text as typed.
+    // command's counts alone too (Match::alone: the word is searched for as
+    // well, so regex and push matches come with it). Leading spaces are
+    // ignored, trailing ones are not: give it the text as typed.
     std::vector<Match> match(const QString& text) const;
     std::vector<Match> contentMatches(const QString& text) const;
     // The list command whose keyword `text` is, with nothing after it: the
     // launcher offers it as a row ("kill — 结束进程（按空格进入）"). Nothing
     // when no enabled command has that keyword in use.
     std::optional<Match> hint(const QString& text) const;
+    // The enabled command whose keyword `text` is, alone (nothing after it),
+    // of either mode: its row leads the list then, hint()'s for a list
+    // command, the answer for an instant one, though the list is still the
+    // name search's. Null when the word is no keyword in use.
+    const Command* loneKeyword(const QString& text, const Entry** entry = nullptr) const;
     // The same, and then (`partial`) the commands whose keywords begin with
     // the word typed, once it has two characters: at most kPrefixHints,
     // the shortest keywords first, none when more than kPrefixCandidates
@@ -135,7 +170,8 @@ public:
 
     // The enabled commands whose `files` trigger takes these files and
     // folders (`folders[i]`: paths[i] is one), for the result menu: each
-    // trigger's kind, extensions and count must fit the whole selection.
+    // trigger's kind, extensions and count must fit the whole selection,
+    // and a trigger's `if` setting must be on.
     // In the catalog's order.
     struct FileCommand {
         const Entry* entry = nullptr;
@@ -170,6 +206,7 @@ private:
     void rebuildIndex();
     void onFsChanges(const std::vector<QString>& paths); // the watcher's, on this thread
     const Command* commandOf(const KeywordUse& use, const Entry** entry) const;
+    bool settingOn(const Entry& e, const QString& key) const; // a files trigger's `if`
 
     QString m_userDir;
     QString m_bundledDir;
@@ -178,12 +215,13 @@ private:
     bool m_holdToConfirmed = false; // setConfirmed() was called: the user's plugins wait for their OK on more
     QHash<QString, QStringList> m_confirmed;
     QHash<QString, QStringList> m_awaiting; // id -> what it waits for the user's OK on (rebuildIndex)
-    QHash<QString, QString> m_overrides;
+    QHash<QString, QStringList> m_overrides;
     QList<std::pair<QString, QString>> m_web;
     QList<std::pair<QString, QString>> m_favorites;
     QList<std::pair<QString, QString>> m_builtin;
     QHash<QString, KeywordUse> m_keywords; // lower-cased keyword -> the command it opens
     QHash<QString, QStringList> m_effective; // "<id>/<command>" -> its keywords in use
+    QHash<QString, QJsonObject> m_settings; // id -> the user's values (a files trigger's `if` reads them)
     std::vector<KeywordConflict> m_conflicts;
     std::vector<Compiled> m_regexes;
     std::vector<Compiled> m_pushes;

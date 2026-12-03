@@ -28,6 +28,8 @@ Item {
     required property bool place
     required property bool web
     required property bool plugin
+    required property bool pluginFile // ... that stands for a file: dragged out as that file (GitHub #448)
+    readonly property bool draggable: (!isApp || pluginFile) && !offline && !missing
     required property string source
     required property bool selected
     required property string size // "1.2 MB"; empty for a folder, an app, or not known
@@ -52,6 +54,8 @@ Item {
 
     readonly property bool contentMode: line > 0
     readonly property bool current: ListView.isCurrentItem
+    // Where the name starts: a rename's box has its text there, on the row below (GitHub #335).
+    readonly property real nameLeft: title.x
     readonly property int selectedCount: ListView.view && ListView.view.model ? ListView.view.model.selectedCount : 0
     readonly property var results: ListView.view ? ListView.view.model : null
     // The window's device pixel ratio, passed by the panel: one Screen
@@ -216,6 +220,7 @@ Item {
             elide: Text.ElideRight
             color: Theme.subtext
             font.pixelSize: Theme.uiBody
+            font.features: columnId === "size" || columnId === "modified" || columnId === "created" ? ({ "tnum": 1 }) : ({})
         }
     }
 
@@ -226,6 +231,7 @@ Item {
         // dragged out of the window.
         property point pressedAt: Qt.point(0, 0)
         property bool draggedOut: false
+        property int dragButton: Qt.NoButton // the button that pressed, which drags
 
         anchors.fill: parent
         hoverEnabled: true
@@ -235,7 +241,9 @@ Item {
                 row.nameTip.dismiss()
             draggedOut = false
             pressedAt = Qt.point(mouse.x, mouse.y)
-            preventStealing = mouse.button === Qt.LeftButton && !row.isApp && !row.offline && !row.missing
+            dragButton = mouse.button
+            // The right button too: Explorer then asks what to do with the drop (#338).
+            preventStealing = (mouse.button & (Qt.LeftButton | Qt.RightButton)) !== 0 && row.draggable
                               && mouse.source === Qt.MouseEventNotSynthesized
         }
         // The wheel hides the tip even where the list does not scroll (Windows' own tips do);
@@ -251,7 +259,7 @@ Item {
                 row.hoverMoved(row.index, area.mapToGlobal(mouse.x, mouse.y))
                 return
             }
-            if (!preventStealing || draggedOut || !(mouse.buttons & Qt.LeftButton))
+            if (!preventStealing || draggedOut || !(mouse.buttons & dragButton))
                 return
             if (Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < Application.styleHints.startDragDistance)
                 return

@@ -203,6 +203,7 @@ protected:
             Item item(id, title);
             item.subtitle = subtitle;
             item.icon = icon;
+            item.favorite = true; // a click away in Win顺's favorites, as 现在小休 and 暂停 1 小时 do the same each time
             items.push_back(item);
         };
         if (st.phase == brk::Phase::Paused) { // resumed first (Schedule: no break, no new count while paused)

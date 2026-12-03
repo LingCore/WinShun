@@ -21,6 +21,7 @@
 #include <QFileInfo>
 #include <QLocale>
 #include <QSaveFile>
+#include <QStringList>
 
 #include <windows.h>
 #include <shellapi.h>
@@ -120,8 +121,8 @@ bool endThisCopy(const QString& appDir)
     return false;
 }
 
-// Directory Opus's double click, when it runs this copy's WinShunSearch.exe:
-// back to what it was before (the Win顺 setting keeps that), as switching it
+// Directory Opus's double and middle click, when they run this copy's
+// WinShunSearch.exe: back to what they were before (the Win顺 setting keeps that), as switching it
 // off in the settings does, but as a plain edit of the file: Opus is not
 // closed and started again here, which would hold up whoever waits for this.
 // Opus reads the file when it starts.
@@ -135,13 +136,25 @@ bool opusMenuOff(const Settings& settings, bool* touched)
         return true;
     const QByteArray prefs = prefsFile.readAll();
     prefsFile.close();
-    const pathtext::OpusBlankClick click = pathtext::opusBlankClick(prefs);
-    if (!click.enabled || !click.command.contains(u"WinShunSearch.exe\" --folder-menu"_s, Qt::CaseInsensitive))
+    const auto ours = [&prefs](pathtext::OpusClick which) {
+        const pathtext::OpusBlankClick click = pathtext::opusBlankClick(prefs, which);
+        if (!click.enabled || !click.command.contains(u"WinShunSearch.exe\" --folder-menu"_s, Qt::CaseInsensitive))
+            return false;
+        const std::wstring program = autostart::runCommandProgram(click.command.toStdWString());
+        return scoop::sameCopy(QString::fromStdWString(program), QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s);
+    }; // else another copy's (or the user's own): it stays
+    const bool leftDouble = ours(pathtext::OpusClick::LeftDouble);
+    const bool middle = ours(pathtext::OpusClick::Middle);
+    if (!leftDouble && !middle)
         return true;
-    const std::wstring program = autostart::runCommandProgram(click.command.toStdWString());
-    if (!scoop::sameCopy(QString::fromStdWString(program), QCoreApplication::applicationDirPath() + u"/WinShunSearch.exe"_s))
-        return true; // another copy's (or the user's own): it stays
-    const QByteArray changed = pathtext::withOpusBlankClick(prefs, settings.folderMenuOpusBefore.toUtf8());
+    QByteArray changed = prefs;
+    if (leftDouble)
+        changed = pathtext::withOpusBlankClick(changed, settings.folderMenuOpusBefore.toUtf8());
+    if (middle && !changed.isEmpty()) {
+        changed = pathtext::withOpusBlankClick(changed, settings.folderMenuOpusMiddleBefore.toUtf8(), pathtext::OpusClick::Middle);
+        if (!changed.isEmpty())
+            changed = pathtext::withOpusSingleMiddleClick(changed, settings.folderMenuOpusSingleMiddleBefore);
+    }
     if (changed.isEmpty())
         return false;
     QSaveFile save(QString::fromStdWString(file));
@@ -203,7 +216,12 @@ int cleanup()
 
     shellmenu::apply(false);
     shellmenu::applyPasteFile(false);
-    say(u"已清除资源管理器右键菜单里属于这份的项。"_s, u"Explorer menu entries of this copy removed."_s);
+    shellmenu::applyLanSend(false);
+    shellmenu::applyPinPicture(false);
+    shellmenu::applyCommands({});
+    shellmenu::applyUriProtocol(false);
+    say(u"已清除资源管理器右键菜单和 winshun:// 链接里属于这份的项。"_s,
+        u"Explorer menu entries and the winshun:// link entry of this copy removed."_s);
 
     const DWORD pathError = cli::removeFromUserPath(cli::binFolder());
     if (pathError == 0) {
@@ -230,6 +248,7 @@ int cleanup()
         bool on;
         const char* name;
     } keys[] = {{L'V', settings.clipboardWinV, "Win+V"}, {L'S', settings.taskbarWinS, "Win+S"}};
+    QStringList givenBack;
     for (const auto& k : keys) {
         if (!k.on || !winv::recordedAsOurs(k.key))
             continue;
@@ -237,10 +256,21 @@ int cleanup()
             say(u"%1 留给另一份 Win顺 用，没动。"_s.arg(QLatin1StringView(k.name)),
                 u"%1 is left to another WinShun."_s.arg(QLatin1StringView(k.name)));
         } else if (winv::giveBack(k.key)) {
-            say(u"%1 已还给 Windows（下次登录或重启资源管理器后生效）。"_s.arg(QLatin1StringView(k.name)),
-                u"%1 was given back to Windows (after the next sign-in or an Explorer restart)."_s.arg(QLatin1StringView(k.name)));
+            givenBack << QLatin1StringView(k.name);
         } else {
             failed = true;
+        }
+    }
+    // Until Explorer starts again, the keys given back answer nothing at all
+    // (GitHub #270): restarted now, unless that would close folder windows.
+    if (!givenBack.isEmpty()) {
+        const QString names = givenBack.join(u" / "_s);
+        if (winv::canRestartExplorer() && !winv::folderWindowsOpen() && winv::restartExplorer()) {
+            say(u"%1 已还给 Windows，资源管理器已重启，现在就能用。"_s.arg(names),
+                u"%1 was given back to Windows; Explorer was restarted, it works now."_s.arg(names));
+        } else {
+            say(u"%1 已还给 Windows（重启资源管理器或下次登录后生效）。"_s.arg(names),
+                u"%1 was given back to Windows (after an Explorer restart or the next sign-in)."_s.arg(names));
         }
     }
 

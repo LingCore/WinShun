@@ -59,7 +59,25 @@ struct NameHit {
     int score = 0;
     FileTime modified = 0;
     bool inside = false; // lies in NameSearchOptions::insideFirst (at any depth)
+    bool fuzzy = false; // matched via FZF subsequence (ranked after normal hits in RankBy::Match)
     FileSize size = kUnknownSize; // read when the search is by size, or filters by it
+};
+
+// The matches of a search counted by kind of file as well (the numbers on
+// 文件's type chips): each kind its extensions, and the folders it is bound
+// to, if any. A file counts for every kind it is of; a folder for none.
+struct TypeTally {
+    struct Type {
+        std::vector<std::string> extensions; // folded, without the dot; kEveryFileExtension: every file
+        std::vector<EntryId> folders; // sorted; only files under one of them. Empty: anywhere
+    };
+    std::vector<Type> types;
+};
+
+struct TypeCounts {
+    std::size_t all = 0; // files and folders
+    std::size_t folders = 0;
+    std::vector<std::size_t> types; // as TypeTally::types
 };
 
 struct NameSearchOptions {
@@ -72,6 +90,12 @@ struct NameSearchOptions {
     bool kindsApart = false;
     // Besides the names: when written, how large, under which folders.
     EntryFilter filter;
+    // 类型范围的有序目录 ID；组内取并集，与 filter.folders 取交集。
+    std::vector<EntryId> typeFolders;
+    // Only these entries themselves and what lies under them (sorted ids;
+    // empty: no such bound), as well as the bounds above: where a full path
+    // starts with what Everything was asked for (EverythingIpc, GitHub #399).
+    std::vector<EntryId> within;
     // Typed in a folder's window (GitHub #110): the hits that lie in this
     // folder, at any depth, go before all the others, each part in the
     // order asked for (NameHit::inside tells them apart), so that one pass
@@ -89,11 +113,23 @@ struct NameSearchOptions {
     // programs are, C:\Windows\System32\curl.exe. Only for the best match
     // (RankBy::Match, SortKey::Rank): by time or by a column, left aside.
     PreferredTypes preferred;
+    // Normally only shown entries are returned (while counting matches left
+    // out by hiddenFolders or excluded file rules); the other modes return
+    // one of those left-out sets alone on demand.
+    enum class SkipMode : std::uint8_t { Shown, OnlyHiddenFolders, OnlyExcludedFiles };
+    SkipMode skipMode = SkipMode::Shown;
+    // Counted by kind too (NameSearchOutput::typeCounts); not owned. With
+    // `countOnly` nothing else is wanted: no hits are kept.
+    const TypeTally* tally = nullptr;
+    bool countOnly = false;
 };
 
 struct NameSearchOutput {
     std::vector<NameHit> hits; // best first
     std::size_t totalMatches = 0;
+    std::size_t hiddenFolderMatches = 0;
+    std::size_t excludedFileMatches = 0;
+    TypeCounts typeCounts; // with NameSearchOptions::tally
     bool cancelled = false;
 };
 
@@ -119,6 +155,7 @@ struct NewestOptions {
     // and those with these names (folded wildcards: nameMatchesAny).
     std::vector<std::string> excludedExtensions;
     std::vector<std::string> excludedFileNames;
+    std::shared_ptr<const HiddenFolders> hiddenFolders; // ParsedQuery::hiddenFolders
 };
 
 struct NewestOutput {

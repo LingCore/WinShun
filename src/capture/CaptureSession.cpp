@@ -1,8 +1,10 @@
 #include "CaptureSession.h"
 
+#include <QColor>
 #include <QDateTime>
 #include <QDebug>
 #include <QGuiApplication>
+#include <QPainter>
 
 #include <algorithm>
 #include <cmath>
@@ -59,23 +61,29 @@ void CaptureScreen::setImage(const QImage& image)
     emit imageChanged();
 }
 
-void CaptureScreen::setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown)
+void CaptureScreen::setState(const QRect& hover, const QRect& selection, bool dimmed, bool adjusting, bool magnifierShown,
+    bool home, const QRect& annotationArea)
 {
     if (hover == m_hover && selection == m_selection && dimmed == m_dimmed && adjusting == m_adjusting
-        && magnifierShown == m_magnifierShown)
+        && magnifierShown == m_magnifierShown && home == m_home && annotationArea == m_annotationArea)
         return;
     m_hover = hover;
     m_selection = selection;
+    m_home = home;
+    m_annotationArea = annotationArea;
     m_dimmed = dimmed;
     m_adjusting = adjusting;
     m_magnifierShown = magnifierShown;
     emit changed();
 }
 
-void CaptureScreen::setCursor(bool here, QPoint at, int shape)
+void CaptureScreen::setCursor(bool here, QPoint at, int shape, qreal brushSize, QRgb brushColor)
 {
-    if (here == m_cursorHere && at == m_cursor && shape == m_cursorShape)
+    if (here == m_cursorHere && at == m_cursor && shape == m_cursorShape && brushSize == m_brushSize
+        && brushColor == m_brushColor)
         return;
+    m_brushSize = brushSize;
+    m_brushColor = brushColor;
     const bool moved = here != m_cursorHere || at != m_cursor;
     m_cursorHere = here;
     m_cursor = at;
@@ -159,10 +167,14 @@ QPointF CaptureScreen::placeToolbar(const QRect& selection, qreal width, qreal h
     return toLogical(capture::placeToolbar(selection, toPhysical(width, height), bounds(), gap).topLeft);
 }
 
-QPointF CaptureScreen::placeSizeLabel(const QRect& selection, qreal width, qreal height) const
+QPointF CaptureScreen::placeSizeLabel(const QRect& selection, qreal width, qreal height, const QRectF& avoid) const
 {
     const int gap = static_cast<int>(std::lround(6 * m_dpr));
-    return toLogical(capture::placeSizeLabel(selection, toPhysical(width, height), bounds(), gap));
+    // The window's logical px to the monitor's physical ones, as the selection is.
+    const QRect taken = avoid.isEmpty()
+        ? QRect()
+        : QRectF(avoid.x() / m_scaleX, avoid.y() / m_scaleY, avoid.width() / m_scaleX, avoid.height() / m_scaleY).toAlignedRect();
+    return toLogical(capture::placeSizeLabel(selection, toPhysical(width, height), bounds(), gap, taken));
 }
 
 QPointF CaptureScreen::placeMagnifier(const QPoint& cursor, qreal width, qreal height) const
@@ -188,6 +200,11 @@ CaptureSession::CaptureSession(QObject* parent)
     // The toolbar sets the tool on the model itself, not through publish():
     // a tool chosen counts as input (KeyHintPolicy rule 3).
     connect(&m_annot, &AnnotationModel::toolChanged, this, &CaptureSession::hintInput);
+    // panelChanged: the tool's width or colour, which its tip at the pointer shows (GitHub #461).
+    for (const auto change : {&AnnotationModel::toolChanged, &AnnotationModel::gestureChanged,
+             &AnnotationModel::editingChanged, &AnnotationModel::selectionChanged, &AnnotationModel::pickingChanged,
+             &AnnotationModel::panelChanged})
+        connect(&m_annot, change, this, &CaptureSession::refreshCursor);
     for (const auto change : {&AnnotationModel::gestureChanged, &AnnotationModel::editingChanged,
              &AnnotationModel::numberEditChanged, &AnnotationModel::pickingChanged})
         connect(&m_annot, change, this, &CaptureSession::refreshKeyHints);
@@ -203,11 +220,13 @@ QStringList CaptureSession::keyHintRows() const
     if (m_annot.active() && (m_annot.gestureActive() || m_annot.pathActive() || m_annot.editingText()
             || m_annot.editingNumber() || m_annot.picking()))
         return {};
+    if (m_sizeEditing) // the keys are the panel's
+        return {};
     QStringList rows;
-    if (m_ocrOnly) // 识别屏幕文字: picking a region is all there is
-        return {u"wheel"_s, u"wasd"_s, u"quit"_s};
+    if (quickPicking()) // 识别屏幕文字 / 截图并贴图: picking a region is all there is
+        return {u"wheel"_s, u"tab"_s, u"wasd"_s, u"quit"_s};
     if (m_selection.screen < 0) { // a press not yet a drag too: what it was over
-        rows = {u"wheel"_s, u"wasd"_s};
+        rows = {u"wheel"_s, u"tab"_s, u"wasd"_s, u"size"_s};
         if (!m_selectionHistory.empty())
             rows.append(u"recall"_s);
         if (m_historyAvailable)
@@ -227,10 +246,12 @@ QStringList CaptureSession::keyHintRows() const
             rows.append(u"save"_s);
         if (m_annot.keys().has(KeyAction::Pin))
             rows.append(u"pin"_s);
-        rows.append(u"arrows"_s);
+        rows.append({u"arrows"_s, u"size"_s});
         if (m_ocrAvailable)
             rows.append(u"ocr"_s);
-        rows.append(u"long"_s);
+        // A long screenshot scrolls one window; no row with both keys cleared (#455).
+        if (m_selection.screen != kDesktop && (m_annot.keys().has(KeyAction::Long) || m_annot.keys().has(KeyAction::Record)))
+            rows.append(u"long"_s);
         if (m_recalledSelection >= 0)
             rows.append(u"recalled"_s);
     }
@@ -283,12 +304,30 @@ void CaptureSession::quietKeyHints()
     refreshKeyHints();
 }
 
-void CaptureSession::setOcrOnly(bool on)
+void CaptureSession::setQuickMode(QuickMode mode)
 {
-    if (std::exchange(m_ocrOnly, on) == on)
+    const QuickMode before = std::exchange(m_quickMode, mode);
+    if (before == mode)
         return;
-    emit ocrOnlyChanged();
+    emit quickModeChanged();
+    if ((before == QuickMode::Ocr) != (mode == QuickMode::Ocr))
+        emit ocrOnlyChanged();
     refreshKeyHints();
+}
+
+void CaptureSession::setWindowsOnly(bool on)
+{
+    if (std::exchange(m_windowsOnly, on) == on)
+        return;
+    emit windowsOnlyChanged(on);
+    // Under the pointer at once, without a move: the window, or its smallest
+    // control there, not a level the wheel stepped out to with the other kind.
+    if (m_active && m_phase == Phase::Hover && m_cursorScreen >= 0) {
+        m_hoverScreen = -1;
+        m_hoverAll = false;
+        updateHover(m_cursorScreen, m_cursorAt);
+        publish();
+    }
 }
 
 void CaptureSession::setHistoryAvailable(bool on)
@@ -335,10 +374,13 @@ void CaptureSession::setToolHintSeen(bool seen)
 // on, else the one the cursor is on.
 void CaptureSession::showNotice(const QString& text)
 {
-    const int target = m_selection.screen >= 0 ? m_selection.screen : m_parked ? m_parkedSelection.screen : m_cursorScreen;
+    const int target = m_selection.screen >= 0 ? homeOf(m_selection.screen, m_selection.rect)
+        : m_parked                             ? homeOf(m_parkedSelection.screen, m_parkedSelection.rect)
+                                               : m_cursorScreen;
     for (CaptureScreen* s : m_screens)
         s->setNotice(s->index() == target ? text : QString());
     m_noticeTimer.start();
+    m_switchNotice = false;
 }
 
 // The model follows the selection: it begins when a selection is settled,
@@ -350,9 +392,15 @@ void CaptureSession::syncAnnotation()
     if (settled) {
         CaptureScreen* s = screenAt(m_selection.screen);
         if (s && (!m_annot.active() || m_annotScreen != m_selection.screen)) {
+            // Onto another monitor or over several (#409, never with annotations):
+            // a picture of its own, the tool chosen kept.
+            const int tool = m_annot.active() ? m_annot.tool() : -1;
             retireAnnotation();
-            m_annot.begin(s->image(), s->dpr(), m_styles);
+            const CaptureScreen* home = screenAt(homeOf(m_selection.screen, m_selection.rect));
+            m_annot.begin(pictureOf(m_selection.screen), home ? home->dpr() : s->dpr(), m_styles);
             m_annotScreen = m_selection.screen;
+            if (tool >= 0)
+                m_annot.setTool(tool);
         }
         if (m_annot.active())
             m_annot.setSelection(m_selection.rect);
@@ -387,6 +435,12 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     m_pendingButton = Qt::NoButton;
     m_screens = std::move(screens);
     m_windows = std::move(windows);
+    QRect all;
+    for (const CaptureScreen* s : m_screens)
+        all |= s->rect();
+    m_desktop.m_rect = all;
+    m_desktop.m_image = {}; // made from these monitors' pictures when asked for
+    m_hoverAll = false;
     m_flyout = {};
     m_phase = Phase::Hover;
     m_releaseClock.invalidate();
@@ -404,6 +458,9 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
     m_parkedSelection = {};
     m_annot.end();
     m_annotScreen = -1;
+    if (std::exchange(m_sizeEditing, false))
+        emit sizeEditingChanged();
+    setRatio({}); // a shape is held for the capture it was chosen in
     if (std::exchange(m_toolbarHidden, false))
         emit toolbarHiddenChanged();
     m_hintPolicy.begin(hintNow()); // afresh (rule 8); publish() below sets its stage
@@ -423,9 +480,14 @@ void CaptureSession::begin(std::vector<CaptureScreen*> screens, Windows windows)
 void CaptureSession::replaceShot(Windows windows, int screen, const QRect& rect, const std::optional<annot::Document>& doc)
 {
     retireAnnotation();
+    if (std::exchange(m_sizeEditing, false))
+        emit sizeEditingChanged();
+    setRatio({});
     m_recalledSelection = -1;
     m_pendingButton = Qt::NoButton;
     m_windows = std::move(windows);
+    m_desktop.m_image = {}; // the monitors show other pictures now
+    m_hoverAll = false;
     m_flyout = {};
     m_selection = {};
     m_previous = {};
@@ -439,8 +501,8 @@ void CaptureSession::replaceShot(Windows windows, int screen, const QRect& rect,
     if (CaptureScreen* s = screenAt(screen); s && !rect.isEmpty() && s->bounds().contains(rect)) {
         m_selection = {screen, rect};
         m_phase = Phase::Selected;
-        if (doc && !doc->items.isEmpty() && doc->canvas == s->image().size()) {
-            m_annot.begin(s->image(), *doc, m_styles);
+        if (const QImage picture = pictureOf(screen); doc && !doc->items.isEmpty() && doc->canvas == picture.size()) {
+            m_annot.begin(picture, *doc, m_styles);
             m_annotScreen = screen;
         }
         syncAnnotation();
@@ -519,14 +581,23 @@ void CaptureSession::end()
     m_parked = false;
     m_parkedSelection = {};
     m_screens.clear();
+    m_desktop.m_image = {};
+    m_hoverAll = false;
     m_windows = {};
     m_flyout = {};
     m_chain.clear();
     m_selection = {};
     m_previous = {};
     m_phase = Phase::Hover;
-    if (std::exchange(m_ocrOnly, false))
-        emit ocrOnlyChanged();
+    if (std::exchange(m_sizeEditing, false))
+        emit sizeEditingChanged();
+    setRatio({});
+    const QuickMode previousMode = std::exchange(m_quickMode, QuickMode::None);
+    if (previousMode != QuickMode::None) {
+        emit quickModeChanged();
+        if (previousMode == QuickMode::Ocr)
+            emit ocrOnlyChanged();
+    }
     if (std::exchange(m_active, false))
         emit activeChanged();
     emit selectionChanged();
@@ -535,8 +606,117 @@ void CaptureSession::end()
 
 CaptureScreen* CaptureSession::screenAt(int index) const
 {
+    if (index == kDesktop)
+        return m_screens.size() > 1 ? &m_desktop : nullptr;
     const auto found = std::ranges::find(m_screens, index, &CaptureScreen::index);
     return found != m_screens.end() ? *found : nullptr;
+}
+
+// ---- over several monitors (GitHub #409) ----------------------------------------
+
+QImage CaptureSession::desktopPicture() const
+{
+    if (m_desktop.m_image.isNull() && m_screens.size() > 1) {
+        const QRect all = m_desktop.rect();
+        QImage::Format format = QImage::Format_RGB32;
+        for (const CaptureScreen* s : m_screens) {
+            if (s->hasImage()) {
+                format = s->image().format();
+                break;
+            }
+        }
+        QImage picture(all.size(), format);
+        picture.fill(QColor(Qt::black)); // between monitors of different sizes
+        QPainter painter(&picture);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        for (const CaptureScreen* s : m_screens)
+            painter.drawImage(s->origin() - all.topLeft(), s->image());
+        painter.end();
+        m_desktop.m_image = picture;
+    }
+    return m_desktop.m_image;
+}
+
+QImage CaptureSession::pictureOf(int screen) const
+{
+    if (screen == kDesktop)
+        return desktopPicture();
+    const CaptureScreen* s = screenAt(screen);
+    return s ? s->image() : QImage();
+}
+
+QRect CaptureSession::virtualRect(int screen, const QRect& rect) const
+{
+    const CaptureScreen* s = screenAt(screen);
+    return s ? rect.translated(s->origin()) : QRect();
+}
+
+int CaptureSession::homeOf(int screen, const QRect& rect) const
+{
+    if (screen != kDesktop)
+        return screenAt(screen) ? screen : -1;
+    if (!screenAt(kDesktop))
+        return -1;
+    // The toolbar goes under the selection, right edges together: on the
+    // monitor of that corner; in a gap between monitors, on the one with most of it.
+    const QRect global = rect.translated(m_desktop.origin());
+    int best = -1;
+    qint64 most = 0;
+    for (const CaptureScreen* s : m_screens) {
+        if (s->rect().contains(global.bottomRight()))
+            return s->index();
+        const QRect common = s->rect().intersected(global);
+        const qint64 area = qint64(std::max(0, common.width())) * std::max(0, common.height());
+        if (area > most) {
+            most = area;
+            best = s->index();
+        }
+    }
+    return best;
+}
+
+bool CaptureSession::inSpace(int screen, int space) const
+{
+    return space >= 0 && screenAt(screen) && (space == screen || (space == kDesktop && screenAt(kDesktop)));
+}
+
+QPoint CaptureSession::toSpace(int screen, QPoint p, int space) const
+{
+    const CaptureScreen* from = screenAt(screen);
+    const CaptureScreen* to = screenAt(space);
+    return from && to ? p + from->origin() - to->origin() : p;
+}
+
+bool CaptureSession::onMonitor(QPoint global) const
+{
+    return std::ranges::any_of(m_screens, [global](const CaptureScreen* s) { return s->rect().contains(global); });
+}
+
+CaptureSession::Pick CaptureSession::fromDesktop(const QRect& rect) const
+{
+    const QRect global = rect.translated(m_desktop.origin());
+    for (const CaptureScreen* s : m_screens) {
+        if (s->rect().contains(global))
+            return {s->index(), global.translated(-s->origin())};
+    }
+    return {kDesktop, rect};
+}
+
+CaptureSession::Pick CaptureSession::settled(const Pick& pick) const
+{
+    // Annotations stay on the picture they were drawn on.
+    return pick.screen == kDesktop && !hasAnnotations() ? fromDesktop(pick.rect) : pick;
+}
+
+CaptureSession::Pick CaptureSession::drawn(int screen, QPoint from, QPoint to) const
+{
+    const CaptureScreen* s = screenAt(screen);
+    if (const CaptureScreen* desktop = screenAt(kDesktop);
+        desktop && !s->bounds().contains(to) && onMonitor(s->origin() + to)) {
+        const QPoint shift = s->origin() - desktop->origin();
+        return fromDesktop(spanRatio(from + shift, clampTo(kDesktop, to + shift), m_ratio, desktop->bounds()));
+    }
+    return {screen, spanRatio(from, clampTo(screen, to), m_ratio, s->bounds())};
 }
 
 QRect CaptureSession::hoverRect() const
@@ -587,9 +767,11 @@ void CaptureSession::updateHover(int screen, QPoint p)
         }
         return list;
     };
-    std::vector<QRect> chain = hitChain(tops, children, p, s->bounds());
+    // 只检测窗口 (#360): the window itself and the screen; its child windows are
+    // not listed, and UI Automation is not asked.
+    std::vector<QRect> chain = m_windowsOnly ? hitChain(tops, {}, p, s->bounds()) : hitChain(tops, children, p, s->bounds());
     // The window the point is in: UI Automation may know more of it than its child windows.
-    if (m_windows.probe && m_phase == Phase::Hover) {
+    if (m_windows.probe && m_phase == Phase::Hover && !m_windowsOnly) {
         for (std::size_t i = above; i < tops.size(); ++i) {
             if (tops[i].intersected(s->bounds()).contains(p)) {
                 m_windows.probe(i - above, origin + p);
@@ -613,17 +795,37 @@ void CaptureSession::updateHover(int screen, QPoint p)
 // selected annotation's handles first, then the selection's own, then what
 // the annotations say (the tool's cross, a movable object), else the
 // selection's (Move inside it).
-int CaptureSession::cursorShapeAt(int screen, QPoint p) const
+int CaptureSession::cursorShapeAt(int screen, QPoint p, bool* tool) const
 {
-    const bool annotated = m_annot.active() && m_annotScreen == screen;
-    if (annotated && m_annot.onHandle(p))
-        return m_annot.cursorAt(p);
-    const Handle handle = handleAt(m_selection.rect, p, reach(screen));
+    if (tool)
+        *tool = true;
+    // In the selection's pixels (the desktop picture's when it is over several monitors).
+    const QPoint at = toSpace(screen, p, m_selection.screen);
+    const bool annotated = m_annot.active() && m_annotScreen == m_selection.screen;
+    if (annotated && (m_annot.gestureActive() || m_annot.onHandle(at)))
+        return m_annot.cursorAt(at);
+    const Handle handle = handleAt(m_selection.rect, at, reach(screen));
     if (annotated && (handle == Handle::None || handle == Handle::Move)) {
-        if (const int shape = m_annot.cursorAt(p); shape >= 0)
+        if (const int shape = m_annot.cursorAt(at); shape >= 0)
             return shape;
     }
+    if (tool)
+        *tool = false;
     return cursorFor(handle);
+}
+
+void CaptureSession::refreshCursor()
+{
+    if (!m_active || m_cursorCovered || !screenAt(m_cursorScreen))
+        return;
+    if (m_phase == Phase::Selected || m_phase == Phase::Annotating) {
+        QPoint at = m_cursorAt;
+        if (m_annot.active() && inSpace(m_cursorScreen, m_annotScreen)) {
+            if (const QPoint p = m_annot.pointer(); p.x() >= 0)
+                at = toSpace(m_annotScreen, p, m_cursorScreen);
+        }
+        updateCursor(m_cursorScreen, at);
+    }
 }
 
 void CaptureSession::updateCursor(int screen, QPoint p)
@@ -633,12 +835,22 @@ void CaptureSession::updateCursor(int screen, QPoint p)
     for (CaptureScreen* s : m_screens) {
         const bool here = s->index() == screen;
         int shape = Qt::CrossCursor;
-        if (here && (m_phase == Phase::Selected || m_phase == Phase::Annotating) && m_selection.screen == screen)
-            shape = cursorShapeAt(screen, m_cursorAt);
-        else if (here && m_phase == Phase::Adjusting)
+        // The pen's, the marker's or the brush redaction's tip where a press would draw
+        // with it: as wide on the screen as its stroke (image pixels are the screen's here).
+        AnnotationModel::BrushTip tip;
+        if (here && (m_phase == Phase::Selected || m_phase == Phase::Annotating) && inSpace(screen, m_selection.screen)) {
+            bool tool = false;
+            shape = cursorShapeAt(screen, m_cursorAt, &tool);
+            if (tool && shape == Qt::CrossCursor)
+                tip = m_annot.brushTipAt(toSpace(screen, m_cursorAt, m_selection.screen));
+        } else if (here && m_phase == Phase::Adjusting)
             shape = cursorFor(m_handle);
-        s->setCursor(here, here ? m_cursorAt : QPoint(-1, -1), shape);
+        s->setCursor(here, here ? m_cursorAt : QPoint(-1, -1), shape,
+            tip.width > 0 ? annot::toImagePx(tip.width, m_annot.dpr()) : 0, tip.color);
     }
+    // The redaction tool marks the line of text under the pointer (GitHub #129).
+    m_annot.pointerAt(m_annot.active() && inSpace(screen, m_annotScreen) ? toSpace(screen, m_cursorAt, m_annotScreen)
+                                                                         : QPoint(-1, -1));
 }
 
 void CaptureSession::publish()
@@ -653,18 +865,37 @@ void CaptureSession::publish()
     // on the toolbar or on another monitor it was only in the way).
     const CaptureScreen* cursorScreen = screenAt(m_cursorScreen);
     const int line = std::max(1, static_cast<int>(std::lround(cursorScreen ? cursorScreen->dpr() : 1.0)));
-    const bool overShown = shown.screen == m_cursorScreen && shown.rect.adjusted(-line, -line, line, line).contains(m_cursorAt);
-    const bool magnifier = m_magnifier && !m_cursorCovered && (hovering || adjusting || overShown);
+    const bool overShown = inSpace(m_cursorScreen, shown.screen)
+        && shown.rect.adjusted(-line, -line, line, line).contains(toSpace(m_cursorScreen, m_cursorAt, shown.screen));
+    const bool magnifier = m_magnifier && !m_cursorCovered && !m_sizeEditing && (hovering || adjusting || overShown);
+    const bool hoverAll = hovering && m_hoverAll && screenAt(kDesktop);
+    // Its size label and toolbar: on one monitor, also when it is over several (#409).
+    const int home = hovering ? (hoverAll ? m_cursorScreen : m_hoverScreen) : homeOf(shown.screen, shown.rect);
+    const bool desktopAnnotations = m_annot.active() && m_annotScreen == kDesktop;
     for (CaptureScreen* s : m_screens) {
-        const QRect hover = hovering && s->index() == m_hoverScreen ? hoverRect() : QRect();
-        const QRect selection = s->index() == shown.screen ? shown.rect : QRect();
-        s->setState(hover, selection, m_active, adjusting, magnifier && s->index() == m_cursorScreen);
+        const QPoint desktopHere = m_desktop.origin() - s->origin(); // the desktop picture's 0,0 in this monitor's pixels
+        const QRect hover = !hovering ? QRect()
+            : hoverAll                ? m_desktop.bounds().translated(desktopHere)
+            : s->index() == m_hoverScreen ? hoverRect()
+                                          : QRect();
+        QRect selection;
+        if (shown.screen == kDesktop) {
+            // Whole, in this monitor's pixels: the window cuts it at its edges.
+            if (const QRect here = shown.rect.translated(desktopHere); here.intersects(s->bounds()))
+                selection = here;
+        } else if (s->index() == shown.screen) {
+            selection = shown.rect;
+        }
+        s->setState(hover, selection, m_active, adjusting, magnifier && s->index() == m_cursorScreen, s->index() == home,
+            desktopAnnotations ? m_desktop.bounds().translated(desktopHere) : QRect());
     }
     refreshKeyHints();
 }
 
 CaptureSession::Pick CaptureSession::hovered() const
 {
+    if (m_hoverAll && screenAt(kDesktop)) // every monitor at once (#409)
+        return {kDesktop, m_desktop.bounds()};
     if (m_hoverScreen >= 0 && m_level < m_chain.size())
         return {m_hoverScreen, m_chain[m_level]};
     if (const CaptureScreen* s = m_cursorScreen >= 0 ? screenAt(m_cursorScreen) : nullptr)
@@ -701,28 +932,53 @@ void CaptureSession::pointerMove(int screen, QPoint p, Qt::KeyboardModifiers mod
         m_phase = Phase::Dragging;
         m_previous = {};
         dropParked();
-        m_selection = {m_pressScreen, spanRect(m_pressAt, clampTo(m_pressScreen, here))};
+        m_selection = drawn(m_pressScreen, m_pressAt, here);
         emit selectionChanged();
         break;
     }
     case Phase::Dragging: {
+        // Onto another monitor, it is over both (#409); back, on the one again.
         const QPoint here = p + screenAt(screen)->rect().topLeft() - screenAt(m_pressScreen)->rect().topLeft();
-        m_selection.rect = spanRect(m_pressAt, clampTo(m_pressScreen, here));
+        if (const Pick next = drawn(m_pressScreen, m_pressAt, here); next.screen != m_selection.screen) {
+            m_selection = next;
+            emit selectionChanged();
+        } else {
+            m_selection.rect = next.rect;
+        }
         break;
     }
     case Phase::Adjusting: {
         const QPoint here = p + screenAt(screen)->rect().topLeft() - screenAt(m_pressScreen)->rect().topLeft();
-        m_selection.rect = dragHandle(m_startRect, m_handle, here - m_pressAt, screenAt(m_pressScreen)->bounds());
+        const QPoint delta = here - m_pressAt;
+        const CaptureScreen* start = screenAt(m_startScreen);
+        const CaptureScreen* desktop = screenAt(kDesktop);
+        Pick next;
+        if (!desktop || hasAnnotations()) {
+            // Annotations stay on the picture they were drawn on: the selection too.
+            const QRect bounds = start->bounds();
+            next = {m_startScreen, keepRatio(dragHandle(m_startRect, m_handle, delta, bounds), m_startRect, m_handle, m_ratio, bounds)};
+        } else {
+            // An edge or the whole selection may go onto another monitor (#409).
+            const QRect from = m_startRect.translated(start->origin() - desktop->origin());
+            const QRect bounds = desktop->bounds();
+            next = fromDesktop(keepRatio(dragHandle(from, m_handle, delta, bounds), from, m_handle, m_ratio, bounds));
+            if (homeOf(next.screen, next.rect) < 0)
+                break; // all of it between monitors, on none: it stays where it was
+        }
+        if (next.screen != m_selection.screen) {
+            m_selection = next;
+            emit selectionChanged();
+        } else {
+            m_selection.rect = next.rect;
+        }
         break;
     }
-    case Phase::Annotating: {
-        const QPoint here = p + screenAt(screen)->rect().topLeft() - screenAt(m_pressScreen)->rect().topLeft();
-        m_annot.move(here, modifiers);
+    case Phase::Annotating:
+        m_annot.move(toSpace(screen, p, m_annotScreen), modifiers);
         break;
-    }
     case Phase::Selected:
-        if (m_annot.pathActive() && m_annotScreen == screen)
-            m_annot.move(p, modifiers);
+        if (m_annot.pathActive() && inSpace(screen, m_annotScreen))
+            m_annot.move(toSpace(screen, p, m_annotScreen), modifiers);
         break;
     }
     updateCursor(screen, p);
@@ -735,6 +991,7 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
 {
     if (!m_active || !screenAt(screen))
         return;
+    setSizeEditing(false); // a press on the picture: the panel is done with
     m_hintPolicy.press(); // any button: the hints go at once (KeyHintPolicy rule 2)
     refreshKeyHints();
     m_pendingButton = Qt::NoButton; // another press voids one waiting for its release
@@ -759,22 +1016,26 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
         // the selected annotation; the selection's own handles; the tools and
         // the annotations under the press; the selection itself (Move); a new
         // selection. Whoever asks first and says yes has it.
-        const bool annotated = m_annot.active() && m_annotScreen == screen && m_selection.screen == screen;
+        // In the selection's pixels: a monitor's, or the desktop picture's over several (#409).
+        const bool onSelection = inSpace(screen, m_selection.screen);
+        const QPoint at = toSpace(screen, p, m_selection.screen);
+        const bool annotated = m_annot.active() && onSelection && m_annotScreen == m_selection.screen;
         const auto annotating = [this] {
             m_phase = m_annot.gestureActive() ? Phase::Annotating : Phase::Selected;
         };
-        if (annotated && m_annot.pressFirst(p, modifiers)) {
+        if (annotated && m_annot.pressFirst(at, modifiers)) {
             annotating();
             updateCursor(screen, p);
             publish();
             return;
         }
-        const Handle handle = m_selection.screen == screen ? handleAt(m_selection.rect, p, reach(screen)) : Handle::None;
+        const Handle handle = onSelection ? handleAt(m_selection.rect, at, reach(screen)) : Handle::None;
         if (handle != Handle::None && handle != Handle::Move) {
             m_phase = Phase::Adjusting;
             m_handle = handle;
             m_startRect = m_selection.rect;
-        } else if (annotated && m_annot.pressSecond(p, modifiers)) {
+            m_startScreen = m_selection.screen;
+        } else if (annotated && m_annot.pressSecond(at, modifiers)) {
             annotating();
             updateCursor(screen, p);
             publish();
@@ -783,6 +1044,7 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
             m_phase = Phase::Adjusting;
             m_handle = handle;
             m_startRect = m_selection.rect;
+            m_startScreen = m_selection.screen;
         } else if (m_annot.active() && m_annot.hasItems()) {
             // Annotations stay on the content they were drawn on: no new
             // selection over them; the edge moves the selection.
@@ -797,6 +1059,11 @@ void CaptureSession::pointerPress(int screen, QPoint p, Qt::MouseButton button, 
         m_phase = Phase::Pressed;
         m_previous = {};
         updateHover(screen, p);
+        // What Tab said (it switches before a selection) would stand by the selection now.
+        if (std::exchange(m_switchNotice, false)) {
+            for (CaptureScreen* s : m_screens)
+                s->setNotice({});
+        }
     }
     updateCursor(screen, p);
     publish();
@@ -809,7 +1076,7 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
         // the capture: now it acts (the release must not reach the window
         // below, which a closed capture would let it).
         m_pendingButton = Qt::NoButton;
-        if (m_phase == Phase::Selected && m_selection.screen >= 0 && !annotationBusy())
+        if (buttonMayAct())
             perform(m_pendingAct);
         return;
     }
@@ -824,18 +1091,31 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
             break;
         }
         dropParked();
+        setRatio({}); // the window's own shape, not the one held
         m_selection = hovered(); // a click picks the window or control under it
         m_phase = Phase::Selected;
         emit selectionChanged();
-        if (m_ocrOnly || m_copyOnSelect) {
-            finish(m_ocrOnly ? Action::OcrCopy : Action::Copy);
+        if (m_quickMode == QuickMode::Ocr) {
+            finish(Action::OcrCopy);
+            return;
+        }
+        if (m_quickMode == QuickMode::Pin) {
+            finish(Action::Pin);
+            return;
+        }
+        if (m_copyOnSelect) {
+            finish(Action::Copy);
             return;
         }
         break;
     case Phase::Dragging:
         m_phase = Phase::Selected;
-        if (m_ocrOnly) {
+        if (m_quickMode == QuickMode::Ocr) {
             finish(Action::OcrCopy);
+            return;
+        }
+        if (m_quickMode == QuickMode::Pin) {
+            finish(Action::Pin);
             return;
         }
         if (m_copyOnSelect) {
@@ -847,15 +1127,11 @@ void CaptureSession::pointerRelease(int screen, QPoint p, Qt::MouseButton button
         m_phase = Phase::Selected;
         m_handle = Handle::None;
         break;
-    case Phase::Annotating: {
-        // The press screen's own pixels, beyond its edges too (Qt grabs the mouse there).
-        const CaptureScreen* from = screenAt(screen);
-        const CaptureScreen* pressed = screenAt(m_pressScreen);
-        const QPoint here = from && pressed ? p + from->rect().topLeft() - pressed->rect().topLeft() : p;
-        m_annot.release(here); // a text opens for typing here, when it was only a click
+    case Phase::Annotating:
+        // The annotations' own pixels, beyond the press screen's edges too (Qt grabs the mouse there).
+        m_annot.release(toSpace(screen, p, m_annotScreen)); // a text opens for typing here, when it was only a click
         m_phase = Phase::Selected;
         break;
-    }
     case Phase::Hover:
     case Phase::Selected:
         break;
@@ -869,35 +1145,38 @@ void CaptureSession::doubleClick(int screen, QPoint p)
 {
     if (!m_active)
         return;
-    if (m_annotScreen == screen && m_annot.finishPath()) {
+    if (inSpace(screen, m_annotScreen) && m_annot.finishPath()) {
         m_phase = Phase::Selected;
         publish();
         return;
     }
-    // A text or a number under it opens for editing; with a tool on, and on
-    // any annotation, it never copies (3.6).
+    // A text or a number under it opens for editing; on any annotation it
+    // never copies (3.6). On the bare picture it does, with a tool on too:
+    // nobody has to put the tool down first.
     // Qt sends the second press of a double click as a press and then this,
     // so a gesture the press began (a move, a stroke) is still open: it was
     // only a click, drop it.
-    if (m_phase == Phase::Annotating && m_annot.active() && m_annotScreen == screen) {
+    if (m_phase == Phase::Annotating && m_annot.active() && inSpace(screen, m_annotScreen)) {
         m_annot.cancelGesture();
         m_phase = Phase::Selected;
         publish();
     }
-    if (m_annot.active() && m_annotScreen == screen && m_selection.screen == screen
+    if (m_annot.active() && inSpace(screen, m_annotScreen) && m_annotScreen == m_selection.screen
         && (m_phase == Phase::Selected || m_phase == Phase::Adjusting)
-        && m_annot.doubleClick(clampTo(screen, p))) {
+        && m_annot.doubleClick(toSpace(screen, clampTo(screen, p), m_annotScreen),
+            m_actDoubleLeft != MouseAct::None
+                && m_selection.rect.contains(toSpace(screen, clampTo(screen, p), m_selection.screen)))) {
         if (m_phase == Phase::Adjusting) {
-            m_selection.rect = m_startRect; // the press began a move that did not happen
+            m_selection = {m_startScreen, m_startRect}; // the press began a move that did not happen
             m_phase = Phase::Selected;
             publish();
         }
         return;
     }
     // The first click picked (or kept) the selection: the second copies it.
-    if (m_selection.screen == screen && m_selection.rect.contains(clampTo(screen, p))) {
+    if (inSpace(screen, m_selection.screen) && m_selection.rect.contains(toSpace(screen, clampTo(screen, p), m_selection.screen))) {
         if (m_phase == Phase::Adjusting) {
-            m_selection.rect = m_startRect; // the press began a move that did not happen
+            m_selection = {m_startScreen, m_startRect}; // the press began a move that did not happen
             m_phase = Phase::Selected;
         }
         perform(m_actDoubleLeft);
@@ -925,7 +1204,7 @@ CaptureSession::MouseAct CaptureSession::parseMouseAct(const QString& name, Mous
     static const std::pair<const char16_t*, MouseAct> names[] {{u"none", MouseAct::None}, {u"copy", MouseAct::Copy},
         {u"save", MouseAct::Save}, {u"pin", MouseAct::Pin}, {u"ocr", MouseAct::Ocr}, {u"cancel", MouseAct::Cancel},
         {u"back", MouseAct::Back}, {u"ocrcopy", MouseAct::OcrCopy}, {u"ocrsearch", MouseAct::OcrSearch},
-        {u"ocrweb", MouseAct::OcrWeb}, {u"copypin", MouseAct::CopyPin}};
+        {u"ocrweb", MouseAct::OcrWeb}, {u"copypin", MouseAct::CopyPin}, {u"ocrtranslate", MouseAct::OcrTranslate}};
     for (const auto& [text, act] : names) {
         if (name == QStringView(text))
             return act;
@@ -933,18 +1212,24 @@ CaptureSession::MouseAct CaptureSession::parseMouseAct(const QString& name, Mous
     return fallback;
 }
 
-bool CaptureSession::annotationBusy() const
+// Whether a button's action from the settings may run now. None of these
+// buttons draws, so a tool that is merely on does not hold them up: what the
+// user set a button to is what it does, with no stepping out of the tool
+// first (finish() keeps the words typed so far). Only drawing does: a stroke
+// under way (Phase::Annotating) and a line of several points still open.
+bool CaptureSession::buttonMayAct() const
 {
-    return m_annot.active()
-        && (m_annot.tool() >= 0 || m_annot.gestureActive() || m_annot.editingText() || m_annot.editingNumber());
+    return m_phase == Phase::Selected && m_selection.screen >= 0
+        && !(m_annot.active() && (m_annot.gestureActive() || m_annot.pathActive()));
 }
 
-// Right, middle and the side buttons. The right button always has a say
-// (without the settings' action it is Esc's step back); the others act only
-// on a selection at rest, and never in the middle of drawing.
+// Right, middle and the side buttons. The right button always has a say:
+// left as it comes, or in the middle of drawing, it is Esc's step back. An
+// action from the settings runs on a selection, with a tool on too, and never
+// in the middle of drawing.
 void CaptureSession::mouseButton(Qt::MouseButton button, int screen, QPoint p)
 {
-    const bool atRest = m_phase == Phase::Selected && m_selection.screen >= 0 && !annotationBusy();
+    const bool atRest = buttonMayAct();
     if (button == Qt::RightButton && (!atRest || m_actRight == MouseAct::Back)) {
         back();
         return;
@@ -991,6 +1276,9 @@ void CaptureSession::perform(MouseAct act)
     case MouseAct::OcrWeb:
         finish(Action::OcrWeb);
         break;
+    case MouseAct::OcrTranslate:
+        finish(Action::OcrTranslate);
+        break;
     case MouseAct::Cancel:
         finish(Action::Cancel);
         break;
@@ -1011,7 +1299,11 @@ void CaptureSession::wheel(int screen, QPoint p, int steps)
     if (m_chain.empty())
         return;
     const auto last = static_cast<long long>(m_chain.size()) - 1;
-    m_level = static_cast<std::size_t>(std::clamp(static_cast<long long>(m_level) + steps, 0LL, last));
+    // Past the whole screen, with several monitors: all of them at once (#409).
+    const long long top = screenAt(kDesktop) ? last + 1 : last;
+    const long long at = std::clamp((m_hoverAll ? last + 1 : static_cast<long long>(m_level)) + steps, 0LL, top);
+    m_hoverAll = at > last;
+    m_level = static_cast<std::size_t>(std::min(at, last));
     publish();
 }
 
@@ -1021,7 +1313,7 @@ void CaptureSession::wheelAngle(int screen, QPoint p, int angleDelta, qint64 now
         return;
     m_shiftAlone = false;
     hintInput();
-    if (m_annot.active() && m_annotScreen == screen && m_selection.screen == screen
+    if (m_annot.active() && inSpace(screen, m_annotScreen) && m_annotScreen == m_selection.screen
         && (m_phase == Phase::Selected || m_phase == Phase::Annotating) && m_annot.wheel(angleDelta, nowMs)) {
         publish();
         return;
@@ -1053,11 +1345,11 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     if (key != Qt::Key_Shift && key != Qt::Key_Control && key != Qt::Key_Alt && key != Qt::Key_Meta)
         hintInput();
     const bool wasd = key == Qt::Key_W || key == Qt::Key_A || key == Qt::Key_S || key == Qt::Key_D;
-    if (m_ocrOnly) {
-        // 识别屏幕文字 (#198): the pointer (WASD, the arrows), Enter for what is
-        // under it, Shift+C as Enter, C for the colour the magnifier shows, Esc.
-        // Nothing else: no picture is taken, saved, pinned or brought back
-        // here, and R would leave a selection nothing finishes.
+    if (quickPicking()) {
+        // 识别屏幕文字 (#198) / 截图并贴图 (#450): the pointer (WASD, the arrows),
+        // Enter for what is under it, Shift+C as Enter (OCR only), C for the colour
+        // the magnifier shows, Esc. Nothing else: R would leave a selection nothing finishes.
+        const Action doneAction = m_quickMode == QuickMode::Pin ? Action::Pin : Action::OcrCopy;
         const int step = shift ? 10 : 1;
         switch (key) {
         case Qt::Key_Escape:
@@ -1066,7 +1358,7 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         case Qt::Key_Return:
         case Qt::Key_Enter:
             if (!busy && plain)
-                finish(Action::OcrCopy);
+                finish(doneAction);
             return true;
         case Qt::Key_W:
         case Qt::Key_A:
@@ -1080,19 +1372,25 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         case Qt::Key_Right:
         case Qt::Key_Up:
         case Qt::Key_Down:
-            if (!busy && plain && m_selection.screen < 0)
-                nudgeSelection(key == Qt::Key_Left ? -1 : key == Qt::Key_Right ? 1 : 0,
-                    key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : 0, false);
+            // The pointer as WASD, with a button held too (the drag goes along).
+            if (plain && (busy || m_selection.screen < 0))
+                movePointer((key == Qt::Key_Left ? -1 : key == Qt::Key_Right ? 1 : 0) * step,
+                    (key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : 0) * step);
             return true;
         case Qt::Key_C:
             if (busy || !plain)
                 return true;
             if (shift) {
-                finish(Action::OcrCopy);
+                if (m_quickMode == QuickMode::Ocr)
+                    finish(Action::OcrCopy);
             } else if (CaptureScreen* s = screenAt(m_cursorScreen); s && s->magnifierShown() && !s->colorText().isEmpty()) {
                 emit colorCopied(s->colorText());
                 finish(Action::Cancel);
             }
+            return true;
+        case Qt::Key_Tab: // whole windows only, or their controls too (#360), as in a capture
+        case Qt::Key_Backtab:
+            switchPicking(plain);
             return true;
         case Qt::Key_Shift:
         case Qt::Key_Control:
@@ -1121,6 +1419,15 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
             (key == Qt::Key_W ? -1 : key == Qt::Key_S ? 1 : 0) * step);
         return true;
     }
+    // F: the size panel, where a size is typed in or picked (#308). Tab is the
+    // way to the toolbar's buttons, and no tool has this letter.
+    if (key == Qt::Key_F && plain && !shift) {
+        if (m_annot.active() && (m_annot.editingText() || m_annot.editingNumber()))
+            return false;
+        if (resting() && !(m_annot.active() && (m_annot.gestureActive() || m_annot.pathActive())))
+            setSizeEditing(true);
+        return true;
+    }
     // The tools, undo, delete and the arrows on a selected annotation come
     // first; what the model leaves is the selection's and the capture's own.
     if (m_annot.active() && (m_phase == Phase::Selected || m_phase == Phase::Annotating) && key != Qt::Key_Escape
@@ -1128,14 +1435,25 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         publish();
         return true;
     }
-    // The pin and save keys, as the user set them (#187; Ctrl+S, F3 by
-    // default). CaptureKeys::problem keeps them off every key below and off
-    // the plain letters above, so plain S still moves the pointer.
+    // The pin, save, long screenshot and recording keys, as the user set them
+    // (#187, #455; F3, Ctrl+S, Ctrl+L, Ctrl+R by default). CaptureKeys::problem
+    // keeps them off every key below and off the capture's own letters above,
+    // so plain S still moves the pointer; a tool's letter given to one of them
+    // was left alone by the model above. A letter alone is typed into a text.
     if (const auto action = m_annot.keys().triggered(KeyContext::Capture, key, modifiers)) {
+        if (plain && !shift && (m_annot.editingText() || m_annot.editingNumber()))
+            return false;
         if (*action == KeyAction::Save && busy)
             return false;
-        if (!busy)
-            finish(*action == KeyAction::Pin ? Action::Pin : Action::Save);
+        if (busy)
+            return true;
+        switch (*action) {
+        case KeyAction::Pin: finish(Action::Pin); break;
+        case KeyAction::Save: finish(Action::Save); break;
+        case KeyAction::Long: act(static_cast<int>(Action::Long)); break;
+        case KeyAction::Record: act(static_cast<int>(Action::Record)); break;
+        default: break;
+        }
         return true;
     }
     switch (key) {
@@ -1146,12 +1464,6 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
     case Qt::Key_Enter:
         if (!busy)
             finish(Action::Copy);
-        return true;
-    case Qt::Key_L:
-        if (!ctrl)
-            return false;
-        if (!busy)
-            act(static_cast<int>(Action::Long));
         return true;
     case Qt::Key_H:
         if (ctrl || busy || m_selection.screen < 0)
@@ -1196,17 +1508,18 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         }
         return true;
     }
-    case Qt::Key_R:
-        if (ctrl && !shift && !busy) {
-            act(static_cast<int>(Action::Record));
-            return true;
-        }
-        return false;
     case Qt::Key_Q:
         if (ctrl || shift)
             return false;
         if (!busy)
             act(static_cast<int>(Action::Qr));
+        return true;
+    case Qt::Key_F:
+        // Shift+F: 公式识别 (F alone is the size panel, above).
+        if (!plain || !shift)
+            return false;
+        if (!busy)
+            finish(Action::Formula);
         return true;
     case Qt::Key_Comma:
     case Qt::Key_Less:
@@ -1224,20 +1537,46 @@ bool CaptureSession::key(int key, Qt::KeyboardModifiers modifiers)
         if (!busy)
             act(static_cast<int>(Action::Delay));
         return true;
+    case Qt::Key_Tab:
+    case Qt::Key_Backtab:
+        // Before a selection: whole windows only, or their controls too (#360,
+        // Snipaste's key). With one it is the overlay's focus chain, to the toolbar's buttons.
+        return switchPicking(plain);
     case Qt::Key_Left:
     case Qt::Key_Right:
     case Qt::Key_Up:
     case Qt::Key_Down: {
-        if (busy)
-            return true;
         const int dx = key == Qt::Key_Left ? -1 : key == Qt::Key_Right ? 1 : 0;
         const int dy = key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : 0;
+        if (busy) {
+            // A button is held (dragging the selection out, an edge, a stroke):
+            // nothing to nudge, so the arrows are the pointer as WASD is, a
+            // pixel or ten with Shift, and the drag goes along. They did
+            // nothing here, while moving the pointer before the press.
+            if (plain && !m_annot.editingText() && !m_annot.editingNumber())
+                movePointer(dx * (shift ? 10 : 1), dy * (shift ? 10 : 1));
+            return true;
+        }
         nudgeSelection(dx, dy, shift);
         return true;
     }
     default:
         return false;
     }
+}
+
+bool CaptureSession::switchPicking(bool plain)
+{
+    // The size panel (F) moves between its fields with Tab.
+    if (m_selection.screen >= 0 || m_sizeEditing || !plain || m_annot.editingText() || m_annot.editingNumber())
+        return false;
+    // Resting only: with a button held the press keeps what it picked.
+    if (m_phase == Phase::Hover) {
+        setWindowsOnly(!m_windowsOnly);
+        showNotice(m_windowsOnly ? tr("只检测窗口 · Tab 切换") : tr("检测界面元素 · Tab 切换"));
+        m_switchNotice = true;
+    }
+    return true;
 }
 
 void CaptureSession::movePointer(int dx, int dy)
@@ -1247,18 +1586,23 @@ void CaptureSession::movePointer(int dx, int dy)
         emit cursorMoveRequested(cursorScreen->origin() + clampTo(m_cursorScreen, m_cursorAt + QPoint(dx, dy)));
 }
 
-void CaptureSession::nudgeSelection(int dx, int dy, bool resize)
+void CaptureSession::nudgeSelection(int dx, int dy, bool shift)
 {
     if (CaptureScreen* s = screenAt(m_selection.screen)) {
-        const QRect moved = nudge(m_selection.rect, dx, dy, resize, s->bounds());
+        // A pixel at a time within its monitor (or the desktop when it is over several).
+        const QRect moved = shift ? nudgeRatio(m_selection.rect, dx, dy, m_ratio, s->bounds())
+                                   : nudge(m_selection.rect, dx, dy, false, s->bounds());
         if (moved != m_selection.rect) {
-            m_selection.rect = moved;
+            if (const Pick next = settled({m_selection.screen, moved}); homeOf(next.screen, next.rect) >= 0)
+                m_selection = next;
             emit selectionChanged();
             publish();
         }
-    } else if (const CaptureScreen* cursorScreen = screenAt(m_cursorScreen)) {
-        // Nothing selected: the cursor itself, for the magnifier.
-        emit cursorMoveRequested(cursorScreen->origin() + clampTo(m_cursorScreen, m_cursorAt + QPoint(dx, dy)));
+    } else {
+        // Nothing selected: the cursor itself, for the magnifier, a pixel or
+        // ten with Shift as WASD moves it.
+        const int step = shift ? 10 : 1;
+        movePointer(dx * step, dy * step);
     }
 }
 
@@ -1289,13 +1633,24 @@ void CaptureSession::recallSelection(bool previous)
     for (int step = 1; step <= count; ++step) {
         const int at = m_recalledSelection < 0 ? step - 1
             : (m_recalledSelection + (previous ? -step : step) + count) % count;
-        const auto last = lastSelectionOn(m_selectionHistory[static_cast<std::size_t>(at)], monitors);
-        if (!last)
+        const QRect remembered = m_selectionHistory[static_cast<std::size_t>(at)];
+        std::optional<Pick> pick;
+        // One over several monitors (#409) comes back over them while they are where they were.
+        if (const CaptureScreen* desktop = screenAt(kDesktop); desktop && desktop->rect().contains(remembered)) {
+            if (const Pick whole = fromDesktop(remembered.translated(-desktop->origin())); homeOf(whole.screen, whole.rect) >= 0)
+                pick = whole;
+        }
+        if (!pick) {
+            if (const auto last = lastSelectionOn(remembered, monitors))
+                pick = Pick {m_screens[static_cast<std::size_t>(last->monitor)]->index(), last->rect};
+        }
+        if (!pick)
             continue; // Its monitor may have been disconnected; try the next region.
         dropParked();
         retireAnnotation();
+        setRatio({}); // the region as it was
         m_recalledSelection = at;
-        m_selection = {m_screens[static_cast<std::size_t>(last->monitor)]->index(), last->rect};
+        m_selection = *pick;
         m_previous = {};
         m_phase = Phase::Selected;
         emit selectionChanged();
@@ -1311,8 +1666,12 @@ void CaptureSession::recallSelection(bool previous)
 
 void CaptureSession::back()
 {
-    if (m_ocrOnly) { // 识别屏幕文字: nothing to step back to
+    if (quickPicking()) { // 识别屏幕文字 / 截图并贴图: nothing to step back to
         finish(Action::Cancel);
+        return;
+    }
+    if (m_sizeEditing) { // the panel first
+        setSizeEditing(false);
         return;
     }
     // Esc, in steps (3.6): a text under way is kept and closed, a gesture
@@ -1334,7 +1693,7 @@ void CaptureSession::back()
     case Phase::Adjusting:
         // A drag let go of: back to how it was before the press.
         if (m_phase == Phase::Adjusting)
-            m_selection.rect = m_startRect;
+            m_selection = {m_startScreen, m_startRect};
         else if (m_previous.screen >= 0)
             m_selection = std::exchange(m_previous, {});
         else
@@ -1381,6 +1740,8 @@ void CaptureSession::finish(Action action)
         action = Action::Save;
     if (m_annot.active())
         m_annot.commitPending(); // the words typed so far are part of the picture
+    if (std::exchange(m_sizeEditing, false))
+        emit sizeEditingChanged();
     Pick pick;
     if (action != Action::Cancel && action != Action::Delay)
         pick = m_selection.screen >= 0 ? m_selection : hovered();
@@ -1391,6 +1752,127 @@ void CaptureSession::finish(Action action)
     if (const CaptureScreen* s = screenAt(pick.screen); s && action != Action::Cancel && action != Action::Delay && action != Action::Save)
         rememberSelection(pick.rect.translated(s->origin()));
     emit finished(action, pick.screen, pick.rect);
+}
+
+// ---- the size panel (#308) ------------------------------------------------------
+
+void CaptureSession::setSizeEditing(bool on)
+{
+    // With no selection it opens by the pointer, so there must be one on a monitor.
+    on = on && m_active && !quickPicking() && (m_selection.screen >= 0 || m_cursorScreen >= 0);
+    if (std::exchange(m_sizeEditing, on) == on)
+        return;
+    emit sizeEditingChanged();
+    if (m_active)
+        publish(); // the magnifier and the hints give way, and come back
+}
+
+void CaptureSession::setRatio(QSize ratio)
+{
+    if (ratio.isEmpty())
+        ratio = {};
+    if (std::exchange(m_ratio, ratio) != ratio)
+        emit ratioChanged();
+}
+
+void CaptureSession::setSizePresets(std::vector<SizePreset> presets)
+{
+    if (presets.size() > kSizePresetLimit)
+        presets.resize(kSizePresetLimit);
+    if (presets == m_sizePresets)
+        return;
+    m_sizePresets = std::move(presets);
+    emit sizePresetsChanged();
+}
+
+QVariantList CaptureSession::sizePresetList() const
+{
+    QVariantList list;
+    for (const SizePreset& preset : m_sizePresets) {
+        list.append(QVariantMap {
+            {u"label"_s, (preset.ratio ? tr("%1 : %2") : tr("%1 × %2")).arg(preset.size.width()).arg(preset.size.height())},
+            {u"ratio"_s, preset.ratio},
+            {u"width"_s, preset.size.width()},
+            {u"height"_s, preset.size.height()},
+        });
+    }
+    return list;
+}
+
+void CaptureSession::placeSize(QSize size)
+{
+    if (!m_active || quickPicking() || !resting())
+        return;
+    if (CaptureScreen* s = screenAt(m_selection.screen)) {
+        const QRect sized = resized(m_selection.rect, size, s->bounds());
+        if (sized == m_selection.rect)
+            return;
+        m_selection = settled({m_selection.screen, sized}); // smaller, it may fit on one monitor again (#409)
+        m_recalledSelection = -1;
+    } else if (CaptureScreen* under = screenAt(m_cursorScreen)) {
+        // None yet: one of that size about the pointer, to be dragged into place.
+        dropParked();
+        m_selection = {m_cursorScreen, sizedAround(m_cursorAt, size, under->bounds())};
+        m_previous = {};
+        m_phase = Phase::Selected;
+    } else {
+        return;
+    }
+    emit selectionChanged();
+    if (m_cursorScreen >= 0)
+        updateCursor(m_cursorScreen, m_cursorAt);
+    publish();
+}
+
+void CaptureSession::setSize(int width, int height, int lead)
+{
+    const CaptureScreen* s = screenAt(m_selection.screen >= 0 ? m_selection.screen : m_cursorScreen);
+    if (!s || width < 1 || height < 1)
+        return;
+    placeSize(ratioSize(QSize(width, height), m_ratio, lead == Qt::Vertical ? Qt::Vertical : Qt::Horizontal, s->pixels()));
+}
+
+void CaptureSession::lockRatio(int width, int height)
+{
+    setRatio(QSize(width, height));
+}
+
+void CaptureSession::applySizePreset(int index)
+{
+    if (!m_active || index < 0 || index >= static_cast<int>(m_sizePresets.size()))
+        return;
+    const SizePreset preset = m_sizePresets[static_cast<std::size_t>(index)];
+    if (!preset.ratio) {
+        if (ratioLocked())
+            setRatio(preset.size); // still held, to the shape just chosen
+        placeSize(preset.size);
+        return;
+    }
+    setRatio(preset.size);
+    if (m_selection.screen >= 0)
+        setSize(m_selection.rect.width(), m_selection.rect.height(), Qt::Horizontal);
+    else
+        showNotice(tr("已锁定比例 %1 : %2 · 拖动框选").arg(preset.size.width()).arg(preset.size.height()));
+}
+
+void CaptureSession::addSizePreset(int width, int height)
+{
+    const SizePreset preset {QSize(width, height), false};
+    if (width < 1 || height < 1 || width > SizePreset::kMost || height > SizePreset::kMost || sizePresetsFull()
+        || std::ranges::find(m_sizePresets, preset) != m_sizePresets.end())
+        return;
+    m_sizePresets.push_back(preset);
+    emit sizePresetsChanged();
+    emit sizePresetsEdited();
+}
+
+void CaptureSession::removeSizePreset(int index)
+{
+    if (index < 0 || index >= static_cast<int>(m_sizePresets.size()))
+        return;
+    m_sizePresets.erase(m_sizePresets.begin() + index);
+    emit sizePresetsChanged();
+    emit sizePresetsEdited();
 }
 
 void CaptureSession::mouseMoved(int screen, qreal x, qreal y)
@@ -1425,6 +1907,7 @@ void CaptureSession::mouseLeft(int screen)
     if (!m_active || screen != m_cursorScreen || (m_phase != Phase::Hover && m_phase != Phase::Selected))
         return;
     m_cursorCovered = true;
+    m_annot.pointerAt(QPoint(-1, -1));
     publish();
 }
 
@@ -1441,6 +1924,8 @@ bool CaptureSession::keyPressed(int key, int modifiers, bool autoRepeat)
     if (m_active && key == Qt::Key_R && autoRepeat
         && !(modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
         return true; // One press recalls one region; WASD still repeats while held.
+    if (m_active && autoRepeat && (key == Qt::Key_Tab || key == Qt::Key_Backtab) && m_selection.screen < 0 && !m_sizeEditing)
+        return true; // one press, one switch of what the hover picks (with a selection: the focus chain's)
     return this->key(key, Qt::KeyboardModifiers(modifiers));
 }
 
@@ -1457,9 +1942,20 @@ void CaptureSession::keyReleased(int key)
     s->setFlash(tr("颜色格式：%1").arg(colorFormatName(m_colorFormat).toUpper()));
 }
 
+void CaptureSession::pinByHotkey()
+{
+    if (!m_active)
+        return;
+    // Mid-drag or mid-stroke the key is held back, as the 贴到屏幕 key is.
+    if (m_phase == Phase::Pressed || m_phase == Phase::Dragging || m_phase == Phase::Adjusting
+        || m_phase == Phase::Annotating)
+        return;
+    finish(Action::Pin);
+}
+
 void CaptureSession::act(int action)
 {
-    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::SaveAs))
+    if (!m_active || action < static_cast<int>(Action::Copy) || action > static_cast<int>(Action::Formula))
         return;
     if (action == static_cast<int>(Action::Long) || action == static_cast<int>(Action::Record)) {
         // Its picture is the screen's, scrolled: annotations would be lost.
@@ -1468,6 +1964,11 @@ void CaptureSession::act(int action)
             return;
         }
         const Pick pick = m_selection.screen >= 0 ? m_selection : hovered();
+        if (pick.screen == kDesktop) { // they follow one window, on one monitor
+            showNotice(action == static_cast<int>(Action::Record) ? tr("选区跨了多个屏幕，不能录屏")
+                                                                  : tr("选区跨了多个屏幕，不能长截图"));
+            return;
+        }
         if (pick.screen >= 0 && (pick.rect.width() < kLongMinimum || pick.rect.height() < kLongMinimum)) {
             showNotice(action == static_cast<int>(Action::Record) ? tr("选区太小，不能录屏") : tr("选区太小，不能长截图"));
             return;

@@ -1,0 +1,36 @@
+{
+    "caption_found": true,
+    "low": true,
+    "low10": {
+        "columns": 8,
+        "count": 30,
+        "height": 108,
+        "lines": 4,
+        "max_lines": 1,
+        "more_shown": true,
+        "more_text": "另有 22 个，滚轮翻看",
+        "out_of_view": 22,
+        "shown_lines": 1,
+        "window_bottom": 1406,
+        "work_bottom": 1527
+    },
+    "low3": {
+        "columns": 8,
+        "count": 30,
+        "height": 108,
+        "lines": 4,
+        "max_lines": 1,
+        "more_shown": true,
+        "more_text": "另有 22 个，滚轮翻看",
+        "out_of_view": 22,
+        "shown_lines": 1,
+        "window_bottom": 1406,
+        "work_bottom": 1527
+    },
+    "low_room": 335,
+    "passed": true,
+    "tile_rows": 30,
+    "tiles_count": 30,
+    "tiles_found": true,
+    "window_shown": true
+}

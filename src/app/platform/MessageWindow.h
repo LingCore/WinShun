@@ -20,8 +20,9 @@ namespace ws {
 // Beside it, a second hidden window ("WinShun.SearchHere") takes a folder
 // from Explorer's "search here" (WinShunSearch.exe --search-here, run with
 // the user's normal rights, GitHub #20). It alone is open to programs that
-// are not elevated, and it takes nothing but a folder's path: the commands
-// above (quit, settings) stay closed to them.
+// are not elevated, and it takes what that program is run for (a folder or
+// file path, a winshun:// link): the commands above (quit, settings) stay
+// closed to them.
 class MessageWindow {
 public:
     struct Callbacks {
@@ -30,14 +31,26 @@ public:
         // may hold it up, and whether a window was there to be seen by
         // then decides what a press does (ShortcutAgain, GitHub #111).
         std::function<void(std::uint32_t time)> trayActivated; // left click
+        std::function<void(std::uint32_t time)> trayMiddleClicked; // middle click
         std::function<void()> trayMenuRequested; // right click
         std::function<void()> trayMenuSoon; // the right button pressed on the icon: the menu is coming
         std::function<void(int id, std::uint32_t time)> hotkeyPressed;
         std::function<void(const QString&)> commandReceived;
         std::function<void(const QString& folder)> searchHere; // "D:\Work", "\\nas\docs"
-        // A double click on blank space in Directory Opus showing `folder`
-        // (WinShunSearch.exe --folder-menu, run by Opus).
-        std::function<void(const QString& folder)> folderMenu;
+        // A double click (or with `middle` a middle click) on blank space in
+        // Directory Opus showing `folder`, empty for none (This PC):
+        // WinShunSearch.exe --folder-menu (--folder-menu-middle), run by Opus.
+        std::function<void(const QString& folder, bool middle)> folderMenu;
+        // Files chosen in Explorer's 发送到 › 局域网传输 (WinShunSearch.exe --lan-send, GitHub #180).
+        std::function<void(const QStringList& files)> lanSend;
+        // Explorer's Win顺 命令 › on a file or a folder (GitHub #61): the command's id (what
+        // follows "winshun-command:") and the full path it is run with.
+        std::function<void(const QString& id, const QString& path)> runCommand;
+        // Explorer's 贴到屏幕（Win顺）on a picture file (GitHub #128): its full path.
+        std::function<void(const QString& file)> pinPicture;
+        // A winshun:// link (GitHub #358; WinShunSearch.exe --uri "<link>", the protocol ShellMenu.cpp
+        // registers), as it came: the callback reads it (core/WinShunUri.h).
+        std::function<void(const QString& link)> uri;
         std::function<void()> sessionEnding; // Windows is logging off / shutting down
         std::function<LRESULT(WPARAM, LPARAM)> deviceChange; // WM_DEVICECHANGE (see VolumeNotifier)
         std::function<void()> shellRestarted; // Explorer started again (its taskbar is back)
@@ -45,6 +58,8 @@ public:
         // Going to sleep, back from it, fonts added or removed (WM_POWERBROADCAST,
         // WM_FONTCHANGE): what the diagnostics record notes of how windows draw.
         std::function<void(UINT message, WPARAM wParam)> drawingMessage;
+        // Something was put on the clipboard, while watchClipboard() is on.
+        std::function<void()> clipboardChanged;
     };
 
     explicit MessageWindow(Callbacks callbacks);
@@ -60,6 +75,9 @@ public:
     // The tray icon in one colour, the taskbar's (monologo), or Win顺's own
     // colours; the one-colour icon follows the taskbar's light or dark mode.
     void setTrayIconMono(bool mono);
+    // A red dot in the bottom-right corner of the tray icon when an update is
+    // ready to be noticed (Updater::badge).
+    void setTrayIconBadge(bool badge);
     // `onClick`: what a click on this notification does (GitHub #99). Every
     // call replaces the one before it, and none clears it, so a click never
     // runs what an earlier notification asked for. `owner`: whose it is,
@@ -78,6 +96,9 @@ public:
     // A plugin's held back longer than this is out of date and dropped.
     static constexpr std::uint64_t kHeldMostMs = 60000;
 
+    // Tells every change of the clipboard (clipboardChanged), by whichever
+    // program; off, nothing is asked of Windows. Nothing is read here.
+    void watchClipboard(bool on);
     bool registerHotkey(int id, const QString& shortcut); // "Alt+Space", "Ctrl+Shift+F"
     void unregisterHotkey(int id);
 
@@ -91,14 +112,17 @@ private:
     LRESULT handle(UINT msg, WPARAM wParam, LPARAM lParam);
     bool addTrayIcon();
     void removeTrayIcon();
-    void loadIcon(); // m_icon, as m_mono says
+    void loadIcon(); // m_icon, as m_mono and m_badge say
+    void updateTrayIcon();
 
     Callbacks m_callbacks;
     HWND m_hwnd = nullptr;
     HWND m_searchHere = nullptr;
     HICON m_icon = nullptr;
     bool m_mono = false;
+    bool m_badge = false;
     HPOWERNOTIFY m_powerNotify = nullptr; // so that resuming is told on every kind of standby
+    bool m_clipboardWatched = false;
     QString m_tooltip;
     std::function<void()> m_onNotificationClick; // of the last showNotification()
     NotificationTurns m_turns; // whose is up

@@ -65,6 +65,7 @@ themes/
   - 状态：`danger` `dangerFill` `success` `caution` `closeHover` `closePressed`
   - 类型色：`typeHues`（按 hueIndex 0..n）、`folderHue`、`hueFor(index)`
   - `iconFont`（Segoe/Phosphor 图标字体名，给画图标的部件用）
+  - `glyphFont(pixels)`（用 `iconFont` 画字形的 Text 的字体：只用这一个字体，不与别的字体合并；部件里不要直接写 `font.family: look.iconFont`，缺字形时 Qt 会把系统里所有字体挨个加载一遍）
 
 `Theme.xxx` 的名字不变（100 多个文件在用），每个都改为 `look.xxx`；尺寸（字号、行高、搜索行高）仍由 `UiScale`（界面大小）决定，所有风格共用。
 
@@ -90,7 +91,7 @@ Hook {
 - **造一个部件比画它贵得多**（Hook 里 `createObject` 加绑定，约是直接写一个同样部件的 5–10 倍）。列表行里的 Hook
   （行的按钮、悬停底、提示框、只有一行有的分隔线）写 `lazy: true`：第一次显示时才造，之后只隐藏不销毁，造出来之前
   `out()`/`call()` 给宿主自己的值。要随状态出现/消失的部件用 Hook 的 `visible`，**不要**放进 `Loader { active: … }`：
-  滚动时鼠标不动，行从它下面经过，每过一行就造一次、毁一次（剪贴板 brand 滚动 12 s 造了 142 次，最长一次 4.6 ms，240 Hz 下一帧只有 4.2 ms；见 docs/pitfalls.md）。
+  滚动时鼠标不动，行从它下面经过，每过一行就造一次、毁一次（剪贴板 brand 滚动 12 s 造了 142 次，最长一次 4.6 ms，240 Hz 下一帧只有 4.2 ms；见 `docs/pitfalls/ui-qml-and-windows.md`）。
 - Hook 造部件时把当时的状态和 `extra` 作为初始属性传进去：部件的 Behavior 只对建成之后的变化起作用，所以晚造的部件
   （lazy、复用的行、换风格时重建的）一出来就是最终状态，不会从默认值渐变过来；之后的变化照常有动画。
 - 部件的状态用**带默认值的普通属性**，不要用 `required`（Loader / createObject 后赋值会报 “Required property … was not initialized”）。
@@ -124,7 +125,7 @@ Hook {
 
 ### 3.1 role 和 extra
 - 纯图标分段选择传 `iconOnly: true`，选中图标用当前风格的 `accent`，配中性选中底面，不画文字标签式下划线。不能按 `role: "switch"` 推断是否纯图标：录屏的文字选项也用这个 role。宿主同时传悬停、按下状态。
-- `keySurface.current` 表示入口对应的预览／菜单仍打开。三套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮（含 `checked`）由部件提供白色 `foreground`，不依赖宿主碰巧选对颜色。
+- `keySurface.current` 表示入口对应的预览／菜单仍打开。三套风格都须保留图标标识和底面，不能只在 hover 时显示；关闭后恢复。强调色实心按钮和胶囊（`keySurface` 的 `highlighted`/`danger`/`checked`、`chipSurface` 的非 `isAll` `checked`）必须由部件自身同时提供白色 `foreground` 与 `iconColor`，不依赖宿主碰巧选对颜色。
 - `role`（字符串）告诉部件它在哪：keySurface `"rowAction"|"fieldKey"|"toolbar"|"footer"|"dialog"`；segmented `"scope"|"sort"|"tabs"|"switch"`；
   rowHighlight `"list"|"menu"|"panel"`；chipSurface `"type"|"group"|"filter"`。Hook 还派生旧名：raised（rowAction）、inField（scope/fieldKey）、
   bar（不是 menu）、inMenu、keyed（scope）、checkbox（kind "check"）。部件不要把这些名字声明成 readonly（Hook 要赋值）。
@@ -148,6 +149,9 @@ Hook {
 `capsuleRadius` `capsulePadding` `capsuleKeyRadius` `capsuleFill` `typeChipHeight`（0：UiScale） `menuItemHeight` `menuPadding`
 `pageTabsInset` `checkSize` `scrim` `menuHoverEdge` `animFast` `animMove`，函数 `edge(dpr)`（窗口边、窗口级分隔线）、`hair(dpr)`（部件内部的 1 设备像素线）。
 只有部分风格有的值：`Theme.tok("名字", 默认)`。
+`fieldInset` 与 `fieldKeyInsetAt` 按“紧凑”及以上的 56 高搜索行设计；宿主摆搜索框一律用 `Theme.fieldInsetYIn(行高)`（框的上下留白）和
+`Theme.fieldKeyInsetIn(框高, dpr)`（框里键的缩进）：行矮（“密集”44、文件夹窗口）时先让留白，框至少 `fieldLeast`（28）、键至少 `fieldKeyLeast`（20），
+左右仍是 `fieldInset`（#480：触感风格在密集下范围键只剩 10 高，字被裁掉）。风格不用为密集另给数值。
 
 需要新钩子或新 token：写进交付说明，由 A 统一加到 fluent/Look.qml 和 Hook.qml，不要自己改共用文件。
 
@@ -174,10 +178,10 @@ Hook {
 
 `--preview-results <dir> --style-buttons --style fluent|brand|tactile|liquid [--dark] [--scale 1.5]` 检查真实按钮部件：图标选中、文字分页、打开预览、主操作、选中工具按钮、禁用、键盘焦点，以及用窗口内鼠标事件切换列表／大图。输出各状态 PNG 与 `buttons.json`；数据在临时目录，不操作系统剪贴板。
 
+`--preview-results <dir> --row-states --style … [--dark] [--scale 1]` 是真实搜索窗（Main.qml）里的三行结果：第一行是键盘所在行，第三行在指针下，看选中和悬停在真实行上分不分得开（`row-states.png`）。选中与悬停的量化门槛见 [配色规则](../../../../docs/colors.md) 第 9 条，`tst_appearance` 的 `rowStates`、`selectionTokens` 把关；改 `rowSelected`、`selection`、`hover`、托盘或灰字后跑它。
+
 ## 6. 液态玻璃
 
 `liquid` 沿用相同的主题与钩子契约。`GlassSurface` 只绘制单层平面和按需细边，不采样桌面、复制文字或添加持续动画；玻璃感由窗口原生 Acrylic 背景承担。主搜索栏不套边框，页签用短强调色标记，列表选中保持中性底色与左侧标记。`Look` 复用 fluent 的提示键、分隔线和滚动条，同时注入 liquid token。
 
 Windows 11 22H2 及以上、显卡加速且允许透明时，窗口背景使用 DWM Desktop Acrylic；切回其他风格即时恢复 Mica。`WindowEffects` 只更新已明确注册背景的本进程窗口，不给实色菜单增加透明。系统关闭透明或不支持原生背景、软件渲染、应用透明设置关闭时，仍有实色表面和清晰的边缘。外框、阴影和窗口圆角仍归 DWM。
-
-设计取舍与资料见 [液态玻璃设计](../../../../docs/design-liquid-glass.md)，初版验证见 `docs/validation/issue235-20261107/`，视觉修订验证见 `docs/validation/liquid-refine-20261107/`。

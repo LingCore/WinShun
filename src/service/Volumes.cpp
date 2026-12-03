@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <optional>
 
 namespace ws::service {
 
@@ -41,6 +43,105 @@ double msSince(std::chrono::steady_clock::time_point t)
 }
 
 void followJournal(Server& server, Connection& conn, const FollowJournal& request);
+
+// The calling thread at a high quality of service while it lives (when
+// `on`), then back at the one Windows picks. A service (in session 0, no
+// window) gets a low one, which on a processor with efficiency cores runs it
+// mostly on those: the bulk reads went at half the speed of the same in a
+// console (Win顺 itself, in the tray with its window hidden, is not slowed).
+class FullSpeed {
+public:
+    explicit FullSpeed(bool on) noexcept
+        : m_on(on)
+    {
+        if (m_on)
+            set(THREAD_POWER_THROTTLING_EXECUTION_SPEED);
+    }
+    ~FullSpeed()
+    {
+        if (m_on)
+            set(0);
+    }
+    FullSpeed(const FullSpeed&) = delete;
+    FullSpeed& operator=(const FullSpeed&) = delete;
+
+private:
+    static void set(ULONG control) noexcept
+    {
+        THREAD_POWER_THROTTLING_STATE state {THREAD_POWER_THROTTLING_CURRENT_VERSION, control, 0};
+        ::SetThreadInformation(::GetCurrentThread(), ThreadPowerThrottling, &state, sizeof state);
+    }
+
+    bool m_on;
+};
+
+// Minor 10: a bulk read's ring (BulkRingReady), a section the service writes
+// the files' bytes into and the client's process maps with read access
+// alone. Through the pipe the kernel copies each byte several times on the
+// service's one thread for the session, which held the reads at half the
+// disk's speed; here each side copies it once. The service never reads the
+// ring: whatever the client could do to it changes only its own copy.
+class BulkRing {
+public:
+    static constexpr std::size_t kBytes = 8u << 20;
+    // A larger file goes in BulkData frames: the ring keeps several files
+    // under way while the client takes them.
+    static constexpr std::size_t kLargest = kBytes / 2;
+
+    BulkRing() = default;
+    ~BulkRing()
+    {
+        if (m_view)
+            ::UnmapViewOfFile(m_view);
+    }
+    BulkRing(const BulkRing&) = delete;
+    BulkRing& operator=(const BulkRing&) = delete;
+
+    // Makes the ring and gives the client's process a handle to it, read
+    // only: the handle's value there, or nothing (`why` says why).
+    std::optional<std::uint64_t> open(const Connection& conn, std::wstring& why)
+    {
+        m_section.reset(::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, kBytes, nullptr));
+        if (!m_section.valid()) {
+            why = L"CreateFileMapping, error " + std::to_wstring(::GetLastError());
+            return std::nullopt;
+        }
+        m_view = static_cast<std::byte*>(::MapViewOfFile(m_section.get(), FILE_MAP_WRITE, 0, 0, kBytes));
+        if (!m_view) {
+            why = L"MapViewOfFile, error " + std::to_wstring(::GetLastError());
+            return std::nullopt;
+        }
+        const win32::UniqueHandle client(::OpenProcess(PROCESS_DUP_HANDLE, FALSE, conn.pid));
+        // The pipe still connected after the process was opened: it is the
+        // one that connected, not another given its id since.
+        if (!client.valid() || !::PeekNamedPipe(conn.channel.handle(), nullptr, 0, nullptr, nullptr, nullptr)) {
+            why = L"the client's process, error " + std::to_wstring(::GetLastError());
+            unmap();
+            return std::nullopt;
+        }
+        HANDLE there = nullptr;
+        if (!::DuplicateHandle(::GetCurrentProcess(), m_section.get(), client.get(), &there, FILE_MAP_READ, FALSE, 0)) {
+            why = L"DuplicateHandle, error " + std::to_wstring(::GetLastError());
+            unmap();
+            return std::nullopt;
+        }
+        return reinterpret_cast<std::uintptr_t>(there);
+    }
+
+    std::byte* data() const noexcept { return m_view; }
+    explicit operator bool() const noexcept { return m_view != nullptr; }
+
+private:
+    void unmap()
+    {
+        ::UnmapViewOfFile(m_view);
+        m_view = nullptr;
+        m_section.reset();
+    }
+
+    win32::UniqueHandle m_section;
+    std::byte* m_view = nullptr;
+};
 
 } // namespace
 
@@ -321,9 +422,14 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
         replyError(conn, ERROR_BUSY, L"this process reads that volume in bulk already", timeout);
         return;
     }
+    // Not quiet: at full speed (FullSpeed). The client paces the work (it
+    // asks for the next batch when it has room); a quiet read stays as
+    // Windows has it.
+    const FullSpeed fullSpeed(!request.quiet);
     const auto started = std::chrono::steady_clock::now();
     const wchar_t* end = L"the client went away";
     std::uint64_t bytesSent = 0;
+    std::uint64_t ringBytes = 0; // of bytesSent
     std::size_t wanted = 0, served = 0, denied = 0, fetched = 0;
     ntfs::BulkReader::ScanStats scan;
     std::size_t checks = 0;
@@ -337,7 +443,24 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
             server.unbind(conn);
             return;
         }
-        bool ok = reply(conn, Type::BulkReady, timeout);
+        // Minor 10: the bytes through a ring, when the client asks for one
+        // and it can be made; else (and for a file too large for it) frames.
+        BulkRing ring;
+        bool ok = false;
+        std::optional<std::uint64_t> handed;
+        std::wstring noRing;
+        if (request.ring && conn.minor >= kMinorBulkRing)
+            handed = ring.open(conn, noRing);
+        if (handed) {
+            Writer w;
+            encode(w, BulkRingReady {*handed, BulkRing::kBytes});
+            ok = conn.channel.write(w.finish(Type::BulkReady), timeout);
+        } else {
+            if (!noRing.empty())
+                log::write(L"pid %lu: %ls: no ring for a bulk read, frames then: %ls", conn.pid, request.root.c_str(),
+                    noRing.c_str());
+            ok = reply(conn, Type::BulkReady, timeout);
+        }
 
         // The wants, frame by frame, up to BulkScan.
         std::vector<ntfs::BulkWant> wants;
@@ -425,8 +548,90 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
         // them: its memory is full, or someone is searching), until it goes.
         std::vector<bool> done(found.size(), false);
         bool broken = false; // a write failed: the reads are given up
+        const auto breakOff = [&] {
+            broken = true;
+            ::SetEvent(conn.abort); // stops a readAll under way; the connection is no good anyway
+        };
+        // The ring's positions (BulkRingReady): where the next file goes, and
+        // everything before which the client is done with (its BulkRingFree).
+        std::uint64_t head = 0;
+        std::uint64_t freed = 0;
+        std::vector<BulkRingItem> notices; // placed, not told yet
+        std::uint64_t noticeBytes = 0;
+        std::size_t unanswered = 0; // BulkRing frames sent, not freed yet: the client answers each
+        const auto takeFree = [&](std::span<const std::byte> payload) {
+            Reader r(payload);
+            std::uint64_t upTo = 0;
+            if (!r.u64(upTo) || !r.done() || upTo < freed || upTo > head || unanswered == 0)
+                return false;
+            freed = upTo;
+            --unanswered;
+            return true;
+        };
+        const auto tell = [&] {
+            if (notices.empty() || broken)
+                return;
+            Writer w;
+            encode(w, std::span<const BulkRingItem>(notices));
+            if (!conn.channel.write(w.finish(Type::BulkRing), timeout)) {
+                breakOff();
+                return;
+            }
+            notices.clear();
+            noticeBytes = 0;
+            ++unanswered;
+        };
+        // Takes the client's answers until the ring is free up to `until`
+        // and few go unanswered (each is a small frame in the pipe's buffer
+        // the client writes into). False: it went away, or the read is
+        // given up (the volume let go of).
+        const auto await = [&](std::uint64_t until) {
+            std::vector<std::byte> answer;
+            while (!broken && (freed < until || unanswered > 64)) {
+                Type t {};
+                if (!conn.channel.read(t, answer, timeout, conn.abort)) {
+                    if (!aborted(conn))
+                        breakOff();
+                    return false;
+                }
+                if (t != Type::BulkRingFree || !takeFree(answer)) {
+                    replyError(conn, ERROR_INVALID_DATA, L"bad frame while the ring is read", timeout);
+                    breakOff();
+                    return false;
+                }
+            }
+            return !broken;
+        };
+        // Into the ring when it fits there: false, the frames take it.
+        const auto place = [&](std::uint32_t ticket, std::span<const std::byte> bytes) {
+            if (!ring || bytes.size() > BulkRing::kLargest)
+                return false;
+            const std::uint64_t n = bytes.size();
+            std::uint64_t at = head;
+            if (at % BulkRing::kBytes + n > BulkRing::kBytes)
+                at += BulkRing::kBytes - at % BulkRing::kBytes; // never split at the end
+            if (at + n - freed > BulkRing::kBytes) {
+                tell();
+                if (!await(at + n - BulkRing::kBytes))
+                    return true; // given up: nothing goes out
+            }
+            std::memcpy(ring.data() + at % BulkRing::kBytes, bytes.data(), bytes.size());
+            head = at + n;
+            notices.push_back({ticket, at, static_cast<std::uint32_t>(n)});
+            noticeBytes += n;
+            bytesSent += n;
+            ringBytes += n;
+            ++fetched;
+            // Told in batches of about a megabyte, or a few hundred files.
+            if (notices.size() >= 256 || noticeBytes >= BulkRing::kBytes / 8) {
+                tell();
+                if (unanswered > 64)
+                    await(freed);
+            }
+            return true;
+        };
         const auto send = [&](std::uint32_t ticket, std::span<const std::byte> bytes) {
-            if (broken)
+            if (broken || place(ticket, bytes))
                 return;
             Writer w;
             std::size_t at = 0;
@@ -435,8 +640,7 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
                 w.reset();
                 encode(w, BulkDataHeader {ticket, at, bytes.size()}, bytes.subspan(at, n));
                 if (!conn.channel.write(w.finish(Type::BulkData), timeout)) {
-                    broken = true;
-                    ::SetEvent(conn.abort); // stops a readAll under way; the connection is no good anyway
+                    breakOff();
                     return;
                 }
                 bytesSent += n;
@@ -455,6 +659,12 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
             if (type == Type::CloseVolume) {
                 serveCloseVolume(server, conn, frame);
                 continue;
+            }
+            if (type == Type::BulkRingFree) { // the answers to a fetch's last frames
+                if (takeFree(frame))
+                    continue;
+                replyError(conn, ERROR_INVALID_DATA, L"bad ring answer during a bulk read", timeout);
+                break;
             }
             std::vector<std::uint32_t> tickets;
             if (type != Type::BulkFetch || !decode(frame, tickets)) {
@@ -490,15 +700,16 @@ void serveOpenBulkRead(Server& server, Connection& conn, std::span<const std::by
                     break;
                 }
             }
+            tell();
             if (broken || !reply(conn, Type::BulkFetched, timeout))
                 break;
         }
     } // the volume is closed here, the found records and resident bytes gone
     log::write(L"pid %lu: %ls: bulk read: %zu wanted, %llu matched (MFT %llu records in %.0f ms), %zu readable, %zu denied, "
-               L"%zu access checks; %zu files, %.1f MB sent in %.0f ms: %ls",
+               L"%zu access checks; %zu files, %.1f MB sent (%.1f MB through the ring) in %.0f ms: %ls",
         conn.pid, request.root.c_str(), wanted, static_cast<unsigned long long>(scan.matched),
         static_cast<unsigned long long>(scan.records), scan.ms, served, denied, checks, fetched,
-        static_cast<double>(bytesSent) / 1048576.0, msSince(started), end);
+        static_cast<double>(bytesSent) / 1048576.0, static_cast<double>(ringBytes) / 1048576.0, msSince(started), end);
     server.unbind(conn);
 }
 

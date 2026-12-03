@@ -16,7 +16,7 @@ SettingsPage {
     readonly property bool known: h.total !== undefined
     readonly property bool busy: known && h.busy
     // Each part's colour, by its key (HealthMonitor::publish).
-    readonly property var partKeys: ["fileIndex", "windows", "pictures", "program", "plugins", "documents"]
+    readonly property var partKeys: ["fileIndex", "windows", "pictures", "program", "plugins", "documents", "kept"]
     readonly property var partColors: Theme.dark ? ["#5AA9F5", "#A98BF0", "#E57FB8", "#8FA3B8", "#6E7F94", "#45C2B6", "#F0A85A"]
                                                  : ["#2F7FD8", "#8C6AD6", "#C8508F", "#93A4B5", "#5F6F82", "#22958B", "#D9822B"]
     function partColor(key: string): color {
@@ -286,25 +286,28 @@ SettingsPage {
                     height: Theme.edge(healthPage.dpr)
                     color: Theme.cardBorder
                 }
-                Row {
+                Text {
+                    id: processName
                     x: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 10
-
-                    Text {
-                        text: process.modelData.name
-                        color: Theme.text
-                        font.pixelSize: Theme.fontBody
-                    }
-                    Text {
-                        visible: process.note.length > 0
-                        anchors.baseline: parent.children[0].baseline
-                        text: process.note
-                        color: Theme.subtext
-                        font.pixelSize: Theme.fontCaption
-                    }
+                    text: process.modelData.name
+                    color: Theme.text
+                    font.pixelSize: Theme.fontBody
+                }
+                Text { // up to the figures, as PartLine's: a long note (English) ran under them
+                    visible: process.note.length > 0
+                    anchors.left: processName.right
+                    anchors.leftMargin: 10
+                    anchors.right: figures.left
+                    anchors.rightMargin: 12
+                    anchors.baseline: processName.baseline
+                    text: process.note
+                    color: Theme.subtext
+                    font.pixelSize: Theme.fontCaption
+                    elide: Text.ElideRight
                 }
                 Row {
+                    id: figures
                     anchors.right: parent.right
                     anchors.rightMargin: 18
                     anchors.verticalCenter: parent.verticalCenter

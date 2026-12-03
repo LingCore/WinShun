@@ -92,7 +92,7 @@ bool checkDoubleTapSettings(QQuickWindow* window, SettingsEditor* editor, const 
     Checks check;
     const QString action = doubletap::encode(u"winshun.capture"_s, u"Win+Shift+S"_s);
     editor->setDoubleTapPluginActions({QVariantMap {{u"value"_s, action}, {u"text"_s, u"截图录屏 · Win+Shift+S"_s}}});
-    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0),
+    QMetaObject::invokeMethod(window, "showSetting", Q_ARG(QVariant, u"keys"_s), Q_ARG(QVariant, 0), // 快捷键 › 打开 Win顺
         Q_ARG(QVariant, QCoreApplication::translate("SettingsWindow", "双击后做什么")));
     settle();
     auto* picker = find(window->contentItem(), u"doubleTapActionPicker"_s);
@@ -169,7 +169,7 @@ bool checkWindowSearchAndMenu(QQmlEngine* engine, const QDir& output)
         window->setProperty("availableArea", QRectF(0, 0, 640, 340));
         offscreen(window);
         const int height = window->property("itemHeight").toInt();
-        const bool compact = SystemTheme::uiSize() == u"compact";
+        const bool compact = SystemTheme::uiSize() == u"compact" || SystemTheme::uiSize() == u"dense";
         check(height == (style == u"fluent" ? 36 : 34) + (compact ? -6 : 0), style + u": menu density follows the selected size"_s);
         check(window->width() == (compact ? 300 : 360) && window->height() <= 324,
             style + u": compact width and bounded scrolling fit the work area"_s);
@@ -181,7 +181,22 @@ bool checkWindowSearchAndMenu(QQmlEngine* engine, const QDir& output)
             style + u": last row is fully visible after scrolling"_s);
         check(window->grabWindow().save(output.filePath(style + u"-compact-menu.png"_s)), style + u": capture menu"_s);
         check(!window->isActive(), style + u": menu stays inactive"_s);
-        window->hide();
+        // A row that leads on opens its column (#348) as wide as the menu,
+        // its rows as tall, never activated; off the screen as the menu is.
+        window->setProperty("availableArea", QRectF(window->x(), window->x(), 1200, 800));
+        menu.previewEntries({QVariantMap {{u"text"_s, u"项目资料"_s}, {u"glyph"_s, u"\uE8B7"_s},
+            {u"children"_s, QVariantList {QVariantMap {{u"text"_s, u"年度报告"_s}, {u"glyph"_s, u"\uE8B7"_s}, {u"action"_s, 0}}}}}});
+        settle();
+        QMetaObject::invokeMethod(window, "handleKey", Q_ARG(QVariant, Qt::Key_Down), Q_ARG(QVariant, QString()));
+        QMetaObject::invokeMethod(window, "handleKey", Q_ARG(QVariant, Qt::Key_Right), Q_ARG(QVariant, QString()));
+        settle();
+        auto* column = window->findChild<QQuickWindow*>(u"folderMenuColumn1"_s);
+        auto* row = column ? find(column->contentItem(), u"folderMenuEntry0"_s) : nullptr;
+        check(column && column->isVisible() && column->width() == window->width() && !column->isActive() && row
+                && qRound(row->height()) == height,
+            style + u": a folder's column keeps the menu's width and density and stays inactive"_s);
+        menu.dismiss();
+        check(!window->isVisible() && column && !column->isVisible(), style + u": closing the menu hides its column"_s);
     }
     SystemTheme::setUiStyle(originalStyle);
     QTemporaryDir profile;

@@ -37,13 +37,18 @@ filemanager::Kind fileManager(); // the one set
 // Win顺 is elevated, its own otherwise), never elevated, for a program to
 // wait for (see filemanager); the others start through open() and run().
 // `cwd`: its working folder; empty for ours. Invalid when Win顺 is elevated
-// and no shell runs to take them from; `failure` then says why.
+// and no shell runs to take them from; `failure` then says why. A program
+// of Win顺's own that is set to run as administrator in its properties
+// starts all the same, with those normal rights (GitHub #111).
 struct StartFailure {
     const char* step = nullptr; // the call that failed ("no desktop shell", "CreateProcessWithTokenW", ...)
     unsigned long error = 0; // its GetLastError()
 };
 win32::UniqueHandle startUnelevated(const std::wstring& program, const std::wstring& args, const std::wstring& cwd = {},
     StartFailure* failure = nullptr);
+// First thing in a program of ours: takes out of its environment what
+// startUnelevated put there to start it so, before it starts anything itself.
+void dropInvokerLayer();
 // Whether Win顺 runs as the account that is logged on at the desktop (the shell's). Not
 // when it was started as another one, an administrator's: its HKCU, environment and
 // profile are that account's, not the user's. True when that cannot be told.
@@ -70,12 +75,47 @@ bool startElevated(const std::wstring& program, const std::wstring& args, const 
 void runElevated(const std::wstring& program, const std::wstring& args,
     std::function<void(std::optional<unsigned long>)> done, int show = SW_SHOWNORMAL);
 void openUrl(const QString& url); // https:, mailto: ...
+// In that program (a browser's .exe), the address as its one argument; the
+// default way (openUrl) when it cannot be started.
+void openUrlWith(const QString& program, const QString& url);
+// The browsers Windows lists (Clients\StartMenuInternet, the user's and the
+// machine's), each once: what it calls itself and its program.
+struct InstalledBrowser {
+    QString name;
+    QString program;
+};
+std::vector<InstalledBrowser> installedBrowsers();
 // A command prompt (cmd.exe; in Windows Terminal when that is the default)
-// in `folder`, with the user's normal rights. On a network share, pushd
-// gives it a drive letter: cmd cannot start in a UNC path.
-void openTerminal(const QString& folder, std::function<void(bool)> done = {});
+// in `folder`, with the user's normal rights (or as administrator when
+// `asAdministrator` is true, keeping `folder` instead of System32). On a
+// network share, pushd gives it a drive letter: cmd cannot start in a UNC path.
+void openTerminal(const QString& folder, std::function<void(bool)> done = {}, bool asAdministrator = false);
 // PowerShell 7 when installed, otherwise Windows PowerShell, in this folder.
-void openPowerShell(const QString& folder, std::function<void(bool)> done = {});
+void openPowerShell(const QString& folder, std::function<void(bool)> done = {}, bool asAdministrator = false);
+// What 在终端中打开 can start (GitHub #386), by the settings' ids: cmd,
+// powershell (Windows PowerShell), pwsh (PowerShell 7), wt (Windows
+// Terminal, its default profile), gitbash, wsl; those found here, in that
+// order, then custom (the user's command line).
+struct TerminalChoice {
+    QString id;
+    QString name;
+};
+std::vector<TerminalChoice> installedTerminals();
+// `folder` in the terminal chosen, with the user's normal rights (or as
+// administrator, GitHub #425); custom runs `command` there, {query} the
+// folder. One not found (uninstalled since), or custom with no command: the
+// command prompt.
+void openTerminalIn(const QString& choice, const QString& command, const QString& folder, std::function<void(bool)> done = {},
+    bool asAdministrator = false);
+// The terminal `id` (commandlaunch::terminalOfApp's) in `folder`, started
+// from `program` when that is a file: the one that was found, which need not
+// be the one installed (a second PowerShell 7, a portable Git's
+// git-bash.exe). The command prompt is always Windows' own (openTerminal),
+// Windows Terminal always the one installed: its program inside the package
+// cannot be started by its path. False, and nothing started: no such
+// terminal here.
+bool openTerminalProgram(const QString& id, const QString& program, const QString& folder,
+    std::function<void(bool)> done = {}, bool asAdministrator = false);
 // A command or shell location ("%windir%\system32\control.exe /name X",
 // "ms-settings:display"): a place in Windows (see SystemCatalog).
 void run(const QString& command, std::function<void(bool)> done = {});
@@ -101,10 +141,18 @@ void runCustom(const QString& command, const QString& directory, const QString& 
 int hiddenHelper();
 // An installed app by its launch path, "shell:AppsFolder\<id>" (see AppCatalog).
 void launchApp(const QString& launchPath, bool asAdministrator = false, std::function<void(bool)> done = {});
+// Normalizes, deduplicates, and prunes paths whose ancestor folder is already
+// in the batch so IFileOperation does not fail trying to delete an item twice
+// or a child whose parent folder was already queued.
+QStringList prepareRecyclePaths(const QStringList& paths);
 // Moves the items to the Recycle Bin, in one operation (asks before deleting
 // permanently what cannot be recycled). `done` runs on the worker thread with
 // whether the shell reported success; `owner` parents any shell dialog.
 void recycle(const QStringList& paths, HWND owner, std::function<void(bool)> done);
+// Gives a file or folder another name where it is, as Explorer does (its
+// Ctrl+Z takes it back; the shell asks for administrator rights itself where
+// the folder needs them). `done` as recycle's.
+void rename(const QString& path, const QString& newName, HWND owner, std::function<void(bool)> done);
 
 void copyText(const QString& text);
 void copyFiles(const QStringList& paths); // the files, as Explorer copies them (no text)

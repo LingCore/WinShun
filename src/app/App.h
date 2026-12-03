@@ -2,11 +2,13 @@
 
 #include "AiSettings.h"
 #include "FrameReveal.h"
+#include "PinnedStacking.h"
 #include "Settings.h"
 #include "TriggerJournal.h"
 #include "Win32Util.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/HoldWatch.h"
+#include "platform/HotPages.h"
 #include "platform/InputMode.h"
 #include "platform/KeyListener.h"
 #include "platform/KeyRouter.h"
@@ -27,6 +29,7 @@
 #include <QTranslator>
 #include <QVariantMap>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -48,7 +51,7 @@ class QWinEventNotifier;
 
 namespace ws {
 
-namespace preview { struct DoubleTapActionsProbe; }
+namespace preview { struct DoubleTapActionsProbe; struct IdleOpenProbe; struct ForegroundUseProbe; struct ClipboardAnimationProbe; struct SearchShadowProbe; struct LauncherSettingsProbe; struct EntryHotkeyProbe; struct CommandHotkeyProbe; }
 
 namespace piedrop {
 class FileOperations;
@@ -59,19 +62,26 @@ class ClipImportJob;
 class ClipStore;
 class Clipboard;
 class ClipboardDisplay;
+class PluginUiManager;
+class ServiceCaptureSurface;
 class OcrPackage;
+class PluginCommands;
+class PluginSettings;
 class ComWorker;
 class DialogBar;
 class DialogJump;
+class DialogRuleStore;
 class Favorites;
 class FilePreview;
 class DropPie;
 class DropPieHelper;
 class FolderMenu;
+class KeyPresser;
 class SystemCatalog;
 class History;
 class IndexService;
 class IdleTrim;
+class UiStallWatch;
 class KeyListener;
 class PointerWatch;
 class ServiceDialogNav;
@@ -88,11 +98,13 @@ class MissingFiles;
 class NetworkNotifier;
 class Onboarding;
 class Placement;
+class SavedWindowSize;
 class SearchEngine;
 class SettingsEditor;
 class Switches;
 class SwitchPlugin;
 class TypeToSearch;
+class EverythingServer;
 class LauncherKeysWatch;
 class Updater;
 class BackgroundStatus;
@@ -133,10 +145,20 @@ class Tools;
 class App : public QObject {
     Q_OBJECT
     friend struct preview::DoubleTapActionsProbe;
+    friend struct preview::IdleOpenProbe;
+    friend struct preview::ForegroundUseProbe;
+    friend struct preview::ClipboardAnimationProbe;
+    friend struct preview::SearchShadowProbe;
+    friend struct preview::LauncherSettingsProbe;
+    friend struct preview::EntryHotkeyProbe;
+    friend struct preview::CommandHotkeyProbe;
 
 public:
     struct StartOptions {
         bool background = false; // start in the tray without showing the window
+        // Started by Setup while its last page is up (--setup-page): the
+        // welcome guide, if it is still to come, waits for Finish to ask for it.
+        bool setupPage = false;
         QString query;
         bool settings = false; // open the settings window
         QString settingsAt; // there (SettingsWindow.showPlace), after a restart from the settings
@@ -144,6 +166,12 @@ public:
         // Isolated runtime QA only: the settings window shown without being
         // activated or brought to the front (no input of any kind is sent).
         bool settingsProbe = false;
+        // Isolated runtime QA only: the pipe AI clients and ws are served on,
+        // in place of the user's (which their own Win顺 may be serving).
+        QString mcpPipe;
+        // 管理员直读 wants administrator rights, put off while an in-app
+        // update's helper waits for this copy (main.cpp, GitHub #274).
+        bool elevateAfterUpdate = false;
     };
     // How the settings window last opened (written to the diagnostics journal
     // as "settings-open", read by the runtime probe): made or shown again,
@@ -154,12 +182,22 @@ public:
         qint64 firstFrameMs = -1; // -1 until drawn
     };
     const SettingsOpening& settingsOpening() const { return m_settingsOpening; }
+    // How long after the settings window was closed its pages are put away
+    // (half a minute); shorter for a probe that looks at it.
+    void setSettingsUnloadAfter(int ms)
+    {
+        m_settingsUnloadMs = ms;
+        m_settingsUnload.setInterval(ms);
+    }
 
     App();
     ~App() override;
 
     bool start(const StartOptions& options);
     void handleCommand(const QString& command); // from a second instance
+    // A winshun:// link (GitHub #358, core/WinShunUri.h): the search box with its words typed, or the
+    // settings. Nothing is opened or run: the link is from a web page, a note or a script.
+    void openLink(const QString& link);
 
     // byShortcut: the custom key or the double tap (ShortcutAgain);
     // pressedAt: when, on the 64-bit tick clock (now if not known): a press
@@ -179,7 +217,13 @@ public:
     void showLauncher(const QString& query = {}, const std::optional<taskbar::Spot>& spot = {}, bool inBox = false,
         QScreen* on = nullptr, HWND avoid = nullptr, bool inside = false, const RECT& orInto = {}, bool asPanel = false);
     void showSearchPanel();
-    void showFolderSearch(HWND root, HWND tab, bool opus, const QString& folder);
+    void panelHotkey(std::optional<std::uint64_t> pressedAt);
+    void settingsHotkey();
+    // Where folder typing came from (TypeToSearch): File Explorer (its
+    // tab), Directory Opus (its file display) or OneCommander (its window;
+    // `list`: its file list on the screen, empty when not known).
+    enum class TypingIn { Explorer, Opus, OneCommander };
+    void showFolderSearch(HWND root, HWND tab, TypingIn in, const QString& folder, const RECT& list = {});
     void hideLauncher();
     // The launcher as the search panel (Launcher::panel): the window sized
     // for it (Placement::enterPanel) and resizable, or back as the box at
@@ -192,6 +236,13 @@ public:
     // field comes back into the window and the box goes idle (as for the
     // panel): the window stays where it stands, a window of its own now.
     void launcherPinnedChanged();
+    // Pinned, a window of its own (GitHub #418): on the taskbar and in
+    // Alt+Tab, minimized and back as any other (win::setTaskbarWindow), and
+    // topmost only with Settings::pinnedOnTop, and not while it stands back
+    // for what was just opened from it (PinnedStacking). Else over every
+    // window (its WindowStaysOnTopHint), and none of the rest.
+    void applyLauncherPin();
+    void launcherOpenedSomething(); // pinned: see PinnedStacking
     // --dump <file> from another copy (tests): the launcher's state and rows as JSON.
     void dumpLauncher(const QString& file) const;
     void showClipboard();
@@ -223,9 +274,14 @@ protected:
 
 private:
     bool startRuntime(const StartOptions& options, bool firstRun, bool clipboardIsNew, bool fromOnboarding = false);
+    void showSettingsNow(const std::function<void(QQuickWindow*)>& at = {});
     bool settingsShown() const; // the settings window on show (it is kept, hidden, once made)
     void settingsFirstFrame(int opening); // after the first frame of an opening: what waited for it
+    // The settings window put pages away: once their objects are gone, what
+    // they held goes back (and, closed, what the window draws with).
+    void settingsPagesWentAway(bool open);
     bool showOnboarding(const StartOptions& options);
+    void revealOnboarding(); // the guide's window up and in front
     void finishOnboarding(const StartOptions& options);
     bool createWindow();
     bool createClipWindow();
@@ -246,8 +302,9 @@ private:
     QString picturePlugin(const QString& verb) const;
     void pluginPicturesChanged(); // which of them are on offer: to the launcher and the clipboard
     // 贴到屏幕 / 编辑: an entry of the clipboard history (`clipId`; its
-    // picture's file and project) or a picture file (`clipId` 0).
-    void pictureAction(const QString& verb, qint64 clipId, const QString& path, bool screenshot);
+    // picture's file and project) or a picture file (`clipId` 0); `slot`:
+    // its place among several pinned at once.
+    void pictureAction(const QString& verb, qint64 clipId, const QString& path, bool screenshot, int slot = 0);
     void prefetchTrayMenus();
     QJsonObject pluginLook() const; // the look plugin::Host::setAppearance passes on
     void setUpAppTools(); // plugin::Host::setAppTools: what the screenshot plugin asks of Win顺
@@ -268,6 +325,9 @@ private:
     // (the diagnostics journal's "trigger", TriggerJournal); a double tap's
     // also says which listener told of it, and when.
     void beginTrigger(TriggerSource source, std::uint64_t pressedAt, std::optional<TriggerJournal::Told> told = {});
+    void openingSeen(TriggerWindow window, bool deferWarmup = false, bool timedOut = false); // m_triggers->seen; warmup runs now or after slideIn
+    void finishOpeningWarmup(TriggerWindow window); // IdleTrim index warm + HotPages learning, deferred past slideIn
+    void finishDeferredLauncherRefresh(); // deferred catalog/search/share refreshes after reveal
     void journalTapNote(const KeyListener::Note& note);
     // win::bringToFront for a window a press asked for: how, and how long, to the journal.
     win::Front toFront(QWindow* window);
@@ -279,7 +339,21 @@ private:
     const char* rawInputState() const; // the keyboard's Raw Input registration, for the journal
     // `launcherToo`: and the launcher, when the clipboard was under its
     // search box and the keyboard went elsewhere.
-    void hideClipboard(bool launcherToo = true);
+    // `why`: for the diagnostics ("clipboard-hidden"), in a word.
+    void hideClipboard(bool launcherToo = true, const char* why = "asked");
+    // What the clipboard opened over, and when (GetTickCount64): told with
+    // why it went (GitHub #452).
+    struct ClipOver {
+        std::uint64_t at = 0;
+        bool fullScreen = false; // a window covering its monitor in front
+        bool exclusive = false; // Direct3D's own full screen
+        bool focusTaken = false; // so it opened with the focus, the game out of full screen for it
+        int takenBack = 0; // the front taken back since (takeClipboardFrontBack)
+    };
+    ClipOver m_clipOver;
+    // It lost the front over a game that left full screen for it, not by its
+    // user's doing (panelTakesFrontBack): takes it back. GitHub #452.
+    bool takeClipboardFrontBack();
     bool clipboardUnderLauncher() const; // opened from the launcher's search box
     bool clipboardInCharge() const; // shown, the keys its own or through KeyRouter
     // Over another program the clipboard leaves it the focus, its keys come
@@ -288,8 +362,14 @@ private:
     bool startKeyRouting(HWND target);
     void avoidClipboardShellFlyout(HWND foreground);
     void stopKeyRouting();
+    void reapDrainingRouters();
     void routedKey(const KeyRouter::Key& key);
     void routedForeground(HWND window);
+    // A copied file's preview beside the clipboard's list took the front (a
+    // document's handler clicked, Word as it starts) and the clipboard
+    // stayed: another window in front after that, it goes as it would have.
+    void clipboardFrontMoved();
+    bool m_clipFrontLent = false;
     // Windows refused the launcher the front over another program's window
     // (GitHub #203: every time over Explorer, on one Windows 10), and the
     // keys typed again too: that window keeps the focus, the launcher takes
@@ -322,6 +402,7 @@ private:
     void clipboardHoldNote(hotkeysteps::Note note, std::uint64_t at);
     void checkClipboardHold(); // m_holdTimer: the hint a second in; the hook gone quiet
     void endClipboardHold(const char* why); // nothing pasted (any more); the window as it is
+    unsigned clipboardNumberMask() const; // the number keys' modifier, as hotkeysteps::numberChord takes it
     void capDrainingWatch(std::uint64_t run); // its drain not over in time (kDrainCapMs)
     // A Shift pressed alone meanwhile (KeyRouter::Callbacks::shiftTapped),
     // meant for a Chinese input method, which none of the routed keys reach:
@@ -358,7 +439,15 @@ private:
     // Win顺's windows too, and those rows show the chord struck through.
     unsigned ownNumberDigits(const QString& keys) const;
     void applySettings(bool initial);
+    void stepUiSize(int delta, bool fromDialogBar = false);
+    void stepClipboardUiSize(int delta);
     void applyKeyListener(bool force = false);
+    // GitHub #243: Win顺's plain hotkeys (F1, PrintScreen alone) as the
+    // service's UIAccess listener tells of them over an administrator's
+    // window, and when which they are changes.
+    void onPlainHotkey(std::uint32_t vk, bool sent);
+    void plainHotkeysChanged();
+    bool m_plainHotkeysPending = false; // plainHotkeysChanged queued
     ClipboardWatcher::Options clipboardOptions() const;
     void applyClipboard(bool initial = false); // the [Clipboard] settings
     void applyClipboardHotkeys(); // Win+V and the other shortcut; where Win+V stands, for the settings
@@ -367,6 +456,30 @@ private:
     // front. Qt's focus window alone is not that (a refused activation leaves
     // one active in the background, the browser in front: #195).
     bool quickPasteSuspended() const;
+    // The entries' own shortcuts (Clip::hotkey): registered, those that
+    // changed only; let go of while the settings record a shortcut. Why one
+    // does not work goes beside it in the settings, and to a notification
+    // when that is new and the settings are not up.
+    void applyEntryHotkeys();
+    // The shortcuts of plugins' commands (Settings::commandHotkeys, GitHub
+    // #466): registered through m_pluginKeyRelay, those that can be (the
+    // plugin on, its command with a keyword in use, the keys nobody
+    // else's); why the others do not work goes to the plugin's card
+    // (PluginSettings::setCommandHotkeyErrors). commandHotkey: one was
+    // pressed: the launcher with the command's keyword typed, the words to
+    // go after it; pressed again with that still there, it closes.
+    void applyPluginHotkeysSuspended();
+    void applyCommandHotkeys();
+    void commandHotkey(const QString& keys);
+    // The settings' list of them (SettingsEditor::clipboardEntryHotkeys):
+    // [{id, title, detail, hotkey, error}], the one 设置快捷键 is for first
+    // listed too while it has no keys yet.
+    QVariantList entryHotkeyRows() const;
+    // 设置快捷键 on an entry (Clipboard::hotkeyRequested): the settings at
+    // its row, recording.
+    void showEntryHotkeySettings(qint64 id);
+    // Keys recorded for an entry in the settings; empty takes them away.
+    void setEntryHotkey(qint64 id, const QString& hotkey);
     void clipCaptured(const ClipCapture& capture);
     void applyTaskbar(bool initial = false); // the [Taskbar] settings: Win+S, typing in the Start menu
     void applyTaskbarHotkeys(); // Win+S and Win+Shift+S; where Win+S stands, for the settings
@@ -383,8 +496,12 @@ private:
     // is asked for on a worker, then the launcher opens in that folder, on
     // that window's screen, and the keys follow; with no folder there, the
     // keys go back to Explorer.
-    void folderTyped(HWND root, HWND tab, bool opus, std::uint64_t request);
-    void typingFolderKnown(HWND root, HWND tab, bool opus, std::uint64_t request, const QString& folder);
+    std::optional<QString> hostedPlace(HWND frame, HWND control) const; // 360文件夹's tab: hostedexplorer::place
+    void folderTyped(HWND root, HWND tab, TypingIn in, std::uint64_t request);
+    void desktopTyped(HWND desktop, std::uint64_t request); // typed on the desktop's icons: the launcher, for the whole PC
+    // notFileList: typed in OneCommander elsewhere than a file list (TypeToSearch::giveBack)
+    void typingFolderKnown(HWND root, HWND tab, TypingIn in, std::uint64_t request, bool known, const QString& folder,
+        const RECT& list = {}, bool notFileList = false);
     void followTypingSelection();
     void cancelTypingSelection();
     // A folder opened in the launcher (Launcher::setFolderOpener): up from
@@ -400,7 +517,7 @@ private:
     // Win顺's own search box on the taskbar ([Taskbar] SearchBox, taskbar::SearchBox).
     void applySearchBox();
     void setSearchBoxShown(taskbar::SearchBox::Hidden why); // it is on the taskbar (None), or why not
-    void setSearchBoxWide(bool wide); // the whole box, or its label or icon alone (SearchBox::wide)
+    void setSearchBoxForm(std::optional<taskbar::Form> form); // actual rendered form (none while hidden)
     void setClassicTaskbar(bool classic); // SearchBox::Callbacks::classicChanged
     void updateSearchBoxLook(); // placeholder, accent
     void searchBoxPressed(const taskbar::SearchBox::Press& press);
@@ -414,11 +531,18 @@ private:
     // the focus object, revealLauncher) and at the cap.
     void deliverTyping();
     // The launcher just opened, its field focused: the input method into its
-    // English mode (Settings::englishOnOpen), once an opening; put back as it
-    // was on hiding unless the user changed it meanwhile (GitHub #201).
+    // English mode (Settings::englishOnOpen), once an opening, with a brief
+    // post-open guard that catches cold-boot async TSF resets until the first
+    // user key press; put back as it was on hiding unless the user changed it
+    // meanwhile (GitHub #201).
+    void armLettersOnOpen();
+    void disarmLettersGuard();
     void lettersOnOpen();
+    void applyLettersOnOpen(bool forceRecheck);
+    void recheckLettersOnOpen();
+    void advanceLettersGuard();
     void restoreLauncherInputMode();
-    void beginHandoff(const QString& surface); // typed in "start", "explorer" or "opus": the launcher comes for the keys
+    void beginHandoff(const QString& surface); // typed in "start", "explorer", "opus", "onecommander" or "desktop": the launcher comes for the keys
     void endHandoff(); // its diagnostics recorded (one entry each, times alone), its watch over
     void explorerRestarted(bool back); // `back`: the taskbar is
     // Explorer registers its keys once, as it starts: ours with a Win+<letter>
@@ -428,17 +552,31 @@ private:
     void applyWinKeyedHotkeys(); // the launcher's and the folder menu's, either of which may be a Win+S or Win+V
     void giveBackWinKey(const QString& letter); // "S" or "V": out of DisabledHotkeys, whoever put it there
     void setClipboardPaused(bool paused);
+    void setContentIndexPaused(bool paused); // the tray menu's 暂停建立内容索引, as the settings' 暂停 / 继续
     void showClipboardSettings(); // the settings window on its 剪贴板 page
     void showShortcutSettings(); // ... on its overview of all shortcuts (the shortcut panels' last row)
     void showWebSettings(); // ... on its 网页搜索 page (a web row's menu)
+    void showQuickFilterSettings(const QString& draft); // ... at the quick filters (the + of the panel's chips), `draft` as a new one's query
     void showFileTypeSettings(); // ... on its 结果列表 page, at the file types (the + of the launcher's strip)
     void showFavoriteSettings(const QString& path); // ... on its 收藏夹 page, at that favorite (a row's menu)
     void showPluginUpdates(); // 设置 › 插件库, only the ones with a newer version
+    // Text or files to the LAN transfer plugin's device list; its card in the settings while it is not ready.
+    // `fromHistory`: chosen in the clipboard history (the plugin says so), else files chosen in Explorer.
+    void lanSend(const QString& text, const QStringList& files, bool fromHistory);
+    // Explorer's Win顺 命令 › on a file or a folder (GitHub #61): written from the favorites,
+    // and one of its commands run with the path chosen.
+    void applyMenuCommands();
+    void runMenuCommand(const QString& id, const QString& path);
+    // A favorite shortcut ("winshun:keys/…", Favorite::pressesKeys) chosen in
+    // the launcher or the folder menu: pressed in `target` (KeyPresser).
+    void pressFavoriteKeys(const QString& command, const QString& name, HWND target);
+    void pinText(const QString& text); // copied words on the screen, by the screenshot plugin (GitHub #388)
     void showPluginSettings(const QString& pluginId); // ... on that plugin's card ("winshun:settings")
     void applyHotkey();
     void applyDialogs(); // Ctrl+G, the bar and going by themselves in file dialogs
     void applyFolderMenu(); // the menu on a double click in File Explorer (GitHub #22)
     void applyFolderMenuHotkey(); // ... and on its hotkey, anywhere (GitHub #25)
+    void applyPastePlainHotkey(); // 粘贴为纯文本 anywhere (GitHub #408)
     void applyDropPie(); // the favorite folders round the pointer, on the key under Esc with a file held
     void folderMenuHotkey(); // the hotkey was pressed: the menu, the launcher out of the way first
     void excludeFromDialogBar(const QString& app); // "not in this program" from the bar's menu
@@ -448,6 +586,8 @@ private:
     void settingsEdited(const Settings& settings);
     void showTrayMenu();
     void restart(const QStringList& arguments, Elevation elevation = Elevation::Same);
+    void elevateOnceUpdated(); // StartOptions::elevateAfterUpdate
+    void askToElevateAfterUpdate(); // ... when Win顺 was still in use a minute after it (GitHub #400)
     // 索引方式 (Settings::indexAccess, GitHub #21): where the volumes are
     // read from, the index service looked for again while it is wanted and
     // not there, the autostart task's run level kept with the mode.
@@ -463,8 +603,12 @@ private:
     void probeService(); // on a thread of its own; serviceProbed() on the GUI thread
     void serviceProbed(std::shared_ptr<ntfs::ServiceVolumeAccess> service, bool reached, ntfs::ServiceState state);
     void refreshIndexAccess(); // shown in the settings window
-    QString serviceProblem() const; // why the index service is not in use and what happens instead, a sentence for the user
-    void installIndexService(bool install); // WinShunService.exe --install / --uninstall, elevated (a portable copy)
+    QString serviceProblem(ntfs::ServiceState state) const; // why the index service is not in use and what happens instead, a sentence for the user
+    void installIndexService(bool install); // WinShunService.exe --install / --uninstall, elevated
+    // A portable copy's own service older than it (ServiceUpdate.h, GitHub
+    // #243): offered in the settings row, and said once a version.
+    bool serviceUpdateDue() const;
+    void serviceUpdateHint();
     // 索引哪些地方 (Settings::indexScope, GitHub #52): only the chosen folders,
     // as the settings and the service have it, when the volumes are walked
     // (`walked`: no way to their MFT and journals, NoVolumeAccess).
@@ -486,10 +630,14 @@ private:
     void applyTheme();
     void guardDarkFrames(); // the frames' dark mode back once Qt has set it light (theme or palette change)
     void applyAppearance(); // the chosen theme and language
+    void applySearchShadow(); // 搜索框阴影 on the launcher (GitHub #412)
     QString trayTooltip() const;
     QString doubleCtrlName() const;
     void updateDoubleTapActions();
+    bool invokePluginAction(QStringView encoded);
+    void runTrayAction(const QString& action, std::uint64_t pressedAt);
     void armReveal();
+    void typedRowsShown();
     void revealLauncher(); // slides in (Placement::slideIn) unless it went away meanwhile
     void finishHidingLauncher(); // slid out (Placement::slideOut), or at once
     bool launcherShown() const; // up, and not on its way out
@@ -527,7 +675,14 @@ private:
     void moveCapture();
     void installMovedPlugins(); // the ones that came with 0.16.0, from the library (GitHub #138)
     void setPluginRecoveryState(const QString& message, bool busy = false);
+    void applyOwnPlaces(); // Win顺's settings and each plugin's as places (GitHub #389, #390)
     void pluginsChanged(); // the catalog's entries: the icon provider's folders
+    // ws plugin (PluginCommands): what it has the app do. The switch of a
+    // plugin that needs no answer from the user; the 插件 page in front of
+    // the user with the plugin's switch turned on there, or its 卸载
+    // clicked (false: no settings window); the library's install on that page.
+    void setPluginSwitch(const QString& id, bool on);
+    PluginSettings* pluginPage(const QString& id);
     // Win顺's tools for the plugins' winshun/tool (plugin::Tools): made
     // with the first call, whatever the AI switch says.
     plugin::Tools& pluginTools();
@@ -607,6 +762,8 @@ private:
     // while not in use; the probe's thread goes before the index does.
     bool m_serviceWanted = false;
     QString m_serviceWhy; // why the last look found it unusable (English, from the pipe client)
+    QString m_serviceVersionSeen; // "0.22.0": the service's version at the last look that reached it
+    bool m_serviceUpdateHintShown = false; // said this run (ServiceUpdate.h)
     ntfs::ServiceState m_serviceState {}; // what the SCM said at the last look (Unknown at first)
     QTimer m_serviceRetry;
     QElapsedTimer m_serviceRetrySince; // the 30 s of frequent tries after start
@@ -668,6 +825,10 @@ private:
     std::unique_ptr<QWinEventNotifier> m_taskbarNotifier; // waits on it; goes first
     QElapsedTimer m_launcherHidden; // since the launcher last went away
     QElapsedTimer m_launcherShown; // since it was last asked for
+    // The front taken back from a window nobody can see (launcherLostFront),
+    // this many times since it was asked for: one that insists gets it.
+    int m_frontTakenBack = 0;
+    bool m_takingFrontBack = false; // asked, not yet done (queued)
     // It lost the front right after it came: said in the log (GitHub #111).
     // The tick it was brought to the front: input after that is not its
     // own empty one (bringToFront).
@@ -685,12 +846,14 @@ private:
     // front a moment (kAdminTapDwell), so that Alt+Tab past it says nothing.
     void adminTapFront(HWND window);
     void adminDialogFront(HWND dialog); // a file dialog of a program run as administrator came up (GitHub #216)
+    void tessoaPickerFront(HWND dialog); // Tessoa's own Open or Save window came up (filedialog::isTessoaPicker)
     void adminTapCheck();
     QTimer m_adminTapDwell;
     HWND m_adminTapWindow = nullptr; // what came to the front last
     bool m_adminTapShownThisRun = false;
     bool m_adminDialogShownThisRun = false;
     QStringList m_adminDialogLogged; // "program verdict", as m_adminTapLogged
+    QStringList m_tessoaPickerLogged; // the programs whose Tessoa window was logged this run, lower case
     QStringList m_adminTapLogged; // "program verdict": each in the log and the journal once a run
     QElapsedTimer m_keyListenerMade; // the service's listener answers within this of the key listener's start
     bool m_hotkeyOverAdmin = false; // the hotkey is registered and has a modifier: it comes over administrator windows too
@@ -714,11 +877,32 @@ private:
     // with double tap and its pause in games).
     std::unique_ptr<PointerWatch> m_pointerWatch;
     bool m_launcherClosing = false; // sliding out (hideLauncher)
+    bool m_clipClosing = false; // fading out via win::fadeOutCopy (hideClipboard)
+    quint64 m_clipFadeSeq = 0;
+    quint64 m_revealArmSeq = 0; // invalidates queued armReveal() across begin/cancel
+    // Settings requested while the launcher or clipboard fades out (showSettings):
+    // opened once the fade finishes, cleared if either window reopens.
+    std::optional<std::function<void(QQuickWindow*)>> m_pendingSettings;
     bool m_launcherOpening = false; // query/focus/caret still being prepared; no typing replay yet (#140)
     bool m_lettersPending = false; // opened with englishOnOpen, its field not yet switched (lettersOnOpen)
+    bool m_lettersGuard = false; // post-open guard catching cold-boot async TSF resets until first user key
+    bool m_lettersFirstActivation = true; // true until the launcher's first activation after startup settles
+    bool m_switchingLetters = false; // re-entrancy guard while switchToLetters writes IMM32/TSF
+    int m_lettersGuardStep = 0;
+    int m_lettersGuardRetries = 0;
+    QTimer m_lettersSettleTimer;
+    std::unique_ptr<win::InputModeWatch> m_inputModeWatch;
+    // 打开时填入刚复制的文字 (Settings::clipboardFillSeconds): since another
+    // program last put something on the clipboard; watched only while the
+    // setting is on, invalid once the copy was taken (or before any).
+    QElapsedTimer m_copiedAt;
+    void watchCopies();
+    void copyNoticed();
+    QString copiedJustNow();
     win::LettersSwitch m_lettersSwitch; // what that did, to put back on hiding
     std::unique_ptr<ComWorker> m_typingWorker; // queries a file display's folder (folderTyped); before m_typing
-    std::unique_ptr<TypeToSearch> m_typing; // while StartMenuTyping, ExplorerTyping, OpusTyping or PasteFile is on
+    std::unique_ptr<TypeToSearch> m_typing; // while StartMenuTyping, ExplorerTyping, OpusTyping, DesktopTyping or PasteFile is on
+    std::unique_ptr<EverythingServer> m_everything; // while EverythingCompat is on; after m_index, which it asks
     // The launcher is up from typing in this Explorer or Opus window and tab:
     // Esc goes back to the window, a folder opened goes to the tab (openInTypingTab).
     // Cleared by any other opening (showLauncher), by hiding the launcher,
@@ -726,7 +910,7 @@ private:
     struct TypingOrigin {
         HWND root = nullptr;
         HWND tab = nullptr;
-        bool opus = false;
+        TypingIn in = TypingIn::Explorer;
         QString folder;
     };
     TypingOrigin m_typingOrigin;
@@ -735,6 +919,7 @@ private:
     std::unique_ptr<taskbar::SearchBox> m_searchBox; // while [Taskbar] SearchBox is on (Windows 11)
     bool m_searchBoxShown = false; // ... and it is on the taskbar
     taskbar::SearchBox::Hidden m_searchBoxHidden = taskbar::SearchBox::Hidden::Pending; // ... or why not
+    std::optional<taskbar::Form> m_searchBoxForm; // ... actual rendered form (box | label | icon)
     bool m_classicTaskbar = false; // ... measured on Windows 10's taskbar (StartAllBack, ExplorerPatcher)
     // The launcher is open over the box: typing in it when the box is wide
     // (Launcher::inTaskbarBox), else with its own field, the box looking open.
@@ -746,14 +931,33 @@ private:
     // Pinned (Launcher::pinned), it lost the focus to a press on the box:
     // that press closes it (searchBoxPressed). Since when.
     QElapsedTimer m_pinnedLostToBox;
+    PinnedStacking m_pinnedStacking; // pinned: standing back for what it just opened, or not
+    bool m_keptPinned = false; // Settings::keepPinned as last applied (applySettings)
     QPointer<QQuickItem> m_searchField; // the launcher's (SearchBar.qml): the input method asks it where the caret is
     taskbar::SearchBox::Text m_fieldShown; // what it last reported (mirrorField), for the box
     bool m_deliverTyping = false; // the launcher was asked for by typing in the Start menu or in Explorer
     QTimer m_typingCap; // ... the keys go all the same when this runs out (searchtyping::kHandoffCapMs)
+    // The box a key typed in a file manager opens (showFolderSearch) is not
+    // seen until that key's rows are in it: drawn once (FirstFrame), then the
+    // keys go into it while it stays cloaked (Awaited) until their rows are
+    // shown or kTypedRowsCap is over (GitHub #234). The cap is for keys that
+    // type nothing and searches that take long, not for a slow PC: on
+    // Windows 10 in a VM the rows of one letter came 300 ms after the first
+    // frame, and at 250 the box was seen empty just before them.
+    // Settling: the rows are in; one frame is let go by, which may still be
+    // drawn in the window's old size (Qt hears of the new one after it), and
+    // the next is the one seen. Shown with the first, the window stood there
+    // unpainted in its new size for a frame.
+    enum class TypedRows { No, FirstFrame, Awaited, Settling };
+    static constexpr std::chrono::milliseconds kTypedRowsCap {700};
+    static constexpr std::chrono::milliseconds kTypedRowsFrame {300}; // for the frame with the rows, once they are in
+    TypedRows m_typedRows = TypedRows::No;
+    QTimer m_typedRowsCap;
+    QElapsedTimer m_typedRowsClock; // since the box was asked for: for the log
     // The handoff of those keys, for its diagnostics (endHandoff): when each
     // part came, from App's side; the hook's and the window's are added then.
     struct TypingHandoff {
-        QString surface; // "start", "explorer", "opus"; empty: none
+        QString surface; // "start", "explorer", "opus", "onecommander", "desktop"; empty: none
         // routed: its keys routed to it, refused the front (GitHub #203)
         std::chrono::steady_clock::time_point asked, active, focused, revealed, delivered, routed;
         QString outcome; // ready, cap, routed, hidden, hidden-before-active, never-active, replaced
@@ -771,16 +975,41 @@ private:
     std::unique_ptr<MessageWindow> m_messages;
     std::unique_ptr<Updater> m_updater;
     std::unique_ptr<PluginUpdates> m_pluginUpdates; // after m_updater; goes before the plugin host
+    std::unique_ptr<PluginCommands> m_pluginCommands; // ws plugin; goes before the updates and the host
+    std::unique_ptr<PluginUiManager> m_pluginUi; // host-rendered plugin windows; closes before m_qml/m_pluginHost
     std::unique_ptr<Backup> m_backup; // of the settings, into a folder chosen
+    bool m_clipRestoreTold = false; // a clipboard backup put in place at start: said in the settings once
     std::unique_ptr<VolumeNotifier> m_volumeNotifier; // after m_messages, whose window it uses
     std::unique_ptr<NetworkNotifier> m_network; // after m_index, whose shares it tells
     std::unique_ptr<IdleTrim> m_idleTrim; // gives the memory back while nothing is in use
+    std::unique_ptr<UiStallWatch> m_uiStall; // writes down what this thread was doing when it stopped answering
+    // GitHub #265, memory short: the pages an opening needs are read back ahead.
+    std::shared_ptr<HotPages> m_launcherPages;
+    std::shared_ptr<HotPages> m_clipPages;
+    // What a use of the launcher needs past its opening: the search typed,
+    // its rows and their icons, what is opened from them. Learnt as the
+    // launcher goes, the first time since the memory was given back
+    // (learnLauncherUse), and kept only while Windows is short of memory
+    // (IdleTrim::Keep::ShortOfMemory): with room it is back by soft faults,
+    // and kept at all times it would be the memory at rest (GitHub #459).
+    std::shared_ptr<HotPages> m_usePages;
+    bool m_recordUse = false; // this use of the launcher is the first since the memory was given back
+    void learnLauncherUse();
+    // How much of them stays when the memory is given back (HotPages::kept);
+    // another amount only for a probe (--idle-open-kept). Any thread.
+    std::atomic<std::size_t> m_keptMost {HotPages::kKeptBytes};
+    std::shared_ptr<HotPages> m_recordPages; // of the opening under way, told what it used once it is seen
+    std::array<qint64, 2> m_openingSeenMs {}; // by TriggerWindow, when each was last seen; ms since 1970, as IdleTrim::LastTrim
+    std::array<std::uint64_t, 2> m_lastActivityMs {}; // by TriggerWindow, GetTickCount64() when last shown or hidden
+    bool m_launcherWasLongIdle = false; // idle >= 5 min before this opening: warm FileIndex after reveal
+    bool m_deferredSharesLook = false; // shares().lookedAt() deferred past reveal
+    QTimer m_namesRevealWait; // caps waiting for Launcher::namesShown before arming reveal
     std::unique_ptr<BackgroundStatus> m_background; // what runs in the background, in words (after m_index, m_updater)
     std::unique_ptr<HealthMonitor> m_health; // the 运行状况 page's readings (after m_background, m_idleTrim)
     std::vector<std::wstring> m_sharesBuilding; // being read for the first time: told when done
     std::unique_ptr<KeyListener> m_keyListener; // double Ctrl, double clicks for the folder menu
     std::unique_ptr<ServiceKeyListener> m_serviceKeyListener; // destroyed before its target KeyListener
-    int m_keyListenerMode = 0; // 1 double Ctrl, 2 double clicks, 4 drop pie; -1 shutting down
+    int m_keyListenerMode = 0; // 1 double Ctrl, 2 double clicks, 4 drop pie, 16 plain hotkeys relayed; -1 shutting down
     std::unique_ptr<FolderMenu> m_folderMenu; // before the window: its view-model
     QPointer<QQuickWindow> m_folderMenuWindow;
     std::unique_ptr<DropPie> m_dropPie; // before the window: its view-model
@@ -791,6 +1020,10 @@ private:
     QStringList m_doubleCtrlIgnoredLogged; // "program reason", logged once each: a game gets many
     std::unique_ptr<DialogJump> m_dialogJump; // file dialogs: Ctrl+G, the bar; after m_messages, which has the hotkey
     std::unique_ptr<DialogBar> m_dialogBar; // the search bar under file dialogs
+    // The user's rules for file windows programs draw themselves: made with
+    // the dialogs' following, or when the settings page asks for it.
+    std::unique_ptr<DialogRuleStore> m_dialogRules;
+    DialogRuleStore& dialogRules();
     std::unique_ptr<ServiceDialogNav> m_serviceNav; // navigates elevated dialogs via the service (#104)
     QDeadlineTimer m_barFocusDeadline; // gone back to from the clipboard: until then, it takes the keyboard as it shows
     std::unique_ptr<Placement> m_placement; // where the launcher opens; moving it
@@ -798,6 +1031,7 @@ private:
     std::unique_ptr<Placement> m_clipPlacement; // likewise for the clipboard window
     std::unique_ptr<WindowFrame> m_clipFrame;
     std::unique_ptr<ClipboardDisplay> m_clipDisplay;
+    std::unique_ptr<ServiceCaptureSurface> m_captureSurface;
     bool m_clipDisplayWanted = false;
     bool m_clipDisplayProbe = false;
     std::unique_ptr<win::TextCaret> m_textCaret; // where another program's caret is: the clipboard opens there
@@ -808,17 +1042,17 @@ private:
     std::uint64_t m_drainingNumberKeyRun = 0;
     HWND m_keyRouterTarget = nullptr; // that program's window
     std::uint64_t m_keyRouterRun = 0; // which routing its posted keys belong to
-    std::unique_ptr<KeyRouter> m_drainingRouter; // done, until the keys it took are let go (KeyRouter::drain)
-    std::uint64_t m_drainingRun = 0;
+    // Draining routers kept until their hook thread has unhooked and exited
+    // (KeyRouter::isFinished), so the GUI thread never blocks in join().
+    std::vector<std::unique_ptr<KeyRouter>> m_drainingRouters;
     // The launcher's (startLauncherRouting): its router, the window that
-    // keeps the focus, which routing posted keys belong to; one done, until
-    // the keys it took are let go.
+    // keeps the focus, which routing posted keys belong to; draining ones
+    // kept until their hook thread has exited.
     struct LauncherRouting {
         std::unique_ptr<KeyRouter> router;
         HWND target = nullptr;
         std::uint64_t run = 0;
-        std::unique_ptr<KeyRouter> draining;
-        std::uint64_t drainingRun = 0;
+        std::vector<std::unique_ptr<KeyRouter>> draining;
     };
     LauncherRouting m_launcherRouting;
     // The clipboard's hotkey held (armClipboardHold): the watch, what its
@@ -828,11 +1062,21 @@ private:
     std::unique_ptr<HoldWatch> m_drainingWatch; // done, until an Esc it took is let go (HoldWatch::drain)
     std::uint64_t m_drainingWatchRun = 0;
     std::optional<hotkeysteps::Hold> m_hold;
+    // No hook where the clipboard has the keyboard itself, over an
+    // administrator's program (GitHub #287) or a field of Win顺's own
+    // (GitHub #539): what its own window sees.
+    std::optional<hotkeysteps::OwnWatch> m_ownWatch;
+    bool m_holdIntoField = false; // that field: the paste goes back into it, which hides the window
+    std::uint64_t m_holdPressedAt = 0; // the opening press
     int m_holdHotkey = 0;
     unsigned m_holdModifiers = 0; // hotkeysteps::kAlt...
     unsigned m_holdVk = 0;
-    // Own windows keep their keyboard: browse by repeated hotkey without
-    // the external-target hook or a paste on release (GitHub #137).
+    // A left click in the window while held: the rows picked (Clipboard::
+    // holdPicked) before it, to tell whether it picked one (GitHub #539).
+    int m_holdPicks = 0;
+    std::optional<int> m_holdClickFrom;
+    // Nothing to paste into (Explorer's blank space, the taskbar): browse by
+    // repeated hotkey, without a paste on release (GitHub #137).
     int m_browseHotkey = 0;
     unsigned m_browseModifiers = 0;
     unsigned m_browseVk = 0;
@@ -848,6 +1092,9 @@ private:
     std::unique_ptr<SettingsEditor> m_onboardingEditor;
     std::unique_ptr<QQmlApplicationEngine> m_onboardingQml;
     QPointer<QQuickWindow> m_onboardingWindow;
+    // While the guide is up and the runtime (with m_messages) is not: what a
+    // second start of Win顺 asks for, Setup's Finish among them, comes here.
+    std::unique_ptr<MessageWindow> m_guideMessages;
     // The plugins' tray submenus as they last answered trayMenu (prefetchTrayMenus): plugin id -> entries.
     std::map<QString, QJsonArray> m_trayMenus;
     std::map<QString, QStringList> m_pluginHotkeys; // the shortcuts plugins register themselves (winshun/hotkeys)
@@ -884,10 +1131,28 @@ private:
     bool m_quickPasteRetrying = false; // a look again at a held digit on its way
     bool m_quickPasteOdd = false; // as last written to the diagnostics
     QString m_quickPasteLogged; // likewise, in short
+    struct EntryHotkey {
+        int id = 0; // the hotkey's (kEntryHotkeyId + n)
+        qint64 clip = 0;
+        QString keys;
+    };
+    std::vector<EntryHotkey> m_entryHotkeys; // registered (applyEntryHotkeys)
+    QList<Settings::CommandHotkey> m_commandHotkeys; // registered (applyCommandHotkeys)
+    QHash<QString, QString> m_commandHotkeyErrors; // "plugin/command" -> why its keys do not work
+    // "plugin/key" (normalized) -> why a key a plugin asked for itself
+    // (register_hotkeys) does not work; shown under its setting (GitHub #518).
+    QHash<QString, QString> m_settingHotkeyErrors;
+    void setPluginHotkeyErrors(const QString& owner, const QJsonObject& errors);
+    QHash<qint64, QString> m_entryHotkeyErrors; // an entry -> why its keys do not work
+    // Keys refused as they were recorded (another entry's, Win顺's own): the
+    // entry and why, shown beside it until the next keys.
+    std::pair<qint64, QString> m_entryHotkeyRefused;
+    qint64 m_entryHotkeyPending = 0; // 设置快捷键 asked for it: listed with no keys yet
     QString m_winSState; // likewise for Win+S
     // In front when the launcher last opened: where a screenshot of the
-    // history (jt, Enter) is pasted.
+    // history (jt, Enter) is pasted, and a favorite shortcut pressed.
     HWND m_launcherTarget = nullptr;
+    std::unique_ptr<KeyPresser> m_keyPresser; // made the first time one is
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_clipWindow; // the clipboard's; created a moment after the start
     // Created on its first opening, then hidden when closed and shown again
@@ -896,11 +1161,14 @@ private:
     QPointer<QQuickWindow> m_settingsWindow;
     QPointer<QQuickWindow> m_barWindow; // the dialog bar's; created with the first file dialog
     QPointer<SettingsEditor> m_settingsEditor; // owned by m_settingsWindow; there while it is hidden too
+    QPointer<SavedWindowSize> m_settingsSize; // likewise: where it opens, and how large (state.ini [Settings])
     SettingsOpening m_settingsOpening;
     QElapsedTimer m_settingsOpenClock; // since the latest showSettings() that showed it
     bool m_settingsProbe = false; // StartOptions::settingsProbe
+    QString m_mcpPipe; // StartOptions::mcpPipe; empty: the user's
     QString m_pluginRecoveryMessage;
     bool m_pluginRecoveryBusy = false;
+    int m_pluginsUpdatedAtStart = 0; // what PluginUpdates::prepare put in place, for the "updated" notice
     QString m_renderer; // the one in use; changing it takes a restart
     QString m_language; // resolved: zh or en
     QTranslator m_translator; // English; the source strings are Chinese
@@ -911,6 +1179,8 @@ private:
     QTimer m_settingsReload;
     QTimer m_indexOptionsApply; // rebuilding the crawler is costly: batch quick edits
     QTimer m_contentStatusTimer; // while the settings window is open
+    QTimer m_settingsUnload; // once it was closed: its pages put away (SettingsWindow.unloadPages)
+    int m_settingsUnloadMs = 30'000;
     QTimer m_cliTallyTimer; // ws runs many a minute: the status line about it is made once in a while
     QTimer m_darkFrameGuard; // see guardDarkFrames
     QElapsedTimer m_darkFrameWatch;

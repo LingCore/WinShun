@@ -77,6 +77,10 @@ void removeFolder(const QString& dir)
 void repairInterruptedSwaps(const QString& userDir)
 {
     const QDir user(userDir);
+    // What install::remove() could not delete after moving it out of the way
+    // (a file held open then): its program has had a restart to let go.
+    for (const QString& name : user.entryList({u".winshun-remove-*"_s}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot))
+        removeFolder(user.filePath(name));
     for (const QString& name : user.entryList({u".winshun-update-*"_s}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot)) {
         const QString holder = user.filePath(name);
         const QString aside = holder + u"/plugin"_s;
@@ -139,14 +143,10 @@ Decision decide(const gallery::Item& item, const Installed& installed, const Pol
         d.why = u"needs WinShun %1"_s.arg(item.minWinShun);
         return d;
     }
+    // An unreviewed native plugin was confirmed when it was installed: its
+    // updates come as any other's. Win顺's own ask nothing, more or not.
     d.more = moreThan(item.permissions, installed.manifest->permissions.names());
-    if (item.needsReviewConsent()) {
-        d.action = Action::Ask;
-        d.needsConsent = installed.enabled && !moreThan(item.permissions, installed.confirmed).isEmpty();
-        d.why = u"unreviewed native package requires confirmation for each version"_s;
-        return d;
-    }
-    if (!d.more.isEmpty()) {
+    if (!d.more.isEmpty() && !officialPluginId(item.id)) {
         d.action = Action::Ask;
         d.needsConsent = installed.enabled && !moreThan(item.permissions, installed.confirmed).isEmpty();
         d.why = u"asks for more: %1"_s.arg(d.more.join(u", "_s));
@@ -226,6 +226,8 @@ QString review(const Manifest& installed, const Manifest& candidate, QStringView
         return u"包的版本 %1 不比已装的 %2 新"_s.arg(candidate.version, installed.version);
     if (!candidate.minWinShun.isEmpty() && compareVersions(candidate.minWinShun, appVersion) > 0)
         return u"要 Win顺 %1 或更新"_s.arg(candidate.minWinShun);
+    if (officialPluginId(candidate.id)) // Win顺's own: whatever it asks for
+        return {};
     return widening(installed, candidate, confirmed, enabled);
 }
 
@@ -294,7 +296,7 @@ SignedList fetchSigned(const QString& source, const gallery::Fetcher& web, const
     return out;
 }
 
-QString replace(Host& host, install::Candidate& candidate, const QString& userDir, int waitMs)
+QString replace(Host& host, install::Candidate& candidate, const QString& userDir, int waitMs, const QString& asideForeignTo)
 {
     if (!candidate.manifest)
         return candidate.error.isEmpty() ? u"不是可用的插件"_s : candidate.error;
@@ -309,26 +311,25 @@ QString replace(Host& host, install::Candidate& candidate, const QString& userDi
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     }
     QString error;
-    const QString placed = install::place(candidate, userDir, &error);
+    const QString placed = install::place(candidate, userDir, &error, asideForeignTo);
     install::discard(candidate);
     return placed.isEmpty() ? error : QString();
 }
 
-QString stage(install::Candidate& candidate, const QString& fromVersion, QSettings& state)
+QString stageKey(const char* what, const QString& id)
 {
-    if (!candidate.manifest || !candidate.archive || candidate.dir.isEmpty())
-        return u"没有可暂存的插件"_s;
-    const QString id = candidate.manifest->id;
-    const QString before = state.value(key("StagedDir", id)).toString();
-    if (!before.isEmpty() && QDir::cleanPath(before).compare(QDir::cleanPath(candidate.dir), Qt::CaseInsensitive) != 0)
-        removeFolder(before);
-    state.setValue(key("Staged", id), candidate.manifest->version);
-    state.setValue(key("StagedFrom", id), fromVersion);
-    state.setValue(key("StagedDir", id), QDir::toNativeSeparators(candidate.dir));
-    state.remove(key("StagedTries", id));
-    state.sync();
-    candidate.dir.clear(); // the staging record owns the folder now
-    return {};
+    return key(what, id);
+}
+
+QString stageProblem(const install::Candidate& candidate)
+{
+    return !candidate.manifest || !candidate.archive || candidate.dir.isEmpty() ? u"没有可暂存的插件"_s : QString();
+}
+
+void removeEarlierStage(const QString& earlierDir, const QString& candidateDir)
+{
+    if (!earlierDir.isEmpty() && QDir::cleanPath(earlierDir).compare(QDir::cleanPath(candidateDir), Qt::CaseInsensitive) != 0)
+        removeFolder(earlierDir);
 }
 
 QList<Applied> prepare(const QString& stagingRoot, const QString& userDir, QSettings& state, QStringView appVersion,

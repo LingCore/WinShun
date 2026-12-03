@@ -20,6 +20,28 @@ double toLogical(double physical, int logicalSize, double dpr)
     return physical / bufferScale(logicalSize, dpr);
 }
 
+namespace {
+
+// Qt's rounding both ways (QSize / qreal and QSize * qreal round to nearest):
+// the smallest buffer length at least `physical` that the native length of
+// the same value gives again.
+int wholeBufferLength(int physical, double dpr)
+{
+    if (physical <= 0 || dpr <= 0)
+        return physical;
+    int logical = static_cast<int>(std::lround(physical / dpr));
+    if (std::lround(logical * dpr) < physical)
+        ++logical; // 2400 px at 175 %: 1371 logical is only 2399
+    return static_cast<int>(std::lround(logical * dpr));
+}
+
+} // namespace
+
+QSize wholeBufferSize(QSize physical, double dpr)
+{
+    return {wholeBufferLength(physical.width(), dpr), wholeBufferLength(physical.height(), dpr)};
+}
+
 int toPhysical(double logical, double dpr)
 {
     // Qt's logical position is the native one divided by the DPR: the
@@ -150,6 +172,123 @@ QRect nudge(const QRect& r, int dx, int dy, bool resize, const QRect& bounds)
     return QRect(r.left(), r.top(), right - r.left(), bottom - r.top());
 }
 
+// ---- a selection of a size typed in or chosen ---------------------------------
+
+namespace {
+
+int scaled(int length, int from, int to)
+{
+    return std::max(1, static_cast<int>(std::llround(static_cast<double>(length) * to / from)));
+}
+
+bool movesLeft(Handle h) { return h == Handle::Left || h == Handle::TopLeft || h == Handle::BottomLeft; }
+bool movesRight(Handle h) { return h == Handle::Right || h == Handle::TopRight || h == Handle::BottomRight; }
+bool movesTop(Handle h) { return h == Handle::Top || h == Handle::TopLeft || h == Handle::TopRight; }
+bool movesBottom(Handle h) { return h == Handle::Bottom || h == Handle::BottomLeft || h == Handle::BottomRight; }
+
+// A rectangle of `size` with a corner on the lines x and y (between pixels),
+// lying right of and below them, or left of and above (`towards...` false).
+QRect fromCorner(int x, int y, QSize size, bool towardsRight, bool towardsBottom)
+{
+    return QRect(towardsRight ? x : x - size.width(), towardsBottom ? y : y - size.height(), size.width(), size.height());
+}
+
+// The shape's side that makes the larger rectangle leads.
+Qt::Orientation widerLead(QSize size, QSize ratio)
+{
+    return static_cast<qint64>(size.width()) * ratio.height() >= static_cast<qint64>(size.height()) * ratio.width()
+        ? Qt::Horizontal : Qt::Vertical;
+}
+
+} // namespace
+
+QSize ratioSize(QSize size, QSize ratio, Qt::Orientation lead, QSize most)
+{
+    most = most.expandedTo(QSize(1, 1));
+    if (ratio.isEmpty())
+        return size.expandedTo(QSize(1, 1)).boundedTo(most);
+    int width = std::max(1, size.width());
+    int height = std::max(1, size.height());
+    if (lead == Qt::Horizontal)
+        height = scaled(width, ratio.width(), ratio.height());
+    else
+        width = scaled(height, ratio.height(), ratio.width());
+    if (width > most.width()) {
+        width = most.width();
+        height = scaled(width, ratio.width(), ratio.height());
+    }
+    if (height > most.height()) {
+        height = most.height();
+        width = std::min(most.width(), scaled(height, ratio.height(), ratio.width()));
+    }
+    return QSize(width, height);
+}
+
+QRect resized(const QRect& r, QSize size, const QRect& bounds)
+{
+    return moveInto(QRect(r.topLeft(), size.expandedTo(QSize(1, 1))), bounds);
+}
+
+QRect sizedAround(QPoint centre, QSize size, const QRect& bounds)
+{
+    size = size.expandedTo(QSize(1, 1));
+    return moveInto(QRect(centre.x() - size.width() / 2, centre.y() - size.height() / 2, size.width(), size.height()), bounds);
+}
+
+QRect keepRatio(const QRect& dragged, const QRect& start, Handle handle, QSize ratio, const QRect& bounds)
+{
+    if (ratio.isEmpty() || handle == Handle::None || handle == Handle::Move)
+        return dragged;
+    const int maxX = bounds.left() + bounds.width();
+    const int maxY = bounds.top() + bounds.height();
+    const bool across = movesLeft(handle) || movesRight(handle);
+    const bool down = movesTop(handle) || movesBottom(handle);
+    // The edge lines that stay, and the side of them the selection is on now
+    // (the other one once the drag passed them).
+    const int fixedX = movesLeft(handle) ? start.left() + start.width() : start.left();
+    const int fixedY = movesTop(handle) ? start.top() + start.height() : start.top();
+    const bool towardsRight = dragged.left() >= fixedX;
+    const bool towardsBottom = dragged.top() >= fixedY;
+    const int roomX = towardsRight ? maxX - fixedX : fixedX - bounds.left();
+    const int roomY = towardsBottom ? maxY - fixedY : fixedY - bounds.top();
+    if (across && down) {
+        const QSize size = ratioSize(dragged.size(), ratio, widerLead(dragged.size(), ratio), QSize(roomX, roomY));
+        return fromCorner(fixedX, fixedY, size, towardsRight, towardsBottom);
+    }
+    if (across) {
+        const QSize size = ratioSize(dragged.size(), ratio, Qt::Horizontal, QSize(roomX, bounds.height()));
+        const int top = start.top() + (start.height() - size.height()) / 2;
+        return moveInto(QRect(towardsRight ? fixedX : fixedX - size.width(), top, size.width(), size.height()), bounds);
+    }
+    const QSize size = ratioSize(dragged.size(), ratio, Qt::Vertical, QSize(bounds.width(), roomY));
+    const int left = start.left() + (start.width() - size.width()) / 2;
+    return moveInto(QRect(left, towardsBottom ? fixedY : fixedY - size.height(), size.width(), size.height()), bounds);
+}
+
+QRect spanRatio(QPoint from, QPoint to, QSize ratio, const QRect& bounds)
+{
+    const QRect span = spanRect(from, to);
+    if (ratio.isEmpty())
+        return span;
+    // `from` is a pixel in the selection: the corner is the line on its far side.
+    const bool towardsRight = to.x() >= from.x();
+    const bool towardsBottom = to.y() >= from.y();
+    const int x = towardsRight ? from.x() : from.x() + 1;
+    const int y = towardsBottom ? from.y() : from.y() + 1;
+    const QSize room(towardsRight ? bounds.left() + bounds.width() - x : x - bounds.left(),
+        towardsBottom ? bounds.top() + bounds.height() - y : y - bounds.top());
+    return fromCorner(x, y, ratioSize(span.size(), ratio, widerLead(span.size(), ratio), room), towardsRight, towardsBottom);
+}
+
+QRect nudgeRatio(const QRect& r, int dx, int dy, QSize ratio, const QRect& bounds)
+{
+    if (r.isEmpty() || ratio.isEmpty() || (dx == 0 && dy == 0))
+        return nudge(r, dx, dy, true, bounds);
+    const QSize room(bounds.left() + bounds.width() - r.left(), bounds.top() + bounds.height() - r.top());
+    const QSize asked(r.width() + dx, r.height() + dy);
+    return QRect(r.topLeft(), ratioSize(asked, ratio, dx != 0 ? Qt::Horizontal : Qt::Vertical, room));
+}
+
 int cursorFor(Handle handle)
 {
     switch (handle) {
@@ -204,6 +343,14 @@ ToolbarPlace placeToolbar(const QRect& selection, QSize bar, const QRect& screen
     return place;
 }
 
+QPoint placeLongCapturePanel(const QRect& selection, QSize panel, const QRect& screen, int gap)
+{
+    ToolbarPlace place = placeToolbar(selection, panel, screen, gap);
+    if (place.where == ToolbarPlace::Inside)
+        place.topLeft.setY(clampStart(selection.top() + gap, panel.height(), screen.top(), screen.top() + screen.height()));
+    return place.topLeft;
+}
+
 std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& screen, int thickness)
 {
     if (selection.isEmpty() || screen.isEmpty())
@@ -216,14 +363,27 @@ std::array<QRect, 4> longCaptureBorder(const QRect& selection, const QRect& scre
         QRect(outer.right() + 1 - t, outer.top() + t, t, outer.height() - 2 * t)};
 }
 
-QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap)
+QPoint placeSizeLabel(const QRect& selection, QSize label, const QRect& screen, int gap, const QRect& avoid)
 {
     const int screenRight = screen.left() + screen.width();
+    const int screenBottom = screen.top() + screen.height();
+    const int selRight = selection.left() + selection.width();
+    const int selBottom = selection.top() + selection.height();
     const int x = clampStart(selection.left(), label.width(), screen.left(), screenRight);
-    int y = selection.top() - gap - label.height();
-    if (y < screen.top())
-        y = std::min(selection.top() + gap, screen.top() + screen.height() - label.height());
-    return QPoint(x, y);
+    const int y = clampStart(selection.top(), label.height(), screen.top(), screenBottom);
+    // Outside the selection, nearest its top left corner first.
+    const QPoint outside[] {
+        {x, selection.top() - gap - label.height()}, // above
+        {x, selBottom + gap}, // below
+        {selection.left() - gap - label.width(), y}, // on its left
+        {selRight + gap, y}, // on its right
+    };
+    for (const QPoint& at : outside) {
+        const QRect box(at, label);
+        if (screen.contains(box) && !box.intersects(selection) && !box.intersects(avoid))
+            return at;
+    }
+    return QPoint(x, clampStart(selection.top() + gap, label.height(), screen.top(), screenBottom));
 }
 
 QPoint placeMagnifier(QPoint cursor, QSize box, const QRect& screen, int offset)
@@ -370,6 +530,15 @@ QPoint zoomAbout(QPoint origin, QPoint cursor, double oldZoom, double newZoom)
         static_cast<int>(std::lround(cursor.y() + 0.5 - py * newZoom)));
 }
 
+QPoint fitOrigin(QPoint origin, QSize image, double zoom, QPoint anchor, const QRect& work)
+{
+    QPoint at = zoomAbout(origin, anchor, 1.0, zoom);
+    const QSize shown = zoomedSize(image, zoom);
+    at.setX(std::clamp(at.x(), work.left(), (std::max)(work.left(), work.right() + 1 - shown.width())));
+    at.setY(std::clamp(at.y(), work.top(), (std::max)(work.top(), work.bottom() + 1 - shown.height())));
+    return at;
+}
+
 double nextOpacity(double opacity, int steps)
 {
     const long tenths = std::lround(opacity * 10) + steps;
@@ -379,6 +548,37 @@ double nextOpacity(double opacity, int steps)
 bool pinLetsMouseThrough(bool clickThrough, bool ctrlDown, bool cursorOver, bool busy)
 {
     return clickThrough && !busy && !(ctrlDown && cursorOver);
+}
+
+void PinFrame::paintShadow(QImage& canvas) const
+{
+    const int width = canvas.width();
+    const int height = canvas.height();
+    if (shadow < 1 || width <= 2 * shadow || height <= 2 * shadow)
+        return;
+
+    // Coverage of a blurred straight edge. Multiplying the horizontal and
+    // vertical coverage makes each corner fade on both axes.
+    const auto coverage = [this](int pos, int extent) {
+        const auto edge = [this](int coordinate) {
+            const double t = std::clamp((coordinate + 0.5) / (2 * shadow), 0.0, 1.0);
+            return t * t * (3.0 - 2.0 * t);
+        };
+        return edge(pos) - edge(pos - (extent - 2 * shadow));
+    };
+    std::vector<double> horizontal(width);
+    for (int x = 0; x < width; ++x)
+        horizontal[x] = coverage(x, width);
+    for (int y = 0; y < height; ++y) {
+        auto* row = reinterpret_cast<QRgb*>(canvas.scanLine(y));
+        const double alpha = 116 * coverage(y, height);
+        const int strip = y < shadow || y >= height - shadow ? width : shadow;
+        for (int x = 0; x < strip; ++x)
+            row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
+        if (strip < width)
+            for (int x = width - shadow; x < width; ++x)
+                row[x] = qRgba(0, 0, 0, qRound(alpha * horizontal[x]));
+    }
 }
 
 PinFrame pinFrame(double dpr)
@@ -410,6 +610,87 @@ double ocrUpscale(QSize image, double dpr, int maxWidth)
 QString ocrOneLine(const QString& text, int most)
 {
     return text.simplified().left(most); // simplified(): trimmed, each run of whitespace one space
+}
+
+namespace {
+
+// Two columns wide in a fixed-pitch font: CJK characters and their punctuation, kana, Hangul, full-width forms.
+bool wideChar(QChar c)
+{
+    const char16_t u = c.unicode();
+    return (u >= 0x1100 && u <= 0x115F) || (u >= 0x2E80 && u <= 0xA4CF) || (u >= 0xAC00 && u <= 0xD7A3) || (u >= 0xF900 && u <= 0xFAFF)
+        || (u >= 0xFE30 && u <= 0xFE4F) || (u >= 0xFF00 && u <= 0xFF60) || (u >= 0xFFE0 && u <= 0xFFE6);
+}
+
+int columnsOf(const QString& line)
+{
+    int columns = 0;
+    for (const QChar c : line)
+        columns += wideChar(c) ? 2 : 1;
+    return columns;
+}
+
+bool endsSentence(const QString& line)
+{
+    // . ! ? : ; and the full-width ones, the ideographic full stop, the ellipsis
+    static constexpr char16_t ends[] {u'.', u'!', u'?', u':', u';', 0x3002, 0xFF01, 0xFF1F, 0xFF1A, 0xFF1B, 0x2026};
+    return std::ranges::find(ends, line.back().unicode()) != std::end(ends);
+}
+
+bool startsListItem(const QString& line)
+{
+    // - * and the bullets, the dashes; "1." "2)" "3、"
+    static constexpr char16_t marks[] {u'-', u'*', 0x2022, 0x00B7, 0x25CF, 0x25CB, 0x25A0, 0x25AA, 0x2013, 0x2014};
+    if (std::ranges::find(marks, line.front().unicode()) != std::end(marks))
+        return true;
+    qsizetype digits = 0;
+    while (digits < line.size() && digits < 3 && line[digits].isDigit())
+        ++digits;
+    return digits > 0 && digits < line.size() && (line[digits] == u'.' || line[digits] == u')' || line[digits].unicode() == 0x3001);
+}
+
+} // namespace
+
+bool ocrGoesOn(const QString& line, const QString& next)
+{
+    return !endsSentence(line) && !startsListItem(next);
+}
+
+void ocrGlue(QString& text, const QString& next)
+{
+    if (text.back() == u'-' && text.size() > 1 && text[text.size() - 2].isLetter() && next.front().isLower())
+        text.chop(1); // "trans-" + "lation"
+    else if (!(wideChar(text.back()) && wideChar(next.front())))
+        text += u' ';
+    text += next;
+}
+
+QString ocrParagraphs(const QString& text, int most)
+{
+    QStringList lines;
+    int widest = 0;
+    for (const QString& raw : text.split(u'\n')) {
+        lines.append(raw.simplified());
+        widest = std::max(widest, columnsOf(lines.last()));
+    }
+    const int full = std::max(kRunningColumns, widest * 4 / 5);
+    QString out;
+    bool goesOn = false; // the line before goes on in this one
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const QString& line = lines[i];
+        if (line.isEmpty()) {
+            goesOn = false;
+            continue;
+        }
+        if (out.isEmpty())
+            out = line;
+        else if (goesOn)
+            ocrGlue(out, line);
+        else
+            out += u'\n' + line;
+        goesOn = columnsOf(line) >= full && i + 1 < lines.size() && !lines[i + 1].isEmpty() && ocrGoesOn(line, lines[i + 1]);
+    }
+    return out.left(most).trimmed();
 }
 
 QPoint placeBeside(const QRect& anchor, QSize box, const QRect& area, int gap)

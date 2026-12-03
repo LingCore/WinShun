@@ -2,16 +2,14 @@
 
 #include <QBuffer>
 #include <QCoreApplication>
-#include <QDateTime>
 #include <QDebug>
-#include <QFont>
-#include <QGuiApplication>
 #include <QPainter>
 
 #include <imm.h>
 #include <windowsx.h>
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <cstring>
 #include <thread>
@@ -23,14 +21,37 @@ namespace {
 const wchar_t* const kClassName = L"WinShun.Pin";
 constexpr UINT kEncoded = WM_APP + 1; // the PNG bytes of a collapsed pin are made (lParam: the job)
 constexpr UINT_PTR kHintTimer = 1;
-constexpr qint64 kHintHoldMs = 900; // the zoom stays this long after the last notch ...
+constexpr qint64 kHintHoldMs = 900; // the zoom or opacity stays this long after the last notch ...
+constexpr qint64 kNoteHoldMs = 1800; // status notes (Tab 看原文, 没有找到文字) float outside and stay readable
 constexpr qint64 kHintFadeMs = 240; // ... then fades out in this
+constexpr UINT kFadeTickMs = 16; // 60 fps fade on the lightweight pill window
+constexpr qint64 kPillHoldMs = 2200; // the text pick's pill: long enough to read, then fades out (GitHub #258)
+constexpr qint64 kAutoReadyHoldMs = 1600;
+constexpr qint64 kSelectionHintHoldMs = 1800;
+constexpr qint64 kCopiedHoldMs = 1500;
+// Skip automatic background OCR on tiny swatches or giant stitched pictures (> 4K*4K); manual T / Shift+C still reads them.
+constexpr qint64 kAutoOcrMaxPixels = 16'000'000;
+
+qint64 steadyNowMs()
+{
+    return static_cast<qint64>(::GetTickCount64());
+}
+
+// 255 through `hold` ms of `age`, then down to 0 over kHintFadeMs.
+int fadedAlpha(qint64 age, qint64 hold)
+{
+    if (age < hold)
+        return 255;
+    if (age >= hold + kHintFadeMs)
+        return 0;
+    return static_cast<int>(255 * (hold + kHintFadeMs - age) / kHintFadeMs);
+}
 
 void registerClass()
 {
     static const bool registered = [] {
         WNDCLASSEXW wc {sizeof wc};
-        wc.style = CS_DBLCLKS; // a double click: back to 100%
+        wc.style = CS_DBLCLKS; // a double click: back to the size it was pinned at
         wc.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) { return ::DefWindowProcW(h, m, w, l); };
         wc.hInstance = ::GetModuleHandleW(nullptr);
         wc.hCursor = ::LoadCursorW(nullptr, IDC_SIZEALL); // it moves where it is dragged
@@ -63,9 +84,22 @@ void copyOpaque(const QImage& picture, QImage& canvas, QPoint at)
     }
 }
 
+// The key types "?" on the keyboard layout in use (Shift+/ on most, not on all).
+bool typesQuestionMark(UINT virtualKey, LPARAM lParam)
+{
+    BYTE state[256] {};
+    if (!::GetKeyboardState(state))
+        return false;
+    wchar_t typed[4] {};
+    const UINT scan = (static_cast<UINT>(lParam) >> 16) & 0xFFu;
+    // 4: the keyboard's state (a dead key waiting) is left as it was.
+    const int count = ::ToUnicodeEx(virtualKey, scan, state, typed, 4, 4, ::GetKeyboardLayout(0));
+    return count == 1 && typed[0] == L'?';
+}
+
 } // namespace
 
-PinWindow::PinWindow(const QImage& image, QPoint origin, Host host)
+PinWindow::PinWindow(const QImage& image, QPoint origin, Host host, std::optional<QPoint> fitAbout)
     : m_host(std::move(host))
     , m_image(image.convertToFormat(QImage::Format_RGB32))
     , m_imageSize(image.size())
@@ -75,8 +109,10 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host)
     // Per-monitor v2 whatever the thread's default: the picture must stay
     // in physical pixels, and WM_DPICHANGED must come.
     const DPI_AWARENESS_CONTEXT previous = ::SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (fitAbout)
+        fitToWorkArea(*fitAbout);
     m_hwnd = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClassName, L"Win顺 贴图", WS_POPUP,
-        origin.x(), origin.y(), 1, 1, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        m_origin.x(), m_origin.y(), 1, 1, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (previous)
         ::SetThreadDpiAwarenessContext(previous);
     if (!m_hwnd) {
@@ -93,7 +129,6 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host)
     ::ImmAssociateContextEx(m_hwnd, nullptr, 0);
     m_dpi = std::max<UINT>(96, ::GetDpiForWindow(m_hwnd));
     m_frame = pinFrame(dpr());
-    fitToWorkArea();
     render();
     ::ShowWindow(m_hwnd, SW_SHOW);
     ::SetForegroundWindow(m_hwnd); // Esc closes it at once; Win顺 is in front (the overlay was)
@@ -102,6 +137,9 @@ PinWindow::PinWindow(const QImage& image, QPoint origin, Host host)
 PinWindow::~PinWindow()
 {
     *m_alive = false;
+    m_hintPill.destroy();
+    m_textPill.destroy();
+    cancelPendingScan();
     if (m_encode)
         m_encode->cancelled = true;
     if (m_hwnd) {
@@ -163,24 +201,38 @@ QRect PinWindow::workAreaAt(QPoint point) const
     return QRect(0, 0, 1920, 1080);
 }
 
-void PinWindow::fitToWorkArea()
+QRect PinWindow::pillBounds() const
 {
-    const QRect work = workAreaAt(m_origin);
+    const QRect p = pictureRect();
+    const RECT r {p.left(), p.top(), p.right() + 1, p.bottom() + 1};
+    MONITORINFO info {sizeof info};
+    if (::GetMonitorInfoW(::MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &info)) {
+        const QRect work(info.rcWork.left, info.rcWork.top, info.rcWork.right - info.rcWork.left,
+            info.rcWork.bottom - info.rcWork.top);
+        if (work.intersects(p))
+            return work;
+        return QRect(info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right - info.rcMonitor.left,
+            info.rcMonitor.bottom - info.rcMonitor.top);
+    }
+    return QRect(0, 0, 1920, 1080);
+}
+
+void PinWindow::fitToWorkArea(QPoint anchor)
+{
+    // The anchor's monitor, not the one nearest the whole picture's top
+    // left: a long picture's middle at the cursor starts thousands of pixels
+    // above it, nearer a monitor stacked on top.
+    const QRect work = workAreaAt(anchor);
     m_fitZoom = fitZoom(m_imageSize, work.size());
-    if (m_fitZoom < 1.0)
-        m_zoom = m_fitZoom;
-    // The shown picture takes the middle of the place the whole one would
-    // have, and moves in from any edge it still hangs over.
-    const QSize shown = zoomedSize(m_imageSize, m_zoom);
-    m_origin += QPoint((m_imageSize.width() - shown.width()) / 2, (m_imageSize.height() - shown.height()) / 2);
-    m_origin.setX(std::clamp(m_origin.x(), work.left(), (std::max)(work.left(), work.right() + 1 - shown.width())));
-    m_origin.setY(std::clamp(m_origin.y(), work.top(), (std::max)(work.top(), work.bottom() + 1 - shown.height())));
+    m_zoom = m_fitZoom;
+    m_origin = fitOrigin(m_origin, m_imageSize, m_zoom, anchor, work);
 }
 
 double PinWindow::minZoom() const
 {
-    // A picture shown fitted has nothing to show smaller: the fit is the bottom.
-    return m_fitZoom < 1.0 ? m_fitZoom : zoomSteps().front();
+    // Shrinking stays possible down to the smallest step; a picture fitted
+    // under it has the fit as its bottom.
+    return (std::min)(m_fitZoom, zoomSteps().front());
 }
 
 std::optional<QRect> PinWindow::edgeTab() const
@@ -188,6 +240,16 @@ std::optional<QRect> PinWindow::edgeTab() const
     if (m_form != PinForm::Edge)
         return std::nullopt;
     return pictureRect();
+}
+
+void PinWindow::settleEdgeTab()
+{
+    // Let go of over another pin's tab: beside it, as a tab newly put there.
+    if (m_form != PinForm::Edge || !m_moved || !m_host.takenTabs)
+        return;
+    const QRect tab = pictureRect();
+    // (Its middle as edgeTabRect halves the width: QRect::center() is a pixel left of it, and the tab would creep.)
+    moveTo(edgeTabRect(tab.left() + tab.width() / 2, tab.size(), workArea(), m_host.takenTabs(this)).topLeft());
 }
 
 void PinWindow::releasePixels()
@@ -246,17 +308,7 @@ void PinWindow::render()
     canvas.fill(Qt::transparent);
     const int m = m_frame.margin();
     const QRect picture(m, m, window.width() - 2 * m, window.height() - 2 * m);
-    {
-        QPainter painter(&canvas);
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        // The shadow: fading out from the border, quadratically.
-        const int s = m_frame.shadow;
-        const QRect bordered = picture.adjusted(-m_frame.border, -m_frame.border, m_frame.border, m_frame.border);
-        for (int i = 0; i < s; ++i) {
-            const double f = static_cast<double>(s - i) / s;
-            ring(painter, bordered.adjusted(-i - 1, -i - 1, i + 1, i + 1), 1, QColor(0, 0, 0, static_cast<int>(std::lround(70 * f * f))));
-        }
-    }
+    m_frame.paintShadow(canvas);
     if (m_form != PinForm::Full) {
         m_scaled = {};
         copyOpaque(m_thumb, canvas, picture.topLeft());
@@ -273,60 +325,250 @@ void PinWindow::render()
         }
         copyOpaque(m_scaled, canvas, picture.topLeft());
     }
-    if (m_text != Text::Off)
+    if (m_form == PinForm::Full
+        && (!m_picked.isEmpty() || (m_picking && !m_pickDirect && !m_pickBand.isEmpty())))
         drawTextLayer(canvas, picture);
-    if (m_hintAlpha > 0 && m_form == PinForm::Full)
-        drawHint(canvas, picture);
+    if (const QRect button = closeButton(); !button.isEmpty())
+        drawCloseButton(canvas, button.translated(-window.topLeft()));
     paintBorder();
+    syncPills();
 }
 
-void PinWindow::drawHint(QImage& canvas, const QRect& picture)
+QRect PinWindow::closeButton() const
 {
-    QFont font = QGuiApplication::font();
-    font.setPixelSize(static_cast<int>(std::lround(13 * dpr())));
-    const QFontMetrics metrics(font);
-    const int padX = static_cast<int>(std::lround(10 * dpr()));
-    const int padY = static_cast<int>(std::lround(4 * dpr()));
-    const int gap = static_cast<int>(std::lround(8 * dpr()));
-    const QSize size(metrics.horizontalAdvance(m_hint) + 2 * padX, metrics.height() + 2 * padY);
-    if (picture.width() < size.width() + 2 * gap || picture.height() < size.height() + 2 * gap)
-        return; // a pin smaller than its own label: none
-    // Upper left: the lower left is the text pick's.
-    const QRect pill(picture.left() + gap, picture.top() + gap, size.width(), size.height());
+    if (m_form != PinForm::Full || m_textMode || m_picking || m_closeCorner == Corner::None
+        || (m_clickThrough && !m_reachable))
+        return {};
+    return closeButtonRect(pictureRect(), m_closeCorner, dpr());
+}
+
+void PinWindow::drawCloseButton(QImage& canvas, const QRect& button)
+{
     QPainter painter(&canvas);
-    painter.setOpacity(m_hintAlpha / 255.0);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_host.accent ? m_host.accent() : QColor(0x0F, 0x6C, 0xBD));
-    painter.drawRoundedRect(pill, 4 * dpr(), 4 * dpr());
-    painter.setFont(font);
-    painter.setPen(Qt::white);
-    painter.drawText(pill, Qt::AlignCenter, m_hint);
+    // A dark disc that reads over any picture; red under the cursor, as a window's close button.
+    painter.setBrush(m_closeHot ? (m_closePressed ? QColor(0xA3, 0x23, 0x17) : QColor(0xC4, 0x2B, 0x1C))
+                                : QColor(0, 0, 0, 150));
+    painter.drawEllipse(QRectF(button));
+    // Phosphor's X (Regular): from 56 to 200 of its 256 grid, round ends,
+    // drawn in a 14 px box at a 1.5 px line.
+    const QPointF c = QRectF(button).center();
+    const double half = 14 * dpr() * (72.0 / 256.0);
+    QPen pen(Qt::white, 1.5 * dpr(), Qt::SolidLine, Qt::RoundCap);
+    painter.setPen(pen);
+    painter.drawLine(QPointF(c.x() - half, c.y() - half), QPointF(c.x() + half, c.y() + half));
+    painter.drawLine(QPointF(c.x() + half, c.y() - half), QPointF(c.x() - half, c.y() + half));
 }
 
-void PinWindow::showHint(const QString& text)
+void PinWindow::updateCloseHover(QPoint cursor)
+{
+    if (!m_hwnd)
+        return;
+    Corner corner = m_closeCorner;
+    if (!m_tracking) { // the cursor has just come onto the picture
+        TRACKMOUSEEVENT track {sizeof track, TME_LEAVE, m_hwnd, 0};
+        m_tracking = ::TrackMouseEvent(&track) != FALSE;
+        corner = entryCorner(pictureRect(), cursor);
+    }
+    const bool changed = corner != m_closeCorner;
+    m_closeCorner = corner;
+    const QRect button = closeButton();
+    const bool hot = !button.isEmpty() && button.contains(cursor) && (!m_dragging || m_closePressed);
+    if (changed || hot != m_closeHot) {
+        m_closeHot = hot;
+        render();
+    }
+}
+
+void PinWindow::showHint(const QString& text, qint64 holdMs, bool stay)
 {
     if (!m_hwnd)
         return;
     m_hint = text;
-    m_hintSince = QDateTime::currentMSecsSinceEpoch();
-    m_hintAlpha = 255;
-    ::SetTimer(m_hwnd, kHintTimer, 40, nullptr); // restarts the count while it runs
+    m_hintStays = stay && !text.isEmpty();
+    m_hintHoldMs = holdMs;
+    m_hintSince = text.isEmpty() ? 0 : steadyNowMs();
+    m_hintAlpha = text.isEmpty() ? 0 : 255;
+    scheduleHintTimer();
+}
+
+void PinWindow::clearHint()
+{
+    m_hint.clear();
+    m_hintStays = false;
+    m_hintSince = 0;
+    m_hintAlpha = 0;
+    m_hintPill.hide();
+    scheduleHintTimer();
+}
+
+void PinWindow::showPill(PillKind kind)
+{
+    if (!m_hwnd)
+        return;
+    m_pillKind = kind;
+    if (kind == PillKind::None) {
+        m_pillSince = 0;
+        m_pillAlpha = 0;
+        m_textPill.hide();
+        scheduleHintTimer();
+        return;
+    }
+    m_pillSince = steadyNowMs();
+    m_pillAlpha = 255;
+    scheduleHintTimer();
+}
+
+void PinWindow::clearPill()
+{
+    m_pillKind = PillKind::None;
+    m_pillSince = 0;
+    m_pillAlpha = 0;
+    m_textPill.hide();
+    scheduleHintTimer();
+}
+
+void PinWindow::dismissAutoReadyPill()
+{
+    if (m_pillKind != PillKind::AutoReady || m_pillAlpha <= 0)
+        return;
+    clearPill();
+}
+
+QString PinWindow::textPillText() const
+{
+    switch (m_pillKind) {
+    case PillKind::None:
+        return {};
+    case PillKind::AutoReady:
+        return QCoreApplication::translate("ws::capture::PinWindow", "已识别文字，可拖选");
+    case PillKind::Reading:
+        return QCoreApplication::translate("ws::capture::PinWindow", "识别文字中…");
+    case PillKind::PickHint:
+        return QCoreApplication::translate("ws::capture::PinWindow", "拖选文字 · Esc 退出");
+    case PillKind::SelectionHint:
+        return m_keys.has(KeyAction::PinCopy)
+            ? QCoreApplication::translate("ws::capture::PinWindow", "%1 复制文字").arg(m_keys.text(KeyAction::PinCopy))
+            : QCoreApplication::translate("ws::capture::PinWindow", "右键复制选中文字");
+    case PillKind::Copied:
+        return m_textMode ? QCoreApplication::translate("ws::capture::PinWindow", "已复制文字 · Esc 退出")
+                          : QCoreApplication::translate("ws::capture::PinWindow", "已复制选中文字");
+    case PillKind::CopiedAll:
+        return QCoreApplication::translate("ws::capture::PinWindow", "已复制全部文字");
+    case PillKind::NoText:
+        return QCoreApplication::translate("ws::capture::PinWindow", "图片里没有找到文字");
+    }
+    return {};
+}
+
+qint64 PinWindow::pillHoldMs() const
+{
+    switch (m_pillKind) {
+    case PillKind::AutoReady:
+    case PillKind::NoText:
+        return kAutoReadyHoldMs;
+    case PillKind::SelectionHint:
+        return kSelectionHintHoldMs;
+    case PillKind::Copied:
+        return m_textMode ? kPillHoldMs : kCopiedHoldMs;
+    case PillKind::CopiedAll:
+        return kCopiedHoldMs;
+    case PillKind::PickHint:
+    case PillKind::Reading:
+    case PillKind::None:
+        return kPillHoldMs;
+    }
+    return kPillHoldMs;
+}
+
+void PinWindow::scheduleHintTimer()
+{
+    if (!m_hwnd)
+        return;
+    const qint64 now = steadyNowMs();
+    std::optional<qint64> nextMs;
+    const auto consider = [&](bool active, bool stays, qint64 since, qint64 hold) {
+        if (!active || stays || since <= 0)
+            return;
+        const qint64 age = std::max<qint64>(0, now - since);
+        const qint64 wait = age < hold ? std::max<qint64>(kFadeTickMs, hold - age) : static_cast<qint64>(kFadeTickMs);
+        nextMs = nextMs ? std::min(*nextMs, wait) : wait;
+    };
+    consider(m_hintAlpha > 0 && !m_hint.isEmpty(), m_hintStays, m_hintSince, m_hintHoldMs);
+    consider(m_pillAlpha > 0 && m_pillKind != PillKind::None, m_pillKind == PillKind::Reading, m_pillSince, pillHoldMs());
+    if (nextMs)
+        ::SetTimer(m_hwnd, kHintTimer, static_cast<UINT>(std::clamp<qint64>(*nextMs, kFadeTickMs, 60'000)), nullptr);
+    else
+        ::KillTimer(m_hwnd, kHintTimer);
 }
 
 void PinWindow::hintTick()
 {
-    const qint64 age = QDateTime::currentMSecsSinceEpoch() - m_hintSince;
-    if (age < kHintHoldMs)
+    const qint64 now = steadyNowMs();
+    const int hint = m_hintStays ? 255 : (m_hintSince && !m_hint.isEmpty()) ? fadedAlpha(now - m_hintSince, m_hintHoldMs) : 0;
+    // The pill stays while the words are still being read: it says so.
+    const int pill = m_pillKind == PillKind::Reading
+        ? 255
+        : (m_pillSince && m_pillKind != PillKind::None) ? fadedAlpha(now - m_pillSince, pillHoldMs()) : 0;
+    if (hint != m_hintAlpha) {
+        m_hintAlpha = hint;
+        if (m_hintAlpha <= 0) {
+            m_hintSince = 0;
+            m_hintPill.hide();
+        } else if (m_hintPill.visible()) {
+            m_hintPill.setAlpha(m_hintAlpha);
+        }
+    }
+    if (pill != m_pillAlpha) {
+        m_pillAlpha = pill;
+        if (m_pillAlpha <= 0) {
+            m_pillSince = 0;
+            if (m_pillKind != PillKind::Reading)
+                m_pillKind = PillKind::None;
+            m_textPill.hide();
+        } else if (m_textPill.visible()) {
+            m_textPill.setAlpha(m_pillAlpha);
+        }
+    }
+    scheduleHintTimer();
+}
+
+void PinWindow::syncPills()
+{
+    if (!m_hwnd || !visibleNow() || m_form != PinForm::Full) {
+        m_hintPill.hide();
+        m_textPill.hide();
         return;
-    const int alpha = age >= kHintHoldMs + kHintFadeMs
-        ? 0
-        : static_cast<int>(255 * (kHintHoldMs + kHintFadeMs - age) / kHintFadeMs);
-    if (alpha <= 0)
-        ::KillTimer(m_hwnd, kHintTimer);
-    if (alpha != m_hintAlpha) {
-        m_hintAlpha = std::max(0, alpha);
-        render(); // at 0 the picture is as it was: at 100% its own pixels
+    }
+    const QRect picture = pictureRect();
+    const QRect bounds = pillBounds();
+    const double scale = dpr();
+    const int gap = std::max(2, static_cast<int>(std::lround(6 * scale)));
+    const int inset = std::max(4, static_cast<int>(std::lround(8 * scale)));
+    const QRect close = closeButton();
+    const PinPill::Look look {
+        m_host.accent ? m_host.accent() : QColor(0x0F, 0x6C, 0xBD),
+        std::max(0.0, m_host.pillRadius ? m_host.pillRadius() : 4.0),
+    };
+
+    QRect hintRect;
+    if (m_hintAlpha > 0 && !m_hint.isEmpty()) {
+        const QSize size = PinPill::pillSize(m_hint, scale);
+        const PinPillPlace place = placePinPill(picture, m_frame.border, size, bounds, PinPillEdge::Top, gap, inset, {}, close);
+        hintRect = place.rect;
+        m_hintPill.show(m_hwnd, m_topmost, m_hint, place.rect, scale, look, m_hintAlpha);
+    } else {
+        m_hintPill.hide();
+    }
+
+    const QString textLabel = m_pillAlpha > 0 && m_pillKind != PillKind::None && !m_picking ? textPillText() : QString();
+    if (!textLabel.isEmpty()) {
+        const QSize size = PinPill::pillSize(textLabel, scale);
+        const PinPillPlace place = placePinPill(picture, m_frame.border, size, bounds, PinPillEdge::Bottom, gap, inset, hintRect, close);
+        m_textPill.show(m_hwnd, m_topmost, textLabel, place.rect, scale, look, m_pillAlpha);
+    } else {
+        m_textPill.hide();
     }
 }
 
@@ -336,17 +578,19 @@ void PinWindow::drawTextLayer(QImage& canvas, const QRect& picture)
     painter.setRenderHint(QPainter::Antialiasing, false);
     const QColor accent = m_host.accent ? m_host.accent() : QColor(0x0F, 0x6C, 0xBD);
     const double z = m_zoom;
-    // The lines picked: a veil of the accent over them.
+    // The lines picked: a veil of the accent over them, clipped to the picture.
     QColor veil = accent;
     veil.setAlpha(110);
     for (const PickedLine& line : std::as_const(m_picked)) {
-        const QRect box(picture.left() + static_cast<int>(std::floor(line.box.left() * z)),
+        const QRect box = QRect(picture.left() + static_cast<int>(std::floor(line.box.left() * z)),
             picture.top() + static_cast<int>(std::floor(line.box.top() * z)),
             std::max(1, static_cast<int>(std::ceil(line.box.width() * z))),
-            std::max(1, static_cast<int>(std::ceil(line.box.height() * z))));
-        painter.fillRect(box, veil);
+            std::max(1, static_cast<int>(std::ceil(line.box.height() * z))))
+            & picture;
+        if (!box.isEmpty())
+            painter.fillRect(box, veil);
     }
-    if (m_picking && !m_pickBand.isEmpty()) {
+    if (m_picking && !m_pickDirect && !m_pickBand.isEmpty()) {
         const QRect band(picture.left() + static_cast<int>(std::lround(m_pickBand.left() * z)),
             picture.top() + static_cast<int>(std::lround(m_pickBand.top() * z)),
             static_cast<int>(std::lround(m_pickBand.width() * z)), static_cast<int>(std::lround(m_pickBand.height() * z)));
@@ -354,28 +598,6 @@ void PinWindow::drawTextLayer(QImage& canvas, const QRect& picture)
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(band.adjusted(0, 0, -1, -1));
     }
-    // What the pin is doing, in a pill at the lower left (white on the accent fill).
-    if (picture.width() < 150 * dpr() || picture.height() < 44 * dpr())
-        return;
-    const QString text = m_text == Text::Reading
-        ? QCoreApplication::translate("ws::capture::PinWindow", "识别文字中…")
-        : m_picked.isEmpty() ? QCoreApplication::translate("ws::capture::PinWindow", "拖选文字 · Esc 退出")
-                             : QCoreApplication::translate("ws::capture::PinWindow", "已复制文字 · Esc 退出");
-    QFont font = QGuiApplication::font();
-    font.setPixelSize(static_cast<int>(std::lround(13 * dpr())));
-    painter.setFont(font);
-    const QFontMetrics metrics(font);
-    const int padX = static_cast<int>(std::lround(10 * dpr()));
-    const int padY = static_cast<int>(std::lround(4 * dpr()));
-    const int gap = static_cast<int>(std::lround(8 * dpr()));
-    const QSize size(metrics.horizontalAdvance(text) + 2 * padX, metrics.height() + 2 * padY);
-    const QRect pill(picture.left() + gap, picture.bottom() + 1 - gap - size.height(), size.width(), size.height());
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(accent);
-    const qreal radius = std::max(0.0, m_host.pillRadius ? m_host.pillRadius() : 4.0) * dpr();
-    painter.drawRoundedRect(pill, radius, radius);
-    painter.setPen(Qt::white);
-    painter.drawText(pill, Qt::AlignCenter, text);
 }
 
 void PinWindow::paintBorder()
@@ -418,12 +640,14 @@ void PinWindow::setZoom(double zoom, QPoint cursor)
     if (m_form != PinForm::Full)
         return;
     zoom = std::clamp(zoom, minZoom(), maxZoom(fullSize(), kZoomBudget));
-    // The percent shows at the ends too, where the notch changes nothing.
-    showHint(QString::number(static_cast<int>(std::lround(zoom * 100))) + u'%');
+    if (m_pillKind == PillKind::AutoReady)
+        clearPill();
     if (std::abs(zoom - m_zoom) >= 1e-9) {
         m_origin = zoomAbout(m_origin, cursor, m_zoom, zoom);
         m_zoom = zoom;
     }
+    // The percent shows at the ends too, where the notch changes nothing.
+    showHint(QString::number(static_cast<int>(std::lround(zoom * 100))) + u'%', kHintHoldMs);
     render();
 }
 
@@ -434,6 +658,7 @@ void PinWindow::moveTo(QPoint origin)
     m_origin = origin; // first: a WM_DPICHANGED inside the move draws it there
     const QRect window = windowRect();
     ::SetWindowPos(m_hwnd, nullptr, window.x(), window.y(), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    syncPills();
 }
 
 void PinWindow::setPicture(const QImage& image, QByteArray project)
@@ -442,12 +667,86 @@ void PinWindow::setPicture(const QImage& image, QByteArray project)
         return;
     if (m_form != PinForm::Full)
         expand();
-    endTextPick();
+    invalidateLines();
     m_image = image.convertToFormat(QImage::Format_RGB32);
     m_imageSize = m_image.size();
     m_scaled = {};
     m_project = std::move(project);
+    m_copiedText.clear(); // edited: a picture now, copied as one
+    forgetOtherSide();
     render();
+    maybeStartAutoOcr();
+}
+
+bool PinWindow::setTranslation(const QImage& translated, const QString& words, int revision)
+{
+    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || revision != m_revision || translated.size() != m_imageSize)
+        return false;
+    cancelPendingScan();
+    if (m_readState == ReadState::Reading)
+        m_readState = ReadState::Unread;
+    m_copyAllWhenReady = false;
+    m_autoScan = false;
+    resetTextInteraction();
+    // Keep the original side's cached lines so Tab back to it is instant.
+    m_otherLines = std::move(m_lines);
+    m_otherReadState = m_readState;
+    m_lines.clear();
+    m_readState = ReadState::Unread;
+    m_other = std::exchange(m_image, translated.convertToFormat(QImage::Format_RGB32));
+    m_translatedWords = words;
+    m_translationShown = true;
+    m_scaled = {};
+    m_project.clear(); // the annotations are in the picture now, under the new words or beside them
+    render();
+    maybeStartAutoOcr();
+    return true;
+}
+
+void PinWindow::showOtherSide()
+{
+    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || m_other.isNull())
+        return;
+    cancelPendingScan();
+    if (m_readState == ReadState::Reading)
+        m_readState = ReadState::Unread;
+    m_copyAllWhenReady = false;
+    m_autoScan = false;
+    resetTextInteraction();
+    if (!m_hintStays && m_hintAlpha > 0)
+        clearHint(); // dismiss a stale "Tab 看原文" pill once the user has already flipped
+    std::swap(m_image, m_other);
+    std::swap(m_lines, m_otherLines);
+    std::swap(m_readState, m_otherReadState);
+    m_translationShown = !m_translationShown;
+    m_scaled = {};
+    render();
+    maybeStartAutoOcr();
+    refreshCursor();
+}
+
+void PinWindow::forgetOtherSide()
+{
+    ++m_revision;
+    m_other = {};
+    m_otherLines.clear();
+    m_otherReadState = ReadState::Unread;
+    m_translatedWords.clear();
+    m_translationShown = false;
+    if (m_hintStays)
+        clearHint(); // any in-flight translation for the old revision is now invalidated
+}
+
+void PinWindow::note(const QString& text, bool stay)
+{
+    if (!m_hwnd)
+        return;
+    if (text.isEmpty()) { // none: the one that stayed goes
+        clearHint();
+        return;
+    }
+    showHint(text, kNoteHoldMs, stay);
+    syncPills();
 }
 
 void PinWindow::setShown(bool shown)
@@ -458,10 +757,12 @@ void PinWindow::setShown(bool shown)
 
 void PinWindow::restyle()
 {
-    if (m_text != Text::Off)
-        render(); // the text pill too
-    else
+    if (m_textMode || !m_picked.isEmpty()) {
+        render(); // the text highlight and pills
+    } else {
         paintBorder();
+        syncPills(); // accent fill and corner radius
+    }
 }
 
 void PinWindow::setAllHidden(bool hidden)
@@ -470,17 +771,29 @@ void PinWindow::setAllHidden(bool hidden)
     applyVisibility();
 }
 
+void PinWindow::setGroupHidden(bool hidden)
+{
+    if (m_groupHidden == hidden)
+        return;
+    m_groupHidden = hidden;
+    applyVisibility();
+}
+
 void PinWindow::applyVisibility()
 {
     if (m_hwnd)
         ::ShowWindow(m_hwnd, visibleNow() ? SW_SHOWNA : SW_HIDE);
+    syncPills();
 }
 
 void PinWindow::setTopmost(bool on)
 {
     m_topmost = on;
-    if (m_hwnd)
+    if (m_hwnd) {
         ::SetWindowPos(m_hwnd, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        m_hintPill.setTopmost(m_hwnd, on);
+        m_textPill.setTopmost(m_hwnd, on);
+    }
 }
 
 void PinWindow::setClickThrough(bool on)
@@ -534,25 +847,29 @@ void PinWindow::rotate(bool clockwise)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
-    endTextPick();
+    invalidateLines();
     const QRect before = pictureRect();
     m_image = turnedImage(m_image, clockwise);
     m_imageSize = m_image.size();
     m_scaled = {};
     m_origin = recenteredOrigin(before, zoomedSize(m_imageSize, m_zoom));
     m_project.clear(); // the annotations were drawn on the other way up
+    forgetOtherSide();
     render();
+    maybeStartAutoOcr();
 }
 
 void PinWindow::flip(bool horizontal)
 {
     if (!m_hwnd || m_form != PinForm::Full || m_image.isNull())
         return;
-    endTextPick();
+    invalidateLines();
     m_image = flippedImage(m_image, horizontal);
     m_scaled = {};
     m_project.clear();
+    forgetOtherSide();
     render();
+    maybeStartAutoOcr();
 }
 
 // ---- collapsing ------------------------------------------------------------------------------
@@ -561,7 +878,14 @@ void PinWindow::collapse(PinForm to)
 {
     if (!m_hwnd || to == PinForm::Full || m_form != PinForm::Full || m_image.isNull())
         return;
-    endTextPick();
+    // Keep already-recognized lines across collapse/expand; only stop an active read/selection.
+    if (m_readState == ReadState::Reading) {
+        cancelPendingScan();
+        m_readState = ReadState::Unread;
+        m_autoScan = false;
+        m_copyAllWhenReady = false;
+    }
+    resetTextInteraction();
     const QRect work = workArea();
     const QRect before = pictureRect();
     QRect tab;
@@ -635,52 +959,326 @@ void PinWindow::expand()
     m_zoom = m_savedZoom;
     m_scaled = {};
     render();
+    maybeStartAutoOcr();
+    refreshCursor();
 }
 
 // ---- picking text -----------------------------------------------------------------------------
 
 QPoint PinWindow::toImage(QPoint screen) const
 {
-    const QPointF p = QPointF(screen - m_origin) / m_zoom;
+    const QPointF p = toImageF(screen);
     return QPoint(static_cast<int>(std::lround(p.x())), static_cast<int>(std::lround(p.y())));
+}
+
+QPointF PinWindow::toImageF(QPoint screen) const
+{
+    return QPointF(screen - m_origin) / m_zoom;
+}
+
+bool PinWindow::ocrAvailable() const
+{
+    return m_host.readLines != nullptr && (!m_host.ocrAvailable || m_host.ocrAvailable());
+}
+
+bool PinWindow::canDirectSelect() const
+{
+    return m_autoOcr && m_form == PinForm::Full && !m_textMode && !m_clickThrough
+        && m_readState == ReadState::Ready && !m_lines.isEmpty();
+}
+
+double PinWindow::textHitPadding() const
+{
+    return std::clamp(2.0 / std::max(0.05, m_zoom), 1.0, 4.0);
+}
+
+bool PinWindow::hitText(QPoint screen) const
+{
+    return hasTextAt(m_lines, toImageF(screen), textHitPadding());
+}
+
+void PinWindow::refreshCursor()
+{
+    if (!m_hwnd || m_form != PinForm::Full)
+        return;
+    POINT pt {};
+    if (!::GetCursorPos(&pt) || ::WindowFromPoint(pt) != m_hwnd)
+        return;
+    ::SendMessageW(m_hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(m_hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+}
+
+void PinWindow::cancelPendingScan()
+{
+    if (m_scanCancel) {
+        m_scanCancel->store(true, std::memory_order_release);
+        m_scanCancel.reset();
+    }
+}
+
+void PinWindow::resetTextInteraction()
+{
+    m_textMode = false;
+    m_picking = false;
+    m_pickDirect = false;
+    m_pickDragged = false;
+    m_picked.clear();
+    m_pickBand = {};
+    clearPill();
+    if (m_hwnd && ::GetCapture() == m_hwnd)
+        ::ReleaseCapture();
+}
+
+void PinWindow::invalidateLines()
+{
+    cancelPendingScan();
+    m_readState = ReadState::Unread;
+    m_autoScan = false;
+    m_copyAllWhenReady = false;
+    m_lines.clear();
+    resetTextInteraction();
+}
+
+void PinWindow::setAutoOcr(bool on)
+{
+    if (m_autoOcr == on)
+        return;
+    m_autoOcr = on;
+    if (on) {
+        maybeStartAutoOcr();
+    } else {
+        if (m_readState == ReadState::Reading && m_autoScan && !m_textMode && !m_copyAllWhenReady) {
+            cancelPendingScan();
+            m_readState = ReadState::Unread;
+            m_autoScan = false;
+        }
+        if (!m_textMode && (!m_picked.isEmpty() || m_pillKind == PillKind::AutoReady || m_pillKind == PillKind::SelectionHint)) {
+            m_picking = false;
+            m_pickDirect = false;
+            m_pickDragged = false;
+            m_picked.clear();
+            if (m_pillKind == PillKind::AutoReady || m_pillKind == PillKind::SelectionHint)
+                clearPill();
+            if (m_hwnd && ::GetCapture() == m_hwnd)
+                ::ReleaseCapture();
+            render();
+        }
+    }
+    refreshCursor();
+}
+
+void PinWindow::setRecognizedLines(QList<RedactLine> lines, bool announce)
+{
+    cancelPendingScan();
+    m_lines = std::move(lines);
+    m_readState = ReadState::Ready;
+    m_autoScan = false;
+    if (std::exchange(m_copyAllWhenReady, false)) {
+        copyAllRecognizedText();
+        return;
+    }
+    if (m_textMode) {
+        showPill(PillKind::PickHint);
+        render();
+    } else if (announce && !m_lines.isEmpty() && !m_dragging && !m_picking && m_form == PinForm::Full) {
+        showPill(PillKind::AutoReady);
+        render();
+    }
+    refreshCursor();
+}
+
+void PinWindow::maybeStartAutoOcr()
+{
+    if (!m_autoOcr || m_readState != ReadState::Unread || m_form != PinForm::Full || !m_hwnd || m_image.isNull()
+        || !ocrAvailable())
+        return;
+    const qint64 pixels = static_cast<qint64>(m_image.width()) * m_image.height();
+    if (m_image.width() < 16 || m_image.height() < 10 || pixels > kAutoOcrMaxPixels)
+        return;
+    startReadLines(true);
+}
+
+void PinWindow::startReadLines(bool background)
+{
+    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || !ocrAvailable())
+        return;
+    cancelPendingScan();
+    m_readState = ReadState::Reading;
+    m_autoScan = background;
+    m_scanCancel = std::make_shared<std::atomic<bool>>(false);
+    if (!background) {
+        showPill(PillKind::Reading); // 识别文字中…, for as long as that takes
+        render();
+    }
+    const std::weak_ptr<bool> alive = m_alive;
+    const std::shared_ptr<std::atomic<bool>> cancel = m_scanCancel;
+    m_host.readLines(
+        m_image, dpr(),
+        [this, alive, cancel](QList<RedactLine> lines) {
+            const auto token = alive.lock();
+            if (!token || !*token || cancel->load(std::memory_order_acquire) || m_scanCancel != cancel)
+                return;
+            m_scanCancel.reset();
+            m_lines = std::move(lines);
+            m_readState = ReadState::Ready;
+            const bool wasAuto = std::exchange(m_autoScan, false);
+            if (std::exchange(m_copyAllWhenReady, false)) {
+                const QString all = ws::capture::pickedText(allPickedLines(m_lines));
+                if (!all.isEmpty() && m_host.copyText) {
+                    m_host.copyText(all);
+                    showPill(PillKind::CopiedAll);
+                } else {
+                    showPill(PillKind::NoText);
+                }
+                render();
+                refreshCursor();
+                return;
+            }
+            if (m_textMode) {
+                showPill(PillKind::PickHint); // 拖选文字 · Esc 退出, for a moment
+                render();
+                refreshCursor();
+                return;
+            }
+            if (wasAuto && m_autoOcr && !m_lines.isEmpty() && !m_dragging && !m_picking && m_form == PinForm::Full) {
+                showPill(PillKind::AutoReady);
+                render();
+            }
+            refreshCursor();
+        },
+        cancel);
 }
 
 void PinWindow::beginTextPick()
 {
-    if (!m_hwnd || m_form != PinForm::Full || m_text != Text::Off || !m_host.readLines || m_image.isNull())
+    if (!m_hwnd || m_form != PinForm::Full || m_textMode || m_image.isNull())
         return;
-    m_text = Text::Reading;
-    m_lines.clear();
-    m_picked.clear();
-    render();
-    const std::weak_ptr<bool> alive = m_alive;
-    m_host.readLines(m_image, dpr(), [this, alive](QList<RedactLine> lines) {
-        const auto token = alive.lock();
-        if (!token || !*token || m_text != Text::Reading)
-            return;
-        m_lines = std::move(lines);
-        m_text = Text::Ready;
+    if (m_readState == ReadState::Ready) {
+        m_textMode = true;
+        m_picked.clear();
+        showPill(PillKind::PickHint);
         render();
-    });
+        refreshCursor();
+        return;
+    }
+    if (m_readState == ReadState::Reading) {
+        m_textMode = true;
+        m_autoScan = false; // promote background scan to interactive
+        m_picked.clear();
+        showPill(PillKind::Reading);
+        render();
+        refreshCursor();
+        return;
+    }
+    if (!ocrAvailable())
+        return;
+    m_textMode = true;
+    m_picked.clear();
+    startReadLines(false);
 }
 
 void PinWindow::endTextPick()
 {
-    if (m_text == Text::Off)
+    if (!m_textMode)
         return;
-    m_text = Text::Off;
+    m_textMode = false;
     m_picking = false;
-    m_lines.clear();
+    m_pickDirect = false;
+    m_pickDragged = false;
     m_picked.clear();
     m_pickBand = {};
+    if (m_readState == ReadState::Reading && !m_autoOcr && !m_copyAllWhenReady) {
+        cancelPendingScan();
+        m_readState = ReadState::Unread;
+        m_autoScan = false;
+    } else if (m_readState == ReadState::Reading && m_autoOcr && !m_copyAllWhenReady) {
+        m_autoScan = true; // let the in-flight scan finish quietly for direct selection
+    }
+    if (!m_copyAllWhenReady)
+        clearPill();
+    if (m_hwnd && ::GetCapture() == m_hwnd)
+        ::ReleaseCapture();
+    render();
+    refreshCursor();
+}
+
+void PinWindow::clearSelection()
+{
+    if (m_picked.isEmpty() && !m_picking)
+        return;
+    m_picking = false;
+    m_pickDirect = false;
+    m_pickDragged = false;
+    m_picked.clear();
+    m_pickBand = {};
+    if (m_pillKind == PillKind::SelectionHint || m_pillKind == PillKind::AutoReady)
+        clearPill();
     if (m_hwnd && ::GetCapture() == m_hwnd)
         ::ReleaseCapture();
     render();
 }
 
+void PinWindow::selectAllText()
+{
+    if (!m_hwnd || m_form != PinForm::Full || m_readState != ReadState::Ready || m_lines.isEmpty())
+        return;
+    m_picked = allPickedLines(m_lines);
+    if (!m_picked.isEmpty()) {
+        showPill(PillKind::SelectionHint);
+        render();
+    }
+}
+
 QString PinWindow::pickedText() const
 {
     return ws::capture::pickedText(m_picked);
+}
+
+bool PinWindow::copyPickedText()
+{
+    const QString text = pickedText();
+    if (text.isEmpty() || !m_host.copyText)
+        return false;
+    m_host.copyText(text);
+    showPill(PillKind::Copied);
+    render();
+    return true;
+}
+
+bool PinWindow::copyAllRecognizedText()
+{
+    if (!m_hwnd || m_form != PinForm::Full || m_image.isNull() || !m_host.copyText)
+        return false;
+    if (m_readState == ReadState::Ready) {
+        const QString all = ws::capture::pickedText(allPickedLines(m_lines));
+        if (!all.isEmpty()) {
+            m_host.copyText(all);
+            showPill(PillKind::CopiedAll);
+        } else {
+            showPill(PillKind::NoText);
+        }
+        render();
+        return true;
+    }
+    if (m_readState == ReadState::Reading) {
+        m_copyAllWhenReady = true;
+        m_autoScan = false;
+        showPill(PillKind::Reading);
+        render();
+        return true;
+    }
+    if (!ocrAvailable())
+        return false;
+    m_copyAllWhenReady = true;
+    startReadLines(false);
+    return true;
+}
+
+void PinWindow::showCopiedAllPill()
+{
+    if (!m_hwnd || m_form != PinForm::Full)
+        return;
+    showPill(PillKind::CopiedAll);
+    syncPills();
 }
 
 void PinWindow::updatePicked(QPoint cursor)
@@ -689,6 +1287,12 @@ void PinWindow::updatePicked(QPoint cursor)
     const QPoint b = toImage(cursor);
     m_pickBand = QRect(QPoint(std::min(a.x(), b.x()), std::min(a.y(), b.y())), QPoint(std::max(a.x(), b.x()), std::max(a.y(), b.y())));
     m_picked = pickedLines(m_lines, QRectF(m_pickBand));
+    render();
+}
+
+void PinWindow::updatePickedFlow(QPoint cursor)
+{
+    m_picked = pickedLinesFlow(m_lines, toImageF(m_pickStart), toImageF(cursor));
     render();
 }
 
@@ -705,7 +1309,9 @@ LRESULT CALLBACK PinWindow::proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM 
 LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
 {
     const HWND hwnd = m_hwnd;
-    const auto cursorNow = [] {
+    const auto cursorNow = [this] {
+        if (m_host.cursor)
+            return m_host.cursor();
         POINT cursor {};
         ::GetCursorPos(&cursor);
         return QPoint(cursor.x, cursor.y);
@@ -713,7 +1319,24 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
     const int reach = std::max(4, static_cast<int>(std::lround(10 * dpr())));
     switch (message) {
     case WM_ACTIVATE:
+        if (m_host.focus) {
+            // lParam: the window the focus came from (or goes to); null for another thread's.
+            const auto other = reinterpret_cast<HWND>(lParam);
+            DWORD process = 0;
+            if (other)
+                ::GetWindowThreadProcessId(other, &process);
+            m_host.focus(this, LOWORD(wParam) != WA_INACTIVE, other && process == ::GetCurrentProcessId());
+        }
         return 0;
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN:
+        if (m_host.input)
+            m_host.input(this, PinInput::Press);
+        break; // the menu comes with the button up (WM_CONTEXTMENU), the middle button's tile too
+    case WM_RBUTTONUP:
+        if (m_host.input)
+            m_host.input(this, PinInput::Release);
+        break;
     case kEncoded:
         finishEncode(reinterpret_cast<const EncodeJob*>(lParam));
         return 0;
@@ -724,14 +1347,20 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         LPCWSTR shape = nullptr;
         if (m_form != PinForm::Full) {
             shape = IDC_HAND;
-        } else if (m_text == Text::Ready) {
+        } else if (m_textMode) {
+            shape = m_readState == ReadState::Ready ? IDC_IBEAM : IDC_ARROW;
+        } else if (m_closePressed || (m_corner == Corner::None && closeButton().contains(at))) {
+            shape = IDC_ARROW;
+        } else if (m_picking) {
             shape = IDC_IBEAM;
-        } else if (m_text == Text::Off || m_corner != Corner::None) {
+        } else {
             const Corner corner = m_corner != Corner::None ? m_corner : cornerAt(pictureRect(), at, reach);
             if (corner == Corner::TopLeft || corner == Corner::BottomRight)
                 shape = IDC_SIZENWSE;
             else if (corner == Corner::TopRight || corner == Corner::BottomLeft)
                 shape = IDC_SIZENESW;
+            else if (!m_dragging && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at))
+                shape = IDC_IBEAM;
         }
         if (!shape)
             break;
@@ -739,21 +1368,51 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         return TRUE;
     }
     case WM_LBUTTONDOWN: {
+        if (m_host.input)
+            m_host.input(this, PinInput::Press);
+        dismissAutoReadyPill();
         const QPoint at = cursorNow();
         m_press = at;
         m_moved = false;
         m_clickOpened = false;
         m_swallowUp = false;
-        if (m_form == PinForm::Full && m_text == Text::Ready) {
+        if (m_form == PinForm::Full && m_textMode && m_readState == ReadState::Ready) {
             m_picking = true;
+            m_pickDirect = false;
+            m_pickDragged = true;
             m_pickStart = at;
             m_picked.clear();
             updatePicked(at);
             ::SetCapture(hwnd);
             return 0;
         }
+        if (closeButton().contains(at)) { // closes on the button up, if still on it
+            m_closePressed = true;
+            m_closeHot = true;
+            render();
+            ::SetCapture(hwnd);
+            return 0;
+        }
         if (m_form == PinForm::Full) {
             m_corner = cornerAt(pictureRect(), at, reach);
+            if (m_corner == Corner::None && canDirectSelect() && ::GetKeyState(VK_MENU) >= 0 && hitText(at)) {
+                m_picking = true;
+                m_pickDirect = true;
+                m_pickDragged = false;
+                m_pickStart = at;
+                if (!m_picked.isEmpty() || m_pillKind == PillKind::SelectionHint) {
+                    m_picked.clear();
+                    if (m_pillKind == PillKind::SelectionHint)
+                        clearPill();
+                    render();
+                } else {
+                    syncPills();
+                }
+                ::SetCapture(hwnd);
+                return 0;
+            }
+            if (!m_picked.isEmpty())
+                clearSelection();
             m_resizeStart = pictureRect();
         }
         m_grab = at - m_origin;
@@ -762,14 +1421,30 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_MOUSEMOVE:
-        if (m_picking && ::GetCapture() == hwnd) {
-            updatePicked(cursorNow());
+        updateCloseHover(cursorNow());
+        if (m_closePressed) {
+            // The button stays down on the close button; nothing moves.
+        } else if (m_picking && ::GetCapture() == hwnd) {
+            const QPoint at = cursorNow();
+            if (m_pickDirect) {
+                if (!m_pickDragged) {
+                    if ((at - m_pickStart).manhattanLength() <= std::max(3, static_cast<int>(std::lround(3 * dpr()))))
+                        return 0;
+                    m_pickDragged = true;
+                }
+                updatePickedFlow(at);
+            } else {
+                updatePicked(at);
+            }
         } else if (m_dragging && ::GetCapture() == hwnd) {
             const QPoint at = cursorNow();
             if (!m_moved && (at - m_press).manhattanLength() > std::max(3, static_cast<int>(std::lround(3 * dpr()))))
                 m_moved = true;
             if (m_form == PinForm::Edge) {
-                // A tab sits on the edge: a click opens it.
+                // A tab sits on its screen's top edge: dragged, it slides along
+                // that edge, over the other tabs (#456); a click opens it.
+                if (m_moved)
+                    moveTo(edgeTabRect(at.x() - m_grab.x() + pictureRect().width() / 2, pictureRect().size(), workArea(), {}).topLeft());
             } else if (m_form == PinForm::Tile) {
                 if (m_moved)
                     moveTo(at - m_grab);
@@ -787,18 +1462,56 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_LBUTTONUP:
-        if (m_picking) {
-            m_picking = false;
-            m_pickBand = {};
-            const QString text = pickedText();
-            if (!text.isEmpty() && m_host.copyText)
-                m_host.copyText(text);
+        if (m_host.input)
+            m_host.input(this, PinInput::Release);
+        if (m_closePressed) {
+            const bool on = closeButton().contains(cursorNow());
+            m_closePressed = false;
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            if (on) {
+                close(); // the window is gone: nothing more of this
+                return 0;
+            }
+            m_closeHot = false;
+            if (!m_tracking) // it left while the button was down
+                m_closeCorner = Corner::None;
             render();
+            return 0;
+        }
+        if (m_picking) {
+            const bool direct = m_pickDirect;
+            const bool dragged = m_pickDragged;
+            m_picking = false;
+            m_pickDirect = false;
+            m_pickDragged = false;
+            m_pickBand = {};
+            if (::GetCapture() == hwnd)
+                ::ReleaseCapture();
+            if (direct) {
+                if (dragged && !m_picked.isEmpty()) {
+                    showPill(PillKind::SelectionHint);
+                } else if (m_pillKind == PillKind::SelectionHint) {
+                    clearPill();
+                }
+                render();
+            } else {
+                const QString text = pickedText();
+                if (!text.isEmpty() && m_host.copyText) {
+                    m_host.copyText(text);
+                    showPill(PillKind::Copied);
+                } else {
+                    showPill(PillKind::PickHint);
+                }
+                render();
+            }
+            return 0;
         }
         m_dragging = false;
         m_corner = Corner::None;
         if (::GetCapture() == hwnd)
             ::ReleaseCapture();
+        settleEdgeTab();
         if (m_swallowUp) { // the double click's own button up: it collapsed the pin
             m_swallowUp = false;
         } else if (m_form != PinForm::Full && !m_moved) {
@@ -807,26 +1520,67 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     case WM_MBUTTONUP:
+        if (m_host.input)
+            m_host.input(this, PinInput::Release);
         if (m_form == PinForm::Full)
             collapse(PinForm::Tile);
         else
             expand();
         return 0;
+    case WM_MOUSELEAVE:
+        m_tracking = false;
+        if (m_closeCorner != Corner::None && !m_closePressed) {
+            m_closeCorner = Corner::None;
+            m_closeHot = false;
+            render();
+        }
+        return 0;
     case WM_CAPTURECHANGED:
+        if (m_closePressed) {
+            m_closePressed = false;
+            m_closeHot = false;
+            render();
+        }
         m_dragging = false;
         m_corner = Corner::None;
+        settleEdgeTab(); // a drag taken away (Alt+Tab): the tab rests where it got to
         if (m_picking) {
             m_picking = false;
+            m_pickDirect = false;
+            m_pickDragged = false;
             m_pickBand = {};
             render();
         }
         return 0;
     case WM_LBUTTONDBLCLK:
         // A tile double-clicked opened on the first click: that is all it does.
-        if (m_form != PinForm::Full || m_text != Text::Off || m_clickOpened)
+        if (m_form != PinForm::Full || m_clickOpened)
             return 0;
+        if (m_textMode) {
+            if (m_readState == ReadState::Ready) {
+                if (const auto line = pickedLineAt(m_lines, toImageF(cursorNow()), textHitPadding())) {
+                    m_picked = {*line};
+                    if (m_host.copyText) {
+                        m_host.copyText(line->text);
+                        showPill(PillKind::Copied);
+                    }
+                    render();
+                }
+            }
+            return 0;
+        }
+        if (m_doubleClick == PinDoubleClick::None) {
+            if (canDirectSelect()) {
+                if (const auto line = pickedLineAt(m_lines, toImageF(cursorNow()), textHitPadding())) {
+                    m_picked = {*line};
+                    showPill(PillKind::SelectionHint);
+                    render();
+                }
+            }
+            return 0;
+        }
         switch (m_doubleClick) {
-        case PinDoubleClick::Reset: setZoom(1.0, cursorNow()); break;
+        case PinDoubleClick::Reset: setZoom(m_fitZoom, cursorNow()); break; // the size it was pinned at
         case PinDoubleClick::Close: close(); break;
         case PinDoubleClick::Collapse:
             collapse(PinForm::Tile);
@@ -840,6 +1594,8 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             hintTick();
         return 0;
     case WM_MOUSEWHEEL: {
+        if (m_host.input)
+            m_host.input(this, PinInput::Key);
         m_wheel += GET_WHEEL_DELTA_WPARAM(wParam);
         const int steps = m_wheel / WHEEL_DELTA;
         m_wheel -= steps * WHEEL_DELTA;
@@ -847,12 +1603,12 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             return 0;
         if (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) {
             m_opacity = nextOpacity(m_opacity, steps);
+            present();
             if (m_form == PinForm::Full) {
                 showHint(QCoreApplication::translate("ws::capture::PinWindow", "透明度 %1%")
-                             .arg(static_cast<int>(std::lround(m_opacity * 100))));
-                render();
-            } else {
-                present();
+                             .arg(static_cast<int>(std::lround(m_opacity * 100))),
+                    kHintHoldMs);
+                syncPills();
             }
         } else if (m_form == PinForm::Full) {
             const QPoint cursor(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)); // screen, physical
@@ -860,24 +1616,45 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         }
         return 0;
     }
+    case WM_SYSKEYUP:
+    case WM_KEYUP:
+        if (wParam == VK_MENU)
+            refreshCursor();
+        break;
     case WM_SYSKEYDOWN: // Alt chords and F10 come here; what is not ours goes to Windows (Alt+F4)
     case WM_KEYDOWN: {
+        if (wParam == VK_MENU)
+            refreshCursor();
         const bool ctrl = ::GetKeyState(VK_CONTROL) < 0;
         const bool shift = ::GetKeyState(VK_SHIFT) < 0;
         const bool alt = ::GetKeyState(VK_MENU) < 0;
         const QKeyCombination pressed = CaptureKeys::fromVirtualKey(static_cast<unsigned>(wParam), ctrl, shift, alt);
         const auto action = m_keys.triggered(KeyContext::PinWindow, pressed.key(), pressed.keyboardModifiers());
+        // ? or F1 shows or hides the key card (#343), unless F1 is one of the user's keys here.
+        if (!action && !ctrl && !alt && (wParam == VK_F1 ? !shift : typesQuestionMark(static_cast<UINT>(wParam), lParam))) {
+            if (m_host.toggleHints)
+                m_host.toggleHints(this);
+            return 0;
+        }
+        // Any other key takes the card away; Shift, Ctrl and Alt alone do not (Shift+/ is ?, Ctrl+wheel the opacity).
+        if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU) {
+            dismissAutoReadyPill();
+            if (m_host.input)
+                m_host.input(this, PinInput::Key);
+        }
         if (action) {
             switch (*action) {
             case KeyAction::PinClose:
-                if (m_text != Text::Off)
+                if (m_textMode)
                     endTextPick();
+                else if (!m_picked.isEmpty())
+                    clearSelection();
                 else
                     close();
                 break;
             case KeyAction::PinCopy:
-                if (m_text == Text::Ready && !m_picked.isEmpty() && m_host.copyText)
-                    m_host.copyText(pickedText());
+                if (!m_picked.isEmpty() && m_host.copyText)
+                    copyPickedText();
                 else if (m_host.copy)
                     m_host.copy(this);
                 break;
@@ -890,10 +1667,34 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             case KeyAction::PinFlipHorizontal: flip(true); break;
             case KeyAction::PinFlipVertical: flip(false); break;
             case KeyAction::PinTextPick:
-                if (m_text == Text::Off)
-                    beginTextPick();
-                else
+                if (m_textMode)
                     endTextPick();
+                else if (!m_picked.isEmpty() && m_host.copyText)
+                    copyPickedText();
+                else
+                    beginTextPick();
+                break;
+            case KeyAction::PinEdit: // as the menu: a whole picture only
+                if (m_form == PinForm::Full && m_host.edit)
+                    m_host.edit(this);
+                break;
+            case KeyAction::PinOcr:
+                if (m_form == PinForm::Full && m_host.ocr)
+                    m_host.ocr(this);
+                break;
+            case KeyAction::PinOcrCopy:
+                if (m_form == PinForm::Full && m_host.ocrCopy)
+                    m_host.ocrCopy(this);
+                break;
+            case KeyAction::PinFormula:
+                if (m_form == PinForm::Full && m_host.formula)
+                    m_host.formula(this);
+                break;
+            case KeyAction::PinCollapseEdge:
+                if (m_form == PinForm::Full)
+                    collapse(PinForm::Edge);
+                else
+                    expand();
                 break;
             case KeyAction::PinCollapse:
                 if (m_form == PinForm::Full)
@@ -906,16 +1707,31 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
             }
             return 0;
         }
-        // Esc is the way out of picking text whatever key closes the pin (unless
-        // the user gave Esc to another action above).
-        if (wParam == VK_ESCAPE && !ctrl && !shift && !alt && m_text != Text::Off) {
-            endTextPick();
-            return 0;
+        // Esc exits text-pick mode or clears direct selection whatever key closes the pin
+        // (unless the user gave Esc to another action above).
+        if (wParam == VK_ESCAPE && !ctrl && !shift && !alt) {
+            if (m_textMode) {
+                endTextPick();
+                return 0;
+            }
+            if (!m_picked.isEmpty()) {
+                clearSelection();
+                return 0;
+            }
         }
         if (message == WM_SYSKEYDOWN)
             break;
+        if (ctrl && !shift && !alt && wParam == 'A' && m_form == PinForm::Full
+            && m_readState == ReadState::Ready && !m_lines.isEmpty()) {
+            selectAllText();
+            return 0;
+        }
         if (ctrl)
             break;
+        if (wParam == VK_TAB && !shift && hasOtherSide()) { // the original under its translation, and back
+            showOtherSide();
+            return 0;
+        }
         const int step = shift ? 10 : 1;
         switch (wParam) {
         case VK_LEFT:
@@ -963,13 +1779,18 @@ LRESULT PinWindow::handle(UINT message, WPARAM wParam, LPARAM lParam)
         render();
         return 0;
     case WM_NCDESTROY: {
+        m_hintPill.destroy();
+        m_textPill.destroy();
         ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         m_hwnd = nullptr;
         *m_alive = false;
+        cancelPendingScan();
         if (m_encode) {
             m_encode->cancelled = true;
             m_encode.reset();
         }
+        if (m_host.closing)
+            m_host.closing(this);
         releasePixels(); // at once: the memory goes back now
         if (m_host.closed)
             m_host.closed(this);

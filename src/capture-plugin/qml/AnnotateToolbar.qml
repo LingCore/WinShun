@@ -4,7 +4,7 @@ import WinShun
 
 // The capture toolbar (docs/design-capture-roadmap.md, 3.5). In the capture
 // overlay it is two cards, left edges together, each as wide as its buttons:
-// the common row (grip, rectangle, ellipse, arrow, pen, text, number, mosaic;
+// the common row (grip, select, rectangle, ellipse, arrow, pen, text, number, mosaic;
 // undo, redo; pin, save; and at the right end cancel and copy, the check mark,
 // the primary one) lies next to the selection; the other row (line, highlighter;
 // OCR, QR; long, record, delay; the "?" that lists every key) on its far side.
@@ -29,13 +29,14 @@ Item {
     readonly property bool historyShown: shows("undo") || shows("redo")
     // The groups after the tools: undo and redo; pin and save; cancel and copy;
     // and in the second row OCR with QR, then long, record and delay.
-    readonly property bool recognizeShown: shows("ocr") || shows("qr")
+    readonly property bool recognizeShown: shows("ocr") || shows("formula") || shows("qr") || shows("translate")
     readonly property bool modesShown: shows("long") || shows("record") || shows("delay")
     readonly property bool outputShown: shows("save") || (pinnable && shows("pin"))
     readonly property bool finishShown: shows("copy") || shows("cancel")
     // What the last button, the check mark, says in its tip (the editing
     // window: 完成 on a pin) and whether there is a 贴图 button (not when the picture is a pin already).
     property string copyText: qsTr("复制")
+    property string sourceFileName: ""
     property bool pinnable: true
     // The toolbar's rows on the screen now (this one, and the style panel
     // when it shows), logical px in the window, and whether the toolbar
@@ -43,52 +44,29 @@ Item {
     property rect blockRect
     property bool opensDown: true
     property real dpr: 1
+    // In a pin's editing window (GitHub #343) the window is the card: no cards of its own.
+    property bool flat: false
+    // What has screenArea() and prepareMenuWindow() (CaptureEditor): the key
+    // list, and a tip with no room, go into windows of their own beside the
+    // window, which is as short as the pin there.
+    property QtObject popupHost: null
+    readonly property bool keysDetached: popupHost !== null
+    // A pin's editing window: Enter and Esc as they are there, and the pin's 编辑 key (CaptureKeyList).
+    property bool pin: false
+    property string pinEditKey: ""
+    property bool pinEditFinishes: false
 
-    // The key list: the rows both have, then the overlay's or the editor's.
-    readonly property var commonRows: [
-        editor ? qsTr("R E A L P M T N B 或 1–9") : qsTr("1 E 3 L P M T N B 或 1–9"), qsTr("选工具：矩形、椭圆、箭头、直线、画笔、荧光笔、文字、序号、打码"),
-        qsTr("工具键再按一次"), qsTr("关掉工具"),
-        "Ctrl+Z", qsTr("撤销"),
-        "Ctrl+Y、Ctrl+Shift+Z", qsTr("重做"),
-        "Delete、Backspace", qsTr("删除选中的对象"),
-        "[  ]", qsTr("粗细、字号、格子小一档 / 大一档"),
-        "Shift+B", qsTr("智能打码：自动找出手机号、证件号、卡号、邮箱、密钥，一次全部打码"),
-        "Ctrl+[  Ctrl+]", qsTr("下移一层 / 上移一层，加 Shift 到底 / 到顶"),
-        qsTr("画的时候按住 Shift"), qsTr("正方形、正圆；线吸附 15°；画笔、荧光笔画直线"),
-        qsTr("双击"), qsTr("文字：改文字；序号：改号，序号旁的字：改字"),
-        "Ctrl+Enter、Esc", qsTr("写完文字（Enter 换行；序号旁的字 Enter 就写完）"),
-        "Ctrl+C、Enter", qsTr("复制")
-    ].concat(annot && annot.saveKeyText.length > 0 ? [annot.saveKeyText, annot.saveDirect ? qsTr("保存到设置的保存位置") : qsTr("另存为：选择保存位置")] : [],
-             annot && annot.pinKeyText.length > 0 ? [annot.pinKeyText, qsTr("贴图")] : []) // as the user set them (#187)
-    readonly property var overlayRows: [
-        "WASD", qsTr("微调鼠标光标，每次 1 个物理像素；按住左键拖选区、拖手柄或画标注时也有效"),
-        "Shift+WASD", qsTr("微调鼠标光标，每次 10 个物理像素"),
-        qsTr("滚轮"), qsTr("有工具或选中对象时改粗细"),
-        qsTr("方向键"), qsTr("挪动选中的对象；否则移动选区 1 个物理像素，Shift 调整选区大小；未框选时微调光标"),
-        "H", qsTr("隐藏 / 显示工具条"),
-        "?、F1", qsTr("显示 / 隐藏屏幕角落的快捷键提示（只管这次截图）"),
-        "C、Shift", qsTr("复制颜色并结束截图；单按 Shift 换颜色格式（HEX、RGB、HSL）"),
-        "Shift+C", qsTr("识别选区里的文字并复制"),
-        "R / Shift+R", qsTr("恢复最近选区：向前 / 向后循环，最多 10 个；使用当前画面"),
-        ",  .", qsTr("翻看之前截图时的画面（整屏、选区和标注），. 往回翻"),
-        "Q",qsTr("识别选区里的二维码"),
-        "Ctrl+Shift+D", qsTr("延时截图：关掉这次，倒计时后再截"),
-        "Ctrl+L", qsTr("长截图：选区里的内容一边滚动一边截"),
-        "Ctrl+R", qsTr("区域录屏：把选区里的操作录成 MP4 或 GIF"),
-        qsTr("Esc、右键"), qsTr("退一步：写完文字、放弃标注、关闭截图")
-    ]
-    readonly property var editorRows: [
-        qsTr("方向键"), qsTr("挪动选中的对象，按住 Shift 一次 10 像素；没有选中时滚动图片"),
-        qsTr("Shift+点击、拖空白处"), qsTr("多选；Ctrl+A 全选，Ctrl+D 复制一份"),
-        "I", qsTr("吸管：点图上的一点，取它的颜色"),
-        qsTr("拖图片的边"), qsTr("裁剪（没有工具时；有工具时从图外拖）"),
-        qsTr("滚轮"), qsTr("上下滚动，Shift 左右；Alt+滚轮改粗细"),
-        qsTr("Ctrl+滚轮、Ctrl+加号 / 减号"), qsTr("缩放"),
-        "Z", qsTr("适合窗口 / 100%"),
-        qsTr("空格 + 拖动，或中键拖动"), qsTr("平移"),
-        qsTr("Esc"), qsTr("写完文字；有改动时放弃全部（Ctrl+Z 恢复）；没有改动时关闭")
-    ]
-    readonly property var keyRows: commonRows.concat(editor ? editorRows : overlayRows)
+    // The key list: the rows both have, then the overlay's or the editor's
+    // (CaptureKeyList, which the settings' 按键 tab lists too).
+    readonly property CaptureKeyList keyList: CaptureKeyList {
+        editor: bar.editor
+        annot: bar.annot
+        pin: bar.pin
+        pinEditKey: bar.pinEditKey
+        pinEditFinishes: bar.pinEditFinishes
+        sourceFileName: bar.sourceFileName
+    }
+    readonly property var keyRows: keyList.rows
 
     // ---- geometry, logical px ----
     readonly property int pad: 4 // card edge to the buttons
@@ -96,7 +74,7 @@ Item {
     readonly property int buttonHeight: 36 // as FlatButton
     readonly property int toolWidth: 32 // a tool, an action
     readonly property int helpWidth: 24 // the "?"
-    readonly property int iconSize: 16 // drawn tool icons and glyphs
+    readonly property int iconSize: 18 // drawn tool icons and glyphs
     readonly property int separatorWidth: 8 // a 1 device px line in the middle
     readonly property int separatorHeight: 20
     readonly property int rowGap: 4 // between the two cards
@@ -107,20 +85,6 @@ Item {
     readonly property int popupTitleGap: 8 // the key list's title to its rows
     readonly property int popupColumnGap: 16 // keys to what they do
     readonly property int popupRowGap: 6
-    // The drawn tool icons, in sixteenths of the icon (scaled to its device
-    // pixels, then rounded to whole ones): the inset of the arrow, line and T;
-    // the arrowhead's sides; the numbered disc's ring inset, the 1's top and
-    // flag; the mosaic's inset.
-    readonly property real iconInset: 2.5
-    readonly property real arrowHead: 5.5
-    readonly property real ringInset: 1.5
-    readonly property real oneTop: 4.5
-    readonly property real oneFlag: 2
-    readonly property real mosaicInset: 2
-    // Their stroke, device px: 1 up to 20 device px across (100 %, 125 %),
-    // 1.5 up to 28 (150 %, 175 %), 2 above, as Fluent icons step it.
-    readonly property int thinUpTo: 20
-    readonly property int midUpTo: 28
 
     // A CaptureSession.Action asked for.
     signal action(int which)
@@ -146,8 +110,33 @@ Item {
     readonly property var hostWindow: bar.Window.window
     onKeysOpenChanged: {
         const frame = hostWindow ? (hostWindow.frame ?? null) : null
-        if (keysOpen && frame)
+        if (keysOpen && frame && !keysDetached)
             frame.addPopup(keysCard)
+    }
+    // A key list in a window of its own goes when this window is left.
+    Connections {
+        target: bar.hostWindow
+        enabled: bar.keysDetached
+        function onActiveChanged() {
+            if (!bar.hostWindow.active)
+                bar.keysOpen = false
+        }
+    }
+    // Beside the window, on the side away from the picture (opensDown: the
+    // toolbar lies below it), within the work area there; right-aligned with the toolbar.
+    function placeKeysWindow(popup) {
+        const host = hostWindow
+        if (!popup || !host || !popupHost)
+            return
+        const at = host.contentItem.mapToGlobal(blockRect.x + blockRect.width, blockRect.y)
+        const area = popupHost.screenArea(at)
+        const below = host.y + host.height + popupGap
+        const above = host.y - popupGap - popup.height
+        const fitsBelow = below + popup.height <= area.y + area.height
+        const fitsAbove = above >= area.y
+        const y = opensDown ? (fitsBelow || !fitsAbove ? below : above) : (fitsAbove || !fitsBelow ? above : below)
+        popup.x = Math.round(Math.max(area.x, Math.min(at.x - popup.width, area.x + area.width - popup.width)))
+        popup.y = Math.round(Math.max(area.y, Math.min(y, area.y + area.height - popup.height)))
     }
 
     function shows(id) { return hidden.indexOf(id) < 0 }
@@ -181,8 +170,8 @@ Item {
     implicitHeight: twoRows ? first.height + rowGap + second.height : first.height
     onVisibleChanged: if (!visible) keysOpen = false
 
-    // The line and the highlighter (Kind::Line, Kind::Marker) are in the second row.
-    function inSecondRow(kind) { return twoRows && (kind === 3 || kind === 5) }
+    // The line, highlighter and spotlight (Kind::Line, Kind::Marker, Kind::Spotlight) are in the second row.
+    function inSecondRow(kind) { return twoRows && (kind === 3 || kind === 5 || kind === 9) }
 
     Card {
         id: first
@@ -218,19 +207,12 @@ Item {
                 border.color: Theme.text
             }
 
-            Column {
+            Glyph {
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: gripFace.out("contentOffsetY", 0)
-                spacing: 3
-                Repeater {
-                    model: 3
-                    Rectangle {
-                        width: 3
-                        height: 3
-                        radius: Theme.pillRadius(3)
-                        color: gripFace.out("foreground", gripHover.hovered || toolbarDrag.active ? Theme.text : Theme.subtext)
-                    }
-                }
+                iconName: "dots-six-vertical"
+                size: bar.iconSize
+                color: gripFace.out("foreground", gripHover.hovered || toolbarDrag.active ? Theme.text : Theme.subtext)
             }
             HoverHandler {
                 id: gripHover
@@ -279,6 +261,8 @@ Item {
             }
         }
 
+        SelectButton { objectName: "captureToolbarSelect" }
+
         Repeater {
             model: bar.annot ? bar.annot.tools : []
             delegate: ToolButton { visible: !bar.inSecondRow(modelData.kind) }
@@ -307,8 +291,9 @@ Item {
             onClicked: bar.annot.redo()
         }
 
-        Separator { visible: bar.editor && bar.shows("ocr") }
+        Separator { visible: bar.editor && (bar.shows("ocr") || bar.shows("formula")) }
         OcrButton { visible: bar.editor && bar.shows("ocr") }
+        FormulaButton { visible: bar.editor && bar.shows("formula") }
 
         Separator { visible: bar.outputShown }
 
@@ -325,6 +310,7 @@ Item {
             visible: bar.shows("save")
             keyText: bar.annot ? bar.annot.saveKeyText : ""
             direct: bar.annot ? bar.annot.saveDirect : false
+            sourceFileName: bar.sourceFileName
             tipsEnabled: !bar.keysOpen && !bar.dragging
             onSaveRequested: bar.act(CaptureSession.Save)
             onSavePreviousRequested: bar.act(CaptureSession.SavePrevious)
@@ -373,6 +359,15 @@ Item {
         Separator { visible: bar.recognizeShown }
 
         OcrButton { visible: bar.shows("ocr") }
+        FormulaButton { visible: bar.shows("formula") }
+        ActionButton { // GitHub #191: a pin where the selection is, its words translated in place
+            id: translateButton
+            visible: bar.shows("translate")
+            glyph: String.fromCharCode(0xE8C1) // Translate
+            name: qsTr("翻译")
+            tipText: qsTr("翻译：把图里的文字翻译好，贴在原来的位置；用“翻译”插件里设好的服务")
+            onClicked: bar.act(CaptureSession.OcrTranslate)
+        }
         ActionButton {
             id: qrButton
             visible: bar.shows("qr")
@@ -391,7 +386,7 @@ Item {
             glyph: String.fromCharCode(0xEC8F)
             name: qsTr("长截图")
             tipText: qsTr("长截图：滚动着截下选区里更长的内容")
-            tipKeys: "Ctrl+L"
+            tipKeys: bar.annot ? bar.annot.longKeyText : ""
             onClicked: bar.act(CaptureSession.Long)
         }
         ActionButton {
@@ -400,7 +395,7 @@ Item {
             glyph: String.fromCharCode(0xE714)
             name: qsTr("录屏")
             tipText: qsTr("区域录屏：录制选区里的操作，保存为 MP4 或 GIF")
-            tipKeys: "Ctrl+R"
+            tipKeys: bar.annot ? bar.annot.recordKeyText : ""
             onClicked: bar.act(CaptureSession.Record)
         }
         ActionButton {
@@ -432,12 +427,14 @@ Item {
             const tip = bar.tip
             if (tip && tip.tool >= 0 && a) {
                 const t = a.tools[tip.tool]
-                if (!bar.editor && (t.digit === 1 || t.digit === 3))
+                // The digit alone: R and A pick the area in a capture, and a letter may be the user's own key's (#455).
+                if ((!bar.editor && (t.digit === 1 || t.digit === 3)) || t.letter.length === 0)
                     return String(t.digit)
-                return t.letter + " / " + t.digit
+                return t.digit > 0 ? t.letter + " / " + t.digit : t.letter
             }
             return tip ? tip.item.tipKeys : ""
         }
+        host: bar.popupHost
     }
 
     // ---- the key list: on the window, above everything, until a click anywhere ----
@@ -454,23 +451,42 @@ Item {
         onWheel: (wheel) => { wheel.accepted = true }
     }
 
+    // The key list's own window, while it is open (keysDetached).
+    Loader {
+        id: keysWindow
+        active: bar.keysOpen && bar.keysDetached
+        sourceComponent: Window {
+            objectName: "captureKeysWindow"
+            flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+            color: Theme.menuBackground
+            width: keysCard.width
+            height: keysCard.height
+            Component.onCompleted: { // placed first, then shown: no flash where it was made
+                bar.popupHost.prepareMenuWindow(this)
+                bar.placeKeysWindow(this)
+                visible = true
+            }
+        }
+    }
+
     Item {
         id: keysCard
 
+        readonly property bool detached: bar.keysDetached && keysWindow.item !== null
         readonly property real roomBelow: parent ? parent.height - (bar.blockRect.y + bar.blockRect.height) : 0
         readonly property bool down: bar.opensDown ? roomBelow >= height + bar.popupGap + bar.popupMargin
                                                    : bar.blockRect.y < height + bar.popupGap + bar.popupMargin
 
-        parent: bar.Window.contentItem
+        parent: detached ? keysWindow.item.contentItem : bar.Window.contentItem
         z: 900
         visible: bar.keysOpen
         width: Math.ceil((keysGrid.width + 2 * bar.popupPadX) / 4) * 4
         height: Math.ceil((keysTitle.height + bar.popupTitleGap + keysGrid.height + 2 * bar.popupPadY) / 4) * 4
-        x: parent ? bar.snap(Math.max(bar.popupMargin, Math.min(bar.blockRect.x + bar.blockRect.width - width,
-                                                                 parent.width - width - bar.popupMargin))) : 0
-        y: parent ? bar.snap(Math.max(bar.popupMargin, Math.min(down ? bar.blockRect.y + bar.blockRect.height + bar.popupGap
-                                                                      : bar.blockRect.y - bar.popupGap - height,
-                                                                 parent.height - height - bar.popupMargin))) : 0
+        x: !parent || detached ? 0 : bar.snap(Math.max(bar.popupMargin, Math.min(bar.blockRect.x + bar.blockRect.width - width,
+                                                                                  parent.width - width - bar.popupMargin)))
+        y: !parent || detached ? 0 : bar.snap(Math.max(bar.popupMargin, Math.min(down ? bar.blockRect.y + bar.blockRect.height + bar.popupGap
+                                                                                       : bar.blockRect.y - bar.popupGap - height,
+                                                                                  parent.height - height - bar.popupMargin)))
 
         Hook { // the style's floating panel (Theme.menuFrame)
             anchors.fill: parent
@@ -556,6 +572,7 @@ Item {
 
         Hook { // the style's floating panel (Theme.menuFrame)
             anchors.fill: parent
+            visible: !bar.flat
             part: Theme.menuFrame
             extra: ({ floating: true })
             dpr: bar.dpr
@@ -585,6 +602,13 @@ Item {
                                   : qsTr("识别文字：安装增强文字识别后继续，安装后可离线使用")
         onClicked: bar.act(CaptureSession.Ocr)
     }
+    component FormulaButton: ActionButton {
+        glyph: "ph:function"
+        name: qsTr("公式")
+        tipText: qsTr("公式识别：把图里的公式转成 LaTeX，可改、可复制为 Word 公式等")
+        tipKeys: bar.editor ? "" : "Shift+F"
+        onClicked: bar.act(CaptureSession.Formula)
+    }
 
     // "?": every key, in a list by the toolbar.
     component HelpButton: Item {
@@ -610,12 +634,12 @@ Item {
             pressed: helpArea.pressed
             current: bar.keysOpen
         }
-        Text {
+        Glyph {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: helpFace.out("contentOffsetY", 0)
-            text: "?"
+            iconName: "question"
+            size: bar.iconSize
             color: helpFace.out("foreground", helpArea.containsMouse || bar.keysOpen ? Theme.text : Theme.subtext)
-            font.pixelSize: Theme.fontBody
         }
         MouseArea {
             id: helpArea
@@ -671,6 +695,49 @@ Item {
         }
     }
 
+    // No tool: the mouse picks what was drawn, to move, change or delete it
+    // (and moves the selection, crops the picture). The first of the tools and
+    // on while none of them is, so the way back from drawing is in sight: Esc,
+    // a right click and a second click on the tool do the same, but who would
+    // know.
+    component SelectButton: Item {
+        id: select
+
+        readonly property bool current: bar.annot !== null && bar.annot.tool < 0
+        property string tipText: qsTr("选择：点选画好的标注，再移动、修改或删除")
+        property string tipKeys: "Esc"
+
+        width: bar.toolWidth
+        height: bar.buttonHeight
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("选择")
+        Accessible.onPressAction: if (bar.annot) bar.annot.tool = -1
+
+        KeyFace {
+            id: selectFace
+            hovered: selectArea.containsMouse
+            pressed: selectArea.pressed
+            checked: select.current
+        }
+        Glyph {
+            x: bar.snap((bar.toolWidth - bar.iconSize) / 2)
+            y: bar.snap((bar.buttonHeight - bar.iconSize) / 2 + selectFace.out("contentOffsetY", 0))
+            width: bar.iconSize
+            height: bar.iconSize
+            iconName: "cursor"
+            size: bar.iconSize
+            color: selectFace.out("foreground", select.current ? Theme.accentText : Theme.text)
+        }
+
+        MouseArea {
+            id: selectArea
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: bar.annot.tool = -1
+            onContainsMouseChanged: bar.hover(select, containsMouse, -1)
+        }
+    }
+
     // A tool: accentFill and a white icon while it is on; a click turns it
     // on, or off again when it is on (the key that opens it closes it too).
     component ToolButton: Item {
@@ -691,10 +758,11 @@ Item {
             pressed: toolArea.pressed
             checked: tool.current
         }
-        ToolIcon {
+        AnnotateToolIcon {
             x: bar.snap((bar.toolWidth - bar.iconSize) / 2)
             y: bar.snap((bar.buttonHeight - bar.iconSize) / 2 + toolFace.out("contentOffsetY", 0))
             kind: tool.modelData.kind
+            size: bar.iconSize
             color: toolFace.out("foreground", tool.current ? Theme.accentText : Theme.text)
         }
 
@@ -704,121 +772,6 @@ Item {
             hoverEnabled: true
             onClicked: bar.annot.tool = tool.current ? -1 : tool.index
             onContainsMouseChanged: bar.hover(tool, containsMouse, tool.index)
-        }
-    }
-
-    // A tool's 16 logical px icon. The rectangle, ellipse, pen and marker are
-    // glyphs (Phosphor, through Glyph.qml); the arrow, line, T, numbered disc and mosaic
-    // are drawn in device pixels, as Glyph.qml draws its own: 1 px strokes up
-    // to 20 device px (100 %, 125 %), 1.5 px up to 28 (150 %, 175 %), 2 above.
-    component ToolIcon: Item {
-        id: icon
-
-        property int kind: 0
-        property color color: Theme.text
-        // Kind -> glyph (AnnotationStyles: Rect, Ellipse, Arrow, Line, Pen, Marker, Text, Number, Redact).
-        readonly property string glyph: kind === 0 ? String.fromCharCode(0xE739) // Checkbox (a square)
-                                      : kind === 1 ? String.fromCharCode(0xEA3A) // CircleRing
-                                      : kind === 4 ? String.fromCharCode(0xE76D) // InkingTool
-                                      : kind === 5 ? String.fromCharCode(0xE7E6) // Highlight
-                                      : ""
-
-        width: bar.iconSize
-        height: bar.iconSize
-
-        Glyph {
-            anchors.centerIn: parent
-            visible: icon.glyph.length > 0
-            glyph: icon.glyph
-            size: bar.iconSize
-            color: icon.color
-        }
-
-        Canvas {
-            id: drawn
-
-            // Nudged off the exact half pixel, as Glyph.qml's drawn icons.
-            x: 1 / 64
-            y: 1 / 64
-            width: bar.iconSize
-            height: bar.iconSize
-            visible: icon.glyph.length === 0
-            antialiasing: true
-            smooth: false
-            onVisibleChanged: requestPaint()
-
-            Connections {
-                target: icon
-                function onColorChanged() { drawn.requestPaint() }
-                function onKindChanged() { drawn.requestPaint() }
-            }
-            Connections {
-                target: bar
-                function onDprChanged() { drawn.requestPaint() }
-            }
-
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                if (!visible)
-                    return
-                // n device pixels across; draw in them.
-                const n = Math.round(width * bar.dpr)
-                const s = n <= bar.thinUpTo ? 1 : n <= bar.midUpTo ? 1.5 : 2
-                const u = n / 16
-                ctx.scale(width / n, height / n)
-                ctx.strokeStyle = icon.color
-                ctx.fillStyle = icon.color
-                ctx.lineWidth = s
-                ctx.lineCap = "round"
-                ctx.lineJoin = "round"
-                const lo = Math.round(bar.iconInset * u) + s / 2 // an outer edge on a whole pixel
-                const hi = n - lo
-                ctx.beginPath()
-                if (icon.kind === 2) { // arrow, up to the right
-                    const head = Math.round(bar.arrowHead * u)
-                    ctx.moveTo(lo, hi)
-                    ctx.lineTo(hi, lo)
-                    ctx.moveTo(hi - head, lo)
-                    ctx.lineTo(hi, lo)
-                    ctx.lineTo(hi, lo + head)
-                    ctx.stroke()
-                } else if (icon.kind === 3) { // line
-                    ctx.moveTo(lo, hi)
-                    ctx.lineTo(hi, lo)
-                    ctx.stroke()
-                } else if (icon.kind === 6) { // T
-                    const mid = Math.floor((n - s) / 2) + s / 2 // the stem's left edge on a whole pixel
-                    ctx.moveTo(lo, lo)
-                    ctx.lineTo(hi, lo)
-                    ctx.moveTo(mid, lo)
-                    ctx.lineTo(mid, hi)
-                    ctx.stroke()
-                } else if (icon.kind === 7) { // a disc's ring with a 1 in it
-                    const c = n / 2
-                    ctx.arc(c, c, c - Math.round(bar.ringInset * u) - s / 2, 0, 2 * Math.PI)
-                    ctx.stroke()
-                    ctx.beginPath()
-                    const one = Math.floor((n - s) / 2) + s / 2
-                    const top = Math.round(bar.oneTop * u)
-                    ctx.moveTo(one - Math.round(bar.oneFlag * u), top + Math.round(bar.oneFlag * u))
-                    ctx.lineTo(one, top)
-                    ctx.lineTo(one, n - top)
-                    ctx.stroke()
-                } else if (icon.kind === 8) { // mosaic: a 3 x 3 checker of whole-pixel cells
-                    const cell = Math.floor((n - 2 * Math.round(bar.mosaicInset * u)) / 3)
-                    const m = Math.floor((n - 3 * cell) / 2)
-                    // The corners and the middle (no loop: qmllint 6.12 stops
-                    // checking the whole file at a nested `for (let …)`).
-                    ctx.fillRect(m, m, cell, cell)
-                    ctx.fillRect(m + 2 * cell, m, cell, cell)
-                    ctx.fillRect(m + cell, m + cell, cell, cell)
-                    ctx.fillRect(m, m + 2 * cell, cell, cell)
-                    ctx.fillRect(m + 2 * cell, m + 2 * cell, cell, cell)
-                    ctx.lineWidth = s
-                    ctx.strokeRect(m + s / 2, m + s / 2, 3 * cell - s, 3 * cell - s)
-                }
-            }
         }
     }
 }

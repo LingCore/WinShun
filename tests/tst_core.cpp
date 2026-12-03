@@ -1,9 +1,12 @@
+#include "TestJunction.h"
 #include "AppCatalog.h"
 #include "AppLogo.h"
 #include "AutostartRun.h"
 #include "ChangeWatcher.h"
 #include "ContentIndex.h"
 #include "ContentIndexer.h"
+#include "ContentPattern.h"
+#include "DiagnosticLog.h"
 #include "ContentScanner.h"
 #include "Crawler.h"
 #include "DocExtractor.h"
@@ -13,6 +16,7 @@
 #include "MissingFiles.h"
 #include "DoubleTapDetector.h"
 #include "Extract.h"
+#include "Render.h"
 #include "GameGuard.h"
 #include "JournalBudget.h"
 #include "KeyListenerProtocol.h"
@@ -21,6 +25,7 @@
 #include "TapTeller.h"
 #include "FileIndex.h"
 #include "FileText.h"
+#include "FolderSize.h"
 #include "History.h"
 #include "HotkeySteps.h"
 #include "PasteKeys.h"
@@ -44,6 +49,7 @@
 #include "ShareReach.h"
 #include "Snapshot.h"
 #include "SwitchCommand.h"
+#include "RenameCheck.h"
 #include "SystemCatalog.h"
 #include "TextUtil.h"
 #include "Unc.h"
@@ -52,6 +58,7 @@
 #include "WebSuggest.h"
 #include "Win32Util.h"
 #include "KnownFolderOverride.h"
+#include "ShownFolder.h"
 
 #include <QRegularExpression>
 #include "Writer.h"
@@ -67,6 +74,7 @@
 #include <QJsonObject>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -75,6 +83,7 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <aclapi.h>
 #include <sddl.h>
 #include <tlhelp32.h>
 #include <winioctl.h>
@@ -435,6 +444,45 @@ QByteArray makePdf(const std::vector<std::vector<std::string>>& pages)
     return QByteArray::fromStdString(pdf);
 }
 
+// A Photoshop file with nothing but its flattened picture: `planes` one
+// after another, raw or PackBits (each row as one literal run).
+std::string makePsd(int version, int mode, int depth, quint32 width, quint32 height,
+    const std::vector<std::string>& planes, bool packed, const std::string& palette = {})
+{
+    std::string psd = "8BPS";
+    const auto big = [&](quint64 value, int size) {
+        for (int i = size - 1; i >= 0; --i)
+            psd.push_back(static_cast<char>(value >> (8 * i)));
+    };
+    big(static_cast<quint64>(version), 2);
+    psd.append(6, '\0');
+    big(planes.size(), 2);
+    big(height, 4);
+    big(width, 4);
+    big(static_cast<quint64>(depth), 2);
+    big(static_cast<quint64>(mode), 2);
+    big(palette.size(), 4);
+    psd += palette;
+    big(0, 4); // resources
+    big(0, version == 2 ? 8 : 4); // layers
+    big(packed ? 1 : 0, 2);
+    const std::size_t row = width * static_cast<std::size_t>(depth / 8);
+    if (packed) {
+        for (std::size_t i = 0; i < planes.size() * height; ++i)
+            big(row + 1, version == 2 ? 4 : 2);
+        for (const std::string& plane : planes) {
+            for (quint32 y = 0; y < height; ++y) {
+                psd.push_back(static_cast<char>(row - 1)); // a literal run of `row` bytes
+                psd += plane.substr(y * row, row);
+            }
+        }
+    } else {
+        for (const std::string& plane : planes)
+            psd += plane;
+    }
+    return psd;
+}
+
 QByteArray le16(std::initializer_list<quint16> values)
 {
     QByteArray out;
@@ -725,6 +773,22 @@ bool indexedIn(const IndexService& service, const QString& path)
     return index->findPath(QDir::toNativeSeparators(path).toStdWString()) != kNoEntry;
 }
 
+// A folder's size from the index, as the Everything interface gives it
+// (Total Commander's folder sizes, GitHub #364); none: not known.
+std::optional<std::uint64_t> folderSizeIn(const IndexService& service, const QString& path)
+{
+    const std::shared_ptr<FileIndex> index = service.index();
+    const auto lock = index->readLock();
+    return indexedFolderSize(*index, index->findPath(QDir::toNativeSeparators(path).toStdWString()));
+}
+
+// `bytes` bytes in the file at `path` (made, or emptied first).
+bool writeBytes(const QString& path, qsizetype bytes)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(QByteArray(bytes, 'x')) == bytes;
+}
+
 // T\docs\a.txt, T\docs\sub\b.txt, T\pics\p.png, T\other\o.txt
 bool makeScopeTree(const QString& t)
 {
@@ -763,6 +827,20 @@ CrawlRules branchRules(const QString& branch)
     return rules;
 }
 
+// A directory link's own attributes (not those of what it leads to), with
+// `added` on top: Windows' compatibility junctions are hidden and system.
+bool addLinkAttributes(const QString& link, DWORD added)
+{
+    const win32::UniqueHandle h(::CreateFileW(QDir::toNativeSeparators(link).toStdWString().c_str(),
+        FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    FILE_BASIC_INFO info {}; // times left at 0: unchanged
+    if (!h.valid() || !::GetFileInformationByHandleEx(h.get(), FileBasicInfo, &info, sizeof info))
+        return false;
+    info.FileAttributes |= added;
+    return ::SetFileInformationByHandle(h.get(), FileBasicInfo, &info, sizeof info);
+}
+
 // Every volume walked and watched (no way to the journals), at once.
 IndexService::Options walkedOptions(std::optional<std::vector<std::wstring>> folders, CrawlRules rules = {})
 {
@@ -791,40 +869,6 @@ public:
 private:
     Kind m_kind;
 };
-
-// Junctions need no elevation; every path and target belongs to the test.
-bool makeJunction(const QString& link, const QString& target)
-{
-    if (!QDir().mkpath(link))
-        return false;
-    const auto linkPath = QDir::toNativeSeparators(link).toStdWString();
-    const auto targetPath = QDir::toNativeSeparators(target).toStdWString();
-    const std::wstring substitute = L"\\??\\" + targetPath;
-    struct JunctionData {
-        DWORD tag;
-        WORD bytes;
-        WORD reserved;
-        WORD substituteOffset;
-        WORD substituteLength;
-        WORD printOffset;
-        WORD printLength;
-        wchar_t names[1];
-    };
-    const auto nameBytes = (substitute.size() + 1 + targetPath.size() + 1) * sizeof(wchar_t);
-    std::vector<std::byte> buffer(offsetof(JunctionData, names) + nameBytes);
-    auto* data = reinterpret_cast<JunctionData*>(buffer.data());
-    data->tag = IO_REPARSE_TAG_MOUNT_POINT;
-    data->bytes = WORD(buffer.size() - 8);
-    data->substituteLength = WORD(substitute.size() * sizeof(wchar_t));
-    data->printOffset = WORD((substitute.size() + 1) * sizeof(wchar_t));
-    data->printLength = WORD(targetPath.size() * sizeof(wchar_t));
-    std::memcpy(data->names, substitute.c_str(), (substitute.size() + 1) * sizeof(wchar_t));
-    std::memcpy(reinterpret_cast<std::byte*>(data->names) + data->printOffset, targetPath.c_str(), (targetPath.size() + 1) * sizeof(wchar_t));
-    win32::UniqueHandle handle(::CreateFileW(linkPath.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-    DWORD returned = 0;
-    return handle.valid() && ::DeviceIoControl(handle.get(), FSCTL_SET_REPARSE_POINT, data, DWORD(buffer.size()), nullptr, 0, &returned, nullptr);
-}
 
 using FolderState = IndexService::FolderStatus::State;
 
@@ -1341,6 +1385,11 @@ private slots:
         QCOMPARE(pathFromText(u"\\\\server\\share\\folder\\"_s), u"\\\\server\\share\\folder"_s);
         QCOMPARE(pathFromText(u"%SystemRoot%\\System32"_s), qEnvironmentVariable("SystemRoot") + u"\\System32"_s);
         QCOMPARE(pathFromText(u"C:\\100%NOSUCHVARIABLE%\\x"_s), u"C:\\100%NOSUCHVARIABLE%\\x"_s);
+        // A variable named in Chinese, with a letter the ANSI code page has no place for (it read "WS_TEST_?"): found as any is.
+        const std::wstring name = L"WS_TEST_\u53d8\u91cf\u0167";
+        ::SetEnvironmentVariableW(name.c_str(), L"D:\\\u503c");
+        const auto unset = qScopeGuard([&] { ::SetEnvironmentVariableW(name.c_str(), nullptr); });
+        QCOMPARE(pathFromText(u"%WS_TEST_\u53d8\u91cf\u0167%\\x"_s), u"D:\\\u503c\\x"_s);
         QVERIFY(pathFromText(u"Users\\me"_s).isEmpty()); // relative
         QVERIFY(pathFromText(u"\\\\server"_s).isEmpty()); // no share
         QVERIFY(pathFromText(u"C:\\a?b"_s).isEmpty());
@@ -1510,6 +1559,124 @@ private slots:
         QCOMPARE(walk(QDir::toNativeSeparators(dir.filePath(u"missing"_s)), u"report"_s), QStringList {}); // not there: nothing, and it ends
     }
 
+    void walkExcludedFolders()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto writeFile = [&](const QString& relative, const QByteArray& bytes) {
+            const QString path = dir.filePath(relative);
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+        };
+        writeFile(u"temp/claude/f3848bdcdc85cc89/ac8bbb5d/scratchpad/members-agy.png"_s, QByteArray(128, 'p'));
+        writeFile(u"temp/claude/中文报告.txt"_s, "hello");
+        writeFile(u"temp/nested/report.bak"_s, "backup");
+        writeFile(u"temp/nested/big.dat"_s, QByteArray(4096, 'b'));
+        writeFile(u"temp/nested/small.dat"_s, "s");
+        writeFile(u"system/nested/members-agy-sys.png"_s, QByteArray(64, 's'));
+
+        SearchEngine engine(nullptr);
+        QSignalSpy rows(&engine, &SearchEngine::driveResults);
+        QSignalSpy progress(&engine, &SearchEngine::driveProgress);
+        const auto runWalk = [&](SearchEngine::Request request) {
+            rows.clear();
+            progress.clear();
+            const quint64 id = engine.submit(std::move(request));
+            const auto finished = [&] {
+                return !progress.isEmpty() && progress.last().at(2).toBool() && progress.last().at(0).toULongLong() == id;
+            };
+            if (!QTest::qWaitFor(finished, 5000))
+                return SearchResults {};
+            SearchResults found;
+            for (const QList<QVariant>& batch : rows) {
+                for (const SearchResult& r : batch.at(1).value<SearchResults>())
+                    found.append(r);
+            }
+            return found;
+        };
+
+        const QString tempRoot = QDir::toNativeSeparators(dir.filePath(u"temp"_s));
+        const QString nestedTemp = QDir::toNativeSeparators(dir.filePath(u"temp/claude"_s));
+        const QString sysRoot = QDir::toNativeSeparators(dir.filePath(u"system"_s));
+        const QString missingRoot = QDir::toNativeSeparators(dir.filePath(u"does-not-exist"_s));
+
+        // Priority order + deduplication of nested roots + exact filename match + file size.
+        {
+            SearchEngine::Request req;
+            req.text = u"members-agy.png"_s;
+            req.walkFolders = {tempRoot, nestedTemp, missingRoot, sysRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"members-agy.png"_s);
+            QCOMPARE(found.first().size, 128);
+        }
+        // Multiple roots in priority order: both matched, temp before system when limit=1.
+        {
+            SearchEngine::Request req;
+            req.text = u"members-agy"_s;
+            req.limit = 1;
+            req.walkFolders = {tempRoot, sysRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"members-agy.png"_s);
+        }
+        // Zero-alloc pre-filter handles pinyin, wildcards, regex, and excluded root folder itself.
+        {
+            SearchEngine::Request req;
+            req.text = u"zwbg"_s;
+            req.walkFolders = {tempRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"中文报告.txt"_s);
+        }
+        {
+            SearchEngine::Request req;
+            req.text = u"*.png"_s;
+            req.walkFolders = {tempRoot, sysRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 2);
+        }
+        {
+            SearchEngine::Request req;
+            req.text = u"^members-.*\\.png$"_s;
+            req.regex = true;
+            req.walkFolders = {tempRoot, sysRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 2);
+        }
+        {
+            SearchEngine::Request req;
+            req.text = u"temp"_s;
+            req.scope = Scope::Folders;
+            req.walkFolders = {tempRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"temp"_s);
+            QVERIFY(found.first().isDir);
+        }
+        // Panel size filter (request.filter) and auto-unhide of typed skipped extension.
+        {
+            SearchEngine::Request req;
+            req.text = u".dat"_s;
+            req.filter.minSize = packSize(1024);
+            req.walkFolders = {tempRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"big.dat"_s);
+        }
+        {
+            SearchEngine::Request req;
+            req.text = u"report.bak"_s;
+            req.excludedTypes = {u"bak"_s};
+            req.walkFolders = {tempRoot};
+            const SearchResults found = runWalk(std::move(req));
+            QCOMPARE(found.size(), 1);
+            QCOMPARE(found.first().name, u"report.bak"_s);
+        }
+    }
+
     void folderFromAddress()
     {
         using pathtext::folderFromAddress;
@@ -1595,6 +1762,16 @@ private slots:
         QCOMPARE(tabs[3].lister, quintptr(0x7f00a));
         QVERIFY(pathtext::opusTabs("<results command=\"paths\" result=\"0\"/>").isEmpty());
         QVERIFY(pathtext::opusTabs("not xml").isEmpty());
+        // An answer, whatever it lists: a lister on This PC alone lists nothing (GitHub #82).
+        QVERIFY(pathtext::opusAnswered(xml));
+        QVERIFY(pathtext::opusAnswered(QStringLiteral(R"(<?xml version="1.0"?>
+<results command="paths " result="1">
+</results>
+)").toUtf8()));
+        QVERIFY(pathtext::opusAnswered("<results command=\"paths\" result=\"1\"/>"));
+        QVERIFY(!pathtext::opusAnswered("<results command=\"paths\" result=\"0\"/>"));
+        QVERIFY(!pathtext::opusAnswered("not xml"));
+        QVERIFY(!pathtext::opusAnswered({}));
     }
 
     // What XYplorer answers (filemanager::), and what goes into its scripts.
@@ -1622,9 +1799,40 @@ private slots:
         QCOMPARE(tabs.size(), 1);
         QCOMPARE(tabs[0].path, u"C:\\Windows"_s);
         QCOMPARE(tabs[0].state, 1);
+        // Extended-length prefixes keep their path instead of splitting at '?'.
+        tabs = xyplorerTabs(u"0\r\n|\\\\?\\D:\\Deep\\Folder|\\\\?\\UNC\\nas\\share\\sub?*.txt\r\n|"_s);
+        QCOMPARE(tabs.size(), 2);
+        QCOMPARE(tabs[0].path, u"D:\\Deep\\Folder"_s);
+        QCOMPARE(tabs[0].state, 1);
+        QCOMPARE(tabs[1].path, u"\\\\nas\\share\\sub"_s);
+        QCOMPARE(tabs[1].state, 0);
         QVERIFY(xyplorerTabs(u"1\n|此电脑\n|"_s).isEmpty());
         QVERIFY(xyplorerTabs({}).isEmpty());
         QVERIFY(xyplorerTabs(u"garbage"_s).isEmpty());
+
+        // Address bar and window title fallbacks (XYplorerFree, elevated, modal).
+        QCOMPARE(pathtext::xyplorerFolderFromAddress(u"f:\\电脑便捷工具\\"_s), u"F:\\电脑便捷工具"_s);
+        QCOMPARE(pathtext::xyplorerFolderFromAddress(u"c:"_s), u"C:\\"_s);
+        QCOMPARE(pathtext::xyplorerFolderFromAddress(u"C:\\Windows?*.exe"_s), u"C:\\Windows"_s);
+        QCOMPARE(pathtext::xyplorerFolderFromAddress(u"\\\\?\\D:\\Long\\Path"_s), u"D:\\Long\\Path"_s);
+        QCOMPARE(pathtext::xyplorerFolderFromAddress(u"\\\\?\\UNC\\nas\\team\\docs"_s), u"\\\\nas\\team\\docs"_s);
+        QVERIFY(pathtext::xyplorerFolderFromAddress(u"此电脑"_s).isEmpty());
+        QVERIFY(pathtext::xyplorerFolderFromAddress(u"*.pdf"_s).isEmpty());
+
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"F:\\电脑便捷工具 - XYplorer 28.50 - (Academic)"_s), u"F:\\电脑便捷工具"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"C:\\ - XYplorer 27.20.1600"_s), u"C:\\"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"D:\\Work - 2026 - XYplorer 28.50"_s), u"D:\\Work - 2026"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"D:\\A - XYplorer Backup - XYplorer 28.50"_s), u"D:\\A - XYplorer Backup"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"\\\\nas\\share\\docs - XYplorerFree 17.40"_s), u"\\\\nas\\share\\docs"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"C:\\Windows?*.exe - XYplorer 28.50"_s), u"C:\\Windows"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"XYplorer 28.50 - F:\\电脑便捷工具"_s), u"F:\\电脑便捷工具"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"XYplorer 28.50 - (Academic) - D:\\Work - 2026"_s), u"D:\\Work - 2026"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"XYplorer 28.50 - \\\\nas\\share\\docs"_s), u"\\\\nas\\share\\docs"_s);
+        QCOMPARE(pathtext::folderFromXYplorerTitle(u"F:\\电脑便捷工具"_s), u"F:\\电脑便捷工具"_s);
+        QVERIFY(pathtext::folderFromXYplorerTitle(u"此电脑 - XYplorer 28.50 - (Academic)"_s).isEmpty());
+        QVERIFY(pathtext::folderFromXYplorerTitle(u"文档 - XYplorer 28.50"_s).isEmpty());
+        QVERIFY(pathtext::folderFromXYplorerTitle(u"XYplorer Trial Version"_s).isEmpty());
+        QVERIFY(pathtext::folderFromXYplorerTitle({}).isEmpty());
 
         QCOMPARE(pathtext::xyplorerQuoted(u"C:\\Users\\me"_s), u"'C:\\Users\\me'"_s);
         QCOMPARE(pathtext::xyplorerQuoted(u"D:\\John's 100%"_s), u"'D:\\John''s 100%'"_s);
@@ -1737,6 +1945,60 @@ private slots:
         QVERIFY(pulseWindows(R"({"version":8})").isEmpty());
     }
 
+    // Arke's answer to "state" (GitHub #542), as its docs/integration.md gives it.
+    void arkeState()
+    {
+        using pathtext::arkeWindows;
+        const QByteArray reply = R"({"v":1,"windows":[
+            {"hwnd":"0x1A2B3C","active":true,"future":7,"tabs":[
+                {"active":false,"panes":[{"active":true,"location":{"kind":"folder","path":"D:\\Behind"}}]},
+                {"active":true,"panes":[
+                    {"active":false,"location":{"kind":"folder","path":"E:\\Backup\\"},"selection":[]},
+                    {"active":true,"location":{"kind":"folder","path":"D:\\Work\\文档"}}]},
+                {"active":false,"panes":[{"active":true,"location":{"kind":"home"}},
+                    {"active":false,"location":{"kind":"search","query":"x","path":"D:\\Work"}},
+                    {"active":false,"location":{"kind":"remote","url":"sftp:host"}},
+                    {"active":false,"location":{"kind":"folder","path":"\\\\nas\\share"}}]}]},
+            {"hwnd":"0xFFFFFFFF80001234","active":false,"tabs":[
+                {"active":true,"panes":[{"active":true,"location":{"kind":"recycle_bin"}},
+                    {"active":false,"location":{"kind":"folder","path":"C:"}}]}]}]})";
+        const QList<pathtext::ArkeWindow> windows = arkeWindows(reply);
+        QCOMPARE(windows.size(), 2);
+        QCOMPARE(windows[0].window, quintptr(0x1A2B3C));
+        QCOMPARE(windows[0].folders.size(), 4);
+        QCOMPARE(windows[0].folders[0].path, u"D:\\Work\\文档"_s);
+        QCOMPARE(windows[0].folders[0].state, 1);
+        QCOMPARE(windows[0].folders[1].path, u"E:\\Backup"_s);
+        QCOMPARE(windows[0].folders[1].state, 2);
+        QCOMPARE(windows[0].folders[2].path, u"D:\\Behind"_s);
+        QCOMPARE(windows[0].folders[2].state, 0);
+        QCOMPARE(windows[0].folders[3].path, u"\\\\nas\\share"_s);
+        // The active pane shows no folder: nothing in front, the other pane as it is.
+        QCOMPARE(windows[1].window, quintptr(0xFFFFFFFF80001234ull));
+        QCOMPARE(windows[1].folders.size(), 1);
+        QCOMPARE(windows[1].folders[0].path, u"C:\\"_s);
+        QCOMPARE(windows[1].folders[0].state, 2);
+        QVERIFY(arkeWindows(R"({"v":1,"windows":[]})").isEmpty());
+        QVERIFY(arkeWindows(R"({"v":1,"error":{"code":"bad_request","message":"x"}})").isEmpty());
+        QVERIFY(arkeWindows("not json").isEmpty());
+        QVERIFY(arkeWindows({}).isEmpty());
+
+        QCOMPARE(pathtext::arkeStateRequest(), QByteArray(R"({"v":1,"cmd":"state","selection":false})"));
+        const QJsonObject open = QJsonDocument::fromJson(
+            pathtext::arkeOpenRequest(u"D:\\A \"b\"\\文档"_s, true, {u"报告.docx"_s, u"a b.txt"_s})).object();
+        QCOMPARE(open.value(u"v").toInt(), 1);
+        QCOMPARE(open.value(u"cmd").toString(), u"open"_s);
+        QCOMPARE(open.value(u"path").toString(), u"D:\\A \"b\"\\文档"_s);
+        QCOMPARE(open.value(u"new_tab").toBool(), true);
+        QCOMPARE(open.value(u"select").toArray().toVariantList(), QVariantList({u"报告.docx"_s, u"a b.txt"_s}));
+        const QJsonObject here = QJsonDocument::fromJson(pathtext::arkeOpenRequest(u"C:\\"_s, false)).object();
+        QCOMPARE(here.value(u"new_tab").toBool(true), false);
+        QVERIFY(!here.contains(u"select"));
+        QVERIFY(pathtext::arkeAccepted(R"({"v":1,"ok":true})"));
+        QVERIFY(!pathtext::arkeAccepted(R"({"v":1,"error":{"code":"not_found","message":"x"}})"));
+        QVERIFY(!pathtext::arkeAccepted({}));
+    }
+
     // A command of the user's own for another file manager, with {path}.
     void customFileManagerCommand()
     {
@@ -1793,9 +2055,9 @@ private slots:
         QVERIFY(!click.enabled);
 
         // Quotes, & and > in the command; only the element changes.
-        const QString ours = uR"("C:\A & B\WinShunSearch.exe" --folder-menu "{sourcepath$|noterm}" >x)"_s;
+        const QString ours = uR"("C:\A & B\WinShunSearch.exe" --folder-menu "{sourcepath|noterm}" >x)"_s;
         const QByteArray event = opusBlankClickEvent(ours);
-        QCOMPARE(event, R"(<event command="&quot;C:\A &amp; B\WinShunSearch.exe&quot; --folder-menu &quot;{sourcepath$|noterm}&quot; &gt;x" enable="yes" id="0" />)");
+        QCOMPARE(event, R"(<event command="&quot;C:\A &amp; B\WinShunSearch.exe&quot; --folder-menu &quot;{sourcepath|noterm}&quot; &gt;x" enable="yes" id="0" />)");
         const QByteArray set = withOpusBlankClick(before, event);
         QCOMPARE(QByteArray(set).replace(event, click.element), before);
         click = pathtext::opusBlankClick(set);
@@ -1828,6 +2090,38 @@ private slots:
         QVERIFY(withOpusBlankClick("<prefs><dblclk>", event).isEmpty());
         QVERIFY(!pathtext::opusBlankClick("<prefs/>").hasPlace);
         QVERIFY(withOpusBlankClick({}, event).isEmpty());
+
+        // The middle click's (id 4, GitHub #416) beside the double click's; each finds its own.
+        using pathtext::OpusClick;
+        const QString middle = uR"("C:\A\WinShunSearch.exe" --folder-menu-middle "{sourcepath|noterm}")"_s;
+        const QByteArray middleEvent = opusBlankClickEvent(middle, OpusClick::Middle);
+        QVERIFY(middleEvent.endsWith(" enable=\"yes\" id=\"4\" />"));
+        QVERIFY(pathtext::opusBlankClick(set, OpusClick::Middle).element.isEmpty());
+        const QByteArray both = withOpusBlankClick(set, middleEvent, OpusClick::Middle);
+        // Put in after the last one, on its own line.
+        QVERIFY(both.contains("id=\"0\" />\n\t\t\t" + middleEvent + "\n\t\t</bg_commands>"));
+        QCOMPARE(pathtext::opusBlankClick(both, OpusClick::Middle).command, middle);
+        QCOMPARE(pathtext::opusBlankClick(both).command, ours);
+        QCOMPARE(withOpusBlankClick(both, {}, OpusClick::Middle), set);
+        const QByteArray crlf = QByteArray(set).replace("\n", "\r\n");
+        QCOMPARE(withOpusBlankClick(withOpusBlankClick(crlf, middleEvent, OpusClick::Middle), {}, OpusClick::Middle), crlf);
+
+        // <bg_commands single_middle_click>: set in its tag, put in where it is not there.
+        using pathtext::opusSingleMiddleClick;
+        using pathtext::withOpusSingleMiddleClick;
+        QVERIFY(!opusSingleMiddleClick(both));
+        const QByteArray single = withOpusSingleMiddleClick(both, true);
+        QCOMPARE(QByteArray(single).replace("single_middle_click=\"yes\"", "single_middle_click=\"no\""), both);
+        QVERIFY(opusSingleMiddleClick(single));
+        QCOMPARE(withOpusSingleMiddleClick(single, false), both);
+        QCOMPARE(withOpusSingleMiddleClick(bare, true), QByteArray()); // no <bg_commands>
+        const QByteArray plain = "<prefs><dblclk><bg_commands><event command=\"x\" enable=\"yes\" id=\"4\" /></bg_commands></dblclk></prefs>";
+        QVERIFY(!opusSingleMiddleClick(plain));
+        QCOMPARE(withOpusSingleMiddleClick(plain, true),
+            "<prefs><dblclk><bg_commands single_middle_click=\"yes\"><event command=\"x\" enable=\"yes\" id=\"4\" /></bg_commands></dblclk></prefs>");
+        QVERIFY(opusSingleMiddleClick("<prefs><dblclk><bg_commands single_middle_click=\"yes\"/></dblclk></prefs>"));
+        // The one outside <dblclk> is not its.
+        QVERIFY(!opusSingleMiddleClick("<prefs><other><bg_commands single_middle_click=\"yes\"/></other><dblclk><text /></dblclk></prefs>"));
     }
 
     void splitTyped()
@@ -1906,6 +2200,45 @@ private slots:
         QVERIFY(pathtext::listTyped({root + u"\\nothing here"_s, {}}, false, 50).isEmpty());
     }
 
+
+    // A web address typed in the search box (GitHub #171).
+    void typedWebAddresses()
+    {
+        const auto opens = [](const QString& text) { return typedWebAddress(text).value_or(u"-"_s); };
+        // With its scheme: as it is.
+        QCOMPARE(opens(u"https://example.com/a?b=1#c"_s), u"https://example.com/a?b=1#c"_s);
+        QCOMPARE(opens(u"HTTP://Example.com"_s), u"HTTP://Example.com"_s);
+        QCOMPARE(opens(u"  https://example.com  "_s), u"https://example.com"_s);
+        QCOMPARE(opens(u"https://"_s), u"-"_s);
+        QCOMPARE(opens(u"https:// example.com"_s), u"-"_s);
+        // Without: https before a name.
+        QCOMPARE(opens(u"github.com"_s), u"https://github.com"_s);
+        QCOMPARE(opens(u"baidu.com"_s), u"https://baidu.com"_s);
+        QCOMPARE(opens(u"www.baidu.com"_s), u"https://www.baidu.com"_s);
+        QCOMPARE(opens(u"github.com/LingCore/WinShun/issues?q=is:open"_s), u"https://github.com/LingCore/WinShun/issues?q=is:open"_s);
+        QCOMPARE(opens(u"docs.qt.io"_s), u"https://docs.qt.io"_s);
+        QCOMPARE(opens(u"example.com.cn:8443/x"_s), u"https://example.com.cn:8443/x"_s);
+        QCOMPARE(opens(u"百度.com"_s), u"https://百度.com"_s);
+        // This computer and numbers: http.
+        QCOMPARE(opens(u"localhost:3000"_s), u"http://localhost:3000"_s);
+        QCOMPARE(opens(u"localhost/admin"_s), u"http://localhost/admin"_s);
+        QCOMPARE(opens(u"192.168.1.1"_s), u"http://192.168.1.1"_s);
+        QCOMPARE(opens(u"10.0.0.2:8080/status"_s), u"http://10.0.0.2:8080/status"_s);
+        // Words, files, paths, versions: not addresses.
+        for (const QString& text : {u"localhost"_s, u"report"_s, u"report.docx"_s, u"baidu.txt"_s, u"archive.zip"_s, u"clip.mov"_s,
+                 u"hello world.com"_s, u"a.b"_s, u".com"_s, u"com."_s, u"x..com"_s, u"-a.com"_s, u"C:/Users/x.com"_s,
+                 u"1.2.3"_s, u"6.12.0.300"_s, u"example.com:port"_s, u"example.com:"_s, u"ftp://example.com"_s, u"3.14"_s})
+            QVERIFY2(!typedWebAddress(text), qPrintable(text));
+        // An ending a file has more often than a country: an address only with more about it.
+        for (const QString& text : {u"main.py"_s, u"notes.md"_s, u"logo.ai"_s, u"app.js"_s, u"index.ts"_s, u"lib.rs"_s, u"main.go"_s,
+                 u"run.sh"_s, u"data.db"_s})
+            QVERIFY2(!typedWebAddress(text), qPrintable(text));
+        QCOMPARE(opens(u"www.python.py"_s), u"https://www.python.py"_s);
+        QCOMPARE(opens(u"crates.rs/tokio"_s), u"https://crates.rs/tokio"_s);
+        QCOMPARE(opens(u"claude.ai/new"_s), u"https://claude.ai/new"_s);
+        QCOMPARE(opens(u"deno.js:8000"_s), u"https://deno.js:8000"_s);
+        QVERIFY(isWebPath(webAddressPath(u"https://github.com"_s)));
+    }
     void webKeyword()
     {
         const WebShortcuts shortcuts {
@@ -1924,8 +2257,18 @@ private slots:
         QVERIFY(typed(u"blog notes"_s).isEmpty()); // an ordinary query then
         QVERIFY(typed(u"ghost"_s).isEmpty());
         QVERIFY(typed(u"g"_s).isEmpty());
-        QVERIFY(typed(u"report gh"_s).isEmpty());
+        // The words first, the keyword after them (GitHub #320).
+        QCOMPARE(typed(u"report gh"_s), (QStringList {u"0"_s, u"report"_s}));
+        QCOMPARE(typed(u" how to  cook eggs  GH "_s), (QStringList {u"0"_s, u"how to  cook eggs"_s}));
+        QVERIFY(typedKeyword(shortcuts, u"report gh"_s)->atEnd);
+        QVERIFY(!typedKeyword(shortcuts, u"gh report"_s)->atEnd);
+        QCOMPARE(typed(u"gh report gh"_s), (QStringList {u"0"_s, u"report gh"_s})); // the keyword first wins
+        QCOMPARE(typed(u"blog notes gh"_s), (QStringList {u"0"_s, u"blog notes"_s})); // a page's keyword first: words like any
+        QVERIFY(typed(u"notes blog"_s).isEmpty()); // a page takes no words, at the end either
+        QVERIFY(typed(u"reportgh"_s).isEmpty());
         QVERIFY(typed({}).isEmpty());
+        QCOMPARE(defaultWebSearch(shortcuts), 0);
+        QCOMPARE(defaultWebSearch({shortcuts[1]}), -1);
         QVERIFY(!typedKeyword({}, u"gh"_s));
     }
 
@@ -2462,6 +2805,16 @@ private slots:
         q = ws::parseQuery(u"size:abc"_s); // not a size: a word
         QCOMPARE(q.terms.size(), std::size_t {1});
         QVERIFY(!q.filter.any());
+        // The search panel's own boxes: a bare number is MB there, a unit says itself (GitHub #394).
+        QCOMPARE(ws::parseSizeValue(u"40 kb", mb), std::optional<std::uint64_t> {40 * 1024});
+        QCOMPARE(ws::parseSizeValue(u"1.5", mb), std::optional<std::uint64_t> {mb + mb / 2});
+        QCOMPARE(ws::parseSizeValue(u"2 GB", mb), std::optional<std::uint64_t> {2048 * mb});
+        QCOMPARE(ws::parseSizeValue(u"200"), std::optional<std::uint64_t> {200}); // size:200 is bytes
+        QVERIFY(!ws::parseSizeValue(u"40 kilo", mb));
+        QVERIFY(!ws::parseSizeValue(u"-5", mb));
+        QCOMPARE(ws::parseDateValue(u"2026")->second, QDate(2027, 1, 1).startOfDay());
+        QCOMPARE(ws::parseDateValue(u"2026/3/5")->first, QDate(2026, 3, 5).startOfDay());
+        QVERIFY(!ws::parseDateValue(u"2026-13"));
 
         const QDateTime now(QDate(2026, 10, 15), QTime(14, 30));
         EntryFilter f;
@@ -2856,6 +3209,52 @@ private slots:
     }
 
     // Folders named among the words of a content search (ContentFolderSpec).
+    // The files a content search is narrowed to, named among its words
+    // (ContentQuery::files): "ext:py", "*.md".
+    void contentFileWords()
+    {
+        const auto split = [](const QString& text, bool regex = false) { return ws::splitContentQuery(text, regex); };
+        ws::ContentQuery q = split(u"年度报告 *.docx"_s);
+        QCOMPARE(q.words, u"年度报告 "_s);
+        QCOMPARE(q.files, QStringList {u"*.docx"_s});
+        QCOMPARE(q.withoutFiles, u"年度报告"_s);
+        QCOMPARE(q.fileCondition(), u"*.docx"_s);
+        q = split(u"ext:py;js TODO fix"_s); // the ; is no sign of code here
+        QCOMPARE(q.words, u"TODO fix"_s);
+        QCOMPARE(q.files, QStringList {u"ext:py;js"_s});
+        q = split(u"EXT:PDF 合同 报告*.pdf !*.bak.pdf"_s);
+        QCOMPARE(ws::contentTerms(q.words), QStringList {u"合同"_s});
+        QCOMPARE(q.files, (QStringList {u"EXT:PDF"_s, u"报告*.pdf"_s, u"!*.bak.pdf"_s}));
+        QCOMPARE(q.withoutFiles, u"合同"_s);
+        // With a folder named too, in any order.
+        q = split(u"年度报告 *.docx abc/"_s);
+        QCOMPARE(q.words, u"年度报告"_s);
+        QCOMPARE(q.files, QStringList {u"*.docx"_s});
+        QCOMPARE(q.folders.size(), std::size_t {1});
+        QCOMPARE(q.folders[0].typed, u"abc/"_s);
+        // A line of code is still searched for as it is, without them.
+        q = split(u"printf(x) *.c"_s);
+        QCOMPARE(ws::contentTerms(q.words), QStringList {u"printf(x)"_s});
+        QCOMPARE(q.files, QStringList {u"*.c"_s});
+        q = split(u"if (a) *.c return b;"_s);
+        QCOMPARE(ws::contentTerms(q.words), QStringList {u"if (a) return b;"_s});
+        // What is something to find: quoted, no dot, no name, every file, a
+        // path, text with a ? in it, "ext:" alone; and in regex mode all of it.
+        for (const QString& text : {u"年度报告 \"*.docx\""_s, u"**重点** 报告"_s, u"a*b"_s, u"报告 *.*"_s, u"报告 src/*.py"_s,
+                 u"怎么办? 报告.docx"_s, u"ext: 报告"_s, u"glob(\"*.py\")"_s}) {
+            q = split(text);
+            QVERIFY2(q.files.isEmpty(), qPrintable(text));
+            QCOMPARE(q.withoutFiles, text);
+        }
+        q = split(u"TODO ext:py"_s, true);
+        QVERIFY(q.files.isEmpty());
+        QCOMPARE(q.words, u"TODO ext:py"_s);
+        // Alone: nothing to find yet.
+        q = split(u"*.py"_s);
+        QVERIFY(q.words.trimmed().isEmpty());
+        QCOMPARE(q.files, QStringList {u"*.py"_s});
+    }
+
     void contentFolderSpecs()
     {
         using Spec = ws::ContentFolderSpec;
@@ -3259,11 +3658,598 @@ private slots:
         QCOMPARE(ChangeWatcher::bufferAfter(small, true, ERROR_SUCCESS), small);
     }
 
+    // Switching ChangeWatcher from Names to Writes must reopen the directory
+    // handle so ReadDirectoryChangesW picks up FILE_NOTIFY_CHANGE_LAST_WRITE
+    // and reports live in-place file edits.
+    void changeWatcherSetTellSwitchesToWrites()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::wstring root = QDir::toNativeSeparators(dir.path()).toStdWString();
+        const QString filePath = dir.filePath(u"note.txt"_s);
+        {
+            QFile f(filePath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("before"), qint64 {6});
+        }
+
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<FsChange> seen;
+        ChangeWatcher watcher(
+            [&](std::vector<FsChange>&& changes) {
+                std::lock_guard lock(mutex);
+                seen.insert(seen.end(), changes.begin(), changes.end());
+                cv.notify_all();
+            },
+            ChangeWatcher::Tell::Names);
+        watcher.setRoots({root});
+        QCOMPARE(watcher.roots(), std::vector {root});
+
+        // Switch live to Tell::Writes and overwrite the existing file.
+        watcher.setTell(ChangeWatcher::Tell::Writes);
+        QCOMPARE(watcher.roots(), std::vector {root});
+        {
+            QFile f(filePath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(f.write("after-edit-12345"), qint64 {16});
+        }
+        const std::wstring nativeFile = QDir::toNativeSeparators(filePath).toStdWString();
+        {
+            std::unique_lock lock(mutex);
+            QVERIFY(cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return std::any_of(seen.begin(), seen.end(), [&](const FsChange& c) {
+                    return c.kind == FsChange::Kind::Modified && win32::equalsIgnoreCase(c.path, nativeFile);
+                });
+            }));
+        }
+
+        // Switch back to Tell::Names and confirm name events still arrive.
+        watcher.setTell(ChangeWatcher::Tell::Names);
+        QCOMPARE(watcher.roots(), std::vector {root});
+        const QString addedPath = dir.filePath(u"added.txt"_s);
+        {
+            QFile f(addedPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write("new"), qint64 {3});
+        }
+        const std::wstring nativeAdded = QDir::toNativeSeparators(addedPath).toStdWString();
+        {
+            std::unique_lock lock(mutex);
+            QVERIFY(cv.wait_for(lock, std::chrono::seconds(5), [&] {
+                return std::any_of(seen.begin(), seen.end(), [&](const FsChange& c) {
+                    return c.kind == FsChange::Kind::Added && win32::equalsIgnoreCase(c.path, nativeAdded);
+                });
+            }));
+        }
+    }
+
+    // GitHub #266: "包括 U 盘和移动硬盘" off leaves out external hard disks
+    // too (they say DRIVE_FIXED), so nothing of ours holds them; never the
+    // volume Windows runs from. WINSHUN_EXTERNAL stands in for a USB disk.
+    void externalDisksFollowTheRemovableSwitch()
+    {
+        wchar_t windows[MAX_PATH] {};
+        QVERIFY(::GetSystemWindowsDirectoryW(windows, MAX_PATH) >= 2 && windows[1] == L':');
+        const std::wstring system(windows, 2);
+        QVERIFY(!isExternalVolume(system));
+        QString seen;
+        for (const VolumeInfo& v : listLocalVolumes(true))
+            seen += QString::fromStdWString(v.root) + (isExternalVolume(v.root) ? u" external "_s : u" own "_s);
+        qInfo("%s", qPrintable(seen));
+        const auto listed = [&](bool includeExternal) {
+            const auto volumes = listLocalVolumes(includeExternal);
+            return std::any_of(volumes.begin(), volumes.end(),
+                [&](const VolumeInfo& v) { return win32::equalsIgnoreCase(v.root, system); });
+        };
+        QVERIFY(listed(false));
+        qputenv("WINSHUN_EXTERNAL", QString::fromStdWString(system).toLower().toLatin1());
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_EXTERNAL"); });
+        QVERIFY(isExternalVolume(system));
+        QVERIFY(!listed(false));
+        QVERIFY(listed(true));
+    }
+
+    // Windows To Go drives can report DRIVE_REMOVABLE or BusTypeUsb for C: (and
+    // other partitions on the same physical disk): never treat the OS disk as
+    // external, while non-system removable/USB drives stay external.
+    void systemDiskNeverClassifiedExternal()
+    {
+        QVERIFY(!classifyExternalVolume({DRIVE_REMOVABLE, true, true})); // WTG flash drive reporting removable
+        QVERIFY(classifyExternalVolume({DRIVE_REMOVABLE, false, true})); // ordinary USB stick
+        QVERIFY(!classifyExternalVolume({DRIVE_FIXED, true, true})); // WTG USB SSD/HDD
+        QVERIFY(classifyExternalVolume({DRIVE_FIXED, false, true})); // external USB HDD
+        QVERIFY(!classifyExternalVolume({DRIVE_FIXED, false, false})); // internal fixed disk
+        QVERIFY(!classifyExternalVolume({DRIVE_REMOTE, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_CDROM, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_NO_ROOT_DIR, false, true}));
+        QVERIFY(!classifyExternalVolume({DRIVE_RAMDISK, false, true}));
+
+        wchar_t windows[MAX_PATH] {};
+        QVERIFY(::GetSystemWindowsDirectoryW(windows, MAX_PATH) >= 2 && windows[1] == L':');
+        const std::wstring system(windows, 2);
+        QVERIFY(isSystemDiskVolume(system));
+        QVERIFY(!isSystemDiskVolume(L""));
+        QVERIFY(!isSystemDiskVolume(L"relative"));
+        QVERIFY(!isExternalVolume(system));
+        QVERIFY(!indexfolder::onExternalDisk(QString::fromStdWString(system + L"\\")));
+    }
+
+    // Tri-state locality prevents listLocalVolumes() from misclassifying an
+    // unready secondary USB/WTG partition as external before it mounts, while
+    // keeping ordinary empty card readers and other-disk USB drives external.
+    void volumeLocalityHandlesUnreadyUsbPartitions()
+    {
+        // System drive letter or same physical disk -> always Local.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, true, std::nullopt, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, true, std::nullopt, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, true, true, true}), VolumeLocality::Local);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, true, true, false}), VolumeLocality::Local);
+        // USB DRIVE_FIXED whose extents failed (still mounting) -> Unknown, not External!
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, true, false}), VolumeLocality::Unknown);
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, true, true}), VolumeLocality::Unknown);
+        // USB DRIVE_FIXED proven on another physical disk -> External.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, false, true, true}), VolumeLocality::External);
+        // DRIVE_REMOVABLE with unknown extents: Unknown on Portable OS (WTG), External on normal PC (card reader).
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, std::nullopt, true, true}), VolumeLocality::Unknown);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, std::nullopt, true, false}), VolumeLocality::External);
+        QCOMPARE(classifyVolumeLocality({DRIVE_REMOVABLE, false, false, true, true}), VolumeLocality::External);
+        // Non-removable fixed disk -> Local.
+        QCOMPARE(classifyVolumeLocality({DRIVE_FIXED, false, std::nullopt, false, false}), VolumeLocality::Local);
+    }
+
+    // A volume saved in index.bin that is absent from GetLogicalDrives() at
+    // Pass::Startup (e.g. WTG secondary partition mounting after logon) is still
+    // tracked in unreadyVolumes() for bounded background probing.
+    void snapshotMissingVolumeTrackedAtStartup()
+    {
+        // Pick an unused drive letter that does not exist on this machine.
+        const DWORD mask = ::GetLogicalDrives();
+        std::wstring missing;
+        for (int i = 25; i >= 6; --i) { // Z: down to G:
+            if (!(mask & (1u << i))) {
+                missing = {static_cast<wchar_t>(L'A' + i), L':'};
+                break;
+            }
+        }
+        QVERIFY(!missing.empty());
+        QVERIFY(!volumeReadyNow(missing));
+
+        QTemporaryDir store;
+        FileIndex saved;
+        {
+            const auto lock = saved.writeLock();
+            const EntryId root = saved.addRoot(QString::fromStdWString(missing).toStdString());
+            saved.add(root, "wtg-doc.txt", 0);
+        }
+        const std::vector<VolumeInfo> vols {{missing, 12345, true}};
+        const std::vector<JournalPosition> journals {{1, 10}};
+        const CrawlRules rules;
+        const QString snap = indexfolder::snapshotPath(store.path());
+        {
+            const auto lock = saved.readLock();
+            QVERIFY(snapshot::save(saved, vols, journals, rules, snap));
+        }
+
+        IndexService::Options options;
+        options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+        options.selectedDrives = std::vector<std::wstring> {missing};
+        options.rescanOnStartup = false;
+        options.content.enabled = false;
+        options.unreadyRetryMs = 20;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1, 10'000);
+        QCOMPARE(service.unreadyVolumes()[0].root, missing);
+        QCOMPARE(service.unreadyVolumes()[0].error, static_cast<unsigned long>(ERROR_PATH_NOT_FOUND));
+        service.shutdown();
+    }
+
+    // Explicit Content-tab searches emit leftOutDrives so unindexed disks are
+    // surfaced even in 内容 scope; automatic contentIndexedOnly scans in 全部
+    // must not clobber the name search's drive report.
+    void contentSearchEmitsLeftOutDrives()
+    {
+        QTemporaryDir store;
+        IndexService::Options options;
+        options.volumeAccess = std::make_shared<ntfs::NoVolumeAccess>();
+        options.selectedDrives = std::vector<std::wstring> {}; // leave every local disk unindexed
+        options.rescanOnStartup = false;
+        options.content.enabled = false;
+        IndexService index(store.path(), options);
+        index.start();
+        QTRY_COMPARE_WITH_TIMEOUT(index.state(), IndexService::State::Ready, 15'000);
+
+        AppCatalog apps;
+        SystemCatalog places;
+        SearchEngine engine(&index, &apps, &places);
+        std::vector<std::pair<quint64, LeftOutDrives>> reports;
+        QObject::connect(&engine, &SearchEngine::leftOutDrives, &engine,
+            [&](quint64 id, const LeftOutDrives& drives) { reports.emplace_back(id, drives); });
+
+        // 1. Explicit Content-tab scan -> emits leftOutDrives with non-empty local drives.
+        SearchEngine::Request contentReq;
+        contentReq.text = u"wintogo-unlikely-word-xyz"_s;
+        contentReq.scope = Scope::Content;
+        contentReq.contentIndexedOnly = false;
+        contentReq.contentExtensions = {u"txt"_s};
+        const quint64 contentId = engine.submit(contentReq);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            std::ranges::any_of(reports, [&](const auto& p) { return p.first == contentId; }), 10'000);
+        const auto it = std::ranges::find_if(reports, [&](const auto& p) { return p.first == contentId; });
+        QVERIFY(it != reports.end() && !it->second.isEmpty());
+
+        // 2. Automatic contentIndexedOnly scan (全部 follow-up) -> does NOT emit leftOutDrives.
+        reports.clear();
+        contentReq.contentIndexedOnly = true;
+        const quint64 autoId = engine.submit(contentReq);
+        QTest::qWait(400);
+        QVERIFY(std::ranges::none_of(reports, [&](const auto& p) { return p.first == autoId; }));
+
+        index.shutdown();
+    }
+
+    void unreadyVolumeRetryScheduleIsBounded()
+    {
+        using namespace std::chrono_literals;
+        QCOMPARE(unreadyVolumeRetryDelay(-1), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0), std::optional(3000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(1), std::optional(6000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(2), std::optional(12000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(3), std::optional(24000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(4), std::optional(48000ms));
+        QCOMPARE(unreadyVolumeRetryDelay(5), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, 0ms), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, -10ms), std::nullopt);
+        QCOMPARE(unreadyVolumeRetryDelay(0, 50ms), std::optional(50ms));
+        QCOMPARE(unreadyVolumeRetryDelay(4, 50ms), std::optional(800ms));
+        QCOMPARE(unreadyVolumeRetryDelay(5, 50ms), std::nullopt);
+    }
+
+    void serviceBootRetryScheduleGraduates()
+    {
+        using namespace std::chrono_literals;
+        using ntfs::ServiceState;
+        // Healthy in use or absent/disabled -> quiet 5-minute recheck.
+        QCOMPARE(ntfs::serviceRetryDelay(true, ServiceState::Running, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(true, ServiceState::Starting, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::NotInstalled, 0s), 5min);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Disabled, 0s), 5min);
+        // Actively starting keeps 2s polling even past slow-boot windows.
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 0s), 2s);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 30s), 2s);
+        QCOMPARE(ntfs::serviceRetryDelay(false, ServiceState::Starting, 10min), 2s);
+        // Other states graduate 2s (<30s) -> 10s (<3min) -> 5min.
+        for (const ServiceState s : {ServiceState::Stopped, ServiceState::Running, ServiceState::Unknown}) {
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 0s), 2s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 29s), 2s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 30s), 10s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 179s), 10s);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 180s), 5min);
+            QCOMPARE(ntfs::serviceRetryDelay(false, s, 10min), 5min);
+        }
+    }
+
+    // A local volume whose drive letter exists at boot/login but fails
+    // GetVolumeInformationW (slow USB/WinToGo mount, BitLocker auto-unlock)
+    // must be re-probed automatically without needing a restart or DBT_DEVICEARRIVAL.
+    void unreadyLocalVolumeRecoversAutomatically()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+
+        qputenv("WINSHUN_UNREADY", QString::fromStdWString(root).toLatin1());
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_UNREADY"); });
+
+        std::vector<UnreadyVolume> unready;
+        QVERIFY(listLocalVolumes(true, {}, std::vector<std::wstring> {root}, &unready).empty());
+        QCOMPARE(unready.size(), std::size_t {1});
+        QCOMPARE(unready[0].root, root);
+        QCOMPARE(unready[0].error, static_cast<unsigned long>(ERROR_NOT_READY));
+        QVERIFY(!volumeReadyNow(root));
+
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.unreadyRetryMs = 50;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_COMPARE_WITH_TIMEOUT(service.state(), IndexService::State::Ready, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1 && service.unreadyVolumes()[0].root == root, 10'000);
+        QVERIFY(service.volumeRoots().empty());
+        QVERIFY(!indexedIn(service, t + u"\\docs\\a.txt"_s));
+
+        // Drive finishes mounting/unlocking without any manual refreshVolumes():
+        // bounded background probe detects it and indexes the drive automatically.
+        qunsetenv("WINSHUN_UNREADY");
+        QVERIFY(volumeReadyNow(root));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            service.unreadyVolumes().empty() && indexedIn(service, t + u"\\docs\\a.txt"_s), 20'000);
+        QVERIFY(allReady(service));
+        service.shutdown();
+    }
+
+    // Bounded retries stop when a drive stays unready, and recheckUnreadyVolumes()
+    // (called on sleep/hibernate resume) restarts probing and recovers it later.
+    void unreadyVolumeRetryStopsThenRecoversOnRecheck()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+
+        qputenv("WINSHUN_UNREADY", QString::fromStdWString(root).toLatin1());
+        const auto restore = qScopeGuard([] { qunsetenv("WINSHUN_UNREADY"); });
+
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.unreadyRetryMs = 20; // 20 + 40 + 80 + 160 + 320 = 620 ms total
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(service.unreadyVolumes().size() == 1, 10'000);
+        // Let all 5 bounded retries exhaust while the drive stays unready.
+        QTest::qWait(900);
+        QCOMPARE(service.unreadyVolumes().size(), std::size_t {1});
+        QVERIFY(service.volumeRoots().empty());
+
+        // Drive becomes ready after retries already stopped: recheckUnreadyVolumes()
+        // restarts probing and recovers it.
+        qunsetenv("WINSHUN_UNREADY");
+        service.recheckUnreadyVolumes();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            service.unreadyVolumes().empty() && indexedIn(service, t + u"\\docs\\a.txt"_s), 20'000);
+        service.shutdown();
+    }
+
+    // ServiceVolumeAccess must record lastError() when the pipe breaks AFTER
+    // HelloOk (queryJournal, openMft, openJournal, or mid-MFT stream), so
+    // App::serviceProbed() replaces it when the service recovers; protocol-level
+    // volume refusals (Type::Error) must NOT taint lastError().
+    void serviceTransportErrorAfterHelloSetsLastError()
+    {
+        using namespace volproto;
+        const auto runCase = [](const std::wstring& suffix, const std::function<void(Channel&)>& serve,
+                                 const std::function<void(ntfs::ServiceVolumeAccess&)>& exercise) {
+            const std::wstring pipeName = L"WinShun.Test.Transport." + std::to_wstring(::GetCurrentProcessId()) + L"." + suffix;
+            const std::wstring full = fullPipePath(pipeName);
+            HANDLE pipe = ::CreateNamedPipeW(full.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 65536, 65536, 0, nullptr);
+            QVERIFY(pipe != INVALID_HANDLE_VALUE);
+            std::jthread server([pipe, serve](std::stop_token) {
+                try {
+                    OVERLAPPED ov {};
+                    ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                    bool connected = ::ConnectNamedPipe(pipe, &ov) != FALSE;
+                    if (!connected && ::GetLastError() == ERROR_IO_PENDING) {
+                        DWORD unused = 0;
+                        connected = ::WaitForSingleObject(ov.hEvent, 5000) == WAIT_OBJECT_0
+                            && ::GetOverlappedResult(pipe, &ov, &unused, FALSE) != FALSE;
+                    } else if (!connected && ::GetLastError() == ERROR_PIPE_CONNECTED) {
+                        connected = true;
+                    }
+                    if (ov.hEvent)
+                        ::CloseHandle(ov.hEvent);
+                    if (!connected) {
+                        ::CloseHandle(pipe);
+                        return;
+                    }
+                    Channel channel(pipe); // takes ownership of pipe
+                    Type t {};
+                    std::vector<std::byte> payload;
+                    if (channel.read(t, payload, 5000) && t == Type::Hello) {
+                        Writer w;
+                        encode(w, HelloOk {kMajor, kMinor, {0, 59, 0}, 0});
+                        if (channel.write(w.finish(Type::HelloOk), 5000))
+                            serve(channel);
+                    }
+                    ::FlushFileBuffers(channel.handle());
+                    ::DisconnectNamedPipe(channel.handle());
+                } catch (...) {
+                }
+            });
+            ntfs::ServiceVolumeAccess access(pipeName);
+            exercise(access);
+        };
+
+        // 1. Broken pipe after HelloOk on queryJournal -> lastError() set.
+        runCase(L"queryDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000); // read request, disconnect without replying
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                QVERIFY(!access.queryJournal(L"C:", 0).has_value());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 2. Protocol-level Error reply on queryJournal -> lastError() stays empty.
+        runCase(L"queryRefused",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                if (ch.read(t, payload, 5000)) {
+                    Writer w;
+                    encode(w, Error {ERROR_NOT_SUPPORTED, L"no journal on exFAT"});
+                    (void)ch.write(w.finish(Type::Error), 5000);
+                }
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                QVERIFY(!access.queryJournal(L"C:", 0).has_value());
+                QVERIFY(access.lastError().empty());
+            });
+
+        // 3. Broken pipe after HelloOk on openMft -> lastError() set.
+        runCase(L"mftDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000);
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto records = access.openMft(L"C:", 0, false);
+                QVERIFY(records && !records->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 4. Broken pipe mid-MFT stream (after MftInfo) -> PipeRecordSource::next() sets lastError().
+        runCase(L"mftMidStreamDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                if (ch.read(t, payload, 5000)) {
+                    Writer w;
+                    encode(w, MftInfo {{512, 4096, 1024}, 100, 100 * 1024});
+                    (void)ch.write(w.finish(Type::MftInfo), 5000); // disconnect before MftDone
+                }
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto records = access.openMft(L"C:", 0, false);
+                QVERIFY(records && records->valid());
+                QVERIFY(access.lastError().empty());
+                QVERIFY(!records->next());
+                QVERIFY(!records->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+
+        // 5. Broken pipe after HelloOk on openJournal -> lastError() set.
+        runCase(L"journalOpenDrop",
+            [](Channel& ch) {
+                Type t {};
+                std::vector<std::byte> payload;
+                (void)ch.read(t, payload, 5000);
+            },
+            [](ntfs::ServiceVolumeAccess& access) {
+                auto journal = access.openJournal(L"C:", 0, 1);
+                QVERIFY(journal && !journal->valid());
+                QVERIFY(!access.lastError().empty());
+            });
+    }
+
     // ---- GitHub #52: only the chosen folders ---------------------------------
 
     // With no way to the journals and folders chosen, only they are indexed,
     // with the folders on the way to them by name; nothing else of their
     // disk, and no other disk.
+    // Walked volumes and chosen folders participate in local content indexing:
+    // contentDisks() reports the number of indexed local disks (0 when no
+    // folders are chosen in folder-only mode or no drives are selected).
+    void contentDisksReflectsWalkedScope()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        IndexService service(store.path(), walkedOptions(std::vector {t.toStdWString()}));
+        QVERIFY(!service.contentDisks()); // not known before the start
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.contentDisks() == std::optional<std::size_t>(1), 10'000);
+
+        // No chosen folders in folder-only mode -> 0 local content disks.
+        auto noFolders = walkedOptions(std::vector<std::wstring> {});
+        service.setOptions(noFolders);
+        QTRY_VERIFY_WITH_TIMEOUT(service.contentDisks() == std::optional<std::size_t>(0), 10'000);
+        service.shutdown();
+    }
+
+    // Local content indexing works on walked/non-USN volumes (exFAT/FAT32/ReFS
+    // or folder-only walk mode): builds initially, updates on live in-place
+    // writes and atomic rename-replace saves via ChangeWatcher::Tell::Writes,
+    // and picks up live edits when enabled at runtime via setOptions().
+    void walkedVolumeBuildsAndUpdatesContentIndex()
+    {
+        using namespace std::chrono_literals;
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        QVERIFY(QDir(tree.path()).mkpath(u"docs"_s));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString alphaPath = t + u"\\docs\\alpha.wswalk"_s;
+        const auto writeText = [](const QString& path, const QByteArray& bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(writeText(alphaPath, "exfat_initial_token_7711"));
+
+        // Start with content indexing OFF, then turn it ON live to verify
+        // setOptions() switches ChangeWatcher from Names to Writes.
+        auto options = walkedOptions(std::vector {t.toStdWString()});
+        options.content.enabled = false;
+        options.content.local = true;
+        options.content.documents = false;
+        options.content.includeLowPriority = true; // QTemporaryDir sits under %LOCALAPPDATA%\Temp
+        options.content.extensions = {u"wswalk"_s};
+        options.contentTiming.start = 0ms;
+        options.contentTiming.gather = 0ms;
+        options.contentTiming.interval = 1h;
+        options.contentTiming.cooldown = 0ms;
+        options.contentTiming.settle = 20ms;
+
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+        QCOMPARE(service.contentIndex()->stats().documents, std::size_t {0});
+
+        const auto matchesFile = [&](const QString& path, const QString& word) {
+            const auto index = service.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*service.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+
+        // Enable local content indexing while running -> initial build indexes alpha.wswalk.
+        options.content.enabled = true;
+        service.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(alphaPath, u"exfat_initial_token_7711"_s), 15'000);
+        QCOMPARE(service.contentDisks(), std::optional<std::size_t>(1));
+
+        // Live in-place overwrite -> ChangeWatcher::Tell::Writes triggers re-index.
+        QVERIFY(writeText(alphaPath, "exfat_updated_token_8822"));
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(alphaPath, u"exfat_updated_token_8822"_s), 15'000);
+        QVERIFY(!matchesFile(alphaPath, u"exfat_initial_token_7711"_s));
+
+        // Atomic save by rename (.tmp -> .wswalk) -> indexed via RenamedFrom/RenamedTo.
+        const QString betaPath = t + u"\\docs\\beta.wswalk"_s;
+        const QString tmpPath = betaPath + u".tmp"_s;
+        QVERIFY(writeText(tmpPath, "exfat_renamed_token_9933"));
+        QVERIFY(::MoveFileExW(reinterpret_cast<LPCWSTR>(tmpPath.utf16()), reinterpret_cast<LPCWSTR>(betaPath.utf16()),
+            MOVEFILE_REPLACE_EXISTING));
+        QTRY_VERIFY_WITH_TIMEOUT(matchesFile(betaPath, u"exfat_renamed_token_9933"_s), 15'000);
+
+        service.shutdown();
+
+        // Offline edit while stopped -> next start's walked rescan detects the
+        // changed size/mtime via Crawler::sync(trackContent) and updates content.
+        QVERIFY(writeText(alphaPath, "exfat_offline_rescan_token_445566"));
+        auto rescanOptions = options;
+        rescanOptions.rescanOnStartup = true;
+        rescanOptions.rescanDelayMs = 50;
+        IndexService restarted(store.path(), rescanOptions);
+        restarted.start();
+        const auto matchesRestarted = [&](const QString& path, const QString& word) {
+            const auto index = restarted.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*restarted.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(matchesRestarted(alphaPath, u"exfat_offline_rescan_token_445566"_s), 15'000);
+        QVERIFY(!matchesRestarted(alphaPath, u"exfat_updated_token_8822"_s));
+        restarted.shutdown();
+    }
+
     void selectedDrivesRespectAnEmptySelection()
     {
         QVERIFY(volumeSelected(L"C:", std::nullopt));
@@ -3294,10 +4280,11 @@ private slots:
         for (const auto access : {ntfs::VolumeAccess::Kind::None, ntfs::VolumeAccess::Kind::Direct, ntfs::VolumeAccess::Kind::Service}) {
             QTemporaryDir tree;
             QTemporaryDir store;
+            MadeLinks made;
             QVERIFY(makeScopeTree(tree.path()));
             const QString t = QDir::toNativeSeparators(tree.path());
             const QString target = t + u"\\other"_s;
-            const QString alias = t + u"\\docs\\工作链接"_s;
+            const QString alias = made << t + u"\\docs\\工作链接"_s;
             QVERIFY2(makeJunction(alias, target), qPrintable(QString::number(::GetLastError())));
             QVERIFY(hasDirectoryLink(alias.toStdWString()));
             QVERIFY(hasDirectoryLink((alias + u"\\o.txt"_s).toStdWString()));
@@ -3338,12 +4325,118 @@ private slots:
         }
     }
 
+    // A file saved while Win顺 runs, as the volume's change journal tells of
+    // it: in place, or by writing another file and renaming it over this one
+    // (as Word and many editors save). Its text is in the content index within
+    // seconds (ContentIndexer::Timing::settle), not at the indexer's next look
+    // at every file (Timing::interval). Reads the volume of %TEMP%: opt in,
+    // elevated.
+    // The user's 暂停 ([Content] IndexPaused) reaches the content indexer as
+    // the service starts (before its first pass) and with each change, and
+    // leaves the content options alone (a change to them makes the next pass
+    // look at every file).
+    void contentPausedReachesTheIndexer()
+    {
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        IndexService::Options options;
+        options.content.enabled = true;
+        options.contentPaused = true;
+        IndexService service(store.path(), options);
+        QVERIFY(service.contentIndexer()->userPaused());
+        const ContentIndexer::Options content = service.contentIndexer()->options();
+        options.contentPaused = false;
+        service.setOptions(options);
+        QVERIFY(!service.contentIndexer()->userPaused());
+        QVERIFY(service.contentIndexer()->options() == content);
+        options.contentPaused = true;
+        service.setOptions(options);
+        QVERIFY(service.contentIndexer()->userPaused());
+
+        // Idle time only, the same way: set at start, changed apart from the content options.
+        QVERIFY(!service.contentIndexer()->idleOnly());
+        options.contentWhenIdle = true;
+        service.setOptions(options);
+        QVERIFY(service.contentIndexer()->idleOnly());
+        QVERIFY(service.contentIndexer()->options() == content);
+        QTemporaryDir other;
+        QVERIFY(other.isValid());
+        IndexService idle(other.path(), options);
+        QVERIFY(idle.contentIndexer()->idleOnly());
+        options.contentWhenIdle = false;
+        idle.setOptions(options);
+        QVERIFY(!idle.contentIndexer()->idleOnly());
+    }
+
+    void contentFollowsSavesWithLiveJournal_data()
+    {
+        QTest::addColumn<bool>("byRename");
+        QTest::newRow("in place") << false;
+        QTest::newRow("by a rename") << true;
+    }
+
+    void contentFollowsSavesWithLiveJournal()
+    {
+        if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
+            QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
+        QFETCH(bool, byRename);
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+        const auto access = std::make_shared<ntfs::DirectVolumeAccess>();
+        const auto volumes = listLocalVolumes(false, {}, std::vector<std::wstring> {root});
+        QVERIFY(!volumes.empty() && volumes.front().ntfs);
+        if (!access->queryJournal(root, volumes.front().serial))
+            QSKIP("Direct NTFS journal access requires an elevated test process");
+        auto options = walkedOptions(std::nullopt, branchRules(t)); // the test's folder only: no links of the disk to walk
+        options.selectedDrives = std::vector<std::wstring> {root};
+        options.volumeAccess = access;
+        options.content.enabled = true;
+        options.content.extensions = {u"wsfresh"_s}; // these files only: no first build of the whole disk
+        options.content.documents = false;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 180'000);
+        const QString path = t + u"\\note.wsfresh"_s;
+        const auto found = [&](const QString& word) {
+            const auto index = service.index();
+            EntryId id = kNoEntry;
+            {
+                const auto lock = index->readLock();
+                id = index->findPath(path.toStdWString());
+            }
+            const std::vector<EntryId> matches = matchesOf(*service.contentIndex(), word);
+            return id != kNoEntry && std::ranges::find(matches, id) != matches.end();
+        };
+        const auto write = [](const QString& file, const QByteArray& bytes) {
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QElapsedTimer timer;
+        timer.start();
+        if (byRename) {
+            const QString saved = path + u".tmp"_s;
+            QVERIFY(write(saved, "预算 by a rename"));
+            QVERIFY(::MoveFileExW(reinterpret_cast<LPCWSTR>(saved.utf16()), reinterpret_cast<LPCWSTR>(path.utf16()),
+                MOVEFILE_REPLACE_EXISTING));
+        } else {
+            QVERIFY(write(path, "预算 in place"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(found(u"预算"_s), 30'000);
+        qInfo("saved %s: its text in the content index after %lld ms", byRename ? "by a rename" : "in place",
+            static_cast<long long>(timer.elapsed()));
+        service.shutdown();
+    }
+
     void explicitDirectoryLinksWithLiveMft()
     {
         if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
             QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
         QTemporaryDir tree;
         QTemporaryDir store;
+        MadeLinks made;
         QVERIFY(makeScopeTree(tree.path()));
         const QString t = QDir::toNativeSeparators(tree.path());
         const std::wstring root = t.left(2).toStdWString();
@@ -3366,7 +4459,7 @@ private slots:
         // A fallback walk would otherwise make a broken MFT path look successful.
         QTest::failOnWarning(QRegularExpression(u"^WinShun: cannot read the MFT.*"_s));
         const QString target = t + u"\\other"_s;
-        const QString alias = t + u"\\docs\\MFT链接"_s;
+        const QString alias = made << t + u"\\docs\\MFT链接"_s;
         QVERIFY(makeJunction(alias, target));
         auto rules = branchRules(t);
         rules.excludedPaths.push_back(target.toStdWString());
@@ -3408,6 +4501,853 @@ private slots:
             pipe.isEmpty() ? "direct" : "service");
         service.shutdown();
         QVERIFY(QFileInfo::exists(target + u"\\o.txt"_s));
+    }
+
+    // GitHub #350: where a directory link leads, read off its reparse point
+    // without following it.
+    void directoryLinkTargets()
+    {
+        QTemporaryDir tree;
+        QVERIFY(tree.isValid());
+        MadeLinks made; // one leads to a whole volume: never cleaned up through it
+        const QString t = QDir::toNativeSeparators(tree.path());
+        QVERIFY(QDir(t).mkpath(u"目标/sub"_s));
+        const QString target = t + u"\\目标"_s;
+        const QString junction = made << t + u"\\联接"_s;
+        QVERIFY(makeJunction(junction, target));
+        QCOMPARE(QString::fromStdWString(directoryLinkTarget(junction.toStdWString())), target);
+        QVERIFY(directoryLinkTarget(target.toStdWString()).empty()); // no link
+        QVERIFY(directoryLinkTarget((t + u"\\missing"_s).toStdWString()).empty());
+
+        // A test's link leads to test data only: a real disk, its volume, the
+        // home folder and the folder of all temporary files are refused, and
+        // nothing is made for them.
+        wchar_t realVolume[64] = {};
+        QVERIFY(::GetVolumeNameForVolumeMountPointW((t.left(2) + u"\\"_s).toStdWString().c_str(), realVolume, 64));
+        for (const QString& real : {t.left(2) + u"\\"_s, QString::fromWCharArray(realVolume), QDir::homePath(), QDir::tempPath()}) {
+            QTest::ignoreMessage(QtCriticalMsg, QRegularExpression(u"^makeJunction: refused.*"_s));
+            QVERIFY2(!makeJunction(t + u"\\拒绝"_s, real), qPrintable(real));
+            QVERIFY(!QFileInfo::exists(t + u"\\拒绝"_s));
+        }
+
+        // A volume mounted in a folder: by its drive letter when it has one.
+        // Only a scratch volume is ever mounted (TestJunction.h): a link to a
+        // real disk is one recursive removal away from emptying it.
+        if (const QString scratch = testScratchVolume(); scratch.isEmpty()) {
+            qInfo("No WINSHUN_TEST_SCRATCH_VOLUME: a mounted volume is not tried");
+        } else {
+            wchar_t volume[64] = {};
+            QVERIFY(::GetVolumeNameForVolumeMountPointW((scratch + u"\\"_s).toStdWString().c_str(), volume, 64));
+            const QString mounted = made << t + u"\\卷"_s;
+            QVERIFY(makeJunction(mounted, QString::fromWCharArray(volume))); // "\\?\Volume{…}\"
+            QCOMPARE(QString::fromStdWString(directoryLinkTarget(mounted.toStdWString())), scratch);
+        }
+
+        // Symbolic links (mklink /d), where this account may make them
+        // (Developer Mode, or elevated): relative and to a share.
+        const QString relative = made << t + u"\\相对"_s;
+        if (!::CreateSymbolicLinkW(relative.toStdWString().c_str(), L"目标\\sub",
+                SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+            qInfo("No symbolic links here (error %lu): junctions only", ::GetLastError());
+            return;
+        }
+        QCOMPARE(QString::fromStdWString(directoryLinkTarget(relative.toStdWString())), target + u"\\sub"_s);
+        const QString share = made << t + u"\\共享"_s;
+        QVERIFY(::CreateSymbolicLinkW(share.toStdWString().c_str(), L"\\\\nas\\docs\\年度",
+            SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE));
+        QCOMPARE(QString::fromStdWString(directoryLinkTarget(share.toStdWString())), u"\\\\nas\\docs\\年度"_s);
+    }
+
+    // GitHub #350: a link to what the index holds nowhere else (a folder on a
+    // disk it leaves out) is walked under its own path: found in the MFT,
+    // and in the journal when made later; remembered in scope.json. One to a
+    // folder on a disk it holds is too (GitHub #364).
+    void directoryLinksFoundWithLiveMft()
+    {
+        if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
+            QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
+        const QString otherDisk = qEnvironmentVariable("WINSHUN_TEST_OTHER_DISK_DIR");
+        if (otherDisk.isEmpty())
+            QSKIP("Set WINSHUN_TEST_OTHER_DISK_DIR to a folder on another disk than %TEMP%");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QTemporaryDir elsewhere(otherDisk + u"/links-XXXXXX"_s);
+        QVERIFY(tree.isValid() && store.isValid() && elsewhere.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString away = QDir::toNativeSeparators(elsewhere.path());
+        QVERIFY(away.left(2).compare(t.left(2), Qt::CaseInsensitive) != 0);
+        QVERIFY(QDir(away).mkpath(u"later"_s));
+        for (const QString& file : {u"away.txt"_s, u"later/later.txt"_s}) {
+            QFile f(QDir(away).filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        const std::wstring root = t.left(2).toStdWString();
+        const QString pipe = qEnvironmentVariable("WINSHUN_TEST_LINK_PIPE");
+        std::shared_ptr<ntfs::VolumeAccess> access;
+        if (pipe.isEmpty()) {
+            access = std::make_shared<ntfs::DirectVolumeAccess>();
+        } else {
+            auto throughService = pipe == u"default"
+                ? std::make_shared<ntfs::ServiceVolumeAccess>()
+                : std::make_shared<ntfs::ServiceVolumeAccess>(pipe.toStdWString());
+            QVERIFY2(throughService->probe(), qPrintable(QString::fromStdWString(throughService->lastError())));
+            access = std::move(throughService);
+        }
+        const auto volumes = listLocalVolumes(false, {}, std::vector<std::wstring>{root});
+        QVERIFY(!volumes.empty() && volumes.front().ntfs);
+        if (!access->queryJournal(root, volumes.front().serial) && pipe.isEmpty())
+            QSKIP("Direct NTFS journal access requires an elevated test process");
+        QTest::failOnWarning(QRegularExpression(u"^WinShun: cannot read the MFT.*"_s));
+
+        const QString alias = made << t + u"\\docs\\远处"_s;
+        QVERIFY(makeJunction(alias, away));
+        const QString nearby = made << t + u"\\docs\\近处"_s;
+        QVERIFY(writeBytes(t + u"\\other\\o.txt"_s, 1234)); // a size to add up (folderSizeIn)
+        QVERIFY(makeJunction(nearby, t + u"\\other"_s));
+        // The other disk is not chosen (and not excluded: a whole drive excluded
+        // is not to be reached through a link either).
+        auto rules = branchRules(t);
+        std::erase_if(rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, away.left(2).toStdWString()); });
+        auto options = walkedOptions(std::nullopt, rules);
+        options.selectedDrives = std::vector<std::wstring>{root};
+        options.volumeAccess = access;
+        options.followIndexedLinks = true;
+        // GitHub #364: what was found and why, in the diagnostics, without paths.
+        QTemporaryDir profile;
+        diagnostics::initialize(profile.path());
+        const auto disableLog = qScopeGuard([] { diagnostics::initialize({}); });
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 120'000);
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\away.txt"_s), 20'000);
+            QVERIFY(indexedIn(service, alias + u"\\later\\later.txt"_s));
+            QVERIFY(indexedIn(service, t + u"\\other\\o.txt"_s));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, nearby + u"\\o.txt"_s), 20'000);
+            // Its size too, as its target's: the link's own entry is the MFT's (GitHub #364).
+            QCOMPARE(folderSizeIn(service, nearby), std::optional<std::uint64_t>(1234));
+            // Followed live under the link, and a link made since.
+            QFile added(away + u"\\new.txt"_s);
+            QVERIFY(added.open(QIODevice::WriteOnly));
+            added.close();
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\new.txt"_s), 30'000);
+            const QString later = made << t + u"\\pics\\后来"_s;
+            QVERIFY(makeJunction(later, away + u"\\later"_s));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, later + u"\\later.txt"_s), 30'000);
+            service.shutdown();
+        }
+        {
+            QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
+            QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
+            const QByteArray text = events.readAll();
+            QVERIFY2(!text.contains(QDir(tree.path()).dirName().toUtf8()), "a path in the diagnostics");
+            bool walked = false;
+            bool indexed = false; // both of those made before: the one to a folder on this disk walked too
+            bool madeSince = false;
+            QStringList walkedTo; // the disks the links walked lead to: the other one, and (GitHub #364) this one
+            for (const QByteArray& line : text.split('\n')) {
+                const QJsonObject entry = QJsonDocument::fromJson(line).object();
+                if (entry.value(u"event"_s).toString() != u"directory-links"_s)
+                    continue;
+                const QJsonObject details = entry.value(u"details"_s).toObject();
+                const QJsonObject results = details.value(u"results"_s).toObject();
+                walked = walked || results.value(u"walked"_s).toInteger() > 0;
+                indexed = indexed || (!details.value(u"made_since"_s).toBool() && results.value(u"walked"_s).toInteger() == 2);
+                madeSince = madeSince || details.value(u"made_since"_s).toBool();
+                for (const QJsonValue& link : details.value(u"links"_s).toArray()) {
+                    if (link.toObject().value(u"result"_s).toString() == u"walked"_s) {
+                        walkedTo << link.toObject().value(u"to"_s).toString().toUpper();
+                        QVERIFY(link.toObject().value(u"opens"_s).toBool());
+                    }
+                }
+            }
+            QVERIFY2(walked && indexed && madeSince, text.constData());
+            QVERIFY2(walkedTo.contains(away.left(2).toUpper()) && walkedTo.contains(t.left(2).toUpper()), text.constData());
+        }
+        {
+            QFile scope(QDir(store.path()).filePath(u"scope.json"_s));
+            QVERIFY(scope.open(QIODevice::ReadOnly));
+            const QJsonArray links = QJsonDocument::fromJson(scope.readAll()).object().value(u"links"_s).toArray();
+            QCOMPARE(links.size(), 3); // the two to the other disk, the one to this
+        } // closed: the next start writes it again
+        // A start from the snapshot knows them without reading the MFT again.
+        IndexService again(store.path(), options);
+        again.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(again) && indexedIn(again, alias + u"\\away.txt"_s)
+                && indexedIn(again, nearby + u"\\o.txt"_s) && indexedIn(again, t + u"\\pics\\后来\\later.txt"_s), 60'000);
+        again.shutdown();
+        qInfo("Live %s: links found in the MFT and the journal, remembered", pipe.isEmpty() ? "direct" : "service");
+    }
+
+    // GitHub #364: a disk walked (no way to its MFT) finds its directory
+    // links too, during the walk and as they are made. Needs no elevation.
+    void directoryLinksFoundByWalking()
+    {
+        const QString otherDisk = qEnvironmentVariable("WINSHUN_TEST_OTHER_DISK_DIR");
+        if (otherDisk.isEmpty())
+            QSKIP("Set WINSHUN_TEST_OTHER_DISK_DIR to a folder on another disk than %TEMP%");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QTemporaryDir elsewhere(otherDisk + u"/links-XXXXXX"_s);
+        QVERIFY(tree.isValid() && store.isValid() && elsewhere.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString away = QDir::toNativeSeparators(elsewhere.path());
+        QVERIFY(away.left(2).compare(t.left(2), Qt::CaseInsensitive) != 0);
+        QVERIFY(QDir(away).mkpath(u"later"_s));
+        for (const QString& file : {u"away.txt"_s, u"later/later.txt"_s}) {
+            QFile f(QDir(away).filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        const QString alias = made << t + u"\\docs\\远处"_s;
+        QVERIFY(makeJunction(alias, away));
+        const QString nearby = made << t + u"\\docs\\近处"_s;
+        QVERIFY(writeBytes(t + u"\\other\\o.txt"_s, 1234)); // a size to add up (folderSizeIn)
+        QVERIFY(makeJunction(nearby, t + u"\\other"_s)); // on the disk indexed: walked under its own path too (#364)
+
+        QTemporaryDir profile;
+        diagnostics::initialize(profile.path());
+        const auto disableLog = qScopeGuard([] { diagnostics::initialize({}); });
+        // The other disk is not chosen, and not excluded (a whole drive excluded
+        // is not to be reached through a link either).
+        auto rules = branchRules(t);
+        std::erase_if(rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, away.left(2).toStdWString()); });
+        auto options = walkedOptions(std::nullopt, rules);
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = true;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\away.txt"_s), 20'000);
+        QVERIFY(indexedIn(service, alias + u"\\later\\later.txt"_s));
+        QVERIFY(!indexedIn(service, away + u"\\away.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, nearby + u"\\o.txt"_s), 20'000);
+        QCOMPARE(folderSizeIn(service, nearby), std::optional<std::uint64_t>(1234)); // as its target's (GitHub #364)
+        // One made since, seen by the volume's watcher.
+        const QString later = made << t + u"\\pics\\后来"_s;
+        QVERIFY(makeJunction(later, away + u"\\later"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, later + u"\\later.txt"_s), 30'000);
+        service.shutdown();
+
+        QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
+        QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QByteArray text = events.readAll();
+        QVERIFY2(!text.contains(QDir(tree.path()).dirName().toUtf8()), "a path in the diagnostics");
+        bool walkedRead = false;
+        bool madeSince = false;
+        for (const QByteArray& line : text.split('\n')) {
+            const QJsonObject entry = QJsonDocument::fromJson(line).object();
+            if (entry.value(u"event"_s).toString() != u"directory-links"_s)
+                continue;
+            const QJsonObject details = entry.value(u"details"_s).toObject();
+            const QJsonObject results = details.value(u"results"_s).toObject();
+            if (details.value(u"made_since"_s).toBool())
+                madeSince = madeSince || results.value(u"walked"_s).toInteger() == 1;
+            else
+                walkedRead = walkedRead
+                    || (details.value(u"read"_s).toArray().contains(t.left(2)) && results.value(u"walked"_s).toInteger() == 2
+                        && results.value(u"disk-indexed"_s).isUndefined());
+        }
+        QVERIFY2(walkedRead && madeSince, text.constData());
+        QVERIFY(!text.contains("directory-links-not-looked-for"));
+    }
+
+    // GitHub #364: a link to a folder on a disk the index holds is walked
+    // under its own path too (the link's path finds what is in it), except a
+    // system link, one to a whole disk, a loop, and one in a tool folder (not
+    // a dot-folder alone, GitHub #460).
+    // One disk, no elevation; each verdict is counted in the diagnostics.
+    void directoryLinksToIndexedDisk()
+    {
+        // The link to a whole disk is only made on a scratch volume, with
+        // the tree on it (TestJunction.h): never to the disk of %TEMP%.
+        const QString scratch = testScratchVolume();
+        QTemporaryDir tree((scratch.isEmpty() ? QDir::tempPath() : scratch) + u"/tst_core-XXXXXX"_s);
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made; // after the folders: removed as links, never through them
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString root = t.left(2);
+        const QString other = t + u"\\other"_s;
+        QVERIFY(writeBytes(other + u"\\o.txt"_s, 1234)); // a size to add up (folderSizeIn)
+
+        // Each registered before it is made: a failure in between leaves none behind.
+        const QString ok = made << t + u"\\links\\近处"_s;
+        QVERIFY(makeJunction(ok, other));
+        const QString hidden = made << t + u"\\links\\隐藏"_s;
+        QVERIFY(makeJunction(hidden, other));
+        QVERIFY(addLinkAttributes(hidden, FILE_ATTRIBUTE_HIDDEN));
+        const QString system = made << t + u"\\links\\系统"_s;
+        QVERIFY(makeJunction(system, other));
+        QVERIFY(addLinkAttributes(system, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM));
+        // The target is not changed by that: it is still a plain folder.
+        QVERIFY(!(::GetFileAttributesW(other.toStdWString().c_str()) & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)));
+        const QString whole = t + u"\\links\\整盘"_s;
+        if (!scratch.isEmpty()) {
+            made << whole;
+            QVERIFY(makeJunction(whole, root + u"\\"_s));
+        }
+        const QString up = made << t + u"\\docs\\上级"_s; // to the folder it is in
+        QVERIFY(makeJunction(up, t + u"\\docs"_s));
+        const QString back = made << t + u"\\docs\\sub\\回去"_s; // to a folder far above
+        QVERIFY(makeJunction(back, t));
+        const QString inModules = made << t + u"\\node_modules\\dep"_s;
+        QVERIFY(makeJunction(inModules, other));
+        const QString inDotFolder = made << t + u"\\.cache\\dep"_s;
+        QVERIFY(makeJunction(inDotFolder, other));
+
+        QTemporaryDir profile;
+        diagnostics::initialize(profile.path());
+        const auto disableLog = qScopeGuard([] { diagnostics::initialize({}); });
+        auto rules = branchRules(t);
+        rules.lowPriorityNames.push_back(L"node_modules"); // the app's own default
+        auto options = walkedOptions(std::nullopt, rules);
+        options.selectedDrives = std::vector<std::wstring>{root.toStdWString()};
+        // GitHub #532: default off leaves links to indexed disks at their real
+        // path only (no duplicates, verdict disk-indexed).
+        {
+            QTemporaryDir defaultStore;
+            QVERIFY(defaultStore.isValid());
+            IndexService service(defaultStore.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+            QVERIFY(indexedIn(service, other + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, ok + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, inDotFolder + u"\\o.txt"_s));
+            // The link entry itself is still indexed and not marked empty (#460).
+            {
+                const auto index = service.index();
+                const auto lock = index->readLock();
+                const EntryId id = index->findPath(ok.toStdWString());
+                QVERIFY(id != kNoEntry);
+                const Entry e = index->entry(id);
+                QVERIFY(e.isDir() && e.firstChild() == kNoEntry && (e.flags & EntryFlag::Offline));
+            }
+            service.shutdown();
+        }
+        options.followIndexedLinks = true;
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+            // What the link's path finds is what is in its target, as at the target.
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, ok + u"\\o.txt"_s), 20'000);
+            QVERIFY(indexedIn(service, other + u"\\o.txt"_s));
+            // And its size, as its target's (GitHub #364).
+            QCOMPARE(folderSizeIn(service, ok), std::optional<std::uint64_t>(1234));
+            QCOMPARE(folderSizeIn(service, other), std::optional<std::uint64_t>(1234));
+            QVERIFY(!indexedIn(service, hidden + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, system + u"\\o.txt"_s));
+            QVERIFY(!indexedIn(service, whole + t.mid(2) + u"\\other\\o.txt"_s)); // the disk a second time
+            QVERIFY(!indexedIn(service, up + u"\\a.txt"_s));
+            QVERIFY(!indexedIn(service, back + u"\\docs\\a.txt"_s));
+            QVERIFY(!indexedIn(service, inModules + u"\\o.txt"_s));
+            QVERIFY(indexedIn(service, inDotFolder + u"\\o.txt"_s)); // .cache, .claude: the user's (GitHub #460)
+            // GitHub #460: a link not gone through has nothing under it here,
+            // and is not taken for an empty folder: flagged as found on the disk.
+            {
+                const auto index = service.index();
+                const auto lock = index->readLock();
+                for (const QString& link : {inModules, up, back}) {
+                    const EntryId id = index->findPath(link.toStdWString());
+                    QVERIFY2(id != kNoEntry, qPrintable(link));
+                    const Entry e = index->entry(id);
+                    QVERIFY2(e.isDir() && e.firstChild() == kNoEntry && (e.flags & EntryFlag::Offline), qPrintable(link));
+                }
+                const EntryId plain = index->findPath(other.toStdWString()); // the folder they lead to: a plain one
+                QVERIFY(plain != kNoEntry && !(index->entry(plain).flags & EntryFlag::Offline));
+            }
+            // Followed live under the link, and a link made since.
+            QFile added(other + u"\\new.txt"_s);
+            QVERIFY(added.open(QIODevice::WriteOnly));
+            added.close();
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, ok + u"\\new.txt"_s), 30'000);
+            const QString later = made << t + u"\\links\\后来"_s;
+            QVERIFY(makeJunction(later, t + u"\\pics"_s));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, later + u"\\p.png"_s), 30'000);
+            service.shutdown();
+        }
+
+        QFile events(QDir(profile.path()).filePath(u"diagnostics/events.jsonl"_s));
+        QVERIFY(events.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QByteArray text = events.readAll();
+        QVERIFY2(!text.contains(QDir(tree.path()).dirName().toUtf8()), "a path in the diagnostics");
+        bool sawDiskIndexed = false;
+        bool read = false;
+        bool madeSince = false;
+        for (const QByteArray& line : text.split('\n')) {
+            const QJsonObject entry = QJsonDocument::fromJson(line).object();
+            if (entry.value(u"event"_s).toString() != u"directory-links"_s)
+                continue;
+            const QJsonObject details = entry.value(u"details"_s).toObject();
+            const QJsonObject results = details.value(u"results"_s).toObject();
+            if (details.value(u"made_since"_s).toBool()) {
+                madeSince = madeSince || results.value(u"walked"_s).toInteger() == 1;
+                continue;
+            }
+            if (!details.value(u"read"_s).toArray().contains(root))
+                continue;
+            const int wholeDisk = scratch.isEmpty() ? 0 : 1; // made on a scratch volume only
+            if (results.value(u"disk-indexed"_s).toInteger() == 7 + wholeDisk) {
+                sawDiskIndexed = true;
+                continue;
+            }
+            read = true;
+            QCOMPARE(details.value(u"found"_s).toInteger(), 7 + wholeDisk);
+            // Each one for its own reason, not for another's.
+            QCOMPARE(results.value(u"walked"_s).toInteger(), 2);
+            QCOMPARE(results.value(u"system-link"_s).toInteger(), 2); // hidden only; hidden and system
+            QCOMPARE(results.value(u"whole-disk"_s).toInteger(), wholeDisk);
+            QCOMPARE(results.value(u"loop"_s).toInteger(), 2);
+            QCOMPARE(results.value(u"tool-folder"_s).toInteger(), 1);
+            QCOMPARE(results.size(), 4 + wholeDisk);
+        }
+        QVERIFY2(sawDiskIndexed && read && madeSince, text.constData());
+    }
+
+    // GitHub #460: a folder of links (.skills, a link itself, to the folder
+    // of links to each skill) shows what is in each under its own path too,
+    // and the links in those in turn, made since as well; not one that leads
+    // back to where a link it is in really is. One disk, no elevation.
+    void directoryLinksInLinkFolders()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made; // after the folders: removed as links, never through them
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        QVERIFY(QDir(t).mkpath(u".agents/skills"_s));
+        for (const QString& skill : {u"甲"_s, u"乙"_s, u"丙"_s})
+            QVERIFY(QDir(t).mkpath(u"pool/"_s + skill) && writeBytes(t + u"\\pool\\"_s + skill + u"\\SKILL.md"_s, 10));
+        const QString skills = t + u"\\.agents\\skills"_s;
+        const QString a = made << skills + u"\\技能甲"_s;
+        QVERIFY(makeJunction(a, t + u"\\pool\\甲"_s));
+        QVERIFY(makeJunction(made << skills + u"\\技能乙"_s, t + u"\\pool\\乙"_s));
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\更深"_s, t + u"\\other"_s)); // two links deep
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\回去"_s, t + u"\\.agents"_s)); // back above 技能甲
+        const QString dotSkills = made << t + u"\\.skills"_s;
+        QVERIFY(makeJunction(dotSkills, skills));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = true;
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, dotSkills + u"\\技能甲\\更深\\o.txt"_s), 30'000);
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能甲\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能乙\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, a + u"\\SKILL.md"_s)); // in a dot-folder, under its own path
+        // Gone through, 回去 would hold .agents again, and so on.
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能甲\\回去"_s));
+        QVERIFY(!indexedIn(service, dotSkills + u"\\技能甲\\回去\\skills"_s));
+        // A skill linked since, seen where its link is and where .skills shows it.
+        const QString later = made << skills + u"\\技能丙"_s;
+        QVERIFY(makeJunction(later, t + u"\\pool\\丙"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, dotSkills + u"\\技能丙\\SKILL.md"_s), 30'000);
+        QVERIFY(indexedIn(service, later + u"\\SKILL.md"_s));
+        service.shutdown();
+    }
+
+    // GitHub #532: with followIndexedLinks off (default), adding a link folder
+    // explicitly (.skills -> .agents\skills) still expands nested links inside
+    // it (skipping loops), and removing it from extraFolders drops those nested
+    // links cleanly.
+    void directoryLinksNestedUnderExplicitFolder()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        QVERIFY(QDir(t).mkpath(u".agents/skills"_s));
+        for (const QString& skill : {u"甲"_s, u"乙"_s})
+            QVERIFY(QDir(t).mkpath(u"pool/"_s + skill) && writeBytes(t + u"\\pool\\"_s + skill + u"\\SKILL.md"_s, 10));
+        const QString skills = t + u"\\.agents\\skills"_s;
+        const QString a = made << skills + u"\\技能甲"_s;
+        QVERIFY(makeJunction(a, t + u"\\pool\\甲"_s));
+        QVERIFY(makeJunction(made << skills + u"\\技能乙"_s, t + u"\\pool\\乙"_s));
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\更深"_s, t + u"\\other"_s));
+        QVERIFY(makeJunction(made << t + u"\\pool\\甲\\回去"_s, t + u"\\.agents"_s));
+        const QString dotSkills = made << t + u"\\.skills"_s;
+        QVERIFY(makeJunction(dotSkills, skills));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.followIndexedLinks = false;
+        options.extraFolders = {dotSkills.toStdWString()};
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, dotSkills + u"\\技能甲\\更深\\o.txt"_s), 30'000);
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能甲\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, dotSkills + u"\\技能乙\\SKILL.md"_s));
+        QVERIFY(!indexedIn(service, dotSkills + u"\\技能甲\\回去\\skills"_s)); // loop skipped
+        QVERIFY(!indexedIn(service, a + u"\\SKILL.md"_s)); // outside explicit .skills: not duplicated
+
+        // Removing the explicit folder removes both its entries and its nested auto-links.
+        options.extraFolders.clear();
+        service.setOptions(options);
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, dotSkills + u"\\技能甲\\SKILL.md"_s) && allReady(service), 30'000);
+        QVERIFY(!indexedIn(service, dotSkills + u"\\技能乙\\SKILL.md"_s));
+        QVERIFY(indexedIn(service, t + u"\\pool\\甲\\SKILL.md"_s)); // real files remain
+        service.shutdown();
+    }
+
+    // GitHub #460 & #532: upgrading from an older scope.json (no links_rules,
+    // or rules v2 with followIndexedLinks now off) and toggling followIndexedLinks
+    // live via setOptions().
+    void directoryLinksChosenAgainAfterUpdate()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        QVERIFY(QDir(t).mkpath(u".agents/skills"_s) && QDir(t).mkpath(u"pool/甲"_s));
+        const QString a = made << t + u"\\.agents\\skills\\技能甲"_s;
+        QVERIFY(makeJunction(a, t + u"\\pool\\甲"_s));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        options.rescanDelayMs = 200;
+        options.followIndexedLinks = true;
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 60'000);
+            service.shutdown();
+        }
+        // As an older Win顺 (before #460) left it: no links_rules, empty links.
+        QFile scopeFile(indexfolder::scopePath(store.path()));
+        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
+        QJsonObject root = QJsonDocument::fromJson(scopeFile.readAll()).object();
+        scopeFile.close();
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), true);
+        QVERIFY(root.value(u"links"_s).toArray().contains(a));
+        root.remove(u"links_rules"_s);
+        root.remove(u"links_indexed"_s);
+        root[u"links"_s] = QJsonArray {};
+        QVERIFY(scopeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(scopeFile.write(QJsonDocument(root).toJson()) > 0);
+        scopeFile.close();
+        // Seen under the link only if it is walked again.
+        QVERIFY(writeBytes(t + u"\\pool\\甲\\后来.md"_s, 10));
+
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            service.shutdown();
+        }
+        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
+        root = QJsonDocument::fromJson(scopeFile.readAll()).object();
+        scopeFile.close();
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), true);
+
+        // GitHub #532: upgrading from 0.59 (links_rules = 2, no links_indexed)
+        // with default followIndexedLinks = false prunes indexed-disk links
+        // immediately on startup without losing the real files.
+        root[u"links_rules"_s] = 2;
+        root.remove(u"links_indexed"_s);
+        QVERIFY(scopeFile.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(scopeFile.write(QJsonDocument(root).toJson()) > 0);
+        scopeFile.close();
+
+        options.followIndexedLinks = false;
+        {
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && !indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            QVERIFY(indexedIn(service, t + u"\\pool\\甲\\后来.md"_s));
+            // Toggling followIndexedLinks on and back off live updates the index.
+            options.followIndexedLinks = true;
+            service.setOptions(options);
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            options.followIndexedLinks = false;
+            service.setOptions(options);
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, a + u"\\后来.md"_s), 30'000);
+            service.shutdown();
+        }
+        QVERIFY(scopeFile.open(QIODevice::ReadOnly));
+        root = QJsonDocument::fromJson(scopeFile.readAll()).object();
+        scopeFile.close();
+        QCOMPARE(root.value(u"links_rules"_s).toInt(), 3);
+        QCOMPARE(root.value(u"links_indexed"_s).toBool(), false);
+        QVERIFY(root.value(u"links"_s).toArray().isEmpty());
+    }
+
+    // GitHub #532: pure unit test for translating target-volume changes into
+    // alias paths and re-walk triggers.
+    void translateLinkChangesCases()
+    {
+        using Kind = FsChange::Kind;
+        const std::vector<LinkTarget> targets {
+            {L"C:\\work\\alias1", L"D:\\real\\proj", L"D:", {}},
+            {L"C:\\work\\alias2", L"D:\\real\\proj", L"D:", {L"C:\\mid\\link"}},
+        };
+        const std::vector<FsChange> batch {
+            {Kind::Added, L"D:\\real\\proj\\a.txt"},
+            {Kind::Modified, L"D:\\real\\proj\\a.txt"},
+            {Kind::RenamedFrom, L"D:\\real\\proj\\a.txt"},
+            {Kind::RenamedTo, L"D:\\real\\proj\\b.txt"},
+            {Kind::RenamedFrom, L"D:\\real\\proj\\b.txt"},
+            {Kind::RenamedTo, L"D:\\outside\\b.txt"}, // moved out -> Removed
+            {Kind::RenamedFrom, L"D:\\outside\\c.txt"},
+            {Kind::RenamedTo, L"D:\\real\\proj\\c.txt"}, // moved in -> Added
+            {Kind::Removed, L"D:\\real\\proj\\c.txt"},
+            {Kind::Added, L"D:\\unrelated\\x.txt"},
+        };
+        const TranslatedLinkChanges res = translateLinkChanges(batch, targets);
+        QVERIFY(res.owed.empty());
+        QVERIFY(!res.lost);
+        // 7 FsChange entries per target (Added, Modified, RenamedFrom, RenamedTo,
+        // Removed, Added, Removed) * 2 targets = 14.
+        QCOMPARE(res.apply.size(), std::size_t(14));
+        QCOMPARE(res.apply[0].kind, Kind::Added);
+        QCOMPARE(QString::fromStdWString(res.apply[0].path), u"C:\\work\\alias1\\a.txt"_s);
+        QCOMPARE(res.apply[1].kind, Kind::Modified);
+        QCOMPARE(res.apply[2].kind, Kind::RenamedFrom);
+        QCOMPARE(res.apply[3].kind, Kind::RenamedTo);
+        QCOMPARE(QString::fromStdWString(res.apply[3].path), u"C:\\work\\alias1\\b.txt"_s);
+        QCOMPARE(res.apply[4].kind, Kind::Removed);
+        QCOMPARE(res.apply[5].kind, Kind::Added);
+        QCOMPARE(QString::fromStdWString(res.apply[5].path), u"C:\\work\\alias1\\c.txt"_s);
+        QCOMPARE(res.apply[6].kind, Kind::Removed);
+        QCOMPARE(res.apply[7].kind, Kind::Added); // alias2 starts at index 7
+        QCOMPARE(QString::fromStdWString(res.apply[7].path), u"C:\\work\\alias2\\a.txt"_s);
+
+        // Case-only rename of target or ancestor does not owe a re-walk.
+        const TranslatedLinkChanges caseOnly = translateLinkChanges(
+            {{Kind::RenamedFrom, L"D:\\real"}, {Kind::RenamedTo, L"D:\\REAL"}}, targets);
+        QVERIFY(caseOnly.owed.empty());
+        QVERIFY(caseOnly.apply.empty());
+
+        // Renaming target or an ancestor owes both aliases.
+        const TranslatedLinkChanges targetRenamed = translateLinkChanges(
+            {{Kind::RenamedFrom, L"D:\\real\\proj"}, {Kind::RenamedTo, L"D:\\real\\proj2"}}, targets);
+        QCOMPARE(targetRenamed.owed.size(), std::size_t(2));
+        QVERIFY(!targetRenamed.lost);
+
+        // Renaming an intermediate hop owes only alias2.
+        const TranslatedLinkChanges hopChanged = translateLinkChanges({{Kind::Removed, L"C:\\mid\\link"}}, targets);
+        QCOMPARE(hopChanged.owed.size(), std::size_t(1));
+        QCOMPARE(QString::fromStdWString(hopChanged.owed[0]), u"C:\\work\\alias2"_s);
+
+        // Overflow on target volume owes both aliases with lost = true.
+        const TranslatedLinkChanges overflowed = translateLinkChanges({{Kind::Overflow, L"D:"}}, targets);
+        QCOMPARE(overflowed.owed.size(), std::size_t(2));
+        QVERIFY(overflowed.lost);
+    }
+
+    // GitHub #532: watching an indexed directory link (both explicit extraFolders
+    // and auto-indexed when followIndexedLinks = true) must NOT hold a handle on
+    // the target directory or its ancestors, so renaming/moving/deleting them
+    // succeeds while Win顺 is running and the alias updates automatically.
+    void directoryLinkTargetNotLocked()
+    {
+        for (const bool followAuto : {false, true}) {
+            QTemporaryDir tree;
+            QTemporaryDir store;
+            QVERIFY(tree.isValid() && store.isValid());
+            MadeLinks made;
+            QVERIFY(makeScopeTree(tree.path()));
+            const QString t = QDir::toNativeSeparators(tree.path());
+            const QString parent = t + u"\\holder"_s;
+            const QString parentMoved = t + u"\\holder_moved"_s;
+            const QString target = parent + u"\\target"_s;
+            const QString targetMoved = parent + u"\\target_moved"_s;
+            QVERIFY(QDir().mkpath(target));
+            QVERIFY(writeBytes(target + u"\\doc.txt"_s, 42));
+            const QString alias = made << t + u"\\docs\\工作别名"_s;
+            QVERIFY2(makeJunction(alias, target), qPrintable(QString::number(::GetLastError())));
+
+            auto options = walkedOptions(std::nullopt, branchRules(t));
+            options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+            options.followIndexedLinks = followAuto;
+            if (!followAuto)
+                options.extraFolders = {alias.toStdWString()};
+
+            IndexService service(store.path(), options);
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\doc.txt"_s), 60'000);
+
+            // Live file changes inside the target still appear under the alias.
+            QVERIFY(writeBytes(target + u"\\live.txt"_s, 10));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\live.txt"_s), 20'000);
+            QVERIFY(QFile::remove(target + u"\\live.txt"_s));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\live.txt"_s), 20'000);
+
+            // 1. Target directory itself can be renamed while IndexService runs (no handle lock).
+            QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+                qPrintable(QStringLiteral("rename target failed, error %1").arg(::GetLastError())));
+            // Dangling link's stale children are removed while the link entry itself stays.
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+            QVERIFY(indexedIn(service, alias));
+
+            // 2. Renaming target back restores its contents under the alias automatically.
+            QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+                qPrintable(QStringLiteral("restore target failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            // 3. Parent directory of the target can ALSO be renamed (a subdirectory
+            //    ReadDirectoryChangesW handle would reject this with ERROR_ACCESS_DENIED).
+            QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+                qPrintable(QStringLiteral("rename target parent failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+            QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+                qPrintable(QStringLiteral("restore target parent failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            // 4. Target directory can be deleted while IndexService runs.
+            QVERIFY(QFile::remove(target + u"\\doc.txt"_s));
+            QVERIFY2(::RemoveDirectoryW(target.toStdWString().c_str()),
+                qPrintable(QStringLiteral("remove target failed, error %1").arg(::GetLastError())));
+            QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+
+            service.shutdown();
+        }
+    }
+
+    // GitHub #532: live NTFS USN journal mirrors target changes into aliases
+    // with zero handles on the target directory or its parents (elevated opt-in).
+    void directoryLinkTargetNotLockedWithLiveMft()
+    {
+        if (!qEnvironmentVariableIsSet("WINSHUN_TEST_REAL_VOLUMES"))
+            QSKIP("Opt in to reading the real MFT with WINSHUN_TEST_REAL_VOLUMES=1");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring root = t.left(2).toStdWString();
+        const QString pipe = qEnvironmentVariable("WINSHUN_TEST_LINK_PIPE");
+        std::shared_ptr<ntfs::VolumeAccess> access;
+        if (pipe.isEmpty()) {
+            access = std::make_shared<ntfs::DirectVolumeAccess>();
+        } else {
+            auto throughService = pipe == u"default"
+                ? std::make_shared<ntfs::ServiceVolumeAccess>()
+                : std::make_shared<ntfs::ServiceVolumeAccess>(pipe.toStdWString());
+            QVERIFY2(throughService->probe(), qPrintable(QString::fromStdWString(throughService->lastError())));
+            access = std::move(throughService);
+        }
+        const auto volumes = listLocalVolumes(false, {}, std::vector<std::wstring>{root});
+        QVERIFY(!volumes.empty() && volumes.front().ntfs);
+        if (!access->queryJournal(root, volumes.front().serial) && pipe.isEmpty())
+            QSKIP("Direct NTFS journal access requires an elevated test process");
+
+        const QString parent = t + u"\\holder"_s;
+        const QString parentMoved = t + u"\\holder_moved"_s;
+        const QString target = parent + u"\\target"_s;
+        const QString targetMoved = parent + u"\\target_moved"_s;
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeBytes(target + u"\\doc.txt"_s, 42));
+        const QString alias = made << t + u"\\docs\\实时别名"_s;
+        QVERIFY(makeJunction(alias, target));
+
+        auto options = walkedOptions(std::nullopt, branchRules(t));
+        options.selectedDrives = std::vector<std::wstring>{root};
+        options.volumeAccess = access;
+        options.extraFolders = {alias.toStdWString()};
+
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\doc.txt"_s), 180'000);
+        // Live create, rename and delete inside target flow through the USN journal.
+        QVERIFY(writeBytes(target + u"\\usn.txt"_s, 10));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\usn.txt"_s), 20'000);
+        QVERIFY(QFile::rename(target + u"\\usn.txt"_s, target + u"\\usn2.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\usn2.txt"_s) && !indexedIn(service, alias + u"\\usn.txt"_s), 20'000);
+        QVERIFY(QFile::remove(target + u"\\usn2.txt"_s));
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\usn2.txt"_s), 20'000);
+
+        // Renaming target and its parent both succeed with zero handles held.
+        QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename target failed, error %1").arg(::GetLastError())));
+        QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore target failed, error %1").arg(::GetLastError())));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\doc.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename parent failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore parent failed, error %1").arg(::GetLastError())));
+        service.shutdown();
+    }
+
+    // GitHub #532: a link to an unselected local drive watches that drive's root
+    // (never locking target or target's parent), exposes the target drive in
+    // heldVolumeRoots() for VolumeNotifier, and releases it on suspendVolume().
+    void directoryLinkCrossDiskNoLockAndSuspend()
+    {
+        const QString otherDisk = qEnvironmentVariable("WINSHUN_TEST_OTHER_DISK_DIR");
+        if (otherDisk.isEmpty())
+            QSKIP("Set WINSHUN_TEST_OTHER_DISK_DIR to a folder on another disk than %TEMP%");
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QTemporaryDir elsewhere(otherDisk + u"/nolock-XXXXXX"_s);
+        QVERIFY(tree.isValid() && store.isValid() && elsewhere.isValid());
+        MadeLinks made;
+        QVERIFY(makeScopeTree(tree.path()));
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const QString awayBase = QDir::toNativeSeparators(elsewhere.path());
+        QVERIFY(awayBase.left(2).compare(t.left(2), Qt::CaseInsensitive) != 0);
+        const QString parent = awayBase + u"\\holder"_s;
+        const QString parentMoved = awayBase + u"\\holder_moved"_s;
+        const QString target = parent + u"\\target"_s;
+        const QString targetMoved = parent + u"\\target_moved"_s;
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY(writeBytes(target + u"\\away.txt"_s, 20));
+        const QString alias = made << t + u"\\docs\\跨盘别名"_s;
+        QVERIFY(makeJunction(alias, target));
+
+        auto rules = branchRules(t);
+        const std::wstring otherRoot = awayBase.left(2).toStdWString();
+        std::erase_if(rules.excludedPaths, [&](const std::wstring& p) { return win32::equalsIgnoreCase(p, otherRoot); });
+        auto options = walkedOptions(std::nullopt, rules);
+        options.selectedDrives = std::vector<std::wstring>{t.left(2).toStdWString()};
+        // Default followIndexedLinks = false STILL auto-indexes links to unselected drives (#350).
+        QCOMPARE(options.followIndexedLinks, false);
+
+        IndexService service(store.path(), options);
+        service.start();
+        QTRY_VERIFY_WITH_TIMEOUT(allReady(service) && indexedIn(service, alias + u"\\away.txt"_s), 60'000);
+        // volumeRoots() has only C:; heldVolumeRoots() also includes the target drive for VolumeNotifier.
+        QCOMPARE(service.volumeRoots(), std::vector<std::wstring>{t.left(2).toStdWString()});
+        const auto held = service.heldVolumeRoots();
+        QVERIFY(std::ranges::any_of(held, [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }));
+
+        // Live tracking works without locking target or target's parent on the other drive.
+        QVERIFY(writeBytes(target + u"\\added.txt"_s, 10));
+        QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, alias + u"\\added.txt"_s), 20'000);
+        QVERIFY2(::MoveFileW(target.toStdWString().c_str(), targetMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename cross-disk target failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(targetMoved.toStdWString().c_str(), target.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore cross-disk target failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parent.toStdWString().c_str(), parentMoved.toStdWString().c_str()),
+            qPrintable(QStringLiteral("rename cross-disk parent failed, error %1").arg(::GetLastError())));
+        QVERIFY2(::MoveFileW(parentMoved.toStdWString().c_str(), parent.toStdWString().c_str()),
+            qPrintable(QStringLiteral("restore cross-disk parent failed, error %1").arg(::GetLastError())));
+
+        // Suspending the target drive drops its watch handle cleanly (for safe ejection).
+        service.suspendVolume(otherRoot);
+        const auto heldSuspended = service.heldVolumeRoots();
+        QVERIFY(std::ranges::none_of(heldSuspended, [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }));
+        service.resumeVolume(otherRoot);
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(service.heldVolumeRoots(),
+            [&](const std::wstring& r) { return win32::equalsIgnoreCase(r, otherRoot); }), 20'000);
+        service.shutdown();
     }
 
     void chosenFoldersOnly()
@@ -3616,6 +5556,60 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!indexedIn(third, t + u"\\docs\\not-on-disk.txt"_s) && allReady(third), 30'000);
         QVERIFY(!indexedIn(third, t + u"\\not-chosen"_s));
         third.shutdown();
+    }
+
+    // GitHub #406, the whole way: walked, watched, and the rules changed
+    // between two runs (an update) read the disk again. Win顺's data folder
+    // holds only the way to its plugins, whatever is written in it later.
+    void keptFolderInIndexService()
+    {
+        QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        QDir base(tree.path());
+        const auto touch = [&](const QString& rel) {
+            QFile f(base.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        };
+        QVERIFY(base.mkpath(u"WinShun/clipboard"_s));
+        QVERIFY(base.mkpath(u"WinShun/plugins/p"_s));
+        touch(u"WinShun/index.bin"_s);
+        touch(u"WinShun/clipboard/1.png"_s);
+        touch(u"WinShun/plugins/p/main.ps1"_s);
+        const QString t = QDir::toNativeSeparators(tree.path());
+        const std::wstring data = (t + u"\\WinShun"_s).toStdWString();
+        CrawlRules rules {.excludedPaths = {data}, .lowPriorityPaths = {data + L"\\plugins"}, .keptPaths = {data + L"\\plugins"}};
+        const std::vector folders {t.toStdWString()};
+        {
+            IndexService service(store.path(), walkedOptions(folders, rules));
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(allReady(service), 30'000);
+            QVERIFY(indexedIn(service, t + u"\\WinShun\\plugins\\p\\main.ps1"_s));
+            QVERIFY(!indexedIn(service, t + u"\\WinShun\\index.bin"_s));
+            QVERIFY(!indexedIn(service, t + u"\\WinShun\\clipboard"_s));
+
+            touch(u"WinShun/state.ini"_s);
+            QVERIFY(base.mkpath(u"WinShun/diagnostics"_s));
+            QVERIFY(base.mkpath(u"WinShun/plugins/q"_s));
+            touch(u"WinShun/plugins/q/plugin.json"_s); // after them: once it is in, they were seen too
+            QTRY_VERIFY_WITH_TIMEOUT(indexedIn(service, t + u"\\WinShun\\plugins\\q\\plugin.json"_s), 10'000);
+            QVERIFY(!indexedIn(service, t + u"\\WinShun\\state.ini"_s));
+            QVERIFY(!indexedIn(service, t + u"\\WinShun\\diagnostics"_s));
+            service.shutdown();
+        }
+        // A version without the kept folder (or a new profile): they go; back, they come again.
+        for (const bool kept : {false, true}) {
+            CrawlRules now = rules;
+            if (!kept)
+                now.keptPaths.clear();
+            IndexService service(store.path(), walkedOptions(folders, now));
+            service.start();
+            QTRY_VERIFY_WITH_TIMEOUT(
+                allReady(service) && indexedIn(service, t + u"\\WinShun\\plugins\\q\\plugin.json"_s) == kept, 60'000);
+            QCOMPARE(indexedIn(service, t + u"\\WinShun\\plugins\\p\\main.ps1"_s), kept);
+            QVERIFY(!indexedIn(service, t + u"\\WinShun\\state.ini"_s));
+            service.shutdown();
+        }
     }
 
     // The volume's root is watched; what happens outside the chosen folders
@@ -4333,6 +6327,143 @@ private slots:
         QVERIFY(underUsers.match(t.index, t.index.entry(t.users)) >= 0); // the folder itself stays
     }
 
+    // The panel's quick filters (ParsedQuery::conditions): queries of their
+    // own that a file or folder must fit as well, every one of them.
+    void quickFilterConditions()
+    {
+        const auto with = [](const QString& text, const QStringList& conditions, bool regex = false) {
+            ws::ParsedQuery query = ws::parseQuery(text, regex);
+            query.conditions = ws::parseConditions(conditions);
+            return query;
+        };
+        const QString bin = u"!$RECYCLE.BIN\\"_s;
+        const QString kept = u"D:\\work\\report.docx"_s;
+        const QString binned = u"D:\\$Recycle.Bin\\S-1-5-21\\report.docx"_s;
+
+        const NameMatcher matcher(with(u"report"_s, {bin}));
+        QCOMPARE(matcher.matchPath(binned, false), -1);
+        QVERIFY(matcher.matchPath(kept, false) >= 0);
+        // Narrowing only: what it lets through ranks as without it.
+        QCOMPARE(matcher.matchPath(kept, false), NameMatcher(ws::parseQuery(u"report"_s)).matchPath(kept, false));
+        QVERIFY(with(u"report"_s, {bin}).highlights == ws::parseQuery(u"report"_s).highlights);
+
+        // "a | b" typed: over every branch, not the last alone.
+        const NameMatcher either(with(u"report | notes"_s, {bin}));
+        QCOMPARE(either.matchPath(u"D:\\$RECYCLE.BIN\\report.txt"_s, false), -1);
+        QCOMPARE(either.matchPath(u"D:\\$RECYCLE.BIN\\notes.txt"_s, false), -1);
+        QVERIFY(either.matchPath(u"D:\\a\\report.txt"_s, false) >= 0);
+        QVERIFY(either.matchPath(u"D:\\a\\notes.txt"_s, false) >= 0);
+
+        // Regex mode reads what is typed, never the filter.
+        const NameMatcher regex(with(u"^rep.*x$"_s, {bin}, true));
+        QCOMPARE(regex.matchPath(binned, false), -1);
+        QVERIFY(regex.matchPath(kept, false) >= 0);
+
+        // Several: all of them, each with its own "|".
+        const NameMatcher both(with(u"report"_s, {bin, u"ext:pdf | ext:docx"_s}));
+        QVERIFY(both.matchPath(kept, false) >= 0);
+        QVERIFY(both.matchPath(u"D:\\work\\report.pdf"_s, false) >= 0);
+        QCOMPARE(both.matchPath(u"D:\\work\\report.txt"_s, false), -1);
+        QCOMPARE(both.matchPath(u"D:\\$Recycle.Bin\\report.pdf"_s, false), -1);
+        // With ext: typed as well: both, not either.
+        QCOMPARE(NameMatcher(with(u"report ext:txt"_s, {u"ext:pdf"_s})).matchPath(u"D:\\work\\report.txt"_s, false), -1);
+        // size: in one: files of that size, never a folder (as typed).
+        const NameMatcher large(with(u"report"_s, {u"size:>1mb"_s}));
+        QVERIFY(large.matchPath(kept, false, 0, packSize(5 << 20)) >= 0);
+        QCOMPARE(large.matchPath(kept, false, 0, packSize(100)), -1);
+        QCOMPARE(large.matchPath(u"D:\\work\\report"_s, true), -1);
+
+        // Nothing typed: nothing to find by, yet the filters hold for what is listed.
+        const ws::ParsedQuery none = with({}, {bin});
+        QVERIFY(none.isEmpty());
+        QVERIFY(!none.hasFilters());
+        const NameMatcher listing(none);
+        QVERIFY(listing.matchPath(kept, false) >= 0);
+        QCOMPARE(listing.matchPath(binned, false), -1);
+
+        // One that says nothing or cannot be read is none: the rest hold.
+        QCOMPARE(ws::parseConditions({u"regex:("_s, u"   "_s, bin}).size(), std::size_t(1));
+        QVERIFY(ws::parseConditions({}).empty());
+
+        // An app or a place is in no folder; ext: leaves it out, as typed.
+        QVERIFY(matcher.matchName("report") >= 0);
+        QCOMPARE(NameMatcher(with(u"report"_s, {u"ext:pdf"_s})).matchName("report"), -1);
+
+        // On the index; and a name is never ruled out ahead of an entry that fits.
+        SampleTree t;
+        const NameMatcher notUsers(with(u"report"_s, {u"!users\\"_s}));
+        QCOMPARE(notUsers.match(t.index, t.index.entry(t.report)), -1);
+        const NameMatcher notWindows(with(u"report"_s, {u"!windows\\"_s}));
+        QVERIFY(notWindows.match(t.index, t.index.entry(t.report)) >= 0);
+        QVERIFY(notWindows.nameMayMatch(t.index.name(t.index.entry(t.report)), 4, false));
+        const NameMatcher listed(with({}, {u"!users\\"_s}));
+        QCOMPARE(listed.match(t.index, t.index.entry(t.notes)), -1);
+        QVERIFY(listed.match(t.index, t.index.entry(t.windows)) >= 0);
+        QVERIFY(listed.match(t.index, t.index.entry(t.users)) >= 0); // the folder itself stays
+    }
+
+    // The same through the engine (Request::conditions): names typed, and the
+    // panel's list with nothing typed.
+    void quickFilterSearch()
+    {
+        const QString root = u"F:\\wsquick\\"_s;
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId top = index->add(f, "wsquick", EntryFlag::Directory);
+            const EntryId work = index->add(top, "work", EntryFlag::Directory);
+            const EntryId bin = index->add(top, "$RECYCLE.BIN", EntryFlag::Directory);
+            const EntryId sid = index->add(bin, "S-1-5-21", EntryFlag::Directory);
+            index->add(work, "report.docx", 0);
+            index->add(work, "report.pdf", 0);
+            index->add(bin, "report.docx", 0);
+            index->add(sid, "report.pdf", 0);
+            FileTime t = 1'700'000'000;
+            for (std::size_t i = 0; i < index->slotCount(); ++i)
+                index->setModified(static_cast<EntryId>(i), t += 100);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](const QString& text, const QStringList& conditions, bool regex = false) {
+            spy.clear();
+            SearchEngine::Request request;
+            request.text = text;
+            request.scope = Scope::Files;
+            request.conditions = conditions;
+            request.regex = regex;
+            request.browse = true; // the panel
+            request.limit = 100;
+            engine.submit(std::move(request));
+            QStringList names;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>()) {
+                if (r.path.startsWith(root, Qt::CaseInsensitive) && !r.isDir)
+                    names.append(r.path.mid(root.size()));
+            }
+            names.sort();
+            return names;
+        };
+        const QString bin = u"!$recycle.bin\\"_s; // any case
+        const QStringList all {u"$RECYCLE.BIN\\S-1-5-21\\report.pdf"_s, u"$RECYCLE.BIN\\report.docx"_s, u"work\\report.docx"_s, u"work\\report.pdf"_s};
+        QCOMPARE(search(u"report"_s, {}), all);
+        QCOMPARE(search(u"report"_s, {bin}), (QStringList {u"work\\report.docx"_s, u"work\\report.pdf"_s}));
+        QCOMPARE(search(u"report"_s, {bin, u"ext:pdf"_s}), (QStringList {u"work\\report.pdf"_s}));
+        QCOMPARE(search(u"report | nothing"_s, {bin}), (QStringList {u"work\\report.docx"_s, u"work\\report.pdf"_s}));
+        QCOMPARE(search(u"^report"_s, {bin}, true), (QStringList {u"work\\report.docx"_s, u"work\\report.pdf"_s}));
+        // One that cannot be read is passed over, not a search that finds nothing.
+        QCOMPARE(search(u"report"_s, {u"regex:("_s}), all);
+        // Nothing typed: the list, narrowed.
+        QCOMPARE(search({}, {}), all);
+        QCOMPARE(search({}, {bin}), (QStringList {u"work\\report.docx"_s, u"work\\report.pdf"_s}));
+        QCOMPARE(search({}, {u"$recycle.bin\\ ext:pdf"_s}), (QStringList {u"$RECYCLE.BIN\\S-1-5-21\\report.pdf"_s}));
+    }
+
     void pinyinBasics()
     {
         const auto readings = [](char32_t c) {
@@ -4537,6 +6668,85 @@ private slots:
             qPrintable(u"entry metadata uses %1 bytes per slot"_s.arg(static_cast<double>(bytes) / index.slotCount())));
     }
 
+    // An entry is kept in two parts: what a search reads of it (EntryScan,
+    // nine bytes) and its place in the folders' lists with a file's size
+    // (EntryLinks). A pass over the first leaves the second where it is, so
+    // both ways of reading a chunk must tell the same of every entry, through
+    // changes and a compaction; and each part has blocks of its own.
+    void indexKeepsWhatASearchReadsApart()
+    {
+        FileIndex index;
+        const EntryId root = index.addRoot("C:");
+        const EntryId work = index.add(root, "work", EntryFlag::Directory);
+        const EntryId old = index.add(root, "old", EntryFlag::Directory | EntryFlag::Hidden);
+        for (int i = 0; i < 70'000; ++i) { // more than a chunk
+            const std::string name = "file " + std::to_string(i) + (i % 3 ? ".txt" : ".报告");
+            const EntryId file = index.add(i % 5 ? work : old, name, i % 7 ? 0 : EntryFlag::LowPriority);
+            index.setSize(file, packSize(static_cast<std::uint64_t>(i) * 10));
+            if (i % 11 == 0)
+                index.move(file, i % 5 ? old : work, name + ".moved");
+            if (i % 13 == 0)
+                index.remove(file);
+        }
+        const auto agree = [&index] {
+            for (std::size_t c = 0; c < index.chunkCount(); ++c) {
+                const auto scanned = index.scanChunk(c);
+                const auto whole = index.chunk(c);
+                if (scanned.size() != whole.size())
+                    return false;
+                std::size_t i = 0;
+                for (const Entry& e : whole) { // as most passes read it
+                    const auto id = static_cast<EntryId>((c << FileIndex::kChunkBits) + i);
+                    const Entry asked = index.entry(id);
+                    const EntryScan& s = scanned[i];
+                    if (e.nameOffset != s.nameOffset || e.parent != s.parent || e.flags != s.flags || e.isDir() != s.isDir()
+                        || asked.nameOffset != e.nameOffset || asked.parent != e.parent || asked.flags != e.flags
+                        || asked.childOrSize != e.childOrSize || asked.nextSibling != e.nextSibling || whole[i].childOrSize != e.childOrSize
+                        || index.parent(id) != e.parent || index.name(id) != index.name(e)
+                        || index.size(id) != (e.isDir() ? kUnknownSize : e.childOrSize))
+                        return false;
+                    ++i;
+                }
+            }
+            return true;
+        };
+        QVERIFY(index.chunkCount() >= 2);
+        QVERIFY(agree());
+        QVERIFY(index.compact() > 0);
+        QVERIFY(agree());
+        QCOMPARE(index.findChild(work, "file 1.txt") != kNoEntry, true);
+        QCOMPARE(index.findChild(work, "file 0.报告.moved"), kNoEntry); // moved there, then removed (0 is a multiple of both)
+        QVERIFY(index.findChild(work, "file 55.txt.moved") != kNoEntry); // moved from old, and kept
+
+        std::size_t scanBlocks = 0, linkBlocks = 0;
+        for (const auto& [address, size] : index.memoryBlocks()) {
+            scanBlocks += size == FileIndex::kChunkSize * sizeof(EntryScan);
+            linkBlocks += size == FileIndex::kChunkSize * sizeof(EntryLinks);
+        }
+        QCOMPARE(scanBlocks, index.chunkCount());
+        QCOMPARE(linkBlocks, index.chunkCount());
+        QCOMPARE(sizeof(EntryScan) + sizeof(EntryLinks), std::size_t(17)); // no more than the one record it was
+
+        // What a name search reads from end to end, read back ahead after
+        // the memory went to the disk (GitHub #471): the scan chunks and the
+        // names, none of the other part.
+        std::size_t searchScan = 0, searchNames = 0;
+        const auto searched = index.searchBlocks();
+        const auto blocks = index.memoryBlocks();
+        for (const auto& [address, size] : searched) {
+            searchScan += size == FileIndex::kChunkSize * sizeof(EntryScan);
+            searchNames += size == FileIndex::kNameChunkSize;
+            QVERIFY(std::ranges::any_of(blocks, [&](const auto& b) { return b.first == address && b.second >= size; }));
+        }
+        QCOMPARE(searchScan, index.chunkCount());
+        QVERIFY(searchNames >= 1);
+        QCOMPARE(searched.size(), searchScan + searchNames);
+        std::size_t searchBytes = 0;
+        for (const auto& block : searched)
+            searchBytes += block.second;
+        QCOMPARE(index.prefetchSearch(), searchBytes);
+    }
+
     void mappedIndexStorageSurvivesCompactionAndSnapshot()
     {
         QTemporaryDir temp;
@@ -4658,6 +6868,200 @@ private slots:
         QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof after));
         QVERIFY(after.PrivateUsage < before.PrivateUsage + (64u << 20));
         QCOMPARE(index.slotCount(), std::size_t(0));
+
+        FileIndex streamed;
+        const EntryId root = streamed.addRoot("C:");
+        std::vector<std::wstring> links;
+        QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof before));
+        QVERIFY(readMftInto(source, streamed, Crawler({}), root, L"C:", {}, links));
+        QVERIFY(::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof after));
+        QVERIFY(after.PrivateUsage < before.PrivateUsage + (16u << 20));
+        QCOMPARE(streamed.liveCount(), std::size_t(1));
+    }
+
+    // A volume new to the index is built as its MFT is read (readMftInto):
+    // the same entries as a sync of the whole MFT's listings, though record
+    // numbers are given out again (a folder can come after what it holds),
+    // and nothing kept of what an excluded folder holds.
+    void mftReadIntoIndexMatchesTreeSync()
+    {
+        struct Rec {
+            std::uint32_t number;
+            std::vector<std::pair<std::uint32_t, std::u16string>> names; // parent record, name
+            bool folder = false;
+            std::uint32_t attributes = 0;
+            std::uint32_t base = 0; // an extension record of that one
+            bool link = false;
+            bool attributeList = false;
+            std::optional<std::uint64_t> size;
+        };
+        // Parsed records, four to a block, in record order; a read that fails at `failAt`.
+        class Mft final : public ntfs::RecordSource {
+        public:
+            explicit Mft(const std::vector<Rec>& records, std::uint64_t failAt = ~std::uint64_t {0})
+                : m_records(records)
+                , m_failAt(failAt)
+            {
+                for (const Rec& r : m_records)
+                    m_count = std::max<std::uint64_t>(m_count, r.number + 1);
+            }
+            bool valid() const noexcept override { return m_problem.empty(); }
+            const std::wstring& error() const noexcept override { return m_problem; }
+            std::uint64_t recordCount() const noexcept override { return m_count; }
+            std::uint64_t bytes() const noexcept override { return m_count * 1024; }
+            std::uint64_t bytesDone() const noexcept override { return std::min(m_first + m_block, m_count) * 1024; }
+            bool next() override
+            {
+                m_first = m_started ? m_first + m_block : 0;
+                m_started = true;
+                if (m_first >= m_failAt) {
+                    m_problem = L"read failed";
+                    return false;
+                }
+                return m_first < m_count;
+            }
+            std::uint32_t firstRecord() const noexcept override { return static_cast<std::uint32_t>(m_first); }
+            std::size_t blockRecords() const noexcept override { return static_cast<std::size_t>(std::min(m_block, m_count - m_first)); }
+            bool parse(std::size_t i, ntfs::FileRecord& out) override
+            {
+                out = {};
+                const auto it = std::ranges::find(m_records, m_first + i, &Rec::number);
+                if (it == m_records.end())
+                    return true; // not in use
+                out.inUse = true;
+                out.directory = it->folder;
+                out.baseRecord = it->base;
+                out.attributes = it->attributes | (it->link ? FILE_ATTRIBUTE_REPARSE_POINT : 0);
+                out.nameSurrogate = it->link;
+                out.hasAttributeList = it->attributeList;
+                out.modified = 133'000'000'000'000'000 + std::int64_t {it->number} * 10'000'000;
+                out.created = out.modified - 1'000'000'000;
+                out.sizeKnown = it->size.has_value();
+                out.size = it->size.value_or(0);
+                for (const auto& [parent, name] : it->names)
+                    out.names.push_back({parent | (std::uint64_t {1} << 48), name}); // sequence number 1
+                return true;
+            }
+
+        private:
+            std::uint64_t m_block = 4; // records
+            std::vector<Rec> m_records;
+            std::uint64_t m_failAt;
+            std::uint64_t m_count = 0;
+            std::uint64_t m_first = 0;
+            bool m_started = false;
+            std::wstring m_problem;
+        };
+        const std::vector<Rec> records {
+            {11, {{5, u"$Extend"}}, true},
+            {17, {{102, u"early.dll"}}}, // before the folder it is in, and that one's
+            {18, {{50, u"x.txt"}}}, // in an excluded folder read later
+            {19, {{50, u"sub"}}, true},
+            {20, {{40, u"late"}}, true},
+            {21, {{19, u"deep.txt"}}},
+            {25, {{20, u"deeper"}}, true},
+            {26, {{25, u"f.txt"}}, false, 0, 0, false, false, 26},
+            {30, {{11, u"$J"}}}, // NTFS's own
+            {40, {{5, u"Users"}}, true},
+            {41, {{5, u"hello.txt"}}, false, 0, 0, false, false, 41},
+            {50, {{40, u"skipme"}}, true},
+            {55, {{50, u"after.txt"}}},
+            {56, {{50, u"afterdir"}}, true},
+            {57, {{56, u"y.txt"}}},
+            {60, {{40, u"AppData"}}, true},
+            {61, {{60, u"cache.bin"}}},
+            {62, {{60, u"Local"}}, true},
+            {63, {{62, u"z.txt"}}},
+            {64, {{40, u"Secret"}}, true, FILE_ATTRIBUTE_HIDDEN},
+            {65, {{64, u"s.txt"}}},
+            {70, {{40, u"a.txt"}, {60, u"b.txt"}}, false, 0, 0, false, false, 70}, // two hard links
+            {71, {{40, u"many0"}}, false, 0, 0, false, true}, // its $DATA and a name in an extension record
+            {72, {{64, u"many1"}}, false, 0, 71, false, false, 1234},
+            {80, {{40, u"junction"}}, true, 0, 0, true},
+            {90, {{85, u"lost.txt"}}}, // its folder is not in use
+            {100, {{40, u"data"}}, true}, // excluded, but holds the way to a kept folder
+            {101, {{100, u"settings.ini"}}},
+            {102, {{100, u"plugins"}}, true},
+            {103, {{102, u"p.dll"}}},
+            {104, {{100, u"other"}}, true},
+            {105, {{104, u"o.txt"}}},
+        };
+        const Crawler crawler(CrawlRules {.excludedPaths = {L"C:\\Users\\data"}, .excludedNames = {L"skipme"},
+            .lowPriorityNames = {L"AppData"}, .keptPaths = {L"C:\\Users\\data\\plugins"}});
+        using Entry = std::tuple<std::uint8_t, FileSize, FileTime, FileTime>;
+        const auto entries = [](const FileIndex& index) {
+            std::map<std::u16string, Entry> out;
+            for (std::size_t i = 0; i < index.slotCount(); ++i) {
+                const auto id = static_cast<EntryId>(i);
+                if (!index.entry(id).isDeleted())
+                    out.emplace(index.path16(id), Entry {index.entry(id).flags, index.size(id), index.modified(id), index.created(id)});
+            }
+            return out;
+        };
+
+        FileIndex tree;
+        const EntryId treeRoot = tree.addRoot("C:");
+        tree.setFolderRecord(treeRoot, ntfs::kRootRecord, treeRoot);
+        tree.setInterning(true);
+        {
+            Mft source(records);
+            MftTree mft;
+            QVERIFY(mft.read(source, tree, {}));
+            QVERIFY(crawler.sync(tree, {{treeRoot, L"C:", 0, treeRoot, ntfs::kRootRecord}}, 1, false, {},
+                [&](const Crawler::Root& dir, DirListing& out) { return mft.list(tree, crawler, dir, out); }));
+        }
+
+        FileIndex streamed;
+        const EntryId root = streamed.addRoot("C:");
+        streamed.setInterning(true);
+        Mft source(records);
+        std::vector<std::wstring> links;
+        MftIntoStats stats;
+        std::wstring error;
+        QVERIFY(readMftInto(source, streamed, crawler, root, L"C:", {}, links, &error, {}, &stats));
+
+        const auto got = entries(streamed);
+        QCOMPARE(got, entries(tree));
+        const auto has = [&](std::u16string_view path) { return got.contains(std::u16string(path)); };
+        QVERIFY(has(u"C:\\Users\\late\\deeper\\f.txt"));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\late\\deeper\\f.txt")), packSize(26));
+        QVERIFY(has(u"C:\\hello.txt"));
+        QVERIFY(has(u"C:\\Users\\a.txt") && has(u"C:\\Users\\AppData\\b.txt"));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\many0")), packSize(1234));
+        QCOMPARE(std::get<1>(got.at(u"C:\\Users\\Secret\\many1")), packSize(1234));
+        QVERIFY(std::get<0>(got.at(u"C:\\Users\\AppData\\Local\\z.txt")) & EntryFlag::LowPriority);
+        QVERIFY(std::get<0>(got.at(u"C:\\Users\\Secret\\s.txt")) & EntryFlag::Hidden);
+        QVERIFY(has(u"C:\\Users\\data\\plugins\\early.dll") && has(u"C:\\Users\\data\\plugins\\p.dll"));
+        QVERIFY(!has(u"C:\\Users\\data\\settings.ini") && !has(u"C:\\Users\\data\\other"));
+        for (const auto& [path, entry] : got) {
+            QVERIFY2(!path.starts_with(u"C:\\Users\\skipme") && !path.starts_with(u"C:\\$Extend")
+                    && !path.ends_with(u"lost.txt"),
+                qPrintable(QString::fromStdU16String(path)));
+        }
+        QCOMPARE(links, std::vector<std::wstring> {L"C:\\Users\\junction"});
+        QCOMPARE(stats.added, streamed.liveCount() - 1);
+        QCOMPARE(stats.orphans, std::size_t(1));
+        QVERIFY(stats.mostWaiting >= 5); // early.dll, x.txt, sub, late, deep.txt...
+        const EntryId deeper = streamed.folderByRecord(root, 25);
+        QVERIFY(deeper != kNoEntry);
+        QCOMPARE(streamed.path16(deeper), std::u16string(u"C:\\Users\\late\\deeper"));
+        QCOMPARE(streamed.folderByRecord(root, 50), kNoEntry); // excluded
+
+        // A read that fails halfway, or is stopped: false, and why. What
+        // was read stays (a walk brings it in line); links come only whole.
+        FileIndex partial;
+        const EntryId partialRoot = partial.addRoot("C:");
+        Mft failing(records, 64);
+        links.clear();
+        QVERIFY(!readMftInto(failing, partial, crawler, partialRoot, L"C:", {}, links, &error));
+        QCOMPARE(error, std::wstring(L"read failed"));
+        QVERIFY(links.empty());
+        QVERIFY(partial.liveCount() > 5);
+        std::stop_source stopping;
+        stopping.request_stop();
+        Mft stopped(records);
+        QVERIFY(!readMftInto(stopped, partial, crawler, partialRoot, L"C:", stopping.get_token(), links, &error));
+        QCOMPARE(error, std::wstring(L"stopped"));
     }
 
     void indexSizesSurviveTreeChanges()
@@ -4889,7 +7293,8 @@ private slots:
         const std::vector<JournalPosition> journals {{0xABCDEF, 123456789}};
         QTemporaryDir dir;
         const QString file = dir.filePath(u"index.bin"_s);
-        const CrawlRules rules {{L"C:\\skip"}, {L"node_modules", L".svn\\pristine"}, {L"C:\\Windows"}, {L"AppData"}};
+        const CrawlRules rules {
+            {L"C:\\skip"}, {L"node_modules", L".svn\\pristine"}, {L"C:\\Windows"}, {L"AppData"}, {L"C:\\skip\\kept"}};
         QVERIFY(snapshot::save(t.index, volumes, journals, rules, file));
 
         const auto contents = snapshot::load(file);
@@ -4903,6 +7308,7 @@ private slots:
         QVERIFY(contents->times);
         QCOMPARE(loaded->modified(report), FileTime {1'700'000'123});
         QVERIFY(contents->created);
+        QVERIFY(contents->linkFlags); // version 11; an older file has the volumes read once more (IndexService)
         QCOMPARE(loaded->created(report), FileTime {1'600'000'456});
         QCOMPARE(loaded->modified(loaded->findPath(L"C:\\Windows")), FileTime {0xFFFF'FFFF});
         QCOMPARE(loaded->modified(loaded->findPath(L"C:\\Users\\me\\Documents")), FileTime {5});
@@ -5028,6 +7434,304 @@ private slots:
         QVERIFY(v5Loaded && v5Loaded->index->liveCount() == 3);
         QVERIFY(v5Loaded->index->findPath(L"D:\\a.txt") != kNoEntry);
         QCOMPARE(v5Loaded->index->folderByRecord(0, ntfs::kRootRecord), EntryId {0});
+    }
+
+    // GitHub #227: the save numbers only the names more than one entry has.
+    // A share read again and again, with what is gone only noted (as the
+    // ShareIndexer reads it): a pass whose findings are dropped, read again
+    // with nothing changed, adds nothing; one believed leaves the index as
+    // the share is (GitHub #227).
+    void sharePassesNeverMultiply()
+    {
+        struct Node {
+            bool folder = false;
+            std::map<std::string, Node> children;
+        };
+        const std::wstring rootPath = L"\\\\nas\\share";
+        const Crawler crawler(CrawlRules {});
+        const auto listed = [](const Node& node, std::string prefix, std::multiset<std::string>& out, auto&& self) -> void {
+            for (const auto& [name, child] : node.children) {
+                out.insert(prefix + '/' + name + (child.folder ? "/" : ""));
+                if (child.folder)
+                    self(child, prefix + '/' + name, out, self);
+            }
+        };
+        const auto indexed = [](const FileIndex& index, EntryId id, std::string prefix, std::multiset<std::string>& out, auto&& self) -> void {
+            for (EntryId c = index.entry(id).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling) {
+                const std::string name(index.name(c));
+                out.insert(prefix + '/' + name + (index.entry(c).isDir() ? "/" : ""));
+                if (index.entry(c).isDir())
+                    self(index, c, prefix + '/' + name, out, self);
+            }
+        };
+        for (const unsigned seed : {11u, 12u, 13u, 14u, 15u, 16u}) {
+            std::mt19937 random(seed);
+            const auto pick = [&](std::size_t n) { return static_cast<std::size_t>(random() % n); };
+            Node share;
+            share.folder = true;
+            FileIndex index;
+            const EntryId root = index.addRoot("\\\\nas\\share");
+            const Crawler::Lister list = [&](const Crawler::Root& dir, DirListing& out) {
+                out.clear();
+                const Node* node = &share;
+                std::wstring_view rest = std::wstring_view(dir.path).substr(rootPath.size());
+                while (!rest.empty()) {
+                    rest.remove_prefix(1);
+                    const std::size_t end = std::min(rest.find(L'\\'), rest.size());
+                    const auto it = node->children.find(wtf8::fromUtf16(wtf8::view(rest.substr(0, end))));
+                    if (it == node->children.end() || !it->second.folder)
+                        return false; // gone since its parent was read
+                    node = &it->second;
+                    rest.remove_prefix(end);
+                }
+                for (const auto& [name, child] : node->children) {
+                    const std::wstring wide(name.begin(), name.end());
+                    crawler.addToListing(out, dir, name, wide,
+                        static_cast<std::uint8_t>(EntryFlag::Remote | (child.folder ? EntryFlag::Directory : 0)), child.folder, 0, 0);
+                }
+                return true;
+            };
+            // What a pass found gone is taken out (believed) or not (dropped).
+            const auto pass = [&](bool believed) {
+                std::vector<EntryId> gone;
+                Crawler::SyncStats stats;
+                if (!crawler.sync(index, {{root, rootPath, EntryFlag::Remote}}, 2, false, {}, list, &gone, &stats))
+                    return false;
+                for (const EntryId id : gone) {
+                    if (believed)
+                        index.remove(id);
+                }
+                return true;
+            };
+            const auto change = [&] {
+                static const char* const words[] = {"src", "Build", "build", "data", "a", "A", "x.tmp", "node", "out"};
+                Node* node = &share;
+                for (int depth = static_cast<int>(pick(4)); depth > 0; --depth) {
+                    std::vector<Node*> folders;
+                    for (auto& [name, child] : node->children) {
+                        if (child.folder)
+                            folders.push_back(&child);
+                    }
+                    if (folders.empty())
+                        break;
+                    node = folders[pick(folders.size())];
+                }
+                const std::string name = std::string(words[pick(std::size(words))]) + (pick(2) ? std::to_string(pick(6)) : std::string());
+                const auto it = node->children.find(name);
+                const std::size_t what = pick(10);
+                if (it == node->children.end()) {
+                    node->children[name].folder = pick(3) == 0;
+                } else if (what < 4) {
+                    node->children.erase(it);
+                } else if (what < 7) {
+                    Node other; // a file where a folder was, or back
+                    other.folder = !it->second.folder;
+                    it->second = other;
+                } else {
+                    Node moved = std::move(it->second); // renamed, perhaps in its case only
+                    node->children.erase(it);
+                    std::string to = name;
+                    if (pick(2))
+                        to[0] = static_cast<char>(std::isupper(static_cast<unsigned char>(to[0])) ? std::tolower(to[0]) : std::toupper(to[0]));
+                    else
+                        to += "r";
+                    node->children[to] = std::move(moved);
+                }
+            };
+            for (int round = 0; round < 400; ++round) {
+                for (std::size_t n = pick(12); n > 0; --n)
+                    change();
+                const bool believed = pick(4) == 0;
+                QVERIFY(pass(believed));
+                // Read again as it is: nothing more comes of it.
+                const std::size_t before = index.liveCount();
+                QVERIFY(pass(believed));
+                if (index.liveCount() > before) {
+                    QFAIL(qPrintable(u"seed %1 round %2: read again unchanged, %3 entries became %4"_s
+                            .arg(seed).arg(round).arg(before).arg(index.liveCount())));
+                }
+                if (believed) {
+                    std::multiset<std::string> there, have;
+                    listed(share, {}, there, listed);
+                    indexed(index, root, {}, have, indexed);
+                    if (there != have) {
+                        QFAIL(qPrintable(u"seed %1 round %2: the share has %3 items, the index %4"_s
+                                .arg(seed).arg(round).arg(there.size()).arg(have.size())));
+                    }
+                }
+            }
+        }
+    }
+
+    // Every entry that is not removed can be reached from a root, whatever
+    // was added, moved and removed, in folders small and big (GitHub #227:
+    // an index of 180 million entries for half a million files).
+    void everyLiveEntryReachable()
+    {
+        const auto check = [](const FileIndex& index, int step) {
+            std::size_t kept = 0;
+            for (std::size_t c = 0; c < index.chunkCount(); ++c) {
+                for (const Entry& e : index.chunk(c))
+                    kept += !e.isDeleted();
+            }
+            std::size_t reached = 0;
+            std::vector<EntryId> stack(index.roots().begin(), index.roots().end());
+            while (!stack.empty() && reached <= kept) {
+                const EntryId id = stack.back();
+                stack.pop_back();
+                ++reached;
+                if (index.entry(id).isDeleted())
+                    return QTest::qVerify(false, "live", qPrintable(u"a removed entry in a list, step %1"_s.arg(step)), __FILE__, __LINE__);
+                if (!index.entry(id).isDir())
+                    continue;
+                for (EntryId c = index.entry(id).firstChild(); c != kNoEntry; c = index.entry(c).nextSibling) {
+                    if (index.entry(c).parent != id)
+                        return QTest::qVerify(false, "parent", qPrintable(u"a child of another folder, step %1"_s.arg(step)), __FILE__, __LINE__);
+                    stack.push_back(c);
+                }
+            }
+            if (reached != kept || kept != index.liveCount()) {
+                return QTest::qVerify(false, "reachable",
+                    qPrintable(u"step %1: %2 reached, %3 not removed, %4 counted"_s.arg(step).arg(reached).arg(kept).arg(index.liveCount())),
+                    __FILE__, __LINE__);
+            }
+            return true;
+        };
+        for (const unsigned seed : {1u, 2u}) {
+            std::mt19937 random(seed);
+            const auto pick = [&](std::size_t n) { return static_cast<std::size_t>(random() % n); };
+            auto index = std::make_unique<FileIndex>();
+            std::vector<EntryId> folders {index->addRoot("C:"), index->addRoot("D:")};
+            std::vector<EntryId> all;
+            const auto refresh = [&] { // after ids changed, or to forget the removed
+                folders.assign(index->roots().begin(), index->roots().end());
+                all.clear();
+                for (std::size_t i = 0; i < index->slotCount(); ++i) {
+                    const Entry& e = index->entry(static_cast<EntryId>(i));
+                    if (e.isDeleted() || (e.flags & EntryFlag::Root))
+                        continue;
+                    all.push_back(static_cast<EntryId>(i));
+                    if (e.isDir())
+                        folders.push_back(static_cast<EntryId>(i));
+                }
+            };
+            const auto name = [&] {
+                static const char* const words[] = {"index.js", "README.md", "src", "Build", "build", "a", "A", "数据", "x.tmp"};
+                std::string n = words[pick(std::size(words))];
+                if (pick(3))
+                    n += std::to_string(pick(400));
+                return n;
+            };
+            for (int step = 0; step < 20000; ++step) {
+                // A few folders get most of what is added: they grow big.
+                const EntryId folder = folders[pick(4) ? pick(std::min<std::size_t>(folders.size(), 6)) : pick(folders.size())];
+                const std::size_t op = pick(100);
+                if (index->entry(folder).isDeleted() || !index->entry(folder).isDir()) {
+                    refresh();
+                } else if (op < 55) {
+                    const std::string n = name();
+                    if (index->childForUpdate(folder, n, true) == kNoEntry) {
+                        const bool dir = pick(5) == 0;
+                        const EntryId id = index->add(folder, n, dir ? EntryFlag::Directory : 0);
+                        all.push_back(id);
+                        if (dir)
+                            folders.push_back(id);
+                    }
+                } else if (op < 75 && !all.empty()) {
+                    index->remove(all[pick(all.size())]);
+                } else if (op < 95 && !all.empty()) {
+                    const EntryId id = all[pick(all.size())];
+                    if (!index->entry(id).isDeleted()) {
+                        const std::string n = pick(3) ? name() : std::string(index->name(id));
+                        const EntryId there = index->childForUpdate(folder, n, true);
+                        if (there != kNoEntry && there != id)
+                            index->remove(there);
+                        index->move(id, folder, n);
+                    }
+                } else if (op < 97) {
+                    index->setInterning(pick(2) == 0);
+                } else if (op < 99) {
+                    index->compact(pick(2) == 0);
+                    refresh();
+                } else {
+                    QTemporaryDir dir;
+                    const QString file = dir.filePath(u"index.bin"_s);
+                    QVERIFY(snapshot::save(*index, {}, {}, {}, file));
+                    auto contents = snapshot::load(file);
+                    QVERIFY(contents && contents->index);
+                    QCOMPARE(contents->index->liveCount(), index->liveCount());
+                    index = std::move(contents->index);
+                    refresh();
+                }
+                if (step % 97 == 0 && !check(*index, step))
+                    return;
+            }
+            QVERIFY(check(*index, -1));
+        }
+    }
+
+    // Names shared while interned, the same words stored again later (a name
+    // of its own), names only removed entries had, an entry moved under a
+    // folder made after it: each comes back as it was, sharing as before.
+    void snapshotNamesSharedAndOwn()
+    {
+        FileIndex index;
+        const EntryId root = index.addRoot("D:");
+        index.setInterning(true);
+        std::vector<EntryId> projects;
+        for (int i = 0; i < 3; ++i) {
+            const EntryId project = index.add(root, "project " + std::to_string(i), EntryFlag::Directory);
+            index.add(project, "index.js", 0);
+            index.add(project, "README.md", 0);
+            projects.push_back(project);
+        }
+        const EntryId gone = index.add(projects[0], "only a removed one had this", 0);
+        index.setInterning(false);
+        const EntryId again = index.add(projects[1], "lib", EntryFlag::Directory);
+        index.add(again, "index.js", 0); // stored again: a copy of its own
+        const EntryId mover = index.add(root, "moved here later.txt", 0);
+        const EntryId later = index.add(root, "made later", EntryFlag::Directory);
+        QVERIFY(index.move(mover, later, "moved here later.txt"));
+        index.remove(gone);
+        index.remove(index.findPath(L"D:\\project 2\\README.md"));
+
+        // The names of the live entries, by where they are stored.
+        const auto distinctNames = [](const FileIndex& i) {
+            std::set<std::uint32_t> offsets;
+            for (std::size_t c = 0; c < i.chunkCount(); ++c) {
+                for (const Entry& e : i.chunk(c)) {
+                    if (!e.isDeleted())
+                        offsets.insert(e.nameOffset);
+                }
+            }
+            return offsets.size();
+        };
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"index.bin"_s);
+        QVERIFY(snapshot::save(index, {}, {}, {}, file));
+        const auto contents = snapshot::load(file);
+        QVERIFY(contents && contents->index);
+        const FileIndex& loaded = *contents->index;
+        QCOMPARE(loaded.liveCount(), index.liveCount());
+        QCOMPARE(distinctNames(loaded), distinctNames(index)); // index.js: one shared, one of its own
+        for (const wchar_t* path : {L"D:\\project 0\\index.js", L"D:\\project 1\\lib\\index.js", L"D:\\project 2\\index.js",
+                 L"D:\\project 1\\README.md", L"D:\\made later\\moved here later.txt"}) {
+            QVERIFY2(loaded.findPath(path) != kNoEntry, qPrintable(QString::fromWCharArray(path)));
+        }
+        QCOMPARE(loaded.findPath(L"D:\\project 2\\README.md"), kNoEntry);
+        QCOMPARE(loaded.findPath(L"D:\\project 0\\only a removed one had this"), kNoEntry);
+        QCOMPARE(loaded.entry(loaded.findPath(L"D:\\project 0\\index.js")).nameOffset,
+            loaded.entry(loaded.findPath(L"D:\\project 2\\index.js")).nameOffset);
+        QVERIFY(loaded.entry(loaded.findPath(L"D:\\project 1\\lib\\index.js")).nameOffset
+            != loaded.entry(loaded.findPath(L"D:\\project 0\\index.js")).nameOffset);
+
+        // Saved again from what was loaded: the same file.
+        const QString resaved = dir.filePath(u"again.bin"_s);
+        QVERIFY(snapshot::save(loaded, {}, {}, {}, resaved));
+        QFile first(file);
+        QFile second(resaved);
+        QVERIFY(first.open(QIODevice::ReadOnly) && second.open(QIODevice::ReadOnly));
+        QCOMPARE(first.readAll(), second.readAll());
     }
 
     void folderRecords()
@@ -5807,6 +8511,28 @@ private slots:
         ntfs::FileRecord file;
         QVERIFY(ntfs::parseFileRecord(fileBytes.data(), fileBytes.size(), file));
         QVERIFY(file.sizeKnown && file.size == 300);
+        // GitHub #350: a junction is told from a cloud folder by its tag.
+        const auto reparse = [](std::uint32_t tag) {
+            std::vector<std::byte> value(8);
+            std::memcpy(value.data(), &tag, sizeof tag);
+            return value;
+        };
+        RecordBuilder junctionBuilder(0x0003);
+        junctionBuilder.standardInformation(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT);
+        junctionBuilder.fileName(5, u"联接", 1);
+        junctionBuilder.resident(0xC0, reparse(IO_REPARSE_TAG_MOUNT_POINT));
+        std::vector<std::byte> junctionBytes = junctionBuilder.finish();
+        ntfs::FileRecord junction;
+        QVERIFY(ntfs::parseFileRecord(junctionBytes.data(), junctionBytes.size(), junction));
+        QVERIFY(junction.nameSurrogate && !folder.nameSurrogate);
+        RecordBuilder cloudBuilder(0x0003);
+        cloudBuilder.standardInformation(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT);
+        cloudBuilder.fileName(5, u"OneDrive", 1);
+        cloudBuilder.resident(0xC0, reparse(IO_REPARSE_TAG_CLOUD_6));
+        std::vector<std::byte> cloudBytes = cloudBuilder.finish();
+        ntfs::FileRecord cloud;
+        QVERIFY(ntfs::parseFileRecord(cloudBytes.data(), cloudBytes.size(), cloud));
+        QVERIFY(!cloud.nameSurrogate);
 
         BlockWriter bw;
         bw.begin(1000);
@@ -5815,7 +8541,9 @@ private slots:
         bw.add(folder, false); // garbage on the volume
         bw.add(ext, true);
         bw.add(file, true);
-        QCOMPARE(bw.count(), 5u);
+        bw.add(junction, true);
+        bw.add(cloud, true);
+        QCOMPARE(bw.count(), 7u);
         const std::span<const std::byte> frame = bw.finish(12345);
         Type type {};
         std::uint32_t length = 0;
@@ -5827,11 +8555,11 @@ private slots:
         BlockReader br;
         QVERIFY(br.load(std::vector<std::byte>(payload)));
         QCOMPARE(br.firstRecord(), 1000u);
-        QCOMPARE(br.count(), 5u);
+        QCOMPARE(br.count(), 7u);
         QCOMPARE(br.bytesDone(), std::uint64_t {12345});
         ntfs::FileRecord out;
         QVERIFY(br.record(0, out));
-        QVERIFY(out.inUse && out.directory && !out.hasAttributeList);
+        QVERIFY(out.inUse && out.directory && !out.hasAttributeList && !out.nameSurrogate);
         QCOMPARE(out.baseRecord, 0u);
         QCOMPARE(out.attributes, std::uint32_t {FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_ARCHIVE});
         QCOMPARE(out.modified, folder.modified);
@@ -5853,7 +8581,11 @@ private slots:
         QVERIFY(br.record(4, out));
         QVERIFY(out.sizeKnown);
         QCOMPARE(out.size, std::uint64_t {300});
-        QVERIFY(!br.record(5, out)); // past the end
+        QVERIFY(br.record(5, out));
+        QVERIFY(out.directory && out.nameSurrogate);
+        QVERIFY(br.record(6, out));
+        QVERIFY(out.directory && !out.nameSurrogate);
+        QVERIFY(!br.record(7, out)); // past the end
 
         // The other end at minor 1: no sizes in the records, either way.
         BlockWriter old;
@@ -5962,17 +8694,31 @@ private slots:
             rec(1007, 100, USN_REASON_FILE_CREATE | USN_REASON_CLOSE, 0x40000 | FILE_ATTRIBUTE_ARCHIVE, u"signed.dll"),
         };
         std::vector<EntryId> written;
-        UsnApplier applier(index, crawler, rootName, [&](std::span<const EntryId> ids) {
+        std::vector<EntryId> closed;
+        UsnApplier applier(index, crawler, rootName, [&](std::span<const EntryId> ids, std::span<const EntryId> done) {
             written.insert(written.end(), ids.begin(), ids.end());
+            closed.insert(closed.end(), done.begin(), done.end());
         });
+        const auto namesOf = [&](const std::vector<EntryId>& ids) {
+            std::vector<std::string> names;
+            for (const EntryId id : ids)
+                names.emplace_back(index.name(id));
+            return names;
+        };
         applier.apply(batch, {});
         QVERIFY(!written.empty());
         QVERIFY(std::all_of(written.begin(), written.end(), [&](EntryId id) { return index.name(id) == "new.txt"; }));
+        // Closed after a write or getting the name: made (empty too), moved
+        // here; not the folders, nor what the index leaves out.
+        QCOMPARE(namesOf(closed), (std::vector<std::string> {"new.txt", "inner.txt", "b.txt", "signed.dll"}));
         written.clear();
+        closed.clear();
         applier.apply(std::vector {rec(1007, 100, USN_REASON_DATA_OVERWRITE | USN_REASON_CLOSE, 0, u"signed.dll"),
-                          rec(1008, 100, USN_REASON_DATA_EXTEND, 0, u"unknown.txt")}, {});
+                          rec(1008, 100, USN_REASON_DATA_EXTEND, 0, u"unknown.txt"),
+                          rec(1007, 100, USN_REASON_CLOSE, 0, u"signed.dll")}, {}); // opened, nothing changed
         QCOMPARE(written.size(), std::size_t {1}); // not the file the index does not have
         QCOMPARE(index.name(written[0]), std::string_view("signed.dll"));
+        QCOMPARE(namesOf(closed), std::vector<std::string> {"signed.dll"});
         const EntryId sub = index.folderByRecord(root, 300);
         QVERIFY(sub != kNoEntry);
         QCOMPARE(index.path(sub), QString::fromStdWString(rootPath + L"\\dst\\Sub2"));
@@ -6350,6 +9096,170 @@ private slots:
         QVERIFY(index.findPath(L"C:\\a") != kNoEntry);
     }
 
+    // With nobody at the computer a share is read as wide as ever. With
+    // someone there, as many folders at a time as make the pass faster, and
+    // one where it is read again by itself: each one more made that person's
+    // file manager wait once more on the same NAS.
+    void sharePassWidth()
+    {
+        using Limit = share::Width::Limit;
+        QCOMPARE(ShareIndexer::passWidth(16, true, false, true), (Limit {16, false})); // building, nobody there
+        QCOMPARE(ShareIndexer::passWidth(16, false, false, true), (Limit {8, false})); // read again
+        QCOMPARE(ShareIndexer::passWidth(16, false, true, true), (Limit {8, false}));
+        QCOMPARE(ShareIndexer::passWidth(16, true, false, false), (Limit {16, true})); // building, someone there
+        QCOMPARE(ShareIndexer::passWidth(16, false, true, false), (Limit {8, true})); // 立即核对
+        QCOMPARE(ShareIndexer::passWidth(16, false, false, false), (Limit {1, true})); // by itself
+        QCOMPARE(ShareIndexer::passWidth(64, false, false, false), (Limit {1, true}));
+        QCOMPARE(ShareIndexer::passWidth(1, false, false, true), (Limit {2, false})); // never fewer than a verification had
+        QCOMPARE(ShareIndexer::passWidth(1, true, false, false), (Limit {1, true}));
+    }
+
+    // With a gate one wide, eight threads read the folders in the order one
+    // thread does: none holds a folder it took long before its turn.
+    void crawlerGateKeepsTheOrder()
+    {
+        const std::wstring path = L"\\\\nas\\tree";
+        const Crawler crawler({});
+        const auto read = [&](int threads, bool gated) {
+            FileIndex index;
+            EntryId root = kNoEntry;
+            {
+                auto lock = index.writeLock();
+                root = ShareIndexer::ensureRoot(index, path);
+            }
+            std::mutex mutex;
+            std::vector<std::wstring> order;
+            share::Width width([] { return share::Width::Limit {1, false}; });
+            const Crawler::Gate gate {[&](std::stop_token stopped) { return width.enter(stopped); },
+                [&](std::optional<std::size_t> items) { width.leave(items); }};
+            std::stop_source stop;
+            crawler.sync(index, {{root, path, EntryFlag::Remote}}, threads, false, stop.get_token(),
+                [&](const Crawler::Root& dir, DirListing& out) {
+                    {
+                        std::lock_guard lock(mutex);
+                        order.push_back(dir.path);
+                    }
+                    out.clear();
+                    if (std::ranges::count(dir.path, L'\\') < 6) { // three levels of four folders
+                        for (const char* name : {"a", "b", "c", "d"})
+                            crawler.addToListing(out, dir, name, {}, EntryFlag::Remote | EntryFlag::Directory, true, 0, 0);
+                    }
+                    crawler.addToListing(out, dir, "file.txt", {}, EntryFlag::Remote, false, 0, 0);
+                    return true;
+                }, nullptr, nullptr, gated ? &gate : nullptr);
+            return order;
+        };
+        const std::vector<std::wstring> one = read(1, false);
+        QCOMPARE(one.size(), std::size_t {1 + 4 + 16 + 64});
+        QCOMPARE(read(8, true), one);
+    }
+
+    // A share read again every hour waits, once its time has come, for
+    // nobody to be at the computer, two hours at most. Other passes do not.
+    void sharePassDue()
+    {
+        using namespace std::chrono_literals;
+        QVERIFY(!ShareIndexer::passDue(-1s, false, true)); // not yet
+        QVERIFY(!ShareIndexer::passDue(-1s, true, true));
+        QVERIFY(ShareIndexer::passDue(0s, false, false)); // after the start, or to make sure: at its time
+        QVERIFY(ShareIndexer::passDue(0s, true, true)); // nobody there
+        QVERIFY(!ShareIndexer::passDue(0s, true, false)); // someone there: later
+        QVERIFY(!ShareIndexer::passDue(119min, true, false));
+        QVERIFY(ShareIndexer::passDue(119min, true, true)); // ... when they have left
+        QVERIFY(ShareIndexer::passDue(2h, true, false)); // or now, read gently (passWidth)
+    }
+
+    // share::WidthTrial against servers that answer in known ways, while what
+    // is read changes under it (now folders the server has in memory, now not).
+    void shareWidthTrial_data()
+    {
+        QTest::addColumn<int>("server");
+        QTest::addColumn<int>("settled");
+        QTest::newRow("one after another (a NAS with slow disks)") << 0 << 1;
+        QTest::newRow("side by side (Windows)") << 1 << 16;
+        QTest::newRow("four side by side") << 2 << 4;
+        QTest::newRow("a fifth faster each time it is twice as wide: not worth it") << 3 << 1;
+    }
+
+    void shareWidthTrial()
+    {
+        QFETCH(int, server);
+        QFETCH(int, settled);
+        const auto rate = [server](int width) -> double { // folders a second
+            switch (server) {
+            case 0: return 100;
+            case 1: return 100.0 * width;
+            case 2: return 100.0 * std::min(width, 4);
+            default: return 100.0 * std::pow(1.2, std::log2(width));
+            }
+        };
+        share::WidthTrial trial(16);
+        QCOMPARE(trial.width(), 1);
+        const int windows = 400;
+        int wider = 0; // windows read wider than pays
+        for (int i = 0; i < windows; ++i) {
+            if (i == 16 && server == 1)
+                QCOMPARE(trial.width(), 16); // found out in 16 windows
+            wider += trial.width() > settled;
+            trial.window(rate(trial.width()) * (1.0 + 0.5 * std::sin(i / 7.0)) * 0.5, 0.5);
+        }
+        QCOMPARE(trial.settled(), settled);
+        QVERIFY2(wider * 10 <= windows, qPrintable(u"%1 of %2 windows wider than pays"_s.arg(wider).arg(windows)));
+
+        share::WidthTrial one(1); // nothing to try
+        for (int i = 0; i < 50; ++i)
+            one.window(100, 0.5);
+        QCOMPARE(one.width(), 1);
+    }
+
+    // share::Width lets in as many readers as its limit says, asks for the
+    // limit again as the pass goes, and gives up waiting when the pass stops.
+    void shareWidthLetsInAsManyAsItsLimit()
+    {
+        std::atomic<int> most {3};
+        share::Width width([&] { return share::Width::Limit {most.load(), false}; }, std::chrono::milliseconds(1));
+        std::atomic<int> reading {0};
+        std::atomic<int> widest {0};
+        std::stop_source stop;
+        const auto read = [&](int folders) {
+            for (int i = 0; i < folders; ++i) {
+                if (!width.enter(stop.get_token()))
+                    return;
+                const int now = ++reading;
+                int seen = widest.load();
+                while (now > seen && !widest.compare_exchange_weak(seen, now)) { }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                --reading;
+                width.leave(10);
+            }
+        };
+        const auto readers = [&](int threads, int folders) {
+            std::vector<std::jthread> pool;
+            for (int i = 0; i < threads; ++i)
+                pool.emplace_back(read, folders);
+        };
+        readers(8, 20);
+        QCOMPARE(widest.load(), 3);
+        QCOMPARE(width.widest(), 3);
+
+        most = 1; // someone is back at the computer
+        read(20); // ... which the end of a window finds out
+        widest = 0;
+        readers(8, 10);
+        QCOMPARE(widest.load(), 1);
+        QVERIFY(width.mean() < 3.0);
+
+        QVERIFY(width.enter(stop.get_token())); // the one place
+        bool entered = true;
+        {
+            std::jthread waiting([&] { entered = width.enter(stop.get_token()); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            stop.request_stop();
+        }
+        QVERIFY(!entered);
+        width.leave(0);
+    }
+
     // Excluded names count from the share on: a server called like an
     // excluded folder is no reason to leave its shares out.
     void uncExcludedPath()
@@ -6359,6 +9269,130 @@ private slots:
         QVERIFY(crawler.isExcludedPath(L"\\\\nas\\docs\\#recycle\\b.txt"));
         QVERIFY(crawler.isExcludedPath(L"\\\\nas\\docs\\a\\docs\\b.txt"));
         QVERIFY(crawler.isExcludedPath(L"\\\\nas\\docs\\private\\b.txt"));
+
+        // A share excluded whole (a drive mapped to it, written as "Z:\"):
+        // the share itself, all in it, and a folder of it added on its own.
+        // By its path: a share only named like an excluded folder stays.
+        const Crawler whole(CrawlRules {{L"\\\\NAS\\Video"}, {L"docs"}, {}, {}});
+        QVERIFY(whole.isExcludedPath(L"\\\\nas\\video"));
+        QVERIFY(whole.isExcludedPath(L"\\\\nas\\video\\rushes\\a.mov"));
+        QVERIFY(!whole.isExcludedPath(L"\\\\nas\\video2\\a.mov"));
+        QVERIFY(!whole.isExcludedPath(L"\\\\nas\\docs"));
+        QVERIFY(!whole.isExcludedPath(L"\\\\nas\\docs\\a.txt"));
+    }
+
+    // GitHub #406: Win顺's data folder is left out, the plugins in it are not.
+    // The excluded folder holds only the way to the kept one; an exclusion of
+    // the user's around it, or of the kept folder itself, wins.
+    void keptInsideExcluded()
+    {
+        const std::wstring data = L"C:\\Users\\me\\AppData\\Local\\WinShun";
+        const std::wstring plugins = data + L"\\plugins";
+        const Crawler crawler(CrawlRules {.excludedPaths = {L"C:\\skip", data}, .keptPaths = {plugins}});
+        QVERIFY(crawler.keptFolders() == std::vector {plugins});
+        QVERIFY(crawler.holdsOnlyTheWay(data));
+        QVERIFY(crawler.holdsOnlyTheWay(L"c:\\users\\ME\\appdata\\local\\winshun")); // case
+        QVERIFY(!crawler.holdsOnlyTheWay(plugins));
+        QVERIFY(crawler.mayHoldOnlyTheWay(L"winshun"));
+        QVERIFY(!crawler.mayHoldOnlyTheWay(L"plugins"));
+        QVERIFY(!crawler.isExcludedDir(data, L"WinShun"));
+        QVERIFY(!crawler.isExcludedDir(plugins, L"plugins"));
+        QVERIFY(crawler.isExcludedDir(data + L"\\clipboard", L"clipboard"));
+        QVERIFY(!crawler.isExcludedPath(plugins + L"\\crazy-zxx.yigengming\\main.ps1"));
+        QVERIFY(!crawler.isExcludedPath(plugins + L"\\winshun.capture.data\\pins.json"));
+        QVERIFY(crawler.isExcludedPath(data + L"\\index.bin")); // a file beside the way
+        QVERIFY(crawler.isExcludedPath(data + L"\\clipboard\\1.png"));
+        QVERIFY(crawler.isExcludedPath(L"C:\\skip\\a.txt")); // other exclusions as before
+        QVERIFY(!crawler.isExcludedPath(L"C:\\Users\\me\\Documents\\a.txt"));
+
+        // Deeper: every folder on the way holds only the way.
+        const Crawler deep(CrawlRules {.excludedPaths = {L"D:\\a"}, .keptPaths = {L"D:\\a\\b\\c"}});
+        QVERIFY(deep.holdsOnlyTheWay(L"D:\\a") && deep.holdsOnlyTheWay(L"D:\\a\\b"));
+        QVERIFY(deep.isExcludedPath(L"D:\\a\\x") && deep.isExcludedPath(L"D:\\a\\b\\x.txt"));
+        QVERIFY(!deep.isExcludedPath(L"D:\\a\\b\\c\\x.txt"));
+
+        // The user's own exclusions win: around it, or of it. The same path
+        // listed twice (a custom index folder that is the data folder) is one.
+        for (const std::wstring& users : {std::wstring(L"C:\\Users\\me\\AppData"), plugins}) {
+            const Crawler theirs(CrawlRules {.excludedPaths = {data, users}, .keptPaths = {plugins}});
+            QVERIFY(theirs.keptFolders().empty());
+            QVERIFY(theirs.isExcludedPath(plugins + L"\\a\\main.ps1"));
+            QVERIFY(theirs.isExcludedPath(data));
+        }
+        QVERIFY(Crawler(CrawlRules {.excludedPaths = {data, L"c:\\users\\me\\appdata\\local\\winshun"}, .keptPaths = {plugins}})
+                    .keptFolders()
+                    .size()
+            == 1);
+        QVERIFY(Crawler(CrawlRules {.keptPaths = {plugins}}).keptFolders().empty()); // not excluded at all
+        QVERIFY(Crawler(CrawlRules {.excludedPaths = {data}, .keptPaths = {data}}).keptFolders().empty());
+
+        // On the disk: the walk goes through the data folder to its plugins.
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QDir base(tmp.path());
+        const auto touch = [&](const QString& rel) {
+            QFile f(base.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        };
+        QVERIFY(base.mkpath(u"WinShun/clipboard"_s));
+        QVERIFY(base.mkpath(u"WinShun/plugins/crazy-zxx.yigengming"_s));
+        QVERIFY(base.mkpath(u"WinShun/plugins/winshun.capture.data"_s));
+        touch(u"WinShun/index.bin"_s);
+        touch(u"WinShun/clipboard/1.png"_s);
+        touch(u"WinShun/plugins/crazy-zxx.yigengming/main.ps1"_s);
+        touch(u"WinShun/plugins/winshun.capture.data/pins.json"_s);
+        const std::wstring rootPath = QDir::toNativeSeparators(tmp.path()).toStdWString();
+        const Crawler onDisk(CrawlRules {
+            .excludedPaths = {rootPath + L"\\WinShun"}, .lowPriorityPaths = {rootPath + L"\\WinShun\\plugins"},
+            .keptPaths = {rootPath + L"\\WinShun\\plugins"}});
+        // The root named as the volume is (the journal's applier finds it by that name).
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(rootPath));
+        FileIndex index;
+        const EntryId root = index.addRoot(rootName);
+        QVERIFY(onDisk.sync(index, {{root, rootPath, 0}}, 2, false, {}));
+        const auto at = [&](std::initializer_list<std::string_view> names) {
+            EntryId id = root;
+            for (const std::string_view name : names)
+                id = id == kNoEntry ? kNoEntry : index.findChild(id, name);
+            return id;
+        };
+        // WinShun, plugins, the plugin, main.ps1, its .data, pins.json (+ root)
+        QCOMPARE(index.liveCount(), std::size_t {7});
+        const EntryId script = at({"WinShun", "plugins", "crazy-zxx.yigengming", "main.ps1"});
+        QVERIFY(script != kNoEntry);
+        QVERIFY(index.entry(script).flags & EntryFlag::LowPriority);
+        QVERIFY(at({"WinShun", "plugins", "winshun.capture.data", "pins.json"}) != kNoEntry);
+        QCOMPARE(at({"WinShun", "index.bin"}), kNoEntry);
+        QCOMPARE(at({"WinShun", "clipboard"}), kNoEntry);
+
+        // The journal: a file or folder made in the data folder stays out, one
+        // in a plugin goes in; a plugin's file moved up into the data folder leaves.
+        const EntryId folder = at({"WinShun"});
+        const EntryId plugin = at({"WinShun", "plugins", "crazy-zxx.yigengming"});
+        index.setFolderRecord(root, ntfs::kRootRecord, root);
+        index.setFolderRecord(root, 100, folder);
+        index.setFolderRecord(root, 101, plugin);
+        std::int64_t usn = 0;
+        const auto ref = [](std::uint32_t record) { return std::uint64_t {record} | (std::uint64_t {1} << 48); };
+        const auto rec = [&](std::uint32_t file, std::uint32_t parent, std::uint32_t reason, DWORD attributes,
+                             std::u16string_view name) {
+            return ntfs::UsnRecord {ref(file), ref(parent), usn += 100, reason, attributes, name};
+        };
+        UsnApplier applier(index, onDisk, rootName);
+        applier.apply(std::vector {
+                          rec(1000, 100, USN_REASON_FILE_CREATE | USN_REASON_CLOSE, 0, u"state.ini"),
+                          rec(1001, 101, USN_REASON_FILE_CREATE | USN_REASON_CLOSE, 0, u"plugin.json"),
+                          rec(1002, 100, USN_REASON_FILE_CREATE | USN_REASON_CLOSE, FILE_ATTRIBUTE_DIRECTORY, u"diagnostics"),
+                      },
+            {});
+        QCOMPARE(index.findChild(folder, "state.ini"), kNoEntry);
+        QCOMPARE(index.findChild(folder, "diagnostics"), kNoEntry);
+        QVERIFY(index.findChild(plugin, "plugin.json") != kNoEntry);
+        applier.apply(std::vector {rec(1001, 101, USN_REASON_RENAME_OLD_NAME, 0, u"plugin.json"),
+                          rec(1001, 100, USN_REASON_RENAME_NEW_NAME | USN_REASON_CLOSE, 0, u"plugin.json")},
+            {});
+        QCOMPARE(index.findChild(plugin, "plugin.json"), kNoEntry);
+        QCOMPARE(index.findChild(folder, "plugin.json"), kNoEntry);
     }
 
     // A whole drive excluded (GitHub #17): "X:\" in the settings is "X:" here.
@@ -6648,11 +9682,14 @@ private slots:
         {
             const auto lock = index->writeLock();
             QCOMPARE(index->findPath(path + L"\\folder\\deep.txt"), kNoEntry);
-            index->add(ShareIndexer::ensureRoot(*index, path), "keep.txt", EntryFlag::Remote);
+            index->add(ShareIndexer::ensureRoot(*index, path), "deleted.txt", EntryFlag::Remote);
+            index->add(index->findPath(path + L"\\folder"), "unread.txt", EntryFlag::Remote);
         }
 
-        // Automatic resume, then the window closes midway through a pass.
-        // Its deferred deletions and last-complete timestamp must survive.
+        // Automatic resume, then the window closes midway through a pass:
+        // what is gone from the folder it read is gone (GitHub #227), what
+        // is in the one it did not get to stays, and so does the time of the
+        // last pass that got to the end.
         const auto verified = status().lastVerified;
         minute = 23 * 60;
         crossBoundary = true;
@@ -6662,8 +9699,46 @@ private slots:
         QCOMPARE(status().lastVerified, verified);
         {
             const auto lock = index->readLock();
-            QVERIFY(index->findPath(path + L"\\keep.txt") != kNoEntry);
+            QCOMPARE(index->findPath(path + L"\\deleted.txt"), kNoEntry);
+            QVERIFY(index->findPath(path + L"\\folder\\unread.txt") != kNoEntry);
+            QVERIFY(index->findPath(path + L"\\new.txt") != kNoEntry);
         }
+        QCOMPARE(status().items, std::size_t {3}); // folder, new.txt, unread.txt
+        shares.stop();
+
+        // Much gone at once is not believed of a pass cut short either, and
+        // of one that failed only a tenth of the share.
+        using Read = ShareIndexer::Read;
+        QVERIFY(ShareIndexer::believesGone(1000, 1200, Read::Stopped)); // a small share: as a whole pass
+        QVERIFY(ShareIndexer::believesGone(50'000, 100'000, Read::Stopped));
+        QVERIFY(!ShareIndexer::believesGone(50'001, 100'000, Read::Stopped));
+        QVERIFY(ShareIndexer::believesGone(10'000, 100'000, Read::Failed));
+        QVERIFY(!ShareIndexer::believesGone(10'001, 100'000, Read::Failed));
+        QVERIFY(!ShareIndexer::believesGone(800, 900, Read::Failed)); // a small share emptied as its server left
+    }
+
+    // A pass the reading itself gives up (the share not there, the server
+    // gone halfway) says why; it is not one waiting for its hours.
+    void sharePassFailedSaysWhy()
+    {
+        using namespace std::chrono_literals;
+        using State = ShareIndexer::State;
+        const std::wstring path = L"\\\\127.0.0.1\\winshun-no-such-share";
+        auto index = std::make_shared<FileIndex>();
+        ShareIndexer::Source source;
+        source.index = [&] { return index; };
+        source.ready = [] { return true; };
+        source.reachable = [](const auto&, bool) { return true; }; // the server answers: read
+        source.openRoot = [](const std::wstring&) { return 0ul; };
+        ShareIndexer::Options o;
+        o.shares = {{path, {}}};
+        o.watch = false;
+        o.retry = {.first = 100ms, .last = 400ms, .windows = 1s, .answer = 300ms, .problem = 30s, .shown = 1ms};
+        ShareIndexer shares(source, o, {});
+        const auto status = [&] { return shares.statuses().front(); };
+        shares.start();
+        QTRY_COMPARE_WITH_TIMEOUT(status().state, State::Problem, 10000);
+        QVERIFY(status().error != 0);
         shares.stop();
     }
 
@@ -7887,6 +10962,147 @@ private slots:
     // Settings' skipped file types: files of them are left out of names (and
     // the start list), whatever the case; a folder that is named so is not a
     // file; asked for by extension (ext: typed, a type chosen), they show.
+    // The numbers on 文件's type chips (NameSearchOptions::tally,
+    // SearchEngine::Request::countTypes): what is typed counted for every
+    // kind, whichever kind the list is narrowed to.
+    void typeCountsOfASearch()
+    {
+        FileIndex index;
+        const EntryId d = index.addRoot("D:");
+        const EntryId work = index.add(d, "work", EntryFlag::Directory);
+        const EntryId home = index.add(d, "home", EntryFlag::Directory);
+        index.add(work, "report 2024.xlsx", 0);
+        index.add(work, "report 2025.XLSX", 0); // any case
+        index.add(work, "report.docx", 0);
+        index.add(home, "report.docx", 0);
+        index.add(home, "report.pdf", 0);
+        index.add(home, "report", 0); // no extension: of no kind
+        index.add(home, "report.docx.tmp", 0); // its last extension counts
+        index.add(home, "report photos", EntryFlag::Directory);
+        index.add(home, "report.pdf", EntryFlag::Directory); // a folder is of no kind, whatever it is called
+        index.add(home, "budget.xlsx", 0); // not what is typed
+        WorkerPool pool(4);
+        TypeTally tally;
+        tally.types.push_back({.extensions = {"docx", "pdf"}}); // 文档
+        tally.types.push_back({.extensions = {"xlsx", "xls"}}); // 表格
+        tally.types.push_back({.extensions = {"docx"}, .folders = {work}}); // bound to a folder
+        tally.types.push_back({.extensions = {"png"}}); // none of them
+        tally.types.push_back({.extensions = {"pdf", "xlsx"}}); // shares extensions with others
+        const NameMatcher report(ws::parseQuery(u"report"_s));
+        const std::vector<std::size_t> expected {3, 2, 1, 0, 3};
+
+        NameSearchOptions options {.limit = 3, .tally = &tally};
+        NameSearchOutput out = searchNames(index, report, options, pool, {});
+        QCOMPARE(out.totalMatches, std::size_t {9});
+        QCOMPARE(out.typeCounts.all, std::size_t {9});
+        QCOMPARE(out.typeCounts.folders, std::size_t {2});
+        QCOMPARE(out.typeCounts.types, expected);
+        QCOMPARE(out.hits.size(), std::size_t {3}); // the list as without the counting
+
+        // Counted alone: the same numbers, nothing listed.
+        options.countOnly = true;
+        out = searchNames(index, report, options, pool, {});
+        QCOMPARE(out.typeCounts.types, expected);
+        QCOMPARE(out.typeCounts.folders, std::size_t {2});
+        QVERIFY(out.hits.empty());
+
+        // Not asked for: nothing counted.
+        out = searchNames(index, report, {.limit = 3}, pool, {});
+        QVERIFY(out.typeCounts.types.empty());
+        QCOMPARE(out.typeCounts.all, std::size_t {0});
+    }
+
+    void typeCountsFromTheEngine()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId test = index->add(f, "wscounttest", EntryFlag::Directory);
+            const EntryId sub = index->add(test, "sub", EntryFlag::Directory);
+            for (const char* name : {"plan.docx", "plan.pdf", "plan.xlsx", "plan.png", "plan.bak"})
+                index->add(test, name, 0);
+            index->add(sub, "plan 2.docx", 0);
+            index->add(sub, "plan archive", EntryFlag::Directory);
+            FileTime t = 1'700'000'000;
+            for (std::size_t i = 0; i < index->slotCount(); ++i)
+                index->setModified(static_cast<EntryId>(i), t += 100);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy results(&engine, &SearchEngine::resultsReady);
+        QSignalSpy counts(&engine, &SearchEngine::typeCounts);
+        const QList<SearchEngine::Request::CountType> kinds {
+            {{u"docx"_s, u"PDF"_s}, {}}, {{u"xlsx"_s}, {}}, {{u"docx"_s}, {u"F:\\wscounttest\\sub"_s}}, {{u"mp4"_s}, {}}};
+        // The numbers of one search: after its results, once.
+        const auto counted = [&](SearchEngine::Request request) -> std::optional<NameTypeCounts> {
+            results.clear();
+            counts.clear();
+            const quint64 id = engine.submit(std::move(request));
+            if (!QTest::qWaitFor([&] { return !counts.isEmpty() && !results.isEmpty(); }, 5000))
+                return std::nullopt;
+            if (counts.size() != 1 || counts.at(0).at(0).toULongLong() != id || results.at(0).at(0).toULongLong() != id)
+                return std::nullopt;
+            return counts.at(0).at(1).value<NameTypeCounts>();
+        };
+        const auto request = [&](const QString& text) {
+            SearchEngine::Request r;
+            r.text = text;
+            r.scope = Scope::Files;
+            r.countTypes = kinds;
+            return r;
+        };
+        const NameTypeCounts whole {.all = 7, .folders = 1, .types = {3, 1, 1, 0}};
+
+        // No kind chosen: counted in the search's own pass.
+        QCOMPARE(counted(request(u"plan"_s)), std::optional(whole));
+        QCOMPARE(results.at(0).at(2).toLongLong(), 7);
+
+        // A kind chosen: the list is that kind's, the numbers still everyone's.
+        SearchEngine::Request documents = request(u"plan"_s);
+        documents.extensions = {u"docx"_s, u"pdf"_s};
+        QCOMPARE(counted(documents), std::optional(whole));
+        QCOMPARE(results.at(0).at(2).toLongLong(), 3);
+
+        // 文件夹, and a kind bound to a folder: likewise.
+        SearchEngine::Request folders = request(u"plan"_s);
+        folders.scope = Scope::Folders;
+        QCOMPARE(counted(folders), std::optional(whole));
+        QCOMPARE(results.at(0).at(2).toLongLong(), 1);
+        SearchEngine::Request bound = request(u"plan"_s);
+        bound.extensions = {u"docx"_s};
+        bound.typeFolders = {u"F:\\wscounttest\\sub"_s};
+        QCOMPARE(counted(bound), std::optional(whole));
+        QCOMPARE(results.at(0).at(2).toLongLong(), 1);
+
+        // Files the settings skip are in no number, as in no list.
+        SearchEngine::Request skipping = request(u"plan"_s);
+        skipping.excludedTypes = {u"bak"_s};
+        QCOMPARE(counted(skipping), std::optional(NameTypeCounts {.all = 6, .folders = 1, .types = {3, 1, 1, 0}}));
+
+        // What is typed narrows the numbers too.
+        QCOMPARE(counted(request(u"plan 2"_s)), std::optional(NameTypeCounts {.all = 1, .folders = 0, .types = {1, 0, 1, 0}}));
+        QCOMPARE(counted(request(u"nothing so named"_s)),
+            std::optional(NameTypeCounts {.all = 0, .folders = 0, .types = {0, 0, 0, 0}}));
+
+        // Nothing typed: asked, and answered with no numbers (the chips show none).
+        QCOMPARE(counted(request(QString())), std::optional(NameTypeCounts {}));
+
+        // Not asked: no answer at all.
+        results.clear();
+        counts.clear();
+        SearchEngine::Request plain;
+        plain.text = u"plan"_s;
+        plain.scope = Scope::Files;
+        engine.submit(std::move(plain));
+        QVERIFY(QTest::qWaitFor([&] { return !results.isEmpty(); }, 5000));
+        QTest::qWait(50);
+        QVERIFY(counts.isEmpty());
+    }
+
     void skippedFileTypes()
     {
         const QString root = u"F:\\wsskiptest\\"_s;
@@ -7932,12 +11148,48 @@ private slots:
         }
         // A folder is no file of the type.
         QVERIFY(search(u"report"_s, Scope::Folders, {u"bak"_s}).contains(u"report-old.bak"_s));
-        // Asked for: ext: typed, or a type chosen with it among.
+        // Asked for: ext: typed, a type chosen with it among, or a term ending in ".ext".
         QCOMPARE(search(u"report ext:bak"_s, Scope::Files, {u"bak"_s}), (QStringList {u"report.bak"_s}));
+        QCOMPARE(search(u"report.bak"_s, Scope::Files, {u"bak"_s}), (QStringList {u"report.Bak.txt"_s, u"report.bak"_s}));
+        QCOMPARE(search(u"*.bak"_s, Scope::Files, {u"bak"_s}), (QStringList {u"report-old.bak"_s, u"report.bak"_s}));
+        QCOMPARE(search(u"^report.bak$"_s, Scope::Files, {u"bak"_s}), (QStringList {u"report.bak"_s}));
+        // Negated ".bak" or ".bak.txt" does not un-hide .bak files.
+        QCOMPARE(search(u"report !*.bak"_s, Scope::Files, {u"bak"_s}),
+            (QStringList {u"report"_s, u"report.Bak.txt"_s, u"report.WBK"_s, u"report.docx"_s}));
+        QCOMPARE(search(u"report.bak.txt"_s, Scope::Files, {u"bak"_s}), (QStringList {u"report.Bak.txt"_s}));
         QCOMPARE(search(u"report"_s, Scope::Files, {u"bak"_s, u"wbk"_s}, {u"bak"_s, u"docx"_s}),
             (QStringList {u"report.bak"_s, u"report.docx"_s}));
         // Another type chosen: a skipped one stays out, though the type names it only as one of its own.
         QCOMPARE(search(u"report"_s, Scope::Files, {u"bak"_s}, {u"docx"_s}), (QStringList {u"report.docx"_s}));
+        // nameLeftOut counts skipped files, and NameSet::ExcludedFiles reveals them on demand.
+        {
+            QSignalSpy leftSpy(&engine, &SearchEngine::nameLeftOut);
+            QCOMPARE(search(u"report"_s, Scope::Files, {u"bak"_s, u"wbk"_s}),
+                (QStringList {u"report"_s, u"report-old.bak"_s, u"report.Bak.txt"_s, u"report.docx"_s}));
+            QVERIFY(!leftSpy.isEmpty());
+            const NameLeftOut left = leftSpy.last().at(1).value<NameLeftOut>();
+            QCOMPARE(left.excludedFiles, 2); // report.bak and report.WBK (not the folder report-old.bak)
+            QCOMPARE(left.hiddenFolders, 0);
+
+            QSignalSpy revealRows(&engine, &SearchEngine::driveResults);
+            QSignalSpy revealDone(&engine, &SearchEngine::driveProgress);
+            SearchEngine::Request req;
+            req.text = u"report"_s;
+            req.scope = Scope::Files;
+            req.excludedTypes = {u"bak"_s, u"wbk"_s};
+            req.nameSet = SearchEngine::NameSet::ExcludedFiles;
+            const quint64 id = engine.submit(std::move(req));
+            QVERIFY(QTest::qWaitFor(
+                [&] { return !revealDone.isEmpty() && revealDone.last().at(2).toBool() && revealDone.last().at(0).toULongLong() == id; },
+                5000));
+            QStringList revealed;
+            for (const QList<QVariant>& batch : revealRows) {
+                for (const SearchResult& r : batch.at(1).value<SearchResults>())
+                    revealed.append(r.path.mid(root.size()));
+            }
+            revealed.sort();
+            QCOMPARE(revealed, (QStringList {u"report.WBK"_s, u"report.bak"_s}));
+        }
         // Nothing typed, the files written last.
         {
             spy.clear();
@@ -7964,6 +11216,124 @@ private slots:
         QCOMPARE(matcher.match(index, index.entry(file)), -1);
         QVERIFY(matcher.match(index, index.entry(folder)) >= 0);
         QVERIFY(matcher.match(index, index.entry(other)) >= 0);
+    }
+
+    // A kind of every file ("*", kEveryFileExtension: 文件 beside 文件夹, for
+    // those who want the two alone): what 不限 finds less the folders, a file
+    // with no extension too; ext: typed still narrows it, the settings' skipped
+    // types stay out, and it is counted as the files found. In the index, in a
+    // folder walked on the disk, with nothing typed and in a bound folder.
+    void everyFileType()
+    {
+        const QString root = u"F:\\wseverytest\\"_s;
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            const EntryId test = index->add(f, "wseverytest", EntryFlag::Directory);
+            for (const char* name : {"report.docx", "report.PDF", "report", "report.bak", "budget.xlsx"})
+                index->add(test, name, 0);
+            index->add(test, "report photos", EntryFlag::Directory);
+            index->add(test, "report.old", EntryFlag::Directory); // a folder, though named as a file
+            const EntryId src = index->add(test, "src", EntryFlag::Directory);
+            index->add(src, "main.cpp", 0);
+            index->add(src, "report draft.txt", 0);
+            FileTime t = 1'700'000'000;
+            for (std::size_t i = 0; i < index->slotCount(); ++i)
+                index->setModified(static_cast<EntryId>(i), t += 100);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const QStringList every {QString::fromLatin1(kEveryFileExtension)};
+        const auto names = [&](SearchEngine::Request request) {
+            spy.clear();
+            engine.submit(std::move(request));
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            QStringList found;
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                found.append(r.path.mid(root.size()));
+            found.sort();
+            return found;
+        };
+        const auto search = [&](const QString& text, const QStringList& types, const QStringList& skipped = {}) {
+            SearchEngine::Request request;
+            request.text = text;
+            request.scope = Scope::Files;
+            request.extensions = types;
+            request.excludedTypes = skipped;
+            return names(std::move(request));
+        };
+        const QStringList files {u"report"_s, u"report.PDF"_s, u"report.bak"_s, u"report.docx"_s, u"src\\report draft.txt"_s};
+        QCOMPARE(search(u"report"_s, {}),
+            (QStringList {u"report"_s, u"report photos"_s, u"report.PDF"_s, u"report.bak"_s, u"report.docx"_s, u"report.old"_s,
+                u"src\\report draft.txt"_s}));
+        QCOMPARE(search(u"report"_s, every), files);
+        // With other kinds chosen too: every file all the same.
+        QCOMPARE(search(u"report"_s, {u"docx"_s, u"*"_s}), files);
+        QCOMPARE(search(u"report ext:pdf"_s, every), (QStringList {u"report.PDF"_s}));
+        QCOMPARE(search(u"report"_s, every, {u"bak"_s}),
+            (QStringList {u"report"_s, u"report.PDF"_s, u"report.docx"_s, u"src\\report draft.txt"_s}));
+        // A word alone is the name's, as in 不限: not every file of the folder so named.
+        QCOMPARE(search(u"src"_s, {}), (QStringList {u"src"_s}));
+        QCOMPARE(search(u"src"_s, every), QStringList());
+        QCOMPARE(search(u"src main"_s, every), (QStringList {u"src\\main.cpp"_s}));
+        QCOMPARE(search(u"photos | budget"_s, every), (QStringList {u"budget.xlsx"_s}));
+
+        // Nothing typed: the files written last; in a folder it is bound to, every file there.
+        SearchEngine::Request newest;
+        newest.scope = Scope::Files;
+        newest.extensions = every;
+        newest.startList = StartList::Modified;
+        const QStringList written = names(newest);
+        QVERIFY2(!written.isEmpty() && written.contains(u"report"_s) && !written.contains(u"report photos"_s)
+                && !written.contains(u"report.old"_s) && !written.contains(u"src"_s),
+            qPrintable(written.join(u", ")));
+        SearchEngine::Request bound;
+        bound.scope = Scope::Files;
+        bound.extensions = every;
+        bound.typeFolders = {root + u"src"_s};
+        QCOMPARE(names(bound), (QStringList {u"src\\main.cpp"_s, u"src\\report draft.txt"_s}));
+
+        // Counted as the files that match, whichever kind is chosen.
+        QSignalSpy counts(&engine, &SearchEngine::typeCounts);
+        SearchEngine::Request counted;
+        counted.text = u"report"_s;
+        counted.scope = Scope::Files;
+        counted.extensions = {u"docx"_s};
+        counted.countTypes = {{every, {}}, {{u"docx"_s, u"pdf"_s}, {}}, {every, {root + u"src"_s}}};
+        names(counted);
+        QVERIFY(QTest::qWaitFor([&] { return !counts.isEmpty(); }, 5000));
+        QCOMPARE(counts.last().at(1).value<NameTypeCounts>(), (NameTypeCounts {.all = 7, .folders = 2, .types = {5, 2, 1}}));
+
+        // A folder walked on the disk: its files alone.
+        QTemporaryDir disk;
+        QVERIFY(QDir(disk.path()).mkpath(u"report photos"_s));
+        for (const QString& name : {u"report"_s, u"report.txt"_s, u"report photos/report 1.jpg"_s}) {
+            QFile file(disk.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QSignalSpy rows(&engine, &SearchEngine::driveResults);
+        QSignalSpy progress(&engine, &SearchEngine::driveProgress);
+        SearchEngine::Request walk;
+        walk.text = u"report"_s;
+        walk.scope = Scope::Files;
+        walk.extensions = every;
+        walk.walkFolder = QDir::toNativeSeparators(disk.path());
+        const quint64 id = engine.submit(std::move(walk));
+        QVERIFY(QTest::qWaitFor(
+            [&] { return !progress.isEmpty() && progress.last().at(2).toBool() && progress.last().at(0).toULongLong() == id; }, 5000));
+        QStringList walked;
+        for (const QList<QVariant>& batch : rows) {
+            for (const SearchResult& r : batch.at(1).value<SearchResults>())
+                walked.append(QDir(disk.path()).relativeFilePath(QDir::fromNativeSeparators(r.path)));
+        }
+        walked.sort();
+        QCOMPARE(walked, (QStringList {u"report"_s, u"report photos/report 1.jpg"_s, u"report.txt"_s}));
     }
 
     // GitHub #132: Settings' skipped file names (wildcards, any case) leave
@@ -8102,6 +11472,63 @@ private slots:
     // GitHub #44: the folder typed lists what is in it from disk, and those
     // rows went above everything whatever order was chosen. Now, other than
     // best match, they are sorted with the rest, "folders first" or not.
+    // GitHub #391: a folder the index holds nothing in is marked; not one with
+    // anything in it, nor a hidden one (Windows' links in a profile), and
+    // never a file (a file of 0 bytes is told by its size, ResultModel).
+    void emptyFoldersMarked()
+    {
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.filePath(u"index"_s), options);
+        EntryId inFull = kNoEntry;
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId root = index->addRoot("T:");
+            index->add(root, "zqempty", EntryFlag::Directory);
+            const EntryId full = index->add(root, "zqfull", EntryFlag::Directory);
+            inFull = index->add(full, "inside.txt", 0);
+            index->add(root, "zqhidden", EntryFlag::Directory | EntryFlag::Hidden);
+            // GitHub #460: a junction or a symbolic link to a folder is not gone
+            // into, so it has no children here, yet it leads to a folder that has.
+            index->add(root, "zqlink", Crawler::attributeFlags(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+            index->setSize(index->add(root, "zqzero.txt", 0), packSize(0));
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto marked = [&] {
+            SearchEngine::Request request;
+            request.text = u"zq"_s;
+            request.limit = 100;
+            spy.clear();
+            engine.submit(std::move(request));
+            QMap<QString, bool> rows;
+            if (!spy.wait(5000))
+                return rows;
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                rows.insert(r.name, r.emptyFolder);
+            return rows;
+        };
+        auto rows = marked();
+        QVERIFY2(rows.contains(u"zqempty"_s) && rows.contains(u"zqfull"_s) && rows.contains(u"zqzero.txt"_s),
+            qPrintable(rows.keys().join(u", ")));
+        QVERIFY(rows[u"zqempty"_s]);
+        QVERIFY(!rows[u"zqfull"_s]);
+        QVERIFY(!rows.value(u"zqhidden"_s)); // listed or not: never marked
+        QVERIFY(rows.contains(u"zqlink"_s) && !rows[u"zqlink"_s]);
+        QCOMPARE(Crawler::attributeFlags(FILE_ATTRIBUTE_DIRECTORY), EntryFlag::Directory); // a plain folder: as before
+        QCOMPARE(Crawler::attributeFlags(FILE_ATTRIBUTE_REPARSE_POINT), std::uint8_t {0}); // a file that is a link: not offline
+        QVERIFY(!rows[u"zqzero.txt"_s]);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            index->remove(inFull);
+        }
+        rows = marked();
+        QVERIFY(rows[u"zqfull"_s]); // its last file deleted
+    }
+
     void typedFolderRowsFollowTheSort()
     {
         QTemporaryDir dir;
@@ -8257,6 +11684,101 @@ private slots:
         QVERIFY(it->recent);
     }
 
+    void fileTypeFolderSearch()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.filePath(u"index"_s), options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId root = index->addRoot("H:");
+            const EntryId work = index->add(root, "__work__", EntryFlag::Directory);
+            index->add(work, "direct.csv", 0);
+            index->add(work, "not-a-csv.txt", 0);
+            const EntryId sub = index->add(work, "sub", EntryFlag::Directory);
+            index->add(sub, "nested.CSV", 0);
+            const EntryId similar = index->add(root, "__work__2", EntryFlag::Directory);
+            index->add(similar, "other.csv", 0);
+            index->add(root, "outside.csv", 0);
+            index->add(root, "年度报告.csv", 0);
+        }
+        SearchEngine engine(&service, nullptr, nullptr);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const auto search = [&](SearchEngine::Request request) {
+            spy.clear();
+            engine.submit(std::move(request));
+            if (spy.isEmpty() && !spy.wait(5000))
+                return SearchResults {};
+            return spy.front().at(1).value<SearchResults>();
+        };
+        const FileTypes types {{u"工作 CSV"_s, {u"csv"_s}, {}, u"cw"_s, u"H:\\__work__"_s}};
+        const auto parsed = splitFileTypeQuery(u"cw:"_s, types, u"folder");
+        QVERIFY(parsed.type);
+        QVERIFY(parsed.words.isEmpty());
+        SearchEngine::Request request;
+        request.text = parsed.words;
+        request.scope = Scope::Files;
+        request.extensions = types[*parsed.type].extensions;
+        request.typeFolders = {types[*parsed.type].folder};
+        request.browse = true;
+        request.limit = 100;
+        auto rows = search(request);
+        QCOMPARE(rows.size(), qsizetype {2});
+        QVERIFY(std::ranges::all_of(rows, [](const SearchResult& r) {
+            return r.path.startsWith(u"H:\\__work__\\"_s) && !r.isDir;
+        }));
+        QCOMPARE(spy.front().at(2).toLongLong(), qint64 {2});
+
+        // 范围在选取 top hits 前约束，翻页和排序不会被范围外的高排名挤占。
+        request.limit = 1;
+        request.order = {SortKey::Name, false};
+        QCOMPARE(search(request).size(), qsizetype {1});
+        QCOMPARE(spy.front().at(2).toLongLong(), qint64 {2});
+        request.limit = 100;
+        request.order = {};
+        request.text = u"nested"_s;
+        QCOMPARE(search(request).size(), qsizetype {1});
+        request.regex = true;
+        request.text = u"^nested"_s;
+        QCOMPARE(search(request).size(), qsizetype {1});
+        request.regex = false;
+        request.text.clear();
+
+        // 面板位置取交集，而不是把目录相并；邻近的同名前缀不是范围内。
+        request.folders = {u"H:\\__work__\\sub"_s};
+        QCOMPARE(search(request).size(), qsizetype {1});
+        request.folders = {u"H:\\__work__2"_s};
+        QVERIFY(search(request).isEmpty());
+        QVERIFY(!spy.isEmpty());
+        request.folders.clear();
+        request.text = u"H:\\__work__2\\"_s;
+        QVERIFY(search(request).isEmpty());
+        QVERIFY(!spy.isEmpty());
+        request.text = u"H:\\__work__\\sub\\"_s;
+        QCOMPARE(search(request).size(), qsizetype {1});
+        request.text.clear();
+
+        request.text = u"年度报高"_s;
+        QVERIFY(search(request).isEmpty()); // 同音近似搜索也不能绕过范围
+        QVERIFY(!spy.isEmpty());
+        request.favorites = {{Favorite::Kind::File, u"H:\\outside.csv"_s, u"外部收藏"_s, u"outside"_s}};
+        request.text = u"outside"_s;
+        QVERIFY(search(request).isEmpty()); // 收藏关键词不能插入范围外的文件
+        QVERIFY(!spy.isEmpty());
+        request.favorites.clear();
+        request.text.clear();
+        request.typeFolders = {u"H:\\missing"_s};
+        QVERIFY(search(request).isEmpty());
+        QVERIFY(!spy.isEmpty());
+        request.typeFolders = {u"H:\\__work__"_s, u"H:\\__work__2"_s};
+        QCOMPARE(search(request).size(), qsizetype {3});
+        request.typeFolders.clear();
+        QCOMPARE(search(request).size(), qsizetype {5}); // 旧配置仍搜索整个索引
+    }
+
     // #141: a remembered mapping and its UNC path are one search location.
     // Only a newly created key for an unused drive is touched; no connection
     // is made and no existing mapping or user file is changed.
@@ -8333,6 +11855,11 @@ private slots:
         const auto scoped = search(request);
         QCOMPARE(scoped.size(), qsizetype {3});
         QCOMPARE(spy.front().at(2).toLongLong(), qint64 {3});
+        auto preset = request;
+        preset.folders.clear();
+        preset.currentFolder.clear();
+        preset.typeFolders = {drive + u'\\'};
+        QCOMPARE(search(preset).size(), qsizetype {3});
         QVERIFY(std::ranges::all_of(scoped, [&](const SearchResult& row) {
             return row.path.startsWith(remote + u'\\') && !row.elsewhere;
         }));
@@ -8391,6 +11918,103 @@ private slots:
         const auto changed = search(request);
         QCOMPARE(changed.size(), qsizetype {1});
         QCOMPARE(changed.front().path, QString::fromStdWString(remapped) + u"\\report-remapped.txt"_s);
+    }
+
+    // The dialog bar (QQ group 2026-11-28): "2.2" typed beside an Open dialog
+    // in Program Files found RevokeMsgPatcher.v2.2 nowhere in sight, under
+    // every file named 2.2 on the PC. Now the dialog's folder first, as
+    // typing in a folder's window; the box being ours (ownBox), a favorite's
+    // keyword, the favorites found and names that only sound alike stay as
+    // anywhere. Typed in the folder's window itself: as before.
+    void dialogBarSearchesTheDialogsFolderFirst()
+    {
+        QTemporaryDir disk; // real files: the folder's own level is read from the disk
+        QVERIFY(disk.isValid());
+        const QDir root(disk.path());
+        const QStringList folders {u"Program Files/RevokeMsgPatcher.v2.2"_s, u"Program Files/Telegram"_s, u"elsewhere/tools"_s,
+            u"fav/收藏2.2"_s};
+        for (const QString& folder : folders)
+            QVERIFY(root.mkpath(folder));
+        const QStringList files {u"Program Files/RevokeMsgPatcher.v2.2/RevokeMsgPatcher.exe"_s,
+            u"Program Files/Telegram/年度报告.txt"_s, u"elsewhere/python-2.2.txt"_s, u"elsewhere/lib2.2.dll"_s,
+            u"elsewhere/tools/setup-2.2.exe"_s, u"elsewhere/年度报告-旧.txt"_s};
+        for (const QString& file : files) {
+            QFile f(root.filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+        }
+        QTemporaryDir dir;
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options);
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            EntryId top = kNoEntry; // the temporary folder, as a drive's folders are indexed
+            for (const QString& part : QDir::toNativeSeparators(disk.path()).split(u'\\', Qt::SkipEmptyParts))
+                top = top == kNoEntry ? index->addRoot(part.toStdString()) : index->add(top, part.toUtf8().toStdString(), EntryFlag::Directory);
+            QHash<QString, EntryId> ids;
+            const auto add = [&](const QString& path, bool isDir) {
+                const qsizetype slash = path.lastIndexOf(u'/');
+                const EntryId parent = slash < 0 ? top : ids.value(path.left(slash), kNoEntry);
+                ids.insert(path, index->add(parent, path.mid(slash + 1).toUtf8().toStdString(), isDir ? EntryFlag::Directory : 0));
+            };
+            for (const QString& folder : folders) {
+                const QStringList parts = folder.split(u'/');
+                for (qsizetype i = 1; i <= parts.size(); ++i) {
+                    const QString path = parts.mid(0, i).join(u'/');
+                    if (!ids.contains(path))
+                        add(path, true);
+                }
+            }
+            for (const QString& file : files)
+                add(file, false);
+        }
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const QString programFiles = QDir::toNativeSeparators(root.filePath(u"Program Files"_s));
+        const QString favorite = QDir::toNativeSeparators(root.filePath(u"fav/收藏2.2"_s));
+        const auto search = [&](const QString& text, bool ownBox, bool only = false) {
+            spy.clear();
+            SearchEngine::Request request; // as DialogBar::search asks, for an Open dialog
+            request.text = text;
+            request.currentFolder = programFiles;
+            request.currentFolderOnly = only;
+            request.ownBox = ownBox;
+            request.scope = Scope::Files;
+            request.kindOrder = KindOrder::FilesFirst;
+            request.favorites = {{Favorite::Kind::Folder, favorite, u"收藏2.2"_s, u"rmp"_s}};
+            engine.submit(std::move(request));
+            QStringList names; // "~" before a row found elsewhere, "*" before a favorite, "?" sounds alike
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                names.append((r.favorite ? u"*"_s : QString()) + (r.approximate ? u"?"_s : QString())
+                    + (r.elsewhere ? u"~"_s : QString()) + r.name);
+            return names;
+        };
+        // The favorite found first, then the dialog's folder (its own level
+        // from the disk), then the files elsewhere; the folder's files before
+        // its folders, as the Open dialog asks.
+        const QStringList found = search(u"2.2"_s, true);
+        QVERIFY2(found.size() == 5, qPrintable(found.join(u'|')));
+        QVERIFY2(found.at(0).startsWith(u'*') && found.at(1) == u"RevokeMsgPatcher.v2.2", qPrintable(found.join(u'|')));
+        QVERIFY2(std::all_of(found.cbegin() + 2, found.cend(), [](const QString& n) { return n.startsWith(u'~'); }),
+            qPrintable(found.join(u'|')));
+        // Only the folder: the favorite elsewhere is not there.
+        QCOMPARE(search(u"2.2"_s, true, true), QStringList {u"RevokeMsgPatcher.v2.2"_s});
+        // A favorite's keyword typed: that favorite on top.
+        const QStringList keyed = search(u"rmp"_s, true);
+        QVERIFY2(!keyed.isEmpty() && keyed.first() == u"*收藏2.2", qPrintable(keyed.join(u'|')));
+        // Nothing named so, a name that sounds alike: the folder's first here too.
+        const QStringList alike = search(u"年度报高"_s, true);
+        QVERIFY2(alike == (QStringList {u"?年度报告.txt"_s, u"?~年度报告-旧.txt"_s}), qPrintable(alike.join(u'|')));
+
+        // Typed in the folder's window (Explorer, Opus): no keywords, the
+        // favorites in their place, no names that sound alike (as ever).
+        const QStringList typedThere = search(u"2.2"_s, false);
+        QVERIFY2(!typedThere.isEmpty() && typedThere.first() == u"RevokeMsgPatcher.v2.2", qPrintable(typedThere.join(u'|')));
+        QVERIFY2(!search(u"rmp"_s, false).contains(u"*收藏2.2"_s), "a keyword typed in a folder's window");
+        QCOMPARE(search(u"年度报高"_s, false), QStringList {});
     }
 
     // GitHub #110: typed in a folder's window, what is in that folder (at any
@@ -8596,6 +12220,216 @@ private slots:
         QCOMPARE(search(u"report"_s, u"F:\\ws182"_s, true).names, (L {u"report-top.txt"_s}));
         QCOMPARE(search(u"report"_s, u"G:\\"_s, true).names, (L {u"report-g.txt"_s}));
         QCOMPARE(search(u"report"_s, u"F:\\ws182\\gone"_s, true).names, L {});
+    }
+
+    // GitHub #454: typed in a folder's window, words that are a path from it
+    // ("合同\20") list, from the disk, the folder they lead to, as a path
+    // typed in full does (the box's Tab completes them there); not yet in
+    // the index, or never (a folder not indexed), it is all the same.
+    void folderTypedPathFromIt()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QDir disk(dir.path());
+        QVERIFY(disk.mkpath(u"work/合同/2024 年"_s) && disk.mkpath(u"work/合同/归档"_s) && disk.mkpath(u"work/合同 旧"_s));
+        QFile file(disk.filePath(u"work/合同/2024 说明.txt"_s));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.path() + u"/index"_s, options); // an index without the folder
+        SearchEngine engine(&service);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        const QString work = QDir::toNativeSeparators(disk.filePath(u"work"_s));
+        const auto search = [&](const QString& text, bool only = false, bool regex = false) {
+            spy.clear();
+            SearchEngine::Request request;
+            request.text = text;
+            request.currentFolder = work;
+            request.currentFolderOnly = only;
+            request.regex = regex;
+            request.limit = 100;
+            engine.submit(std::move(request));
+            QStringList paths;
+            if (!spy.wait(5000))
+                return QStringList {u"(no results)"_s};
+            for (const SearchResult& r : spy.at(0).at(1).value<SearchResults>())
+                paths.append(QString(r.path).remove(0, work.size() + 1));
+            return paths;
+        };
+        using L = QStringList;
+        // The words a path from the folder: what the folder they lead to holds, folders first.
+        QCOMPARE(search(u"合同\\20"_s), (L {u"合同\\2024 年"_s, u"合同\\2024 说明.txt"_s}));
+        QCOMPARE(search(u"合同/20"_s), search(u"合同\\20"_s));
+        QCOMPARE(search(u"合同\\20"_s, true), search(u"合同\\20"_s));
+        // Nothing typed after it: all that folder holds, the folder first, as for "D:\Work\合同\".
+        QCOMPARE(search(u"合同\\"_s), (L {u"合同"_s, u"合同\\2024 年"_s, u"合同\\归档"_s, u"合同\\2024 说明.txt"_s}));
+        // Words alone: still the window folder's names.
+        QCOMPARE(search(u"合同"_s), (L {u"合同"_s, u"合同 旧"_s}));
+        // Leading nowhere, or no path at all: nothing from the disk, as before.
+        QCOMPARE(search(u"没有\\20"_s), L {});
+        QCOMPARE(search(u"合同\\20"_s, false, true), L {});
+    }
+
+    // GitHub #351: with the Everything compatibility on, the folders excluded
+    // stay in the index and Win顺's own searches leave them out, with all
+    // that is in them; what asks the index directly (the Everything
+    // interface) still finds them.
+    void hiddenFolders()
+    {
+        constexpr FileTime T = 1'700'000'000;
+        FileIndex index;
+        const auto dir = [&](EntryId parent, const char* name) { return index.add(parent, name, EntryFlag::Directory); };
+        const auto file = [&](EntryId folder, const char* name, FileTime when) {
+            const EntryId id = index.add(folder, name, 0);
+            index.setModified(id, when);
+            return id;
+        };
+        const EntryId c = index.addRoot("C:");
+        const EntryId work = dir(c, "work");
+        const EntryId skipped = dir(work, "Skipped"); // the rule says "skipped"
+        const EntryId inSkipped = file(skipped, "report.txt", T + 10);
+        const EntryId deep = file(dir(skipped, "deep"), "report.md", T + 20);
+        const EntryId similar = file(dir(work, "Skipped2"), "report.txt", T + 1);
+        const EntryId modules = dir(work, "node_modules");
+        const EntryId inModules = file(dir(modules, "pkg"), "report.js", T + 30);
+        const EntryId git = dir(work, ".git");
+        const EntryId objects = dir(git, "objects");
+        const EntryId inObjects = file(objects, "report", T + 40);
+        const EntryId otherObjects = dir(work, "objects"); // not in a .git
+        const EntryId inOther = file(otherObjects, "report.txt", T + 2);
+        const EntryId kept = file(work, "report.doc", T + 3);
+        const EntryId d = index.addRoot("D:"); // a whole drive by its root
+        const EntryId onD = file(dir(d, "x"), "report.txt", T + 50);
+
+        CrawlRules rules;
+        rules.excludedPaths = {L"C:\\work\\skipped", L"D:"};
+        rules.excludedNames = {L"node_modules", L".git\\objects"};
+        const auto hidden = std::make_shared<const HiddenFolders>(rules);
+        HiddenFolders::Memo memo;
+        const auto hides = [&](EntryId id) { return hidden->hides(index, index.scan(id), memo); };
+        for (const EntryId id : {skipped, inSkipped, deep, modules, inModules, objects, inObjects, d, onD})
+            QVERIFY2(hides(id), qPrintable(index.path(id)));
+        for (const EntryId id : {c, work, similar, git, otherObjects, inOther, kept})
+            QVERIFY2(!hides(id), qPrintable(index.path(id)));
+        // Asked again (known now), and with a fresh memo: the same.
+        QVERIFY(hides(deep) && !hides(similar));
+        HiddenFolders::Memo fresh;
+        QVERIFY(hidden->hides(index, index.scan(inModules), fresh));
+        QVERIFY(hidden->hidesPath(L"C:\\work\\skipped\\deep\\report.md"));
+        QVERIFY(!hidden->hidesPath(L"C:\\work\\skipped2\\report.txt"));
+
+        // A search: what the index has, but for those.
+        ParsedQuery query = ws::parseQuery(u"report"_s);
+        QVERIFY(NameMatcher(query).match(index, index.scan(inSkipped)) >= 0); // the Everything interface's
+        query.hiddenFolders = hidden;
+        const NameMatcher matcher(query);
+        for (const EntryId id : {inSkipped, deep, inModules, inObjects, onD})
+            QCOMPARE(matcher.match(index, index.scan(id)), -1);
+        for (const EntryId id : {similar, inOther, kept})
+            QVERIFY(matcher.match(index, index.scan(id)) >= 0);
+        WorkerPool pool(2);
+        const NameSearchOutput found = searchNames(index, matcher, {.limit = 50}, pool, {});
+        std::vector<EntryId> ids;
+        for (const NameHit& hit : found.hits)
+            ids.push_back(hit.id);
+        std::ranges::sort(ids);
+        std::vector<EntryId> expected {similar, inOther, kept};
+        std::ranges::sort(expected);
+        QCOMPARE(ids, expected);
+        QCOMPARE(found.hiddenFolderMatches, std::size_t(5));
+        QCOMPARE(found.excludedFileMatches, std::size_t(0));
+        // OnlyHiddenFolders returns the exact 5 hidden matches.
+        const NameSearchOutput hiddenOnly
+            = searchNames(index, matcher, {.limit = 50, .skipMode = NameSearchOptions::SkipMode::OnlyHiddenFolders}, pool, {});
+        std::vector<EntryId> hiddenIds;
+        for (const NameHit& hit : hiddenOnly.hits)
+            hiddenIds.push_back(hit.id);
+        std::ranges::sort(hiddenIds);
+        std::vector<EntryId> expectedHidden {inSkipped, deep, inModules, inObjects, onD};
+        std::ranges::sort(expectedHidden);
+        QCOMPARE(hiddenIds, expectedHidden);
+        // Combined hidden folder + excluded extension is not counted in either alone.
+        {
+            ParsedQuery both = ws::parseQuery(u"report"_s);
+            both.hiddenFolders = hidden;
+            both.excludedExtensions = {"txt"};
+            const NameMatcher bothMatcher(both);
+            const NameSearchOutput out = searchNames(index, bothMatcher, {.limit = 50}, pool, {});
+            // inSkipped (.txt) and onD (.txt) are both hidden and excluded; deep (.md), inModules (.js), inObjects (no ext) stay hidden-only.
+            QCOMPARE(out.hiddenFolderMatches, std::size_t(3));
+            // similar (.txt) and inOther (.txt) are excluded-only.
+            QCOMPARE(out.excludedFileMatches, std::size_t(2));
+        }
+        // End-to-end SearchEngine with IndexService::Options::hidden: nameLeftOut,
+        // NameSet::HiddenFolders reveal, and explicit typed path auto-unhide.
+        {
+            QTemporaryDir tmpDir;
+            IndexService::Options opts;
+            opts.content.enabled = false;
+            opts.hidden.excludedPaths = {L"F:\\ws_hidden\\temp"};
+            IndexService service(tmpDir.path() + u"/index"_s, opts);
+            {
+                const auto idx = service.index();
+                const auto lock = idx->writeLock();
+                const EntryId f = idx->addRoot("F:");
+                const EntryId top = idx->add(f, "ws_hidden", EntryFlag::Directory);
+                const EntryId temp = idx->add(top, "temp", EntryFlag::Directory);
+                const EntryId scratch = idx->add(temp, "scratchpad", EntryFlag::Directory);
+                idx->add(scratch, "members-agy.png", 0);
+            }
+            SearchEngine engine(&service);
+            QSignalSpy resultsSpy(&engine, &SearchEngine::resultsReady);
+            QSignalSpy leftSpy(&engine, &SearchEngine::nameLeftOut);
+            {
+                SearchEngine::Request req;
+                req.text = u"members-agy.png"_s;
+                req.scope = Scope::Files;
+                engine.submit(std::move(req));
+                QVERIFY(resultsSpy.wait(5000));
+                QVERIFY(resultsSpy.at(0).at(1).value<SearchResults>().isEmpty());
+                QVERIFY(!leftSpy.isEmpty());
+                const NameLeftOut left = leftSpy.last().at(1).value<NameLeftOut>();
+                QCOMPARE(left.hiddenFolders, 1);
+                QCOMPARE(left.excludedFiles, 0);
+            }
+            {
+                QSignalSpy revealRows(&engine, &SearchEngine::driveResults);
+                QSignalSpy revealDone(&engine, &SearchEngine::driveProgress);
+                SearchEngine::Request req;
+                req.text = u"members-agy.png"_s;
+                req.scope = Scope::Files;
+                req.nameSet = SearchEngine::NameSet::HiddenFolders;
+                const quint64 id = engine.submit(std::move(req));
+                QVERIFY(QTest::qWaitFor(
+                    [&] { return !revealDone.isEmpty() && revealDone.last().at(2).toBool() && revealDone.last().at(0).toULongLong() == id; },
+                    5000));
+                QCOMPARE(revealRows.size(), 1);
+                const SearchResults foundRows = revealRows.at(0).at(1).value<SearchResults>();
+                QCOMPARE(foundRows.size(), 1);
+                QCOMPARE(foundRows.first().name, u"members-agy.png"_s);
+            }
+            // Typing the excluded path explicitly un-hides it automatically.
+            {
+                resultsSpy.clear();
+                SearchEngine::Request req;
+                req.text = u"F:\\ws_hidden\\temp\\members-agy.png"_s;
+                req.scope = Scope::Files;
+                engine.submit(std::move(req));
+                QVERIFY(resultsSpy.wait(5000));
+                const SearchResults foundRows = resultsSpy.at(0).at(1).value<SearchResults>();
+                QCOMPARE(foundRows.size(), 1);
+                QCOMPARE(foundRows.first().name, u"members-agy.png"_s);
+            }
+        }
+        // The files written last too.
+        const NewestOutput newest = ws::newestFiles(index,
+            {.limit = 10, .perFolder = 5, .perTree = 10, .notAfter = T + 100, .hiddenFolders = hidden}, pool, {});
+        ids.clear();
+        for (const NameHit& hit : newest.hits)
+            ids.push_back(hit.id);
+        std::ranges::sort(ids);
+        QCOMPARE(ids, expected);
     }
 
     void newestFiles()
@@ -9061,6 +12895,81 @@ private slots:
         QVERIFY(first(mine, u"工具箱"_s).exact);
     }
 
+    void appInstalledNames()
+    {
+        const auto app = [](const QString& name, const QString& target) {
+            AppInfo a;
+            a.name = name;
+            a.id = target;
+            a.target = target;
+            a.prepare();
+            return a;
+        };
+        const auto names = [](const AppList& list, const QString& text) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            QStringList out;
+            for (const AppHit& hit : searchApps(list, query, matcher, {}))
+                out.append(list[hit.index].name);
+            return out;
+        };
+        AppList apps {
+            app(u"Word"_s, uR"(C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE)"_s),
+            app(u"Visio"_s, uR"(C:\Program Files\Microsoft Office\Root\Office16\VISIO.EXE)"_s),
+            app(u"7-Zip File Manager"_s, uR"(C:\Program Files\7-Zip\7zFM.exe)"_s),
+            app(u"Zeta"_s, uR"(C:\Telegram\zeta.exe)"_s),
+            app(u"Addin Manager"_s, uR"(C:\Program Files\Microsoft Office\Addins\Manager\manager.exe)"_s),
+        };
+        const std::vector<InstalledName> installed {
+            {u"Microsoft Office LTSC 专业增强版 2024 - zh-cn"_s, uR"(C:\Program Files\Microsoft Office)"_s},
+            {u"Microsoft Visio LTSC 专业版 2024 - zh-cn"_s, uR"(C:\Program Files\Microsoft Office)"_s},
+            {u"Office Addins 3"_s, uR"(C:\Program Files\Microsoft Office\Addins)"_s},
+            {u"7-Zip 25.01 (x64)"_s, uR"(C:\Program Files\7-Zip)"_s},
+            {u"Telegram Desktop"_s, uR"(C:\Telegram-2)"_s}, // another folder
+        };
+        addInstalledNames(apps, installed);
+        // Visio's name says Visio: its alone, though Word is in the same folder.
+        QCOMPARE(apps[0].installedNames, std::vector<std::string> {"Microsoft Office LTSC 专业增强版 2024 - zh-cn"});
+        QCOMPARE(apps[1].installedNames, (std::vector<std::string> {"Microsoft Office LTSC 专业增强版 2024 - zh-cn",
+                                             "Microsoft Visio LTSC 专业版 2024 - zh-cn"}));
+        QCOMPARE(apps[2].installedNames, std::vector<std::string> {"7-Zip 25.01 (x64)"});
+        QVERIFY(apps[3].installedNames.empty()); // not installed in that folder
+        // The deepest folder's names only: not the suite's it sits in.
+        QCOMPARE(apps[4].installedNames, std::vector<std::string> {"Office Addins 3"});
+        QVERIFY(apps[0].aliases.empty()); // apps.txt's are another matter
+        QCOMPARE(names(apps, u"office ltsc"_s), (QStringList {u"Word"_s, u"Visio"_s}));
+        QCOMPARE(names(apps, u"7-zip 25"_s), QStringList {u"7-Zip File Manager"_s});
+        QCOMPARE(names(apps, u"visio"_s), QStringList {u"Visio"_s});
+        // An app named so itself comes before those that only came with it.
+        QCOMPARE(names(apps, u"addin"_s).value(0), u"Addin Manager"_s);
+        QStringList office = names(apps, u"office"_s); // each by the name of the folder it is in
+        office.sort();
+        QCOMPARE(office, (QStringList {u"Addin Manager"_s, u"Visio"_s, u"Word"_s}));
+        // Never the exact match, typed in full or not.
+        {
+            const ParsedQuery query = ws::parseQuery(u"7-Zip 25.01 (x64)"_s);
+            const NameMatcher matcher(query);
+            const std::vector<AppHit> hits = searchApps(apps, query, matcher, {});
+            QCOMPARE(hits.size(), std::size_t {1});
+            QVERIFY(!hits.front().exact);
+        }
+        // Read again: the same names, not twice.
+        addInstalledNames(apps, installed);
+        QCOMPARE(apps[2].installedNames.size(), std::size_t {1});
+
+        // Its own name is not given to it again.
+        AppList again {app(u"7-Zip File Manager"_s, uR"(C:\Program Files\7-Zip\7zFM.exe)"_s)};
+        addInstalledNames(again, {{u"7-zip file manager"_s, uR"(C:\Program Files\7-Zip)"_s}});
+        QVERIFY(again[0].installedNames.empty());
+
+        // A folder many programs share names none of them.
+        const QStringList shared {uR"(C:\Program Files)"_s, uR"(C:\Users\me)"_s};
+        QVERIFY(sharedInstallFolder(uR"(c:\program files)"_s, shared));
+        QVERIFY(sharedInstallFolder(uR"(D:\)"_s, shared));
+        QVERIFY(!sharedInstallFolder(uR"(C:\Program Files\7-Zip)"_s, shared));
+        QVERIFY(!sharedInstallFolder(uR"(D:\PDFgear)"_s, shared));
+    }
+
     void historyCounts()
     {
         QTemporaryDir dir;
@@ -9090,8 +12999,28 @@ private slots:
         QCOMPARE(again.items(), history.items());
         QCOMPARE(again.use(uR"(D:\b.txt)"_s).count, 3);
         QCOMPARE(again.use(uR"(D:\b.txt)"_s).last, 2000);
+
+        // Last run as administrator (GitHub #313): kept with the path, for
+        // one in the history only, through a save and whatever is typed.
+        QVERIFY(!again.admin(uR"(D:\b.txt)"_s));
+        again.setAdmin(uR"(d:\B.txt)"_s, true);
+        again.setAdmin(uR"(X:\never opened.exe)"_s, true);
+        again.record(uR"(D:\b.txt)"_s, u"admin"_s, 5000);
+        History third(file, 3);
+        third.load();
+        QVERIFY(third.admin(uR"(D:\b.txt)"_s));
+        QVERIFY(!third.admin(uR"(E:\c.txt)"_s) && !third.admin(uR"(X:\never opened.exe)"_s));
+        QCOMPARE(third.items(), again.items());
+        QCOMPARE(third.use(uR"(D:\b.txt)"_s).count, 4);
+        QCOMPARE(third.ranked(u"admin"_s, 5000).first(), uR"(D:\b.txt)"_s);
+        third.setAdmin(uR"(D:\b.txt)"_s, false);
+        History fourth(file, 3);
+        fourth.load();
+        QVERIFY(!fourth.admin(uR"(D:\b.txt)"_s));
+
         again.remove(uR"(d:\B.txt)"_s);
         QCOMPARE(again.use(uR"(D:\b.txt)"_s).count, 0);
+        QVERIFY(!again.admin(uR"(D:\b.txt)"_s));
     }
 
     void historyFormats()
@@ -9332,6 +13261,18 @@ private slots:
         };
         QCOMPARE(names(windows), (QStringList {u"Code"_s, u"计算器"_s, u"Word"_s}));
         QCOMPARE(names(windows, 1), QStringList {u"Code"_s});
+
+        // Taken out of the list by the user (whatever the case of the path):
+        // the next one moves up, from either record.
+        const auto without = [&](const QStringList& hidden) {
+            QStringList out;
+            for (const std::size_t i : frequentApps(apps, history, windows, now, 6, hidden))
+                out.append(apps[i].name);
+            return out;
+        };
+        QCOMPARE(without({apps[0].launchPath().toUpper()}), (QStringList {u"计算器"_s, u"Word"_s}));
+        QCOMPARE(without({apps[1].launchPath(), apps[2].launchPath()}), QStringList {u"Code"_s});
+        QCOMPARE(without({uR"(C:\Unknown\x.exe)"_s}), (QStringList {u"Code"_s, u"计算器"_s, u"Word"_s}));
     }
 
     void goneAppsLeftOut() // #207
@@ -9801,6 +13742,302 @@ private slots:
         QVERIFY(!parseSwitchCommand(u"关蓝牙", PlaceList {}));
     }
 
+    // A name typed for a file renamed in place (GitHub #285).
+    void renameNames()
+    {
+        using renamecheck::Problem;
+        using renamecheck::problem;
+        QCOMPARE(problem(u"a.txt"_s, u"b.txt"_s), Problem::None);
+        QCOMPARE(problem(u"a.txt"_s, u"  b.txt  "_s), Problem::None); // the spaces around it go
+        QCOMPARE(renamecheck::cleaned(u"  b.txt  "_s), u"b.txt"_s);
+        QCOMPARE(problem(u"a.txt"_s, u"A.TXT"_s), Problem::None); // another case is another name to show
+        QCOMPARE(problem(u"a.txt"_s, u"a.txt"_s), Problem::Same);
+        QCOMPARE(problem(u"a.txt"_s, u"   "_s), Problem::Empty);
+        QCOMPARE(problem(u"a.txt"_s, u"报告 2026（终稿）.txt"_s), Problem::None);
+        for (const QString& bad : {u"a:b"_s, u"a/b"_s, u"a\b"_s, u"a*"_s, u"a?"_s, u"\"a\""_s, u"<a>"_s, u"a|b"_s, u"a	b"_s})
+            QVERIFY2(problem(u"x"_s, bad) == Problem::Character, qPrintable(bad));
+        for (const QString& reserved : {u"CON"_s, u"nul.txt"_s, u"Com1"_s, u"LPT9.tar.gz"_s})
+            QVERIFY2(problem(u"x"_s, reserved) == Problem::Reserved, qPrintable(reserved));
+        QCOMPARE(problem(u"x"_s, u"console.log"_s), Problem::None); // begins with one, is not one
+        QCOMPARE(problem(u"x"_s, u"name."_s), Problem::Ending);
+        QCOMPARE(problem(u"x"_s, QString(256, u'a')), Problem::Long);
+        QCOMPARE(problem(u"x"_s, QString(255, u'a')), Problem::None);
+        // What the box picks: up to the extension; all of a folder's, and of ".gitignore".
+        QCOMPARE(renamecheck::stemLength(u"report.final.pdf"_s, false), 12);
+        QCOMPARE(renamecheck::stemLength(u"README"_s, false), 6);
+        QCOMPARE(renamecheck::stemLength(u".gitignore"_s, false), 10);
+        QCOMPARE(renamecheck::stemLength(u"v1.2"_s, true), 4);
+    }
+
+    // Win顺's own pages (GitHub #254) and the restart as administrator (GitHub
+    // #288), as places.txt ships them: found by the words people would type.
+    void ownPlaces()
+    {
+        const PlaceList places = switchPlaces();
+        const auto names = [&](const QString& text) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            QStringList out;
+            for (const PlaceHit& hit : searchPlaces(places, query, matcher, {}))
+                out.append(places[hit.index].name);
+            return out;
+        };
+        const QString issues = u"Win顺 反馈问题"_s;
+        const QString discussions = u"Win顺 讨论区"_s;
+        for (const QString& typed : {u"winshun"_s, u"反馈"_s, u"issue"_s, u"issues"_s, u"bug"_s})
+            QVERIFY2(names(typed).contains(issues), qPrintable(typed));
+        for (const QString& typed : {u"winshun"_s, u"讨论"_s, u"discussion"_s})
+            QVERIFY2(names(typed).contains(discussions), qPrintable(typed));
+        QCOMPARE(names(u"反馈问题"_s).value(0), issues);
+        for (const PlaceInfo& p : places) {
+            if (p.name == issues)
+                QCOMPARE(p.command, u"https://github.com/LingCore/WinShun/issues"_s);
+            if (p.name == discussions)
+                QCOMPARE(p.command, u"https://github.com/LingCore/WinShun/discussions"_s);
+        }
+        for (const QString& typed : {u"管理员"_s, u"提权"_s, u"admin"_s})
+            QVERIFY2(names(typed).contains(u"以管理员身份重新启动 Win顺"_s), qPrintable(typed));
+    }
+
+    // Built-in Windows power and session actions (GitHub #428): bilingual
+    // names, Phosphor icons, confirmation rules, and weak-guess demotion.
+    void powerPlaces()
+    {
+        QVERIFY(isPowerCommand(u"winshun:power/shutdown"_s));
+        QCOMPARE(powerCommandAction(u"winshun:power/shutdown"_s), u"shutdown"_s);
+        QVERIFY(powerCommandNeedsConfirm(u"winshun:power/shutdown"_s));
+        QVERIFY(powerCommandNeedsConfirm(u"winshun:power/restart"_s));
+        QVERIFY(powerCommandNeedsConfirm(u"winshun:power/sleep"_s));
+        QVERIFY(powerCommandNeedsConfirm(u"winshun:power/hibernate"_s));
+        QVERIFY(powerCommandNeedsConfirm(u"winshun:power/signout"_s));
+        QVERIFY(!powerCommandNeedsConfirm(u"winshun:power/lock"_s));
+        QVERIFY(!isPowerCommand(u"winshun:power/"_s));
+        QVERIFY(!isPowerCommand(kSettingsCommand));
+        QVERIFY(powerCommandAction(kSettingsCommand).isEmpty());
+
+        const PlaceList zh = switchPlaces();
+        PlaceList en;
+        QFile file(u":/winshun/places.txt"_s);
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        applyPlaceExtras(en, QString::fromUtf8(file.readAll()), false);
+        for (PlaceInfo& p : en)
+            p.prepare();
+
+        const auto findByCommand = [](const PlaceList& list, QStringView cmd) -> const PlaceInfo* {
+            for (const PlaceInfo& p : list) {
+                if (p.command == cmd)
+                    return &p;
+            }
+            return nullptr;
+        };
+        struct Expected {
+            QStringView cmd;
+            QStringView zhName;
+            QStringView enName;
+            QStringView icon;
+        };
+        const Expected expected[] = {
+            {u"winshun:power/shutdown", u"关机", u"Shut down", u"ph:power"},
+            {u"winshun:power/restart", u"重启电脑", u"Restart computer", u"ph:arrow-clockwise"},
+            {u"winshun:power/sleep", u"睡眠", u"Sleep", u"ph:moon"},
+            {u"winshun:power/hibernate", u"休眠", u"Hibernate", u"ph:moon-stars"},
+            {u"winshun:power/lock", u"锁定屏幕", u"Lock screen", u"ph:lock"},
+            {u"winshun:power/signout", u"注销", u"Sign out", u"ph:sign-out"},
+        };
+        for (const Expected& e : expected) {
+            const PlaceInfo* pZh = findByCommand(zh, e.cmd);
+            const PlaceInfo* pEn = findByCommand(en, e.cmd);
+            QVERIFY2(pZh != nullptr, qPrintable(e.cmd.toString()));
+            QVERIFY2(pEn != nullptr, qPrintable(e.cmd.toString()));
+            QCOMPARE(pZh->name, e.zhName.toString());
+            QCOMPARE(pEn->name, e.enName.toString());
+            QCOMPARE(pZh->icon, e.icon.toString());
+        }
+
+        const auto topCommand = [&](const PlaceList& list, const QString& text) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            const std::vector<PlaceHit> hits = searchPlaces(list, query, matcher, {});
+            return hits.empty() ? QString() : list[hits.front().index].command;
+        };
+        QCOMPARE(topCommand(zh, u"关机"_s), u"winshun:power/shutdown"_s);
+        QCOMPARE(topCommand(zh, u"shutdown"_s), u"winshun:power/shutdown"_s);
+        QCOMPARE(topCommand(zh, u"重启电脑"_s), u"winshun:power/restart"_s);
+        QCOMPARE(topCommand(zh, u"reboot"_s), u"winshun:power/restart"_s);
+        QCOMPARE(topCommand(zh, u"睡眠"_s), u"winshun:power/sleep"_s);
+        QCOMPARE(topCommand(zh, u"休眠"_s), u"winshun:power/hibernate"_s);
+        QCOMPARE(topCommand(zh, u"锁屏"_s), u"winshun:power/lock"_s);
+        QCOMPARE(topCommand(zh, u"注销"_s), u"winshun:power/signout"_s);
+        QCOMPARE(topCommand(en, u"hibernate"_s), u"winshun:power/hibernate"_s);
+        QCOMPARE(topCommand(en, u"lock screen"_s), u"winshun:power/lock"_s);
+
+        // Weak pinyin initials ("gj") must rank behind a matching app so an
+        // accidental Enter never triggers a power action over real apps.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        IndexService::Options options;
+        options.content.enabled = false;
+        IndexService service(dir.filePath(u"index"_s), options);
+        AppCatalog apps;
+        auto programs = std::make_shared<AppList>();
+        AppInfo app;
+        app.name = u"GJ Notes"_s;
+        app.id = u"Test.GJNotes"_s;
+        app.prepare();
+        programs->push_back(app);
+        apps.setApps(programs);
+        SystemCatalog catalog;
+        catalog.setPlaces(std::make_shared<PlaceList>(zh));
+        // They come with the 系统开关 plugin (GitHub #477): left out of the
+        // places until it says so, and back out when it no longer does.
+        const auto hasPower = [&] {
+            return std::ranges::any_of(*catalog.places(), [](const PlaceInfo& p) { return isPowerCommand(p.command); });
+        };
+        QVERIFY(!hasPower());
+        QVERIFY(std::ranges::any_of(*catalog.places(), [](const PlaceInfo& p) { return p.switchId == u"bluetooth"; }));
+        QSignalSpy catalogChanged(&catalog, &SystemCatalog::changed);
+        catalog.setPowerCommands(true);
+        QCOMPARE(catalogChanged.size(), 1);
+        QVERIFY(hasPower());
+        catalog.setPowerCommands(true);
+        QCOMPARE(catalogChanged.size(), 1); // nothing new, no new search
+        SearchEngine engine(&service, &apps, &catalog);
+        QSignalSpy spy(&engine, &SearchEngine::resultsReady);
+        SearchEngine::Request req;
+        req.text = u"gj"_s;
+        req.scope = Scope::All;
+        req.limit = 20;
+        engine.submit(std::move(req));
+        QVERIFY(spy.wait(5000));
+        const SearchResults rows = spy.first().at(1).value<SearchResults>();
+        QVERIFY(rows.size() >= 2);
+        QCOMPARE(rows.first().name, u"GJ Notes"_s);
+
+        // The whole name by its initials or pinyin ("gj", "guanji": 关机;
+        // "cq": 重启, a keyword) is asked for (PlaceHit::entire); part of a
+        // name is not.
+        const auto hitOf = [&](const QString& text, QStringView command) -> std::optional<PlaceHit> {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            for (const PlaceHit& hit : searchPlaces(zh, query, matcher, {})) {
+                if (zh[hit.index].command == command)
+                    return hit;
+            }
+            return std::nullopt;
+        };
+        struct Asked {
+            QStringView text;
+            QStringView command;
+            bool entire;
+        };
+        const Asked askedFor[] = {
+            {u"gj", u"winshun:power/shutdown", true},
+            {u"guanji", u"winshun:power/shutdown", true},
+            {u"关机", u"winshun:power/shutdown", true},
+            {u"cq", u"winshun:power/restart", true},
+            {u"cqdn", u"winshun:power/restart", true},
+            {u"sm", u"winshun:power/sleep", true},
+            {u"zx", u"winshun:power/signout", true},
+            {u"sp", u"winshun:power/lock", true},
+            {u"dn", u"winshun:power/restart", false}, // 电脑, the end of its name
+            {u"关", u"winshun:power/shutdown", false},
+        };
+        for (const Asked& a : askedFor) {
+            const std::optional<PlaceHit> hit = hitOf(a.text.toString(), a.command);
+            QVERIFY2(hit.has_value(), qPrintable(a.text.toString()));
+            QVERIFY2(hit->entire == a.entire, qPrintable(a.text.toString()));
+        }
+
+        // So asked for, a command that asks before it acts is no guess: it
+        // ranks by its match among the apps, no longer behind the pages a
+        // keyword's initials happen to fit, and behind an app spelled so. A
+        // word for them all ("dy": 电源) names none, and the one that acts
+        // at once (锁定, "sp") stays behind.
+        const auto addApp = [&](const QString& name) {
+            AppInfo info;
+            info.name = name;
+            info.id = u"Test."_s + name;
+            info.prepare();
+            programs->push_back(info);
+        };
+        addApp(u"工具集"_s); // "gj"
+        addApp(u"传奇世界"_s); // "cq", half of it
+        addApp(u"电影"_s); // "dy"
+        addApp(u"视频"_s); // "sp"
+        apps.setApps(std::make_shared<AppList>(*programs));
+        const auto order = [&](const QString& text) {
+            QSignalSpy answered(&engine, &SearchEngine::resultsReady);
+            SearchEngine::Request ask;
+            ask.text = text;
+            ask.scope = Scope::All;
+            ask.limit = 30;
+            const quint64 id = engine.submit(std::move(ask));
+            QStringList names;
+            [&] {
+                QTRY_VERIFY_WITH_TIMEOUT(
+                    std::ranges::any_of(answered, [&](const QList<QVariant>& a) { return a.at(0).toULongLong() == id; }), 5000);
+            }();
+            for (const QList<QVariant>& a : answered) {
+                if (a.at(0).toULongLong() == id) {
+                    names.clear();
+                    for (const SearchResult& r : a.at(1).value<SearchResults>())
+                        names.append(r.name);
+                }
+            }
+            return names;
+        };
+        QStringList listed = order(u"gj"_s);
+        QVERIFY2(listed.indexOf(u"关机"_s) > listed.indexOf(u"GJ Notes"_s) && listed.indexOf(u"GJ Notes"_s) >= 0,
+            qPrintable(listed.join(u", ")));
+        listed = order(u"cq"_s);
+        QVERIFY2(listed.indexOf(u"重启电脑"_s) >= 0 && listed.indexOf(u"重启电脑"_s) <= 1, qPrintable(listed.join(u", ")));
+        listed = order(u"guanji"_s);
+        QVERIFY2(listed.indexOf(u"关机"_s) == 0, qPrintable(listed.join(u", ")));
+        listed = order(u"dy"_s);
+        QVERIFY2(listed.indexOf(u"电影"_s) >= 0 && listed.indexOf(u"电影"_s) < listed.indexOf(u"关机"_s), qPrintable(listed.join(u", ")));
+        listed = order(u"sp"_s);
+        QVERIFY2(listed.indexOf(u"视频"_s) >= 0 && listed.indexOf(u"视频"_s) < listed.indexOf(u"锁定屏幕"_s), qPrintable(listed.join(u", ")));
+
+        // Files come after apps and places, yet one named as typed is no
+        // less asked for (GitHub #477: "gj" listed 关机 above a folder GJ).
+        // A switch or power command found by pinyin or a guess goes behind
+        // it; a name that only has the letters inside a word ("styled" for
+        // 音量's "yl") is not so named. Asked for by name, it still leads.
+        {
+            const auto index = service.index();
+            const auto lock = index->writeLock();
+            const EntryId f = index->addRoot("F:");
+            index->add(f, "GJ", EntryFlag::Directory);
+            index->add(f, "ly-notes.txt", 0);
+            index->add(f, "styled.txt", 0);
+        }
+        listed = order(u"gj"_s);
+        QVERIFY2(listed.indexOf(u"GJ"_s) >= 0 && listed.indexOf(u"关机"_s) > listed.indexOf(u"GJ"_s), qPrintable(listed.join(u", ")));
+        listed = order(u"ly"_s);
+        QVERIFY2(listed.indexOf(u"ly-notes.txt"_s) >= 0 && listed.indexOf(u"蓝牙"_s) > listed.indexOf(u"ly-notes.txt"_s),
+            qPrintable(listed.join(u", ")));
+        listed = order(u"yl"_s);
+        QVERIFY2(listed.indexOf(u"音量"_s) >= 0 && listed.indexOf(u"styled.txt"_s) >= 0
+                && listed.indexOf(u"音量"_s) < listed.indexOf(u"styled.txt"_s),
+            qPrintable(listed.join(u", ")));
+        listed = order(u"关机"_s);
+        QVERIFY2(listed.indexOf(u"关机"_s) == 0, qPrintable(listed.join(u", ")));
+        listed = order(u"guanji"_s);
+        QVERIFY2(listed.indexOf(u"关机"_s) == 0, qPrintable(listed.join(u", ")));
+
+        // The plugin off: none of them, however asked for; the switches stay.
+        catalog.setPowerCommands(false);
+        QCOMPARE(catalogChanged.size(), 2);
+        QVERIFY(!hasPower());
+        for (const QString& text : {u"关机"_s, u"shutdown"_s, u"gj"_s, u"重启"_s, u"锁屏"_s, u"注销"_s}) {
+            listed = order(text);
+            for (const QStringView power : {u"关机", u"重启电脑", u"睡眠", u"休眠", u"锁定屏幕", u"注销"})
+                QVERIFY2(!listed.contains(power), qPrintable(text + u": "_s + listed.join(u", ")));
+        }
+        listed = order(u"蓝牙"_s);
+        QVERIFY2(listed.indexOf(u"蓝牙"_s) == 0, qPrintable(listed.join(u", ")));
+    }
+
     void switchPlaceSearch()
     {
         const PlaceList places = switchPlaces();
@@ -9915,13 +14152,13 @@ private slots:
         constexpr qint64 now = 1'800'000'000'000;
         SearchEngine engine(&service, &apps, &catalog);
         QSignalSpy spy(&engine, &SearchEngine::resultsReady);
-        const auto search = [&](const QString& text, int limit = 20) {
+        const auto search = [&](const QString& text, int limit = 20, bool byCount = false) {
             SearchEngine::Request request;
             request.text = text;
             request.scope = Scope::All;
             request.limit = limit;
             request.history = history.ranked(text, now);
-            request.historyAffinity = history.affinities(text, now);
+            request.historyAffinity = byCount ? history.counts() : history.affinities(text, now);
             spy.clear();
             engine.submit(std::move(request));
             if (spy.isEmpty() && !spy.wait(5000))
@@ -9947,12 +14184,16 @@ private slots:
         for (int i = 0; i < 3; ++i)
             history.record(app.launchPath(), u"port"_s, now - 3 + i);
         QCOMPARE(search(u"port"_s).value(0).path, app.launchPath());
+        // 打开最多: by the count alone, not by what was opened lately.
+        QCOMPARE(search(u"port"_s, 20, true).value(0).path, portable);
 
         History restored(dir.filePath(u"history.txt"_s));
         restored.load();
         QCOMPARE(History::affinity(restored.affinities(u"port"_s, now), portable).group, 0);
         QVERIFY(History::affinity(restored.affinities(u"port"_s, now), portable).learned());
         QVERIFY(!History::affinity(restored.affinities(u"port"_s, now + 140LL * 86'400'000), portable).learned());
+        QCOMPARE(History::affinity(restored.counts(), portable).weight, 100.0); // never fades
+        QCOMPARE(History::affinity(restored.counts(), app.launchPath()).weight, 3.0);
     }
 
     void entityPreferenceAcrossChineseAndPinyin()
@@ -10011,6 +14252,165 @@ private slots:
         }
     }
 
+    // GitHub #292: one letter is not read as pinyin, but it brings back an
+    // app opened before whose name has a character starting with it.
+    void oneLetterBringsBackOpenedApp()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto programs = std::make_shared<AppList>();
+        const auto add = [&](const QString& name, const QString& id) {
+            AppInfo app;
+            app.name = name;
+            app.id = id;
+            app.prepare();
+            programs->push_back(app);
+            return app.launchPath();
+        };
+        const QString music = add(u"网易云音乐"_s, u"Test.CloudMusic"_s);
+        const QString term = add(u"NyaTerm"_s, u"Test.NyaTerm"_s);
+        add(u"语音识别"_s, u"Test.Speech"_s); // never opened
+        History history(dir.filePath(u"history.txt"_s));
+        constexpr qint64 now = 1'800'000'000'000;
+        const auto paths = [&](const QString& text) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            QStringList out;
+            for (const AppHit& hit : searchApps(*programs, query, matcher, history.ranked(text, now), history.affinities(text, now)))
+                out.append((*programs)[hit.index].launchPath());
+            return out;
+        };
+        QCOMPARE(paths(u"y"_s), (QStringList {term})); // as before: nothing opened yet
+        history.record(music, u"yy"_s, now - 1000);
+        QCOMPARE(paths(u"y"_s), (QStringList {music, term})); // learned from "yy", which has "y" in it
+        QCOMPARE(paths(u"Y"_s), (QStringList {music, term}));
+        QVERIFY(!paths(u"x"_s).contains(music)); // no character of it starts with x
+        QVERIFY(!paths(u"y ext:exe"_s).contains(music));
+        QCOMPARE(pinyin::findInitialUtf16(u"网易云音乐", 'y')->start, std::size_t {1});
+        QVERIFY(!pinyin::findInitialUtf16(u"NyaTerm", 'y'));
+    }
+
+    // GitHub #297: .psd and .ai drawn as pictures for the preview.
+    void renderPhotoshop()
+    {
+        const auto render = [](const std::string& bytes, quint32 largest, extract::Picture& out) {
+            extract::MemorySource source(bytes);
+            return extract::render(source, largest, out);
+        };
+        const auto rgb3 = [](int r, int g, int b) { return (r << 16) | (g << 8) | b; };
+        const auto pixel = [rgb3](const extract::Picture& p, quint32 x, quint32 y) {
+            const auto* at = reinterpret_cast<const uchar*>(p.bgra.data()) + (static_cast<std::size_t>(y) * p.width + x) * 4;
+            return rgb3(at[2], at[1], at[0]);
+        };
+        // 2 x 2, RGB: red, green / blue, white; raw and packed, PSD and PSB.
+        const std::vector<std::string> rgb {std::string("\xFF\x00\x00\xFF", 4), std::string("\x00\xFF\x00\xFF", 4),
+            std::string("\x00\x00\xFF\xFF", 4)};
+        for (const int version : {1, 2}) {
+            for (const bool packed : {false, true}) {
+                extract::Picture p;
+                QCOMPARE(render(makePsd(version, 3, 8, 2, 2, rgb, packed), 4096, p), extractproto::Status::Ok);
+                QCOMPARE(p.width, 2u);
+                QCOMPARE(p.height, 2u);
+                QCOMPARE(p.bgra.size(), std::size_t {16});
+                QCOMPARE(pixel(p, 0, 0), rgb3(255, 0, 0));
+                QCOMPARE(pixel(p, 1, 0), rgb3(0, 255, 0));
+                QCOMPARE(pixel(p, 0, 1), rgb3(0, 0, 255));
+                QCOMPARE(pixel(p, 1, 1), rgb3(255, 255, 255));
+            }
+        }
+        // A fourth plane of an RGB file is a mask of its own, not the picture's.
+        {
+            std::vector<std::string> more = rgb;
+            more.push_back(std::string(4, '\0'));
+            extract::Picture p;
+            QCOMPARE(render(makePsd(1, 3, 8, 2, 2, more, true), 4096, p), extractproto::Status::Ok);
+            QCOMPARE(pixel(p, 0, 0), rgb3(255, 0, 0));
+        }
+        // 16 bits: the high byte. Grey.
+        {
+            extract::Picture p;
+            QCOMPARE(render(makePsd(1, 1, 16, 2, 1, {std::string("\x80\x12\xFF\xFF", 4)}, false), 4096, p), extractproto::Status::Ok);
+            QCOMPARE(pixel(p, 0, 0), rgb3(128, 128, 128));
+            QCOMPARE(pixel(p, 1, 0), rgb3(255, 255, 255));
+        }
+        // CMYK is stored as 255 - ink: no ink is white, all black ink is black.
+        {
+            extract::Picture p;
+            QCOMPARE(render(makePsd(1, 4, 8, 2, 1, {std::string("\xFF\xFF", 2), std::string("\xFF\x00", 2),
+                std::string("\xFF\x00", 2), std::string("\xFF\x00", 2)}, false), 4096, p), extractproto::Status::Ok);
+            QCOMPARE(pixel(p, 0, 0), rgb3(255, 255, 255));
+            QCOMPARE(pixel(p, 1, 0), rgb3(0, 0, 0));
+        }
+        // Indexed: by the palette (256 reds, greens, blues).
+        {
+            std::string palette(768, '\0');
+            palette[1] = '\x10';
+            palette[256 + 1] = '\x20';
+            palette[512 + 1] = '\x30';
+            extract::Picture p;
+            QCOMPARE(render(makePsd(1, 2, 8, 2, 1, {std::string("\x01\x00", 2)}, false, palette), 4096, p), extractproto::Status::Ok);
+            QCOMPARE(pixel(p, 0, 0), rgb3(0x10, 0x20, 0x30));
+            QCOMPARE(pixel(p, 1, 0), rgb3(0, 0, 0));
+        }
+        // A large one comes scaled down, each box of pixels to their average.
+        {
+            std::string plane(200 * 100, '\0');
+            for (int y = 0; y < 100; ++y) {
+                for (int x = 0; x < 200; ++x)
+                    plane[static_cast<std::size_t>(y * 200 + x)] = (x / 2) % 2 ? '\xFF' : '\0'; // stripes two wide
+            }
+            extract::Picture p;
+            QCOMPARE(render(makePsd(1, 1, 8, 200, 100, {plane}, false), 64, p), extractproto::Status::Ok);
+            QCOMPARE(p.width, 50u);
+            QCOMPARE(p.height, 25u);
+            QCOMPARE(p.fullWidth, 200u);
+            QCOMPARE(p.fullHeight, 100u);
+            QCOMPARE(pixel(p, 7, 3), rgb3(127, 127, 127));
+        }
+        // What it does not read, and what is cut short or lies about itself.
+        extract::Picture p;
+        QCOMPARE(render(makePsd(1, 3, 32, 2, 2, rgb, false), 4096, p), extractproto::Status::Unsupported);
+        QCOMPARE(render(makePsd(1, 9, 8, 2, 2, rgb, false), 4096, p), extractproto::Status::Unsupported); // Lab
+        QCOMPARE(render("not a picture", 4096, p), extractproto::Status::Unsupported);
+        const std::string whole = makePsd(1, 3, 8, 2, 2, rgb, true);
+        for (std::size_t cut = 4; cut < whole.size(); ++cut)
+            QVERIFY2(render(whole.substr(0, cut), 4096, p) != extractproto::Status::Ok, qPrintable(QString::number(cut)));
+        std::string huge = makePsd(1, 3, 8, 2, 2, rgb, false);
+        huge[14] = '\x7F'; // a height of two thousand million rows
+        QVERIFY(render(huge, 4096, p) != extractproto::Status::Ok);
+        std::string runs = makePsd(1, 3, 8, 2, 2, rgb, true);
+        runs[runs.size() - 3] = '\x7F'; // a run longer than the row
+        QVERIFY(render(runs, 4096, p) != extractproto::Status::Ok);
+    }
+
+    void renderIllustrator()
+    {
+        if (!extract::loadPdfium())
+            QSKIP("pdfium.dll is not beside the test");
+        // A few letters in a corner of a page of 400 x 200 points (an .ai is
+        // a PDF): what comes back is the letters, not the paper.
+        const QByteArray pdf = makePdf({{"Hi"}});
+        extract::MemorySource source({pdf.constData(), static_cast<std::size_t>(pdf.size())});
+        extract::Picture p;
+        QCOMPARE(extract::render(source, 1024, p), extractproto::Status::Ok);
+        QCOMPARE(p.fullWidth, 400u);
+        QCOMPARE(p.fullHeight, 200u);
+        QVERIFY2(p.width >= 64 && p.width < 700 && p.height >= 32 && p.height <= 1024,
+            qPrintable(u"%1 x %2"_s.arg(p.width).arg(p.height)));
+        QCOMPARE(p.bgra.size(), std::size_t {p.width} * p.height * 4);
+        std::size_t dark = 0;
+        for (std::size_t i = 0; i < p.bgra.size(); i += 4)
+            dark += static_cast<uchar>(p.bgra[i]) < 128;
+        QVERIFY2(dark * 50 > p.bgra.size() / 4, "the letters fill little of the picture"); // over 2% of it: paper cut away
+        // A page drawn on all over stays whole, as long as asked for.
+        std::vector<std::string> lines(9, "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM");
+        const QByteArray full = makePdf({lines});
+        extract::MemorySource fullSource({full.constData(), static_cast<std::size_t>(full.size())});
+        QCOMPARE(extract::render(fullSource, 800, p), extractproto::Status::Ok);
+        QCOMPARE(p.width, 800u);
+        QCOMPARE(p.height, 400u);
+    }
+
     void historyContainsAndEntityFallback()
     {
         QTemporaryDir dir;
@@ -10031,38 +14431,104 @@ private slots:
         QVERIFY(history.affinities(u"xz"_s, now).isEmpty());
     }
 
+    // Win顺's settings and a plugin's as its own places (GitHub #389, #390),
+    // as App::applyOwnPlaces makes them.
     void launcherSettingsSearch()
     {
         QTemporaryDir dir;
         IndexService service(dir.filePath(u"index"_s), IndexService::Options{});
         AppCatalog apps;
         apps.setApps(std::make_shared<const AppList>());
-        SystemCatalog places;
-        places.setPlaces(std::make_shared<const PlaceList>());
+        SystemCatalog places; // Windows' not read yet: Win顺's own are there all the same
+        PlaceList own;
+        PlaceInfo settings;
+        settings.name = u"Win顺 设置"_s;
+        settings.key = u"winshun/settings"_s;
+        settings.command = ws::kSettingsCommand.toString();
+        settings.kind = AppKind::Tool;
+        settings.ownKeywords = {u"设置"_s, u"配置"_s, u"WinShun"_s, u"WinShun settings"_s, u"WinShun config"_s, u"settings"_s,
+            u"preferences"_s, u"config"_s};
+        own.push_back(settings);
+        for (const auto& [id, zh, en] : {std::tuple {u"winshun.capture"_s, u"截图录屏"_s, u"Capture"_s},
+                 std::tuple {u"winshun.translate"_s, u"翻译"_s, u"Translate"_s}}) {
+            PlaceInfo place;
+            place.name = zh + u" 设置"_s;
+            place.key = u"winshun/settings/plugin/"_s + id;
+            place.command = ws::kPluginSettingsCommand.toString() + id;
+            place.kind = AppKind::Tool;
+            place.ownKeywords = {id.section(u'.', -1), zh, en, u"设置"_s, u"配置"_s, u"settings"_s, u"config"_s};
+            own.push_back(std::move(place));
+        }
+        const PlaceList ownAgain = own;
+        places.setOwnPlaces(std::move(own));
+        QVERIFY(ws::isOwnPlace(places.places()->front()));
+        QVERIFY(!ws::windowsPlacesRead(*places.places())); // only Win顺's own so far
+        // Given again with every change of the settings: as they were, no new list.
+        QSignalSpy changed(&places, &SystemCatalog::changed);
+        places.setOwnPlaces(ownAgain);
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(ws::isOwnCommand(u"winshun:settings/plugin/winshun.capture"));
+        QVERIFY(!ws::isOwnCommand(u"ms-settings:display"));
         SearchEngine engine(&service, &apps, &places);
         QSignalSpy spy(&engine, &SearchEngine::resultsReady);
-        for (const QString& text : {u"设置"_s, u"配置"_s, u"WinShun"_s, u"winshun settings"_s, u"settings"_s, u"sz"_s}) {
+        const auto search = [&](const QString& text, bool own = true, Scope scope = Scope::All) {
             SearchEngine::Request request;
             request.text = text;
-            request.settingsName = u"Win顺 设置"_s;
-            request.apps = false;
-            request.places = false;
-            spy.clear();
-            engine.submit(std::move(request));
-            QTRY_VERIFY_WITH_TIMEOUT(!spy.isEmpty(), 5000);
-            const auto rows = spy.first().at(1).value<SearchResults>();
-            QVERIFY2(!rows.isEmpty() && rows.first().isSettings(), qPrintable(text));
-        }
-        for (const auto scope : {Scope::Files, Scope::Folders, Scope::Content}) {
-            SearchEngine::Request request;
-            request.text = u"settings"_s;
-            request.settingsName = u"Win顺 设置"_s;
+            request.ownPlaces = own;
             request.scope = scope;
+            request.apps = false;
+            request.places = false; // Windows' places: Win顺's own are not among them
             spy.clear();
             engine.submit(std::move(request));
-            QTRY_VERIFY_WITH_TIMEOUT(!spy.isEmpty(), 5000);
-            QVERIFY(spy.first().at(1).value<SearchResults>().isEmpty());
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!spy.isEmpty(), 5000); }();
+            return spy.isEmpty() ? SearchResults() : spy.first().at(1).value<SearchResults>();
+        };
+        const auto plugins = [](const SearchResults& rows) {
+            QStringList out;
+            for (const SearchResult& r : rows) {
+                if (r.isPluginSettings())
+                    out.append(r.target);
+            }
+            return out;
+        };
+        // 设置 alone is Win顺's, never every plugin's.
+        for (const QString& text : {u"设置"_s, u"配置"_s, u"WinShun"_s, u"winshun settings"_s, u"settings"_s, u"sz"_s}) {
+            const SearchResults rows = search(text);
+            QVERIFY2(!rows.isEmpty() && rows.first().isSettings(), qPrintable(text));
+            QVERIFY2(plugins(rows).isEmpty(), qPrintable(text + u": "_s + plugins(rows).join(u", ")));
         }
+        // A plugin's name and a word for settings, joined or not, in either language.
+        const QString capture = u"winshun:settings/plugin/winshun.capture"_s;
+        const QString translate = u"winshun:settings/plugin/winshun.translate"_s;
+        for (const QString& text : {u"截图设置"_s, u"截图 设置"_s, u"截图录屏设置"_s, u"capture settings"_s, u"设置 截图"_s, u"capture config"_s})
+            QVERIFY2(plugins(search(text)) == QStringList {capture}, qPrintable(text));
+        QCOMPARE(plugins(search(u"翻译配置"_s)), QStringList {translate});
+        QCOMPARE(plugins(search(u"translate settings"_s)), QStringList {translate});
+        // While "settings" is being typed: from "set" on ("conf" for config).
+        for (const QString& text : {u"capture set"_s, u"capture sett"_s, u"capture conf"_s, u"set capture"_s})
+            QVERIFY2(plugins(search(text)) == QStringList {capture}, qPrintable(text));
+        for (const QString& text : {u"capture se"_s, u"capture con"_s, u"capture setup"_s})
+            QVERIFY2(plugins(search(text)).isEmpty(), qPrintable(text));
+        // The name alone, or a name of no plugin: none.
+        for (const QString& text : {u"截图"_s, u"capture"_s, u"天气设置"_s})
+            QVERIFY2(plugins(search(text)).isEmpty(), qPrintable(text));
+        // Not for a caller that cannot carry them out (AI, the command line).
+        QVERIFY(search(u"设置"_s, false).isEmpty());
+        QVERIFY(search(u"截图设置"_s, false).isEmpty());
+        for (const auto scope : {Scope::Files, Scope::Folders, Scope::Content})
+            QVERIFY(search(u"settings"_s, true, scope).isEmpty());
+        // Windows' places come in later, and Win顺's stay.
+        PlaceInfo display;
+        display.name = u"显示设置"_s;
+        display.key = u"display"_s;
+        display.command = u"ms-settings:display"_s;
+        display.kind = AppKind::Setting;
+        display.prepare();
+        places.setPlaces(std::make_shared<const PlaceList>(PlaceList {display}));
+        QCOMPARE(places.places()->size(), std::size_t(4));
+        QCOMPARE(places.places()->front().command, u"ms-settings:display"_s);
+        QVERIFY(ws::windowsPlacesRead(*places.places()));
+        QVERIFY(search(u"WinShun"_s).value(0).isSettings());
     }
 
     void switchRowsInSearch()
@@ -10086,7 +14552,12 @@ private slots:
             apps.setApps(list);
         };
         setApps({});
-        const auto places = std::make_shared<const PlaceList>(switchPlaces());
+        // Without Win顺's own "以管理员身份重新启动" (listed only with normal
+        // rights on an administrator's account): 理员 in its name is "ly", a
+        // page found as well as the switch guessed from "ly" below.
+        PlaceList listed = switchPlaces();
+        std::erase_if(listed, [](const PlaceInfo& p) { return p.command == kRestartElevatedCommand; });
+        const auto places = std::make_shared<const PlaceList>(std::move(listed));
         catalog.setPlaces(places);
         const QString bluetoothPage = (*places)[0].path();
         const auto keepAwake = std::find_if(places->begin(), places->end(), [](const PlaceInfo& p) { return p.switchId == u"keep-awake"_s; });
@@ -10201,6 +14672,152 @@ private slots:
         QVERIFY(!search(u"蓝牙"_s, Scope::All, {}, {switchPath}).first().statusRow);
     }
 
+    // #505: portable programs listed as apps, names of the user's for apps.
+    void userApps()
+    {
+        // Names typed: one line, one space between words, nothing invisible, 40 at most.
+        QCOMPARE(cleanAppName(u"  微信\n防撤回\t补丁  "_s), u"微信 防撤回 补丁"_s);
+        QCOMPARE(cleanAppName(u"a\u200Bb\u200Ec"_s), u"abc"_s);
+        QCOMPARE(cleanAppName(QString(50, u'x')).size(), kMaxAppNameLength);
+        const QString emoji = QString(39, u'a') + u"\U0001F600"_s; // the 40th character is half of it
+        QCOMPARE(cleanAppName(emoji), QString(39, u'a'));
+        QVERIFY(cleanAppName(u" \n "_s).isEmpty());
+
+        // Helpers are no apps; a program merely ending in "Helper" is one.
+        for (const QString& stem : {u"unins000"_s, u"Uninstall"_s, u"Update"_s, u"updater"_s, u"crashpad_handler"_s,
+                 u"notification_helper"_s, u"QQ_Updater"_s, u"vc_redist.x64"_s})
+            QVERIFY2(portableHelper(stem), qPrintable(stem));
+        for (const QString& stem : {u"Everything"_s, u"PDFHelper"_s, u"UpdateChecker"_s, u"RevokeMsgPatcher"_s})
+            QVERIFY2(!portableHelper(stem), qPrintable(stem));
+
+        // A program file as an app: by its path, named after it.
+        QVERIFY(programApp(uR"(D:\Apps\readme.txt)"_s).name.isEmpty());
+        QVERIFY(programApp(u"Tool.exe"_s).name.isEmpty()); // no folder: no path to open it by
+        const AppInfo patcher = programApp(u"D:/Apps/RevokeMsgPatcher.exe"_s);
+        QCOMPARE(patcher.name, u"RevokeMsgPatcher"_s);
+        QCOMPARE(patcher.id, uR"(D:\Apps\RevokeMsgPatcher.exe)"_s);
+        QCOMPARE(patcher.target, patcher.id);
+        QCOMPARE(patcher.launchPath(), patcher.id); // no shell:AppsFolder item
+        QVERIFY(patcher.portable && patcher.elevatable && !patcher.auxiliary);
+        QCOMPARE(patcher.program, std::string("RevokeMsgPatcher"));
+        const AppInfo shortcut = programApp(uR"(D:\Apps\Notes.lnk)"_s);
+        QCOMPARE(shortcut.name, u"Notes"_s);
+        QVERIFY(!shortcut.auxiliary); // a shortcut among them is no document
+        QVERIFY(!shortcut.elevatable);
+        QVERIFY(isListedProgram(uR"(D:\a.b\Run.CMD)"_s));
+        QVERIFY(!isListedProgram(uR"(D:\a.exe\notes)"_s));
+
+        // The folders: their programs, and those of the folders in them,
+        // only the one named after its folder where there is one.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString root = QDir::toNativeSeparators(dir.path());
+        const auto make = [&](const QString& relative) {
+            const QString path = root + u'\\' + relative;
+            QDir().mkpath(QFileInfo(path).path());
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        };
+        for (const QString& file : {u"Tool.exe"_s, u"unins000.exe"_s, u"readme.txt"_s, u"Shortcut.lnk"_s, u"Hidden.exe"_s,
+                 uR"(Everything-1.4\Everything.exe)"_s, uR"(Everything-1.4\es.exe)"_s,
+                 uR"(PotPlayer\PotPlayerMini64.exe)"_s, uR"(PotPlayer\Update.exe)"_s, uR"(Suite\a.exe)"_s,
+                 uR"(Suite\b.exe)"_s, uR"(Deep\x\y.exe)"_s})
+            make(file);
+        QVERIFY(::SetFileAttributesW(reinterpret_cast<LPCWSTR>((root + uR"(\Hidden.exe)"_s).utf16()), FILE_ATTRIBUTE_HIDDEN));
+        const auto namesOf = [](const AppList& apps) {
+            QStringList names;
+            for (const AppInfo& a : apps)
+                names.append(a.name);
+            return names;
+        };
+        const QStringList found {u"Shortcut"_s, u"Tool"_s, u"Everything"_s, u"PotPlayerMini64"_s, u"a"_s, u"b"_s};
+        QCOMPARE(namesOf(portablePrograms({root})), found);
+        QCOMPARE(namesOf(portablePrograms({root, root + u'\\'})), found); // the same folder twice: once
+        QCOMPARE(namesOf(portablePrograms({u"Z:\\no such folder"_s})), QStringList());
+        QCOMPARE(portablePrograms({root}).front().id, root + uR"(\Shortcut.lnk)"_s);
+
+        // Named program files are apps too, if they are there.
+        UserApps user;
+        user.folders = {root};
+        user.names = {{root + uR"(\Deep\x\y.exe)"_s, u"深处"_s}, {root + uR"(\Deep\gone.exe)"_s, u"不在"_s},
+            {u"shell:AppsFolder\\Some.App"_s, u"某应用"_s}};
+        QCOMPARE(namesOf(userPrograms(user)), found + QStringList {u"y"_s});
+
+        // Something added where they are looked for changes the fingerprint.
+        const quint64 before = portableFingerprint({root});
+        QCOMPARE(portableFingerprint({root}), before);
+        make(uR"(Suite\c.exe)"_s);
+        QVERIFY(portableFingerprint({root}) != before);
+
+        // The list: the Start menu's apps, then the programs it has not;
+        // named as the user named them, the hidden ones left out.
+        const auto shellApp = [](const QString& name, const QString& id, const QString& target, AppKind kind) {
+            AppInfo a;
+            a.name = name;
+            a.id = id;
+            a.target = target;
+            a.kind = kind;
+            a.prepare();
+            return a;
+        };
+        const AppList shell {shellApp(u"Word"_s, u"Microsoft.Office.WINWORD"_s, uR"(C:\Office\WINWORD.EXE)"_s, AppKind::Desktop),
+            shellApp(u"Calculator"_s, u"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"_s, QString(), AppKind::Store)};
+        const AppList programs {programApp(uR"(D:\Apps\RevokeMsgPatcher.exe)"_s), programApp(uR"(C:\Office\WINWORD.EXE)"_s),
+            programApp(uR"(D:\Apps\Tool.exe)"_s)};
+        QCOMPARE(withUserApps(shell, {}, {}).size(), shell.size()); // nothing of the user's: as it was
+        UserApps own;
+        own.names = {{uR"(d:\apps\revokemsgpatcher.exe)"_s, u"微信防撤回"_s},
+            {u"shell:AppsFolder\\Microsoft.Office.WINWORD"_s, u"文字处理"_s}};
+        own.hidden = {uR"(D:\APPS\Tool.exe)"_s};
+        const AppList apps = withUserApps(shell, programs, own);
+        QCOMPARE(apps.size(), std::size_t {3}); // Word once, Tool hidden
+        const AppInfo* revoke = findApp(apps, uR"(D:\Apps\RevokeMsgPatcher.exe)"_s);
+        QVERIFY(revoke);
+        QCOMPARE(revoke->name, u"微信防撤回"_s);
+        QCOMPARE(revoke->ownName, u"RevokeMsgPatcher"_s);
+        QVERIFY(std::ranges::find(revoke->aliases, std::string("RevokeMsgPatcher")) != revoke->aliases.end());
+        const AppInfo* word = findApp(apps, u"shell:AppsFolder\\Microsoft.Office.WINWORD"_s);
+        QVERIFY(word && !word->portable);
+        QCOMPARE(word->name, u"文字处理"_s);
+        QCOMPARE(word->ownName, u"Word"_s);
+        QVERIFY(!findApp(apps, uR"(D:\Apps\Tool.exe)"_s));
+        QVERIFY(!findApp(apps, u"shell:AppsFolder\\D:\\Apps\\RevokeMsgPatcher.exe"_s)); // a portable one is its path
+        QCOMPARE(appKeyOf(uR"(D:\Apps\Tool.exe)"_s), uR"(D:\Apps\Tool.exe)"_s);
+        QCOMPARE(appKeyOf(u"shell:AppsFolder\\Some.App"_s), u"Some.App"_s);
+
+        // Found by the name given and by its own, shown by the one given.
+        const auto search = [&](const QString& text, const QStringList& history = {}) {
+            const ParsedQuery query = ws::parseQuery(text);
+            const NameMatcher matcher(query);
+            QStringList out;
+            for (const AppHit& hit : searchApps(apps, query, matcher, history)) {
+                const AppInfo& a = apps[hit.index];
+                out.append(hit.otherName >= 0 ? a.otherNames[hit.otherName] : a.name);
+            }
+            return out;
+        };
+        QCOMPARE(search(u"防撤回"_s), QStringList {u"微信防撤回"_s});
+        QCOMPARE(search(u"RevokeMsg"_s), QStringList {u"微信防撤回"_s});
+        QCOMPARE(search(u"word"_s), QStringList {u"文字处理"_s});
+        QVERIFY(search(u"tool"_s).isEmpty());
+
+        // A program file named from its row that the Start menu has: its app.
+        UserApps byProgram;
+        byProgram.names = {{uR"(C:\Office\WINWORD.EXE)"_s, u"Word 2024"_s}};
+        const AppList named = withUserApps(shell, {}, byProgram);
+        QCOMPARE(findApp(named, u"shell:AppsFolder\\Microsoft.Office.WINWORD"_s)->name, u"Word 2024"_s);
+
+        // Called by one of its other names: not shown by it as another any more.
+        AppInfo calc = shell[1];
+        calc.otherNames = {u"计算器"_s};
+        calc.otherNamesUtf8 = {std::string("计算器")};
+        calc.giveName(u"计算器"_s);
+        QVERIFY(calc.otherNames.isEmpty() && calc.otherNamesUtf8.empty());
+        QCOMPARE(calc.ownName, u"Calculator"_s);
+        calc.giveName(u"算盘"_s); // named again: its own name stays its own
+        QCOMPARE(calc.ownName, u"Calculator"_s);
+    }
+
     void appLogoChoice()
     {
         // As ChatGPT's package ships them.
@@ -10300,6 +14917,318 @@ private slots:
         const QByteArray gbk = encode(u"测试文本\n"_s, 936);
         QVERIFY(ContentScanner(QStringList {u"测试"_s, u"文本"_s}, 936).scan(reader(gbk), 4096, {}));
         QVERIFY(!ContentScanner(QStringList {u"测试"_s, u"\U0001F600"_s}, 936).scan(reader(gbk), 4096, {}));
+    }
+
+    // ---- GitHub #295: either of some words, regular expressions ----
+
+    void regexNeed()
+    {
+        const auto need = [](const QString& pattern) { return RegexNeed::of(pattern).toString(); };
+        QCOMPARE(need(uR"(abc)"_s), uR"("abc")"_s);
+        QCOMPARE(need(uR"(ABC\d+def)"_s), uR"(all("abc", "def"))"_s);
+        QCOMPARE(need(u"马上|立即"_s), u"oneOf(\"马上\", \"立即\")"_s);
+        // Zoekt's own example.
+        QCOMPARE(need(uR"((Path|PathFragment).*=.*/usr/local)"_s), uR"(all(oneOf("path", "pathfragment"), "=", "/usr/local"))"_s);
+        QCOMPARE(need(uR"([rbc]at)"_s), uR"(oneOf("rat", "bat", "cat"))"_s);
+        QCOMPARE(need(uR"(colou?r)"_s), uR"(oneOf("colour", "color"))"_s);
+        QCOMPARE(need(uR"(foo(?=bar))"_s), uR"("foo")"_s);
+        QCOMPARE(need(uR"(foo(?!x)bar)"_s), uR"("foobar")"_s);
+        // (Plain literals where a raw one's quotes and brackets would not pair up: moc reads the file too.)
+        QCOMPARE(need(uR"(^\s*#include\s+<(\w+)>$)"_s), u"all(\"#include\", \"<\", \">\")"_s);
+        QCOMPARE(need(uR"((?i)TODO|FIXME)"_s), uR"(oneOf("todo", "fixme"))"_s);
+        QCOMPARE(need(uR"(a{3})"_s), uR"("aaa")"_s);
+        QCOMPARE(need(uR"((ab){2,}c)"_s), uR"(all("ab", "c"))"_s);
+        QCOMPARE(need(uR"((?<year>\d{4})-(?<month>\d\d))"_s), uR"("-")"_s);
+        QCOMPARE(need(uR"([a-z]+@example\.com)"_s), uR"("@example.com")"_s);
+        QCOMPARE(need(uR"(\bfoo\b)"_s), uR"("foo")"_s);
+        QCOMPARE(need(uR"(\x41bc)"_s), uR"("bc")"_s);
+        QCOMPARE(need(uR"([^a]bc)"_s), uR"("bc")"_s);
+        QCOMPARE(need(uR"(a\.b)"_s), uR"("a.b")"_s);
+        QCOMPARE(need(u"[]]x"_s), u"\"]x\""_s);
+        QCOMPARE(need(uR"([a\]]x)"_s), uR"("x")"_s);
+        QCOMPARE(need(uR"([[:alpha:]]+ing)"_s), uR"("ing")"_s);
+        QCOMPARE(need(uR"((?:年度|季度)报告)"_s), u"oneOf(\"年度报告\", \"季度报告\")"_s);
+        QCOMPARE(need(uR"(a{x}b)"_s), uR"("a{x}b")"_s); // no quantifier: the brace is a character
+        // A letter with a case that is not ASCII's: left out, the rest stays.
+        QCOMPARE(need(u"caf\u00E9s"_s), uR"(all("caf", "s"))"_s);
+        // Nothing to be said, or not made out: every file is read.
+        for (const QString& open : {uR"(\d{11})"_s, uR"(.*)"_s, uR"(x*)"_s, uR"(a|)"_s, uR"(\Qa.b\E)"_s, uR"((?x) a b)"_s,
+                 uR"((*UTF)abc)"_s, uR"((?#note)abc)"_s, uR"(a(?R)?b)"_s, uR"(\w+)"_s, uR"(a{2 }b)"_s})
+            QVERIFY2(RegexNeed::of(open).isAny(), qPrintable(open + u" -> "_s + need(open)));
+        // Too many to list: still something.
+        QVERIFY(!RegexNeed::of(uR"((a|b)(c|d)(e|f)(g|h)(i|j)xyz)"_s).isAny());
+    }
+
+    // Whatever an expression matches has what was read off it: on made-up
+    // texts over a few characters, with the expressions run by PCRE itself.
+    void regexNeedHolds()
+    {
+        const QStringList patterns {uR"(abc)"_s, uR"(a.c)"_s, uR"(ab|ba)"_s, uR"((ab|ba)+x)"_s, uR"(a?b+a*)"_s, uR"([ab]{2}x)"_s,
+            uR"(a{2,3}b)"_s, uR"(^ab)"_s, uR"(ba$)"_s, uR"(\bab\b)"_s, uR"(a\sb)"_s, uR"(a\nb)"_s, uR"(a(?=b)b)"_s,
+            uR"((?<=a)b(?!a))"_s, uR"(a(b|)a)"_s, uR"((a|b)(a|b)(a|b)(a|b)(a|b)x)"_s, uR"(a.*b.*x)"_s, uR"((?-i)Ab)"_s,
+            uR"((?i:AB)x)"_s, uR"(a[^b]a)"_s, uR"(a\x62a)"_s, uR"((a)x\1)"_s, uR"(a{0}b)"_s, uR"(a{1}b{2})"_s, uR"(x??a)"_s,
+            uR"(a++b)"_s, uR"((?>ab|a)x)"_s, uR"(a\Kb)"_s, uR"([a-b]x[1-2])"_s, uR"(1\d1)"_s, uR"(a\.b)"_s, uR"(\.x)"_s,
+            u"马上|立即"_s, u"马.即"_s, u"[马立]即"_s, u"(马上)?立即x"_s, u"上\\s*立"_s, uR"((?|(a)b|(b)a)x)"_s,
+            uR"((?<n>ab)x\k<n>)"_s, uR"(a{,2}b)"_s, uR"(a(?:b|x(?:a|1))+)"_s};
+        const QString alphabet = u"aabbxAB1. \n马上立即"_s;
+        quint32 seed = 295;
+        const auto next = [&] {
+            seed = seed * 1664525u + 1013904223u;
+            return seed >> 8;
+        };
+        std::vector<QString> texts;
+        for (int i = 0; i < 6000; ++i) {
+            QString text;
+            for (quint32 n = next() % 13; n > 0; --n)
+                text.append(alphabet[next() % alphabet.size()]);
+            texts.push_back(text);
+        }
+        int matched = 0;
+        for (const QString& pattern : patterns) {
+            const QRegularExpression expression(pattern,
+                QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption
+                    | QRegularExpression::MultilineOption);
+            QVERIFY2(expression.isValid(), qPrintable(pattern));
+            const RegexNeed need = RegexNeed::of(pattern);
+            int hits = 0;
+            for (const QString& text : texts) {
+                if (!expression.match(text).hasMatch())
+                    continue;
+                ++hits;
+                QVERIFY2(need.in(text), qPrintable(u"%1 matches \"%2\" without %3"_s.arg(pattern, text, need.toString())));
+            }
+            matched += hits > 0 ? 1 : 0;
+        }
+        QVERIFY2(matched >= patterns.size() - 3, qPrintable(QString::number(matched))); // the texts do try them
+    }
+
+    void contentPatternTyped()
+    {
+        using Ways = std::vector<std::uint32_t>;
+        const auto texts = [](const ContentPattern& p) {
+            QStringList out;
+            for (const ContentNeedle& n : p.needles)
+                out.append((n.regex ? u"re:"_s : QString()) + n.text);
+            return out;
+        };
+        ContentPattern p = contentPattern(u" 报告  2025 "_s);
+        QCOMPARE(texts(p), (QStringList {u"报告"_s, u"2025"_s}));
+        QCOMPARE(p.ways, (Ways {0b11}));
+        QVERIFY(!p.hasRegex() && p.error.isEmpty());
+
+        // Either of them: as Everything writes it, or apart as in a name search.
+        for (const QString& typed : {u"马上|立即"_s, u"马上 | 立即"_s, u"马上| 立即"_s, u"|马上||立即|"_s}) {
+            p = contentPattern(typed);
+            if (typed.contains(u"||")) { // a line of code, as it is
+                QCOMPARE(texts(p), QStringList {typed});
+                continue;
+            }
+            QCOMPARE(texts(p), (QStringList {u"马上"_s, u"立即"_s}));
+            QCOMPARE(p.ways, (Ways {0b01, 0b10}));
+        }
+        p = contentPattern(u"会议 马上|立即"_s);
+        QCOMPARE(texts(p), (QStringList {u"会议"_s, u"马上"_s, u"立即"_s}));
+        QCOMPARE(p.ways, (Ways {0b011, 0b101}));
+        p = contentPattern(u"报告 | 总结 2026"_s);
+        QCOMPARE(p.ways, (Ways {0b001, 0b110}));
+        QCOMPARE(p.words(), (QStringList {u"报告"_s, u"总结"_s, u"2026"_s}));
+        // While it is being typed: what is there so far.
+        QCOMPARE(texts(contentPattern(u"马上|"_s)), QStringList {u"马上"_s});
+        QCOMPARE(contentPattern(u"马上 | "_s).ways, (Ways {1}));
+        // Quoted, the bar is a character; so it is in a line of code.
+        QCOMPARE(texts(contentPattern(u"\"a|b\""_s)), QStringList {u"a|b"_s});
+        QCOMPARE(texts(contentPattern(u"printf(\"%d\", a | b)"_s)), QStringList {u"printf(\"%d\", a | b)"_s});
+        QCOMPARE(texts(contentPattern(u"\"年度 报"_s)), QStringList {u"年度 报"_s});
+        // Typed twice, or a way that asks for more than another: once.
+        QCOMPARE(contentPattern(u"a A"_s).needles.size(), std::size_t {1});
+        QCOMPARE(contentPattern(u"abc | abc def"_s).ways, (Ways {1}));
+        // Too many choices to be ways: the word as it is.
+        QCOMPARE(texts(contentPattern(u"a|b c|d e|f g|h i|j"_s)).last(), u"i|j"_s);
+        QVERIFY(contentPattern(u"   "_s).isEmpty());
+
+        // Expressions: by a word's prefix, or every word in regex mode.
+        p = contentPattern(uR"(regex:1[3-9]\d{9})"_s);
+        QCOMPARE(texts(p), QStringList {uR"(re:1[3-9]\d{9})"_s});
+        QVERIFY(p.hasRegex() && p.needles[0].expression.isValid());
+        QVERIFY(p.words().isEmpty());
+        p = contentPattern(uR"(re:"a b" 报告)"_s);
+        QCOMPARE(texts(p), (QStringList {u"re:a b"_s, u"报告"_s}));
+        QCOMPARE(p.ways, (Ways {0b11}));
+        p = contentPattern(u"\"regex:[\""_s); // quoted from the start: the words
+        QCOMPARE(texts(p), QStringList {u"regex:["_s});
+        p = contentPattern(uR"(报告 regex:()"_s);
+        QVERIFY(p.isEmpty() && p.needles.empty() && !p.error.isEmpty());
+        QVERIFY(!contentPattern(u"regex:"_s).error.isEmpty());
+        p = contentPattern(uR"(马上|立即 \d+)"_s, true);
+        QCOMPARE(texts(p), (QStringList {u"re:马上|立即"_s, uR"(re:\d+)"_s}));
+        QCOMPARE(p.ways, (Ways {0b11}));
+        QCOMPARE(p.needles[0].need.toString(), u"oneOf(\"马上\", \"立即\")"_s);
+        QCOMPARE(contentPattern(u"foo | bar"_s, true).ways, (Ways {0b01, 0b10}));
+        QCOMPARE(texts(contentPattern(u"re:foo"_s, true)), QStringList {u"re:foo"_s}); // the prefix is not doubled
+        QVERIFY(!contentPattern(u"a("_s, true).error.isEmpty());
+
+        // Where to look, in regex mode: a path at the start only.
+        ContentQuery q = splitContentQuery(uR"(D:\proj\ \d+/)"_s, true);
+        QCOMPARE(q.folders.size(), std::size_t {1});
+        QCOMPARE(q.folders[0].path, uR"(D:\proj)"_s);
+        QCOMPARE(q.words, uR"(\d+/)"_s);
+        q = splitContentQuery(uR"(\d+/ abc/)"_s, true);
+        QVERIFY(q.folders.empty());
+        QCOMPARE(q.words, uR"(\d+/ abc/)"_s);
+    }
+
+    void contentEitherWord()
+    {
+        const auto scan = [](const QString& typed, const QString& text) {
+            return ContentScanner(contentPattern(typed)).scan(reader(text.toUtf8()), 4096, {});
+        };
+        const auto m = scan(u"马上|立即"_s, u"第一行\n请立即处理\n马上也行\n"_s);
+        QVERIFY(m);
+        QCOMPARE(m->line, 2);
+        QCOMPARE(m->snippet, u"请立即处理"_s);
+        QCOMPARE(m->matches, (QList<std::pair<qsizetype, qsizetype>> {{1, 2}}));
+        QCOMPARE(m->termCount, 1);
+        QVERIFY(!scan(u"马上|立即"_s, u"没有这两个词\n"_s));
+        // With another word: that one, and either.
+        QVERIFY(scan(u"会议 马上|立即"_s, u"会议纪要\n请立即回复\n"_s));
+        QVERIFY(!scan(u"会议 马上|立即"_s, u"会议纪要\n"_s));
+        QVERIFY(!scan(u"会议 马上|立即"_s, u"请立即回复\n"_s));
+        const auto way = scan(u"报告 | 总结 2026"_s, u"总结\n2026 年\n"_s);
+        QVERIFY(way);
+        QCOMPARE(way->termCount, 2);
+        QCOMPARE(way->snippet, u"总结 … 2026 年"_s);
+        QVERIFY(!scan(u"报告 | 总结 2026"_s, u"总结\n"_s));
+        // Both there: the line with both shows them.
+        const auto both = scan(u"alpha|beta"_s, u"alpha\nalpha and beta\n"_s);
+        QVERIFY(both);
+        QCOMPARE(both->termCount, 1);
+        // GBK: a word the code page cannot write is not there; the other may be.
+        const QByteArray gbk = encode(u"测试文本\n"_s, 936);
+        QVERIFY(ContentScanner(contentPattern(u"\U0001F600|文本"_s), 936).scan(reader(gbk), 4096, {}));
+        QVERIFY(!ContentScanner(contentPattern(u"\U0001F600|没有"_s), 936).scan(reader(gbk), 4096, {}));
+        // One in the name is all of "a|b" for the ranking.
+        ContentMatch one;
+        one.termCount = 1;
+        const QStringList words {u"alpha"_s, u"beta"_s};
+        QCOMPARE(contentRelevance(one, words, u"alpha.txt", 1, -1), contentRelevance(one, {u"alpha"_s}, u"alpha.txt", 1, -1));
+    }
+
+    void contentRegex()
+    {
+        const auto pattern = [](const QString& expression) { return contentPattern(expression, true); };
+        const auto scan = [&](const QString& expression, const QByteArray& bytes, std::size_t chunk = 4096, std::size_t step = 1u << 20) {
+            return ContentScanner(pattern(expression), 936).scan(reader(bytes, step), chunk, {});
+        };
+        auto m = scan(uR"(1[3-9]\d{9})"_s, "name: x\ntel: 13812345678 ok\n");
+        QVERIFY(m);
+        QCOMPARE(m->line, 2);
+        QCOMPARE(m->snippet, u"tel: 13812345678 ok"_s);
+        QCOMPARE(m->matches, (QList<std::pair<qsizetype, qsizetype>> {{5, 11}}));
+        QVERIFY(!scan(uR"(1[3-9]\d{9})"_s, "tel: 12812345678\n1381234567\n"));
+        // Any case unless it says otherwise.
+        QVERIFY(scan(u"HELLO"_s, "say hello\n"));
+        QVERIFY(!scan(u"(?-i)HELLO"_s, "say hello\n"));
+        // A line at a time, whatever ends it.
+        for (const char* text : {"foo\r\nbar\r\n", "foo\nbar\n", "foo\nbar"}) {
+            m = scan(u"foo$"_s, text);
+            QVERIFY2(m && m->line == 1, text);
+            m = scan(u"^bar$"_s, text);
+            QVERIFY2(m && m->line == 2 && m->snippet == u"bar", text);
+            QVERIFY2(!scan(u"foo.bar"_s, text), text);
+            QVERIFY2(!scan(u"^oo"_s, text), text);
+        }
+        // Either, as an expression writes it; several, every one.
+        m = scan(u"马上|立即"_s, u"第一行\n请立即处理\n"_s.toUtf8());
+        QVERIFY(m);
+        QCOMPARE(m->line, 2);
+        QCOMPARE(m->matches, (QList<std::pair<qsizetype, qsizetype>> {{1, 2}}));
+        m = scan(uR"(\d{4}-\d\d report)"_s, "the Report\nof 2025-01\n");
+        QVERIFY(m);
+        QCOMPARE(m->termCount, 2);
+        QCOMPARE(m->snippet, u"the Report … of 2025-01"_s);
+        QVERIFY(!scan(uR"(\d{4}-\d\d report)"_s, "the Report\n"));
+        // With words, by the prefix.
+        m = ContentScanner(contentPattern(uR"(regex:v\d+\.\d+ 发布)"_s)).scan(reader(u"发布说明\n版本 v12.3\n"_s.toUtf8()), 4096, {});
+        QVERIFY(m);
+        QCOMPARE(m->snippet, u"发布说明 … 版本 v12.3"_s);
+        // Matching nothing is no match.
+        QVERIFY(!scan(u"x*"_s, "abc\n"));
+        // UTF-16 and GBK: on the text, not the bytes.
+        m = scan(uR"(季度\w告)"_s, utf16le(u"第一行\r\n季度报告\r\n"_s, true));
+        QVERIFY(m && m->line == 2 && m->snippet == u"季度报告");
+        m = scan(u"测试.本$"_s, encode(u"空\n测试文本\n"_s, 936));
+        QVERIFY(m && m->line == 2);
+
+        // Across chunks, read a few bytes at a time: every line is whole
+        // when the expression is run on it, and its number is right.
+        QByteArray lines;
+        for (int i = 1; i <= 400; ++i)
+            lines += "line " + QByteArray::number(i) + (i == 317 ? " has needle42end in it" : " has nothing") + "\n";
+        for (const std::size_t chunk : std::initializer_list<std::size_t> {16, 18, 32, 100, 4096, 1u << 20}) {
+            for (const std::size_t step : std::initializer_list<std::size_t> {1, 7, 1u << 20}) {
+                m = scan(uR"(needle\d+end)"_s, lines, chunk, step);
+                QVERIFY2(m && m->line == 317, qPrintable(u"chunk %1 step %2"_s.arg(chunk).arg(step)));
+                QVERIFY(!scan(uR"(needle\d+end$)"_s, lines, chunk, step));
+                m = scan(uR"(^line 400 )"_s, lines.chopped(1), chunk, step); // the last line, not ended
+                QVERIFY2(m && m->line == 400, qPrintable(u"chunk %1 step %2"_s.arg(chunk).arg(step)));
+            }
+        }
+        // A file that ends with a chunk.
+        m = scan(u"^tail$"_s, "01234567890\ntail", 16);
+        QVERIFY(m && m->line == 2);
+        // A line longer than is waited for: looked through in pieces, and told as long.
+        QByteArray packed(100 * 1024, 'a');
+        packed += " needle7end ";
+        packed += QByteArray(100 * 1024, 'b');
+        m = scan(uR"(needle\dend)"_s, packed, 4096);
+        QVERIFY(m && m->line == 1 && m->longLine);
+        QVERIFY(m->snippet.contains(u"needle7end"));
+    }
+
+    void contentIndexPattern()
+    {
+        QTemporaryDir dir;
+        ContentIndex content(dir.path());
+        QVERIFY(content.add(10, gramsOf(u"季度报告"_s), false, 1, 0));
+        QVERIFY(content.add(20, gramsOf(u"年度报告和计划"_s), false, 2, 0));
+        QVERIFY(content.add(5, gramsOf(u"English only"_s), false, 4, 0));
+        QVERIFY(content.add(7, gramsOf(u"tel 13812345678"_s), false, 5, 0));
+        const auto matches = [&](const QString& typed, bool regexMode = false) {
+            std::vector<EntryId> out;
+            const ContentIndex::Lookup lookup = content.lookup(contentPattern(typed, regexMode));
+            for (const std::uint32_t k : lookup.known) {
+                if (lookup.usable && (k & ContentIndex::Lookup::kMatch))
+                    out.push_back(k & ~ContentIndex::Lookup::kMatch);
+            }
+            return out;
+        };
+        const auto usable = [&](const QString& typed, bool regexMode = false) {
+            return content.lookup(contentPattern(typed, regexMode)).usable;
+        };
+        using Ids = std::vector<EntryId>;
+        QCOMPARE(matches(u"季度|计划"_s), (Ids {10, 20}));
+        QCOMPARE(matches(u"季度|english"_s), (Ids {5, 10}));
+        QCOMPARE(matches(u"报告 季度|计划"_s), (Ids {10, 20}));
+        QCOMPARE(matches(u"only 季度|计划"_s), (Ids {}));
+        QCOMPARE(matches(u"中文|没有"_s), (Ids {}));
+        QVERIFY(content.lookup(contentPattern(u"季度|计划"_s)).decisive);
+        QVERIFY(!usable(u"on|报告"_s)); // "on" may be in any file
+        QVERIFY(usable(u"on 报告"_s));
+
+        // An expression: what it cannot match without.
+        QCOMPARE(matches(u"季度|计划"_s, true), (Ids {10, 20}));
+        QVERIFY(!content.lookup(contentPattern(u"季度|计划"_s, true)).decisive); // it is yet to be run
+        QCOMPARE(matches(uR"(engl.sh\s+only)"_s, true), (Ids {5}));
+        QCOMPARE(matches(uR"(englishman|报告)"_s, true), (Ids {10, 20}));
+        QCOMPARE(matches(uR"((年度|季度)报告)"_s, true), (Ids {10, 20}));
+        QCOMPARE(matches(uR"(tel\s\d{11})"_s, true), (Ids {7}));
+        QCOMPARE(matches(uR"(regex:138\d+ tel)"_s), (Ids {7}));
+        QCOMPARE(matches(uR"(regex:138\d+ 报告)"_s), (Ids {}));
+        QVERIFY(!usable(uR"(\d{11})"_s, true));
+        QVERIFY(!usable(uR"(报告|\d+)"_s, true));
+        QVERIFY(usable(uR"(\d+ 报告)"_s, true)); // the other word has grams
+        QCOMPARE(matches(uR"(\d+ 报告)"_s, true), (Ids {10, 20}));
+        QVERIFY(!usable(u"regex:("_s)); // not read: nothing is looked up
     }
 
     void contentRanking()
@@ -11126,6 +16055,213 @@ private slots:
             indexer.resume();
         }
         QVERIFY(!content->knows(5));
+
+        {
+            ContentIndexer::Intake beforeScopeChange(&indexer);
+            auto options = indexer.options();
+            options.localFolders = {(root + u"\\project"_s).toStdWString()};
+            indexer.setOptions(std::move(options));
+            QVERIFY(!beforeScopeChange.take(7, text, beforeScopeChange.since()));
+
+            ContentIndexer::Intake scoped(&indexer);
+            QVERIFY(scoped.wants((root + u"\\Project\\nested\\a.txt"_s).toStdWString()));
+            QVERIFY(!scoped.wants((root + u"\\project2\\a.txt"_s).toStdWString()));
+            QVERIFY(!scoped.wants((root + u"\\a.txt"_s).toStdWString()));
+        }
+        QVERIFY(!content->knows(7));
+    }
+
+    // The user's 暂停 ([Content] IndexPaused): no file read for the index and
+    // none taken from searches or shares' threads while it holds; what was
+    // read stays, and 继续 goes on with what is left at once (not after the
+    // minute a pass cut short waits), reading nothing it holds again. Apart
+    // from pause(), which the index folder's move ends with resume().
+    void contentIndexerUserPause()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(QDir::toNativeSeparators(tmp.path())));
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->addRoot(rootName);
+        }
+        const auto make = [&](const QString& name, const QString& text) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0)
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        const EntryId a = make(u"a.txt"_s, u"合同条款"_s);
+        const EntryId b = make(u"b.txt"_s, u"季度报告"_s);
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        std::atomic<bool> ready {false};
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [&] { return ready.load(); };
+        ContentIndexer::Options options;
+        options.extensions = {u"txt"_s};
+        using namespace std::chrono_literals;
+        ContentIndexer indexer(content, source, options, {0ms, 0ms, 1h, 0ms});
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+
+        // Paused before the first pass (as IndexService sets it at start).
+        indexer.setUserPaused(true);
+        QVERIFY(indexer.userPaused());
+        ready = true;
+        indexer.wake();
+        std::this_thread::sleep_for(300ms);
+        QCOMPARE(content->stats().documents, std::size_t {0});
+        QVERIFY(!indexer.reading());
+        QVERIFY(!indexer.mayReadRemote(true));
+        {
+            ContentIndexer::Intake intake(&indexer); // a search reads a file meanwhile: kept out
+            QVERIFY(!intake.take(a, {ContentIndexer::Outcome::Indexed, grams::ofPhrase(u"合同"_s), 1}, intake.since()));
+        }
+        QVERIFY(!content->knows(a));
+
+        // 继续: read at once.
+        indexer.setUserPaused(false);
+        QVERIFY(waitFor([&] { return content->knows(a) && content->knows(b) && !indexer.reading(); }));
+        QCOMPARE(matchesOf(*content, u"合同"_s), std::vector<EntryId> {a});
+
+        // Paused again: a file made meanwhile waits, what was read stays and is found.
+        indexer.setUserPaused(true);
+        const EntryId c = make(u"c.txt"_s, u"新的笔记"_s);
+        const EntryId made[] {c};
+        content->markChanged(made, made);
+        indexer.wake();
+        std::this_thread::sleep_for(300ms);
+        QVERIFY(!content->knows(c));
+        QCOMPARE(content->stats().documents, std::size_t {2});
+        QCOMPARE(matchesOf(*content, u"报告"_s), std::vector<EntryId> {b});
+
+        // The move's pause() and resume() leave the user's 暂停 as it is.
+        indexer.pause();
+        indexer.resume();
+        QVERIFY(indexer.userPaused());
+        std::this_thread::sleep_for(200ms);
+        QVERIFY(!content->knows(c));
+
+        // 继续 again: only the new file is read; the others keep their documents.
+        indexer.setUserPaused(false);
+        QVERIFY(waitFor([&] { return content->knows(c) && !indexer.reading(); }));
+        QCOMPARE(indexer.progress().total, std::size_t {1}); // that pass looked at c alone
+        QCOMPARE(content->stats().documents, std::size_t {3});
+        QCOMPARE(matchesOf(*content, u"笔记"_s), std::vector<EntryId> {c});
+        QCOMPARE(matchesOf(*content, u"合同"_s), std::vector<EntryId> {a});
+    }
+
+    void contentIndexerIdleOnly()
+    {
+        // Someone at the computer or not, as win32::userAway reads it.
+        const auto user = [](const wchar_t* who) { ::SetEnvironmentVariableW(L"WINSHUN_USER", who); };
+        const auto nobody = qScopeGuard([&] { user(nullptr); });
+        user(L"present");
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(QDir::toNativeSeparators(tmp.path())));
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->addRoot(rootName);
+        }
+        const auto make = [&](const QString& name, const QString& text) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0)
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        // A large round: more files than are read at once while someone uses the computer.
+        const auto makeMany = [&](const QString& prefix) {
+            std::vector<EntryId> made;
+            for (std::size_t i = 0; i <= ContentIndexer::kIdleOnlyFew; ++i)
+                made.push_back(make(u"%1%2.txt"_s.arg(prefix).arg(i), u"批量文件 %1"_s.arg(i)));
+            return made;
+        };
+        const std::vector<EntryId> first = makeMany(u"a"_s);
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        std::atomic<bool> ready {false};
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [&] { return ready.load(); };
+        ContentIndexer::Options options;
+        options.extensions = {u"txt"_s};
+        using namespace std::chrono_literals;
+        ContentIndexer::Timing timing;
+        timing.start = 0ms;
+        timing.gather = 0ms;
+        timing.interval = 1h;
+        timing.cooldown = 0ms;
+        timing.settle = 0ms;
+        timing.idleCheck = 20ms;
+        ContentIndexer indexer(content, source, options, timing);
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+
+        // Someone uses the computer: the first build waits, every file of it listed.
+        indexer.setIdleOnly(true);
+        ready = true;
+        indexer.wake();
+        QVERIFY(waitFor([&] { return indexer.status().waitingForIdle; }));
+        QVERIFY(!indexer.reading());
+        QCOMPARE(content->stats().documents, std::size_t {0});
+        QCOMPARE(indexer.progress().total, first.size());
+        QVERIFY(!indexer.mayReadRemote(false)); // a share's round waits too, but not a few files of it
+        QVERIFY(indexer.mayReadRemote(true));
+        std::this_thread::sleep_for(200ms); // looked at every Timing::idleCheck meanwhile
+        QCOMPARE(content->stats().documents, std::size_t {0});
+
+        // Nobody there: read.
+        user(L"away");
+        QVERIFY(waitFor([&] { return content->stats().documents == first.size() && !indexer.reading(); }));
+        QVERIFY(!indexer.status().waitingForIdle);
+
+        // Someone back: a file saved is read at once, as ever.
+        user(L"present");
+        const EntryId saved = make(u"saved.txt"_s, u"新的笔记"_s);
+        const EntryId savedFiles[] {saved};
+        content->markChanged(savedFiles, savedFiles);
+        indexer.wake();
+        QVERIFY(waitFor([&] { return content->knows(saved) && !indexer.reading(); }));
+        QCOMPARE(indexer.progress().total, std::size_t {1});
+
+        // A large round begun while nobody was there stops when someone comes
+        // back. A search holds its readers: none has read a file when it stops.
+        user(L"away");
+        std::optional<ContentIndex::SearchGuard> search;
+        search.emplace(content.get());
+        const std::vector<EntryId> second = makeMany(u"b"_s);
+        content->markChanged(second, second);
+        indexer.wake();
+        QVERIFY(waitFor([&] { return indexer.reading(); }));
+        user(L"present");
+        QVERIFY(waitFor([&] { return !indexer.reading(); })); // at its next look at the user, 2 s at most
+        QVERIFY(indexer.status().waitingForIdle);
+        QCOMPARE(content->stats().documents, first.size() + 1);
+        QCOMPARE(indexer.progress().total, second.size());
+        search.reset();
+
+        // Turned off: the round goes on now, someone there or not.
+        indexer.setIdleOnly(false);
+        QVERIFY(waitFor(
+            [&] { return content->stats().documents == first.size() + 1 + second.size() && !indexer.reading(); }));
+        QVERIFY(!indexer.status().waitingForIdle);
+        QCOMPARE(matchesOf(*content, u"批量"_s).size(), first.size() + second.size());
     }
 
     void contentIndexerFollowsFiles()
@@ -11173,9 +16309,10 @@ private slots:
         QCOMPARE(knownOf(*content, u"报告"_s), (std::vector<EntryId> {a, b, c}));
         QCOMPARE(matchesOf(*content, u"english"_s), std::vector<EntryId> {b});
 
-        // Written to (the journal says so): read again.
+        // Written to and closed (the journal says so): read again.
         QVERIFY(write(u"a.txt"_s, u"新的内容"_s));
-        content->markChanged(std::vector<EntryId> {a});
+        const EntryId wrote[] {a};
+        content->markChanged(wrote, wrote);
         QVERIFY(waitFor([&] { return matchesOf(*content, u"内容"_s) == std::vector<EntryId> {a}; }));
         QVERIFY(matchesOf(*content, u"合同"_s).empty());
 
@@ -11209,6 +16346,170 @@ private slots:
         options.enabled = false;
         indexer.setOptions(options);
         QCOMPARE(content->stats().documents, std::size_t {0});
+    }
+
+    // A file made and closed (the journal tells of it: ContentIndex::markChanged)
+    // is read once no other has come for Timing::settle, not when the indexer
+    // next looks at every file (Timing::interval); one of a type not read
+    // wakes nothing. Passes woken one after another start Timing::gather apart.
+    void contentIndexerReadsNewFiles()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const std::string rootName = wtf8::fromUtf16(wtf8::view(QDir::toNativeSeparators(tmp.path())));
+        auto index = std::make_shared<FileIndex>();
+        EntryId root = kNoEntry;
+        {
+            auto lock = index->writeLock();
+            root = index->addRoot(rootName);
+        }
+        const auto make = [&](const QString& name, const QString& text) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0)
+                return kNoEntry;
+            auto lock = index->writeLock();
+            return index->add(root, name.toStdString(), 0);
+        };
+        const EntryId first = make(u"first.txt"_s, u"旧的笔记"_s);
+        auto content = std::make_shared<ContentIndex>(tmp.filePath(u"content"_s));
+        ContentIndexer::Source source;
+        source.index = [&] { return index; };
+        source.volumes = [&] { return std::vector<ContentIndexer::Volume> {{rootName, false}}; };
+        source.ready = [] { return true; };
+        ContentIndexer::Options options;
+        options.extensions = {u"txt"_s};
+        using namespace std::chrono_literals;
+        ContentIndexer::Timing timing {0ms, 3s, 1h, 0ms};
+        timing.settle = 50ms;
+        ContentIndexer indexer(content, source, options, timing);
+        const auto waitFor = [](const auto& done) {
+            for (int i = 0; i < 1000 && !done(); ++i)
+                std::this_thread::sleep_for(10ms);
+            return done();
+        };
+        QVERIFY(waitFor([&] { return content->knows(first) && !indexer.reading(); }));
+        const auto closedNow = [&](EntryId id) {
+            const EntryId ids[] {id};
+            content->markChanged(ids, ids);
+        };
+
+        // Not told of: what shows that a pass ran (it reads what changed).
+        const EntryId untold = make(u"untold.txt"_s, u"没人提起"_s);
+        closedNow(make(u"data.bin"_s, u"不读的类型"_s));
+        std::this_thread::sleep_for(400ms);
+        QVERIFY(!content->knows(untold)); // no pass
+
+        const EntryId note = make(u"note.txt"_s, u"新建的会议纪要"_s);
+        closedNow(note);
+        QVERIFY(waitFor([&] { return matchesOf(*content, u"纪要"_s) == std::vector<EntryId> {note}; }));
+        QVERIFY(content->knows(untold));
+
+        const EntryId next = make(u"next.txt"_s, u"第二份纪要"_s);
+        closedNow(next);
+        std::this_thread::sleep_for(1s);
+        QVERIFY(!content->knows(next)); // gather after the pass before
+        QVERIFY(waitFor([&] { return content->knows(next); }));
+    }
+
+    // The automatic content search (全部: Request::contentIndexedOnly) answers
+    // from the content index, but reads the plain-text files written lately
+    // that the indexer has not come to (someone searches right after saving
+    // one; the indexer waits while the search box is open): the newest few. A
+    // copy counts by when it was made. Documents never: an automatic search
+    // starts no WinShunExtract.exe (#153). Nor files out of sight (hidden; in
+    // AppData, system and program folders, where apps rewrite settings and
+    // logs all the time), over 1 MB, or still open (no size known yet). The
+    // rest are counted as left for later.
+    void contentAutoSearchReadsFreshText()
+    {
+        QTemporaryDir tmp;
+        QTemporaryDir store;
+        QVERIFY(tmp.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tmp.path());
+        const QByteArray docx = makeZip({{"[Content_Types].xml", "<Types/>"},
+            {"word/document.xml",
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r>"
+                "<w:t>needle</w:t></w:r></w:p></w:body></w:document>"}});
+        IndexService::Options options;
+        options.content.enabled = false; // no indexer: nothing is handed over, each search reads anew
+        IndexService service(store.path() + u"/index"_s, options);
+        const auto index = service.index();
+        EntryId folder = kNoEntry;
+        {
+            const auto lock = index->writeLock();
+            folder = index->addRoot(top.left(2).toStdString());
+            for (const QString& name : top.mid(3).split(u'\\', Qt::SkipEmptyParts))
+                folder = index->add(folder, name.toStdString(), EntryFlag::Directory);
+        }
+        const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+        const FileTime daysAgo = now - 2 * 24 * 3600;
+        // sizeAs: what the index says (the journal's stat on close); 0 for the file's own.
+        const auto make = [&](const QString& name, const QByteArray& bytes, FileTime modified, FileTime created,
+                              std::uint8_t flags = 0, FileSize sizeAs = 0) {
+            QFile f(tmp.filePath(name));
+            if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+                return false;
+            const auto lock = index->writeLock();
+            const EntryId id = index->add(folder, name.toStdString(), flags);
+            index->setModified(id, modified);
+            index->setCreated(id, created);
+            index->setSize(id, sizeAs ? sizeAs : packSize(static_cast<std::uint64_t>(bytes.size())));
+            return true;
+        };
+        QVERIFY(make(u"fresh.txt"_s, "needle\n", now, now));
+        QVERIFY(make(u"copied.txt"_s, "needle\n", daysAgo, now - 60));
+        QVERIFY(make(u"old.txt"_s, "needle\n", daysAgo, daysAgo));
+        QVERIFY(make(u"fresh.docx"_s, docx, now, now));
+        QVERIFY(make(u"hidden.txt"_s, "needle\n", now, now, EntryFlag::Hidden));
+        QVERIFY(make(u"settings.txt"_s, "needle\n", now, now, EntryFlag::LowPriority));
+        QVERIFY(make(u"big.txt"_s, "needle\n", now, now, 0, packSize(1536 * 1024)));
+        QVERIFY(make(u"open.txt"_s, "needle\n", now, now, 0, kUnknownSize));
+
+        SearchEngine engine(&service);
+        quint64 asked = 0;
+        QStringList found;
+        ContentLeftOut leftOut;
+        bool done = false;
+        QObject::connect(&engine, &SearchEngine::contentResults, this, [&](quint64 id, const SearchResults& rows) {
+            if (id == asked)
+                for (const SearchResult& r : rows)
+                    found.append(r.name);
+        });
+        QObject::connect(&engine, &SearchEngine::contentLeftOut, this, [&](quint64 id, const ContentLeftOut& value) {
+            if (id == asked)
+                leftOut = value;
+        });
+        QObject::connect(&engine, &SearchEngine::contentProgress, this, [&](quint64 id, int, int, bool finished) {
+            if (id == asked && finished)
+                done = true;
+        });
+        const auto search = [&] {
+            SearchEngine::Request request;
+            request.scope = Scope::Content;
+            request.text = u"needle"_s;
+            request.contentExtensions = {u"txt"_s};
+            request.contentIndexedOnly = true;
+            request.contentThreads = 1;
+            found.clear();
+            leftOut = {};
+            done = false;
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 15'000); }();
+            found.sort();
+            return found;
+        };
+        QCOMPARE(search(), (QStringList {u"copied.txt"_s, u"fresh.txt"_s}));
+        QCOMPARE(leftOut.deferred, 5); // old.txt, fresh.docx, hidden.txt, big.txt, open.txt
+        QCOMPARE(leftOut.lowPriority, 1); // settings.txt
+
+        // More than kFreshFiles: the newest are read.
+        for (int i = 0; i < 16; ++i)
+            QVERIFY(make(u"more%1.txt"_s.arg(i, 2, 10, QChar(u'0')), "needle\n", now - 1 - i, now - 1 - i));
+        const QStringList many = search();
+        QCOMPARE(many.size(), qsizetype(16));
+        QVERIFY(many.contains(u"fresh.txt"_s) && many.contains(u"more14.txt"_s));
+        QVERIFY(!many.contains(u"more15.txt"_s) && !many.contains(u"copied.txt"_s));
+        QCOMPARE(leftOut.deferred, 7);
     }
 
     // GitHub #36: after a lost journal every document is to be checked; with
@@ -11524,9 +16825,168 @@ private slots:
         QVERIFY(O::kKnown < O::kProfile && O::kProfile < O::kOther && O::kOther < O::kHidden && O::kHidden < O::kCrowded);
     }
 
-    void relocatedPersonalFoldersKeepPriority()
+    void localContentFolders()
     {
         QTemporaryDir tree;
+        QTemporaryDir store;
+        QVERIFY(tree.isValid() && store.isValid());
+        const QString top = QDir::toNativeSeparators(tree.path());
+        const QString scoped = top + u"\\project"_s;
+        const QString inside = scoped + u"\\nested\\notes.txt"_s;
+        const QString outside = top + u"\\project2\\notes.txt"_s;
+        for (const QString& path : {inside, outside}) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("scope test needle\n"), qint64(18));
+        }
+        IndexService::Options options;
+        options.content.enabled = false; // exercise direct searches before any contents are indexed
+        options.content.extensions = {u"txt"_s};
+        options.content.localFolders = {scoped.toStdWString()};
+        IndexService service(store.filePath(u"service"_s), options);
+        auto index = service.index();
+        EntryId parent = kNoEntry;
+        EntryId project = kNoEntry;
+        EntryId nested = kNoEntry;
+        EntryId included = kNoEntry;
+        EntryId excluded = kNoEntry;
+        {
+            const auto lock = index->writeLock();
+            parent = index->addRoot(top.left(2).toStdString());
+            for (const QString& name : top.mid(3).split(u'\\', Qt::SkipEmptyParts))
+                parent = index->add(parent, wtf8::fromUtf16(wtf8::view(name)), EntryFlag::Directory);
+            project = index->add(parent, "project", EntryFlag::Directory);
+            nested = index->add(project, "nested", EntryFlag::Directory);
+            included = index->add(nested, "notes.txt", 0);
+            const auto other = index->add(parent, "project2", EntryFlag::Directory);
+            excluded = index->add(other, "notes.txt", 0);
+            const auto now = static_cast<FileTime>(QDateTime::currentSecsSinceEpoch());
+            for (const auto id : {included, excluded}) {
+                index->setModified(id, now);
+                index->setCreated(id, now);
+                index->setSize(id, packSize(18));
+            }
+        }
+        ContentIndex cached(store.filePath(u"cached"_s));
+        QVERIFY(cached.add(excluded, grams::ofPhrase(u"needle"_s), false, 1, cached.changeSequence()));
+        auto background = options.content;
+        background.enabled = true;
+        const std::vector<ContentIndexer::Volume> volumes {{top.left(2).toStdString()}};
+        const auto recent = [](EntryId) { return false; };
+        {
+            const auto lock = index->readLock();
+            const auto plan = ContentIndexer::plan(*index, cached, background, volumes, recent);
+            QCOMPARE(plan.work.size(), std::size_t{1});
+            QCOMPARE(plan.work.front().entry, included);
+            QCOMPARE(plan.retired, std::vector<EntryId>{excluded});
+            auto unrestricted = background;
+            unrestricted.localFolders.clear();
+            QVERIFY(ContentIndexer::plan(*index, cached, unrestricted, volumes, recent).retired.empty());
+        }
+        cached.retire(std::vector<EntryId>{excluded});
+        QVERIFY(cached.add(included, grams::ofPhrase(u"needle"_s), false, 1, cached.changeSequence()));
+        ContentIndexer::Lookout lookout;
+        const auto now = std::chrono::steady_clock::now();
+        {
+            const auto lock = index->readLock();
+            QVERIFY(lookout.next(index, cached, background, volumes, now).everyFile);
+            QVERIFY(!lookout.next(index, cached, background, volumes, now).everyFile);
+        }
+        {
+            const auto lock = index->writeLock();
+            QVERIFY(index->move(nested, parent, "nested"));
+        }
+        {
+            const auto lock = index->readLock();
+            QVERIFY(lookout.next(index, cached, background, volumes, now).everyFile);
+            QCOMPARE(ContentIndexer::plan(*index, cached, background, volumes, recent).retired, std::vector<EntryId>{included});
+        }
+        {
+            const auto lock = index->writeLock();
+            QVERIFY(index->move(nested, project, "nested"));
+        }
+        {
+            using namespace std::chrono_literals;
+            auto content = std::make_shared<ContentIndex>(store.filePath(u"background"_s));
+            ContentIndexer::Source source;
+            source.index = [&] { return index; };
+            source.volumes = [&] { return volumes; };
+            source.ready = [] { return true; };
+            auto unrestricted = background;
+            unrestricted.localFolders.clear();
+            ContentIndexer indexer(content, std::move(source), unrestricted, {0ms, 0ms, 1h, 0ms});
+            QTRY_VERIFY_WITH_TIMEOUT(content->knows(included) && content->knows(excluded), 10'000);
+            indexer.setOptions(background);
+            QTRY_VERIFY_WITH_TIMEOUT(!content->knows(excluded), 10'000);
+            QCOMPARE(matchesOf(*content, u"needle"_s), std::vector<EntryId>{included});
+        }
+
+        SearchEngine engine(&service);
+        quint64 asked = 0;
+        QStringList found;
+        bool done = false;
+        connect(&engine, &SearchEngine::contentResults, this, [&](quint64 id, const SearchResults& rows) {
+            if (id == asked) {
+                for (const auto& row : rows)
+                    found.append(row.path);
+            }
+        });
+        connect(&engine, &SearchEngine::contentProgress, this, [&](quint64 id, quint64, quint64, bool complete) {
+            if (id == asked && complete)
+                done = true;
+        });
+        SearchEngine::Request request;
+        request.scope = Scope::Content;
+        request.text = u"needle"_s;
+        request.contentExtensions = {u"txt"_s};
+        request.contentThreads = 1;
+        const auto search = [&] {
+            done = false;
+            found.clear();
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(done, 5'000); }();
+            found.sort();
+            return found;
+        };
+        QCOMPARE(search(), QStringList{inside});
+        request.contentSet = SearchEngine::ContentSet::Given;
+        request.contentOnly = {inside, outside};
+        QCOMPARE(search(), QStringList{inside});
+        request.contentSet = SearchEngine::ContentSet::Listed;
+        request.contentIndexedOnly = true; // the automatic pass in All
+        QCOMPARE(search(), QStringList{inside});
+
+        QStringList names;
+        bool namesDone = false;
+        connect(&engine, &SearchEngine::resultsReady, this, [&](quint64 id, const SearchResults& rows, auto, auto) {
+            if (id != asked)
+                return;
+            for (const auto& row : rows)
+                names.append(row.path);
+            namesDone = true;
+        });
+        SearchEngine::Request fileRequest;
+        fileRequest.scope = Scope::Files;
+        fileRequest.text = u"notes.txt"_s;
+        asked = engine.submit(fileRequest);
+        QTRY_VERIFY_WITH_TIMEOUT(namesDone, 5'000);
+        names.sort();
+        QCOMPARE(names, (QStringList{outside, inside}));
+
+        QSignalSpy scopeChanges(&service, &IndexService::contentScopeChanged);
+        options.content.localFolders.clear();
+        service.setOptions(options);
+        QCOMPARE(scopeChanges.count(), 1);
+        request.contentIndexedOnly = false;
+        QCOMPARE(search(), (QStringList{outside, inside}));
+    }
+
+    void relocatedPersonalFoldersKeepPriority()
+    {
+        // Not under %TEMP%: that is in the hidden AppData, and a file below a
+        // hidden folder is ordered kHidden whatever profile it belongs to.
+        QTemporaryDir tree(QCoreApplication::applicationDirPath() + u"/relocated-XXXXXX"_s);
         QTemporaryDir store;
         QVERIFY(tree.isValid() && store.isValid());
         const QString profile = QDir::toNativeSeparators(tree.filePath(u"profile"_s));
@@ -11617,6 +17077,37 @@ private slots:
         QCOMPARE(scope.places.size(), 1);
         QCOMPARE(scope.places[0].folders.size(), 2);
         QCOMPARE(scope.places[0].folders[0], documents);
+        // A quick filter on (Request::conditions): only the files it lets through are read.
+        complete = false;
+        results.clear();
+        request.text = u"needle"_s;
+        request.conditions = {u"!docs\\"_s};
+        asked = engine.submit(request);
+        QTRY_VERIFY_WITH_TIMEOUT(complete, 15'000);
+        QCOMPARE(results.size(), qsizetype(1));
+        QCOMPARE(results[0].path, profile + u"\\needle.txt"_s);
+        // The files named among the words (ContentQuery::files): only those
+        // are read, and the scope says which were asked for.
+        request.conditions.clear();
+        const auto found = [&](const QString& text) {
+            complete = false;
+            results.clear();
+            request.text = text;
+            asked = engine.submit(request);
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(complete, 15'000); }();
+            return results.size();
+        };
+        QCOMPARE(found(u"needle *.txt"_s), qsizetype(3));
+        QCOMPARE(scope.files, QStringList {u"*.txt"_s});
+        QCOMPARE(scope.words.trimmed(), u"needle"_s);
+        QCOMPARE(found(u"ext:txt needle"_s), qsizetype(3));
+        QCOMPARE(found(u"needle nee*.txt"_s), qsizetype(3));
+        QCOMPARE(found(u"needle ext:md"_s), qsizetype(0));
+        QCOMPARE(found(u"needle *.md"_s), qsizetype(0));
+        QCOMPARE(found(u"needle !nee*.txt"_s), qsizetype(0));
+        QCOMPARE(found(u"needle *.txt docs/"_s), qsizetype(2));
+        QCOMPARE(found(u"needle \"*.txt\""_s), qsizetype(0)); // quoted: looked for in the files
+        QVERIFY(scope.files.isEmpty());
     }
 
     // A pass that looks only at the files the Lookout lists (changed since
@@ -12978,6 +18469,29 @@ private slots:
         }
     }
 
+    // 360文件夹's folder, told by its title's candidates and the names listed.
+    void shownFolderPick()
+    {
+        using shownfolder::Candidate;
+        QVERIFY(shownfolder::listedAs(u"report.txt"_s, u"report"_s)); // extension hidden
+        QVERIFY(shownfolder::listedAs(u"Report.TXT"_s, u"report.txt"_s));
+        QVERIFY(!shownfolder::listedAs(u"report.txt"_s, u"repo"_s));
+        QVERIFY(!shownfolder::listedAs(u".gitignore"_s, u""_s));
+        const Candidate work {u"D:\\work\\files"_s, {u"a.txt"_s, u"b.png"_s, u"notes"_s}};
+        const Candidate other {u"C:\\old\\files"_s, {u"a.txt"_s, u"zzz.doc"_s}};
+        QCOMPARE(shownfolder::pick({work, other}, {u"a"_s, u"b"_s, u"notes"_s}), std::optional(work.path));
+        QCOMPARE(shownfolder::pick({other, work}, {u"a"_s, u"b"_s}), std::optional(work.path)); // all of two
+        QCOMPARE(shownfolder::pick({other, work}, {u"a"_s}), std::nullopt); // both have it
+        QCOMPARE(shownfolder::pick({work}, {u"x"_s}), std::nullopt); // not listed there
+        QCOMPARE(shownfolder::pick({work}, {}), std::optional(work.path)); // empty: the only one
+        QCOMPARE(shownfolder::pick({work, other}, {}), std::nullopt);
+        QCOMPARE(shownfolder::pick({}, {u"a"_s}), std::nullopt);
+        // A profile lists Windows' folders by their own names: three in five do.
+        const Candidate profile {u"C:\\Users\\me"_s, {u"Documents"_s, u"Downloads"_s, u"Desktop"_s, u"go"_s, u"src"_s, u"x.txt"_s}};
+        QCOMPARE(shownfolder::pick({profile}, {u"文档"_s, u"下载"_s, u"go"_s, u"src"_s, u"x"_s}), std::optional(profile.path));
+        QCOMPARE(shownfolder::pick({profile}, {u"文档"_s, u"下载"_s, u"桌面"_s, u"src"_s, u"x"_s}), std::nullopt);
+    }
+
     void doubleClick()
     {
         constexpr std::uintptr_t view = 0x1234;
@@ -13106,6 +18620,13 @@ private slots:
         // file) leaves the focus on the files with the flags 0x14 (in menu
         // mode, a pop-up menu); nothing open, 0.
         QCOMPARE(focusOf(0, true), Focus::ItemsView);
+        // Typing on This PC, Home or Quick access searches the whole PC (GitHub #329); other places without a folder do not.
+        QVERIFY(wholePcPlace(L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"));
+        QVERIFY(wholePcPlace(L"::{f874310e-b6b7-47dc-bc84-b9e6b38f5903}")); // as Windows 11 spells Home
+        QVERIFY(wholePcPlace(L"::{679F85CB-0220-4080-B29B-5540CC05AAB6}"));
+        QVERIFY(!wholePcPlace(L"::{645FF040-5081-101B-9F08-00AA002F954E}")); // the Recycle Bin
+        QVERIFY(!wholePcPlace(L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\C:"));
+        QVERIFY(!wholePcPlace(L"C:\\Users") && !wholePcPlace(L""));
         QCOMPARE(focusOf(0x14, true), Focus::Menu);
         QCOMPARE(focusOf(kGuiInMenuMode | kGuiSystemMenuMode, true), Focus::Menu); // the system menu
         QCOMPARE(focusOf(kGuiInMenuMode, true), Focus::Menu);
@@ -14476,6 +19997,28 @@ private slots:
             QVERIFY(noted(w.key(kA, true, 1200), N::None));
             QVERIFY(noted(w.key(kLCtrl, false, 1300), N::None));
         }
+        { // GitHub #539: a number key's chord (Ctrl+4 of the number keys) is the
+          // window's, to pick a row with; the hold goes on, steps too.
+            constexpr unsigned k4 = 0x34, kNumpad4 = 0x64, k0 = 0x30, kLAlt = 0xA4;
+            QVERIFY(numberChord(k4, kCtrl, kCtrl));
+            QVERIFY(numberChord(kNumpad4, kCtrl | kShift, kCtrl)); // Shift: the other way of pasting
+            QVERIFY(!numberChord(k0, kCtrl, kCtrl)); // 1–9 only
+            QVERIFY(!numberChord(k4, kCtrl | kAlt, kCtrl));
+            QVERIFY(!numberChord(k4, kCtrl, kAlt));
+            QVERIFY(!numberChord(k4, kCtrl, 0)); // the number keys off
+            Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000, kCtrl);
+            QVERIFY(noted(w.key(kBackquote, false, 1050), N::None));
+            QVERIFY(noted(w.key(k4, true, 1100), N::Number)); // not taken: on to the window
+            QVERIFY(noted(w.key(k4, true, 1130), N::Number)); // its repeat picks the same row
+            QVERIFY(noted(w.key(k4, false, 1150), N::None));
+            QVERIFY(noted(w.key(kBackquote, true, 1200), N::Step));
+            QVERIFY(noted(w.key(kBackquote, false, 1250), N::None));
+            QVERIFY(noted(w.key(kLAlt, true, 1300), N::None));
+            QVERIFY(noted(w.key(k4, true, 1350), N::Other)); // Ctrl+Alt+4: another chord
+            QVERIFY(noted(w.key(kLCtrl, false, 1400), N::None)); // over already
+            Watch off(kCtrl, kBackquote, sides({kLCtrl}), true, 1000); // no number keys: another key
+            QVERIFY(noted(off.key(k4, true, 1100), N::Other));
+        }
         { // A release that went by unseen (the secure desktop): a press long after is a press.
             Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000);
             QVERIFY(noted(w.key(kBackquote, true, 1000 + kRepeatWithinMs - 1), N::None, N::None, true));
@@ -14584,6 +20127,27 @@ private slots:
             QCOMPARE(h.note(N::Escape, 11'200), Hold::Outcome::Cancel);
             QCOMPARE(h.note(N::AllUp, 11'300), Hold::Outcome::End);
         }
+        { // GitHub #539: a row picked (its number key, a click) and let go at
+          // once: pasted, a second or not; the number key's own note changes nothing.
+            Hold h(10'000);
+            QCOMPARE(h.note(N::Number, 10'100), Hold::Outcome::None);
+            QVERIFY(!h.hint(10'150));
+            h.pick();
+            QVERIFY(h.picked());
+            QVERIFY(h.hint(10'160));
+            QCOMPARE(h.note(N::Lifted, 10'300), Hold::Outcome::None);
+            QCOMPARE(h.note(N::AllUp, 10'310), Hold::Outcome::Paste);
+            QCOMPARE(h.steps(), 0);
+        }
+        { // ... not after Esc said nothing: let go, nothing pasted.
+            Hold h(10'000);
+            QCOMPARE(h.note(N::Step, 10'100), Hold::Outcome::None);
+            QCOMPARE(h.press(), Hold::Press::Step);
+            QCOMPARE(h.note(N::Escape, 10'200), Hold::Outcome::Cancel);
+            h.pick();
+            QVERIFY(!h.picked());
+            QCOMPARE(h.note(N::AllUp, 10'300), Hold::Outcome::End);
+        }
         { // Another key: over, nothing pasted; later notes change nothing.
             Hold h(10'000);
             QCOMPARE(h.note(N::Step, 10'100), Hold::Outcome::None);
@@ -14632,6 +20196,134 @@ private slots:
         QCOMPARE(stepRow(-1, 6), 0);
         QCOMPARE(stepRow(0, 1), 0);
         QCOMPARE(stepRow(0, 0), -1);
+    }
+
+    // The hold where the window has the keyboard itself (an administrator's
+    // program in front, GitHub #287): OwnWatch gives Hold the notes a hook
+    // would, from what the window sees.
+    void hotkeyStepsOwnWindow()
+    {
+        using namespace ws::hotkeysteps;
+        using N = Note;
+        using O = Hold::Outcome;
+        constexpr unsigned kV = 0x56;
+        constexpr std::uint64_t t0 = 10'000;
+        // App's part: a note at `now` if the window saw the hotkey down itself,
+        // else at the opening press (how long it was held is not known).
+        const auto tell = [](Hold& hold, const OwnWatch& watch, OwnWatch::Answer answer, std::uint64_t now) {
+            O outcome = O::None;
+            for (const Note note : {answer.note, answer.then}) {
+                if (note != N::None)
+                    outcome = hold.note(note, watch.seen() ? now : t0);
+            }
+            return outcome;
+        };
+        const auto step = [](Hold& hold, const OwnWatch& watch, std::uint64_t now) {
+            hold.note(watch.pressed(), now);
+            return hold.press();
+        };
+
+        { // Two more presses, then all of it let go: that row is pasted.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl | kAlt, kV);
+            QCOMPARE(tell(hold, watch, watch.keys(kCtrl | kAlt, true), t0 + 120), O::None);
+            QVERIFY(watch.seen());
+            QCOMPARE(step(hold, watch, t0 + 300), Hold::Press::Step);
+            QCOMPARE(step(hold, watch, t0 + 500), Hold::Press::Step);
+            QCOMPARE(hold.steps(), 2);
+            const OwnWatch::Answer lifted = watch.keys(kCtrl, false); // Alt first
+            QCOMPARE(lifted.note, N::Lifted);
+            QCOMPARE(lifted.then, N::None);
+            QCOMPARE(tell(hold, watch, lifted, t0 + 600), O::None);
+            const OwnWatch::Answer up = watch.keys(0, false);
+            QCOMPARE(up.note, N::AllUp);
+            QCOMPARE(tell(hold, watch, up, t0 + 620), O::Paste);
+            QCOMPARE(watch.keys(0, false).note, N::None); // once
+        }
+        { // Both modifiers gone between two looks: Lifted, then AllUp.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl | kAlt, kV);
+            watch.keys(kCtrl | kAlt, false);
+            QCOMPARE(step(hold, watch, t0 + 200), Hold::Press::Step);
+            const OwnWatch::Answer up = watch.keys(0, false);
+            QCOMPARE(up.note, N::Lifted);
+            QCOMPARE(up.then, N::AllUp);
+            QCOMPARE(tell(hold, watch, up, t0 + 400), O::Paste);
+        }
+        { // The modifiers up, its key still down: not over until that is up too.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            watch.keys(kCtrl, true);
+            QCOMPARE(step(hold, watch, t0 + 200), Hold::Press::Step);
+            QCOMPARE(tell(hold, watch, watch.keys(0, true), t0 + 300), O::None);
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 350), O::Paste);
+        }
+        { // A press and a quick release, seen or not: the window opens as ever.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            watch.keys(kCtrl, true);
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 200), O::End);
+        }
+        { // Held a second, seen by the window: the first row.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            watch.keys(kCtrl, false);
+            QCOMPARE(hold.poll(Hold::Held::Whole, t0 + 1050), Hold::Poll::Hint);
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 1200), O::Paste);
+        }
+        { // Let go before the window was in front, which took over a second
+          // (a slow opening): held for no time it can vouch for, no paste.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            const OwnWatch::Answer up = watch.keys(0, false);
+            QVERIFY(!watch.seen());
+            QCOMPARE(tell(hold, watch, up, t0 + 1500), O::End);
+        }
+        { // ... a step made meanwhile still counts (two quick presses).
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            QCOMPARE(step(hold, watch, t0 + 60), Hold::Press::Step);
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 1500), O::Paste);
+        }
+        { // A modifier let go and the whole hotkey pressed again: a press as ever.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl | kShift, kV);
+            watch.keys(kCtrl | kShift, true);
+            QCOMPARE(tell(hold, watch, watch.keys(kCtrl, false), t0 + 200), O::None);
+            watch.keys(kCtrl | kShift, false);
+            QCOMPARE(watch.pressed(), N::Fresh);
+            QCOMPARE(step(hold, watch, t0 + 400), Hold::Press::Normal);
+        }
+        { // Another key (an arrow, a letter of the search): the hold is over, letting go pastes nothing.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV);
+            watch.keys(kCtrl, true);
+            QCOMPARE(step(hold, watch, t0 + 200), Hold::Press::Step);
+            QCOMPARE(watch.other(), N::Other);
+            QCOMPARE(hold.note(N::Other, t0 + 300), O::End);
+            QCOMPARE(watch.other(), N::None);
+            QCOMPARE(watch.keys(0, false).note, N::None);
+            QCOMPARE(watch.pressed(), N::None);
+        }
+        { // GitHub #539, in a field of Win顺's own: Ctrl+4 of the number keys
+          // picks its row (the window's), letting go pastes it at once.
+            Hold hold(t0);
+            OwnWatch watch(kCtrl, kV, kCtrl);
+            watch.keys(kCtrl, true);
+            QCOMPARE(watch.other(0x34, kCtrl), N::Number);
+            QCOMPARE(hold.note(N::Number, t0 + 150), O::None);
+            hold.pick(); // the page picked row 4 (Clipboard::pickHeld)
+            QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 300), O::Paste);
+            OwnWatch letter(kCtrl, kV, kCtrl);
+            QCOMPARE(letter.other(0x41, kCtrl), N::Other); // Ctrl+A: another key
+            OwnWatch alt(kCtrl, kV, kAlt);
+            QCOMPARE(alt.other(0x34, kCtrl), N::Other); // Alt+4 are the number keys
+        }
+        { // More modifiers than the hotkey's are not its business.
+            OwnWatch watch(kCtrl, kV);
+            QCOMPARE(watch.keys(kCtrl | kShift, false).note, N::None);
+            QVERIFY(watch.seen());
+        }
     }
 
     void pasteKeys()
@@ -14827,6 +20519,8 @@ private slots:
         QCOMPARE(shortcutAction(true, true, true, false), ShortcutAction::Hide);
         QCOMPARE(shortcutAction(true, true, false, true), ShortcutAction::ExpandPanel);
         QCOMPARE(shortcutAction(true, true, true, true), ShortcutAction::Hide); // the third press
+        // The panel's own hotkey asks as "expand on again" (GitHub #330): up as the panel and in
+        // front it closes, the small box becomes the panel, behind a window it comes forward.
 
         // Pressed before it was there to be seen (GitHub #111): it comes, and
         // stays; neither closed nor expanded, active or not.
@@ -14965,6 +20659,128 @@ private slots:
         QCOMPARE(doubleCtrlIgnoreReason(captured, defaults), IgnoreReason::MouseTaken);
         captured.cursorHidden = false; // shown: a drag somewhere, not a game
         QCOMPARE(doubleCtrlIgnoreReason(captured, defaults), IgnoreReason::None);
+    }
+
+    // GitHub #452: a game left exclusive full screen as the clipboard showed
+    // over it and minimized itself; the panel stays instead of going as a menu.
+    void panelOverLeftFullScreen()
+    {
+        const PanelFrontMove left {.overFullScreen = true, .targetMinimized = true, .keyPressed = false, .shownMs = 430};
+        QVERIFY(leftFullScreenForPanel(left)); // as in the report's package
+        static_assert(leftFullScreenForPanel({.overFullScreen = true, .targetMinimized = true, .shownMs = kFullScreenExitMs}));
+
+        PanelFrontMove ordinary = left; // over an ordinary window: minimized by its user, or by itself
+        ordinary.overFullScreen = false;
+        QVERIFY(!leftFullScreenForPanel(ordinary));
+        PanelFrontMove stillThere = left; // another program came over the game, which stays
+        stillThere.targetMinimized = false;
+        QVERIFY(!leftFullScreenForPanel(stillThere));
+        PanelFrontMove switched = left; // Alt+Tab, Win+D: its user went elsewhere
+        switched.keyPressed = true;
+        QVERIFY(!leftFullScreenForPanel(switched));
+        PanelFrontMove later = left; // long after it opened: not its doing
+        later.shownMs = kFullScreenExitMs + 1;
+        QVERIFY(!leftFullScreenForPanel(later));
+    }
+
+    // GitHub #452: over a game in exclusive full screen the clipboard opens
+    // with the focus (Windows 10 leaves the game there for a window without it).
+    void panelFocusOverExclusive()
+    {
+        ForegroundFacts game;
+        game.program = u"Game.exe"_s;
+        game.coversMonitor = true;
+        game.exclusiveFullScreen = true;
+        QVERIFY(panelTakesFocus(game));
+        ForegroundFacts borderless = game; // covers its monitor only: a window shows over it
+        borderless.exclusiveFullScreen = false;
+        QVERIFY(!panelTakesFocus(borderless));
+        ForegroundFacts shell = game; // the desktop, a window of ours: no program
+        shell.program.clear();
+        QVERIFY(!panelTakesFocus(shell));
+        QVERIFY(!panelTakesFocus({}));
+    }
+
+    // GitHub #452 again (Windows 10 22H2): opened with the focus over the
+    // game, gone some 470 ms later, the game minimized, nobody at the keys.
+    void panelTakesFrontBackAfterGame()
+    {
+        const PanelFocusLoss lost {.focusTaken = true, .targetMinimized = true, .taker = FrontTaker::Target,
+            .inputHeld = false, .shownMs = 470, .takenBack = 0};
+        QVERIFY(panelTakesFrontBack(lost)); // the game, minimized, took it back
+        for (const FrontTaker taker : {FrontTaker::None, FrontTaker::Shell}) { // what was behind the game
+            PanelFocusLoss behind = lost;
+            behind.taker = taker;
+            QVERIFY(panelTakesFrontBack(behind));
+        }
+        static_assert(panelTakesFrontBack({.focusTaken = true, .targetMinimized = true, .taker = FrontTaker::Target,
+            .shownMs = kFullScreenExitMs, .takenBack = kMostFrontTakenBack - 1}));
+
+        for (const FrontTaker taker : {FrontTaker::Other, FrontTaker::Ours}) { // another program, the Start menu
+            PanelFocusLoss elsewhere = lost;
+            elsewhere.taker = taker;
+            QVERIFY(!panelTakesFrontBack(elsewhere));
+        }
+        PanelFocusLoss unfocused = lost; // opened without the focus: routedForeground's (leftFullScreenForPanel)
+        unfocused.focusTaken = false;
+        QVERIFY(!panelTakesFrontBack(unfocused));
+        PanelFocusLoss restored = lost; // its user brought the game back (taskbar, Alt+Tab)
+        restored.targetMinimized = false;
+        QVERIFY(!panelTakesFrontBack(restored));
+        PanelFocusLoss clicked = lost; // clicked the desktop or the taskbar, Alt held
+        clicked.taker = FrontTaker::Shell;
+        clicked.inputHeld = true;
+        QVERIFY(!panelTakesFrontBack(clicked));
+        PanelFocusLoss later = lost;
+        later.shownMs = kFullScreenExitMs + 1;
+        QVERIFY(!panelTakesFrontBack(later));
+        PanelFocusLoss tugOfWar = lost; // the game took it each time
+        tugOfWar.takenBack = kMostFrontTakenBack;
+        QVERIFY(!panelTakesFrontBack(tugOfWar));
+
+        QCOMPARE(QLatin1StringView(frontTakerName(FrontTaker::Target)), "target"_L1);
+        QCOMPARE(QLatin1StringView(frontTakerName(FrontTaker::Shell)), "shell"_L1);
+        QCOMPARE(QLatin1StringView(frontTakerName(FrontTaker::Other)), "other"_L1);
+    }
+
+    void panelSurvivesAutomaticFocusTransferAfterGame()
+    {
+        // #452: the panel took focus, then Windows selected another window
+        // after the game minimized (Win10 391 ms, Win11 797 ms).
+        for (const std::uint64_t shownMs : {391, 797}) {
+            PanelFocusLoss loss {.focusTaken = true, .targetMinimized = true,
+                .taker = FrontTaker::Other, .shownMs = shownMs};
+            QVERIFY(!panelTakesFrontBack(loss)); // a completed click or key chord also leaves no key held
+            loss.openingInputOnly = true;
+            QVERIFY(panelTakesFrontBack(loss));
+            loss.inputHeld = true;
+            QVERIFY(!panelTakesFrontBack(loss));
+            loss.inputHeld = false;
+            loss.shownMs = kClipboardHotkeyReleaseMs;
+            QVERIFY(!panelTakesFrontBack(loss));
+            loss.shownMs = kEarlyGameFocusLossMs + 1;
+            QVERIFY(!panelTakesFrontBack(loss));
+        }
+    }
+
+    // #452, the third package: every loss had "input held", with nothing
+    // pressed but the shortcut. Alt or Win of the shortcut itself, still down
+    // or pressed again, is not the user going elsewhere; a mouse button is,
+    // and so is either key when the shortcut has it not (Alt+Tab, Win+D).
+    void heldInputAndTheOpeningShortcut()
+    {
+        static_assert(!heldSaysElsewhere(0, 0));
+        static_assert(heldSaysElsewhere(kHeldAlt, 0)); // Ctrl+Shift+V opened it, Alt is Alt+Tab's
+        static_assert(heldSaysElsewhere(kHeldWin, 0));
+        static_assert(!heldSaysElsewhere(kHeldAlt, kHeldAlt)); // Alt+V
+        static_assert(!heldSaysElsewhere(kHeldAlt | kHeldWin, kHeldAlt | kHeldWin)); // Win+Alt+V
+        static_assert(heldSaysElsewhere(kHeldWin, kHeldAlt));
+        static_assert(heldSaysElsewhere(kHeldAlt | kHeldWin, kHeldWin));
+        static_assert(heldSaysElsewhere(kHeldMouse, kHeldAlt | kHeldWin)); // a click, whatever the shortcut
+        static_assert(heldSaysElsewhere(kHeldMouse | kHeldAlt, kHeldAlt));
+        QCOMPARE(QLatin1StringView(heldInputName(0)), ""_L1);
+        QCOMPARE(QLatin1StringView(heldInputName(kHeldAlt | kHeldWin)), "alt+win"_L1);
+        QCOMPARE(QLatin1StringView(heldInputName(kHeldMouse | kHeldAlt | kHeldWin)), "mouse+alt+win"_L1);
     }
 
     void hiddenForTypingRule()
@@ -15755,9 +21571,9 @@ private slots:
     // and DACL cases below are the heart of the local privilege-escalation fix.
     void protectedLocationJudgment()
     {
-        // A security descriptor built from SDDL, judged in one of the three
-        // roles. unsafe = a non-admin could change it (Object) / plant a file
-        // beside the exe (Parent) / replace the child in it (Parent, Ancestor).
+        // A security descriptor built from SDDL, judged in one of the two
+        // roles. unsafe = a non-admin could change it (Object) / plant or
+        // swap a file beside the exe (Parent).
         const auto unsafe = [](const wchar_t* sddl, svcloc::Role role) -> bool {
             PSECURITY_DESCRIPTOR sd = nullptr;
             [&] { QVERIFY2(::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, nullptr),
@@ -15782,27 +21598,21 @@ private slots:
         QVERIFY(unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;AU)", Role::Object));
         QVERIFY(unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FW;;;WD)", Role::Object)); // Everyone, write
         QVERIFY(unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;CO)", Role::Object)); // CREATOR OWNER
-        // A non-administrator owner can rewrite the DACL: unsafe, either role.
+        // A non-administrator owner can rewrite the DACL: unsafe, either role (Parent below).
         QVERIFY(unsafe(L"O:S-1-5-21-1-2-3-1001D:P(A;;FA;;;SY)(A;;FA;;;BA)", Role::Object));
-        QVERIFY(unsafe(L"O:S-1-5-21-1-2-3-1001D:P(A;;FA;;;SY)(A;;FA;;;BA)", Role::Ancestor));
         // Deny aces do not grant; inherit-only aces do not apply here: safe.
         QVERIFY(!unsafe(L"O:BAD:P(D;;FA;;;BU)(A;;FA;;;SY)(A;;FA;;;BA)", Role::Object));
         QVERIFY(!unsafe(L"O:BAD:P(A;OICIIO;FA;;;WD)(A;;FA;;;SY)(A;;FA;;;BA)", Role::Object));
-        // The default C:\ : users may create a *folder* (0x4) but not delete a
-        // child. As an ancestor it is safe (or every path would be unsafe); as
-        // an object (a folder that is itself the exe's folder) it is not.
+        // The exe's own folder must not let anyone else add a file (a DLL the
+        // loader would take before System32's) or a folder: the default C:\
+        // and a ProgramData-like folder (users may add files and folders, but
+        // not delete others') are no place for it.
         const wchar_t* rootLike
             = L"O:SYD:P(A;OICIIO;GA;;;CO)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;0x1200a9;;;BU)(A;CI;0x000004;;;AU)";
-        QVERIFY(!unsafe(rootLike, Role::Ancestor));
         QVERIFY(unsafe(rootLike, Role::Object));
-        // The exe's own folder must not let anyone else add a file (a DLL the
-        // loader would take before System32's) or a folder: the C:\ above,
-        // or a ProgramData-like folder (users may add files and folders, but
-        // not delete others'), is fine further up, not as the exe's folder.
         QVERIFY(unsafe(rootLike, Role::Parent));
         const wchar_t* programDataLike = L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)"
                                          L"(A;OICI;0x1200a9;;;BU)(A;CI;0x116;;;BU)";
-        QVERIFY(!unsafe(programDataLike, Role::Ancestor));
         QVERIFY(unsafe(programDataLike, Role::Parent));
         QVERIFY(unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)(A;;0x2;;;BU)", Role::Parent)); // add a file
         QVERIFY(!unsafe(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)", Role::Parent)); // read/run only
@@ -15815,9 +21625,10 @@ private slots:
         QVERIFY(::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminSid, &adminSize));
         QVERIFY(svcloc::writableByNonAdmin(adminSid, nullptr, Role::Object));
 
-        // On a real machine: a genuine Windows file is protected (this is the
-        // end-to-end check that the folder and ancestor walk is not
-        // over-strict); a file in the user's temp is not.
+        // On a real machine: a genuine Windows file is protected; a file in
+        // the user's temp is not. Only the file and its folder are judged
+        // (GitHub #424, #426, #504: what is above them is the machine
+        // owner's to set).
         QVERIFY(svcloc::pathProtected(LR"(C:\Windows\System32\cmd.exe)"));
         QVERIFY(svcloc::folderProtected(LR"(C:\Windows\System32)"));
         QTemporaryDir temp;
@@ -15827,12 +21638,91 @@ private slots:
         QVERIFY(!svcloc::pathProtected(QDir::toNativeSeparators(file).toStdWString()));
         QVERIFY(!svcloc::folderProtected(QDir::toNativeSeparators(temp.path()).toStdWString()));
 
-        // The dedicated folder, and the parent test.
+        // The dedicated folders (with fallback candidates) and the parent tests.
+        const std::vector<std::wstring> dirs = svcloc::protectedServiceDirs();
+        QVERIFY(dirs.size() >= 2);
         const std::wstring dir = svcloc::protectedServiceDir();
-        QVERIFY(dir.ends_with(L"\\WinShun Service"));
+        QCOMPARE(dir, dirs.front());
+        for (const std::wstring& candidate : dirs) {
+            QVERIFY(candidate.ends_with(L"\\WinShun Service"));
+            QVERIFY(svcloc::inProtectedServiceDir(candidate + L"\\WinShunService.exe"));
+        }
         QVERIFY(svcloc::parentIs(dir + L"\\WinShunService.exe", dir));
         QVERIFY(svcloc::parentIs(dir + L"\\winshunservice.exe", dir)); // paths ignore case
         QVERIFY(!svcloc::parentIs(dir + L"\\sub\\WinShunService.exe", dir));
+        QVERIFY(!svcloc::inProtectedServiceDir(dir + L"\\sub\\WinShunService.exe"));
+        QVERIFY(!svcloc::inProtectedServiceDir(QDir::toNativeSeparators(file).toStdWString()));
+    }
+
+    // The service's own folder is taken over, not judged (GitHub #424, #426,
+    // #504: a folder someone else had made, or one under a Program Files
+    // opened up by hand, stopped the install): Administrators as its owner and
+    // a DACL of its own. That takes an administrator; an ordinary user's try
+    // fails and leaves nothing behind. Only test folders are used: the call
+    // replaces a folder's security.
+    void serviceFolderTakenOver()
+    {
+        const bool elevated = [] {
+            HANDLE token = nullptr;
+            if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token))
+                return false;
+            TOKEN_ELEVATION elevation {};
+            DWORD size = 0;
+            const bool ok = ::GetTokenInformation(token, TokenElevation, &elevation, sizeof elevation, &size);
+            ::CloseHandle(token);
+            return ok && elevation.TokenIsElevated != 0;
+        }();
+        const auto daclOf = [](const QString& path) {
+            QString sddl;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            LPWSTR text = nullptr;
+            if (::GetNamedSecurityInfoW(QDir::toNativeSeparators(path).toStdWString().c_str(), SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &descriptor)
+                    == ERROR_SUCCESS
+                && ::ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, DACL_SECURITY_INFORMATION,
+                    &text, nullptr)) {
+                sddl = QString::fromWCharArray(text);
+                ::LocalFree(text);
+            }
+            ::LocalFree(descriptor);
+            return sddl;
+        };
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        MadeLinks links;
+        const std::wstring made = QDir::toNativeSeparators(temp.filePath(u"made"_s)).toStdWString();
+        const std::wstring there = QDir::toNativeSeparators(temp.filePath(u"there"_s)).toStdWString();
+        QVERIFY(QDir().mkpath(QString::fromStdWString(there))); // an ordinary user's: changeable by them
+        std::wstring err;
+        if (elevated) {
+            QVERIFY(svcloc::ensureProtectedDir(made, &err));
+            QVERIFY(svcloc::folderProtected(made));
+            QVERIFY(svcloc::ensureProtectedDir(there, &err));
+            QVERIFY(svcloc::folderProtected(there));
+        } else {
+            QVERIFY(!svcloc::ensureProtectedDir(made, &err));
+            QVERIFY(!err.empty());
+            QVERIFY(!QFileInfo::exists(QString::fromStdWString(made))); // never leaves an empty folder behind
+            QVERIFY(!svcloc::ensureProtectedDir(there, &err));
+            QVERIFY(QFileInfo::exists(QString::fromStdWString(there))); // not its to remove
+        }
+
+        // A link is refused, and what it leads to keeps its security.
+        const QString target = temp.filePath(u"target"_s);
+        QVERIFY(QDir().mkpath(target));
+        const QString link = links << temp.filePath(u"link"_s);
+        QVERIFY(makeJunction(link, target));
+        const QString before = daclOf(target);
+        QVERIFY(!before.isEmpty());
+        QVERIFY(!svcloc::ensureProtectedDir(QDir::toNativeSeparators(link).toStdWString(), &err));
+        QVERIFY(err.find(L"is a link") != std::wstring::npos);
+        QCOMPARE(daclOf(target), before);
+
+        // The first candidate that can be had.
+        std::wstring chosen;
+        const std::wstring second = QDir::toNativeSeparators(temp.filePath(u"second"_s)).toStdWString();
+        QCOMPARE(svcloc::ensureAnyProtectedDir({QDir::toNativeSeparators(link).toStdWString(), second}, chosen, &err), elevated);
+        QCOMPARE(chosen, elevated ? second : std::wstring());
     }
 };
 

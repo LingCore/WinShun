@@ -19,13 +19,14 @@ Window {
 
     // The window's, read once here and passed down (GitHub #111).
     readonly property real dpr: Screen.devicePixelRatio
+    readonly property int groupStripHeight: bar.groupStripHeight
     readonly property int listHeight: bar.rows > 0 ? bar.rows * bar.rowHeight + 9 : 0
-    readonly property bool asking: bar.asking && bar.rows === 0
-    // What is above or below the box: the list, or the line that asks.
-    readonly property int extraHeight: bar.rows > 0 ? listHeight : asking ? bar.askHeight : 0
+    readonly property bool asking: bar.asking && bar.rows === 0 && groupStripHeight === 0
+    // What is above or below the box: the list (and optional group pills), or the line that asks.
+    readonly property int extraHeight: (listHeight + groupStripHeight) > 0 ? listHeight + groupStripHeight : asking ? bar.askHeight : 0
     readonly property bool typed: bar.query.trim().length > 0
     readonly property ContextMenu contextMenu: menuLoader.item as ContextMenu
-    readonly property bool menuOpen: contextMenu !== null && contextMenu.visible
+    readonly property bool menuOpen: contextMenu !== null && contextMenu.opened
 
     // Native ownership follows the file dialog, including its Z-order band.
     flags: Qt.Tool | Qt.FramelessWindowHint
@@ -37,26 +38,59 @@ Window {
             input.forceActiveFocus() // clicked, or double Ctrl
         } else {
             closeMenu()
-            hideNumbers()
             nameTip.dismiss()
+            barTip.dismiss()
         }
     }
-    // Hidden: also free the menu window until it is needed again.
+    // Hidden: its menu closes, its window kept (made anew, it would draw its
+    // first frame again at the next dialog's right-click, a second or more on
+    // some PCs).
     onVisibleChanged: {
+        pointerKeys.keysMoved() // shown under a pointer that has not moved yet
         if (!visible) {
+            numberHints.closed()
             closeMenu()
-            menuLoader.active = false
             nameTip.dismiss()
+            barTip.dismiss()
         }
     }
     // Moved with the dialog: the tip would stay behind.
-    onXChanged: nameTip.dismiss()
-    onYChanged: nameTip.dismiss()
+    onXChanged: { nameTip.dismiss(); barTip.dismiss() }
+    onYChanged: { nameTip.dismiss(); barTip.dismiss() }
 
     // The whole name and folder of a row that shows them cut (NameTip).
     NameTip {
         id: nameTip
         host: window.bar
+    }
+
+    // Shared tooltip for the toolbar's icon buttons; detaches cleanly when the
+    // list is collapsed and the window is only barHeight tall. Clicking a
+    // button suppresses its tip until the pointer leaves so it does not cover
+    // the top result row right after toggling a view.
+    HoverTip {
+        id: barTip
+        objectName: "dialogBarTip"
+        dpr: window.dpr
+        host: window.bar
+        property Item mutedButton: null
+        function mute(button) {
+            mutedButton = button
+            dismiss()
+        }
+        readonly property Item hoveredButton: window.menuOpen ? null
+            : favButton.visible && favButton.hovered && !favButton.pressed && mutedButton !== favButton ? favButton
+            : recentButton.visible && recentButton.hovered && !recentButton.pressed && mutedButton !== recentButton ? recentButton
+            : moreButton.visible && moreButton.hovered && !moreButton.pressed && mutedButton !== moreButton ? moreButton
+            : null
+        target: hoveredButton
+        text: hoveredButton === favButton
+              ? (window.bar.quickView === DialogBar.FavoritesView ? qsTr("收藏 · 再点返回全部") : qsTr("收藏"))
+            : hoveredButton === recentButton
+              ? (window.bar.quickView === DialogBar.RecentView ? qsTr("最近 · 再点返回全部") : qsTr("最近"))
+            : hoveredButton === moreButton ? qsTr("更多") : ""
+        shortcut: hoveredButton === favButton ? "Alt+B"
+                : hoveredButton === recentButton ? "Alt+R" : ""
     }
 
     Binding {
@@ -71,13 +105,37 @@ Window {
     }
 
     function move(delta) {
+        pointerKeys.keysMoved() // the keys are for this row now, not one under a pointer left where it was
         if (list.count > 0)
             list.currentIndex = Math.max(0, Math.min(list.count - 1, list.currentIndex + delta))
+    }
+
+    // The keys for a row (Enter, Ctrl+Enter, Tab, Ctrl+Shift+C, Ctrl+O, the
+    // menu key; not the arrows) are for the row under the pointer when the
+    // mouse moved there after the keyboard last moved, else for the
+    // keyboard's; that row becomes the current one first. As the launcher's
+    // rows (Main.qml takePointerRow).
+    PointerAfterKeys {
+        id: pointerKeys
+    }
+    // The row the keys act on, -1 for none.
+    function takeTargetRow() {
+        const pointer = pointerKeys.moved()
+        pointerKeys.keysMoved() // pressed again where it is: the same row
+        if (pointer !== undefined && list.visible) {
+            const p = list.mapFromGlobal(pointer.x, pointer.y)
+            const at = p.x >= 0 && p.y >= 0 && p.x < list.width && p.y < list.height
+                ? list.indexAt(p.x + list.contentX, p.y + list.contentY) : -1
+            if (at >= 0 && at < list.count)
+                list.currentIndex = at
+        }
+        return list.count > 0 ? list.currentIndex : -1
     }
 
     // A row's menu, or the bar's own (index -1). `globalPos` is where the
     // mouse was; without it (Menu key, Shift+F10) under the row or the "⋯".
     function openMenu(index, globalPos) {
+        barTip.dismiss()
         const fromKeyboard = globalPos === undefined
         if (index >= 0) {
             if (index >= list.count)
@@ -102,48 +160,132 @@ Window {
             contextMenu.dismiss()
     }
 
-    function openKeyboardMenu(repeated) {
+    // `pointerRow`: Ctrl+O's, for the row under the pointer when the mouse
+    // moved last (takeTargetRow); Right, an arrow, opens the keyboard's.
+    function openKeyboardMenu(repeated, pointerRow) {
         if (input.preeditText.length > 0 || !list.visible || list.currentIndex < 0 || list.currentIndex >= list.count)
             return false
         if (!repeated)
-            openMenu(list.currentIndex)
+            openMenu(pointerRow ? takeTargetRow() : list.currentIndex)
         return true
     }
 
     // Ctrl+1… (or Alt+1…) as in the launcher (see Main.qml): the nth row
-    // shown, its number up while the modifier is held.
+    // shown, its number on its left as the settings say (always, while the
+    // modifier is held, or never), and 字母直达 the same (GitHub #357).
     readonly property int numberKey: bar.numberKeys === "ctrl" ? Qt.Key_Control
                                    : bar.numberKeys === "alt" ? Qt.Key_Alt : -1
-    readonly property int firstShownRow: Math.max(0, Math.floor((list.contentY + bar.rowHeight / 2) / bar.rowHeight))
-    readonly property int lastShownRow: Math.min(list.count - 1, firstShownRow + 8,
-                                                 Math.floor((list.contentY + list.height - bar.rowHeight / 2) / bar.rowHeight))
-    property bool showNumbers: false
-    Timer {
-        id: numbersDelay
-        interval: 200 // as in the launcher
-        onTriggered: window.showNumbers = true
-    }
-    function hideNumbers() {
-        numbersDelay.stop()
-        showNumbers = false
-    }
     readonly property string numberModifier: numberKey === Qt.Key_Alt ? "Alt" : "Ctrl"
+    // Subtract list.originY so model resets after scrolling never drift the
+    // shortcut numbers or visible range, and exclude the top/bottom margins so
+    // firstShownRow and lastRowInView step symmetrically without flashing an extra row.
+    readonly property int firstShownRow: bar.rowHeight > 0
+        ? Math.max(0, Math.floor((list.contentY + list.topMargin - list.originY + bar.rowHeight / 2) / bar.rowHeight)) : 0
+    readonly property int lastRowInView: bar.rowHeight > 0
+        ? Math.floor((list.contentY + list.height - list.bottomMargin - list.originY - bar.rowHeight / 2) / bar.rowHeight) : -1
+    readonly property int lastShownRow: Math.min(list.count - 1, firstShownRow + 8, lastRowInView)
+    readonly property int lastLetterRow: Math.min(list.count - 1, firstShownRow + numberHints.letters.length - 1, lastRowInView)
+    readonly property real hintOffsetY: {
+        if (bar.rowHeight <= 0 || !wheelScroll.running)
+            return 0
+        const innerHeight = list.height - list.topMargin - list.bottomMargin
+        if (innerHeight <= 0)
+            return 0
+        const rem = innerHeight % bar.rowHeight
+        if (Math.min(rem, bar.rowHeight - rem) >= 1)
+            return 0
+        const scroll = list.contentY + list.topMargin - list.originY
+        return scroll - firstShownRow * bar.rowHeight
+    }
+    // Where the viewport stands in an overflowing list (e.g. "14–19 / 28"):
+    // keeps scrolling oriented while the left 1–9 hints stay shortcut keys.
+    readonly property int shownFrom: list.count > 0 ? Math.min(list.count, Math.max(1, firstShownRow + 1)) : 0
+    readonly property int shownTo: list.count > 0 ? Math.min(list.count, Math.max(shownFrom, lastRowInView + 1)) : 0
+    readonly property string positionText: list.visible && scrollBar.scrollable && bar.rowHeight > 0
+                                           ? (shownFrom === shownTo ? shownFrom + " / " + list.count
+                                                                    : shownFrom + "–" + shownTo + " / " + list.count)
+                                           : ""
+    function presentNumberHints() { numberHints.presented() }
+
+    NumberHints {
+        id: numberHints
+        objectName: "dialogNumberHints"
+        mode: window.bar.numberHints
+        key: window.numberKey
+        listening: window.active && !window.menuOpen
+        // Letters only on the list as it shows (a tap with it closed would
+        // take the next letter from the box); an opening waits for it.
+        jumpEnabled: window.bar.letterJump && (list.visible || numberHints.openPending)
+        // 打开即直达 (Settings::letterJumpDialogBarOnOpen): the bar comes with every
+        // dialog, so it opens as the keyboard goes into it (DialogBar::enteredByKey,
+        // double Ctrl), with the box empty; a click into the box is for typing.
+        startOnOpen: window.bar.letterJumpOnOpen && input.text.length === 0
+        openDelayMs: window.bar.letterJumpOnOpenDelayMs
+        composing: input.inputMethodComposing
+        // The list opens a moment after the bar takes the keys (DialogBar
+        // holds it for a click that may come): the rows are there once it shows.
+        hasRows: list.visible
+        trigger: window.bar.letterJumpKey
+        letters: window.bar.letterJumpKeys
+    }
+    // A click while an opening waits for its letters (自动直达延迟): a click
+    // into the box is for typing, as ever. Over everything (the box takes a
+    // press, and a handler under it never sees one) and passive: the press
+    // goes on to what is under it.
+    Item {
+        objectName: "letterJumpClickWatch"
+        parent: window.contentItem
+        width: window.width // the window's, as the rest of the bar: not the content item's
+        height: window.height
+        z: 1000
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active) numberHints.cancelOpen()
+        }
+    }
+    function letterOf(index) {
+        return numberHints.lettersShown && index >= firstShownRow && index <= lastLetterRow
+            ? numberHints.letterOf(index - firstShownRow) : ""
+    }
+    // A key while the letters show: a letter takes the dialog to its row, as
+    // Enter does; Shift+letter only makes it the current row (for Tab,
+    // Ctrl+Enter, the menu). The letter is taken; anything else puts the
+    // numbers back and is that key as ever (Esc only puts them back, unless
+    // they came as the keyboard went in: then Esc goes back, as it would have).
+    function letterKey(event) {
+        if (!numberHints.jumping || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta].includes(event.key))
+            return false
+        const plain = (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
+        const offset = plain ? numberHints.offsetOf(event) : -1
+        const row = firstShownRow + offset
+        const escTaken = !numberHints.jumpedOnOpen
+        numberHints.leave()
+        if (offset >= 0) {
+            if (row <= lastLetterRow && !event.isAutoRepeat) {
+                list.currentIndex = row
+                if ((event.modifiers & Qt.ShiftModifier) === 0)
+                    window.bar.choose(row, true) // as Enter
+            }
+            return true
+        }
+        return event.key === Qt.Key_Escape && escTaken
+    }
     // As the launcher's (Main.qml): a chord that is one of Win顺's own
     // shortcuts stays that, its row's chord struck through.
     function numberUsable(number) {
         return number >= 1 && (bar.numberKeysLeft & (1 << number)) === 0
     }
     function numberOf(index) {
-        return showNumbers && list.visible && index >= firstShownRow && index <= lastShownRow
+        return numberKey >= 0 && list.visible && index >= firstShownRow && index <= lastShownRow
             ? index - firstShownRow + 1 : 0
     }
     function openNumber(number) {
         const row = firstShownRow + number - 1
         if (!numberUsable(number) || row > lastShownRow || !list.visible)
             return
-        hideNumbers()
+        numberHints.reset()
         list.currentIndex = row
-        window.bar.choose(row)
+        window.bar.choose(row, true) // as Enter
     }
     function isNumberChord(event) {
         if (event.key < Qt.Key_1 || event.key > Qt.Key_9)
@@ -154,28 +296,21 @@ Window {
              : numberKey === Qt.Key_Alt ? modifiers === Qt.AltModifier && !keypad : false
     }
     function handleKeyRelease(event) {
-        if (event.key === numberKey)
-            hideNumbers()
+        numberHints.release(event)
     }
 
     function handleKey(event) {
         nameTip.dismiss() // as Windows' tips go on a key
+        barTip.dismiss()
         if (menuOpen && contextMenu.handleKey(event)) {
             event.accepted = true
             return
         }
-        if (event.key === numberKey && numberKey >= 0) {
-            if (event.isAutoRepeat)
-                return
-            if (numberKey === Qt.Key_Alt) {
-                showNumbers = true
-                event.accepted = true // alone, it would open the window menu
-            } else if (event.modifiers === Qt.ControlModifier) {
-                numbersDelay.restart()
-            }
+        numberHints.press(event)
+        if (letterKey(event)) {
+            event.accepted = true
             return
         }
-        hideNumbers()
         if (event.key === Qt.Key_Alt) {
             event.accepted = true // alone, it would open the window menu (see Main.qml)
             return
@@ -185,12 +320,35 @@ Window {
             event.accepted = true
             return
         }
+        if (input.preeditText.length === 0 && (event.modifiers & ~Qt.KeypadModifier) === Qt.AltModifier) {
+            if (event.key === Qt.Key_B && window.bar.hasFavorites) {
+                if (!event.isAutoRepeat)
+                    window.bar.toggleQuickView(DialogBar.FavoritesView)
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_R && window.bar.hasRecent) {
+                if (!event.isAutoRepeat)
+                    window.bar.toggleQuickView(DialogBar.RecentView)
+                event.accepted = true
+                return
+            }
+        }
+        const zoom = input.preeditText.length === 0 ? SearchKeys.uiZoomAction(event.key, event.modifiers) : SearchKeys.zoomNone
+        if (zoom !== SearchKeys.zoomNone) {
+            if (!event.isAutoRepeat)
+                window.bar.adjustUiSize(zoom === SearchKeys.zoomReset ? 0 : zoom)
+            event.accepted = true
+            return
+        }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        const row = list.count > 0 ? list.currentIndex : -1
         const key = SearchKeys.navigationKey(event.key, event.modifiers, input.preeditText.length > 0)
         switch (key) {
-        case Qt.Key_Down: move(1); break
+        case Qt.Key_Down: // with nothing typed and no list (#417): the suggestions
+            if (!window.bar.askSuggestions())
+                move(1)
+            break
         case Qt.Key_Up: move(-1); break
         case Qt.Key_PageDown: move(Math.max(1, window.bar.rows)); break
         case Qt.Key_PageUp: move(-Math.max(1, window.bar.rows)); break
@@ -200,28 +358,41 @@ Window {
                 return
             break
         case Qt.Key_O:
-            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat))
+            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.ControlModifier || !openKeyboardMenu(event.isAutoRepeat, true))
                 return
             break
         case Qt.Key_Return:
-        case Qt.Key_Enter:
-            if (window.bar.holdUntilShown(0, ctrl))
+        case Qt.Key_Enter: {
+            // A file opens where the dialog opens files, as Enter does in the
+            // launcher (and in Listary); Ctrl+Enter only goes to it (#353).
+            if (window.bar.holdUntilShown(0, !ctrl))
                 break // typed a moment ago: on the rows for it
+            const row = takeTargetRow()
             if (row >= 0)
-                window.bar.choose(row, ctrl) // Ctrl: and open the file
+                window.bar.choose(row, !ctrl)
             break
-        case Qt.Key_Tab: // into the row's folder; the focus stays in the box
+        }
+        case Qt.Key_Tab: { // into the row's folder; the focus stays in the box
+            const row = takeTargetRow()
             if (row >= 0)
                 window.bar.enter(row)
             break
+        }
         case Qt.Key_Backtab:
             window.bar.up()
             break
-        case Qt.Key_C:
+        case Qt.Key_C: {
             if (!ctrl || !shift)
                 return // Ctrl+C copies the text in the box
+            const row = takeTargetRow()
             if (row >= 0)
                 window.bar.trigger(row, DialogBar.CopyPath)
+            break
+        }
+        case Qt.Key_D: // only the folder the dialog shows, or everywhere again
+            if (!ctrl || !shift)
+                return
+            window.bar.toggleFolderOnly()
             break
         case Qt.Key_Escape:
             if (input.text.length > 0)
@@ -237,6 +408,7 @@ Window {
 
     Connections {
         target: window.bar
+        function onEnteredByKey() { numberHints.opened() } // 打开即直达: the letters once it is in front
         function onNumberPressed(number) { window.openNumber(number) }
         function onHeldKey(number, open) {
             if (number > 0)
@@ -253,17 +425,19 @@ Window {
             if (window.menuOpen)
                 return // its row stays the current one
             list.stopScrolling()
+            pointerKeys.keysMoved() // other rows under a pointer that did not move
             list.currentIndex = list.count > 0 ? 0 : -1
             list.positionViewAtBeginning()
             list.contentY = list.originY - list.topMargin
         }
         function onQueryChanged() {
             nameTip.dismiss()
+            pointerKeys.keysMoved() // typed: Enter is for the rows it brings
             if (input.text !== window.bar.query)
                 input.text = window.bar.query
         }
         function onContextMenuKeyPressed() {
-            window.openMenu(window.bar.rows > 0 && list.currentIndex >= 0 ? list.currentIndex : -1)
+            window.openMenu(window.bar.rows > 0 ? window.takeTargetRow() : -1)
         }
     }
 
@@ -288,11 +462,38 @@ Window {
             Accessible.ignored: true
         }
 
+        Text { // searching only the folder the dialog shows: its name; a click goes back (the whole PC, or that folder first)
+            id: scopeTag
+            objectName: "dialogScopeTag"
+            anchors.left: searchIcon.right
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            visible: window.bar.scopeName.length > 0
+            width: Math.min(implicitWidth, Math.round(window.width * (window.width < 560 && (favButton.visible || recentButton.visible) ? 0.24 : 0.3)))
+            text: qsTr("%1 ›").arg(window.bar.scopeName)
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            color: scopeArea.containsMouse ? Theme.text : Theme.accent
+            font.pixelSize: Theme.uiBody
+            Accessible.role: Accessible.Button
+            Accessible.name: window.bar.folderFirst ? qsTr("只搜“%1”里面，按下后也搜其他位置").arg(window.bar.scopeName)
+                                                    : qsTr("只搜“%1”里面，按下后搜索整个电脑").arg(window.bar.scopeName)
+            Accessible.onPressAction: window.bar.toggleFolderOnly()
+
+            MouseArea {
+                id: scopeArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: window.bar.toggleFolderOnly()
+            }
+        }
+
         TextInput {
             id: input
             objectName: "dialogSearchField"
-            anchors.left: searchIcon.right
-            anchors.leftMargin: 8
+            anchors.left: scopeTag.visible ? scopeTag.right : searchIcon.right
+            anchors.leftMargin: scopeTag.visible ? 6 : 8
             anchors.right: trailing.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -303,6 +504,9 @@ Window {
             selectByMouse: true
             selectionColor: Theme.textSelection
             selectedTextColor: Theme.text
+            // The letters showing: a letter picks a row, not typed; read-only
+            // also keeps the input method from composing it (see ClipboardPage).
+            readOnly: numberHints.jumping
             onTextChanged: window.bar.query = text
             onPreeditTextChanged: if (preeditText.length > 0) window.closeMenu()
             Keys.onPressed: (event) => window.handleKey(event)
@@ -314,11 +518,19 @@ Window {
                 id: placeholder
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
-                text: window.bar.pathCopied ? qsTr("路径已复制，请粘贴到对话框的路径输入框")
-                      : window.bar.copyOnly ? (window.bar.copyOnlyHint === "other" ? qsTr("管理员窗口：搜索后复制路径再手动粘贴（服务属于另一份 Win顺）")
+                // Tessoa's own window takes a folder only in its address bar
+                // (its file name box refuses one), a file's whole path in either.
+                text: window.bar.pathCopied ? (window.bar.copyOnlyHint === "tessoa" ? qsTr("路径已复制：文件夹粘贴到 Tessoa 的地址栏，文件粘贴到文件名框")
+                                                                                   : qsTr("路径已复制，请粘贴到对话框的路径输入框"))
+                      : window.bar.copyOnly ? (window.bar.copyOnlyHint === "tessoa" ? qsTr("Tessoa 的窗口不能自动跳转：搜索后复制路径，或点“改用系统窗口”")
+                                               : window.bar.copyOnlyHint === "other" ? qsTr("管理员窗口：搜索后复制路径再手动粘贴（服务属于另一份 Win顺）")
                                                : window.bar.copyOnlyHint === "service" ? qsTr("管理员窗口：搜索后复制路径再手动粘贴（装 Win顺 服务可直接跳转）")
                                                : qsTr("管理员窗口：搜索后复制路径再手动粘贴"))
-                      : window.bar.elevatedJump ? qsTr("管理员窗口：直接跳转到文件夹")
+                      : window.bar.elevatedJump ? qsTr("管理员窗口：转过去并填好文件名，由你点打开")
+                      : window.bar.scopeName.length > 0 ? (window.bar.folderFirst ? qsTr("只搜这个文件夹，Ctrl+Shift+D 也搜其他位置")
+                                                                                   : qsTr("只搜这个文件夹，Ctrl+Shift+D 搜索整个电脑"))
+                      : window.bar.quickView === DialogBar.FavoritesView ? qsTr("收藏 · 直接打字即可搜索")
+                      : window.bar.quickView === DialogBar.RecentView ? qsTr("最近 · 直接打字即可搜索")
                       : window.bar.foldersOnly ? qsTr("搜索文件夹，或输入路径") : qsTr("搜索文件或文件夹，或输入路径")
                 color: Theme.faint
                 font: input.font
@@ -341,13 +553,44 @@ Window {
             spacing: 2
 
             Text {
+                id: flashLabel
+                objectName: "dialogStatusFlash"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.bar.statusFlash.length > 0
+                rightPadding: 8
+                text: window.bar.statusFlash
+                textFormat: Text.PlainText
+                color: Theme.accent
+                font.pixelSize: Theme.uiCaption
+                font.weight: Theme.fontStrong
+            }
+
+            Text {
                 id: notFound
                 anchors.verticalCenter: parent.verticalCenter
-                visible: window.bar.nothingFound && window.typed
+                visible: !flashLabel.visible && window.bar.nothingFound && window.typed
                 rightPadding: 8
                 text: qsTr("没有找到")
                 color: Theme.faint
                 font.pixelSize: Theme.uiCaption
+            }
+
+            Text {
+                id: positionLabel
+                objectName: "dialogPositionLabel"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !flashLabel.visible && window.positionText.length > 0 && !notFound.visible
+                         && (!scopeTag.visible || !chip.visible || window.width >= 560)
+                rightPadding: 8
+                text: window.positionText
+                textFormat: Text.PlainText
+                color: Theme.faint
+                font.pixelSize: Theme.uiCaption
+                font.features: ({ "tnum": 1 })
+                Accessible.role: Accessible.StaticText
+                Accessible.name: window.shownFrom === window.shownTo
+                                 ? qsTr("第 %1 项，共 %2 项").arg(window.shownFrom).arg(list.count)
+                                 : qsTr("第 %1 到 %2 项，共 %3 项").arg(window.shownFrom).arg(window.shownTo).arg(list.count)
             }
 
             Item {
@@ -381,15 +624,18 @@ Window {
                     spacing: 8
 
                     Glyph {
+                        inkScale: chipKey.out("contentScale", 1)
                         anchors.verticalCenter: parent.verticalCenter
                         glyph: chip.toOrigin ? "" : "" // Back, Folder
-                        size: 16
+                        size: 18
                         color: Theme.accent
                     }
                     Text {
                         id: chipText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.max(80, window.width * 0.3))
+                        width: Math.min(implicitWidth,
+                               window.width < 560 && (favButton.visible || recentButton.visible)
+                               ? Math.max(64, window.width * 0.22) : Math.max(80, window.width * 0.3))
                         text: chip.toOrigin ? qsTr("回到“%1”").arg(window.bar.originName) : window.bar.explorerName
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
@@ -441,57 +687,96 @@ Window {
                 }
             }
 
-            Item {
-                id: moreButton
+            ToolIconButton {
+                id: favButton
+                objectName: "dialogFavoritesButton"
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32
-                height: 32
-
-                Hook { // the style's key, flat until hovered; lit too while its menu is open
-                    id: moreKey
-                    anchors.fill: parent
-                    part: Theme.keySurface
-                    hovered: moreArea.containsMouse
-                    pressed: moreArea.pressed
-                    flat: true
-                    corner: Theme.largeControlRadius
-                    role: "dialog"
-                    current: window.menuOpen && window.contextMenu.row < 0
-                    dpr: window.dpr
+                visible: window.bar.hasFavorites
+                dpr: window.dpr
+                glyph: "ph:star"
+                activeGlyph: "ph-fill:star"
+                active: window.bar.quickView === DialogBar.FavoritesView
+                onHoveredChanged: if (!hovered && barTip.mutedButton === favButton) barTip.mutedButton = null
+                Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: active
+                Accessible.name: qsTr("收藏")
+                Accessible.onPressAction: clicked()
+                onClicked: {
+                    barTip.mute(favButton)
+                    window.bar.toggleQuickView(DialogBar.FavoritesView)
                 }
+            }
 
-                Glyph {
-                    anchors.centerIn: parent
-                    glyph: "" // More
-                    size: 16
+            ToolIconButton {
+                id: recentButton
+                objectName: "dialogRecentButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: window.bar.hasRecent
+                dpr: window.dpr
+                glyph: "ph:clock"
+                activeGlyph: "ph-fill:clock"
+                active: window.bar.quickView === DialogBar.RecentView
+                onHoveredChanged: if (!hovered && barTip.mutedButton === recentButton) barTip.mutedButton = null
+                Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: active
+                Accessible.name: qsTr("最近")
+                Accessible.onPressAction: clicked()
+                onClicked: {
+                    barTip.mute(recentButton)
+                    window.bar.toggleQuickView(DialogBar.RecentView)
                 }
+            }
 
-                function press() {
-                    window.openMenu(-1, mapToGlobal(width - 240, height + 2))
-                }
-
+            ToolIconButton {
+                id: moreButton
+                objectName: "dialogMoreButton"
+                anchors.verticalCenter: parent.verticalCenter
+                dpr: window.dpr
+                glyph: "ph:dots-three"
+                active: window.menuOpen && window.contextMenu.row < 0
+                onHoveredChanged: if (!hovered && barTip.mutedButton === moreButton) barTip.mutedButton = null
                 Accessible.role: Accessible.ButtonMenu
                 Accessible.name: qsTr("更多")
                 Accessible.onPressAction: press()
-
-                MouseArea {
-                    id: moreArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: moreButton.press()
+                function press() {
+                    barTip.mute(moreButton)
+                    window.openMenu(-1, mapToGlobal(width - 240, height + 2))
                 }
+                onClicked: press()
             }
         }
     }
 
     Hook { // between the box and the list (the style's seam)
-        visible: window.bar.rows > 0 || window.asking
+        visible: window.bar.rows > 0 || window.groupStripHeight > 0 || window.asking
         y: window.bar.listAbove ? window.extraHeight - height : window.bar.barHeight
         width: window.width
         height: Theme.edge(window.dpr)
         part: Theme.separator
         dpr: window.dpr
+    }
+
+    Item { // compact group pills while in Favorites quick view (only when grouped favorites exist)
+        id: dialogGroupBar
+        objectName: "dialogFavoriteGroupBar"
+        visible: window.groupStripHeight > 0
+        y: window.bar.listAbove ? 0 : window.bar.barHeight + 1
+        width: window.width
+        height: window.groupStripHeight
+
+        FavoriteGroupStrip {
+            objectName: "dialogFavoriteGroupStrip"
+            x: 12
+            y: 2
+            width: Math.max(0, parent.width - 24)
+            height: Math.max(0, parent.height - 4)
+            groups: window.bar.favoriteGroups
+            current: window.bar.favoriteGroup
+            dpr: window.dpr
+            onSelected: (groupId) => window.bar.favoriteGroup = groupId
+        }
     }
 
     Item { // asks once: go by itself as a dialog opens, as the user comes back to it, or not
@@ -573,7 +858,7 @@ Window {
         id: list
         objectName: "dialogResults"
         visible: window.bar.rows > 0
-        y: window.bar.listAbove ? 0 : window.bar.barHeight + 1
+        y: window.bar.listAbove ? window.groupStripHeight : window.bar.barHeight + 1 + window.groupStripHeight
         width: window.width
         height: Math.max(0, window.listHeight - 1)
         topMargin: 4
@@ -619,6 +904,7 @@ Window {
             id: wheelScroll
             view: list
             animate: SystemTheme.animations
+            snapRows: true
         }
         onCurrentIndexChanged: {
             positionViewAtIndex(currentIndex, ListView.Contain)
@@ -633,11 +919,24 @@ Window {
             id: rowItem
             width: list.width
             height: window.bar.rowHeight
+            dpr: window.dpr
             showModified: window.bar.showModified
             hint: window.numberOf(index)
+            hintLetter: window.letterOf(index)
+            hintArmed: numberHints.jumping
+            hintJumpKey: numberHints.jumpKeyName
+            hintOpacity: numberHints.hintOpacity
+            hintOffsetY: window.hintOffsetY
+            reserveHintSpace: (window.numberKey >= 0 && window.bar.numberHints !== "off") || window.bar.letterJump
             hintModifier: window.numberModifier
             hintTaken: rowItem.hint > 0 && !window.numberUsable(rowItem.hint)
+            // ListView's default delegate z is 1 (above highlightItem at z 0);
+            // raise active-hint rows to 2 during smooth gliding so hints stay on top.
+            z: window.hintOffsetY !== 0 && (rowItem.hint > 0 || rowItem.hintLetter.length > 0) ? 2 : 1
+            canOpen: window.bar.canOpen
+            copyOnly: window.bar.copyOnly
             nameTip: nameTip
+            tipHost: window.bar
             // On whole device pixels wherever the list has scrolled to (see
             // Main.qml). Below the bar the rows start at 49 logical pixels:
             // at 150 % on a half pixel even before any scrolling.
@@ -654,7 +953,7 @@ Window {
                     return qsTr("Enter 转到所在文件夹")
                 if (window.typed && rowItem.current) {
                     if (!rowItem.isDir && window.bar.canOpen)
-                        return qsTr("Ctrl+Enter 直接打开")
+                        return qsTr("Enter 打开 · Ctrl+Enter 转到")
                     if (rowItem.isDir && rowItem.path !== window.bar.browsedFolder)
                         return qsTr("Tab 展开")
                 }
@@ -666,8 +965,10 @@ Window {
     }
 
     ListScrollBar {
+        id: scrollBar
+        objectName: "dialogListScrollBar"
         dpr: window.dpr
-        visible: window.bar.rows > 0
+        visible: list.visible && scrollable
         flickable: list
         x: window.width - width
         y: list.y
@@ -699,5 +1000,51 @@ Window {
     WindowEdge {
         id: windowEdge
         fill: Theme.background
+    }
+
+    component ToolIconButton : Item {
+        id: btn
+
+        required property real dpr
+        property string glyph
+        property string activeGlyph
+        property bool active: false
+        readonly property bool hovered: btnArea.containsMouse
+        readonly property bool pressed: btnArea.pressed
+
+        signal clicked()
+
+        width: 32
+        height: 32
+
+        Hook { // the style's key, flat until hovered; lit while its view or menu is open
+            id: btnKey
+            anchors.fill: parent
+            part: Theme.keySurface
+            hovered: btnArea.containsMouse
+            pressed: btnArea.pressed
+            flat: true
+            corner: Theme.largeControlRadius
+            role: "dialog"
+            current: btn.active
+            dpr: btn.dpr
+        }
+
+        Glyph {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: btnKey.out("contentOffsetY", 0)
+            inkScale: btnKey.out("contentScale", 1)
+            glyph: btn.active && btn.activeGlyph.length > 0 ? btn.activeGlyph : btn.glyph
+            size: 18
+            color: btnKey.out("foreground", btnArea.containsMouse ? Theme.text : Theme.subtext)
+        }
+
+        MouseArea {
+            id: btnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.clicked()
+        }
     }
 }
