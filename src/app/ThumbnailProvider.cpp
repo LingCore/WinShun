@@ -2,6 +2,7 @@
 
 #include "FileIconProvider.h"
 #include "PooledImageResponse.h"
+#include "ThumbnailHost.h"
 
 #include <QCache>
 #include <QFileInfo>
@@ -103,8 +104,12 @@ QImage makeThumbnail(const QString& path, int px, const PooledImageResponse::Han
     const qint64 bytes = (static_cast<qint64>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
     if (bytes > kLargestMade && !isVideo(QFileInfo(path).suffix().toLower()))
         return image;
-    QImage made = FileIconProvider::thumbnail(path, px, false);
-    return made.isNull() ? image : made;
+    // Made by its type's handler, in the thumbnail host: one that crashes
+    // takes that process down, not this one (GitHub #551).
+    thumbnailhost::Result made = thumbnailhost::make(path, px, [&response] { return response.cancelled(); });
+    if (made.outcome == thumbnailhost::Outcome::Failed)
+        *known = false; // asked again when shown again
+    return made.image.isNull() ? image : std::move(made.image);
 }
 
 } // namespace
@@ -113,29 +118,14 @@ ThumbnailProvider::ThumbnailProvider() = default;
 
 namespace {
 
-// Whether a program installed on this PC makes thumbnails of the type: its
-// thumbnail handler is registered for the extension (CorelDRAW's for .cdr,
-// a slicer's for .stl and .3mf, a CAD program's, PowerToys' for .svg), by
-// IThumbnailProvider or the older IExtractImage. Read from the registry, as
-// Explorer finds it (the extension, its program's type, SystemFileAssociations).
-bool hasHandler(const std::wstring& extension)
-{
-    for (const wchar_t* interfaceId : {L"{e357fccd-a995-4576-b01f-234630154e96}", L"{BB2E617C-0920-11d1-9A0B-00C04FC2D6C1}"}) {
-        wchar_t handler[64];
-        DWORD size = static_cast<DWORD>(std::size(handler));
-        if (::AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_SHELLEXTENSION, extension.c_str(), interfaceId, handler, &size) == S_OK)
-            return true;
-    }
-    return false;
-}
-
 // A type outside the list below, shown by its thumbnail when a program here
-// makes one. Not the kinds whose icon says more in a row than a small white
-// page does (Word, Excel and PowerPoint files have handlers too: text,
-// documents), nor music (a cover is no file's picture), nor what stands for
-// something else (a shortcut's handler gives its target's, a library's its
-// folders'). Asked once per extension: a program installed since is seen
-// after a restart.
+// makes one (thumbnailhost::typeHasHandler: CorelDRAW's for .cdr, a slicer's
+// for .stl and .3mf, a CAD program's, PowerToys' for .svg). Not the kinds
+// whose icon says more in a row than a small white page does (Word, Excel and
+// PowerPoint files have handlers too: text, documents), nor music (a cover is
+// no file's picture), nor what stands for something else (a shortcut's
+// handler gives its target's, a library's its folders'). Asked once per
+// extension: a program installed since is seen after a restart.
 bool handlerType(const QString& suffix)
 {
     static const QStringList kNever {u"lnk"_s, u"url"_s, u"theme"_s, u"themepack"_s, u"library-ms"_s, u"search-ms"_s};
@@ -155,7 +145,7 @@ bool handlerType(const QString& suffix)
         kind = PERCEIVED_TYPE_UNSPECIFIED;
     const bool pictured = kind == PERCEIVED_TYPE_IMAGE || kind == PERCEIVED_TYPE_VIDEO || kind == PERCEIVED_TYPE_UNSPECIFIED
         || kind == PERCEIVED_TYPE_CUSTOM || kind == PERCEIVED_TYPE_UNKNOWN;
-    const bool has = pictured && hasHandler(extension);
+    const bool has = pictured && thumbnailhost::typeHasHandler(u"x."_s + suffix);
     QMutexLocker lock(&mutex);
     known.insert(suffix, has);
     return has;

@@ -701,6 +701,8 @@ qt_add_executable(tst_foldermenu tst_foldermenu.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FolderMenu.cpp
     ${PROJECT_SOURCE_DIR}/src/app/WindowFrame.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FileIconProvider.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ThumbnailProvider.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ThumbnailHost.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SiteIconImage.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SvgIcon.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
@@ -1501,6 +1503,7 @@ set_tests_properties(tst_proxy PROPERTIES
 qt_add_executable(tst_commandicons tst_commandicons.cpp
     ${PROJECT_SOURCE_DIR}/src/app/FileIconProvider.cpp
     ${PROJECT_SOURCE_DIR}/src/app/ThumbnailProvider.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/ThumbnailHost.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SiteIconImage.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SvgIcon.cpp
     ${PROJECT_SOURCE_DIR}/src/app/SystemTheme.cpp
@@ -1520,6 +1523,7 @@ target_include_directories(tst_commandicons PRIVATE ${PROJECT_SOURCE_DIR}/src/ap
 target_link_libraries(tst_commandicons PRIVATE wscore wsplugin Qt6::Quick Qt6::Svg Qt6::Test
     comctl32 gdi32 dwmapi ole32 oleaut32 oleacc shell32 shlwapi user32 advapi32 taskschd uiautomationcore userenv winhttp)
 set_target_properties(tst_commandicons PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_dependencies(tst_commandicons WinShunExtract) # thumbnails are made in it (ThumbnailHost)
 add_test(NAME tst_commandicons COMMAND tst_commandicons)
 set_tests_properties(tst_commandicons PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")

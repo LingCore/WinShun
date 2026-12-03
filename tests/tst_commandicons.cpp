@@ -1,6 +1,7 @@
 #include "Favorites.h"
 #include "FileIconProvider.h"
 #include "SiteIconImage.h"
+#include "ThumbnailHost.h"
 #include "ThumbnailProvider.h"
 
 #include <QBuffer>
@@ -10,6 +11,7 @@
 #include <QPainter>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -113,6 +115,59 @@ private slots:
         QVERIFY2(!thumbnail.isNull(), "the registered handler made no thumbnail");
         const QColor middle = thumbnail.pixelColor(thumbnail.width() / 2, thumbnail.height() / 2);
         QVERIFY2(middle.red() > 180 && middle.green() < 80 && middle.blue() < 80, qPrintable(middle.name()));
+    }
+
+    // A handler that crashes (GitHub #551: Siemens NX's, for .prt files) ends
+    // the thumbnail host, not this process: its type is given up on for the
+    // run, with where it crashed in the log, and the other types' thumbnails
+    // go on in a new host. One that never comes back is given up on alike,
+    // the host going on with its other threads. The made-up types' "handlers"
+    // are the host's test hooks (Thumbnails.cpp).
+    void aCrashingHandlerTakesOnlyItsHost()
+    {
+        using namespace std::chrono_literals;
+        thumbnailhost::close(); // the next one starts with these
+        qputenv("WINSHUN_TEST_THUMBNAIL_CRASH", "wsthumbcrash");
+        qputenv("WINSHUN_TEST_THUMBNAIL_HANG", "wsthumbhang");
+        const auto restore = qScopeGuard([] {
+            qunsetenv("WINSHUN_TEST_THUMBNAIL_CRASH");
+            qunsetenv("WINSHUN_TEST_THUMBNAIL_HANG");
+            thumbnailhost::close();
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage picture(96, 64, QImage::Format_RGB32);
+        picture.fill(QColor(30, 200, 30));
+        const QString png = QDir::toNativeSeparators(dir.filePath(u"图.png"_s));
+        QVERIFY(picture.save(png, "PNG"));
+        const QString crash = QDir::toNativeSeparators(dir.filePath(u"零件.wsthumbcrash"_s));
+        const QString hang = QDir::toNativeSeparators(dir.filePath(u"零件.wsthumbhang"_s));
+        QVERIFY(QFile::copy(png, crash) && QFile::copy(png, hang));
+        const auto green = [](const QImage& image) {
+            const QColor middle = image.pixelColor(image.width() / 2, image.height() / 2);
+            return middle.green() > 150 && middle.red() < 80 && middle.blue() < 80;
+        };
+
+        thumbnailhost::Result made = thumbnailhost::make(png, 48);
+        QCOMPARE(made.outcome, thumbnailhost::Outcome::Made);
+        QVERIFY(std::max(made.image.width(), made.image.height()) <= 48 && green(made.image));
+
+        QTest::ignoreMessage(QtWarningMsg,
+            QRegularExpression(u"^Thumbnail handler for \\.wsthumbcrash files crashed \\(c0000005 at WinShunExtract\\.exe\\+[0-9a-f]+\\)"_s));
+        QCOMPARE(thumbnailhost::make(crash, 48).outcome, thumbnailhost::Outcome::Refused);
+        QElapsedTimer again;
+        again.start();
+        QCOMPARE(thumbnailhost::make(crash, 48).outcome, thumbnailhost::Outcome::Refused); // not asked again
+        QVERIFY(again.elapsed() < 100);
+        made = thumbnailhost::make(png, 32);
+        QCOMPARE(made.outcome, thumbnailhost::Outcome::Made);
+        QVERIFY(green(made.image));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(u"^Thumbnail handler for \\.wsthumbhang files did not come back"_s));
+        QCOMPARE(thumbnailhost::make(hang, 48, {}, 1500ms).outcome, thumbnailhost::Outcome::Refused);
+        made = thumbnailhost::make(png, 64);
+        QCOMPARE(made.outcome, thumbnailhost::Outcome::Made);
+        QVERIFY(green(made.image));
     }
 
     void largeIconCacheHasBoundedMemory()

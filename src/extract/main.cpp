@@ -9,11 +9,17 @@
 //
 // Requests and answers go over the pipe (Protocol.h), one at a time, until
 // WinShun closes it.
+//
+//   WinShunExtract.exe --thumbnails <handle>
+//
+// Makes thumbnails by the handlers of the files' types instead (Thumbnails.h,
+// ThumbnailProtocol.h), started by WinShun outside the sandbox.
 
 #include "DocText.h"
 #include "Extract.h"
 #include "Protocol.h"
 #include "Render.h"
+#include "Thumbnails.h"
 
 #include <windows.h>
 
@@ -54,6 +60,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
 {
     // A crash ends the process quietly: WinShun sees the pipe break.
     ::SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+
+    // Thumbnails by the handlers of their types (Thumbnails.h), with the
+    // user's rights as WinShun has them, outside the sandbox: they keep what
+    // they make in the user's thumbnail cache.
+    if (const wchar_t* thumbnails = std::wcsstr(commandLine, L"--thumbnails "))
+        return ws::thumbnails::serve(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(std::wcstoull(thumbnails + 13, nullptr, 16))));
 
     const wchar_t* arg = std::wcsstr(commandLine, L"--pipe ");
     if (!arg)

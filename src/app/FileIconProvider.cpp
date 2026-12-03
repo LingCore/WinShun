@@ -7,9 +7,12 @@
 #include "Manifest.h"
 #include "Phosphor.h"
 #include "PooledImageResponse.h"
+#include "ShellPixels.h"
 #include "SiteIconImage.h"
 #include "SystemTheme.h"
 #include "SystemCatalog.h"
+#include "ThumbnailHost.h"
+#include "ThumbnailProvider.h"
 #include "WebShortcut.h"
 #include "Win32Util.h"
 #include "platform/Shell.h"
@@ -147,10 +150,7 @@ QImage shellIcon(const std::wstring& target, DWORD attributes, bool byAttributes
     return {};
 }
 
-// A 32-bit DIB from IShellItemImageFactory. Icons come with straight alpha
-// (thumbnails may be premultiplied): a colour channel above its pixel's alpha
-// can only be straight, so that decides. Taken as premultiplied, straight
-// colours overflow in blending and fringe the icon's edges with dark pixels.
+// A 32-bit DIB from IShellItemImageFactory (fromShellPixels).
 QImage fromShellBitmap(HBITMAP bitmap)
 {
     BITMAP bm {};
@@ -169,20 +169,7 @@ QImage fromShellBitmap(HBITMAP bitmap)
     ::ReleaseDC(nullptr, dc);
     if (lines != bm.bmHeight)
         return {};
-    auto* pixels = reinterpret_cast<QRgb*>(image.bits());
-    const qsizetype count = static_cast<qsizetype>(image.width()) * image.height();
-    if (std::none_of(pixels, pixels + count, [](QRgb p) { return qAlpha(p) != 0; })) {
-        // No alpha at all means an opaque image, not an invisible one.
-        std::for_each(pixels, pixels + count, [](QRgb& p) { p |= 0xFF000000u; });
-        return image;
-    }
-    const bool straight = std::any_of(pixels, pixels + count, [](QRgb p) {
-        return std::max({qRed(p), qGreen(p), qBlue(p)}) > qAlpha(p);
-    });
-    if (straight)
-        return image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    image.reinterpretAsFormat(QImage::Format_ARGB32_Premultiplied);
-    return image;
+    return fromShellPixels(std::move(image));
 }
 
 // A shell item's icon at exactly `size` pixels, which Windows draws from the
@@ -202,23 +189,32 @@ QImage shellItemIcon(const std::wstring& parsingName, int size)
 }
 
 // A file's thumbnail as Explorer shows it, at most `size` pixels on its
-// longer side (never enlarged); null if the file has none. `cachedOnly`:
-// only if Windows' thumbnail cache has it (no handler runs, nothing is read).
+// longer side (never enlarged); null if the file has none. Windows' thumbnail
+// cache first: no handler runs, nothing is read. Not there (or smaller), its
+// type's handler makes it, unless `cachedOnly`: never in this process (GitHub
+// #551) but in the thumbnail host, and only for a type that has one or that
+// Windows makes thumbnails of (ThumbnailProvider::hasThumbnailType), or a
+// folder (its thumbnail is made of its files').
 QImage shellThumbnail(const std::wstring& path, int size, bool cachedOnly = false)
 {
+    QImage image;
     ComPtr<IShellItemImageFactory> factory;
-    if (FAILED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory))))
-        return {};
     HBITMAP bitmap = nullptr;
-    const SIIGBF flags = SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK
-        | (cachedOnly ? SIIGBF_INCACHEONLY : SIIGBF_RESIZETOFIT);
-    if (FAILED(factory->GetImage({size, size}, flags, &bitmap)) || !bitmap)
-        return {};
-    QImage image = fromShellBitmap(bitmap);
-    ::DeleteObject(bitmap);
-    if (image.width() > size || image.height() > size)
-        image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    return image;
+    if (SUCCEEDED(::SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&factory)))
+        && SUCCEEDED(factory->GetImage({size, size}, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK | SIIGBF_INCACHEONLY, &bitmap))
+        && bitmap) {
+        image = fromShellBitmap(bitmap);
+        ::DeleteObject(bitmap);
+        if (image.width() > size || image.height() > size)
+            image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    if (cachedOnly || (!image.isNull() && std::max(image.width(), image.height()) >= size))
+        return image;
+    const QString file = QString::fromStdWString(path);
+    if (!ThumbnailProvider::hasThumbnailType(file) && !thumbnailhost::typeHasHandler(file) && !QFileInfo(file).isDir())
+        return image;
+    QImage made = thumbnailhost::make(file, size).image;
+    return made.isNull() ? image : made;
 }
 
 // A place's icon (see placeIconUrl): "<module>,<index>", where a negative
@@ -599,12 +595,14 @@ QImage FileIconProvider::thumbnail(const QString& path, int px, bool cachedOnly)
 QImage FileIconProvider::largeImage(const QString& path, int px)
 {
     thread_local ComApartment com;
+    // Its thumbnail (its handler run in the thumbnail host), else its icon drawn that large.
+    if (QImage thumbnail = shellThumbnail(QDir::toNativeSeparators(path).toStdWString(), px); !thumbnail.isNull())
+        return thumbnail;
     ComPtr<IShellItemImageFactory> factory;
     if (FAILED(::SHCreateItemFromParsingName(reinterpret_cast<const wchar_t*>(path.utf16()), nullptr, IID_PPV_ARGS(&factory))))
         return {};
     HBITMAP bitmap = nullptr;
-    // Neither THUMBNAILONLY nor ICONONLY: the thumbnail, else the icon drawn that large.
-    if (FAILED(factory->GetImage({px, px}, SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap)
+    if (FAILED(factory->GetImage({px, px}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap)
         return {};
     QImage image = fromShellBitmap(bitmap);
     ::DeleteObject(bitmap);

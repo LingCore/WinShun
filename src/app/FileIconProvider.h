@@ -45,7 +45,9 @@ public:
     static QString thumbnailUrl(const QString& path);
     // The same picture, at most `px` pixels on its longer side, on the
     // calling thread (which it joins to COM); null if there is none.
-    // `cachedOnly`: only from Windows' thumbnail cache, which is instant.
+    // `cachedOnly`: only from Windows' thumbnail cache, which is instant;
+    // else one not cached is made by its type's handler in the thumbnail
+    // host (ThumbnailHost.h), never in this process.
     static QImage thumbnail(const QString& path, int px, bool cachedOnly);
     // The thumbnail, else the icon drawn as large (a folder's shows what is
     // in it): at most `px` pixels on its longer side, on the calling thread.

@@ -102,6 +102,7 @@ qt_add_executable(WinShun WIN32
     SwitchPlugin.cpp SwitchPlugin.h
     TextField.cpp TextField.h
     ThumbnailProvider.cpp ThumbnailProvider.h
+    ThumbnailHost.cpp ThumbnailHost.h ShellPixels.h
     ClipThumbnailProvider.cpp ClipThumbnailProvider.h PooledImageResponse.h
     TriggerJournal.cpp TriggerJournal.h
     TrayMenu.cpp TrayMenu.h
@@ -548,6 +549,8 @@ target_link_libraries(WinShun PRIVATE
 target_link_libraries(WinShun PRIVATE advapi32 userenv miniz zstd_decompress comdlg32 gdi32) # native report printing; delta updates
 target_link_libraries(WinShun PRIVATE powrprof) # platform/Power: SetSuspendState, IsPwrHibernateAllowed
 target_link_libraries(WinShun PRIVATE bcrypt) # BackupSecrets: PBKDF2, AES-GCM
+# Documents are read and thumbnails made by handlers in it (DocExtractor, ThumbnailHost): built with WinShun.
+add_dependencies(WinShun WinShunExtract)
 # The execution level (asInvoker, since 0.8.0) comes from app.manifest alone,
 # with the rest of the manifest; the linker's own UAC fragment would be a
 # second one. Media Foundation is loaded only when used (SoundClip): Windows
