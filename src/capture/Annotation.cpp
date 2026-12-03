@@ -835,7 +835,9 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
 // (0.2 ms a curve, several ms a hollow curve) and every frame asks for the
 // bounds of every item, every hover for its hit test: each shape is worked out
 // once. Kept relative to the pixel of the first point, as the recipe draws it,
-// so an arrow moved by whole pixels is the same entry.
+// so an arrow moved by whole pixels is the same entry. Two generations: a
+// drag makes a shape a mouse move, so a full generation becomes the old one,
+// and an entry asked for again moves back; what nothing asks for goes with it.
 struct ArrowMemo {
     struct Entry {
         QList<QPointF> points; // relative to the anchor
@@ -847,8 +849,9 @@ struct ArrowMemo {
         QList<QPolygonF> outline; // the path flattened, for hit tests; made when first asked
         bool outlined = false;
     };
-    static constexpr qsizetype kMost = 1024;
-    QHash<size_t, Entry> entries;
+    static constexpr qsizetype kGeneration = 128;
+    QHash<size_t, Entry> current;
+    QHash<size_t, Entry> previous;
     qint64 built = 0;
 };
 thread_local ArrowMemo t_arrows;
@@ -875,20 +878,27 @@ ArrowMemo::Entry& arrowEntry(const Item& item, qreal dpr, QPoint& anchor)
     size_t h = qHashMulti(0, local.style.width, local.style.hollowArrow, int(local.style.lineMode), dpr);
     for (const QPointF& p : std::as_const(local.points))
         h = qHashMulti(h, p.x(), p.y());
-    const auto it = t_arrows.entries.find(h);
-    if (it != t_arrows.entries.end() && sameStyle(*it, local, dpr))
+    ArrowMemo& memo = t_arrows;
+    if (const auto it = memo.current.find(h); it != memo.current.end() && sameStyle(*it, local, dpr))
         return *it;
-    if (t_arrows.entries.size() >= ArrowMemo::kMost)
-        t_arrows.entries.clear();
     ArrowMemo::Entry entry;
-    entry.points = local.points;
-    entry.width = local.style.width;
-    entry.hollow = local.style.hollowArrow;
-    entry.mode = local.style.lineMode;
-    entry.dpr = dpr;
-    entry.path = buildArrowPath(local, dpr);
-    ++t_arrows.built;
-    return *t_arrows.entries.insert(h, std::move(entry));
+    if (const auto it = memo.previous.find(h); it != memo.previous.end() && sameStyle(*it, local, dpr)) {
+        entry = std::move(*it);
+        memo.previous.erase(it);
+    } else {
+        entry.points = local.points;
+        entry.width = local.style.width;
+        entry.hollow = local.style.hollowArrow;
+        entry.mode = local.style.lineMode;
+        entry.dpr = dpr;
+        entry.path = buildArrowPath(local, dpr);
+        ++memo.built;
+    }
+    if (memo.current.size() >= ArrowMemo::kGeneration) {
+        memo.previous = std::move(memo.current);
+        memo.current.clear();
+    }
+    return *memo.current.insert(h, std::move(entry));
 }
 
 } // namespace
@@ -1131,7 +1141,8 @@ void clearTextMetrics()
     t_memo.order.clear();
     t_memo.index.clear();
     // The shapes kept for hit tests and bounds go with the session too.
-    t_arrows.entries.clear();
+    t_arrows.current.clear();
+    t_arrows.previous.clear();
     t_coverage = {};
 }
 

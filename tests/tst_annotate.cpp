@@ -748,6 +748,19 @@ private slots:
         QCOMPARE(arrowShapesBuilt() - before, qint64(doc.items.size()));
         QCOMPARE(moved.boundingRect(), arrowPath(doc.items[1], doc.dpr).boundingRect().translated(7, -3));
 
+        // A long drag of one more arrow: a new shape at every move, kept a while
+        // only; the arrows standing still are asked for at every frame and stay.
+        const qint64 standing = arrowShapesBuilt();
+        Item dragged = doc.items[0];
+        dragged.id = 99;
+        for (int move = 1; move <= 600; ++move) {
+            dragged.points[3] = QPointF(575.5 + move, 215.5);
+            (void)bounds(dragged, doc.dpr);
+            for (const Item& item : std::as_const(doc.items))
+                (void)bounds(item, doc.dpr);
+        }
+        QCOMPARE(arrowShapesBuilt() - standing, qint64(600));
+
         // The hit test answers as stroking the shape did (with round joins: a
         // point near the head's tip is near the arrow, not only one beside an edge).
         for (const Item& item : std::as_const(doc.items)) {
