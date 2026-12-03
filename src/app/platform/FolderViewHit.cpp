@@ -227,6 +227,23 @@ bool accessibleBlank(const Hit& hit, std::wstring* steps)
     return false;
 }
 
+// Made for each use, as the file dialogs' (FileDialog.cpp), and given up on
+// soon should Explorer hang.
+ComPtr<IUIAutomation> automationClient()
+{
+    ComPtr<IUIAutomation> automation;
+    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))
+        && FAILED(
+            ::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))))
+        return nullptr;
+    ComPtr<IUIAutomation2> timed;
+    if (SUCCEEDED(automation.As(&timed))) {
+        timed->put_ConnectionTimeout(1000);
+        timed->put_TransactionTimeout(1000);
+    }
+    return automation;
+}
+
 enum class Verdict { Blank, NotBlank, Unknown };
 
 // File Explorer's items view through UI Automation: the element at the
@@ -241,18 +258,9 @@ enum class Verdict { Blank, NotBlank, Unknown };
 // Explorer hang. Unknown: no answer; the walk above decides then.
 Verdict automationVerdict(const Hit& hit, BlankTrace* trace)
 {
-    ComPtr<IUIAutomation> automation;
-    if (FAILED(::CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))
-        && FAILED(
-            ::CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))))
-        return Verdict::Unknown;
-    ComPtr<IUIAutomation2> timed;
-    if (SUCCEEDED(automation.As(&timed))) {
-        timed->put_ConnectionTimeout(1000);
-        timed->put_TransactionTimeout(1000);
-    }
+    const ComPtr<IUIAutomation> automation = automationClient();
     ComPtr<IUIAutomationCacheRequest> cache;
-    if (FAILED(automation->CreateCacheRequest(&cache)) || !cache)
+    if (!automation || FAILED(automation->CreateCacheRequest(&cache)) || !cache)
         return Verdict::Unknown;
     cache->AddProperty(UIA_ClassNamePropertyId); // never the Name: an item's is a file's
     cache->AddProperty(UIA_ControlTypePropertyId);
@@ -513,6 +521,35 @@ RECT itemsArea(HWND view, RECT bounds)
     return ::IsRectEmpty(&search.items) ? bounds : search.items;
 }
 
+// The folder view shown in `within`: the largest, should two be there.
+struct ShownView {
+    HWND view = nullptr;
+    RECT bounds {};
+};
+
+ShownView shownFolderView(HWND within)
+{
+    ShownView largest;
+    const auto find = [](HWND window, LPARAM param) -> BOOL {
+        RECT bounds {};
+        auto& largest = *reinterpret_cast<ShownView*>(param);
+        const auto area = [](const RECT& r) { return static_cast<long long>(r.right - r.left) * (r.bottom - r.top); };
+        if (hasClass(window, L"SHELLDLL_DefView") && ::IsWindowVisible(window) && ::GetWindowRect(window, &bounds)
+            && !::IsRectEmpty(&bounds) && area(bounds) > area(largest.bounds))
+            largest = {window, bounds};
+        return TRUE;
+    };
+    ::EnumChildWindows(within, find, reinterpret_cast<LPARAM>(&largest));
+    return largest;
+}
+
+ComPtr<IUIAutomationCondition> propertyIs(IUIAutomation* automation, PROPERTYID property, VARIANT value)
+{
+    ComPtr<IUIAutomationCondition> condition;
+    automation->CreatePropertyCondition(property, value, &condition);
+    return condition;
+}
+
 } // namespace
 
 RECT explorerFileList(HWND root, HWND tab)
@@ -521,21 +558,7 @@ RECT explorerFileList(HWND root, HWND tab)
     if (!root || !::IsWindow(root))
         return list;
     const HWND within = tab && ::IsWindow(tab) ? tab : root;
-    struct Largest {
-        HWND view = nullptr;
-        RECT bounds {};
-    } largest;
-    const auto find = [](HWND window, LPARAM param) -> BOOL {
-        RECT bounds {};
-        auto& largest = *reinterpret_cast<Largest*>(param);
-        const auto area = [](const RECT& r) { return static_cast<long long>(r.right - r.left) * (r.bottom - r.top); };
-        if (hasClass(window, L"SHELLDLL_DefView") && ::IsWindowVisible(window) && ::GetWindowRect(window, &bounds)
-            && !::IsRectEmpty(&bounds) && area(bounds) > area(largest.bounds))
-            largest = {window, bounds};
-        return TRUE;
-    };
-    ::EnumChildWindows(within, find, reinterpret_cast<LPARAM>(&largest));
-    if (largest.view)
+    if (const ShownView largest = shownFolderView(within); largest.view)
         return itemsArea(largest.view, largest.bounds);
     if (within != root && ::IsWindowVisible(within) && ::GetWindowRect(within, &list) && !::IsRectEmpty(&list))
         return list;
@@ -547,6 +570,56 @@ RECT explorerFileList(HWND root, HWND tab)
     }
     ::GetWindowRect(root, &list);
     return list;
+}
+
+std::optional<RECT> explorerSelectedItem(HWND root, HWND tab)
+{
+    if (!root || !tab || !::IsWindow(tab) || ::IsIconic(root) || ::IsHungAppWindow(root))
+        return std::nullopt;
+    const ShownView shown = shownFolderView(tab);
+    const HWND items = shown.view ? ::FindWindowExW(shown.view, nullptr, L"DirectUIHWND", nullptr) : nullptr;
+    if (!items || !::IsWindowVisible(items))
+        return std::nullopt; // the classic list (ExplorerPatcher, Windhawk) is not asked
+    const ComPtr<IUIAutomation> automation = automationClient();
+    ComPtr<IUIAutomationElement> host;
+    if (!automation || FAILED(automation->ElementFromHandle(items, &host)) || !host)
+        return std::nullopt;
+    // UIItemsView: the items, under the view's window (its header and
+    // groups among them).
+    VARIANT name {};
+    name.vt = VT_BSTR;
+    name.bstrVal = ::SysAllocString(L"UIItemsView");
+    const ComPtr<IUIAutomationCondition> isList = propertyIs(automation.Get(), UIA_ClassNamePropertyId, name);
+    ::VariantClear(&name);
+    ComPtr<IUIAutomationElement> list;
+    ComPtr<IUIAutomationSelectionPattern> selection;
+    ComPtr<IUIAutomationElementArray> chosen;
+    ComPtr<IUIAutomationElement> item;
+    int count = 0;
+    RECT bounds {};
+    if (!isList || FAILED(host->FindFirst(TreeScope_Subtree, isList.Get(), &list)) || !list
+        || FAILED(list->GetCurrentPatternAs(UIA_SelectionPatternId, IID_PPV_ARGS(&selection))) || !selection
+        || FAILED(selection->GetCurrentSelection(&chosen)) || !chosen || FAILED(chosen->get_Length(&count))
+        || count != 1 || FAILED(chosen->GetElement(0, &item)) || !item
+        || FAILED(item->get_CurrentBoundingRectangle(&bounds)) || ::IsRectEmpty(&bounds))
+        return std::nullopt;
+    // What of it is shown: within the list, below the column headers (the
+    // details view's) when it is scrolled in part under them.
+    RECT area = itemsArea(shown.view, shown.bounds);
+    VARIANT header {};
+    header.vt = VT_I4;
+    header.lVal = UIA_HeaderControlTypeId;
+    ComPtr<IUIAutomationElement> columns;
+    RECT columnsBounds {};
+    if (const ComPtr<IUIAutomationCondition> isHeader = propertyIs(automation.Get(), UIA_ControlTypePropertyId, header);
+        isHeader && SUCCEEDED(list->FindFirst(TreeScope_Children, isHeader.Get(), &columns)) && columns
+        && SUCCEEDED(columns->get_CurrentBoundingRectangle(&columnsBounds)) && !::IsRectEmpty(&columnsBounds)
+        && columnsBounds.bottom > area.top && columnsBounds.bottom < area.bottom)
+        area.top = columnsBounds.bottom;
+    RECT visible {};
+    if (!::IntersectRect(&visible, &bounds, &area))
+        return std::nullopt;
+    return visible;
 }
 
 RECT explorerTypingCorner(HWND root, HWND tab)

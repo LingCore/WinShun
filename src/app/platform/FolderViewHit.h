@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 
 // Where a double click landed, for the folder menu (GitHub #22): on the blank
@@ -104,6 +105,12 @@ RECT explorerFileList(HWND root, HWND tab);
 // the bottom), as Listary's does; the scroll bar on the right stays clear, to
 // scroll the files by (GitHub #234).
 RECT explorerTypingCorner(HWND root, HWND tab);
+// Where the one item selected in that tab's file list is shown: its row or
+// tile through UI Automation, clipped to the list (and below the column
+// headers). None for no item or several, one scrolled out of sight, a
+// window minimized or hung, and the classic list view. Screen pixels.
+// Waits on Explorer (a second at most): a COM thread of its own, never the GUI's.
+std::optional<RECT> explorerSelectedItem(HWND root, HWND tab);
 
 // What isBlank went by, for the diagnostics journal (GitHub #45): class
 // names, roles and results only, never an item's name.
