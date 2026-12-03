@@ -495,6 +495,14 @@ void Clipboard::setSimple(bool on)
     emit layoutOptionsChanged();
 }
 
+void Clipboard::setSearchLogo(bool on)
+{
+    if (on == m_searchLogo)
+        return;
+    m_searchLogo = on;
+    emit layoutOptionsChanged();
+}
+
 void Clipboard::setHoldToStep(bool on)
 {
     if (m_holdToStep == on)

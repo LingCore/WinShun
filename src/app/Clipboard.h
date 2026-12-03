@@ -135,6 +135,8 @@ class Clipboard : public QObject {
     // tag, a picture without its name), the top row no buttons (their keys
     // stay), the footer only while it has something to say.
     Q_PROPERTY(bool simple READ simple NOTIFY layoutOptionsChanged FINAL)
+    // The Logo at its search box's left end: as the launcher's (Settings::searchLogo, GitHub #547).
+    Q_PROPERTY(bool searchLogo READ searchLogo NOTIFY layoutOptionsChanged FINAL)
     // Its hotkey held after it opened the window (GitHub #107, App,
     // Settings::clipboardHoldToStep): the key pressed again moves to the next
     // older row (stepped), letting go of the hotkey pastes that row as Enter
@@ -247,6 +249,8 @@ public:
     void setLayoutOptions(bool flipAbove, bool searchFar, bool searchBox = true);
     bool simple() const { return m_simple; }
     void setSimple(bool on);
+    bool searchLogo() const { return m_searchLogo; }
+    void setSearchLogo(bool on);
     bool holdToStep() const { return m_holdToStep; }
     void setHoldToStep(bool on);
     // Into a program run as administrator, the index service presses the
@@ -684,6 +688,7 @@ private:
     bool m_searchFar = false;
     bool m_searchBox = true;
     bool m_simple = false;
+    bool m_searchLogo = true;
     bool m_holdToStep = false;
     bool m_pasteElevated = true;
     bool m_holding = false; // beginSteps .. endSteps

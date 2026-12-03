@@ -6070,7 +6070,7 @@ Window {
                 SettingRow {
                     objectName: "searchLogoRow"
                     title: qsTr("搜索框显示 Logo")
-                    description: qsTr("关掉后搜索框更简洁：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉")
+                    description: qsTr("关掉后搜索框更简洁，剪贴板和对话框旁的搜索框也一样：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉")
                     keywords: qsTr("Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal").split(";")
 
                     ToggleSwitch {

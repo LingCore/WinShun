@@ -11448,8 +11448,8 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Show the Logo in the search box</translation>
     </message>
     <message>
-        <source>关掉后搜索框更简洁：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
-        <translation>Off for a plainer search box: drag the small bar at the top to move the window, press Ctrl+, or click the tray icon for the settings, and a pin shows at the right of the box while it is pinned</translation>
+        <source>关掉后搜索框更简洁，剪贴板和对话框旁的搜索框也一样：拖顶部的小横条移动窗口，按 Ctrl+, 或点托盘图标打开设置，钉住时搜索框右边显示图钉</source>
+        <translation>Off for a plainer search box, the clipboard's and the one by file dialogs too: drag the small bar at the top to move the window, press Ctrl+, or click the tray icon for the settings, and a pin shows at the right of the box while it is pinned</translation>
     </message>
     <message>
         <source>Logo;图标;简洁;隐藏;搜索框;logo;icon;hide;minimal</source>

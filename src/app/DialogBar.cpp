@@ -826,6 +826,14 @@ void DialogBar::setResultOptions(bool showModified, bool thumbnails, const QStri
     emit resultOptionsChanged();
 }
 
+void DialogBar::setSearchLogo(bool on)
+{
+    if (on == m_searchLogo)
+        return;
+    m_searchLogo = on;
+    emit resultOptionsChanged();
+}
+
 void DialogBar::setNumberHints(const QString& hints)
 {
     if (hints == m_numberHints)

@@ -450,6 +450,7 @@ Window {
         Image {
             id: searchIcon
             objectName: "dialogSearchLogo"
+            visible: window.bar.searchLogo // 搜索框显示 Logo, as the launcher's (GitHub #547)
             anchors.left: parent.left
             anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
@@ -465,8 +466,9 @@ Window {
         Text { // searching only the folder the dialog shows: its name; a click goes back (the whole PC, or that folder first)
             id: scopeTag
             objectName: "dialogScopeTag"
-            anchors.left: searchIcon.right
-            anchors.leftMargin: 8
+            // Without the Logo, it starts where the Logo's left edge was (so do the words).
+            anchors.left: searchIcon.visible ? searchIcon.right : parent.left
+            anchors.leftMargin: searchIcon.visible ? 8 : searchIcon.anchors.leftMargin
             anchors.verticalCenter: parent.verticalCenter
             visible: window.bar.scopeName.length > 0
             width: Math.min(implicitWidth, Math.round(window.width * (window.width < 560 && (favButton.visible || recentButton.visible) ? 0.24 : 0.3)))
@@ -492,8 +494,8 @@ Window {
         TextInput {
             id: input
             objectName: "dialogSearchField"
-            anchors.left: scopeTag.visible ? scopeTag.right : searchIcon.right
-            anchors.leftMargin: scopeTag.visible ? 6 : 8
+            anchors.left: scopeTag.visible ? scopeTag.right : searchIcon.visible ? searchIcon.right : parent.left
+            anchors.leftMargin: scopeTag.visible ? 6 : searchIcon.visible ? 8 : searchIcon.anchors.leftMargin
             anchors.right: trailing.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter

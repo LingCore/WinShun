@@ -2494,6 +2494,7 @@ void App::applySettings(bool initial)
         if (m_clipPlacement)
             m_clipPlacement->resized(); // no footer, or one again: another height
     }
+    m_clipboard->setSearchLogo(m_settings.searchLogo); // one switch for every search box of ours (GitHub #547)
     m_clipboard->setHoldToStep(m_settings.clipboardHoldToStep);
     m_clipboard->setPasteElevated(m_settings.clipboardPasteElevated);
     m_clipboard->setPreviewRestore(m_settings.clipboardPreviewRestore);
@@ -6366,6 +6367,7 @@ void App::applyDialogs()
         m_dialogBar->setSuggestionSources({m_settings.dialogBarSuggestOpen, m_settings.dialogBarSuggestClipboard,
             m_settings.dialogBarSuggestFavorites, m_settings.dialogBarSuggestRecent});
         m_dialogBar->setResultOptions(m_settings.showModified, m_settings.thumbnails, m_settings.numberKeys);
+        m_dialogBar->setSearchLogo(m_settings.searchLogo);
         m_dialogBar->setNumberHints(m_settings.numberHints);
         m_dialogBar->setLetterJump(m_settings.letterJump, m_settings.letterJumpKey, m_settings.letterJumpKeys);
         m_dialogBar->setLetterJumpOnOpen(m_settings.letterJumpDialogBarOnOpen);

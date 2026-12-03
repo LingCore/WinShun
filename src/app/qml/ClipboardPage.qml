@@ -1062,6 +1062,7 @@ Item {
             Image {
                 id: icon
                 objectName: "clipboardSearchLogo"
+                visible: page.clipboard.searchLogo // 搜索框显示 Logo, as the launcher's (GitHub #547)
                 anchors.left: parent.left
                 anchors.leftMargin: Math.max(20, Theme.fieldInset + 12)
                 anchors.verticalCenter: parent.verticalCenter
@@ -1077,8 +1078,9 @@ Item {
             TextInput {
                 id: input
                 objectName: "clipboardSearchField"
-                anchors.left: icon.right
-                anchors.leftMargin: 14
+                // Without the Logo, the words start where its left edge was.
+                anchors.left: icon.visible ? icon.right : parent.left
+                anchors.leftMargin: icon.visible ? 14 : icon.anchors.leftMargin
                 anchors.right: pausedTag.visible ? pausedTag.left : page.simple ? parent.right : groupButton.left
                 anchors.rightMargin: pausedTag.visible ? 16 : page.simple ? Math.max(14, Theme.fieldInset + 6) : 8
                 anchors.verticalCenter: parent.verticalCenter

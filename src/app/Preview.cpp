@@ -6470,6 +6470,17 @@ void checkDialogSearchKeys(IndexService& index, QQmlEngine* engine, const QDir& 
     window->setHeight(bar.barHeight());
     settle(window);
     check(saveGrab(window, output.filePath(u"dialog-search-logo.png"_s)), u"render the dialog logo with the empty search field"_s);
+    // 搜索框显示 Logo off (GitHub #547): no Logo, the words where its left edge was.
+    if (logo && field) {
+        const qreal logoLeft = logo->x();
+        bar.setSearchLogo(false);
+        settle(window);
+        check(!logo->isVisible() && field->x() == logoLeft, u"without the Logo the dialog field starts where the Logo's left edge was"_s);
+        check(saveGrab(window, output.filePath(u"dialog-search-no-logo.png"_s)), u"render the dialog bar without the Logo"_s);
+        bar.setSearchLogo(true);
+        settle(window);
+        check(logo->isVisible() && field->x() == 40, u"the Logo back on restores the dialog field's place"_s);
+    }
     window->setHeight(originalHeight);
     bar.setQuery(originalQuery);
     timeout.restart();
@@ -12167,6 +12178,20 @@ bool checkClipboardInteractions(
                 "clipboard search logo must render in either header position");
         }
         clipboard.setLayoutOptions(true, false);
+        // 搜索框显示 Logo off (GitHub #547): no Logo, the words where its left edge was.
+        {
+            settle(window);
+            const qreal logoLeft = logo->mapToScene(QPointF()).x();
+            clipboard.setSearchLogo(false);
+            settle(window);
+            check(!logo->isVisible() && qAbs(searchField->mapToScene(QPointF()).x() - logoLeft) < 0.01,
+                "clipboard without its Logo must start the words where the Logo's left edge was");
+            check(saveGrab(window, output.filePath(u"clipboard-search-no-logo.png"_s)), "clipboard search without the Logo must render");
+            clipboard.setSearchLogo(true);
+            settle(window);
+            check(logo->isVisible() && qAbs(searchField->mapToScene(QPointF()).x() - (logo->mapToScene(QPointF()).x() + logo->width() + 14)) < 0.01,
+                "clipboard Logo back on must restore the search field spacing");
+        }
         // An entry's note (GitHub #267): 备注 in its menu opens the box the
         // groups are named in; the note then leads the entry's line.
         if (!store.clips().empty()) {
