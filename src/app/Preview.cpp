@@ -2703,6 +2703,125 @@ bool previewComponentMemory(QQmlEngine* engine, QQuickWindow* window, const QStr
     return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(QJsonDocument(list).toJson()) > 0 && ok;
 }
 
+// The settings search: a word typed, the page it narrows to pictured,
+// then Enter (goToCurrent), which must land on the right page and tab.
+// Part of the whole --preview-settings run, and alone (no pictures) as
+// --search-probes: tst_settingssearch, in Chinese and in English.
+bool checkSettingsSearch(QQuickWindow* window, QQuickItem* input, QObject* settingsSearch, const QStringList& args, int height,
+    const QDir& out, bool pictures, bool& saved, int onlyPage = -1)
+{
+    struct Probe {
+        QString word;
+        int page;
+        int tab;
+    };
+    const bool english = args.contains(u"--english"_s);
+    const QVariantList pages = window->property("pages").toList();
+    const QString quickPasteProbe = english
+        ? QCoreApplication::translate("SettingsWindow", "不打开面板直接粘贴") : u"无需面板"_s;
+    const int aiPage = window->property("aiPage").toInt();
+    const int pluginsPage = window->property("pluginsPage").toInt();
+    const int favoritesPage = window->property("favoritesPage").toInt();
+    const int scopePage = window->property("scopePage").toInt();
+    const int resultsPage = window->property("resultsPage").toInt();
+    const int integrationPage = window->property("integrationPage").toInt();
+    const int syntaxPage = window->property("keysPage").toInt();
+    const int syntaxTab = window->property("keysSyntaxTab").toInt();
+    const Probe probes[] = {
+        {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
+        // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
+        {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
+        {QCoreApplication::translate("SearchSyntax", "按正则表达式匹配名字"), syntaxPage, syntaxTab},
+        {QCoreApplication::translate("SettingsWindow", "插件"), pluginsPage, 0},
+        {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
+        {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
+        {PluginSettings::tr("API 密钥"), pluginsPage, 0}, // a plugin's own setting
+        {QCoreApplication::translate("PasteFileCard", "粘贴为文件"), pluginsPage, 0}, // a built-in card
+        // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
+        {QCoreApplication::translate("SettingsWindow", "在资源管理器或桌面弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
+        {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "收藏夹里显示的类型"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "收藏夹显示方式"), integrationPage, 2},
+        {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
+        {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), integrationPage, 3}, // 对话框
+        {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
+        // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
+        {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
+        {u"AI"_s, aiPage, 0},
+        {u"命令行"_s, aiPage, 0},
+        {u"ws"_s, aiPage, 0},
+        {u"command line"_s, aiPage, 0},
+        // A setting titled with the word comes first: 在终端中打开 (GitHub #386), above the AI page's keyword.
+        // In English typed in Chinese too: its keywords keep 终端, as the AI page's do.
+        {u"终端"_s, resultsPage, 2},
+        {english ? u"terminal"_s : QCoreApplication::translate("SettingsWindow", "在终端中打开"), resultsPage, 2},
+        // "Favorites" also matches the opening-menu option; use this page's exact setting title.
+        {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键，弹出收藏圆盘"), favoritesPage, 0},
+        {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), scopePage, 3},
+        // Under 建立内容索引, which brings it up while the index is off.
+        {QCoreApplication::translate("SettingsWindow", "只在电脑空闲时建立索引"), scopePage, 4},
+        {QCoreApplication::translate("SettingsWindow", "排序"), resultsPage, 0},
+        {QCoreApplication::translate("SettingsWindow", "显示修改日期"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), resultsPage, 1},
+        {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
+        {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
+        // "File types" also matches preferred types in English; its visible prefix is unambiguous.
+        {english ? u":folder"_s : u"文件类型"_s, resultsPage, 3},
+    };
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"general"_s)), Q_ARG(QVariant, QVariant(0)));
+    window->setHeight(height);
+    settle(window, 2);
+    bool passed = true;
+    int tried = 0;
+    for (const Probe& probe : probes) {
+        if (onlyPage >= 0 && probe.page != onlyPage)
+            continue;
+        ++tried;
+        input->setProperty("text", probe.word);
+        settle(window, 3);
+        pump(300);
+        QObject* current = settingsSearch->property("current").value<QObject*>();
+        const int total = settingsSearch->property("total").toInt();
+        const QString rowTitle = current ? current->property("title").toString() : u"(none)"_s;
+        QObject* section = current ? current->property("section").value<QObject*>() : nullptr;
+        const int sectionPage = section ? section->property("page").toInt() : -1;
+        const int sectionTab = section ? section->property("tab").toInt() : -1;
+        say(u"search '%1': %2 row(s), best '%3' on page %4 tab %5, searching %6"_s.arg(probe.word).arg(total).arg(rowTitle)
+                .arg(sectionPage).arg(sectionTab).arg(window->property("searching").toBool()));
+        if (pictures) {
+            QString name = probe.word; // ":folder" is no file name
+            for (QChar& c : name) {
+                if (u"<>:\"/|?*"_s.contains(c) || c == QChar(0x5c))
+                    c = u'_';
+            }
+            saved = saveGrab(window, out.filePath(u"search-%1.png"_s.arg(name))) && saved;
+        }
+        QMetaObject::invokeMethod(window, "goToCurrent");
+        pump(100);
+        const int landedPage = window->property("currentPage").toInt();
+        const int landedTab = window->property("currentTab").toInt();
+        say(u"search '%1': Enter went to page %2 tab %3 (%4), searching %5"_s.arg(probe.word).arg(landedPage).arg(landedTab)
+                .arg(pages.value(landedPage).toMap().value(u"title"_s).toString()).arg(window->property("searching").toBool()));
+        if (total == 0 || !current) {
+            passed = false;
+            qWarning("preview: the search for '%s' found nothing", qUtf8Printable(probe.word));
+        } else if (landedPage != probe.page || landedTab != probe.tab) {
+            passed = false;
+            qWarning("preview: '%s' went to page %d tab %d, not %d/%d", qUtf8Printable(probe.word), landedPage, landedTab, probe.page, probe.tab);
+        }
+        if (window->property("searching").toBool()) {
+            passed = false;
+            qWarning("preview: still searching after Enter on '%s'", qUtf8Printable(probe.word));
+        }
+        input->setProperty("text", QString());
+        settle(window, 2);
+    }
+    say(u"settings search: %1 word(s) tried, %2"_s.arg(tried).arg(passed ? u"all landed"_s : u"FAILED"_s));
+    return passed && tried > 0;
+}
+
 int runSettings(const QStringList& args)
 {
     if (args.contains(u"--glass-controls"_s))
@@ -3394,6 +3513,10 @@ int runSettings(const QStringList& args)
     if (!input) {
         qWarning("preview: no TextInput in the search box");
         return finish(window, false);
+    }
+    if (args.contains(u"--search-probes"_s)) { // tst_settingssearch
+        bool saved = true;
+        return finish(window, checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, false, saved));
     }
 
     // GitHub #111: an item that reads Screen.* has a Screen attached object of
@@ -5589,96 +5712,11 @@ int runSettings(const QStringList& args)
         }
     }
 
-    // The settings search: a word typed, the page it narrows to pictured,
-    // then Enter (goToCurrent), which must land on the right page and tab.
-    struct Probe {
-        QString word;
-        int page;
-        int tab;
-    };
-    const QString quickPasteProbe = args.contains(u"--english"_s)
-        ? QCoreApplication::translate("SettingsWindow", "不打开面板直接粘贴") : u"无需面板"_s;
+    // The settings search, the pictures too (checkSettingsSearch).
+    checkSettingsSearch(window, input, settingsSearch, args, baseHeight, out, true, saved, onePage ? wantedPage : -1);
     const int scopePage = window->property("scopePage").toInt();
     const int resultsPage = window->property("resultsPage").toInt();
     const int integrationPage = window->property("integrationPage").toInt();
-    const int syntaxPage = window->property("keysPage").toInt();
-    const int syntaxTab = window->property("keysSyntaxTab").toInt();
-    const Probe probes[] = {
-        {quickPasteProbe, window->property("clipboardPage").toInt(), 1},
-        // 快捷键 › 搜索语法 (GitHub #516): by its name, and by what one of its rows does
-        {QCoreApplication::translate("SettingsWindow", "搜索语法"), syntaxPage, syntaxTab},
-        {QCoreApplication::translate("SearchSyntax", "按正则表达式匹配名字"), syntaxPage, syntaxTab},
-        {QCoreApplication::translate("SettingsWindow", "插件"), pluginsPage, 0},
-        {QCoreApplication::translate("SettingsWindow", "插件库"), pluginsPage, 1},
-        {QCoreApplication::translate("PluginDevSection", "消息记录"), pluginsPage, 2}, // the 开发者 tab
-        {PluginSettings::tr("API 密钥"), pluginsPage, 0}, // a plugin's own setting
-        {QCoreApplication::translate("PasteFileCard", "粘贴为文件"), pluginsPage, 0}, // a built-in card
-        // Shown as 内置功能 cards too, the rows of their own page first (open_settings searches them by title).
-        {QCoreApplication::translate("SettingsWindow", "在资源管理器或桌面弹出文件夹快捷菜单"), integrationPage, 2}, // 文件夹菜单
-        {QCoreApplication::translate("SettingsWindow", "菜单里列出的内容"), integrationPage, 2},
-        {QCoreApplication::translate("SettingsWindow", "收藏夹里显示的类型"), integrationPage, 2},
-        {QCoreApplication::translate("SettingsWindow", "收藏夹显示方式"), integrationPage, 2},
-        {QCoreApplication::translate("SettingsWindow", "文件夹的子列也列出文件"), integrationPage, 2}, // GitHub #384
-        {QCoreApplication::translate("SettingsWindow", "对话框旁的搜索框"), integrationPage, 3}, // 对话框
-        {QCoreApplication::translate("SettingsWindow", "在 Directory Opus 里直接打字搜索"), integrationPage, 1},
-        {QCoreApplication::translate("SettingsWindow", "结果行按钮"), resultsPage, 1}, // its keys, with their icons
-        // Apart from 自动检查更新 since 0.56.0; "自动更新" finds both.
-        {QCoreApplication::translate("SettingsWindow", "自动更新插件"), window->property("generalPage").toInt(), 0},
-        {u"AI"_s, aiPage, 0},
-        {u"命令行"_s, aiPage, 0},
-        {u"ws"_s, aiPage, 0},
-        {u"command line"_s, aiPage, 0},
-        // A setting titled with the word comes first: 在终端中打开 (GitHub #386), above the AI page's keyword.
-        // In English typed in Chinese too: its keywords keep 终端, as the AI page's do.
-        {u"终端"_s, resultsPage, 2},
-        {args.contains(u"--english"_s) ? u"terminal"_s : QCoreApplication::translate("SettingsWindow", "在终端中打开"), resultsPage, 2},
-        // "Favorites" also matches the opening-menu option; use this page's exact setting title.
-        {QCoreApplication::translate("FavoritesSection", "拖文件时按 ` 键，弹出收藏圆盘"), favoritesPage, 0},
-        {QCoreApplication::translate("SettingsWindow", "网络与 WSL 文件夹"), scopePage, 3},
-        // Under 建立内容索引, which brings it up while the index is off.
-        {QCoreApplication::translate("SettingsWindow", "只在电脑空闲时建立索引"), scopePage, 4},
-        {QCoreApplication::translate("SettingsWindow", "排序"), resultsPage, 0},
-        {QCoreApplication::translate("SettingsWindow", "显示修改日期"), resultsPage, 1},
-        {QCoreApplication::translate("SettingsWindow", "显示文件大小"), resultsPage, 1},
-        {QCoreApplication::translate("SettingsWindow", "选中收藏文件夹时按 Tab"), resultsPage, 1},
-        {QCoreApplication::translate("SettingsWindow", "收藏图标最多显示行数"), resultsPage, 1}, // feedback 2026-11-28
-        {QCoreApplication::translate("SettingsWindow", "每次打开时清空搜索"), resultsPage, 2},
-        // "File types" also matches preferred types in English; its visible prefix is unambiguous.
-        {args.contains(u"--english"_s) ? u":folder"_s : u"文件类型"_s, resultsPage, 3},
-    };
-    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, QVariant(u"general"_s)), Q_ARG(QVariant, QVariant(0)));
-    window->setHeight(baseHeight);
-    settle(window, 2);
-    for (const Probe& probe : probes) {
-        if (onePage && probe.page != wantedPage)
-            continue;
-        input->setProperty("text", probe.word);
-        settle(window, 3);
-        pump(300);
-        QObject* current = settingsSearch->property("current").value<QObject*>();
-        const int total = settingsSearch->property("total").toInt();
-        const QString rowTitle = current ? current->property("title").toString() : u"(none)"_s;
-        QObject* section = current ? current->property("section").value<QObject*>() : nullptr;
-        const int sectionPage = section ? section->property("page").toInt() : -1;
-        const int sectionTab = section ? section->property("tab").toInt() : -1;
-        say(u"search '%1': %2 row(s), best '%3' on page %4 tab %5, searching %6"_s.arg(probe.word).arg(total).arg(rowTitle)
-                .arg(sectionPage).arg(sectionTab).arg(window->property("searching").toBool()));
-        saved = saveGrab(window, out.filePath(u"search-%1.png"_s.arg(probe.word))) && saved;
-        QMetaObject::invokeMethod(window, "goToCurrent");
-        pump(100);
-        const int landedPage = window->property("currentPage").toInt();
-        const int landedTab = window->property("currentTab").toInt();
-        say(u"search '%1': Enter went to page %2 tab %3 (%4), searching %5"_s.arg(probe.word).arg(landedPage).arg(landedTab)
-                .arg(pages.value(landedPage).toMap().value(u"title"_s).toString()).arg(window->property("searching").toBool()));
-        if (total == 0 || !current)
-            qWarning("preview: the search for '%s' found nothing", qUtf8Printable(probe.word));
-        else if (landedPage != probe.page || landedTab != probe.tab)
-            qWarning("preview: '%s' went to page %d tab %d, not %d/%d", qUtf8Printable(probe.word), landedPage, landedTab, probe.page, probe.tab);
-        if (window->property("searching").toBool())
-            qWarning("preview: still searching after Enter on '%s'", qUtf8Printable(probe.word));
-        input->setProperty("text", QString());
-        settle(window, 2);
-    }
 
     // Cross-page SettingsLinkRow jumps and 快捷键 › 按键一览: every jump lands on
     // the expected page and tab, scrolls its target into view, and restores cleanly.

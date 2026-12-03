@@ -325,6 +325,14 @@ add_test(NAME tst_settingslazy COMMAND $<TARGET_FILE:WinShun>
     --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-lazy" --lazy-pages)
 set_tests_properties(tst_settingslazy PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+# The settings search box: each word (Preview.cpp checkSettingsSearch) finds a
+# row, and Enter lands on its page and tab, in Chinese and in English.
+add_test(NAME tst_settingssearch COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-search" --search-probes)
+add_test(NAME tst_settingssearch_english COMMAND $<TARGET_FILE:WinShun>
+    --preview-settings "${CMAKE_CURRENT_BINARY_DIR}/settings-search-english" --search-probes --english)
+set_tests_properties(tst_settingssearch tst_settingssearch_english PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 # The same probe as tst_settingsreopen, first opened on the 剪贴板 page (as
 # App::showClipboardSettings opens it): that page alone made for the first frame.
 add_test(NAME tst_settingsopenlink COMMAND $<TARGET_FILE:WinShun>
