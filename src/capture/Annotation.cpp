@@ -2,6 +2,7 @@
 
 #include <QFont>
 #include <QFontMetricsF>
+#include <QLineF>
 #include <QPainterPathStroker>
 #include <QRawFont>
 #include <QStringList>
@@ -30,13 +31,40 @@ bool same(QPointF a, QPointF b)
     return a.x() == b.x() && a.y() == b.y();
 }
 
-QPainterPath outlineArrow(const QPainterPath& filled, int width, bool merged)
+// A hollow arrow's outline, inside its edge.
+qreal outlineWidth(int width)
+{
+    return std::max(1.0, width / 5.0);
+}
+
+// The triangle with each side moved `by` inwards: shrunk about the centre of
+// its inscribed circle; empty when that circle is no larger.
+QPolygonF insetTriangle(const QPolygonF& t, qreal by)
+{
+    if (t.size() != 3)
+        return {};
+    const qreal a = QLineF(t[1], t[2]).length();
+    const qreal b = QLineF(t[2], t[0]).length();
+    const qreal c = QLineF(t[0], t[1]).length();
+    const qreal perimeter = a + b + c;
+    const qreal area = std::abs((t[1].x() - t[0].x()) * (t[2].y() - t[0].y()) - (t[2].x() - t[0].x()) * (t[1].y() - t[0].y())) / 2;
+    if (perimeter <= 0)
+        return {};
+    const qreal radius = 2 * area / perimeter;
+    if (radius <= by)
+        return {};
+    const QPointF centre = (t[0] * a + t[1] * b + t[2] * c) / perimeter;
+    const qreal k = (radius - by) / radius;
+    return {centre + (t[0] - centre) * k, centre + (t[1] - centre) * k, centre + (t[2] - centre) * k};
+}
+
+QPainterPath outlineArrow(const QPainterPath& filled, int width)
 {
     // Merge the head and shaft edges, then keep the inner half of the stroke
     // so the arrow tip and the outside bounds stay in place.
-    const QPainterPath silhouette = merged ? filled : filled.simplified();
+    const QPainterPath silhouette = filled.simplified();
     QPainterPathStroker outline;
-    outline.setWidth(2 * std::max(1.0, width / 5.0));
+    outline.setWidth(2 * outlineWidth(width));
     outline.setJoinStyle(Qt::RoundJoin);
     return silhouette.intersected(outline.createStroke(silhouette));
 }
@@ -792,7 +820,7 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
             path.addPolygon(shape.shaft);
             path.closeSubpath();
         }
-        return item.style.hollowArrow ? outlineArrow(path, item.style.width, false) : path;
+        return item.style.hollowArrow ? outlineArrow(path, item.style.width) : path;
     }
     const QPainterPath centre = linePath(item);
     const qreal length = centre.length();
@@ -812,23 +840,42 @@ QPainterPath buildArrowPath(const Item& item, qreal dpr)
     const QPointF normal(-unit.y(), unit.x());
     const qreal head = std::min(arrowHeadLength(item.style.width, dpr), length);
     const QPointF root = end - unit * head;
-    path.addPolygon(QPolygonF{end, root + normal * (head * 0.45), root - normal * (head * 0.45)});
+    const QPolygonF tip {end, root + normal * (head * 0.45), root - normal * (head * 0.45)};
+    path.addPolygon(tip);
     path.closeSubpath();
+    QPainterPath shaft;
+    const auto stroked = [&shaft](qreal width) {
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        return stroker.createStroke(shaft);
+    };
     if (length > head) {
         // Split the cubic with de Casteljau; the shaft ends inside the head.
         const qreal t = centre.percentAtLength(length - head * 0.55);
         const auto mix = [t](QPointF a, QPointF b) { return a + (b - a) * t; };
         const QPointF a = mix(start, c1), b = mix(c1, c2), c = mix(c2, end);
         const QPointF d = mix(a, b), e = mix(b, c);
-        QPainterPath shaft(start);
+        shaft.moveTo(start);
         shaft.cubicTo(a, d, mix(d, e));
-        QPainterPathStroker stroker;
-        stroker.setWidth(std::max(1, item.style.width));
-        stroker.setCapStyle(Qt::RoundCap);
-        path = path.united(stroker.createStroke(shaft));
+        path = path.united(stroked(std::max(1, item.style.width)));
     }
-    // united() already gave one outline without overlaps.
-    return item.style.hollowArrow ? outlineArrow(path, item.style.width, length > head) : path;
+    if (!item.style.hollowArrow)
+        return path;
+    // Hollow: the arrow less its inside, the part farther than the outline's
+    // width from its edge: the head shrunk about the centre of its inscribed
+    // circle and the shaft stroked thinner (each exactly its own inside). The
+    // outline stroked and cut with the arrow took several ms a mouse move.
+    const qreal ring = outlineWidth(item.style.width);
+    QPainterPath inside;
+    inside.setFillRule(Qt::WindingFill);
+    if (const QPolygonF in = insetTriangle(tip, ring); !in.isEmpty()) {
+        inside.addPolygon(in);
+        inside.closeSubpath();
+    }
+    if (!shaft.isEmpty() && item.style.width - 2 * ring > 0)
+        inside = inside.united(stroked(item.style.width - 2 * ring));
+    return inside.isEmpty() ? path : path.subtracted(inside);
 }
 
 // arrowPath()'s memory. A curved or hollow arrow takes boolean path operations

@@ -795,6 +795,74 @@ private slots:
         }
     }
 
+    // A hollow curved arrow is the filled one less its inside (the head shrunk,
+    // the shaft stroked thinner), not the outline stroked and cut with the
+    // arrow, which took several ms at every move of a drag. The same ring: a
+    // pixel apart at most where the shaft meets the head.
+    void hollowCurvedArrowIsTheArrowLessItsInside_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QList<QPointF>>("points");
+        const QList<QPointF> wide {QPointF(15.5, 115.5), QPointF(1855.5, 915.5), QPointF(275.5, 30.5), QPointF(1575.5, 215.5)};
+        const QList<QPointF> tight {QPointF(100.5, 300.5), QPointF(160.5, 290.5), QPointF(400.5, 20.5), QPointF(-150.5, 40.5)};
+        const QList<QPointF> shortOne {QPointF(100.5, 100.5), QPointF(118.5, 104.5), QPointF(105.5, 90.5), QPointF(112.5, 120.5)};
+        for (int width : {1, 2, 4, 6, 10, 16, 30}) {
+            QTest::addRow("wide %d", width) << width << wide;
+            QTest::addRow("tight %d", width) << width << tight;
+            QTest::addRow("short %d", width) << width << shortOne;
+        }
+    }
+
+    void hollowCurvedArrowIsTheArrowLessItsInside()
+    {
+        QFETCH(int, width);
+        QFETCH(QList<QPointF>, points);
+        Item arrow = lineItem(Kind::Arrow, points[0], points[1], kRed, width);
+        arrow.style.lineMode = LineMode::Bezier;
+        arrow.points << points[2] << points[3];
+        const qreal dpr = 1.5;
+        const QPainterPath filled = arrowPath(arrow, dpr);
+        arrow.style.hollowArrow = true;
+        const QPainterPath hollow = arrowPath(arrow, dpr);
+        // As it was made before.
+        QPainterPathStroker outline;
+        outline.setWidth(2 * std::max(1.0, width / 5.0));
+        outline.setJoinStyle(Qt::RoundJoin);
+        const QPainterPath before = filled.intersected(outline.createStroke(filled));
+        const QRect area = filled.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2);
+        const auto draw = [&area](const QPainterPath& path) {
+            QImage image(area.size(), QImage::Format_Alpha8);
+            image.fill(0);
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.translate(-area.topLeft());
+            painter.fillPath(path, Qt::black);
+            painter.end();
+            return image;
+        };
+        const QImage now = draw(hollow);
+        const QImage was = draw(before);
+        const QImage solid = draw(filled);
+        int apart = 0;
+        int ink = 0;
+        for (int y = 0; y < area.height(); ++y) {
+            for (int x = 0; x < area.width(); ++x) {
+                const int a = now.constScanLine(y)[x];
+                const int b = was.constScanLine(y)[x];
+                ink += a > 127;
+                // Nothing outside the filled arrow (its edge antialiased a little differently).
+                QVERIFY(a <= solid.constScanLine(y)[x] + 127);
+                if (std::abs(a - b) > 127)
+                    ++apart;
+            }
+        }
+        QVERIFY(ink > 0);
+        // Only at the two corners where the shaft meets the head, about the outline's width each.
+        const int most = 2 * int(std::ceil(std::max(1.0, width / 5.0)) + 1) * int(std::ceil(std::max(1.0, width / 5.0)) + 1) + 4;
+        QVERIFY2(apart <= most, qPrintable(u"%1 pixels apart (of %2 inked), at most %3"_s.arg(apart).arg(ink).arg(most)));
+        QCOMPARE(hollow.boundingRect().toAlignedRect(), filled.boundingRect().toAlignedRect());
+    }
+
     void hollowCurvedArrow()
     {
         Item arrow = lineItem(Kind::Arrow, QPointF(15.5, 115.5), QPointF(255.5, 115.5), kRed, 16);
