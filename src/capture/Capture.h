@@ -27,6 +27,7 @@
 
 #include <windows.h>
 
+#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
@@ -55,12 +56,12 @@ void saveImage(std::jthread& thread, QObject* context, const QImage& image, cons
 QString chooseScreenshotSavePath(QQuickWindow* owner);
 
 // The screen capture (docs/design-capture.md; docs/architecture.md, 截图):
-// stays lightweight until the first capture in a run: the grabber thread and
-// per-monitor overlay windows (CaptureOverlay.qml) are created on first use
-// after freezing the screens, then kept warm (hidden) for subsequent captures
-// so repeated hotkeys show in a few frames. A capture freezes every monitor,
-// lists the windows, shows the overlays and hands the picture taken to the
-// app; then the pictures, textures and the window list are let go of at once.
+// the grabber thread and per-monitor overlay windows (CaptureOverlay.qml)
+// are made on first use, or ahead of it out of sight (prewarm), then kept
+// (hidden) for subsequent captures so repeated hotkeys show in a few
+// frames. A capture freezes every monitor, lists the windows, shows the
+// overlays and hands the picture taken to the app; then the pictures,
+// textures and the window list are let go of at once.
 // Destroying it gives back the rest.
 class Capture : public QObject {
     Q_OBJECT
@@ -114,6 +115,8 @@ public:
         // The screens are about to be frozen: what of the app's own is on
         // them and should not be in the picture goes now.
         std::function<void()> starting;
+        // prewarm() is about to make the overlays: what they need first (the UI font).
+        std::function<void()> prewarming;
         // The overlays are on the screen (once a capture).
         std::function<void()> shown;
         // The capture could not come over what is in front and has ended:
@@ -234,6 +237,13 @@ public:
     bool pinByHotkey();
     bool busy() const { return m_state != State::Idle || m_countdown || (m_long && m_long->running()) || (m_recorder && m_recorder->active()); }
 
+    // The overlays made and drawn once out of sight `after` from now, and
+    // again whenever the monitors change, then their graphics let go of: the
+    // first capture of a run no longer builds them while the screen is frozen
+    // (0.63.0: 0.8 s on two monitors, nothing to see meanwhile). Not while a
+    // capture or anything else is under way, nor over overlays already made.
+    void prewarm(std::chrono::milliseconds after);
+
     // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
     // already keeps a compressed history and never calls pinLast(), so the
     // uncompressed QImage copy does not need to stay resident here.
@@ -307,6 +317,8 @@ private:
     void startWatch();
     void afterUp(); // what can wait until the overlays are on the screen
     void warmed(); // every overlay's hidden first show is over
+    void prewarmNow(); // prewarm's timer
+    void releaseOverlayGraphics(); // prewarmed: swap chains and textures go, windows and QML stay
     void watchTick();
     DisplayPulse::Gaps takePulse(); // since the last tick; the capture's longest kept
     bool isOverlay(HWND root) const;
@@ -368,6 +380,10 @@ private:
     bool m_stretchNoted = false; // an overlay's buffer not its window's size, logged (once a run)
     QElapsedTimer m_warmClock; // since the overlays were made, until their hidden first shows are over
     bool m_legacySwapSet = false; // QT_D3D_NO_FLIP set for the overlays being made
+    QTimer m_prewarm; // prewarm(): once the plugin has started, and after the monitors change
+    bool m_prewarmWanted = false; // prewarm() was asked for: the monitors changing asks again
+    bool m_releaseAfterWarm = false; // the overlays warming are prewarm's: their graphics go once drawn
+    bool m_builtAtHotkey = false; // this capture made its overlays (none prewarmed): the diagnostics
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing
     HMONITOR m_flyoutMonitor = nullptr;
     // A Store app in full screen at the hotkey (a video in the Media Player):

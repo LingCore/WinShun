@@ -5282,6 +5282,22 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
             // switches, the last check and each plugin against the list.
             context[u"updates"_s] = QJsonObject {{u"app_automatic"_s, m_settings.autoUpdate},
                 {u"plugins"_s, m_pluginUpdates ? m_pluginUpdates->facts() : QJsonObject()}};
+            // "The screenshot key does nothing" with only a journal to go on:
+            // which keys each plugin holds (the screenshot's), those Windows
+            // refused, and who has Win+S, Win+Shift+S, Win+V and PrtScn.
+            {
+                QJsonObject held;
+                for (const auto& [plugin, keys] : m_pluginHotkeys)
+                    held.insert(plugin, QJsonArray::fromStringList(keys));
+                QStringList refused = m_settingHotkeyErrors.keys(); // "plugin/key"
+                refused.sort();
+                context[u"hotkeys"_s] = QJsonObject {{u"plugins"_s, held},
+                    {u"plugin_refused"_s, QJsonArray::fromStringList(refused)}, {u"win_s"_s, m_winSState},
+                    {u"win_v"_s, m_winVState}, {u"explorer_without_s"_s, winv::releasedByExplorer(L'S')},
+                    {u"explorer_without_v"_s, winv::releasedByExplorer(L'V')},
+                    // PrintScreenKeyForSnippingEnabled: anything but 0 is the Snipping Tool's.
+                    {u"print_screen_snipping"_s, printscreen::encode(printscreen::read())}};
+            }
             const QString dataFolder = Settings::dataDir();
             const QString serviceFolder = QDir(QString::fromStdWString(win32::expandEnvironment(L"%ProgramData%")))
                                               .filePath(u"WinShun"_s);

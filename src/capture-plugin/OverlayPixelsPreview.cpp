@@ -249,7 +249,16 @@ int runOverlayPixels(const QStringList& args)
     QQmlApplicationEngine engine;
     Capture::Callbacks callbacks;
     callbacks.copy = [](const QImage&, const QByteArray&, const QString&, const Capture::Callbacks::Read&) {};
+    bool released = false;
+    callbacks.graphicsReleased = [&released] { released = true; };
     Capture capture(&engine, std::move(callbacks));
+    // --prewarmed: as the plugin does a moment after its start, the overlays
+    // made and drawn out of sight and their graphics let go of, so the first
+    // round shows overlays whose swap chains are made again at the hotkey.
+    if (args.contains(u"--prewarmed"_s)) {
+        capture.prewarm(std::chrono::milliseconds(0));
+        check(waitFor([&] { return released; }), u"the overlays prewarmed, their graphics let go of"_s);
+    }
     CaptureSession* session = nullptr;
     const auto begin = [&] {
         capture.trigger();

@@ -440,14 +440,20 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
         if (m_overlays.empty()) {
             if (m_grabber)
                 m_grabber->refresh();
+            if (m_prewarmWanted)
+                m_prewarm.start();
             return;
         }
         destroyOverlays();
         if (m_grabber)
             m_grabber->refresh();
-        // Rebuild lazily on the next capture instead of recreating full-screen
-        // swapchains in the background when monitors change topology.
+        // Made again out of sight for the new monitors (their graphics let go
+        // of after), or on the next capture when no prewarm was asked for.
+        if (m_prewarmWanted)
+            m_prewarm.start();
     });
+    m_prewarm.setSingleShot(true);
+    connect(&m_prewarm, &QTimer::timeout, this, &Capture::prewarmNow);
     connect(qApp, &QGuiApplication::screenAdded, this, &Capture::screensChanged);
     connect(qApp, &QGuiApplication::screenRemoved, this, &Capture::screensChanged);
 }
@@ -579,6 +585,50 @@ void Capture::warmed()
         qInfo().noquote() << u"Screen capture: %1 overlay(s) warmed in %2 ms"_s.arg(m_overlays.size()).arg(m_warmClock.elapsed());
         m_warmClock.invalidate();
     }
+    if (std::exchange(m_releaseAfterWarm, false) && m_state == State::Idle)
+        releaseOverlayGraphics();
+}
+
+void Capture::prewarm(std::chrono::milliseconds after)
+{
+    m_prewarmWanted = true;
+    m_prewarm.setInterval(after);
+    m_prewarm.start();
+}
+
+// What the first capture of a run cost while the screen stood frozen with
+// nothing on it (0.63.0, measured on two monitors: 0.8 s, 0.1 s after): the
+// QML compiled and its fonts read, the windows made, the graphics driver
+// loaded and its shaders built, each overlay's first frame. All of it here,
+// out of sight; the swap chains and the textures then go again
+// (releaseOverlayGraphics), which is what the memory of an unused plugin was
+// (GitHub #546). Made again at the first show, they are the 10–60 ms of it.
+void Capture::prewarmNow()
+{
+    if (busy()) {
+        m_prewarm.start(); // a capture, a recording: tried again after it
+        return;
+    }
+    if (QGuiApplication::screens().isEmpty() || !m_overlays.empty())
+        return; // made already (a capture, or a prewarm before)
+    if (m_callbacks.prewarming)
+        m_callbacks.prewarming();
+    m_releaseAfterWarm = true;
+    buildOverlays(true);
+}
+
+void Capture::releaseOverlayGraphics()
+{
+    for (Overlay& overlay : m_overlays) {
+        if (!overlay.window || overlay.window->isVisible())
+            continue;
+        overlay.window->setPersistentSceneGraph(false);
+        overlay.window->setPersistentGraphics(false);
+        overlay.window->releaseResources();
+        overlay.initialized = false; // its swap chain is made again at the next show (QT_D3D_NO_FLIP then)
+    }
+    if (m_callbacks.graphicsReleased)
+        m_callbacks.graphicsReleased();
 }
 
 void Capture::destroyOverlays()
@@ -738,9 +788,11 @@ void Capture::start(QuickPurpose purpose)
     m_snapshot = WindowSnapshot::take(overlayWindows);
     m_listMs = m_clock.elapsed();
 
-    // Build overlays lazily on the first capture after freezing the screens,
-    // so unused runs allocate zero overlay QML trees or D3D11 swapchains while
-    // never missing transient tooltips/menus on the first hotkey press.
+    // Not prewarmed yet (the hotkey right after the start, or after the
+    // monitors changed): made now, after freezing the screens, so the
+    // picture still has the menus and tooltips of the moment.
+    m_prewarm.stop();
+    m_builtAtHotkey = m_overlays.empty();
     if (m_overlays.empty()) {
         buildOverlays(false);
         if (m_overlays.empty()) {
@@ -1052,6 +1104,13 @@ void Capture::onSurfaceClosedExternally(capsurface::CloseReason reason)
 void Capture::show()
 {
     m_state = State::Showing;
+    m_releaseAfterWarm = false; // a capture while prewarm's first frames were coming: they stay
+    for (const Overlay& overlay : m_overlays) {
+        if (overlay.window) { // kept from now on, as once a capture has used them
+            overlay.window->setPersistentGraphics(true);
+            overlay.window->setPersistentSceneGraph(true);
+        }
+    }
     // Ensure QT_D3D_NO_FLIP is active whenever an uninitialized overlay creates
     // its D3D11 swapchain (#510), even if an earlier first capture was aborted
     // before show().
@@ -1267,6 +1326,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         {u"page_faults"_s, m_reported ? m_upFaults : -1}, {u"refresh_hz"_s, refresh}, {u"graphics"_s, cards},
         {u"presented"_s, software ? u"software"_s : qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP") ? u"flip"_s : u"copy"_s},
         {u"monitors"_s, static_cast<int>(m_overlays.size())}, {u"dpr"_s, dprs},
+        {u"overlays_made"_s, m_builtAtHotkey}, // none prewarmed: made while the screen stood frozen
         {u"wgc"_s, m_wgcShots}, {u"hdr"_s, m_hdrShots}, {u"magnifier"_s, m_magnifierOn},
         {u"windows_only"_s, m_session.windowsOnly()}, // 只检测窗口 (#360): why no control is picked
         {u"smart_prescan"_s, m_callbacks.smart.prescan && m_callbacks.smart.prescan()},

@@ -738,7 +738,11 @@ void CaptureApp::apply()
                 m_idleTrim->poke();
         };
         callbacks.graphicsReleased = [this] { reclaimMemory(); };
+        callbacks.prewarming = [this] { ensureUiFonts(); };
         m_capture = std::make_unique<capture::Capture>(&m_qml, std::move(callbacks));
+        // A moment after the start, out of sight: the first hotkey of the run
+        // then shows as fast as the next ones (see Capture::prewarm).
+        m_capture->prewarm(3s);
     }
     m_capture->setCopyOnSelect(o.copyOnSelect);
     m_capture->setMagnifier(o.magnifier);
@@ -2829,11 +2833,21 @@ LRESULT CALLBACK CaptureApp::windowProc(HWND hwnd, UINT message, WPARAM w, LPARA
 
 void CaptureApp::hotkey(int id)
 {
+    // 全屏时暂停: a press that does nothing on purpose still leaves a trace,
+    // or "the key does nothing" has nothing to tell it by.
+    const auto heldInFullScreen = [this, id] {
+        if (!m_capture || m_capture->busy() || !m_settings.options().pauseInFullScreen)
+            return false;
+        const ForegroundFacts facts = foreground::facts();
+        if (!fullScreenShortcutBlocked(facts, true))
+            return false;
+        diagnostics::record(u"capture-hotkey-held"_s, {{u"key"_s, id}, {u"program"_s, facts.program}});
+        return true;
+    };
     switch (id) {
     case CaptureKey:
     case PrintScreenKey:
-        if (m_capture && !m_capture->busy() && m_settings.options().pauseInFullScreen
-            && fullScreenShortcutBlocked(foreground::facts(), true))
+        if (heldInFullScreen())
             break;
         if (m_capture)
             m_capture->trigger();
@@ -2841,8 +2855,7 @@ void CaptureApp::hotkey(int id)
     case OcrKey: // held back in full screen as the screenshot's
     case TranslateKey:
     case PinCaptureKey:
-        if (m_capture && !m_capture->busy() && m_settings.options().pauseInFullScreen
-            && fullScreenShortcutBlocked(foreground::facts(), true))
+        if (heldInFullScreen())
             break;
         if (id == PinCaptureKey)
             startPinCapture();
