@@ -80,5 +80,6 @@ int run(const QStringList& args); // after it; the exit code
 int runLongCapture(const QStringList& args); // generated scroll fixture through real WGC (LongCapturePreview.cpp)
 int runCaptureSave(const QStringList& args); // isolated native save and QML menu checks
 int runOverlayPixels(const QStringList& args); // the overlay's picture read back off the screen (OverlayPixelsPreview.cpp)
+int runOverlayMemory(const QStringList& args); // what the overlays hold between captures, how fast they come back (OverlayMemoryPreview.cpp)
 
 } // namespace ws::captureplugin::preview

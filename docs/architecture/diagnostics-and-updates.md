@@ -91,7 +91,7 @@ INI 文件（`WinShun.ini`、`state.ini`、`update.ini`，截图插件的 `captu
 | `index-save` | `IndexService::saveInBackground` | 运行中每次写成的整份保存：原因 `why`（`walked`/`garbage`/`journal`/`documents`，见 `core/SaveDue.h`）、距上次保存 `minutes_since`、期间 USN 日志量 `journal_kb` 与新读文档数 `documents`、耗时 `took_ms`（含压缩整理）；遇到遍历进行中而跳过的不记 |
 | `content-*` | `ContentIndexer` | 轮次起止、限速、直读/回退、30 秒吞吐、最久 8 项活动槽、>3 秒慢读（每轮前 8 次） |
 | `ui-font` / `screens` / `graphics` / `graphics-error` / `power` / `fonts-changed` / `font-database-changed` / `text-check` | `DisplayDiagnostics` / `TextCheck` | 字体、屏幕参数、显卡驱动、场景图错误、睡眠与字形自检 |
-| `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔、`overlays_made`（遮罩没有预建好、在冻结画面后现建，首次截图慢的主因）；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
+| `capture` / `capture-stall` / `capture-cursor-hidden` / `capture-overlay-stretched` | `Capture` | 截图耗时、结果、GUI 阻塞 >150 ms（每次 ≤5 条）、`graphics_lost`、脉冲间隔、`overlays_made`（遮罩没有预建好、在冻结画面后现建，首次截图慢的主因）、`graphics_made`（遮罩的显卡设备这次重建：10 分钟没截图后放掉了，约慢 0.2 s）；遮罩缓冲区与窗口尺寸不一致（冻结图被拉伸、发糊，#510）时记缓冲区、窗口、逻辑尺寸与 DPR（每次运行 1 条） |
 | `capture-hotkey-held` | `CaptureApp::hotkey` | “全屏时暂停快捷键”拦下了一次截图类快捷键：键名与前台全屏程序名（“按了没反应”时与 `summary.json` 的 `hotkeys` 对照） |
 | `ui-stall` / `ui-stall-end` / `ui-stall-threads` | `UiStallWatch` | 界面无响应调用栈、CPU 耗时、`busy` 及截图时其余线程栈 |
 | `settings-lock-wait` | `main.cpp`（`ini::setLockReporter`） | INI 写线程等 `<文件>.lock`：被占满 1 s、30 s 及放开时各记一次（文件名、`waited_ms`、锁文件写的 `lock_pid`/`lock_program`、Restart Manager 查到的占用进程 `holders`）；无人占用的残留锁当场删除并记 `leftover`（每次运行 ≤5 条） |

@@ -238,11 +238,16 @@ public:
     bool busy() const { return m_state != State::Idle || m_countdown || (m_long && m_long->running()) || (m_recorder && m_recorder->active()); }
 
     // The overlays made and drawn once out of sight `after` from now, and
-    // again whenever the monitors change, then their graphics let go of: the
-    // first capture of a run no longer builds them while the screen is frozen
-    // (0.63.0: 0.8 s on two monitors, nothing to see meanwhile). Not while a
-    // capture or anything else is under way, nor over overlays already made.
+    // again whenever the monitors change: the first capture of a run no
+    // longer builds them while the screen is frozen (0.63.0: 0.8 s on two
+    // monitors, nothing to see meanwhile). Not while a capture or anything
+    // else is under way, nor over overlays already made.
     void prewarm(std::chrono::milliseconds after);
+    // How long the overlays' graphics devices are kept after the last
+    // capture (or the prewarm): captures until then show in 0.1 s; after it
+    // the devices go too (two monitors, NVIDIA: 65 MB of commit) and the
+    // next capture makes them again (0.35 s).
+    void setGraphicsKeptFor(std::chrono::milliseconds idle) { m_release.setInterval(idle); }
 
     // 贴上最近一次截图 (the tray menu). When PinHistory is enabled the app
     // already keeps a compressed history and never calls pinLast(), so the
@@ -278,9 +283,10 @@ private:
         bool initialized = false; // graphics/swapchain created (at least one frame swapped)
         // The first, hidden show that sets up its graphics: frames still to
         // come, the first with a picture of the monitor (its texture, the
-        // swap chain at the monitor's size), the last without it again.
+        // swap chain at the monitor's size), the last without it again and
+        // the window shrunk (shrinkOverlay).
         int warming = 0;
-        int closingFrames = 0; // frames to draw without the picture before hiding
+        int closingFrames = 0; // frames to draw without the picture, shrunk, before hiding
     };
 
     enum class QuickPurpose { None, ReadText, Translate, Pin };
@@ -318,7 +324,9 @@ private:
     void afterUp(); // what can wait until the overlays are on the screen
     void warmed(); // every overlay's hidden first show is over
     void prewarmNow(); // prewarm's timer
-    void releaseOverlayGraphics(); // prewarmed: swap chains and textures go, windows and QML stay
+    void shrinkOverlay(const Overlay& overlay); // cloaked: a few pixels, its swap chain too once it draws
+    void trimOverlayGraphics(); // hidden: what the drivers kept of the captures given back
+    void releaseOverlayGraphics(); // long unused: the devices too, made again at the next show
     void watchTick();
     DisplayPulse::Gaps takePulse(); // since the last tick; the capture's longest kept
     bool isOverlay(HWND root) const;
@@ -382,8 +390,10 @@ private:
     bool m_legacySwapSet = false; // QT_D3D_NO_FLIP set for the overlays being made
     QTimer m_prewarm; // prewarm(): once the plugin has started, and after the monitors change
     bool m_prewarmWanted = false; // prewarm() was asked for: the monitors changing asks again
-    bool m_releaseAfterWarm = false; // the overlays warming are prewarm's: their graphics go once drawn
+    QTimer m_trim; // a moment after the overlays are hidden: trimOverlayGraphics
+    QTimer m_release; // setGraphicsKeptFor after the trim: releaseOverlayGraphics
     bool m_builtAtHotkey = false; // this capture made its overlays (none prewarmed): the diagnostics
+    bool m_graphicsMade = false; // this capture made the overlays' graphics devices again: the diagnostics
     HWND m_flyout = nullptr; // the Start menu or a shell flyout in front at the hotkey, closing
     HMONITOR m_flyoutMonitor = nullptr;
     // A Store app in full screen at the hotkey (a video in the Media Player):

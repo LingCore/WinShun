@@ -24,9 +24,13 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSGRendererInterface>
 #include <QUuid>
 
+#include <d3d11.h>
+#include <dxgi1_3.h>
 #include <dwmapi.h>
+#include <wrl/client.h>
 #include <psapi.h>
 #include <knownfolders.h>
 #include <shlobj.h>
@@ -447,13 +451,21 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
         destroyOverlays();
         if (m_grabber)
             m_grabber->refresh();
-        // Made again out of sight for the new monitors (their graphics let go
-        // of after), or on the next capture when no prewarm was asked for.
+        // Made again out of sight for the new monitors, or on the next
+        // capture when no prewarm was asked for.
         if (m_prewarmWanted)
             m_prewarm.start();
     });
     m_prewarm.setSingleShot(true);
     connect(&m_prewarm, &QTimer::timeout, this, &Capture::prewarmNow);
+    // Not at once: a capture again straight after (a selection gone wrong)
+    // finds the drivers' memory still there.
+    m_trim.setSingleShot(true);
+    m_trim.setInterval(1500);
+    connect(&m_trim, &QTimer::timeout, this, &Capture::trimOverlayGraphics);
+    m_release.setSingleShot(true);
+    m_release.setInterval(std::chrono::minutes(10));
+    connect(&m_release, &QTimer::timeout, this, &Capture::releaseOverlayGraphics);
     connect(qApp, &QGuiApplication::screenAdded, this, &Capture::screensChanged);
     connect(qApp, &QGuiApplication::screenRemoved, this, &Capture::screensChanged);
 }
@@ -568,6 +580,8 @@ void Capture::buildOverlays(bool warmWithGrab)
                 model->setGeometry(rect, window->devicePixelRatio(), window->size());
                 model->setImage(shot->image);
                 overlay.warming = 2;
+            } else {
+                shrinkOverlay(overlay); // nothing to show at the monitor's size
             }
             window->show();
         }
@@ -585,8 +599,8 @@ void Capture::warmed()
         qInfo().noquote() << u"Screen capture: %1 overlay(s) warmed in %2 ms"_s.arg(m_overlays.size()).arg(m_warmClock.elapsed());
         m_warmClock.invalidate();
     }
-    if (std::exchange(m_releaseAfterWarm, false) && m_state == State::Idle)
-        releaseOverlayGraphics();
+    if (!m_overlays.empty() && m_state == State::Idle)
+        m_trim.start();
 }
 
 void Capture::prewarm(std::chrono::milliseconds after)
@@ -598,11 +612,10 @@ void Capture::prewarm(std::chrono::milliseconds after)
 
 // What the first capture of a run cost while the screen stood frozen with
 // nothing on it (0.63.0, measured on two monitors: 0.8 s, 0.1 s after): the
-// QML compiled and its fonts read, the windows made, the graphics driver
-// loaded and its shaders built, each overlay's first frame. All of it here,
-// out of sight; the swap chains and the textures then go again
-// (releaseOverlayGraphics), which is what the memory of an unused plugin was
-// (GitHub #546). Made again at the first show, they are the 10–60 ms of it.
+// QML compiled and its fonts read, the windows made, the graphics devices
+// made and their shaders built, each overlay's first frame. All of it here,
+// out of sight; then the windows shrink and their drivers give back what
+// they hold (shrinkOverlay, trimOverlayGraphics), as after every capture.
 void Capture::prewarmNow()
 {
     if (busy()) {
@@ -613,21 +626,77 @@ void Capture::prewarmNow()
         return; // made already (a capture, or a prewarm before)
     if (m_callbacks.prewarming)
         m_callbacks.prewarming();
-    m_releaseAfterWarm = true;
     buildOverlays(true);
 }
 
+// A hidden overlay keeps its graphics device (made again, it was most of a
+// first capture's 0.3 s), but not its buffers at the monitor's size: shrunk
+// while cloaked, its next frame resizes its swap chain (two buffers and a
+// depth buffer, 100 MB at 4K) to a few pixels. show() places it over its
+// monitor again, and its first frame there sizes them back (a few ms). Kept
+// on its monitor, so its scale does not change.
+void Capture::shrinkOverlay(const Overlay& overlay)
+{
+    constexpr int kShrunk = 16; // pixels
+    if (!overlay.window)
+        return;
+    const QRect monitor = monitorRect(overlay.monitor);
+    ::SetWindowPos(reinterpret_cast<HWND>(overlay.window->winId()), nullptr, monitor.x(), monitor.y(), kShrunk, kShrunk,
+        SWP_NOACTIVATE | SWP_NOZORDER | (monitor.isEmpty() ? SWP_NOMOVE : 0));
+}
+
+// What the overlays' graphics drivers hold once a capture is over: the
+// frozen pictures' textures and the buffers at the monitors' size, let go of
+// by Qt and kept by the driver for the next time (NVIDIA, a 4K and a 2.5K
+// monitor: 240 MB of video memory, 50 MB of shared, 185 MB of commit),
+// given back to Windows (IDXGIDevice3::Trim). The devices stay: the next
+// capture shows in 0.1 s. Hidden, the overlays' render threads idle (hide()
+// waited for them), so their device contexts are used from here.
+void Capture::trimOverlayGraphics()
+{
+    if (m_state != State::Idle)
+        return; // a capture again: its end trims
+    bool trimmed = false;
+    for (const Overlay& overlay : m_overlays) {
+        if (!overlay.window || overlay.window->isVisible())
+            continue;
+        QSGRendererInterface* graphics = overlay.window->rendererInterface();
+        if (!graphics || graphics->graphicsApi() != QSGRendererInterface::Direct3D11)
+            continue;
+        auto* device = static_cast<ID3D11Device*>(graphics->getResource(overlay.window, QSGRendererInterface::DeviceResource));
+        auto* context = static_cast<ID3D11DeviceContext*>(
+            graphics->getResource(overlay.window, QSGRendererInterface::DeviceContextResource));
+        Microsoft::WRL::ComPtr<IDXGIDevice3> dxgi;
+        if (!device || !context || FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi))))
+            continue;
+        context->ClearState(); // as Trim asks of Direct3D 11; Qt binds all of it again each frame
+        context->Flush();
+        dxgi->Trim();
+        trimmed = true;
+    }
+    m_release.start();
+    if (trimmed && m_callbacks.graphicsReleased)
+        m_callbacks.graphicsReleased();
+}
+
+// No capture for a while (setGraphicsKeptFor): the devices go too, with
+// their swap chains and the scene graphs; the windows and QML stay. Made
+// again at the next show (show() keeps them again from then on).
 void Capture::releaseOverlayGraphics()
 {
+    if (m_state != State::Idle)
+        return; // a capture again: its end starts the wait anew
+    bool released = false;
     for (Overlay& overlay : m_overlays) {
-        if (!overlay.window || overlay.window->isVisible())
+        if (!overlay.window || overlay.window->isVisible() || !overlay.initialized)
             continue;
         overlay.window->setPersistentSceneGraph(false);
         overlay.window->setPersistentGraphics(false);
         overlay.window->releaseResources();
-        overlay.initialized = false; // its swap chain is made again at the next show (QT_D3D_NO_FLIP then)
+        overlay.initialized = false; // its swap chain made again at the next show (QT_D3D_NO_FLIP then)
+        released = true;
     }
-    if (m_callbacks.graphicsReleased)
+    if (released && m_callbacks.graphicsReleased)
         m_callbacks.graphicsReleased();
 }
 
@@ -792,6 +861,8 @@ void Capture::start(QuickPurpose purpose)
     // monitors changed): made now, after freezing the screens, so the
     // picture still has the menus and tooltips of the moment.
     m_prewarm.stop();
+    m_trim.stop(); // what the drivers kept: used now
+    m_release.stop();
     m_builtAtHotkey = m_overlays.empty();
     if (m_overlays.empty()) {
         buildOverlays(false);
@@ -1104,9 +1175,8 @@ void Capture::onSurfaceClosedExternally(capsurface::CloseReason reason)
 void Capture::show()
 {
     m_state = State::Showing;
-    m_releaseAfterWarm = false; // a capture while prewarm's first frames were coming: they stay
     for (const Overlay& overlay : m_overlays) {
-        if (overlay.window) { // kept from now on, as once a capture has used them
+        if (overlay.window) { // kept again, released or not (releaseOverlayGraphics)
             overlay.window->setPersistentGraphics(true);
             overlay.window->setPersistentSceneGraph(true);
         }
@@ -1117,6 +1187,7 @@ void Capture::show()
     const bool needsCopySwap = std::ranges::any_of(m_overlays, [](const Overlay& o) {
         return o.window && !o.model->image().isNull() && !o.initialized;
     });
+    m_graphicsMade = needsCopySwap; // the diagnostics: why this one took 0.3 s
     if (needsCopySwap && !qEnvironmentVariableIsSet("QT_D3D_NO_FLIP")
         && !qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP")) {
         qputenv("QT_D3D_NO_FLIP", "1");
@@ -1327,6 +1398,7 @@ void Capture::recordCapture(CaptureSession::Action action, const QRect& rect)
         {u"presented"_s, software ? u"software"_s : qEnvironmentVariableIsSet("WINSHUN_CAPTURE_FLIP") ? u"flip"_s : u"copy"_s},
         {u"monitors"_s, static_cast<int>(m_overlays.size())}, {u"dpr"_s, dprs},
         {u"overlays_made"_s, m_builtAtHotkey}, // none prewarmed: made while the screen stood frozen
+        {u"graphics_made"_s, m_graphicsMade}, // their devices made again (unused for long, or just made)
         {u"wgc"_s, m_wgcShots}, {u"hdr"_s, m_hdrShots}, {u"magnifier"_s, m_magnifierOn},
         {u"windows_only"_s, m_session.windowsOnly()}, // 只检测窗口 (#360): why no control is picked
         {u"smart_prescan"_s, m_callbacks.smart.prescan && m_callbacks.smart.prescan()},
@@ -1384,8 +1456,9 @@ void Capture::frameDrawn(QQuickWindow* window)
     if (!overlay->cloaked)
         return;
     if (overlay->warming > 0) {
-        if (--overlay->warming > 0) { // drawn with the picture: once more without, its texture gone
+        if (--overlay->warming > 0) { // drawn with the picture: once more without, its texture gone, shrunk
             overlay->model->setImage({});
+            shrinkOverlay(*overlay);
             window->update();
             return;
         }
@@ -1659,12 +1732,14 @@ void Capture::finish(CaptureSession::Action action, int screen, const QRect& rec
     m_state = State::Closing;
     m_session.end();
     // Cloaked at once (gone from the screen), drawn once more without the
-    // pictures so their textures go, then hidden (hideAll).
+    // pictures so their textures go and shrunk with their buffers, then
+    // hidden (hideAll).
     for (Overlay& overlay : m_overlays) {
         overlay.model->setImage({});
         if (overlay.window && overlay.window->isVisible()) {
             overlay.cloaked = true;
             win::setCloaked(overlay.window, true);
+            shrinkOverlay(overlay);
             // Two frames: one may have been under way with the picture still in it.
             overlay.closingFrames = 2;
             overlay.window->update();
@@ -1992,6 +2067,7 @@ void Capture::hideAll()
         overlay.cloaked = false;
     }
     m_state = State::Idle;
+    m_trim.start();
     m_pulse.disarm(); // (recordCapture did, for every way out through finish)
     if (std::exchange(m_putBack, false)) {
         m_fullScreenClock.restart();

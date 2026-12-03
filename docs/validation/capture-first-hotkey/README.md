@@ -12,22 +12,26 @@
 
 ## 修复
 
-- 插件启动 3 秒后（显示器变化后同样）在不可见状态下加载字体、建遮罩并画一帧，然后只释放交换链和场景图，保留窗口与 QML（`Capture::prewarm` / `releaseOverlayGraphics`）。截图仍先冻结屏幕再显示遮罩，不会漏拍菜单和提示。
+- 插件启动 3 秒后（显示器变化后同样）在不可见状态下加载字体、建遮罩并画一帧（`Capture::prewarm`）。截图仍先冻结屏幕再显示遮罩，不会漏拍菜单和提示。
+- 遮罩不用时保留显卡设备，但缩成 16×16（交换链随之缩小，`shrinkOverlay`），隐藏 1.5 秒后让驱动交还缓存（`IDXGIDevice3::Trim`，`trimOverlayGraphics`）；10 分钟没截图才放掉设备（`releaseOverlayGraphics`）。
 - 诊断：`capture` 记录加 `overlays_made`（遮罩是否在冻结后现建）；“全屏时暂停快捷键”拦下按键时记 `capture-hotkey-held`；诊断包 `summary.json` 加 `hotkeys`（各插件已注册的键、注册失败的键、Win+Shift+S / Win+V / PrtScn 归谁）。
 
 ## 实测（本机两块屏，已安装的 0.63.0 换上本次截图插件）
 
-| | 第一次截图（快捷键到遮罩显示） | 之后每次 | 未截过图时的提交内存 |
-|---|---|---|---|
-| 0.63.0 | 801 ms | 约 100 ms | 12.6 MB |
-| 本次 | 350–381 ms | 95–115 ms | 约 58 MB |
+截图插件进程（`WinShunCapture.exe`）的提交内存与显存（任务管理器“专用 GPU 内存 / 共享 GPU 内存”，PDH `GPU Process Memory`）：
 
-- 重启后日志：`2 overlay(s) warmed in 816 ms`（启动后在后台完成），第一次按 Ctrl+1 `overlay up 350 ms`。
-- 预建进行到一半就按快捷键：遮罩直接用于本次截图，正常显示，事后不释放。
-- 逐像素核对（`--preview-capture-tools <目录> --overlay-pixels --renderer d3d11`，加与不加 `--prewarmed`）：两块屏 46 项 / 45 项全部通过，0 条 QML 警告；交换链重建后窗口与缓冲区等大（2561×1601），没有拉伸。
-- 诊断包：`--probe-runtime <目录> --live` 执行 `call exportDiagnostics`，`summary.json` 有 `hotkeys` 一节。
+| | 第一次截图（快捷键到遮罩显示） | 之后每次 | 未截过图 | 截过图后（隐藏 4 秒） | 10 分钟没截图 |
+|---|---|---|---|---|---|
+| 0.63.0 | 801 ms | 约 100 ms | 12.6 MB，显存 0 | 320 MB，专用 263 MB + 共享 53 MB，一直占着 | 同左 |
+| 本次 | 143–177 ms | 95–115 ms | 约 121 MB，专用 19 MB | 约 135 MB，专用 19–25 MB + 共享约 2 MB | 约 58 MB，显存 0；再截图约 0.33 s |
+
+- 重启后日志：`2 overlay(s) warmed`（启动后在后台完成），第一次按 Ctrl+1 `overlay up` 143–177 ms。
+- 预建进行到一半就按快捷键：遮罩直接用于本次截图，正常显示。
+- 自检 `--preview-capture-tools <目录> --overlay-memory --renderer d3d11`（22 项全部通过）：预建后与连续 3 轮截图（含关掉后立即再截）后，专用显存 ≤ 64 MB、共享 ≤ 16 MB；缩小后的第一帧仍按整屏缓冲（2561×1601 等）绘制，没有小图拉伸；把设备保留时间改成 2 秒后截图，设备放掉后再截图仍正常。
+- 逐像素核对（`--overlay-pixels`，加与不加 `--prewarmed`，及带打码）：46 / 45 / 78 项全部通过，0 条 QML 警告。
+- 诊断包：`--probe-runtime <目录> --live` 执行 `call exportDiagnostics`，`summary.json` 有 `hotkeys` 一节；`capture` 记录有 `overlays_made`、`graphics_made`（本次是否现建了交换链）。
 
 ## 没有覆盖的
 
 - 运行中插拔显示器后重新预建，没有实测（代码路径与启动预建相同）。
-- 截过一次图后，两块屏的遮罩仍各自留着整屏大小的显卡缓冲（本机约 300 MB），这是为了保证之后每次约 0.1 s 唤起。本次没有改动。
+- 每块屏的 D3D11 设备在 NVIDIA 驱动下约占 30 MB 提交内存，`Trim` 收不回，所以未截过图和刚截过图时比 0.63.0 多约 110 MB；换来的是第一次截图快约 0.6 s、之后每次约 0.1 s。10 分钟不用才放掉设备。
