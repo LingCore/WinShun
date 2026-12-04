@@ -126,12 +126,19 @@ int numberDigit(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys)
     return static_cast<int>(key.vk - '0');
 }
 
-bool wanted(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys, const std::vector<KeyRouter::Chord>* customChords)
+bool wanted(const KeyRouter::Key& key, Qt::KeyboardModifier numberKeys, const std::vector<KeyRouter::Chord>* customChords,
+    Qt::KeyboardModifiers holdModifiers)
 {
     const UINT vk = key.vk;
     const bool shift = key.modifiers.testFlag(Qt::ShiftModifier);
     const bool ctrl = key.modifiers.testFlag(Qt::ControlModifier);
     const bool alt = key.modifiers.testFlag(Qt::AltModifier);
+    // The hotkey held, a digit with its modifiers: a row's number (heldNumberChord).
+    if (holdModifiers != Qt::NoModifier && !holdModifiers.testFlag(Qt::MetaModifier) && vk >= '1' && vk <= '9') {
+        const Qt::KeyboardModifiers mods = key.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+        if (mods == holdModifiers || mods == (holdModifiers | Qt::ShiftModifier))
+            return true;
+    }
     if (customChords) {
         const Qt::KeyboardModifiers mods = key.modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
         for (const KeyRouter::Chord& chord : *customChords) {
@@ -233,9 +240,10 @@ void sendMask(ULONG_PTR mark = kOwnInput)
 
 } // namespace
 
-bool KeyRouter::wantsKey(const Key& key, Qt::KeyboardModifier numberKeys, Policy policy, const std::vector<Chord>* customChords)
+bool KeyRouter::wantsKey(const Key& key, Qt::KeyboardModifier numberKeys, Policy policy, const std::vector<Chord>* customChords,
+    Qt::KeyboardModifiers holdModifiers)
 {
-    return policy == Policy::Menu ? wantedByMenu(key) : wanted(key, numberKeys, customChords);
+    return policy == Policy::Menu ? wantedByMenu(key) : wanted(key, numberKeys, customChords, holdModifiers);
 }
 
 KeyRouter::KeyRouter(HWND target, HWND window, Callbacks callbacks, Qt::KeyboardModifier numberKeys, unsigned ownDigits,
@@ -658,7 +666,8 @@ LRESULT KeyRouter::handleKey(int code, WPARAM message, LPARAM lParam)
         return next();
     }
     const Key key = translate(event, true, false);
-    if (!wantsKey(key, m_numberKeys, m_policy, m_customChords ? &*m_customChords : nullptr)) {
+    if (!wantsKey(key, m_numberKeys, m_policy, m_customChords ? &*m_customChords : nullptr,
+            Qt::KeyboardModifiers::fromInt(m_holdModifiers.load()))) {
         count(NotWanted);
         return next();
     }

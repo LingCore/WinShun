@@ -195,6 +195,32 @@ private slots:
         }
     }
 
+    // GitHub #539: the clipboard's hotkey held (Ctrl+`), a digit with its
+    // modifiers went to the program in front (a browser's Ctrl+3: its third
+    // tab) unless the number keys were Ctrl's. Held, it is the window's.
+    void heldHotkeyDigits()
+    {
+        const auto wants = [](UINT vk, Qt::KeyboardModifiers mods, Qt::KeyboardModifier numberKeys, Qt::KeyboardModifiers hold) {
+            const KeyRouter::Key key {.key = int(Qt::Key_0 + (vk - '0')), .modifiers = mods, .vk = vk};
+            return KeyRouter::wantsKey(key, numberKeys, KeyRouter::Policy::Clipboard, nullptr, hold);
+        };
+        for (const Qt::KeyboardModifier numberKeys : {Qt::AltModifier, Qt::NoModifier, Qt::ControlModifier}) {
+            QVERIFY(wants('3', Qt::ControlModifier, numberKeys, Qt::ControlModifier));
+            QVERIFY(wants('9', Qt::ControlModifier | Qt::ShiftModifier, numberKeys, Qt::ControlModifier));
+            QVERIFY(wants('1', Qt::ControlModifier | Qt::ShiftModifier, numberKeys, Qt::ControlModifier | Qt::ShiftModifier));
+        }
+        // Not held: the program's, as before.
+        QVERIFY(!wants('3', Qt::ControlModifier, Qt::AltModifier, Qt::NoModifier));
+        QVERIFY(!wants('3', Qt::ControlModifier, Qt::NoModifier, Qt::NoModifier));
+        // Other modifiers than the hotkey's, part of them, Win's digits: not the hold's.
+        QVERIFY(!wants('3', Qt::ControlModifier, Qt::NoModifier, Qt::ControlModifier | Qt::ShiftModifier));
+        QVERIFY(!wants('3', Qt::ControlModifier, Qt::NoModifier, Qt::AltModifier));
+        QVERIFY(!wants('3', Qt::ControlModifier | Qt::MetaModifier, Qt::NoModifier, Qt::ControlModifier | Qt::MetaModifier));
+        // The number keys' own chord stays what it was while another hotkey is held.
+        QVERIFY(wants('3', Qt::AltModifier, Qt::AltModifier, Qt::ControlModifier));
+        QVERIFY(!wants('0', Qt::AltModifier, Qt::AltModifier, Qt::AltModifier)); // 1–9 only
+    }
+
     // Customizable clipboard shortcuts (#530): custom chords route while the
     // panel is unfocused, and cleared/replaced defaults pass through to the app behind.
     void customClipboardChords()

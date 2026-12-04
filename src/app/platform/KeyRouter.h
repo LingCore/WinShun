@@ -113,7 +113,12 @@ public:
     // what types a character, without Ctrl or Alt.
     enum class Policy { Clipboard, Menu };
     static bool wantsKey(const Key& key, Qt::KeyboardModifier numberKeys = Qt::AltModifier, Policy policy = Policy::Clipboard,
-        const std::vector<Chord>* customChords = nullptr);
+        const std::vector<Chord>* customChords = nullptr, Qt::KeyboardModifiers holdModifiers = Qt::NoModifier);
+    // The clipboard's hotkey is held with these modifiers (none: not held):
+    // a digit with them, Shift or not, is the window's too, a row's number
+    // whatever the number keys are (hotkeysteps::heldNumberChord, GitHub
+    // #539). From the GUI thread; takes effect with the next key.
+    void setHoldModifiers(Qt::KeyboardModifiers modifiers) { m_holdModifiers = modifiers.toInt(); }
 
     // Keys are taken while `target` (top level) is in front and `window` is
     // shown. The callbacks run on the router's thread: post to the GUI thread.
@@ -196,6 +201,7 @@ private:
     UINT_PTR m_watch = 0; // router thread only
     UINT_PTR m_drainCap = 0; // router thread only: caps how long drain waits for held keys
     bool m_stopping = false; // router thread only
+    std::atomic<int> m_holdModifiers {0}; // Qt::KeyboardModifiers of the hotkey held (setHoldModifiers)
     std::atomic<bool> m_draining {false}; // takes effect at once, from the GUI thread
     std::atomic<bool> m_quit {false}; // destructor in progress: leave the loop without firing `drained`
     std::atomic<bool> m_finished {false}; // hook thread has unhooked everything and left its loop

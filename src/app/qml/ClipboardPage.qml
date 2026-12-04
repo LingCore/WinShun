@@ -270,6 +270,15 @@ Item {
     }
     readonly property int numberModifier: numberKey === Qt.Key_Alt ? Qt.AltModifier
                                         : numberKey === Qt.Key_Control ? Qt.ControlModifier : -1
+    // The modifiers of the hotkey held (Clipboard.holdKeys, "Ctrl+Shift"); 0
+    // for none and for one with Win, whose digits are the taskbar's.
+    readonly property int holdModifiers: {
+        const keys = clipboard.holdKeys.split("+")
+        if (keys.includes("Win"))
+            return 0
+        return (keys.includes("Ctrl") ? Qt.ControlModifier : 0) | (keys.includes("Alt") ? Qt.AltModifier : 0)
+            | (keys.includes("Shift") ? Qt.ShiftModifier : 0)
+    }
 
     // What the keys act on: the picked rows (-1) if any, else the current one,
     // the pointer's taken first (takePointerRow).
@@ -689,14 +698,19 @@ Item {
             return
         }
         const others = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) !== numberModifier
-        if (numberModifier >= 0 && !others && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+        // Its hotkey held: a digit with the hotkey's own modifiers is a row's
+        // number too, whatever the number keys are (Ctrl+` held, 3; GitHub #539).
+        const heldNumber = clipboard.holding && holdModifiers !== 0 && (event.modifiers & Qt.KeypadModifier) === 0
+            && (event.modifiers === holdModifiers || event.modifiers === (holdModifiers | Qt.ShiftModifier))
+        if (((numberModifier >= 0 && !others) || heldNumber) && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
             const row = shownRows.rowOf(event.key - Qt.Key_0)
-            if (row >= 0 && numberUsable(event.key - Qt.Key_0)) {
+            if (row >= 0 && (heldNumber || numberUsable(event.key - Qt.Key_0))) {
                 list.currentIndex = row
                 if (clipboard.holding) { // its hotkey held: picked, letting go pastes it (GitHub #539)
                     clipboard.clearSelection()
                     selectionAnchor = -1
-                    clipboard.pickHeld(row, shift)
+                    // Shift is the other way of pasting, unless it is part of the hotkey held.
+                    clipboard.pickHeld(row, shift && !(heldNumber && (holdModifiers & Qt.ShiftModifier)))
                 } else {
                     clipboard.quickPaste(row, shift)
                 }

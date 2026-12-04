@@ -13787,9 +13787,40 @@ bool checkClipboardHoldPick(QQmlEngine* engine, const QDir& output)
     check(interrupted == 1 && !clipboard.holding() && taken() == words[0], "a paste of its own did not end the hold");
     check(!clipboard.finishSteps(), "letting go after a paste of its own pasted again");
 
+    // The number keys Alt's (as they are at first) or off: Ctrl+` held, Ctrl+3
+    // is still the third row (it went to the program in front, a browser's
+    // third tab, and ended the hold); not held, it is none of the page's.
+    for (const QString& numberKeys : {u"alt"_s, u"off"_s}) {
+        clipboard.setNumberKeys(numberKeys);
+        settle(window);
+        key(Qt::Key_3, Qt::ControlModifier);
+        check(!pasting(), "not held, Ctrl+3 pasted though the number keys are not Ctrl's");
+        clipboard.beginSteps(u"Ctrl"_s);
+        const int before = picks;
+        key(Qt::Key_3, Qt::ControlModifier);
+        state(qPrintable(u"after Ctrl+3, number keys %1"_s.arg(numberKeys)));
+        check(picks == before + 1 && !pasting() && clipboard.heldRow() == 2,
+            "held with Ctrl, Ctrl+3 did not pick the third row when the number keys are Alt's or off");
+        key(Qt::Key_5, Qt::ControlModifier | Qt::AltModifier); // not the hotkey's modifiers alone
+        check(picks == before + 1 && clipboard.heldRow() == 2, "held with Ctrl, Ctrl+Alt+5 picked a row");
+        check(clipboard.finishSteps() && taken() == words[2], "letting go did not paste the row Ctrl+3 picked");
+    }
+    // Ctrl+Shift+V held: its digits come with Shift. Win+V held: Win+3 is the taskbar's.
+    clipboard.beginSteps(u"Ctrl+Shift"_s);
+    int before = picks;
+    key(Qt::Key_4, Qt::ControlModifier | Qt::ShiftModifier);
+    check(picks == before + 1 && clipboard.heldRow() == 3, "held with Ctrl+Shift, Ctrl+Shift+4 did not pick the fourth row");
+    check(clipboard.finishSteps() && taken() == words[3], "letting go did not paste the row Ctrl+Shift+4 picked");
+    clipboard.beginSteps(u"Win"_s);
+    before = picks;
+    key(Qt::Key_3, Qt::MetaModifier);
+    check(picks == before && !pasting(), "held with Win, Win+3 picked a row");
+    clipboard.endSteps();
+    clipboard.setNumberKeys(u"ctrl"_s);
+
     check(!watcher.running(), "fixture must never start the native clipboard writer");
     window->hide();
-    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them; Ctrl+2 unheld pastes at once; native clipboard untouched"_s);
+    say(u"clipboard hold pick: held, Ctrl+3 / a click / Ctrl+click pick rows and letting go pastes them, Ctrl+3 also with the number keys Alt's or off; Ctrl+2 unheld pastes at once; native clipboard untouched"_s);
     return ok;
 }
 

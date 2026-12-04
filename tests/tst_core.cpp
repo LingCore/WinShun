@@ -20080,8 +20080,46 @@ private slots:
             QVERIFY(noted(w.key(kLAlt, true, 1300), N::None));
             QVERIFY(noted(w.key(k4, true, 1350), N::Other)); // Ctrl+Alt+4: another chord
             QVERIFY(noted(w.key(kLCtrl, false, 1400), N::None)); // over already
-            Watch off(kCtrl, kBackquote, sides({kLCtrl}), true, 1000); // no number keys: another key
+            Watch off(kCtrl | kAlt, kBackquote, sides({kLCtrl, kLAlt}), true, 1000); // no number keys: a digit with less than the hotkey's modifiers is another key
+            QVERIFY(noted(off.key(kLAlt, false, 1050), N::Lifted));
             QVERIFY(noted(off.key(k4, true, 1100), N::Other));
+        }
+        { // GitHub #539, after 0.64.0: Ctrl+` held, 3 switched to the browser's third
+          // tab and ended the hold, the number keys being Alt's (as they are at
+          // first). A digit with the held hotkey's own modifiers is a row's number,
+          // whatever the number keys are, off too.
+            constexpr unsigned k3 = 0x33, k9 = 0x39, k0 = 0x30, kNumpad3 = 0x63, kLAlt = 0xA4, kLShift = 0xA0;
+            QVERIFY(heldNumberChord(k3, kCtrl, kCtrl));
+            QVERIFY(heldNumberChord(k9, kCtrl | kShift, kCtrl)); // Shift: the other way of pasting
+            QVERIFY(heldNumberChord(k3, kCtrl | kShift, kCtrl | kShift)); // Ctrl+Shift+V held
+            QVERIFY(!heldNumberChord(k3, kCtrl, kCtrl | kShift)); // part of it let go
+            QVERIFY(!heldNumberChord(k3, kCtrl | kAlt, kCtrl));
+            QVERIFY(!heldNumberChord(k0, kCtrl, kCtrl)); // 1–9 only
+            QVERIFY(!heldNumberChord(kNumpad3, kCtrl, kCtrl)); // the top row, as the window's keys are routed
+            QVERIFY(!heldNumberChord(k3, kWin, kWin)); // Win+3 is the taskbar's
+            QVERIFY(!heldNumberChord(k3, 0, 0));
+            for (const unsigned numberKeys : {kAlt, 0u, kCtrl}) {
+                Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000, numberKeys);
+                QVERIFY(noted(w.key(kBackquote, false, 1050), N::None));
+                QVERIFY(noted(w.key(k3, true, 1100), N::Number)); // the window's: the hold goes on
+                QVERIFY(noted(w.key(k3, false, 1150), N::None));
+                QVERIFY(noted(w.key(kLShift, true, 1200), N::None));
+                QVERIFY(noted(w.key(k9, true, 1250), N::Number));
+                QVERIFY(noted(w.key(kLShift, false, 1300), N::None));
+                QVERIFY(noted(w.key(kBackquote, true, 1400), N::Step)); // steps as before
+                QVERIFY(noted(w.key(kLCtrl, false, 1500), N::Lifted, N::None)); // the key still down
+                QVERIFY(noted(w.key(k3, true, 1600), N::Other)); // Ctrl let go: a 3 typed
+            }
+            { // Alt+1…9 of the number keys while Ctrl+` is held: Ctrl+Alt+3 is neither.
+                Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000, kAlt);
+                QVERIFY(noted(w.key(kLAlt, true, 1050), N::None));
+                QVERIFY(noted(w.key(k3, true, 1100), N::Other));
+            }
+            // The window's own watch (over an administrator's program): the same.
+            OwnWatch own(kCtrl, kBackquote, kAlt);
+            QCOMPARE(own.other(k3, kCtrl), N::Number);
+            QCOMPARE(own.other(k3, kCtrl | kShift), N::Number);
+            QCOMPARE(own.other(k3, kCtrl | kAlt), N::Other);
         }
         { // A release that went by unseen (the secure desktop): a press long after is a press.
             Watch w(kCtrl, kBackquote, sides({kLCtrl}), true, 1000);

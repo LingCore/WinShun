@@ -96,6 +96,20 @@ constexpr bool numberChord(unsigned vk, unsigned held, unsigned mask) noexcept
     return digit && mask != 0 && (held & kModifiers & ~kShift) == mask;
 }
 
+// While the hotkey is held, a digit pressed with its own modifiers (`mask`)
+// is a row's number too, whatever the number keys are set to: Ctrl+` held,
+// 3 picks the third row. It went to the program before, as its Ctrl+3 (the
+// third tab of a browser), and ended the hold (GitHub #539). 1–9 of the top
+// row, as the window's own keys are routed. Shift besides them is the other
+// way of pasting, as with a number key. Not for a hotkey with Win: its
+// digits are the taskbar's.
+constexpr bool heldNumberChord(unsigned vk, unsigned held, unsigned mask) noexcept
+{
+    held &= kModifiers;
+    mask &= kModifiers;
+    return vk >= 0x31 && vk <= 0x39 && mask != 0 && !(mask & kWin) && (held == mask || held == (mask | kShift));
+}
+
 // The row a step goes to from the one the hold is on (`from`; -1: its entry
 // is gone from the list), of `count` rows: the next older one, wrapping to
 // the first after the last (GitHub #107, #137); -1 with no rows.
@@ -266,7 +280,7 @@ public:
             return answer;
         }
         if (down && !m_done) {
-            if (numberChord(vk, m_sides.held(), m_numberMask)) {
+            if (numberChord(vk, m_sides.held(), m_numberMask) || heldNumberChord(vk, m_sides.held(), m_mask)) {
                 answer.note = Note::Number; // on to the window, which picks its row
                 return answer;
             }
@@ -356,7 +370,7 @@ public:
     {
         if (m_done)
             return Note::None;
-        if (numberChord(vk, held, m_numberMask))
+        if (numberChord(vk, held, m_numberMask) || heldNumberChord(vk, held, m_mask))
             return Note::Number;
         m_done = true;
         return Note::Other;

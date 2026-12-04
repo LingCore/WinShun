@@ -404,6 +404,10 @@ private:
     void checkClipboardHold(); // m_holdTimer: the hint a second in; the hook gone quiet
     void endClipboardHold(const char* why); // nothing pasted (any more); the window as it is
     unsigned clipboardNumberMask() const; // the number keys' modifier, as hotkeysteps::numberChord takes it
+    // The router takes a digit pressed with the held hotkey's modifiers for
+    // the window too, while the hook watches the hold; not otherwise
+    // (KeyRouter::setHoldModifiers, GitHub #539).
+    void routeHoldDigits();
     void capDrainingWatch(std::uint64_t run); // its drain not over in time (kDrainCapMs)
     // A Shift pressed alone meanwhile (KeyRouter::Callbacks::shiftTapped),
     // meant for a Chinese input method, which none of the routed keys reach:

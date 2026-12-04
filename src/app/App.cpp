@@ -7758,6 +7758,7 @@ bool App::startKeyRouting(HWND target)
         stopKeyRouting();
     m_keyRouter = std::move(router);
     m_keyRouterTarget = target;
+    routeHoldDigits(); // the hold began with the hotkey's press, before this
     if (m_typing)
         m_typing->setRouted(TypeToSearch::Router::Clipboard, true); // its keys, typed over a folder too (GitHub #385)
     m_clipboard->setKeysRouted(true);
@@ -8130,6 +8131,21 @@ void App::armClipboardHold(int hotkey, std::uint64_t pressedAt)
     m_holdLate = late;
     m_clipboard->beginSteps(holdKeysOf(shortcut));
     m_holdTimer.start();
+    routeHoldDigits();
+}
+
+void App::routeHoldDigits()
+{
+    if (!m_keyRouter)
+        return;
+    Qt::KeyboardModifiers held;
+    if (m_hold && m_holdWatch) {
+        held.setFlag(Qt::ControlModifier, m_holdModifiers & hotkeysteps::kCtrl);
+        held.setFlag(Qt::AltModifier, m_holdModifiers & hotkeysteps::kAlt);
+        held.setFlag(Qt::ShiftModifier, m_holdModifiers & hotkeysteps::kShift);
+        held.setFlag(Qt::MetaModifier, m_holdModifiers & hotkeysteps::kWin);
+    }
+    m_keyRouter->setHoldModifiers(held);
 }
 
 bool App::clipboardStepPress(int hotkey)
@@ -8281,6 +8297,7 @@ void App::endClipboardHold(const char* why)
         QTimer::singleShot(std::chrono::milliseconds(hotkeysteps::kDrainCapMs), this,
             [this, run = m_drainingWatchRun] { capDrainingWatch(run); });
     }
+    routeHoldDigits(); // a digit with those modifiers is the program's again
 }
 
 void App::capDrainingWatch(std::uint64_t run)
