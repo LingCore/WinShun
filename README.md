@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.65.0**
+
+- 📋 剪贴板的**页签可以拖动排顺序、收起不常用的**（PR #558）；📸 在**任务视图**（`Win+Tab`）里按截图、启动器和剪贴板的快捷键直接出来，开始菜单搜索框里打了字时按截图和启动器的快捷键也一样；📂 对话框里**再按一次 `Ctrl+G` 换到下一个文件夹**（#553），最小化的文件管理器也认得（#561）；⏺️ 录屏**按 `Enter` 开始**（#563）。
+- 🧠 内存紧张的电脑放一夜后，**打开剪贴板和对话框搜索栏不用再等**（#564）；资源管理器里选中文件的框**只画一条线**（#556），搜索面板**记得铺满屏幕**（#560），打开所在位置在 XYplorer、Directory Opus、Total Commander 里更准，插件的窗口（`ui_open`）打得开了（PR #559）。
+
+详见 [0.65.0 发布说明](docs/release-notes/v0.65.0.md)。
+
 **0.64.0**
 
 - 📂 在资源管理器里打字搜索时，**选中的文件加一个强调色的框**，跟着上下键、滚动和窗口移动（#548）；“打开”“另存为”对话框旁的搜索框**认类型关键词和快捷筛选**（#552），`Ctrl+G` 支持 **Rustyfiles**（#549）。
@@ -222,15 +229,7 @@ winget install LingCore.WinShun
 - 📂 新支持 **Arke 文件管理器**：`Ctrl+G`、对话框建议和自动跳转能读到它的当前文件夹，也可设为默认文件管理器（#542）；Windows 10 上资源管理器窗口没被系统报出来时，`Ctrl+G` 和自动跳转**改从地址栏读文件夹**。
 - 📸 截图尺寸**不再挡住要标注的地方**（#540），识别文字窗口 `Ctrl+C` 复制全部并关闭；⌨️ “打开即直达”**不再打断输入法组字**（PR #541）；🌙 修复深色下部分文字和图标看不清、悬停提示开关漏掉图块的问题。
 
-详见 [0.62.0 发布说明](docs/release-notes/v0.62.0.md)。
-
-**0.61.0**
-
-- 📋 剪贴板复制图片后**立刻粘贴不再被抢占**（OLE 延迟渲染改为后台直取，同步插件 1.0.2 同步跟进，#538）；按住快捷键时支持**数字键与鼠标点选并松手粘贴**，在 Win顺 自身输入框也可用（#539）。
-- 🖱️ **键鼠协同**：在启动器、剪贴板和对话框搜索栏中，鼠标后移到某行时，回车、复制、预览、删除等行快捷键直接作用于该行；🔊 搜索结果与剪贴板行新增**屏幕阅读器无障碍名称与朗读播报**。
-- ✨ 右键菜单与浮层改为首帧画好后再显示并预热复用，**消除首次右键闪白**；🔧 修复收藏插件命令后空输入按 `Tab` 误补全的问题（#537）。
-
-详见 [0.61.0 发布说明](docs/release-notes/v0.61.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.62.0 发布说明](docs/release-notes/v0.62.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -488,6 +487,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.65.0**
+
+- 📋 **The clipboard's tabs can be dragged into order and put away** (PR #558); 📸 the capture, launcher and clipboard shortcuts **work over Task View** (`Win+Tab`), and the capture and launcher ones with words in Start's search box; 📂 **`Ctrl+G` again goes on to the next folder** (#553), and a minimized file manager used last still comes first (#561); ⏺️ **`Enter` starts a recording** (#563).
+- 🧠 On a PC short of memory, **the clipboard and the dialog bar open at once after a night** (#564); the Explorer selection frame is **a line alone** (#556), the search panel **remembers filling the screen** (#560), open file location lands better in XYplorer, Directory Opus and Total Commander, and plugin windows (`ui_open`) open again (PR #559).
+
+See the [0.65.0 release notes](docs/release-notes/v0.65.0.md).
+
 **0.64.0**
 
 - 📂 Typing in File Explorer, **the selected file gets a frame in the accent colour** that follows the arrow keys, scrolling and the window (#548); the bar beside Open / Save dialogs **reads kinds and quick filters** (#552), and `Ctrl+G` works with **Rustyfiles** (#549).
@@ -508,15 +514,7 @@ See the [0.63.0 release notes](docs/release-notes/v0.63.0.md).
 - 📂 **Arke file manager**: `Ctrl+G`, dialog suggestions and automatic jumps read its current folder, and it can be the default file manager (#542); when Windows 10 does not report an Explorer window, `Ctrl+G` and automatic jumps **read its address bar instead**.
 - 📸 The capture size label **stays out of the selection** (#540), and `Ctrl+C` in the text window copies all and closes; ⌨️ opening with the letters **no longer interrupts an input method** (PR #541); 🌙 dark-on-dark text and icons and tiles that ignored the hover tips switch are fixed.
 
-See the [0.62.0 release notes](docs/release-notes/v0.62.0.md).
-
-**0.61.0**
-
-- 📋 **Instant paste after copying a picture** without clipboard contention (OLE pictures are read on a background thread without holding the clipboard, also in Clipboard sync 1.0.2, #538); **hold-to-paste** now lets you pick entries by number chords or mouse clicks and works in WinShun's own text fields (#539).
-- 🖱️ **Row shortcuts follow the pointer** across launcher, clipboard and dialog bar whenever the mouse moved after the keyboard; 🔊 **screen reader names and announcements** added for launcher and clipboard rows.
-- ✨ Right-click menus and tooltips wait until their first frame is drawn and are prewarmed/retained to **eliminate the blank white first-open flash**; 🔧 fixed unintended `Tab` completion of favorited plugin commands on an empty query (#537).
-
-See the [0.61.0 release notes](docs/release-notes/v0.61.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.62.0 release notes](docs/release-notes/v0.62.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 

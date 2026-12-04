@@ -1,0 +1,12 @@
+# 0.65.0: typing-frame again (shots.py README_ONLY "typing-frame"), the frame now a line alone without the tint (#556), light.
+# Start it with tools\screenshots\run.ps1 -Scene scenes\release065.txt -Exe <the release's WinShun.exe> (the idle
+# wait, the lock, the elevated agent, the user's own WinShun back afterwards). Before it: 2560x1600 at 150 % (the
+# points below are physical px of that screen), no Explorer window on F:\Win顺演示 open.
+profile start --unelevated --explorer-typing
+# the demo folder indexed
+sleep 15000
+scene --theme light --wallpaper dawn
+sleep 2500
+run scenes\typing-frame.txt
+restore
+profile stop
