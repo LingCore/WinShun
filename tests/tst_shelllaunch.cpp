@@ -754,6 +754,44 @@ class TestShellLaunch : public QObject {
     }
 
 private slots:
+    // GitHub #568: a file manager that takes folders over without
+    // administrator rights registers its COM class under HKCU alone, which
+    // Windows keeps from elevated processes. Told by the registry, on a class
+    // of this test's own: the user's Folder class is not touched.
+    void verbHandlerOfTheUserAlone()
+    {
+        const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString shellClass = u"WinShun.Test568."_s + id;
+        const QString handler = QUuid::createUuid().toString(QUuid::WithBraces).toUpper();
+        const QString classes = u"HKEY_CURRENT_USER\\Software\\Classes"_s;
+        const auto cleanup = qScopeGuard([&] {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.remove(shellClass);
+            registry.remove(u"CLSID/"_s + handler);
+        });
+        const auto setHandler = [&](const QString& clsid) {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.setValue(shellClass + u"/shell/open/command/DelegateExecute"_s, clsid);
+            registry.sync();
+        };
+        const std::wstring name = shellClass.toStdWString();
+        QVERIFY2(!ws::shell::perUserVerbHandler(name), "a class nobody registered");
+        {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.setValue(shellClass + u"/shell/open/command/."_s, u"\"C:\\Windows\\notepad.exe\" \"%1\""_s);
+        }
+        QVERIFY2(!ws::shell::perUserVerbHandler(name), "a verb that is a command line starts in any process");
+        setHandler(u"{00021401-0000-0000-C000-000000000046}"_s); // CLSID_ShellLink: the machine's
+        QVERIFY2(!ws::shell::perUserVerbHandler(name), "a class registered for the machine is within an elevated process's reach");
+        setHandler(handler);
+        QVERIFY2(!ws::shell::perUserVerbHandler(name), "a class registered nowhere is not the user's own");
+        {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.setValue(u"CLSID/"_s + handler + u"/LocalServer32/."_s, u"C:\\ws568-missing\\handler.exe"_s);
+        }
+        QVERIFY2(ws::shell::perUserVerbHandler(name), "a class registered for this user alone");
+    }
+
     // A call into a COM object whose thread has stopped answering (as a File
     // Explorer window that is busy) waits for as long as that takes: with a
     // limit it comes back failed soon after the limit, from a worker's
@@ -2088,6 +2126,83 @@ private slots:
         QVERIFY(ws::filemanager::revealInExplorerTab(native(folder), {native(files.last())}));
         QTRY_VERIFY_WITH_TIMEOUT(!::IsIconic(frame), 3000);
         verifySelectedInSight(tab, files.last());
+    }
+
+    // Opt-in live check (WINSHUN_PERUSER_FOLDER_TEST=1, run elevated; GitHub
+    // #568). For its duration the user's own Folder class gets an "open" verb
+    // whose COM class is registered under HKCU alone, as Arke's "open folders
+    // with Arke" writes it: an elevated process cannot start it, and
+    // SHOpenFolderAndSelectItems then failed behind a message box named after
+    // the program ("没有注册类"). "Open file location" shows the file in File
+    // Explorer all the same, and no box. Not run where Folder has such a verb
+    // of the user's already. Ended before its cleanup, it leaves
+    // HKCU\Software\Classes\Folder\shell\open behind: delete that key.
+    void revealPastFolderHandlerOfTheUserAlone()
+    {
+        if (qEnvironmentVariableIntValue("WINSHUN_PERUSER_FOLDER_TEST") != 1)
+            QSKIP("Set WINSHUN_PERUSER_FOLDER_TEST=1 and run elevated: changes how folders open for some seconds");
+        if (!ws::integrity::processElevated())
+            QSKIP("Only an elevated process is kept from the user's own COM classes: run this test elevated.");
+        const QString classes = u"HKEY_CURRENT_USER\\Software\\Classes"_s;
+        if (QSettings(classes + u"\\Folder\\shell"_s, QSettings::NativeFormat).childGroups().contains(u"open"_s, Qt::CaseInsensitive))
+            QSKIP("Folder has an open verb of the user's own here: left alone");
+        const QString handler = QUuid::createUuid().toString(QUuid::WithBraces).toUpper();
+        const auto unregister = qScopeGuard([&] {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.remove(u"Folder/shell/open"_s);
+            registry.remove(u"CLSID/"_s + handler);
+        });
+        {
+            QSettings registry(classes, QSettings::NativeFormat);
+            registry.setValue(u"CLSID/"_s + handler + u"/InprocServer32/."_s, u"C:\\ws568-missing\\handler.dll"_s);
+            registry.setValue(u"Folder/shell/open/command/DelegateExecute"_s, handler);
+        }
+        QVERIFY(ws::shell::perUserVerbHandler(L"Folder"));
+
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString folder = temporary.filePath(u"定位测试"_s);
+        const QStringList files = longFolder(folder);
+        QVERIFY(!files.isEmpty());
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        // A message box of this process, shown or not: closed, and told.
+        const auto ownBox = [] {
+            struct Found {
+                DWORD process;
+                HWND box;
+            } found {::GetCurrentProcessId(), nullptr};
+            ::EnumWindows(
+                [](HWND window, LPARAM param) -> BOOL {
+                    auto* found = reinterpret_cast<Found*>(param);
+                    DWORD process = 0;
+                    wchar_t name[32] {};
+                    ::GetWindowThreadProcessId(window, &process);
+                    ::GetClassNameW(window, name, 32);
+                    if (process != found->process || ::wcscmp(name, L"#32770") != 0)
+                        return TRUE;
+                    found->box = window;
+                    return FALSE;
+                },
+                reinterpret_cast<LPARAM>(&found));
+            if (found.box)
+                ::PostMessageW(found.box, WM_CLOSE, 0, 0);
+            return found.box != nullptr;
+        };
+        ws::shell::revealInExplorer(files.last());
+        HWND tab = nullptr;
+        bool box = false;
+        QTRY_VERIFY_WITH_TIMEOUT((box = ownBox()) || (tab = explorerTabShowing(folder)) != nullptr, 15000);
+        const auto close = qScopeGuard([&tab] {
+            if (tab)
+                closeExplorerTab(tab);
+        });
+        QVERIFY2(!box, "the shell's own message box came up");
+        verifySelectedInSight(tab, files.last());
+        QVERIFY2(!ownBox(), "the shell's own message box came up afterwards");
     }
 
     // Opt-in live check (WINSHUN_XYPLORER_TEST: the path of an XYplorer.exe,

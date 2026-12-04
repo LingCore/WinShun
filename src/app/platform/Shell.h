@@ -28,6 +28,12 @@ void reveal(const QStringList& paths);
 // Always in Explorer, whatever setFileManager() chose: for its context menu
 // (Pin to taskbar).
 void revealInExplorer(const QString& path);
+// Whether `shellClass` ("Folder") hands its default verb to a COM class that
+// is registered for this user alone (HKCU), as a file manager that takes over
+// folders without administrator rights writes it. Windows keeps such classes
+// from elevated processes: opening a folder from one then fails with "class
+// not registered" (GitHub #568).
+bool perUserVerbHandler(const std::wstring& shellClass);
 // The file manager open() takes folders to and reveal() shows items in
 // (Settings::fileManager): Explorer at first. Explorer takes over when the
 // one chosen does not start.
