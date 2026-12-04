@@ -1,0 +1,43 @@
+{
+  "mode": "Setup",
+  "hold": false,
+  "before": {
+    "version": "0.65.0",
+    "exeSha": "1f6fce7e563a7bd808547ec07d990b10958d0d750a64dfafb3fbbedf364262f9",
+    "runningFromHere": 1,
+    "running": 2,
+    "elevated": [
+      false,
+      false
+    ],
+    "aside": [],
+    "service": "STATE : 4 RUNNING",
+    "serviceBinary": "BINARY_PATH_NAME : \"C:\\Program Files\\WinShun\\WinShunService.exe\"",
+    "task": "<Command>C:\\Program Files\\WinShun\\WinShun.exe</Command> <Arguments>--background</Arguments>",
+    "installedVersion": "0.65.0",
+    "iniBytes": 10571,
+    "historySha": "21fe8c558c6e74588ffccb9f7a7b53687ef216467c64601898167c27285c8dec",
+    "indexBytes": 27944730
+  },
+  "setupExit": 0,
+  "seconds": 12.5,
+  "after": {
+    "version": "0.65.0",
+    "exeSha": "e0218965684e10daf99f355a24aff447f2441cabd86a9029972964d984318763",
+    "runningFromHere": 1,
+    "running": 2,
+    "elevated": [
+      false,
+      false
+    ],
+    "aside": [],
+    "service": "STATE : 4 RUNNING",
+    "serviceBinary": "BINARY_PATH_NAME : \"C:\\Program Files\\WinShun\\WinShunService.exe\"",
+    "task": "<Command>C:\\Program Files\\WinShun\\WinShun.exe</Command> <Arguments>--background</Arguments>",
+    "installedVersion": "0.65.0",
+    "iniBytes": 10597,
+    "historySha": "21fe8c558c6e74588ffccb9f7a7b53687ef216467c64601898167c27285c8dec",
+    "indexBytes": 27959871
+  },
+  "setupLog": null
+}
