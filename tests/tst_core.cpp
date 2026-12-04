@@ -20418,8 +20418,12 @@ private slots:
             QCOMPARE(tell(hold, watch, watch.keys(0, false), t0 + 300), O::Paste);
             OwnWatch letter(kCtrl, kV, kCtrl);
             QCOMPARE(letter.other(0x41, kCtrl), N::Other); // Ctrl+A: another key
+            // Alt+4 are the number keys: Ctrl+4 with the hotkey's Ctrl held
+            // is still its row's number (heldNumberChord), and so is Alt+4.
             OwnWatch alt(kCtrl, kV, kAlt);
-            QCOMPARE(alt.other(0x34, kCtrl), N::Other); // Alt+4 are the number keys
+            QCOMPARE(alt.other(0x34, kCtrl), N::Number);
+            QCOMPARE(alt.other(0x34, kAlt), N::Number);
+            QCOMPARE(alt.other(0x34, kCtrl | kAlt), N::Other); // more than either
         }
         { // More modifiers than the hotkey's are not its business.
             OwnWatch watch(kCtrl, kV);
