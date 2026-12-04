@@ -19,7 +19,13 @@
       5. asks again with everything open: nothing may be opened twice;
       6. leaves one tab open and asks: the missing tabs join its window;
       7. with the setting off, nothing comes back by itself;
-      8. and a folder opened from the desktop still becomes a tab.
+      8. and a folder opened from the desktop still becomes a tab;
+      9. closes that window and asks: the window just closed comes back, not
+         what the logon before left (GitHub #567);
+     10. asks for what was closed before it by its own row;
+     11. with "bring the tabs back when File Explorer opens again" on, closes
+         everything and opens one folder: its window gets the others as tabs
+         (GitHub #565).
 
     Needs Windows 11 22H2 or newer (File Explorer with tabs). Presses no keys
     and moves no mouse (one mouse event that moves nothing, to bring the
@@ -241,6 +247,43 @@ try {
     DesktopToFront # asked for from the desktop, not from the Explorer window (that would keep it a window)
     OpenFolder $names[1]
     Check (WaitFor { (Layout) -eq ($names[0..1] -join '+') } 15) "the second folder became a tab of it (now: $(Layout))"
+
+    Write-Host '9. The window just closed is what "last time" opens, not what the logon left (#567)'
+    $two = $names[0..1] -join '+'
+    Start-Sleep -Seconds 4 # written down as it is now
+    CloseTestWindows
+    # Asked at once, before the plugin's next look: the window closed a moment ago counts already.
+    $rows = (Call 'query' @{ queryId = 2; command = 'tabs'; keyword = 'tabs'; text = ''; raw = 'tabs' }).items
+    $row = @($rows | Where-Object { $_.id -eq 'restore' })
+    Check ($row.Count -eq 1 -and $row[0].subtitle -like "*$($names[0])*$($names[1])*" -and $row[0].subtitle -notlike "*$($names[2])*") "the row names its two folders, asked right after closing: $($row.subtitle)"
+    # (the entry of two tabs alone: the next line is another entry's, or the end)
+    $closedNow = '(?m)^closedwindow [^\n]*\nclosedtab ' + [regex]::Escape((Join-Path $root $names[0])) + '\nclosedtab ' + [regex]::Escape((Join-Path $root $names[1])) + '\n(closed |\z)'
+    Check (WaitFor { [regex]::IsMatch((& $kept), $closedNow, 'IgnoreCase') } 20) 'the file has the window just closed, with its two tabs'
+    $earlier = @($rows | Where-Object { $_.id -like 'closed:*' })
+    Check ($earlier.Count -ge 1) "what was closed before it has a row of its own: $($earlier[0].title) / $($earlier[0].subtitle)"
+    [void](Call 'action' @{ command = 'tabs'; action = 'default'; item = @{ id = 'restore' } })
+    Check (WaitFor { (Layout) -eq $two } 40) "the two tabs are back in one window (now: $(Layout))"
+    Start-Sleep -Seconds 4
+    Check ((Layout) -eq $two) 'and nothing of the logon before came with them'
+
+    Write-Host '10. What was closed before that, by its own row: what is not open joins or comes back'
+    [void](Call 'action' @{ command = 'tabs'; action = 'default'; item = @{ id = $earlier[0].id } })
+    $all = (@(($names[0..2] -join '+'), $names[3]) | Sort-Object) -join ' | '
+    Check (WaitFor { (Layout) -eq $all } 40) "the third tab joined the window, the other window came back (now: $(Layout))"
+
+    Write-Host '11. With the setting, File Explorer opened again gets the tabs back, behind its own (#565)'
+    StopPlugin
+    StartPlugin @{ merge = $true; restore = $false; reopen = $true } $false
+    Start-Sleep -Seconds 5 # what is open is looked at
+    CloseTestWindows
+    Check (WaitFor { (& $kept) -match '(?m)^open 0' } 20) 'everything closed, and written down'
+    OpenFolder $names[3]
+    # (Explorer lists a window's tabs in an order of its own: compared by name.)
+    $inOne = { $w = @((TestWindows).Values); $w.Count -eq 1 -and ((@($w[0]) | Sort-Object) -join '+') -eq (($names | Sort-Object) -join '+') }
+    Check (WaitFor $inOne 40) "the window opened on the fourth folder got the other three as tabs (now: $(Layout))"
+    Start-Sleep -Seconds 2
+    $only = @((TestWindows).Keys)
+    Check ($only.Count -eq 1 -and (Title $only[0]) -like "*$($names[3])*") "and the folder it was opened on is still in front (window title: $(Title $only[0]))"
 }
 finally {
     StopPlugin

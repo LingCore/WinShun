@@ -657,6 +657,145 @@ private slots:
         QCOMPARE(stored.windows[0].tabs, std::vector<std::wstring> {L"C:\\now"});
     }
 
+    // ---- the windows closed since (GitHub #567, #565) ----
+
+    static SavedWindow shown(std::uintptr_t id, std::vector<std::wstring> places)
+    {
+        SavedWindow w = saved(std::move(places));
+        w.id = id;
+        return w;
+    }
+
+    static std::vector<std::wstring> tabsOf(const ClosedWindows& closed)
+    {
+        std::vector<std::wstring> all;
+        for (const SavedWindow& w : closed.windows)
+            all.insert(all.end(), w.tabs.begin(), w.tabs.end());
+        return all;
+    }
+
+    // "Last time" was what the logon before left: a window closed minutes
+    // ago came back as it was days ago. A window gone since the look before
+    // is what was closed last.
+    void closedWindowIsKept()
+    {
+        Session stored = noted({}, {shown(1, {L"C:\\a", L"C:\\b"})}, 100);
+        QVERIFY(stored.closed.empty());
+        // A tab goes elsewhere, the window stays: nothing closed.
+        stored = noted(stored, {shown(1, {L"C:\\a", L"C:\\c"})}, 110);
+        QVERIFY(stored.closed.empty());
+        // The window is closed: kept as it last was, and offered.
+        stored = noted(stored, {}, 120);
+        QCOMPARE(stored.closed.size(), std::size_t(1));
+        QCOMPARE(tabsOf(stored.closed[0]), (std::vector<std::wstring> {L"C:\\a", L"C:\\c"}));
+        QCOMPARE(stored.closed[0].at, 120LL);
+        QCOMPARE(stored.closed[0].windows[0].id, std::uintptr_t(0));
+        QCOMPARE(closedToOpen(stored).size(), std::size_t(1));
+        // Looked at again with nothing open: not closed a second time.
+        stored = noted(stored, {}, 130);
+        QCOMPARE(stored.closed.size(), std::size_t(1));
+        QCOMPARE(stored.closed[0].at, 120LL);
+        // Another window opened and closed: the latest first, the one before still there.
+        stored = noted(stored, {shown(2, {L"D:\\x"})}, 140);
+        stored = noted(stored, {}, 150);
+        QCOMPARE(stored.closed.size(), std::size_t(2));
+        QCOMPARE(tabsOf(stored.closed[0]), std::vector<std::wstring> {L"D:\\x"});
+        QCOMPARE(tabsOf(stored.closed[1]), (std::vector<std::wstring> {L"C:\\a", L"C:\\c"}));
+        // Read back from the file as written.
+        QVERIFY(parseSession(serialize(stored)).closed == stored.closed);
+        // Open again (written differently): nothing left to open of it.
+        stored = noted(stored, {shown(3, {L"d:/X/"})}, 160);
+        QCOMPARE(closedToOpen(stored).size(), std::size_t(1));
+        QCOMPARE(tabsOf(closedToOpen(stored)[0]), (std::vector<std::wstring> {L"C:\\a", L"C:\\c"}));
+        // Closed again with the same tabs: one entry, now the latest.
+        stored = noted(stored, {}, 170);
+        QCOMPARE(stored.closed.size(), std::size_t(2));
+        QCOMPARE(tabsOf(stored.closed[0]), std::vector<std::wstring> {L"d:/X/"});
+        QCOMPARE(stored.closed[0].at, 170LL);
+    }
+
+    void windowThatBecameATabIsNotClosed()
+    {
+        // The plugin's own doing: window 2 becomes a tab of window 1.
+        Session stored = noted({}, {shown(1, {L"C:\\a"}), shown(2, {L"C:\\b"})}, 100);
+        stored = noted(stored, {shown(1, {L"C:\\a", L"C:\\b"})}, 110);
+        QVERIFY(stored.closed.empty());
+        // One of two windows closed: that one alone.
+        stored = noted(stored, {shown(1, {L"C:\\a", L"C:\\b"}), shown(3, {L"D:\\x", L"D:\\y"})}, 120);
+        stored = noted(stored, {shown(1, {L"C:\\a", L"C:\\b"})}, 130);
+        QCOMPARE(stored.closed.size(), std::size_t(1));
+        QCOMPARE(tabsOf(stored.closed[0]), (std::vector<std::wstring> {L"D:\\x", L"D:\\y"}));
+        // Windows read back from the file (the plugin started again) are not
+        // told apart from those open now: none counts as closed.
+        Session read = parseSession(serialize(stored));
+        read = noted(read, {shown(9, {L"E:\\other"})}, 140);
+        QCOMPARE(read.closed.size(), std::size_t(1));
+    }
+
+    void windowsClosedTogetherComeBackTogether()
+    {
+        // Two windows gone between two looks: one entry, back to front as they were.
+        Session stored = noted({}, {shown(1, {L"C:\\back"}), shown(2, {L"C:\\front", L"C:\\more"})}, 100);
+        stored = noted(stored, {}, 200);
+        QCOMPARE(stored.closed.size(), std::size_t(1));
+        QCOMPARE(stored.closed[0].windows.size(), std::size_t(2));
+        QCOMPARE(tabsOf(stored.closed[0]), (std::vector<std::wstring> {L"C:\\back", L"C:\\front", L"C:\\more"}));
+        QVERIFY(parseSession(serialize(stored)).closed == stored.closed);
+        // One of them open again: the other is still to open.
+        stored = noted(stored, {shown(3, {L"C:\\back"})}, 210);
+        QCOMPARE(closedToOpen(stored).size(), std::size_t(1));
+        // Entries have times of their own (they name the rows), and only the last few are kept.
+        stored = noted(stored, {}, 200); // a clock set back
+        QVERIFY(stored.closed[0].at > stored.closed[1].at);
+        for (int i = 0; i < 10; ++i) {
+            stored = noted(stored, {shown(std::uintptr_t(10 + i), {L"C:\\n" + std::to_wstring(i)})}, 300 + i);
+            stored = noted(stored, {}, 300 + i);
+        }
+        QCOMPARE(stored.closed.size(), kClosedKept);
+        QCOMPARE(tabsOf(stored.closed[0]), std::vector<std::wstring> {L"C:\\n9"});
+    }
+
+    void logonLeavesItsWindowsAsClosed()
+    {
+        // Open at shutdown: after the logon they are what was closed last, all of them at once.
+        Session stored = noted({}, {shown(1, {L"C:\\a", L"C:\\b"}), shown(2, {L"D:\\x"})}, 100);
+        stored = newLogon(parseSession(serialize(stored)), 500);
+        QCOMPARE(stored.previous.size(), std::size_t(2));
+        QCOMPARE(stored.closed.size(), std::size_t(1));
+        QCOMPARE(tabsOf(stored.closed[0]), (std::vector<std::wstring> {L"C:\\a", L"C:\\b", L"D:\\x"}));
+        QCOMPARE(stored.closed[0].at, 500LL);
+        // Closed by hand before the shutdown: that entry is the one, not a second.
+        Session closedBefore = noted(noted({}, {shown(1, {L"C:\\a"})}, 100), {}, 110);
+        closedBefore = newLogon(parseSession(serialize(closedBefore)), 500);
+        QCOMPARE(closedBefore.closed.size(), std::size_t(1));
+        QCOMPARE(closedBefore.closed[0].at, 110LL);
+        // A file of a version before: no closed windows, nothing lost.
+        const Session old = parseSession("WinShun.ExplorerTabs.Session 1\nopen 0\nwindow 0 0 100 100 0 0\ntab C:\\kept\n"
+                                         "previous 0 0 100 100 0 0\ntab C:\\before\n");
+        QVERIFY(old.closed.empty());
+        QCOMPARE(old.previous.size(), std::size_t(1));
+        // A line cut short takes what follows it along, and its tabs do not go to the window above.
+        const Session cut = parseSession("WinShun.ExplorerTabs.Session 1\nopen 1\nwindow 0 0 100 100 0 0\ntab C:\\kept\n"
+                                         "closed x\nclosedwindow 0 0 100 100 0 0\nclosedtab C:\\lost\n"
+                                         "closed 77\nclosedwindow 0 0 100\nclosedtab C:\\lost too\n"
+                                         "closedwindow 0 0 100 100 0 0\nclosedtab C:\\was\n");
+        QCOMPARE(cut.windows[0].tabs, std::vector<std::wstring> {L"C:\\kept"});
+        QCOMPARE(cut.closed.size(), std::size_t(1));
+        QCOMPARE(tabsOf(cut.closed[0]), std::vector<std::wstring> {L"C:\\was"});
+        QCOMPARE(cut.closed[0].at, 77LL);
+    }
+
+    void tabsGoByTheirFoldersNames()
+    {
+        QCOMPARE(leafName(L"C:\\Users\\me\\Downloads"), std::wstring(L"Downloads"));
+        QCOMPARE(leafName(L"D:\\文件夹\\子\\"), std::wstring(L"子"));
+        QCOMPARE(leafName(L"D:\\"), std::wstring(L"D:\\"));
+        QCOMPARE(leafName(L"\\\\server\\share"), std::wstring(L"\\\\server\\share"));
+        QCOMPARE(leafName(L"\\\\server\\share\\docs"), std::wstring(L"docs"));
+        QVERIFY(leafName(L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}").empty()); // 此电脑: the shell names it
+        QVERIFY(leafName(L"").empty());
+    }
+
     void restoreOpensWhatIsNotOpen()
     {
         const std::vector<SavedWindow> left {saved({L"C:\\a", L"C:\\b", L"C:\\c"}, 2), saved({L"D:\\x"})};

@@ -74,6 +74,7 @@
 - **COM 回调禁干活、启动禁等 explorer 与 STA 重入防护**：`WindowRegistered::Invoke` 内做跨进程 COM 查询会让 `ShellExecute` 偶发死锁 40 s；STA 跨进程 COM 期间嵌套泵消息会致 `handle()` 重入 → `Invoke` 仅 `PostMessage` 异步处理，第一步不跨进程 COM 先按类名藏未知 `CabinetWClass`；`connect()` 完前忽略 WinEvent；`handle()` 记重入深度，>0 时入队事件待外层结束再处理，全程只持 HWND/下标并在 COM 后重查。
 - **预开备用标签关闭排队 & 区分用户主动新窗口（Ctrl+N）**：`0xA021` 与 `Quit` 只关顶层窗当前标签（脚本对 `Shell.Application.Windows()` 调 `Quit()` 会关整窗，关整窗应发 `WM_CLOSE`）→ 仅备用标签为当前标签时以 `SendMessageCallback` 单并发关闭（`SpareCloser` 排队）；用 `EVENT_SYSTEM_FOREGROUND` 回溯最近非自藏窗，若已知旧 explorer 窗且非插件刚置前则保留新窗不并。
 - **标签顺序不能信 `IShellWindows`（#273）、关机禁写会话与全局原子判首次登录**：`IShellWindows` 复用关闭槽位、`ShellTabWindowClass` 是 Z 序 → 多标签窗稳定后用 UIA `FindAll(ControlType == TabItem)` 按顺序匹配 `InternalGetWindowText`；`SM_SHUTTINGDOWN != 0` 或 `GetShellWindow() == nullptr` 禁写会话；用窗口站全局原子 `WinShun.ExplorerTabs.Logon` 加外壳运行 ≤10 min 区分首次登录与插件重启。
+- **“上次的标签页”是刚关掉的窗口，不是上次登录留下的（#567/#565）**：只记“上次登录留下的”时，不重启的电脑上关窗再恢复，拿到的是几天前的标签页 → `Session::closed` 按“一次关闭”记最近 5 组（两次查看之间消失的窗口算一组，登录结束时还开着的也算一组；窗口用 HWND 认，标签页全在别的窗口里的算被并走、不算关闭；从文件读回的窗口没有 HWND，插件重启后不补记）。写文件用独立的 `closed` / `closedwindow` / `closedtab` 行，旧版插件整行跳过。查看间隔 1.5 s、连续两次相同才问资源管理器，所以关窗后马上查询时由 `Keeper::closed()` 当场用 `IsWindow` 核对补记，否则恢复出来的是更早的一组。“再打开资源管理器时带回”只认“上一次查看没有窗口、这一次有”，关了马上又开（两次查看之间）不触发，免得把 `Ctrl+N` 换窗口误当成重新打开；自己恢复出来的窗口在 `restoreNow` 末尾重记一次查看结果，不会再触发一轮。实机检查 `tools/verify-explorer-tabs-session.ps1`（空闲时跑，会开关资源管理器窗口）。
 
 ### 图片文字搜索（`winshun.ocr-search`）
 
