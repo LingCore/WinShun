@@ -630,6 +630,22 @@ quintptr opusTabShowing(const QString& rt, HWND lister, const QString& folder)
     }
     return 0;
 }
+
+// The mandatory integrity level of `process` (SECURITY_MANDATORY_*_RID), ended
+// or not; none when its token cannot be read.
+std::optional<DWORD> integrityLevel(HANDLE process)
+{
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(process, TOKEN_QUERY, &token))
+        return std::nullopt;
+    const ws::win32::UniqueHandle owned(token);
+    alignas(TOKEN_MANDATORY_LABEL) BYTE label[128] {}; // the label and its SID
+    DWORD size = 0;
+    if (!::GetTokenInformation(token, TokenIntegrityLevel, label, sizeof label, &size))
+        return std::nullopt;
+    const PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(label)->Label.Sid;
+    return *::GetSidSubAuthority(sid, *::GetSidSubAuthorityCount(sid) - 1);
+}
 } // namespace
 
 class TestShellLaunch : public QObject {
@@ -945,8 +961,10 @@ private slots:
         // to change runs its full second and a half, as with a folder slow
         // to list. The focus stays where it was put meanwhile.
         // The items view is the DirectUIHWND under SHELLDLL_DefView. The
-        // dialog builds it a moment after its address shows the folder, so it
-        // is waited for (looked up at once, it was missing on a busy PC).
+        // dialog builds it after its address shows the folder: at once mostly,
+        // some 5 s later now and then (Windows 11 26200, CPU load or not), and
+        // it may build it anew just after (the one found first was gone). So
+        // it is waited for until the same one has been there 300 ms.
         const auto findView = [dialog] {
             HWND found = nullptr;
             ::EnumChildWindows(dialog, [](HWND child, LPARAM data) -> BOOL {
@@ -961,7 +979,16 @@ private slots:
             }, reinterpret_cast<LPARAM>(&found));
             return found;
         };
-        QTRY_VERIFY2_WITH_TIMEOUT(findView() != nullptr, "the dialog's list of files was not found", 5000);
+        HWND view = nullptr;
+        QElapsedTimer viewFor;
+        const auto viewSettled = [&] {
+            if (const HWND now = findView(); now != view) {
+                view = now;
+                viewFor.start();
+            }
+            return view && viewFor.elapsed() >= 300;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(viewSettled(), "the dialog's list of files was not found", 15000);
         const QString again = target + u"\\..\\"_s + QFileInfo(start).fileName();
         std::atomic<bool> going {true};
         auto moved = std::async(std::launch::async, [&] {
@@ -2524,12 +2551,20 @@ private slots:
                 LSTATUS(ERROR_SUCCESS));
 
         // 7: started with the marker dropInvokerLayer looks for (the layer itself Windows
-        // hands on with the flag after it, "RunAsInvoker RunAsAdmin"), and not with an
-        // administrator's rights (S-1-16-12288, the high integrity level), also when this test has them.
-        const std::wstring says = L"/d /c if %WINSHUN_AS_INVOKER%==1 (whoami /groups | find \"S-1-16-12288\" >nul || exit 7)";
+        // hands on with the flag after it, "RunAsInvoker RunAsAdmin"), ending at once: a
+        // console program started with a compatibility layer just after another one of this
+        // test's ended was now and then ended by Windows while it ran on (0xC000013A, Windows
+        // 11 26200: with whoami | find in it, 7 runs in 20 after startUnelevatedSaysWhyNot;
+        // a second later, or ending at once, never). The programs of Win顺's started this way
+        // (WinShun.exe, WinShunSearch.exe) have no console. Its rights are read here instead.
+        const std::wstring says = L"/d /c if %WINSHUN_AS_INVOKER%==1 exit 7";
         ws::shell::StartFailure failure;
         const ws::win32::UniqueHandle started = ws::shell::startUnelevated(ourPath, says, {}, &failure);
         QVERIFY2(started.valid(), qPrintable(u"%1, error %2"_s.arg(QLatin1StringView(failure.step)).arg(failure.error)));
+        // Not with an administrator's rights (the high integrity level), also when this test has them.
+        const std::optional<DWORD> level = integrityLevel(started.get());
+        QVERIFY(level);
+        QVERIFY2(*level < SECURITY_MANDATORY_HIGH_RID, qPrintable(QString::number(*level, 16)));
         QCOMPARE(::WaitForSingleObject(started.get(), 15000), DWORD(WAIT_OBJECT_0));
         DWORD code = 0;
         QVERIFY(::GetExitCodeProcess(started.get(), &code));
