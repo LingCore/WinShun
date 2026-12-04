@@ -336,6 +336,54 @@ private slots:
         QCOMPARE(load(freshProvider, fileDark), explicitDark);
     }
 
+    // Three lookups that do not come back took the three icon threads: no
+    // icon came after them, every list's rows blank until Win顺 was started
+    // again (GitHub #552's comment on 0.64.0). Another thread takes over for
+    // each one stuck, and is given back when it returns.
+    void threeStuckLookupsDoNotStopTheRest()
+    {
+        static const QStringList stuckUrls {FileIconProvider::pluginIconUrl({}, u"color:#5a1e01"_s, false),
+            FileIconProvider::pluginIconUrl({}, u"color:#5a1e02"_s, false), FileIconProvider::pluginIconUrl({}, u"color:#5a1e03"_s, false)};
+        static std::atomic<bool> release {false};
+        static std::atomic<int> waiting {0};
+        release = false;
+        FileIconProvider::setLoadHook([](const QString& id) {
+            if (std::ranges::none_of(stuckUrls, [&](const QString& url) { return url.endsWith(id); }))
+                return;
+            ++waiting;
+            while (!release.load())
+                ::Sleep(5);
+            --waiting;
+        });
+        const auto unhook = qScopeGuard([] {
+            release = true;
+            FileIconProvider::setLoadHook(nullptr);
+        });
+        QQmlEngine engine;
+        engine.addImageProvider(u"fileicon"_s, new FileIconProvider);
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+Item {
+    property var stuck: []
+    property url other
+    readonly property bool otherShown: other.toString() !== "" && shown.status === Image.Ready
+    Repeater { model: parent.stuck; Image { asynchronous: true; source: modelData; sourceSize: Qt.size(32, 32) } }
+    Image { id: shown; asynchronous: true; source: parent.other; sourceSize: Qt.size(32, 32) }
+})",
+            QUrl());
+        std::unique_ptr<QObject> root(component.createWithInitialProperties({{u"stuck"_s, stuckUrls}}));
+        QVERIFY2(root, qPrintable(component.errorString()));
+        QTRY_COMPARE(waiting.load(), 3); // every thread there was
+        QElapsedTimer clock;
+        clock.start();
+        root->setProperty("other", QUrl(FileIconProvider::pluginIconUrl({}, u"color:#0c5a1f"_s, false)));
+        QTRY_VERIFY_WITH_TIMEOUT(root->property("otherShown").toBool(), 8000);
+        qInfo("an icon asked for behind three stuck lookups came after %lld ms", clock.elapsed());
+        QCOMPARE(waiting.load(), 3); // they are stuck still
+        release = true;
+        QTRY_COMPARE(waiting.load(), 0);
+    }
+
     // An icon whose lookup does not come back (2026-12-03: Windows' thumbnail
     // cache waiting for a hung Explorer window) holds up neither the other
     // pictures nor the engine going away. Before, every picture of the engine

@@ -26,11 +26,15 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QFontMetricsF>
+#include <QElapsedTimer>
+#include <QHash>
+#include <QMutex>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
 
 #include <windows.h>
@@ -651,6 +655,11 @@ QString FileIconProvider::webIconUrl(const QString& homeUrl, bool dark)
 
 namespace {
 
+constexpr int kIconThreads = 3;
+constexpr int kMostIconThreads = 12; // with those in place of lookups that do not come back
+constexpr qint64 kStuckMs = 1000; // an icon takes milliseconds; a program's own, its file read, tens
+constexpr int kLookAfterMs = 1500; // when all threads are busy: are they stuck?
+
 // Where icons are made. Never destroyed: at exit one may still be inside a
 // shell call that does not come back, and nothing should wait for it.
 QThreadPool& iconThreads()
@@ -659,10 +668,98 @@ QThreadPool& iconThreads()
         auto* made = new QThreadPool;
         // A new list asks for its icons together. Most are by type and take
         // a millisecond; a program's own reads its file.
-        made->setMaxThreadCount(3);
+        made->setMaxThreadCount(kIconThreads);
         return made;
     }();
     return *pool;
+}
+
+// The lookups under way and when each began. One that has not come back for
+// kStuckMs is in a shell call that may never (Windows' thumbnail cache behind
+// a hung Explorer window, another program's icon handler, a share that is
+// gone). Three of those took all the threads: no icon came any more, the rows
+// of every list blank until Win顺 was started again (GitHub #552's comment on
+// 0.64.0). For each one stuck another thread makes icons, kMostIconThreads at
+// most; they are given back as the stuck ones return. Never destroyed, as the
+// threads are not.
+struct IconsUnderWay {
+    QMutex mutex;
+    QElapsedTimer clock;
+    QHash<quint64, qint64> began; // a running number -> clock's ms
+    quint64 last = 0;
+    bool watched = false; // a look at them is on its way (relieveIconThreads)
+    int toldStuck = 0;
+};
+
+IconsUnderWay& iconsUnderWay()
+{
+    static IconsUnderWay* const kept = [] {
+        auto* made = new IconsUnderWay;
+        made->clock.start();
+        return made;
+    }();
+    return *kept;
+}
+
+void relieveIconThreads();
+
+// A look at the lookups under way in kLookAfterMs, on the application's thread
+// (the one sure to have an event loop); one at a time. Any thread.
+void watchIconThreads()
+{
+    IconsUnderWay& icons = iconsUnderWay();
+    QCoreApplication* const app = QCoreApplication::instance();
+    {
+        const QMutexLocker lock(&icons.mutex);
+        if (icons.watched || !app)
+            return;
+        icons.watched = true;
+    }
+    QMetaObject::invokeMethod(app, [app] { QTimer::singleShot(kLookAfterMs, app, &relieveIconThreads); }, Qt::QueuedConnection);
+}
+
+void relieveIconThreads()
+{
+    IconsUnderWay& icons = iconsUnderWay();
+    QThreadPool& pool = iconThreads();
+    int stuck = 0;
+    bool tell = false;
+    {
+        const QMutexLocker lock(&icons.mutex);
+        icons.watched = false;
+        const qint64 now = icons.clock.elapsed();
+        for (const qint64 began : std::as_const(icons.began))
+            stuck += now - began >= kStuckMs;
+        tell = stuck > icons.toldStuck;
+        icons.toldStuck = stuck;
+    }
+    pool.setMaxThreadCount(kIconThreads + std::min(stuck, kMostIconThreads - kIconThreads));
+    if (tell)
+        qWarning("Icons: %d lookup(s) have not come back for %d s; %d thread(s) make the icons now", stuck, int(kStuckMs / 1000),
+            pool.maxThreadCount());
+    // Still all busy with lookups too young to count, or stuck ones that may return: looked at again.
+    if (stuck > 0 || pool.activeThreadCount() >= pool.maxThreadCount())
+        watchIconThreads();
+}
+
+// Runs `make` on the icon threads, counted among the lookups under way.
+template <typename Make> void startIconLookup(Make&& make)
+{
+    QThreadPool& pool = iconThreads();
+    pool.start([make = std::forward<Make>(make)]() mutable {
+        IconsUnderWay& icons = iconsUnderWay();
+        quint64 number = 0;
+        {
+            const QMutexLocker lock(&icons.mutex);
+            number = ++icons.last;
+            icons.began.insert(number, icons.clock.elapsed());
+        }
+        make();
+        const QMutexLocker lock(&icons.mutex);
+        icons.began.remove(number);
+    });
+    if (pool.activeThreadCount() >= pool.maxThreadCount())
+        watchIconThreads(); // none free: are they stuck?
 }
 
 } // namespace
@@ -674,7 +771,7 @@ QQuickImageResponse* FileIconProvider::requestImageResponse(const QString& id, c
         response->finish(std::move(kept)); // Qt picks this up although it came before it listened
         return response;
     }
-    iconThreads().start([response = response->handle(), cache = m_cache, id, requestedSize] {
+    startIconLookup([response = response->handle(), cache = m_cache, id, requestedSize] {
         // One Qt no longer wants (its row scrolled away or reused) is not made.
         response.finish(response.cancelled() ? QImage() : load(*cache, id, requestedSize, false));
     });
