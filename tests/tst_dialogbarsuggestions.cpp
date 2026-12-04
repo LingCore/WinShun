@@ -57,6 +57,53 @@ class DialogBarSuggestionsTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // GitHub #569: in "Open with" > "Choose an app on your PC", typing the
+    // app's name ("libreoffice") found its folders and shortcuts, never the
+    // program to pick (scalc.exe), which the name does not find.
+    void anAppsNameFindsItsProgram()
+    {
+        const auto app = [](const QString& name, const QString& target, AppKind kind = AppKind::Desktop) {
+            AppInfo a;
+            a.name = name;
+            a.id = target;
+            a.target = target;
+            a.kind = kind;
+            a.prepare(AppAliases());
+            return a;
+        };
+        AppList apps {
+            app(u"LibreOffice Calc"_s, u"D:\\scoop\\apps\\libreoffice\\current\\LibreOffice\\program\\scalc.exe"_s),
+            app(u"LibreOffice Writer"_s, u"D:/scoop/apps/libreoffice/current/LibreOffice/program/swriter.exe"_s),
+            app(u"LibreOffice Writer (again)"_s, u"d:\\scoop\\apps\\libreoffice\\current\\libreoffice\\program\\SWRITER.EXE"_s),
+            app(u"LibreOffice Help"_s, u"D:\\scoop\\apps\\libreoffice\\current\\help\\index.html"_s),
+            app(u"LibreOffice Store"_s, u"C:\\Program Files\\WindowsApps\\LibreOffice"_s, AppKind::Store),
+            app(u"Notepad"_s, u"C:\\Windows\\notepad.exe"_s),
+        };
+        const QStringList programs {u"exe"_s, u"pif"_s, u"com"_s, u"bat"_s, u"cmd"_s};
+        AppPrograms found = appPrograms(apps, u"libreoffice"_s, programs, FuzzyMode::Off, 5);
+        QStringList paths;
+        for (const SearchResult& row : std::as_const(found.rows)) {
+            paths.append(row.path);
+            QVERIFY(!row.isDir && !row.isApp());
+        }
+        // Its programs as files, each once (two shortcuts to one), slashes as Windows writes them;
+        // not the manual (no program), not the packaged one (a folder).
+        QCOMPARE(found.rows.size(), 2);
+        QVERIFY2(paths.contains(u"D:\\scoop\\apps\\libreoffice\\current\\LibreOffice\\program\\scalc.exe"_s), qPrintable(paths.join(u'|')));
+        QVERIFY2(paths.contains(u"D:\\scoop\\apps\\libreoffice\\current\\LibreOffice\\program\\swriter.exe"_s), qPrintable(paths.join(u'|')));
+        const qsizetype calc = paths.indexOf(u"D:\\scoop\\apps\\libreoffice\\current\\LibreOffice\\program\\scalc.exe"_s);
+        QCOMPARE(found.rows[calc].name, u"scalc.exe"_s);
+        QCOMPARE(found.names[calc], u"LibreOffice Calc"_s); // what the row is tagged with
+        QCOMPARE(found.names.size(), found.rows.size());
+        // No more than asked for; nothing for nothing typed, for a dialog of another type, for a name no app has.
+        QCOMPARE(appPrograms(apps, u"libreoffice"_s, programs, FuzzyMode::Off, 1).rows.size(), 1);
+        QVERIFY(appPrograms(apps, u"  "_s, programs, FuzzyMode::Off, 5).rows.isEmpty());
+        QVERIFY(appPrograms(apps, u"libreoffice"_s, {u"txt"_s}, FuzzyMode::Off, 5).rows.isEmpty());
+        QVERIFY(appPrograms(apps, u"libreoffice"_s, {}, FuzzyMode::Off, 5).rows.isEmpty());
+        QVERIFY(appPrograms(apps, u"zqxjk"_s, programs, FuzzyMode::Off, 5).rows.isEmpty());
+        QCOMPARE(appPrograms(apps, u"notepad"_s, programs, FuzzyMode::Off, 5).rows.value(0).path, u"C:\\Windows\\notepad.exe"_s);
+    }
+
     void allSourcesOrderCapAndDedup()
     {
         const SuggestionInputs in = sampleInputs();

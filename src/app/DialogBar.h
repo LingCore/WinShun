@@ -193,6 +193,9 @@ public:
     void historyCleared(); // Settings cleared History: refresh cached recent folders
     void refreshSuggestions(); // reload open folders, favorites, clipboard and recent in the background
     void setFuzzyMode(const QString& mode) { m_fuzzyMode = fuzzyModeFromName(mode); }
+    // The installed apps: beside a dialog that takes programs, an app's name
+    // finds its program (dialogbar::appPrograms, GitHub #569).
+    void setApps(AppCatalog* apps) { m_apps = apps; }
     void setExcludedFiles(const QStringList& types, const QStringList& names) // Settings::excludedTypes, excludedFileNames
     {
         m_excludedTypes = types;
@@ -408,6 +411,7 @@ private:
     bool m_dragged = false; // m_dialog is being moved or sized by its frame
     bool m_recordHistory = true;
     FuzzyMode m_fuzzyMode = FuzzyMode::Fallback;
+    AppCatalog* m_apps = nullptr;
     QStringList m_excludedTypes;
     QStringList m_excludedFileNames;
     FileTypes m_fileTypes; // setKinds

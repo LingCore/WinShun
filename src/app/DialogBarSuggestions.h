@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AppCatalog.h"
 #include "Query.h"
 #include "SearchTypes.h"
 
@@ -252,6 +253,48 @@ inline void arrangeFound(SearchResults& rows, const std::function<bool(const Sea
     arrangePart(rows.begin(), favoritesEnd);
     arrangePart(favoritesEnd, insideEnd);
     arrangePart(insideEnd, rows.end());
+}
+
+// A dialog that takes programs ("Open with" > "Choose an app on your PC"; a
+// program's "browse for the editor"): the name typed is the app's
+// ("libreoffice"), the file wanted its program (scalc.exe), which the name
+// does not find and which lies levels down in a folder nobody knows (GitHub
+// #569). The programs of the installed apps `words` find, as files, the best
+// first and each once, `most` at most; `names` has what each app is called,
+// row for row. Only desktop apps whose program is a file of the dialog's type
+// (`extensions`, lower case): a packaged app has none to pick, an uninstaller
+// or a manual is not what "the app" means.
+struct AppPrograms {
+    SearchResults rows;
+    QStringList names;
+};
+inline AppPrograms appPrograms(const AppList& apps, const QString& words, const QStringList& extensions, FuzzyMode fuzzy, int most)
+{
+    AppPrograms found;
+    if (words.trimmed().isEmpty() || extensions.isEmpty() || most <= 0)
+        return found;
+    const ParsedQuery query = parseQuery(words);
+    const NameMatcher matcher(query);
+    for (const AppHit& hit : searchApps(apps, query, matcher, {}, {}, fuzzy)) { // best first
+        const AppInfo& app = apps[hit.index];
+        const qsizetype slash = std::max(app.target.lastIndexOf(u'\\'), app.target.lastIndexOf(u'/'));
+        const qsizetype dot = app.target.lastIndexOf(u'.');
+        if (app.kind != AppKind::Desktop || app.auxiliary || slash < 0 || dot < slash
+            || !extensions.contains(app.target.mid(dot + 1).toLower()))
+            continue;
+        QString path = app.target;
+        path.replace(u'/', u'\\');
+        if (std::ranges::any_of(found.rows, [&](const SearchResult& r) { return r.path.compare(path, Qt::CaseInsensitive) == 0; }))
+            continue; // two shortcuts to one program
+        SearchResult row;
+        row.name = path.mid(slash + 1);
+        row.path = std::move(path);
+        found.rows.append(std::move(row));
+        found.names.append(hit.otherName >= 0 && hit.otherName < app.otherNames.size() ? app.otherNames[hit.otherName] : app.name);
+        if (found.rows.size() >= most)
+            break;
+    }
+    return found;
 }
 
 } // namespace ws::dialogbar
