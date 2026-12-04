@@ -961,10 +961,10 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         }
         if (!m_typingWorker)
             m_typingWorker = std::make_unique<ComWorker>();
-        m_typingWorker->post([this, origin, path = row->path.toStdWString(), current, stop] {
+        m_typingWorker->post([this, origin, path = row->path.toStdWString(), current, stop, frame = m_settings.explorerTypingFrame] {
             const bool selected = filemanager::selectInExplorer(origin.tab, origin.folder.toStdWString(), path, current);
-            // Where it is shown, to frame it there (GitHub #548).
-            const auto bounds = selected && current() ? folderview::explorerSelectedItem(origin.root, origin.tab) : std::nullopt;
+            // Where it is shown, to frame it there (GitHub #548), unless the frame is turned off (#556).
+            const auto bounds = frame && selected && current() ? folderview::explorerSelectedItem(origin.root, origin.tab) : std::nullopt;
             QMetaObject::invokeMethod(this, [this, stop, selected, bounds] {
                 if (stop.stop_requested())
                     return; // another row since: its answer places the frame
@@ -4691,7 +4691,8 @@ void App::placeSelectionMark(const std::optional<RECT>& bounds)
 {
     // Above the window typed in as a whole: Clover's, which holds Explorer's in a tab.
     const HWND over = m_typingOrigin.root && ::IsWindow(m_typingOrigin.root) ? ::GetAncestor(m_typingOrigin.root, GA_ROOT) : nullptr;
-    if (!over || !m_typingOrigin.tab || m_typingOrigin.in != TypingIn::Explorer || !launcherShown()) {
+    if (!over || !m_typingOrigin.tab || m_typingOrigin.in != TypingIn::Explorer || !launcherShown()
+        || !m_settings.explorerTypingFrame) {
         hideSelectionMark();
         return;
     }
@@ -4709,7 +4710,8 @@ void App::placeSelectionMark(const std::optional<RECT>& bounds)
 void App::followSelectionMark()
 {
     const TypingOrigin origin = m_typingOrigin;
-    if (!origin.tab || origin.in != TypingIn::Explorer || !launcherShown() || !m_typingWorker) {
+    if (!origin.tab || origin.in != TypingIn::Explorer || !launcherShown() || !m_typingWorker
+        || !m_settings.explorerTypingFrame) {
         hideSelectionMark();
         return;
     }

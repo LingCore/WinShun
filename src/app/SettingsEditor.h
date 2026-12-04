@@ -95,6 +95,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool explorerPinPicture READ explorerPinPicture WRITE setExplorerPinPicture NOTIFY changed FINAL)
     Q_PROPERTY(bool uriProtocol READ uriProtocol WRITE setUriProtocol NOTIFY changed FINAL)
     Q_PROPERTY(bool explorerTyping READ explorerTyping WRITE setExplorerTyping NOTIFY changed FINAL)
+    Q_PROPERTY(bool explorerTypingFrame READ explorerTypingFrame WRITE setExplorerTypingFrame NOTIFY changed FINAL)
     Q_PROPERTY(bool desktopTyping READ desktopTyping WRITE setDesktopTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool opusTyping READ opusTyping WRITE setOpusTyping NOTIFY changed FINAL)
     Q_PROPERTY(bool oneCommanderTyping READ oneCommanderTyping WRITE setOneCommanderTyping NOTIFY changed FINAL)
@@ -566,6 +567,8 @@ public:
     void setUriProtocol(bool on);
     bool explorerTyping() const { return m_settings.explorerTyping; }
     void setExplorerTyping(bool on);
+    bool explorerTypingFrame() const { return m_settings.explorerTypingFrame; }
+    void setExplorerTypingFrame(bool on);
     bool desktopTyping() const { return m_settings.desktopTyping; }
     void setDesktopTyping(bool on);
     bool opusTyping() const { return m_settings.opusTyping; }

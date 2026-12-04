@@ -302,6 +302,10 @@ std::vector<Entry> buildCatalog()
     add(boolean({"Launcher/ExplorerTyping", QT_TRANSLATE_NOOP("AiSettings", "在资源管理器里直接打字搜索"), "files_and_dialogs", 1,
                     "Typing in a File Explorer folder window searches that folder with Win顺, instead of Explorer's jump to a name by its first letters."},
         &Settings::explorerTyping));
+    add(boolean({"Launcher/ExplorerTypingFrame", QT_TRANSLATE_NOOP("AiSettings", "给选中的文件加框"), "files_and_dialogs", 1,
+                    "While typing in File Explorer, the file Explorer selects for the result picked with the arrow keys "
+                    "gets a thin line in the accent colour around it; off, only Explorer's own faint selection. On by default."},
+        &Settings::explorerTypingFrame));
     add(boolean({"Launcher/DesktopTyping", QT_TRANSLATE_NOOP("AiSettings", "在桌面上直接打字搜索"), "files_and_dialogs", 1,
                     "Typing with the desktop in front (its icons focused) opens Win顺 to search the whole PC, instead of the "
                     "desktop's jump to an icon by its first letters. Off by default."},

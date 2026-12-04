@@ -967,6 +967,27 @@ private slots:
         QVERIFY(warmTotal <= 200);
     }
 
+    void explorerTypingFrame() // GitHub #556: the frame over Explorer's selected file can be turned off, and stays off
+    {
+        QTemporaryDir profile;
+        QVERIFY(profile.isValid());
+        ws::Settings::useProfile(profile.path());
+        ws::Settings settings;
+        settings.load();
+        QVERIFY(settings.explorerTypingFrame); // on by default, as since #548
+        settings.explorerTypingFrame = false;
+        settings.save();
+        QSettings ini(settled(ws::Settings::filePath()), QSettings::IniFormat);
+        QCOMPARE(ini.value(u"Launcher/ExplorerTypingFrame"_s).toBool(), false);
+        ws::Settings restored;
+        restored.load();
+        QVERIFY(!restored.explorerTypingFrame);
+        settings.explorerTypingFrame = true;
+        settings.save();
+        restored.load();
+        QVERIFY(restored.explorerTypingFrame);
+    }
+
     void explorerPinPicture()
     {
         QTemporaryDir profile;

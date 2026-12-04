@@ -7077,12 +7077,30 @@ Window {
                     keywords: qsTr("打字;输入;直接搜索;当前文件夹;资源管理器;Listary;type to search;explorer").split(";")
                     description: qsTr("文件列表有焦点时直接打字即可用 Win顺 搜索")
                     tip: qsTr("和 Listary 一样，代替资源管理器自带的“按首字母跳到文件”")
-                    unlocks: [folderTypingRow]
+                    unlocks: [explorerTypingFrameRow, folderTypingRow]
 
                     ToggleSwitch {
                         dpr: window.dpr
                         checked: window.editor.explorerTyping
                         onToggled: (on) => window.editor.explorerTyping = on
+                    }
+                }
+
+                SettingRow { // GitHub #548, #556
+                    id: explorerTypingFrameRow
+                    sub: true
+                    shown: window.editor.explorerTyping
+                    title: qsTr("给选中的文件加框")
+                    keywords: qsTr("框;边框;选中;高亮;强调色;细线;资源管理器;frame;highlight;selection").split(";")
+                    description: qsTr("用上下键挑结果时，资源管理器里对应的文件加一圈强调色细线")
+                    tip: qsTr("资源管理器在搜索框后面时，它自己的选中只是一层很淡的灰色；关掉后就只有资源管理器自己的选中样子")
+
+                    ToggleSwitch {
+                        dpr: window.dpr
+                        objectName: "explorerTypingFrameToggle"
+                        checked: window.editor.explorerTypingFrame
+                        Accessible.name: qsTr("给选中的文件加框")
+                        onToggled: (on) => window.editor.explorerTypingFrame = on
                     }
                 }
 
