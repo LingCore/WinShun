@@ -54,12 +54,31 @@ Window {
         grabPermissions: PointerHandler.TakeOverForbidden
         onActiveChanged: if (active) panel.startSystemMove()
     }
+    // Enter starts it (GitHub #563): the panel has the keyboard as it comes
+    // up, so 录屏 (Ctrl+R) and then Enter records without a click; during the
+    // countdown, at once. Never while it records: a key meant for the program
+    // being recorded must not end it (the screenshot hotkey does, from anywhere).
+    function startByKey(event) {
+        if (panel.ready) {
+            if (!event.isAutoRepeat) panel.recorder.start()
+        } else if (panel.recorder.stage === Recorder.Counting) {
+            if (!event.isAutoRepeat) panel.recorder.skipCountdown()
+        } else {
+            event.accepted = false
+        }
+    }
     Column {
         id: body
+        objectName: "recordingBody"
         x: panel.padding
         y: panel.padding
         width: panel.width - 2 * panel.padding
         spacing: 0
+        // The keys of whatever has the focus in it come up to it, and it has
+        // the focus itself when nothing in it has.
+        focus: true
+        Keys.onReturnPressed: (event) => panel.startByKey(event)
+        Keys.onEnterPressed: (event) => panel.startByKey(event)
 
         RowLayout {
             id: toolbar
@@ -265,7 +284,7 @@ Window {
                 text: panel.ready ? qsTr("开始录制") : panel.recorder.stage === Recorder.Counting ? qsTr("立即开始")
                     : panel.recorder.stage === Recorder.Saving ? qsTr("保存中…") : qsTr("停止并保存")
                 iconName: panel.ready || panel.recorder.stage === Recorder.Counting ? "record" : "stop"
-                tip: qsTr("再次按截图快捷键也可停止；控制条不会录入视频。")
+                tip: qsTr("按 Enter 开始；再次按截图快捷键停止。控制条不会录入视频。")
                 tipsEnabled: panel.ready
                 onClicked: {
                     if (panel.ready) panel.recorder.start()

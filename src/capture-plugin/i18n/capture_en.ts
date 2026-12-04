@@ -2511,8 +2511,8 @@ The unfinished recording is kept at: %1</translation>
         <translation>Stop and save</translation>
     </message>
     <message>
-        <source>再次按截图快捷键也可停止；控制条不会录入视频。</source>
-        <translation>The screenshot shortcut also stops recording. The controls are excluded from the video.</translation>
+        <source>按 Enter 开始；再次按截图快捷键停止。控制条不会录入视频。</source>
+        <translation>Press Enter to start; press the screenshot shortcut again to stop. The controls are excluded from the video.</translation>
     </message>
     <message>
         <source>再录一段</source>

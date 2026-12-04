@@ -3709,6 +3709,7 @@ int runRecording(const QStringList& args)
         settle(panel);
     }
     QEventLoop loop;
+    const bool startByKey = args.contains(u"--start-by-key"_s);
     bool started = false;
     bool passed = false;
     int completed = 0;
@@ -3717,6 +3718,14 @@ int runRecording(const QStringList& args)
     QObject::connect(recorder, &Recorder::changed, &loop, [&] {
         if (recorder->stage() == Recorder::Recording && !started) {
             started = true;
+            if (startByKey) {
+                // Recording, Enter is nobody's: it neither stops it nor starts another.
+                auto* body = panel->findChild<QQuickItem*>(u"recordingBody"_s);
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                if (body)
+                    QCoreApplication::sendEvent(body, &press);
+                saved = body && !press.isAccepted() && recorder->stage() == Recorder::Recording && saved;
+            }
             const QRect expectedRegion = fullScreenRecording ? wholeScreen : region;
             const bool expectedMode = recorder->fullScreen();
             recorder->setFullScreen(!expectedMode);
@@ -3777,10 +3786,31 @@ int runRecording(const QStringList& args)
         }
     });
     QTimer::singleShot(25000, &loop, &QEventLoop::quit);
-    click("recordingStart");
+    // --start-by-key (GitHub #563): Enter in place of the click, where the
+    // panel's keys arrive; held down from before, it starts nothing.
+    const auto enter = [&](bool repeated) {
+        auto* body = panel->findChild<QQuickItem*>(u"recordingBody"_s);
+        if (!body)
+            return false;
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString(), repeated);
+        QCoreApplication::sendEvent(body, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+        QCoreApplication::sendEvent(body, &release);
+        return press.isAccepted();
+    };
+    const auto start = [&] {
+        if (!startByKey) {
+            click("recordingStart");
+            return;
+        }
+        const Recorder::Stage before = recorder->stage();
+        saved = enter(true) && recorder->stage() == before && saved;
+        saved = enter(false) && recorder->stage() != before && saved;
+    };
+    start();
     if (args.contains(u"--skip-countdown"_s) && recorder->stage() == Recorder::Counting) {
         settle(panel);
-        click("recordingStart");
+        start();
     }
     loop.exec();
     passed = passed && completed == 1 && recorder->stage() == Recorder::Done;
@@ -4015,7 +4045,7 @@ int run(const QStringList& args)
     const bool formulaMode = args.contains(kFormulaFlag);
     if (valueAfter(args, formulaMode ? kFormulaFlag : presenterMode ? kPresenterFlag : settingsMode ? kSettingsFlag : ocrMode ? kOcrFlag : longCaptureMode ? kLongCaptureFlag : recordingMode ? kRecordingFlag : kCaptureToolsFlag).isEmpty()) {
         std::fprintf(stderr, "usage: WinShunCapture --preview-capture-tools <folder> [--toolbar-drag] [--scale 1.5] [--dark] [--renderer d3d11]\n"
-                             "       WinShunCapture --preview-recording <folder> --renderer d3d11 --auto [--gif] [--clicks]\n"
+                             "       WinShunCapture --preview-recording <folder> --renderer d3d11 --auto [--gif] [--clicks] [--start-by-key]\n"
                              "       WinShunCapture --preview-long-capture <folder> --renderer d3d11 [--auto | --preview-over]\n"
                              "       WinShunCapture --preview-presenter <folder> [--laser] [--scale 2] [--renderer d3d11]\n"
                              "       WinShunCapture --preview-formula <folder> [--components <dir>] [--english] [--dark] [--scale 1.5]\n"
