@@ -209,6 +209,31 @@ QJsonArray adapterDrivers()
     return list;
 }
 
+// {adapters listed, those of them with a driver of their own}.
+std::pair<int, int> adapterCounts()
+{
+    std::pair<int, int> counts {};
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory)
+        return counts;
+    for (UINT i = 0;; ++i) {
+        IDXGIAdapter1* adapter = nullptr;
+        if (factory->EnumAdapters1(i, &adapter) != S_OK)
+            break;
+        DXGI_ADAPTER_DESC1 desc {};
+        if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+            // Microsoft Basic Render Driver (WARP) by its flag, and by its ids
+            // where the flag is not set.
+            const bool software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c);
+            ++counts.first;
+            counts.second += software ? 0 : 1;
+        }
+        adapter->Release();
+    }
+    factory->Release();
+    return counts;
+}
+
 QString apiName(QSGRendererInterface::GraphicsApi api)
 {
     switch (api) {
@@ -406,6 +431,12 @@ void watchWindow(QQuickWindow* window, const QString& name)
             record(u"graphics-error"_s,
                 {{u"window"_s, name}, {u"error"_s, static_cast<int>(error)}, {u"message"_s, message.left(512)}});
         });
+}
+
+bool noGraphicsDriver()
+{
+    const auto [listed, hardware] = adapterCounts();
+    return listed > 0 && hardware == 0;
 }
 
 QJsonObject display(const QString& renderer, bool backdrop)

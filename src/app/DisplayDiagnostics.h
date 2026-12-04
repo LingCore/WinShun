@@ -43,6 +43,12 @@ void countFrames();
 // The frames drawn so far, {name: count}. Any thread.
 QJsonObject framesDrawn();
 
+// Whether Windows has no graphics driver to draw with: every adapter DXGI
+// lists is a software one (Microsoft Basic Render Driver alone, as under
+// "Microsoft Basic Display Adapter" or in a virtual machine), so the windows
+// are drawn by the processor. False when DXGI cannot be asked.
+bool noGraphicsDriver();
+
 // For an export's summary, on the GUI thread (Qt's fonts are per thread):
 // the renderer, the UI font, locale, ClearType, screens, adapters, uptime,
 // sleep and fonts since the start, and the text check run now.

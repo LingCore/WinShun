@@ -13123,6 +13123,14 @@ Double-click grip: expand/collapse search panel</translation>
         <translation>Turn on “Let scripts read the open folders” in Rustyfiles (Settings › Advanced), and Ctrl+G and the dialog suggestions can use the folders open in it.</translation>
     </message>
     <message>
+        <source>这台电脑没有装显卡驱动</source>
+        <translation>This PC has no graphics driver</translation>
+    </message>
+    <message>
+        <source>界面只能由处理器来画，Win顺 可能卡顿、处理器占用偏高。装上显卡驱动后会顺畅很多；在虚拟机里可以忽略。</source>
+        <translation>Windows are drawn by the processor, so WinShun may feel slow and keep the processor busy. Installing the graphics driver makes it much smoother; in a virtual machine you can ignore this.</translation>
+    </message>
+    <message>
         <source>正在加载索引…</source>
         <translation>Loading the index…</translation>
     </message>

@@ -113,6 +113,9 @@ struct Settings {
     bool tessoaPickerHinted = false;
     // Told once how Rustyfiles' open folders can be read (App::rustyfilesStateOff, GitHub #549).
     bool rustyfilesStateHinted = false;
+    // Told once that this PC has no graphics driver, so Win顺 is drawn by the
+    // processor and may be slow (App::noGraphicsDriverHint).
+    bool noGraphicsDriverHinted = false;
     // The Win顺 version that last said its index service is older and can be
     // updated in one click (a portable copy, ServiceUpdate.h): once a version.
     QString serviceUpdateHinted;

@@ -1046,6 +1046,7 @@ void Settings::load()
     adminDialogHinted = readOrDefault(s, u"Launcher/AdminDialogHinted"_s, d.adminDialogHinted);
     tessoaPickerHinted = readOrDefault(s, u"Launcher/TessoaPickerHinted"_s, d.tessoaPickerHinted);
     rustyfilesStateHinted = readOrDefault(s, u"Launcher/RustyfilesStateHinted"_s, d.rustyfilesStateHinted);
+    noGraphicsDriverHinted = readOrDefault(s, u"Launcher/NoGraphicsDriverHinted"_s, d.noGraphicsDriverHinted);
     serviceUpdateHinted = readOrDefault(s, u"Launcher/ServiceUpdateHinted"_s, d.serviceUpdateHinted).trimmed();
     shortcutAgain = readOrDefault(s, u"Launcher/ShortcutAgain"_s, d.shortcutAgain).trimmed().toLower();
     if (shortcutAgain != u"panel")
@@ -1643,6 +1644,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Launcher/AdminDialogHinted"_s, adminDialogHinted);
     s.setValue(u"Launcher/TessoaPickerHinted"_s, tessoaPickerHinted);
     s.setValue(u"Launcher/RustyfilesStateHinted"_s, rustyfilesStateHinted);
+    s.setValue(u"Launcher/NoGraphicsDriverHinted"_s, noGraphicsDriverHinted);
     s.setValue(u"Launcher/ServiceUpdateHinted"_s, serviceUpdateHinted);
     s.setValue(u"Launcher/ShortcutAgain"_s, shortcutAgain);
     s.setValue(u"Launcher/Renderer"_s, renderer);

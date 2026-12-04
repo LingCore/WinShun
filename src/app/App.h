@@ -620,6 +620,7 @@ private:
     // #243): offered in the settings row, and said once a version.
     bool serviceUpdateDue() const;
     void serviceUpdateHint();
+    void noGraphicsDriverHint(); // no graphics driver on this PC: said once ever
     // 索引哪些地方 (Settings::indexScope, GitHub #52): only the chosen folders,
     // as the settings and the service have it, when the volumes are walked
     // (`walked`: no way to their MFT and journals, NoVolumeAccess).
