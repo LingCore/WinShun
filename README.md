@@ -205,7 +205,7 @@ winget install LingCore.WinShun
 **0.65.0**
 
 - 📋 剪贴板的**页签可以拖动排顺序、收起不常用的**（PR #558）；📸 在**任务视图**（`Win+Tab`）里按截图、启动器和剪贴板的快捷键直接出来，开始菜单搜索框里打了字时按截图和启动器的快捷键也一样；📂 对话框里**再按一次 `Ctrl+G` 换到下一个文件夹**（#553），最小化的文件管理器也认得（#561）；⏺️ 录屏**按 `Enter` 开始**（#563）。
-- 🧠 内存紧张的电脑放一夜后，**打开剪贴板和对话框搜索栏不用再等**（#564）；资源管理器里选中文件的框**只画一条线**（#556），搜索面板**记得铺满屏幕**（#560），打开所在位置在 XYplorer、Directory Opus、Total Commander 里更准，插件的窗口（`ui_open`）打得开了（PR #559）。
+- 🧠 内存紧张的电脑放一夜后，**打开剪贴板和对话框搜索栏不用再等**（#564）；资源管理器里选中文件的框**只画一条线**、也能在设置里关掉（#556），搜索面板**记得铺满屏幕**（#560），打开所在位置在 XYplorer、Directory Opus、Total Commander 里更准，插件的窗口（`ui_open`）打得开了（PR #559）。
 
 详见 [0.65.0 发布说明](docs/release-notes/v0.65.0.md)。
 
@@ -490,7 +490,7 @@ Standard and portable packages install enhanced text recognition on demand. Open
 **0.65.0**
 
 - 📋 **The clipboard's tabs can be dragged into order and put away** (PR #558); 📸 the capture, launcher and clipboard shortcuts **work over Task View** (`Win+Tab`), and the capture and launcher ones with words in Start's search box; 📂 **`Ctrl+G` again goes on to the next folder** (#553), and a minimized file manager used last still comes first (#561); ⏺️ **`Enter` starts a recording** (#563).
-- 🧠 On a PC short of memory, **the clipboard and the dialog bar open at once after a night** (#564); the Explorer selection frame is **a line alone** (#556), the search panel **remembers filling the screen** (#560), open file location lands better in XYplorer, Directory Opus and Total Commander, and plugin windows (`ui_open`) open again (PR #559).
+- 🧠 On a PC short of memory, **the clipboard and the dialog bar open at once after a night** (#564); the Explorer selection frame is **a line alone** and can be turned off (#556), the search panel **remembers filling the screen** (#560), open file location lands better in XYplorer, Directory Opus and Total Commander, and plugin windows (`ui_open`) open again (PR #559).
 
 See the [0.65.0 release notes](docs/release-notes/v0.65.0.md).
 
