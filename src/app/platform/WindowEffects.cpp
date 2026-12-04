@@ -455,10 +455,6 @@ constexpr DWORD kDesktopBand = 1;
 // A shortcut's keys are let go of within this; held longer, they are held
 // for something else, and no Esc goes into them.
 constexpr int kKeysUpWaitMs = 1500;
-// A flyout that Esc closes gives up the front in 150 to 200 ms; one that only
-// cleared its search box keeps it (Start with words typed, measured on 24H2
-// and 25H2), and is waited on this long before the next Esc.
-constexpr int kFlyoutCloseMs = 300;
 // Task View gives up the foreground some 390 ms after Esc (measured).
 constexpr int kShellViewCloseMs = 1000;
 
@@ -501,14 +497,20 @@ HWND closeShellFlyout(HWND foreground)
 {
     if (!isShellFlyout(foreground))
         return foreground;
-    // More than once: with words in Start's search box the first Esc only
-    // clears them (measured on 24H2), and the search may hand the foreground
-    // to the Start menu itself: sent again while a flyout is still in front.
+    // More than once (foreground::flyoutStep): Start with words in its search
+    // box only clears them at the first. The search may hand the foreground
+    // to the Start menu itself: a flyout in front after one is closed too.
+    using foreground::FlyoutStep;
     HWND front = foreground;
-    for (int press = 0; press < 3 && isShellFlyout(front); ++press) {
+    int presses = 0;
+    while (isShellFlyout(front) && presses < foreground::kFlyoutEscPresses) {
         sendEscape();
-        for (int waited = 0; waited < kFlyoutCloseMs && ::GetForegroundWindow() == front; waited += 10)
-            ::Sleep(10); // closing takes some 150 ms
+        ++presses;
+        int waited = 0;
+        while (foreground::flyoutStep(::GetForegroundWindow() == front, waited, presses) == FlyoutStep::Wait) {
+            ::Sleep(10);
+            waited += 10;
+        }
         front = ::GetForegroundWindow();
     }
     return front;

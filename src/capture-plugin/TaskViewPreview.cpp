@@ -25,6 +25,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScopeGuard>
+#include <QScreen>
 #include <QTimer>
 
 #include <windows.h>
@@ -319,6 +320,122 @@ int runTaskView(const QStringList& args)
     window.hide();
     check(waitFor([&] { return ::GetForegroundWindow() == before; }, 1500),
         u"window: the window from before Win+Tab in front again (%1)"_s.arg(describe(::GetForegroundWindow())));
+    return ok ? 0 : 4;
+}
+
+// --preview-capture-tools <folder> --start-search (on the screen for a few
+// seconds: it opens the Start menu twice and types three letters into it).
+// With words in Start's search box Esc only clears them, and the search
+// keeps the foreground: after the one Esc sent before, the capture's
+// overlays came up without the keys, and a window of ours stayed behind.
+// Now Esc is pressed again (foreground::flyoutStep), and both are in front.
+int runStartSearch(const QStringList&)
+{
+    using namespace capture;
+    const auto pump = [](int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        do
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        while (clock.elapsed() < ms);
+    };
+    const auto waitFor = [&](const std::function<bool()>& ready, int ms) {
+        QElapsedTimer clock;
+        clock.start();
+        while (!ready() && clock.elapsed() < ms)
+            pump(5);
+        return ready();
+    };
+    bool ok = true;
+    const auto check = [&](bool passed, const QString& what) {
+        note(u"%1: %2"_s.arg(passed ? u"PASS"_s : u"FAIL"_s, what));
+        ok = passed && ok;
+    };
+    const auto flyoutInFront = [] { return win::isShellFlyout(::GetForegroundWindow()); };
+    // Whatever happens, no Start menu of the test's is left open (Esc only into it).
+    const auto closeLeftOver = [&] {
+        for (int press = 0; press < 3 && flyoutInFront(); ++press) {
+            sendKeys({{VK_ESCAPE, true}, {VK_ESCAPE, false}});
+            pump(400);
+        }
+    };
+    const auto cleanUp = qScopeGuard(closeLeftOver);
+    const HWND before = ::GetForegroundWindow();
+    note(u"in front before: %1"_s.arg(describe(before)));
+    // Start with words typed; the letters only once it is in front, never into the user's window.
+    const auto openStartWithWords = [&](const QString& label) {
+        closeLeftOver();
+        ::PostMessageW(::GetShellWindow(), WM_SYSCOMMAND, SC_TASKLIST, 0); // no Windows key synthesized
+        if (!waitFor(flyoutInFront, 3000)) {
+            check(false, u"%1: the Start menu opened (%2)"_s.arg(label, describe(::GetForegroundWindow())));
+            return false;
+        }
+        pump(700);
+        for (const WORD key : {WORD('Z'), WORD('Q'), WORD('X')}) {
+            if (!flyoutInFront())
+                break;
+            sendKeys({{key, true}, {key, false}});
+            pump(120);
+        }
+        pump(1000); // the search takes over
+        check(flyoutInFront(), u"%1: Start in front with words typed (%2)"_s.arg(label, describe(::GetForegroundWindow())));
+        return flyoutInFront();
+    };
+
+    QQmlApplicationEngine engine;
+    Capture::Callbacks callbacks;
+    callbacks.copy = [](const QImage&, const QByteArray&, const QString&, const Capture::Callbacks::Read&) {};
+    bool released = false;
+    bool shown = false;
+    callbacks.graphicsReleased = [&released] { released = true; };
+    callbacks.shown = [&shown] { shown = true; };
+    Capture capture(&engine, std::move(callbacks));
+    capture.prewarm(std::chrono::milliseconds(0));
+    check(waitFor([&] { return released; }, 8000), u"prewarmed"_s);
+
+    // 1. The capture's hotkey.
+    if (!openStartWithWords(u"capture"_s))
+        return 4;
+    const QRect anywhere(QGuiApplication::primaryScreen()->geometry().center(), QSize(1, 1));
+    QElapsedTimer clock;
+    clock.start();
+    shown = false;
+    capture.trigger();
+    const bool front = waitFor([&] {
+        const OverlayFacts facts = overlays(anywhere);
+        return shown && std::ranges::find(facts.windows, ::GetForegroundWindow()) != facts.windows.end();
+    }, 3000);
+    check(front, u"capture: the overlay in front over Start with words typed (%1 ms after the hotkey; in front: %2)"_s
+                     .arg(clock.elapsed()).arg(describe(::GetForegroundWindow())));
+    const OverlayFacts facts = overlays(anywhere);
+    if (!facts.session) {
+        check(false, u"capture: its session"_s);
+        return 4;
+    }
+    facts.session->act(static_cast<int>(CaptureSession::Action::Cancel));
+    check(waitFor([&] { return !capture.busy(); }, 3000), u"capture: closed with Cancel"_s);
+    pump(300);
+    check(!flyoutInFront(), u"capture: Start is closed after it (%1)"_s.arg(describe(::GetForegroundWindow())));
+
+    // 2. A window of ours brought to the front (win::bringToFront: the launcher).
+    if (!openStartWithWords(u"window"_s))
+        return 4;
+    QQuickWindow window;
+    window.setFlags(Qt::Window | Qt::FramelessWindowHint);
+    window.setColor(QColor(0x40, 0x60, 0x80));
+    window.setGeometry(200, 200, 320, 200);
+    window.setProperty("_q_showWithoutActivating", true);
+    window.show();
+    pump(150);
+    clock.restart();
+    const win::Front result = win::bringToFront(&window);
+    const qint64 frontMs = clock.elapsed();
+    check(result != win::Front::Refused && ::GetForegroundWindow() == reinterpret_cast<HWND>(window.winId()),
+        u"window: in front over Start with words typed (bringToFront, %1 ms; in front: %2)"_s
+            .arg(frontMs).arg(describe(::GetForegroundWindow())));
+    window.hide();
+    pump(300);
+    check(!flyoutInFront(), u"window: Start is closed after it (%1)"_s.arg(describe(::GetForegroundWindow())));
     return ok ? 0 : 4;
 }
 

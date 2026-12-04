@@ -86,6 +86,7 @@ int runLongCapture(const QStringList& args); // generated scroll fixture through
 int runCaptureSave(const QStringList& args); // isolated native save and QML menu checks
 int runOverlayPixels(const QStringList& args); // the overlay's picture read back off the screen (OverlayPixelsPreview.cpp)
 int runOverlayMemory(const QStringList& args); // what the overlays hold between captures, how fast they come back (OverlayMemoryPreview.cpp)
+int runStartSearch(const QStringList& args); // the hotkey, and a window of ours, over Start with words in its search box (TaskViewPreview.cpp)
 int runTaskView(const QStringList& args); // the hotkey over Task View, a window of ours brought over it (TaskViewPreview.cpp)
 
 } // namespace ws::captureplugin::preview

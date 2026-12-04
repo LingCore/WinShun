@@ -815,6 +815,21 @@ private slots:
         }
     }
 
+    // Start with words typed: the first Esc clears them, the search stays in
+    // front; pressed again after its time, and not for ever.
+    void flyoutEscPressedAgain()
+    {
+        using foreground::FlyoutStep;
+        using foreground::flyoutStep;
+        QCOMPARE(flyoutStep(false, 0, 1), FlyoutStep::Done); // closed by the first
+        QCOMPARE(flyoutStep(true, 0, 1), FlyoutStep::Wait);
+        QCOMPARE(flyoutStep(true, foreground::kFlyoutEscWaitMs - 1, 1), FlyoutStep::Wait);
+        QCOMPARE(flyoutStep(true, foreground::kFlyoutEscWaitMs, 1), FlyoutStep::PressAgain);
+        QCOMPARE(flyoutStep(true, 10, 2), FlyoutStep::Wait);
+        QCOMPARE(flyoutStep(false, 200, 2), FlyoutStep::Done); // the second closed it
+        QCOMPARE(flyoutStep(true, foreground::kFlyoutEscWaitMs, foreground::kFlyoutEscPresses), FlyoutStep::Done);
+    }
+
     void shellHosts()
     {
         for (const auto name : {u"SearchHost.exe", u"StartMenuExperienceHost.exe", u"SearchApp.exe", u"searchui.EXE"}) {

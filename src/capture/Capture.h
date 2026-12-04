@@ -381,6 +381,8 @@ private:
     qint64 m_grabMs = 0;
     qint64 m_listMs = 0;
     qint64 m_flyoutMs = -1;
+    qint64 m_flyoutEscMs = 0; // the last Esc into the flyout, and how many so far
+    int m_flyoutPresses = 0;
     qint64 m_beginMs = 0; // the session begun
     qint64 m_showMs = 0; // show() back: the windows asked to show
     quint64 m_faultsBefore = 0; // the process's page faults at the hotkey

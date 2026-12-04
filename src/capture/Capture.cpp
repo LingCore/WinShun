@@ -48,8 +48,8 @@ namespace ws::capture {
 namespace {
 
 // The Start menu needs some 200 ms to give up the foreground after Esc
-// (stage 0); past this the overlays come anyway.
-constexpr qint64 kFlyoutWaitMs = 300;
+// (stage 0), and a second Esc when words were typed in its search box
+// (foreground::flyoutStep); pressed often enough, the overlays come anyway.
 // Then its closing animation: grabbed until it is over, at most this long
 // (the overlays wait for it; without a frame the hover lands behind it).
 constexpr qint64 kFlyoutSettleMs = 500;
@@ -402,8 +402,17 @@ Capture::Capture(QQmlEngine* engine, Callbacks callbacks, QObject* parent)
 
     m_flyoutWait.setInterval(10ms);
     connect(&m_flyoutWait, &QTimer::timeout, this, [this] {
-        if (::GetForegroundWindow() == m_flyout && m_clock.elapsed() - m_listMs < kFlyoutWaitMs)
+        switch (foreground::flyoutStep(::GetForegroundWindow() == m_flyout, m_clock.elapsed() - m_flyoutEscMs, m_flyoutPresses)) {
+        case foreground::FlyoutStep::Wait:
             return;
+        case foreground::FlyoutStep::PressAgain: // the first only cleared Start's search box
+            sendEscape();
+            m_flyoutEscMs = m_clock.elapsed();
+            ++m_flyoutPresses;
+            return;
+        case foreground::FlyoutStep::Done:
+            break;
+        }
         m_flyoutWait.stop();
         m_flyoutMs = m_clock.elapsed() - m_listMs;
         findFlyout();
@@ -954,6 +963,8 @@ void Capture::start(QuickPurpose purpose)
 
     if (flyout) {
         sendEscape();
+        m_flyoutEscMs = m_clock.elapsed();
+        m_flyoutPresses = 1;
         m_flyout = foreground;
         m_flyoutMonitor = ::MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
         m_state = State::Waiting;
