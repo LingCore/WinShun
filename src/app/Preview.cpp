@@ -22476,7 +22476,7 @@ int runRuntime(const QStringList& args)
                     || args.contains(u"--full-screen-game-check"_s) || args.contains(u"--pinned-esc-check"_s)
                     || args.contains(u"--launcher-settings-check"_s) || args.contains(u"--launcher-open-check"_s)
                     || args.contains(u"--settings-memory-check"_s) || args.contains(u"--settings-reopen-check"_s)
-                    || args.contains(u"--pinned-stacking-check"_s))
+                    || args.contains(u"--pinned-stacking-check"_s) || args.contains(u"--panel-fill-check"_s))
                 && profile.fileName().startsWith(u"WinShun-preview-")
                 && QDir::cleanPath(profile.absolutePath()).compare(QDir::cleanPath(QDir::tempPath()), Qt::CaseInsensitive) == 0)
                 QDir(profile.absoluteFilePath()).removeRecursively();
@@ -22545,6 +22545,8 @@ int runRuntime(const QStringList& args)
             return checkLauncherOpen(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--pinned-stacking-check"_s))
             return checkPinnedStacking(app, args, out) ? 0 : 4; // its profile likewise
+        if (args.contains(u"--panel-fill-check"_s))
+            return checkPanelFill(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--search-shadow-check"_s))
             return checkSearchShadow(app, args, out) ? 0 : 4; // its profile likewise
         if (args.contains(u"--paste-plain-check"_s))

@@ -778,6 +778,102 @@ struct LauncherSettingsProbe {
     // opened from it in front (PinnedStacking), its preview with it; over
     // them again once it is in front itself. The "document" is a window of
     // this probe's, laid over the launcher: nothing of the user's is opened.
+    // The search panel left filling the screen (F11, its 铺满屏幕 button) fills
+    // it again the next time it opens, by its own hotkey too, and one F11
+    // then puts it back at its own size (GitHub #560: opened so it was at its
+    // own size while counted as filling, so the first F11 only "restored" it
+    // and the choice was forgotten).
+    static bool runPanelFill(App& app, const QDir& output)
+    {
+        pump(1500); // let prewarm finish
+        QElapsedTimer wait;
+        wait.start();
+        while (app.m_launcher && app.m_launcher->busy() && wait.elapsed() < 10000)
+            pump(50);
+
+        bool ok = true;
+        QJsonArray steps;
+        const HWND hwnd = reinterpret_cast<HWND>(app.m_window->winId());
+        const auto frame = [&] {
+            RECT rect {};
+            ::GetWindowRect(hwnd, &rect);
+            return QRect(QPoint(rect.left, rect.top), QPoint(rect.right - 1, rect.bottom - 1));
+        };
+        const auto workArea = [&] {
+            MONITORINFO info {.cbSize = sizeof info};
+            ::GetMonitorInfoW(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info);
+            return QRect(QPoint(info.rcWork.left, info.rcWork.top), QPoint(info.rcWork.right - 1, info.rcWork.bottom - 1));
+        };
+        const auto text = [](const QRect& r) { return u"%1,%2 %3x%4"_s.arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()); };
+        const auto check = [&](const char* what, bool condition) {
+            steps.append(QJsonObject {{u"what"_s, QString::fromUtf8(what)}, {u"ok"_s, condition},
+                {u"frame"_s, text(frame())}, {u"work"_s, text(workArea())}, {u"filled"_s, app.m_placement->panelFilled()}});
+            if (!condition) {
+                ok = false;
+                std::fprintf(stderr, "panel-fill: FAILED: %s (frame %s, work area %s, filled %d)\n", what,
+                    qPrintable(text(frame())), qPrintable(text(workArea())), int(app.m_placement->panelFilled()));
+            }
+        };
+        const auto open = [&](bool byHotkey) {
+            if (byHotkey)
+                app.panelHotkey({});
+            else
+                app.showSearchPanel();
+            pump(900); // revealed, slid in and settled
+        };
+        const auto close = [&] {
+            app.hideLauncher();
+            pump(600);
+        };
+        const auto filling = [&] { return app.m_placement->panelFilled() && frame() == workArea(); };
+        const auto ownSize = [&] { return !app.m_placement->panelFilled() && frame() != workArea(); };
+
+        for (const bool animated : {true, false}) {
+            app.m_settings.openAnimation = animated;
+            app.m_placement->setAnimated(animated);
+            const char* how = animated ? "animated" : "not animated";
+            std::fprintf(stderr, "panel-fill: %s\n", how);
+
+            open(false);
+            check("opened as the panel, shown, at its own size", windowShown(app.m_window) && app.m_launcher->panel() && ownSize());
+            const QRect own = frame();
+            app.m_placement->togglePanelFill();
+            pump(300);
+            check("F11: fills the work area", filling());
+            close();
+
+            for (const bool byHotkey : {false, true}) {
+                open(byHotkey);
+                check(byHotkey ? "opened again by its hotkey: fills the work area" : "opened again: fills the work area",
+                    windowShown(app.m_window) && app.m_launcher->panel() && filling());
+                close();
+            }
+
+            // The small box first, made the panel while it is up.
+            app.showLauncher();
+            pump(700);
+            check("the box between: not the panel, not filling", !app.m_launcher->panel() && !app.m_placement->panelFilled());
+            app.togglePanel();
+            pump(700);
+            check("the box made the panel: fills the work area", app.m_launcher->panel() && filling());
+
+            app.m_placement->togglePanelFill();
+            pump(300);
+            check("one F11: back at its own size, where it was", ownSize() && frame().size() == own.size());
+            close();
+
+            open(true);
+            check("opened after that: at its own size", windowShown(app.m_window) && ownSize() && frame().size() == own.size());
+            close();
+        }
+
+        QFile file(output.filePath(u"panel-fill.json"_s));
+        const bool saved = file.open(QIODevice::WriteOnly)
+            && file.write(QJsonDocument(QJsonObject {{u"passed"_s, ok}, {u"steps"_s, steps}}).toJson()) > 0;
+        std::fprintf(stderr, "panel-fill: %s (%d checks)\n", ok ? "passed" : "FAILED", int(steps.size()));
+        return ok && saved;
+    }
+
     static bool runPinned(App& app, const QDir& output)
     {
         pump(1500); // let prewarm finish
@@ -949,6 +1045,11 @@ bool checkLauncherToSettings(App& app, const QStringList&, const QDir& output)
 bool checkLauncherOpen(App& app, const QStringList&, const QDir& output)
 {
     return LauncherSettingsProbe::runOpen(app, output);
+}
+
+bool checkPanelFill(App& app, const QStringList&, const QDir& output)
+{
+    return LauncherSettingsProbe::runPanelFill(app, output);
 }
 
 } // namespace ws::preview

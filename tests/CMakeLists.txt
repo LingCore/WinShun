@@ -341,6 +341,14 @@ add_test(NAME tst_settingsopenlink COMMAND $<TARGET_FILE:WinShun>
 set_tests_properties(tst_settingsopenlink PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The search panel left filling the screen (F11) fills it again however it is
+# opened next, and one F11 puts it back at its own size (GitHub #560); the
+# real App, isolated (--probe-runtime), its panel shown for real.
+add_test(NAME tst_panelfill COMMAND $<TARGET_FILE:WinShun>
+    --probe-runtime "${CMAKE_CURRENT_BINARY_DIR}/panel-fill" --panel-fill-check --renderer d3d11)
+set_tests_properties(tst_panelfill PROPERTIES RUN_SERIAL TRUE TIMEOUT 120
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Clipboard sizing uses the production QML/native frame with temporary history.
 add_test(NAME tst_clipboardsizing COMMAND $<TARGET_FILE:WinShun>
     --preview-results "${CMAKE_CURRENT_BINARY_DIR}/clipboard-sizing" --clipboard-sizing --renderer d3d11)

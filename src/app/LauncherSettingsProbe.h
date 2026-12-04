@@ -20,6 +20,10 @@ bool checkLauncherOpen(App& app, const QStringList& args, const QDir& output);
 // front, its preview with it, and is over them again once it is in front
 // itself (PinnedStacking). The window "opened" is the probe's own.
 bool checkPinnedStacking(App& app, const QStringList& args, const QDir& output);
+// --probe-runtime <folder> --panel-fill-check: the search panel left filling
+// the screen (F11) fills it again however it is opened next, and one F11
+// puts it back at its own size (GitHub #560).
+bool checkPanelFill(App& app, const QStringList& args, const QDir& output);
 
 } // namespace preview
 } // namespace ws

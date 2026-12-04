@@ -427,7 +427,17 @@ void Placement::restoreDisplayGeometry()
     if (m_panel) {
         // Only user sizing writes m_panelSize. A smaller temporary work area
         // during reconnect must never become the next opening's preference.
-        m_window->setGeometry(panelRect(screen));
+        // Filling the screen, it fills this one as it is now. Put back at its
+        // own size (as it is shown, this comes too) it still counted as
+        // filling: the first F11 only "restored" it, and the choice was
+        // forgotten (GitHub #560).
+        const QRect own = panelRect(screen);
+        if (m_panelFilled) {
+            m_panelUnfilled = own;
+            fillPanel(screen);
+        } else {
+            m_window->setGeometry(own);
+        }
         return;
     }
     // Over an Opus file list (it comes here as it is shown too): narrowed to
