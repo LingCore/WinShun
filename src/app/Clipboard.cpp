@@ -814,6 +814,10 @@ void Clipboard::hideTab(const QString& key)
         return; // a group goes by 删除分组, which takes its entries too
     m_tabHidden.append(key);
     saveTabs();
+    if (m_openTab == key) { // the tab the window opens on: 全部 again, in the settings too
+        setOpenTab(u"all"_s);
+        emit openTabChosen(m_openTab);
+    }
     refresh(); // the tab shown, if it is this one, is 全部 now: the rows go too
     emit categoriesChanged();
 }
@@ -2609,28 +2613,27 @@ QVariantList Clipboard::categoryMenuItems(int category) const
     QVariantMap openHere = entry(OpenHere, tr("打开时显示这里"), QString());
     openHere.insert(u"checked"_s, m_openTab == tabKey(tab));
     QVariantList items {openHere};
-    if (tab.kind != ClipFilter::Category::Group || tab.group == ClipStore::kPinned) {
-        // A built-in tab (固定 too) put away, and the ones put away before:
-        // back into the row where their order puts them.
-        QVariantList more;
-        if (tab.kind != ClipFilter::Category::All)
-            more.append(entry(HideTab, tr("隐藏“%1”").arg(categoryTitle(tab)), u""_s)); // Hide
-        const QStringList hidden = hiddenTabKeys();
-        for (int i = 0; i < hidden.size(); ++i) {
-            if (const auto away = categoryForKey(hidden[i]))
-                more.append(entry(ShowTab + i, tr("显示“%1”").arg(categoryTitle(*away)), u""_s)); // View
-        }
-        if (!more.isEmpty()) {
-            items.append(QVariantMap {{u"separator"_s, true}});
-            for (const QVariant& item : more)
-                items.append(item);
-        }
-        return items;
+    const bool ownGroup = tab.kind == ClipFilter::Category::Group && tab.group != ClipStore::kPinned;
+    if (ownGroup) {
+        const int size = m_store->groupSize(tab.group);
+        items.append(QVariantMap {{u"separator"_s, true}});
+        items.append(entry(RenameGroup, tr("重命名…"), u""_s));
+        items.append(entry(RemoveGroup, size > 0 ? tr("删除分组和里面的 %Ln 条", nullptr, size) : tr("删除分组"), u""_s));
     }
-    const int size = m_store->groupSize(tab.group);
-    items.append(QVariantMap {{u"separator"_s, true}});
-    items.append(entry(RenameGroup, tr("重命名…"), u""_s));
-    items.append(entry(RemoveGroup, size > 0 ? tr("删除分组和里面的 %Ln 条", nullptr, size) : tr("删除分组"), u""_s));
+    // A built-in tab (固定 too) put away; and on every tab the ones put away
+    // before, back into the row where their order puts them.
+    QVariantList row;
+    if (!ownGroup && tab.kind != ClipFilter::Category::All)
+        row.append(entry(HideTab, tr("隐藏“%1”").arg(categoryTitle(tab)), u""_s));
+    const QStringList hidden = hiddenTabKeys();
+    for (int i = 0; i < hidden.size(); ++i) {
+        if (const auto away = categoryForKey(hidden[i]))
+            row.append(entry(ShowTab + i, tr("显示“%1”").arg(categoryTitle(*away)), u""_s));
+    }
+    if (!row.isEmpty()) {
+        items.append(QVariantMap {{u"separator"_s, true}});
+        items.append(row);
+    }
     return items;
 }
 
@@ -2771,7 +2774,7 @@ void Clipboard::triggerCategory(int category, int action)
 {
     // A hidden tab back into the row: ShowTab says which, by its place among
     // the ones put away (categoryMenuItems).
-    if (action >= ShowTab) {
+    if (action >= ShowTab && action < MoveToGroup) {
         const QStringList hidden = hiddenTabKeys();
         const int at = action - ShowTab;
         if (at < hidden.size())

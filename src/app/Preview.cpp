@@ -12877,6 +12877,8 @@ bool checkClipboardInteractions(
                 settle(menu);
             return menu;
         };
+        // The tab the window opens on, put away: it opens on 全部 again.
+        clipboard.setOpenTab(u"images"_s);
         if (auto* menu = openTabMenu(imageAt)) {
             check(saveGrab(menu, output.filePath(u"clipboard-tab-hide-menu.png"_s)), "the tab's menu did not render");
             QMetaObject::invokeMethod(menu, "triggered", Q_ARG(int, imageAt), Q_ARG(int, Clipboard::HideTab));
@@ -12891,6 +12893,10 @@ bool checkClipboardInteractions(
         check(filesAt > 0 && hasAction(clipboard.categoryMenuItems(filesAt), Clipboard::ShowTab,
                 Clipboard::ShowTab + 16),
             "another tab's menu must offer the put-away tab back");
+        const QVariantList groupMenu = clipboard.categoryMenuItems(int(tabsRow.indexOf(u"演示分组"_s)));
+        check(hasAction(groupMenu, Clipboard::ShowTab, Clipboard::ShowTab + 16) && hasAction(groupMenu, Clipboard::RemoveGroup),
+            "a group's menu must offer the put-away tab back too, after its own entries");
+        check(clipboard.openTab() == u"all"_s, "the tab the window opens on was put away: it must open on 全部");
         if (auto* menu = openTabMenu(filesAt)) {
             check(saveGrab(menu, output.filePath(u"clipboard-tab-show-menu.png"_s)), "the menu with 显示 did not render");
             QMetaObject::invokeMethod(menu, "triggered", Q_ARG(int, filesAt), Q_ARG(int, Clipboard::ShowTab));

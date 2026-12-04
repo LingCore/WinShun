@@ -455,9 +455,10 @@ constexpr DWORD kDesktopBand = 1;
 // A shortcut's keys are let go of within this; held longer, they are held
 // for something else, and no Esc goes into them.
 constexpr int kKeysUpWaitMs = 1500;
-// A flyout that Esc closes is gone in some 150 ms; one that only cleared its
-// search box keeps the front, and is waited on this long before the next Esc.
-constexpr int kFlyoutCloseMs = 500;
+// A flyout that Esc closes gives up the front in 150 to 200 ms; one that only
+// cleared its search box keeps it (Start with words typed, measured on 24H2
+// and 25H2), and is waited on this long before the next Esc.
+constexpr int kFlyoutCloseMs = 300;
 // Task View gives up the foreground some 390 ms after Esc (measured).
 constexpr int kShellViewCloseMs = 1000;
 

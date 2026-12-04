@@ -70,7 +70,7 @@ Item {
         dragX = area.mapToItem(tabs, mouseX, 0).x
         dropSlot = slotAt(p.x)
     }
-    function endDrag() {
+    function endDrag(commit = true) { // let go: there it goes; taken away (the window hidden, the grab lost): as it was
         const from = dragFrom
         const slot = dropSlot
         dragging = false
@@ -78,7 +78,7 @@ Item {
         dropSlot = -1
         dragX = -1
         // The chip's own place, or right after it: where it already is.
-        if (from > 0 && slot >= 0 && slot !== from && slot !== from + 1)
+        if (commit && from > 0 && slot >= 0 && slot !== from && slot !== from + 1)
             Qt.callLater(() => clipboard.moveTab(from, slot > from ? slot - 1 : slot))
     }
     function dropX(contentX: real): real { // where the line goes, in the tabs' coordinates
@@ -208,8 +208,8 @@ Item {
                             }
                             tabs.dragTo(area, mouse.x)
                         }
-                        onReleased: if (tabs.dragging && tabs.dragFrom === chip.index) tabs.endDrag()
-                        onCanceled: if (tabs.dragFrom === chip.index) tabs.endDrag()
+                        onReleased: if (tabs.dragFrom === chip.index) tabs.endDrag(tabs.dragging)
+                        onCanceled: if (tabs.dragFrom === chip.index) tabs.endDrag(false)
                         onClicked: (mouse) => {
                             if (moved) { // let go: it moved, it did not choose
                                 moved = false

@@ -199,9 +199,9 @@ public:
         EditText, // 修改文字: the entry's own words changed in the preview's place (textEditRequested)
         OpenHere, // on a tab: 打开时显示这里, the tab the window opens on (openTabChosen); again: 全部
         HideTab, // on a built-in category tab: put it away from the row of tabs
-        ShowTab, // + the hidden tab's place (hiddenTabKeys): back into the row
         SetHotkey, // 设置快捷键: the entry's own shortcut, recorded in the settings (hotkeyRequested)
         RemoveHotkey, // 去掉快捷键
+        ShowTab = 500, // on a tab, + the hidden tab's place (hiddenTabKeys): back into the row
         MoveToGroup = 1000, // + the group's id
     };
     Q_ENUM(Action)

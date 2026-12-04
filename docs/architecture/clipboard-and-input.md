@@ -18,7 +18,7 @@
 ### 1.3 游戏抑制、前台切换、防误关与录制
 
 - **`GameGuard` / `PointerWatch`**：全屏藏指针或被捕获（`hwndCapture`）抑制双击；`hiddenForTyping` 排除打字藏指针（前 100 ms 同窗非修饰键首次按下、未按鼠标且未动），查自 Raw Input 线程 `KeyPresses`（10 s / 256 条），隐藏与双击双判。
-- **`win::bringToFront` 与失焦**：先查 `AllowSetForegroundWindow`，不能则发 `kOwnInput` 空鼠标输入再激活，弃 `AttachThreadInput`；前台为系统弹出层时发 `kOwnInput` 的 `Esc` 等其退出，开始菜单搜索框有字时首个 `Esc` 只清字、连发至退出；1.5 s 内失焦由 `App::logLauncherLostFront` 记录抢焦者与输入态。
+- **`win::bringToFront` 与失焦**：先查 `AllowSetForegroundWindow`，不能则发 `kOwnInput` 空鼠标输入再激活，弃 `AttachThreadInput`；前台为系统弹出层时发 `kOwnInput` 的 `Esc` 等其退出，开始菜单搜索框有字时首个 `Esc` 只清字，前台仍是系统弹出层就再发（最多 3 次）；1.5 s 内失焦由 `App::logLauncherLostFront` 记录抢焦者与输入态。
 - **`ShortcutAgain.h` 与预热**：揭罩 200 ms 内重复触发仅 `ShortcutAction::Raise`（`DialogBar::toggleFocus` 未接入）。剪贴板启动 1.5 s 预绘，唤醒 5 s / 6 s 预热启动器与剪贴板；`IdleTrim` 据电源事件与时钟差（≥ 10 s）暂缓回收（`held: resumed`），`up` 回调护无焦点窗。
 - **`ShortcutCapture` 与 `platform/WinV`**：`ShortcutCapture` 录热键时独立线程临时挂 `WH_KEYBOARD_LL`（吞 `Win`、放媒体键，失败退 Qt）。`WinV` 写 `DisabledHotkeys`（`V`）并在后台按原普通权限重启 `explorer.exe`（令牌复制或 `sihost.exe`），`TaskbarCreated` 后重注 `Win+V`，关闭/卸载移回自写 `V`。
 
@@ -57,7 +57,7 @@
 ### 3.1 窗口、排序、预览与定位
 
 - **窗口与排序**：`ClipboardWindow.qml`（内嵌 `ClipboardPage.qml`）与启动器解耦共用云母主题。`pinnedFirst`（`state.order`，默认关）控固定置顶；分组内按 `clips.rank` 排，`ClipModel::setRows` 发 `rowsMoved`。非分组页 `Ctrl+A`/`RemoveAll`（`listedIds`）护固定与分组项，支持 `Ctrl+Z`。单击展预览（`state.preview`/`previewWidth`，优先占 `Placement::roomRight`）。
-- **页签行**：`ClipTabs.qml` 的页签（全部、文本/链接/图片/文件、固定与各分组）顺序和隐藏的内置页签存 `state.tabs`（JSON `{order, hidden}`）：`Clipboard::moveTab` 拖动换位（全部固定第一），`hideTab`/`restoreTab` 走页签右键菜单里按页签名写的“隐藏…”“显示…”（分组不隐藏，靠“删除分组”）。`categoryList()` 先按 `order`、未列出的按默认次序补齐；选中的页签按 key（`m_categoryKey`）跟踪，页签增删或换位后仍停在原页签，没了才回全部。拖动只在松手时提交一次 `moveTab`（Repeater 重建不打断按住的手势）；拖动中页签本体隐藏，由 `ClipTabChip` 的副本（`clipTabGhost`）跟手，并在落点画线。
+- **页签行**：`ClipTabs.qml` 的页签（全部、文本/链接/图片/文件、固定与各分组）顺序和隐藏的内置页签存 `state.tabs`（JSON `{order, hidden}`）：`Clipboard::moveTab` 拖动换位（全部固定第一），`hideTab`/`restoreTab` 走页签右键菜单里按页签名写的“隐藏…”“显示…”（“隐藏”只在内置页签上，“显示”每个页签的菜单都有，`ShowTab + 序号`；分组不隐藏，靠“删除分组”；隐藏的正是“打开时显示”的那一栏时，该设置回“全部”）。`categoryList()` 先按 `order`、未列出的按默认次序补齐；选中的页签按 key（`m_categoryKey`）跟踪，页签增删或换位后仍停在原页签，没了才回全部。拖动只在松手时提交一次 `moveTab`（Repeater 重建不打断按住的手势）；拖动中页签本体隐藏，由 `ClipTabChip` 的副本（`clipTabGhost`）跟手，并在落点画线。
 - **挂接与光标**：挂 Win顺 框用 `Placement::attach`（`boxside::above` → `Placement.above`、`clipboardBelow`、`DialogJump::setCompanions`），失焦排队复查隐藏。外部用 `Placement::attachNative`/`win::TextCaret`（`GetGUIThreadInfo` → `OBJID_CARET` → UIA `TextPattern2`），后两级 MTA 线程限 100 ms（UIA 300 ms，Chrome/Firefox 禁 UIA），失败退鼠标下 4 px。上方且开 `flipAbove` 按 `BottomToTop` 倒序贴光标。
 
 ### 3.2 无焦点路由（`KeyRouter`）与钉住
