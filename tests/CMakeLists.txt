@@ -2358,6 +2358,16 @@ add_test(NAME tst_dialogbarsuggestions COMMAND tst_dialogbarsuggestions -o -,txt
 set_tests_properties(tst_dialogbarsuggestions PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# The frame over the file selected in File Explorer: its line alone, at
+# every scale, nothing drawn over the file's name (#556).
+qt_add_executable(tst_selectionmark tst_selectionmark.cpp)
+target_include_directories(tst_selectionmark PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_selectionmark PRIVATE Qt6::Gui Qt6::Test)
+set_target_properties(tst_selectionmark PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_selectionmark COMMAND tst_selectionmark -o -,txt)
+set_tests_properties(tst_selectionmark PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Host-rendered plugin UI (PluginUiSpec, PluginUiManager, native QML controls,
 # and end-to-end Python SDK round trip through WinShunPluginHost).
 set(pluginui_app_dir "${PROJECT_SOURCE_DIR}/src/app")

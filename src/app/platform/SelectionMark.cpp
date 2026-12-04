@@ -1,5 +1,7 @@
 #include "SelectionMark.h"
 
+#include "SelectionMarkPicture.h"
+
 #include "SystemTheme.h"
 #include "TaskbarSearch.h"
 
@@ -87,26 +89,7 @@ void SelectionMark::hide()
 
 void SelectionMark::draw(POINT at, SIZE size, UINT dpi, QColor accent)
 {
-    const qreal scale = dpi / 96.0;
-    QImage image(size.cx, size.cy, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    {
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
-        // Whole device pixels, on the pixel grid: crisp at every scale.
-        const qreal line = std::max<qreal>(1, std::round(scale));
-        const QRectF frame = QRectF(0, 0, size.cx, size.cy).adjusted(line / 2, line / 2, -line / 2, -line / 2);
-        QColor fill = accent;
-        fill.setAlphaF(0.2f);
-        painter.setPen(QPen(accent, line));
-        painter.setBrush(fill);
-        if (taskbar::isWindows11()) {
-            const qreal radius = std::round(4 * scale);
-            painter.drawRoundedRect(frame, radius, radius);
-        } else {
-            painter.drawRect(frame);
-        }
-    }
+    const QImage image = selectionMarkPicture({size.cx, size.cy}, dpi, accent, taskbar::isWindows11());
     BITMAPINFO info {};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = size.cx;

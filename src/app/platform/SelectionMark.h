@@ -14,8 +14,9 @@ namespace ws::win {
 // A window of its own, layered and transparent to the mouse, never active,
 // not in Alt+Tab: just above the window the file is in, so the launcher
 // and any window in front of that one stay over it. Drawn in device pixels
-// for the monitor it is on: a light fill and a line of one pixel at 100 %,
-// rounded as Windows 11 rounds Explorer's selection, square on Windows 10.
+// for the monitor it is on: a line of one pixel at 100 %, rounded as
+// Windows 11 rounds Explorer's selection, square on Windows 10, and nothing
+// inside it (selectionMarkPicture: GitHub #556).
 // GUI thread only.
 class SelectionMark {
 public:
