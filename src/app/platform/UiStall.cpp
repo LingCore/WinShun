@@ -1,6 +1,6 @@
 #include "UiStall.h"
 
-#include "CodeAddress.h"
+#include "ThreadCalls.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -22,8 +22,6 @@ using namespace std::chrono_literals;
 constexpr wchar_t kWindowClass[] = L"WinShun.UiStallWatch";
 constexpr UINT kAsk = WM_APP;
 constexpr auto kAway = 60s; // nobody at the PC: not asked
-constexpr std::size_t kStackBytes = 256 * 1024; // of the top of the stack: some hundred calls
-constexpr int kMaxFrames = 48;
 constexpr int kOtherFrames = 20; // of each other thread: what it waits in, and who asked
 constexpr int kMostOthers = 32; // different stacks written down
 constexpr qsizetype kPartBytes = 5000; // of the other threads' calls in one entry
@@ -48,65 +46,9 @@ bool away()
     return ::GetLastInputInfo(&last) && ::GetTickCount() - last.dwTime >= static_cast<DWORD>(std::chrono::milliseconds(kAway).count());
 }
 
-// "Qt6Core.dll+1a2b3c", "win32u.dll+1234 NtUserMessageCall+14" (codeaddress::describe).
-QString named(quintptr address)
-{
-    std::array<char, 512> text {};
-    const std::size_t length = codeaddress::describe(address, text.data(), text.size());
-    return QString::fromUtf8(text.data(), static_cast<qsizetype>(length));
-}
-
-#if defined(_M_X64)
-
-struct Frames {
-    std::array<quintptr, kMaxFrames> at {};
-    int count = 0;
-};
-
-// Up the calls of a thread from its registers and a copy of the top of its
-// stack (`bytes` from `from`, where its stack pointer was). The thread runs
-// on meanwhile: every address into its stack is read in the copy instead. A
-// stack that makes no sense ends the walk (structured exceptions: nothing in
-// here may need unwinding).
-void walk(CONTEXT context, const std::byte* copy, std::size_t bytes, Frames& frames) noexcept
-{
-    const DWORD64 from = context.Rsp;
-    const DWORD64 delta = reinterpret_cast<DWORD64>(copy) - from;
-    const auto inStack = [&](DWORD64 address) { return address >= from && address - from < bytes; };
-    const auto inCopy = [&](DWORD64 address) {
-        return address >= reinterpret_cast<DWORD64>(copy) && address - reinterpret_cast<DWORD64>(copy) + sizeof(DWORD64) <= bytes;
-    };
-    // Registers a function may keep its frame in, or have saved for its caller.
-    const auto moved = [&] {
-        for (DWORD64* value : {&context.Rbx, &context.Rbp, &context.Rsi, &context.Rdi, &context.R12, &context.R13,
-                 &context.R14, &context.R15}) {
-            if (inStack(*value))
-                *value += delta;
-        }
-    };
-    context.Rsp += delta;
-    moved();
-    __try {
-        while (frames.count < kMaxFrames && context.Rip && inCopy(context.Rsp)) {
-            frames.at[static_cast<std::size_t>(frames.count++)] = context.Rip;
-            DWORD64 base = 0;
-            if (const PRUNTIME_FUNCTION function = ::RtlLookupFunctionEntry(context.Rip, &base, nullptr)) {
-                void* handler = nullptr;
-                DWORD64 frame = 0;
-                ::RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handler, &frame, nullptr);
-            } else { // a leaf: it has only its return address on the stack
-                context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
-                context.Rsp += sizeof(DWORD64);
-            }
-            if (inStack(context.Rsp)) // set from a frame register read off the stack
-                context.Rsp += delta;
-            moved();
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-}
-
-#endif
+using threadcalls::Frames;
+using threadcalls::kStackBytes;
+using threadcalls::named;
 
 } // namespace
 
@@ -266,7 +208,7 @@ QJsonObject UiStallWatch::look()
     if (bytes == 0)
         return details;
     Frames frames;
-    walk(context, m_copy.data(), bytes, frames);
+    threadcalls::walk(context, m_copy.data(), bytes, frames);
     QJsonArray names;
     for (int i = 0; i < frames.count; ++i)
         names.append(named(frames.at[static_cast<std::size_t>(i)]));
@@ -302,29 +244,8 @@ QJsonArray UiStallWatch::lookAtOthers()
         }
         ::CloseHandle(snapshot);
     }
-    for (Other& other : all) {
-        alignas(16) CONTEXT context {};
-        context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
-        std::size_t bytes = 0;
-        // Stopped, it may hold the heap's lock: only calls into Windows until it runs again.
-        if (::SuspendThread(other.thread) == static_cast<DWORD>(-1))
-            continue;
-        MEMORY_BASIC_INFORMATION region {};
-        if (::GetThreadContext(other.thread, &context)
-            && ::VirtualQuery(reinterpret_cast<const void*>(context.Rsp), &region, sizeof region)
-            && region.State == MEM_COMMIT && !(region.Protect & (PAGE_GUARD | PAGE_NOACCESS))) {
-            // The committed part of a stack is one region, up to the stack's base.
-            const DWORD64 end = reinterpret_cast<DWORD64>(region.BaseAddress) + region.RegionSize;
-            bytes = std::min<std::size_t>(kStackBytes, end - context.Rsp);
-            std::memcpy(m_copy.data(), reinterpret_cast<const void*>(context.Rsp), bytes);
-        }
-        ::ResumeThread(other.thread);
-        if (bytes)
-            walk(context, m_copy.data(), bytes, other.frames);
-    }
-    using Described = HRESULT(WINAPI*)(HANDLE, PWSTR*); // GetThreadDescription: Windows 10 1607 on
-    const auto described = reinterpret_cast<Described>(
-        reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription")));
+    for (Other& other : all)
+        threadcalls::read(other.thread, m_copy, other.frames);
     struct Seen {
         QString calls;
         QJsonArray frames;
@@ -333,11 +254,7 @@ QJsonArray UiStallWatch::lookAtOthers()
     };
     std::vector<Seen> seen;
     for (const Other& other : all) {
-        QString name;
-        if (PWSTR text = nullptr; described && SUCCEEDED(described(other.thread, &text)) && text) {
-            name = QString::fromWCharArray(text);
-            ::LocalFree(text);
-        }
+        const QString name = threadcalls::nameOf(other.thread);
         ::CloseHandle(other.thread);
         if (other.frames.count == 0)
             continue;

@@ -94,6 +94,7 @@
 #include "platform/IdleTrim.h"
 #include "platform/IniStore.h"
 #include "platform/ThreadQos.h"
+#include "platform/CpuBusy.h"
 #include "platform/UiStall.h"
 #include "platform/MemoryReport.h"
 #include "BackgroundStatus.h"
@@ -522,6 +523,7 @@ App::~App()
     if (m_settingsWindow)
         m_settingsWindow->hide();
     m_uiStall.reset(); // closing may take its time: not a stall
+    m_cpuBusy.reset();
     // The plugins told to go while all they may still ask for is here: a
     // plugin's last call (the screenshot giving its keys back) reaches the
     // tools of setUpAppTools. Left to the host's destructor, that came after
@@ -894,6 +896,12 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         m_uiStall = std::make_unique<UiStallWatch>(
             [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
             UiStallWatch::Options {.others = true});
+        // And what keeps the processor busy while nothing is asked of Win顺:
+        // the busiest threads' calls, and which window kept drawing.
+        diagnostics::countFrames();
+        m_cpuBusy = std::make_unique<CpuBusyWatch>(
+            [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
+            CpuBusyWatch::Options {.context = &diagnostics::framesDrawn});
     }
     // Loaded, caught up, done reading: emptied now, not at the next recheck.
     connect(m_index.get(), &IndexService::stateChanged, m_idleTrim.get(), &IdleTrim::poke);

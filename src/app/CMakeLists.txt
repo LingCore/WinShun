@@ -131,6 +131,8 @@ qt_add_executable(WinShun WIN32
     platform/ThreadQos.h
     platform/ExitWatch.h # a way out that does not end is cut short (main)
     platform/UiStall.cpp platform/UiStall.h
+    platform/CpuBusy.cpp platform/CpuBusy.h
+    platform/ThreadCalls.cpp platform/ThreadCalls.h
     platform/CodeAddress.cpp platform/CodeAddress.h
     platform/CrashRecord.cpp platform/CrashRecord.h
     platform/MemoryReport.cpp platform/MemoryReport.h

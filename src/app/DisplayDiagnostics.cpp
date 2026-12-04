@@ -5,10 +5,12 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFont>
 #include <QFontInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QPlatformSurfaceEvent>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QScreen>
@@ -18,6 +20,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include <windows.h>
@@ -73,6 +76,59 @@ struct WindowStarts {
 };
 std::mutex g_windowsMutex;
 std::vector<WindowStarts> g_windows;
+
+// Frames drawn, by window name: counted on the render threads.
+struct WindowFrames {
+    QString name;
+    std::shared_ptr<std::atomic<qint64>> frames;
+};
+std::mutex g_framesMutex;
+std::vector<WindowFrames> g_frames;
+
+// "SettingsWindow_QMLTYPE_368" -> "SettingsWindow": the number differs from run to run.
+QString windowName(const QQuickWindow* window)
+{
+    if (!window->objectName().isEmpty())
+        return window->objectName();
+    QString name = QString::fromLatin1(window->metaObject()->className());
+    if (const qsizetype at = name.indexOf(u"_QML"_s); at > 0)
+        name.truncate(at);
+    return name;
+}
+
+// Counts the frames of each Qt Quick window as it gets its native window.
+class FrameCounter : public QObject {
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() != QEvent::PlatformSurface
+            || static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() != QPlatformSurfaceEvent::SurfaceCreated)
+            return false;
+        auto* window = qobject_cast<QQuickWindow*>(watched);
+        if (!window || window->property(kCounted).toBool())
+            return false;
+        window->setProperty(kCounted, true); // made again (a window hidden and shown): still the one connection
+        std::shared_ptr<std::atomic<qint64>> frames;
+        {
+            const QString name = windowName(window);
+            const std::lock_guard lock(g_framesMutex);
+            const auto same = std::ranges::find(g_frames, name, &WindowFrames::name);
+            if (same != g_frames.end())
+                frames = same->frames; // several of one kind (menus): one count
+            else
+                frames = g_frames.emplace_back(name, std::make_shared<std::atomic<qint64>>(0)).frames;
+        }
+        QObject::connect(window, &QQuickWindow::frameSwapped, window,
+            [frames] { frames->fetch_add(1, std::memory_order_relaxed); }, Qt::DirectConnection);
+        return false;
+    }
+
+private:
+    static constexpr char kCounted[] = "_ws_framesCounted";
+};
 
 QString utcNow()
 {
@@ -307,6 +363,23 @@ void noteSystemMessage(unsigned message, quintptr wParam)
     }
 }
 
+void countFrames()
+{
+    static bool counting = false;
+    if (std::exchange(counting, true))
+        return;
+    qApp->installEventFilter(new FrameCounter(qApp));
+}
+
+QJsonObject framesDrawn()
+{
+    QJsonObject out;
+    const std::lock_guard lock(g_framesMutex);
+    for (const WindowFrames& window : g_frames)
+        out[window.name] = window.frames->load(std::memory_order_relaxed);
+    return out;
+}
+
 void watchWindow(QQuickWindow* window, const QString& name)
 {
     auto starts = std::make_shared<std::atomic<int>>(0);
@@ -394,6 +467,7 @@ QJsonObject display(const QString& renderer, bool backdrop)
             starts[window.name] = window.starts->load();
         out[u"scene_graph_starts"_s] = starts;
     }
+    out[u"frames_drawn"_s] = framesDrawn(); // since the start: one that only grows at rest keeps drawing
 
     // The last check of the rows' fonts, and one now with the UI font as well.
     TextWatch& watch = textWatch();

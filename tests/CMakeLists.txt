@@ -1388,12 +1388,24 @@ set_tests_properties(tst_exitwatch PROPERTIES
 # Where the interface was when it stopped answering (GitHub #111): the watch
 # on this test's own thread, made to compute and to wait.
 qt_add_executable(tst_uistall tst_uistall.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/UiStall.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/ThreadCalls.cpp
     ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CrashRecord.cpp)
 target_include_directories(tst_uistall PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
 target_link_libraries(tst_uistall PRIVATE Qt6::Core Qt6::Test user32)
 set_target_properties(tst_uistall PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME tst_uistall COMMAND tst_uistall -o -,txt)
 set_tests_properties(tst_uistall PROPERTIES RUN_SERIAL TRUE
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+# What keeps the processor busy at rest: a thread of this test's made to
+# compute on and on, its name and calls written down, and when it was over.
+qt_add_executable(tst_cpubusy tst_cpubusy.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CpuBusy.cpp
+    ${PROJECT_SOURCE_DIR}/src/app/platform/ThreadCalls.cpp ${PROJECT_SOURCE_DIR}/src/app/platform/CodeAddress.cpp)
+target_include_directories(tst_cpubusy PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_cpubusy PRIVATE Qt6::Core Qt6::Test user32)
+set_target_properties(tst_cpubusy PROPERTIES WIN32_EXECUTABLE FALSE QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME tst_cpubusy COMMAND tst_cpubusy -o -,txt)
+set_tests_properties(tst_cpubusy PROPERTIES RUN_SERIAL TRUE
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 # Win顺 answering Everything's queries (GitHub #40): the query read into

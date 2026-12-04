@@ -35,6 +35,14 @@ void noteSystemMessage(unsigned message, quintptr wParam);
 // it starts again, its errors.
 void watchWindow(QQuickWindow* window, const QString& name);
 
+// Every Qt Quick window's frames from now on, counted by the window's name
+// (its objectName, else its QML type): a window that keeps drawing while
+// nothing moves is what a processor busy at rest comes from. Once, on the
+// GUI thread.
+void countFrames();
+// The frames drawn so far, {name: count}. Any thread.
+QJsonObject framesDrawn();
+
 // For an export's summary, on the GUI thread (Qt's fonts are per thread):
 // the renderer, the UI font, locale, ClearType, screens, adapters, uptime,
 // sleep and fonts since the start, and the text check run now.
