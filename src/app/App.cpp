@@ -9161,19 +9161,34 @@ void App::rustyfilesStateOff()
 void App::logLauncherLostFront(HWND front)
 {
     static constexpr qint64 kJustShownMs = 1500;
-    if (!m_launcherShown.isValid() || m_launcherShown.elapsed() > kJustShownMs || m_launcherLostFrontLogged >= 20)
+    // Opened by typing in a folder window, it is said whenever it goes: with
+    // File Explorer's preview pane open it went by itself now and then, well
+    // after it came (GitHub #566). A click elsewhere has a button down as
+    // the front changes; a window that took the front itself has none, and
+    // the last key may be long ago.
+    const HWND typedIn = m_typingOrigin.root && ::IsWindow(m_typingOrigin.root) ? ::GetAncestor(m_typingOrigin.root, GA_ROOT) : nullptr;
+    if (!m_launcherShown.isValid() || (!typedIn && m_launcherShown.elapsed() > kJustShownMs) || m_launcherLostFrontLogged >= 20)
         return;
     ++m_launcherLostFrontLogged;
     LASTINPUTINFO last {sizeof last};
-    const bool input = !::GetLastInputInfo(&last) || static_cast<std::int32_t>(last.dwTime - m_launcherFrontTick) > 0;
+    const bool known = ::GetLastInputInfo(&last);
+    const bool input = !known || static_cast<std::int32_t>(last.dwTime - m_launcherFrontTick) > 0;
     QString what = u"no window"_s;
     if (front) {
         wchar_t className[256] {};
         ::GetClassNameW(front, className, static_cast<int>(std::size(className)));
         what = QString::fromWCharArray(className) + u" (" + foreground::programOf(front) + u')';
     }
+    QString typed;
+    if (typedIn) {
+        const bool button = (::GetAsyncKeyState(VK_LBUTTON) | ::GetAsyncKeyState(VK_RBUTTON) | ::GetAsyncKeyState(VK_MBUTTON)) & 0x8000;
+        typed = u"- typed in a folder window, %1, mouse button %2, last input %3 ms ago "_s
+                    .arg(front && ::GetAncestor(front, GA_ROOT) == typedIn ? u"which took the front"_s : u"another took the front"_s,
+                        button ? u"down"_s : u"up"_s)
+                    .arg(known ? static_cast<qint64>(::GetTickCount() - last.dwTime) : qint64(-1));
+    }
     qWarning().noquote() << "Launcher: lost the front" << m_launcherShown.elapsed() << "ms after it was asked for, to"
-                         << what << (input ? "- input since" : "- no input since") << "- it goes";
+                         << what << (input ? "- input since" : "- no input since") << typed << "- it goes";
 }
 
 void App::hideLauncher()
