@@ -27,6 +27,9 @@ param(
     [string] $BuildDir, # optional isolated CMake binary directory
     [string] $Tests, # ctest -R regex of the tests this release's changes touch; none run otherwise
     [int] $DeltaCount = 3, # delta packages from this many earlier releases (UpdateDelta.h)
+    # Folders holding earlier releases' portable zips (dist\release064 ...): one whose SHA-256 is the
+    # one GitHub gives for that asset is used instead of downloading it (slow or cut off at times).
+    [string[]] $EarlierPackages = @(),
     # How the app announces it (src/core/Release.h, release::Push): Normal,
     # each copy at its own moment within a day; Now, every copy within minutes.
     [ValidateSet('Normal', 'Now')] [string] $Push = 'Normal'
@@ -193,9 +196,23 @@ try {
         $work = Join-Path $deltaWork $from
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
         New-Item -ItemType Directory -Path $work | Out-Null
-        gh release download $earlierTag --repo LingCore/WinShun --pattern "WinShun-$from-x64-portable.zip" --dir $work
-        if ($LASTEXITCODE) { throw "Could not download the portable package of $earlierTag." }
-        Expand-Archive -LiteralPath (Join-Path $work "WinShun-$from-x64-portable.zip") -DestinationPath (Join-Path $work 'old')
+        $earlierZip = "WinShun-$from-x64-portable.zip"
+        $digest = gh api "repos/LingCore/WinShun/releases/tags/$earlierTag" --jq ('.assets[] | select(.name=="' + $earlierZip + '") | .digest')
+        if ($LASTEXITCODE -or $digest -notmatch '^sha256:([0-9a-f]{64})$') { throw "No SHA-256 from GitHub for $earlierZip." }
+        $published = $Matches[1]
+        $local = foreach ($folder in $EarlierPackages) {
+            $candidate = Join-Path $folder $earlierZip
+            if ((Test-Path -LiteralPath $candidate) -and (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -eq $published) { $candidate; break }
+        }
+        if ($local) {
+            Write-Host "Delta from $from`: the published $earlierZip from $local"
+            Copy-Item -LiteralPath $local -Destination $work
+        } else {
+            gh release download $earlierTag --repo LingCore/WinShun --pattern $earlierZip --dir $work
+            if ($LASTEXITCODE) { throw "Could not download the portable package of $earlierTag." }
+        }
+        if ((Get-FileHash -LiteralPath (Join-Path $work $earlierZip) -Algorithm SHA256).Hash -ne $published) { throw "$earlierZip is not the published one." }
+        Expand-Archive -LiteralPath (Join-Path $work $earlierZip) -DestinationPath (Join-Path $work 'old')
         $old = Join-Path $work 'old\WinShun'
         $zip = Join-Path $dist "WinShun-$version-x64-delta-from-$from.zip"
         & $deltaTool make --old $old --new $deployment --from $from --to $version --setup $deltaSetup --out $zip
