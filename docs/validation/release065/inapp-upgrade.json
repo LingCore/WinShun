@@ -1,0 +1,71 @@
+{
+  "mode": "InApp",
+  "hold": false,
+  "before": {
+    "version": "0.64.0",
+    "exeSha": "385e2de05fcde02bfd1ed173395fd751bf32931e7d88ab5c270be7341518bd59",
+    "runningFromHere": 1,
+    "running": 2,
+    "elevated": [
+      false,
+      false
+    ],
+    "aside": [],
+    "service": "STATE : 4 RUNNING",
+    "serviceBinary": "BINARY_PATH_NAME : \"C:\\Program Files\\WinShun\\WinShunService.exe\"",
+    "task": "<Command>C:\\Program Files\\WinShun\\WinShun.exe</Command> <Arguments>--background</Arguments>",
+    "installedVersion": "0.64.0",
+    "iniBytes": 10572,
+    "historySha": "66fdedf75796de8f9611707c006a11cf3a57c88bfed95745adf7e0a165fef8ed",
+    "indexBytes": 28724810
+  },
+  "updated": true,
+  "seconds": 52.6,
+  "after": {
+    "version": "0.65.0",
+    "exeSha": "1f6fce7e563a7bd808547ec07d990b10958d0d750a64dfafb3fbbedf364262f9",
+    "runningFromHere": 1,
+    "running": 2,
+    "elevated": [
+      false,
+      false
+    ],
+    "aside": [],
+    "service": "STATE : 4 RUNNING",
+    "serviceBinary": "BINARY_PATH_NAME : \"C:\\Program Files\\WinShun\\WinShunService.exe\"",
+    "task": "<Command>C:\\Program Files\\WinShun\\WinShun.exe</Command> <Arguments>--background</Arguments>",
+    "installedVersion": "0.65.0",
+    "iniBytes": 10572,
+    "historySha": "66fdedf75796de8f9611707c006a11cf3a57c88bfed95745adf7e0a165fef8ed",
+    "indexBytes": 28767125
+  },
+  "feedRequests": [
+    "0.65.0 from F:\\电脑便捷工具\\dist\\release065 on http://127.0.0.1:47631/stable.json, deltas: ['WinShun-0.65.0-x64-delta-from-0.62.0.zip', 'WinShun-0.65.0-x64-delta-from-0.63.0.zip', 'WinShun-0.65.0-x64-delta-from-0.64.0.zip'], push: normal",
+    "\"GET /stable.json HTTP/1.1\" 200 -",
+    "\"GET /stable.json HTTP/1.1\" 200 -",
+    "\"GET /WinShun-0.65.0-x64-delta-from-0.64.0.zip HTTP/1.1\" 200 -"
+  ],
+  "downloaded": [
+    "WinShun-0.65.0-x64-delta-from-0.64.0.zip"
+  ],
+  "setupLog": null,
+  "helperLog": [
+    "2026-12-01 18:29:52 Setup ended (exit code 0)",
+    "2026-12-02 14:11:33 Setup ended (exit code 0)",
+    "2026-12-02 17:23:37 Setup ended (exit code 0)",
+    "2026-12-02 19:26:08 Setup ended (exit code 0)",
+    "2026-12-03 13:31:07 Setup ended (exit code 0)",
+    "2026-12-04 13:38:06 Setup ended (exit code 0)"
+  ],
+  "appLog": [
+    "info: Update: delta package WinShun-0.62.0-x64-delta-from-0.61.0.zip 9586861 bytes",
+    "warning: Update: installing 0.63.0 at once (WINSHUN_UPDATE_AUTOINSTALL)",
+    "info: Update: delta package WinShun-0.63.0-x64-delta-from-0.62.0.zip 6878485 bytes",
+    "warning: Update check failed: 0 12029",
+    "warning: Update: installing 0.64.0 at once (WINSHUN_UPDATE_AUTOINSTALL)",
+    "info: Update: delta package WinShun-0.64.0-x64-delta-from-0.63.0.zip 8400378 bytes",
+    "warning: Update: installing 0.65.0 at once (WINSHUN_UPDATE_AUTOINSTALL)",
+    "info: Update: delta package WinShun-0.65.0-x64-delta-from-0.64.0.zip 8769706 bytes"
+  ],
+  "runningAfterRestart": 1
+}
