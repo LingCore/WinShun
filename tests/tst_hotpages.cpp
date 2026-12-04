@@ -375,6 +375,71 @@ private slots:
         hot.pruneUncommitted();
         QCOMPARE(hot.pages(), kept.all());
     }
+
+    // Held in memory, pages are not Windows' to take: emptying the working
+    // set, as Windows does to a program nobody touched while memory is short,
+    // leaves them (GitHub #564). More than a process may lock as it starts
+    // (some 200 KB): the limit is raised for them, and put back after.
+    void heldPagesStayWhenTheWorkingSetIsEmptied()
+    {
+        const auto emptied = [] {
+            QVERIFY(::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0));
+        };
+        SIZE_T minimumBefore = 0, maximumBefore = 0;
+        DWORD flagsBefore = 0;
+        QVERIFY(::GetProcessWorkingSetSizeEx(::GetCurrentProcess(), &minimumBefore, &maximumBefore, &flagsBefore));
+        const std::size_t count = (std::size_t {24} << 20) / kPage; // 24 MB
+        const Block block(count);
+        block.write('h');
+        {
+            PinnedPages pinned;
+            QCOMPARE(pinned.hold(block.part(0, count / 2)), count / 2 * kPage);
+            QCOMPARE(pinned.refused(), 0ul);
+            QCOMPARE(pinned.bytes(), count / 2 * kPage);
+            emptied();
+            QCOMPARE(block.inMemory(0, count / 2), count / 2);
+            QCOMPARE(block.inMemory(count / 2, count), std::size_t {0});
+
+            // Other pages now: the ones no longer named are let go, and go
+            // with the next emptying; the new ones are read back and held.
+            QCOMPARE(pinned.hold(block.part(count / 4, count * 3 / 4)), count / 2 * kPage);
+            emptied();
+            QCOMPARE(block.inMemory(0, count / 4), std::size_t {0});
+            QCOMPARE(block.inMemory(count / 4, count * 3 / 4), count / 2);
+            QCOMPARE(block.inMemory(count * 3 / 4, count), std::size_t {0});
+            QCOMPARE(block.data[count / 2 * kPage], 'h'); // what they held is as it was
+
+            // Giving back by hand passes over them (PageSet::release).
+            block.all().release();
+            QCOMPARE(block.inMemory(count / 4, count * 3 / 4), count / 2);
+
+            // Let go, they stay where they are until given back or taken.
+            QCOMPARE(pinned.hold({}), std::size_t {0});
+            QCOMPARE(block.inMemory(count / 4, count * 3 / 4), count / 2);
+            SIZE_T minimum = 0, maximum = 0;
+            DWORD flags = 0;
+            QVERIFY(::GetProcessWorkingSetSizeEx(::GetCurrentProcess(), &minimum, &maximum, &flags));
+            QCOMPARE(minimum, minimumBefore);
+            emptied();
+            QCOMPARE(block.inMemory(0, count), std::size_t {0});
+        }
+        // Let go when it goes; memory freed while held is no trouble either.
+        {
+            PinnedPages pinned;
+            PageSet gone;
+            {
+                const Block freed(64);
+                freed.write('f');
+                gone = freed.all();
+                QCOMPARE(pinned.hold(gone.united(block.part(0, 16))), 80 * kPage);
+            }
+            QCOMPARE(pinned.hold(gone.united(block.part(0, 32))), 32 * kPage); // the freed ones passed over
+            emptied();
+            QCOMPARE(block.inMemory(0, 32), std::size_t {32});
+        }
+        emptied();
+        QCOMPARE(block.inMemory(0, 32), std::size_t {0});
+    }
 };
 
 QTEST_APPLESS_MAIN(HotPagesTest)

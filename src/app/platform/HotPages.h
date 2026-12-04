@@ -63,6 +63,44 @@ private:
     std::size_t m_bytes = 0;
 };
 
+// Pages held in memory whatever Windows is short of (VirtualLock): in the
+// working set until let go, not Windows' to take. What stays when the memory
+// is given back (IdleTrim's `keep`) is otherwise only left alone by Win顺:
+// while memory is short for hours, Windows takes the pages of a program
+// nobody touched by itself, the oldest first, and those are exactly the
+// ones kept for the next opening. A clipboard asked for after a night, 84 %
+// of the memory in use: 6.2 s until it was seen, the interface waiting on
+// the thread that draws while that read its pages back from the disk one at
+// a time; the bar under a file dialog 3.8 s (GitHub #564).
+//
+// Held pages cost nothing while held; they are real memory no other program
+// can have, so the caller names few (IdleTrim::pinnedMost). Freed or
+// unmapped meanwhile, a page is let go by Windows itself.
+class PinnedPages {
+public:
+    PinnedPages() = default;
+    ~PinnedPages() { hold({}); }
+    PinnedPages(const PinnedPages&) = delete;
+    PinnedPages& operator=(const PinnedPages&) = delete;
+
+    // These from now on, and no others: those not in memory are read back
+    // (in large reads) and all are locked; the ones held before and not
+    // named now are let go, staying in the working set until given back.
+    // Returns the bytes held. The working set's lower limit, which bounds
+    // what a process may lock, is raised for them and put back with nothing
+    // held. Any thread; one call at a time.
+    std::size_t hold(const PageSet& pages);
+    std::size_t bytes() const;
+    // Windows' error for the pages it would not hold the last time; 0: none.
+    unsigned long refused() const;
+
+private:
+    mutable std::mutex m_mutex;
+    PageSet m_held;
+    unsigned long m_refused = 0;
+    std::size_t m_minimumBefore = 0; // the working set's lower limit as found, put back once nothing is held
+};
+
 // The pages a window needs to come up. They stay in memory while the rest is
 // given back (IdleTrim), so an opening after sitting idle is as quick as one
 // a moment after the last. Before, everything went, and the first opening

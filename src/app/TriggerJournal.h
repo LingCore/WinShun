@@ -3,8 +3,10 @@
 #include "JournalBudget.h"
 #include "platform/WindowEffects.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace ws {
@@ -18,7 +20,9 @@ enum class TriggerWindow : std::uint8_t { Launcher, Clipboard };
 // long the press waited for the GUI thread (queue_ms), what it did, whether
 // Windows let the window to the front and how (front, front_ms), when it was
 // on the screen (seen_ms), whether the memory had been handed back
-// (IdleTrim) and how many pages came back meanwhile (faults), whether the
+// (IdleTrim) and how many pages came back meanwhile (faults; of a window
+// that took a second or more, how many of them from the disk: hard_faults,
+// which tells a wait for the disk from one for the graphics), whether the
 // service's key helper is in use and the keyboard's Raw Input registration
 // is in place. Nothing typed, no names. Written once the window is seen, or
 // the press is done with: never between the press and the window coming.
@@ -45,6 +49,9 @@ public:
         int hotMb = -1; // the pages read back ahead for it (HotPages), MB; 0: none recorded yet
         std::int64_t idleSec = -1; // seconds since this window was last used; -1 on the first opening
         const char* rawInput = "off"; // ok, none, other, unknown; off without double tap
+        // The process's hard page faults at the press (memory::hardFaults),
+        // once another thread has read them: -1 until then. Null: not asked.
+        std::shared_ptr<std::atomic<std::int64_t>> hardFaultsAtPress;
         std::optional<Told> told; // double taps only
     };
 

@@ -262,6 +262,86 @@ private slots:
         ws::diagnostics::initialize({});
     }
 
+    // What stays while Windows is short of memory is held in memory as well:
+    // Windows takes the pages of a program nobody touched for hours by
+    // itself, and the clipboard asked for after a night read them back from
+    // the disk for 6 s (GitHub #564). Held from when the memory gets short,
+    // given back or not; other pages after a use; let go with room again.
+    void whatStaysIsHeldWhileWindowsIsShortOfMemory()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        ws::diagnostics::initialize(temp.path());
+        {
+            const DirtyMemory lean(1);
+            const DirtyMemory nextUse(8);
+            const DirtyMemory learnt(2); // joins what stays with a later use
+            QVERIFY(lean.data && nextUse.data && learnt.data);
+            const auto pagesOf = [](const DirtyMemory& block) {
+                return ws::PageSet({{reinterpret_cast<std::uintptr_t>(block.data), block.bytes}});
+            };
+            const auto inMemory = [&](const DirtyMemory& block) {
+                return ws::PageSet::resident().intersected(pagesOf(block)).bytes();
+            };
+            // As Windows does to a program left alone while memory is short.
+            const auto taken = [] {
+                ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+            };
+            std::atomic<int> load {kRoomToSpare};
+            std::atomic<bool> more {false};
+            ws::IdleTrim trim([]() -> const char* { return nullptr; }, [] { return false; }, [&](ws::IdleTrim::Keep keep) {
+                ws::PageSet pages = pagesOf(lean);
+                if (keep == ws::IdleTrim::Keep::ShortOfMemory)
+                    pages = pages.united(pagesOf(nextUse));
+                return more ? pages.united(pagesOf(learnt)) : pages;
+            });
+            trim.setMemoryLoad([&] { return load.load(); });
+            trim.setTrimAbove(std::size_t {1} << 30); // nothing is given back here: holding does not wait for that
+            trim.setAfterUse(20);
+
+            // With room, nothing is held: Windows takes no pages then.
+            trim.used();
+            QTest::qWait(150);
+            QCOMPARE(trim.pinnedBytes(), std::size_t {0});
+            QCOMPARE(trim.status().value(u"pinned_mb"_s).toInteger(-1), qint64 {0});
+
+            load = kShort;
+            trim.freed(); // a check, as every 30 s while unused
+            QTRY_COMPARE_WITH_TIMEOUT(trim.pinnedBytes(), lean.bytes + nextUse.bytes, 3000);
+            QTRY_COMPARE_WITH_TIMEOUT(lastJournalled(u"idle-trim").value(u"pinned_mb"_s).toInteger(-1), qint64 {9}, 2000);
+            const QJsonObject entry = lastJournalled(u"idle-trim");
+            QCOMPARE(entry.value(u"gave_back"_s).toBool(true), false);
+            QVERIFY(!entry.contains(u"pin_refused"_s));
+            QVERIFY(!entry.contains(u"stayed_mb"_s));
+            QVERIFY(!trim.trimmed()); // held, not given back
+            QCOMPARE(trim.status().value(u"pinned_mb"_s).toInteger(-1), qint64 {9});
+            taken();
+            QCOMPARE(inMemory(nextUse), nextUse.bytes);
+            QCOMPARE(inMemory(lean), lean.bytes);
+            QVERIFY(inMemory(learnt) < learnt.bytes / 8);
+
+            // Checked again with nothing used meanwhile: as it is.
+            trim.freed();
+            QTest::qWait(100);
+            QCOMPARE(trim.pinnedBytes(), lean.bytes + nextUse.bytes);
+
+            // A use taught other pages: held from the next check on.
+            more = true;
+            trim.used();
+            QTRY_COMPARE_WITH_TIMEOUT(trim.pinnedBytes(), lean.bytes + nextUse.bytes + learnt.bytes, 3000);
+            taken();
+            QCOMPARE(inMemory(learnt), learnt.bytes);
+
+            // Room again: let go, and Windows' to take as any other.
+            load = ws::IdleTrim::kShortOfMemoryLoad - ws::IdleTrim::kRoomAgain - 1;
+            trim.freed();
+            QTRY_COMPARE_WITH_TIMEOUT(trim.pinnedBytes(), std::size_t {0}, 3000);
+            taken();
+            QVERIFY(inMemory(nextUse) < nextUse.bytes / 8);
+        }
+        ws::diagnostics::initialize({});
+    }
+
     // Plugin processes idle below the main launcher's 32 MiB threshold (e.g. ~28 MB
     // on 1080p screens, GitHub #546) must trim when configured with a lower threshold.
     void lowerTrimAboveThresholdTrimsModestWorkingSet()

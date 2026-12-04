@@ -207,6 +207,93 @@ std::size_t PageSet::prefetch() const
     return live.bytes();
 }
 
+std::size_t PinnedPages::hold(const PageSet& pages)
+{
+    const std::lock_guard lock(m_mutex);
+    const HANDLE process = ::GetCurrentProcess();
+    // Let go first, so that what is held never passes what is asked for.
+    // VirtualUnlock on a page that is not locked would take it out of the
+    // working set: only those Windows says are locked (freed and made anew
+    // since, a page of ours no longer is).
+    constexpr std::size_t kBatch = 4'096;
+    std::vector<PSAPI_WORKING_SET_EX_INFORMATION> asked;
+    const PageSet gone = m_held.without(pages).committed(); // named: its ranges are looked at below
+    for (const PageSet::Range& r : gone.ranges()) {
+        for (std::uintptr_t from = r.start; from < r.end();) {
+            asked.clear();
+            for (std::uintptr_t at = from; at < r.end() && asked.size() < kBatch; at += PageSet::kPage)
+                asked.push_back({reinterpret_cast<void*>(at), {}});
+            if (::QueryWorkingSetEx(process, asked.data(), static_cast<DWORD>(asked.size() * sizeof asked[0]))) {
+                for (std::size_t i = 0; i < asked.size(); ++i) {
+                    if (asked[i].VirtualAttributes.Valid && asked[i].VirtualAttributes.Locked)
+                        ::VirtualUnlock(asked[i].VirtualAddress, PageSet::kPage);
+                }
+            }
+            from += asked.size() * PageSet::kPage;
+        }
+    }
+    m_refused = 0;
+    const PageSet wanted = pages.committed();
+    if (wanted.empty()) {
+        // The lower limit back as it was. Not the upper one: Windows takes
+        // pages out at once to get under a smaller one, whatever they are
+        // (those just let go, which are to stay until given back), and as a
+        // wish only it holds nothing back.
+        SIZE_T minimum = 0, maximum = 0;
+        DWORD flags = 0;
+        if (!m_held.empty() && m_minimumBefore && ::GetProcessWorkingSetSizeEx(process, &minimum, &maximum, &flags)) {
+            ::SetProcessWorkingSetSizeEx(process, m_minimumBefore, maximum,
+                QUOTA_LIMITS_HARDWS_MIN_DISABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE);
+        }
+        m_held = {};
+        return 0;
+    }
+    // A process may lock a little less than its working set's lower limit
+    // (200 KB as it starts): raised to what is asked for and some to spare,
+    // as a wish, not a floor (QUOTA_LIMITS_HARDWS_MIN_DISABLE). It takes no
+    // privilege a user lacks.
+    constexpr SIZE_T kSpare = SIZE_T {8} << 20;
+    SIZE_T minimum = 0, maximum = 0;
+    DWORD flags = 0;
+    if (::GetProcessWorkingSetSizeEx(process, &minimum, &maximum, &flags)) {
+        if (m_held.empty())
+            m_minimumBefore = minimum;
+        const SIZE_T needed = wanted.bytes() + kSpare;
+        if (!::SetProcessWorkingSetSizeEx(process, needed, std::max(maximum, needed + kSpare),
+                QUOTA_LIMITS_HARDWS_MIN_DISABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE))
+            m_refused = ::GetLastError(); // and what fits under the old limit is held
+    }
+    wanted.prefetch(); // those on the disk in a few large reads, not a fault each under VirtualLock
+    std::vector<PageSet::Range> held;
+    held.reserve(wanted.ranges().size());
+    for (const PageSet::Range& r : wanted.ranges()) {
+        if (::VirtualLock(reinterpret_cast<void*>(r.start), r.bytes)) {
+            held.push_back(r);
+            continue;
+        }
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_WORKING_SET_QUOTA || error == ERROR_NO_SYSTEM_RESOURCES || error == ERROR_NOT_ENOUGH_MEMORY) {
+            m_refused = error; // no more than this: the rest would be refused as well
+            break;
+        }
+        // Freed, or its protection changed, since `committed()` looked: passed over.
+    }
+    m_held = PageSet(std::move(held));
+    return m_held.bytes();
+}
+
+std::size_t PinnedPages::bytes() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_held.bytes();
+}
+
+unsigned long PinnedPages::refused() const
+{
+    const std::lock_guard lock(m_mutex);
+    return m_refused;
+}
+
 PageSet HotPages::kept(std::initializer_list<const HotPages*> windows, std::size_t most)
 {
     PageSet all;

@@ -1,8 +1,10 @@
 #include "IdleOpenProbe.h"
 
 #include "App.h"
+#include "DialogBar.h"
 #include "IndexService.h"
 #include "Launcher.h"
+#include "platform/HardFaults.h"
 #include "platform/HotPages.h"
 #include "platform/IdleTrim.h"
 
@@ -14,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQuickWindow>
+#include <QWindow>
 
 #include <algorithm>
 #include <cmath>
@@ -27,17 +30,19 @@
 #include <vector>
 
 #include <windows.h>
+#include <dwmapi.h>
 #include <psapi.h>
 
 using namespace Qt::StringLiterals;
 
 namespace ws::preview {
 
-// --probe-runtime <folder> --idle-open-check [--with-clipboard] [--renderer d3d11]
+// --probe-runtime <folder> --idle-open-check [--with-clipboard] [--with-dialog-bar] [--renderer d3d11]
 //     [--idle-open-index <folder;folder>] [--idle-open-query <text>]
 //     [--idle-open-start-list opened|modified] [--idle-open-cycles 8]
 //     [--idle-open-after-use 3000] [--idle-open-rest 0] [--idle-open-pressure <folder>]
-//     [--idle-open-kept <MB>] [--idle-open-memory-load <percent>]
+//     [--idle-open-taken] [--idle-open-no-hold] [--idle-open-kept <MB>]
+//     [--idle-open-memory-load <percent>]
 // The production App beside the Win顺 that runs, its windows opened the way a
 // hotkey opens them (beginTrigger, then the toggle), each opening timed from
 // that call until the window is there to be seen (uncloaked after its first
@@ -56,10 +61,21 @@ namespace ws::preview {
 //            comes from the disk. An elevated helper does that
 //            (tools/purge-standby.ps1), asked through
 //            <folder>\purge.request and answering with purge.done: it writes
-//            the modified pages out and empties the standby list.
-//   warm     opened again a moment after that one closed
+//            the modified pages out and empties the standby list. With
+//            --idle-open-taken as well, Windows first took what Win顺 had
+//            kept too (`taken`), as it does from a program left unused for
+//            hours while memory is short (GitHub #564): all that is not
+//            locked in memory leaves the working set before that.
+//   warm    opened again a moment after that one closed
+// With --with-dialog-bar, the same three for the bar under file dialogs (window
+// `bar`), under a window of the probe's own standing in for a dialog: it
+// comes as a dialog comes to the front (App::barComing, DialogBar::setDialog),
+// timed until it is there to be seen (GitHub #564).
 // and at the end, three times each:
 //   windows  after Windows emptied the working set (EmptyWorkingSet, untold)
+// --idle-open-no-hold: as before GitHub #564, to compare with: what stays
+// while Windows is short of memory is not held in memory, and the bar has no
+// pages of its own kept or read back ahead.
 // --idle-open-kept: at most so much stays when the memory is given back,
 // instead of HotPages::kKeptBytes: what an opening costs with less kept.
 // --idle-open-memory-load: IdleTrim reads Windows' memory as this much in use
@@ -90,41 +106,8 @@ struct IdleOpenProbe {
         while (timer.elapsed() < ms);
     }
 
-    // This process's hard page faults so far, those read from the disk
-    // (SYSTEM_PROCESS_INFORMATION::HardFaultCount, inside winternl.h's
-    // Reserved1); PageFaultCount counts the soft ones as well. 0: not told.
-    static ULONG hardFaults()
-    {
-        using Query = LONG(NTAPI*)(ULONG, PVOID, ULONG, PULONG);
-        static const auto query = reinterpret_cast<Query>(
-            reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation")));
-        if (!query)
-            return 0;
-        constexpr ULONG kSystemProcessInformation = 5;
-        std::vector<std::byte> buffer(1 << 20);
-        ULONG needed = 0;
-        while (query(kSystemProcessInformation, buffer.data(), static_cast<ULONG>(buffer.size()), &needed) < 0) {
-            if (needed <= buffer.size() || buffer.size() >= (64u << 20))
-                return 0;
-            buffer.resize(needed + (64u << 10));
-        }
-        const auto self = static_cast<std::uintptr_t>(::GetCurrentProcessId());
-        for (std::size_t at = 0;;) {
-            const std::byte* entry = buffer.data() + at;
-            std::uintptr_t id = 0;
-            std::memcpy(&id, entry + 80, sizeof id); // UniqueProcessId
-            if (id == self) {
-                ULONG hard = 0;
-                std::memcpy(&hard, entry + 16, sizeof hard); // HardFaultCount
-                return hard;
-            }
-            ULONG next = 0;
-            std::memcpy(&next, entry, sizeof next); // NextEntryOffset
-            if (next == 0)
-                return 0;
-            at += next;
-        }
-    }
+    // This process's hard page faults so far, those read from the disk; 0: not told.
+    static ULONG hardFaults() { return static_cast<ULONG>(std::max<std::int64_t>(memory::hardFaults(), 0)); }
 
     static PROCESS_MEMORY_COUNTERS_EX2 counters()
     {
@@ -360,6 +343,62 @@ struct IdleOpenProbe {
         return row;
     }
 
+    static bool barSeen(const App& app)
+    {
+        if (!app.m_barWindow || !app.m_barWindow->isVisible())
+            return false;
+        const HWND hwnd = reinterpret_cast<HWND>(app.m_barWindow->winId());
+        DWORD cloaked = 1;
+        return ::IsWindowVisible(hwnd) && SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked))
+            && cloaked == 0;
+    }
+
+    // The bar, shown the way a file dialog coming to the front shows it.
+    static QJsonObject openBar(App& app, QWindow& dialog, const char* kind, bool hold)
+    {
+        waitForQuietInput();
+        const MachineTime machineBefore = machineTime();
+        pump(1'000);
+        const ULONG hardBefore = hardFaults();
+        const PROCESS_MEMORY_COUNTERS_EX2 before = counters();
+        LARGE_INTEGER frequency {}, from {}, to {};
+        ::QueryPerformanceFrequency(&frequency);
+        ::QueryPerformanceCounter(&from);
+        bool came = false;
+        if (app.m_dialogBar && (app.m_barWindow || app.createBarWindow())) {
+            if (hold)
+                app.barComing();
+            app.m_dialogBar->setDialog(reinterpret_cast<HWND>(dialog.winId()));
+            QElapsedTimer limit;
+            limit.start();
+            while (!barSeen(app) && limit.elapsed() < 10'000)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+            came = barSeen(app);
+        }
+        ::QueryPerformanceCounter(&to);
+        const double seenMs = std::round(10'000.0 * static_cast<double>(to.QuadPart - from.QuadPart) / static_cast<double>(frequency.QuadPart)) / 10;
+        const PROCESS_MEMORY_COUNTERS_EX2 after = counters();
+        const ULONG hardSeen = hardFaults();
+        const MachineTime machineAfter = machineTime();
+        pump(400);
+        if (app.m_dialogBar)
+            app.m_dialogBar->setDialog(nullptr);
+        pump(600);
+        const quint64 all = machineAfter.all - machineBefore.all;
+        return {
+            {u"window"_s, u"bar"_s},
+            {u"kind"_s, QString::fromLatin1(kind)},
+            {u"came"_s, came},
+            {u"seen_ms"_s, seenMs},
+            {u"faults"_s, static_cast<qint64>(after.PageFaultCount - before.PageFaultCount)},
+            {u"hard_faults"_s, static_cast<qint64>(hardSeen - hardBefore)},
+            {u"private_mb_before"_s, megabytes(before.PrivateWorkingSetSize)},
+            {u"working_mb_before"_s, megabytes(before.WorkingSetSize)},
+            {u"hot_mb"_s, megabytes(app.m_barPages->bytes())},
+            {u"cpu"_s, all ? std::round(100.0 * (1.0 - static_cast<double>(machineAfter.idle - machineBefore.idle) / static_cast<double>(all))) / 100 : 0.0},
+        };
+    }
+
     // IdleTrim's own giving back, a while after the last use and whenever
     // its rechecks find enough: the one after `since`, if one comes.
     static bool waitForIdleTrim(App& app, qint64 since, int ms)
@@ -400,6 +439,9 @@ struct IdleOpenProbe {
         const int memoryLoad = std::clamp(number(u"--idle-open-memory-load", -1), -1, 100);
         if (memoryLoad >= 0)
             app.m_idleTrim->setMemoryLoad([memoryLoad] { return memoryLoad; });
+        const bool hold = !args.contains(u"--idle-open-no-hold"_s);
+        if (!hold)
+            app.m_idleTrim->setPinnedMost(0);
         std::vector<bool> windows {false};
         if (app.m_settings.clipboard)
             windows.push_back(true);
@@ -412,7 +454,10 @@ struct IdleOpenProbe {
         };
         const qsizetype pressureAt = args.indexOf(u"--idle-open-pressure"_s);
         const QDir pressure(pressureAt >= 0 && pressureAt + 1 < args.size() ? args[pressureAt + 1] : QString());
-        const auto press = [&pressure] {
+        const bool taken = pressureAt >= 0 && args.contains(u"--idle-open-taken"_s);
+        const auto press = [&pressure, taken] {
+            if (taken)
+                ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
             QFile::remove(pressure.filePath(u"purge.done"_s));
             QFile request(pressure.filePath(u"purge.request"_s));
             if (!request.open(QIODevice::WriteOnly))
@@ -425,6 +470,26 @@ struct IdleOpenProbe {
             pump(500);
             return QFile::remove(pressure.filePath(u"purge.done"_s));
         };
+        // A window standing in for a file dialog, for the bar to come under.
+        QWindow dialog;
+        if (args.contains(u"--with-dialog-bar"_s) && !app.m_dialogBar) {
+            app.m_settings.dialogBar = true; // not by the probe's settings: those set a file dialog's own probe up
+            app.applyDialogs();
+        }
+        const bool bar = app.m_dialogBar != nullptr;
+        if (bar) {
+            dialog.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+            dialog.setGeometry(240, 160, 720, 420);
+            dialog.setProperty("_q_showWithoutActivating", true);
+            dialog.show();
+        }
+        const auto pressedRow = [&](QJsonObject row, std::optional<bool> pressed) {
+            if (pressed)
+                row.insert(u"pressed"_s, *pressed);
+            if (taken)
+                row.insert(u"taken"_s, true);
+            return row;
+        };
         {
             const bool trimmed = waitForIdleTrim(app, 0, 40'000);
             pump(4'000); // what the App does about it has ended
@@ -434,6 +499,10 @@ struct IdleOpenProbe {
                 if (pressed)
                     row.insert(u"pressed"_s, *pressed);
                 add(row, trimmed);
+            }
+            if (bar) {
+                const std::optional<bool> pressed = pressureAt >= 0 ? std::optional(press()) : std::nullopt;
+                add(pressedRow(openBar(app, dialog, "first", hold), pressed), trimmed);
             }
         }
         for (int i = 0; i < cycles; ++i) {
@@ -445,8 +514,18 @@ struct IdleOpenProbe {
                 QJsonObject row = open(app, clipboard, "idle", clipboard ? QString() : query);
                 if (pressed)
                     row.insert(u"pressed"_s, *pressed);
+                if (taken)
+                    row.insert(u"taken"_s, true);
                 add(row, trimmed);
                 add(open(app, clipboard, "warm", clipboard ? QString() : query));
+            }
+            if (bar) {
+                openBar(app, dialog, "use", hold);
+                const bool trimmed = waitForIdleTrim(app, app.m_idleTrim->lastTrim().atMs, afterUse + 6'000);
+                pump(rest);
+                const std::optional<bool> pressed = pressureAt >= 0 ? std::optional(press()) : std::nullopt;
+                add(pressedRow(openBar(app, dialog, "idle", hold), pressed), trimmed);
+                add(openBar(app, dialog, "warm", hold));
             }
         }
         for (int i = 0; i < 3; ++i) {
@@ -470,6 +549,8 @@ struct IdleOpenProbe {
             {u"idle_working_mb"_s, megabytes(idle.WorkingSetSize)},
             {u"kept_most_mb"_s, megabytes(app.m_keptMost.load())},
             {u"memory_load"_s, memoryLoad >= 0 ? memoryLoad : IdleTrim::memoryLoad()},
+            {u"held"_s, hold}, // what stays is held in memory while Windows is short of it
+            {u"pinned_mb"_s, megabytes(app.m_idleTrim->pinnedBytes())},
             {u"openings"_s, rows},
         };
         QFile file(output.filePath(u"idle-open.json"_s));

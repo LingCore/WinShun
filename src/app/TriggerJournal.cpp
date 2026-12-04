@@ -1,6 +1,7 @@
 #include "TriggerJournal.h"
 
 #include "DiagnosticLog.h"
+#include "platform/HardFaults.h"
 
 #include <QJsonObject>
 #include <QJsonValue>
@@ -80,6 +81,7 @@ const char* frontName(win::Front front)
 // Past these it is what the issue is about.
 constexpr std::int64_t kSlowQueueMs = 100;
 constexpr std::int64_t kSlowSeenMs = 150;
+constexpr std::int64_t kHardFaultsFromMs = 1000;
 constexpr double kSlowFrontMs = 50;
 
 } // namespace
@@ -213,6 +215,12 @@ void TriggerJournal::write(const Entry& entry)
     }
     if (entry.context.hotMb >= 0)
         details.insert(u"hot_mb"_s, static_cast<qint64>(entry.context.hotMb));
+    // Only of the ones that took long: Windows' answer takes up to 20 ms.
+    if (const auto& atPress = entry.context.hardFaultsAtPress; atPress && seenMs && *seenMs >= kHardFaultsFromMs) {
+        const std::int64_t before = atPress->load();
+        if (const std::int64_t now = before >= 0 ? memory::hardFaults() : -1; now >= before && before >= 0)
+            details.insert(u"hard_faults"_s, static_cast<qint64>(now - before));
+    }
     // Windows' memory in use, in percent: short of it, what was given back
     // comes from the disk (GitHub #471).
     if (MEMORYSTATUSEX memory {sizeof memory}; ::GlobalMemoryStatusEx(&memory))

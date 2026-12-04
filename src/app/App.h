@@ -997,6 +997,16 @@ private:
     // GitHub #265, memory short: the pages an opening needs are read back ahead.
     std::shared_ptr<HotPages> m_launcherPages;
     std::shared_ptr<HotPages> m_clipPages;
+    // The bar under a file dialog: no press asks for it, it comes with the
+    // dialog (barComing), and waited 3.8 s for its pages after a night
+    // (GitHub #564). Learnt at its first frame since the memory was given
+    // back (barSeen), as the two above at their openings.
+    std::shared_ptr<HotPages> m_barPages;
+    bool m_recordBar = false; // this showing of the bar is the first since the memory was given back
+    qint64 m_barSeenMs = 0; // when it last drew a frame it was shown for; ms since 1970, as IdleTrim::LastTrim
+    std::uint64_t m_barShownTick = 0; // GetTickCount64() when it last came
+    void barComing();
+    void barSeen();
     // What a use of the launcher needs past its opening: the search typed,
     // its rows and their icons, what is opened from them. Learnt as the
     // launcher goes, the first time since the memory was given back

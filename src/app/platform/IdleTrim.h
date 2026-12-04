@@ -40,6 +40,13 @@ namespace ws {
 // 700 MB of settings pages and its screenshot plugin on 420 MB of pictures
 // put away, for as long as that program ran (GitHub #500): the one time the
 // memory was wanted back.
+//
+// And what stays then is held in memory (PinnedPages, up to pinnedMost()):
+// left alone by Win顺 only, it is still Windows' to take from a program
+// nobody touched for hours, and the opening after a night read it back from
+// the disk all the same: 6.2 s for the clipboard, 3.8 s for the bar under a
+// file dialog (GitHub #564). Held again after each use, which may have
+// taught the windows other pages, and let go once there is room again.
 class IdleTrim : public QObject {
 public:
     // Short of memory: this much of it in use (Task Manager's "内存" figure,
@@ -53,6 +60,11 @@ public:
     static constexpr int kRoomAgain = 5;
     // Windows' memory in use now, in percent; -1 when it cannot tell.
     static int memoryLoad() noexcept;
+    // At most this much is held in memory while Windows is short of it: a
+    // 64th of the memory there is, between 32 and 512 MB (512 MB of 32 GB,
+    // 128 MB of 8 GB). Of more to keep, the scattered pages, which cost a
+    // read each; the long runs come back in a few large reads.
+    static std::size_t pinnedMost() noexcept;
 
     // What `keep` is asked for: what stays so that the next use is as quick
     // as one a moment after the last (Lean, as little as that takes), or what
@@ -115,6 +127,11 @@ public:
     // How long after the last use the memory goes back; 20 s. Shorter for a
     // probe that times many openings (--idle-open-check).
     void setAfterUse(int ms) noexcept { m_afterUseMs = ms; }
+    // Another limit than pinnedMost() for what is held in memory; 0: nothing
+    // is, as before GitHub #564 (a probe's comparison, --idle-open-no-hold).
+    void setPinnedMost(std::size_t bytes) noexcept { m_pinMost = bytes; }
+    // What is held in memory now, bytes (0 with room to spare). Any thread.
+    std::size_t pinnedBytes() const { return m_pinned.bytes(); }
     // Private working-set growth above the last trim's floor before trimming
     // again; 32 MiB by default for the main process, lower (e.g. 4 MiB) for
     // lighter plugin processes whose whole idle footprint is below 32 MiB.
@@ -146,6 +163,11 @@ private:
     // more stayed. With room again the floor below no longer holds, and what
     // stayed for that goes too.
     bool m_short = false;
+    // Held in memory while Windows is short of it (see above). Due again
+    // after each use (GUI thread); done on the worker.
+    PinnedPages m_pinned;
+    bool m_pinDue = true;
+    std::size_t m_pinMost = pinnedMost();
     // What stayed after the last time, private bytes: given back again once
     // kTrimAbove more has come on top (0: all went, or not yet).
     std::atomic<std::size_t> m_floor {0};

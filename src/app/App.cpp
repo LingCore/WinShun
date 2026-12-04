@@ -89,6 +89,7 @@
 #include "platform/FileManagers.h"
 #include "platform/Foreground.h"
 #include "platform/Http.h"
+#include "platform/HardFaults.h"
 #include "platform/HotPages.h"
 #include "platform/IdleTrim.h"
 #include "platform/IniStore.h"
@@ -438,13 +439,30 @@ void styleWindow(QWindow* window, bool backdrop = false)
 
 App* g_launcherApp = nullptr; // for foregroundChanged, a hook's callback
 
+// Of the pages in memory now, those no window has among its own yet
+// (HotPages::learn takes them as what an opening or a use brought back),
+// less the file index: that is most of the memory, a search reads it on its
+// own threads, and it stays by its blocks. Any thread.
+PageSet notKeptYet(PageSet resident, std::initializer_list<const HotPages*> known, const std::shared_ptr<FileIndex>& index)
+{
+    for (const HotPages* pages : known) {
+        if (pages)
+            resident = resident.without(pages->pages());
+    }
+    if (index) {
+        const auto lock = index->longReadLock();
+        resident = resident.without(PageSet::within(index->memoryBlocks()));
+    }
+    return resident;
+}
+
 // The pages that stay when the memory is given back (IdleTrim's `keep`), as
 // blocks for the 运行状况 page and the diagnostics package: addresses to ask
 // Windows about, never read. Any thread.
 HealthMonitor::Blocks keptBlocks(const std::shared_ptr<HotPages>& launcher, const std::shared_ptr<HotPages>& clipboard,
-    std::size_t most)
+    const std::shared_ptr<HotPages>& bar, std::size_t most)
 {
-    const PageSet kept = HotPages::kept({launcher.get(), clipboard.get()}, most);
+    const PageSet kept = HotPages::kept({launcher.get(), clipboard.get(), bar.get()}, most);
     HealthMonitor::Blocks blocks;
     blocks.reserve(kept.ranges().size());
     for (const PageSet::Range& r : kept.ranges())
@@ -853,14 +871,15 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         // What the launcher and the clipboard need to come up stays (HotPages),
         // up to HotPages::kKeptBytes.
         if (keep == IdleTrim::Keep::Lean)
-            return HotPages::kept({m_launcherPages.get(), m_clipPages.get()}, m_keptMost.load());
+            return HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get()}, m_keptMost.load());
         // Windows short of memory: more of those, what a use of the launcher
         // needs past its opening (m_usePages), and what every name search
         // reads of the file index from end to end. Given back, they would be
         // other programs' within minutes and come from the disk a page at a
         // time under the first search (GitHub #471). The settings' pages, the
         // pictures and all else go as ever (GitHub #500).
-        PageSet pages = HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_usePages.get()}, HotPages::kKeptBytesShort);
+        PageSet pages = HotPages::kept({m_launcherPages.get(), m_clipPages.get(), m_barPages.get(), m_usePages.get()},
+            HotPages::kKeptBytesShort);
         if (const std::shared_ptr<FileIndex> index = m_index ? m_index->index() : nullptr) {
             const auto lock = index->longReadLock();
             pages = pages.united(PageSet::within(index->searchBlocks()));
@@ -868,14 +887,19 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
         return pages;
     });
     // Stuck, with nothing to say where (GitHub #111): from now on the journal has it.
+    // With the other threads' calls: showing a window, this thread waits for
+    // the one that draws it, and what that one waited for (the disk, the
+    // graphics driver) is the whole answer (GitHub #564).
     if (diagnostics::enabled()) {
         m_uiStall = std::make_unique<UiStallWatch>(
-            [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); });
+            [](const QString& event, QJsonObject details) { diagnostics::record(event, std::move(details)); },
+            UiStallWatch::Options {.others = true});
     }
     // Loaded, caught up, done reading: emptied now, not at the next recheck.
     connect(m_index.get(), &IndexService::stateChanged, m_idleTrim.get(), &IdleTrim::poke);
     m_launcherPages = std::make_shared<HotPages>();
     m_clipPages = std::make_shared<HotPages>();
+    m_barPages = std::make_shared<HotPages>();
     m_usePages = std::make_shared<HotPages>();
     m_apps = std::make_unique<AppCatalog>();
     m_places = std::make_unique<SystemCatalog>();
@@ -1264,8 +1288,8 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     sources.cachedPictures = [] {
         return static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes());
     };
-    sources.kept = [this, launcher = m_launcherPages, clipboard = m_clipPages] {
-        return keptBlocks(launcher, clipboard, m_keptMost.load()); // asked on the GUI thread, by the App's own monitor
+    sources.kept = [this, launcher = m_launcherPages, clipboard = m_clipPages, bar = m_barPages] {
+        return keptBlocks(launcher, clipboard, bar, m_keptMost.load()); // asked on the GUI thread, by the App's own monitor
     };
     sources.tasks = [this] { return m_background->toVariant(); };
     sources.lastTrim = [this] {
@@ -5375,7 +5399,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                                               .filePath(u"WinShun"_s);
             m_diagnosticsExporting = true;
             m_diagnosticsExport = std::jthread([this, log, context = std::move(context), index, dataFolder, serviceFolder,
-                                                   launcherPages = m_launcherPages, clipPages = m_clipPages]() mutable {
+                                                   launcherPages = m_launcherPages, clipPages = m_clipPages, barPages = m_barPages]() mutable {
                 context[u"file_index_ready"_s] = index->state() == IndexService::State::Ready;
                 context[u"file_index_entries"_s] = static_cast<qint64>(index->itemCount());
                 HealthMonitor::Blocks indexBlocks; // addresses only: compared with, never read
@@ -5397,7 +5421,7 @@ void App::showSettingsNow(const std::function<void(QQuickWindow*)>& at)
                 // up for this export, so its own share is in "windows").
                 context[u"memory"_s] = HealthMonitor::snapshot(std::move(indexBlocks), indexTables,
                     static_cast<std::uint64_t>(ThumbnailProvider::cachedBytes() + ClipThumbnailProvider::cachedBytes()),
-                    keptBlocks(launcherPages, clipPages, m_keptMost.load()));
+                    keptBlocks(launcherPages, clipPages, barPages, m_keptMost.load()));
                 context[u"file_index_refreshing"_s] = index->isRefreshing();
                 context[u"content"_s] = index->contentIndexer()->diagnosticStatus();
                 QJsonArray disks;
@@ -6481,8 +6505,11 @@ void App::applyDialogs()
             }
             if (dialog && filedialog::isTessoaPicker(dialog))
                 tessoaPickerFront(dialog);
-            if (m_dialogBar && (!dialog || m_barWindow || createBarWindow()))
+            if (m_dialogBar && (!dialog || m_barWindow || createBarWindow())) {
+                if (dialog)
+                    barComing();
                 m_dialogBar->setDialog(dialog);
+            }
         };
         callbacks.dialogMoved = [this] {
             if (m_dialogBar)
@@ -6971,8 +6998,12 @@ void App::beginTrigger(TriggerSource source, std::uint64_t pressedAt, std::optio
     // (m_usePages): it stayed, unless Windows took it all the same.
     const PageSet use = !clipboard && shouldPrefetch && m_usePages && m_idleTrim && m_idleTrim->shortOfMemory()
         ? m_usePages->pages() : PageSet();
-    if (shouldPrefetch && (hotBytes > 0 || index || !use.empty())) {
-        std::thread([kept = hotBytes > 0 ? pages->pages() : PageSet(), use, index] {
+    if (shouldPrefetch) {
+        // And Windows asked how many pages this process has read from the
+        // disk so far, for the journal: what a slow opening waited for.
+        context.hardFaultsAtPress = std::make_shared<std::atomic<std::int64_t>>(-1);
+        std::thread([kept = hotBytes > 0 ? pages->pages() : PageSet(), use, index, hard = context.hardFaultsAtPress] {
+            hard->store(memory::hardFaults());
             kept.prefetch();
             if (index) {
                 const auto lock = index->longReadLock();
@@ -7027,7 +7058,7 @@ void App::finishOpeningWarmup(TriggerWindow window)
     if (m_recordPages && m_recordPages == own) {
         QPointer<App> self(this);
         std::thread([self, isLauncher, shouldWarm, pages = std::exchange(m_recordPages, nullptr),
-                        launcher = m_launcherPages, clipboard = m_clipPages, use = m_usePages,
+                        launcher = m_launcherPages, clipboard = m_clipPages, bar = m_barPages, use = m_usePages,
                         index = m_index ? m_index->index() : nullptr] {
             const PageSet resident = PageSet::resident();
             if (isLauncher && self)
@@ -7036,12 +7067,7 @@ void App::finishOpeningWarmup(TriggerWindow window)
             // Not what stayed for the use after the opening (m_usePages, while
             // Windows is short of memory): in memory now, it would pass for
             // what the opening brought back, and stay at all times from then on.
-            PageSet used = resident.without(launcher->pages()).without(clipboard->pages()).without(use->pages());
-            if (index) {
-                const auto lock = index->longReadLock();
-                used = used.without(PageSet::within(index->memoryBlocks()));
-            }
-            pages->learn(used);
+            pages->learn(notKeptYet(resident, {launcher.get(), clipboard.get(), bar.get(), use.get()}, index));
             if (shouldWarm && index) {
                 const auto lock = index->longReadLock();
                 index->warm();
@@ -9203,16 +9229,53 @@ void App::learnLauncherUse()
 {
     if (!std::exchange(m_recordUse, false) || !m_launcher || m_launcher->query().isEmpty())
         return; // nothing typed: the opening alone
-    std::thread([pages = m_usePages, launcher = m_launcherPages, clipboard = m_clipPages,
+    std::thread([pages = m_usePages, launcher = m_launcherPages, clipboard = m_clipPages, bar = m_barPages,
                     index = m_index ? m_index->index() : nullptr] {
         const PageSet resident = PageSet::resident();
         pages->pruneUncommitted();
-        PageSet used = resident.without(launcher->pages()).without(clipboard->pages()).without(pages->pages());
-        if (index) {
-            const auto lock = index->longReadLock();
-            used = used.without(PageSet::within(index->memoryBlocks()));
-        }
-        pages->learn(used);
+        pages->learn(notKeptYet(resident, {launcher.get(), clipboard.get(), bar.get(), pages.get()}, index));
+    }).detach();
+}
+
+// A file dialog came to the front, and the bar is about to come under it:
+// nothing was pressed for it, so this is its "press". What it needs to come
+// up is read back ahead, as for the launcher and the clipboard (beginTrigger):
+// stayed when the rest was given back, unless Windows took it all the same.
+void App::barComing()
+{
+    if (!m_barWindow || !m_barPages || (m_dialogBar && m_dialogBar->isShown()))
+        return;
+    const std::uint64_t now = ::GetTickCount64();
+    const std::uint64_t idleMs = m_barShownTick ? now - m_barShownTick : 0;
+    m_barShownTick = now;
+    const qint64 trimmedAt = m_idleTrim ? m_idleTrim->lastTrim().atMs : 0;
+    const bool trimmed = trimmedAt > m_barSeenMs;
+    if (m_idleTrim)
+        m_idleTrim->used(); // it may come without ever taking the focus, which would tell IdleTrim
+    if ((trimmed || idleMs >= 15'000) && m_barPages->bytes() > 0)
+        std::thread([kept = m_barPages->pages()] { kept.prefetch(); }).detach();
+    // Its first frame from now on tells what else it uses (barSeen).
+    if (!std::exchange(m_recordBar, trimmed) && trimmed) {
+        connect(m_barWindow, &QQuickWindow::frameSwapped, this, &App::barSeen,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    }
+    if (!trimmed)
+        m_barSeenMs = QDateTime::currentMSecsSinceEpoch();
+}
+
+// The bar drew the frame it was shown for, the first time since the memory
+// was given back: what is in memory now and no window keeps yet came back
+// for it (or for what ran meanwhile; HotPages tells them apart over two).
+void App::barSeen()
+{
+    m_barSeenMs = QDateTime::currentMSecsSinceEpoch();
+    if (!std::exchange(m_recordBar, false))
+        return;
+    std::thread([pages = m_barPages, launcher = m_launcherPages, clipboard = m_clipPages, use = m_usePages,
+                    index = m_index ? m_index->index() : nullptr] {
+        const PageSet resident = PageSet::resident();
+        pages->pruneUncommitted();
+        pages->learn(notKeptYet(resident, {launcher.get(), clipboard.get(), pages.get(), use.get()}, index));
     }).detach();
 }
 
