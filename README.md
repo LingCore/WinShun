@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.66.0**
+
+- 🔎 “打开方式”这类**选程序的窗口里按应用名找**：打 `微信`，`Weixin.exe` 就排在第一行（#569）；📂 资源管理器标签页插件**找回刚关掉的窗口**，也能在下次打开资源管理器时自动带回（#567、#565）。
+- 📋 按住剪贴板快捷键再按数字，**选的就是剪贴板里那一条**（#539）；以管理员身份运行时“打开所在位置”**不再弹“没有注册类”**（#568），对话框旁的结果图标**不再一直空白**（#552）。
+
+详见 [0.66.0 发布说明](docs/release-notes/v0.66.0.md)。
+
 **0.65.0**
 
 - 📋 剪贴板的**页签可以拖动排顺序、收起不常用的**（PR #558）；📸 在**任务视图**（`Win+Tab`）里按截图、启动器和剪贴板的快捷键直接出来，开始菜单搜索框里打了字时按截图和启动器的快捷键也一样；📂 对话框里**再按一次 `Ctrl+G` 换到下一个文件夹**（#553），最小化的文件管理器也认得（#561）；⏺️ 录屏**按 `Enter` 开始**（#563）。
@@ -221,15 +228,7 @@ winget install LingCore.WinShun
 - 📸 截图与录屏插件**不用时少占很多内存**：全屏遮罩和字体在第一次截图时才建，识别模型闲置 30 秒就放掉，图片文字搜索、开发工具和鼠标手势也跟着瘦身（#546）；🖱️ 带键的鼠标手势，动作正好带着这些键时**画完马上执行**（#472）。
 - 📂 打开所在位置会把**资源管理器后面的标签页切到前面**（#437）；📋 剪贴板在**独占全屏的游戏**上能正常显示（#452），钉住时**按 Esc 能关**，从悬停预览点开的大图就是鼠标下那一条（#414）。
 
-详见 [0.63.0 发布说明](docs/release-notes/v0.63.0.md)。
-
-**0.62.0**
-
-- ⭐ 收藏夹可以**分组**：搜索框、文件夹菜单和对话框搜索栏都按分组显示，图标可直接拖进分组；🔎 任务栏搜索框的**那排应用可以选“最常打开 / 收藏的应用 / 不显示”**，也能把某个应用拿掉。
-- 📂 新支持 **Arke 文件管理器**：`Ctrl+G`、对话框建议和自动跳转能读到它的当前文件夹，也可设为默认文件管理器（#542）；Windows 10 上资源管理器窗口没被系统报出来时，`Ctrl+G` 和自动跳转**改从地址栏读文件夹**。
-- 📸 截图尺寸**不再挡住要标注的地方**（#540），识别文字窗口 `Ctrl+C` 复制全部并关闭；⌨️ “打开即直达”**不再打断输入法组字**（PR #541）；🌙 修复深色下部分文字和图标看不清、悬停提示开关漏掉图块的问题。
-
-详见 [0.62.0 发布说明](docs/release-notes/v0.62.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.63.0 发布说明](docs/release-notes/v0.63.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -487,6 +486,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.66.0**
+
+- 🔎 **An app's name finds its program** in a window that picks one, such as Open with: type `wechat` and `Weixin.exe` is the first row (#569); 📂 the Explorer tabs plugin **brings back the window just closed**, and can bring its tabs back by itself when File Explorer opens again (#567, #565).
+- 📋 A digit with the clipboard's shortcut held **picks the clipboard's row** (#539); Open file location **no longer says "Class not registered"** when running as administrator (#568), and result icons by the dialog **no longer stay blank** (#552).
+
+See the [0.66.0 release notes](docs/release-notes/v0.66.0.md).
+
 **0.65.0**
 
 - 📋 **The clipboard's tabs can be dragged into order and put away** (PR #558); 📸 the capture, launcher and clipboard shortcuts **work over Task View** (`Win+Tab`), and the capture and launcher ones with words in Start's search box; 📂 **`Ctrl+G` again goes on to the next folder** (#553), and a minimized file manager used last still comes first (#561); ⏺️ **`Enter` starts a recording** (#563).
@@ -506,15 +512,7 @@ See the [0.64.0 release notes](docs/release-notes/v0.64.0.md).
 - 📸 The Screenshot and recording plugin **takes far less memory while unused**: its full-screen overlays and fonts are made at the first capture, and its readers are let go after 30 idle seconds; Image text search, Developer tools and Mouse gestures are leaner too (#546); 🖱️ a gesture drawn with keys held **runs at once** when its action has those very keys (#472).
 - 📂 Showing a file in its folder **brings File Explorer's tab to the front** (#437); 📋 the clipboard **works over exclusive full-screen games** (#452), **Esc closes it when pinned**, and a picture opened large from the hover preview stays that entry's (#414).
 
-See the [0.63.0 release notes](docs/release-notes/v0.63.0.md).
-
-**0.62.0**
-
-- ⭐ **Favorite groups**: the search box, the folder menu and the dialog bar show favorites by group, and a tile can be dragged onto one; 🔎 the taskbar search box's **row of apps can be the most opened, your favorite apps or none**, and a single app can be taken out.
-- 📂 **Arke file manager**: `Ctrl+G`, dialog suggestions and automatic jumps read its current folder, and it can be the default file manager (#542); when Windows 10 does not report an Explorer window, `Ctrl+G` and automatic jumps **read its address bar instead**.
-- 📸 The capture size label **stays out of the selection** (#540), and `Ctrl+C` in the text window copies all and closes; ⌨️ opening with the letters **no longer interrupts an input method** (PR #541); 🌙 dark-on-dark text and icons and tiles that ignored the hover tips switch are fixed.
-
-See the [0.62.0 release notes](docs/release-notes/v0.62.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.63.0 release notes](docs/release-notes/v0.63.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
