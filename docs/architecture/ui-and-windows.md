@@ -76,7 +76,7 @@
 
 ### 4.3 `FileManagers` 支持矩阵
 
-`Ctrl+G`、自动跳转与建议按 Z 序枚举 6 类文件管理器，打开/定位统一以**普通权限**执行：
+`Ctrl+G`、自动跳转与建议按 Z 序枚举各类文件管理器（`filemanager::openFolders`），最后到过前台的那个文件管理器窗口（`DialogJump::follow` 经 `filemanager::noteUsed` 记下）若已被最小化或隐藏，它的当前文件夹排最前：最小化的窗口被 Windows 排到 Z 序最底、收进托盘的窗口不可见，只按 Z 序会取到别的窗口的文件夹（#561）；窗口还在屏幕上时仍以 Z 序为准（刚打开就在最前的窗口不一定有前台事件）。`Ctrl+G` 再按一次时，对话框若还在上次送到的文件夹（`m_sentTo`，自动跳转也记），就去列表里的下一个，循环（`jumptargets::next`，#553；`tst_jumptargets`、`tst_shelllaunch` 的 `totalCommanderUsedLastComesFirstPutAway`、`--dialog-live-check --jump-round`）。打开/定位统一以**普通权限**执行：
 
 | 文件管理器 | 读取当前文件夹 | 打开 / 定位 | 关键边界 |
 |---|---|---|---|

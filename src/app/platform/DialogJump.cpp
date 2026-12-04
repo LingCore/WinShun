@@ -266,9 +266,13 @@ void DialogJump::follow(HWND foreground)
     // Left for a file manager, straight or by way of the taskbar, the task
     // switcher or the Start menu (each in front for a moment): on the way
     // back the dialog may go to the folder shown there.
-    if (m_autoJump && m_lastDialog && ::IsWindow(m_lastDialog) && filemanager::kindOf(foreground).has_value()
-        && std::ranges::find(m_wentToManager, m_lastDialog) == m_wentToManager.end())
-        m_wentToManager.push_back(m_lastDialog);
+    if (filemanager::kindOf(foreground).has_value()) {
+        // Its folder is the one to go to, also once it is put away (GitHub #561).
+        filemanager::noteUsed(foreground);
+        if (m_autoJump && m_lastDialog && ::IsWindow(m_lastDialog)
+            && std::ranges::find(m_wentToManager, m_lastDialog) == m_wentToManager.end())
+            m_wentToManager.push_back(m_lastDialog);
+    }
     const bool fromManager = std::erase(m_wentToManager, foreground) > 0;
     // Never attach to GUI-thread modal windows: following their drag on the
     // same thread caused linux.do #222. Our shell pickers now have their own
@@ -502,6 +506,14 @@ void DialogJump::setRegistered(bool on)
         qWarning() << "Ctrl+G is taken by another program: no jumping to the file manager's folder in file dialogs";
 }
 
+void DialogJump::noteSent(HWND dialog, const std::wstring& folder, const std::wstring& front)
+{
+    if (const auto it = std::ranges::find(m_sentTo, dialog, &decltype(m_sentTo)::value_type::first); it != m_sentTo.end())
+        it->second = {folder, front};
+    else
+        m_sentTo.emplace_back(dialog, jumptargets::Sent {folder, front});
+}
+
 void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
 {
     const bool elevated = integrity::higherThanOurs(dialog);
@@ -527,20 +539,14 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
     // one the dialog was sent to last, though: the file manager only looked
     // at, the dialog stays where the user has taken it since.
     const auto sent = std::ranges::find(m_sentTo, dialog, &decltype(m_sentTo)::value_type::first);
-    if (!first && sent != m_sentTo.end() && sameFolder(sent->second, folder))
+    if (!first && sent != m_sentTo.end() && sameFolder(sent->second.folder, folder))
         return;
-    const auto noteSent = [&] {
-        if (const auto it = std::ranges::find(m_sentTo, dialog, &decltype(m_sentTo)::value_type::first); it != m_sentTo.end())
-            it->second = folder;
-        else
-            m_sentTo.emplace_back(dialog, folder);
-    };
     if (elevated) {
         // We cannot read the elevated dialog's current folder across UIPI; the
         // helper navigates it (a no-op if it is already there). No "go back"
         // origin, since we never read where it was.
         m_callbacks.navigateElevated(dialog, folder);
-        noteSent();
+        noteSent(dialog, folder, folder);
         return;
     }
     filedialog::waitForFront(dialog);
@@ -552,7 +558,7 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
     }
     const std::wstring from = filedialog::currentFolder(dialog);
     if (sameFolder(from, folder)) {
-        noteSent(); // there already: as good as sent
+        noteSent(dialog, folder, folder); // there already: as good as sent
         return;
     }
     const auto began = std::chrono::steady_clock::now();
@@ -562,7 +568,7 @@ void DialogJump::autoJump(HWND dialog, bool first, std::atomic<bool>& told)
         qWarning() << "The file dialog did not go to the file manager's folder by itself";
         return;
     }
-    noteSent();
+    noteSent(dialog, folder, folder);
     if (m_callbacks.autoJumped)
         m_callbacks.autoJumped(dialog, from);
 }
@@ -578,21 +584,36 @@ void DialogJump::jump()
     if (std::ranges::find(m_companions, ::GetForegroundWindow()) != m_companions.end())
         ::SetForegroundWindow(dialog); // ours is in front, so it may hand that on
     m_worker.post([this, dialog, elevated, told = watchTold(&m_recheck, "ctrl+g"_L1, dialog)] {
-        const std::vector<filemanager::Folder> folders = filemanager::openFolders();
+        std::vector<std::wstring> folders;
+        for (filemanager::Folder& folder : filemanager::openFolders())
+            folders.push_back(std::move(folder.path));
         *told = true;
         if (folders.empty()) {
             recordSkipped("ctrl+g"_L1, dialog, "no-folder"_L1);
             return;
         }
+        std::erase_if(m_sentTo, [dialog](const auto& sent) {
+            return sent.first != dialog && (!::IsWindow(sent.first) || !::IsWindowVisible(sent.first));
+        });
+        const auto last = std::ranges::find(m_sentTo, dialog, &decltype(m_sentTo)::value_type::first);
+        const jumptargets::Sent sent = last != m_sentTo.end() ? last->second : jumptargets::Sent {};
         if (elevated) {
-            m_callbacks.navigateElevated(dialog, folders.front().path); // the helper drives it
+            // Where it is cannot be read across UIPI: taken as where it was sent.
+            const std::wstring folder = jumptargets::next(folders, {}, sent);
+            m_callbacks.navigateElevated(dialog, folder); // the helper drives it
+            noteSent(dialog, folder, folders.front());
             return;
         }
         filedialog::waitForFront(dialog);
+        // Pressed again where the last press (or its going by itself) left
+        // it: the next window's or tab's folder (GitHub #553).
+        const std::wstring folder = jumptargets::next(folders, filedialog::currentFolder(dialog), sent);
         const auto began = std::chrono::steady_clock::now();
-        const bool went = filedialog::goTo(dialog, folders.front().path);
-        recordMove("ctrl+g"_L1, dialog, went, began, folders.front().path);
-        if (!went)
+        const bool went = filedialog::goTo(dialog, folder);
+        recordMove("ctrl+g"_L1, dialog, went, began, folder);
+        if (went)
+            noteSent(dialog, folder, folders.front());
+        else
             qWarning() << "Ctrl+G: the file dialog did not go to the folder";
     });
 }

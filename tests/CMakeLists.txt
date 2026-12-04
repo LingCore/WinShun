@@ -2368,6 +2368,17 @@ add_test(NAME tst_selectionmark COMMAND tst_selectionmark -o -,txt)
 set_tests_properties(tst_selectionmark PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
+# Which file manager folder a file dialog goes to (Ctrl+G, by itself): the
+# window used last first, minimized or in the tray too (#561), and the next
+# one when Ctrl+G is pressed again (#553).
+qt_add_executable(tst_jumptargets tst_jumptargets.cpp)
+target_include_directories(tst_jumptargets PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+target_link_libraries(tst_jumptargets PRIVATE wscore Qt6::Test)
+set_target_properties(tst_jumptargets PROPERTIES WIN32_EXECUTABLE FALSE)
+add_test(NAME tst_jumptargets COMMAND tst_jumptargets -o -,txt)
+set_tests_properties(tst_jumptargets PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
 # Host-rendered plugin UI (PluginUiSpec, PluginUiManager, native QML controls,
 # and end-to-end Python SDK round trip through WinShunPluginHost).
 set(pluginui_app_dir "${PROJECT_SOURCE_DIR}/src/app")

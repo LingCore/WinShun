@@ -6,6 +6,7 @@
 #include "FolderViewHit.h"
 #include "IniStore.h"
 #include "Integrity.h"
+#include "JumpTargets.h"
 #include "OneCommanderTabs.h"
 #include "RustyfilesQuery.h"
 #include "TessoaQuery.h"
@@ -21,6 +22,7 @@
 #include <QHash>
 #include <QMutex>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -1523,6 +1525,20 @@ std::wstring explorerAddressFolder(HWND frame)
     return {};
 }
 
+namespace {
+std::atomic<HWND> g_usedLast {nullptr};
+}
+
+void noteUsed(HWND window)
+{
+    g_usedLast.store(window, std::memory_order_relaxed);
+}
+
+HWND usedLast()
+{
+    return g_usedLast.load(std::memory_order_relaxed);
+}
+
 std::vector<Folder> openFolders()
 {
     const ExplorerFrames frames = explorerFrames();
@@ -1532,6 +1548,7 @@ std::vector<Folder> openFolders()
         QList<pathtext::OpusTab> opus;
         std::vector<PulseShown> pulse;
         std::vector<Folder> onTop; // each window's folder in front
+        HWND first = nullptr; // the window the first of them is from
         std::vector<Folder> behind; // the others
         std::vector<std::pair<std::size_t, HWND>> oneCommander;
         std::optional<QList<pathtext::ArkeWindow>> arke; // asked at its first window
@@ -1542,6 +1559,10 @@ std::vector<Folder> openFolders()
     ::EnumWindows(
         [](HWND hwnd, LPARAM param) -> BOOL {
             auto& search = *reinterpret_cast<Search*>(param);
+            const auto noteFirst = qScopeGuard([&search, hwnd, had = search.onTop.size()] {
+                if (had == 0 && !search.onTop.empty())
+                    search.first = hwnd;
+            });
             // Explorer: Windows 11 has a child per tab (all of them visible), the tab on top first.
             bool first = true;
             bool told = false;
@@ -1656,6 +1677,21 @@ std::vector<Folder> openFolders()
                 continue;
             if (std::ranges::none_of(folders, [&](const Folder& f) { return ::_wcsicmp(f.path.c_str(), folder.path.c_str()) == 0; }))
                 folders.push_back(folder);
+        }
+    }
+    // The window used last, put away since: minimized it is behind every
+    // other window, hidden (in the notification area) it is not among them,
+    // and the order above tells another window's folder first. Still on the
+    // screen, the order of the windows is the better word: a window that
+    // only opened in front is not always told as come to the front.
+    const HWND used = g_usedLast.load(std::memory_order_relaxed);
+    if (!used || !::IsWindow(used)) {
+        HWND gone = used;
+        g_usedLast.compare_exchange_strong(gone, nullptr, std::memory_order_relaxed); // closed: a handle may be given out again
+    } else if (used != search.first && (::IsIconic(used) || !::IsWindowVisible(used))) {
+        if (const std::optional<Kind> kind = kindOf(used)) {
+            if (std::wstring front = frontFolder(used); isFolder(front))
+                return jumptargets::ordered(Folder {std::move(front), *kind}, folders, &Folder::path);
         }
     }
     return folders;

@@ -91,9 +91,18 @@ struct Folder {
     Kind shownIn;
 };
 
+// A file manager's window came to the front (DialogJump tells, while file
+// dialogs are followed): the one used last, whose folder in front
+// openFolders() tells first. Any thread.
+void noteUsed(HWND window);
+HWND usedLast(); // that window (it may be gone since): for probes and diagnostics
+
 // The folders their windows show: each window's folder in front (the tab on
 // top, the panel or pane with the focus), front to back, then the others
-// (tabs behind, the other panel). Folders on disk only: no Home, This PC,
+// (tabs behind, the other panel). First of all the folder in front in the
+// window used last (noteUsed) when that one was put away since: minimized
+// it is behind every other window, and in the notification area it is not
+// among them (GitHub #561). Folders on disk only: no Home, This PC,
 // searches, FTP sites or archives. Needs COM; asks the other programs
 // (Directory Opus only while one of its windows is open: asking starts it),
 // and may wait for Pulse to save what it shows (3.5 s at most), so not on

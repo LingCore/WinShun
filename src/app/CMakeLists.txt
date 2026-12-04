@@ -111,7 +111,7 @@ qt_add_executable(WinShun WIN32
     platform/ClipboardWatcher.cpp platform/ClipboardWatcher.h
     platform/ComWorker.cpp platform/ComWorker.h
     platform/Credentials.cpp platform/Credentials.h
-    platform/DialogJump.cpp platform/DialogJump.h
+    platform/DialogJump.cpp platform/DialogJump.h platform/JumpTargets.h
     platform/DragOut.cpp platform/DragOut.h
     platform/ExternalPreview.cpp platform/ExternalPreview.h
     platform/FileDialog.cpp platform/FileDialog.h

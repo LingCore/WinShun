@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PathText.h"
+
+#include <QString>
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <vector>
+
+// Where Ctrl+G and the dialog's going by itself take a file dialog
+// (DialogJump): which of the file managers' folders, and which one next.
+// No windows asked here, so it can be tested as it is.
+namespace ws::jumptargets {
+
+inline bool same(const std::wstring& a, const std::wstring& b)
+{
+    return pathtext::sameFolder(QString::fromStdWString(a), QString::fromStdWString(b));
+}
+
+// The folders in the order they are gone to: the one in front in the file
+// manager window its user was in last (`usedLast`; its path empty: unknown,
+// that window is gone, or it shows no folder on disk), then the folders the
+// file managers show, front to back. Each once. `path` gives a folder's
+// path (a std::wstring) where a folder is more than that.
+//
+// The window used last is not always the one in front: minimized, Windows
+// puts it behind every other window, and in the notification area it is no
+// window on the screen at all. Back from a Total Commander put away so, the
+// dialog went to an Explorer window's folder, or nowhere (GitHub #561).
+template <typename Folder, typename Path = std::identity>
+std::vector<Folder> ordered(const Folder& usedLast, const std::vector<Folder>& open, Path path = {})
+{
+    std::vector<Folder> folders;
+    const auto add = [&](const Folder& folder) {
+        const std::wstring& added = std::invoke(path, folder);
+        if (added.empty())
+            return;
+        for (const Folder& known : folders) {
+            if (same(std::invoke(path, known), added))
+                return;
+        }
+        folders.push_back(folder);
+    };
+    add(usedLast);
+    for (const Folder& folder : open)
+        add(folder);
+    return folders;
+}
+
+// Where a dialog was last sent, by Ctrl+G or by itself: the folder, and the
+// first of the folders then (the one in front in the file manager).
+struct Sent {
+    std::wstring folder;
+    std::wstring front;
+};
+
+// Ctrl+G: the first of them. Pressed again while the dialog is still where
+// it was last sent (`current`: where it is now, empty when that cannot be
+// read, as for an administrator's dialog, which counts as still there), the
+// one after that, round and round: the other windows' and tabs' folders, one
+// press each (GitHub #553). The first again when it was never sent, when its
+// user has taken it elsewhere since, and when another folder is in front in
+// the file manager now: that is the one asked for. Empty: none.
+inline std::wstring next(const std::vector<std::wstring>& folders, const std::wstring& current, const Sent& last)
+{
+    if (folders.empty())
+        return {};
+    if (last.folder.empty() || (!current.empty() && !same(current, last.folder)) || !same(folders.front(), last.front))
+        return folders.front();
+    for (std::size_t i = 0; i < folders.size(); ++i) {
+        if (same(folders[i], last.folder))
+            return folders[(i + 1) % folders.size()];
+    }
+    return folders.front(); // the folder it was sent to is shown nowhere now
+}
+
+} // namespace ws::jumptargets

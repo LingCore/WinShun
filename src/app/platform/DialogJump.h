@@ -2,6 +2,7 @@
 
 #include "ComWorker.h"
 #include "FileDialog.h"
+#include "JumpTargets.h"
 
 #include <QTimer>
 
@@ -20,8 +21,9 @@ namespace ws {
 // Follows the Open and Save dialogs of other programs (see filedialog): which
 // one is in front, and where it is. For Listary's Ctrl+G, which takes the
 // dialog to the folder shown in the file manager window used last (File
-// Explorer, Total Commander, Directory Opus: filemanager), for the search
-// bar under the dialog (DialogBar), and for going there by itself.
+// Explorer, Total Commander, Directory Opus: filemanager) and, pressed
+// again, to the other windows' and tabs' folders in turn (jumptargets), for
+// the search bar under the dialog (DialogBar), and for going there by itself.
 //
 // Ctrl+G is a hotkey only while such a dialog (or that bar) is in front: a
 // WinEvent hook follows the foreground window, so everywhere else the key
@@ -81,7 +83,9 @@ public:
     bool isCompanion(HWND window) const { return std::find(m_companions.begin(), m_companions.end(), window) != m_companions.end(); }
     HWND dialog() const { return m_dialog; }
 
-    void jump(); // Ctrl+G was pressed: to the folder shown in the file manager
+    // Ctrl+G was pressed: to the folder shown in the file manager window
+    // used last; again while the dialog is still there, to the next one.
+    void jump();
 
     // Queued on the same worker as previous moves.
     void go(HWND dialog, std::wstring path, filedialog::Destination destination);
@@ -119,6 +123,9 @@ private:
     bool canFollow(HWND dialog) const;
     bool elevatedNav(HWND dialog) const;
     void autoJump(HWND dialog, bool first, std::atomic<bool>& told); // on the worker
+    // On the worker: the dialog was sent to `folder` (or found there), with
+    // `front` the folder in front in the file manager.
+    void noteSent(HWND dialog, const std::wstring& folder, const std::wstring& front);
 
     Callbacks m_callbacks;
     HWINEVENTHOOK m_foregroundHook = nullptr;
@@ -144,10 +151,11 @@ private:
     HWND m_probing = nullptr; // WPS Office's window being probed, while in front
     bool m_probingFromManager = false;
     std::vector<HWND> m_seen; // the dialogs that came up, for setAutoJump
-    // On the worker: the folder each dialog was last sent to by itself (or
-    // found in already). Back from a file manager, a dialog goes only to
-    // another folder than that one.
-    std::vector<std::pair<HWND, std::wstring>> m_sentTo;
+    // On the worker: the folder each dialog was last sent to, by itself or
+    // by Ctrl+G (or found in already). Back from a file manager, a dialog
+    // goes only to another folder than that one; Ctrl+G pressed again while
+    // it is still there goes to the next.
+    std::vector<std::pair<HWND, jumptargets::Sent>> m_sentTo;
     ComWorker m_worker; // last: done with its task before the members above go
 };
 

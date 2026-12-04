@@ -691,6 +691,44 @@ class TestShellLaunch : public QObject {
         return files;
     }
 
+    // A Total Commander of the test's own (its settings file in `folder`),
+    // both panels at `start`: `window` once it can be used. Failing, the test
+    // has failed (QTest::currentTestFailed).
+    static void startTotalCommander(const QString& exe, const QDir& folder, const QString& start, qint64* pid, HWND* window)
+    {
+        const QString ini = QDir::toNativeSeparators(folder.filePath(u"wincmd.ini"_s));
+        {
+            QFile settings(ini);
+            QVERIFY(settings.open(QIODevice::WriteOnly));
+            settings.write("[Configuration]\r\nFirstTime=0\r\nFirstTimeIconLib=0\r\nUseIniInProgramDir=0\r\n");
+        }
+        QProcess process;
+        process.setProgram(exe);
+        process.setNativeArguments(u"/i=\"%1\" /f=\"%2\" /L=\"%3\" /R=\"%3\""_s.arg(
+            ini, QDir::toNativeSeparators(folder.filePath(u"wcx_ftp.ini"_s)), start));
+        QVERIFY(process.startDetached(pid));
+        QTRY_VERIFY_WITH_TIMEOUT((*window = ::FindWindowW(L"TTOTAL_CMD", nullptr)) != nullptr, 15000);
+        QTest::qWait(1000);
+        pressTotalCommanderNag(static_cast<DWORD>(*pid));
+        QTRY_VERIFY_WITH_TIMEOUT(::IsWindowEnabled(*window), 5000);
+    }
+
+    // That one closed, as its user closes it; ended if it does not go.
+    static void closeTotalCommander(qint64 pid)
+    {
+        if (pid <= 0)
+            return;
+        const ws::win32::UniqueHandle running(::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)));
+        for (HWND window = ::FindWindowW(L"TTOTAL_CMD", nullptr); window; window = ::FindWindowExW(nullptr, window, L"TTOTAL_CMD", nullptr)) {
+            DWORD owner = 0;
+            ::GetWindowThreadProcessId(window, &owner);
+            if (owner == static_cast<DWORD>(pid))
+                ::PostMessageW(window, WM_CLOSE, 0, 0);
+        }
+        if (running.valid() && ::WaitForSingleObject(running.get(), 30000) == WAIT_TIMEOUT)
+            ::TerminateProcess(running.get(), 1);
+    }
+
     // Explorer's own "close tab" (Ctrl+W); the window goes with its last tab.
     static void closeExplorerTab(HWND tab)
     {
@@ -2205,35 +2243,12 @@ private slots:
         QVERIFY(!files.isEmpty());
         const auto native = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
         const auto row = [&](const QString& file) { return static_cast<int>(files.indexOf(file)) + 1; }; // ".." first
-        const QString ini = QDir::toNativeSeparators(temporary.filePath(u"wincmd.ini"_s));
-        {
-            QFile settings(ini);
-            QVERIFY(settings.open(QIODevice::WriteOnly));
-            settings.write("[Configuration]\r\nFirstTime=0\r\nFirstTimeIconLib=0\r\nUseIniInProgramDir=0\r\n");
-        }
-
-        QProcess process;
-        process.setProgram(exe);
-        process.setNativeArguments(u"/i=\"%1\" /f=\"%2\" /L=\"%3\" /R=\"%3\""_s.arg(
-            ini, QDir::toNativeSeparators(temporary.filePath(u"wcx_ftp.ini"_s)), start));
         qint64 pid = 0;
-        QVERIFY(process.startDetached(&pid));
-        const auto close = qScopeGuard([pid] {
-            const ws::win32::UniqueHandle running(::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)));
-            for (HWND window = ::FindWindowW(L"TTOTAL_CMD", nullptr); window; window = ::FindWindowExW(nullptr, window, L"TTOTAL_CMD", nullptr)) {
-                DWORD owner = 0;
-                ::GetWindowThreadProcessId(window, &owner);
-                if (owner == static_cast<DWORD>(pid))
-                    ::PostMessageW(window, WM_CLOSE, 0, 0);
-            }
-            if (running.valid() && ::WaitForSingleObject(running.get(), 30000) == WAIT_TIMEOUT)
-                ::TerminateProcess(running.get(), 1);
-        });
+        const auto close = qScopeGuard([&pid] { closeTotalCommander(pid); });
         HWND window = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT((window = ::FindWindowW(L"TTOTAL_CMD", nullptr)) != nullptr, 15000);
-        QTest::qWait(1000);
-        pressTotalCommanderNag(static_cast<DWORD>(pid));
-        QTRY_VERIFY_WITH_TIMEOUT(::IsWindowEnabled(window), 5000);
+        startTotalCommander(exe, QDir(temporary.path()), start, &pid, &window);
+        if (QTest::currentTestFailed())
+            return;
 
         // A new tab: the cursor on the file, in sight.
         const int tabs = totalCommanderTabs(window);
@@ -2255,6 +2270,90 @@ private slots:
         list = totalCommanderList(window);
         QVERIFY2(list.inSight(row(middle)), qPrintable(u"top %1, %2 rows"_s.arg(list.top).arg(list.rows)));
         QCOMPARE(totalCommanderTabs(window), opened);
+    }
+
+    // Opt-in live check (WINSHUN_TOTALCMD_TEST as above; it opens a File
+    // Explorer window for a moment too). A file dialog goes to the folder of
+    // the file manager window used last (Ctrl+G, back from it by itself):
+    // Total Commander's, also once it is minimized, which puts it behind the
+    // Explorer window, and once it is hidden, as in the notification area
+    // (GitHub #561: the dialog went to Explorer's folder, or nowhere).
+    void totalCommanderUsedLastComesFirstPutAway()
+    {
+        const QString exe = qEnvironmentVariable("WINSHUN_TOTALCMD_TEST");
+        if (exe.isEmpty())
+            QSKIP("Set WINSHUN_TOTALCMD_TEST to a TOTALCMD64.EXE the test may start and close");
+        QVERIFY2(QFileInfo(exe).isFile(), qUtf8Printable(exe));
+        if (::FindWindowW(L"TTOTAL_CMD", nullptr))
+            QSKIP("A Total Commander runs already: the test asks only one of its own");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString inCommander = QDir::toNativeSeparators(temporary.filePath(u"合同"_s));
+        const QString inExplorer = QDir::toNativeSeparators(temporary.filePath(u"下载"_s));
+        QVERIFY(QDir().mkpath(inCommander) && QDir().mkpath(inExplorer));
+        const bool com = SUCCEEDED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+        const auto uninit = qScopeGuard([com] {
+            if (com)
+                ::CoUninitialize();
+        });
+        const auto forget = qScopeGuard([] { ws::filemanager::noteUsed(nullptr); });
+
+        qint64 pid = 0;
+        const auto close = qScopeGuard([&pid] { closeTotalCommander(pid); });
+        HWND commander = nullptr;
+        startTotalCommander(exe, QDir(temporary.path()), inCommander, &pid, &commander);
+        if (QTest::currentTestFailed())
+            return;
+        QVERIFY(QProcess::startDetached(u"explorer.exe"_s, {inExplorer}));
+        HWND tab = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((tab = explorerTabShowing(QDir::fromNativeSeparators(inExplorer))) != nullptr, 10000);
+        const auto closeTab = qScopeGuard([tab] { closeExplorerTab(tab); });
+
+        const auto front = [] {
+            const std::vector<ws::filemanager::Folder> folders = ws::filemanager::openFolders();
+            return folders.empty() ? QString() : QString::fromStdWString(folders.front().path);
+        };
+        const auto same = [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) == 0; };
+        const auto among = [&](const QString& wanted) {
+            return std::ranges::any_of(ws::filemanager::openFolders(),
+                [&](const ws::filemanager::Folder& folder) { return same(QString::fromStdWString(folder.path), wanted); });
+        };
+
+        // Minimized: behind the Explorer window, whose folder would come first.
+        ::ShowWindow(commander, SW_MINIMIZE);
+        QTRY_VERIFY_WITH_TIMEOUT(::IsIconic(commander), 5000);
+        ws::filemanager::noteUsed(nullptr);
+        QTRY_VERIFY2_WITH_TIMEOUT(same(front(), inExplorer), qPrintable(front()), 5000); // by the order of the windows alone
+        ws::filemanager::noteUsed(commander);
+        QVERIFY2(same(front(), inCommander), qPrintable(front()));
+        QVERIFY(among(inExplorer)); // still there, after it (Ctrl+G pressed again)
+
+        // Hidden, as in the notification area: not among the windows at all.
+        ::ShowWindow(commander, SW_HIDE);
+        QTRY_VERIFY_WITH_TIMEOUT(!::IsWindowVisible(commander), 5000);
+        QVERIFY2(same(front(), inCommander), qPrintable(front()));
+
+        // Another window used since: that one's folder.
+        ws::filemanager::noteUsed(::GetAncestor(tab, GA_ROOT));
+        QVERIFY2(same(front(), inExplorer), qPrintable(front()));
+
+        // Back on the screen behind the Explorer window, noted as used last
+        // though it is not in front (a window only opened in front is not
+        // always told): the order of the windows decides, Explorer's.
+        ::ShowWindow(commander, SW_SHOWNOACTIVATE);
+        ::ShowWindow(commander, SW_SHOWNOACTIVATE); // the first shows it as it was hidden: minimized
+        QTRY_VERIFY_WITH_TIMEOUT(::IsWindowVisible(commander) && !::IsIconic(commander), 5000);
+        ::SetWindowPos(commander, ::GetAncestor(tab, GA_ROOT), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        ws::filemanager::noteUsed(commander);
+        QVERIFY2(same(front(), inExplorer), qPrintable(front()));
+        QVERIFY(among(inCommander));
+
+        // Closed: nothing of it is told any more.
+        ws::filemanager::noteUsed(commander);
+        closeTotalCommander(std::exchange(pid, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(!::IsWindow(commander), 10000);
+        QVERIFY2(same(front(), inExplorer), qPrintable(front()));
+        QVERIFY(!among(inCommander));
     }
 
     // Opt-in live check (WINSHUN_OPUS_TEST=1, with Directory Opus installed:
