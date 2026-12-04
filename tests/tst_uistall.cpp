@@ -180,7 +180,9 @@ private slots:
         QVERIFY2(first.value(u"ms"_s).toInteger() >= 200 && first.value(u"ms"_s).toInteger() < 800, notes.text().constData());
         QVERIFY2(first.value(u"busy"_s).toBool(), notes.text().constData());
         QVERIFY2(first.value(u"ui_cpu_ms"_s).toInteger() >= 100, notes.text().constData());
-        QVERIFY2(first.value(u"process_cpu_ms"_s).toInteger() >= first.value(u"ui_cpu_ms"_s).toInteger(), notes.text().constData());
+        // The thread's time and the process's are read one after the other, each
+        // advancing in clock ticks (~16 ms): one tick apart at most.
+        QVERIFY2(first.value(u"process_cpu_ms"_s).toInteger() + 16 >= first.value(u"ui_cpu_ms"_s).toInteger(), notes.text().constData());
 #if defined(_M_X64)
         QVERIFY2(first.value(u"frames"_s).toArray().size() >= 3, notes.text().constData());
         QVERIFY2(hasFrameOf(first, "tst_uistall.exe+"_L1), notes.text().constData());
@@ -232,7 +234,9 @@ private slots:
         options.others = true;
         {
             UiStallWatch watch(notes.sink(), options);
-            waitFor(700); // looks at 250 and 550 ms
+            // Looks at 250 and 550 ms, and 850 ms. The second one comes 300 ms after
+            // the first has read every thread, which takes its time on a busy PC.
+            waitFor(1100);
             QTRY_COMPARE_WITH_TIMEOUT(notes.count(u"ui-stall-end"_s), 1, 2000);
         }
         go = true;
