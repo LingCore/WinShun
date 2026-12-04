@@ -9,8 +9,8 @@ import WinShun
 // row; Enter keeps the name, Esc drops it. An entry's note is typed in the
 // same field, the categories put away meanwhile: the row is the box and its
 // colours alone. A tab dragged across the row changes places (Clipboard::
-// moveTab), its chip following the pointer while a line says where it lands;
-// a built-in one hidden from its menu (hideTab, restoreTab).
+// moveTab), its chip following the pointer while the others make way for
+// it; a built-in one hidden from its menu (hideTab, restoreTab).
 Item {
     id: tabs
 
@@ -42,13 +42,23 @@ Item {
     signal menuRequested(int category, point globalPos)
 
     // A tab dragged toward another place in the row (built-in or group's):
-    // its chip comes along under the pointer (ghost, over its dimmed place)
-    // and a line says where it will land; let go, it goes there. 全部 stays
-    // first (Clipboard::moveTab).
+    // its chip comes along under the pointer (ghost) and the others make
+    // way, the gap saying where it lands (makeWay); let go, it goes there.
+    // 全部 stays first (Clipboard::moveTab).
     property bool dragging: false
     property int dragFrom: -1
     property int dropSlot: -1
     property real dragX: -1 // the pointer, in this item's coordinates
+    // How far the tab at `index` stands aside for the one in hand: those
+    // after its old place close that up, those from the gap on open it. The
+    // tabs' own places (x) stay, so where it lands (slotAt) does not waver.
+    function makeWay(index: int): real {
+        if (!dragging || dragFrom <= 0 || dropSlot < 0 || index === dragFrom)
+            return 0
+        const held = chips.itemAt(dragFrom)
+        const room = held ? held.width + row.spacing : 0
+        return (index >= dropSlot ? room : 0) - (index > dragFrom ? room : 0)
+    }
     function slotAt(x: real): int { // in the row's coordinates; never before 全部
         let slot = 1
         for (let i = 1; i < chips.count; ++i) {
@@ -81,21 +91,6 @@ Item {
         if (commit && from > 0 && slot >= 0 && slot !== from && slot !== from + 1)
             Qt.callLater(() => clipboard.moveTab(from, slot > from ? slot - 1 : slot))
     }
-    function dropX(contentX: real): real { // where the line goes, in the tabs' coordinates
-        const count = chips.count
-        if (dropSlot < 0 || count === 0)
-            return 0
-        let x = 0
-        if (dropSlot >= count) {
-            const last = chips.itemAt(count - 1)
-            x = last ? last.x + last.width + row.spacing / 2 : 0
-        } else {
-            const next = chips.itemAt(dropSlot)
-            x = next ? next.x - row.spacing / 2 : 0
-        }
-        return x - contentX - 1 // over the line's own middle (2 wide)
-    }
-
     function startNaming(text, withColors = false) {
         nameText = text
         colored = withColors
@@ -149,8 +144,8 @@ Item {
                 model: tabs.clipboard.categories
 
                 // A chip on the style's chipSurface (role "group"); while
-                // it is dragged the chip in hand (ghost below) takes its
-                // place on screen, this one leaving the gap.
+                // it is dragged the chip in hand (ghost below) is the one
+                // seen, and the others stand aside for it (makeWay).
                 delegate: Item {
                     id: chip
 
@@ -163,6 +158,13 @@ Item {
                     width: card.width
                     height: card.height
                     opacity: tabs.dragging && tabs.dragFrom === chip.index ? 0 : 1
+                    transform: Translate {
+                        x: tabs.makeWay(chip.index)
+                        Behavior on x {
+                            enabled: SystemTheme.animations && tabs.dragging
+                            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                        }
+                    }
                     onActiveChanged: if (active) Qt.callLater(() => tabs.ensureVisible(chip))
 
                     ClipTabChip {
@@ -387,18 +389,6 @@ Item {
         }
     }
 
-    Rectangle { // where a dragged tab lands, over the chip in hand
-        readonly property real lineWidth: Theme.snap(2, tabs.dpr)
-        visible: tabs.dragging && tabs.dropSlot >= 0
-        z: 5
-        x: Theme.snap(flick.x + tabs.dropX(flick.contentX), tabs.dpr)
-        y: Theme.snap((tabs.height - height) / 2, tabs.dpr)
-        width: lineWidth
-        height: tabs.height - 12
-        radius: lineWidth / 2
-        color: Theme.accent
-    }
-
     ClipTabChip { // the tab in hand: follows the pointer along the row
         id: ghost
         readonly property var held: tabs.dragging && tabs.dragFrom >= 0 && tabs.dragFrom < tabs.clipboard.categories.length
@@ -406,7 +396,12 @@ Item {
         objectName: "clipTabGhost"
         visible: held !== null
         z: 4
-        x: Theme.snap(Math.max(0, Math.min(tabs.width - width, tabs.dragX - width / 2)), tabs.dpr)
+        // Within the row, and never over 全部, which stays first.
+        readonly property real least: {
+            const all = chips.itemAt(0)
+            return Math.max(0, flick.x + (all ? all.x + all.width + row.spacing : 0) - flick.contentX)
+        }
+        x: Theme.snap(Math.max(least, Math.min(flick.x + flick.width - width, tabs.dragX - width / 2)), tabs.dpr)
         y: Theme.snap((tabs.height - height) / 2, tabs.dpr)
         title: held ? held.title : ""
         pinned: held ? held.pinned : false

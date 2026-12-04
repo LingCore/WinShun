@@ -12826,6 +12826,8 @@ bool checkClipboardInteractions(
         if (textChip && linksChip) {
             const QPointF start = textChip->mapToScene(QPointF(textChip->width() / 2, textChip->height() / 2));
             const QPointF end = linksChip->mapToScene(QPointF(linksChip->width() / 2 - 6, linksChip->height() / 2));
+            const qreal linksLeft = linksChip->mapToScene(QPointF(0, 0)).x();
+            const qreal textRight = textChip->mapToScene(QPointF(textChip->width(), 0)).x();
             systemMouse(window, QEvent::MouseButtonPress, start);
             for (int step = 1; step <= 8; ++step) {
                 systemMouse(window, QEvent::MouseMove, start + (end - start) * step / 8.0);
@@ -12836,7 +12838,14 @@ bool checkClipboardInteractions(
             // left empty (ClipTabs' ghost).
             auto* ghost = visualNamed(window->contentItem(), u"clipTabGhost"_s);
             check(ghost && ghost->isVisible(), "the dragged tab is not in hand");
-            check(textChip->opacity() == 0, "the dragged tab's place must be left empty");
+            check(textChip->opacity() == 0, "the dragged tab's own chip must not show while it is in hand");
+            // The tab it is dragged before makes way: it stands where the
+            // one in hand was, the gap left for it as wide as that one.
+            pump(200); // the tabs' 120 ms
+            const qreal made = linksChip->mapToScene(QPointF(0, 0)).x() - linksLeft;
+            check(std::abs(linksChip->mapToScene(QPointF(linksChip->width(), 0)).x() - textRight) <= 1
+                    && made >= textChip->width(),
+                "the tab dragged over did not make way for the one in hand");
             if (ghost) {
                 const QPointF inHand = ghost->mapToScene(QPointF(ghost->width() / 2, ghost->height() / 2));
                 check(std::abs(inHand.x() - end.x()) <= 24 && std::abs(inHand.y() - end.y()) <= 24,
