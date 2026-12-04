@@ -176,6 +176,14 @@ function Note($s) { # never throws: a reader may hold the log for a moment
     for ($i = 0; $i -lt 40; $i++) { try { [IO.File]::AppendAllText($log, $line, [Text.Encoding]::UTF8); return } catch { Start-Sleep -Milliseconds 50 } }
 }
 $allowed = @()
+function ProgramDialogs { # the visible dialogs of program-dialog.ps1 (`programdialog`)
+    $h = [IntPtr]::Zero
+    while (($h = [A]::FindWindowExW([IntPtr]::Zero, $h, '#32770', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        if (-not [A]::IsWindowVisible($h)) { continue }
+        try { $name = (Get-Process -Id ([int][A]::Pid($h))).ProcessName } catch { continue }
+        if ($name -eq 'powershell') { $h }
+    }
+}
 function WsPid { $p = Get-Process WinShun -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } | Select-Object -First 1; if ($p) { [uint32]$p.Id } else { 0 } }
 function InFront {
     $pid0 = [A]::Pid([A]::GetForegroundWindow())
@@ -676,6 +684,51 @@ function RunLines($lines) {
                 Start-Process -FilePath 'explorer.exe' -ArgumentList "ms-settings:$arg"
                 $script:allowed += 'ApplicationFrameHost'; $script:allowed += 'SystemSettings'
                 Start-Sleep -Milliseconds 3500
+            }
+            'programdialog' { # open <folder of the demo> | close: a real Open dialog that takes programs only (program-dialog.ps1, GitHub #569), not elevated, as WinShun is not; it then counts as "in front"
+                $p = $arg -split '\s+', 2
+                if ($p[0] -eq 'open') {
+                    if (-not $p[1].StartsWith($demo)) { throw 'programdialog only on the demo folder' }
+                    $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                    # a console with no window: started by the shell, powershell.exe alone opens in the default terminal
+                    # (Windows Terminal), whose window then takes the front and stays when the dialog goes
+                    RunUnelevated (Join-Path $env:windir 'System32\conhost.exe') ('--headless "' + $ps + '" -NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $here 'program-dialog.ps1') + '" -Folder "' + $p[1] + '"')
+                    $script:allowed += 'powershell'
+                    $sw = [Diagnostics.Stopwatch]::StartNew()
+                    while ($sw.ElapsedMilliseconds -lt 10000 -and -not @(ProgramDialogs)) { Start-Sleep -Milliseconds 100 }
+                    $h = @(ProgramDialogs) | Select-Object -First 1
+                    if (-not $h) { throw 'programdialog: the dialog did not come' }
+                    Start-Sleep -Milliseconds 800
+                    # started by the shell, it may not take the front (another program keeps it), and SetForegroundWindow
+                    # from here is refused too, unless with Alt held: Alt let go then goes to the dialog, not to the
+                    # program that was in front (whose menu a lone Alt would open)
+                    Note "program dialog at $([A]::WinRect($h) -join ',')"
+                    [A]::Key(0x12, $false); [A]::Front($h); Start-Sleep -Milliseconds 150; [A]::Key(0x12, $true)
+                    WaitFront; Start-Sleep -Milliseconds 1000
+                } else {
+                    $n = 0
+                    foreach ($h in @(ProgramDialogs)) { [A]::PostMessageW($h, 0x0111, [IntPtr]2, [IntPtr]::Zero) | Out-Null; $n++ } # IDCANCEL
+                    Note "closed $n program dialogs"; Start-Sleep -Milliseconds 500
+                }
+            }
+            'clickbar' { # a click into the search field of WinShun's bar by the dialog in front (found where it sits, not at a fixed point)
+                $dialog = [A]::WinRect([A]::GetForegroundWindow())
+                $ws = WsPid; $best = $null; $bestGap = [int]::MaxValue
+                $h = [IntPtr]::Zero
+                while (($h = [A]::FindWindowExW([IntPtr]::Zero, $h, [NullString]::Value, [NullString]::Value)) -ne [IntPtr]::Zero) {
+                    if (-not [A]::IsWindowVisible($h) -or [A]::Pid($h) -ne $ws) { continue }
+                    $r = [A]::WinRect($h)
+                    if ($r[2] -lt 300 -or $r[3] -gt 200) { continue } # a bar: wide, one line high
+                    if ($r[0] + $r[2] -le $dialog[0] -or $r[0] -ge $dialog[0] + $dialog[2]) { continue } # not under or over the dialog
+                    $gap = [Math]::Min([Math]::Abs($r[1] - ($dialog[1] + $dialog[3])), [Math]::Abs($r[1] + $r[3] - $dialog[1]))
+                    if ($gap -lt $bestGap) { $best = $r; $bestGap = $gap }
+                }
+                if (-not $best) { throw 'clickbar: no bar by the dialog in front' }
+                $x = $best[0] + [int]($best[2] * 0.4); $y = $best[1] + [int]($best[3] / 2)
+                Note "bar at $($best -join ','), click $x,$y"
+                [A]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 120
+                if ([A]::Pid([A]::RootAt($x, $y)) -ne $ws) { throw "click at $x,$y would land on another program" }
+                [A]::Click()
             }
             'canceldialogs' { # Notepad's open dialogs (from Ctrl+O) get Cancel
                 $h = [IntPtr]::Zero; $n = 0

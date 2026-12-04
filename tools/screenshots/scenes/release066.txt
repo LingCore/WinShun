@@ -1,0 +1,25 @@
+# 0.66.0 (#569): in a dialog that takes programs only (as "Open with" > "Choose an app on your PC"), an installed
+# app's name finds its program, tagged with the app's name (shots.py README_ONLY "dialog-programs", L-dialog-programs),
+# light. Start it with tools\screenshots\run.ps1 -Scene scenes\release066.txt -Exe <the release's WinShun.exe> (the
+# idle wait, the lock, the elevated agent, the user's own WinShun back afterwards). Before it: 2560x1600 at 150 %.
+profile start --unelevated
+# the demo folder indexed
+sleep 15000
+scene --theme light --wallpaper dawn
+sleep 2500
+unelevated on
+programdialog open F:\Win顺演示
+place 选择程序 560 180 1440 860
+sleep 1500
+clickbar
+sleep 400
+type 微信
+sleep 1800
+matte L-dialog-programs
+tap 1B
+sleep 300
+tapopt 1B
+sleep 300
+programdialog close
+restore
+profile stop

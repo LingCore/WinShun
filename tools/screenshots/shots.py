@@ -113,6 +113,8 @@ README_ONLY = (
     ("typing", "L-typing", "资源管理器里，[直接打字就搜]", "在文件夹里随便打字，只搜这个文件夹（设置里打开）"),
     # 0.64.0 (scenes/release064.txt, #548)
     ("typing-frame", "L-typing-frame", "选中的文件，[一眼就看到]", "资源管理器里打字搜 · 上下键挑到哪，框就跟到哪"),
+    # 0.66.0 (scenes/release066.txt, #569)
+    ("dialog-programs", "L-dialog-programs", "选程序时，[打应用名就找到]", "“打开方式”里打 微信 → Weixin.exe，不用一层层找"),
     ("plugin-library", "L-plugin-library", "社区插件，[在这里安装]", "现有 WinShun-plugins · 下载后核对校验 · 安装和更新"),
     ("backup", "L-backup", "设置和收藏，[带到新电脑]", "导出 ZIP · 校验后恢复 · 恢复前保存当前配置"),
     ("file-types", "L-file-types", "文件类型，[由你来定义]", "扩展名、搜索前缀、顺序，都能自己改"),
@@ -120,7 +122,7 @@ README_ONLY = (
     ("exclude", "L-exclude", "不想搜的，[一处排除]", "不搜索的文件夹 · 按文件名、扩展名跳过，可用 *"),
     ("wsl", "L-wsl", "Linux 文件，[也能一起搜]", "发行版停止时，收录过的照样能搜到"),
 )
-PENDING = {"L-droppie", "L-longshot", "L-redact", "L-pins", "L-capture", "L-typing", "L-typing-frame"}  # shot by scenes/release013.txt (L-typing-frame: release064.txt);
+PENDING = {"L-droppie", "L-longshot", "L-redact", "L-pins", "L-capture", "L-typing", "L-typing-frame", "L-dialog-programs"}  # shot by scenes/release013.txt (L-typing-frame: release064.txt, L-dialog-programs: release066.txt);
 # render leaves them out while there is no shot yet (so the other pictures can be made again meanwhile)
 ENDING_PAGE = "17-follow"  # who made it, where to get it, follow
 
