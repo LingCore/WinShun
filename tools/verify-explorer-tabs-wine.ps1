@@ -42,6 +42,8 @@ Add-Type -Namespace WsWinE -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+[DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr window);
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 '@
 
@@ -155,6 +157,33 @@ try {
     ToFront $first
     CtrlN
     Check (Settles '1+3') "Win+E a third tab, Ctrl+N a window (is: $(Layout))"
+
+    # GitHub #567: Win+E's place open in a tab that is not the one in front. The tab
+    # opened on a guess must go and the one already there come forward; it was the
+    # other way round, and the window hung.
+    Write-Host "5. Win+E with its place in a tab behind (#567)"
+    foreach ($w in @((Windows).Keys)) { [void][WsWinE.Native]::PostMessage([IntPtr][long]$w, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    [void](WaitFor { (Windows).Count -eq 0 } 10)
+    ToFront ([WsWinE.Native]::FindWindow('Progman', [NullString]::Value))
+    WinE
+    [void](Settles '1')
+    $winEWindow = [IntPtr][long]@((Windows).Keys)[0]
+    $folders = foreach ($name in 'one', 'two') { $f = Join-Path $WorkDir $name; [void](New-Item -ItemType Directory -Force $f); $f }
+    foreach ($f in $folders) { # from the desktop: tabs of that window
+        ToFront ([WsWinE.Native]::FindWindow('Progman', [NullString]::Value))
+        Start-Process explorer.exe "`"$f`""
+        Start-Sleep -Seconds 2
+    }
+    Check (Settles '3') "the folders became tabs behind Win+E's place (is: $(Layout))"
+    ToFront $winEWindow
+    WinE
+    Check (Settles '3') "still one window with three tabs (is: $(Layout))"
+    $responding = [IntPtr]::Zero
+    [void][WsWinE.Native]::SendMessageTimeout($winEWindow, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 3000, [ref]$responding)
+    Check (-not [WsWinE.Native]::IsHungAppWindow($winEWindow)) 'the window answers'
+    $places = @((New-Object -ComObject Shell.Application).Windows() | ForEach-Object { try { $_.Document.Folder.Self.Path } catch { '?' } })
+    Check (@($places | Where-Object { $_ -like '::*' -or $_ -eq '?' }).Count -eq 1) "Win+E's place in one tab, not two or none (places: $($places -join ' | '))"
+    foreach ($f in $folders) { Check ($places -contains $f) "$(Split-Path $f -Leaf) still open" }
 } finally {
     if ($script:tabsHost -and -not $script:tabsHost.HasExited) {
         try { [void](Call 'shutdown' @{}) } catch { }

@@ -82,8 +82,9 @@ struct FakeTabs {
     std::map<HWND, std::vector<HWND>> windows; // top -> tabs, the active first
     std::set<HWND> gone;
     std::vector<HWND> sent; // closes sent, in order
+    std::set<HWND> unmade; // still being made: the first child already, not Explorer's current tab yet
     std::int64_t now = 0;
-    bool closeOnSend = false; // Explorer closes the ACTIVE tab at once
+    bool closeOnSend = false; // Explorer closes its current tab at once
 
     TabOps ops()
     {
@@ -99,6 +100,7 @@ struct FakeTabs {
                 }
                 return false;
             },
+            [this](HWND, HWND tab) { return !unmade.contains(tab); },
             [this](HWND tab) {
                 sent.push_back(tab);
                 if (closeOnSend)
@@ -107,12 +109,16 @@ struct FakeTabs {
             },
             [this] { return now; }};
     }
+    // What Explorer does with a close: its current tab goes, whichever was asked
+    // (a tab still being made is not current yet: the one before it is).
     void closeActiveOf(HWND tab)
     {
         for (auto& [top, tabs] : windows) {
-            if (std::ranges::find(tabs, tab) != tabs.end() && !tabs.empty()) {
-                gone.insert(tabs.front()); // the active one, whichever was asked
-                tabs.erase(tabs.begin());
+            if (std::ranges::find(tabs, tab) == tabs.end())
+                continue;
+            if (const auto current = std::ranges::find_if(tabs, [&](HWND t) { return !unmade.contains(t); }); current != tabs.end()) {
+                gone.insert(*current);
+                tabs.erase(current);
             }
         }
     }
@@ -518,11 +524,7 @@ private slots:
         QVERIFY(closer.tick().empty());
         QCOMPARE(fake.sent, std::vector<HWND> {spare});
         QVERIFY(closer.tick().empty());
-        QCOMPARE(fake.sent.size(), std::size_t(1)); // one at a time: not answered yet
-        closer.answered(spare);
-        QVERIFY(closer.tick().empty());
-        QCOMPARE(fake.sent.size(), std::size_t(2)); // ignored (a tab still being made): again
-        closer.answered(spare);
+        QCOMPARE(fake.sent.size(), std::size_t(1)); // once: a second close could find another tab current
         fake.closeActiveOf(spare);
         const std::vector<SpareCloser::Done> done = closer.tick();
         QCOMPARE(done.size(), std::size_t(1));
@@ -530,6 +532,48 @@ private slots:
         QCOMPARE(fake.windows[a], std::vector<HWND> {user});
         QVERIFY(!closer.pending(a));
         QVERIFY(!closer.any());
+    }
+
+    // GitHub #567: Win+E over a window with its place in a tab behind. The tab
+    // opened on a guess was sent a close while Explorer was still making it:
+    // the tab current before it went instead (and the window could hang).
+    void spareTabsCloseOnlyOnceMade()
+    {
+        FakeTabs fake;
+        fake.closeOnSend = true;
+        const HWND a = h(150), thisPc = h(151), last = h(152), spare = h(153);
+        fake.windows[a] = {spare, last, thisPc}; // the first child already
+        fake.unmade.insert(spare);
+        SpareCloser closer(fake.ops());
+        closer.close(a, {last, thisPc}, nullptr);
+        QVERIFY(closer.deferSwitch(a, thisPc));
+        QVERIFY(closer.tick().empty());
+        QVERIFY(fake.sent.empty()); // a close now would close `last`
+        fake.now += 500;
+        QVERIFY(closer.tick().empty());
+        QVERIFY(fake.sent.empty());
+        fake.unmade.erase(spare); // made: Explorer's current tab now
+        QVERIFY(closer.tick().empty());
+        QCOMPARE(fake.sent, std::vector<HWND> {spare});
+        const std::vector<SpareCloser::Done> done = closer.tick();
+        QCOMPARE(done.size(), std::size_t(1));
+        QVERIFY(done[0].closed);
+        QCOMPARE(done[0].thenSelect, thisPc);
+        QCOMPARE(fake.windows[a], (std::vector<HWND> {last, thisPc}));
+
+        // Never made in time: left, nothing else closed.
+        fake.sent.clear();
+        fake.windows[a] = {spare, last, thisPc};
+        fake.gone.clear();
+        fake.unmade.insert(spare);
+        closer.close(a, {last, thisPc}, spare);
+        QVERIFY(closer.tick().empty());
+        fake.now += SpareCloser::kLimitMs;
+        const std::vector<SpareCloser::Done> left = closer.tick();
+        QCOMPARE(left.size(), std::size_t(1));
+        QVERIFY(!left[0].closed);
+        QVERIFY(fake.sent.empty());
+        QCOMPARE(fake.windows[a].size(), std::size_t(3));
     }
 
     void spareTabsNotKnownYet()
@@ -543,7 +587,6 @@ private slots:
         closer.close(a, {user}, nullptr);
         QVERIFY(closer.tick().empty());
         QCOMPARE(fake.sent, std::vector<HWND> {spare});
-        closer.answered(spare);
         std::vector<SpareCloser::Done> done = closer.tick();
         QCOMPARE(done.size(), std::size_t(1));
         QVERIFY(done[0].closed);
@@ -580,7 +623,6 @@ private slots:
         QVERIFY(!closer.deferSwitch(h(399), aTab));
         QVERIFY(closer.tick().empty()); // a's close sent (b's spare is not active: nothing)
         QCOMPARE(fake.sent, std::vector<HWND> {aSpare});
-        closer.answered(aSpare);
         std::vector<SpareCloser::Done> done = closer.tick();
         QCOMPARE(done.size(), std::size_t(1));
         QCOMPARE(done[0].top, a);

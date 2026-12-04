@@ -241,11 +241,8 @@ struct Engine::Impl {
         : options(std::move(o))
         , hider(options.journal, realWindowOps())
         , ownLevel(ownIntegrity())
-        , closer(TabOps {tabsOf, [](HWND w) { return ::IsWindow(w) != FALSE; },
-              [this](HWND tab) {
-                  return ::SendMessageCallbackW(tab, WM_COMMAND, kCloseTab, 1, closeAnswered, reinterpret_cast<ULONG_PTR>(this)) != FALSE;
-              },
-              tickMs})
+        , closer(TabOps {tabsOf, [](HWND w) { return ::IsWindow(w) != FALSE; }, [this](HWND top, HWND tab) { return made(top, tab); },
+              [](HWND tab) { return ::SendNotifyMessageW(tab, WM_COMMAND, kCloseTab, 1) != FALSE; }, tickMs})
     {
     }
 
@@ -1369,9 +1366,15 @@ struct Engine::Impl {
         closerTick();
     }
 
-    static void CALLBACK closeAnswered(HWND tab, UINT, ULONG_PTR self, LRESULT)
+    // Explorer is done making the tab (Closer.h: until then a close would
+    // close the tab that was current before it): listed, its folder shown.
+    bool made(HWND top, HWND tab)
     {
-        reinterpret_cast<Impl*>(self)->closer.answered(tab);
+        const Entry* e = knownTab(top, tab);
+        if (!e || !e->web)
+            return false;
+        READYSTATE state = READYSTATE_UNINITIALIZED;
+        return SUCCEEDED(e->web->get_ReadyState(&state)) && state == READYSTATE_COMPLETE && folderViewOf(e->web.Get());
     }
 
     void closerTick()

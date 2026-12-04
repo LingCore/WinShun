@@ -38,14 +38,6 @@ bool SpareCloser::deferSwitch(HWND top, HWND select)
     return false;
 }
 
-void SpareCloser::answered(HWND tab)
-{
-    for (Closing& c : m_closings) {
-        if (c.tab == tab)
-            c.sent = false;
-    }
-}
-
 std::vector<SpareCloser::Done> SpareCloser::tick()
 {
     std::vector<Done> done;
@@ -67,9 +59,10 @@ std::vector<SpareCloser::Done> SpareCloser::tick()
         }
         const bool gone = c.tab && !m_ops.exists(c.tab);
         if (!gone && now < c.until && m_ops.exists(c.top)) {
-            if (c.tab && !c.sent && !tabs.empty() && tabs.front() == c.tab && m_ops.sendClose(c.tab))
+            // (not active: someone chose another tab; it is left alone until it is again)
+            if (c.tab && !c.sent && !tabs.empty() && tabs.front() == c.tab && m_ops.made(c.top, c.tab) && m_ops.sendClose(c.tab))
                 c.sent = true;
-            ++it; // (not active: someone chose another tab; it is left alone until it is again)
+            ++it;
             continue;
         }
         done.push_back({c.top, gone, c.thenSelect, c.front});
