@@ -47,3 +47,13 @@
   - 程序日志有一行 “the plugins were not ready in time, the new version fetches the rest”，与 0.66.0 相同：插件更新由新版本接着做。
   - 结果见 `inapp-upgrade.json`。
 - **没有覆盖的**：便携版自更新、安装向导、仅当前用户安装、`-Hold` 占用升级（这一版没有改 `installer/` 和 `src/updater`）；没有在真正没有显卡驱动的电脑上跑过新版本。
+
+## 发布后核对
+
+- GitHub Release `v0.67.0` 指向 `2b4979f5`（远端标签同样），8 个附件（三个安装/便携包、OCR 组件、三个增量包、`SHA256SUMS.txt`）的大小和 SHA256 都与本地一致。正式包里的 `WinShun.exe` 与上面实测过、本机已装的那份相同（`ff9c8575…`）：`13c50ef0` 之后只改了测试。
+- 第一次发布在 `gh api` 处断网（unexpected EOF），没有发出任何东西；第二次在 `tst_uistall` 失败处停下（见“测试”一节），修好测试后第三次发布成功。
+- 插件库：`winshun.capture` 1.1.57 已发布（`c77b001`），线上 index 的版本和 SHA256（`bceaa48e…`）都对，签名校验通过。
+- Scoop：`bucket/winshun.json` 已改成 0.67.0（`74a53569`），hash 与公开的便携包一致。
+- CNB：`release.ps1` 那一步回读大文件时卡住，报四个文件“不对”；之后单独运行 `scripts/cnb-mirror.ps1 -Tag v0.67.0 -SkipDownloadCheck` 补齐 8 个文件（只核对了大小）。
+- lcstp.com：安装版和便携版两个接口都已是 0.67.0，文件名、大小、SHA256 与 `SHA256SUMS.txt` 一致，镜像里有 cnb.cool；说明末尾有增量行（0.66.0/0.65.0/0.64.0），没有立即推送行。
+- 推送 Scoop 时一并推上了另一个会话在发布期间提交到 main 的 `b88fa7f8`（没装显卡驱动时提示一次）。它不在 `v0.67.0` 标签里，随下一版发布。
