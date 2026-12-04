@@ -80,9 +80,36 @@ Item {
         dragX = area.mapToItem(tabs, mouseX, 0).x
         dropSlot = slotAt(p.x)
     }
-    function endDrag(commit = true) { // let go: there it goes; taken away (the window hidden, the grab lost): as it was
+    // Let go, the tab in hand slides into the gap left for it (settling)
+    // and is put there; taken away (the grab lost), the row is as it was.
+    property bool settling: false
+    property real settleX: 0 // the tab in hand on its way into the gap, in this item's coordinates
+    function gapX(): real { // the gap's left edge, in the row's coordinates
+        const held = chips.itemAt(dragFrom)
+        if (!held)
+            return 0
+        if (dropSlot <= dragFrom)
+            return chips.itemAt(dropSlot)?.x ?? held.x
+        let x = held.x
+        for (let i = dragFrom + 1; i < dropSlot; ++i)
+            x += (chips.itemAt(i)?.width ?? 0) + row.spacing
+        return x
+    }
+    function endDrag(commit = true) {
+        if (commit && dragging && dragFrom > 0 && dropSlot >= 0 && SystemTheme.animations) {
+            settleX = ghost.x
+            settling = true
+            settle.to = Theme.snap(flick.x + gapX() - flick.contentX, dpr)
+            settle.start()
+            return
+        }
+        finishDrag(commit)
+    }
+    function finishDrag(commit = true) {
         const from = dragFrom
         const slot = dropSlot
+        settle.stop()
+        settling = false
         dragging = false
         dragFrom = -1
         dropSlot = -1
@@ -90,6 +117,14 @@ Item {
         // The chip's own place, or right after it: where it already is.
         if (commit && from > 0 && slot >= 0 && slot !== from && slot !== from + 1)
             Qt.callLater(() => clipboard.moveTab(from, slot > from ? slot - 1 : slot))
+    }
+    NumberAnimation {
+        id: settle
+        target: tabs
+        property: "settleX"
+        duration: 120
+        easing.type: Easing.OutCubic
+        onFinished: tabs.finishDrag()
     }
     function startNaming(text, withColors = false) {
         nameText = text
@@ -401,21 +436,22 @@ Item {
             const all = chips.itemAt(0)
             return Math.max(0, flick.x + (all ? all.x + all.width + row.spacing : 0) - flick.contentX)
         }
-        x: Theme.snap(Math.max(least, Math.min(flick.x + flick.width - width, tabs.dragX - width / 2)), tabs.dpr)
+        x: tabs.settling ? tabs.settleX
+                         : Theme.snap(Math.max(least, Math.min(flick.x + flick.width - width, tabs.dragX - width / 2)), tabs.dpr)
         y: Theme.snap((tabs.height - height) / 2, tabs.dpr)
         title: held ? held.title : ""
         pinned: held ? held.pinned : false
         active: tabs.dragFrom === tabs.clipboard.category
         isAll: tabs.dragFrom === 0
-        pressed: true
+        pressed: !tabs.settling
     }
 
-    MouseArea { // the closed hand over the row while a tab is dragged
+    MouseArea { // the closed hand over the row while a tab is dragged; no click into it as the tab settles
         anchors.fill: parent
         visible: tabs.dragging
         z: 3
-        acceptedButtons: Qt.NoButton
-        cursorShape: Qt.ClosedHandCursor
+        acceptedButtons: tabs.settling ? Qt.AllButtons : Qt.NoButton
+        cursorShape: tabs.settling ? Qt.ArrowCursor : Qt.ClosedHandCursor
     }
 
     // How the list is ordered: "固定" first (in its own order), or all newest

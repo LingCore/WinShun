@@ -12853,9 +12853,20 @@ bool checkClipboardInteractions(
                 check(saveGrab(window, output.filePath(u"clipboard-tab-drag.png"_s)), "the tab in hand did not render");
             }
             systemMouse(window, QEvent::MouseButtonRelease, end);
-            pump(120);
+            // Let go, it slides into the gap (ClipTabs' settling, 120 ms) and
+            // is put there: where it slid to is where its chip then stands.
+            QQuickItem* tabsItem = visualNamed(window->contentItem(), u"clipTabs"_s);
+            const bool slides = tabsItem && tabsItem->property("settling").toBool();
+            if (!slides)
+                say(u"clipboard tabs: no slide into the gap (Windows' animations are off)"_s);
+            pump(300);
             settle(window);
             check(ghost && !ghost->isVisible(), "the tab in hand stayed after it was let go");
+            if (QQuickItem* landed = slides ? tabChip(1) : nullptr) {
+                const qreal slidTo = tabsItem->property("settleX").toReal();
+                check(std::abs(landed->mapToItem(tabsItem, QPointF(0, 0)).x() - slidTo) <= 1,
+                    "the tab slid to another place than the one it was put in");
+            }
             tabsRow = titles();
             check(tabsRow.indexOf(u"文本"_s) == 1 && tabsRow.indexOf(u"链接"_s) == 2,
                 "a tab dragged with the mouse did not change places");
