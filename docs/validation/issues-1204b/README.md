@@ -9,7 +9,7 @@
 | #539 按住 `Ctrl+`` 再按数字切了浏览器标签页 | 已修（de837984） | `tst_core hotkeySteps`、`tst_keyrouter heldHotkeyDigits` 通过；离屏 `--preview-results <目录> --clipboard-hold-pick --renderer d3d11` 通过（数字键设置为 Alt 和关闭时，按住 Ctrl 按 3 都选中第 3 条）。未做真实按键对浏览器的实机测试 |
 | #552 对话框旁结果图标空白，重启才好 | 已改进（7f05ed32） | `tst_commandicons threeStuckLookupsDoNotStopTheRest`：三个图标查找卡住时，之后请求的图标 1.5 s 后出来。报告者的实际原因没有日志可证，属于按已知故障方式做的加固 |
 | #566 预览窗格开着时打字搜索被关掉 | 未复现，补了日志（192da10d） | 仅编译；行为不变。已请报告者在新版后导出诊断日志 |
-| #569 “选择程序”的对话框里按应用名找 exe | 已做（2df4733e） | `tst_dialogbarsuggestions anAppsNameFindsItsProgram` 通过。**未在真实“打开方式”对话框里实测，发版前要补** |
+| #569 “选择程序”的对话框里按应用名找 exe | 已做（2df4733e） | `tst_dialogbarsuggestions anAppsNameFindsItsProgram` 通过。实机：`--probe-runtime <目录> --dialog-live-check … --app-program notepad --app-program-file "C:\Program Files\Notepad++\notepad++.exe"`，对话框是另一个进程弹出的真实“打开”窗口，文件类型为 `Programs (*.exe;*.pif;*.com;*.bat;*.cmd)`（和“打开方式 › 在电脑上选择应用”一样）：输入 `notepad`，第一行是 `notepad++.exe`，行尾标着“Notepad++”（[截图](dialog-app-program.png)），选中后对话框转到 `C:\Program Files\Notepad++`；探针原有的三部分（搜索范围、打开即直达、Esc 返回）同时通过。没有在系统自己的“打开方式”窗口里点过，用的是同类型的对话框 |
 | #498 截图界面成块错位 | 未改代码 | 诊断包：Intel HD 530 驱动 27.20.100.9664（2021），250% 缩放，全部截图为显卡绘制（“省内存”未生效）。本机 `WinShunCapture.exe --app-dir "C:\Program Files\WinShun" --preview-capture-tools <目录> --overlay-pixels --renderer d3d11 --scale 2.5` 逐像素一致。已建议更新核显驱动 |
 
 0.65.0 已发布的 #553、#556、#560、#561、#563、#564 已回复并关闭。

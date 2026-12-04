@@ -2696,6 +2696,56 @@ bool checkDialogLive(App& app, const QStringList& args, const QDir& output)
         report.insert(u"jump_round"_s, part);
     }
 
+    // 5. An app's name finds its program (--app-program <name>
+    // --app-program-file <its exe>; GitHub #569): the harness's dialog takes
+    // programs (its file type has *.exe), as "Open with" > "Choose an app on
+    // your PC" does. The name of an app installed here, typed in the bar, has
+    // that program as its first row, tagged with what the app is called;
+    // chosen, the dialog goes to the program's folder.
+    if (ok && args.contains(u"--app-program"_s)) {
+        QJsonObject part;
+        const QString words = argAfter(args, u"--app-program"_s);
+        const QString program = QDir::toNativeSeparators(argAfter(args, u"--app-program-file"_s));
+        check(QFileInfo(program).isFile(), "the app's program given is no file");
+        part.insert(u"dialog_type"_s, QString::fromStdWString(filedialog::fileType(dialog)));
+        waitForQuietInput();
+        if (!inFront(dialog))
+            bringToFront(dialog);
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, false);
+        bar->toggleFocus();
+        check(waitFor(inBar, 3000), "the bar did not take the keyboard for the app's name");
+        QElapsedTimer asked;
+        const auto first = [&] { return bar->results()->rowCount() > 0 ? bar->results()->pathAt(0) : QString(); };
+        const bool found = waitFor([&] { // asked again now and then: the apps are listed in the background
+            if (!asked.isValid() || asked.elapsed() > 1500) {
+                bar->setQuery({});
+                pump(50);
+                bar->setQuery(words);
+                asked.start();
+            }
+            return samePath(first(), program);
+        }, 15'000);
+        part.insert(u"typed"_s, words);
+        part.insert(u"first_row"_s, first());
+        part.insert(u"first_tag"_s, bar->tags().value(0));
+        part.insert(u"rows"_s, bar->rows());
+        check(found, "the app's program is not the first row (see dialog-live.json)");
+        check(!found || (!bar->tags().value(0).isEmpty() && bar->appPrograms() >= 1), "the program's row does not say which app it is");
+        if (found) {
+            grab(u"dialog-app-program.png"_s);
+            bar->choose(0);
+            const QString folder = QFileInfo(program).absolutePath();
+            const bool there = waitFor([&] {
+                return !::IsWindow(dialog) || samePath(QString::fromStdWString(filedialog::currentFolder(dialog)), folder);
+            }, 5000);
+            part.insert(u"dialog_still_open"_s, ::IsWindow(dialog) != FALSE);
+            part.insert(u"dialog_at"_s, ::IsWindow(dialog) ? QString::fromStdWString(filedialog::currentFolder(dialog)) : QString());
+            check(there, "choosing the row did not take the dialog to the program's folder");
+        }
+        CommandHotkeyProbe::setDialogLettersOnOpen(app, true);
+        report.insert(u"app_program"_s, part);
+    }
+
     report.insert(u"passed"_s, ok);
     QFile file(output.filePath(u"dialog-live.json"_s));
     const bool saved = file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(report).toJson()) > 0;

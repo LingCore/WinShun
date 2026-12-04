@@ -1102,6 +1102,7 @@ void DialogBar::onResults(quint64 id, const SearchResults& results)
             }
             rows.prepend(std::move(program));
             tags.prepend(programs.names[i]);
+            ++m_foundAppPrograms;
         }
     }
     const ParsedQuery parsed = parseQuery(named.words); // not its keywords: they name no part of a name
@@ -1149,6 +1150,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
         }
     }
     // A look around that found nothing new: the selection stays.
+    const int appPrograms = std::exchange(m_foundAppPrograms, 0); // onResults': the first rows of these
     bool same = refresh && !m_nothingFound && tags == m_tags && rows.size() == m_results.count();
     for (qsizetype i = 0; same && i < rows.size(); ++i) {
         const SearchResult* shown = m_results.at(static_cast<int>(i));
@@ -1157,6 +1159,7 @@ void DialogBar::setRows(SearchResults rows, QStringList tags, const QStringList&
     if (same)
         return;
     m_nothingFound = rows.isEmpty();
+    m_appPrograms = appPrograms;
     m_tags = std::move(tags);
     m_results.assign(std::move(rows), highlights, fuzzyHighlights);
     emit resultsReplaced();
