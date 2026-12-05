@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.69.0**
+
+- 🔔 有新版本时**搜索框底部也会出现“新版本”**，托盘图标关了、被收起来或提示弹出时人不在，也不会错过；没弹出来的提示不再算“已提醒”。
+- 🕘 搜索历史菜单**挂到时钟按钮正下方，可以一次清空**；压缩包搜索、按意思找两个插件**闲着时把内存还回去**（#577）；排序按钮的提示不再跟着底栏跑（#576）。
+
+详见 [0.69.0 发布说明](docs/release-notes/v0.69.0.md)。
+
 **0.68.0**
 
 - 🖱️ 鼠标手势 2.4.0：**鼠标顶住屏幕边滚滚轮**就做一件事，比如左边调音量、右边**调亮度**，笔记本屏幕和支持 DDC/CI 的显示器都能调（#570）；📂 资源管理器里**按 `Ctrl+Shift+T` 找回刚关掉的标签页**，和浏览器一样（#572）。
@@ -220,14 +227,7 @@ winget install LingCore.WinShun
 - 🔎 “打开方式”这类**选程序的窗口里按应用名找**：打 `微信`，`Weixin.exe` 就排在第一行（#569）；📂 资源管理器标签页插件**找回刚关掉的窗口**，也能在下次打开资源管理器时自动带回（#567、#565）。
 - 📋 按住剪贴板快捷键再按数字，**选的就是剪贴板里那一条**（#539）；以管理员身份运行时“打开所在位置”**不再弹“没有注册类”**（#568），对话框旁的结果图标**不再一直空白**（#552）。
 
-详见 [0.66.0 发布说明](docs/release-notes/v0.66.0.md)。
-
-**0.65.0**
-
-- 📋 剪贴板的**页签可以拖动排顺序、收起不常用的**（PR #558）；📸 在**任务视图**（`Win+Tab`）里按截图、启动器和剪贴板的快捷键直接出来，开始菜单搜索框里打了字时按截图和启动器的快捷键也一样；📂 对话框里**再按一次 `Ctrl+G` 换到下一个文件夹**（#553），最小化的文件管理器也认得（#561）；⏺️ 录屏**按 `Enter` 开始**（#563）。
-- 🧠 内存紧张的电脑放一夜后，**打开剪贴板和对话框搜索栏不用再等**（#564）；资源管理器里选中文件的框**只画一条线**、也能在设置里关掉（#556），搜索面板**记得铺满屏幕**（#560），打开所在位置在 XYplorer、Directory Opus、Total Commander 里更准，插件的窗口（`ui_open`）打得开了（PR #559）。
-
-详见 [0.65.0 发布说明](docs/release-notes/v0.65.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.66.0 发布说明](docs/release-notes/v0.66.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -485,6 +485,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.69.0**
+
+- 🔔 A newer version is **said in the search box's footer too** (an Update mark), so it is not missed with the tray icon off or folded away, or when you were away for the notification; a notice that could not be shown no longer counts as given.
+- 🕘 The search history menu **hangs under its clock button and can be cleared at once**; Archive search and Search by meaning **give idle memory back** (#577); the order chips' tip no longer rides with the footer (#576).
+
+See the [0.69.0 release notes](docs/release-notes/v0.69.0.md).
+
 **0.68.0**
 
 - 🖱️ Mouse gestures 2.4.0: **turn the wheel with the pointer pushed against a screen edge** to run an action, say the volume on the left and **the brightness** on the right, for a laptop's screen and monitors with DDC/CI (#570); 📂 **`Ctrl+Shift+T` in File Explorer brings back the tab just closed**, as in a browser (#572).
@@ -503,14 +510,7 @@ See the [0.67.0 release notes](docs/release-notes/v0.67.0.md).
 - 🔎 **An app's name finds its program** in a window that picks one, such as Open with: type `wechat` and `Weixin.exe` is the first row (#569); 📂 the Explorer tabs plugin **brings back the window just closed**, and can bring its tabs back by itself when File Explorer opens again (#567, #565).
 - 📋 A digit with the clipboard's shortcut held **picks the clipboard's row** (#539); Open file location **no longer says "Class not registered"** when running as administrator (#568), and result icons by the dialog **no longer stay blank** (#552).
 
-See the [0.66.0 release notes](docs/release-notes/v0.66.0.md).
-
-**0.65.0**
-
-- 📋 **The clipboard's tabs can be dragged into order and put away** (PR #558); 📸 the capture, launcher and clipboard shortcuts **work over Task View** (`Win+Tab`), and the capture and launcher ones with words in Start's search box; 📂 **`Ctrl+G` again goes on to the next folder** (#553), and a minimized file manager used last still comes first (#561); ⏺️ **`Enter` starts a recording** (#563).
-- 🧠 On a PC short of memory, **the clipboard and the dialog bar open at once after a night** (#564); the Explorer selection frame is **a line alone** and can be turned off (#556), the search panel **remembers filling the screen** (#560), open file location lands better in XYplorer, Directory Opus and Total Commander, and plugin windows (`ui_open`) open again (PR #559).
-
-See the [0.65.0 release notes](docs/release-notes/v0.65.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.66.0 release notes](docs/release-notes/v0.66.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
