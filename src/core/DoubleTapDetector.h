@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bitset>
 #include <cstdint>
 #include <utility>
 
@@ -13,7 +14,9 @@ namespace ws {
 // held at the press: Shift, Win, and Alt for Ctrl or Ctrl for Alt (for Shift:
 // Ctrl, Alt and Win; Shift with a letter is a capital, not a tap). Two taps
 // of the same key, the same one of its two, within maxGapMs trigger. Pointer
-// motion alone does not cancel a keyboard gesture (GitHub #111). The exceptions
+// motion alone does not cancel a keyboard gesture (GitHub #111). Another key
+// let go counts as one pressed when its press never came: Windows keeps a
+// hotkey's to itself (the Tab of Alt+Tab, GitHub #575). The exceptions
 // are the key used with the mouse: Ctrl+click multi-selection (the same spot twice,
 // or one row and the next), Ctrl+wheel zooming, and a touchpad pinch, which
 // Windows sends as Ctrl+wheel; Alt+click and Alt+drag alike.
@@ -163,15 +166,9 @@ public:
         }
         if (!counts(vk)) {
             const bool modifier = modifierOf(vk) >= 0;
-            spoil(modifier ? Cause::Modifier : sent ? Cause::ProgramKey : Cause::Key);
-            m_clean = false;
-            m_armed = false;
-            if (!modifier && !sent) { // typing: whatever comes next is not a second tap missed
-                m_tapped = false;
-                m_spoiledFirst = {};
-                if (m_down)
-                    m_pressCause = Cause::Key; // nor the press under way, whatever spoiled it first
-            }
+            if (!modifier)
+                m_otherDown.set(vk & 0xFF);
+            otherKey(modifier, sent);
             return false;
         }
         vk = leftOrRight(vk);
@@ -227,8 +224,18 @@ public:
 
     bool keyUp(std::uint32_t vk, std::uint32_t timeMs, int, int, bool sent = false) noexcept
     {
-        if (const int m = modifierOf(vk); m >= 0)
+        if (const int m = modifierOf(vk); m >= 0) {
             m_modifierDown[m] = false;
+        } else if (!m_otherDown[vk & 0xFF]) {
+            // Let go, never pressed: Windows kept the press to itself, as a
+            // hotkey's (the Tab of Alt+Tab, the key of any RegisterHotKey;
+            // Raw Input tells of the release alone). The key was used with
+            // it all the same: Alt+Tab twice is no double Alt (GitHub #575).
+            otherKey(false, sent);
+            return false;
+        } else {
+            m_otherDown.reset(vk & 0xFF);
+        }
         if (!counts(vk) || !m_down || leftOrRight(vk) != m_downKey)
             return false;
         m_down = false;
@@ -397,6 +404,22 @@ private:
         return held;
     }
 
+    // A key that is not the one tapped, pressed (or let go, its press kept
+    // from Raw Input): the press under way is no tap, a tap before it waits
+    // for no second.
+    void otherKey(bool modifier, bool sent) noexcept
+    {
+        spoil(modifier ? Cause::Modifier : sent ? Cause::ProgramKey : Cause::Key);
+        m_clean = false;
+        m_armed = false;
+        if (!modifier && !sent) { // typing: whatever comes next is not a second tap missed
+            m_tapped = false;
+            m_spoiledFirst = {};
+            if (m_down)
+                m_pressCause = Cause::Key; // nor the press under way, whatever spoiled it first
+        }
+    }
+
     // The first thing that spoiled the press under way, or came between a
     // tap and the next press: what a near miss says it was.
     void spoil(Cause cause) noexcept
@@ -425,6 +448,7 @@ private:
     bool m_armed = false;
     bool m_modifierDown[4] {};
     std::uint32_t m_modifierTime[4] {}; // the last press or repeat
+    std::bitset<256> m_otherDown; // the other keys whose press was seen, by virtual key
     std::uint32_t m_downKey = 0; // the left or the right one
     std::uint32_t m_firstKey = 0;
     std::uint32_t m_firstDownTime = 0; // the armed tap's press

@@ -18330,6 +18330,49 @@ private slots:
                 QVERIFY(!tap(d, alt, 300)); // nor with the next one
             }
         }
+        // GitHub #575: Windows keeps the press of a hotkey's key to itself
+        // (the Tab of Alt+Tab, the key of any RegisterHotKey), Raw Input
+        // tells of its release alone. Alt+Tab twice in a row is no double
+        // Alt, whichever of the two is let go first.
+        for (const std::uint32_t key : {0x09u /*VK_TAB*/, 0x1Bu /*VK_ESCAPE*/, 0x41u /*A*/}) {
+            for (const bool altFirst : {false, true}) {
+                DoubleTapDetector d = altDetector();
+                for (const std::uint32_t t : {0u, 150u, 300u}) {
+                    d.keyDown(alt, t, 0, 0);
+                    if (!altFirst)
+                        d.keyUp(key, t + 30, 0, 0);
+                    QVERIFY2(!d.keyUp(alt, t + 50, 0, 0), qPrintable(u"key %1 at %2"_s.arg(key).arg(t)));
+                    if (altFirst)
+                        d.keyUp(key, t + 60, 0, 0);
+                    QCOMPARE(d.takeMiss().reason, DoubleTapDetector::MissReason::None); // a chord, not a tap missed
+                }
+                QVERIFY(tapTwice(d, alt, 1'000)); // and Alt alone after it still does
+            }
+        }
+        { // a key pressed before the Alt and let go under it was typing that rolled on: the taps count
+            DoubleTapDetector d = altDetector();
+            d.keyDown(0x41, 0, 0, 0);
+            d.keyDown(alt, 20, 0, 0);
+            d.keyUp(0x41, 40, 0, 0);
+            QVERIFY(!d.keyUp(alt, 70, 0, 0));
+            QVERIFY(tap(d, alt, 150));
+            // ... and between the two taps
+            d.keyDown(0x41, 1'000, 0, 0);
+            QVERIFY(!tap(d, alt, 1'020));
+            d.keyUp(0x41, 1'100, 0, 0);
+            QVERIFY(tap(d, alt, 1'150));
+        }
+        { // the same for Ctrl (another program's Ctrl+Q, say) and Shift
+            for (const Key which : {Key::Ctrl, Key::Shift}) {
+                DoubleTapDetector d({.key = which});
+                const std::uint32_t vk = which == Key::Ctrl ? ctrl : shift;
+                for (const std::uint32_t t : {0u, 150u}) {
+                    d.keyDown(vk, t, 0, 0);
+                    d.keyUp(0x51, t + 30, 0, 0);
+                    QVERIFY(!d.keyUp(vk, t + 50, 0, 0));
+                }
+            }
+        }
         { // another modifier held: Shift+Alt, Ctrl+Alt (+Del, +arrows), Win+Alt
             for (const std::uint32_t modifier : {shift, ctrl, 0x11u /*VK_CONTROL*/, 0x5Bu /*VK_LWIN*/}) {
                 DoubleTapDetector d = altDetector();
