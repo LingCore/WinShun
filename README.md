@@ -97,9 +97,9 @@
 | 局域网传输 | `传`，和开着 [LocalSend](https://localsend.org) 的手机、电脑互传文件 | 插件库 |
 | [剪贴板同步](src/sync-plugin/package/README.md) | 在自己的几台 Windows 电脑和 Mac（[Mac顺](https://github.com/LingCore/MacShun)）之间同步剪贴板：这边复制，那边直接粘贴文字、图片、文件；端到端加密，不用账号；`同步` 看设备、加新设备 | 插件库 |
 | 休息提醒 | 定时提醒休息，`休息` 看还有多久 | 插件库 |
-| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译；画圈、屏幕角落、屏幕边、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
+| [鼠标手势](src/gestures-plugin/package/README.md) | 按住右键（或中键、侧键，还有组合手势）画一下：后退、关窗口、切标签页；选中文字再画或按快捷键：复制、搜索、翻译；画圈、屏幕角落、屏幕边、贴边滚轮调音量亮度、右键+滚轮、按程序设置，关机重启先倒数；`手势` 暂停 | 插件库 |
 | 缩写展开 | 在任何地方打 `cmd` 再按空格就换成 `command`，缩写和内容自己设，紧接着按退格撤回；`缩写` 列出、暂停 | 插件库 |
-| 资源管理器标签页 | 新开的资源管理器窗口并成标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
+| 资源管理器标签页 | 新开的资源管理器窗口并成标签页，`Ctrl+Shift+T` 找回刚关掉的标签页，还能在下次登录后打开上次的标签页（Windows 11 22H2 起） | 插件库 |
 | 窗口置顶 | `Win+Ctrl+T` 让当前窗口一直显示在其他窗口上面，再按一次取消；打 `置顶` 从打开的窗口里挑一个 | 插件库 |
 | [压缩包搜索](src/archive-plugin/package/README.md) | 按文件名找 zip、7z、rar、tar.gz 等压缩包里的文件：直接搜，或打 `zip 名字` 只看压缩包里的；后台只读文件列表，不解压 | 插件库 |
 | [云备份](docs/使用说明.md#外观设置和备份) | 设置自动备份到 WebDAV（坚果云、NAS）或 GitHub 私有仓库，`cloud` 立即备份；云端的备份可选内容恢复、存到本机或删除 | 插件库 |
@@ -202,6 +202,13 @@ winget install LingCore.WinShun
 
 ### 最近更新
 
+**0.68.0**
+
+- 🖱️ 鼠标手势 2.4.0：**鼠标顶住屏幕边滚滚轮**就做一件事，比如左边调音量、右边**调亮度**，笔记本屏幕和支持 DDC/CI 的显示器都能调（#570）；📂 资源管理器里**按 `Ctrl+Shift+T` 找回刚关掉的标签页**，和浏览器一样（#572）。
+- 📸 截图写完一段字，**在别处点一下就能接着写下一段**，点快了也不会把截图结束掉（#574）；**连按两次 `Alt+Tab` 不再打开搜索框**（#575）；电脑**没装显卡驱动**时提示一次，说明为什么会卡。
+
+详见 [0.68.0 发布说明](docs/release-notes/v0.68.0.md)。
+
 **0.67.0**
 
 - 🩺 Win顺 **空闲时占着处理器**，诊断日志会记下是哪几个线程在忙、在做什么、哪个窗口一直在重画，导出发给开发者就能定位；资源管理器标签页 1.2.1 开着“此电脑”时按 `Win+E` **不再卡住**（#567）。
@@ -220,14 +227,7 @@ winget install LingCore.WinShun
 - 📋 剪贴板的**页签可以拖动排顺序、收起不常用的**（PR #558）；📸 在**任务视图**（`Win+Tab`）里按截图、启动器和剪贴板的快捷键直接出来，开始菜单搜索框里打了字时按截图和启动器的快捷键也一样；📂 对话框里**再按一次 `Ctrl+G` 换到下一个文件夹**（#553），最小化的文件管理器也认得（#561）；⏺️ 录屏**按 `Enter` 开始**（#563）。
 - 🧠 内存紧张的电脑放一夜后，**打开剪贴板和对话框搜索栏不用再等**（#564）；资源管理器里选中文件的框**只画一条线**、也能在设置里关掉（#556），搜索面板**记得铺满屏幕**（#560），打开所在位置在 XYplorer、Directory Opus、Total Commander 里更准，插件的窗口（`ui_open`）打得开了（PR #559）。
 
-详见 [0.65.0 发布说明](docs/release-notes/v0.65.0.md)。
-
-**0.64.0**
-
-- 📂 在资源管理器里打字搜索时，**选中的文件加一个强调色的框**，跟着上下键、滚动和窗口移动（#548）；“打开”“另存为”对话框旁的搜索框**认类型关键词和快捷筛选**（#552），`Ctrl+G` 支持 **Rustyfiles**（#549）。
-- 🛡️ 别的软件的**缩略图程序崩溃不再带倒 Win顺**（#551），**退出时不会再卡住**；📸 多块屏幕上**第一次按截图快捷键马上出现**，截图后不再一直占着几百 MB 显存；📋 再按快捷键能关掉钉住的剪贴板（#550），“搜索框显示 Logo”也管剪贴板和对话框搜索栏（#547）。
-
-详见 [0.64.0 发布说明](docs/release-notes/v0.64.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
+详见 [0.65.0 发布说明](docs/release-notes/v0.65.0.md)。以往版本见 [Releases](https://github.com/LingCore/WinShun/releases)。
 
 
 
@@ -380,9 +380,9 @@ Some plugins come with WinShun; the rest are installed when you want them from *
 | LAN transfer | `ls ` to send files to and from phones and PCs running [LocalSend](https://localsend.org) | Plugin library |
 | [Clipboard sync](src/sync-plugin/package/README.md) | Copy on one of your Windows PCs or Macs ([Mac顺](https://github.com/LingCore/MacShun)), paste on another: text, pictures, files; end to end encrypted, no account; `sync` lists the devices and lets a new one in | Plugin library |
 | Break reminder | Reminds you to take breaks; `break` shows the time left | Plugin library |
-| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate; circles, screen corners and edges, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
+| [Mouse gestures](src/gestures-plugin/package/README.md) | Hold the right button (or the middle or a side button, or a chord) and draw: back, close the window, switch tabs; select text, then draw or press a shortcut: copy, search, translate; circles, screen corners and edges, the wheel at an edge for volume or brightness, the wheel with the right button, rules per program, a countdown before shutting down; `gestures` pauses them | Plugin library |
 | Text expander | Type `cmd` and a space anywhere and it becomes `command`, with abbreviations of your own; Backspace right after takes it back; `expander` lists and pauses them | Plugin library |
-| Explorer tabs | New File Explorer windows open as tabs, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
+| Explorer tabs | New File Explorer windows open as tabs, `Ctrl+Shift+T` brings back the tab just closed, and the tabs from last time come back after a logon (Windows 11 22H2 or newer) | Plugin library |
 | Always on top | `Win+Ctrl+T` keeps the window in front above the others and takes it off again; `top` lists the open windows to pick one | Plugin library |
 | [Archive search](src/archive-plugin/package/README.md) | Finds files by name inside zip, 7z, rar, tar.gz and other archives: just search, or type `zip name` for archives only; only the lists of files are read, nothing is unpacked | Plugin library |
 | [Cloud backup](docs/features.en.md#looks-and-settings) | Keeps the settings backup on a WebDAV server or in a private GitHub repository; `cloud` backs up; the cloud's backups restore with a choice of parts, save to this PC or are removed | Plugin library |
@@ -485,6 +485,13 @@ Standard and portable packages install enhanced text recognition on demand. Open
 
 ### What's new
 
+**0.68.0**
+
+- 🖱️ Mouse gestures 2.4.0: **turn the wheel with the pointer pushed against a screen edge** to run an action, say the volume on the left and **the brightness** on the right, for a laptop's screen and monitors with DDC/CI (#570); 📂 **`Ctrl+Shift+T` in File Explorer brings back the tab just closed**, as in a browser (#572).
+- 📸 After typing a text on a screenshot, **a click elsewhere starts the next one**, and a quick double click no longer ends the capture (#574); **`Alt+Tab` twice no longer opens the search box** (#575); a PC **without a graphics driver** is told once why WinShun may feel slow.
+
+See the [0.68.0 release notes](docs/release-notes/v0.68.0.md).
+
 **0.67.0**
 
 - 🩺 When WinShun **keeps the processor busy at rest**, the diagnostics log records which threads are busy, where in the program they are, and which window keeps redrawing, so an exported package pins it down; Explorer tabs 1.2.1 **no longer hangs** File Explorer on `Win+E` with a This PC tab open (#567).
@@ -503,14 +510,7 @@ See the [0.66.0 release notes](docs/release-notes/v0.66.0.md).
 - 📋 **The clipboard's tabs can be dragged into order and put away** (PR #558); 📸 the capture, launcher and clipboard shortcuts **work over Task View** (`Win+Tab`), and the capture and launcher ones with words in Start's search box; 📂 **`Ctrl+G` again goes on to the next folder** (#553), and a minimized file manager used last still comes first (#561); ⏺️ **`Enter` starts a recording** (#563).
 - 🧠 On a PC short of memory, **the clipboard and the dialog bar open at once after a night** (#564); the Explorer selection frame is **a line alone** and can be turned off (#556), the search panel **remembers filling the screen** (#560), open file location lands better in XYplorer, Directory Opus and Total Commander, and plugin windows (`ui_open`) open again (PR #559).
 
-See the [0.65.0 release notes](docs/release-notes/v0.65.0.md).
-
-**0.64.0**
-
-- 📂 Typing in File Explorer, **the selected file gets a frame in the accent colour** that follows the arrow keys, scrolling and the window (#548); the bar beside Open / Save dialogs **reads kinds and quick filters** (#552), and `Ctrl+G` works with **Rustyfiles** (#549).
-- 🛡️ A **crashing thumbnail handler no longer takes WinShun down** (#551) and **quitting no longer hangs**; 📸 on several screens **the capture key shows at once the first time**, and a capture no longer keeps hundreds of MB of video memory; 📋 the shortcut closes a pinned clipboard (#550), and the Show logo switch covers the clipboard and the dialog bar (#547).
-
-See the [0.64.0 release notes](docs/release-notes/v0.64.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
+See the [0.65.0 release notes](docs/release-notes/v0.65.0.md). Earlier versions are on [Releases](https://github.com/LingCore/WinShun/releases).
 
 
 
