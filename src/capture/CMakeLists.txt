@@ -44,6 +44,7 @@ add_library(wscapture STATIC
     Geometry.cpp Geometry.h
     Hdr.cpp Hdr.h
     Recording.cpp Recording.h
+    RecordingAudio.cpp RecordingAudio.h
     RecordingWorker.cpp RecordingWorker.h
     GifExport.cpp GifExport.h
     RecordingPointer.cpp RecordingPointer.h
