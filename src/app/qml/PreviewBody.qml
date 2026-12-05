@@ -343,10 +343,14 @@ Item {
     }
 
     // A thumbnail (or the icon) and what is known about it: a folder, or
-    // a file nothing else shows.
+    // a file nothing else shows. A document's too, under its handler's
+    // window until that has drawn it (Word, Edge's PDF take a moment, and
+    // start only once the row stayed): never an empty window meanwhile.
     Column {
         id: facts
-        readonly property bool shown: body.preview.kind === FilePreview.Facts
+        objectName: "previewFacts"
+        readonly property bool opening: body.preview.kind === FilePreview.Handler
+        readonly property bool shown: body.preview.kind === FilePreview.Facts || opening
         visible: shown
         anchors.centerIn: parent
         width: Math.min(parent.width - 2 * body.padding, 520)
@@ -364,15 +368,23 @@ Item {
             smooth: true
             mipmap: true
         }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: facts.opening
+            text: qsTr("正在打开预览…")
+            color: Theme.faint
+            font.pixelSize: Theme.uiBody
+        }
         Grid {
             id: factsTable
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: !facts.opening
             columns: 2
             columnSpacing: 16
             rowSpacing: 6
 
             Repeater {
-                model: facts.shown ? body.preview.facts : []
+                model: facts.shown && !facts.opening ? body.preview.facts : []
                 delegate: Text {
                     required property var modelData
                     required property int index

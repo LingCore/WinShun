@@ -159,7 +159,7 @@ void SavedWindowSize::remember()
 void SavedWindowSize::setWindow(QWindow* window)
 {
     m_window = window;
-    m_default = window->size();
+    m_default = m_ownerPlaced ? QSize() : window->size();
     m_wanted = m_saved.isEmpty() ? m_default : m_saved;
     hook(); // first: a window not made yet gets its first handle here, no new one to hook again
     window->installEventFilter(this);
@@ -231,25 +231,36 @@ void SavedWindowSize::sized(QSize from, QSize size)
 {
     // Only what its user changed: a height the work area cut short as it
     // opened, left as it was, stays the wish.
-    const QSize wanted(size.width() != from.width() ? size.width() : m_wanted.width(),
-        size.height() != from.height() ? size.height() : m_wanted.height());
+    // An owner-placed window: all of what an edge left on the screen.
+    const QSize wanted = m_ownerPlaced
+        ? (size != from ? size : m_wanted)
+        : QSize(size.width() != from.width() ? size.width() : m_wanted.width(),
+              size.height() != from.height() ? size.height() : m_wanted.height());
     if (wanted == m_wanted)
         return;
     m_wanted = wanted;
-    if (!g_remembering)
-        return; // for this run only
-    ini::Store& state = ini::Store::of(m_file);
-    state.setValue(m_group + u"/Width"_s, wanted.width());
-    state.setValue(m_group + u"/Height"_s, wanted.height());
+    if (g_remembering) { // else for this run only
+        ini::Store& state = ini::Store::of(m_file);
+        state.setValue(m_group + u"/Width"_s, wanted.width());
+        state.setValue(m_group + u"/Height"_s, wanted.height());
+    }
+    if (m_ownerPlaced)
+        emit chosenChanged();
 }
 
 void SavedWindowSize::reset()
 {
+    const bool had = m_wanted != m_default;
     m_wanted = m_default;
     {
         ini::Store& state = ini::Store::of(m_file);
         state.remove(m_group + u"/Width"_s);
         state.remove(m_group + u"/Height"_s);
+    }
+    if (m_ownerPlaced) {
+        if (had)
+            emit chosenChanged(); // its owner sizes and places it
+        return;
     }
     QScreen* screen = m_window ? m_window->screen() : nullptr;
     if (!screen || (m_window->windowStates() & kNotNormal))

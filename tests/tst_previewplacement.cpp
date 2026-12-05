@@ -218,6 +218,64 @@ private slots:
         QVERIFY(rect.width() >= 480);
     }
 
+    // GitHub #186: a size its user dragged the window to. That size for
+    // every file, on the side it is on, as much of it as the room has; with
+    // no room beside the launcher, still never over the names.
+    void chosenSize_data()
+    {
+        QTest::addColumn<QRect>("area");
+        QTest::addColumn<QRect>("launcher");
+        QTest::addColumn<QSize>("chosen");
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<PreviewSide>("side");
+        const QRect fullHd(0, 0, 1920, 1040);
+        QTest::newRow("fits beside") << fullHd << centred(fullHd, 755, 400, 560) << QSize(500, 420) << QSize(500, 420) << PreviewSide::Right;
+        // 567 px beside the launcher: as wide as that, as tall as chosen.
+        QTest::newRow("wider than the room") << fullHd << centred(fullHd, 755, 400, 560) << QSize(900, 700) << QSize(567, 700) << PreviewSide::Right;
+        QTest::newRow("taller than the screen") << fullHd << centred(fullHd, 755, 400, 560) << QSize(500, 2000) << QSize(500, 1024) << PreviewSide::Right;
+        QTest::newRow("launcher at the right edge") << fullHd << QRect(1157, 200, 755, 560) << QSize(640, 480) << QSize(640, 480) << PreviewSide::Left;
+        // Saved under what a window can be (a file edited by hand).
+        QTest::newRow("smaller than any") << fullHd << centred(fullHd, 755, 400, 560) << QSize(120, 90) << QSize(360, 280) << PreviewSide::Right;
+        // A portrait monitor, the launcher at its foot (the report's own): above it.
+        const QRect portrait(1920, 0, 1080, 1880);
+        QTest::newRow("portrait, at the foot") << portrait << QRect(2080, 1300, 755, 560) << QSize(700, 600) << QSize(700, 600) << PreviewSide::Above;
+    }
+
+    void chosenSize()
+    {
+        QFETCH(QRect, area);
+        QFETCH(QRect, launcher);
+        QFETCH(QSize, chosen);
+        QFETCH(QSize, size);
+        QFETCH(PreviewSide, side);
+        const auto fit = [chosen](QSize room) { return chosenPreview(chosen, room); };
+        const PreviewPlacement first = placePreview(area, launcher, PreviewSide::None, chosen, fit);
+        QCOMPARE(first.side, side);
+        QCOMPARE(first.rect.size(), size);
+        QVERIFY(area.adjusted(8, 8, -8, -8).contains(first.rect));
+        QVERIFY(!first.rect.intersects(launcher));
+        // The next file, the launcher taller by a row: where it was.
+        const QRect grown = launcher.adjusted(0, 0, 0, side == PreviewSide::Above ? 0 : 44);
+        const PreviewPlacement next = placePreview(area, grown, first.side, chosen, fit);
+        QCOMPARE(next.side, first.side);
+        QCOMPARE(next.rect, first.rect);
+    }
+
+    void chosenSizeWithoutRoom()
+    {
+        // 1366×768, the launcher nearly as wide: in front of it, the names in sight.
+        const QRect area(0, 0, 1366, 728);
+        const QRect launcher(20, 40, 1286, 600);
+        const QSize chosen(900, 500);
+        const PreviewPlacement place = placePreview(area, launcher, PreviewSide::None, chosen,
+            [chosen](QSize room) { return chosenPreview(chosen, room); });
+        QCOMPARE(place.side, PreviewSide::Over);
+        QVERIFY(area.adjusted(8, 8, -8, -8).contains(place.rect));
+        QCOMPARE(place.rect.height(), 500);
+        const QRect names(launcher.topLeft(), QSize(launcher.width() * 40 / 100, launcher.height()));
+        QVERIFY(!place.rect.intersects(names));
+    }
+
     void enlargedWithoutLauncher()
     {
         const QRect area(0, 0, 1920, 1040);

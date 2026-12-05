@@ -1902,7 +1902,9 @@ bool App::createClipWindow()
 }
 
 // The preview's window (FilePreview, PreviewWindow.qml): made the first time
-// Alt+P is pressed, styled as the launcher, never activated.
+// Alt+P is pressed, styled as the launcher, never activated. Sized at its
+// edges (GitHub #186): the size dragged out is kept (state.ini [Preview]) and
+// is every file's from then on; FilePreview still places it by the launcher.
 QQuickWindow* App::createPreviewWindow()
 {
     m_previewFrame = std::make_unique<WindowFrame>(false);
@@ -1923,6 +1925,12 @@ QQuickWindow* App::createPreviewWindow()
     win::setDarkFrame(window, isDarkMode());
     m_previewFrame->setWindow(window);
     m_previewFrame->setNoActivate(true); // the launcher keeps the keyboard; Mica drawn as active all the same
+    m_previewFrame->setResizable(true);
+    auto* size = new SavedWindowSize(statePath(), u"Preview"_s, window);
+    size->setOwnerPlaced(true);
+    size->setWindow(window);
+    connect(size, &SavedWindowSize::chosenChanged, m_preview.get(), [this, size] { m_preview->setUserSize(size->chosen()); });
+    m_preview->setUserSize(size->chosen());
     return window;
 }
 

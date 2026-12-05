@@ -43,6 +43,16 @@ public:
     QSize wanted() const { return m_wanted; } // its user's size, else the default
     bool maximizedWanted() const { return m_maximized; }
 
+    // A window its owner sizes for what it shows and places itself (the
+    // preview, beside the launcher; GitHub #186): it has no size of its own to
+    // go back to, and placeOn is not for it. Said before setWindow. chosen():
+    // the size dragged out at an edge, all of it (the height its owner gave it
+    // for a file too, since that is what its user left on the screen); none:
+    // empty. A double click on an edge forgets it and moves nothing: the
+    // owner, told by chosenChanged(), sizes the window again.
+    void setOwnerPlaced(bool on) { m_ownerPlaced = on; }
+    QSize chosen() const { return m_ownerPlaced && m_wanted.isValid() ? m_wanted : QSize(); }
+
     // 外观 › 记住窗口大小 (Settings::rememberWindowSize), for each of these
     // windows in this process. Off: each run opens them at the size they were
     // made with (one dragged out still lasts while it runs, as before #401),
@@ -55,6 +65,9 @@ public:
     // and down, and no smaller than `minimum` where that fits.
     static QSize fit(QSize wanted, QSize minimum, QSize area);
     static constexpr int kMargin = 40; // logical pixels, both sides together
+
+signals:
+    void chosenChanged(); // see setOwnerPlaced
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -77,6 +90,7 @@ private:
     QSize m_default; // as it was made
     QSize m_saved; // as read; empty: none
     QSize m_wanted;
+    bool m_ownerPlaced = false; // see setOwnerPlaced
     bool m_maximized = false; // left maximized
     bool m_shown = false; // placed once already
     bool m_maximizeOnShow = false; // placed the first time, left maximized

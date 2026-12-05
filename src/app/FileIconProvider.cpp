@@ -596,11 +596,11 @@ QImage FileIconProvider::thumbnail(const QString& path, int px, bool cachedOnly)
     return shellThumbnail(path.toStdWString(), px, cachedOnly);
 }
 
-QImage FileIconProvider::largeImage(const QString& path, int px)
+QImage FileIconProvider::largeImage(const QString& path, int px, bool cachedOnly)
 {
     thread_local ComApartment com;
     // Its thumbnail (its handler run in the thumbnail host), else its icon drawn that large.
-    if (QImage thumbnail = shellThumbnail(QDir::toNativeSeparators(path).toStdWString(), px); !thumbnail.isNull())
+    if (QImage thumbnail = shellThumbnail(QDir::toNativeSeparators(path).toStdWString(), px, cachedOnly); !thumbnail.isNull())
         return thumbnail;
     ComPtr<IShellItemImageFactory> factory;
     if (FAILED(::SHCreateItemFromParsingName(reinterpret_cast<const wchar_t*>(path.utf16()), nullptr, IID_PPV_ARGS(&factory))))

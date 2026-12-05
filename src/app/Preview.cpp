@@ -8,6 +8,7 @@
 #include "IdleOpenProbe.h"
 #include "ClipboardAnimationProbe.h"
 #include "LauncherSettingsProbe.h"
+#include "SavedWindowSize.h"
 #include "SearchShadowProbe.h"
 #include "PastePlainProbe.h"
 #include "SettingsMotionProbe.h"
@@ -5864,7 +5865,7 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
         preview.show(item);
         QElapsedTimer loaded;
         loaded.start();
-        while ((preview.kind() == FilePreview::Loading || !preview.window() || !preview.window()->isVisible())
+        while ((preview.reading() || !preview.window() || !preview.window()->isVisible())
             && loaded.elapsed() < 3000)
             pump(10);
         pump(50);
@@ -5903,7 +5904,7 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
             preview.show(file);
             QElapsedTimer loaded;
             loaded.start();
-            while ((preview.kind() == FilePreview::Loading || !preview.isShowing(file.path) || !preview.window()
+            while ((preview.reading() || !preview.isShowing(file.path) || !preview.window()
                        || !preview.window()->isVisible())
                 && loaded.elapsed() < 3000)
                 pump(10);
@@ -5956,6 +5957,89 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
                 u"enlarged: a double click on the header did not put it back"_s);
         }
         preview.setEnlarged(false);
+        preview.close();
+        pump(50);
+    }
+    // Sized at an edge (GitHub #186): that size is every file's, beside the
+    // launcher as before; enlarged goes over it and comes back to it; a
+    // double click on an edge gives the size back to the files.
+    {
+        const QSize size(760, 480);
+        window->setGeometry(area.left() + (area.width() - size.width()) / 2, area.top() + area.height() * 2 / 5, size.width(), size.height());
+        settle(window);
+        const auto showAndWait = [&](const FilePreview::Item& file) {
+            preview.show(file);
+            QElapsedTimer loaded;
+            loaded.start();
+            while ((preview.reading() || !preview.isShowing(file.path) || !preview.window() || !preview.window()->isVisible())
+                && loaded.elapsed() < 3000)
+                pump(10);
+            pump(100);
+        };
+        showAndWait(item);
+        if (QQuickWindow* shown = preview.window()) {
+            const auto hwnd = reinterpret_cast<HWND>(shown->winId());
+            const qreal dpr = shown->devicePixelRatio();
+            const QRect usual = physical(shown);
+            const auto hit = [&](int x, int y) { return ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y)); };
+            check(hit(usual.right(), usual.center().y()) == HTRIGHT && hit(usual.center().x(), usual.bottom()) == HTBOTTOM
+                    && hit(usual.left(), usual.bottom()) == HTBOTTOMLEFT,
+                u"sized: the window's edges do not size it"_s);
+            // The system's sizing loop, as an edge dragged: narrower, less tall, and left where the drag ended.
+            const QSize chosen(400, 320); // logical
+            const auto drag = [&](QSize logical, QPoint by) {
+                ::SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+                RECT rect {};
+                ::GetWindowRect(hwnd, &rect);
+                ::SetWindowPos(hwnd, nullptr, rect.left + by.x(), rect.top + by.y(), qRound(logical.width() * dpr), qRound(logical.height() * dpr),
+                    SWP_NOZORDER | SWP_NOACTIVATE);
+                ::GetWindowRect(hwnd, &rect);
+                ::SendMessageW(hwnd, WM_SIZING, WMSZ_BOTTOMRIGHT, reinterpret_cast<LPARAM>(&rect));
+                ::SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+                pump(150);
+            };
+            drag(chosen, {37, 23});
+            const QSize chosenPhysical(qRound(chosen.width() * dpr), qRound(chosen.height() * dpr));
+            const auto beside = [&](const QRect& rect) {
+                const QRect launcherRect = physical(window);
+                const int gap = qCeil(8 * dpr) + 2;
+                return !rect.intersects(launcherRect) && std::abs(rect.top() - launcherRect.top()) <= 1
+                    && (std::abs(rect.left() - launcherRect.right()) <= gap || std::abs(launcherRect.left() - rect.right()) <= gap);
+            };
+            const QRect sized = physical(shown);
+            say(u"preview placement (sized): preview %1,%2 %3x%4, before %5x%6 (physical)"_s
+                    .arg(sized.x()).arg(sized.y()).arg(sized.width()).arg(sized.height()).arg(usual.width()).arg(usual.height()));
+            check(preview.userSize() == chosen, u"sized: the size dragged out is not the preview's"_s);
+            check(std::abs(sized.width() - chosenPhysical.width()) <= 1 && std::abs(sized.height() - chosenPhysical.height()) <= 1,
+                u"sized: the window is not the size it was dragged to"_s);
+            check(beside(sized), u"sized: the window was not put back beside the launcher"_s);
+            const QString next = launcher.results()->pathAt(1);
+            showAndWait({next, QFileInfo(next).fileName()});
+            check(physical(shown) == sized, u"sized: the next file changed the window"_s);
+            if (output)
+                check(saveGrab(shown, output->filePath(u"preview-sized.png"_s)), u"sized: screenshot"_s);
+            // Enlarged over it, and back to it.
+            preview.setEnlarged(true);
+            pump(150);
+            check(physical(shown).height() > sized.height() && preview.userSize() == chosen, u"sized: enlarged did not go over the size"_s);
+            preview.setEnlarged(false);
+            pump(150);
+            check(physical(shown) == sized, u"sized: back from enlarged is not the size dragged out"_s);
+            // Dragged out of the enlarged window: that is the size, no longer enlarged.
+            preview.setEnlarged(true);
+            pump(150);
+            drag({520, 360}, {0, 0});
+            check(!preview.enlarged() && preview.userSize() == QSize(520, 360) && beside(physical(shown)),
+                u"sized: an edge dragged while enlarged did not give the window that size"_s);
+            // A double click on an edge: each file's own size again.
+            ::SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTRIGHT, 0);
+            pump(150);
+            showAndWait(item);
+            check(preview.userSize().isEmpty() && physical(shown).size() == usual.size(),
+                u"sized: a double click on an edge did not give the size back to the files"_s);
+        } else {
+            check(false, u"sized: preview window shown"_s);
+        }
         preview.close();
         pump(50);
     }
@@ -9203,6 +9287,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
     FilePreview filePreview;
     WindowFrame previewFrame(false);
     std::unique_ptr<QObject> previewObject;
+    const QString previewState = temporary.filePath(u"preview-state.ini"_s); // SavedWindowSize: this run's only
     engine->addImageProvider(u"preview"_s, filePreview.imageProvider());
     auto& panelPreview = *launcher.contentPane()->filePreview();
     engine->addImageProvider(u"panepreview"_s, panelPreview.imageProvider());
@@ -9213,8 +9298,17 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
         previewObject.reset(previewComponent.createWithInitialProperties({
             {u"preview"_s, QVariant::fromValue(&filePreview)}, {u"frame"_s, QVariant::fromValue(&previewFrame)}}));
         auto* previewWindow = qobject_cast<QQuickWindow*>(previewObject.get());
-        if (previewWindow)
+        if (previewWindow) {
+            // As App::createPreviewWindow: its edges size it, the size kept.
+            previewWindow->create();
             previewFrame.setWindow(previewWindow);
+            previewFrame.setResizable(true);
+            auto* size = new SavedWindowSize(previewState, u"Preview"_s, previewWindow);
+            size->setOwnerPlaced(true);
+            size->setWindow(previewWindow);
+            QObject::connect(size, &SavedWindowSize::chosenChanged, &filePreview, [&filePreview, size] { filePreview.setUserSize(size->chosen()); });
+            filePreview.setUserSize(size->chosen());
+        }
         return previewWindow;
     });
     launcher.setPreview(&filePreview);
@@ -9330,7 +9424,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
             settle(window, 1);
             QElapsedTimer loaded;
             loaded.start();
-            while (panelPreview.kind() == FilePreview::Loading && loaded.elapsed() < 3000)
+            while ((panelPreview.reading() || panelPreview.kind() == FilePreview::Loading) && loaded.elapsed() < 3000)
                 pump(10);
             check(panelPreview.kind() == FilePreview::Picture, "preview did not decode the actual selected file");
             check(saveGrab(window, output.filePath(u"preview-space.png"_s)), "could not render the preview inside the panel");
@@ -9423,7 +9517,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                 text.close();
                 filePreview.show({.path = QDir::toNativeSeparators(text.fileName()), .name = u"lines.txt"_s});
                 timeout.restart();
-                while (filePreview.kind() != FilePreview::Text && timeout.elapsed() < 3000)
+                while ((filePreview.reading() || filePreview.kind() != FilePreview::Text) && timeout.elapsed() < 3000)
                     pump(10);
                 pump(200);
                 auto* previewWindow = qobject_cast<QQuickWindow*>(filePreview.window());
@@ -9476,7 +9570,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                         pump(10);
                         if (timeout.elapsed() >= 15000)
                             break;
-                        if (filePreview.isShowing(native) && filePreview.kind() != FilePreview::Loading) {
+                        if (filePreview.isShowing(native) && !filePreview.reading()) {
                             pump(300);
                             if (filePreview.isShowing(native))
                                 break;
@@ -9566,11 +9660,21 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                     check(file.open(QIODevice::WriteOnly), "could not create a fixture for the colours");
                     file.write(content);
                     file.close();
-                    filePreview.show({.path = QDir::toNativeSeparators(file.fileName()), .name = name, .words = words});
+                    const QString native = QDir::toNativeSeparators(file.fileName());
+                    const QString before = filePreview.path();
+                    const bool textBefore = !filePreview.reading() && filePreview.kind() == FilePreview::Text && before != native;
+                    filePreview.show({.path = native, .name = name, .words = words});
+                    // GitHub #186: the text on the screen stays there, under its
+                    // own name, until this file's is read: no empty window between.
+                    if (textBefore)
+                        check(filePreview.reading() && filePreview.kind() == FilePreview::Text && filePreview.path() == before
+                                && filePreview.isShowing(native),
+                            "the text before it did not stay on the screen while the next file was read");
                     timeout.restart();
-                    while ((filePreview.kind() != FilePreview::Text || !filePreview.isShowing(QDir::toNativeSeparators(file.fileName())))
+                    while ((filePreview.reading() || filePreview.kind() != FilePreview::Text || !filePreview.isShowing(native))
                         && timeout.elapsed() < 3000)
                         pump(10);
+                    check(filePreview.path() == native, "the file read is not the one in the preview's header");
                     pump(300);
                     return qobject_cast<QQuickWindow*>(filePreview.window());
                 };
@@ -9699,10 +9803,10 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                     } while (!(filePreview.isShowing(path) && done()) && timeout.elapsed() < ms);
                     return filePreview.isShowing(path) && done();
                 };
-                check(!showUntil(stuck, 2300, [&] { return filePreview.kind() != FilePreview::Loading; }) && filePreview.slow(),
+                check(!showUntil(stuck, 2300, [&] { return !filePreview.reading(); }) && filePreview.slow() && filePreview.kind() == FilePreview::Loading,
                     "a file that does not read is not shown as being read");
                 check(!filePreview.stalled(), "a file is said not to answer within its first seconds");
-                check(showUntil(fine, 2000, [&] { return filePreview.kind() == FilePreview::Text; }),
+                check(showUntil(fine, 2000, [&] { return !filePreview.reading() && filePreview.kind() == FilePreview::Text; }),
                     "after a file that does not read, the next one is not shown");
                 check(held.load() == 1, "the file that does not read was asked for again behind itself");
                 // Back on it: seconds later the window says so (and the log where it stands).
@@ -9712,7 +9816,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                     check(saveGrab(filePreview.window(), output.filePath(u"preview-stalled.png"_s)), "could not save the stalled preview's picture");
                 // It answers at last: shown, and nothing said of waiting any more.
                 answer = true;
-                check(showUntil(stuck, 2000, [&] { return filePreview.kind() == FilePreview::Text; }) && !filePreview.slow() && !filePreview.stalled(),
+                check(showUntil(stuck, 2000, [&] { return !filePreview.reading() && filePreview.kind() == FilePreview::Text; }) && !filePreview.slow() && !filePreview.stalled(),
                     "a file that answered at last is not shown");
                 timeout.restart();
                 while (held.load() > 0 && timeout.elapsed() < 2000)
@@ -9723,7 +9827,7 @@ void checkFileGallery(Launcher& launcher, IndexService& index, SystemCatalog& pl
                 // the first where the launcher's row took the preview back).
                 check(g_warnings - warned >= 2, "the log does not tell of the file that did not read");
                 g_warnings = warned;
-                check(showUntil(fine, 2000, [&] { return filePreview.kind() == FilePreview::Text; }), "the threads freed do not read the next file");
+                check(showUntil(fine, 2000, [&] { return !filePreview.reading() && filePreview.kind() == FilePreview::Text; }), "the threads freed do not read the next file");
                 filePreview.close();
                 say(u"preview of a file that does not read: the next file shown on another thread, the wait said after seconds"_s);
             }

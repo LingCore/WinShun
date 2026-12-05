@@ -7,7 +7,8 @@ import WinShun
 // 打开 over what PreviewBody shows (a picture, text, a document's handler, or
 // a thumbnail and what is known about the file). Beside the launcher, never
 // taking the focus from it: the keys stay there, Alt+P or the × closes this,
-// ↑ ↓ show the next row's file here.
+// ↑ ↓ show the next row's file here. Its edges size it (GitHub #186): that
+// size is then every file's, until an edge is double clicked.
 Window {
     id: window
 
@@ -21,6 +22,8 @@ Window {
     // See-through to Mica, as the launcher; drawn as active though it never is (WindowFrame::setNoActivate).
     color: Theme.backdrop && SystemTheme.materials ? "transparent" : Theme.background
     title: qsTr("预览") // Qt adds " - Win顺"
+    minimumWidth: 360 // previewplacement::kSmallest: what an edge can be dragged to
+    minimumHeight: 280
 
     function onPixel(v) { return Math.round(v * dpr) / dpr }
 

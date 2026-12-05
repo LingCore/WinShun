@@ -51,7 +51,8 @@ public:
     static QImage thumbnail(const QString& path, int px, bool cachedOnly);
     // The thumbnail, else the icon drawn as large (a folder's shows what is
     // in it): at most `px` pixels on its longer side, on the calling thread.
-    static QImage largeImage(const QString& path, int px);
+    // `cachedOnly`: as thumbnail's, for a picture wanted at once.
+    static QImage largeImage(const QString& path, int px, bool cachedOnly = false);
     // An installed app (AppCatalog). Packaged apps' logos differ by theme.
     static QString appIconUrl(const QString& appId, bool packaged, bool dark);
     // A place in Windows (SystemCatalog), by its icon: one in a module

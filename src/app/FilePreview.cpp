@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <chrono>
 #include <mutex>
+#include <utility>
 
 using Microsoft::WRL::ComPtr;
 using namespace Qt::StringLiterals;
@@ -53,9 +54,10 @@ constexpr int kLargestPicture = 4096; // pixels on the longer side; larger ones 
 constexpr int kThumbnailPx = 512;
 constexpr int kFolderItemsCounted = 10000;
 // How long a followed row (the pointer on it, the arrow keys on it) stays
-// before a preview handler starts on its file: with the launcher's own 100 ms
-// for the pointer (Main.qml), about Windows' hover time.
-constexpr std::chrono::milliseconds kFollowedHandlerWait {300};
+// before a preview handler starts on its file: with the launcher's own 200 ms
+// for the pointer (Main.qml), Windows' hover time. The window shows the
+// file's thumbnail meanwhile (apply).
+constexpr std::chrono::milliseconds kFollowedHandlerWait {200};
 // Reading a file (GitHub #307). Still Loading after kSlow: the window says
 // so; after kStalled: it says the file's place may not be answering, and the
 // log tells where the reading stands. A thread kept by one file for kKept is
@@ -314,7 +316,10 @@ struct FilePreview::Lane {
     }
 };
 
-// The pictures QML shows ("image://preview/<n>"): only the latest one is kept.
+// The pictures QML shows ("image://preview/<n>"): only the latest one is
+// kept, and the one before it while QML is told of the new one (apply): the
+// picture on the screen may be asked for once more as its Image's other
+// properties change, before its source does.
 class FilePreview::Images : public QQuickImageProvider {
 public:
     Images()
@@ -324,7 +329,7 @@ public:
     QImage requestImage(const QString& id, QSize* size, const QSize&) override
     {
         QMutexLocker lock(&m_mutex);
-        const QImage image = id == m_id ? m_image : QImage();
+        const QImage image = id == m_id ? m_image : id == m_beforeId ? m_before : QImage();
         if (size)
             *size = image.size();
         return image;
@@ -332,14 +337,22 @@ public:
     void set(const QString& id, QImage image)
     {
         QMutexLocker lock(&m_mutex);
-        m_id = id;
-        m_image = std::move(image);
+        m_beforeId = std::exchange(m_id, id);
+        m_before = std::exchange(m_image, std::move(image));
+    }
+    void dropBefore()
+    {
+        QMutexLocker lock(&m_mutex);
+        m_beforeId.clear();
+        m_before = {};
     }
 
 private:
     QMutex m_mutex;
     QString m_id;
     QImage m_image;
+    QString m_beforeId;
+    QImage m_before;
 };
 
 FilePreview::FilePreview(QObject* parent)
@@ -368,6 +381,8 @@ FilePreview::FilePreview(QString imageScheme, bool embedded, QObject* parent)
             return;
         }
         setWaiting(true);
+        if (m_kind != Loading)
+            showReading(); // the file before it has stayed long enough (load)
         m_slowTimer.start(kStalled - kSlow);
         // Taking a while: the window now, saying so, rather than nothing at all.
         if (m_open && !m_external && m_kind == Loading && !m_embedded && (!m_window || !m_window->isVisible()))
@@ -452,8 +467,8 @@ void FilePreview::setLauncherWindow(QWindow* launcher)
     m_relayout.setSingleShot(true);
     m_relayout.setInterval(0);
     connect(&m_relayout, &QTimer::timeout, this, [this] {
-        if (m_open && !m_external && m_window && m_window->isVisible() && m_kind != Loading)
-            showWindow(m_kind == Picture || m_kind == Video ? m_imageSize : QSize());
+        if (m_kind != Loading)
+            placeAgain();
     });
     for (auto signal : {&QWindow::xChanged, &QWindow::yChanged, &QWindow::widthChanged, &QWindow::heightChanged})
         connect(launcher, signal, &m_relayout, qOverload<>(&QTimer::start));
@@ -473,7 +488,7 @@ void FilePreview::setTextExtensions(QStringList extensions)
 
 QString FilePreview::iconUrl() const
 {
-    return m_item.path.isEmpty() || m_item.inPlace() ? QString() : FileIconProvider::iconUrl(m_item.path, m_item.isDir);
+    return m_shown.path.isEmpty() || m_shown.inPlace() ? QString() : FileIconProvider::iconUrl(m_shown.path, m_shown.isDir);
 }
 
 bool FilePreview::showsElsewhere() const
@@ -554,6 +569,8 @@ void FilePreview::follow(const std::optional<Item>& item)
         ++m_generation;
         m_host->hide();
         m_item = {};
+        m_shown = {};
+        m_reading = false;
         m_kind = Message;
         m_message = tr("这一行没有可预览的文件");
         m_summary.clear();
@@ -592,6 +609,8 @@ void FilePreview::close()
     if (m_window)
         m_window->hide();
     m_item = {};
+    m_shown = {};
+    m_reading = false;
     m_kind = Loading;
     m_summary.clear();
     m_facts.clear();
@@ -606,6 +625,7 @@ void FilePreview::close()
     m_imageUrl.clear();
     setWaiting(false);
     emit contentChanged();
+    m_images->dropBefore();
 }
 
 void FilePreview::closeByUser()
@@ -651,14 +671,32 @@ void FilePreview::setEnlarged(bool on)
     m_enlarged = on;
     m_side = PreviewSide::None; // back at its own size, its side is chosen afresh
     emit enlargedChanged();
+    placeAgain();
+}
+
+void FilePreview::setUserSize(QSize size)
+{
+    if (size.isEmpty())
+        size = {};
+    if (m_userSize == size)
+        return;
+    m_userSize = size;
+    // Dragged out of the enlarged window: that size is the window's now.
+    if (!size.isEmpty() && std::exchange(m_enlarged, false))
+        emit enlargedChanged();
+    placeAgain(); // beside the launcher again, on the side it was (an edge dragged leaves it anywhere)
+}
+
+void FilePreview::placeAgain()
+{
     if (m_open && !m_external && !m_embedded && m_window && m_window->isVisible())
         showWindow(m_kind == Picture || m_kind == Video ? m_imageSize : QSize());
 }
 
-void FilePreview::openFile()
+void FilePreview::openFile() // the file in the header, which is the one drawn
 {
-    if (!m_item.path.isEmpty())
-        emit openRequested(m_item.path);
+    if (!m_shown.path.isEmpty())
+        emit openRequested(m_shown.path);
 }
 
 void FilePreview::setWaiting(bool slow, bool stalled)
@@ -675,15 +713,18 @@ void FilePreview::load(const Item& item, bool followed)
     const quint64 generation = ++m_generation;
     m_handlerNotBefore = followed ? QDeadlineTimer(kFollowedHandlerWait) : QDeadlineTimer();
     m_item = item;
-    m_kind = Loading;
-    m_message.clear();
-    m_summary.clear();
-    m_facts.clear();
+    m_reading = true;
     setWaiting(false);
     m_slowTimer.start(kSlow);
     if (m_host)
         m_host->hide();
-    emit contentChanged();
+    // Text, a picture, a file's facts stay on the screen until this file's
+    // are ready, or kSlow has passed: most are read within a frame or two,
+    // and an empty window between two files is what made going through
+    // the rows look slow (GitHub #186). A document's own window is gone
+    // already and a video must stop: those give way at once.
+    if (m_kind != Text && m_kind != Picture && m_kind != Facts && m_kind != Message)
+        showReading();
 
     const QStringList textTypes = m_textExtensions;
     // A handler failed on it a moment ago: what is known instead.
@@ -888,6 +929,11 @@ void FilePreview::load(const Item& item, bool followed)
                 if (const std::optional<QUuid> handler = PreviewHost::handlerFor(item.path)) {
                     loaded->kind = Handler;
                     loaded->handler = *handler;
+                    // Under the handler's window until that has drawn (Word
+                    // and Edge take their time): the thumbnail Windows has
+                    // of it already, else its icon. Never one made now.
+                    step("its thumbnail, if Windows has one (the shell)");
+                    loaded->image = FileIconProvider::largeImage(item.path, kThumbnailPx, true);
                     done = true;
                 }
             }
@@ -947,16 +993,10 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
 {
     if (generation != m_generation.load() || !m_open)
         return;
-    // A row only passed over does not start Word, PowerPoint or Excel on its
-    // file: going over big ones kept the PC busy and the preview behind
-    // (GitHub #224). Its handler once the row stayed; text and pictures at once.
-    if (loaded->kind == Handler && !m_handlerNotBefore.hasExpired()) {
-        QTimer::singleShot(m_handlerNotBefore.remainingTimeAsDuration(), this,
-            [this, generation, loaded] { apply(generation, loaded); });
-        return;
-    }
     m_slowTimer.stop();
     setWaiting(false);
+    m_reading = false;
+    m_shown = m_item;
     m_kind = loaded->kind;
     m_summary = loaded->summary;
     m_facts = loaded->facts;
@@ -974,13 +1014,27 @@ void FilePreview::apply(quint64 generation, std::shared_ptr<Loaded> loaded)
     const QString id = QString::number(generation);
     m_imageUrl = loaded->image.isNull() ? QString() : u"image://%1/%2"_s.arg(m_imageScheme, id);
     m_images->set(id, std::move(loaded->image));
+    // Told first: sizing the window draws it at once, and that frame is to
+    // be this file's at this file's size (the picture before it, which may
+    // have stayed until now, is no longer the provider's to give).
+    emit contentChanged();
+    m_images->dropBefore();
     QSize wanted;
     if (m_kind == Picture || m_kind == Video)
         wanted = m_imageSize;
     showWindow(wanted);
-    emit contentChanged();
     if (m_kind == Handler)
-        startHandler(generation, loaded->handler);
+        startHandlerOnceStayed(generation, loaded->handler);
+}
+
+void FilePreview::showReading()
+{
+    m_shown = m_item;
+    m_kind = Loading;
+    m_message.clear();
+    m_summary.clear();
+    m_facts.clear();
+    emit contentChanged();
 }
 
 // ---- the window --------------------------------------------------------------------
@@ -1044,6 +1098,23 @@ QRect FilePreview::placeBeside(QSize wanted)
     constexpr int kHeader = 64; // the header row and a margin, about
     constexpr int kPad = 32;
     const int tallest = area.height() - 2 * kGap;
+    // Keep the chosen side through small launcher moves and content-size
+    // changes. placePreview decides when there is no longer enough room;
+    // a different monitor/work area starts a fresh placement (#186).
+    if (m_sideArea != area) {
+        m_side = PreviewSide::None;
+        m_sideArea = area;
+    }
+    const auto placed = [&](const PreviewPlacement& place) {
+        m_side = place.side;
+        m_overLauncher = place.rect.intersects(launcher);
+        return place.rect;
+    };
+    // The size its user dragged it to: that one, whatever the file is.
+    if (!m_userSize.isEmpty()) {
+        const QSize chosen = m_userSize;
+        return placed(placePreview(area, launcher, m_side, chosen, [chosen](QSize room) { return chosenPreview(chosen, room); }));
+    }
     // What it would like to be.
     QSize want;
     switch (m_kind) {
@@ -1088,18 +1159,8 @@ QRect FilePreview::placeBeside(QSize wanted)
             .boundedTo(bounded);
     };
 
-    // Keep the chosen side through small launcher moves and content-size
-    // changes. placePreview decides when there is no longer enough room;
-    // a different monitor/work area starts a fresh placement (#186).
-    if (m_sideArea != area) {
-        m_side = PreviewSide::None;
-        m_sideArea = area;
-    }
     const QSize document = QSize(820, tallest * 85 / 100).boundedTo(QSize(area.width() - 2 * kGap, tallest));
-    const PreviewPlacement place = placePreview(area, launcher, m_side, document, fit);
-    m_side = place.side;
-    m_overLauncher = place.rect.intersects(launcher);
-    return place.rect;
+    return placed(placePreview(area, launcher, m_side, document, fit));
 }
 
 bool FilePreview::screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const
@@ -1137,6 +1198,22 @@ void FilePreview::placeHandler()
 std::optional<QRect> FilePreview::handlerRect() const
 {
     return m_open && m_kind == Handler ? m_host->visibleRect() : std::nullopt;
+}
+
+// A row only passed over does not start Word, PowerPoint or Excel on its
+// file: going over big ones kept the PC busy and the preview behind (GitHub
+// #224). Once the row stayed (postponeHandler puts that off); the window is
+// the document's already, its thumbnail in it.
+void FilePreview::startHandlerOnceStayed(quint64 generation, const QUuid& handler)
+{
+    if (m_handlerNotBefore.hasExpired()) {
+        startHandler(generation, handler);
+        return;
+    }
+    QTimer::singleShot(m_handlerNotBefore.remainingTimeAsDuration(), this, [this, generation, handler] {
+        if (generation == m_generation.load() && m_open && m_kind == Handler)
+            startHandlerOnceStayed(generation, handler);
+    });
 }
 
 void FilePreview::startHandler(quint64 generation, const QUuid& handler)

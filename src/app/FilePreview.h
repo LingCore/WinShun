@@ -64,7 +64,8 @@ class FilePreview : public QObject {
     // A line under the name: the type, the size, when written, and per kind
     // the picture's size, the text's encoding ("UTF-8 · 120 行"), …
     Q_PROPERTY(QString summary READ summary NOTIFY contentChanged FINAL)
-    // Picture: the decoded picture (pixels); Facts: a thumbnail or the icon.
+    // Picture: the decoded picture (pixels); Facts: a thumbnail or the icon;
+    // Handler: likewise, under the handler's window until that has drawn.
     Q_PROPERTY(QString imageUrl READ imageUrl NOTIFY contentChanged FINAL)
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY contentChanged FINAL)
     // Text: a line a row, long ones in pieces (lineNumberAt: 0 for a piece
@@ -141,6 +142,10 @@ public:
     // (Seer is asked through a message), only when it matters: Alt+P, Esc.
     void forgetClosedExternal();
     bool isShowing(const QString& path) const;
+    // A file asked for and not on the screen yet. What was there before it
+    // stays meanwhile (kind, name and the rest are what is drawn), for a
+    // moment: then the window says it is reading (Loading).
+    bool reading() const { return m_reading; }
     void show(const Item& item);
     // Open: the current row's file now (none: a row that is not a file).
     void follow(const std::optional<Item>& item);
@@ -160,8 +165,8 @@ public:
     QQuickWindow* window() const { return m_window; }
 
     Kind kind() const { return m_kind; }
-    QString name() const { return m_item.name; }
-    QString path() const { return m_item.path; }
+    QString name() const { return m_shown.name; }
+    QString path() const { return m_shown.path; }
     QString iconUrl() const;
     QString summary() const { return m_summary; }
     QString imageUrl() const { return m_imageUrl; }
@@ -188,6 +193,13 @@ public:
     bool enlarged() const { return m_enlarged; }
     void setEnlarged(bool on);
     Q_INVOKABLE void toggleEnlarged() { setEnlarged(!m_enlarged); }
+    // The size its user dragged the window to at an edge (GitHub #186; kept
+    // by the window's owner, SavedWindowSize): the window's for every file
+    // from then on, as much of it as there is room for beside the launcher,
+    // in place of the size each file would like. Empty: none. Enlarged still
+    // goes over it, and comes back to it.
+    void setUserSize(QSize size);
+    QSize userSize() const { return m_userSize; }
 
     Q_INVOKABLE void openFile(); // 打开 in the header: as Enter on the row
     // The content area, where a preview handler draws (PreviewBody.qml).
@@ -218,9 +230,12 @@ private:
     class Images;
 
     void load(const Item& item, bool followed = false); // followed: a handler waits until the row stayed
+    void showReading(); // nothing of the file yet: its name, and that it is being read
     void apply(quint64 generation, std::shared_ptr<Loaded> loaded);
     void showWindow(QSize wanted); // logical
+    void placeAgain(); // the window, if it is up: its size or its place is another now
     QRect placeBeside(QSize wanted); // the window's place by the launcher (logical)
+    void startHandlerOnceStayed(quint64 generation, const QUuid& handler);
     void startHandler(quint64 generation, const QUuid& handler);
     void handlerFailed(quint64 generation);
     bool screenRect(QQuickItem* item, int* left, int* top, int* right, int* bottom) const; // physical
@@ -241,7 +256,9 @@ private:
     bool m_open = false;
     std::optional<extpreview::Engine> m_external; // open in QuickLook or Seer
     QElapsedTimer m_externalSince; // its window comes a moment after it is asked
-    Item m_item;
+    Item m_item; // the file asked for
+    Item m_shown; // the one drawn: m_item's once it is read (reading)
+    bool m_reading = false;
     std::atomic<quint64> m_generation {0};
     QDeadlineTimer m_handlerNotBefore; // load(followed): when its handler may start (expired: at once)
     // The threads files are read on, never deleted: a shell call may still
@@ -268,6 +285,7 @@ private:
     QRect m_sideArea; // reset the side only when the monitor/work area changes
     bool m_overLauncher = false; // no room beside it: in front of it
     bool m_enlarged = false;
+    QSize m_userSize; // setUserSize; empty: none
     QStringList m_facts;
     QString m_message;
     bool m_slow = false;

@@ -77,6 +77,14 @@ inline PreviewSide chooseSide(const QRect& area, const QRect& launcher, QSize do
 
 } // namespace previewplacement
 
+// A size its user dragged the window to (FilePreview::setUserSize): that
+// size for every file, whatever the file would like, as much of it as the
+// room has and never less than a window can be read at.
+inline QSize chosenPreview(QSize chosen, QSize room)
+{
+    return chosen.boundedTo(room).expandedTo(previewplacement::kSmallest.boundedTo(room));
+}
+
 // Enlarged (the key in the preview's header, FilePreview::enlarged): all the
 // room there is, whatever the file would like. The launcher is still to be
 // used meanwhile (the keys are its own, the next row is a press of ↓ away),

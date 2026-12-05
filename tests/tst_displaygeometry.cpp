@@ -452,6 +452,69 @@ private slots:
         QCOMPARE(size.wanted(), QSize(920, 720));
     }
 
+    // GitHub #186: the preview's window, which its owner sizes for each file
+    // and places by the launcher. Dragged out at an edge, that is its size
+    // from then on (all of it: the height a file gave it too), said to the
+    // owner; a double click on an edge gives it back to the owner, who places
+    // it (nothing here moves it).
+    void ownerPlacedWindowKeepsWhatWasDragged()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString statePath = temporary.filePath(u"state.ini"_s);
+        const auto saved = [&] {
+            const QSettings state(settled(statePath), QSettings::IniFormat);
+            return state.contains(u"Preview/Width"_s)
+                ? QSize(state.value(u"Preview/Width"_s).toInt(), state.value(u"Preview/Height"_s).toInt()) : QSize();
+        };
+        {
+            const auto window = settingsLikeWindow();
+            ws::SavedWindowSize size(statePath, u"Preview"_s);
+            size.setOwnerPlaced(true);
+            size.setWindow(window.get());
+            int told = 0;
+            connect(&size, &ws::SavedWindowSize::chosenChanged, this, [&] { ++told; });
+            QCOMPARE(size.chosen(), QSize()); // none: its owner's
+            sizingLoop(*window, {1100, 900}, false); // dragged by its header, snapped: not a size chosen
+            QCOMPARE(size.chosen(), QSize());
+            nativeResize(*window, {800, 500}); // its owner, for a file
+            QCOMPARE(size.chosen(), QSize());
+            sizingLoop(*window, {900, 500}, true); // only widened
+            QCOMPARE(size.chosen(), QSize(900, 500));
+            QCOMPARE(saved(), QSize(900, 500));
+            QCOMPARE(told, 1);
+            sizingLoop(*window, {900, 500}, true); // an edge held and let go where it was
+            QCOMPARE(told, 1);
+        }
+        {
+            const auto window = settingsLikeWindow();
+            ws::SavedWindowSize size(statePath, u"Preview"_s);
+            size.setOwnerPlaced(true);
+            size.setWindow(window.get());
+            int told = 0;
+            connect(&size, &ws::SavedWindowSize::chosenChanged, this, [&] { ++told; });
+            QCOMPARE(size.chosen(), QSize(900, 500)); // the next run
+            nativeResize(*window, {840, 480});
+            const QRect before = window->geometry();
+            ::SendMessageW(reinterpret_cast<HWND>(window->winId()), WM_NCLBUTTONDBLCLK, HTRIGHT, 0);
+            QCOMPARE(size.chosen(), QSize());
+            QCOMPARE(saved(), QSize());
+            QCOMPARE(told, 1);
+            QCoreApplication::processEvents();
+            QCOMPARE(window->geometry(), before);
+        }
+        // 外观 › 记住窗口大小 off: for this run only.
+        ws::SavedWindowSize::setRemembering(false);
+        const auto again = qScopeGuard([] { ws::SavedWindowSize::setRemembering(true); });
+        const auto window = settingsLikeWindow();
+        ws::SavedWindowSize size(statePath, u"Preview"_s);
+        size.setOwnerPlaced(true);
+        size.setWindow(window.get());
+        sizingLoop(*window, {1000, 600}, true);
+        QCOMPARE(size.chosen(), QSize(1000, 600));
+        QCOMPARE(saved(), QSize());
+    }
+
     void maximizedComesBackMaximized()
     {
         QTemporaryDir temporary;
