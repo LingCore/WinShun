@@ -739,6 +739,7 @@ public:
     Q_INVOKABLE bool navigateQueryHistory(int direction);
     Q_INVOKABLE void recallQuery(int index);
     Q_INVOKABLE void removeQuery(int index);
+    Q_INVOKABLE void clearQueryHistory(); // the searches typed alone: what was opened stays (clearHistory() takes both)
     void rememberQuery();
     bool appsTab() const { return m_appsTabWanted && !m_panel && !m_folderSearch; }
     void setAppsTab(bool wanted);

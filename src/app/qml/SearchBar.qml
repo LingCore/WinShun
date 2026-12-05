@@ -820,7 +820,7 @@ Item {
         glyph: "\uE81C" // History
         tip: qsTr("搜索历史")
         shortcut: bar.launcher.historyKeys === "off" ? "" : (bar.launcher.historyKeys === "alt" ? "Alt" : "Ctrl") + "+↑/↓"
-        onClicked: historyPicker.toggle(bar)
+        onClicked: historyPicker.toggle(bar, historyButton)
     }
 
     // The panel over the whole screen, and back (F11); the next panel

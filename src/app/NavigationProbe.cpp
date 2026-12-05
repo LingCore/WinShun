@@ -2637,6 +2637,110 @@ bool checkSearchExperience(QQmlEngine* engine, const QDir& output)
             check(launcher.queryHistoryCount() == 1, u"Delete removes only the selected query"_s);
             key(field, Qt::Key_Escape);
             check(!popup->isVisible() && window->isVisible(), u"Escape closes only the history popup"_s);
+
+            // As a menu under its button: the right edges in line, the top under
+            // the search bar. Many rows: the scroll bar beside the rows' buttons,
+            // not over them; a notch of the wheel moves whole rows, never back;
+            // the broom forgets them all at its second click, the searches only.
+            const QString kept = launcher.queryHistory().value(0);
+            const int historyBefore = launcher.queryHistoryCount();
+            for (int i = 1; i <= 24; ++i) {
+                launcher.setQuery(u"滚动记录 %1"_s.arg(i, 2, 10, QLatin1Char('0')));
+                launcher.rememberQuery();
+            }
+            check(launcher.queryHistoryCount() == historyBefore + 24, u"the probe's searches are remembered"_s);
+            QMetaObject::invokeMethod(button, "clicked");
+            settle(popup);
+            auto* bar = popup->property("anchor").value<QQuickItem*>();
+            auto* list = item(popup->contentItem(), u"queryHistoryList"_s);
+            auto* clear = item(popup->contentItem(), u"queryHistoryClear"_s);
+            check(popup->isVisible() && bar && list && clear && clear->isVisible(), u"long history opens with its list and the broom"_s);
+            if (popup->isVisible() && bar && list && clear) {
+                const qreal buttonRight = button->mapToGlobal(QPointF(button->width(), 0)).x();
+                const qreal barBottom = bar->mapToGlobal(QPointF(0, bar->height())).y();
+                // (The probe's window is off the screen, and the menu is kept on it:
+                // where it hangs from is read, and that it goes there when it can.)
+                const QPointF origin = popup->property("origin").toPointF();
+                const QRectF screen = popup->property("area").toRectF();
+                check(std::abs(origin.x() - buttonRight) <= 1,
+                    u"the history menu's right edge hangs from its button's (from %1, button at %2)"_s.arg(origin.x()).arg(buttonRight));
+                check(origin.y() >= barBottom && origin.y() - barBottom <= 8,
+                    u"the history menu hangs right under the search bar (from %1, bar ends at %2)"_s.arg(origin.y()).arg(barBottom));
+                const qreal wantedX = std::max(screen.x() + 8, std::min(origin.x() - popup->width(), screen.right() - popup->width() - 8));
+                check(std::abs(popup->x() - wantedX) <= 1, u"the history menu ends at where it hangs from, kept on the screen"_s);
+                const qreal rowHeight = popup->property("rowHeight").toReal();
+                const qreal dpr = popup->effectiveDevicePixelRatio();
+                check(std::abs(rowHeight * dpr - std::round(rowHeight * dpr)) < 0.01, u"a history row is whole device pixels tall"_s);
+                check(list->property("contentHeight").toReal() > list->height() + rowHeight, u"24 searches make the list scroll"_s);
+                // The first row's button against the scroll bar's strip (as wide as it gets).
+                QQuickItem* remove = nullptr;
+                QQuickItem* track = item(list, u"scrollBarTrack"_s);
+                QQuickItem* strip = track ? track->parentItem() : nullptr;
+                for (QQuickItem* row : list->property("contentItem").value<QQuickItem*>()->childItems()) {
+                    if (!row->isVisible() || row->height() < 10) continue;
+                    for (QQuickItem* child : row->childItems()) {
+                        if (child->metaObject()->indexOfSignal("clicked()") >= 0 && child->width() <= 40)
+                            remove = child;
+                    }
+                    if (remove) break;
+                }
+                check(remove && strip && strip->isVisible(), u"a history row's button and the scroll bar are there"_s);
+                if (remove && strip) {
+                    const QRectF buttonBox = remove->mapRectToScene(QRectF(0, 0, remove->width(), remove->height()));
+                    const QRectF stripBox = strip->mapRectToScene(QRectF(0, 0, strip->width(), strip->height()));
+                    check(buttonBox.right() <= stripBox.left() + 0.01,
+                        u"a row's button ends before the scroll bar (button to %1, bar from %2)"_s.arg(buttonBox.right()).arg(stripBox.left()));
+                    const QRectF clearBox = clear->mapRectToScene(QRectF(0, 0, clear->width(), clear->height()));
+                    check(clearBox.bottom() <= list->y() && clearBox.right() <= popup->width() - 6, u"the broom sits in the heading"_s);
+                }
+                check(popup->grabWindow().save(output.filePath(u"search-history-many.png"_s)), u"capture the long history"_s);
+                // Three notches down, one up: at a row's edge each time, no step back on the way.
+                const QPointF middle = list->mapToScene(QPointF(list->width() / 2, list->height() / 2));
+                const auto notch = [&](int delta, const QString& name) {
+                    const qreal from = list->property("contentY").toReal();
+                    QWheelEvent wheel(middle, popup->mapToGlobal(middle), QPoint(), QPoint(0, delta), Qt::NoButton, Qt::NoModifier,
+                        Qt::NoScrollPhase, false);
+                    QCoreApplication::sendEvent(popup, &wheel);
+                    qreal last = from;
+                    bool back = false;
+                    QElapsedTimer watching;
+                    watching.start();
+                    while (watching.elapsed() < 450) {
+                        QCoreApplication::processEvents(QEventLoop::AllEvents, 8);
+                        const qreal now = list->property("contentY").toReal();
+                        back = back || (delta < 0 ? now < last - 0.01 : now > last + 0.01);
+                        last = now;
+                    }
+                    const qreal rows = (last - list->property("originY").toReal()) / rowHeight;
+                    check(std::abs(last - from) >= rowHeight - 0.01, name + u": the wheel did not move a row"_s);
+                    check(!back, name + u": the list stepped back while it scrolled"_s);
+                    check(std::abs(rows - std::round(rows)) < 0.01, name + u": the list rests %1 rows down, inside a row"_s.arg(rows));
+                };
+                notch(-120, u"wheel down 1"_s);
+                notch(-120, u"wheel down 2"_s);
+                notch(-120, u"wheel down 3"_s);
+                notch(120, u"wheel up"_s);
+                check(popup->grabWindow().save(output.filePath(u"search-history-scrolled.png"_s)), u"capture the scrolled history"_s);
+
+                history.record(u"C:/Probe/opened-before-clearing.txt"_s, QDateTime::currentSecsSinceEpoch());
+                const qsizetype opened = history.items().size();
+                QMetaObject::invokeMethod(clear, "clicked");
+                settle(popup);
+                check(clear->property("armed").toBool() && launcher.queryHistoryCount() == historyBefore + 24 && popup->isVisible(),
+                    u"the broom's first click only arms it"_s);
+                check(popup->grabWindow().save(output.filePath(u"search-history-clear-armed.png"_s)), u"capture the armed broom"_s);
+                QMetaObject::invokeMethod(clear, "clicked");
+                settle(window);
+                check(launcher.queryHistoryCount() == 0 && !popup->isVisible(), u"the broom's second click forgets every search and closes the menu"_s);
+                check(opened > 0 && history.items().size() == opened, u"clearing the searches leaves what was opened"_s);
+                QMetaObject::invokeMethod(button, "clicked");
+                settle(popup);
+                check(popup->isVisible() && !clear->isVisible() && !clear->property("armed").toBool(), u"an empty history shows no broom"_s);
+                key(field, Qt::Key_Escape);
+            }
+            // As it was for what follows.
+            launcher.setQuery(kept);
+            launcher.rememberQuery();
         }
     }
     launcher.setPanel(true);

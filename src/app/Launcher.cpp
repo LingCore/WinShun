@@ -995,6 +995,15 @@ void Launcher::removeQuery(int index)
     }
 }
 
+void Launcher::clearQueryHistory()
+{
+    if (!m_queryHistory.clear())
+        return;
+    m_queryRecorded = true; // what is in the box now is not put back as it is left
+    emit queryHistoryChanged();
+    emit historyChanged();
+}
+
 void Launcher::setScope(Scope scope)
 {
     m_keywordFrom.reset(); // chosen: the box stays there, a command typed or not
