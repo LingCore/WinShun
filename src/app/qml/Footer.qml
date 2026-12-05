@@ -32,6 +32,10 @@ Item {
 
     // The window's, read once by the host (GitHub #111).
     property real dpr: Screen.devicePixelRatio
+    // Where the search box ends, in the window: the tips stay below it. With
+    // no rows the footer is right under the box, and a tip above the footer
+    // lay over what is typed there (GitHub #576); it goes under the window then.
+    property real tipTop: 0
 
     readonly property real hintsRight: info.visible ? info.x - 8
         : clearHistory.visible ? clearHistory.x - 8 : viewSwitch.visible ? viewSwitch.x - 10 : width - 18
@@ -312,6 +316,7 @@ Item {
         tip: footer.atStart ? qsTr("不输入时列出最近打开的，或最近修改的文件")
                               : qsTr("最匹配的在前，或按修改时间：最新的在前、最早的在前；“更多”里还能按名称、所在文件夹、类型、大小排")
         onActivated: (index) => {
+            tip.dismiss() // the click was taken: the list changes, and the footer may move with it (GitHub #576)
             if (footer.compact)
                 sortMenu.open = !sortMenu.open
             else if (footer.atStart)
@@ -446,6 +451,7 @@ Item {
         text: armed ? qsTr("确认清除") : ""
         danger: armed
         onClicked: {
+            tip.dismiss()
             if (armed) {
                 armed = false
                 footer.launcher.clearHistory()
@@ -477,6 +483,11 @@ Item {
     }
 
     HoverTip {
+        id: tip
+        objectName: "footerTip" // the previews read where it is
+        host: footer.launcher
+        ceiling: footer.tipTop
+        dpr: footer.dpr
         // Not while the sort menu is open: the tip would cover its last row (#44).
         target: clearHistory.tipWanted ? clearHistory : order.tipWanted && order.visible && !sortMenu.open ? order : null
         text: clearHistory.tipWanted ? clearHistory.tip : order.tip

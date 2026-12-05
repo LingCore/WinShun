@@ -16404,6 +16404,176 @@ bool checkNumberColumn(QQmlEngine* qmlEngine, const QDir& output, int width)
     return ok;
 }
 
+// The tip of the footer's order chips (GitHub #576). A click on a chip takes
+// it down, and it stays down while the pointer rests there; it does not ride
+// with a footer that moves as the list above it comes or goes; and with no
+// rows, the footer right under the search box, it is shown under the window,
+// not over the box. Real Main.qml and Launcher over a made-up index.
+bool checkFooterTip(QQmlEngine* qmlEngine, const QDir& output, int width)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << "footer tip:" << reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(QDir::toNativeSeparators(temporary.path()).toStdString());
+        for (int i = 1; i <= 12; ++i) {
+            const QString name = u"编号_%1"_s.arg(i, 2, 10, QLatin1Char('0'));
+            check(QDir(temporary.path()).mkdir(name), u"could not create isolated folder"_s);
+            files->add(root, name.toStdString(), EntryFlag::Directory);
+        }
+    }
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    window->resize(width, 620);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    launcher.setScope(Launcher::All);
+    const auto query = [&](const QString& text) {
+        launcher.setQuery(text);
+        QElapsedTimer timer;
+        timer.start();
+        while (launcher.searching() && timer.elapsed() < 3000)
+            pump(10);
+        check(!launcher.searching(), u"the search did not settle"_s);
+    };
+    query(u"编号"_s);
+    settle(window);
+    auto* footer = visualNamed(window->contentItem(), u"launcherFooter"_s);
+    auto* order = footer ? visualNamed(footer, u"footerOrder"_s) : nullptr;
+    auto* tip = footer ? footer->findChild<QObject*>(u"footerTip"_s) : nullptr;
+    if (!footer || !order || !tip) {
+        check(false, u"the footer, its chips or their tip is missing"_s);
+        return false;
+    }
+    const auto shown = [&] { return tip->property("shown").toBool(); };
+    const auto detached = [&] { return tip->property("detached").toBool(); };
+    const auto footerTop = [&] { return footer->mapToScene({0, 0}).y(); };
+    const qreal boxEnd = footer->property("tipTop").toReal();
+    const auto moveTo = [&](QPointF at) {
+        QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+    };
+    // Over the chip a `share` of the way along the chips.
+    const auto chip = [&](qreal share) { return order->mapToScene({order->width() * share, order->height() / 2}); };
+    const auto away = [&] {
+        moveTo(QPointF(window->width() - 4, 4));
+        pump(400); // past the tip's linger and fade
+    };
+    const auto click = [&](QPointF at) {
+        QMouseEvent press(QEvent::MouseButtonPress, at, window->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(window, &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, at, window->mapToGlobal(at), Qt::LeftButton, {}, {});
+        QCoreApplication::sendEvent(window, &release);
+    };
+
+    // Rows above the footer: the tip in the window, over the chips.
+    check(boxEnd > 20 && footerTop() > boxEnd + 100, u"rows: the list is not between the box and the footer"_s);
+    moveTo(chip(0.45));
+    pump(600);
+    settle(window, 1);
+    {
+        auto* bubble = tip->property("bubble").value<QQuickItem*>();
+        const qreal top = tip->property("bubbleY").toReal();
+        check(shown() && !detached() && bubble, u"rows: resting on the chips brings no tip in the window"_s);
+        check(bubble && top >= boxEnd && top + bubble->height() <= footerTop() + order->y(),
+            u"rows: the tip is not between the search box and the chips"_s);
+        check(saveGrab(window, output.filePath(u"footer-tip-rows.png"_s)), u"rows: the window did not render"_s);
+    }
+    click(chip(0.45)); // 最新
+    pump(40);
+    check(launcher.sort() == Launcher::NewestFirst, u"rows: the click did not choose the second chip"_s);
+    check(!shown(), u"rows: the tip stayed up after the click"_s);
+    pump(800);
+    check(!shown(), u"rows: the tip came back while the pointer rested on the chip clicked"_s);
+    away();
+    moveTo(chip(0.45));
+    pump(600);
+    check(shown(), u"rows: the tip did not come back when the pointer came to the chips anew"_s);
+    away();
+    check(!shown(), u"rows: the tip stayed after the pointer left"_s);
+    launcher.setSort(Launcher::BestMatch);
+
+    // Nothing typed and nothing opened yet: the footer right under the box.
+    query({});
+    settle(window);
+    pump(300);
+    check(footer->isVisible() && order->isVisible(), u"start: no footer or no chips with nothing typed"_s);
+    const qreal gap = footerTop() - boxEnd;
+    check(gap >= 0 && gap < 30, u"start: the footer is not right under the search box (%1 px)"_s.arg(gap));
+    moveTo(chip(0.75)); // 最近修改
+    pump(600);
+    settle(window, 1);
+    auto* popup = tip->findChild<QQuickWindow*>(u"hoverTipWindow"_s);
+    check(shown() && detached() && popup && popup->isVisible(), u"start: the tip is not in a window of its own"_s);
+    if (popup) {
+        check(popup->y() >= window->y() + window->height(), u"start: the tip's window lies over the launcher (y %1, launcher ends at %2)"_s
+            .arg(popup->y()).arg(window->y() + window->height()));
+        check(popup->y() - (window->y() + window->height()) <= 8, u"start: the tip's window is far from the launcher"_s);
+        check(popup->flags().testFlag(Qt::WindowDoesNotAcceptFocus) && popup->flags().testFlag(Qt::WindowTransparentForInput),
+            u"start: the tip's window takes the focus or the mouse"_s);
+        check(saveGrab(popup, output.filePath(u"footer-tip-start.png"_s)), u"start: the tip did not render"_s);
+    }
+    check(saveGrab(window, output.filePath(u"footer-tip-start-window.png"_s)), u"start: the window did not render"_s);
+    click(chip(0.75));
+    pump(40);
+    check(launcher.startList() == Launcher::RecentlyModified, u"start: the click did not choose 最近修改"_s);
+    check(!shown(), u"start: the tip stayed up after the click"_s);
+    pump(800);
+    check(!shown(), u"start: the tip came back while the pointer rested on the chip clicked"_s);
+    check(!popup || !popup->isVisible(), u"start: the tip's window stayed after the click"_s);
+
+    // The tip up, and rows come (typed, or a start list that has some): the
+    // footer goes down from under the pointer, and the tip does not go with it.
+    away();
+    moveTo(chip(0.75));
+    pump(600);
+    check(shown(), u"moved: no tip to begin with"_s);
+    const qreal before = footerTop();
+    launcher.setQuery(u"编号"_s);
+    bool rode = false;
+    QElapsedTimer watching;
+    watching.start();
+    while (watching.elapsed() < 1500) {
+        settle(window, 1);
+        if (footerTop() > before + 40 && shown())
+            rode = true;
+        pump(16);
+    }
+    check(footerTop() > before + 100, u"moved: the rows did not push the footer down"_s);
+    check(!rode && !shown(), u"moved: the tip went along with the footer, away from the pointer"_s);
+    check(tip->property("target").value<QObject*>() == nullptr, u"moved: the chips still count as pointed at"_s);
+    check(saveGrab(window, output.filePath(u"footer-tip-moved.png"_s)), u"moved: the window did not render"_s);
+    say(u"footer tip: down at a click, not riding with the footer, under the window when the footer is right under the box"_s);
+    return ok;
+}
+
 // The footer while a plugin that joins ordinary searches is slow to answer
 // (图片文字搜索 does: a content provider): its wait shows on the divider; the
 // footer's words and key hints stay as they were. A "正在等 图片文字搜索…"
@@ -18816,6 +18986,8 @@ int runResults(const QStringList& args)
         return finish(window, checkPinHint(window, out) && saved);
     if (args.contains(u"--number-column"_s))
         return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+    if (args.contains(u"--footer-tip"_s))
+        return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-status"_s))
         return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))

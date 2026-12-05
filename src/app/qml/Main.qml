@@ -2446,6 +2446,7 @@ Window {
             frame: window.frame
             dpr: window.dpr
             positionText: window.scrollPositionText
+            tipTop: layout.y + chrome.y + chrome.height
         }
     }
 
