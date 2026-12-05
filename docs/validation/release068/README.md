@@ -31,3 +31,12 @@
   - 程序日志有一行 “the plugins were not ready in time, the new version fetches the rest”，与前几版相同：插件更新由新版本接着做。
   - 结果见 `inapp-upgrade.json`。
 - **没有覆盖的**：便携版自更新、安装向导、仅当前用户安装、`-Hold` 占用升级（这一版没有改 `installer/` 和 `src/updater`）；没有在真正没有显卡驱动的电脑上看过“没有装显卡驱动”那条通知；本机有 NVIDIA 驱动，升级后没有出现这条通知。
+
+## 发布后核对
+
+- GitHub Release `v0.68.0` 指向 `60d36b82`（远端标签同样），是最新版本；8 个附件（三个安装/便携包、OCR 组件、三个增量包、`SHA256SUMS.txt`）的大小和 SHA256 都与本地一致。正式包里的 `WinShun.exe` 与上面实测过、本机已装的那份相同（`44f0df87…`）。发布那次构建同样跑了 7 组测试和安装器实测，全部通过。
+- 插件库：`winshun.gestures` 2.4.0、`winshun.explorer-tabs` 1.3.0、`winshun.capture` 1.1.58 已发布（源码 `3845c983`，条目 `d278e4b`），线上 index 的版本和 SHA256 都对，签名校验通过（共 52 个插件）。
+- Scoop：`bucket/winshun.json` 已改成 0.68.0（`11bb64ac`）。
+- CNB：`release.ps1` 那一步拿不到令牌（发布时 git 改用 gh 的令牌），之后单独运行 `scripts/cnb-mirror.ps1 -SkipDownloadCheck`：第一次推标签时 SSL 连接断开，第二次补齐 8 个文件（只核对了大小）。
+- lcstp.com：安装版和便携版两个接口都已是 0.68.0，文件名、大小、SHA256 与 `SHA256SUMS.txt` 一致；说明末尾有增量行（0.67.0/0.66.0/0.65.0），没有立即推送行。它在 CNB 传完之前同步，当时镜像里还没有 cnb.cool。
+- #570、#572、#574、#575 已回复并关闭。
