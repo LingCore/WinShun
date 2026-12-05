@@ -6,13 +6,13 @@
 // is freed, and soft faults bring back what the next query reads (a few ms
 // for tens of MB).
 //
-// While Windows itself is short of memory (kShortOfMemoryLoad, the same mark
-// as the app's) a small working set stays (kHeldWhenShort): given back then,
-// the pages are taken by the other programs within minutes, and the next
-// query reads them back from the disk one at a time (GitHub #471). A large
-// one goes all the same: hundreds of MB of a model or of pictures read are
-// not held for as long as the memory is short, which is when it is wanted
-// back (GitHub #500).
+// The same whatever Windows' memory load: a plugin names no pages its next
+// use needs (the app does: IdleTrim's `keep`), and a process that names none
+// gives everything back. Holding a small working set while 70 % or more of
+// the memory was in use left the archive plugin's 16-27 MB in for as long as
+// the PC stayed that full, on many PCs until the next restart (GitHub #577);
+// its answers come beside the list's own rows and may take a moment longer
+// once in a while.
 //
 // A plugin starts it once (trimWhenIdle(), from initialized()) and holds a
 // Working on the stack of each query, action and pass.
@@ -36,11 +36,6 @@ inline constexpr std::chrono::seconds kRecheck {30};
 // smaller than it stay in for good (GitHub #478: the archive plugin's 16 MB,
 // under the 24 MB it waited for).
 inline constexpr SIZE_T kAbove = SIZE_T {4} << 20;
-// Short of memory: this much of it in use, in percent (Task Manager's figure).
-inline constexpr DWORD kShortOfMemoryLoad = 70;
-// What stays then at most, over what the last trim left: an index of a few
-// MB that every query reads (the archive plugin's 16 MB).
-inline constexpr SIZE_T kHeldWhenShort = SIZE_T {32} << 20;
 
 inline std::atomic<int> working {0}; // queries, actions and passes under way
 inline std::atomic<ULONGLONG> lastUse {0}; // GetTickCount64 when one last started or ended
@@ -64,19 +59,12 @@ inline SIZE_T workingSet()
     return counters.PrivateWorkingSetSize != 0 ? counters.PrivateWorkingSetSize : counters.WorkingSetSize;
 }
 
-inline bool shortOfMemory()
-{
-    MEMORYSTATUSEX memory {sizeof memory};
-    return ::GlobalMemoryStatusEx(&memory) && memory.dwMemoryLoad >= kShortOfMemoryLoad;
-}
-
 // Whether a working set of `now` bytes (workingSet()) is given back, `floor`
-// having stayed after the last time: grown by more than kAbove, and, Windows
-// short of memory, by more than kHeldWhenShort. Not told how large it is
-// (SIZE_MAX): given back unless the memory is short.
-constexpr bool dueFor(SIZE_T now, SIZE_T floor, bool shortOfMemory) noexcept
+// having stayed after the last time: grown by more than kAbove. Not told how
+// large it is (SIZE_MAX): given back.
+constexpr bool dueFor(SIZE_T now, SIZE_T floor) noexcept
 {
-    return now == SIZE_MAX ? !shortOfMemory : now > floor + (shortOfMemory ? kHeldWhenShort : kAbove);
+    return now == SIZE_MAX || now > floor + kAbove;
 }
 
 } // namespace idle
@@ -109,7 +97,7 @@ inline void trimWhenIdle()
             std::this_thread::sleep_for(idle::kRecheck);
             if (idle::working.load() > 0 || ::GetTickCount64() - idle::lastUse.load() < idle::kIdleMs)
                 continue;
-            if (!idle::dueFor(idle::workingSet(), floor, idle::shortOfMemory()))
+            if (!idle::dueFor(idle::workingSet(), floor))
                 continue;
             ::SetProcessWorkingSetSizeEx(::GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
             const SIZE_T after = idle::workingSet();

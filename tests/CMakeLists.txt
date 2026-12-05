@@ -1954,7 +1954,7 @@ set_tests_properties(tst_topmost PROPERTIES
 # the plugin's program with the C runtime) is asked of WinShunArchive.exe
 # itself, on the small archives of fixtures/archives.
 qt_add_executable(tst_archive tst_archive.cpp ${PROJECT_SOURCE_DIR}/src/archive-plugin/Index.cpp)
-target_include_directories(tst_archive PRIVATE ${PROJECT_SOURCE_DIR}/src/archive-plugin)
+target_include_directories(tst_archive PRIVATE ${PROJECT_SOURCE_DIR}/src/archive-plugin ${PROJECT_SOURCE_DIR}/src/plugins-common)
 target_link_libraries(tst_archive PRIVATE winshun_options Qt6::Test)
 target_compile_definitions(tst_archive PRIVATE WINSHUN_ARCHIVE_EXE="$<TARGET_FILE:WinShunArchive>"
     WINSHUN_ARCHIVE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/archives")

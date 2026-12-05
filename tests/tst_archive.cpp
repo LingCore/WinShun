@@ -4,6 +4,7 @@
 // program with the C runtime) is asked of WinShunArchive.exe itself, on the
 // small archives of tests/fixtures/archives (tools/make_archive_fixtures.py).
 
+#include "IdleTrim.h"
 #include "Index.h"
 
 #include <QFile>
@@ -96,6 +97,20 @@ class TestArchive : public QObject {
     Q_OBJECT
 
 private slots:
+    // GitHub #577: idle, the names go back to Windows however full its
+    // memory is. A working set of up to 32 MB used to stay while 70 % of the
+    // memory was in use: this plugin's 16-27 MB, until the PC was restarted.
+    void idleMemoryGoesBackWhateverTheLoad()
+    {
+        using namespace wsplugin::idle;
+        constexpr SIZE_T mb = SIZE_T {1} << 20;
+        static_assert(dueFor(16 * mb, 0)); // #577's: the whole index, never given back yet
+        static_assert(dueFor(27 * mb, 1 * mb)); // this PC's, read in again by a search
+        static_assert(!dueFor(3 * mb, 1 * mb)); // noise: the threads' stacks, the pipe's buffers
+        static_assert(dueFor(SIZE_MAX, 0)); // Windows does not say how large: given back all the same
+        QVERIFY(dueFor(kAbove + 1, 0) && !dueFor(kAbove, 0));
+    }
+
     void words()
     {
         QCOMPARE(wordsOf("  报价  单.xlsx\t"), (std::vector<std::string> {"报价", "单.xlsx"}));

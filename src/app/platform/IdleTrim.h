@@ -54,8 +54,8 @@ public:
     // that again, so that a load at the mark does not go to and fro between
     // the two ways. 70: searches read from the disk for seconds at 77 and
     // 79 % too (GitHub #471's follow-up), and what stays for it is a few
-    // dozen MB. The C++ plugins' own giving back takes the same mark
-    // (src/plugins-common/IdleTrim.h).
+    // dozen MB. The C++ plugins' own giving back names no pages
+    // and does not look at it (src/plugins-common/IdleTrim.h, GitHub #577).
     static constexpr int kShortOfMemoryLoad = 70;
     static constexpr int kRoomAgain = 5;
     // Windows' memory in use now, in percent; -1 when it cannot tell.
