@@ -5977,7 +5977,13 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
             pump(100);
         };
         showAndWait(item);
-        if (QQuickWindow* shown = preview.window()) {
+        // Beside the launcher is where these look for it: a screen too small
+        // for that at this scale (1280 wide) is not what is checked here.
+        const auto sides = previewplacement::rooms(area, window->geometry());
+        const bool roomBeside = previewplacement::usable(sides[0]) || previewplacement::usable(sides[1]);
+        if (!roomBeside) {
+            say(u"preview placement (sized): no room beside the launcher on this screen at this scale, not checked"_s);
+        } else if (QQuickWindow* shown = preview.window()) {
             const auto hwnd = reinterpret_cast<HWND>(shown->winId());
             const qreal dpr = shown->devicePixelRatio();
             const QRect usual = physical(shown);
@@ -6043,6 +6049,81 @@ void checkPreviewPlacement(Launcher& launcher, QQuickWindow* window, FilePreview
         preview.close();
         pump(50);
     }
+    // GitHub #186, the report's own: the launcher at the foot of a screen, on
+    // each screen this PC has (a portrait one has no room beside it there,
+    // nor under it: the preview goes above). Wherever there is room, all of
+    // the preview is in the work area and none of it over the launcher; the
+    // launcher nudged a few pixels to and fro, the preview keeps its side
+    // and its size (it shook at the edges). A window of the launcher's size
+    // stands in for it: the real one places itself, and would not stay there.
+    QWindow stand;
+    stand.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    stand.setProperty("_q_showWithoutActivating", true);
+    stand.create();
+    win::setCloaked(&stand, true); // there for the rules, not for the eye
+    const auto launcherAgain = qScopeGuard([&] { preview.setLauncherWindow(window); });
+    preview.setLauncherWindow(&stand);
+    for (QScreen* each : QGuiApplication::screens()) {
+        QWindow* const window = &stand; // the launcher, for this check
+        const QRect on = each->availableGeometry();
+        const QSize size(760, 480);
+        const QPoint foot(on.left() + (on.width() - size.width()) / 2, on.bottom() + 1 - size.height() - 8);
+        stand.setGeometry(QRect(foot, size));
+        stand.show();
+        pump(150);
+        if (stand.screen() != each || stand.geometry() != QRect(foot, size)) {
+            check(false, u"at the foot: the stand-in did not go to the foot of the screen at %1,%2"_s.arg(on.left()).arg(on.top()));
+            continue;
+        }
+        preview.show(item);
+        QElapsedTimer loaded;
+        loaded.start();
+        while ((preview.reading() || !preview.window() || !preview.window()->isVisible()) && loaded.elapsed() < 3000)
+            pump(10);
+        pump(100);
+        QQuickWindow* shown = preview.window();
+        check(shown && shown->isVisible(), u"at the foot: preview window shown"_s);
+        if (shown && shown->isVisible()) {
+            MONITORINFO monitor {.cbSize = sizeof(MONITORINFO)};
+            ::GetMonitorInfoW(::MonitorFromWindow(reinterpret_cast<HWND>(window->winId()), MONITOR_DEFAULTTONEAREST), &monitor);
+            const QRect work(QPoint(monitor.rcWork.left, monitor.rcWork.top), QPoint(monitor.rcWork.right - 1, monitor.rcWork.bottom - 1));
+            const QRect first = physical(shown), launcherRect = physical(window);
+            const auto sideOf = [](const QRect& rect, const QRect& by) {
+                return rect.bottom() < by.top() ? 'A' : rect.left() > by.right() ? 'R' : rect.right() < by.left() ? 'L' : rect.top() > by.bottom() ? 'B' : 'O';
+            };
+            // The rooms as the rules see them (logical): which sides can take a window at all.
+            const auto rooms = previewplacement::rooms(on, window->geometry());
+            const bool beside = previewplacement::usable(rooms[0]) || previewplacement::usable(rooms[1]);
+            const bool room = beside || previewplacement::usable(rooms[2]) || previewplacement::usable(rooms[3]);
+            const char side = sideOf(first, launcherRect);
+            const QString where = u"at the foot of the %1 screen at %2,%3: "_s
+                .arg(on.height() > on.width() ? u"portrait"_s : u"landscape"_s).arg(on.left()).arg(on.top());
+            say(u"preview placement (%1work %2x%3, launcher %4,%5 %6x%7, preview %8,%9 %10x%11, side %12; physical)"_s
+                    .arg(where).arg(work.width()).arg(work.height())
+                    .arg(launcherRect.x()).arg(launcherRect.y()).arg(launcherRect.width()).arg(launcherRect.height())
+                    .arg(first.x()).arg(first.y()).arg(first.width()).arg(first.height()).arg(QChar::fromLatin1(side)));
+            check(work.contains(first), where + u"the preview left the work area"_s);
+            if (room)
+                check(side != 'O', where + u"the preview covered the launcher though there was room"_s);
+            if (!beside && previewplacement::usable(rooms[3]))
+                check(side == 'A', where + u"the preview did not go above the launcher"_s);
+            int changes = 0;
+            for (const int dx : {3, -3, 6, -6, 2, -2, 0}) {
+                window->setPosition(foot + QPoint(dx, 0));
+                pump(80);
+                const QRect now = physical(shown), by = physical(window);
+                if (sideOf(now, by) != side || now.size() != first.size())
+                    ++changes;
+                check(work.contains(now), where + u"nudged, the preview left the work area"_s);
+            }
+            check(changes == 0, where + u"small moves of the launcher changed the preview's side or size"_s);
+            if (output)
+                check(saveGrab(shown, output->filePath(u"preview-at-the-foot.png"_s)), where + u"screenshot"_s);
+        }
+        preview.close();
+        pump(50);
+    }
+    stand.hide();
     window->setGeometry(before);
     settle(window);
 }
