@@ -1447,6 +1447,7 @@ void Settings::load()
     if (clipboardOpenAt != u"caret" && clipboardOpenAt != u"pointer" && clipboardOpenAt != u"last")
         clipboardOpenAt = d.clipboardOpenAt;
     clipboardPreviewRestore = readOrDefault(s, u"Clipboard/PreviewRestore"_s, d.clipboardPreviewRestore);
+    clipboardLinkTitles = readOrDefault(s, u"Clipboard/LinkTitles"_s, d.clipboardLinkTitles);
     clipboardOpenTab = readOrDefault(s, u"Clipboard/OpenTab"_s, d.clipboardOpenTab).trimmed().toLower();
     static const QRegularExpression openTab(u"^(all|last|text|links|images|files|pinned|group:[1-9][0-9]{0,17})$"_s);
     if (!openTab.match(clipboardOpenTab).hasMatch())
@@ -1858,6 +1859,7 @@ void Settings::writeTo(QSettings& s) const
     s.setValue(u"Clipboard/OpenAt"_s, clipboardOpenAt);
     s.remove(u"Clipboard/AtPointer"_s); // said by OpenAt now
     s.setValue(u"Clipboard/PreviewRestore"_s, clipboardPreviewRestore);
+    s.setValue(u"Clipboard/LinkTitles"_s, clipboardLinkTitles);
     s.setValue(u"Clipboard/OpenTab"_s, clipboardOpenTab);
     s.setValue(u"Clipboard/PauseInFullScreen"_s, clipboardPauseInFullScreen);
     s.setValue(u"Clipboard/FlipAbove"_s, clipboardFlipAbove);

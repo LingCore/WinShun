@@ -4,6 +4,7 @@
 #include "ClipModel.h"
 #include "ClipStore.h"
 #include "FilePreview.h"
+#include "LinkPage.h"
 #include "platform/ClipboardWatcher.h"
 #include "platform/Paster.h"
 #include "platform/TextRecognizer.h"
@@ -26,6 +27,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <memory>
 #include <thread>
@@ -311,6 +313,17 @@ public:
     void setPreviewOpen(bool open);
     bool previewRestore() const { return m_previewRestore; }
     void setPreviewRestore(bool on);
+    // A link's preview reads its page (Settings::clipboardLinkTitles, GitHub
+    // #573): the title and what the page says of itself, kept with the entry
+    // (ClipStore::setPage), its row then listed by the title. Asked when the
+    // user looks at the link's preview and not when it is copied: an address
+    // may be the user's alone, and nothing is asked for that nobody looks at.
+    // Off: no page is asked for; what is known already stays.
+    void setLinkTitles(bool on);
+    // What reads the page at an address (http or https), on a thread of its
+    // own; empty: nothing there to read. Tests give one that asks nobody.
+    using PageReader = std::function<linkpage::Page(const QString& address)>;
+    void setPageReader(PageReader reader) { m_pageReader = std::move(reader); }
     int previewWidth() const { return m_previewWidth; }
     void setPreviewWidth(int width);
     bool pictureWords() const { return m_pictureWords; }
@@ -648,6 +661,16 @@ private:
     };
     const FileHead* fileHead(qint64 clip, const QFileInfo& file) const; // null: being read, asked again then
     mutable std::vector<FileHead> m_fileHeads;
+    // A link's page for the preview (setLinkTitles): asked for once in a run
+    // per entry as it is (by its text's hash: changed, it is another
+    // address), whether it came or not. True while it is being read: the
+    // row's preview is asked for again when it has come (ClipModel::pageRead).
+    bool pageReading(const Clip& link) const;
+    void pageArrived(qint64 id, const QByteArray& hash, const linkpage::Page& page);
+    mutable QHash<qint64, QByteArray> m_pagesAsked;
+    mutable QSet<qint64> m_pagesReading;
+    PageReader m_pageReader;
+    bool m_linkTitles = true;
     std::unique_ptr<FilePreview> m_filePreview;
     QPointer<QQuickItem> m_fileArea;
     QString m_filePath;

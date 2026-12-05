@@ -29,6 +29,12 @@ Item {
     property bool compact: false
     readonly property real naturalHeight: content.implicitHeight + meta.implicitHeight + 34
     signal copyRequested(string text, bool remember) // one of a colour's notations, a picture's words
+    // A link (GitHub #573): the page it leads to above its address, as
+    // Clipboard.preview read it, and a button that opens it.
+    readonly property bool isLink: kind === 1 && !masked
+    readonly property string pageTitle: isLink ? (info.pageTitle ?? "") : ""
+    readonly property string pageSummary: isLink ? (info.pageSummary ?? "") : ""
+    signal openLinkRequested()
     // One file copied, shown over the content as the search's preview shows
     // it (the page's ClipFilePreview, GitHub #324): above `contentBottom`,
     // the files' list and the thumbnail are not shown.
@@ -312,6 +318,43 @@ Item {
                 }
             }
 
+            Text { // a link's page: its title ...
+                objectName: "clipboardPreviewPageTitle"
+                visible: preview.pageTitle.length > 0
+                width: parent.width
+                text: preview.pageTitle
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                color: Theme.text
+                font.pixelSize: preview.metrics.uiBody
+                font.weight: Theme.fontStrong
+            }
+            Text { // ... and what the page says of itself
+                objectName: "clipboardPreviewPageSummary"
+                visible: preview.pageSummary.length > 0
+                width: parent.width
+                text: preview.pageSummary
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                maximumLineCount: 6
+                elide: Text.ElideRight
+                lineHeight: 1.15
+                color: Theme.subtext
+                font.pixelSize: preview.metrics.uiCaption
+            }
+            Text { // being asked for: the title comes in this place
+                objectName: "clipboardPreviewPageReading"
+                visible: preview.isLink && (preview.info.pageReading ?? false)
+                width: parent.width
+                text: qsTr("正在读取网页标题…")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Theme.faint
+                font.pixelSize: preview.metrics.uiCaption
+            }
+
             // Selectable with the mouse, without the focus, as a picture's
             // words are (below): Ctrl+C copies the part, Enter pastes it.
             TextEdit {
@@ -333,6 +376,17 @@ Item {
                     textDocument: body.textDocument
                     factor: 1.15
                 }
+            }
+
+            FlatButton { // a link: opened where links open (the menu's 在浏览器中打开)
+                objectName: "clipboardPreviewOpenLink"
+                visible: preview.isLink
+                dpr: preview.dpr
+                text: qsTr("在浏览器中打开")
+                glyph: String.fromCharCode(0xE8A7) // OpenInNewWindow: arrow-square-out
+                fontSize: preview.metrics.uiCaption
+                keyboardActivation: false // the keys are the list's
+                onClicked: preview.openLinkRequested()
             }
 
             Text { // the rest of a very long text: pasted, not shown

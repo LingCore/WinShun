@@ -2684,6 +2684,14 @@ void SettingsEditor::setClipboardPreviewRestore(bool on)
     commit();
 }
 
+void SettingsEditor::setClipboardLinkTitles(bool on)
+{
+    if (m_settings.clipboardLinkTitles == on)
+        return;
+    m_settings.clipboardLinkTitles = on;
+    commit();
+}
+
 void SettingsEditor::setClipboardOpenTab(const QString& key)
 {
     const bool offered = std::ranges::any_of(m_clipboardOpenTabs, [&key](const QVariant& tab) {

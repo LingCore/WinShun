@@ -22,6 +22,7 @@ Window {
     readonly property real rightRoom: availableArea.x + availableArea.width - anchorRect.x - anchorRect.width - 16
     readonly property real leftRoom: anchorRect.x - availableArea.x - 16
     signal copyRequested(string text, bool remember)
+    signal openLinkRequested() // a link's 在浏览器中打开
 
     objectName: "clipboardHoverPreview"
     transientParent: host
@@ -62,6 +63,7 @@ Window {
         compact: true
         parentTop: 1
         onCopyRequested: (text, remember) => window.copyRequested(text, remember)
+        onOpenLinkRequested: window.openLinkRequested()
         wordsShown: window.wordsShown
         onWordsToggled: window.wordsToggled()
     }

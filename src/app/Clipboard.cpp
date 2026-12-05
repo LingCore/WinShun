@@ -8,6 +8,7 @@
 #include "FileIconProvider.h"
 #include "FileText.h"
 #include "HotkeySteps.h"
+#include "LinkPage.h"
 #include "PictureFile.h"
 #include "Query.h"
 #include "TextField.h"
@@ -16,6 +17,7 @@
 #include "platform/DragOut.h"
 #include "platform/FileDialog.h"
 #include "platform/FileManagers.h"
+#include "platform/Http.h"
 #include "platform/Integrity.h"
 #include "platform/Paster.h"
 #include "platform/ServicePaste.h"
@@ -73,6 +75,49 @@ constexpr qsizetype kPreviewChars = 20000; // a preview shows no more; pasting t
 constexpr int kPreviewFiles = 50;
 constexpr std::size_t kFileHeadBytes = 64 * 1024; // of a copied text file, for its preview
 constexpr std::size_t kFileHeads = 8;
+// A link's page (linkpage::read): its title is in the head, which is all
+// that is read of it (the rest of a page can take many seconds to come),
+// and no more than this much of a page that never ends its head; a site that
+// does not answer in this time is not waited for.
+constexpr qsizetype kPageBytes = 512 * 1024;
+constexpr int kPageTimeoutMs = 8000;
+
+// The page at `address`, as a browser would be given it: sites answer a
+// program that names itself otherwise with a page that says nothing (微信's
+// articles: a check for robots). No cookies, nothing of the user's.
+linkpage::Page readPage(const QString& address)
+{
+    QElapsedTimer clock;
+    clock.start();
+    QByteArray body;
+    // Enough of it has come: the head has ended, or both of what is looked
+    // for first are there whole (微信's articles: 18 KB into a head of 470 KB).
+    const auto enough = [&body] {
+        const QByteArray came = body.toLower();
+        if (came.contains("</head") || came.contains("<body"))
+            return true;
+        const qsizetype title = came.indexOf("og:title");
+        const qsizetype summary = came.indexOf("og:description");
+        return title >= 0 && summary >= 0 && came.indexOf('>', std::max(title, summary)) >= 0;
+    };
+    const http::Response r = http::stream(address,
+        {{u"User-Agent"_s, u"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                           u"Chrome/131.0.0.0 Safari/537.36"_s},
+            {u"Accept"_s, u"text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"_s},
+            {u"Accept-Language"_s, QLocale().uiLanguages().value(0, u"zh-CN"_s) + u",zh;q=0.8,en;q=0.6"_s}},
+        kPageTimeoutMs, [&](const char* data, qsizetype size) {
+            body.append(data, size);
+            return body.size() < kPageBytes && !enough(); // false: the read ends here
+        });
+    const bool html = r.contentType.isEmpty() || r.contentType.contains(u"html", Qt::CaseInsensitive);
+    const linkpage::Page page = r.status == 200 && html ? linkpage::read(body, r.contentType) : linkpage::Page();
+    // Never the address, nor what the page says: how it went.
+    qInfo().noquote() << u"Clipboard: a link's page read in %1 ms (%2, %3 bytes, title %4, summary %5)"_s.arg(clock.elapsed())
+            .arg(r.status != 0 ? u"HTTP %1"_s.arg(r.status) : u"error %1"_s.arg(r.error))
+            .arg(body.size())
+            .arg(page.title.isEmpty() ? u"no"_s : u"yes"_s, page.summary.isEmpty() ? u"no"_s : u"yes"_s);
+    return page;
+}
 
 const QStringList kSeparators {u"newline"_s, u"space"_s, u"comma"_s, u"tab"_s, u"none"_s};
 
@@ -356,6 +401,48 @@ void Clipboard::setPreviewRestore(bool on)
         return;
     m_previewRestore = on;
     emit previewOpenChanged();
+}
+
+void Clipboard::setLinkTitles(bool on)
+{
+    if (m_linkTitles == on)
+        return;
+    m_linkTitles = on;
+    if (on)
+        m_pagesAsked.removeIf([this](const auto& asked) { return !m_pagesReading.contains(asked.key()); }); // asked again
+}
+
+bool Clipboard::pageReading(const Clip& link) const
+{
+    if (!m_linkTitles || link.kind != ClipKind::Link || link.masked || !link.title.isEmpty())
+        return false;
+    if (const auto asked = m_pagesAsked.constFind(link.id); asked != m_pagesAsked.constEnd() && *asked == link.hash)
+        return m_pagesReading.contains(link.id);
+    const QString address = linkpage::address(link.text);
+    if (address.isEmpty())
+        return false;
+    m_pagesAsked.insert(link.id, link.hash);
+    m_pagesReading.insert(link.id);
+    std::thread([self = QPointer<Clipboard>(const_cast<Clipboard*>(this)), id = link.id, hash = link.hash, address,
+                    reader = m_pageReader ? m_pageReader : PageReader(readPage)] {
+        const linkpage::Page page = reader(address);
+        QMetaObject::invokeMethod(qApp, [self, id, hash, page] {
+            if (self)
+                self->pageArrived(id, hash, page);
+        }, Qt::QueuedConnection);
+    }).detach();
+    return true;
+}
+
+void Clipboard::pageArrived(qint64 id, const QByteArray& hash, const linkpage::Page& page)
+{
+    m_pagesReading.remove(id);
+    const Clip* link = m_store->clip(id);
+    if (!link || link->hash != hash)
+        return; // gone, or its words changed meanwhile: another address
+    if (!page.empty())
+        m_store->setPage(id, page.title, page.summary);
+    m_model.pageRead(id); // also when nothing came: the preview no longer says it is being read
 }
 
 void Clipboard::setPreviewWidth(int width)
@@ -2453,6 +2540,13 @@ QVariantMap Clipboard::preview(int row) const
         const QString text = c->text.left(kPreviewChars);
         map.insert(u"text"_s, text);
         map.insert(u"more"_s, std::max<qint64>(0, c->textLength - text.size()));
+        // A link: the page it leads to above its address (GitHub #573), read
+        // now if it is not known (pageRead asks for this again).
+        if (c->kind == ClipKind::Link) {
+            map.insert(u"pageReading"_s, pageReading(*c));
+            map.insert(u"pageTitle"_s, c->title);
+            map.insert(u"pageSummary"_s, c->summary);
+        }
         const auto lines = static_cast<int>(c->text.count(u'\n') + 1);
         size = tr("%Ln 字", nullptr, static_cast<int>(std::min<qint64>(c->textLength, INT_MAX)));
         if (lines > 1)

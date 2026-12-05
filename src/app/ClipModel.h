@@ -94,6 +94,7 @@ public:
     void pictureSaved(qint64 id); // its file is there now (ClipStore::imagePending)
     void pictureRead(qint64 id); // the words in it are known now (the preview shows them)
     void fileRead(qint64 id); // a copied file's own text is known now (the preview shows it)
+    void pageRead(qint64 id); // a link's page is known now, or was asked in vain (its row and the preview show it)
 
     int selectedCount() const { return static_cast<int>(m_selected.size()); }
     Q_INVOKABLE bool isSelected(int row) const;

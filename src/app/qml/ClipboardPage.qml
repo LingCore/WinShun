@@ -509,6 +509,7 @@ Item {
                 info: page.previewRevision >= 0 ? page.clipboard.preview(page.previewIndex) : ({})
                 plainByDefault: page.clipboard.pastePlain
                 onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
+                onOpenLinkRequested: page.clipboard.trigger(page.previewIndex, Clipboard.OpenLink)
                 onHoveredChanged: if (!hovered) hoverLeaveTimer.restart()
                 wordsShown: page.clipboard.pictureWords
                 onWordsToggled: page.clipboard.pictureWords = !page.clipboard.pictureWords
@@ -1591,6 +1592,7 @@ Item {
                 plainByDefault: page.clipboard.pastePlain
                 visible: page.previewOpen && !page.findingGroup
                 onCopyRequested: (text, remember) => page.clipboard.copyText(text, remember)
+                onOpenLinkRequested: page.clipboard.trigger(page.previewIndex, Clipboard.OpenLink)
                 pictureZoomable: true
                 pictureViewed: page.pictureViewOpen
                 onPictureClicked: page.togglePictureView()

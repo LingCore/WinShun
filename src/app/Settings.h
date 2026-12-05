@@ -689,6 +689,11 @@ struct Settings {
     // A side preview left open comes back with the window next time (as before
     // GitHub #174); off: it closes with the window, as the hover preview does.
     bool clipboardPreviewRestore = false;
+    // A link's preview reads its page, for the title and what the page says
+    // of itself (GitHub #573, Clipboard::setLinkTitles): asked when the user
+    // looks at the preview, never when the link is copied. Off: no page is
+    // asked for.
+    bool clipboardLinkTitles = true;
     // The tab the window opens on (GitHub #404): "all", "last" (the one it
     // was left on), a kind ("text", "links", "images", "files"), "pinned"
     // (固定) or a group of the user's, "group:<id>". A group since removed

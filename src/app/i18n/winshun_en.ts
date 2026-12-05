@@ -1339,6 +1339,10 @@
         <translation>Restore the clipboard preview on reopening</translation>
     </message>
     <message>
+        <source>预览链接时读取网页标题</source>
+        <translation>Read the page title when previewing a link</translation>
+    </message>
+    <message>
         <source>剪贴板大小</source>
         <translation>Clipboard size</translation>
     </message>
@@ -1857,6 +1861,14 @@
 </context>
 <context>
     <name>ClipPreview</name>
+    <message>
+        <source>正在读取网页标题…</source>
+        <translation>Reading the page title…</translation>
+    </message>
+    <message>
+        <source>在浏览器中打开</source>
+        <translation>Open in browser</translation>
+    </message>
     <message>
         <source>播放动图</source>
         <translation>Play animation</translation>
@@ -11114,6 +11126,26 @@ Double-click grip: expand/collapse search panel</translation>
     <message>
         <source>预览开着时关闭剪贴板，下次打开预览也跟着回来</source>
         <translation>Close the clipboard with the preview open, and the preview comes back with it next time</translation>
+    </message>
+    <message>
+        <source>预览链接时读取网页标题</source>
+        <translation>Read the page title when previewing a link</translation>
+    </message>
+    <message>
+        <source>链接;网址;网页;标题;摘要;简介;联网;预览;link;url;title;summary</source>
+        <translation>link;url;address;web page;title;summary;description;network;preview</translation>
+    </message>
+    <message>
+        <source>看链接的预览时访问这个网址，显示网页的标题和简介，之后列表里也按标题显示</source>
+        <translation>Previewing a link visits its address and shows the page&apos;s title and description; the list then shows the title too</translation>
+    </message>
+    <message>
+        <source>不访问链接的网址，列表和预览只显示网址</source>
+        <translation>Link addresses are not visited; the list and the preview show the address only</translation>
+    </message>
+    <message>
+        <source>只在你看某条链接的预览时才访问它，复制时不会。读到的标题也能被搜索找到</source>
+        <translation>A link is visited only when you look at its preview, never when you copy it. The search finds links by the titles read</translation>
     </message>
     <message>
         <source>关闭剪贴板时预览一起收起，下次打开从列表开始</source>

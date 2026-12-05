@@ -335,6 +335,7 @@ class SettingsEditor : public QObject {
     Q_PROPERTY(bool clipboardDuplicates READ clipboardDuplicates WRITE setClipboardDuplicates NOTIFY changed FINAL)
     Q_PROPERTY(QString clipboardOpenAt READ clipboardOpenAt WRITE setClipboardOpenAt NOTIFY changed FINAL) // caret | pointer | last
     Q_PROPERTY(bool clipboardPreviewRestore READ clipboardPreviewRestore WRITE setClipboardPreviewRestore NOTIFY changed FINAL)
+    Q_PROPERTY(bool clipboardLinkTitles READ clipboardLinkTitles WRITE setClipboardLinkTitles NOTIFY changed FINAL)
     // The tab the clipboard opens on (GitHub #404, Settings::clipboardOpenTab),
     // out of clipboardOpenTabs: [{value, text}] (Clipboard::openTabChoices, set by the app).
     Q_PROPERTY(QString clipboardOpenTab READ clipboardOpenTab WRITE setClipboardOpenTab NOTIFY changed FINAL)
@@ -908,6 +909,8 @@ public:
     QString clipboardOpenAt() const { return m_settings.clipboardOpenAt; }
     bool clipboardPreviewRestore() const { return m_settings.clipboardPreviewRestore; }
     void setClipboardPreviewRestore(bool on);
+    bool clipboardLinkTitles() const { return m_settings.clipboardLinkTitles; }
+    void setClipboardLinkTitles(bool on);
     QString clipboardOpenTab() const { return m_settings.clipboardOpenTab; }
     void setClipboardOpenTab(const QString& key);
     QVariantList clipboardOpenTabs() const { return m_clipboardOpenTabs; }

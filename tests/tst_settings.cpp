@@ -2463,6 +2463,7 @@ private slots:
         QVERIFY(fresh.previewFollowsPointer);
         QVERIFY(fresh.previewRestore); // GitHub #258: a preview left open comes back, unless turned off
         QVERIFY(!fresh.clipboardPreviewRestore); // the clipboard's closes with it (GitHub #174), unless turned on
+        QVERIFY(fresh.clipboardLinkTitles); // a link's preview says what page it is (GitHub #573), unless turned off
         QCOMPARE(fresh.pluginMaxResident, 8); // GitHub #252
 
         for (const QStringView name : ws::kSortNames) {
@@ -2480,6 +2481,7 @@ private slots:
             s.previewFollowsPointer = false;
             s.previewRestore = false;
             s.clipboardPreviewRestore = true;
+            s.clipboardLinkTitles = false;
             s.pluginMaxResident = 0; // no limit
             s.save();
             ws::Settings back;
@@ -2496,6 +2498,7 @@ private slots:
             QVERIFY(!back.previewFollowsPointer);
             QVERIFY(!back.previewRestore);
             QVERIFY(back.clipboardPreviewRestore);
+            QVERIFY(!back.clipboardLinkTitles);
             QCOMPARE(back.pluginMaxResident, 0);
         }
         { // the cap is kept within reason, whatever the file says

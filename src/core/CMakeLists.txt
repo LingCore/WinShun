@@ -8,6 +8,7 @@ qt_add_library(wscore STATIC
     ChangeWatcher.cpp ChangeWatcher.h
     CommandLaunch.cpp CommandLaunch.h
     ClipStore.cpp ClipStore.h
+    LinkPage.cpp LinkPage.h
     ContentIndex.cpp ContentIndex.h
     ContentIndexer.cpp ContentIndexer.h
     ContentPattern.cpp ContentPattern.h

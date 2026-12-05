@@ -143,6 +143,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <thread>
 
@@ -14792,6 +14793,228 @@ bool checkClipboardTextSelection(QQmlEngine* engine, const QDir& output)
     return ok;
 }
 
+// --clipboard-link-page (GitHub #573): a copied link says what page it leads
+// to. Nothing is asked for while it is only listed; opening its preview asks
+// for its page once, the preview saying so meanwhile; the title then leads
+// the preview and is the row's line, the site in the row's details, the
+// address still there to select and a button to open it. A link copied with
+// its title (Edge's address bar) shows it without asking; a page that gives
+// nothing is not asked for twice; with the setting off none is asked for.
+// The page comes from a reader of the check's own (no network), unless
+// --link-address <address> names a real one to read: then that page's title
+// and summary are printed. The button is not pressed here (it would open the
+// browser). Real QML, a temporary history.
+bool checkClipboardLinkPage(QQmlEngine* engine, const QDir& output, const QString& liveAddress)
+{
+    QTemporaryDir temporary;
+    ClipStore store(temporary.path());
+    bool ok = true;
+    const auto check = [&](bool condition, const char* reason) {
+        ok = condition && ok;
+        if (!condition) qWarning("clipboard link page regression: %s", reason);
+    };
+    if (!store.open(QDateTime::currentMSecsSinceEpoch())) { check(false, "temporary history could not open"); return false; }
+    const bool live = !liveAddress.isEmpty();
+    const QString address = live ? liveAddress : u"https://fitness.example.com/articles/plank?from=share&id=2650999898&lang=zh"_s;
+    const QString silent = u"https://intranet.example.org/login"_s;
+    const QString title = u"三步掌握标准平板支撑"_s;
+    const QString summary = u"核心稳定训练的入门动作：手肘在肩的正下方，身体成一条直线，每天 3 组，每组 30 到 45 秒。"_s;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    store.add(ClipCapture {.kind = ClipKind::Text, .text = u"核心稳定训练动作"_s, .source = u"记事本"_s}, now - 3000);
+    const qint64 fromEdge = store.add(ClipCapture {.kind = ClipKind::Link, .text = u"https://doc.qt.io/qt-6/qtquick-index.html"_s,
+        .html = "Version:0.9\r\n<html><body><!--StartFragment--><a href=\"https://doc.qt.io/qt-6/qtquick-index.html\">Qt Quick | Qt 6.12</a>"
+                "<!--EndFragment--></body></html>",
+        .source = u"Microsoft Edge"_s}, now - 2000);
+    const qint64 unanswered = store.add(ClipCapture {.kind = ClipKind::Link, .text = silent, .source = u"企业微信"_s}, now - 1000);
+    const qint64 link = store.add(ClipCapture {.kind = ClipKind::Link, .text = address, .source = u"微信"_s}, now);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    // The check's reader: counts what it is asked, and answers the first link only once let go.
+    struct Asked {
+        std::mutex mutex;
+        QStringList addresses;
+        std::atomic<bool> held {true};
+    };
+    const auto asked = std::make_shared<Asked>();
+    const auto askedFor = [&] {
+        const std::scoped_lock lock(asked->mutex);
+        return asked->addresses;
+    };
+    if (!live) {
+        clipboard.setPageReader([asked, address, title, summary](const QString& wanted) {
+            {
+                const std::scoped_lock lock(asked->mutex);
+                asked->addresses.append(wanted);
+            }
+            if (wanted != address)
+                return linkpage::Page(); // a page that says nothing of itself
+            while (asked->held)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return linkpage::Page {title, summary};
+        });
+    }
+    clipboard.setRowOptions(false, u"standard"_s, SystemTheme::uiSize());
+    clipboard.setPreviewOpen(false);
+    clipboard.setActive(true);
+    clipboard.handleShown();
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Clipboard"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(engine, u"WinShun"_s, u"ClipboardWindow"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({{u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"placement"_s, QVariant::fromValue(&placement)}, {u"frame"_s, QVariant::fromValue(&frame)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << "clipboard link page regression:" << component.errorString(); return false; }
+    window->create();
+    frame.setWindow(window);
+    placement.setWindow(window);
+    placement.enableWindowSizing();
+    showOffScreen(window);
+    clipboard.handlePlaced();
+    clipboard.setSeen(true);
+    settle(window);
+    auto* page = visualNamed(window->contentItem(), u"clipboardPage"_s);
+    auto* entries = visualNamed(window->contentItem(), u"clipboardEntries"_s);
+    if (!page || !entries) { check(false, "production clipboard page missing"); return false; }
+    const auto waitFor = [&](const std::function<bool()>& done, int ms) {
+        QElapsedTimer timeout;
+        timeout.start();
+        while (!done() && timeout.elapsed() < ms)
+            pump(20);
+        return done();
+    };
+    const auto role = [&](qint64 id, int which) {
+        return clipboard.items()->data(clipboard.items()->index(clipboard.items()->rowOf(id)), which).toString();
+    };
+    const auto shown = [&](const QString& name) {
+        auto* item = visualNamed(window->contentItem(), name);
+        return item && item->isVisible() ? item : nullptr;
+    };
+    const auto textOf = [&](const QString& name) {
+        auto* item = shown(name);
+        return item ? item->property("text").toString() : QString();
+    };
+
+    // Listed only: its address, and nobody asked. The one Edge copied has its title already.
+    check(role(link, ClipModel::TitleRole).startsWith(address.left(40).toHtmlEscaped()), // a row shows the start of a long one
+        "a link not looked at is not listed by its address");
+    check(role(fromEdge, ClipModel::TitleRole) == u"Qt Quick | Qt 6.12" && role(fromEdge, ClipModel::DetailRole).endsWith(u"doc.qt.io"),
+        "a link copied with its title is not listed by it, with its site");
+    pump(150);
+    if (!live)
+        check(askedFor().isEmpty(), "a page was asked for before anyone looked at the link");
+
+    // Its preview opened: asked for once, and said so.
+    QMetaObject::invokeMethod(page, "togglePreview", Q_ARG(QVariant, QVariant(0)));
+    settle(window);
+    if (!live) {
+        check(waitFor([&] { return askedFor().size() == 1; }, 3000) && askedFor().value(0) == address,
+            "opening the link's preview did not ask for its page");
+        settle(window);
+        check(clipboard.preview(0).value(u"pageReading"_s).toBool() && shown(u"clipboardPreviewPageReading"_s)
+                && !shown(u"clipboardPreviewPageTitle"_s),
+            "the preview does not say the page is being read");
+        check(textOf(u"clipboardPreviewText"_s) == address && shown(u"clipboardPreviewOpenLink"_s),
+            "the link's address or its button is missing while the page is read");
+        check(saveGrab(window, output.filePath(u"clipboard-link-reading.png"_s)), "the link being read did not render");
+        asked->held = false;
+    }
+    const bool came = waitFor([&] { return !clipboard.preview(0).value(u"pageReading"_s).toBool(); }, live ? 30000 : 5000);
+    check(came, "the page never came");
+    settle(window);
+    const Clip* read = store.clip(link);
+    if (live) {
+        say(u"clipboard link page: title: %1"_s.arg(read ? read->title : QString()));
+        say(u"clipboard link page: summary: %1"_s.arg(read ? read->summary : QString()));
+        say(u"clipboard link page: row: %1 | %2"_s.arg(role(link, ClipModel::TitleRole), role(link, ClipModel::DetailRole)));
+        check(read && !read->title.isEmpty(), "the real page gave no title");
+        check(saveGrab(window, output.filePath(u"clipboard-link-live.png"_s)), "the real link's page did not render");
+        window->hide();
+        return ok;
+    }
+    check(read && read->title == title && read->summary == summary, "the page read was not kept with the entry");
+    check(role(link, ClipModel::TitleRole) == title && role(link, ClipModel::SpokenRole) == title
+            && role(link, ClipModel::DetailRole).endsWith(u"fitness.example.com"),
+        "the row is not listed by the page's title, with its site");
+    check(textOf(u"clipboardPreviewPageTitle"_s) == title && textOf(u"clipboardPreviewPageSummary"_s) == summary
+            && !shown(u"clipboardPreviewPageReading"_s),
+        "the preview does not show the page's title and summary");
+    check(textOf(u"clipboardPreviewText"_s) == address && shown(u"clipboardPreviewOpenLink"_s),
+        "the link's address or its button went with the title");
+    if (QQuickItem* heading = shown(u"clipboardPreviewPageTitle"_s), *words = shown(u"clipboardPreviewPageSummary"_s),
+        *body = shown(u"clipboardPreviewText"_s), *button = shown(u"clipboardPreviewOpenLink"_s); heading && words && body && button) {
+        const auto top = [](QQuickItem* item) { return item->mapToScene(QPointF()).y(); };
+        check(top(heading) + heading->height() <= top(words) && top(words) + words->height() <= top(body)
+                && top(body) + body->height() <= top(button),
+            "the title, the summary, the address and the button are not one below the other");
+        check(qAbs(heading->mapToScene(QPointF()).x() - body->mapToScene(QPointF()).x()) < 0.01
+                && qAbs(button->mapToScene(QPointF()).x() - body->mapToScene(QPointF()).x()) < 0.01,
+            "the title and the button do not start where the address does");
+    }
+    check(saveGrab(window, output.filePath(u"clipboard-link-page.png"_s)), "the link's page did not render");
+    // Looked at again: known, not asked again.
+    entries->setProperty("currentIndex", 3);
+    settle(window);
+    check(!shown(u"clipboardPreviewOpenLink"_s) && !shown(u"clipboardPreviewPageTitle"_s), "words show a link's button or title");
+    entries->setProperty("currentIndex", 0);
+    settle(window);
+    check(askedFor().size() == 1 && textOf(u"clipboardPreviewPageTitle"_s) == title, "a page that is known was asked for again");
+
+    // The one Edge copied: its title, nobody asked.
+    entries->setProperty("currentIndex", clipboard.items()->rowOf(fromEdge));
+    settle(window);
+    pump(100);
+    check(textOf(u"clipboardPreviewPageTitle"_s) == u"Qt Quick | Qt 6.12" && askedFor().size() == 1,
+        "a link copied with its title was asked for its page");
+
+    // A page that says nothing: asked for once, the address stays, nothing is said to be read.
+    entries->setProperty("currentIndex", clipboard.items()->rowOf(unanswered));
+    settle(window);
+    check(waitFor([&] { return askedFor().size() == 2; }, 3000) && askedFor().value(1) == silent, "the second link's page was not asked for");
+    check(waitFor([&] { return !clipboard.preview(clipboard.items()->rowOf(unanswered)).value(u"pageReading"_s).toBool(); }, 3000),
+        "a page that gave nothing is still being read");
+    settle(window);
+    check(!shown(u"clipboardPreviewPageReading"_s) && !shown(u"clipboardPreviewPageTitle"_s)
+            && role(unanswered, ClipModel::TitleRole) == silent && textOf(u"clipboardPreviewText"_s) == silent,
+        "a link whose page gave nothing does not show as its address");
+    entries->setProperty("currentIndex", 0);
+    settle(window);
+    entries->setProperty("currentIndex", clipboard.items()->rowOf(unanswered));
+    settle(window);
+    pump(100);
+    check(askedFor().size() == 2, "a page that gave nothing was asked for again");
+    check(saveGrab(window, output.filePath(u"clipboard-link-no-page.png"_s)), "the link without a page did not render");
+
+    // Words searched for that the title has: found, and marked in it; in the address alone: the address shown.
+    clipboard.setQuery(u"平板支撑"_s);
+    settle(window);
+    check(clipboard.items()->count() == 1 && role(link, ClipModel::TitleRole).contains(u"<font") && role(link, ClipModel::TitleRole).contains(u"平板支撑"),
+        "the link is not found by its page's title");
+    clipboard.setQuery(u"fitness"_s);
+    settle(window);
+    check(clipboard.items()->count() == 1 && role(link, ClipModel::TitleRole).startsWith(u"https://<font"),
+        "words found in the address alone do not show the address");
+    clipboard.setQuery(QString());
+    settle(window);
+
+    // The setting off: a link looked at is asked for nothing.
+    clipboard.setLinkTitles(false);
+    const qint64 later = store.add(ClipCapture {.kind = ClipKind::Link, .text = u"https://news.example.net/today"_s, .source = u"微信"_s},
+        now + 1000);
+    clipboard.historyChanged();
+    settle(window);
+    entries->setProperty("currentIndex", clipboard.items()->rowOf(later));
+    settle(window);
+    pump(150);
+    check(askedFor().size() == 2 && !clipboard.preview(clipboard.items()->rowOf(later)).value(u"pageReading"_s).toBool()
+            && textOf(u"clipboardPreviewText"_s) == u"https://news.example.net/today",
+        "with the setting off a link's page was asked for");
+    check(role(link, ClipModel::TitleRole) == title, "turning the setting off took away a title already known");
+    window->hide();
+    say(u"clipboard link page: real QML, temporary history, the check's own page reader (no network): %1"_s
+            .arg(ok ? u"checked"_s : u"FAILED"_s));
+    return ok;
+}
+
 // --clipboard-hover-copy (GitHub #439): text selected with the mouse in the
 // preview that resting on a row brings up (a window that never takes the
 // keys) is what the page's Ctrl+C copies and Enter pastes, not the row the
@@ -19103,6 +19326,8 @@ int runResults(const QStringList& args)
         return checkClipboardTextSelection(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--clipboard-hover-copy"_s))
         return checkClipboardHoverCopy(&engine, out) ? std::min(g_warnings, 100) : 4;
+    if (args.contains(u"--clipboard-link-page"_s))
+        return checkClipboardLinkPage(&engine, out, valueAfter(args, u"--link-address")) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--content-kinds"_s))
         return checkContentKinds(&engine, out) ? std::min(g_warnings, 100) : 4;
     if (args.contains(u"--type-strip-scroll"_s))

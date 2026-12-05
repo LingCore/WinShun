@@ -4,6 +4,7 @@
 #include "ClipThumbnailProvider.h"
 #include "ColorText.h"
 #include "FileIconProvider.h"
+#include "LinkPage.h"
 #include "Query.h"
 
 #include <QDateTime>
@@ -309,6 +310,12 @@ QString ClipModel::title(const Clip& clip, bool marked) const
     default:
         break;
     }
+    // A link whose page is known (GitHub #573): the page's title in the
+    // address's place. Not when the words searched for are in the address
+    // alone: then the address, with them marked.
+    if (clip.kind == ClipKind::Link && !clip.title.isEmpty()
+        && (!matcher.spans(clip.title).isEmpty() || matcher.spans(clip.text).isEmpty()))
+        return mark(clip.title);
     // The first line with something in it; or, when the query matched further
     // down, the text from a little before that match.
     QStringView text = clip.text;
@@ -360,6 +367,11 @@ QString ClipModel::detail(const Clip& clip) const
             parts.append(tr("%Ln 个文件", nullptr, files));
         break;
     }
+    case ClipKind::Link:
+        // Its page's title is the row's line: the site it is on, which the address said.
+        if (const QString site = clip.title.isEmpty() ? QString() : linkpage::host(clip.text); !site.isEmpty())
+            parts.append(site);
+        break;
     default:
         break;
     }
@@ -563,6 +575,13 @@ void ClipModel::pictureSaved(qint64 id)
     const int row = rowOf(id);
     if (row >= 0)
         emit dataChanged(index(row), index(row), {ImageRole});
+}
+
+void ClipModel::pageRead(qint64 id)
+{
+    const int row = rowOf(id);
+    if (row >= 0)
+        emit dataChanged(index(row), index(row), {TitleRole, SpokenRole, DetailRole});
 }
 
 void ClipModel::fileRead(qint64 id)

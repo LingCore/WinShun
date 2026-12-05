@@ -112,6 +112,12 @@ struct Clip {
     // ClipStore::kNoteColors presets, in Theme.noteColors' order (red,
     // orange, yellow, green, blue, purple, grey). None without a note.
     std::uint8_t noteColor = 0;
+    // Link: the title of the page it leads to, and what the page says of
+    // itself (GitHub #573, core/LinkPage.h): shown in the address's place in
+    // the list and above it in the preview, found by the search as its text
+    // is. Empty: not known (never asked, or the page gave none).
+    QString title;
+    QString summary;
     // Kept from view (GitHub #260): the list and the preview show dots in its place, the search
     // finds it by its note and source only. Pasting it is as ever.
     bool masked = false;
@@ -381,6 +387,10 @@ public:
     static constexpr qsizetype kNoteLength = 60;
     static constexpr int kNoteColors = 7;
     void setNote(qint64 id, const QString& note, int color = 0);
+    // A link's page (Clip::title, Clip::summary), each as one line, no
+    // longer than linkpage's lengths; both empty takes them away. False if
+    // there is no such entry or it is not a link.
+    bool setPage(qint64 id, const QString& title, const QString& summary);
     // The entry's own text replaced by what the user made of it (GitHub
     // #267): text, a link or paths, whole in memory. It is then what its
     // words say (kindOfText), its formatted versions are gone (they would

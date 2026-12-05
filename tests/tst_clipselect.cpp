@@ -336,6 +336,57 @@ private slots:
         QVERIFY(changed.front().at(2).value<QList<int>>().contains(ClipModel::SpokenRole));
     }
 
+    // GitHub #573: a link whose page is known is listed by the page's title,
+    // the site it is on in its details; one not known, by its address.
+    void linksListedByTheirPage()
+    {
+        QTemporaryDir dir;
+        ClipStore store(dir.path());
+        QVERIFY(store.open(kStart));
+        const qint64 plain = store.add(text(u"https://example.org/a?b=1&c=2"_s), kStart);
+        const qint64 known = store.add(text(u"https://www.example.com/news/2026?id=7"_s), kStart + 1);
+        QVERIFY(store.setPage(known, u"今日要闻 <快讯> & 更多"_s, u"每天早上八点更新"_s));
+
+        ClipModel model(&store);
+        model.setRows(store.find({}), {});
+        const auto role = [&](qint64 id, int which) { return model.data(model.index(model.rowOf(id)), which).toString(); };
+        QCOMPARE(role(known, ClipModel::TitleRole), u"今日要闻 &lt;快讯&gt; &amp; 更多"_s); // StyledText: its markup is words
+        QCOMPARE(role(known, ClipModel::SpokenRole), u"今日要闻 <快讯> & 更多"_s);
+        QVERIFY(role(known, ClipModel::DetailRole).endsWith(u" · example.com"_s));
+        QCOMPARE(role(known, ClipModel::KindRole).toInt(), int(ClipKind::Link));
+        QCOMPARE(role(plain, ClipModel::TitleRole), u"https://example.org/a?b=1&amp;c=2"_s);
+        QVERIFY(!role(plain, ClipModel::DetailRole).contains(u"example.org"_s)); // the address says it already
+
+        // Searched for: words of the title marked in the title; words the
+        // address alone has show the address, marked; both: the title.
+        ClipFilter filter;
+        filter.query = u"要闻"_s;
+        model.setRows(store.find(filter), filter.query);
+        QCOMPARE(model.count(), 1);
+        QVERIFY(role(known, ClipModel::TitleRole).startsWith(u"今日<font"_s));
+        filter.query = u"2026"_s;
+        model.setRows(store.find(filter), filter.query);
+        QCOMPARE(model.count(), 1);
+        QVERIFY(role(known, ClipModel::TitleRole).startsWith(u"https://www.example.com/news/<font"_s));
+        filter.query = u"要闻 example"_s;
+        model.setRows(store.find(filter), filter.query);
+        QCOMPARE(model.count(), 1);
+        QVERIFY(role(known, ClipModel::TitleRole).startsWith(u"今日<font"_s));
+
+        // The page comes while the row is listed: the row is told.
+        model.setRows(store.find({}), {});
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+        QVERIFY(store.setPage(plain, u"Example Org"_s, QString()));
+        model.pageRead(plain);
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(changed.front().at(2).value<QList<int>>().contains(ClipModel::TitleRole));
+        QCOMPARE(role(plain, ClipModel::TitleRole), u"Example Org"_s);
+        // Kept from view: dots, as anything else.
+        store.setMasked(std::array {plain}, true);
+        QVERIFY(!role(plain, ClipModel::TitleRole).contains(u"Example"_s));
+        QVERIFY(!role(plain, ClipModel::DetailRole).contains(u"example.org"_s));
+    }
+
     void manyEntries()
     {
         QTemporaryDir dir;

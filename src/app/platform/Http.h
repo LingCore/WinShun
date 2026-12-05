@@ -58,6 +58,13 @@ Response get(const QString& url, const QList<std::pair<QString, QString>>& heade
 Response download(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
     qint64 maxBytes, const Sink& sink);
 
+// The same GET for a caller that wants only the start of the body (a page's
+// head): `sink` takes each piece as soon as it has arrived, not gathered
+// into large blocks as a download's are, and ends the call by answering
+// false once it has enough (the answer then has its status and
+// Content-Type, with error ERROR_CANCELLED). No limit but the sink's own.
+Response stream(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs, const Sink& sink);
+
 // A blocking POST of `body` (give its Content-Type in `headers`), in a session
 // of its own. Redirects are not followed: a 3xx is the answer.
 Response post(const QString& url, const QList<std::pair<QString, QString>>& headers, const QByteArray& body,

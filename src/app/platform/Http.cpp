@@ -85,7 +85,7 @@ HINTERNET sharedSession()
 // which follows no redirect.
 Response perform(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs,
     qint64 maxBytes, Session sessionKind, const Progress& progress, const Sink& sink,
-    const QByteArray* payload = nullptr)
+    const QByteArray* payload = nullptr, bool asItComes = false)
 {
     Response response;
     const auto fail = [&response] {
@@ -187,8 +187,21 @@ Response perform(const QString& url, const QList<std::pair<QString, QString>>& h
         std::vector<char> buffer(256 * 1024);
         qint64 received = 0;
         for (;;) {
+            // A read waits until the buffer is full or the body ends: right
+            // for a file, not for one whose start is all that is wanted
+            // (`asItComes`: what has arrived, no more).
+            DWORD wanted = static_cast<DWORD>(buffer.size());
+            if (asItComes) {
+                DWORD available = 0;
+                if (!::WinHttpQueryDataAvailable(request.get(), &available))
+                    return fail();
+                if (available == 0)
+                    break;
+                if (available < wanted)
+                    wanted = available;
+            }
             DWORD read = 0;
-            if (!::WinHttpReadData(request.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &read))
+            if (!::WinHttpReadData(request.get(), buffer.data(), wanted, &read))
                 return fail();
             if (read == 0)
                 break;
@@ -238,6 +251,11 @@ Response download(const QString& url, const QList<std::pair<QString, QString>>& 
     qint64 maxBytes, const Sink& sink)
 {
     return perform(url, headers, timeoutMs, maxBytes, Session::Own, {}, sink);
+}
+
+Response stream(const QString& url, const QList<std::pair<QString, QString>>& headers, int timeoutMs, const Sink& sink)
+{
+    return perform(url, headers, timeoutMs, 0, Session::Own, {}, sink, nullptr, true);
 }
 
 Response post(const QString& url, const QList<std::pair<QString, QString>>& headers, const QByteArray& body,

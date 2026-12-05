@@ -8126,6 +8126,22 @@ Window {
                     }
                 }
 
+                SettingRow { // a link's preview reads its page: the title, what it says of itself (GitHub #573)
+                    title: qsTr("预览链接时读取网页标题")
+                    keywords: qsTr("链接;网址;网页;标题;摘要;简介;联网;预览;link;url;title;summary").split(";")
+                    description: window.editor.clipboardLinkTitles
+                                 ? qsTr("看链接的预览时访问这个网址，显示网页的标题和简介，之后列表里也按标题显示")
+                                 : qsTr("不访问链接的网址，列表和预览只显示网址")
+                    tip: qsTr("只在你看某条链接的预览时才访问它，复制时不会。读到的标题也能被搜索找到")
+
+                    ToggleSwitch {
+                        objectName: "clipboardLinkTitlesSwitch"
+                        dpr: window.dpr
+                        checked: window.editor.clipboardLinkTitles
+                        onToggled: (on) => window.editor.clipboardLinkTitles = on
+                    }
+                }
+
                 SettingRow { // the tab it opens on (GitHub #404); also a tab's own menu, 打开时显示这里
                     title: qsTr("打开时显示")
                     keywords: qsTr("分组;默认;打开;标签;记住;上次;固定;文本;链接;图片;文件;tab;group").split(";")

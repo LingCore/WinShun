@@ -1,6 +1,7 @@
 #include "ProxyAddress.h"
 #include "platform/Http.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 #include <winsock2.h>
@@ -211,6 +212,65 @@ private slots:
         const http::Response r = http::get(u"http://origin.winshun-test.example:8080/"_s, {}, 4000);
         QCOMPARE(r.status, 0);
         QCOMPARE(r.error, DWORD(12029)); // ERROR_WINHTTP_CANNOT_CONNECT: to the proxy
+    }
+
+    // A page's head is all a link's title needs (GitHub #573): stream() hands
+    // over what has arrived without waiting for more, and ends when the sink
+    // has enough, long before the rest of the page has come.
+    void streamEndsWhenTheSinkHasEnough()
+    {
+        http::setProxy(http::Proxy::None);
+        WSADATA data;
+        ::WSAStartup(MAKEWORD(2, 2), &data);
+        const SOCKET listening = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in address {};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ::bind(listening, reinterpret_cast<sockaddr*>(&address), sizeof address);
+        ::listen(listening, 1);
+        int length = sizeof address;
+        ::getsockname(listening, reinterpret_cast<sockaddr*>(&address), &length);
+        const int port = ntohs(address.sin_port);
+        std::atomic<bool> release = false;
+        std::thread server([&] {
+            const SOCKET client = ::accept(listening, nullptr, nullptr);
+            if (client == INVALID_SOCKET)
+                return;
+            std::string request;
+            char buffer[4096];
+            while (request.find("\r\n\r\n") == std::string::npos) {
+                const int n = ::recv(client, buffer, sizeof buffer, 0);
+                if (n <= 0)
+                    break;
+                request.append(buffer, static_cast<std::size_t>(n));
+            }
+            const std::string head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
+                                     "<head><title>T</title></head>";
+            ::send(client, head.data(), static_cast<int>(head.size()), 0);
+            for (int i = 0; i < 500 && !release; ++i) // the rest of the page: a long time coming
+                ::Sleep(10);
+            const std::string rest(100000, 'x');
+            ::send(client, rest.data(), static_cast<int>(rest.size()), 0);
+            ::closesocket(client);
+        });
+        QByteArray got;
+        QElapsedTimer clock;
+        clock.start();
+        const http::Response r = http::stream(u"http://127.0.0.1:%1/page"_s.arg(port), {{u"Accept"_s, u"text/html"_s}}, 4000,
+            [&](const char* piece, qsizetype size) {
+                got.append(piece, size);
+                return !got.contains("</head>");
+            });
+        const qint64 took = clock.elapsed();
+        release = true;
+        ::closesocket(listening);
+        server.join();
+        ::WSACleanup();
+        QCOMPARE(r.status, 200);
+        QCOMPARE(r.error, DWORD(ERROR_CANCELLED)); // ended by the sink
+        QVERIFY(r.contentType.startsWith(u"text/html"));
+        QCOMPARE(got, QByteArray("<head><title>T</title></head>"));
+        QVERIFY2(took < 2500, qPrintable(u"waited %1 ms for a page whose head had come"_s.arg(took)));
     }
 
     void namedWithoutAnAddressFollowsTheSystem()
