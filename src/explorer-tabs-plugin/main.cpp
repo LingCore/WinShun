@@ -22,6 +22,7 @@
 
 #include "Engine.h"
 #include "Keeper.h"
+#include "ReopenKey.h"
 
 #include <shlobj.h>
 
@@ -121,6 +122,12 @@ tabs::Settings settingsFrom(const Json& s)
     return out;
 }
 
+// The setting "reopenKey"; on where it is not there (a manifest from before 1.3.0).
+bool reopenKeyOn(const Json& s)
+{
+    return !s["reopenKey"].isBool() || s["reopenKey"].toBool();
+}
+
 class ExplorerTabs : public winshun::Plugin {
 protected:
     std::string name() const override { return "winshun.explorer-tabs"; }
@@ -170,6 +177,10 @@ protected:
             k.log = [this](const std::string& text) { log("info", text); };
             m_keeper = std::make_unique<tabs::Keeper>(std::move(k));
             m_keeper->start();
+            // Ctrl+Shift+T in File Explorer: what was closed last, a tab or a window (GitHub #572).
+            m_reopenKey = std::make_unique<tabs::ReopenKey>([keeper = m_keeper.get()] { keeper->reopenLatest(); },
+                [this](const std::string& text) { log("info", text); });
+            m_reopenKey->setEnabled(reopenKeyOn(settings()));
         }
     }
 
@@ -179,10 +190,13 @@ protected:
             m_engine->configure(settingsFrom(s));
         if (m_keeper)
             m_keeper->setReopenWithExplorer(s["reopen"].toBool());
+        if (m_reopenKey)
+            m_reopenKey->setEnabled(reopenKeyOn(s));
     }
 
     void shuttingDown() override
     {
+        m_reopenKey.reset(); // first: it asks the keeper
         if (m_keeper)
             m_keeper->stop(); // first: it may be holding the engine
         if (m_engine)
@@ -291,6 +305,7 @@ protected:
 private:
     std::unique_ptr<tabs::Engine> m_engine;
     std::unique_ptr<tabs::Keeper> m_keeper; // after the engine: gone before it
+    std::unique_ptr<tabs::ReopenKey> m_reopenKey; // after the keeper: gone before it
     bool m_unsupported = false; // Explorer here has no tabs (before Windows 11 22H2)
     std::wstring m_pauseFile; // <dataDir>\paused: there while paused (survives a restart)
 };

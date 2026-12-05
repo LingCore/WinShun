@@ -10,6 +10,7 @@ add_executable(WinShunExplorerTabs
     main.cpp
     Engine.cpp Engine.h Explorer.h
     Keeper.cpp Keeper.h
+    ReopenKey.cpp ReopenKey.h
     Session.cpp Session.h
     Rules.cpp Rules.h
     Hider.cpp Hider.h

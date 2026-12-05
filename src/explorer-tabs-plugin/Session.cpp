@@ -93,14 +93,27 @@ bool shownIn(const std::wstring& place, const std::vector<SavedWindow>& windows)
     });
 }
 
+// Whether a tab's own window is among those of `windows`, placed or not.
+bool tabOpenIn(std::uintptr_t tab, const std::vector<SavedWindow>& windows)
+{
+    return std::ranges::any_of(windows, [&](const SavedWindow& w) {
+        return std::ranges::find(w.tabIds, tab) != w.tabIds.end() || std::ranges::find(w.unplaced, tab) != w.unplaced.end();
+    });
+}
+
 // `windows` closed at `time`: the latest of `closed`, in place of an entry
-// with the same windows and tabs.
-void close(std::vector<ClosedWindows>& closed, std::vector<SavedWindow> windows, long long time)
+// with the same windows and tabs. `tabsOnly`: tabs closed in a window that
+// is still there, which they keep the name of.
+void close(std::vector<ClosedWindows>& closed, std::vector<SavedWindow> windows, long long time, bool tabsOnly = false)
 {
     if (windows.empty())
         return;
-    for (SavedWindow& window : windows)
-        window.id = 0;
+    for (SavedWindow& window : windows) {
+        if (!tabsOnly)
+            window.id = 0;
+        window.tabIds.clear();
+        window.unplaced.clear();
+    }
     std::erase_if(closed, [&](const ClosedWindows& c) { return std::ranges::equal(c.windows, windows, sameTabs); });
     if (!closed.empty() && time <= closed.front().at)
         time = closed.front().at + 1; // names the entry: no two the same
@@ -199,13 +212,27 @@ Session noted(Session stored, std::vector<SavedWindow> now, long long time)
     tidy(now);
     if (stored.open) {
         std::vector<SavedWindow> gone;
+        std::vector<SavedWindow> lost; // the tabs gone from a window that stayed, a window each
         for (const SavedWindow& was : stored.windows) {
-            const bool there = std::ranges::any_of(now, [&](const SavedWindow& w) { return w.id == was.id; });
+            const auto still = std::ranges::find_if(now, [&](const SavedWindow& w) { return w.id == was.id; });
+            const bool there = still != now.end();
             const bool elsewhere = std::ranges::all_of(was.tabs, [&](const std::wstring& tab) { return shownIn(tab, now); });
             if (was.id && !there && !elsewhere)
                 gone.push_back(was);
+            if (!was.id || !there || was.tabIds.size() != was.tabs.size() || still->tabIds.size() != still->tabs.size())
+                continue;
+            SavedWindow tabs;
+            tabs.id = was.id;
+            for (std::size_t i = 0; i < was.tabs.size(); ++i) {
+                if (!tabOpenIn(was.tabIds[i], now) && !shownIn(was.tabs[i], now))
+                    tabs.tabs.push_back(was.tabs[i]);
+            }
+            if (!tabs.tabs.empty())
+                lost.push_back(std::move(tabs));
         }
         close(stored.closed, std::move(gone), time);
+        for (SavedWindow& tabs : lost)
+            close(stored.closed, {std::move(tabs)}, time, true);
     }
     stored.open = !now.empty();
     if (stored.open)
@@ -213,10 +240,23 @@ Session noted(Session stored, std::vector<SavedWindow> now, long long time)
     return stored;
 }
 
+Session withoutClosed(Session session, long long at)
+{
+    std::erase_if(session.closed, [&](const ClosedWindows& c) { return c.at == at; });
+    return session;
+}
+
 Session newLogon(Session stored, long long time)
 {
-    for (SavedWindow& window : stored.windows)
+    for (SavedWindow& window : stored.windows) {
         window.id = 0; // the windows of a logon that is over
+        window.tabIds.clear();
+        window.unplaced.clear();
+    }
+    for (ClosedWindows& closed : stored.closed) {
+        for (SavedWindow& window : closed.windows)
+            window.id = 0;
+    }
     stored.previous = stored.windows;
     if (stored.open)
         close(stored.closed, stored.windows, time);
@@ -287,8 +327,17 @@ std::vector<Reopen> planRestore(const std::vector<SavedWindow>& saved, const std
         }
         if (reopen.window.tabs.empty())
             continue;
+        if (!window.placed() && !open.empty()) {
+            // Tabs closed in a window: back where they were, or with the window in front.
+            const bool there = std::ranges::any_of(open, [&](const OpenWindow& w) { return w.id == window.id; });
+            if (!there || !window.id)
+                reopen.into = reopen.into ? reopen.into : open.back().id;
+            else
+                reopen.into = window.id;
+            reopen.front = true;
+        }
         if (reopen.into)
-            reopen.window.active = -1; // the user's window: what is in front there stays
+            reopen.window.active = -1; // the user's window: what is in front there stays (unless `front`)
         plan.push_back(std::move(reopen));
     }
     return plan;

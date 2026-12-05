@@ -64,6 +64,10 @@ public:
     // Opens what is not open of the closed entry `at` names, or (0) of what
     // the logon before left; returns at once.
     void restore(long long at = 0);
+    // Opens what was closed last and is not open (GitHub #572: the key in
+    // File Explorer); each call the one closed before the last opened.
+    // Nothing closed: nothing happens. Returns at once.
+    void reopenLatest();
     // The setting (GitHub #565): the first File Explorer window opened after
     // the last one was closed gets the tabs of that one again, behind its own.
     void setReopenWithExplorer(bool on);
