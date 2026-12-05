@@ -2388,7 +2388,7 @@ Window {
                 SettingRow {
                     title: qsTr("自动检查更新")
                     keywords: qsTr("自动更新;升级;新版本;提醒;update").split(";")
-                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘提示")
+                    description: qsTr("启动后和每隔 10 分钟检查 Win顺 新版本，在托盘和搜索框底部提示")
 
                     ToggleSwitch {
                         dpr: window.dpr

@@ -2511,6 +2511,14 @@ void Launcher::setKeyboardHints(bool help, bool footer)
     emit resultOptionsChanged();
 }
 
+void Launcher::setUpdateVersion(const QString& version)
+{
+    if (m_updateVersion == version)
+        return;
+    m_updateVersion = version;
+    emit updateVersionChanged();
+}
+
 void Launcher::setMaxRows(int rows)
 {
     rows = std::clamp(rows, 4, 20);

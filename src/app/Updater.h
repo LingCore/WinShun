@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace ws {
 
@@ -127,6 +128,10 @@ public:
     // At start, before afterStart(): how many plugins this start put in
     // place that the last one kept aside, for the "updated" notice.
     void setPluginsUpdated(int count) { m_pluginsUpdated = count; }
+    // Whether the automatic notice (found(false)) has somewhere to show now.
+    // While it has not, none goes out and none is counted: the next check
+    // tries again, not the next reminder days later. Not set: always.
+    void setNoticeShowable(std::function<bool()> showable) { m_noticeShowable = std::move(showable); }
 
     // `manual`: the user asked, so a failure is reported and a newer version
     // is always shown (found()), even a skipped one.
@@ -172,7 +177,6 @@ private:
     void finishCheck(int status, const QByteArray& body, unsigned long error, const QString& etag, bool manual);
     void announceIfDue();
     int rolloutSlot() const;
-    bool shouldRemind(const QString& version) const;
     void setStage(Stage stage);
     void fail(const QString& problem);
     void startDownload(const std::shared_ptr<Job>& job);
@@ -208,6 +212,7 @@ private:
     std::shared_ptr<Job> m_job;
     QTimer m_progressTimer; // the download's bytes, shown a few times a second
     std::function<bool()> m_pluginsPending;
+    std::function<bool()> m_noticeShowable;
     QTimer m_pluginWait; // kPluginWaitMs, in Stage::Plugins
     int m_pluginsUpdated = 0;
     QTimer m_reportTimer; // the usage report's hourly look

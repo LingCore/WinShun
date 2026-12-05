@@ -44,10 +44,6 @@ namespace {
 // without a body.
 constexpr auto kInterval = std::chrono::minutes(10);
 constexpr auto kLook = std::chrono::minutes(5);
-// An automatic reminder for the same version, at most this often; daily
-// for a version pushed at once.
-constexpr auto kRemindInterval = std::chrono::days(3);
-constexpr auto kRemindIntervalNow = std::chrono::days(1);
 // The packages are 40-60 MB; a hundred times more is no update of ours.
 constexpr qint64 kMaxPackageBytes = 400LL << 20;
 // Where the downloads page is, for a copy that cannot update itself.
@@ -507,27 +503,15 @@ void Updater::announceIfDue()
 {
     if (!m_release || m_stage != Stage::Idle)
         return;
-    if (!release::announceDue(*m_release, rolloutSlot(), QDateTime::currentDateTimeUtc()))
-        return;
-    if (!shouldRemind(m_release->version))
-        return;
     ini::Store& s = state();
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (!release::noticeDue(*m_release, rolloutSlot(), now, s.value(u"PromptedVersion"_s).toString(),
+            s.value(u"PromptedAt"_s).toDateTime(), s.value(u"SkippedVersion"_s).toString(),
+            !m_noticeShowable || m_noticeShowable()))
+        return;
     s.setValue(u"PromptedVersion"_s, m_release->version);
     s.setValue(u"PromptedAt"_s, QDateTime::currentDateTime());
     emit found(false);
-}
-
-// Skipped versions are not announced again; others at most every few days
-// (daily when pushed at once).
-bool Updater::shouldRemind(const QString& version) const
-{
-    const ini::Store& s = state();
-    if (s.value(u"SkippedVersion"_s).toString() == version)
-        return false;
-    const auto interval = urgent() ? std::chrono::seconds(kRemindIntervalNow) : std::chrono::seconds(kRemindInterval);
-    const QDateTime promptedAt = s.value(u"PromptedAt"_s).toDateTime();
-    return s.value(u"PromptedVersion"_s).toString() != version || !promptedAt.isValid()
-        || promptedAt.secsTo(QDateTime::currentDateTime()) >= interval.count();
 }
 
 void Updater::openDownloadPage()

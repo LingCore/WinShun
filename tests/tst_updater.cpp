@@ -450,6 +450,38 @@ private slots:
         QVERIFY(!release::badgeVisible(empty, 0, published, {}, {}));
     }
 
+    // The automatic notice: in its turn, not for a skipped version, again
+    // only days later, and only with somewhere to show it. With the tray icon
+    // off it went nowhere and still counted as given: three days of silence.
+    void noticeNeedsSomewhereToShow()
+    {
+        QJsonObject feed = QJsonDocument::fromJson(kFeed).object();
+        feed.insert(u"published_at"_s, u"2026-11-17T08:45:01.000Z"_s);
+        release::Info info = *release::parse(QJsonDocument(feed).toJson());
+        const QDateTime published(QDate(2026, 11, 17), QTime(8, 45, 1), QTimeZone::UTC);
+        const QDateTime turn = published.addSecs(3600);
+
+        // Its turn, never told: due; before its turn: not.
+        QVERIFY(release::noticeDue(info, 3600, turn, {}, {}, {}, true));
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(-1), {}, {}, {}, true));
+        // Nowhere to show it: not given now, so nothing to remember, and
+        // given as soon as there is (the very next check).
+        QVERIFY(!release::noticeDue(info, 3600, turn, {}, {}, {}, false));
+        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(600), {}, {}, {}, true));
+        // Told: again three days later, not before; an older version told does not count.
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds - 1), u"0.15.0"_s, turn, {}, true));
+        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds), u"0.15.0"_s, turn, {}, true));
+        QVERIFY(release::noticeDue(info, 3600, turn.addSecs(60), u"0.14.9"_s, turn, {}, true));
+        // Skipped: never.
+        QVERIFY(!release::noticeDue(info, 3600, turn.addSecs(release::kRemindSeconds * 4), u"0.15.0"_s, turn, u"0.15.0"_s, true));
+        // Pushed at once: daily.
+        info.notes += u"\n\n<!-- winshun-push now -->"_s;
+        QVERIFY(release::noticeDue(info, 3600, published, {}, {}, {}, true));
+        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow - 1), u"0.15.0"_s, published, {}, true));
+        QVERIFY(release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {}, true));
+        QVERIFY(!release::noticeDue(info, 3600, published.addSecs(release::kRemindSecondsNow), u"0.15.0"_s, published, {}, false));
+    }
+
     void releasePageOnlyOnLcstp()
     {
         const QString fixed = QString::fromLatin1(release::kProjectPage);

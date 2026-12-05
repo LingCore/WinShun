@@ -11,7 +11,8 @@ import WinShun
 // get the same chips for the panel's order (#483). Beside it a word
 // when there is something to read ("已复制路径", an error), never the work
 // going on, which the divider shows (Launcher::refreshStatus); keyboard
-// hints on the right (the three used most; the info button after them lists the rest),
+// hints on the right (the three used most; the info button after them lists the rest;
+// before it 新版本 while a newer Win顺 waits),
 // then a button that clears the recent items (while there are some to clear),
 // and in the panel at the very right its 列表 / 大图 switch. The divider above
 // shows work going on. Window movement belongs to the visible header handles.
@@ -37,7 +38,7 @@ Item {
     // lay over what is typed there (GitHub #576); it goes under the window then.
     property real tipTop: 0
 
-    readonly property real hintsRight: info.visible ? info.x - 8
+    readonly property real hintsRight: updateMark.visible ? updateMark.x - 8 : info.visible ? info.x - 8
         : clearHistory.visible ? clearHistory.x - 8 : viewSwitch.visible ? viewSwitch.x - 10 : width - 18
 
     implicitHeight: compact ? 32 : Theme.footerHeight
@@ -388,10 +389,12 @@ Item {
         // depend on it.
         readonly property real statusNeeds: Math.ceil(statusMetrics.advanceWidth)
         readonly property real statusRoom: footer.hintsRight - (order.visible ? 16 + order.width + 14 : 18) - 12
-        function roomWith(shown) { // the status's, with these hints shown
-            const widths = shown.map(h => h.fullWidth).filter(w => w > 0)
-            return statusRoom - widths.reduce((a, b) => a + b, 0) - hints.spacing * Math.max(0, widths.length - 1)
+        function widthOf(shown) { // these hints side by side; Tab's only when it has something to say
+            const widths = shown.map(h => h === tabHint && !tabHint.wanted ? 0 : h.fullWidth).filter(w => w > 0)
+            return widths.reduce((a, b) => a + b, 0) + hints.spacing * Math.max(0, widths.length - 1)
         }
+        function roomWith(shown) { return statusRoom - widthOf(shown) } // the status's, with these hints shown
+        readonly property real allWidth: visible ? widthOf([enterHint, secondHint, tabHint]) : 0
         readonly property int given: statusNeeds <= roomWith([enterHint, secondHint, tabHint]) ? 0
                                      : statusNeeds <= roomWith([enterHint, tabHint]) ? 1 : 2
 
@@ -404,7 +407,48 @@ Item {
 
         KeyHint { dpr: footer.dpr; id: enterHint; visible: hints.given < 2 && label.length > 0; keys: "Enter"; label: hints.keyHints.enter ?? "" }
         KeyHint { dpr: footer.dpr; id: secondHint; visible: hints.given < 1 && label.length > 0; keys: hints.keyHints.secondKeys ?? ""; label: hints.keyHints.second ?? "" }
-        KeyHint { dpr: footer.dpr; id: tabHint; objectName: "footerTabHint"; visible: label.length > 0 && label !== qsTranslate("ws::Launcher", "切换范围"); keys: hints.keyHints.tabKeys || "Tab"; label: hints.keyHints.tab ?? "" }
+        KeyHint { dpr: footer.dpr; id: tabHint; objectName: "footerTabHint"; readonly property bool wanted: label.length > 0 && label !== qsTranslate("ws::Launcher", "切换范围"); visible: wanted; keys: hints.keyHints.tabKeys || "Tab"; label: hints.keyHints.tab ?? "" }
+    }
+
+    // A newer Win顺 is out (Launcher.updateVersion, while the tray icon has its
+    // badge): said here too, the place seen by who has the tray icon off or
+    // folded away, or was not there for the notice. A click shows what is new.
+    RowAction {
+        id: updateMark // not "update": the divider's update() above would find the button
+        objectName: "footerUpdate"
+        dpr: footer.dpr
+        visible: footer.launcher.updateVersion.length > 0
+        role: "footer"
+        iconSize: 18
+        iconName: "arrow-circle-up"
+        accent: true
+        // Its word while that costs no key hint and no word of the status
+        // (worked out from the icon alone: not from its own width, which
+        // depends on it); else the icon, in the accent's colour, says it.
+        readonly property real wordWidth: Math.ceil(wordMetrics.advanceWidth) + 12 // more than the icon alone
+        readonly property real anchorX: info.visible ? info.x : clearHistory.visible ? clearHistory.x
+                                        : viewSwitch.visible ? viewSwitch.x : footer.width
+        readonly property bool wordFits: hints.statusNeeds + hints.allWidth + wordWidth
+            <= anchorX - anchors.rightMargin - 32 - 8 - (order.visible ? 16 + order.width + 14 : 18) - 12
+        text: footer.compact || !wordFits ? "" : wordMetrics.text
+
+        TextMetrics {
+            id: wordMetrics
+            font.pixelSize: Theme.fontCaption
+            text: qsTr("新版本")
+        }
+        tip: qsTr("Win顺 %1 可以更新了，点这里看更新内容").arg(footer.launcher.updateVersion)
+        anchors.right: info.visible ? info.left : clearHistory.visible ? clearHistory.left
+                       : viewSwitch.visible ? viewSwitch.left : parent.right
+        anchors.rightMargin: info.visible || clearHistory.visible ? 2 : viewSwitch.visible ? 10 : 6
+        anchors.verticalCenter: parent.verticalCenter
+        Accessible.role: Accessible.Button
+        Accessible.name: updateMark.tip
+        onClicked: {
+            tip.dismiss()
+            footer.launcher.openUpdate()
+        }
+        Component.onCompleted: footer.frame.addControl(updateMark) // a button, not part of the drag area
     }
 
     // The launcher's other shortcuts, when it is clicked.
@@ -489,8 +533,9 @@ Item {
         ceiling: footer.tipTop
         dpr: footer.dpr
         // Not while the sort menu is open: the tip would cover its last row (#44).
-        target: clearHistory.tipWanted ? clearHistory : order.tipWanted && order.visible && !sortMenu.open ? order : null
-        text: clearHistory.tipWanted ? clearHistory.tip : order.tip
-        shortcut: clearHistory.tipWanted ? "" : "Ctrl+S"
+        target: updateMark.tipWanted ? updateMark : clearHistory.tipWanted ? clearHistory
+                : order.tipWanted && order.visible && !sortMenu.open ? order : null
+        text: updateMark.tipWanted ? updateMark.tip : clearHistory.tipWanted ? clearHistory.tip : order.tip
+        shortcut: updateMark.tipWanted || clearHistory.tipWanted ? "" : "Ctrl+S"
     }
 }

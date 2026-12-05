@@ -16574,6 +16574,145 @@ bool checkFooterTip(QQmlEngine* qmlEngine, const QDir& output, int width)
     return ok;
 }
 
+// The footer's 新版本 (Launcher.updateVersion, set by the App while the tray
+// icon has its update badge): the tray's badge and notice are not seen with
+// the icon off or folded away, the footer is. Shown before the info button,
+// the key hints ending before it; resting on it names the version; a click
+// asks for the update dialog; gone with the version. Real Main.qml and
+// Launcher over a made-up index.
+bool checkFooterUpdate(QQmlEngine* qmlEngine, const QDir& output, int width)
+{
+    bool ok = true;
+    const auto check = [&](bool condition, const QString& reason) {
+        ok = condition && ok;
+        if (!condition)
+            qWarning().noquote() << "footer update:" << reason;
+    };
+    QTemporaryDir temporary;
+    IndexService index(temporary.path(), IndexService::Options {});
+    AppCatalog apps;
+    SystemCatalog places;
+    apps.setApps(std::make_shared<const AppList>());
+    places.setPlaces(std::make_shared<const PlaceList>());
+    History history(temporary.filePath(u"history.tsv"_s));
+    SearchEngine search(&index, &apps, &places);
+    Launcher launcher(&index, &apps, &places, &search, &history);
+    {
+        const auto files = index.index();
+        const auto lock = files->writeLock();
+        const auto root = files->addRoot(QDir::toNativeSeparators(temporary.path()).toStdString());
+        for (int i = 1; i <= 6; ++i) {
+            const QString name = u"季度报告_%1"_s.arg(i, 2, 10, QLatin1Char('0'));
+            check(QDir(temporary.path()).mkdir(name), u"could not create isolated folder"_s);
+            files->add(root, name.toStdString(), EntryFlag::Directory);
+        }
+    }
+    ClipStore store(temporary.filePath(u"clipboard"_s));
+    check(store.open(QDateTime::currentMSecsSinceEpoch()), u"could not open isolated history"_s);
+    ClipboardWatcher watcher({}, {});
+    Clipboard clipboard(&store, &watcher);
+    Placement placement(temporary.filePath(u"state.ini"_s), u"Launcher"_s);
+    WindowFrame frame(false);
+    QQmlComponent component(qmlEngine, u"WinShun"_s, u"Main"_s);
+    std::unique_ptr<QObject> object(component.createWithInitialProperties({
+        {u"launcher"_s, QVariant::fromValue(&launcher)}, {u"clipboard"_s, QVariant::fromValue(&clipboard)},
+        {u"frame"_s, QVariant::fromValue(&frame)}, {u"placement"_s, QVariant::fromValue(&placement)}}));
+    auto* window = qobject_cast<QQuickWindow*>(object.get());
+    if (!window) { qWarning().noquote() << component.errorString(); return false; }
+    window->create();
+    window->resize(width, 620);
+    launcher.setWindow(window);
+    frame.setWindow(window);
+    placement.setWindow(window);
+    showOffScreen(window);
+    launcher.setScope(Launcher::All);
+    launcher.setQuery(u"季度"_s);
+    QElapsedTimer searching;
+    searching.start();
+    while (launcher.searching() && searching.elapsed() < 3000)
+        pump(10);
+    check(!launcher.searching(), u"the search did not settle"_s);
+    settle(window);
+    auto* footer = visualNamed(window->contentItem(), u"launcherFooter"_s);
+    auto* update = footer ? visualNamed(footer, u"footerUpdate"_s) : nullptr;
+    auto* info = footer ? visualNamed(footer, u"shortcutsButton"_s) : nullptr;
+    auto* hints = footer ? visualNamed(footer, u"footerKeyHints"_s) : nullptr;
+    auto* tip = footer ? footer->findChild<QObject*>(u"footerTip"_s) : nullptr;
+    if (!footer || !update || !info || !hints || !tip) {
+        check(false, u"the footer, its 新版本, info button, key hints or tip is missing"_s);
+        return false;
+    }
+    const auto left = [&](const QQuickItem* item) { return item->mapToItem(footer, QPointF(0, 0)).x(); };
+    const auto moveTo = [&](QPointF at) {
+        QMouseEvent move(QEvent::MouseMove, at, window->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &move);
+    };
+    int asked = 0;
+    const auto connection = QObject::connect(&launcher, &Launcher::updateRequested, window, [&] { ++asked; });
+
+    // No newer version: nothing of it, the hints end at the info button.
+    check(!update->isVisible(), u"none: 新版本 shows with no newer version"_s);
+    const qreal hintsEndBefore = left(hints) + hints->width();
+    const qreal hintsWidthBefore = hints->width();
+    check(hintsEndBefore <= left(info), u"none: the key hints run into the info button"_s);
+
+    launcher.setUpdateVersion(u"9.9.0"_s);
+    settle(window);
+    // Its word where that costs no key hint (the usual width, in Chinese: both
+    // hints and the word fit); else the icon alone. Either way no hint goes.
+    const QString word = QCoreApplication::translate("Footer", "新版本");
+    const QString shownWord = update->property("text").toString();
+    check(update->isVisible() && (shownWord.isEmpty() || shownWord == word), u"newer: 新版本 is not shown"_s);
+    if (footer->width() >= 760 && word == u"新版本")
+        check(shownWord == word, u"newer: no word at the usual width, where there is room for it"_s);
+    if (footer->width() < 600)
+        check(shownWord.isEmpty(), u"newer: the word in a narrow box"_s);
+    check(qAbs(hints->width() - hintsWidthBefore) < 0.01,
+        u"newer: 新版本 cost a key hint (%1 px of hints, %2 before)"_s.arg(hints->width()).arg(hintsWidthBefore));
+    check(update->property("iconSize").toReal() == 18, u"newer: its icon is not the footer's size"_s);
+    const qreal x = left(update);
+    check(x + update->width() <= left(info) && left(info) - (x + update->width()) <= 4,
+        u"newer: 新版本 is not right before the info button (ends %1, info at %2)"_s.arg(x + update->width()).arg(left(info)));
+    const qreal hintsEnd = left(hints) + hints->width();
+    check(hintsEnd <= x - 6, u"newer: the key hints do not end before 新版本 (%1, %2)"_s.arg(hintsEnd).arg(x));
+    check(hintsEnd < hintsEndBefore, u"newer: the key hints did not make room"_s);
+    // Whole pixels, as the info button beside it: a word's width is not, by itself.
+    check(qAbs(x - qRound(x)) < 0.01 && qAbs(update->width() - qRound(update->width())) < 0.01,
+        u"newer: 新版本 is not on whole pixels (x %1, width %2)"_s.arg(x).arg(update->width()));
+    const qreal middle = update->mapToItem(footer, QPointF(0, update->height() / 2)).y();
+    const qreal infoMiddle = info->mapToItem(footer, QPointF(0, info->height() / 2)).y();
+    check(qAbs(middle - infoMiddle) < 0.01, u"newer: 新版本 is not level with the info button"_s);
+    check(saveGrab(window, output.filePath(u"footer-update.png"_s)), u"newer: the window did not render"_s);
+
+    // Resting on it names the version.
+    const QPointF on = update->mapToScene(QPointF(update->width() / 2, update->height() / 2));
+    moveTo(on);
+    pump(600);
+    settle(window, 1);
+    check(tip->property("shown").toBool() && tip->property("text").toString().contains(u"9.9.0"_s),
+        u"newer: resting on it does not name the version"_s);
+    check(saveGrab(window, output.filePath(u"footer-update-tip.png"_s)), u"newer: the tip did not render"_s);
+
+    // A click asks for the update dialog, once, and takes the tip down.
+    QMouseEvent press(QEvent::MouseButtonPress, on, window->mapToGlobal(on), Qt::LeftButton, Qt::LeftButton, {});
+    QCoreApplication::sendEvent(window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, on, window->mapToGlobal(on), Qt::LeftButton, {}, {});
+    QCoreApplication::sendEvent(window, &release);
+    pump(40);
+    check(asked == 1, u"newer: a click asked for the update dialog %1 times"_s.arg(asked));
+    check(!tip->property("shown").toBool(), u"newer: the tip stayed up after the click"_s);
+
+    // Updated or skipped: gone, the hints back where they were.
+    moveTo(QPointF(window->width() - 4, 4));
+    launcher.setUpdateVersion({});
+    settle(window);
+    check(!update->isVisible(), u"gone: 新版本 stays with no newer version"_s);
+    check(qAbs(left(hints) + hints->width() - hintsEndBefore) < 0.01, u"gone: the key hints did not come back"_s);
+    QObject::disconnect(connection);
+    say(u"footer update: 新版本 before the info button while a newer version waits, names it, a click asks for the update dialog"_s);
+    return ok;
+}
+
 // The footer while a plugin that joins ordinary searches is slow to answer
 // (图片文字搜索 does: a content provider): its wait shows on the divider; the
 // footer's words and key hints stay as they were. A "正在等 图片文字搜索…"
@@ -18988,6 +19127,8 @@ int runResults(const QStringList& args)
         return finish(window, checkNumberColumn(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-tip"_s))
         return finish(window, checkFooterTip(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
+    if (args.contains(u"--footer-update"_s))
+        return finish(window, checkFooterUpdate(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--footer-status"_s))
         return finish(window, checkFooterStatus(&engine, out, valueAfter(args, u"--width", u"760"_s).toInt()) && saved);
     if (args.contains(u"--clipboard-send"_s))

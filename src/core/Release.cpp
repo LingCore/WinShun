@@ -142,6 +142,15 @@ bool badgeVisible(const Info& info, int slotSeconds, const QDateTime& now,
     return promptedVersion == info.version || announceDue(info, slotSeconds, now);
 }
 
+bool noticeDue(const Info& info, int slotSeconds, const QDateTime& now, const QString& promptedVersion,
+    const QDateTime& promptedAt, const QString& skippedVersion, bool showable)
+{
+    if (!showable || info.version.isEmpty() || skippedVersion == info.version || !announceDue(info, slotSeconds, now))
+        return false;
+    const int interval = push(info.notes) == Push::Now ? kRemindSecondsNow : kRemindSeconds;
+    return promptedVersion != info.version || !promptedAt.isValid() || promptedAt.secsTo(now) >= interval;
+}
+
 Answer judge(int status, const QByteArray& body, const QString& current, std::optional<Info>* newer)
 {
     if (newer)

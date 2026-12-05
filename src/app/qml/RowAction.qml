@@ -3,7 +3,8 @@ import WinShun
 
 // A small icon button at the end of a result row (reveal, copy, delete).
 // `danger` paints it red, with an optional label: the armed delete button.
-// `checked`: what it opens is open (a clipboard row's preview). `tip` (and
+// `checked`: what it opens is open (a clipboard row's preview). `accent`:
+// it has news (a newer version). `tip` (and
 // `tipShortcut`) are for the HoverTip the row shares among its buttons;
 // `tipWanted` says when the mouse rests on this one.
 Rectangle {
@@ -21,8 +22,12 @@ Rectangle {
     // corner; "" none. Over the icon's corner, not beside it: the row keeps its layout.
     property string keyLetter
     readonly property bool tipWanted: area.containsMouse && !area.used && tip.length > 0
-    readonly property color foreground: surface.out("foreground", danger ? Theme.accentText : checked ? Theme.accent
-                                                    : area.containsMouse ? Theme.text : Theme.subtext)
+    // Something new behind it (the footer's 新版本): the accent's colour in
+    // every style, hovered or not, on the same flat surface.
+    property bool accent: false
+    readonly property color foreground: accent && !danger ? Theme.accent
+        : surface.out("foreground", danger ? Theme.accentText : checked ? Theme.accent
+                      : area.containsMouse ? Theme.text : Theme.subtext)
     property string role: "rowAction" // Hook.role
     property real dpr: 0 // the window's, passed by a host that has it (GitHub #111)
     // Screen.* only when no host passed it: a default binding to it would make a
@@ -44,7 +49,7 @@ Rectangle {
     signal clicked()
     signal dragMoved(point position)
 
-    implicitWidth: text.length > 0 ? content.implicitWidth + 20 : small ? 24 : 32
+    implicitWidth: text.length > 0 ? Math.ceil(content.implicitWidth) + 20 : small ? 24 : 32 // whole pixels: what is anchored to it stays sharp
     implicitHeight: small ? 24 : 32
     radius: Theme.controlRadius
     color: "transparent"

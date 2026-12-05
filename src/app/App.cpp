@@ -1319,10 +1319,19 @@ bool App::startRuntime(const StartOptions& options, bool firstRun, bool clipboar
     });
     m_updater->setChinese(m_language == u"zh");
     connect(m_updater.get(), &Updater::changed, this, [this] {
+        // Where the tray's badge is, the footer's word is too: the one place
+        // seen with the icon off or folded away, or the notice missed.
+        m_launcher->setUpdateVersion(m_updater->badge() ? m_updater->availableVersion() : QString());
         if (!m_messages)
             return;
         m_messages->setTrayIconBadge(m_updater->badge());
         m_messages->setTrayTooltip(trayTooltip());
+    });
+    connect(m_launcher.get(), &Launcher::updateRequested, this, [this] { showUpdate(); });
+    // A notice nobody could be shown is not counted as given (the next one
+    // would be days away): the tray icon carries it, or the open settings do.
+    m_updater->setNoticeShowable([this] {
+        return (m_messages && m_messages->trayVisible()) || (m_settingsWindow && m_settingsWindow->isVisible());
     });
     connect(m_updater.get(), &Updater::found, this, [this](bool manual) {
         // Asked for, or the settings window is open: show it there. Otherwise
