@@ -9,9 +9,11 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cwchar>
+#include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -69,6 +71,22 @@ bool builtIn(HMONITOR monitor)
 }
 
 // The computer's own panel, through WMI.
+// What a screen last said and was set to. Notches that follow each other
+// within kTrustMs go on from what was set last, not from what the screen
+// says: asked right after a change, a monitor (DDC/CI) and a laptop's panel
+// (WMI) alike may still tell the level before it, and the notch would be
+// lost (measured 2026-12-05: 15 quick notches down and 15 up ended 10 to 50
+// away from where they began). After that long the monitor's own buttons, the
+// brightness keys or Windows may have changed it: asked again.
+struct Known {
+    bool answered = false; // ever
+    DWORD least = 0;
+    DWORD most = 0;
+    DWORD current = 0;
+    ULONGLONG at = 0; // when `current` was read or set (GetTickCount64); 0: to be read again
+    bool trusted() const { return answered && at != 0 && ::GetTickCount64() - at < kTrustMs; }
+    static constexpr ULONGLONG kTrustMs = 2000;
+};
 // The first object a query gives; null when there is none.
 ComPtr<IWbemClassObject> firstOf(IWbemServices* wmi, const wchar_t* query)
 {
@@ -81,7 +99,7 @@ ComPtr<IWbemClassObject> firstOf(IWbemServices* wmi, const wchar_t* query)
     return row;
 }
 
-std::optional<int> stepPanel(int delta)
+std::optional<int> stepPanel(int delta, Known& known)
 {
     ComPtr<IWbemLocator> locator;
     ComPtr<IWbemServices> wmi;
@@ -101,6 +119,8 @@ std::optional<int> stepPanel(int delta)
     if (state && setter && SUCCEEDED(state->Get(L"CurrentBrightness", 0, &current, nullptr, nullptr))
         && SUCCEEDED(::VariantChangeType(&current, &current, 0, VT_I4)) && SUCCEEDED(setter->Get(L"__RELPATH", 0, &path, nullptr, nullptr))
         && path.vt == VT_BSTR && path.bstrVal) {
+        if (known.trusted())
+            current.lVal = static_cast<LONG>(known.current);
         const int next = brightnessAfter(static_cast<int>(current.lVal), delta);
         ComPtr<IWbemClassObject> methods;
         ComPtr<IWbemClassObject> signature;
@@ -121,39 +141,140 @@ std::optional<int> stepPanel(int delta)
             result = next;
         }
     }
+    known.answered = known.answered || result.has_value();
+    known.current = static_cast<DWORD>(result.value_or(0));
+    known.at = result ? ::GetTickCount64() : 0;
     ::VariantClear(&current);
     ::VariantClear(&path);
     return result;
 }
-// A monitor that listens on its cable (DDC/CI).
-std::optional<int> stepMonitor(HMONITOR monitor, int delta)
+// A monitor's answer over DDC/CI that is broken, not "no": a monitor still
+// busy with the last change answers so now and then (measured 2026-12-05 on
+// a 4K monitor: ERROR_GRAPHICS_DDCCI_INVALID_MESSAGE_COMMAND to about one
+// call in ten right after a change, and fine 60 ms later).
+bool garbled(DWORD error)
 {
-    DWORD count = 0;
-    if (!::GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, &count) || count == 0)
+    switch (static_cast<HRESULT>(error)) {
+    case ERROR_GRAPHICS_DDCCI_INVALID_DATA:
+    case ERROR_GRAPHICS_DDCCI_MONITOR_RETURNED_INVALID_TIMING_STATUS_BYTE:
+    case ERROR_GRAPHICS_DDCCI_INVALID_MESSAGE_COMMAND:
+    case ERROR_GRAPHICS_DDCCI_INVALID_MESSAGE_LENGTH:
+    case ERROR_GRAPHICS_DDCCI_INVALID_MESSAGE_CHECKSUM:
+    case ERROR_GRAPHICS_I2C_ERROR_RECEIVING_DATA:
+        return true;
+    default:
+        return false;
+    }
+}
+
+constexpr DWORD kSettleMs = 60; // DDC/CI: 50 ms after a change before the next message
+
+// A DDC/CI call, made again after a failure, a moment later, three more
+// times at most: after any failure for a monitor that has answered before,
+// only after a broken answer for one never heard. A screen without DDC/CI (a
+// laptop's own panel: it cannot be sent to) says no once and is not waited for.
+bool again(bool answered, auto call)
+{
+    constexpr int kTries = 4;
+    for (int tries = 0; tries < kTries; ++tries) {
+        if (call())
+            return true;
+        if (!answered && !garbled(::GetLastError()))
+            return false;
+        ::Sleep(kSettleMs);
+    }
+    return false;
+}
+
+// The physical monitors behind a screen (several when the picture is
+// duplicated), let go of when done.
+struct Physical {
+    explicit Physical(HMONITOR monitor)
+    {
+        DWORD count = 0;
+        if (::GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, &count) && count != 0) {
+            list.resize(count);
+            if (!::GetPhysicalMonitorsFromHMONITOR(monitor, count, list.data()))
+                list.clear();
+        }
+    }
+    ~Physical()
+    {
+        if (!list.empty())
+            ::DestroyPhysicalMonitors(static_cast<DWORD>(list.size()), list.data());
+    }
+    Physical(const Physical&) = delete;
+    Physical& operator=(const Physical&) = delete;
+    std::vector<PHYSICAL_MONITOR> list;
+};
+
+// A monitor that listens on its cable (DDC/CI). Going on from what was set
+// last (Known) is also half the messages. The first of several is the one
+// kept track of, the others follow it.
+std::optional<int> stepMonitor(HMONITOR monitor, int delta, Known& known)
+{
+    const Physical physical(monitor);
+    if (physical.list.empty())
         return std::nullopt;
-    std::vector<PHYSICAL_MONITOR> physical(count);
-    if (!::GetPhysicalMonitorsFromHMONITOR(monitor, count, physical.data()))
-        return std::nullopt;
+    const HANDLE first = physical.list.front().hPhysicalMonitor;
     std::optional<int> result;
-    for (const PHYSICAL_MONITOR& m : physical) { // (several when the picture is duplicated: each its own)
+    if (known.trusted()
+        || (again(known.answered, [&] { return ::GetMonitorBrightness(first, &known.least, &known.current, &known.most) != FALSE; })
+            && known.most > known.least)) {
+        known.answered = true;
+        const double range = static_cast<double>(known.most - known.least);
+        const int next = brightnessAfter(static_cast<int>(std::lround((known.current - known.least) * 100.0 / range)), delta);
+        const DWORD value = known.least + static_cast<DWORD>(std::lround(next * range / 100.0));
+        bool set = value == known.current;
+        for (const PHYSICAL_MONITOR& m : physical.list) {
+            if (value != known.current && again(true, [&] { return ::SetMonitorBrightness(m.hPhysicalMonitor, value) != FALSE; }))
+                set = true;
+        }
+        if (set) {
+            const bool changed = value != known.current;
+            known.current = value;
+            known.at = ::GetTickCount64();
+            result = next;
+            if (changed)
+                ::Sleep(kSettleMs); // before the next notch sends it another
+        } else {
+            known.at = 0; // not known what it is now
+        }
+    } else {
+        known.at = 0;
+    }
+    return result;
+}
+
+// The wheel has stopped: is the monitor where it was last set to? One busy
+// with a change now and then takes the next one without doing it (measured
+// 2026-12-05: of five bursts of 30 quick notches, two ended one or two
+// notches off). Asked once things are quiet, and set again when it differs.
+void confirmMonitor(HMONITOR monitor, Known& known)
+{
+    if (!known.answered || known.at == 0)
+        return;
+    const Physical physical(monitor);
+    if (physical.list.empty())
+        return;
+    const HANDLE first = physical.list.front().hPhysicalMonitor;
+    for (int round = 0; round < 2; ++round) {
         DWORD least = 0;
         DWORD current = 0;
         DWORD most = 0;
-        if (!::GetMonitorBrightness(m.hPhysicalMonitor, &least, &current, &most) || most <= least)
-            continue;
-        const double range = static_cast<double>(most - least);
-        const int next = brightnessAfter(static_cast<int>(std::lround((current - least) * 100.0 / range)), delta);
-        const DWORD value = least + static_cast<DWORD>(std::lround(next * range / 100.0));
-        if (value == current || ::SetMonitorBrightness(m.hPhysicalMonitor, value))
-            result = result ? std::max(*result, next) : next;
+        if (!again(true, [&] { return ::GetMonitorBrightness(first, &least, &current, &most) != FALSE; }) || current == known.current)
+            return;
+        for (const PHYSICAL_MONITOR& m : physical.list)
+            again(true, [&] { return ::SetMonitorBrightness(m.hPhysicalMonitor, known.current) != FALSE; });
+        known.at = ::GetTickCount64();
+        ::Sleep(3 * kSettleMs);
     }
-    ::DestroyPhysicalMonitors(count, physical.data());
-    return result;
 }
 
 } // namespace
 
 struct Brightness::Impl {
+    static constexpr int kQuietMs = 250; // no notch for this long: the turn of the wheel is over
     Told told;
     std::mutex mutex;
     std::condition_variable wake;
@@ -162,6 +283,9 @@ struct Brightness::Impl {
     bool stopping = false;
     int pending = 0; // asked for and not done yet, added up
     POINT at {};
+    // The brightness thread's: what each screen said and was set to, the panel's through WMI and the monitors' over DDC/CI.
+    Known panel;
+    std::map<HMONITOR, Known> monitors;
 
     void run()
     {
@@ -178,11 +302,20 @@ struct Brightness::Impl {
                 where = at;
             }
             const HMONITOR monitor = ::MonitorFromPoint(where, MONITOR_DEFAULTTONEAREST);
-            std::optional<int> percent = builtIn(monitor) ? stepPanel(delta) : std::nullopt;
-            if (!percent)
-                percent = stepMonitor(monitor, delta);
+            std::optional<int> percent = builtIn(monitor) ? stepPanel(delta, panel) : std::nullopt;
+            const bool overCable = !percent;
+            if (overCable)
+                percent = stepMonitor(monitor, delta, monitors[monitor]);
             if (told)
                 told(where, percent);
+            if (overCable && percent) {
+                // Nothing more asked for a moment: the wheel has stopped.
+                std::unique_lock lock(mutex);
+                if (!wake.wait_for(lock, std::chrono::milliseconds(kQuietMs), [&] { return stopping || pending != 0; })) {
+                    lock.unlock();
+                    confirmMonitor(monitor, monitors[monitor]);
+                }
+            }
         }
         if (SUCCEEDED(com))
             ::CoUninitialize();
