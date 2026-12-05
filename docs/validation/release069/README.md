@@ -46,3 +46,13 @@
 
 - 默认的 `build\release` 里有一个生成文件被 VS Code 的 C++ 扩展占着，`qmlcachegen` 报“拒绝访问”，这次改用独立的 `build\release069` 从头构建。
 - 从不带控制台的后台进程启动 `release.ps1` 时，控制台代码页不是 UTF-8，ninja 生成的批处理读不了中文路径（“系统找不到指定的路径”）；先 `chcp 65001` 就正常。
+
+## 发布后核对
+
+- GitHub Release `v0.69.0` 指向 `6aaa5603`（远端标签同样），是最新版本；8 个附件（三个安装/便携包、OCR 组件、三个增量包、`SHA256SUMS.txt`）的大小和 SHA256 都与本地一致。发布那次在同一个构建目录上重新打包，同样跑了 5 组测试和安装器实测，全部通过；正式包里的 `WinShun.exe` 与上面实测过、本机已装的那份相同（`3e7ca365…`）。
+- 上传时 `gh release create` 在离线安装包上超时（HTTP 408），草稿里只有 5 个附件；之后用 `gh release upload` 补传另外 3 个，按脚本同样的办法核对 8 个附件的大小和 SHA256、目标提交，再公开并设为最新。
+- 插件库：`winshun.archive` 1.0.3、`winshun.semantic` 1.3.2、`winshun.capture` 1.1.59、`winshun.gestures` 2.4.1、`winshun.devtools` 1.0.18、`winshun.ocr-search` 1.0.43 已发布（源码 `abe6a2dd`，条目 `157ed47`），线上 index 的版本和 SHA256 都对，签名校验通过（共 52 个插件）。
+- Scoop：`bucket/winshun.json` 已改成 0.69.0（`fb9918a2`）。
+- CNB：单独运行 `scripts/cnb-mirror.ps1 -SkipDownloadCheck`，8 个文件齐全（只核对了大小）。
+- lcstp.com：安装版和便携版两个接口都已是 0.69.0，文件名、大小、SHA256 与 `SHA256SUMS.txt` 一致，第一个镜像是 cnb.cool；说明末尾有增量行，没有立即推送行。
+- #576、#577 已回复并关闭。
