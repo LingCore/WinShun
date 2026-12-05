@@ -390,6 +390,11 @@ struct AnnotationModel::Private {
     std::unique_ptr<annot::AddItems> placing;
     bool reopenWords = false; // Move: the number pressed was the only one selected already
     quint32 clickMade = 0; // what the last click with a tool put down (a dot, a number); a double click takes it back
+    // Words being typed were ended by the last press (endedTyping), by the
+    // one before it (afterTyping): that click was not "only a click", and a
+    // double click made of it finishes nothing (GitHub #574).
+    bool endedTyping = false;
+    bool afterTyping = false;
     QList<quint32> moveIds; // Move: what moves together
     int editToken = 0; // monotonic per live text edit session
     QPoint editOrigin; // MoveEditing: editing.at as the press found it
@@ -1426,6 +1431,7 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
 {
     if (!active())
         return false;
+    d->afterTyping = std::exchange(d->endedTyping, false);
     if (pathActive()) {
         const QPoint at = clampToSelection(p);
         if (d->pathNodes.size() >= 3 && QLineF(QPointF(at), d->pathNodes.first()).length() <= reach()) {
@@ -1462,14 +1468,24 @@ bool AnnotationModel::pressFirst(QPoint p, Qt::KeyboardModifiers modifiers)
             return true;
         }
         // The text box takes the presses inside it; one outside its frame
-        // commits the text and does nothing else (3.6, step 1).
+        // commits the text (3.6, step 1).
+        if (editingContentRect().contains(p)) {
+            sync();
+            return true;
+        }
         const bool words = m_editing->words;
-        if (!editingContentRect().contains(p))
-            commitPending();
+        d->endedTyping = !m_editing->text.trimmed().isEmpty();
+        commitPending();
         sync();
+        if (m_editing)
+            return true;
         // A Number's words end with the press, which goes on to put the next
-        // number down (or whatever it was for): one click a number.
-        return !(words && !m_editing);
+        // number down (or whatever it was for): one click a number. With the
+        // text tool likewise, where it can type: one click, and the next text
+        // begins there (or the text under it opens), not a click to end this
+        // one and another to begin (GitHub #574). Under any other tool, and
+        // with none, the press only ended the text.
+        return !words && !(toolKind() == Kind::Text && room().contains(p));
     }
     const int handle = handleAt(p);
     if (handle >= 0) {
@@ -2172,6 +2188,12 @@ bool AnnotationModel::doubleClick(QPoint p, bool finishes)
     // out of the tool first). Its first click was only a click: what that put
     // down is taken back, an empty text box, a dot of the pen, a number.
     const bool through = finishes && m_tool >= 0;
+    // Its first click ended words being typed, to type the next ones here or
+    // just to be done with them: the capture is not finished under a hand
+    // that clicked twice, and what that click began (an empty text box, the
+    // next number) stays (GitHub #574).
+    if (std::exchange(d->afterTyping, false) && finishes)
+        return true;
     if (m_editing) {
         if (!through || m_editing->words || m_editing->id != 0 || !m_editing->text.isEmpty())
             return true; // the text box's own (a word selected)

@@ -1810,15 +1810,33 @@ private slots:
         click(m, QPoint(40, 40));
         m.setEditingText(u"abc"_s);
         QCOMPARE(m.editing().value(u"text"_s).toString(), u"abc"_s);
-        // A press outside the box commits it and does nothing else.
-        QVERIFY(m.pressFirst(QPoint(300, 250), {}));
-        m.release(QPoint(300, 250));
-        QVERIFY(!m.editingText());
+        // With the text tool, a press outside the box commits it and goes on
+        // as any press of the tool: the next text begins there (GitHub #574).
+        QVERIFY(!m.pressFirst(QPoint(300, 250), {}));
         QCOMPARE(m.itemCount(), 1);
         const Item text = m.document().items[0];
         QCOMPARE(text.text, u"abc"_s);
         QCOMPARE(text.points[0], QPointF(40, 40));
         QCOMPARE(selectedId(m), text.id);
+        QVERIFY(m.pressSecond(QPoint(300, 250), {}));
+        m.release(QPoint(300, 250));
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"id"_s).toUInt(), 0u);
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 300);
+        QCOMPARE(m.editing().value(u"y"_s).toInt(), 250);
+        QCOMPARE(m.editing().value(u"text"_s).toString(), QString());
+        // Nothing typed there: the next press only moves the empty box.
+        click(m, QPoint(200, 100));
+        QVERIFY(m.editingText());
+        QCOMPARE(m.editing().value(u"x"_s).toInt(), 200);
+        QCOMPARE(m.itemCount(), 1);
+        m.commitPending();
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.itemCount(), 1);
+        QVERIFY(m.canUndo());
+        m.undo(); // one step: the empty boxes left none
+        QCOMPARE(m.itemCount(), 0);
+        m.redo();
         // A click on it with the text tool types in it again; the canvas
         // leaves it out meanwhile.
         const QPoint on = pointOn(m, text.id);
@@ -2234,6 +2252,105 @@ private slots:
         m.setEditingText(u"abc"_s);
         QVERIFY(m.doubleClick(QPoint(300, 250), true));
         QVERIFY(m.editingText());
+    }
+
+    // GitHub #574: words typed, then two quick clicks elsewhere to type the
+    // next text. The first click ended the words, it was not "only a click":
+    // the double click finishes nothing, and the next text is open there.
+    void doubleClickAfterTypingFinishesNothing()
+    {
+        const auto twice = [](AnnotationModel& m, QPoint at) {
+            press(m, at);
+            m.release(at);
+            press(m, at);
+            if (m.gestureActive())
+                m.cancelGesture();
+            const bool taken = m.doubleClick(at, true);
+            m.release(at);
+            return taken;
+        };
+        {
+            Rig rig;
+            AnnotationModel& m = rig.model;
+            m.setTool(toolIndex(Kind::Text));
+            click(m, QPoint(40, 40));
+            m.setEditingText(u"abc"_s);
+            QVERIFY(twice(m, QPoint(250, 200)));
+            QCOMPARE(m.itemCount(), 1);
+            QCOMPARE(m.document().items[0].text, u"abc"_s);
+            QVERIFY(m.editingText());
+            QCOMPARE(m.editing().value(u"id"_s).toUInt(), 0u);
+            QCOMPARE(m.editing().value(u"x"_s).toInt(), 250);
+            // Nothing typed into that one: two clicks elsewhere are the
+            // session's double click again, and leave no box.
+            QVERIFY(!twice(m, QPoint(100, 250)));
+            QVERIFY(!m.editingText());
+            QCOMPARE(m.itemCount(), 1);
+        }
+        { // a text opened again and retyped, likewise
+            Rig rig;
+            AnnotationModel& m = rig.model;
+            m.setTool(toolIndex(Kind::Text));
+            click(m, QPoint(40, 40));
+            m.commitText(u"abc"_s);
+            click(m, pointOn(m, m.document().items[0].id));
+            QVERIFY(m.editingText());
+            m.setEditingText(u"abcd"_s);
+            QVERIFY(twice(m, QPoint(250, 200)));
+            QCOMPARE(m.document().items[0].text, u"abcd"_s);
+            QVERIFY(m.editingText());
+        }
+        { // a number's words: the click that ended them put the next number down, which stays
+            Rig rig;
+            AnnotationModel& m = rig.model;
+            m.setTool(toolIndex(Kind::Number));
+            click(m, QPoint(60, 60));
+            QVERIFY(m.editingText());
+            m.setEditingText(u"first"_s);
+            QVERIFY(twice(m, QPoint(250, 200)));
+            QCOMPARE(m.itemCount(), 2);
+            QCOMPARE(m.document().items[0].text, u"first"_s);
+        }
+        { // a slow second click is a click of its own: the double click after it finishes
+            Rig rig;
+            AnnotationModel& m = rig.model;
+            m.setTool(toolIndex(Kind::Text));
+            click(m, QPoint(40, 40));
+            m.setEditingText(u"abc"_s);
+            click(m, QPoint(250, 200));
+            QVERIFY(!twice(m, QPoint(100, 250)));
+            QCOMPARE(m.itemCount(), 1);
+        }
+    }
+
+    // A press outside the text box only commits it where the text tool would
+    // not type: no tool on, another tool, outside the room to draw in.
+    void pressOutsideTextOnlyCommits()
+    {
+        Rig rig(QSize(400, 300), 1.0, QRect(50, 50, 300, 200));
+        AnnotationModel& m = rig.model;
+        m.setTool(toolIndex(Kind::Text));
+        click(m, QPoint(80, 80));
+        m.setEditingText(u"abc"_s);
+        QVERIFY(m.pressFirst(QPoint(10, 10), {})); // outside the selection
+        m.release(QPoint(10, 10));
+        QVERIFY(!m.editingText());
+        QCOMPARE(m.itemCount(), 1);
+        const quint32 id = m.document().items[0].id;
+        for (const int tool : {-1, toolIndex(Kind::Rect)}) {
+            m.setTool(tool);
+            const QPoint on = pointOn(m, id);
+            press(m, on); // a double click opens the text, whatever the tool
+            if (m.gestureActive())
+                m.cancelGesture();
+            QVERIFY(m.doubleClick(on));
+            m.release(on);
+            QVERIFY2(m.editingText(), qPrintable(u"tool %1"_s.arg(tool)));
+            QVERIFY(m.pressFirst(QPoint(300, 220), {}));
+            m.release(QPoint(300, 220));
+            QVERIFY(!m.editingText());
+            QCOMPARE(m.itemCount(), 1);
+        }
     }
 
     void pointerRules()
